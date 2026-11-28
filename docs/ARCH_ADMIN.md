@@ -1830,10 +1830,39 @@ uses the same `get_policy`, `get_policy_context`, `get_policy_document`,
 #### Policy Editor
 
 `e` in the policies list or the document view opens `ViewPolicyEdit`
-(`internal/signerapp/signertui/policy_edit.go`), a `bubbles/textarea` holding
-one document's JSON. The editor is only another source for the workflow above:
-`ctrl+s` sends the text through steps 2 to 4, and nothing is stored before the
-confirmed apply.
+(`internal/signerapp/signertui/policy_edit.go`) on one document. The editor is
+only another source for the workflow above: `s` or `ctrl+s` sends the
+document through steps 2 to 4, and nothing is stored before the confirmed
+apply.
+
+`p` on Key Details opens the same edit for that key's row without showing the
+list (`openKeyPolicyEdit`): the editor's loading screen waits for the summary
+and the context that confirms it (or fails to be read), then the row opens as
+`e` would open it. Every way out of the edit, an apply included, returns to
+Key Details, which reads the key's source tokens again after an apply. The
+lock, recovery and the session's end clear the policy workflow, from Key
+Details or the list, so no reply still in flight opens a policy screen over
+theirs.
+
+It has two views of the document, and `ctrl+g` switches between them:
+
+- **The form** (`internal/signerapp/policyauthor/authortui`), where the editor
+  opens whenever the document is JSON: an outline beside the selected
+  section's fields, with Explain, Try, and undo. It edits the document
+  through a `policyauthor.Session` over `policyauthor.NewInMemory`, checked
+  against `policyauthor.LiveNodeContext`, the node's networks and ASA set from
+  the `get_policy_context` answer the Policies view loaded (the built-in
+  tables until it arrives). It writes nothing, and reads only the answer
+  files a try names; keys it does not own come back to the TUI as an
+  `Action` (submit, close, the JSON view),
+  and `/format`, `/role`, and `/key` are read-only. `appolicy` has no editor;
+  `test/arch/appolicy_boundary_test.go` keeps `policyauthor` and `authortui`
+  off the store and the admin protocol, so the TUI, not the editor, talks to
+  the node.
+- **The JSON view**, a `bubbles/textarea` holding the document's JSON. A
+  document that is not JSON opens there. `ctrl+g` takes it back to the form
+  as one edit (`Session.ReplaceDraft`), unless it does not parse, is not an
+  object, or changes `"key"` or `"role"`; then it stays, with the reason.
 
 - **What it opens on.** The default row and a key with `own policy` open on
   that document, fetched with `get_policy_document`. A single-line document is
@@ -1845,16 +1874,16 @@ confirmed apply.
   document of its own that does what the default did, so a key's policy always
   starts from exactly what it was already doing; on a cosigner node that is
   the deny-all default. A key the node does not hold cannot be edited.
-- **Presets.** On either role, `e` on the default row or on a held key on
-  `default` first opens a starting-text picker (`ViewPolicyPresetPick`,
-  `policy_preset.go`) listing the role's presets, with
-  `policytext.PresetNote` for the role (a signer's says permitted
-  transactions follow User Auto-Approve, a held-key rekey can still be
-  allowed, and only the fee is capped). Its first choice is the path above;
+- **Presets.** On either role, `e` on the default row or on any held key
+  first opens a starting-text picker (`ViewPolicyPresetPick`,
+  `policy_preset.go`) listing the role's presets, each with its one-line
+  summary. Its first choice is the path above;
   each other choice opens the editor on `policytext.PresetTemplate` for that
-  row's key, without a daemon request. A key with `own policy` opens the
-  editor directly. See [ARCH_POLICY.md](ARCH_POLICY.md#admin-surface).
-- **Comments.** The text may carry `//` and `/* */` comments outside strings.
+  row's key, without a daemon request. For a key with `own policy` that is a
+  reset: the review diffs the preset against the key's own document, and
+  applying replaces it. See [ARCH_POLICY.md](ARCH_POLICY.md#admin-surface).
+- **Comments.** The JSON view's text may carry `//` and `/* */` comments
+  outside strings. Entering the form removes them, and says so;
   `policyreview.DocumentFromText` removes them before the check, so the
   daemon receives and stores strict JSON; the review's "stores the edited
   text exactly" is the text without its comments.
@@ -1865,23 +1894,29 @@ confirmed apply.
   another key's policy is a file load. The node must hold the key, as for
   file loads.
 - **The text is never lost to an error.** A rejected check keeps the editor
-  open with the daemon's problems under the text. Leaving the review, declined
-  or failed, returns to the editor with the text intact; after a failed apply
+  open with the daemon's problems, kept with their JSON pointers until the
+  next check: the form marks them at their fields, and the JSON view lists
+  them under the text. Leaving the review, declined or failed, returns to the
+  view the check was sent from with the document intact; after a failed apply
   the policy summary is reloaded so the next attempt names the current policy
-  set. Esc on changed text asks once before discarding.
+  set. Esc on a changed document asks once before discarding; a document is
+  changed when its canonical form differs from the one opened.
 - **No check against a reloading summary.** `ctrl+s` is refused while the
   summary is reloading. Together with the captured concurrency base in step 4,
   this keeps a review from being built on one policy state and applied against
   another.
 - **Nothing is silently shortened.** The text area drops inserted lines past
-  10,000 without notice. A document is opened only if the editor holds all of
-  it (compared as JSON, since the component normalizes whitespace); otherwise
-  editing is refused in favor of export, edit, and load. A paste that is cut
+  10,000 without notice. The JSON view is opened only if it holds all of the
+  document (compared as JSON, since the component normalizes whitespace):
+  the form keeps a longer document, and one that is not JSON and does not
+  fit is refused in favor of export, edit, and load. A paste that is cut
   off at that limit is reported; the check counts the line breaks the text
   adds (each carriage return and newline, as the component does), so an edit
   that removes a line, such as a backspace joining two, is not reported.
-- **Keys.** Every key except `ctrl+s` and `esc` goes to the text area, so the
-  list's single-letter shortcuts are inert while editing. Paste is the
+- **Keys.** In the form, every key goes to the editor; `s`, `ctrl+s`,
+  `ctrl+g`, `J`, `q`, and `esc` at the outline come back as its actions. In
+  the JSON view every key except `ctrl+s`, `ctrl+g`, and `esc` goes to the
+  text area, so the list's single-letter shortcuts are inert while editing. Paste is the
   terminal's own paste, which arrives as key input. The component's `ctrl+v`
   binding is disabled: it would read the machine's clipboard through an
   external helper program and return a message the view does not receive.

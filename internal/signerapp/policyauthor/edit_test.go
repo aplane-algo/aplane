@@ -185,7 +185,7 @@ func TestRemovalsAndAdds(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %q action", tt.label)
 		}
-		next, err := a.Apply(minimal.Draft, tt.input)
+		next, err := a.Apply(minimal.Draft, nil, tt.input)
 		if err != nil {
 			t.Fatalf("%s %q: %v", tt.label, tt.input, err)
 		}
@@ -203,11 +203,11 @@ func TestRemovalsAndAdds(t *testing.T) {
 		"Add a blocked destination": "@ops",
 		"Add a route":               "Bad Id",
 	} {
-		if _, err := adds[label].Apply(minimal.Draft, input); err == nil {
+		if _, err := adds[label].Apply(minimal.Draft, nil, input); err == nil {
 			t.Errorf("%s %q accepted", label, input)
 		}
 	}
-	if _, err := adds["Add a limit"].Apply(f.Draft, "mainnet algo"); err == nil {
+	if _, err := adds["Add a limit"].Apply(f.Draft, nil, "mainnet algo"); err == nil {
 		t.Error("adding an existing limit was accepted")
 	}
 }
@@ -232,7 +232,7 @@ func TestCosignerChoicesAndThresholds(t *testing.T) {
 	}
 	for _, a := range adds {
 		if a.Label == "Add a limit" {
-			next, err := a.Apply(f.Draft, "testnet algo")
+			next, err := a.Apply(f.Draft, nil, "testnet algo")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -271,7 +271,7 @@ func TestBrokenContainersCanBeRepaired(t *testing.T) {
 			repaired := false
 			for _, s := range Outline(f, f.Problems, nil) {
 				for _, a := range s.Adds {
-					next, err := a.Apply(f.Draft, "")
+					next, err := a.Apply(f.Draft, nil, "")
 					if err == nil && next.At(tt.pointer).Kind() == tt.kind {
 						repaired = true
 					}
@@ -324,10 +324,10 @@ func TestCopyActions(t *testing.T) {
 	if route.Copy == nil || !route.Copy.NeedsInput() {
 		t.Fatal("a route has no copy action that asks for an id")
 	}
-	if _, err := route.Copy.Apply(f.Draft, "Bad Id"); err == nil {
+	if _, err := route.Copy.Apply(f.Draft, nil, "Bad Id"); err == nil {
 		t.Fatal("a bad route id was accepted")
 	}
-	next, err := route.Copy.Apply(f.Draft, "treasury-to-ops-2")
+	next, err := route.Copy.Apply(f.Draft, nil, "treasury-to-ops-2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,14 +348,14 @@ func TestCopyActions(t *testing.T) {
 			setCopy = a
 		}
 	}
-	next, err = setCopy.Apply(f.Draft, "@ops ops-backup")
+	next, err = setCopy.Apply(f.Draft, nil, "@ops ops-backup")
 	if err != nil || compact(next.At("/address_sets/ops-backup")) != compact(f.Draft.At("/address_sets/ops")) {
 		t.Fatalf("set copy: %v", err)
 	}
-	if _, err := setCopy.Apply(f.Draft, "nope copy"); err == nil {
+	if _, err := setCopy.Apply(f.Draft, nil, "nope copy"); err == nil {
 		t.Fatal("copying an unknown set was accepted")
 	}
-	if _, err := setCopy.Apply(f.Draft, "ops treasury"); err == nil {
+	if _, err := setCopy.Apply(f.Draft, nil, "ops treasury"); err == nil {
 		t.Fatal("copying onto an existing set was accepted")
 	}
 
@@ -368,7 +368,7 @@ func TestCopyActions(t *testing.T) {
 	if member == nil || member.NeedsInput() {
 		t.Fatal("a blocked address has no direct copy")
 	}
-	next, err = member.Apply(f.Draft, "")
+	next, err = member.Apply(f.Draft, nil, "")
 	if err != nil || len(next.At("/transfer_policy/blocked_destinations").Items()) != 2 {
 		t.Fatalf("duplicate member: %v", err)
 	}
@@ -376,7 +376,7 @@ func TestCopyActions(t *testing.T) {
 	c := LoadFile(writeFile(t, t.TempDir(), "c.json", fixture(t, "cosigner_key_full.json")))
 	for _, s := range Outline(c, nil, nil) {
 		if s.ID == "rekey" {
-			next, err := s.Fields[0].Copy.Apply(c.Draft, "")
+			next, err := s.Fields[0].Copy.Apply(c.Draft, nil, "")
 			if err != nil || len(next.At("/rekey_policy/allowed").Items()) != 2 {
 				t.Fatalf("duplicate rekey edge: %v", err)
 			}
@@ -456,7 +456,7 @@ func TestRekeyTermsFollowTheDocumentFormat(t *testing.T) {
 	// End to end: add an open edge through the outline's own actions, and the
 	// result is a document the decoder accepts.
 	c := LoadFile(writeFile(t, t.TempDir(), "c.json", fixture(t, "cosigner_key_full.json")))
-	next, err := rekeyEdgeAdd().apply(c.Draft, "*")
+	next, err := rekeyEdgeAdd().Apply(c.Draft, nil, "*")
 	if err != nil {
 		t.Fatalf(`add a rekey edge with sender "*": %v`, err)
 	}
@@ -464,7 +464,7 @@ func TestRekeyTermsFollowTheDocumentFormat(t *testing.T) {
 	if got := edges[len(edges)-1].Member("sender").Text(); got != "*" {
 		t.Fatalf("new edge sender = %q, want *", got)
 	}
-	if _, err := rekeyEdgeAdd().apply(c.Draft, "self"); err == nil {
+	if _, err := rekeyEdgeAdd().Apply(c.Draft, nil, "self"); err == nil {
 		t.Fatal(`a rekey edge with sender "self" was added`)
 	}
 }

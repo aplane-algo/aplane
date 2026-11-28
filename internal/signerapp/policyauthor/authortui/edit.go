@@ -58,34 +58,18 @@ const (
 	promptRemove
 )
 
-// session returns the open file's edit session, starting one the first time.
-// A file that is not JSON has none.
-func (m Model) session() *policyauthor.Session {
-	path := m.ws.Files[m.current].Path
-	if s, ok := m.sessions[path]; ok {
-		return s
-	}
-	s, err := policyauthor.NewSession(m.ws.Files[m.current])
-	if err != nil {
-		return nil
-	}
-	m.sessions[path] = s
-	return s
-}
-
-// shown is the document the screen shows: the session's edited document,
-// or the file as loaded when it cannot be edited.
-func (m Model) shown() *policyauthor.File {
-	if s := m.session(); s != nil {
-		return s.Current()
-	}
-	return m.ws.Files[m.current]
-}
-
 // relayout rebuilds the outline after an edit, keeping the cursors in range.
+// The fields the document is bound by can be neither edited nor removed.
 func (m Model) relayout() Model {
-	f := m.shown()
-	m.sections = policyauthor.Outline(f, m.problemsFor(m.current), m.lookup)
+	m.sections = policyauthor.Outline(m.shown(), m.problems(), m.lookup)
+	for si := range m.sections {
+		for fi, f := range m.sections[si].Fields {
+			if readOnlyPointers[f.Pointer] {
+				m.sections[si].Fields[fi].Edit = nil
+				m.sections[si].Fields[fi].Remove = nil
+			}
+		}
+	}
 	m.sectionCursor = max(0, min(m.sectionCursor, len(m.sections)-1))
 	m.fieldCursor = max(0, min(m.fieldCursor, len(m.sections[m.sectionCursor].Fields)-1))
 	return m
@@ -101,14 +85,6 @@ func (m Model) newInput(value string) textinput.Model {
 	return in
 }
 
-func (m Model) readOnly() (Model, bool) {
-	if m.session() == nil {
-		m.status = "This file is not valid JSON and cannot be edited here; repair it in a text editor and press r"
-		return m, true
-	}
-	return m, false
-}
-
 // editField opens the editor for the selected field, or shows it in full
 // when it cannot be edited.
 func (m Model) editField() Model {
@@ -120,10 +96,7 @@ func (m Model) editField() Model {
 	if f.Edit == nil {
 		return m.openField()
 	}
-	if next, ro := m.readOnly(); ro {
-		return next
-	}
-	cur := m.session().Current().Draft.At(f.Edit.Pointer)
+	cur := m.session.Current().Draft.At(f.Edit.Pointer)
 	p := prompt{field: f, title: "Edit " + f.Label}
 	switch f.Edit.Kind {
 	case policyauthor.EditChoice, policyauthor.EditBool:
@@ -145,7 +118,7 @@ func (m Model) editField() Model {
 		p.hint = editHint(*f.Edit, p.decimals, p.known, m.lookup)
 		p.suggestion = -1
 		if f.Edit.Kind == policyauthor.EditTerms || f.Edit.Kind == policyauthor.EditTerm {
-			p.suggestions = f.Edit.Suggestions(m.session().Current().Draft)
+			p.suggestions = f.Edit.Suggestions(m.session.Current().Draft)
 			if len(p.suggestions) > 0 {
 				p.hint = "tab: " + strings.Join(p.suggestions, ", ") + " · " + p.hint
 			}
@@ -215,11 +188,8 @@ func (m Model) toggle() Model {
 	if f.Edit == nil || f.Edit.Kind != policyauthor.EditBool {
 		return m
 	}
-	if next, ro := m.readOnly(); ro {
-		return next
-	}
 	value := "true"
-	if node := m.session().Current().Draft.At(f.Edit.Pointer); node.Kind() == "boolean" && node.Bool() {
+	if node := m.session.Current().Draft.At(f.Edit.Pointer); node.Kind() == "boolean" && node.Bool() {
 		value = "false"
 	}
 	return m.apply("Set "+f.Label, func(d *policy.Draft) (*policy.Draft, error) { return d.Set(f.Edit.Pointer, []byte(value)) })
@@ -227,7 +197,7 @@ func (m Model) toggle() Model {
 
 // apply makes an edit through the session and lays the result out again.
 func (m Model) apply(what string, edit func(*policy.Draft) (*policy.Draft, error)) Model {
-	if err := m.session().Apply(edit); err != nil {
+	if err := m.session.Apply(edit); err != nil {
 		m.status = what + " failed: " + err.Error()
 		return m
 	}
@@ -235,7 +205,7 @@ func (m Model) apply(what string, edit func(*policy.Draft) (*policy.Draft, error
 	return m.relayout()
 }
 
-func (m Model) promptKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) promptKeys(msg tea.KeyMsg) (Model, tea.Cmd) {
 	p := &m.prompt
 	if msg.String() == "esc" {
 		m.prompt = prompt{}
@@ -352,9 +322,6 @@ func (m Model) commitEdit(input string) Model {
 
 // startAdd offers the selected section's add actions.
 func (m Model) startAdd() Model {
-	if next, ro := m.readOnly(); ro {
-		return next
-	}
 	adds := m.sections[m.sectionCursor].Adds
 	if len(adds) == 0 {
 		m.status = "Nothing can be added to " + m.sections[m.sectionCursor].Title
@@ -375,7 +342,7 @@ func (m Model) startAdd() Model {
 
 // applyAdd runs an add action and lays the result out again.
 func (m Model) applyAdd(a policyauthor.AddAction, input string) Model {
-	if err := m.session().Apply(func(d *policy.Draft) (*policy.Draft, error) { return a.Apply(d, input) }); err != nil {
+	if err := m.session.Apply(func(d *policy.Draft) (*policy.Draft, error) { return a.Apply(d, m.ws.Node, input) }); err != nil {
 		m.prompt.err = err.Error()
 		if m.prompt.kind == promptNone {
 			m.status = a.Label + " failed: " + err.Error()
@@ -390,9 +357,6 @@ func (m Model) applyAdd(a policyauthor.AddAction, input string) Model {
 // startCopy copies the selected field (a list member or a rekey edge), or
 // the selected section from the outline (a route).
 func (m Model) startCopy() Model {
-	if next, ro := m.readOnly(); ro {
-		return next
-	}
 	s := m.sections[m.sectionCursor]
 	var a *policyauthor.AddAction
 	if m.focus == paneForm && m.fieldCursor < len(s.Fields) {
@@ -414,9 +378,6 @@ func (m Model) startCopy() Model {
 // startRemove asks to confirm removing the selected field, or the selected
 // section from the outline.
 func (m Model) startRemove() Model {
-	if next, ro := m.readOnly(); ro {
-		return next
-	}
 	s := m.sections[m.sectionCursor]
 	var r *policyauthor.Removal
 	if m.focus == paneForm && m.fieldCursor < len(s.Fields) {
@@ -433,7 +394,7 @@ func (m Model) startRemove() Model {
 }
 
 func (m Model) undo() Model {
-	if s := m.session(); s != nil && s.Undo() {
+	if m.session.Undo() {
 		m.status = "Undone"
 		return m.relayout()
 	}
@@ -442,7 +403,7 @@ func (m Model) undo() Model {
 }
 
 func (m Model) redo() Model {
-	if s := m.session(); s != nil && s.Redo() {
+	if m.session.Redo() {
 		m.status = "Redone"
 		return m.relayout()
 	}
@@ -497,7 +458,7 @@ func (m Model) assetPreviewLines() []string {
 	current := 0
 	switch {
 	case p.kind == promptEdit && p.field.Edit != nil:
-		previews = p.field.Edit.AssetPreviews(m.session().Current().Draft, m.ws.Node, p.input.Value())
+		previews = p.field.Edit.AssetPreviews(m.session.Current().Draft, m.ws.Node, p.input.Value())
 		current = policyauthor.TermIndexAt(p.input.Value(), p.input.Position())
 	case p.kind == promptAdd && !p.picking && p.pick < len(p.adds):
 		previews = p.adds[p.pick].AssetPreviews(m.ws.Node, p.input.Value())

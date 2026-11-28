@@ -186,8 +186,8 @@ func (m Model) handleFailure(id string, err error) (Model, tea.Cmd) {
 	if next, ok := m.failPendingPolicyApply(id, err); ok {
 		return next, nil
 	}
-	if next, ok := m.failPendingPolicyView(id, err); ok {
-		return next, nil
+	if next, cmd, ok := m.failPendingPolicyView(id, err); ok {
+		return next, cmd
 	}
 	if next, ok := m.failPendingLibraryDetails(id, err); ok {
 		return next, nil

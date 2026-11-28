@@ -72,6 +72,7 @@ func (m *Model) applySignerLockedState() {
 	m.clearPendingApprovals()
 	m.manualLock = manualLockState{returnView: ViewKeyList}
 	m.clearCosignerWorkflowState()
+	m.clearPolicyWorkflow()
 	m.signerState = signerRuntimeLocked
 	m.signerStatusKnown = true
 	m.viewState = ViewUnlock
@@ -99,6 +100,7 @@ func (m *Model) endAdminSession() {
 	m.clearSessionSecrets(false)
 	m.clearPendingApprovals()
 	m.clearCosignerWorkflowState()
+	m.clearPolicyWorkflow()
 	// A result is held only across a lock within one session, never into the
 	// next: an idle disconnect exists for a terminal walked away from.
 	m.heldResult = nil
@@ -133,6 +135,7 @@ func (m *Model) applySignerRecoveryState() {
 	m.clearSessionSecrets(true)
 	m.manualLock = manualLockState{returnView: ViewKeyList}
 	m.signerState = signerRuntimeRecovery
+	m.clearPolicyWorkflow()
 	m.signerStatusKnown = true
 	m.keyCount = 0
 	m.restore.recoveryError = ""

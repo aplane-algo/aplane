@@ -308,7 +308,7 @@ func TestHandleKeyListKeysDoesNotDeleteFromMainScreen(t *testing.T) {
 func TestHandleKeyDetailsKeysDoesNotExportFromDetailsScreen(t *testing.T) {
 	m := Model{
 		viewState: ViewKeyDetails,
-		details:   keyDetailsState{address: "ADDR", keyType: "ed25519", teal: "int 1", saveStatus: "saved"},
+		details:   keyDetailsState{address: "ADDR", keyType: "ed25519", teal: "int 1", status: "saved"},
 	}
 
 	nextModel, _ := m.handleKeyDetailsKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
@@ -329,8 +329,8 @@ func TestHandleKeyDetailsSaveValidatesAddress(t *testing.T) {
 		t.Fatalf("cmd = %v, want nil", cmd)
 	}
 	next := nextModel.(Model)
-	if !strings.Contains(next.details.saveStatus, "invalid account address") {
-		t.Fatalf("saveStatus = %q, want invalid address error", next.details.saveStatus)
+	if !strings.Contains(next.details.status, "invalid account address") {
+		t.Fatalf("status = %q, want invalid address error", next.details.status)
 	}
 }
 

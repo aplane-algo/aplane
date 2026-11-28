@@ -371,17 +371,11 @@ func (m Model) keyDetailsHeader() string {
 
 // keyDetailsTrailer is what Key Details draws below the parameters.
 func (m Model) keyDetailsTrailer() string {
+	// The keys are in the footer, as on every screen.
 	var sb strings.Builder
-	if isNativeKeyType(m.details.keyType) {
-		sb.WriteString("m: Show recovery phrase\n")
-	}
-	if len(m.sourceTokens.rows) > 0 {
-		sb.WriteString("o: Source tokens\n")
-	}
-	// Show save status if present
-	if m.details.saveStatus != "" {
+	if m.details.status != "" {
 		sb.WriteString("\n")
-		sb.WriteString(subtitleStyle.Render(terminalSafe(m.details.saveStatus)))
+		sb.WriteString(subtitleStyle.Render(terminalSafe(m.details.status)))
 		sb.WriteString("\n")
 	}
 	return sb.String()

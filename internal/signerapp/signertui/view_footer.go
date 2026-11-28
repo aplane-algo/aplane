@@ -35,6 +35,9 @@ func (m Model) viewFooterText() string {
 		if len(m.sourceTokens.rows) > 0 {
 			parts = append(parts, "o=source tokens")
 		}
+		if _, ok := m.keyDetailsPolicyKey(); ok {
+			parts = append(parts, "p=policy")
+		}
 		if m.details.teal != "" {
 			parts = append(parts, "t=TEAL", "s=save")
 		}

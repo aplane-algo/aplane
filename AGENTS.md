@@ -56,7 +56,7 @@ for the address).
 - `cmd/appass-file/`: Dev-only plaintext passphrase helper (insecure)
 - `cmd/appass-systemd-creds/`: Production passphrase helper using systemd-creds (TPM2/host key)
 - `cmd/approbe/`: Installer/helper liveness probe and canonical signer IPC-path resolver
-- `cmd/appolicy/`: Offline policy file editor (terminal UI), check, format, explain, try, and test (saved cases); files only, never a node or store
+- `cmd/appolicy/`: Offline policy file tools: check, format, explain, try, and test (saved cases); files only, never a node or store
 - `cmd/aplocalnet/`: LocalNet setup TUI/CLI for algod reachability, client/signer network config, plugin activation, and KMD plugin environment
 - `cmd/configdoc/`: Documentation generator for configuration
 - `cmd/applugin-checksum/`: Checksum generator for plugins

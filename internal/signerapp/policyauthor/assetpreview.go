@@ -15,8 +15,9 @@ import (
 
 // Asset entry. An asset is typed by its ID, bare or as asa:<id>, and stored
 // as canonical asa:<id>. Before the value is set, the editor shows what the
-// ID means on the network the field applies to, from the loaded node export
-// or, without one, from the built-in tables. Nothing is looked up live.
+// ID means on the network the field applies to, from the node's networks and
+// ASA set or, before they are loaded, from the built-in tables. Nothing is
+// looked up on chain.
 
 // normalizeTerm returns term as the field stores it: an asset ID, bare or
 // asa:<id> with leading zeros, becomes canonical asa:<id>. Other terms are
@@ -57,15 +58,15 @@ func allDigits(s string) bool {
 type AssetStatus int
 
 const (
-	// AssetInNodeSet: the exported node's effective ASA set has it.
+	// AssetInNodeSet: the node's effective ASA set has it.
 	AssetInNodeSet AssetStatus = iota
-	// AssetNotInNodeSet: the exported node's set does not; the node would
+	// AssetNotInNodeSet: the node's set does not; the node would
 	// refuse to admit the document.
 	AssetNotInNodeSet
-	// AssetBuiltin: no export is loaded, and the built-in table has it;
+	// AssetBuiltin: the node's set is not loaded, and the built-in table has it;
 	// whether the node's set has it is unverified.
 	AssetBuiltin
-	// AssetUnknown: no export is loaded, and the built-in table does not
+	// AssetUnknown: the node's set is not loaded, and the built-in table does not
 	// have it; its decimals are unknown, so amounts are in base units.
 	AssetUnknown
 	// AssetUnresolved: the network is unknown or the field's network is
@@ -112,9 +113,9 @@ func (p AssetPreview) String() string {
 	case AssetUnresolved:
 		return fmt.Sprintf("%s: %s", p.Term, p.Reason)
 	case AssetUnknown:
-		return fmt.Sprintf("%s on %s: unknown asset, decimals unknown; amounts are in base units (no node export loaded)", p.Term, p.Network)
+		return fmt.Sprintf("%s on %s: unknown asset, decimals unknown; amounts are in base units (the node's ASA set is not loaded)", p.Term, p.Network)
 	case AssetNotInNodeSet:
-		return fmt.Sprintf("%s on %s: not in the exported node's ASA set; the node would refuse this document (apadmin asa add %s %s)",
+		return fmt.Sprintf("%s on %s: not in this node's ASA set; the node would refuse this document (apadmin asa add %s %s)",
 			p.Term, p.Network, p.Network, strings.TrimPrefix(p.Term, "asa:"))
 	}
 	label := asaset.Printable(p.UnitName)
@@ -125,9 +126,9 @@ func (p AssetPreview) String() string {
 			label += " (" + name + ")"
 		}
 	}
-	where := "in the exported node's ASA set, " + p.Source
+	where := "in this node's ASA set, " + p.Source
 	if p.Status == AssetBuiltin {
-		where = "built-in; whether the node has it is unverified without its export"
+		where = "built-in; whether the node has it is unverified until its ASA set is loaded"
 	}
 	return fmt.Sprintf("%s on %s: %s, %d decimals; %s", p.Term, p.Network, label, p.Decimals, where)
 }
@@ -153,9 +154,9 @@ func PreviewAsset(node *NodeContext, network, term string) (AssetPreview, bool) 
 	if !known {
 		p.Status = AssetUnresolved
 		if node != nil {
-			p.Reason = fmt.Sprintf("network %q is not one the exported node maps", network)
+			p.Reason = fmt.Sprintf("network %q is not one this node maps", network)
 		} else {
-			p.Reason = fmt.Sprintf("network %q is not a built-in network; open the node's export to check its own", network)
+			p.Reason = fmt.Sprintf("network %q is not a built-in network, and the node's own networks are not loaded", network)
 		}
 		return p, true
 	}
@@ -255,7 +256,7 @@ func (a AddAction) AssetPreviews(node *NodeContext, input string) []AssetPreview
 	if a.previewAsset == nil {
 		return nil
 	}
-	network, term, err := a.previewAsset(strings.TrimSpace(input))
+	network, term, err := a.previewAsset(node, strings.TrimSpace(input))
 	if err != nil {
 		// Once both parts are typed, a bad asset is shown, not dropped.
 		if parts := strings.Fields(input); len(parts) == 2 && checkTerm(TermNetwork, parts[0]) == nil {

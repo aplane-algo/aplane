@@ -62,15 +62,15 @@ func TestPreviewAssetStatuses(t *testing.T) {
 		want    []string
 	}{
 		{"confirmed on the node", node, "private-dev", "asa:9", AssetInNodeSet,
-			[]string{"asa:9 on private-dev: XYZ (Example), 2 decimals", "in the exported node's ASA set, confirmed on the node"}},
+			[]string{"asa:9 on private-dev: XYZ (Example), 2 decimals", "in this node's ASA set, confirmed on the node"}},
 		{"a built-in in the node's set", node, "mainnet", "asa:31566704", AssetInNodeSet,
-			[]string{"USDC", "6 decimals", "in the exported node's ASA set, built-in"}},
+			[]string{"USDC", "6 decimals", "in this node's ASA set, built-in"}},
 		{"absent from the node's set", node, "private-dev", "asa:10", AssetNotInNodeSet,
-			[]string{"not in the exported node's ASA set", "apadmin asa add private-dev 10"}},
+			[]string{"not in this node's ASA set", "apadmin asa add private-dev 10"}},
 		{"a network the node does not map", node, "mainet", "asa:9", AssetUnresolved,
-			[]string{`network "mainet" is not one the exported node maps`}},
+			[]string{`network "mainet" is not one this node maps`}},
 		{"built-in without an export", nil, "mainnet", "asa:31566704", AssetBuiltin,
-			[]string{"USDC", "6 decimals", "unverified without its export"}},
+			[]string{"USDC", "6 decimals", "unverified until its ASA set is loaded"}},
 		{"unknown without an export", nil, "mainnet", "asa:77", AssetUnknown,
 			[]string{"unknown asset, decimals unknown; amounts are in base units"}},
 		{"a custom network without an export", nil, "private-dev", "asa:9", AssetUnresolved,
@@ -152,7 +152,7 @@ func TestLimitAddNormalizesAndPreviewsItsAsset(t *testing.T) {
 		t.Fatal(err)
 	}
 	add := limitAdd("Add a limit", "/limits", false)
-	next, err := add.Apply(d, "mainnet 0031566704")
+	next, err := add.Apply(d, nil, "mainnet 0031566704")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,5 +229,117 @@ func TestTermIndexAt(t *testing.T) {
 		if got := TermIndexAt(tt.input, tt.pos); got != tt.want {
 			t.Errorf("TermIndexAt(%q, %d) = %d, want %d", tt.input, tt.pos, got, tt.want)
 		}
+	}
+}
+
+// mainnetNode is a node with the built-in networks whose operator confirmed
+// asset 999 on mainnet as "USDC" and assets 7 and 8 both as "ZZZ".
+func mainnetNode(t *testing.T) *NodeContext {
+	t.Helper()
+	var mainnet asaset.GenesisHash
+	for hash, network := range apconfig.BuiltinGenesisHashNetworks() {
+		if network == "mainnet" {
+			g, err := asaset.ParseGenesisHash(hash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mainnet = g
+		}
+	}
+	entry := func(id uint64, unit string) asaset.Entry {
+		return asaset.Entry{Identity: asaset.Identity{Genesis: mainnet, AssetID: id}, Name: unit, UnitName: unit, Decimals: 6,
+			Creator: testAddress, ConfirmedAt: time.Unix(1_700_000_000, 0), NetworkAtConfirmation: "mainnet"}
+	}
+	named := func(id uint64, unit, name string) asaset.Entry {
+		e := entry(id, unit)
+		e.Name = name
+		return e
+	}
+	set, err := asaset.New([]asaset.Entry{
+		entry(999, "USDC"), entry(7, "ZZZ"), entry(8, "ZZZ"), entry(11, "OPS"),
+		named(21, "WGT", "widgetcoin"), entry(22, " PAD "),
+		// A lookalike: the Kelvin sign, which Unicode folds to k.
+		entry(23, "\u212aMD"),
+		// An asset that calls itself ALGO.
+		entry(24, "ALGO"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := policycontext.New(noderole.RoleSigner, apconfig.DefaultGenesisHashNetworkResolver(), set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return LiveNodeContext(ctx)
+}
+
+// A limit's asset may be named: by unit name or name, ASCII case aside, from
+// the built-in assets first and then those the operator confirmed.
+func TestLimitAddResolvesAnAssetByName(t *testing.T) {
+	d, err := policy.ParseDraft([]byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		node  *NodeContext
+		input string
+		want  string
+	}{
+		{nil, "mainnet usdc", "/limits/mainnet/asa:31566704"},
+		{nil, "mainnet USDC", "/limits/mainnet/asa:31566704"},
+		{nil, "testnet usdc", "/limits/testnet/asa:10458941"},
+		{nil, "mainnet gobtc", "/limits/mainnet/asa:386192725"},
+		{nil, "mainnet eurs", "/limits/mainnet/asa:227855942"},
+		// The built-in USDC, not the operator's asset of that name.
+		{mainnetNode(t), "mainnet usdc", "/limits/mainnet/asa:31566704"},
+		// No built-in OPS: the operator's.
+		{mainnetNode(t), "mainnet ops", "/limits/mainnet/asa:11"},
+		{previewNode(t, previewGenesisA), "private-dev xyz", "/limits/private-dev/asa:9"},
+		// By name where the unit name differs, and past the spaces around a
+		// confirmed asset's.
+		{mainnetNode(t), "mainnet widgetcoin", "/limits/mainnet/asa:21"},
+		{mainnetNode(t), "mainnet pad", "/limits/mainnet/asa:22"},
+		// ALGO in any case is the native coin, not an asset of that name.
+		{mainnetNode(t), "mainnet ALGO", "/limits/mainnet/algo"},
+		{mainnetNode(t), "mainnet Algo", "/limits/mainnet/algo"},
+	} {
+		next, err := limitAdd("Add a limit", "/limits", false).Apply(d, tc.node, tc.input)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.input, err)
+		}
+		if !next.At(tc.want + "/review_above").Exists() {
+			t.Fatalf("%s: the limit is not at %s: %s", tc.input, tc.want, compact(next.Root()))
+		}
+	}
+	for _, tc := range []struct {
+		node        *NodeContext
+		input, want string
+	}{
+		{nil, "mainnet nosuch", `no built-in asset on mainnet is named "nosuch", and the node's own ASA set is not loaded`},
+		{mainnetNode(t), "mainnet nosuch", `no asset on mainnet is named "nosuch" in this node's ASA set`},
+		// Only ASCII case folds: neither a typed lookalike nor a plain name
+		// reaches an asset spelled with one.
+		{mainnetNode(t), "mainnet kmd", `no asset on mainnet is named "kmd"`},
+		{mainnetNode(t), "mainnet \u212amd", "is not an asset"},
+		// What is not a plain name is no name lookup.
+		{mainnetNode(t), "mainnet *", "is not an asset"},
+		{mainnetNode(t), "mainnet @stable", "is not an asset"},
+		{mainnetNode(t), "mainnet \uff15", "is not an asset"},
+		{mainnetNode(t), "mainnet zzz", `"zzz" names 2 assets on mainnet (7, 8)`},
+		{nil, "nowhere usdc", `network "nowhere" is not a built-in network`},
+		{mainnetNode(t), "nowhere usdc", `network "nowhere" is not one this node maps`},
+		{nil, "mainnet asa:x", "is not an asset"},
+	} {
+		if _, err := limitAdd("Add a limit", "/limits", false).Apply(d, tc.node, tc.input); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error %v, want %q", tc.input, err, tc.want)
+		}
+	}
+	// The edit bar shows what the name resolved to before it is set.
+	got := limitAdd("Add a limit", "/limits", false).AssetPreviews(nil, "mainnet usdc")
+	if len(got) != 1 || got[0].Term != "asa:31566704" || got[0].UnitName != "USDC" {
+		t.Fatalf("preview of a named asset: %+v", got)
+	}
+	if got := limitAdd("Add a limit", "/limits", false).AssetPreviews(nil, "mainnet nosuch"); len(got) != 1 || got[0].Status != AssetInvalid {
+		t.Fatalf("an unknown name was not shown as invalid: %+v", got)
 	}
 }

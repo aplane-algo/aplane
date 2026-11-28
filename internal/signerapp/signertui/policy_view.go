@@ -52,6 +52,11 @@ type policiesState struct {
 	export policyExportState
 	// presetPick is the starting-text picker shown before the editor.
 	presetPick policyPresetPickState
+	// keyEdit is the key whose policy Key Details opened the editor for, or
+	// "". The list is never shown then: every way out of the edit returns to
+	// Key Details. keyEditWaiting holds the edit until the summary arrives.
+	keyEdit        string
+	keyEditWaiting bool
 }
 
 // requestSeq numbers the request IDs this process names, so two named within
@@ -88,6 +93,13 @@ type policyRow struct {
 	doc    *protocol.PolicyDocumentInfoWire
 }
 
+// clearPolicyWorkflow ends whatever policy screen was open when the lock,
+// recovery or the session's end took over: no view returns to it, and the
+// replies it waits for must not open it again over the screen that took over.
+func (m *Model) clearPolicyWorkflow() {
+	m.policies = policiesState{}
+}
+
 func (m Model) openPolicies() (tea.Model, tea.Cmd) {
 	m.policies = policiesState{returnView: m.viewState}
 	m.viewState = ViewPolicies
@@ -109,9 +121,9 @@ func (m Model) requestPolicy() (tea.Model, tea.Cmd) {
 // id names with err, from the daemon (an authorization denial, a node with no
 // runtime bound) or from a send, so the screen shows the error rather than
 // staying on Loading.
-func (m Model) failPendingPolicyView(id string, err error) (Model, bool) {
+func (m Model) failPendingPolicyView(id string, err error) (Model, tea.Cmd, bool) {
 	if id == "" {
-		return m, false
+		return m, nil, false
 	}
 	switch id {
 	case m.policies.pendingPolicyID:
@@ -125,16 +137,20 @@ func (m Model) failPendingPolicyView(id string, err error) (Model, bool) {
 		m.policies.pendingDocumentID = ""
 		m.policies.docLoading = false
 		m.policies.document = protocol.PolicyDocumentMessage{Error: err.Error()}
+		return m, nil, true
 	default:
-		return m, false
+		return m, nil, false
 	}
-	return m, true
+	next, cmd := m.resumeKeyPolicyEdit(nil)
+	return next, cmd, true
 }
 
 // policyContextProblem is why apply and export cannot use the node's policy
 // context, or "" when they can.
 func (m Model) policyContextProblem() string {
 	switch {
+	case m.policies.contextErr != "" && m.policies.keyEdit != "":
+		return "The node's policy context could not be read: " + m.policies.contextErr + ". Leave the editor and press p to try again"
 	case m.policies.contextErr != "":
 		return "The node's policy context could not be read: " + m.policies.contextErr + ". Refresh the Policies list (r) and try again"
 	case m.policies.snapshot == "" || m.policies.loadedContext == nil:
@@ -158,7 +174,9 @@ func (m Model) handlePolicyContextLoaded(msg PolicyContextLoadedMsg) (tea.Model,
 			m.policies.contextErr = "policy context is unavailable"
 		}
 	}
-	return m.settlePolicySnapshot()
+	m = m.refreshPolicyEditContext()
+	next, cmd := m.settlePolicySnapshot()
+	return next.(Model).resumeKeyPolicyEdit(cmd)
 }
 
 // settlePolicySnapshot pairs the summary and the context once both arrived.
@@ -196,7 +214,28 @@ func (m Model) handlePolicyLoaded(msg PolicyLoadedMsg) (tea.Model, tea.Cmd) {
 	if rows := m.policyRows(); m.policies.selected >= len(rows) {
 		m.policies.selected = 0
 	}
-	return m.settlePolicySnapshot()
+	next, cmd := m.settlePolicySnapshot()
+	return next.(Model).resumeKeyPolicyEdit(cmd)
+}
+
+// resumeKeyPolicyEdit opens the edit Key Details waits on once its reads
+// have settled: a summary that failed, or one the context confirmed or
+// could not be read to confirm. A summary the context showed to be stale is
+// being read again, and the edit waits for that. cmd is what the read's
+// handler already returns.
+func (m Model) resumeKeyPolicyEdit(cmd tea.Cmd) (Model, tea.Cmd) {
+	p := m.policies
+	// The lock, recovery and the session's end clear the workflow; this
+	// also keeps a screen that took over another way, such as a failed
+	// reconcile, from being replaced.
+	if !p.keyEditWaiting || p.pendingPolicyID != "" || m.viewState != ViewPolicyEdit {
+		return m, cmd
+	}
+	if m.policySummaryReady() && (p.pendingContextID != "" || (p.snapshot == "" && p.contextErr == "")) {
+		return m, cmd
+	}
+	next, open := m.continueKeyPolicyEdit()
+	return next.(Model), tea.Batch(cmd, open)
 }
 
 func (m Model) policyRows() []policyRow {

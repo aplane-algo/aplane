@@ -43,14 +43,8 @@ func assertNoRawControls(t *testing.T, what, rendered string, wantEscaped ...str
 }
 
 func TestScreensEscapePolicyFileText(t *testing.T) {
-	m := sizedModel(t, map[string][]byte{evilName: evilDocument(t, ""), "b.json": fixture(t, "signer_default.json")}, 200, 60)
-	assertNoRawControls(t, "files screen", m.filesView(), `ops\x1b[2J\u202e.json`)
-
-	m, _ = press(t, m, "down", "enter")
-	if m.screen != screenDocument {
-		t.Fatalf("enter opened screen %v", m.screen)
-	}
-	assertNoRawControls(t, "document", m.documentView(), `ops\x1b[2J\u202e.json`)
+	m := sizedEditor(t, evilDocument(t, ""), 200, 60)
+	assertNoRawControls(t, "document", m.documentView())
 	m = selectField(t, m, "/description")
 	lines, _ := m.formLines(150)
 	assertNoRawControls(t, "form", strings.Join(lines, "\n"), `Ops\x1b[2J key\u202e`)
@@ -60,22 +54,16 @@ func TestScreensEscapePolicyFileText(t *testing.T) {
 	if explain.screen != screenExplain {
 		t.Fatalf("x opened screen %v (status %q)", explain.screen, explain.status)
 	}
-	assertNoRawControls(t, "explain", explain.pageView(), `Explain ops\x1b[2J\u202e.json`)
+	assertNoRawControls(t, "explain", explain.pageView())
 
 	field, _ := press(t, m, "v")
 	assertNoRawControls(t, "field page", field.pageView(), `Ops\x1b[2J key\u202e`)
-
-	compare, _ := press(t, m, "c")
-	if compare.screen == screenComparePick {
-		compare, _ = press(t, compare, "enter")
-	}
-	assertNoRawControls(t, "compare", compare.pageView(), `ops\x1b[2J\u202e.json`)
 
 	m.status = "Saved " + evilName
 	assertNoRawControls(t, "status line", m.statusText(), `Saved ops\x1b[2J\u202e.json`)
 
 	// An unknown member's name is in the problem's pointer.
-	unknown := sizedModel(t, map[string][]byte{"ops.json": evilDocument(t, `, "zz\u001b]0;x\u0007": 1`)}, 200, 60)
+	unknown := sizedEditor(t, evilDocument(t, `, "zz\u001b]0;x\u0007": 1`), 200, 60)
 	problems, _ := press(t, unknown, "p")
 	assertNoRawControls(t, "problems", problems.problemsView(), `zz\x1b]0;x\a`)
 	lines, _ = unknown.formLines(150)
@@ -89,7 +77,7 @@ func TestScreensEscapePolicyFileText(t *testing.T) {
 
 // The edit bar shows the value being edited as it is; View still escapes it.
 func TestViewEscapesTheValueBeingEdited(t *testing.T) {
-	m := sizedModel(t, map[string][]byte{"ops.json": evilDocument(t, "")}, 200, 60)
+	m := sizedEditor(t, evilDocument(t, ""), 200, 60)
 	m = selectField(t, m, "/description")
 	m, _ = press(t, m, "enter")
 	if m.prompt.kind != promptEdit {

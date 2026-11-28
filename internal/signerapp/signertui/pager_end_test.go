@@ -57,7 +57,7 @@ func TestPagersReachTheirLastLine(t *testing.T) {
 			m.details.publicKeyHex = strings.Repeat("cd", 32)
 			m.details.policyLabel = "per-key policy"
 			m.details.templateProvenanceNote = "the installed template differs from the one this key was made with"
-			m.details.saveStatus = "Saved."
+			m.details.status = "Saved."
 			m.details.parameters = map[string]string{}
 			for _, line := range lines[:30] {
 				m.details.parameters["p"+line] = "value"

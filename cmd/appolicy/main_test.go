@@ -13,8 +13,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func fixture(t *testing.T, name string) []byte {
@@ -323,32 +321,16 @@ func TestCheckValidatesNamedFilesTogether(t *testing.T) {
 	}
 }
 
-// TestOpenRunsTheTUIOnTheWorkspace: open, or a path in place of a command,
-// runs the TUI on every named path as one workspace.
-func TestOpenRunsTheTUIOnTheWorkspace(t *testing.T) {
+// TestEditorInvocationsPointToApadmin: the editor moved to apadmin, so open
+// and a path in place of a command say where it went.
+func TestEditorInvocationsPointToApadmin(t *testing.T) {
 	dir := t.TempDir()
 	a := put(t, dir, "a.json", fixture(t, "signer_default.json"))
-	b := put(t, dir, "b.json", fixture(t, "signer_key_full.json"))
-	var ran []tea.Model
-	saved := runProgram
-	runProgram = func(m tea.Model) error { ran = append(ran, m); return nil }
-	t.Cleanup(func() { runProgram = saved })
-
-	for _, args := range [][]string{{"open", a, b}, {dir}, {"open", "--node-context", writeNodeContext(t, t.TempDir(), false), dir}} {
-		if code, _, errOut := appolicy(args...); code != exitOK {
-			t.Fatalf("%v: exit %d: %s", args, code, errOut)
+	for _, args := range [][]string{{"open", a}, {"open"}, {"open", "--node-context", "x", dir}, {dir}, {a}} {
+		code, out, errOut := appolicy(args...)
+		if code != exitUsage || out != "" || !strings.Contains(errOut, "edit it in apadmin (p for Policies, then e)") {
+			t.Fatalf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
 		}
-	}
-	if len(ran) != 3 {
-		t.Fatalf("the TUI ran %d times, want 3", len(ran))
-	}
-	for _, m := range ran {
-		if view := m.View(); !strings.Contains(view, "a.json") || !strings.Contains(view, "b.json") {
-			t.Fatalf("the TUI does not list both files:\n%s", view)
-		}
-	}
-	if code, _, _ := appolicy("open"); code != exitUsage {
-		t.Fatalf("open with no path: exit %d", code)
 	}
 }
 
@@ -362,7 +344,6 @@ func TestUnknownFlagsAreUsageErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"check", "--bogus", "x", "f.json"}, "flag provided but not defined: -bogus"},
-		{[]string{"open", "--bogus=x", "f.json"}, "flag provided but not defined: -bogus"},
 		{[]string{"try", "f.json", "-bogus", "x"}, "flag provided but not defined: -bogus"},
 		{[]string{"explain", "--bogus", "", "f.json"}, "flag provided but not defined: -bogus"},
 		{[]string{"fmt", "--bogus", "f.json"}, "flag provided but not defined: -bogus"},
@@ -370,7 +351,6 @@ func TestUnknownFlagsAreUsageErrors(t *testing.T) {
 		{[]string{"-bogus"}, `"-bogus" is not a command or a file`},
 		{[]string{"--bogus", "x.json"}, `"--bogus" is not a command or a file`},
 		{[]string{"check", "--signer-data", "x", "f.json"}, "flag provided but not defined: -signer-data"},
-		{[]string{"open", "--signer-data=x", "f.json"}, "flag provided but not defined: -signer-data"},
 		{[]string{"try", "f.json", "-signer-data", "x"}, "flag provided but not defined: -signer-data"},
 		{[]string{"explain", "--signer-data", "", "f.json"}, "flag provided but not defined: -signer-data"},
 		{[]string{"--signer-data", "x"}, `"--signer-data" is not a command or a file`},

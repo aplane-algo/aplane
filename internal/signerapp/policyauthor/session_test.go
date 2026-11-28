@@ -6,12 +6,13 @@ package policyauthor
 import (
 	"bytes"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/policy/policytest"
 )
 
 func set(pointer, value string) func(*policy.Draft) (*policy.Draft, error) {
@@ -69,82 +70,8 @@ func TestSessionFormattingAloneIsNotAChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Modified() || !s.Review().Identical {
-		t.Fatalf("an unedited non-canonical file is modified: %+v", s.Review())
-	}
-}
-
-func TestSessionReviewAndSave(t *testing.T) {
-	dir := t.TempDir()
-	path := writeFile(t, dir, "ops.json", fixture(t, "signer_key_full.json"))
-	s, err := NewSession(LoadFile(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Apply(set("/max_fee_microalgos", `"50000"`)); err != nil {
-		t.Fatal(err)
-	}
-	review := s.Review()
-	if review.Mode != ComparePolicy || !strings.Contains(changeText(review), "loosened /max_fee_microalgos") {
-		t.Fatalf("review: %+v", review)
-	}
-
-	// Another editor changes the file: the save is refused, then forced.
-	if err := os.WriteFile(path, append(fixture(t, "signer_key_full.json"), ' '), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var conflict *ConflictError
-	if err := s.Save(false); !errors.As(err, &conflict) || conflict.Kind != ConflictModified {
-		t.Fatalf("save over a changed file: %v", err)
-	}
-	if err := s.Save(true); err != nil {
-		t.Fatal(err)
-	}
-	disk, _ := os.ReadFile(path)
-	canonical, _ := s.draft.Canonical()
-	if !bytes.Equal(disk, canonical) || s.Modified() || !bytes.Equal(s.Loaded.Loaded, canonical) {
-		t.Fatal("after save: disk, baseline or modified flag is wrong")
-	}
-	if !s.Undo() || !s.Modified() {
-		t.Fatal("undo after save did not make the session modified again")
-	}
-
-	// Save as: a new file becomes the session's; an existing one is refused.
-	other := filepath.Join(dir, "copy.json")
-	if err := s.SaveAs(other); err != nil || s.Loaded.Path != other || s.Modified() {
-		t.Fatalf("save as: %v, path %s", err, s.Loaded.Path)
-	}
-	if err := s.SaveAs(path); err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("save as onto an existing file: %v", err)
-	}
-}
-
-func TestNewDocumentSession(t *testing.T) {
-	draft, err := policy.ParseDraft(fixture(t, "signer_default.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "new.json")
-	s, err := NewDocumentSession(path, draft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !s.Modified() || s.Current().State != StateValid {
-		t.Fatalf("new document: modified %v state %s", s.Modified(), s.Current().State)
-	}
-	if err := s.Save(false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); err != nil || s.Modified() {
-		t.Fatalf("new document not created (%v) or still modified", err)
-	}
-
-	clash := filepath.Join(t.TempDir(), "clash.json")
-	s, _ = NewDocumentSession(clash, draft)
-	writeFile(t, filepath.Dir(clash), "clash.json", []byte("{}"))
-	var conflict *ConflictError
-	if err := s.Save(false); !errors.As(err, &conflict) || conflict.Kind != ConflictCreated {
-		t.Fatalf("new document over a file that appeared: %v", err)
+	if s.Modified() {
+		t.Fatal("an unedited non-canonical file is modified")
 	}
 }
 
@@ -166,5 +93,56 @@ func TestWorkspaceWithChecksTheEditedFile(t *testing.T) {
 	edited := w.With(1, s.Current())
 	if len(edited.Problems) != 2 || len(w.Problems) != 0 {
 		t.Fatalf("edited workspace problems %+v, original %+v", edited.Problems, w.Problems)
+	}
+}
+
+// A draft taken back in, the JSON of the document edited elsewhere, is one
+// edit that undo reverts, and a draft that says the same is none.
+func TestSessionReplaceDraft(t *testing.T) {
+	s, err := NewSession(ParseBytes("a.json", []byte(policytest.Signer(t, policy.DefaultKey, ""))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Current().Canonical()
+	same, err := policy.ParseDraft([]byte(strings.ReplaceAll(string(before), "\n", "\n    ")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := s.ReplaceDraft(same); err != nil || changed || s.Undo() {
+		t.Fatalf("a re-indented copy: changed %v, err %v, or it left an undo step", changed, err)
+	}
+	edited, err := policy.ParseDraft([]byte(policytest.Signer(t, policy.DefaultKey, `{"max_fee_microalgos":"2000"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := s.ReplaceDraft(edited); err != nil || !changed || !s.Modified() {
+		t.Fatalf("an edit: changed %v, err %v, modified %v", changed, err, s.Modified())
+	}
+	if !s.Undo() || s.Modified() {
+		t.Fatal("one undo did not revert the replaced draft")
+	}
+}
+
+// An in-memory workspace reads nothing, and against a live node context its
+// admission problems are errors.
+func TestNewInMemoryAndLiveNodeContext(t *testing.T) {
+	ctx := builtinContext(noderole.RoleSigner)
+	node := LiveNodeContext(ctx)
+	if got := node.Describe(time.Now()); got != "the live signer node" {
+		t.Fatalf("Describe() = %q", got)
+	}
+	doc := policytest.Signer(t, policy.DefaultKey, `{"transfer_policy":{"routes":[{"id":"r","networks":["nowhere"],"sources":["*"],"assets":["algo"],"destinations":["self"]}]}}`)
+	ws := NewInMemory(ParseBytes("default.json", []byte(doc)), node)
+	if len(ws.Files) != 1 || ws.Paths != nil {
+		t.Fatalf("workspace = %+v", ws)
+	}
+	found := false
+	for _, p := range ws.Problems {
+		if p.Severity == SeverityError && strings.Contains(p.Pointer, "/networks") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("an unknown network against the live node is not an error: %+v", ws.Problems)
 	}
 }

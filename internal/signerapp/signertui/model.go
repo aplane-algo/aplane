@@ -75,8 +75,8 @@ const (
 	ViewPolicyDocument      // Read-only view of one policy document
 	ViewPolicyApplyForm     // File path prompt for loading a policy file
 	ViewPolicyApplyReview   // Diff review and confirmation before a policy apply
-	ViewPolicyEdit          // In-place JSON editor for one policy document
-	ViewPolicyPresetPick    // Starting-text choice before editing a cosigner policy
+	ViewPolicyEdit          // In-place editor for one policy document: the form, or its JSON
+	ViewPolicyPresetPick    // Starting-text choice before editing a policy
 	ViewPolicyExportForm    // Directory prompt for exporting the active policy
 	ViewTemplateLibrary     // Browse optional KeyType Library entries
 	ViewTemplateInstallConfirm
@@ -461,7 +461,7 @@ type keyDetailsState struct {
 	templateProvenanceStatus string
 	templateProvenanceNote   string
 	policyLabel              string
-	saveStatus               string
+	status                   string
 }
 
 // libraryState is the KeyType Library browser, install confirm flow, and the

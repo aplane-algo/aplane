@@ -27,6 +27,10 @@ func pressPolicyKey(t *testing.T, m Model, key string) (Model, tea.Cmd) {
 		msg = tea.KeyMsg{Type: tea.KeyEsc}
 	case "ctrl+s":
 		msg = tea.KeyMsg{Type: tea.KeyCtrlS}
+	case "ctrl+g":
+		msg = tea.KeyMsg{Type: tea.KeyCtrlG}
+	case "tab":
+		msg = tea.KeyMsg{Type: tea.KeyTab}
 	case "space":
 		msg = tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
 	case "down":
@@ -68,11 +72,36 @@ func sameJSON(t *testing.T, a, b string) bool {
 	return reflect.DeepEqual(x, y)
 }
 
+// policyEditText is the editor's document as text: the JSON view's, or the
+// form's JSON.
 func policyEditText(m Model) string {
+	if m.policies.apply.edit.mode == policyEditForm {
+		data, err := m.policies.apply.edit.form.Document()
+		if err != nil {
+			panic(err)
+		}
+		return strings.TrimRight(string(data), "\n")
+	}
 	return m.policies.apply.edit.input.Value()
 }
 
+// inPolicyJSONView switches the editor to its JSON view, as ctrl+g does.
+func inPolicyJSONView(t *testing.T, m Model) Model {
+	t.Helper()
+	if m.policies.apply.edit.mode == policyEditForm {
+		m, _ = pressPolicyKey(t, m, "ctrl+g")
+		if m.policies.apply.edit.mode != policyEditJSON {
+			t.Fatalf("ctrl+g did not open the JSON view: %q", m.policies.apply.edit.notice)
+		}
+	}
+	return m
+}
+
+// setPolicyEditText types over the document in the JSON view.
 func setPolicyEditText(m Model, text string) Model {
+	if m.policies.apply.edit.mode == policyEditForm {
+		m = m.switchPolicyEditToJSON()
+	}
 	m.policies.apply.edit.input.SetValue(text)
 	return m
 }
@@ -130,23 +159,18 @@ func TestPolicyEditStartsKeyOnTheDefaultFromTheDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := policyEditText(m); got != strings.TrimRight(template, "\n") {
-		t.Fatalf("editor text = %q, want the default under the key", got)
+	// The form opens on the template's document; its comments are removed.
+	if got := policyEditText(m); m.policies.apply.edit.mode != policyEditForm || !sameJSON(t, got, string(policyJSONBytes(template))) {
+		t.Fatalf("editor mode %v text = %q, want the default under the key in the form", m.policies.apply.edit.mode, got)
 	}
 	rendered := stripANSI(m.renderPolicyEdit())
-	for _, want := range []string{"Edit Policy", "key " + policyViewKeyA, "No policy of its own yet", "// Policy for key " + policyViewKeyA} {
+	for _, want := range []string{"Edit Policy", "key " + policyViewKeyA, "Form view", "No policy of its own yet", "Summary"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("editor missing %q:\n%s", want, rendered)
 		}
 	}
-	if footer := m.policyEditFooterText(); !strings.Contains(footer, "ctrl+s: Check and review") {
+	if footer := m.policyEditFooterText(); !strings.Contains(footer, "s: Check and review") || !strings.Contains(footer, "ctrl+g: JSON") {
 		t.Fatalf("editor footer = %q", footer)
-	}
-
-	// Typed keys reach the text, including space, which arrives as its own key.
-	m, _ = pressPolicyKey(t, m, "space")
-	if got := policyEditText(m); !strings.HasPrefix(got, " //") {
-		t.Fatalf("typed space did not reach the editor: %q", got)
 	}
 
 	m, cmd := pressPolicyKey(t, m, "ctrl+s")
@@ -216,7 +240,7 @@ func TestPolicyEditLoadsTheKeysOwnDocument(t *testing.T) {
 	}})
 	m = next.(Model)
 	text := policyEditText(m)
-	if m.policies.apply.edit.loading || m.policies.apply.edit.isNew || text != strings.TrimRight(stored, "\n") {
+	if m.policies.apply.edit.loading || m.policies.apply.edit.isNew || !sameJSON(t, text, stored) {
 		t.Fatalf("loaded: edit %+v text %q, want the stored document", m.policies.apply.edit, text)
 	}
 
@@ -251,7 +275,7 @@ func TestPolicyEditOpensTheDefaultItself(t *testing.T) {
 		BaseMessage: protocol.BaseMessage{ID: edit.pendingDocumentID}, Success: true, Key: policy.DefaultKey, Document: cosignerDefaultDoc(),
 	}})
 	m = next.(Model)
-	if m.policies.apply.edit.isNew || policyEditText(m) != strings.TrimRight(cosignerDefaultDoc(), "\n") {
+	if m.policies.apply.edit.isNew || !sameJSON(t, policyEditText(m), cosignerDefaultDoc()) {
 		t.Fatalf("default editor: edit %+v text %q", m.policies.apply.edit, policyEditText(m))
 	}
 	if rendered := stripANSI(m.renderPolicyEdit()); !strings.Contains(rendered, "node default policy") {
@@ -310,9 +334,9 @@ func TestPolicyEditKeepsTextThroughErrors(t *testing.T) {
 func TestPolicyEditDiscardNeedsSecondEsc(t *testing.T) {
 	m := cosignerPoliciesModel("default")
 	m.width, m.height = 120, 40
-	m = openEditorForKeyOnDefault(t, m)
+	m = inPolicyJSONView(t, openEditorForKeyOnDefault(t, m))
 	m, _ = pressPolicyKey(t, m, "x")
-	if !strings.HasPrefix(policyEditText(m), "x//") {
+	if !strings.HasPrefix(policyEditText(m), "x{") {
 		t.Fatalf("typed rune did not reach the editor: %q", policyEditText(m))
 	}
 
@@ -329,7 +353,7 @@ func TestPolicyEditDiscardNeedsSecondEsc(t *testing.T) {
 
 	// Any other key keeps editing.
 	kept, _ := pressPolicyKey(t, m, "y")
-	if kept.viewState != ViewPolicyEdit || kept.policies.apply.edit.confirmDiscard || !strings.HasPrefix(policyEditText(kept), "xy//") {
+	if kept.viewState != ViewPolicyEdit || kept.policies.apply.edit.confirmDiscard || !strings.HasPrefix(policyEditText(kept), "xy{") {
 		t.Fatalf("other key: view %v edit confirm %v text %q", kept.viewState, kept.policies.apply.edit.confirmDiscard, policyEditText(kept))
 	}
 
@@ -362,8 +386,8 @@ func TestPolicyEditSignerDefaultFromDocumentView(t *testing.T) {
 	if m.viewState != ViewPolicyEdit || edit.key != policy.DefaultKey || edit.isNew || edit.loading || cmd != nil {
 		t.Fatalf("e: view %v edit %+v cmd %v", m.viewState, edit, cmd)
 	}
-	// A stored document opens on its exact bytes.
-	if policyEditText(m) != strings.TrimRight(stored, "\n") {
+	// A stored document opens on its document.
+	if !sameJSON(t, policyEditText(m), stored) {
 		t.Fatalf("signer editor text = %q, want the stored default", policyEditText(m))
 	}
 	if rendered := stripANSI(m.renderPolicyEdit()); !strings.Contains(rendered, "node default policy") || !strings.Contains(rendered, "Nothing is stored until") {
@@ -503,7 +527,7 @@ func TestPolicyEditRequestFailuresReachTheEditor(t *testing.T) {
 func TestPolicyEditBoundsProblemLinesButShowsTheFirstInFull(t *testing.T) {
 	m := cosignerPoliciesModel("default")
 	m.width, m.height = 60, 40
-	m = openEditorForKeyOnDefault(t, m)
+	m = inPolicyJSONView(t, openEditorForKeyOnDefault(t, m))
 	long := "error: key.json /transfer_policy/routes/0/destinations/0: " + strings.Repeat("explanation ", 12) + "END"
 	for range 12 {
 		m.policies.apply.problems = append(m.policies.apply.problems, long)
@@ -622,7 +646,9 @@ func TestPolicyEditCannotApplyAgainstAPolicySetItDidNotReview(t *testing.T) {
 // The text area drops lines past its capacity without notice. A document that
 // does not fit is not opened, so a shortened copy can never pass as unmodified.
 func TestPolicyEditRefusesDocumentItCannotHoldCompletely(t *testing.T) {
-	oversized := `{"key":"default",` + strings.Repeat("\n", policyEditMaxLines+10) + `"max_fee_microalgos":"2000"}`
+	// The document is not JSON, so it opens in the JSON view, which cannot
+	// hold it.
+	oversized := `{"key":"default",` + strings.Repeat("\n", policyEditMaxLines+10) + `"max_fee_microalgos":"2000"`
 	m := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer",
 		Documents: []protocol.PolicyDocumentInfoWire{{Key: policy.DefaultKey, SHA256: "abc", Size: len(oversized)}}, PolicySetSHA256: "set-digest"})
 	m, _ = pressPolicyEdit(t, m)
@@ -632,6 +658,17 @@ func TestPolicyEditRefusesDocumentItCannotHoldCompletely(t *testing.T) {
 	m = next.(Model)
 	if m.viewState != ViewPolicies || m.policies.apply.edit.active || !strings.Contains(m.policies.status, "too large to edit here") {
 		t.Fatalf("oversized document: view %v status %q, want it refused on the list", m.viewState, m.policies.status)
+	}
+
+	// A JSON document opens in the form however long its text, and its
+	// JSON view is the document laid out again.
+	long := `{"format":"aplane.policy.v1","role":"signer","key":"default",` + strings.Repeat("\n", policyEditMaxLines+10) + `"max_fee_microalgos":"2000"}`
+	formed := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer", PolicySetSHA256: "set-digest"}).startPolicyEditor(policy.DefaultKey, long, false)
+	if formed.viewState != ViewPolicyEdit || formed.policies.apply.edit.mode != policyEditForm {
+		t.Fatalf("long JSON document: view %v status %q, want it in the form", formed.viewState, formed.policies.status)
+	}
+	if json := inPolicyJSONView(t, formed); !strings.Contains(policyEditText(json), `"max_fee_microalgos": "2000"`) {
+		t.Fatalf("JSON view of a long document: %q", policyEditText(json))
 	}
 
 	// Whitespace the text area normalizes is not a loss: tabs become spaces.
@@ -645,7 +682,7 @@ func TestPolicyEditRefusesDocumentItCannotHoldCompletely(t *testing.T) {
 func TestPolicyEditReportsPasteCutOffAtTheLineLimit(t *testing.T) {
 	m := cosignerPoliciesModel("default")
 	m.width, m.height = 120, 40
-	m = openEditorForKeyOnDefault(t, m)
+	m = inPolicyJSONView(t, openEditorForKeyOnDefault(t, m))
 	next, _ := m.handlePolicyEditKeys(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune(strings.Repeat("\n", policyEditMaxLines+50))})
 	m = next.(Model)
 	if m.policies.apply.edit.input.LineCount() > policyEditMaxLines || !strings.Contains(m.policies.apply.err, "was not inserted") {
@@ -658,7 +695,7 @@ func TestPolicyEditReportsPasteCutOffAtTheLineLimit(t *testing.T) {
 	// A paste that fits reports nothing.
 	small := cosignerPoliciesModel("default")
 	small.width, small.height = 120, 40
-	small = openEditorForKeyOnDefault(t, small)
+	small = inPolicyJSONView(t, openEditorForKeyOnDefault(t, small))
 	next, _ = small.handlePolicyEditKeys(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune("\n\n\n")})
 	if got := next.(Model); got.policies.apply.err != "" {
 		t.Fatalf("small paste reported %q", got.policies.apply.err)
@@ -694,14 +731,14 @@ func TestPolicyEditJoiningLinesIsNotACutOffPaste(t *testing.T) {
 	// not.
 	small := cosignerPoliciesModel("default")
 	small.width, small.height = 120, 40
-	small = openEditorForKeyOnDefault(t, small)
+	small = inPolicyJSONView(t, openEditorForKeyOnDefault(t, small))
 	next, _ = small.handlePolicyEditKeys(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune("a\r\nb\rc")})
 	if got := next.(Model); got.policies.apply.err != "" {
 		t.Fatalf("small CRLF paste reported %q", got.policies.apply.err)
 	}
 	large := cosignerPoliciesModel("default")
 	large.width, large.height = 120, 40
-	large = openEditorForKeyOnDefault(t, large)
+	large = inPolicyJSONView(t, openEditorForKeyOnDefault(t, large))
 	next, _ = large.handlePolicyEditKeys(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune(strings.Repeat("x\r\n", policyEditMaxLines*3/4))})
 	if got := next.(Model); !strings.Contains(got.policies.apply.err, "was not inserted") {
 		t.Fatalf("CRLF paste past the line limit: lines %d err %q, want the cut-off reported", got.policies.apply.edit.input.LineCount(), got.policies.apply.err)
@@ -714,7 +751,7 @@ func TestPolicyEditJoiningLinesIsNotACutOffPaste(t *testing.T) {
 func TestPolicyEditTakesTerminalPasteAndIgnoresClipboardBinding(t *testing.T) {
 	m := cosignerPoliciesModel("default")
 	m.width, m.height = 120, 40
-	m = openEditorForKeyOnDefault(t, m)
+	m = inPolicyJSONView(t, openEditorForKeyOnDefault(t, m))
 	before := policyEditText(m)
 
 	next, cmd := m.handlePolicyEditKeys(tea.KeyMsg{Type: tea.KeyCtrlV})
@@ -724,7 +761,7 @@ func TestPolicyEditTakesTerminalPasteAndIgnoresClipboardBinding(t *testing.T) {
 
 	pasted := "// first\n// second\n"
 	next, _ = m.handlePolicyEditKeys(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune(pasted)})
-	if got := policyEditText(next.(Model)); !strings.HasPrefix(got, pasted+"//") || next.(Model).policies.apply.err != "" {
+	if got := policyEditText(next.(Model)); !strings.HasPrefix(got, pasted+"{") || next.(Model).policies.apply.err != "" {
 		t.Fatalf("terminal paste: text %q err %q, want the pasted lines inserted", got, next.(Model).policies.apply.err)
 	}
 }

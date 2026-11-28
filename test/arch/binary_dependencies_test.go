@@ -132,10 +132,10 @@ func binaryRules(signerapp []string) []binaryRule {
 		{binary: "configdoc", forbidden: client},
 		// The passphrase helper reads unlock.yaml, which unlockconfig owns.
 		{binary: "appass", forbidden: slices.DeleteFunc(slices.Clone(client), func(pkg string) bool { return pkg == unlockConfig })},
-		// The policy editor works on files: it evaluates policy, and never
-		// meets the store or the live signer.
+		// The policy file tools work on files: they evaluate policy, and never
+		// meet the store or the live signer.
 		{binary: "appolicy", forbidden: signerStorePackages, allowed: []string{
-			signerappPackage("externalcheck"), signerappPackage("policyauthor"), signerappPackage("policyauthor/authortui"),
+			signerappPackage("externalcheck"), signerappPackage("policyauthor"),
 			signerappPackage("policyeval"), signerappPackage("policytext"),
 		}},
 		// apstore works on a stopped store: it reaches the store and its

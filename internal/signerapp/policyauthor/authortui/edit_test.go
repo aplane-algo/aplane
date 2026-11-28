@@ -4,12 +4,15 @@
 package authortui
 
 import (
-	"bytes"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/aplane-algo/aplane/internal/asaset"
+	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policycontext"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -30,35 +33,39 @@ func selectField(t *testing.T, m Model, pointer string) Model {
 
 func typeText(t *testing.T, m Model, text string) Model {
 	t.Helper()
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text)})
-	return next.(Model)
+	next, _, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text)})
+	return next
 }
 
 func clearInput(t *testing.T, m Model) Model {
 	t.Helper()
 	for i := 0; i < 200; i++ {
-		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
-		m = next.(Model)
+		m, _, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
 	}
 	return m
 }
 
-func editModel(t *testing.T, name string) (Model, string) {
+// editModel opens a fixture with no ASA lookup, so amounts fall back to the
+// built-in table.
+func editModel(t *testing.T, name string) Model {
 	t.Helper()
-	ws, dir := workspace(t, map[string][]byte{"ops.json": fixture(t, name)})
-	next, _ := New(ws, nil, nil).Update(tea.WindowSizeMsg{Width: 140, Height: 40})
-	return next.(Model), filepath.Join(dir, "ops.json")
+	ws := policyauthor.NewInMemory(policyauthor.ParseBytes("ops.json", fixture(t, name)), nil)
+	m, err := New(ws, nil, policyauthor.BuiltinNetworks())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.SetSize(140, 40)
 }
 
 func TestToggleAndChoiceEdits(t *testing.T) {
-	m, path := editModel(t, "signer_key_full.json")
+	m := editModel(t, "signer_key_full.json")
 	m = selectField(t, m, "/reject_close_remainder")
 	m, _ = press(t, m, " ")
-	if node := m.session().Current().Draft.At("/reject_close_remainder"); !node.Bool() {
+	if node := m.session.Current().Draft.At("/reject_close_remainder"); !node.Bool() {
 		t.Fatal("space did not toggle the guard on")
 	}
-	if !strings.Contains(view(m), "modified") {
-		t.Fatal("the header does not say modified")
+	if !m.Modified() {
+		t.Fatal("a toggled guard does not mark the document modified")
 	}
 	m = selectField(t, m, "/transfer_policy/on_no_route")
 	m, _ = press(t, m, "enter")
@@ -66,16 +73,13 @@ func TestToggleAndChoiceEdits(t *testing.T) {
 		t.Fatalf("enter on a choice: prompt %v\n%s", m.prompt.kind, view(m))
 	}
 	m, _ = press(t, m, "right", "enter")
-	if got := m.session().Current().Draft.At("/transfer_policy/on_no_route").Text(); got != "review" {
+	if got := m.session.Current().Draft.At("/transfer_policy/on_no_route").Text(); got != "review" {
 		t.Fatalf("on_no_route = %q, want review", got)
-	}
-	if disk, _ := os.ReadFile(path); !bytes.Equal(disk, fixture(t, "signer_key_full.json")) {
-		t.Fatal("editing wrote to disk before a save")
 	}
 }
 
 func TestTypedEditsAndValidation(t *testing.T) {
-	m, _ := editModel(t, "signer_key_full.json")
+	m := editModel(t, "signer_key_full.json")
 	m = selectField(t, m, "/max_fee_microalgos")
 	m, _ = press(t, m, "enter")
 	if m.prompt.kind != promptEdit || m.prompt.input.Value() != "0.01" || !strings.Contains(view(m), "6 decimals (builtin)") {
@@ -91,7 +95,7 @@ func TestTypedEditsAndValidation(t *testing.T) {
 	}
 	m = typeText(t, clearInput(t, m), "0.5")
 	m, _ = press(t, m, "enter")
-	if got := m.session().Current().Document.MaxFeeMicroAlgos; got != 500000 {
+	if got := m.session.Current().Document.MaxFeeMicroAlgos; got != 500000 {
 		t.Fatalf("fee = %d, want 500000", got)
 	}
 
@@ -102,13 +106,13 @@ func TestTypedEditsAndValidation(t *testing.T) {
 		t.Fatalf("no live error for a bad term:\n%s", view(m))
 	}
 	m, _ = press(t, m, "esc")
-	if m.prompt.kind != promptNone || m.session().Current().Draft.At("/transfer_policy/routes/1/sources/1").Exists() {
+	if m.prompt.kind != promptNone || m.session.Current().Draft.At("/transfer_policy/routes/1/sources/1").Exists() {
 		t.Fatal("esc did not cancel the edit")
 	}
 }
 
 func TestAddRemoveUndoRedo(t *testing.T) {
-	m, _ := editModel(t, "signer_key_minimal.json")
+	m := editModel(t, "signer_key_minimal.json")
 	for m.sections[m.sectionCursor].ID != "routes" {
 		m, _ = press(t, m, "down")
 	}
@@ -118,7 +122,7 @@ func TestAddRemoveUndoRedo(t *testing.T) {
 	}
 	m = typeText(t, m, "payouts")
 	m, _ = press(t, m, "enter")
-	if !m.session().Current().Draft.At("/transfer_policy/routes/0/id").Exists() {
+	if !m.session.Current().Draft.At("/transfer_policy/routes/0/id").Exists() {
 		t.Fatal("route not added")
 	}
 	if out := view(m); !strings.Contains(out, "Route payouts") || !strings.Contains(out, "✗") {
@@ -135,19 +139,19 @@ func TestAddRemoveUndoRedo(t *testing.T) {
 		t.Fatal("d did not ask to confirm")
 	}
 	m, _ = press(t, m, "y")
-	if m.session().Current().Draft.At("/transfer_policy/routes/0").Exists() {
+	if m.session.Current().Draft.At("/transfer_policy/routes/0").Exists() {
 		t.Fatal("route not removed")
 	}
 	m, _ = press(t, m, "u")
-	if !m.session().Current().Draft.At("/transfer_policy/routes/0").Exists() {
+	if !m.session.Current().Draft.At("/transfer_policy/routes/0").Exists() {
 		t.Fatal("undo did not restore the route")
 	}
 	m, _ = press(t, m, "ctrl+r")
-	if m.session().Current().Draft.At("/transfer_policy/routes/0").Exists() {
+	if m.session.Current().Draft.At("/transfer_policy/routes/0").Exists() {
 		t.Fatal("redo did not remove the route again")
 	}
 	m, _ = press(t, m, "u", "u")
-	if m.session().Modified() {
+	if m.session.Modified() {
 		t.Fatal("undoing every edit left the file modified")
 	}
 
@@ -161,31 +165,9 @@ func TestAddRemoveUndoRedo(t *testing.T) {
 	}
 }
 
-func TestUnparsableFileIsReadOnlyAndReloadKeepsEdits(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{"bad.json": []byte("{"), "ok.json": fixture(t, "signer_default.json")})
-	next, _ := New(ws, nil, nil).Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	m := next.(Model)
-	m, _ = press(t, m, "enter", "a")
-	if m.prompt.kind != promptNone || !strings.Contains(view(m), "cannot be edited here") || !strings.Contains(view(m), "read-only") {
-		t.Fatalf("unparsable file:\n%s", view(m))
-	}
-	m, _ = press(t, m, "esc", "down", "enter")
-	m = selectField(t, m, "/reject_clawback")
-	m, _ = press(t, m, " ", "r")
-	if !strings.Contains(view(m), "unsaved edits") || !m.session().Modified() {
-		t.Fatalf("reload with unsaved edits:\n%s", view(m))
-	}
-	m, _ = press(t, m, "esc", "esc")
-	if !strings.Contains(view(m), "(modified)") {
-		t.Fatalf("files screen does not mark the edited file:\n%s", view(m))
-	}
-}
-
 // TestEditBarFitsTheTerminal: with the edit bar open, the screen still fits.
 func TestEditBarFitsTheTerminal(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{"ops.json": fixture(t, "signer_key_full.json")})
-	next, _ := New(ws, nil, nil).Update(tea.WindowSizeMsg{Width: 70, Height: 18})
-	m := next.(Model)
+	m := editModel(t, "signer_key_full.json").SetSize(70, 18)
 	m = selectField(t, m, "/max_fee_microalgos")
 	m, _ = press(t, m, "enter")
 	m = typeText(t, clearInput(t, m), "x")
@@ -195,7 +177,7 @@ func TestEditBarFitsTheTerminal(t *testing.T) {
 }
 
 func TestCopyInTheTUI(t *testing.T) {
-	m, _ := editModel(t, "signer_key_full.json")
+	m := editModel(t, "signer_key_full.json")
 	for m.sections[m.sectionCursor].ID != "route:1" {
 		m, _ = press(t, m, "down")
 	}
@@ -205,12 +187,12 @@ func TestCopyInTheTUI(t *testing.T) {
 	}
 	m = typeText(t, m, "ops-topup-2")
 	m, _ = press(t, m, "enter")
-	if m.session().Current().Draft.At("/transfer_policy/routes/2/id").Text() != "ops-topup-2" || !strings.Contains(view(m), "Route ops-topup-2") {
+	if m.session.Current().Draft.At("/transfer_policy/routes/2/id").Text() != "ops-topup-2" || !strings.Contains(view(m), "Route ops-topup-2") {
 		t.Fatalf("route copy:\n%s", view(m))
 	}
 	m = selectField(t, m, "/transfer_policy/blocked_destinations/0")
 	m, _ = press(t, m, "C")
-	if len(m.session().Current().Draft.At("/transfer_policy/blocked_destinations").Items()) != 2 {
+	if len(m.session.Current().Draft.At("/transfer_policy/blocked_destinations").Items()) != 2 {
 		t.Fatal("C did not duplicate the address")
 	}
 	m = selectField(t, m, "/max_fee_microalgos")
@@ -221,7 +203,7 @@ func TestCopyInTheTUI(t *testing.T) {
 }
 
 func TestTabCyclesSuggestions(t *testing.T) {
-	m, _ := editModel(t, "signer_key_full.json")
+	m := editModel(t, "signer_key_full.json")
 	m = selectField(t, m, "/transfer_policy/routes/1/destinations")
 	m, _ = press(t, m, "enter")
 	if !strings.Contains(view(m), "tab: *, self") {
@@ -255,7 +237,7 @@ func TestTabCyclesSuggestions(t *testing.T) {
 }
 
 func compact(m Model, pointer string) string {
-	n := m.session().Current().Draft.At(pointer)
+	n := m.session.Current().Draft.At(pointer)
 	var parts []string
 	for _, item := range n.Items() {
 		parts = append(parts, `"`+item.Text()+`"`)
@@ -266,11 +248,11 @@ func compact(m Model, pointer string) string {
 // Typing an asset ID shows what it is on the field's network before it is
 // set, and stores it as asa:<id>.
 func TestAssetEntryPreviewsAndNormalizes(t *testing.T) {
-	m, _ := editModel(t, "signer_key_full.json")
+	m := editModel(t, "signer_key_full.json")
 	m = selectField(t, m, "/asset_sets/usd/testnet")
 	m, _ = press(t, m, "enter")
 	m = typeText(t, clearInput(t, m), "10458941")
-	if v := view(m); !strings.Contains(v, "asa:10458941 on testnet: USDC") || !strings.Contains(v, "unverified without its export") {
+	if v := view(m); !strings.Contains(v, "asa:10458941 on testnet: USDC") || !strings.Contains(v, "unverified until its ASA set is loaded") {
 		t.Fatalf("no preview for a built-in asset:\n%s", v)
 	}
 	m = typeText(t, clearInput(t, m), "10458941, 77, 88")
@@ -294,11 +276,11 @@ func TestAssetEntryPreviewsAndNormalizes(t *testing.T) {
 	}
 	m = typeText(t, clearInput(t, m), "010458941")
 	m, _ = press(t, m, "enter")
-	if got := m.session().Current().Draft.At("/asset_sets/usd/testnet/0").Text(); got != "asa:10458941" {
+	if got := m.session.Current().Draft.At("/asset_sets/usd/testnet/0").Text(); got != "asa:10458941" {
 		t.Fatalf("stored %q, want asa:10458941", got)
 	}
 	m, _ = press(t, m, "u", "ctrl+r")
-	if got := m.session().Current().Draft.At("/asset_sets/usd/testnet/0").Text(); got != "asa:10458941" {
+	if got := m.session.Current().Draft.At("/asset_sets/usd/testnet/0").Text(); got != "asa:10458941" {
 		t.Fatalf("after undo and redo: %q, want asa:10458941", got)
 	}
 
@@ -309,7 +291,78 @@ func TestAssetEntryPreviewsAndNormalizes(t *testing.T) {
 		t.Fatalf("a direct asset in a two-network route was not flagged:\n%s", v)
 	}
 	m, _ = press(t, m, "esc")
-	if m.session().Current().Draft.At("/transfer_policy/routes/2/assets/1").Exists() {
+	if m.session.Current().Draft.At("/transfer_policy/routes/2/assets/1").Exists() {
 		t.Fatal("esc kept the edit")
+	}
+}
+
+// A limit's asset may be typed by name: the edit bar shows the asset it
+// names before the limit is added, and the limit is stored under its ID.
+func TestLimitAddTakesAnAssetByName(t *testing.T) {
+	m := editModel(t, "signer_key_minimal.json")
+	for m.sections[m.sectionCursor].ID != "limits" {
+		m, _ = press(t, m, "down")
+	}
+	m, _ = press(t, m, "a")
+	if m.prompt.kind != promptAdd || !strings.Contains(view(m), "mainnet usdc") {
+		t.Fatalf("the limit prompt does not offer a name:\n%s", view(m))
+	}
+	if v := view(m.SetSize(80, 24)); !strings.Contains(v, "mainnet 31566704 · enter: add · esc: cancel") {
+		t.Fatalf("the limit prompt's keys are cut at 80 columns:\n%s", v)
+	}
+	m = typeText(t, m, "mainnet usdc")
+	if v := view(m); !strings.Contains(v, "asa:31566704 on mainnet: USDC") {
+		t.Fatalf("the edit bar does not show what usdc names:\n%s", v)
+	}
+	m, _ = press(t, m, "enter")
+	if !m.session.Current().Draft.At("/limits/mainnet/asa:31566704/review_above").Exists() {
+		t.Fatalf("the limit is not under the asset's ID: %s", compact(m, "/limits"))
+	}
+}
+
+// liveMainnetNode is a live signer node whose operator confirmed asset 11,
+// OPS, on mainnet.
+func liveMainnetNode(t *testing.T) *policyauthor.NodeContext {
+	t.Helper()
+	var mainnet asaset.GenesisHash
+	for hash, network := range apconfig.BuiltinGenesisHashNetworks() {
+		if network == "mainnet" {
+			g, err := asaset.ParseGenesisHash(hash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mainnet = g
+		}
+	}
+	set, err := asaset.New([]asaset.Entry{{
+		Identity: asaset.Identity{Genesis: mainnet, AssetID: 11}, Name: "OPS", UnitName: "OPS", Decimals: 6,
+		Creator: "CEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEI7JH2AYM", ConfirmedAt: time.Unix(1_700_000_000, 0), NetworkAtConfirmation: "mainnet",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := policycontext.New(noderole.RoleSigner, apconfig.DefaultGenesisHashNetworkResolver(), set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policyauthor.LiveNodeContext(ctx)
+}
+
+// An add prompt open when the node's context arrives previews and adds with
+// that context, not the one the outline was built with.
+func TestLimitAddTakesTheContextThatArrivesWhileItIsOpen(t *testing.T) {
+	m := editModel(t, "signer_key_minimal.json")
+	for m.sections[m.sectionCursor].ID != "limits" {
+		m, _ = press(t, m, "down")
+	}
+	m, _ = press(t, m, "a")
+	m = m.SetNodeContext(liveMainnetNode(t), nil, policyauthor.BuiltinNetworks())
+	m = typeText(t, m, "mainnet ops")
+	if v := view(m); !strings.Contains(v, "asa:11 on mainnet: OPS") {
+		t.Fatalf("the edit bar does not show the node's OPS:\n%s", v)
+	}
+	m, _ = press(t, m, "enter")
+	if !m.session.Current().Draft.At("/limits/mainnet/asa:11/review_above").Exists() {
+		t.Fatalf("the limit is not under the node's OPS: %s", compact(m, "/limits"))
 	}
 }

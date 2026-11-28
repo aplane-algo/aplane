@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package authortui is appolicy's terminal user interface: it presents a
-// policyauthor workspace for reading and navigating. All policy logic lives in
-// policyauthor; this package only lays out what the core returns and turns
-// keys into moves.
+// Package authortui is apadmin's structured policy editor: it presents one
+// policy document as an outline beside a form of fields, edits it through a
+// policyauthor session, and shows its problems, its explanation and what it
+// decides for a transaction. All policy logic lives in policyauthor; this
+// package lays out what the core returns and turns keys into edits. It
+// writes nothing, and reads only the answer files a try names: apadmin
+// supplies the document and the node it is checked against, and takes it back
+// to check, review and apply.
 package authortui
 
 import (
-	"path/filepath"
-
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -17,21 +20,12 @@ import (
 type screen int
 
 const (
-	screenFiles screen = iota
-	screenDocument
+	screenDocument screen = iota
 	screenProblems
 	screenExplain
-	screenCompare
-	screenComparePick
 	screenHelp
 	screenField
-	screenSave
-	screenBaselinePick
-	screenConflict
-	screenOverwrite
-	screenNew
 	screenTry
-	screenCases
 )
 
 type pane int
@@ -41,259 +35,193 @@ const (
 	paneForm
 )
 
-// Model is the appolicy TUI. It is a bubbletea value model.
+// Action is a key the editor leaves to its host.
+type Action int
+
+const (
+	ActionNone Action = iota
+	// ActionSubmit asks the host to check and review the document (s, ctrl+s).
+	ActionSubmit
+	// ActionClose asks the host to leave the editor (q, or esc at the outline).
+	ActionClose
+	// ActionSwitchJSON asks the host for the document's JSON (ctrl+g, or J at
+	// the document level).
+	ActionSwitchJSON
+)
+
+// readOnlyPointers are the fields no edit may change: the editor works on one
+// document, bound to one target on one node.
+var readOnlyPointers = map[string]bool{"/format": true, "/role": true, "/key": true}
+
+// Model edits one policy document. It is a bubbletea value model whose
+// Update also returns the Action a key asks of the host.
 type Model struct {
-	ws     *policyauthor.Workspace
-	lookup policyauthor.AssetLookup
-	// diagnostics are messages about data sources, such as the node context
-	// the documents are checked against; the first is shown in the status
-	// line.
-	diagnostics *[]string
-	styles      styles
+	// ws is the document as a workspace of one file, checked against the
+	// node; session holds its edits.
+	ws      *policyauthor.Workspace
+	session *policyauthor.Session
+	lookup  policyauthor.AssetLookup
+	styles  styles
 
 	width, height int
 	screen        screen
-	fileCursor    int
 
-	// current is the open file's index; sections is its outline.
-	current       int
+	// sections is the document's outline.
 	sections      []policyauthor.Section
 	sectionCursor int
 	fieldCursor   int
 	focus         pane
 
-	// page is the scrollable view shown on the explain, compare and help
-	// screens; problemCursor and pickCursor select in the problems list and
-	// the compare file picker.
+	// page is the scrollable view shown on the explain, field and help
+	// screens; problemCursor selects in the problems list.
 	page          page
 	problemCursor int
-	pickCursor    int
 
-	// sessions holds each file's edits, by path, so switching files keeps
-	// them; prompt is the edit bar when one is open.
-	sessions map[string]*policyauthor.Session
-	prompt   prompt
-	// save is the save flow; quitConfirm asks before quitting with edits
-	// that are not saved.
-	save        saveState
-	quitConfirm bool
-	newDoc      newDoc
+	prompt prompt
 
-	// networks maps genesis hashes for tries and cases; try is the try
-	// form. cases are the workspace's saved cases (nil when it has none),
-	// and casesErr why they could not be read.
+	// checked are the problems the node's last check reported, shown with
+	// the document's own until the host's next check.
+	checked []policyauthor.Problem
+
+	// networks maps genesis hashes for tries; try is the try form.
 	networks policyauthor.Networks
 	try      tryForm
-	cases    *policyauthor.CaseFile
-	casesErr string
 
 	status string
 }
 
-// New returns a model for ws. lookup supplies ASA metadata for display units
-// and may be nil; diagnostics, when not nil, collects the messages lookup
-// reports. A workspace of one file opens straight on that file.
-func New(ws *policyauthor.Workspace, lookup policyauthor.AssetLookup, diagnostics *[]string) Model {
-	if diagnostics == nil {
-		diagnostics = new([]string)
+// New returns an editor for the one document in ws, a workspace from
+// policyauthor.NewInMemory. lookup supplies ASA metadata for display units
+// and networks the mapping a try uses. A document that is not JSON cannot be
+// edited: the host shows it as text instead.
+func New(ws *policyauthor.Workspace, lookup policyauthor.AssetLookup, networks policyauthor.Networks) (Model, error) {
+	session, err := policyauthor.NewSession(ws.Files[0])
+	if err != nil {
+		return Model{}, err
 	}
-	m := Model{ws: ws, lookup: lookup, diagnostics: diagnostics, styles: newStyles(), width: 100, height: 30, sessions: map[string]*policyauthor.Session{}, networks: policyauthor.BuiltinNetworks()}
-	m = m.loadCases()
-	if len(ws.Files) == 1 {
-		m = m.open(0)
-	}
+	m := Model{ws: ws, session: session, lookup: lookup, styles: newStyles(), width: 100, height: 30, networks: networks}
+	m = m.relayout()
+	return m, nil
+}
+
+// SetSize sets the area View draws in.
+func (m Model) SetSize(width, height int) Model {
+	m.width, m.height = width, height
 	return m
 }
 
-// WithNetworks sets the network mapping tries and saved cases use, such as
-// the one a node context carries (policyauthor.NodeContext.Networks); the
-// default is the built-in networks.
-func (m Model) WithNetworks(n policyauthor.Networks) Model {
-	m.networks = n
-	return m
+// SetNodeContext checks the document against a node context that arrived
+// after the editor opened.
+func (m Model) SetNodeContext(node *policyauthor.NodeContext, lookup policyauthor.AssetLookup, networks policyauthor.Networks) Model {
+	m.ws = m.ws.WithNode(node)
+	m.lookup, m.networks = lookup, networks
+	return m.relayout()
+}
+
+// WithCheckProblems shows the node's check problems beside the document's
+// own, at the fields their pointers name, until the next call.
+func (m Model) WithCheckProblems(problems []policyauthor.Problem) Model {
+	m.checked = append([]policyauthor.Problem(nil), problems...)
+	return m.relayout()
+}
+
+// ReplaceDraft makes the document d, as one edit that undo reverts, and
+// reports whether it changed anything.
+func (m Model) ReplaceDraft(d *policy.Draft) (Model, bool, error) {
+	changed, err := m.session.ReplaceDraft(d)
+	if err != nil || !changed {
+		return m, changed, err
+	}
+	return m.relayout(), true, nil
+}
+
+// Document is the document as edited, in the canonical form apply stores.
+func (m Model) Document() ([]byte, error) { return m.session.Current().Canonical() }
+
+// Modified reports whether the document differs from the one opened.
+func (m Model) Modified() bool { return m.session.Modified() }
+
+// Counts are the errors and warnings among the document's problems.
+func (m Model) Counts() (errors, warnings int) {
+	for _, p := range m.problems() {
+		if p.Severity == policyauthor.SeverityError {
+			errors++
+		} else {
+			warnings++
+		}
+	}
+	return errors, warnings
 }
 
 func (m Model) Init() tea.Cmd { return nil }
 
-// problemsFor returns the problems of file i as the screen shows it (its
-// edited document, when it has one) and the workspace rules it breaks with
-// every file's edits applied.
-func (m Model) problemsFor(i int) []policyauthor.Problem {
-	f := m.shownFile(i)
+// problems are the document's problems as edited: its own, what the node
+// would refuse to admit, and those of the last check that the editor does not
+// already find itself. A checked problem keeps its pointer until the next
+// check, so after an edit it may mark a field it no longer describes.
+func (m Model) problems() []policyauthor.Problem {
+	f := m.shown()
 	out := append([]policyauthor.Problem(nil), f.Problems...)
-	for _, p := range m.currentWS().Problems {
+	for _, p := range m.ws.With(0, f).Problems {
 		if p.Path == f.Path {
+			out = append(out, p)
+		}
+	}
+	type at struct{ pointer, message string }
+	found := make(map[at]bool, len(out))
+	for _, p := range out {
+		found[at{p.Pointer, p.Message}] = true
+	}
+	for _, p := range m.checked {
+		if !found[at{p.Pointer, p.Message}] {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-// currentWS is the workspace as the screen shows it: every file with its
-// edits applied, so its role, its keys and the rules across files reflect
-// what the operator sees, saved or not.
-func (m Model) currentWS() *policyauthor.Workspace {
-	ws := m.ws
-	for j, f := range m.ws.Files {
-		if s, ok := m.sessions[f.Path]; ok {
-			ws = ws.With(j, s.Current())
-		}
+// shown is the document as edited.
+func (m Model) shown() *policyauthor.File { return m.session.Current() }
+
+// Update handles one message. ctrl+c is the host's, never a quit here.
+func (m Model) Update(msg tea.Msg) (Model, Action, tea.Cmd) {
+	key, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return m, ActionNone, nil
 	}
-	return ws
+	m.status = ""
+	var cmd tea.Cmd
+	switch m.screen {
+	case screenDocument:
+		if m.prompt.kind != promptNone {
+			m, cmd = m.promptKeys(key)
+			return m, ActionNone, cmd
+		}
+		return m.documentKeys(key)
+	case screenProblems:
+		m = m.problemsKeys(key)
+	case screenExplain, screenHelp, screenField:
+		m = m.pageKeys(key)
+	case screenTry:
+		m, cmd = m.tryKeys(key)
+	}
+	return m, ActionNone, cmd
 }
 
-// shownFile is file i as the screen shows it: edited, when it has edits.
-func (m Model) shownFile(i int) *policyauthor.File {
-	if s, ok := m.sessions[m.ws.Files[i].Path]; ok {
-		return s.Current()
-	}
-	return m.ws.Files[i]
-}
-
-// unsaved reports whether any file has edits not yet saved.
-func (m Model) unsaved() bool {
-	return m.unsavedCount() > 0
-}
-
-func (m Model) open(i int) Model {
-	m.current = i
-	f := m.shown()
-	m.sections = policyauthor.Outline(f, m.problemsFor(i), m.lookup)
-	m.sectionCursor, m.fieldCursor, m.focus = 0, 0, paneOutline
-	m.screen = screenDocument
-	m.prompt = prompt{}
-	return m
-}
-
-func (m Model) file() *policyauthor.File { return m.ws.Files[m.current] }
-
-// reload reads the workspace from disk again, keeping the open file and the
-// cursor where they are when the file is still there.
-func (m Model) reload() Model {
-	if m.unsaved() {
-		m.status = "There are unsaved edits; save or undo them before reloading"
-		return m
-	}
-	m.sessions = map[string]*policyauthor.Session{}
-	ws, err := policyauthor.Open(m.ws.Paths...)
-	if err != nil {
-		m.status = "Reload failed: " + err.Error()
-		return m
-	}
-	// The node context was selected when the workspace opened; a reload
-	// reads the files again, against the same node.
-	ws = ws.WithNode(m.ws.Node)
-	var openPath string
-	if m.screen == screenDocument {
-		openPath = m.file().Path
-	}
-	section, field := m.sectionCursor, m.fieldCursor
-	m.ws = ws
-	m = m.loadCases()
-	m.fileCursor = max(0, min(m.fileCursor, len(ws.Files)-1))
-	m.status = "Reloaded from disk"
-	if openPath == "" {
-		return m
-	}
-	for i, f := range ws.Files {
-		if f.Path == openPath {
-			m = m.open(i)
-			m.sectionCursor = min(section, len(m.sections)-1)
-			m.fieldCursor = min(field, max(0, len(m.sections[m.sectionCursor].Fields)-1))
-			return m
-		}
-	}
-	m.screen = screenFiles
-	m.status = filepath.Base(openPath) + " is no longer in the workspace"
-	return m
-}
-
-func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
-		return m, nil
-	case tea.KeyMsg:
-		if m.quitConfirm {
-			if msg.String() == "ctrl+c" {
-				return m, tea.Quit
-			}
-			return m.quitKeys(msg)
-		}
-		if msg.String() == "ctrl+c" {
-			return m.quit()
-		}
-		if m.screen != screenFiles {
-			m.status = ""
-		}
-		switch m.screen {
-		case screenFiles:
-			return m.filesKeys(msg)
-		case screenDocument:
-			if m.prompt.kind != promptNone {
-				return m.promptKeys(msg)
-			}
-			return m.documentKeys(msg)
-		case screenProblems:
-			return m.problemsKeys(msg)
-		case screenComparePick:
-			return m.comparePickKeys(msg)
-		case screenExplain, screenCompare, screenHelp, screenField, screenCases:
-			return m.pageKeys(msg)
-		case screenTry:
-			return m.tryKeys(msg)
-		case screenSave:
-			return m.saveKeys(msg)
-		case screenBaselinePick:
-			return m.baselinePickKeys(msg)
-		case screenConflict:
-			return m.conflictKeys(msg)
-		case screenOverwrite:
-			return m.overwriteKeys(msg)
-		case screenNew:
-			return m.newKeys(msg)
-		}
-	}
-	return m, nil
-}
-
-func (m Model) filesKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "q", "esc":
-		return m.quit()
-	case "up", "k":
-		m.fileCursor--
-	case "down", "j":
-		m.fileCursor++
-	case "enter", "right", "l":
-		if m.fileCursor >= 0 && m.fileCursor < len(m.ws.Files) {
-			m.status = ""
-			return m.open(m.fileCursor), nil
-		}
-	case "r":
-		return m.reload(), nil
-	case "n":
-		return m.startNew(), nil
-	}
-	m.fileCursor = max(0, min(len(m.ws.Files)-1, m.fileCursor))
-	return m, nil
-}
-
-func (m Model) documentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) documentKeys(msg tea.KeyMsg) (Model, Action, tea.Cmd) {
 	switch msg.String() {
 	case "q":
-		return m.quit()
+		return m, ActionClose, nil
 	case "esc":
 		if m.focus == paneForm {
 			m.focus = paneOutline
-			return m, nil
+			return m, ActionNone, nil
 		}
-		if len(m.ws.Files) == 1 {
-			return m.quit()
-		}
-		m.screen = screenFiles
-		m.fileCursor = m.current
-		return m, nil
+		return m, ActionClose, nil
+	case "s", "ctrl+s":
+		return m, ActionSubmit, nil
+	case "ctrl+g", "J":
+		return m, ActionSwitchJSON, nil
 	case "tab":
 		if m.focus == paneOutline {
 			m.focus = paneForm
@@ -306,30 +234,26 @@ func (m Model) documentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focus == paneOutline && len(m.sections[m.sectionCursor].Fields) > 0 {
 			m.focus = paneForm
 		} else if m.focus == paneForm && msg.String() == "enter" {
-			return m.editField(), nil
+			return m.editField(), ActionNone, nil
 		}
 	case "v":
 		if m.focus == paneForm {
-			return m.openField(), nil
+			return m.openField(), ActionNone, nil
 		}
 	case " ":
 		if m.focus == paneForm {
-			return m.toggle(), nil
+			return m.toggle(), ActionNone, nil
 		}
 	case "a":
-		return m.startAdd(), nil
+		return m.startAdd(), ActionNone, nil
 	case "d":
-		return m.startRemove(), nil
+		return m.startRemove(), ActionNone, nil
 	case "C":
-		return m.startCopy(), nil
-	case "s":
-		return m.startSave(), nil
-	case "n":
-		return m.startNew(), nil
+		return m.startCopy(), ActionNone, nil
 	case "u":
-		return m.undo(), nil
+		return m.undo(), ActionNone, nil
 	case "ctrl+r":
-		return m.redo(), nil
+		return m.redo(), ActionNone, nil
 	case "up", "k":
 		m = m.move(-1)
 	case "down", "j":
@@ -338,26 +262,20 @@ func (m Model) documentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m = m.move(-1 << 20)
 	case "end", "G":
 		m = m.move(1 << 20)
-	case "r":
-		return m.reload(), nil
 	case "]":
-		return m.jump(1), nil
+		return m.jump(1), ActionNone, nil
 	case "[":
-		return m.jump(-1), nil
+		return m.jump(-1), ActionNone, nil
 	case "p":
-		return m.openProblems(), nil
+		return m.openProblems(), ActionNone, nil
 	case "x":
-		return m.openExplain(), nil
-	case "c":
-		return m.openCompare(), nil
+		return m.openExplain(), ActionNone, nil
 	case "t":
-		return m.startTry(), nil
-	case "T":
-		return m.openCases(), nil
+		return m.startTry(), ActionNone, nil
 	case "?":
-		return m.openHelp(), nil
+		return m.openHelp(), ActionNone, nil
 	}
-	return m, nil
+	return m, ActionNone, nil
 }
 
 // move steps the cursor of the focused pane by delta, clamped.

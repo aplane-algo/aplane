@@ -15,6 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policycontext"
 	"github.com/aplane-algo/aplane/internal/policyexport"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyreview"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -36,8 +37,11 @@ type policyApplyState struct {
 	// ignored until it resolves.
 	busy string
 	err  string
-	// problems are the check errors and warnings for a rejected file.
-	problems []string
+	// problems are the check errors and warnings for a rejected file;
+	// checkProblems are the same, with the JSON pointers the editor's form
+	// marks them at.
+	problems      []string
+	checkProblems []policyauthor.Problem
 
 	doc       adminproto.PolicyDocument
 	file      string
@@ -93,15 +97,24 @@ func (m Model) openPolicyApply() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) closePolicyApply() Model {
+// closePolicyApply ends the apply workflow, or the edit, with status: on the
+// Policies list, or on Key Details when that is where the edit was opened.
+func (m Model) closePolicyApply(status string) Model {
+	if m.policies.keyEdit != "" {
+		m.policies = policiesState{}
+		m.details.status = status
+		m.viewState = ViewKeyDetails
+		return m
+	}
 	m.policies.apply = policyApplyState{}
+	m.policies.status = status
 	m.viewState = ViewPolicies
 	return m
 }
 
 func (m Model) handlePolicyApplyFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "esc" {
-		return m.closePolicyApply(), nil
+		return m.closePolicyApply(""), nil
 	}
 	if m.policies.apply.busy != "" {
 		return m, nil
@@ -204,6 +217,16 @@ func policyProblemLines(label string, problems []protocol.PolicyProblemWire, nam
 	return splitPolicyLines(sb.String())
 }
 
+// policyAuthorProblems are a check's problems as the editor's form shows
+// them: at the field each one's pointer names.
+func policyAuthorProblems(severity policyauthor.Severity, problems []protocol.PolicyProblemWire, path string) []policyauthor.Problem {
+	out := make([]policyauthor.Problem, 0, len(problems))
+	for _, problem := range problems {
+		out = append(out, policyauthor.Problem{Path: path, Pointer: problem.Pointer, Severity: severity, Message: problem.Message})
+	}
+	return out
+}
+
 func splitPolicyLines(text string) []string {
 	text = strings.TrimRight(text, "\n")
 	if text == "" {
@@ -238,6 +261,14 @@ func (m Model) handlePolicyCheckResult(msg PolicyCheckResultMsg) (tea.Model, tea
 	if !msg.Result.Valid {
 		apply.problems = append(policyProblemLines("error", msg.Result.Errors, names), warnings...)
 		apply.err = "Policy is invalid"
+		if apply.edit.active {
+			// Kept for the form, now or once the JSON view is taken into one.
+			apply.checkProblems = append(policyAuthorProblems(policyauthor.SeverityError, msg.Result.Errors, apply.file),
+				policyAuthorProblems(policyauthor.SeverityWarning, msg.Result.Warnings, apply.file)...)
+			if apply.edit.hasForm {
+				apply.edit.form = apply.edit.form.WithCheckProblems(apply.checkProblems)
+			}
+		}
 		return m, nil
 	}
 	apply.warnings = warnings
@@ -322,7 +353,7 @@ func (m Model) handlePolicyApplyReviewKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) 
 			// Keep the text: the operator may want to change it and try again.
 			m = m.returnToPolicyEditor()
 		} else {
-			m = m.closePolicyApply()
+			m = m.closePolicyApply("")
 		}
 		if failed {
 			// A failed apply may mean the active policy moved; reload the
@@ -357,7 +388,6 @@ func (m Model) handlePolicyApplyResult(msg PolicyApplyResultMsg) (tea.Model, tea
 			// commit may be visible but signing is blocked. Open the recovery
 			// screen, where reconcile and rollback live, instead of leaving
 			// the operator on a view that believes the signer is unlocked.
-			m.policies = policiesState{}
 			m.applySignerRecoveryState()
 			m.restore.recoveryError = "Policy apply: " + detail
 			return m, tea.Batch(m.sendGetAdminSettingsCmd(), m.armLocalIdleTimer())
@@ -372,8 +402,12 @@ func (m Model) handlePolicyApplyResult(msg PolicyApplyResultMsg) (tea.Model, tea
 	if msg.Result.Policy != nil && msg.Result.Policy.GenerationID != "" {
 		status = fmt.Sprintf("Applied %s as generation %s", apply.file, msg.Result.Policy.GenerationID)
 	}
-	m = m.closePolicyApply()
-	m.policies.status = status
+	if m.policies.keyEdit != "" {
+		m = m.closePolicyApply(status)
+		// The key's sources may have changed with its policy.
+		return m, m.requestSourceTokens()
+	}
+	m = m.closePolicyApply(status)
 	return m.requestPolicy()
 }
 
@@ -385,9 +419,7 @@ func (m Model) handlePolicyApplyResult(msg PolicyApplyResultMsg) (tea.Model, tea
 func (m Model) failPendingPolicyApply(id string, err error) (Model, bool) {
 	apply := &m.policies.apply
 	if id != "" && id == apply.edit.pendingDocumentID {
-		m = m.closePolicyApply()
-		m.policies.status = "Could not open the policy for editing: " + err.Error()
-		return m, true
+		return m.closePolicyApply("Could not open the policy for editing: " + err.Error()), true
 	}
 	if id == "" || (id != apply.pendingCheckID && id != apply.pendingDocumentID && id != apply.pendingApplyID) {
 		return m, false

@@ -37,7 +37,7 @@ func (m Model) openCosignerExportFor(rawWitnessKeyID, keyType string, returnView
 		if returnView == ViewGenerateDisplay {
 			m.forms.generateError = "Export unavailable: invalid Witness Key ID"
 		} else {
-			m.details.saveStatus = "Export unavailable: invalid Witness Key ID"
+			m.details.status = "Export unavailable: invalid Witness Key ID"
 		}
 		return m, nil
 	}

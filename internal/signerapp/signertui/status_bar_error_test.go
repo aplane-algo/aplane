@@ -553,7 +553,7 @@ func TestPolicyEditorKeepsTheCursorLineUnderALongError(t *testing.T) {
 	for _, standalone := range []bool{false, true} {
 		m := cosignerPoliciesModel("default")
 		m.standalone, m.connectionState = standalone, ConnectionConnected
-		m = openEditorForKeyOnDefault(t, sizedForTest(t, m, MinWidth, MinHeight))
+		m = inPolicyJSONView(t, openEditorForKeyOnDefault(t, sizedForTest(t, m, MinWidth, MinHeight)))
 		lines := make([]string, 60)
 		for i := range lines {
 			lines[i] = fmt.Sprintf("line-%03d", i)
