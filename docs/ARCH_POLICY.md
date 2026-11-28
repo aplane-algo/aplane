@@ -801,7 +801,8 @@ ran, so warning analysis reports no finding for it and
 `always_review_warnings` does not match on it. A rotating spend therefore
 reaches the operator only through the same rules as any other spend from
 that key. Every other rule applies unchanged, and any other dangerous field
-on the spend (an asset close, a clawback) is still a warning. The approval
+on the spend (an asset close, a clawback) is still a finding, as on any other
+spend. The approval
 description names the signing stage, the target stage and the target
 address.
 

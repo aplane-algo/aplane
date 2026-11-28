@@ -6,6 +6,8 @@ package txnreview
 import (
 	"strings"
 	"testing"
+
+	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
 // The text prints the accounts only once the chain is read: each balance and
@@ -92,4 +94,66 @@ func TestSafeKeepsTheBatchLabel(t *testing.T) {
 	if got := (Review{}).Safe().Batch; got != nil {
 		t.Fatalf("Safe() of an unlabeled review has batch %+v", got)
 	}
+}
+
+// MarkCloseTargets judges only close-out findings, ALGO and ASA, by their
+// target, and each call replaces what an earlier one said: a target a later
+// call does not name is unknown again.
+func TestMarkCloseTargetsJudgesCloseOutsByTheirTarget(t *testing.T) {
+	sender, target, rekeyTarget := detailsAddr(1), detailsAddr(2), detailsAddr(3)
+	pay := effectTxn(types.PaymentTx, func(x *types.Transaction) {
+		x.Receiver, x.CloseRemainderTo, x.RekeyTo = sender, target, rekeyTarget
+	})
+	axfer := effectTxn(types.AssetTransferTx, func(x *types.Transaction) {
+		x.XferAsset, x.AssetReceiver, x.AssetCloseTo = 9, sender, target
+	})
+	var r Review
+	for _, txn := range []types.Transaction{pay, axfer} {
+		findings := Findings(txn, FindingContext{})
+		details := Detail(txn, View{})
+		details.Mark(findings)
+		r.Items = append(r.Items, Item{Details: details, Findings: findings})
+	}
+	rekeyBefore := r.Items[0].Findings
+	check := func(step string, judged CloseTarget) {
+		t.Helper()
+		for i, field := range []string{"CloseRemainderTo", "AssetCloseTo"} {
+			item := r.Items[i]
+			var got *Finding
+			for j := range item.Findings {
+				if item.Findings[j].Field == field {
+					got = &item.Findings[j]
+				}
+			}
+			severity := SeverityDanger
+			if judged == CloseTargetSignable {
+				severity = SeverityCaution
+			}
+			if got == nil || got.Critical != (judged != CloseTargetSignable) || got.Message != closeOutText[field][judged] {
+				t.Fatalf("%s: %s = %+v", step, field, got)
+			}
+			for _, e := range item.Details.Effects {
+				if e.Kind == EffectClose && e.Severity != severity {
+					t.Fatalf("%s: %s close effect %s, want %s", step, field, e.Severity, severity)
+				}
+			}
+		}
+	}
+	check("before", CloseTargetUnknown)
+	r.MarkCloseTargets(map[string]CloseTarget{target.String(): CloseTargetSignable, rekeyTarget.String(): CloseTargetSignable})
+	check("signable", CloseTargetSignable)
+	for _, f := range r.Items[0].Findings {
+		if f.Field == "RekeyTo" {
+			for _, was := range rekeyBefore {
+				if was.Field == "RekeyTo" && was != f {
+					t.Fatalf("the rekey finding changed: %+v, was %+v", f, was)
+				}
+			}
+		}
+	}
+	r.MarkCloseTargets(map[string]CloseTarget{target.String(): CloseTargetNotSignable})
+	check("non-signable after signable", CloseTargetNotSignable)
+	r.MarkCloseTargets(map[string]CloseTarget{target.String(): CloseTargetSignable})
+	r.MarkCloseTargets(nil)
+	check("unnamed after signable", CloseTargetUnknown)
 }

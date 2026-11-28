@@ -540,7 +540,8 @@ loses nothing but the structure.
   in the request looks like it. `signable` is set when the signer can sign
   for the account, by the rule apshell's account list uses: a rotating
   account it holds, or an account whose authorizer it holds an aplane key
-  for. Once the signer has read the account that is the chain's authorizer;
+  for that is not a rotating account's. Once the signer has read the
+  account that is the chain's authorizer;
   until then it is set for an account the signer holds or the request signs
   for. Once the signer has read the account from its node, `micro_algos`,
   its balance.
@@ -1327,7 +1328,8 @@ whole: its warnings and notes, each account's whole address, signable or not
 signable (and, once the signer has read its node, the round and each
 balance), and what planning changed. Signable is apshell's word and rule
 (`cache.IsAccountSignable`): an account rekeyed to a held key is signable,
-and one the signer holds that was rekeyed to another key is not. A lone
+unless that key is a rotating account's, and one the signer holds that was
+rekeyed to another key is not. A lone
 transaction has no list: one
 pane holds all of it, in the same order, under its lanes when it moves something between two
 parties (a payment, a close, a rekey, an app call) and with no picture when

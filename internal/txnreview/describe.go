@@ -175,11 +175,6 @@ func describePaymentTx(txn types.Transaction, view View) Details {
 	d := Details{Title: fmt.Sprintf("Payment: %s ALGO", asaset.FormatFixed(uint64(txn.Amount), 6))}
 	d.from(txn.Sender)
 	d.to(txn.Receiver)
-
-	if txn.Sender.String() == txn.Receiver.String() && txn.Amount == 0 {
-		d.remark("[VALIDATION: 0 ALGO self-send]")
-	}
-
 	return d
 }
 
