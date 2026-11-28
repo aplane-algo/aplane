@@ -32,6 +32,29 @@ type Finding struct {
 	Message  string
 }
 
+// closeOutText is each close-out finding's message by what the chain read
+// says of its target: before the read, and for a target it says nothing
+// certain of, "another address".
+var closeOutText = map[string][3]string{
+	"CloseRemainderTo": {
+		CloseTargetUnknown:     "This transaction will close your account and send ALL remaining ALGO to another address.",
+		CloseTargetSignable:    "This transaction will close your account and send ALL remaining ALGO to another signable address.",
+		CloseTargetNotSignable: "This transaction will close your account and send ALL remaining ALGO to a non-signable address.",
+	},
+	"AssetCloseTo": {
+		CloseTargetUnknown:     "This transaction will send your ENTIRE balance of this asset to another address.",
+		CloseTargetSignable:    "This transaction will send your ENTIRE balance of this asset to another signable address.",
+		CloseTargetNotSignable: "This transaction will send your ENTIRE balance of this asset to a non-signable address.",
+	},
+}
+
+// closeOutFinding is the finding for a close-out to target: a warning to a
+// signable account, critical otherwise, ALGO or ASA alike, since it sends
+// the whole balance away.
+func closeOutFinding(field string, target types.Address, judged CloseTarget) Finding {
+	return Finding{Field: field, Value: target.String(), Critical: judged != CloseTargetSignable, Message: closeOutText[field][judged]}
+}
+
 // Finding levels, as a prompt's violations name them.
 const (
 	LevelNotice   = "notice"
@@ -161,13 +184,10 @@ func Findings(txn types.Transaction, ctx FindingContext) []Finding {
 		})
 	}
 
+	// Until the chain is read a close-out's target is unknown, so the
+	// finding is critical; Review.MarkCloseTargets judges it once it is.
 	if facts.Has(txeffects.EffectClose) {
-		violations = append(violations, Finding{
-			Field:    "CloseRemainderTo",
-			Value:    txn.CloseRemainderTo.String(),
-			Critical: true,
-			Message:  "This transaction will close your account and send ALL remaining ALGO to another address.",
-		})
+		violations = append(violations, closeOutFinding("CloseRemainderTo", txn.CloseRemainderTo, CloseTargetUnknown))
 	}
 
 	// The zero address has no key and no program, so ALGO paid to it can never
@@ -184,11 +204,7 @@ func Findings(txn types.Transaction, ctx FindingContext) []Finding {
 	}
 
 	if facts.Has(txeffects.EffectAssetClose) {
-		violations = append(violations, Finding{
-			Field:   "AssetCloseTo",
-			Value:   txn.AssetCloseTo.String(),
-			Message: "This transaction will send your ENTIRE balance of this asset to another address.",
-		})
+		violations = append(violations, closeOutFinding("AssetCloseTo", txn.AssetCloseTo, CloseTargetUnknown))
 	}
 
 	if isClawback(txn) {

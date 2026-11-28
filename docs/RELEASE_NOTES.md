@@ -14,6 +14,39 @@ before it was renamed `enroll`.
   needs a fresh install root. The release archive's `install_readme.txt`
   says so before the installer does anything else.
 
+## A close-out is critical unless its target is signable
+
+Once the signer has read its node, the approval screen's close-out warning
+says whether the account that gets the balance is signable. Every close-out,
+ALGO or ASA, is now critical, drawn in red, unless that account is signable.
+
+- **To a signable account.** The warnings read "…send ALL remaining ALGO to
+  another signable address." and "…ENTIRE balance of this asset to another
+  signable address." Both are warnings, and the close-out arrow is drawn as
+  one. Signable here means the node reports an authorizer the signer holds
+  an aplane key for, one that can authorize another account: not a rotating
+  account's, and a valid rekey target.
+- **To a non-signable account.** The node reported the account and the
+  signer cannot sign for it: it holds no key for the authorizer, or the
+  authorizer is one of its rotating accounts. That includes an account the
+  signer holds that was rekeyed to another key. The warnings read "…to a
+  non-signable address." and are critical.
+- **Otherwise.** The warnings keep "…to another address." and are critical.
+  That covers a node that was not read or did not report the account, a
+  held rotating account, and an account whose authorizer's key is not a
+  valid rekey target, such as a generic LogicSig. The accounts list may
+  still call such an account signable.
+- **The ASA close-out is critical by default.** It used to be a warning, so
+  an ordinary opt-out that closes the asset to its creator is now red.
+- **An account rekeyed to a rotating account is not signable.** The signer
+  signs with a rotating key only for its own account. The approval screen's
+  accounts list and apshell's signable listings now say so.
+- **No "[VALIDATION: 0 ALGO self-send]" line.** A 0 ALGO payment to the
+  sender itself was labelled a validation even when it closed the account
+  out or rekeyed it. The label is gone.
+- Nothing else changes: policy, `always_review_warnings` and auto-approval
+  never read the node.
+
 ## Host account messages no longer say "bounded" for a plain host
 
 Text that named a host account "bounded" when it could be a plain one is

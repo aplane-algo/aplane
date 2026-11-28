@@ -141,7 +141,7 @@ type ReviewParty struct {
 	MicroAlgos *uint64 `json:"micro_algos,omitempty"`
 	// Signable is set when the signer can sign for the account: a rotating
 	// account it holds, or one whose authorizer it holds an aplane key for
-	// (the chain's once read; until then, an account it holds or the request
-	// signs for).
+	// that is not a rotating account's (the chain's once read; until then, an
+	// account it holds or the request signs for).
 	Signable bool `json:"signable,omitempty"`
 }

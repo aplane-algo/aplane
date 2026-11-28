@@ -738,7 +738,9 @@ are rejected.
   prepare path (`BuildSigningContext` and `canSignFor`), and is neither listed
   nor shown as signable (`signableAddresses()`, `signers()`, `accounts()`'s
   `isSignable`, the address colour and `@` marker), all by one rule,
-  `cache.IsAccountSignable`. A pre-built group reads no kind: JavaScript
+  `cache.IsAccountSignable`. The same rule calls an account rekeyed to a
+  rotating account not signable, since the signer signs with a rotating key
+  for its own account alone. A pre-built group reads no kind: JavaScript
   `sign()`, a transaction file and a plugin's default group
   (`signAndSubmitGroup`, `checkReadyToSign`), presign-plan managed slots and
   cosigned contextual positions leave its authorization to the signer, which

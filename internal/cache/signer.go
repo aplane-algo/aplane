@@ -307,11 +307,16 @@ func SigningAddress(address string, signerCache *SignerCache, authCache *AuthAdd
 // the signer holds the key that signs for it (SigningAddress) and reports an
 // authorization kind for that key this client knows. The signable listings
 // and the display marker all use it, so they agree with the prepare path,
-// which refuses a key without a known kind.
+// which refuses a key without a known kind. An account rekeyed to a rotating
+// account is not signable: the signer signs with a rotating key for its own
+// account alone.
 func IsAccountSignable(address string, signerCache *SignerCache, authCache *AuthAddressCache) bool {
 	if signerCache == nil {
 		return false
 	}
 	key := SigningAddress(address, signerCache, authCache)
+	if key != address && signerCache.IsRotating(key) {
+		return false
+	}
 	return signerCache.HasAddress(key) && signerCache.AuthorizationKind(key) != ""
 }

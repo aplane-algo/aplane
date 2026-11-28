@@ -9,7 +9,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 func TestValidateLsigArgs_UnknownArgsRejected(t *testing.T) {
@@ -570,4 +572,23 @@ func searchString(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+// An account rekeyed to a rotating account the signer holds is not
+// signable: the signer signs with a rotating key for its own account alone.
+// The rotating account itself is, and so is one rekeyed to an ordinary key.
+func TestIsAccountSignableRefusesARotatingAuthorizer(t *testing.T) {
+	signers := &SignerCache{
+		Keys:               map[string]string{"ROTATING": "aplane.rotating.v1", "PLAIN": "ed25519"},
+		AuthorizationKinds: map[string]string{"ROTATING": string(algorithm.AuthorizationLogicSig), "PLAIN": string(algorithm.AuthorizationEd25519)},
+	}
+	signers.SetSigningFlowForAddress("ROTATING", signerapi.SigningFlowRotating1)
+	auth := NewAuthAddressCacheForStore(nil)
+	auth.AuthAddresses["TO_ROTATING"] = "ROTATING"
+	auth.AuthAddresses["TO_PLAIN"] = "PLAIN"
+	for address, want := range map[string]bool{"ROTATING": true, "PLAIN": true, "TO_PLAIN": true, "TO_ROTATING": false} {
+		if got := IsAccountSignable(address, signers, &auth); got != want {
+			t.Errorf("IsAccountSignable(%s) = %t, want %t", address, got, want)
+		}
+	}
 }

@@ -37,15 +37,19 @@ func (s *ApprovalService) reviewChainTimeout() time.Duration {
 // less its authorization-kind check, which every spending key the signer
 // holds passes: a rotating account the signer holds is signable at any
 // stage, and any other account only when the signer holds an aplane key for
-// its authorizer. The
-// authorizer is not shown. The read runs only once a request is to be put to
-// an operator, after every gate, and what it reads decides nothing. A read
-// that fails or runs past its deadline leaves the review saying why, and the
-// prompt goes ahead.
+// its authorizer that is not a rotating account's, since a rotating key
+// signs for its own account alone. The authorizer is not shown. The read
+// also settles how a close-out reads (closeTarget), by the accounts as they
+// stand before the request runs: a group that rekeys a close-out's target
+// elsewhere carries that rekey's own critical warning. The read runs only
+// once a request is to be put to an operator, after every gate, and what it
+// reads decides nothing. A read that fails or runs past its deadline leaves the
+// review saying why, and the prompt goes ahead.
 //
-// known is the set of addresses this signer holds an aplane key for, and
-// rotating those of them that are rotating accounts.
-func (s *ApprovalService) addChainState(ctx context.Context, review *txnreview.Review, genesisHash []byte, known, rotating map[string]bool) {
+// known is the set of addresses this signer holds an aplane key for,
+// rotating those of them that are rotating accounts, and invalid those whose
+// key is not a valid rekey target.
+func (s *ApprovalService) addChainState(ctx context.Context, review *txnreview.Review, genesisHash []byte, known, rotating map[string]bool, invalid map[string]txnreview.InvalidRekeyTarget) {
 	if s == nil || s.Chain == nil || review == nil || len(review.Parties) == 0 {
 		return
 	}
@@ -70,6 +74,7 @@ func (s *ApprovalService) addChainState(ctx context.Context, review *txnreview.R
 		return
 	}
 	review.Chain = &txnreview.ChainRead{Round: view.Round}
+	targets := map[string]txnreview.CloseTarget{}
 	for i := range review.Parties {
 		party := &review.Parties[i]
 		address, err := types.DecodeAddress(party.Address)
@@ -79,8 +84,28 @@ func (s *ApprovalService) addChainState(ctx context.Context, review *txnreview.R
 		if account, ok := view.Accounts[address]; ok {
 			balance := account.MicroAlgos
 			party.MicroAlgos = &balance
-			party.Signable = rotating[party.Address] || known[account.Authorizer.String()]
+			authorizer := account.Authorizer.String()
+			party.Signable = rotating[party.Address] || (known[authorizer] && !rotating[authorizer])
+			targets[party.Address] = closeTarget(*party, authorizer, rotating, invalid)
 		}
+	}
+	review.MarkCloseTargets(targets)
+}
+
+// closeTarget is what a close-out to a party the node reported says of it.
+// Signable asks more than the party's standing: its authorizer's key must be
+// a valid rekey target, one that can authorize an account, which a generic
+// LogicSig's program, say, may not. A rotating account the signer holds is
+// unknown, since its key signs on one network the review does not know.
+func closeTarget(party txnreview.Party, authorizer string, rotating map[string]bool, invalid map[string]txnreview.InvalidRekeyTarget) txnreview.CloseTarget {
+	_, notValid := invalid[authorizer]
+	switch {
+	case !party.Signable:
+		return txnreview.CloseTargetNotSignable
+	case rotating[party.Address] || notValid:
+		return txnreview.CloseTargetUnknown
+	default:
+		return txnreview.CloseTargetSignable
 	}
 }
 

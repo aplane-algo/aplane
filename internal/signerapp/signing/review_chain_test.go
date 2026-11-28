@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
 	"github.com/aplane-algo/aplane/internal/signerapp/chainread"
+	"github.com/aplane-algo/aplane/internal/txnreview"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -210,17 +211,19 @@ func TestSignableFollowsApshellsRule(t *testing.T) {
 		}}}
 	}
 	for name, tc := range map[string]struct {
-		chain     *fakeReviewChain
-		payeeHeld bool
-		rotating  bool
-		want      bool // the payee's
+		chain        *fakeReviewChain
+		payeeHeld    bool
+		rotating     bool
+		authRotating bool
+		want         bool // the payee's
 	}{
-		"payee rekeyed to a held key":        {chain: view(auth), want: true},
-		"payee held, rekeyed to another":     {chain: view(stranger), payeeHeld: true, want: false},
-		"payee held, not rekeyed":            {chain: view(payee), payeeHeld: true, want: true},
-		"payee rotating, at a later stage":   {chain: view(stranger), payeeHeld: true, rotating: true, want: true},
-		"unread, payee not held":             {chain: &fakeReviewChain{err: fmt.Errorf("%w: no algod is configured for network testnet", chainread.ErrUnavailable)}, want: false},
-		"unread, payee held, rekeyed or not": {chain: &fakeReviewChain{err: fmt.Errorf("%w: no algod is configured for network testnet", chainread.ErrUnavailable)}, payeeHeld: true, want: true},
+		"payee rekeyed to a held key":          {chain: view(auth), want: true},
+		"payee held, rekeyed to another":       {chain: view(stranger), payeeHeld: true, want: false},
+		"payee held, not rekeyed":              {chain: view(payee), payeeHeld: true, want: true},
+		"payee rotating, at a later stage":     {chain: view(stranger), payeeHeld: true, rotating: true, want: true},
+		"payee rekeyed to a held rotating key": {chain: view(auth), authRotating: true, want: false},
+		"unread, payee not held":               {chain: &fakeReviewChain{err: fmt.Errorf("%w: no algod is configured for network testnet", chainread.ErrUnavailable)}, want: false},
+		"unread, payee held, rekeyed or not":   {chain: &fakeReviewChain{err: fmt.Errorf("%w: no algod is configured for network testnet", chainread.ErrUnavailable)}, payeeHeld: true, want: true},
 	} {
 		req, plan := paymentReview(rekeyed, payee, true)
 		for i := range req.Requests {
@@ -233,6 +236,11 @@ func TestSignableFollowsApshellsRule(t *testing.T) {
 		if tc.rotating {
 			plan.RotatingAddresses = map[string]bool{payee.String(): true}
 		}
+		if tc.authRotating {
+			// The request's own key is not rotating, so only the payee's
+			// authorizer is: a rotating key signs for its own account alone.
+			plan.RotatingAddresses = map[string]bool{auth.String(): true}
+		}
 		plan.KnownAddresses = known
 		prompt := chainReviewCase{req: req, plan: plan, chain: tc.chain, known: known}.prompt(t)
 		if prompt == nil {
@@ -241,11 +249,160 @@ func TestSignableFollowsApshellsRule(t *testing.T) {
 		for _, party := range prompt.Review.Parties {
 			want := tc.want
 			if party.Address == rekeyed.String() {
-				want = true // rekeyed to a held key, and signed here
+				want = !tc.authRotating // rekeyed to a held key, and signed here
 			}
 			if party.Signable != want {
 				t.Errorf("%s: %s signable %t, want %t", name, party.Address[:6], party.Signable, want)
 			}
 		}
+	}
+}
+
+// A close-out, ALGO or ASA, is critical unless the chain read shows its
+// target is an account an ordinary key this signer holds can spend from: then
+// it says "another signable address" and is a warning. One the node reports
+// the signer cannot sign for says "a non-signable address", and one the read
+// says nothing certain of keeps "another address": not reported, not read, a
+// held rotating account, or an authorizer whose key is not a valid rekey
+// target. The lone prompt and the group prompt say the same.
+func TestACloseOutIsCriticalUnlessItsTargetIsSignable(t *testing.T) {
+	own, target, auth, stranger := reviewTestAddr(1), reviewTestAddr(2), reviewTestAddr(6), reviewTestAddr(7)
+	view := func(targetAuthorizer *types.Address) *fakeReviewChain {
+		accounts := map[types.Address]chainread.AccountView{own: {Authorizer: own, Round: 9, MicroAlgos: 1}}
+		if targetAuthorizer != nil {
+			accounts[target] = chainread.AccountView{Authorizer: *targetAuthorizer, Round: 9, MicroAlgos: 2}
+		}
+		return &fakeReviewChain{view: chainread.AccountsView{Round: 9, Accounts: accounts}}
+	}
+	unread := &fakeReviewChain{err: fmt.Errorf("%w: no algod is configured for network testnet", chainread.ErrUnavailable)}
+	const (
+		signable    = "another signable address."
+		notSignable = "a non-signable address."
+		unknown     = "another address."
+	)
+	for name, tc := range map[string]struct {
+		chain      *fakeReviewChain
+		targetHeld bool
+		rotating   []types.Address
+		invalid    []types.Address
+		want       string
+	}{
+		"target rekeyed to a held key":        {chain: view(&auth), want: signable},
+		"target held, not rekeyed":            {chain: view(&target), targetHeld: true, want: signable},
+		"target held, rekeyed to another":     {chain: view(&stranger), targetHeld: true, want: notSignable},
+		"target not held":                     {chain: view(&stranger), want: notSignable},
+		"target rekeyed to a held rotating":   {chain: view(&auth), rotating: []types.Address{auth}, want: notSignable},
+		"target a held rotating account":      {chain: view(&stranger), targetHeld: true, rotating: []types.Address{target}, want: unknown},
+		"target's authorizer not a valid one": {chain: view(&auth), invalid: []types.Address{auth}, want: unknown},
+		"target its own invalid authorizer":   {chain: view(&target), targetHeld: true, invalid: []types.Address{target}, want: unknown},
+		"target rotating, at stage 0":         {chain: view(&target), targetHeld: true, rotating: []types.Address{target}, want: unknown},
+		"target not reported":                 {chain: view(nil), targetHeld: true, want: unknown},
+		"unread, target held":                 {chain: unread, targetHeld: true, want: unknown},
+	} {
+		pay := types.Transaction{Type: types.PaymentTx}
+		pay.Sender, pay.Receiver, pay.CloseRemainderTo, pay.Fee = own, own, target, 1000
+		pay.GenesisHash = types.Digest{9, 9, 9}
+		axfer := types.Transaction{Type: types.AssetTransferTx}
+		axfer.Sender, axfer.AssetReceiver, axfer.AssetCloseTo, axfer.XferAsset, axfer.Fee = own, own, target, 31566704, 1000
+		axfer.GenesisHash = pay.GenesisHash
+		for shape, txns := range map[string][]types.Transaction{"group": {axfer, pay}, "lone ALGO": {pay}, "lone ASA": {axfer}} {
+			label := name + ", " + shape
+			req := signerapi.GroupSignRequest{}
+			plan := &PlanResult{AllTxns: txns, PassthroughIndices: map[int]bool{}, ForeignIndices: map[int]bool{}}
+			for range txns {
+				req.Requests = append(req.Requests, signerapi.SignRequest{AuthAddress: own.String()})
+				plan.AuthKeyTypes = append(plan.AuthKeyTypes, "ed25519")
+			}
+			known := map[string]bool{own.String(): true, auth.String(): true}
+			if tc.targetHeld {
+				known[target.String()] = true
+			}
+			plan.KnownAddresses = known
+			for _, address := range tc.rotating {
+				if plan.RotatingAddresses == nil {
+					plan.RotatingAddresses = map[string]bool{}
+				}
+				plan.RotatingAddresses[address.String()] = true
+			}
+			for _, address := range tc.invalid {
+				plan.InvalidRekeyTargets = map[string]txnreview.InvalidRekeyTarget{address.String(): {KeyType: "aplane.htlc.v1", GenericLogicSig: true}}
+			}
+			prompt := chainReviewCase{req: req, plan: plan, chain: tc.chain, known: known}.prompt(t)
+			if prompt == nil {
+				t.Fatalf("%s: no prompt", label)
+			}
+			if lone := len(txns) == 1; lone != strings.HasPrefix(prompt.Description, "[TXN APPROVAL]") {
+				t.Fatalf("%s: prompt %q", label, strings.SplitN(prompt.Description, "\n", 2)[0])
+			}
+			critical, severity := tc.want != signable, txnreview.SeverityCaution
+			if critical {
+				severity = txnreview.SeverityDanger
+			}
+			messages := map[string]string{
+				"AssetCloseTo":     "This transaction will send your ENTIRE balance of this asset to " + tc.want,
+				"CloseRemainderTo": "This transaction will close your account and send ALL remaining ALGO to " + tc.want,
+			}
+			seen := 0
+			for _, item := range prompt.Review.Items {
+				for _, finding := range item.Findings {
+					message, ok := messages[finding.Field]
+					if !ok {
+						continue
+					}
+					seen++
+					if finding.Message != message || finding.Critical != critical {
+						t.Errorf("%s: %s finding = %q critical %t, want %q critical %t", label, finding.Field, finding.Message, finding.Critical, message, critical)
+					}
+					for _, effect := range item.Details.Effects {
+						if effect.Kind == txnreview.EffectClose && effect.Severity != severity {
+							t.Errorf("%s: %s close effect severity %q, want %q", label, finding.Field, effect.Severity, severity)
+						}
+					}
+				}
+			}
+			if seen != len(txns) {
+				t.Errorf("%s: %d close-out findings, want %d", label, seen, len(txns))
+			}
+			for _, v := range prompt.Violations {
+				if strings.Contains(v.Field, "CloseTo") || strings.Contains(v.Field, "CloseRemainderTo") {
+					if (v.Severity == signerapproval.ViolationSeverityCritical) != critical || v.Message != messages[v.Field[strings.LastIndex(v.Field, " ")+1:]] {
+						t.Errorf("%s: prompt warning %s = %q %q", label, v.Field, v.Severity, v.Message)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Each close-out in a group reads by its own target.
+func TestCloseOutsInAGroupReadByTheirOwnTargets(t *testing.T) {
+	own, mine, foreign := reviewTestAddr(1), reviewTestAddr(2), reviewTestAddr(3)
+	chain := &fakeReviewChain{view: chainread.AccountsView{Round: 9, Accounts: map[types.Address]chainread.AccountView{
+		own: {Authorizer: own, Round: 9}, mine: {Authorizer: mine, Round: 9}, foreign: {Authorizer: foreign, Round: 9},
+	}}}
+	axfer := types.Transaction{Type: types.AssetTransferTx}
+	axfer.Sender, axfer.AssetReceiver, axfer.AssetCloseTo, axfer.XferAsset, axfer.Fee = own, own, mine, 31566704, 1000
+	axfer.GenesisHash = types.Digest{9, 9, 9}
+	pay := types.Transaction{Type: types.PaymentTx}
+	pay.Sender, pay.Receiver, pay.CloseRemainderTo, pay.Fee, pay.GenesisHash = own, own, foreign, 1000, axfer.GenesisHash
+	txns := []types.Transaction{axfer, pay}
+	req := signerapi.GroupSignRequest{}
+	plan := &PlanResult{AllTxns: txns, PassthroughIndices: map[int]bool{}, ForeignIndices: map[int]bool{}}
+	for range txns {
+		req.Requests = append(req.Requests, signerapi.SignRequest{AuthAddress: own.String()})
+		plan.AuthKeyTypes = append(plan.AuthKeyTypes, "ed25519")
+	}
+	known := map[string]bool{own.String(): true, mine.String(): true}
+	plan.KnownAddresses = known
+	prompt := chainReviewCase{req: req, plan: plan, chain: chain, known: known}.prompt(t)
+	if prompt == nil {
+		t.Fatal("no prompt")
+	}
+	asset, algo := prompt.Review.Items[0].Findings, prompt.Review.Items[1].Findings
+	if len(asset) != 1 || asset[0].Critical || !strings.HasSuffix(asset[0].Message, "another signable address.") {
+		t.Errorf("close-out to a signable account = %+v", asset)
+	}
+	if len(algo) != 1 || !algo[0].Critical || !strings.HasSuffix(algo[0].Message, "a non-signable address.") {
+		t.Errorf("close-out to a foreign account = %+v", algo)
 	}
 }

@@ -80,8 +80,8 @@ type PlanResult struct {
 	// InvalidRekeyTargets are the addresses in KnownAddresses whose aplane key
 	// records that it is not a valid rekey target, with the key type the
 	// refusal names, from the same snapshot. The valid-target invariant and
-	// the approval warnings read them, so a request is judged against one key
-	// set from planning to signing.
+	// the approval warnings read them, a rekey's and a close-out's, so a
+	// request is judged against one key set from planning to signing.
 	InvalidRekeyTargets map[string]txnreview.InvalidRekeyTarget
 	// ProtocolRekeyTargets are rekey targets the signer set itself and proved
 	// before approval (a rotating account's next stage). A rekey to one of
@@ -242,7 +242,7 @@ func (p *Planner) planGroup(req signerapi.GroupSignRequest, kind RequestKind) (*
 		AuthKeyTypes:          authKeyTypes,
 		KnownAddresses:        knownAddresses,
 		RotatingAddresses:     rotatingAddressesFromSnapshot(snapshot),
-		InvalidRekeyTargets:   invalidRekeyTargetsForGroup(snapshot, final.AllTxns),
+		InvalidRekeyTargets:   invalidRekeyTargetsFromSnapshot(snapshot),
 		HostItems:             final.HostItems,
 	}, nil
 }
@@ -413,17 +413,6 @@ func invalidRekeyTargetsFromSnapshot(snapshot PlannerRuntimeSnapshot) map[string
 		}
 	}
 	return invalid
-}
-
-// invalidRekeyTargetsForGroup is invalidRekeyTargetsFromSnapshot for a group
-// in which a transaction sets RekeyTo, and nil for one in which none does:
-// only a rekey reads the set, in the gate or in a warning, so most requests
-// never build it.
-func invalidRekeyTargetsForGroup(snapshot PlannerRuntimeSnapshot, group []types.Transaction) map[string]txnreview.InvalidRekeyTarget {
-	if groupRekeys(group) {
-		return invalidRekeyTargetsFromSnapshot(snapshot)
-	}
-	return nil
 }
 
 // groupRekeys reports whether any transaction in the group sets RekeyTo.

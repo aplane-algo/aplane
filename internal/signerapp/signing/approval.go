@@ -606,7 +606,7 @@ func (s *ApprovalService) requestGroupApprovalWithContext(ctx context.Context, r
 		}
 	}
 
-	s.addChainState(ctx, review, txns[0].GenesisHash[:], s.planKnownAddresses(plan), planRotatingAddresses(plan))
+	s.addChainState(ctx, review, txns[0].GenesisHash[:], s.planKnownAddresses(plan), planRotatingAddresses(plan), invalidRekeyTargetsForPlan(plan))
 
 	// A direct caller may supply no ID; the prompt is never held under an
 	// empty one.
@@ -693,7 +693,7 @@ func (s *ApprovalService) requestSingleTxnApprovalWithContext(ctx context.Contex
 		return forbidden("transaction approval blocked: " + reason)
 	}
 
-	s.addChainState(ctx, review, txns[0].GenesisHash[:], s.planKnownAddresses(plan), planRotatingAddresses(plan))
+	s.addChainState(ctx, review, txns[0].GenesisHash[:], s.planKnownAddresses(plan), planRotatingAddresses(plan), invalidRekeyTargetsForPlan(plan))
 
 	// A direct caller may supply no ID; the prompt is never held under an
 	// empty one.

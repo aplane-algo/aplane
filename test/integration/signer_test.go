@@ -910,7 +910,7 @@ func TestHiddenCloseRemainderPaymentEmitsCriticalAlertAndClosesAccount(t *testin
 	}
 }
 
-func TestAssetCloseTransferEmitsWarningAndSignsAfterApproval(t *testing.T) {
+func TestAssetCloseTransferIsCriticalAndSignsAfterApproval(t *testing.T) {
 	userAutoApprove := false
 	harness.CloneSharedTestEnv(t, harness.TestEnvCloneOptions{UserAutoApprove: &userAutoApprove})
 
@@ -998,8 +998,8 @@ func TestAssetCloseTransferEmitsWarningAndSignsAfterApproval(t *testing.T) {
 	switch {
 	case closeViolation == nil:
 		t.Fatalf("expected AssetCloseTo violation, got %#v", signReq.Violations)
-	case closeViolation.Severity != "warning":
-		t.Fatalf("expected warning AssetCloseTo violation, got %q", closeViolation.Severity)
+	case closeViolation.Severity != "critical":
+		t.Fatalf("expected critical AssetCloseTo violation to a foreign account, got %q", closeViolation.Severity)
 	case closeViolation.Value != closeTarget:
 		t.Fatalf("expected AssetCloseTo value %s, got %s", closeTarget, closeViolation.Value)
 	case !strings.Contains(closeViolation.Message, "ENTIRE balance of this asset"):

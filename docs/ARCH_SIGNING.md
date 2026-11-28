@@ -1146,7 +1146,8 @@ The same read gives each account's authorizer. It is not shown; it only
 settles whether the review calls the account signable, by the rule apshell's
 account list uses (`cache.IsAccountSignable`): a rotating account the signer
 holds is signable at any stage, and any other account only when the signer
-holds an aplane key for its authorizer. apshell's rule also asks for an
+holds an aplane key for its authorizer that is not a rotating account's: a
+rotating key signs for its own account alone. apshell's rule also asks for an
 authorization kind it knows, which every key a signer holds for an
 authorizer has. Until the chain is read, or where it
 can't be, an account the signer holds or the request signs for is signable.
@@ -1156,9 +1157,31 @@ is. The read has its own deadline (2s), apart from the operator's approval
 wait. A node that is not configured, fails, or does not answer in time
 leaves the review saying why, and the prompt is sent all the same.
 
-What the node says is shown and decides nothing: no gate, policy rule,
-finding or auto-approval reads it, so every decision stays a function of the
-request and the signer's own state, and `appolicy try`/`test` reproduce it.
+What the node says is shown and decides nothing: no gate, policy rule or
+auto-approval reads it, so every decision stays a function of the request and
+the signer's own state, and `appolicy try`/`test` reproduce it. It changes
+only how a close-out reads (`closeTarget` in `review_chain.go`,
+`Review.MarkCloseTargets` in `internal/txnreview`). A close-out, ALGO or ASA,
+is critical unless the read shows the balance goes to a signable account
+whose authorizer's key is a valid rekey target, one that can authorize
+another account. Such a close-out says "another signable address" and is a
+warning. One to an account the read shows is not signable says "a
+non-signable address" and stays critical. Every other close-out keeps
+"another address" and stays critical, though the accounts list may call its
+target signable:
+- a target the node was not asked about, did not report, or could not be
+  read for: an account the signer holds may have been rekeyed away, and one
+  it does not hold rekeyed to a key it does;
+- a held rotating account, whose key signs on one network the review does
+  not know;
+- an account whose authorizer's key is not a valid rekey target, such as a
+  generic LogicSig, whose program decides what it signs.
+
+The read is of the accounts as they stand before the request runs. A group
+that rekeys a close-out's target elsewhere carries that rekey's own critical
+warning. A plan carries the invalid rekey targets of its key snapshot
+whatever the group does, since both a rekey's warning and a close-out's read
+them.
 The description ends with the same accounts, so apapprover shows what
 apadmin draws. The daemon's console copy of the description is printed
 before the read and has no accounts. The node's operator learns which

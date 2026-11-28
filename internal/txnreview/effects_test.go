@@ -68,7 +68,7 @@ func TestEffectsByTransactionType(t *testing.T) {
 		}), []want{{EffectOptIn, sender, "", "opt in to asset #9", SeverityNormal}}},
 		{"asset close out", effectTxn(types.AssetTransferTx, func(x *types.Transaction) {
 			x.XferAsset, x.AssetReceiver, x.AssetCloseTo = 9, detailsAddr(2), detailsAddr(3)
-		}), []want{{EffectClose, sender, third, "CLOSE: all remaining asset #9", SeverityCaution}}},
+		}), []want{{EffectClose, sender, third, "CLOSE: all remaining asset #9", SeverityDanger}}},
 		{"clawback", effectTxn(types.AssetTransferTx, func(x *types.Transaction) {
 			x.XferAsset, x.AssetAmount, x.AssetSender, x.AssetReceiver = 9, 5, detailsAddr(2), detailsAddr(3)
 		}), []want{{EffectClawback, other, third, "CLAWBACK 5 base units of asset #9", SeverityCaution}}},

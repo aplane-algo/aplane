@@ -494,6 +494,12 @@ func TestPlannerUsesSingleRuntimeSnapshot(t *testing.T) {
 	if !plan.KnownAddresses[authAddr] {
 		t.Fatalf("KnownAddresses[%q] = false, want true from planning snapshot", authAddr)
 	}
+	// The key has no metadata, so it is not a valid rekey target. The plan
+	// carries that whatever the group does: a close-out's warning reads the
+	// set as a rekey's does, and a missing set would read as none invalid.
+	if _, ok := plan.InvalidRekeyTargets[authAddr]; !ok {
+		t.Fatalf("InvalidRekeyTargets = %v, want %q from planning snapshot", plan.InvalidRekeyTargets, authAddr)
+	}
 }
 
 func TestPlannerAuditsDecodedTxnSender(t *testing.T) {

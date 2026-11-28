@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
+
 	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
@@ -83,10 +85,12 @@ type Party struct {
 	MicroAlgos *uint64
 	// Signable is set when this signer can sign for the account, by the rule
 	// apshell's account list uses: a rotating account it holds, or an
-	// account whose authorizer it holds an aplane key for. Once the account
-	// is read that is the chain's authorizer, so an account the signer holds
-	// that was rekeyed to another key is not signable. Until then it is set
-	// for an account the signer holds or this request signs for.
+	// account whose authorizer it holds an aplane key for that is not a
+	// rotating account's, since a rotating key signs for its own account
+	// alone. Once the account is read that is the chain's authorizer, so an
+	// account the signer holds that was rekeyed to another key is not
+	// signable. Until then it is set for an account the signer holds or this
+	// request signs for.
 	Signable bool
 }
 
@@ -277,6 +281,47 @@ func (r *Review) SetParties(held func(address string) bool, signerKeyType func(i
 	}
 	for i := range r.Parties {
 		r.Parties[i].Signable = r.Parties[i].Held || r.Parties[i].Signs
+	}
+}
+
+// CloseTarget is what the chain read says of the account a close-out sends
+// its balance to.
+type CloseTarget int
+
+const (
+	// CloseTargetUnknown is an account the read says nothing certain of: not
+	// read, not reported, or one whose authorizer may not spend from it.
+	CloseTargetUnknown CloseTarget = iota
+	// CloseTargetSignable is an account the node reports an authorizer for
+	// that the signer holds an aplane key for, one that can authorize
+	// another account: not a rotating account's, and a valid rekey target.
+	CloseTargetSignable
+	// CloseTargetNotSignable is an account the node reports and the signer
+	// cannot sign for.
+	CloseTargetNotSignable
+)
+
+// MarkCloseTargets judges each close-out by what targets says of the account
+// its balance goes to, CloseTargetUnknown for one targets does not name: a
+// warning that says "another signable address" for a signable account, and
+// critical otherwise, saying "a non-signable address" or "another address".
+// Each call replaces what an earlier one said.
+func (r *Review) MarkCloseTargets(targets map[string]CloseTarget) {
+	for i := range r.Items {
+		item := &r.Items[i]
+		marked := false
+		for j := range item.Findings {
+			f := &item.Findings[j]
+			if _, closeOut := closeOutText[f.Field]; !closeOut {
+				continue
+			}
+			judged := closeOutFinding(f.Field, types.Address{}, targets[f.Value])
+			f.Critical, f.Message = judged.Critical, judged.Message
+			marked = true
+		}
+		if marked {
+			item.Details.Mark(item.Findings)
+		}
 	}
 }
 

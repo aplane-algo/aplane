@@ -451,7 +451,7 @@ func (s *Service) SignRotatingWithContext(ctx context.Context, req signerapi.Rot
 		AuthKeyTypes:         []string{snapshot.KeyTypes[req.Account]},
 		KnownAddresses:       known,
 		RotatingAddresses:    rotatingAddressesFromSnapshot(snapshot),
-		InvalidRekeyTargets:  invalidRekeyTargetsForGroup(snapshot, allTxns),
+		InvalidRekeyTargets:  invalidRekeyTargetsFromSnapshot(snapshot),
 		ProtocolRekeyTargets: protocolRekeys,
 		Rotating:             item,
 		Frozen:               true,
