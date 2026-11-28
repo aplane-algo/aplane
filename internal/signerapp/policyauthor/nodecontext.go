@@ -5,6 +5,9 @@ package policyauthor
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/asa"
@@ -15,13 +18,17 @@ import (
 	"github.com/aplane-algo/aplane/internal/policycontext"
 )
 
-// NodeContext is the node a workspace's documents are for, as an export of
-// it describes: its role, networks and ASA set. A workspace with one checks
-// its documents against that node, and reports what the node would refuse to
-// admit as errors. It is an offline snapshot; the node may have moved on,
-// which apadmin policy apply checks.
+// NodeContext is the node a workspace's documents are for: its role, networks
+// and ASA set. A workspace with one checks its documents against that node,
+// and reports what the node would refuse to admit as errors. It is either an
+// export of the node, an offline snapshot the node may have moved on from
+// (which apadmin policy apply checks), or the live node apadmin is connected
+// to.
 type NodeContext struct {
-	Context    *policycontext.Context
+	Context *policycontext.Context
+	// Live reports that the context is the connected node's own, as apadmin
+	// read it, not an export.
+	Live       bool
 	ExportedAt time.Time
 	// Path is the context file it was read from.
 	Path string
@@ -43,11 +50,19 @@ func (n *NodeContext) sourceTokenNames(selector string) ([]string, bool) {
 	return n.SourceTokens[selector], true
 }
 
+// LiveNodeContext is the context of the node apadmin is connected to.
+func LiveNodeContext(ctx *policycontext.Context) *NodeContext {
+	return &NodeContext{Context: ctx, Live: true}
+}
+
 // Describe says where the context comes from and how old it is, for a
 // result or a status line.
 func (n *NodeContext) Describe(now time.Time) string {
 	if n == nil {
 		return "built-in networks and assets only; no node context"
+	}
+	if n.Live {
+		return fmt.Sprintf("the live %s node", n.Context.Role())
 	}
 	return fmt.Sprintf("the %s node exported to %s %s ago (an offline snapshot)",
 		n.Context.Role(), n.Path, age(now.Sub(n.ExportedAt)))
@@ -103,6 +118,98 @@ func (n *NodeContext) Lookup() AssetLookup {
 	}
 }
 
+// AssetNamed is the ID of the asset ref names on network: an asset whose
+// unit name or name is ref, ASCII case and the ASCII spaces around the
+// asset's aside, in the node's ASA table. Every other byte is compared
+// exactly, so a lookalike letter never matches a plain name. The built-in
+// assets are searched first, and only when none is named ref, those the
+// node's operator confirmed; a name two assets at the same rank share is
+// refused, as is one no asset has. Without a node context the built-in
+// assets alone are searched.
+func (n *NodeContext) AssetNamed(network, ref string) (uint64, error) {
+	ctx := builtinContext(noderole.RoleSigner)
+	if n != nil {
+		ctx = n.Context
+	}
+	if ctx == nil {
+		return 0, fmt.Errorf("no network mapping is available")
+	}
+	genesis, ok := ctx.Networks()[network]
+	if !ok {
+		if n == nil {
+			return 0, fmt.Errorf("network %q is not a built-in network, and the node's own networks are not loaded", network)
+		}
+		return 0, fmt.Errorf("network %q is not one this node maps", network)
+	}
+	var builtin, confirmed []uint64
+	for _, a := range ctx.Assets().Assets() {
+		if a.Genesis != genesis || (!sameASCIIFold(strings.Trim(a.UnitName, " \t"), ref) && !sameASCIIFold(strings.Trim(a.Name, " \t"), ref)) {
+			continue
+		}
+		if a.Origin == asaset.OriginBuiltin {
+			builtin = append(builtin, a.AssetID)
+		} else {
+			confirmed = append(confirmed, a.AssetID)
+		}
+	}
+	for _, ids := range [][]uint64{builtin, confirmed} {
+		switch len(ids) {
+		case 0:
+			continue
+		case 1:
+			return ids[0], nil
+		}
+		slices.Sort(ids)
+		names := make([]string, len(ids))
+		for i, id := range ids {
+			names[i] = strconv.FormatUint(id, 10)
+		}
+		return 0, fmt.Errorf("%q names %d assets on %s (%s); enter the asset's ID", ref, len(ids), network, strings.Join(names, ", "))
+	}
+	if n == nil {
+		return 0, fmt.Errorf("no built-in asset on %s is named %q, and the node's own ASA set is not loaded; enter the asset's ID", network, ref)
+	}
+	return 0, fmt.Errorf("no asset on %s is named %q in this node's ASA set; enter the asset's ID", network, ref)
+}
+
+// plainAssetName reports whether ref can name an asset for AssetNamed: ASCII
+// letters, digits, '.', '_' and '-', with a letter among them, so it is
+// never an ID, a wildcard or a set reference.
+func plainAssetName(ref string) bool {
+	letter := false
+	for i := 0; i < len(ref); i++ {
+		switch c := ref[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z':
+			letter = true
+		case '0' <= c && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return letter
+}
+
+// sameASCIIFold reports whether a and b are equal but for ASCII case.
+// Unlike strings.EqualFold it folds nothing outside ASCII.
+func sameASCIIFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if lowerASCII(a[i]) != lowerASCII(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
+}
+
 // builtinContext is what an editor knows of a role's node without its
 // export: the built-in networks and assets.
 func builtinContext(role noderole.Role) *policycontext.Context {
@@ -121,7 +228,7 @@ func (w *Workspace) checkAdmission(f *File) {
 	if f.Document == nil || f.Role == "" {
 		return
 	}
-	severity, ctx, note := SeverityWarning, builtinContext(f.Role), " (checked against the built-in networks and assets only; open an export of the node to check against its own)"
+	severity, ctx, note := SeverityWarning, builtinContext(f.Role), " (checked against the built-in networks and assets only, without the node's own)"
 	if w.Node != nil {
 		if f.Role != w.Node.Context.Role() {
 			return

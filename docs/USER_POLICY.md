@@ -180,9 +180,10 @@ apadmin policy template --preset listed-destinations --key <WitnessKeyID> > key.
 ```
 
 `--preset` needs no node and no passphrase. In the apadmin TUI, pressing `e`
-on a cosigner key without a policy of its own, or on the cosigner default,
+on a cosigner key or on the cosigner default (or `p` on the key's Key Details)
 first asks for the starting text: the current document, or one of the
-presets.
+presets. A preset chosen for a key with a policy of its own replaces that
+policy once you review and apply it.
 
 ### Signer presets
 
@@ -234,10 +235,8 @@ apadmin policy template --role signer --list-presets
 apadmin policy template --role signer --preset listed-destinations --key <ADDRESS> > key.json
 ```
 
-In the apadmin TUI, `e` on the signer default or on a held key without a
-policy of its own offers the same choice of starting text as on a cosigner.
-appolicy's `n` offers the role's presets after the shipped default and the
-workspace's documents. Both show the notes above before you choose.
+In the apadmin TUI, `e` on the signer default or on a held key offers the
+same choice of starting text as on a cosigner.
 
 ### When to give a key its own file
 
@@ -430,9 +429,9 @@ node default as `default.json`, each key's own document as `<key>.json`, and
 the node's context as `.appolicy/node.json`; `ctrl+o` browses for where to
 create it. It refuses a directory that already holds files, and it writes
 nothing if the policy or its context changed while the documents were being
-read; refresh and export again. The files can be checked, explained, and
-edited offline with `appolicy`, and installed again with `apadmin policy
-apply`.
+read; refresh and export again. The files can be checked and explained
+offline with `appolicy`, edited in any text editor, and installed again with
+`apadmin policy apply`.
 
 ### Editing a policy in apadmin
 
@@ -441,32 +440,91 @@ and press `e`. The list shows the node default first, labelled "node default",
 then every held key marked "own policy" or "default", and any stored file for
 a key the node no longer holds ("key not held"). Below the list, the selected
 row shows its status in full and its document's size, SHA-256, and applied
-time. The document's JSON opens in an editor. Edit it, then press `ctrl+s`: apadmin checks the text, shows the same diff as a file
-load, and applies it only after you press `y`. Nothing is stored before that.
+time. The document opens in the editor. Edit it, then press `s` (or
+`ctrl+s`): apadmin checks the document, shows the same diff as a file load,
+and applies it only after you press `y`. Nothing is stored before that.
+
+To edit one key's policy, you can also press `p` on its Key Details screen
+(an account key on a signer node, a cosigner key on a cosigner node). It does
+what `e` does on the key's row, and leaving the editor, or applying, returns
+you to Key Details.
+
+The editor has two views of the one document, and `ctrl+g` switches between
+them:
+
+- **The form**, where it opens. The document is an outline (summary, guards,
+  fee cap, transaction types, limits, sets, transfers, routes) beside a form
+  of the selected section's fields, with every problem shown on the field it
+  concerns, checked as you edit against this node's networks and ASA set.
+  Fields the document lacks are marked missing, optional fields that are not
+  set are shown so they can be set, and members the format does not define
+  are listed under "Other fields", so nothing in the document is hidden.
+  - **Reading:** `tab` moves between the outline and the form, `v` shows a
+    field in full, `]` and `[` jump between problems, `p` lists them, `x`
+    explains the document, and `?` lists every key.
+  - **Editing:** enter edits the selected field and space toggles a yes/no
+    one. Choices offer only what the node's role allows; amounts are typed
+    in display units when the asset's decimals are known (the editor shows
+    them and where they came from) and stored in base units; address lists
+    are checked as you type, and tab inserts a suggestion the field accepts
+    (`*`, `self`, a set of the right kind, a network, or an address or asset
+    the document already uses). An asset is typed by its ID, bare
+    (`31566704`) or as `asa:31566704`, and stored as `asa:<id>`. A new
+    limit's asset can also be named, as in `mainnet usdc`: the unit name or
+    name of an asset in this node's ASA set on that network, ignoring case
+    in ASCII letters only, the built-in assets first and only then those you
+    confirmed with `apadmin asa add`. A name is ASCII letters, digits, `.`,
+    `_` and `-`; a name two such assets share is refused, and so is a name
+    with any other character: type the ID. `algo`, in any case, is always
+    the native coin.
+    Before you press enter, the editor shows what the ID is on the field's
+    network and whether this node's ASA set has it. `a` adds to a section (a route, a
+    set, a member, a limit, a transaction type, a rekey edge, or a starting
+    value for a missing or broken part), `C` copies the selected route,
+    address or rekey edge, `d` removes the selected field or route, and `u`
+    and `ctrl+r` undo and redo. The format, role and key cannot be changed:
+    the editor changes this one document.
+  - **Trying:** `t` opens a form to try a transaction against the document as
+    edited, with the same answer and assumptions as `appolicy try`; on a
+    signer key's own document the sender starts as that key. On a document
+    with external checks the form ends with Answers: `check-id=FILE` pairs
+    separated by spaces, as `--answer` takes them. Enter tries it.
+  - While the document has an error, the line under the form starts with
+    "does not pass check"; warnings alone do not set it.
+- **The JSON view** is the document's JSON as text, for pasting or for
+  editing it whole. `ctrl+g` takes it back to the form, as one edit that `u`
+  undoes there. JSON that does not parse, or that changes the `"key"` or
+  `"role"` field, stays in the JSON view with the reason, so you can fix it
+  where you changed it.
 
 - **A key on the default opens on the default.** Selecting a key that has no
   file of its own opens the editor on the node default with the key filled in,
   marked "No policy of its own yet". Applying it, changed or not, gives the key
-  its own policy. Any other document opens exactly as stored.
-- **Presets.** `e` on the default or on a key without a policy of its own
-  first asks what to start from: the document it would open on anyway, or
-  one of the role's presets ([cosigner](#cosigner-presets),
-  [signer](#signer-presets)).
-- **Comments are allowed.** `//` and `/* */` comments outside strings are
-  removed before the text reaches the node, so they never appear in the
-  stored document. A syntax error is still reported at the line and column
-  of the text as you see it.
-- **Errors keep your text.** A JSON syntax error is reported with its line and
-  column. If the node rejects the document, its problems appear under the
-  text. Pressing `n` in the review, or leaving a failed apply, returns to the
-  editor with the text as you left it.
-- **Leaving.** `esc` closes the editor. If the text changed, it asks once
-  before discarding.
+  its own policy. Any other document opens as stored.
+- **Presets.** `e` on the default or on any key first asks what to start
+  from: the document it would open on anyway, or one of the role's presets
+  ([cosigner](#cosigner-presets), [signer](#signer-presets)). For a key that
+  has its own policy, a preset resets it: the review shows what changes from
+  the key's current policy, and applying replaces it. A preset's
+  placeholders are shown as problems on their fields until you fill them in.
+- **Comments.** The JSON view takes `//` and `/* */` comments outside
+  strings. They are removed when the document goes back to the form, which
+  says so, and before the document reaches the node, so they never appear in
+  the stored document. A syntax error is still reported at the line and
+  column of the text as you see it.
+- **Errors keep your edits.** If the node rejects the document, its problems
+  stay until the next check: on their fields in the form, and listed under
+  the text in the JSON view. Pressing `n` in the review, or leaving a failed
+  apply, returns to the view you checked from with your edits as you left
+  them.
+- **Leaving.** `esc` closes the editor (in the form, `esc` in a section's
+  fields first returns to the outline). If the document changed, it asks
+  once before discarding; a change of layout alone is not a change.
 - **Pasting.** Use your terminal's paste (for example `ctrl+shift+v` or
-  `cmd+v`). `ctrl+v` inside the editor does nothing.
-- **Very large policies.** A policy of more than 10,000 lines is not opened in
-  the editor; export it with `apadmin policy export`, edit the file, and load
-  it with `a`.
+  `cmd+v`) in the JSON view. `ctrl+v` there does nothing.
+- **Very large policies.** A document of more than 10,000 lines of JSON can
+  be edited in the form but not in the JSON view; to edit one as text, export
+  it with `apadmin policy export`, edit the file, and load it with `a`.
 - **One document at a time.** The `"key"` field must stay the document you
   opened; to set another key's policy, load a file or open that key.
 
@@ -675,12 +733,13 @@ values it was created with even if the ASA set changes while it waits.
 
 ### Checking policy files offline with appolicy
 
-`appolicy` edits, checks, formats, explains, tries, and tests policy files without a node,
-a store, or a passphrase. It is installed with the signer binaries.
+`appolicy` checks, formats, explains, tries, and tests policy files without a
+node, a store, or a passphrase. It is installed with the signer binaries.
+Policy is edited in apadmin (see [Editing a policy in apadmin](#editing-a-policy-in-apadmin));
+`appolicy open` and `appolicy PATH`, its former editor, now say so.
 
 ```bash
 apadmin policy export --all policy/ # on the node: the documents and the node context
-appolicy policy/                    # browse and edit the files in a terminal UI
 appolicy check treasury.json        # errors and warnings, by JSON Pointer
 appolicy check policy/              # every *.json file in a directory
 appolicy check --json policy/       # the same report as JSON, for CI
@@ -725,78 +784,6 @@ appolicy test policy/               # re-run the saved cases in policy/.appolicy
   set or removed after the export does not make the export stale: tokens are
   not policy.
 
-- **The editor.** `appolicy PATH...` (or `appolicy open PATH...`) opens a
-  terminal UI on the named files. A directory lists its files; a single file
-  opens straight on it. Each document is shown as an outline (summary, guards,
-  fee cap, transaction types, limits, sets, transfers, routes) beside a form
-  of the selected section's fields, with every problem shown on the field it
-  concerns. Fields the document lacks are marked missing, optional fields that
-  are not set are shown so they can be set, and members the format does not
-  define are listed under "Other fields", so nothing in the file is hidden.
-  - **Reading:** `v` shows a field in full, `]` and `[` jump between problems,
-    `p` lists them, `x` explains the document, `c` compares it with the
-    workspace default or another file you pick (both as edited, so a new
-    default not yet saved counts as the default), and `?` lists every key.
-  - **Editing:** enter edits the selected field and space toggles a yes/no
-    one. Choices offer only what the node role allows; amounts are typed in
-    display units when the asset's decimals are known (the editor shows them
-    and where they came from) and stored in base units; address lists are
-    checked as you type, and tab inserts a suggestion the field accepts
-    (`*`, `self`, a set of the right kind, a network, or an address or asset
-    the document already uses). An asset is typed by its ID, bare
-    (`31566704`) or as `asa:31566704`, and stored as `asa:<id>`; files
-    themselves must use `asa:<id>`, which check and fmt never repair.
-    Before you press enter, the editor shows what the ID is on the field's
-    network: an asset-set member's network, a route's one network, or the
-    network you name in a new limit. With an export it says whether the
-    node's ASA set has it, as the export recorded it; without one it says
-    whether the built-in table has it, or that its decimals are unknown and
-    amounts are in base units. A direct ID in a route over several networks
-    or `*` gets no identity: name the asset per network in an asset set. For
-    a list, the asset being typed is shown, with a count of problems among
-    all of them. `a` adds to a section (a route, a set, a
-    member, a limit, a transaction type, a rekey edge, or a starting value
-    for a missing or broken part), `C` copies the selected route, address or
-    rekey edge (sets are copied with `a`), `d` removes the selected field or
-    route, and `u` and ctrl+r undo and redo. Every edit is checked at once,
-    the same way check does.
-  - **Saving:** `s` shows the changes against the file as loaded, with
-    tightened and loosened labels, and writes only after `y`, in canonical
-    form. A new file has nothing loaded to compare with: it is compared with
-    the workspace default when there is one for its role, and `b` picks
-    another workspace file (as edited, unsaved edits included) or none. That
-    comparison reference is a local file, not the policy the node runs, and
-    it never changes what is written or which file the save checks for
-    conflicts. A save that would not pass check is allowed as a draft and
-    says so, and a file's comments are not kept. While the open document
-    has an error (its own, a workspace rule such as two files for one key,
-    or what the node's export would refuse), the status line starts with
-    "does not pass check"; warnings alone do not set it. If the file changed on disk, was
-    deleted, or appeared since it was loaded, nothing is written: you choose
-    to reload it (discarding your edits), save your edits to a new file (a
-    path with nothing on disk that no workspace file has, a new document not
-    yet saved included), or overwrite it after seeing what the overwrite
-    replaces. The check is
-    best-effort; another program can still write the file between the check
-    and the write.
-  - **Trying and saved cases:** `t` opens a form to try a transaction
-    against the open document as edited, saved or not, with the same answer
-    and assumptions as `appolicy try`; on a signer key's own document the
-    sender starts as that key. On a document with external checks the form
-    ends with Answers: `check-id=FILE` pairs separated by spaces, as
-    `--answer` takes them. Enter tries it and `ctrl+s` keeps the answer, and
-    the answers it was judged on, as a saved case under a name. The saved
-    cases run again after every key against the documents as edited: the
-    header shows how many pass or fail,
-    and `T` lists them with what each got and expected, so an edit that
-    changes a decision shows before you save it. Networks come from the
-    node context as for try.
-  - **New documents:** `n` asks which document (the default or a key), what
-    it starts from (the shipped default for the role, a copy of a workspace
-    document, or one of the role's presets), and its file name, and opens it
-    unsaved.
-  - A file that is not valid JSON opens read-only: repair it in a text
-    editor and press `r`. Quitting with unsaved edits asks first.
 - **check** decodes each file with the node's own decoder, so it reports the
   same errors at the same JSON Pointers, and the same warnings, as
   `apadmin policy check`. It exits 0 when no file has an error and 1 when one
@@ -895,10 +882,11 @@ appolicy test policy/               # re-run the saved cases in policy/.appolicy
   from the node context, exactly as exported, else the built-in networks
   only; the same mapping compiles the document, so a custom network's routes
   resolve.
-- **test** re-runs the workspace's saved cases: tries kept with the answer
-  expected, so an edit that changes a decision you already made is caught
-  before the document is installed. They live in `.appolicy/cases.json` in the
-  workspace directory (the default is the current directory), which is never
+- **test** re-runs the workspace's saved cases: tries written down with the
+  answer expected, so an edit that changes a decision you already made is
+  caught before the document is installed. You write the cases yourself (see
+  [Testing a document offline](#testing-a-document-offline) for an example).
+  They live in `.appolicy/cases.json` in the workspace directory (the default is the current directory), which is never
   read as a policy document. Each case names a document by its path in the
   workspace, the transaction, and the outcome (`reject`, `review`, `approve`
   or `default`, the words try prints) with its rule. A cosigner document
@@ -2048,9 +2036,9 @@ judged on the answers given:
   screen-destination, the pay movement of transaction 0: refuses (external_check:screen-destination): /risk/score = 72, want le 30
 ```
 
-Saved cases keep such tries, with their answers or with a named failure, in
-`.appolicy/cases.json`, and `appolicy test` runs them again, so an edit that
-changes a decision shows before you apply it:
+Saved cases, which you write, keep such tries, with their answers or with a
+named failure, in `.appolicy/cases.json`, and `appolicy test` runs them
+again, so an edit that changes a decision shows before you apply it:
 
 ```json
 {
@@ -2112,8 +2100,9 @@ the key's own when it follows the node default; either can only be removed.
 
 Before relying on a policy:
 
-1. While writing, run `appolicy check FILE` and `appolicy explain FILE`, or
-   edit the file with `appolicy FILE`; they need no node. Then run `apadmin policy check FILE` (or `apadmin policy
+1. While writing, run `appolicy check FILE` and `appolicy explain FILE`; they
+   need no node. In apadmin's editor, the form checks the document as you
+   edit it. Then run `apadmin policy check FILE` (or `apadmin policy
    rescue check FILE` while the daemon is stopped), which also checks the
    file against the node's keys, and read its warnings.
 2. Confirm the route miss behavior is intentional, especially

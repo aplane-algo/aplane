@@ -27,7 +27,10 @@ func TestPolicyPresetPickOpensPresetForKeyOnTheDefault(t *testing.T) {
 	}
 	rendered := stripANSI(m.renderPolicyPresetPick())
 	presets := policytext.Presets(noderole.RoleCosigner)
-	for _, want := range append([]string{"Start from the node default", "key " + policyViewKeyA}, presets[0].Name, presets[len(presets)-1].Name) {
+	if m.policies.presetPick.row.key != policyViewKeyA {
+		t.Fatalf("picker for %q, want key A", m.policies.presetPick.row.key)
+	}
+	for _, want := range []string{"Start from the node default", presets[0].Name, presets[len(presets)-1].Name} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("picker missing %q:\n%s", want, rendered)
 		}
@@ -53,7 +56,8 @@ func TestPolicyPresetPickOpensPresetForKeyOnTheDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !policyTextEquivalent(want, policyEditText(m)) || !strings.Contains(policyEditText(m), fmt.Sprintf("%q preset", "self-only")) {
+	// The form holds the preset's document; its comments are removed.
+	if !sameJSON(t, string(policyJSONBytes(want)), policyEditText(m)) {
 		t.Fatalf("editor text is not the self-only preset under key A:\n%s", policyEditText(m))
 	}
 	// The hint names the preset; it must not claim the text is the node default.
@@ -85,7 +89,7 @@ func TestPolicyPresetPickForTheDefaultAndEsc(t *testing.T) {
 	if m.viewState != ViewPolicyPresetPick || m.policies.presetPick.row.key != policy.DefaultKey {
 		t.Fatalf("e on the default: view %v pick %+v", m.viewState, m.policies.presetPick)
 	}
-	if rendered := stripANSI(m.renderPolicyPresetPick()); !strings.Contains(rendered, "Edit the current policy") || !strings.Contains(rendered, "the node default") {
+	if rendered := stripANSI(m.renderPolicyPresetPick()); !strings.Contains(rendered, "Edit the current policy") {
 		t.Fatalf("picker for the default:\n%s", rendered)
 	}
 	m, _ = pressPolicyKey(t, m, "esc")
@@ -94,19 +98,60 @@ func TestPolicyPresetPickForTheDefaultAndEsc(t *testing.T) {
 	}
 }
 
-// A key with a policy of its own opens the editor directly: its document is
-// what to edit, not a preset.
-func TestPolicyPresetPickSkippedForOwnPolicy(t *testing.T) {
-	m := cosignerPoliciesModel("own", protocol.PolicyDocumentInfoWire{Key: policyViewKeyA, SHA256: "abc", Size: 10})
-	m = selectKeyA(t, m)
-	if m, _ = pressPolicyKey(t, m, "e"); m.viewState != ViewPolicyEdit {
-		t.Fatalf("e on a key with its own policy: view %v, want the editor", m.viewState)
+// A key with a policy of its own can be reset to a preset: the picker's first
+// choice edits the key's own document, and a preset opens the editor on that
+// preset under the key, which applying puts in place of the document.
+func TestPolicyPresetPickResetsAKeysOwnPolicy(t *testing.T) {
+	own := cosignerPoliciesModel("own", protocol.PolicyDocumentInfoWire{Key: policyViewKeyA, SHA256: "abc", Size: 10})
+	own.width, own.height = 120, 40
+	own = selectKeyA(t, own)
+	m, _ := pressPolicyKey(t, own, "e")
+	if m.viewState != ViewPolicyPresetPick {
+		t.Fatalf("e on a key with its own policy: view %v, want the picker", m.viewState)
+	}
+	if rendered := stripANSI(m.renderPolicyPresetPick()); !strings.Contains(rendered, "> Edit the current policy") {
+		t.Fatalf("picker for a key with its own policy:\n%s", rendered)
+	}
+
+	// The first choice edits the key's own document, fetched from the node.
+	first, cmd := pressPolicyKey(t, m, "enter")
+	if edit := first.policies.apply.edit; first.viewState != ViewPolicyEdit || !edit.loading || edit.templateFor != "" || edit.key != policyViewKeyA || cmd == nil {
+		t.Fatalf("first choice: view %v edit %+v cmd %v, want the key's own document requested", first.viewState, edit, cmd)
+	}
+
+	// A preset resets it: the editor opens on the preset under the key, and
+	// the review diffs it against the key's own document.
+	index := -1
+	for i, p := range policytext.Presets(noderole.RoleCosigner) {
+		if p.Name == "deny-all" {
+			index = i
+		}
+	}
+	for i := 0; i <= index; i++ {
+		m, _ = pressPolicyKey(t, m, "down")
+	}
+	m, cmd = pressPolicyKey(t, m, "enter")
+	edit := m.policies.apply.edit
+	if m.viewState != ViewPolicyEdit || edit.loading || cmd != nil || edit.isNew || edit.preset != "deny-all" || edit.key != policyViewKeyA {
+		t.Fatalf("preset: view %v edit key %q loading %v isNew %v preset %q cmd %v", m.viewState, edit.key, edit.loading, edit.isNew, edit.preset, cmd)
+	}
+	if rendered := stripANSI(m.renderPolicyEdit()); !strings.Contains(rendered, "replaces the current document") {
+		t.Fatalf("the hint does not say the preset replaces the key's policy:\n%s", rendered)
+	}
+	stored := policyApplyCosignerDoc(policyViewKeyA, `{"reject_clawback":true}`)
+	m, _ = pressPolicyKey(t, m, "s")
+	m = deliverPolicyCheck(m, protocol.CheckPolicyResultMessage{Success: true, Valid: true})
+	if !m.policies.apply.ownCurrent {
+		t.Fatal("the review is not against the key's own document")
+	}
+	m = deliverApplyDocument(t, m, protocol.PolicyDocumentMessage{Success: true, Key: policyViewKeyA, Document: stored})
+	if m.viewState != ViewPolicyApplyReview || !strings.Contains(stripANSI(m.renderPolicyApplyReview()), "/description") {
+		t.Fatalf("review: view %v err %q\n%s", m.viewState, m.policies.apply.err, stripANSI(m.renderPolicyApplyReview()))
 	}
 }
 
 // A signer node offers its own presets on the default, after the choice to
-// edit the current policy, with the note on what they leave unchanged, and
-// esc changes nothing.
+// edit the current policy, and esc changes nothing.
 func TestPolicyPresetPickOffersSignerPresets(t *testing.T) {
 	signer := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer",
 		Documents: []protocol.PolicyDocumentInfoWire{defaultDocInfo}, PolicySetSHA256: "set-digest"})
@@ -116,21 +161,6 @@ func TestPolicyPresetPickOffersSignerPresets(t *testing.T) {
 	}
 	signer.width = 100
 	rendered := stripANSI(signer.renderPolicyPresetPick())
-	flat := strings.Join(strings.Fields(rendered), " ")
-	if !strings.Contains(flat, "Presets: "+policytext.SignerPresetNote) {
-		t.Fatalf("signer picker lacks the note:\n%s", rendered)
-	}
-	// The note is wrapped to the terminal, not one long line.
-	inNote := false
-	for _, line := range strings.Split(rendered, "\n") {
-		inNote = inNote || strings.HasPrefix(strings.TrimSpace(line), "Presets:")
-		if inNote && strings.TrimSpace(line) == "" {
-			break
-		}
-		if inNote && len([]rune(strings.TrimRight(line, " "))) > signer.width {
-			t.Fatalf("a note line is wider than the terminal: %q", line)
-		}
-	}
 	for _, want := range []string{"> Edit the current policy", "Preset transfers-only", "(fill in placeholders)"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("signer picker lacks %q:\n%s", want, rendered)

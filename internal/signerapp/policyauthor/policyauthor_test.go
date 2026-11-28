@@ -263,21 +263,22 @@ func TestDiskStateAndGuardedWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	var conflict *ConflictError
-	if err := f.Write(edited, false); !errors.As(err, &conflict) || conflict.Kind != ConflictModified || !bytes.Equal(conflict.Disk, append(original, ' ')) {
+	if err := f.Write(edited); !errors.As(err, &conflict) || conflict.Kind != ConflictModified || !bytes.Equal(conflict.Disk, append(original, ' ')) {
 		t.Fatalf("write over a changed file: %v", err)
 	}
 	if !bytes.Equal(f.Loaded, original) {
 		t.Fatal("a refused write moved the baseline")
 	}
 
-	// Overwrite, after the caller showed the disk version: written, baseline moves.
-	if err := f.Write(edited, true); err != nil {
+	// Loaded again, the file is written, and the baseline moves.
+	f = LoadFile(path)
+	if err := f.Write(edited); err != nil {
 		t.Fatal(err)
 	}
 	disk, _ := os.ReadFile(path)
 	info, _ := os.Stat(path)
 	if !bytes.Equal(disk, edited) || info.Mode().Perm() != 0o600 || !bytes.Equal(f.Loaded, edited) || f.Document.MaxFeeMicroAlgos != 5000 {
-		t.Fatalf("after overwrite: disk equal %v, mode %v, baseline equal %v", bytes.Equal(disk, edited), info.Mode().Perm(), bytes.Equal(f.Loaded, edited))
+		t.Fatalf("after the write: disk equal %v, mode %v, baseline equal %v", bytes.Equal(disk, edited), info.Mode().Perm(), bytes.Equal(f.Loaded, edited))
 	}
 	if c, _, _ := f.DiskState(); c != ConflictNone {
 		t.Fatalf("after own write: %s", c)
@@ -287,19 +288,19 @@ func TestDiskStateAndGuardedWrite(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Write(edited, false); !errors.As(err, &conflict) || conflict.Kind != ConflictDeleted || conflict.Disk != nil {
+	if err := f.Write(edited); !errors.As(err, &conflict) || conflict.Kind != ConflictDeleted || conflict.Disk != nil {
 		t.Fatalf("write over a deleted file: %v", err)
 	}
 
 	// A file that did not exist at load, created meanwhile.
 	fresh := LoadFile(filepath.Join(dir, "new.json"))
 	writeFile(t, dir, "new.json", original)
-	if err := fresh.Write(edited, false); !errors.As(err, &conflict) || conflict.Kind != ConflictCreated {
+	if err := fresh.Write(edited); !errors.As(err, &conflict) || conflict.Kind != ConflictCreated {
 		t.Fatalf("write over a created file: %v", err)
 	}
 	// And one that is still absent is written.
 	absent := LoadFile(filepath.Join(dir, "absent.json"))
-	if err := absent.Write(edited, false); err != nil || !absent.Exists || absent.State != StateValid {
+	if err := absent.Write(edited); err != nil || !absent.Exists || absent.State != StateValid {
 		t.Fatalf("write of a new file: %v, state %s", err, absent.State)
 	}
 }

@@ -829,9 +829,8 @@ Consequences:
   `format` version.
 - There is no policy editor in the node. Review happens through `check` and
   `diff` before `apply`, which shows the same diff and asks for confirmation.
-- `appolicy` (`cmd/appolicy`, core in `internal/signerapp/policyauthor`,
-  terminal UI in `policyauthor/authortui`) is a producer: it edits, checks,
-  formats, and explains policy files offline with the
+- `appolicy` (`cmd/appolicy`, core in `internal/signerapp/policyauthor`) is a
+  producer: it checks, formats, and explains policy files offline with the
   node's own decoder and advisories, and never talks to a node or writes a
   store. For files from an export (`apadmin policy export --all`) it reads
   the node context the export wrote, `.appolicy/node.json`
@@ -853,7 +852,8 @@ Consequences:
   `JudgeOffline` passes the string at a check's `echo_pointer` to `Judge` as
   the request ID and reports the echo as unverified; `Judge`, which the
   cosigner runs, still compares the echo with the ID it sent.
-  Saved cases live in `.appolicy/cases.json` in the workspace, in their own
+  Saved cases, which the operator writes, live in `.appolicy/cases.json` in
+  the workspace, in their own
   format, `aplane.policy-cases.v1` (`policyauthor/cases.go`), separate from
   the node context and from the daemon's verdict fixtures. A case may carry,
   per check ID, `answers` (one `answer` for every unit, or `by_path`, one per
@@ -870,15 +870,20 @@ Consequences:
   token file) it reports nothing about tokens. Since the names are not digested, a token set or removed
   after the export does not make `apadmin policy apply` refuse the export as
   stale: tokens are not policy, and a live apply reports the advisory
-  against the live token index. A file's name,
-  its strings (a JSON `\u001b` decodes to a raw ESC) and the saved cases can
-  hold terminal control sequences or bidirectional controls, so the editor
-  shows each as its escape, as the apadmin TUI does
-  ([ARCH_ADMIN.md](ARCH_ADMIN.md#showing-outside-text)): the views escape the
-  text they lay out, and the whole screen passes through `termsafe.Screen`.
-  The value in the edit bar is shown escaped but edited as it is. The commands,
-  editor, and case format are described for operators in
+  against the live token index. The commands and the case format are
+  described for operators in
   [USER_POLICY.md](USER_POLICY.md#checking-policy-files-offline-with-appolicy).
+- apadmin's policy editor (`policyauthor/authortui`, hosted by
+  `internal/signerapp/signertui`; see
+  [ARCH_ADMIN.md](ARCH_ADMIN.md#policy-editor)) lays out one document as an
+  outline and fields over a `policyauthor.Session`, checked against the live
+  node's context (`policyauthor.LiveNodeContext`). A document's strings (a
+  JSON `\u001b` decodes to a raw ESC) can hold terminal control sequences or
+  bidirectional controls, so the editor shows each as its escape, as the rest
+  of the apadmin TUI does
+  ([ARCH_ADMIN.md](ARCH_ADMIN.md#showing-outside-text)): the views escape the
+  text they lay out, and the whole body passes through `termsafe.Screen`.
+  The value in the edit bar is shown escaped but edited as it is.
 - Comments are a producer convenience, not part of the format. The apadmin
   policy commands and the apadmin TUI accept `//` and `/* */` comments
   outside strings and remove them (`policytext.StripComments`) before the
@@ -1907,7 +1912,7 @@ fees can exceed it, and the documents say to raise it then. The signer
 presets do not approve (a permitted transaction reaches the Operator
 Default or review, so User Auto-Approve decides), do not forbid a rekey to
 another held key, and do not cap amounts; `policytext.SignerPresetNote`
-says so in each template and in both pickers. Tests check each template's
+says so in each template and in the `--list-presets` listing. Tests check each template's
 guards on the compiled config and its verdicts through `policyeval`.
 
 `apadmin policy rescue VERB` runs the same verbs directly against the store with
@@ -2093,7 +2098,7 @@ Implementation source of truth:
 - `internal/signerapp/externalcheck`: the external check plan, fetcher,
   judge and runner; `offline.go` holds what appolicy judges with offline
   (`JudgeOffline`, `FailureOf`).
-- `cmd/appolicy`, `internal/signerapp/policyauthor`,
-  `policyauthor/authortui`: the offline editor, check, format, explain,
-  try with canned external check answers (`try_external.go`), and saved
-  cases.
+- `cmd/appolicy`, `internal/signerapp/policyauthor`: the offline check,
+  format, explain, try with canned external check answers
+  (`try_external.go`), and saved cases; `policyauthor/authortui`: apadmin's
+  policy editor.

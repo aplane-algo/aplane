@@ -6,22 +6,20 @@ package policyauthor
 import (
 	"bytes"
 	"errors"
-	"fmt"
 
 	"github.com/aplane-algo/aplane/internal/policy"
 )
 
-// ErrNotEditable reports a file whose bytes are not JSON: it has no draft to
-// edit, and is repaired outside the editor.
-var ErrNotEditable = errors.New("the file is not valid JSON and cannot be edited here; repair it in a text editor and reload")
+// ErrNotEditable reports a document that is not JSON: it has no draft to
+// edit.
+var ErrNotEditable = errors.New("the document is not valid JSON and cannot be edited as a form")
 
-// Session is one file being edited: the file as loaded, the draft as it
-// stands, and the drafts before and after it for undo and redo. Every edit is
-// re-checked at once, the same way a loaded file is.
+// Session is one document being edited: the document as loaded, the draft as
+// it stands, and the drafts before and after it for undo and redo. Every edit
+// is re-checked at once, the same way a loaded document is.
 type Session struct {
-	// Loaded is the file as it was loaded or last saved; its bytes and hash
-	// are the baseline the review diffs against and the save checks the disk
-	// against.
+	// Loaded is the document as it was loaded, the baseline Modified compares
+	// the edits with.
 	Loaded *File
 
 	draft      *policy.Draft
@@ -41,13 +39,6 @@ func NewSession(f *File) (*Session, error) {
 	return s, nil
 }
 
-// NewDocumentSession starts editing a document that is not yet on disk at
-// path. Saving it creates the file, and is refused if a file appears there
-// first.
-func NewDocumentSession(path string, draft *policy.Draft) (*Session, error) {
-	return NewSession(&File{Path: path, State: StateInvalid, Draft: draft})
-}
-
 // refresh analyzes the current draft.
 func (s *Session) refresh() error {
 	data, err := s.draft.Canonical()
@@ -61,13 +52,12 @@ func (s *Session) refresh() error {
 }
 
 // Current is the edited document as a File: its draft, state, decoded
-// document and problems, for laying out and comparing. Its Loaded bytes are
-// the canonical form the save would write.
+// document and problems, for laying out. Its Loaded bytes are the canonical
+// form of the draft.
 func (s *Session) Current() *File {
 	c := *s.current
 	data, _ := s.draft.Canonical()
 	c.Loaded = data
-	c.Exists = s.Loaded.Exists
 	return &c
 }
 
@@ -87,6 +77,25 @@ func (s *Session) Apply(edit func(*policy.Draft) (*policy.Draft, error)) error {
 	s.undo = append(s.undo, prev)
 	s.redo = nil
 	return nil
+}
+
+// ReplaceDraft makes d the edited document, as one edit that undo reverts:
+// the JSON of the document, edited elsewhere, taken back in. A draft that
+// says the same as the current one, whatever its layout, is no edit, and
+// ReplaceDraft reports false.
+func (s *Session) ReplaceDraft(d *policy.Draft) (bool, error) {
+	next, err := d.Canonical()
+	if err != nil {
+		return false, err
+	}
+	current, err := s.draft.Canonical()
+	if err == nil && bytes.Equal(next, current) {
+		return false, nil
+	}
+	if err := s.Apply(func(*policy.Draft) (*policy.Draft, error) { return d, nil }); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Undo reverts the last edit, reporting false when there is none.
@@ -113,58 +122,15 @@ func (s *Session) Redo() bool {
 	return true
 }
 
-// Modified reports whether saving would write something other than what was
-// loaded: the edited document differs from the loaded one, or nothing is on
-// disk yet. Formatting alone is not a change.
+// Modified reports whether the edited document differs from the one
+// loaded. Formatting alone is not a change.
 func (s *Session) Modified() bool {
-	if !s.Loaded.Exists {
-		return true
-	}
 	current, err := s.draft.Canonical()
 	if err != nil {
 		return true
 	}
 	loaded, err := s.Loaded.Draft.Canonical()
 	return err != nil || !bytes.Equal(current, loaded)
-}
-
-// Review is how the edited document differs from the one loaded.
-func (s *Session) Review() Comparison {
-	return Compare(s.Loaded, s.Current())
-}
-
-// Save writes the edited document in canonical form. Unless overwrite is set
-// it first checks the disk and returns a *ConflictError when the file is not
-// what was loaded (see File.Write). After a successful save the written file
-// is the new baseline; undo history is kept.
-func (s *Session) Save(overwrite bool) error {
-	data, err := s.draft.Canonical()
-	if err != nil {
-		return err
-	}
-	if err := s.Loaded.Write(data, overwrite); err != nil {
-		return err
-	}
-	return s.refresh()
-}
-
-// SaveAs writes the edited document to a new path and makes that the
-// session's file. It is refused when a file already exists there.
-func (s *Session) SaveAs(path string) error {
-	data, err := s.draft.Canonical()
-	if err != nil {
-		return err
-	}
-	target := &File{Path: path}
-	if err := target.Write(data, false); err != nil {
-		var conflict *ConflictError
-		if errors.As(err, &conflict) {
-			return fmt.Errorf("%s already exists", path)
-		}
-		return err
-	}
-	s.Loaded = target
-	return s.refresh()
 }
 
 // With returns a copy of the workspace with file i replaced by f and the

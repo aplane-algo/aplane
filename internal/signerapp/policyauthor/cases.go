@@ -14,10 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/aplane-algo/aplane/internal/fsutil"
-	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/externalcheck"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyeval"
 )
@@ -105,29 +103,6 @@ func (t CaseTxn) TryTxn() TryTxn {
 		RekeyTo:         t.RekeyTo,
 		RekeyTargetHeld: t.RekeyTargetHeld,
 	}
-}
-
-// CaseTxnOf is the saved form of a try's transaction.
-func CaseTxnOf(t TryTxn) CaseTxn {
-	c := CaseTxn{
-		Network:         t.Network,
-		Sender:          t.Sender,
-		Receiver:        t.Receiver,
-		Amount:          t.Amount,
-		Asset:           t.Asset,
-		CloseTo:         t.CloseTo,
-		ClawbackFrom:    t.ClawbackFrom,
-		RekeyTo:         t.RekeyTo,
-		RekeyTargetHeld: t.RekeyTargetHeld,
-	}
-	if c.Network == "testnet" {
-		c.Network = ""
-	}
-	if t.Fee != 1000 {
-		fee := t.Fee
-		c.Fee = &fee
-	}
-	return c
 }
 
 // ExpectOf is the answer a try gave, as a case would expect it.
@@ -268,107 +243,6 @@ func compactAnswer(raw json.RawMessage) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// CaseOf is a try kept as a case named name, for the document at path
-// document in the workspace: its transaction, how its external checks'
-// lookups ended, and its answer. An answer the cosigner would refuse to read
-// is kept as the failure it stands for, too_large or not_json, since its
-// text may not survive being written into the cases file.
-func CaseOf(name, document string, f *File, txn TryTxn, answers ExternalAnswers, result TryResult) Case {
-	c := Case{Name: name, Document: document, Txn: CaseTxnOf(txn), Expect: ExpectOf(result)}
-	for _, id := range slices.Sorted(maps.Keys(answers)) {
-		a := answers[id]
-		if a.Failure != "" {
-			c.addFailure(id, a.Failure)
-			continue
-		}
-		source := sourceOfCheck(f, id)
-		if a.ByPath == nil {
-			if failure := unreadableAnswer(a.Answer, source); failure != "" {
-				c.addFailure(id, failure)
-				continue
-			}
-			c.addAnswer(id, CaseAnswer{Answer: json.RawMessage(a.Answer)})
-			continue
-		}
-		// Answers by path come from a case, so each is already JSON.
-		byPath := make(map[string]json.RawMessage, len(a.ByPath))
-		for path, body := range a.ByPath {
-			byPath[path] = json.RawMessage(body)
-		}
-		c.addAnswer(id, CaseAnswer{ByPath: byPath})
-	}
-	return c
-}
-
-func (c *Case) addAnswer(id string, a CaseAnswer) {
-	if c.Answers == nil {
-		c.Answers = map[string]CaseAnswer{}
-	}
-	c.Answers[id] = a
-}
-
-func (c *Case) addFailure(id, failure string) {
-	if c.Failures == nil {
-		c.Failures = map[string]string{}
-	}
-	c.Failures[id] = failure
-}
-
-// unreadableAnswer is the failure an answer the cosigner would refuse to read
-// stands for, "" for one it reads.
-func unreadableAnswer(body []byte, source policy.ExternalSourceV1) string {
-	if _, err := externalcheck.ParseAnswer(body, source); err == nil {
-		return ""
-	}
-	if len(body) > source.MaxResponseBytes {
-		return externalcheck.FailureTooLarge
-	}
-	if !json.Valid(body) || !utf8.Valid(body) {
-		return externalcheck.FailureNotJSON
-	}
-	// Valid JSON the strict reader refuses, such as a duplicate key, is kept
-	// as it is: it survives the cases file, and is refused again when run.
-	return ""
-}
-
-func sourceOfCheck(f *File, id string) policy.ExternalSourceV1 {
-	if f != nil && f.Document != nil {
-		for _, check := range f.Document.ExternalChecks {
-			if check.ID == id {
-				return f.Document.ExternalSources[check.Source]
-			}
-		}
-	}
-	return policy.ExternalSourceV1{MaxResponseBytes: policy.DefaultExternalRespBytes}
-}
-
-// Add appends c, refusing a name already used.
-func (cf *CaseFile) Add(c Case) error {
-	next := &CaseFile{Format: CasesFormat, Cases: append(append([]Case(nil), cf.Cases...), c)}
-	if err := next.validate(); err != nil {
-		return err
-	}
-	cf.Format, cf.Cases = next.Format, next.Cases
-	return nil
-}
-
-// Save writes the cases to dir's cases file, creating .appolicy if needed.
-func (cf *CaseFile) Save(dir string) error {
-	cf.Format = CasesFormat
-	if err := cf.validate(); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(cf, "", "  ")
-	if err != nil {
-		return err
-	}
-	path := CasesPath(dir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return fsutil.WriteFileDurable(path, append(data, '\n'))
-}
-
 // CaseResult is how one case ran: the answer it got, or why it could not
 // run.
 type CaseResult struct {
@@ -428,23 +302,5 @@ func DiskDocuments(dir string) func(name string) (*File, error) {
 			return nil, fmt.Errorf("%w: %s", ErrDocumentMissing, path)
 		}
 		return LoadFile(path), nil
-	}
-}
-
-// Documents looks documents up among w's files, under its directory, as
-// shown presents file i: in the editor, with its unsaved edits.
-func (w *Workspace) Documents(shown func(i int) *File) func(name string) (*File, error) {
-	dir := w.Dir()
-	return func(name string) (*File, error) {
-		want, err := filepath.Abs(filepath.Join(dir, name))
-		if err != nil {
-			return nil, err
-		}
-		for i, f := range w.Files {
-			if path, err := filepath.Abs(f.Path); err == nil && path == want {
-				return shown(i), nil
-			}
-		}
-		return nil, fmt.Errorf("%w: %s is not in the workspace", ErrDocumentMissing, name)
 	}
 }

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aplane-algo/aplane/internal/asa"
-	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -23,9 +21,7 @@ const externalFixture = "cosigner_key_external_checks.json"
 // with a rule's editor open.
 func TestExternalSectionsFitTheTerminal(t *testing.T) {
 	const width, height = 80, 24
-	ws, _ := workspace(t, map[string][]byte{"cosigner.json": fixture(t, externalFixture)})
-	next, _ := New(ws, asa.BuiltinMetadata, nil).Update(tea.WindowSizeMsg{Width: width, Height: height})
-	m := next.(Model)
+	m := sizedEditor(t, fixture(t, externalFixture), width, height)
 	check := func(where string) {
 		t.Helper()
 		out := m.View()
@@ -34,7 +30,7 @@ func TestExternalSectionsFitTheTerminal(t *testing.T) {
 				t.Fatalf("%s: line is %d wide: %q", where, w, ansi.Strip(line))
 			}
 		}
-		if lines := strings.Count(out, "\n") + 1; lines > height+1 {
+		if lines := strings.Count(out, "\n") + 1; lines > height {
 			t.Fatalf("%s: %d lines", where, lines)
 		}
 	}
@@ -66,7 +62,7 @@ func TestExternalSectionsFitTheTerminal(t *testing.T) {
 // JSON is refused as it is typed, and a rule the decoder refuses is set and
 // shows its error on the rule.
 func TestEditARuleAsJSON(t *testing.T) {
-	m, _ := editModel(t, externalFixture)
+	m := editModel(t, externalFixture)
 	m = selectField(t, m, "/external_checks/1/require/1")
 	m, _ = press(t, m, "enter")
 	if m.prompt.kind != promptEdit || m.prompt.input.Value() != `{"pointer": "/risk/score", "op": "le", "number": "30"}` {
@@ -85,7 +81,7 @@ func TestEditARuleAsJSON(t *testing.T) {
 	}
 	m = typeText(t, clearInput(t, m), `{"pointer": "/risk/score", "op": "lte", "number": "40"}`)
 	m, _ = press(t, m, "enter")
-	if got := m.session().Current().Draft.At("/external_checks/1/require/1/number").Text(); got != "40" {
+	if got := m.session.Current().Draft.At("/external_checks/1/require/1/number").Text(); got != "40" {
 		t.Fatalf("rule number = %q, want 40", got)
 	}
 	m = selectField(t, m, "/external_checks/1/require/1")
@@ -98,8 +94,7 @@ func TestEditARuleAsJSON(t *testing.T) {
 // TestTryWithExternalChecks: a permit under a document with external checks
 // names the checks that then decide.
 func TestTryWithExternalChecks(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{"cosigner.json": fixture(t, externalFixture)})
-	m := New(ws, nil, nil)
+	m := tryEditor(t, externalFixture)
 	m, _ = press(t, m, "t")
 	m, _ = press(t, m, "up")
 	m = ctrl(t, m, tea.KeyCtrlU)
@@ -118,16 +113,14 @@ func TestTryWithExternalChecks(t *testing.T) {
 
 // TestTryAnswersInTheForm: on a document with external checks the try form
 // ends with the answers to judge them on; the result shows the lookups and
-// what each answer decided, and a kept case keeps the answers. A document
-// without checks has no such field.
+// what each answer decided. A document without checks has no such field.
 func TestTryAnswersInTheForm(t *testing.T) {
-	signer, _ := workspace(t, map[string][]byte{"treasury.json": fixture(t, "signer_key_full.json")})
-	m, _ := press(t, New(signer, nil, nil), "t")
+	m, _ := press(t, tryEditor(t, "signer_key_full.json"), "t")
 	if m.try.count != tryAnswers || strings.Contains(view(m), tryLabels[tryAnswers]) {
 		t.Fatalf("a signer document's form shows the answers field:\n%s", view(m))
 	}
 
-	ws, dir := workspace(t, map[string][]byte{"cosigner.json": fixture(t, externalFixture)})
+	dir := t.TempDir()
 	ops := filepath.Join(dir, "ops.answer")
 	fail := filepath.Join(dir, "fail.answer")
 	for path, body := range map[string]string{ops: `{"enabled": true}`, fail: `{"sanctioned": true, "risk": {"score": 1, "level": "low"}}`} {
@@ -135,7 +128,7 @@ func TestTryAnswersInTheForm(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m = New(ws, nil, nil)
+	m = tryEditor(t, externalFixture)
 	m, _ = press(t, m, "t")
 	if !strings.Contains(view(m), tryLabels[tryAnswers]) {
 		t.Fatalf("the form lacks the answers field:\n%s", view(m))
@@ -165,21 +158,6 @@ func TestTryAnswersInTheForm(t *testing.T) {
 			t.Fatalf("try result lacks %q:\n%s", want, strings.Join(m.tryResultLines(), "\n"))
 		}
 	}
-	m = ctrl(t, m, tea.KeyCtrlS)
-	m, _ = press(t, m, "sanctioned", "enter")
-	cases, err := policyauthor.LoadCases(dir)
-	if err != nil || len(cases.Cases) != 1 {
-		t.Fatalf("saved = %+v, %v", cases, err)
-	}
-	c := cases.Cases[0]
-	if squeeze(string(c.Answers["ops-switch"].Answer)) != `{"enabled":true}` || len(c.Answers) != 2 ||
-		c.Expect != (policyauthor.CaseExpect{Outcome: "reject", RuleID: "external_check:screen-destination"}) {
-		t.Fatalf("case = %+v", c)
-	}
-	if !strings.Contains(m.casesLabel(), "cases: 1 pass") {
-		t.Fatalf("the kept case does not pass again: %q", m.casesLabel())
-	}
-
 	// An answer that cannot apply is reported, not tried.
 	m, _ = press(t, m, " ", "nope="+ops, "enter")
 	if m.try.result != nil || !strings.Contains(m.try.err, "no external check nope") {

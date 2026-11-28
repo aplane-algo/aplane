@@ -61,16 +61,14 @@ var signerPresets = []Preset{
 	{Name: "transfers-only", Summary: "Payments and asset transfers anywhere; every other transaction type is rejected"},
 }
 
-// SignerPresetNote is what every signer preset leaves as it was, for a
-// preset picker and each signer preset's header: permitted transactions are
+// SignerPresetNote is what every signer preset leaves as it was, for the
+// preset listing and each signer preset's header: permitted transactions are
 // not approved by the preset, a rekey to another key this signer holds can
 // still be allowed, and only the fee is capped.
 const SignerPresetNote = "Permitted transactions follow User Auto-Approve. Rekeying to another key held by this signer can still be allowed. These presets cap each transaction fee at 0.08 ALGO; transfer amounts are not capped."
 
-// PresetNote is what a preset picker for role should say about every preset
-// it offers, or "" when there is nothing to add. Comments are removed when a
-// preset becomes a draft, so a picker shows this rather than relying on the
-// template's header.
+// PresetNote is what a listing of role's presets says about every one of
+// them, or "" when there is nothing to add.
 func PresetNote(role noderole.Role) string {
 	if role == noderole.RoleSigner {
 		return SignerPresetNote

@@ -292,15 +292,18 @@ func validNetworkToken(s string) bool {
 type AddAction struct {
 	Label  string
 	Prompt string
-	apply  func(d *policy.Draft, input string) (*policy.Draft, error)
+	apply  func(d *policy.Draft, node *NodeContext, input string) (*policy.Draft, error)
 	// previewAsset, for an action that takes an asset, reads the network
 	// and the stored asset term from input.
-	previewAsset func(input string) (network, term string, err error)
+	previewAsset func(node *NodeContext, input string) (network, term string, err error)
 }
 
-// Apply adds to d from input.
-func (a AddAction) Apply(d *policy.Draft, input string) (*policy.Draft, error) {
-	return a.apply(d, strings.TrimSpace(input))
+// Apply adds to d from input. node, which may be nil for the built-in
+// tables, resolves an asset typed by name; it is the editor's node when the
+// action is applied, not when the outline was built, so a prompt left open
+// while the node's context arrives reads the context it previews with.
+func (a AddAction) Apply(d *policy.Draft, node *NodeContext, input string) (*policy.Draft, error) {
+	return a.apply(d, node, strings.TrimSpace(input))
 }
 
 // Removal is what deleting a field removes: an optional member, a list item,
@@ -316,7 +319,7 @@ func (r Removal) Apply(d *policy.Draft) (*policy.Draft, error) { return d.Remove
 // replaceWith sets pointer to value, whatever it holds now, without input.
 // It repairs a missing or wrong-typed container; label states the value.
 func replaceWith(label, pointer, value string) AddAction {
-	return AddAction{Label: label, apply: func(d *policy.Draft, _ string) (*policy.Draft, error) {
+	return AddAction{Label: label, apply: func(d *policy.Draft, _ *NodeContext, _ string) (*policy.Draft, error) {
 		return d.Set(pointer, []byte(value))
 	}}
 }
@@ -325,7 +328,7 @@ func replaceWith(label, pointer, value string) AddAction {
 // right after it, to be edited from there.
 func duplicateItem(label, list string, index int, item policy.DraftNode) *AddAction {
 	value := compactJSON(item)
-	return &AddAction{Label: label, apply: func(d *policy.Draft, _ string) (*policy.Draft, error) {
+	return &AddAction{Label: label, apply: func(d *policy.Draft, _ *NodeContext, _ string) (*policy.Draft, error) {
 		return d.Insert(fmt.Sprintf("%s/%d", list, index+1), []byte(value))
 	}}
 }
@@ -333,7 +336,7 @@ func duplicateItem(label, list string, index int, item policy.DraftNode) *AddAct
 // copyRoute inserts a copy of route i after it, under a new id.
 func copyRoute(i int, route policy.DraftNode) *AddAction {
 	value := compactJSON(route)
-	return &AddAction{Label: "Copy the route", Prompt: "id for the copy", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return &AddAction{Label: "Copy the route", Prompt: "id for the copy", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		if !validNetworkToken(input) {
 			return nil, fmt.Errorf("a route id is lowercase letters, digits, '_' or '-'")
 		}
@@ -349,7 +352,7 @@ func copyRoute(i int, route policy.DraftNode) *AddAction {
 
 // copySet copies a named set under a new name.
 func copySet(kind, base string) AddAction {
-	return AddAction{Label: "Copy an " + kind + " set", Prompt: "the set to copy and the new name, e.g. ops ops-backup", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Copy an " + kind + " set", Prompt: "the set to copy and the new name, e.g. ops ops-backup", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		parts := strings.Fields(strings.ReplaceAll(input, "@", ""))
 		if len(parts) != 2 || !validNetworkToken(parts[1]) {
 			return nil, fmt.Errorf("enter the set to copy and a new name")
@@ -385,7 +388,7 @@ func ensure(d *policy.Draft, pointer string, value string) (*policy.Draft, error
 }
 
 func addItem(label, prompt, list string, term TermKind) AddAction {
-	return AddAction{Label: label, Prompt: prompt, apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: label, Prompt: prompt, apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		input, err := normalizeTerm(term, input)
 		if err != nil {
 			return nil, err
@@ -398,10 +401,11 @@ func addItem(label, prompt, list string, term TermKind) AddAction {
 	}}
 }
 
-// limitAdd adds a threshold for "network asset" under limits at base.
+// limitAdd adds a threshold for "network asset" under limits at base. The
+// asset may be named, as the node's ASA table names it.
 func limitAdd(label, base string, cosigner bool) AddAction {
-	return AddAction{Label: label, Prompt: "network and asset, e.g. mainnet algo or mainnet 31566704", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
-		network, asset, err := limitTarget(input)
+	return AddAction{Label: label, Prompt: "network asset, e.g. mainnet usdc or mainnet 31566704", apply: func(d *policy.Draft, node *NodeContext, input string) (*policy.Draft, error) {
+		network, asset, err := limitTarget(node, input)
 		if err != nil {
 			return nil, err
 		}
@@ -413,20 +417,35 @@ func limitAdd(label, base string, cosigner bool) AddAction {
 	}, previewAsset: limitTarget}
 }
 
-// limitTarget reads "network asset", the asset normalized to its stored form.
-func limitTarget(input string) (network, asset string, err error) {
+// limitTarget reads "network asset" for a limit, the asset normalized to its
+// stored form: "algo" in any case, an asset ID, asa:<id>, or a plain name
+// node's ASA table resolves to an ID (NodeContext.AssetNamed).
+func limitTarget(node *NodeContext, input string) (network, asset string, err error) {
 	parts := strings.Fields(input)
 	if len(parts) != 2 {
 		return "", "", fmt.Errorf("enter a network and an asset")
 	}
-	if err := checkTerm(TermNetwork, parts[0]); err != nil || parts[0] == "*" {
-		return "", "", fmt.Errorf("%q is not a network token", parts[0])
+	network, ref := parts[0], parts[1]
+	if err := checkTerm(TermNetwork, network); err != nil || network == "*" {
+		return "", "", fmt.Errorf("%q is not a network token", network)
 	}
-	asset, err = normalizeTerm(TermAssetRef, parts[1])
+	// The native coin, however it is written, before any asset a node may
+	// have named ALGO.
+	if sameASCIIFold(ref, "algo") {
+		ref = "algo"
+	}
+	asset, err = normalizeTerm(TermAssetRef, ref)
+	if err == nil {
+		return network, asset, nil
+	}
+	if !plainAssetName(ref) {
+		return "", "", err
+	}
+	id, err := node.AssetNamed(network, ref)
 	if err != nil {
 		return "", "", err
 	}
-	return parts[0], asset, nil
+	return network, "asa:" + strconv.FormatUint(id, 10), nil
 }
 
 // Suggestions lists terms that fit the field, for an editor to offer: the

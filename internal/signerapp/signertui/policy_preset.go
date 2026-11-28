@@ -13,14 +13,13 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// Editing the node default or a key that has no policy of its own first
-// offers a choice of starting text: what the editor would open on anyway, or
-// one of the role's presets (policytext.Presets), with the role's note on
-// what they leave unchanged. A
-// preset is only starting text; it reaches the node through the same check,
-// diff review, and confirmed apply as any other edit. Editing a key's own
-// policy opens the editor directly, since that edit starts from the key's
-// current rules.
+// Editing the node default or a held key first offers a choice of starting
+// text: what the editor would open on anyway (the current document, or the
+// node default for a key without one), or one of the role's presets
+// (policytext.Presets). A preset is only starting text; it reaches the node through the same check,
+// diff review, and confirmed apply as any other edit, and for a key with a
+// policy of its own the review is against that policy, which applying
+// replaces.
 
 // policyPresetPickState is the starting-text picker.
 type policyPresetPickState struct {
@@ -31,7 +30,9 @@ type policyPresetPickState struct {
 
 // openPolicyPresetPick shows the picker for row, or opens the editor when
 // the node has no presets for this row. Presets are offered for the node
-// default and for a held key with no document of its own.
+// default and for every held key: one with no document of its own starts its
+// first from a preset, and one with a document can be reset to a preset,
+// which applying then replaces it with.
 func (m Model) openPolicyPresetPick(row policyRow) (tea.Model, tea.Cmd) {
 	if !m.policySummaryReady() {
 		return m, nil
@@ -41,7 +42,7 @@ func (m Model) openPolicyPresetPick(row policyRow) (tea.Model, tea.Cmd) {
 		return m.openPolicyEditForRow(row)
 	}
 	presets := policytext.Presets(role)
-	if len(presets) == 0 || (row.key != policy.DefaultKey && (row.doc != nil || !m.policyKeyHeld(row.key))) {
+	if len(presets) == 0 || (row.key != policy.DefaultKey && !m.policyKeyHeld(row.key)) {
 		return m.openPolicyEditForRow(row)
 	}
 	m.policies.presetPick = policyPresetPickState{row: row, presets: presets}
@@ -65,7 +66,7 @@ func (m Model) handlePolicyPresetPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "q":
 		m.policies.presetPick = policyPresetPickState{}
-		m.viewState = ViewPolicies
+		m = m.closePolicyApply("")
 	case "up", "k":
 		if pick.selected > 0 {
 			pick.selected--
@@ -75,6 +76,11 @@ func (m Model) handlePolicyPresetPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			pick.selected++
 		}
 	case "enter":
+		// A summary being read again, after the context showed it stale, is
+		// not yet the node's: the choice waits for it, as e on the list does.
+		if !m.policySummaryReady() {
+			return m, nil
+		}
 		row := pick.row
 		selected := pick.selected
 		presets := pick.presets
@@ -88,9 +94,7 @@ func (m Model) handlePolicyPresetPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			text, err = policytext.PresetTemplate(role, presets[selected-1].Name, row.key)
 		}
 		if err != nil {
-			m.viewState = ViewPolicies
-			m.policies.status = "Cannot start from that preset: " + err.Error()
-			return m, nil
+			return m.closePolicyApply("Cannot start from that preset: " + err.Error()), nil
 		}
 		m = m.startPolicyEditor(row.key, text, row.doc == nil)
 		if m.viewState == ViewPolicyEdit {
@@ -103,27 +107,7 @@ func (m Model) handlePolicyPresetPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) renderPolicyPresetPick() string {
 	pick := m.policies.presetPick
-	target := "the node default"
-	if pick.row.key != policy.DefaultKey {
-		target = "key " + terminalSafe(pick.row.key)
-	}
-	// Wrap to the terminal once its width is known; before the first
-	// resize there is nothing to fit.
-	wrap := func(text string) []string {
-		if m.width > 0 {
-			text = wrapText(text, max(20, m.width-4))
-		}
-		return strings.Split(strings.TrimRight(subtitleStyle.Render(text), "\n"), "\n")
-	}
-	var header []string
-	header = append(header, titleStyle.Render("Start Policy"), "")
-	header = append(header, wrap(fmt.Sprintf("Choose the starting text for %s. Nothing changes until you review and apply the edit.", target))...)
-	if role, err := noderole.ParseRole(m.policies.policy.NodeRole); err == nil {
-		if note := policytext.PresetNote(role); note != "" {
-			header = append(header, wrap("Presets: "+note)...)
-		}
-	}
-	header = append(header, "")
+	header := []string{titleStyle.Render("Start Policy")}
 
 	// A summary wraps under itself, so each choice can span several lines;
 	// the picker scrolls by line and follows the end of the selected choice.

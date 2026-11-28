@@ -127,7 +127,7 @@ func TestKeyDetailsShowsTheGoverningDocumentsSources(t *testing.T) {
 	if got := m.sourceTokensLine(); got != want {
 		t.Fatalf("sources line = %q, want %q", got, want)
 	}
-	if !strings.Contains(m.viewFooterText(), "o=source tokens") || !strings.Contains(m.keyDetailsTrailer(), "o: Source tokens") {
+	if !strings.Contains(m.viewFooterText(), "o=source tokens") {
 		t.Fatalf("Key Details does not offer the token form: %q", m.viewFooterText())
 	}
 	// A reply to an earlier request changes nothing.
@@ -353,7 +353,7 @@ func TestSourceTokenViewsFitAtMinSize(t *testing.T) {
 		model Model
 		want  []string
 	}{
-		{"key details", details, []string{"Sources: screening-primary token set, treasury-allowances token needed, ops-switch no token, sanctions-list token needed", "o: Source tokens"}},
+		{"key details", details, []string{"Sources: screening-primary token set, treasury-allowances token needed, ops-switch no token, sanctions-list token needed"}},
 		{"form", form, []string{"Source Tokens", "Policy: this key's own", "> screening-primary    token set", "treasury-allowances  token needed", "Token: ******", "revoke the token at the service"}},
 	} {
 		for _, standalone := range []bool{false, true} {

@@ -5,7 +5,6 @@ package authortui
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
@@ -14,9 +13,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The views reached from a document: its problems, its explanation, a
-// comparison with another file, and help. Each is a scrollable page; esc
-// returns to the document.
+// The views reached from a document: its problems, its explanation, one
+// field in full, and help. Each is a scrollable page; esc and q return to
+// the document.
 
 // location is where a problem shows in the document: a section, and a field
 // in it or -1 for the section itself.
@@ -58,7 +57,7 @@ func (m Model) goTo(l location) Model {
 func (m Model) jump(dir int) Model {
 	locs := m.problemLocations()
 	if len(locs) == 0 {
-		m.status = "No problems in this file"
+		m.status = "No problems in this document"
 		return m
 	}
 	cur := location{section: m.sectionCursor, field: -1}
@@ -91,7 +90,8 @@ type page struct {
 	offset int
 }
 
-func (m Model) pageHeight() int { return max(3, m.height-4) }
+// pageHeight is the rows a page's lines get under its title and blank line.
+func (m Model) pageHeight() int { return max(1, m.bodyHeight()-3) }
 
 func (m Model) openPage(s screen, title string, lines []string) Model {
 	m.screen = s
@@ -99,15 +99,13 @@ func (m Model) openPage(s screen, title string, lines []string) Model {
 	return m
 }
 
-func (m Model) pageKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) pageKeys(msg tea.KeyMsg) Model {
 	h := m.pageHeight()
 	maxOffset := max(0, len(m.page.lines)-h)
 	switch msg.String() {
-	case "esc":
+	case "esc", "q":
 		m.screen = screenDocument
-		return m, nil
-	case "q":
-		return m.quit()
+		return m
 	case "up", "k":
 		m.page.offset--
 	case "down", "j":
@@ -120,13 +118,9 @@ func (m Model) pageKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.page.offset = 0
 	case "end", "G":
 		m.page.offset = maxOffset
-	case "o":
-		if m.screen == screenCompare {
-			return m.openComparePick(), nil
-		}
 	}
 	m.page.offset = max(0, min(m.page.offset, maxOffset))
-	return m, nil
+	return m
 }
 
 func (m Model) pageView() string {
@@ -151,17 +145,15 @@ func (m Model) openProblems() Model {
 	return m
 }
 
-func (m Model) problemsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) problemsKeys(msg tea.KeyMsg) Model {
 	locs := m.problemLocations()
 	switch msg.String() {
-	case "esc":
+	case "esc", "q":
 		m.screen = screenDocument
-		return m, nil
-	case "q":
-		return m.quit()
+		return m
 	}
 	if len(locs) == 0 {
-		return m, nil
+		return m
 	}
 	switch msg.String() {
 	case "up", "k":
@@ -170,17 +162,17 @@ func (m Model) problemsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.problemCursor++
 	case "enter":
 		if m.problemCursor >= 0 && m.problemCursor < len(locs) {
-			return m.goTo(locs[m.problemCursor]), nil
+			return m.goTo(locs[m.problemCursor])
 		}
 	}
 	m.problemCursor = max(0, min(len(locs)-1, m.problemCursor))
-	return m, nil
+	return m
 }
 
 func (m Model) problemsView() string {
 	locs := m.problemLocations()
 	var b strings.Builder
-	b.WriteString(m.styles.title.Render("Problems in "+baseName(m.file().Path)) + "\n\n")
+	b.WriteString(m.styles.title.Render("Problems") + "\n\n")
 	if len(locs) == 0 {
 		b.WriteString("No problems.\n")
 	}
@@ -222,111 +214,8 @@ func (m Model) openExplain() Model {
 	for _, line := range strings.Split(strings.TrimRight(policyauthor.Explain(f.Document, m.lookup), "\n"), "\n") {
 		lines = append(lines, wrap(line, max(20, m.width-2))...)
 	}
-	return m.openPage(screenExplain, "Explain "+filepath.Base(f.Path), lines)
+	return m.openPage(screenExplain, "Explain", lines)
 }
-
-// Compare.
-
-// openCompare compares a key document with the workspace default. A default
-// document, or a workspace without one, picks the file to compare with. Both
-// sides are the documents as edited, a new default among them.
-func (m Model) openCompare() Model {
-	if j := m.defaultIndex(); j >= 0 && j != m.current {
-		return m.compareWith(j)
-	}
-	return m.openComparePick()
-}
-
-// defaultIndex is the index of the workspace's one default document as
-// edited, or -1 when it has none or several.
-func (m Model) defaultIndex() int {
-	ws := m.currentWS()
-	def := ws.Default()
-	for i, f := range ws.Files {
-		if f == def {
-			return i
-		}
-	}
-	return -1
-}
-
-func (m Model) openComparePick() Model {
-	if len(m.ws.Files) < 2 {
-		m.screen = screenDocument
-		m.status = "Nothing to compare with: the workspace holds one file"
-		return m
-	}
-	m.screen = screenComparePick
-	m.pickCursor = 0
-	if m.pickCursor == m.current {
-		m.pickCursor = 1
-	}
-	return m
-}
-
-func (m Model) comparePickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.screen = screenDocument
-	case "q":
-		return m.quit()
-	case "up", "k":
-		for i := m.pickCursor - 1; i >= 0; i-- {
-			if i != m.current {
-				m.pickCursor = i
-				break
-			}
-		}
-	case "down", "j":
-		for i := m.pickCursor + 1; i < len(m.ws.Files); i++ {
-			if i != m.current {
-				m.pickCursor = i
-				break
-			}
-		}
-	case "enter":
-		return m.compareWith(m.pickCursor), nil
-	}
-	return m, nil
-}
-
-func (m Model) comparePickView() string {
-	var b strings.Builder
-	b.WriteString(m.styles.title.Render("Compare "+baseName(m.file().Path)+" with") + "\n\n")
-	var lines []string
-	selected := 0
-	for i := range m.ws.Files {
-		if i == m.current {
-			continue
-		}
-		f := m.shownFile(i)
-		line := fmt.Sprintf("%-28s %-10s %s", baseName(f.Path), f.State, keyLabel(f.Key))
-		if s, ok := m.sessions[f.Path]; ok && s.Modified() {
-			line += "  (edited, not saved)"
-		}
-		line = ansi.Truncate(line, m.width-2, "…")
-		if i == m.pickCursor {
-			selected = len(lines)
-			line = m.styles.selected.Render("> " + line)
-		} else {
-			line = "  " + line
-		}
-		lines = append(lines, line)
-	}
-	b.WriteString(strings.Join(window(lines, selected, m.listHeight()), "\n"))
-	return b.String()
-}
-
-// compareWith shows how the open file differs from workspace file j, both as
-// edited.
-func (m Model) compareWith(j int) Model {
-	f := m.shown()
-	c := policyauthor.Compare(m.shownFile(j), f)
-	lines := m.changeLines(c, filepath.Base(f.Path)+" compared with "+m.baselineLabel(j))
-	return m.openPage(screenCompare, "Compare", lines)
-}
-
-// Field detail.
 
 // openField shows the selected field in full: its value wrapped to the
 // window, its note, its pointer and its problems, for values longer than the
@@ -361,13 +250,7 @@ func (m Model) openField() Model {
 // Help.
 
 func (m Model) openHelp() Model {
-	return m.openPage(screenHelp, "appolicy keys", []string{
-		"Files",
-		"  up/down    select a file",
-		"  enter      open it",
-		"  r          reload the workspace from disk",
-		"  q          quit",
-		"",
+	return m.openPage(screenHelp, "Policy editor keys", []string{
 		"Document",
 		"  up/down    move in the focused pane",
 		"  tab        switch between the outline and the form",
@@ -380,25 +263,16 @@ func (m Model) openHelp() Model {
 		"  d          remove the selected field, or a route from the outline",
 		"  C          copy the selected address or rekey edge, or a route from the outline",
 		"  u ctrl+r   undo / redo",
-		"  s          save: review the changes, then y to write; for a new file,",
-		"             b picks the workspace file to compare it with (or none)",
-		"  n          new document (also on the files screen)",
 		"  ] [        next / previous problem",
 		"  p          list every problem; enter jumps to it",
 		"  x          explain the document in plain language",
-		"  c          compare with the workspace default, or with a file you pick",
 		"  t          try a transaction: what the document, as edited, decides",
-		"             (enter tries it, ctrl+s keeps the answer as a saved case)",
-		"  T          the saved cases, run against the documents as edited",
-		"  r          reload from disk",
-		"  esc        back; q quit",
+		"  s ctrl+s   check and review the document; nothing is stored until you apply it",
+		"  ctrl+g J   edit the document as JSON (ctrl+g returns to the form)",
+		"  esc q      leave the editor",
 		"",
-		"Pages (problems, explain, compare, help)",
+		"Pages (problems, explain, field, help)",
 		"  up/down pgup/pgdown home/end   scroll",
-		"  o          in compare: pick another file",
-		"  esc        back to the document",
-		"",
-		"appolicy reads files only. It never contacts a node: review and install a",
-		"policy with apadmin policy diff and apadmin policy apply.",
+		"  esc q      back to the document",
 	})
 }

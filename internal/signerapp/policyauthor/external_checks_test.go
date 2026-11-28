@@ -260,7 +260,7 @@ func TestExternalChecksBuiltFromTheOutline(t *testing.T) {
 	d := LoadFile(writeFile(t, t.TempDir(), "m.json", fixture(t, "cosigner_key_minimal.json"))).Draft
 	add := func(section, label, input string) {
 		t.Helper()
-		next, err := addAction(t, sectionByID(t, outlineDraft(d), section), label).Apply(d, input)
+		next, err := addAction(t, sectionByID(t, outlineDraft(d), section), label).Apply(d, nil, input)
 		if err != nil {
 			t.Fatalf("%s %q: %v", label, input, err)
 		}
@@ -326,13 +326,13 @@ func TestExternalChecksBuiltFromTheOutline(t *testing.T) {
 		{"external_check:0", "Add a query parameter", "novalue", d},
 		{"external_check:0", "Add a query parameter", "for=again", d},
 	} {
-		if _, err := addAction(t, sectionByID(t, built, tt.section), tt.label).Apply(tt.draft, tt.input); err == nil {
+		if _, err := addAction(t, sectionByID(t, built, tt.section), tt.label).Apply(tt.draft, nil, tt.input); err == nil {
 			t.Errorf("%s %q accepted", tt.label, tt.input)
 		}
 	}
 	tokenAdd := externalTokenAdd("/external_sources/ops/token")
 	for _, input := range []string{"", "Two Words", "Header:"} {
-		if _, err := tokenAdd.Apply(minimal, input); err == nil {
+		if _, err := tokenAdd.Apply(minimal, nil, input); err == nil {
 			t.Errorf("Add a token %q accepted", input)
 		}
 	}
@@ -393,7 +393,7 @@ func TestExternalEditKindsAndTerms(t *testing.T) {
 	if !ok || rule.Copy == nil {
 		t.Fatal("a rule has no copy action")
 	}
-	next, err := rule.Copy.Apply(cf.Draft, "")
+	next, err := rule.Copy.Apply(cf.Draft, nil, "")
 	if err != nil {
 		t.Fatalf("copy a rule: %v", err)
 	}

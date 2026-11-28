@@ -16,9 +16,7 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
-	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor/authortui"
 	"github.com/aplane-algo/aplane/internal/version"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 const (
@@ -54,17 +52,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "test":
 		return runTest(args[1:], stdout, stderr)
 	case "open":
-		return runOpen(args[1:], stderr)
+		writeln(stderr, editorMoved)
+		return exitUsage
 	}
-	// A path in place of a command opens it: appolicy policy/ is appolicy open
-	// policy/.
+	// A path in place of a command used to open the editor.
 	if _, err := os.Stat(args[0]); err == nil {
-		return runOpen(args, stderr)
+		writeln(stderr, editorMoved)
+		return exitUsage
 	}
 	writef(stderr, "appolicy: %q is not a command or a file\n", args[0])
 	usage(stderr)
 	return exitUsage
 }
+
+// editorMoved answers the editor's old invocations: open, and a path in
+// place of a command.
+const editorMoved = "appolicy no longer edits policy; edit it in apadmin (p for Policies, then e)"
 
 // writef, writeln and writes write to an output stream. There is nothing
 // useful to do when the terminal or a pipe refuses output, so the error is
@@ -77,7 +80,6 @@ func writes(w io.Writer, s string) { _, _ = fmt.Fprint(w, s) }
 
 func usage(w io.Writer) {
 	writes(w, `Usage:
-  appolicy [open] [--node-context FILE] PATH...
   appolicy check [--node-context FILE] [--json] PATH...
   appolicy fmt [--check] [--strip-comments] PATH...
   appolicy explain [--node-context FILE] FILE
@@ -98,9 +100,6 @@ networks and assets only, and such problems are warnings.
 --node-context FILE names the context to use instead. An unfinished or
 damaged export, or files from two exports, is an error.
 
-  open     browse and edit the files in a terminal UI: each document's
-           outline, its fields and their problems; edits are saved only after
-           a review. A path in place of a command opens it.
   check    report each file's errors and warnings, by JSON Pointer.
            Exit 0 when no file has an error, 1 when one does.
   fmt      rewrite files in canonical form. A file that is not JSON is left
@@ -268,7 +267,7 @@ func runFmt(args []string, stdout, stderr io.Writer) int {
 			status = exitProblems
 			continue
 		}
-		if err := f.Write(canonical, false); err != nil {
+		if err := f.Write(canonical); err != nil {
 			fail(f.Path, "not formatted: %v", err)
 			continue
 		}
@@ -298,44 +297,5 @@ func runExplain(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	writes(stdout, policyauthor.Explain(f.Document, node.Lookup()))
-	return exitOK
-}
-
-// runProgram runs the TUI; tests replace it.
-var runProgram = func(m tea.Model) error {
-	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
-	return err
-}
-
-func runOpen(args []string, stderr io.Writer) int {
-	fs := newFlags("open", stderr)
-	contextFile := fs.String("node-context", "", "use this export context instead of the one beside the files")
-	if err := fs.Parse(args); err != nil {
-		return exitUsage
-	}
-	if fs.NArg() == 0 {
-		writeln(stderr, "appolicy open: name at least one file or directory")
-		return exitUsage
-	}
-	w, ok := openWorkspace(fs.Args(), stderr)
-	if !ok {
-		return exitUsage
-	}
-	node, err := nodeContextFor(workspacePaths(w), *contextFile)
-	if err != nil {
-		writef(stderr, "appolicy: %v\n", err)
-		return exitUsage
-	}
-	w = w.WithNode(node)
-	networks, err := node.Networks(time.Now())
-	if err != nil {
-		writef(stderr, "appolicy: %v\n", err)
-		return exitUsage
-	}
-	diagnostics := []string{"Checked against " + node.Describe(time.Now())}
-	if err := runProgram(authortui.New(w, node.Lookup(), &diagnostics).WithNetworks(networks)); err != nil {
-		writef(stderr, "appolicy: %v\n", err)
-		return exitUsage
-	}
 	return exitOK
 }

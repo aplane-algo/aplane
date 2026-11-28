@@ -9,25 +9,36 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor/authortui"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyreview"
 	"github.com/aplane-algo/aplane/internal/signerapp/policytext"
+	"github.com/aplane-algo/aplane/internal/witness"
+	"github.com/aplane-algo/aplane/pkg/policyschema"
 	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// The policy editor changes one policy document's JSON in place. It is a
-// second source for the workflow in policy_apply.go: the edited text goes
+// The policy editor changes one policy document in place. It is a second
+// source for the workflow in policy_apply.go: the edited document goes
 // through the same daemon check, diff review, and confirmed apply as a loaded
 // file, and nothing is stored until that apply. A key that has no document
 // of its own opens on the node default with its key filled in, so an edit
 // always starts from exactly what the key was already doing.
 //
-// The text may carry // and /* */ comments; policyreview removes them before
-// the document reaches the node.
+// The document is edited in one of two views. The form (authortui) lays it
+// out as an outline beside the fields of a section, checked against the
+// node's networks and ASA set as it is edited; it opens there whenever the
+// document is JSON. The JSON view is a text area on the document's JSON,
+// reached with ctrl+g; ctrl+g there returns to the form. The text there may
+// carry // and /* */ comments, which the form, like policyreview before the
+// document reaches the node, removes.
 
 // policyEditMaxLines is the text area's fixed capacity for inserted text.
 // Setting its value or pasting drops every line past this count without
@@ -56,14 +67,34 @@ type policyEditState struct {
 	// templateFor, while loading, names the key a template is being built
 	// for from the default document being fetched.
 	templateFor string
-	// original is the text the editor opened with, for the discard check.
+	// original is the text the editor opened with; opened is that document
+	// in canonical form, nil when it is not JSON. They decide what counts as
+	// modified.
 	original string
-	input    textarea.Model
+	opened   []byte
+	// mode is the view the document is edited in. form is the structured
+	// editor, set once hasForm; input is the JSON view's text area.
+	mode    policyEditMode
+	form    authortui.Model
+	hasForm bool
+	input   textarea.Model
+	// notice is what the last switch of view reports: why it was refused,
+	// or that it removed comments. A switch or a check replaces it.
+	notice string
 	// confirmDiscard reports that esc was pressed once on changed text.
 	confirmDiscard bool
 	// pendingDocumentID names the document request the editor is waiting on.
 	pendingDocumentID string
 }
+
+// policyEditMode is the view the policy editor shows. The JSON view is the
+// zero value: an editor has the form only once it built one.
+type policyEditMode int
+
+const (
+	policyEditJSON policyEditMode = iota
+	policyEditForm
+)
 
 func newPolicyEditorInput() textarea.Model {
 	input := textarea.New()
@@ -155,6 +186,52 @@ func (m Model) openPolicyEditForRow(row policyRow) (tea.Model, tea.Cmd) {
 	return m, m.sendGetPolicyDocumentCmd(fetchKey, "", id)
 }
 
+// keyDetailsPolicyKey is the policy key of the key Key Details shows, and
+// false when the node's role gives that kind of key no policy: a signer's
+// policies are its account keys', a cosigner's its cosigner keys'.
+func (m Model) keyDetailsPolicyKey() (string, bool) {
+	isCosignerKey := witness.IsKeyType(m.details.keyType)
+	switch {
+	case m.isCosignerNode() && isCosignerKey:
+		key, err := witness.NormalizeID(m.details.address)
+		return key, err == nil
+	case !m.isCosignerNode() && !isCosignerKey && m.details.address != "":
+		return m.details.address, true
+	}
+	return "", false
+}
+
+// openKeyPolicyEdit edits the policy of the key Key Details shows, as e does
+// on the key's row of the Policies list. The editor waits on its loading
+// screen for the summary and context the list would have read.
+func (m Model) openKeyPolicyEdit() (tea.Model, tea.Cmd) {
+	key, ok := m.keyDetailsPolicyKey()
+	if !ok {
+		return m, nil
+	}
+	m.details.status = ""
+	m.policies = policiesState{keyEdit: key, keyEditWaiting: true}
+	m.policies.apply.edit = policyEditState{active: true, loading: true, key: key}
+	m.viewState = ViewPolicyEdit
+	return m.requestPolicy()
+}
+
+// continueKeyPolicyEdit opens the key's row once the summary has arrived.
+func (m Model) continueKeyPolicyEdit() (tea.Model, tea.Cmd) {
+	m.policies.keyEditWaiting = false
+	if !m.policySummaryReady() {
+		return m.closePolicyApply("Could not open the policy for editing: " + m.policies.err), nil
+	}
+	key := m.policies.keyEdit
+	for _, row := range m.policyRows() {
+		if row.key == key && m.policyKeyHeld(key) {
+			m.policies.apply = policyApplyState{}
+			return m.openPolicyPresetPick(row)
+		}
+	}
+	return m.closePolicyApply(fmt.Sprintf("The node's policy does not list key %s; its policy cannot be edited.", key)), nil
+}
+
 // openPolicyEditForDocument edits the document shown in the document view.
 func (m Model) openPolicyEditForDocument() (tea.Model, tea.Cmd) {
 	doc := m.policies.document
@@ -173,9 +250,7 @@ func (m Model) handlePolicyEditDocumentLoaded(msg PolicyDocumentLoadedMsg) (tea.
 	edit := m.policies.apply.edit
 	if !msg.Document.Success {
 		detail := policyResultError(msg.Document.Code, msg.Document.Error, "document is unavailable")
-		m = m.closePolicyApply()
-		m.policies.status = "Could not open the policy for editing: " + detail
-		return m, nil
+		return m.closePolicyApply("Could not open the policy for editing: " + detail), nil
 	}
 	if edit.templateFor != "" {
 		role, err := noderole.ParseRole(m.policies.policy.NodeRole)
@@ -184,37 +259,198 @@ func (m Model) handlePolicyEditDocumentLoaded(msg PolicyDocumentLoadedMsg) (tea.
 			template, err = policytext.Template(role, edit.templateFor, []byte(msg.Document.Document))
 		}
 		if err != nil {
-			m = m.closePolicyApply()
-			m.policies.status = "Cannot start a policy for this key from the node default: " + err.Error()
-			return m, nil
+			return m.closePolicyApply("Cannot start a policy for this key from the node default: " + err.Error()), nil
 		}
 		return m.startPolicyEditor(edit.templateFor, template, true), nil
 	}
 	return m.startPolicyEditor(edit.key, msg.Document.Document, false), nil
 }
 
-// startPolicyEditor opens the editor on text with the cursor at the top. A
-// document the editor cannot hold completely is not opened: editing a
-// silently shortened copy would look unmodified and could be applied.
+// startPolicyEditor opens the editor on a document: in the form when it is
+// JSON, otherwise in the JSON view with the cursor at the top.
 func (m Model) startPolicyEditor(key, document string, isNew bool) Model {
-	input := newPolicyEditorInput()
 	text := editablePolicyText(document)
+	edit := policyEditState{active: true, key: key, isNew: isNew, original: text}
+	file := policyauthor.ParseBytes(policyEditLabel(key), []byte(text))
+	if file.Draft != nil && file.Draft.Root().Kind() == "object" {
+		if opened, err := file.Draft.Canonical(); err == nil {
+			edit.opened = opened
+		}
+		node, lookup, networks := m.livePolicyAuthorContext()
+		if form, err := authortui.New(policyauthor.NewInMemory(file, node), lookup, networks); err == nil {
+			edit.form, edit.hasForm, edit.mode = form, true, policyEditForm
+		}
+	}
+	if !edit.hasForm {
+		input, ok := policyEditorInputFor(text)
+		if !ok {
+			return m.refusePolicyEditTooLarge()
+		}
+		edit.input, edit.mode = input, policyEditJSON
+	}
+	m.policies.apply = policyApplyState{edit: edit}
+	m.policies.status = ""
+	m.viewState = ViewPolicyEdit
+	return m
+}
+
+// policyEditorInputFor is a focused text area holding text with the cursor at
+// the top, and false when the text area cannot hold all of it: editing a
+// silently shortened copy would look unmodified and could be applied.
+func policyEditorInputFor(text string) (textarea.Model, bool) {
+	input := newPolicyEditorInput()
 	input.SetValue(text)
 	if !policyTextEquivalent(text, input.Value()) {
-		m = m.closePolicyApply()
-		m.policies.status = fmt.Sprintf(
-			"This policy is too large to edit here (more than %d lines). Export it with apadmin policy export, edit the file, and load it with a.",
-			policyEditMaxLines,
-		)
-		return m
+		return input, false
 	}
 	_ = input.Focus()
 	input, _ = input.Update(tea.KeyMsg{Type: tea.KeyCtrlHome})
-	m.policies.apply = policyApplyState{edit: policyEditState{
-		active: true, key: key, isNew: isNew, original: input.Value(), input: input,
-	}}
-	m.policies.status = ""
-	m.viewState = ViewPolicyEdit
+	return input, true
+}
+
+func (m Model) refusePolicyEditTooLarge() Model {
+	return m.closePolicyApply(fmt.Sprintf(
+		"This policy is too large to edit here (more than %d lines). Export it with apadmin policy export, edit the file, and load it with a on the Policies list.",
+		policyEditMaxLines,
+	))
+}
+
+// livePolicyAuthorContext is what the form checks a document against: the
+// node's own networks and ASA set, from the policy context the Policies view
+// loaded, or the built-in tables while none is loaded.
+func (m Model) livePolicyAuthorContext() (*policyauthor.NodeContext, policyauthor.AssetLookup, policyauthor.Networks) {
+	var node *policyauthor.NodeContext
+	if live := m.policies.loadedContext; live != nil && live.Success {
+		if ctx, err := apadminapp.PolicyContextFromView(apadminapp.PolicyContextViewFromMessage(*live)); err == nil {
+			node = policyauthor.LiveNodeContext(ctx)
+		}
+	}
+	networks, err := node.Networks(time.Now())
+	if err != nil {
+		node, networks = nil, policyauthor.BuiltinNetworks()
+	}
+	return node, node.Lookup(), networks
+}
+
+// refreshPolicyEditContext checks the form against a policy context that
+// arrived after it opened.
+func (m Model) refreshPolicyEditContext() Model {
+	edit := &m.policies.apply.edit
+	if !edit.active || !edit.hasForm {
+		return m
+	}
+	edit.form = edit.form.SetNodeContext(m.livePolicyAuthorContext())
+	return m
+}
+
+// policyEditModified reports whether the document differs from the one the
+// editor opened. Layout and comments are not a change.
+func (m Model) policyEditModified() bool {
+	edit := m.policies.apply.edit
+	if edit.mode == policyEditForm {
+		return edit.opened == nil || edit.form.Modified()
+	}
+	text := edit.input.Value()
+	if edit.opened == nil {
+		return text != edit.original
+	}
+	file := policyauthor.ParseBytes(policyEditLabel(edit.key), []byte(text))
+	if file.Draft == nil {
+		return true
+	}
+	current, err := file.Draft.Canonical()
+	return err != nil || !bytes.Equal(current, edit.opened)
+}
+
+// policyEditText is the document as the editor holds it, for a check.
+func (m Model) policyEditText() (string, error) {
+	edit := m.policies.apply.edit
+	if edit.mode == policyEditForm {
+		data, err := edit.form.Document()
+		return string(data), err
+	}
+	return strings.TrimRight(edit.input.Value(), "\n") + "\n", nil
+}
+
+// switchPolicyEditToJSON shows the form's document as JSON.
+func (m Model) switchPolicyEditToJSON() Model {
+	edit := &m.policies.apply.edit
+	edit.confirmDiscard = false
+	data, err := edit.form.Document()
+	if err != nil {
+		edit.notice = err.Error()
+		return m
+	}
+	input, ok := policyEditorInputFor(strings.TrimRight(string(data), "\n"))
+	if !ok {
+		edit.notice = fmt.Sprintf("This policy is too large for the JSON view (more than %d lines); keep editing it in the form.", policyEditMaxLines)
+		return m
+	}
+	edit.input, edit.mode, edit.notice = input, policyEditJSON, ""
+	return m
+}
+
+// switchPolicyEditToForm takes the JSON back into the form. JSON that does
+// not parse, or that changes the document's key or role, stays in the JSON
+// view with the reason, so it can be fixed where it was changed.
+func (m Model) switchPolicyEditToForm() Model {
+	edit := &m.policies.apply.edit
+	edit.confirmDiscard = false
+	text := edit.input.Value()
+	if _, err := policytext.BlankComments([]byte(text)); err != nil {
+		edit.notice = "Invalid JSON: " + err.Error()
+		return m
+	}
+	if problem := policyJSONSyntaxError(text); problem != "" {
+		edit.notice = problem
+		return m
+	}
+	file := policyauthor.ParseBytes(policyEditLabel(edit.key), []byte(text))
+	if file.Draft == nil {
+		edit.notice = "The form cannot open this JSON"
+		if len(file.Problems) > 0 {
+			edit.notice += ": " + file.Problems[0].Pointer + ": " + file.Problems[0].Message
+		}
+		return m
+	}
+	if file.Draft.Root().Kind() != "object" {
+		edit.notice = "The form edits a JSON object; this text is not one."
+		return m
+	}
+	if format := file.Draft.At("/format"); format.Kind() != "string" || format.Text() != policyschema.FormatV1 {
+		edit.notice = fmt.Sprintf("The \"format\" field must stay %s.", policyschema.FormatV1)
+		return m
+	}
+	if file.Key != edit.key {
+		edit.notice = fmt.Sprintf("The \"key\" field must stay %s. This editor changes that document; load a file to set another key's.", edit.key)
+		return m
+	}
+	if role, err := noderole.ParseRole(m.policies.policy.NodeRole); err == nil && file.Role != role {
+		edit.notice = fmt.Sprintf("The \"role\" field must stay %s, this node's role.", role)
+		return m
+	}
+	if edit.hasForm {
+		form, _, err := edit.form.ReplaceDraft(file.Draft)
+		if err != nil {
+			edit.notice = err.Error()
+			return m
+		}
+		edit.form = form
+	} else {
+		node, lookup, networks := m.livePolicyAuthorContext()
+		form, err := authortui.New(policyauthor.NewInMemory(file, node), lookup, networks)
+		if err != nil {
+			edit.notice = err.Error()
+			return m
+		}
+		edit.form, edit.hasForm = form, true
+	}
+	// The last check's problems stay until the next check.
+	edit.form = edit.form.WithCheckProblems(m.policies.apply.checkProblems)
+	edit.mode, edit.notice = policyEditForm, ""
+	if file.HadComments {
+		edit.notice = "Comments removed"
+	}
 	return m
 }
 
@@ -237,7 +473,7 @@ func (m Model) handlePolicyEditKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	edit := &apply.edit
 	if edit.loading {
 		if msg.String() == "esc" {
-			return m.closePolicyApply(), nil
+			return m.closePolicyApply(""), nil
 		}
 		return m, nil
 	}
@@ -250,18 +486,28 @@ func (m Model) handlePolicyEditKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if edit.confirmDiscard {
+		if msg.String() == "esc" {
+			return m.closePolicyApply(""), nil
+		}
+		// Any other key keeps editing. The form drops it, so it cannot
+		// start an edit unseen; the JSON view types it, as it always has.
+		edit.confirmDiscard = false
+		if edit.mode == policyEditForm {
+			return m, nil
+		}
+	}
+	if edit.mode == policyEditForm {
+		return m.handlePolicyFormKeys(msg)
+	}
 	switch msg.String() {
 	case "ctrl+s":
-		edit.confirmDiscard = false
 		return m.submitPolicyEdit()
+	case "ctrl+g":
+		return m.switchPolicyEditToForm(), nil
 	case "esc":
-		if edit.confirmDiscard || edit.input.Value() == edit.original {
-			return m.closePolicyApply(), nil
-		}
-		edit.confirmDiscard = true
-		return m, nil
+		return m.closeOrConfirmPolicyEdit(), nil
 	}
-	edit.confirmDiscard = false
 	if msg.Type == tea.KeySpace {
 		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}
 	}
@@ -274,13 +520,40 @@ func (m Model) handlePolicyEditKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Only text that adds lines can have been cut short. Other edits, such
 	// as a backspace that joins two lines, change the line count on their own.
 	case breaks > 0 && edit.input.LineCount() < linesBefore+breaks:
-		apply.problems = nil
+		apply.problems, apply.checkProblems = nil, nil
 		apply.err = fmt.Sprintf("That paste would take the text past %d lines, so its end was not inserted. Check the end of the text.", policyEditMaxLines)
 	case edit.input.Length() >= policyreview.MaxPolicyBytes:
-		apply.problems = nil
+		apply.problems, apply.checkProblems = nil, nil
 		apply.err = fmt.Sprintf("The editor is full: a policy document is at most %d bytes.", policyreview.MaxPolicyBytes)
 	}
 	return m, cmd
+}
+
+// handlePolicyFormKeys gives a key to the form, and does what the form leaves
+// to apadmin: check and review, the JSON view, or leaving the editor.
+func (m Model) handlePolicyFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	edit := &m.policies.apply.edit
+	form, action, cmd := edit.form.Update(msg)
+	edit.form = form
+	switch action {
+	case authortui.ActionSubmit:
+		return m.submitPolicyEdit()
+	case authortui.ActionSwitchJSON:
+		return m.switchPolicyEditToJSON(), nil
+	case authortui.ActionClose:
+		return m.closeOrConfirmPolicyEdit(), nil
+	}
+	return m, cmd
+}
+
+// closeOrConfirmPolicyEdit leaves an unmodified editor at once, and asks first
+// when there are changes.
+func (m Model) closeOrConfirmPolicyEdit() Model {
+	if !m.policyEditModified() {
+		return m.closePolicyApply("")
+	}
+	m.policies.apply.edit.confirmDiscard = true
+	return m
 }
 
 // lineBreaksTyped counts the line breaks msg types, as the text area counts
@@ -300,8 +573,12 @@ func lineBreaksTyped(msg tea.KeyMsg) int {
 func (m Model) submitPolicyEdit() (tea.Model, tea.Cmd) {
 	apply := &m.policies.apply
 	edit := &apply.edit
-	apply.problems = nil
+	apply.problems, apply.checkProblems = nil, nil
 	apply.err = ""
+	edit.notice = ""
+	if edit.hasForm {
+		edit.form = edit.form.WithCheckProblems(nil)
+	}
 	// The review is built from the policy summary: whether the key has an
 	// active document to diff against, and the policy set the apply names. A
 	// summary that is still reloading is not yet the node's current state.
@@ -310,10 +587,18 @@ func (m Model) submitPolicyEdit() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.policies.err != "" || !m.policies.policy.Success {
-		apply.err = "The policy summary is unavailable; press esc and reopen Policies."
+		reopen := "reopen Policies"
+		if m.policies.keyEdit != "" {
+			reopen = "press p on Key Details again"
+		}
+		apply.err = "The policy summary is unavailable; press esc and " + reopen + "."
 		return m, nil
 	}
-	text := strings.TrimRight(edit.input.Value(), "\n") + "\n"
+	text, err := m.policyEditText()
+	if err != nil {
+		apply.err = err.Error()
+		return m, nil
+	}
 	if _, err := policytext.BlankComments([]byte(text)); err != nil {
 		apply.err = "Invalid JSON: " + err.Error()
 		return m, nil
@@ -369,17 +654,27 @@ func (m Model) policyEditMessages() []policyApplyReviewLine {
 	width := m.policyApplyReviewWidth()
 	var out []policyApplyReviewLine
 	if apply.edit.confirmDiscard {
-		out = append(out, policyApplyReviewLine{text: "Discard your changes? Press esc again to discard, or any other key to keep editing.", attention: true})
+		for _, line := range strings.Split(wrapPlainText("Discard your changes? Press esc again to discard, or any other key to keep editing.", width), "\n") {
+			out = append(out, policyApplyReviewLine{text: line, attention: true})
+		}
 	}
 	if apply.busy != "" {
 		out = append(out, policyApplyReviewLine{text: apply.busy})
 	}
 	// The check's problems point at the operator's text, unknown keys and
 	// all, so they are escaped as the form escapes them.
-	if apply.err != "" {
-		for _, line := range strings.Split(wrapPlainText(terminalSafeLines(apply.err), width), "\n") {
+	for _, text := range []string{apply.edit.notice, apply.err} {
+		if text == "" {
+			continue
+		}
+		for _, line := range strings.Split(wrapPlainText(terminalSafeLines(text), width), "\n") {
 			out = append(out, policyApplyReviewLine{text: line, attention: true})
 		}
+	}
+	// The form shows the check's problems at their fields and lists them
+	// with p, so only the JSON view lists them here.
+	if apply.edit.mode == policyEditForm {
+		return out
 	}
 	// Problems are wrapped, not cut: the end of the line is the explanation.
 	shown := 0
@@ -397,27 +692,36 @@ func (m Model) policyEditMessages() []policyApplyReviewLine {
 	return out
 }
 
-// sizedPolicyEditor returns the editor fitted to the window body the header
-// above it and the messages under it leave.
+// policyEditBodyHeight is the rows the header above the editor and the
+// messages under it leave in the window body.
+func (m Model) policyEditBodyHeight() int {
+	if m.height <= 0 {
+		return 20
+	}
+	return m.windowBodyHeight() - strings.Count(m.policyEditHeader(m.policyApplyReviewWidth()), "\n") - len(m.policyEditMessages())
+}
+
+// sizedPolicyEditor returns the JSON view's text area fitted to the window.
 func (m Model) sizedPolicyEditor() textarea.Model {
 	input := m.policies.apply.edit.input
-	height := 20
-	if m.height > 0 {
-		height = m.windowBodyHeight() - strings.Count(m.policyEditHeader(m.policyApplyReviewWidth()), "\n") - len(m.policyEditMessages())
-	}
 	input.SetWidth(m.policyApplyReviewWidth())
-	input.SetHeight(max(height, 5))
+	input.SetHeight(max(m.policyEditBodyHeight(), 5))
 	return input
 }
 
-// fitPolicyEditor keeps the open editor at its size and the cursor's line in
-// view. Update runs it after every message, as it keeps an approval on top,
-// since what a message changes, a status bar that grows above all, can take
-// rows from the editor, and the text area moves its view to the cursor only
-// when it is updated. Drawing then reads the fitted editor.
+// fitPolicyEditor keeps the open editor at its size and, in the JSON view,
+// the cursor's line in view. Update runs it after every message, as it keeps
+// an approval on top, since what a message changes, a status bar that grows
+// above all, can take rows from the editor, and the text area moves its view
+// to the cursor only when it is updated. Drawing then reads the fitted
+// editor.
 func (m Model) fitPolicyEditor() Model {
 	edit := &m.policies.apply.edit
 	if m.viewState != ViewPolicyEdit || edit.loading {
+		return m
+	}
+	if edit.mode == policyEditForm {
+		edit.form = edit.form.SetSize(m.policyApplyReviewWidth(), max(m.policyEditBodyHeight(), 3))
 		return m
 	}
 	// An update scrolls the text area to its cursor; the editor is focused
@@ -426,21 +730,54 @@ func (m Model) fitPolicyEditor() Model {
 	return m
 }
 
-// policyEditHeader is what the editor draws above the text.
+// policyEditHeader is what the editor draws above the document: the title
+// with the view and the document's state, the target, and what applying the
+// edit does.
 func (m Model) policyEditHeader(width int) string {
 	edit := m.policies.apply.edit
 	hint := "Nothing is stored until the edit is checked, reviewed, and applied."
 	switch {
 	case edit.preset != "" && edit.isNew:
-		hint = fmt.Sprintf("Started from the %q preset. Applying it gives the key its own policy; comments are removed on apply.", edit.preset)
+		hint = fmt.Sprintf("Started from the %q preset. Applying it gives the key its own policy.", edit.preset)
 	case edit.preset != "":
-		hint = fmt.Sprintf("Started from the %q preset. Applying it replaces the current document; comments are removed on apply.", edit.preset)
+		hint = fmt.Sprintf("Started from the %q preset. Applying it replaces the current document.", edit.preset)
 	case edit.isNew:
-		hint = "No policy of its own yet: this is the node default with the key filled in. Applying it gives the key its own policy; comments are removed on apply."
+		hint = "No policy of its own yet: this is the node default with the key filled in. Applying it gives the key its own policy."
 	}
-	return titleStyle.Render("Edit Policy") + "\n" +
+	view := "JSON view"
+	if edit.mode == policyEditForm {
+		view = "Form view"
+	} else if edit.preset != "" || edit.isNew {
+		hint += " Comments are removed on apply."
+	}
+	// The title shares its line with the view and the state, so it takes no
+	// margin below it.
+	title := titleStyle.MarginBottom(0).Render("Edit Policy") + "  " + subtitleStyle.Render(view)
+	if m.policyEditModified() {
+		title += "  " + warningStyle.Render("modified")
+	}
+	if edit.mode == policyEditForm {
+		if errs, warns := edit.form.Counts(); errs > 0 {
+			title += "  " + errorStyle.Render(policyCountLabel(errs, warns))
+		} else if warns > 0 {
+			title += "  " + warningStyle.Render(policyCountLabel(errs, warns))
+		}
+	}
+	return title + "\n" +
 		subtitleStyle.Render(ellipsize(policyTargetLabel(edit.key), width)) + "\n" +
-		helpStyle.Render(ellipsize(hint, width)) + "\n\n"
+		helpStyle.Render(ellipsize(hint, width)) + "\n"
+}
+
+// policyCountLabel counts a document's errors and warnings.
+func policyCountLabel(errors, warnings int) string {
+	var parts []string
+	if errors > 0 {
+		parts = append(parts, fmt.Sprintf("%d error(s)", errors))
+	}
+	if warnings > 0 {
+		parts = append(parts, fmt.Sprintf("%d warning(s)", warnings))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func (m Model) renderPolicyEdit() string {
@@ -453,7 +790,11 @@ func (m Model) renderPolicyEdit() string {
 		return sb.String()
 	}
 	sb.WriteString(m.policyEditHeader(width))
-	sb.WriteString(m.policies.apply.edit.input.View())
+	if m.policies.apply.edit.mode == policyEditForm {
+		sb.WriteString(m.policies.apply.edit.form.View())
+	} else {
+		sb.WriteString(m.policies.apply.edit.input.View())
+	}
 	sb.WriteString("\n")
 	for _, line := range m.policyEditMessages() {
 		if line.attention {
@@ -483,7 +824,9 @@ func (m Model) policyEditFooterText() string {
 		return "esc: Stop waiting"
 	case apply.edit.confirmDiscard:
 		return "esc: Discard changes | any other key: Keep editing"
+	case apply.edit.mode == policyEditForm:
+		return apply.edit.form.FooterKeys()
 	default:
-		return "ctrl+s: Check and review | esc: Cancel"
+		return "ctrl+s: Check and review | ctrl+g: Form view | esc: Cancel"
 	}
 }

@@ -423,15 +423,7 @@ func TestCasesWithAnswersAndFailures(t *testing.T) {
 		{Name: "an answer for no check", Document: "cosigner.json", Txn: txn,
 			Answers: map[string]CaseAnswer{"nope": {Answer: raw(`{}`)}}, Expect: CaseExpect{Outcome: "approve"}},
 	}
-	cf := &CaseFile{}
-	for _, c := range cases {
-		if err := cf.Add(c); err != nil {
-			t.Fatalf("%s: %v", c.Name, err)
-		}
-	}
-	if err := cf.Save(dir); err != nil {
-		t.Fatal(err)
-	}
+	writeCases(t, dir, cases...)
 	loaded, err := LoadCases(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -484,39 +476,5 @@ func TestCasesFileRefusesMalformedAnswers(t *testing.T) {
 				t.Fatalf("LoadCases() error = %v, want %q", err, tt.want)
 			}
 		})
-	}
-}
-
-// A try kept as a case keeps its answers; an answer the cosigner could not
-// read is kept as the failure it stands for.
-func TestCaseOfKeepsTheAnswers(t *testing.T) {
-	f := LoadFile(writeFile(t, t.TempDir(), "c.json", fixture(t, externalFixture)))
-	answers := passing()
-	answers["screen-destination"] = one(`not json`)
-	answers["daily-allowance"] = one(`{"pad": "` + strings.Repeat("x", 1<<17) + `"}`)
-	got := tryWith(t, f, mainnetPayment, answers)
-	c := CaseOf("kept", "c.json", f, mainnetPayment, answers, got)
-	if string(c.Answers["ops-switch"].Answer) != `{"enabled": true}` || len(c.Answers) != 1 ||
-		c.Failures["screen-destination"] != "not_json" || c.Failures["daily-allowance"] != "too_large" {
-		t.Fatalf("case = %+v", c)
-	}
-	if c.Expect != (CaseExpect{Outcome: "reject", RuleID: "external_check:screen-destination:unavailable"}) {
-		t.Fatalf("expect = %+v", c.Expect)
-	}
-	// Run again, it gets the answer it was saved with.
-	dir := filepath.Dir(f.Path)
-	cf := &CaseFile{}
-	if err := cf.Add(c); err != nil {
-		t.Fatal(err)
-	}
-	if err := cf.Save(dir); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := LoadCases(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := RunCases(loaded.Cases, DiskDocuments(dir), BuiltinNetworks()); r[0].Err != nil || !r[0].Passed {
-		t.Fatalf("rerun = %+v", r[0])
 	}
 }

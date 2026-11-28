@@ -55,6 +55,13 @@ var secretFields = map[string]struct {
 var notSecretFields = []string{
 	"Model.adminClient.stream.reader.buf", // clears what it has read itself
 	"Model.policies.apply.edit.input",     // a policy document
+	// The editor's form: a policy document, its edits and the try form.
+	"Model.policies.apply.edit.opened",
+	"Model.policies.apply.edit.form.prompt.input",
+	"Model.policies.apply.edit.form.session.Loaded.Loaded",
+	"Model.policies.apply.edit.form.session.current.Loaded",
+	"Model.policies.apply.edit.form.try.inputs[]",
+	"Model.policies.apply.edit.form.ws.Files[].Loaded",
 }
 
 // Every byte buffer and text area of the Model is a secret the session's end

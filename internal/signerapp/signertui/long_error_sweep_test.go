@@ -134,10 +134,17 @@ func populatedLongErrorScreens() []longErrorScreen {
 			}
 			return sizedForTest(t, Model{viewState: ViewCosignerPicker, standalone: standalone, cosigner: cosignerState{choices: choices, selected: 29}}, MinWidth, MinHeight)
 		}, "alias-29"},
-		{"policy editor", func(t *testing.T, standalone bool) Model {
+		{"policy editor (form)", func(t *testing.T, standalone bool) Model {
 			m := cosignerPoliciesModel("default")
 			m.standalone = standalone
 			m = openEditorForKeyOnDefault(t, sizedForTest(t, m, MinWidth, MinHeight))
+			m.policies.apply.err = "the check refused the document"
+			return m
+		}, ""},
+		{"policy editor (json)", func(t *testing.T, standalone bool) Model {
+			m := cosignerPoliciesModel("default")
+			m.standalone = standalone
+			m = inPolicyJSONView(t, openEditorForKeyOnDefault(t, sizedForTest(t, m, MinWidth, MinHeight)))
 			m.policies.apply.err = "the check refused the document"
 			return m
 		}, ""},

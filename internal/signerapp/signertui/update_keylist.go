@@ -179,10 +179,12 @@ func (m Model) handleKeyDetailsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.openMnemonicExport()
 	case "o":
 		return m.openSourceTokens()
+	case "p":
+		return m.openKeyPolicyEdit()
 	case "esc", "enter", " ", "q":
 		m.viewState = ViewKeyList
 		m.details.scrollOffset = 0 // Reset scroll on close
-		m.details.saveStatus = ""
+		m.details.status = ""
 		m.clearSourceTokens()
 		return m, nil
 
@@ -191,9 +193,9 @@ func (m Model) handleKeyDetailsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.details.teal != "" {
 			savedPath, err := saveTEALToFile(m.dataDir, m.details.address, m.details.teal)
 			if err != nil {
-				m.details.saveStatus = fmt.Sprintf("Save failed: %v", err)
+				m.details.status = fmt.Sprintf("Save failed: %v", err)
 			} else {
-				m.details.saveStatus = fmt.Sprintf("Saved to %s", savedPath)
+				m.details.status = fmt.Sprintf("Saved to %s", savedPath)
 			}
 		}
 		return m, nil

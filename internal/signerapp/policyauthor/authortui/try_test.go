@@ -5,11 +5,9 @@ package authortui
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
-	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -22,8 +20,15 @@ const (
 
 func ctrl(t *testing.T, m Model, key tea.KeyType) Model {
 	t.Helper()
-	next, _ := m.Update(tea.KeyMsg{Type: key})
-	return next.(Model)
+	next, _, _ := m.Update(tea.KeyMsg{Type: key})
+	return next
+}
+
+// tryEditor opens a fixture as the try tests expect: no ASA lookup and the
+// built-in networks, at 100x30.
+func tryEditor(t *testing.T, name string) Model {
+	t.Helper()
+	return editModel(t, name).SetSize(100, 30)
 }
 
 // tryTopUp fills the try form with a 150 ALGO mainnet top-up from treasury
@@ -41,8 +46,7 @@ func tryTopUp(t *testing.T, m Model) Model {
 }
 
 func TestTryFormAsksTheDocument(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{"treasury.json": fixture(t, "signer_key_full.json")})
-	m := tryTopUp(t, New(ws, nil, nil))
+	m := tryTopUp(t, tryEditor(t, "signer_key_full.json"))
 	if m.try.err != "" || m.try.result == nil {
 		t.Fatalf("try: err %q, result %+v", m.try.err, m.try.result)
 	}
@@ -67,81 +71,8 @@ func TestTryFormAsksTheDocument(t *testing.T) {
 	}
 }
 
-func TestTryKeepsAnAnswerAsACaseThatRunsAfterEdits(t *testing.T) {
-	ws, dir := workspace(t, map[string][]byte{"treasury.json": fixture(t, "signer_key_full.json")})
-	m := New(ws, nil, nil)
-	if strings.Contains(view(m), "cases:") {
-		t.Fatal("a workspace with no saved cases shows a cases count")
-	}
-	m, _ = press(t, m, "t")
-	m = ctrl(t, m, tea.KeyCtrlS)
-	if !strings.Contains(m.try.err, "Try the transaction first") || m.try.naming {
-		t.Fatalf("ctrl+s before a try: err %q naming %v", m.try.err, m.try.naming)
-	}
-	m, _ = press(t, m, "esc")
-
-	m = tryTopUp(t, m)
-	m = ctrl(t, m, tea.KeyCtrlS)
-	m, _ = press(t, m, "large top-up needs review", "enter")
-	if m.try.naming || !strings.Contains(m.status, "Saved case") {
-		t.Fatalf("saving the case: naming %v status %q err %q", m.try.naming, m.status, m.try.err)
-	}
-	cases, err := policyauthor.LoadCases(dir)
-	if err != nil || len(cases.Cases) != 1 {
-		t.Fatalf("LoadCases() = %+v, %v", cases, err)
-	}
-	c := cases.Cases[0]
-	if c.Document != "treasury.json" || c.Expect.Outcome != "review" || c.Expect.RuleID != "review_algo_payment_exceeded" || c.Txn.Network != "mainnet" || c.Txn.Amount != 150000000 {
-		t.Fatalf("saved case = %+v", c)
-	}
-	// The cases file is not a document of the workspace.
-	if reopened, err := policyauthor.Open(dir); err != nil || len(reopened.Files) != 1 {
-		t.Fatalf("reopened workspace: %v files, %v", len(reopened.Files), err)
-	}
-
-	m, _ = press(t, m, "esc")
-	if !strings.Contains(view(m), "cases: 1 pass (T)") {
-		t.Fatalf("header lacks the passing case:\n%s", view(m))
-	}
-
-	// An unsaved edit that raises the review limit changes the answer: the
-	// case fails at once, before anything is saved.
-	if err := m.session().Apply(func(d *policy.Draft) (*policy.Draft, error) {
-		return d.Set("/limits/mainnet/algo/review_above", []byte(`"200000000"`))
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(view(m), "cases: 1 of 1 failing (T)") {
-		t.Fatalf("header lacks the failing case:\n%s", view(m))
-	}
-	m, _ = press(t, m, "T")
-	out := view(m)
-	if m.screen != screenCases || !strings.Contains(out, "FAIL  large top-up needs review") || !strings.Contains(out, "got default, want review (rule review_algo_payment_exceeded)") {
-		t.Fatalf("cases screen:\n%s", out)
-	}
-
-	// A second case with the same name is refused.
-	m, _ = press(t, m, "esc")
-	m = tryTopUp(t, m)
-	m = ctrl(t, m, tea.KeyCtrlS)
-	m, _ = press(t, m, "large top-up needs review", "enter")
-	if !strings.Contains(m.try.err, "two cases are named") {
-		t.Fatalf("duplicate name: err %q", m.try.err)
-	}
-}
-
-func TestTryCosignerDocumentAndBadCasesFile(t *testing.T) {
-	ws, dir := workspace(t, map[string][]byte{"cosigner.json": fixture(t, "cosigner_default.json")})
-	if err := os.MkdirAll(policyauthor.CasesPath(dir)[:len(policyauthor.CasesPath(dir))-len("/cases.json")], 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(policyauthor.CasesPath(dir), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m := New(ws, nil, nil)
-	if !strings.Contains(view(m), "cases file unreadable") {
-		t.Fatalf("header lacks the unreadable cases file:\n%s", view(m))
-	}
+func TestTryCosignerDocument(t *testing.T) {
+	m := tryEditor(t, "cosigner_default.json")
 	m, _ = press(t, m, "t", treasuryAddr, "down", opsMainnet, "down", "1", "enter")
 	if m.try.result == nil || !strings.Contains(m.try.result.Summary, "this cosigner policy document rejects the supplied transaction") {
 		t.Fatalf("cosigner try: %+v err %q", m.try.result, m.try.err)
@@ -152,8 +83,7 @@ func TestTryCosignerDocumentAndBadCasesFile(t *testing.T) {
 }
 
 func TestTryEditsDropTheAnswer(t *testing.T) {
-	ws, dir := workspace(t, map[string][]byte{"treasury.json": fixture(t, "signer_key_full.json")})
-	m := tryTopUp(t, New(ws, nil, nil))
+	m := tryTopUp(t, tryEditor(t, "signer_key_full.json"))
 	if m.try.result == nil {
 		t.Fatal("no answer to begin with")
 	}
@@ -163,17 +93,10 @@ func TestTryEditsDropTheAnswer(t *testing.T) {
 	if m.try.result != nil {
 		t.Fatal("an edited amount kept the answer for the old one")
 	}
-	m = ctrl(t, m, tea.KeyCtrlS)
-	if m.try.naming || !strings.Contains(m.try.err, "Try the transaction first") {
-		t.Fatalf("ctrl+s after an edit: naming %v err %q", m.try.naming, m.try.err)
-	}
-	// Tried again, the case is the transaction on screen.
+	// Tried again, the answer is for the transaction on screen.
 	m, _ = press(t, m, "enter")
-	m = ctrl(t, m, tea.KeyCtrlS)
-	m, _ = press(t, m, "small top-up", "enter")
-	cases, err := policyauthor.LoadCases(dir)
-	if err != nil || len(cases.Cases) != 1 || cases.Cases[0].Txn.Amount != 1 || cases.Cases[0].Expect.Outcome != "default" {
-		t.Fatalf("saved = %+v, %v; want the 1 microAlgo transaction and its answer", cases, err)
+	if m.try.result == nil || policyauthor.ExpectOf(*m.try.result).Outcome != "default" {
+		t.Fatalf("answer = %+v; want the 1 microAlgo transaction's", m.try.result)
 	}
 
 	// The held-key toggle is an edit too.
@@ -223,22 +146,20 @@ func pageThrough(t *testing.T, m Model) map[string]bool {
 }
 
 func TestTryScreenPagingReachesEveryLine(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{"treasury.json": fixture(t, "signer_key_full.json")})
 	// Heights where the form is pinned and the answer scrolls, and where the
 	// form itself does not fit and everything scrolls.
 	for _, height := range []int{14, 15, 16, 18, 19, 20, 21, 24} {
 		t.Run(fmt.Sprint(height), func(t *testing.T) {
-			m := New(ws, nil, nil)
-			m.width, m.height = 80, height
+			m := tryEditor(t, "signer_key_full.json").SetSize(80, height)
 			// A testnet transfer to ops misses every route: a rejection with
 			// its violation, the summary and the assumptions.
 			m, _ = press(t, m, "t", "down", opsMainnet, "down", "1", "enter")
 			if m.try.result == nil {
 				t.Fatalf("no answer: %q", m.try.err)
 			}
-			// The status line and footer take the last two rows.
-			if lines := strings.Count(m.tryView(), "\n") + 1; lines > height-2 {
-				t.Fatalf("try body is %d lines, over %d", lines, height-2)
+			// The status line takes the last row.
+			if lines := strings.Count(m.tryView(), "\n") + 1; lines > height-1 {
+				t.Fatalf("try body is %d lines, over %d", lines, height-1)
 			}
 			seen := pageThrough(t, m)
 			vp := m.tryViewport()
@@ -253,9 +174,7 @@ func TestTryScreenPagingReachesEveryLine(t *testing.T) {
 }
 
 func TestTryShortTerminalKeepsTheFocusedFieldInView(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{"treasury.json": fixture(t, "signer_key_full.json")})
-	m := New(ws, nil, nil)
-	m.width, m.height = 80, 10
+	m := tryEditor(t, "signer_key_full.json").SetSize(80, 10)
 	m, _ = press(t, m, "t")
 	for i := 0; i < tryFieldCount; i++ {
 		m, _ = press(t, m, "down")

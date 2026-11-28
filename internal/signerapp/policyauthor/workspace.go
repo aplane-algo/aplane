@@ -94,6 +94,14 @@ func Open(paths ...string) (*Workspace, error) {
 	return w, nil
 }
 
+// NewInMemory is a workspace of one document already read, checked against
+// node (nil for the built-in networks and assets). It reads nothing from disk.
+func NewInMemory(f *File, node *NodeContext) *Workspace {
+	w := &Workspace{Files: []*File{f}, Node: node}
+	w.Check()
+	return w
+}
+
 // WithNode returns a copy of the workspace checked against node.
 func (w *Workspace) WithNode(node *NodeContext) *Workspace {
 	c := *w
@@ -125,6 +133,8 @@ func (w *Workspace) Check() {
 		}
 		switch {
 		case f.Role == "" || f.Role == w.Role:
+		case w.Node != nil && w.Node.Live:
+			w.add(f, "/role", fmt.Sprintf("the document is for a %s node, but this is a %s node", f.Role, w.Role))
 		case w.Node != nil:
 			w.add(f, "/role", fmt.Sprintf("the document is for a %s node, but the export is of a %s node", f.Role, w.Role))
 		default:

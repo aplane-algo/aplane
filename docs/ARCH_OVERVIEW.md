@@ -531,7 +531,7 @@ All under `cmd/`:
 |--------|------|-----------------|
 | `apshell` | Client shell: REPL, script runner, JS runtime (Goja), MCP server, plugin host | UI + Shell App + Engine + Providers |
 | `apsigner` | Signing daemon: HTTP API, admin protocol over local IPC, key management, approval coordination, SSH tunnel server, audit logging | Signer App + HTTP + admin protocol + Providers |
-| `apadmin` | TUI and batch admin client over local IPC; owns all general live administration, including policy, backup/restore, passphrase rotation, templates, key types, cosigner references, endpoint export, and generation inventory, plus explicit offline policy rescue | UI (TUI/CLI) + admin protocol + Providers |
+| `apadmin` | TUI and batch admin client over local IPC; owns all general live administration, including policy, backup/restore, passphrase rotation, templates, key types, cosigner references, endpoint export, and generation inventory, plus explicit offline policy rescue | UI (TUI/CLI) + admin protocol + Providers + the `authortui` policy editor over the `policyauthor` core |
 | `apconsole` | Secure-machine console wrapper that hosts operator panes while preserving apshell/apadmin/apsigner interfaces | UI (TUI wrapper) + Shell App + admin protocol + signer lifecycle |
 | `apapprover` | Minimal approval-only CLI over IPC | UI (CLI) + IPC |
 | `apstore` | Stopped-daemon store tool: local `initialize`, policy integrity check/verify/sign, external-file-only `verify`, `rebuild`, offline generation pruning, offline template record repair, private-store permission audit/migration, offline key inventory, and offline discard of a damaged source token file; it has no live admin transport | Providers (KeyGen) + Crypto + Store Mutation |
@@ -541,7 +541,7 @@ All under `cmd/`:
 | `appass-file` | Dev passphrase helper |  |
 | `appass-systemd-creds` | Production passphrase helper |  |
 | `approbe` | Installer/helper liveness probe and canonical signer IPC-path resolver | Installer helper + admin protocol probe |
-| `appolicy` | Offline policy file editor (terminal UI), check, format, explain, try, and test (saved cases); files only, plus the node context an export left beside them | Policy decoder + `policyauthor` core + `authortui` + `policyexport` context selection |
+| `appolicy` | Offline policy file check, format, explain, try, and test (saved cases); files only, plus the node context an export left beside them | Policy decoder + `policyauthor` core + `policyexport` context selection |
 | `applugin-checksum` | Plugin integrity helper |  |
 
 Documentation notes:
@@ -570,7 +570,7 @@ aplane/
 │   ├── appass-file/               # Dev passphrase helper
 │   ├── appass-systemd-creds/      # systemd-creds passphrase helper
 │   ├── approbe/                   # Installer liveness probe for signer IPC
-│   ├── appolicy/                  # Offline policy file editor, check, format, explain, try, test
+│   ├── appolicy/                  # Offline policy file check, format, explain, try, test
 │   └── applugin-checksum/         # Plugin checksum generator
 │
 ├── internal/                      # Shared packages

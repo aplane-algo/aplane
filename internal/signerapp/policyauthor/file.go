@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package policyauthor is the core of the files-only policy editor: it loads
-// policy files, reports their problems by JSON Pointer, keeps what each file
-// held when it was loaded, and writes a file back only when it has not
-// changed on disk since. It has no user interface and never touches a node,
-// a store, a passphrase or the admin protocol; its output is files that
-// apadmin policy check and apply accept.
+// Package policyauthor is the core of policy authoring: it loads policy
+// documents, reports their problems by JSON Pointer, edits them through a
+// session with undo, explains and tries them, and runs saved cases. appolicy
+// uses it on files (and writes a file back, for fmt, only when it has not
+// changed on disk since), and apadmin's editor, authortui, on one document
+// at a time. It has no user interface of its own and never touches a node, a
+// store, a passphrase or the admin protocol.
 package policyauthor
 
 import (

@@ -262,7 +262,7 @@ func draftRuleWords(rule policy.DraftNode) string {
 }
 
 func externalSourceAdd() AddAction {
-	return AddAction{Label: "Add a source", Prompt: "name and base URL, e.g. ops http://127.0.0.1:8650", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add a source", Prompt: "name and base URL, e.g. ops http://127.0.0.1:8650", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		parts := strings.Fields(input)
 		if len(parts) != 2 || !validNetworkToken(parts[0]) {
 			return nil, fmt.Errorf("enter a source name (lowercase letters, digits, '_' or '-') and its base URL")
@@ -273,7 +273,7 @@ func externalSourceAdd() AddAction {
 }
 
 func externalTokenAdd(pointer string) AddAction {
-	return AddAction{Label: "Add a token", Prompt: "header that carries it, e.g. Authorization", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add a token", Prompt: "header that carries it, e.g. Authorization", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		if input == "" || strings.ContainsAny(input, " \t:") {
 			return nil, fmt.Errorf("enter a header name, e.g. Authorization or X-Api-Key")
 		}
@@ -283,7 +283,7 @@ func externalTokenAdd(pointer string) AddAction {
 }
 
 func externalCheckAdd() AddAction {
-	return AddAction{Label: "Add a check", Prompt: "check id and the source it asks, e.g. ops-switch ops", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add a check", Prompt: "check id and the source it asks, e.g. ops-switch ops", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		parts := strings.Fields(input)
 		if len(parts) != 2 || !validNetworkToken(parts[0]) || !validNetworkToken(parts[1]) {
 			return nil, fmt.Errorf("enter a check id and a source name (lowercase letters, digits, '_' or '-')")
@@ -301,7 +301,7 @@ func externalCheckAdd() AddAction {
 }
 
 func externalRuleAdd(pointer string) AddAction {
-	return AddAction{Label: "Add a rule", Prompt: `JSON Pointer into the answer, e.g. /enabled; edit the rule from there`, apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add a rule", Prompt: `JSON Pointer into the answer, e.g. /enabled; edit the rule from there`, apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		if err := strictjson.ValidatePointer(input); err != nil {
 			return nil, err
 		}
@@ -315,7 +315,7 @@ func externalRuleAdd(pointer string) AddAction {
 }
 
 func externalQueryAdd(pointer string) AddAction {
-	return AddAction{Label: "Add a query parameter", Prompt: "name=value, e.g. chain=algorand", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add a query parameter", Prompt: "name=value, e.g. chain=algorand", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		name, value, ok := strings.Cut(input, "=")
 		if name = strings.TrimSpace(name); !ok || name == "" {
 			return nil, fmt.Errorf("enter name=value")

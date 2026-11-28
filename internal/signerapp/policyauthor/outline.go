@@ -185,7 +185,7 @@ func (o *outliner) build() {
 	if root.Kind() != "object" {
 		var adds []AddAction
 		for _, role := range []noderole.Role{noderole.RoleSigner, noderole.RoleCosigner} {
-			adds = append(adds, AddAction{Label: "Replace the document with the shipped " + string(role) + " default", apply: func(*policy.Draft, string) (*policy.Draft, error) {
+			adds = append(adds, AddAction{Label: "Replace the document with the shipped " + string(role) + " default", apply: func(*policy.Draft, *NodeContext, string) (*policy.Draft, error) {
 				data, err := policy.EmbeddedDefault(role)
 				if err != nil {
 					return nil, err
@@ -394,7 +394,7 @@ func (o *outliner) typeAdd(cosigner bool) AddAction {
 		choices = verdictsCosigner
 	}
 	names := append([]string{policy.TransactionTypeWildcard}, policy.TransactionTypeNames...)
-	return AddAction{Label: "Add a transaction type", Prompt: "type and verdict, e.g. keyreg " + choices[len(choices)-1], apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add a transaction type", Prompt: "type and verdict, e.g. keyreg " + choices[len(choices)-1], apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		parts := strings.Fields(input)
 		if len(parts) != 2 || !slices.Contains(names, parts[0]) || !slices.Contains(choices, parts[1]) {
 			return nil, fmt.Errorf("enter a type (%s) and a verdict (%s)", strings.Join(names, ", "), strings.Join(choices, ", "))
@@ -526,7 +526,7 @@ func (o *outliner) addressSets(sets policy.DraftNode) []Field {
 
 // addressSetAdds adds a set, and an address to each existing list.
 func (o *outliner) addressSetAdds(sets policy.DraftNode) []AddAction {
-	adds := []AddAction{{Label: "Add an address set", Prompt: "name, or name and network for a set on one network", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	adds := []AddAction{{Label: "Add an address set", Prompt: "name, or name and network for a set on one network", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		parts := strings.Fields(input)
 		if len(parts) == 0 || len(parts) > 2 || !validNetworkToken(parts[0]) {
 			return nil, fmt.Errorf("a set name is lowercase letters, digits, '_' or '-'")
@@ -595,7 +595,7 @@ func (o *outliner) assetSets(sets policy.DraftNode) []Field {
 }
 
 func assetSetAdd() AddAction {
-	return AddAction{Label: "Add an asset set", Prompt: "name and network, e.g. usd mainnet", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add an asset set", Prompt: "name and network, e.g. usd mainnet", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		parts := strings.Fields(input)
 		if len(parts) != 2 || !validNetworkToken(parts[0]) || !validNetworkToken(parts[1]) {
 			return nil, fmt.Errorf("enter a set name and a network")
@@ -697,7 +697,7 @@ func blockedFields(blocked policy.DraftNode) []Field {
 }
 
 func routeAdd() AddAction {
-	return AddAction{Label: "Add a route", Prompt: "route id (lowercase letters, digits, '_' or '-')", apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add a route", Prompt: "route id (lowercase letters, digits, '_' or '-')", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		if !validNetworkToken(input) {
 			return nil, fmt.Errorf("a route id is lowercase letters, digits, '_' or '-'")
 		}
@@ -794,7 +794,7 @@ func (o *outliner) rekey(rp policy.DraftNode) []Field {
 }
 
 func rekeyEdgeAdd() AddAction {
-	return AddAction{Label: "Add a rekey edge", Prompt: `sender: an address, "*" or @set`, apply: func(d *policy.Draft, input string) (*policy.Draft, error) {
+	return AddAction{Label: "Add a rekey edge", Prompt: `sender: an address, "*" or @set`, apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		if err := checkTerm(TermRekeySender, input); err != nil {
 			return nil, err
 		}

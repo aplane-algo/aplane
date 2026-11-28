@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/asa"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -25,97 +26,100 @@ func fixture(t *testing.T, name string) []byte {
 	return data
 }
 
-func workspace(t *testing.T, files map[string][]byte) (*policyauthor.Workspace, string) {
+// sizedEditor opens data as apadmin does, with the built-in networks and
+// assets, at width x height.
+func sizedEditor(t *testing.T, data []byte, width, height int) Model {
 	t.Helper()
-	dir := t.TempDir()
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ws, err := policyauthor.Open(dir)
+	ws := policyauthor.NewInMemory(policyauthor.ParseBytes("ops.json", data), nil)
+	m, err := New(ws, asa.BuiltinMetadata, policyauthor.BuiltinNetworks())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ws, dir
+	return m.SetSize(width, height)
 }
 
-func press(t *testing.T, m Model, keys ...string) (Model, tea.Cmd) {
+func editor(t *testing.T, data []byte) Model { return sizedEditor(t, data, 140, 40) }
+
+func keyMsg(k string) tea.KeyMsg {
+	switch k {
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	case "tab":
+		return tea.KeyMsg{Type: tea.KeyTab}
+	case "down":
+		return tea.KeyMsg{Type: tea.KeyDown}
+	case "up":
+		return tea.KeyMsg{Type: tea.KeyUp}
+	case "pgup":
+		return tea.KeyMsg{Type: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyMsg{Type: tea.KeyPgDown}
+	case "ctrl+s":
+		return tea.KeyMsg{Type: tea.KeyCtrlS}
+	case "ctrl+g":
+		return tea.KeyMsg{Type: tea.KeyCtrlG}
+	case "ctrl+c":
+		return tea.KeyMsg{Type: tea.KeyCtrlC}
+	case " ":
+		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+}
+
+// press sends keys in turn and returns the editor and the last key's action.
+func press(t *testing.T, m Model, keys ...string) (Model, Action) {
 	t.Helper()
-	var cmd tea.Cmd
+	action := ActionNone
 	for _, k := range keys {
-		var msg tea.KeyMsg
-		switch k {
-		case "enter":
-			msg = tea.KeyMsg{Type: tea.KeyEnter}
-		case "esc":
-			msg = tea.KeyMsg{Type: tea.KeyEsc}
-		case "tab":
-			msg = tea.KeyMsg{Type: tea.KeyTab}
-		case "down":
-			msg = tea.KeyMsg{Type: tea.KeyDown}
-		case "up":
-			msg = tea.KeyMsg{Type: tea.KeyUp}
-		case "pgup":
-			msg = tea.KeyMsg{Type: tea.KeyPgUp}
-		case "pgdown":
-			msg = tea.KeyMsg{Type: tea.KeyPgDown}
-		case " ":
-			msg = tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
-		default:
-			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
-		}
-		next, c := m.Update(msg)
-		m, cmd = next.(Model), c
+		m, action, _ = m.Update(keyMsg(k))
 	}
-	return m, cmd
-}
-
-func quits(cmd tea.Cmd) bool {
-	if cmd == nil {
-		return false
-	}
-	_, ok := cmd().(tea.QuitMsg)
-	return ok
+	return m, action
 }
 
 func view(m Model) string { return ansi.Strip(m.View()) }
 
-func TestOneFileOpensStraightOnTheDocument(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{"ops.json": fixture(t, "signer_key_full.json")})
-	m := New(ws, asa.BuiltinMetadata, nil)
+func TestOpensOnTheDocument(t *testing.T) {
+	m := editor(t, fixture(t, "signer_key_full.json"))
 	if m.screen != screenDocument {
 		t.Fatalf("screen = %v, want the document", m.screen)
 	}
 	out := view(m)
-	for _, want := range []string{"ops.json", "signer", "Summary", "Guards", "Routes (5)", "Route treasury-to-ops", "Format", "aplane.policy.v1", "1 warning(s)"} {
+	for _, want := range []string{"Summary", "Guards", "Routes (5)", "Route treasury-to-ops", "Format", "aplane.policy.v1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view lacks %q:\n%s", want, out)
 		}
 	}
-	if _, cmd := press(t, m, "esc"); !quits(cmd) {
-		t.Fatal("esc on a one-file workspace does not quit")
+	if errs, warns := m.Counts(); errs != 0 || warns != 1 {
+		t.Fatalf("counts = %d error(s), %d warning(s); want 0 and 1", errs, warns)
+	}
+	if m.Modified() {
+		t.Fatal("a document just opened is modified")
 	}
 }
 
-func TestFilesScreenAndNavigation(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{
-		"default.json": fixture(t, "signer_default.json"),
-		"zbad.json":    fixture(t, "semantic_invalid/signer_route_unknown_address_set.json"),
-	})
-	sized, _ := New(ws, nil, nil).Update(tea.WindowSizeMsg{Width: 160, Height: 40})
-	m := sized.(Model)
-	if m.screen != screenFiles || !strings.Contains(view(m), "zbad.json") || !strings.Contains(view(m), "1 error(s)") {
-		t.Fatalf("files screen:\n%s", view(m))
+// A document that is not JSON has no draft to edit; the host shows its text.
+func TestUnparsableDocumentIsNotEditable(t *testing.T) {
+	ws := policyauthor.NewInMemory(policyauthor.ParseBytes("broken.json", []byte(`{"format": `)), nil)
+	if _, err := New(ws, nil, policyauthor.BuiltinNetworks()); err == nil {
+		t.Fatal("New accepted a document that is not JSON")
 	}
+}
+
+func TestMissingFieldsAreShown(t *testing.T) {
+	m := editor(t, []byte(`{"format": "aplane.policy.v1", "role": "signer", "key": "default"}`))
 	m, _ = press(t, m, "down", "enter")
-	if m.screen != screenDocument || filepath.Base(m.file().Path) != "zbad.json" {
-		t.Fatalf("enter opened %v", m.screen)
+	if out := view(m); !strings.Contains(out, "(missing)") || !strings.Contains(out, "missing required field") {
+		t.Fatalf("missing fields:\n%s", out)
 	}
-	if out := view(m); !strings.Contains(out, "✗1") || !strings.Contains(out, "1 error(s)") {
+}
+
+func TestNavigationAndClose(t *testing.T) {
+	m := sizedEditor(t, fixture(t, "semantic_invalid/signer_route_unknown_address_set.json"), 160, 40)
+	if out := view(m); !strings.Contains(out, "✗1") {
 		t.Fatalf("the outline does not mark the error:\n%s", out)
 	}
-
 	// Move to the section holding the error and into its form.
 	target := -1
 	for i, s := range m.sections {
@@ -145,88 +149,179 @@ func TestFilesScreenAndNavigation(t *testing.T) {
 	if m.fieldCursor != 0 {
 		t.Fatal("changing section kept the field cursor")
 	}
-	m, _ = press(t, m, "esc")
-	if m.screen != screenFiles || m.fileCursor != 1 {
-		t.Fatalf("esc: screen %v cursor %d", m.screen, m.fileCursor)
+	// esc in the form returns to the outline; at the outline it closes.
+	m, _ = press(t, m, "tab")
+	if m.focus != paneForm {
+		t.Fatal("tab did not move into the form")
 	}
-	if _, cmd := press(t, m, "q"); !quits(cmd) {
-		t.Fatal("q does not quit")
+	if m, action := press(t, m, "esc"); action != ActionNone || m.focus != paneOutline {
+		t.Fatalf("esc in the form: action %v, focus %v", action, m.focus)
 	}
-}
-
-func TestUnparsableAndMissingAreShown(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{
-		"broken.json":  []byte(`{"format": `),
-		"partial.json": []byte(`{"format": "aplane.policy.v1", "role": "signer", "key": "default"}`),
-	})
-	m := New(ws, nil, nil)
-	m, _ = press(t, m, "enter")
-	if out := view(m); !strings.Contains(out, "File (unparsable)") || !strings.Contains(out, "invalid JSON") {
-		t.Fatalf("unparsable file:\n%s", out)
+	if _, action := press(t, m, "esc", "esc"); action != ActionClose {
+		t.Fatalf("esc at the outline: action %v, want close", action)
 	}
-	m, _ = press(t, m, "esc", "down", "enter", "down", "enter")
-	if out := view(m); !strings.Contains(out, "(missing)") || !strings.Contains(out, "missing required field") {
-		t.Fatalf("missing fields:\n%s", out)
+	if _, action := press(t, m, "q"); action != ActionClose {
+		t.Fatalf("q: action %v, want close", action)
 	}
 }
 
-func TestReloadFollowsTheDisk(t *testing.T) {
-	ws, dir := workspace(t, map[string][]byte{"a.json": fixture(t, "signer_default.json"), "b.json": fixture(t, "signer_key_full.json")})
-	m := New(ws, nil, nil)
-	m, _ = press(t, m, "enter")
-	if err := os.WriteFile(filepath.Join(dir, "a.json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
+// The keys the editor leaves to its host come back as actions, and only from
+// the document itself: inside an edit they are typed, and on a page q
+// returns to the document.
+func TestHostKeys(t *testing.T) {
+	m := editor(t, fixture(t, "signer_key_full.json"))
+	for key, want := range map[string]Action{"s": ActionSubmit, "ctrl+s": ActionSubmit, "ctrl+g": ActionSwitchJSON, "J": ActionSwitchJSON, "q": ActionClose} {
+		if _, action := press(t, m, key); action != want {
+			t.Errorf("%s: action %v, want %v", key, action, want)
+		}
 	}
-	m, _ = press(t, m, "r")
-	if m.screen != screenDocument || m.file().State != policyauthor.StateUnparsable || !strings.Contains(view(m), "Reloaded from disk") {
-		t.Fatalf("reload: screen %v state %s\n%s", m.screen, m.file().State, view(m))
+	if _, action := press(t, m, "ctrl+c"); action != ActionNone {
+		t.Errorf("ctrl+c: action %v; it is the host's", action)
 	}
-	if err := os.Remove(filepath.Join(dir, "a.json")); err != nil {
-		t.Fatal(err)
+	for _, page := range []string{"p", "x", "?"} {
+		opened, _ := press(t, m, page)
+		if opened.screen == screenDocument {
+			t.Fatalf("%s opened no page", page)
+		}
+		back, action := press(t, opened, "q")
+		if action != ActionNone || back.screen != screenDocument {
+			t.Errorf("q on page %s: action %v, screen %v", page, action, back.screen)
+		}
 	}
-	m, _ = press(t, m, "r")
-	if m.screen != screenFiles || !strings.Contains(view(m), "no longer in the workspace") {
-		t.Fatalf("reload after delete: screen %v\n%s", m.screen, view(m))
+	edit := selectField(t, m, "/max_fee_microalgos")
+	edit, _ = press(t, edit, "enter")
+	if edit.prompt.kind != promptEdit {
+		t.Fatal("enter did not open the edit")
+	}
+	for _, key := range []string{"J", "s", "q"} {
+		if _, action := press(t, edit, key); action != ActionNone {
+			t.Errorf("%s inside an edit: action %v, want it typed", key, action)
+		}
 	}
 }
 
-func TestDiagnosticsShowInTheStatusLine(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{"a.json": fixture(t, "signer_default.json")})
-	diags := []string{"warning: the signer's ASA cache is unusable"}
-	if out := view(New(ws, nil, &diags)); !strings.Contains(out, "ASA cache is unusable") {
-		t.Fatalf("diagnostic not shown:\n%s", out)
-	}
-}
-
-// TestViewFitsTheTerminal: no rendered line is wider than the window.
-func TestViewFitsTheTerminal(t *testing.T) {
-	ws, _ := workspace(t, map[string][]byte{
-		"ops.json":      fixture(t, "signer_key_full.json"),
-		"cosigner.json": fixture(t, "cosigner_key_full.json"),
-	})
-	for _, size := range [][2]int{{60, 20}, {100, 30}, {160, 50}} {
-		next, _ := New(ws, asa.BuiltinMetadata, nil).Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		m := next.(Model)
-		check := func(where string) {
-			for _, line := range strings.Split(m.View(), "\n") {
-				if w := lipgloss.Width(line); w > size[0] {
-					t.Fatalf("%dx%d %s: line is %d wide: %q", size[0], size[1], where, w, ansi.Strip(line))
+// The document is bound to one target on one node, so its format, role and
+// key can be neither edited nor removed.
+func TestBindingFieldsAreReadOnly(t *testing.T) {
+	m := editor(t, fixture(t, "signer_key_full.json"))
+	for pointer := range readOnlyPointers {
+		found := false
+		for _, s := range m.sections {
+			for _, f := range s.Fields {
+				if f.Pointer == pointer {
+					found = true
+					if f.Edit != nil || f.Remove != nil {
+						t.Errorf("%s can be edited or removed", pointer)
+					}
 				}
 			}
-			if lines := strings.Count(m.View(), "\n") + 1; lines > size[1]+1 {
-				t.Fatalf("%dx%d %s: %d lines", size[0], size[1], where, lines)
+		}
+		if !found {
+			t.Errorf("%s is not in the outline", pointer)
+		}
+	}
+	m = selectField(t, m, "/key")
+	before, _ := m.Document()
+	// enter on a field that cannot be edited shows it in full instead.
+	m, _ = press(t, m, "enter")
+	if m.screen != screenField {
+		t.Fatalf("enter on the key opened screen %v, want it shown in full", m.screen)
+	}
+	m, _ = press(t, m, "esc", "d", "y")
+	if m.screen != screenDocument {
+		t.Fatalf("screen %v after esc, want the document", m.screen)
+	}
+	if after, _ := m.Document(); string(after) != string(before) || m.Modified() {
+		t.Fatal("the key was edited or removed")
+	}
+}
+
+// The node's check problems show at the fields their pointers name, beside
+// the document's own, until the next call replaces them.
+func TestCheckProblemsShowAtTheirFields(t *testing.T) {
+	m := editor(t, fixture(t, "signer_key_full.json"))
+	m = m.WithCheckProblems([]policyauthor.Problem{{Path: "ops.json", Pointer: "/max_fee_microalgos", Severity: policyauthor.SeverityError, Message: "the node refuses this fee cap"}})
+	if errs, _ := m.Counts(); errs != 1 {
+		t.Fatalf("errors = %d, want the check's one", errs)
+	}
+	m = selectField(t, m, "/max_fee_microalgos")
+	if out := view(m); !strings.Contains(out, "the node refuses this fee cap") {
+		t.Fatalf("the check problem is not at its field:\n%s", out)
+	}
+	if errs, _ := m.WithCheckProblems(nil).Counts(); errs != 0 {
+		t.Fatalf("errors = %d after the problems were cleared", errs)
+	}
+}
+
+// A JSON edit taken back in is one undo step, and one that says the same as
+// the document is none.
+func TestReplaceDraftIsOneUndoStep(t *testing.T) {
+	m := editor(t, fixture(t, "signer_key_full.json"))
+	before, _ := m.Document()
+	same, err := policy.ParseDraft([]byte(strings.ReplaceAll(string(before), "\n", "\n  ")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, changed, err := m.ReplaceDraft(same)
+	if err != nil || changed || m.Modified() {
+		t.Fatalf("a re-indented copy: changed %v, err %v, modified %v", changed, err, m.Modified())
+	}
+	edited, err := policy.ParseDraft([]byte(strings.Replace(string(before), `"max_fee_microalgos": "10000"`, `"max_fee_microalgos": "5000"`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, changed, err = m.ReplaceDraft(edited)
+	if err != nil || !changed || !m.Modified() {
+		t.Fatalf("an edit: changed %v, err %v, modified %v", changed, err, m.Modified())
+	}
+	m, _ = press(t, m, "u")
+	if after, _ := m.Document(); string(after) != string(before) || m.Modified() {
+		t.Fatal("one undo did not revert the JSON edit")
+	}
+}
+
+// TestViewFitsItsSize: no rendered line is wider than the size, and the
+// view is never taller.
+func TestViewFitsItsSize(t *testing.T) {
+	for _, doc := range []string{"signer_key_full.json", "cosigner_key_full.json"} {
+		for _, size := range [][2]int{{60, 12}, {80, 14}, {100, 30}, {160, 50}} {
+			m := sizedEditor(t, fixture(t, doc), size[0], size[1])
+			check := func(where string) {
+				out := m.View()
+				for _, line := range strings.Split(out, "\n") {
+					if w := lipgloss.Width(line); w > size[0] {
+						t.Fatalf("%s %dx%d %s: line is %d wide: %q", doc, size[0], size[1], where, w, ansi.Strip(line))
+					}
+				}
+				if lines := strings.Count(out, "\n") + 1; lines > size[1] {
+					t.Fatalf("%s %dx%d %s: %d lines", doc, size[0], size[1], where, lines)
+				}
 			}
-		}
-		check("files")
-		m, _ = press(t, m, "down", "enter")
-		for range m.sections {
-			check("outline")
-			m, _ = press(t, m, "down")
-		}
-		m, _ = press(t, m, "enter")
-		for i := 0; i < 30; i++ {
-			check("form")
-			m, _ = press(t, m, "down")
+			for range m.sections {
+				check("outline")
+				m, _ = press(t, m, "down")
+			}
+			m, _ = press(t, m, "enter")
+			for i := 0; i < 30; i++ {
+				check("form")
+				m, _ = press(t, m, "down")
+			}
+			m, _ = press(t, m, "enter")
+			check("edit")
+			m, _ = press(t, m, "esc")
+			// The other edit bars: the add picker and a removal to confirm.
+			for _, bar := range []string{"a", "d"} {
+				opened, _ := press(t, m, bar)
+				m = opened
+				check("bar " + bar)
+				m, _ = press(t, m, "esc")
+			}
+			for _, page := range []string{"p", "x", "?", "t"} {
+				opened, _ := press(t, m, page)
+				m = opened
+				check("page " + page)
+				m, _ = press(t, m, "esc")
+			}
 		}
 	}
 }

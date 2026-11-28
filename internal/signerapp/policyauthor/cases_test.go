@@ -4,6 +4,7 @@
 package policyauthor
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -24,32 +25,41 @@ func casesWorkspace(t *testing.T) string {
 	return dir
 }
 
-func TestCasesSaveLoadAndRun(t *testing.T) {
+// writeCases writes cases as dir's cases file, as an operator writes one.
+func writeCases(t *testing.T, dir string, cases ...Case) {
+	t.Helper()
+	data, err := json.MarshalIndent(CaseFile{Format: CasesFormat, Cases: cases}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := CasesPath(dir)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCasesLoadAndRun(t *testing.T) {
 	dir := casesWorkspace(t)
 	if _, err := LoadCases(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("LoadCases() with none error = %v, want not exist", err)
 	}
-	cf := &CaseFile{}
-	for _, c := range []Case{
+	cases := []Case{
 		{Name: "small payroll payment", Document: "default.json", Txn: CaseTxn{Sender: tryAddr(1), Receiver: tryAddr(2), Amount: 5}, Expect: CaseExpect{Outcome: "default"}},
 		{Name: "large payroll payment", Document: "default.json", Txn: CaseTxn{Sender: tryAddr(1), Receiver: tryAddr(2), Amount: 11}, Expect: CaseExpect{Outcome: "review", RuleID: "transfer_policy:payroll:review_above"}},
 		{Name: "anyone else", Document: "default.json", Txn: CaseTxn{Sender: tryAddr(1), Receiver: tryAddr(3), Amount: 1}, Expect: CaseExpect{Outcome: "reject", RuleID: policy.TransferRoutingRouteMissRuleID}},
 		{Name: "rejection without a rule", Document: "default.json", Txn: CaseTxn{Sender: tryAddr(1), Receiver: tryAddr(3), Amount: 1}, Expect: CaseExpect{Outcome: "reject"}},
 		{Name: "a wrong expectation", Document: "default.json", Txn: CaseTxn{Sender: tryAddr(1), Receiver: tryAddr(2), Amount: 11}, Expect: CaseExpect{Outcome: "review", RuleID: "something_else"}},
 		{Name: "no such document", Document: "gone.json", Txn: CaseTxn{Sender: tryAddr(1), Receiver: tryAddr(2)}, Expect: CaseExpect{Outcome: "default"}},
-	} {
-		if err := cf.Add(c); err != nil {
-			t.Fatal(err)
-		}
 	}
-	if err := cf.Save(dir); err != nil {
-		t.Fatal(err)
-	}
+	writeCases(t, dir, cases...)
 	loaded, err := LoadCases(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded.Cases) != len(cf.Cases) || loaded.Format != CasesFormat {
+	if len(loaded.Cases) != len(cases) || loaded.Format != CasesFormat {
 		t.Fatalf("LoadCases() = %+v", loaded)
 	}
 
@@ -91,15 +101,10 @@ func TestCaseFileRefusesBadCases(t *testing.T) {
 		"unknown outcome": {Name: "b", Document: "default.json", Expect: CaseExpect{Outcome: "sign"}},
 		"duplicate name":  {Name: "a", Document: "default.json", Expect: CaseExpect{Outcome: "default"}},
 	} {
-		cf := &CaseFile{}
-		if err := cf.Add(ok); err != nil {
-			t.Fatal(err)
-		}
-		if err := cf.Add(c); err == nil {
-			t.Errorf("%s: Add() succeeded", name)
-		}
-		if len(cf.Cases) != 1 {
-			t.Errorf("%s: a refused case was kept", name)
+		dir := t.TempDir()
+		writeCases(t, dir, ok, c)
+		if _, err := LoadCases(dir); err == nil {
+			t.Errorf("%s: LoadCases() accepted the case", name)
 		}
 	}
 
@@ -124,17 +129,14 @@ func TestCaseFileRefusesBadCases(t *testing.T) {
 	}
 }
 
-func TestCaseOfATry(t *testing.T) {
-	txn := TryTxn{Network: "testnet", Sender: tryAddr(1), Receiver: tryAddr(2), Amount: 11, Fee: 1000}
-	saved := CaseTxnOf(txn)
-	if saved.Network != "" || saved.Fee != nil {
-		t.Fatalf("CaseTxnOf() = %+v, want the defaults left out", saved)
+// A case may leave out its fee, which is then 1000 microAlgos.
+func TestCaseTxnDefaults(t *testing.T) {
+	txn := CaseTxn{Sender: tryAddr(1), Receiver: tryAddr(2), Amount: 11}.TryTxn()
+	if txn.Fee != 1000 || txn.Amount != 11 {
+		t.Fatalf("TryTxn() = %+v", txn)
 	}
-	if back := saved.TryTxn(); back.Fee != 1000 || back.Amount != 11 {
-		t.Fatalf("TryTxn() = %+v", back)
-	}
-	txn.Fee = 2000
-	if saved := CaseTxnOf(txn); saved.Fee == nil || *saved.Fee != 2000 {
-		t.Fatalf("CaseTxnOf(fee 2000) = %+v", saved)
+	fee := uint64(2000)
+	if txn := (CaseTxn{Network: "mainnet", Fee: &fee}).TryTxn(); txn.Fee != 2000 || txn.Network != "mainnet" {
+		t.Fatalf("TryTxn(fee 2000, mainnet) = %+v", txn)
 	}
 }

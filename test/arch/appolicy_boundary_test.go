@@ -10,8 +10,10 @@ import (
 )
 
 // appolicyPackagePrefixes are the packages introduced for appolicy, the
-// files-only policy editor: its command and its core, with any subpackage
-// either gains (presentation, adapters).
+// files-only policy tools: its command and its core, with any subpackage
+// either gains. The core's authortui is apadmin's policy editor, which apadmin
+// hosts: it draws and edits a document, and apadmin, not the editor, talks to
+// the node.
 var appolicyPackagePrefixes = []string{
 	modulePrefix + "/cmd/appolicy",
 	modulePrefix + "/internal/signerapp/policyauthor",
