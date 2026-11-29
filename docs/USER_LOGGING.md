@@ -50,9 +50,9 @@ Each line is a JSON object with the following fields:
 | `skipped_keys` | string[] | On a restore outcome, a restore preview or a backup import: the archived keys the node cannot admit, which the restore skipped (or would skip, or, on a refusal for them, would have skipped), selectors only, at most 64 |
 | `skipped_keys_omitted` | int | Keys left out of `skipped_keys` |
 | `replace_existing` | bool | Whether a credential restore was authorized to replace existing entries |
-| `operation_id` | string | Durable restore operation identifier, or the request ID of a policy or ASA set change, or the ID of a signing or planning request (the client's `request_id` when it sent one, else a random ID the signer minted; see [Signing](#signing)) |
-| `result_code` | string | Result code of a failed or uncertain policy or ASA set change, and of a failed unlock, reconcile, backup deletion or key type change |
-| `changed` | bool | On a succeeded policy or ASA set change: whether it minted a generation (`false` is written, for a policy apply that changed nothing). On a `KEY_TYPE_CHANGED`: whether the store changed, left out of a failure that does not say |
+| `operation_id` | string | Durable restore operation identifier, or the request ID of a policy, ASA set or policy preset change, or the ID of a signing or planning request (the client's `request_id` when it sent one, else a random ID the signer minted; see [Signing](#signing)) |
+| `result_code` | string | Result code of a failed or uncertain policy, ASA set or policy preset change, and of a failed unlock, reconcile, backup deletion or key type change |
+| `changed` | bool | On a succeeded policy, ASA set or policy preset change: whether it minted a generation (`false` is written, for a policy apply that changed nothing, a preset saved again unchanged, or a clear of no presets). On a `KEY_TYPE_CHANGED`: whether the store changed, left out of a failure that does not say |
 | `key_type_action`, `key_type` | string | On a `KEY_TYPE_CHANGED`: `install`, `import`, `remove`, `activate` or `deactivate`, and the key type. `key_type` is also the key's type on `KEY_GENERATED`, `KEY_IMPORTED` and `KEY_EXPORTED` |
 | `setting`, `old_value`, `new_value` | string | On `SETTING_CHANGE_INTENT` and `SETTING_CHANGED`: the setting, the value it had and the value it was given. On `SETTING_SAVE_ERROR`: the setting and, in `new_value`, the value that could not be saved |
 | `in_effect` | bool | On `SETTING_SAVE_ERROR`: `true` (`outcome` `applied`) for a restrictive value left in effect, which a restart reverts; `false` (`outcome` `failed`, and written) when nothing changed |
@@ -70,6 +70,10 @@ Each line is a JSON object with the following fields:
 | `base_policy_set_sha256`, `policy_set_sha256` | string | The verified policy set an apply changed, and the set it left |
 | `asa_action` | string | `add` or `remove` |
 | `network`, `genesis_hash`, `asset_id` | | The asset an ASA set change names; on an outcome, the chain it was resolved to |
+| `policy_preset_action` | string | `save`, `delete`, or `delete-all` (`apadmin policy preset clear`) |
+| `policy_preset` | string | The preset a save or delete names |
+| `expected_policy_preset_sha256` | string | The document a replace or delete expects: the request's claim, not verified state |
+| `policy_preset_sha256` | string | On a save's outcome: the document stored, or on `POLICY_PRESET_UPDATE_COMMIT_UNCERTAIN` the one that may have been. Never the document itself |
 | `suppressed_count` | int | On a `*_SUPPRESSED` event: how many were not logged individually |
 
 Fields are omitted when empty.
@@ -154,6 +158,10 @@ CLI limitation on deleted-archive pruning.
 | `ASA_SET_UPDATE_SUCCEEDED` | The ASA set change committed |
 | `ASA_SET_UPDATE_FAILED` | The change was refused or failed before committing |
 | `ASA_SET_UPDATE_COMMIT_UNCERTAIN` | As for a policy apply |
+| `POLICY_PRESET_UPDATE_INTENT` | A `save_policy_preset` or `delete_policy_preset` request was received; written and fsynced before the change runs |
+| `POLICY_PRESET_UPDATE_SUCCEEDED` | The preset change committed, or changed nothing (`changed: false`) |
+| `POLICY_PRESET_UPDATE_FAILED` | The change was refused or failed before committing |
+| `POLICY_PRESET_UPDATE_COMMIT_UNCERTAIN` | As for a policy apply |
 | `SOURCE_TOKEN_CHANGE_INTENT` | A `source_token_set` or `source_token_remove` request was received; written and fsynced before the change runs, with `source_token_action`, `policy_selector` and `external_source` |
 | `SOURCE_TOKEN_SET` | A source's token was set |
 | `SOURCE_TOKEN_REMOVED` | A source's token was removed |

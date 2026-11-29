@@ -30,6 +30,7 @@ var storeOwningPackages = []string{
 	"internal/backup",
 	"internal/storepass",
 	"internal/asasetstore",
+	"internal/policypresetstore",
 	"internal/signerapp/backupadmin",
 	"internal/signerapp/templaterepair",
 	"internal/signerapp/productruntime",

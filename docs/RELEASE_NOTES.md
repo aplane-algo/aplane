@@ -14,6 +14,30 @@ before it was renamed `enroll`.
   needs a fresh install root. The release archive's `install_readme.txt`
   says so before the installer does anything else.
 
+## A node keeps presets of its own
+
+- **`apadmin policy preset list | show | save [--replace] | delete`** saves
+  policy documents on the node as presets, beside the built-in ones. A
+  preset is starting text only: a policy started from it is a full copy, so
+  editing or deleting the preset never changes one.
+- **Stored in the generation** as `policy_presets.json` with its own
+  integrity sidecar (`aplane.policy-presets.v1`, the `policy-presets`
+  domain). Each change mints a generation, audited as
+  `POLICY_PRESET_UPDATE_*`. Signing never reads them, so unlock does not, and
+  they are not part of `policy_set_sha256`. Backups do not carry them; a
+  restore keeps the node's own.
+- **Saving** checks that the document is a valid default for the node's
+  role. What admission would refuse today is a warning. Names are lowercase
+  letters, digits, `-` and `_`, never a built-in preset's; a node holds at
+  most 32, and 1 MiB of them.
+- **`apadmin policy preset clear`** deletes every preset without reading
+  them: the repair if the presets file stops authenticating, which the
+  other preset commands and a passphrase change refuse until then (a
+  refused passphrase change leaves the signer locked). No other commit
+  reads the presets.
+- **Upgrade boundary:** a generation that holds presets is refused by
+  earlier binaries, as one with an ASA set is.
+
 ## apadmin: p opens Policy Defaults
 
 - **`p` on the key list opens Policy Defaults** instead of a list of every

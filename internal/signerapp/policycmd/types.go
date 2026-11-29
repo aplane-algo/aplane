@@ -29,6 +29,8 @@ const (
 	VerbApply    Verb = "apply"
 	VerbRemove   Verb = "remove"
 	VerbTemplate Verb = "template"
+	// VerbPreset manages the node's own presets; it needs a running signer.
+	VerbPreset Verb = "preset"
 )
 
 var ProductionVerbs = []Verb{
@@ -39,6 +41,7 @@ var ProductionVerbs = []Verb{
 	VerbApply,
 	VerbRemove,
 	VerbTemplate,
+	VerbPreset,
 }
 
 func ParseVerb(raw string) (Verb, error) {
@@ -63,7 +66,9 @@ func ParseVerb(raw string) (Verb, error) {
 // node's context into a directory instead of printing one document.
 // NodeContext names the export context for check, diff and apply to compare
 // the node with, overriding the one beside the files; NoNodeContext compares
-// none, even when the files are from an export.
+// none, even when the files are from an export. For preset, Args holds the
+// action and its operands, and Replace lets save replace the node's preset
+// of that name.
 type Command struct {
 	Verb          Verb
 	Args          []string
@@ -76,6 +81,7 @@ type Command struct {
 	ExportDir     string
 	NodeContext   string
 	NoNodeContext bool
+	Replace       bool
 	DataDir       string
 }
 
@@ -99,6 +105,9 @@ func (c Command) NeedsNoNode() bool {
 func (c Command) Validate() error {
 	if _, err := ParseVerb(string(c.Verb)); err != nil {
 		return err
+	}
+	if c.Verb == VerbPreset {
+		return c.validatePreset()
 	}
 	switch c.Verb {
 	case VerbStatus, VerbExport, VerbTemplate:
@@ -151,6 +160,9 @@ func (c Command) Validate() error {
 		if _, err := noderole.ParseRole(c.PresetRole); err != nil {
 			return fmt.Errorf("--role takes a node role: signer or cosigner")
 		}
+	}
+	if c.Replace {
+		return fmt.Errorf("--replace applies only to policy preset save")
 	}
 	if c.Key != "" && c.Verb != VerbExport && c.Verb != VerbTemplate {
 		return fmt.Errorf("--key applies only to policy export and template")

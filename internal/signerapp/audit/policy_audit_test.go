@@ -4,6 +4,7 @@
 package audit
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -112,6 +113,56 @@ func TestASASetUpdateEntries(t *testing.T) {
 	}
 	if uncertain := entries[3]; uncertain["event"] != "ASA_SET_UPDATE_COMMIT_UNCERTAIN" || uncertain["changed"] != nil || uncertain["generation_id"] != "gen-5" {
 		t.Fatalf("an uncertain add: %#v", uncertain)
+	}
+}
+
+// Preset entries name the preset, the document a request expects and the
+// one a save stored, and never a document; a save that minted nothing is
+// recorded as no change.
+func TestPolicyPresetUpdateEntries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	logger, err := NewAuditLogger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = logger.Close() }()
+	ctx := adminserver.SessionContext{SessionID: "s-1"}
+	if err := logger.LogPolicyPresetUpdateIntentDurableContext(ctx, "save-1", "save", "ops", "expected-digest"); err != nil {
+		t.Fatal(err)
+	}
+	logger.LogPolicyPresetSaveResultContext(ctx, "save-1", adminproto.SavePolicyPresetRequest{Name: "ops", Document: `{"secret":"x"}`, ExpectedSHA256: "expected-digest"},
+		adminproto.SavePolicyPresetResult{Success: true, GenerationID: "gen-4", Info: adminproto.PolicyPresetInfo{Name: "ops", SHA256: "saved-digest"}})
+	logger.LogPolicyPresetSaveResultContext(ctx, "save-2", adminproto.SavePolicyPresetRequest{Name: "ops"},
+		adminproto.SavePolicyPresetResult{Success: true, Info: adminproto.PolicyPresetInfo{Name: "ops", SHA256: "saved-digest"}})
+	logger.LogPolicyPresetDeleteResultContext(ctx, "del-1", adminproto.DeletePolicyPresetRequest{Name: "ops"},
+		adminproto.DeletePolicyPresetResult{Code: "not_found", Error: "no such preset"})
+	logger.LogPolicyPresetDeleteResultContext(ctx, "clear-1", adminproto.DeletePolicyPresetRequest{All: true},
+		adminproto.DeletePolicyPresetResult{CommitUncertain: true, GenerationID: "gen-5", Code: "policy_preset_commit_uncertain"})
+
+	entries := mutationEntries(t, path)
+	if intent := entries[0]; intent["event"] != "POLICY_PRESET_UPDATE_INTENT" || intent["policy_preset_action"] != "save" ||
+		intent["policy_preset"] != "ops" || intent["expected_policy_preset_sha256"] != "expected-digest" {
+		t.Fatalf("intent: %#v", intent)
+	}
+	if saved := entries[1]; saved["event"] != "POLICY_PRESET_UPDATE_SUCCEEDED" || saved["changed"] != true ||
+		saved["policy_preset_sha256"] != "saved-digest" || saved["expected_policy_preset_sha256"] != "expected-digest" || saved["generation_id"] != "gen-4" {
+		t.Fatalf("a save: %#v", saved)
+	}
+	if same := entries[2]; same["event"] != "POLICY_PRESET_UPDATE_SUCCEEDED" || same["changed"] != false {
+		t.Fatalf("a save that minted nothing: %#v", same)
+	}
+	if missing := entries[3]; missing["event"] != "POLICY_PRESET_UPDATE_FAILED" || missing["result_code"] != "not_found" || missing["policy_preset_action"] != "delete" {
+		t.Fatalf("a failed delete: %#v", missing)
+	}
+	if cleared := entries[4]; cleared["event"] != "POLICY_PRESET_UPDATE_COMMIT_UNCERTAIN" || cleared["policy_preset_action"] != "delete-all" || cleared["changed"] != nil {
+		t.Fatalf("an uncertain clear: %#v", cleared)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte("secret")) {
+		t.Fatal("an entry carries the document")
 	}
 }
 

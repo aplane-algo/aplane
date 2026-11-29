@@ -111,6 +111,10 @@ const (
 	AuditASASetUpdateSucceeded            AuditEventType = "ASA_SET_UPDATE_SUCCEEDED"
 	AuditASASetUpdateFailed               AuditEventType = "ASA_SET_UPDATE_FAILED"
 	AuditASASetUpdateUncertain            AuditEventType = "ASA_SET_UPDATE_COMMIT_UNCERTAIN"
+	AuditPolicyPresetUpdateIntent         AuditEventType = "POLICY_PRESET_UPDATE_INTENT"
+	AuditPolicyPresetUpdateSucceeded      AuditEventType = "POLICY_PRESET_UPDATE_SUCCEEDED"
+	AuditPolicyPresetUpdateFailed         AuditEventType = "POLICY_PRESET_UPDATE_FAILED"
+	AuditPolicyPresetUpdateUncertain      AuditEventType = "POLICY_PRESET_UPDATE_COMMIT_UNCERTAIN"
 	AuditSourceTokenChangeIntent          AuditEventType = "SOURCE_TOKEN_CHANGE_INTENT"
 	AuditSourceTokenSet                   AuditEventType = "SOURCE_TOKEN_SET"
 	AuditSourceTokenRemoved               AuditEventType = "SOURCE_TOKEN_REMOVED"
@@ -210,6 +214,11 @@ type AuditEntry struct {
 	Network                 string   `json:"network,omitempty"`
 	GenesisHash             string   `json:"genesis_hash,omitempty"`
 	AssetID                 uint64   `json:"asset_id,omitempty"`
+	// POLICY_PRESET_UPDATE_*: see policy_audit.go. Never a document.
+	PolicyPresetAction         string `json:"policy_preset_action,omitempty"`
+	PolicyPreset               string `json:"policy_preset,omitempty"`
+	ExpectedPolicyPresetSHA256 string `json:"expected_policy_preset_sha256,omitempty"`
+	PolicyPresetSHA256         string `json:"policy_preset_sha256,omitempty"`
 	// SOURCE_TOKEN_*: see source_token_audit.go. Never a token value.
 	SourceTokenAction string `json:"source_token_action,omitempty"`
 	PolicySelector    string `json:"policy_selector,omitempty"`
@@ -380,6 +389,7 @@ func normalizeEntry(entry AuditEntry) AuditEntry {
 		&entry.KeyTypeAction, &entry.KeyType,
 		&entry.Setting, &entry.OldValue, &entry.NewValue,
 		&entry.AuthorizationAction, &entry.ResourceType, &entry.CosignerAction,
+		&entry.PolicyPresetAction, &entry.PolicyPreset, &entry.ExpectedPolicyPresetSHA256, &entry.PolicyPresetSHA256,
 	} {
 		*field = boundText(*field, maxAuditField)
 	}

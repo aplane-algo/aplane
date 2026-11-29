@@ -295,6 +295,10 @@ Client to Server:
 - `lookup_asa`
 - `add_asa`
 - `remove_asa`
+- `list_policy_presets`
+- `get_policy_preset`
+- `save_policy_preset`
+- `delete_policy_preset`
 - `source_token_set`
 - `source_token_remove`
 - `source_token_list`
@@ -312,6 +316,10 @@ Server to Client:
 - `lookup_asa_result`
 - `add_asa_result`
 - `remove_asa_result`
+- `policy_presets`
+- `policy_preset`
+- `save_policy_preset_result`
+- `delete_policy_preset_result`
 - `source_token_set_result`
 - `source_token_remove_result`
 - `source_token_list_result`
@@ -748,7 +756,7 @@ Apply rules, the same on both node roles:
 - Failure is fail-closed: request, validation, stale-base, locked-store, or current-policy verification errors leave the active generation unchanged.
 - A runtime in recovery mode refuses `apply_policy` with `recovery_blocked`: recovery admits only reconcile, rollback, restore, and prune, and no policy generation is minted on top of a store that failed validation.
 - Any other runtime that is not unlocked refuses `apply_policy` with `signer_locked` (`identity is locked; unlock the signer before applying policy`), checked under the store mutation lock. That includes one a lock reached while the request waited for the store mutation lock, whose keyring stays open until the lock's cleanup has run: a commit there whose reload failed would call `SetRecovery` on a locked signer, which does nothing. Offline `apadmin policy rescue` works on a stopped store and is unaffected.
-- `apply_policy`, `add_asa`, `remove_asa`, `source_token_set`, `source_token_remove`, and non-restrictive `update_admin_setting` changes each write a durable audit intent before applying, and refuse the change when they cannot: `audit_unavailable` when the daemon has no audit log (it could not be opened at startup; only a restart opens it again, so the error says to repair it and restart rather than retry), and `audit_write_failed` when the append or sync failed (repair and retry). A policy refusal also names `apadmin policy rescue` as the offline alternative. See [ARCH_SECURITY.md](ARCH_SECURITY.md) for the event contract.
+- `apply_policy`, `add_asa`, `remove_asa`, `save_policy_preset`, `delete_policy_preset`, `source_token_set`, `source_token_remove`, and non-restrictive `update_admin_setting` changes each write a durable audit intent before applying, and refuse the change when they cannot: `audit_unavailable` when the daemon has no audit log (it could not be opened at startup; only a restart opens it again, so the error says to repair it and restart rather than retry), and `audit_write_failed` when the append or sync failed (repair and retry). A policy refusal also names `apadmin policy rescue` as the offline alternative. See [ARCH_SECURITY.md](ARCH_SECURITY.md) for the event contract.
 - Restore, quarantine prune, abandoned-generation discard and deleted-archive prune keep their own audit result codes (`restore_audit_failed`, `quarantine_audit_failed`, `abandoned_discard_audit_failed`, `archive_audit_failed`) and give the same restart-or-retry advice.
 - `commit_uncertain` means the generation may be visible but its durability or the runtime reload is unconfirmed, or the root could not be read back after a failed write; signing is blocked pending reconciliation or recovery.
 
@@ -813,6 +821,63 @@ ASA set result codes include `policy_unavailable`, `unknown_network`,
 `asa_builtin`, `asa_already_confirmed`, `lookup_failed`,
 `confirmation_stale`, `asa_referenced`, `not_found`, `signer_locked`,
 `recovery_blocked`, `asa_commit_uncertain`, and `asa_reload_failed`.
+
+Policy preset messages. A node's own presets are starting text its operator
+saved beside the presets apadmin is built with (see
+[ARCH_POLICY.md](ARCH_POLICY.md#presets)); signing never reads them. Reading
+them takes `policy.view` and changing them `policy.update`, on resource
+`policy_presets`; none is open to `auth_only` sessions. Each request that
+gets past its request checks (a save's name and document, a get's or
+delete's name) reads the active generation under the store mutation lock,
+refused with `recovery_blocked` in recovery and with `signer_locked` on a
+runtime that is not unlocked. Reads are store inspections: during a store
+change they answer retryable `store_busy` instead of waiting.
+
+- preset info: `name`, optional `summary` (the document's description, cut
+  at 512 bytes), `sha256` and `size` of its compact document, `valid`
+  (whether it still decodes as the node's default), optional `problem` (why
+  not).
+- `list_policy_presets` -> `policy_presets`: `success`, `presets[]` (preset
+  info, by name), optional `code`, optional `error`. Documents are not
+  listed: at most 32 presets of at most 256 KiB each.
+- `get_policy_preset`: `name` -> `policy_preset`: `success`, `preset`,
+  `document` (the compact JSON document), optional `code`, optional `error`.
+- `save_policy_preset`: `name`, `document`, optional `expected_sha256` ->
+  `save_policy_preset_result`: `success`, `preset`, optional `errors[]`,
+  optional `warnings[]`, optional `generation_id`, optional
+  `commit_uncertain`, optional `code`, optional `error`. Without
+  `expected_sha256` it creates and refuses a name in use; with it, it
+  replaces the preset whose current document has that digest, so a change
+  made since the client read it is never overwritten. Saving the document a
+  preset already holds mints nothing (`generation_id` empty). With
+  `commit_uncertain`, `preset` names the document the generation may hold,
+  for its audit outcome. A file over 1
+  MiB (indentation counts) is refused with `policy_preset_limit` before any
+  generation is staged. The document is checked once the signer is known
+  unlocked, under the store lock, so a refusal before that (`signer_locked`,
+  `recovery_blocked`) carries no warnings. It must decode as the node's
+  default (`errors`, `policy_preset_invalid`); admission problems against
+  the ASA set the signer loaded, and advisories, are `warnings` and never
+  block it.
+  It mints a generation (operation `policy-preset-update`) and reloads the
+  runtime, as every commit does.
+- `delete_policy_preset`: `name`, optional `expected_sha256`, or `all`
+  with neither -> `delete_policy_preset_result`: `success`, optional
+  `generation_id`, optional `commit_uncertain`, optional `code`, optional
+  `error`. Documents started from the preset are unchanged. `all` writes
+  no presets in place of the stored ones without reading them: the repair
+  for a presets file that no longer authenticates, which every other
+  preset request refuses, as a passphrase change does (no other commit
+  reads the presets). Clearing none mints nothing.
+
+Policy preset result codes include `policy_preset_name_invalid` (not the
+format's name, a built-in preset's of either role, or a name or digest
+beside `all`),
+`policy_preset_invalid`, `policy_preset_exists`, `policy_preset_changed`,
+`policy_preset_limit`, `not_found`, `store_busy`, `signer_locked`,
+`recovery_blocked`, `policy_context_unavailable`, `audit_unavailable`,
+`audit_write_failed`, `policy_preset_commit_uncertain`,
+`policy_preset_reload_failed` and `policy_preset_failed`.
 
 Source token messages. A cosigner node keeps the tokens of the external
 sources its policy documents name, one encrypted file per policy selector (a

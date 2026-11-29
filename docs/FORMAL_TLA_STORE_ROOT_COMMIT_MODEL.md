@@ -37,7 +37,9 @@ The transitions transcribe the commit protocol in `internal/genstore`:
   then seal the outgoing generation. Every ordinary successor mint takes
   them: credential restore and rollback (`internal/signerapp/backupadmin`),
   policy apply (`internal/signerapp/policyapply`), ASA set updates
-  (`internal/signerapp/admin/asaset.go`), and the offline template repair
+  (`internal/signerapp/admin/asaset.go`), policy preset changes
+  (`internal/signerapp/admin/policypresets.go`), and the offline template
+  repair
   (`internal/signerapp/templaterepair`), which mints under apstore's
   exclusive store lock with the signer stopped.
 - `SubstituteInput`, `BuildCandidate`, `RenameRoot`, and `SyncRoot` are

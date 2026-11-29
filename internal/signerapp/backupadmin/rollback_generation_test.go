@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policypresetstore"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
 
@@ -131,6 +133,7 @@ func TestRollbackMintReconstructsOnlyActiveAuthorityAndPreservesMonotonicState(t
 func TestRollbackMemberContextRefusesWhatTheOutgoingGenerationKeeps(t *testing.T) {
 	for _, path := range []string{
 		storepaths.ASASetFileName, storepaths.ASASetFileName + ".hmac",
+		storepaths.PolicyPresetsFileName, storepaths.PolicyPresetsFileName + ".hmac",
 		storepaths.DefaultPolicyFileName, storepaths.NodeRoleSidecarName,
 		"policies/ACCOUNT.json", "deleted/keys/ACCOUNT.key",
 	} {
@@ -144,9 +147,9 @@ func TestRollbackMemberContextRefusesWhatTheOutgoingGenerationKeeps(t *testing.T
 	}
 }
 
-// Rollback keeps the outgoing generation's ASA set, not the source's, even
-// when both are non-empty and differ.
-func TestRollbackKeepsTheOutgoingASASet(t *testing.T) {
+// Rollback keeps the outgoing generation's ASA set and presets, not the
+// source's, even when both are non-empty and differ.
+func TestRollbackKeepsTheOutgoingASASetAndPresets(t *testing.T) {
 	const (
 		genA = "gen-1785300000-cafef00d"
 		genB = "gen-1785300001-deadbeef"
@@ -169,6 +172,9 @@ func TestRollbackKeepsTheOutgoingASASet(t *testing.T) {
 			if err := genstoretest.ApplyAuthorityPlaceholders(staged); err != nil {
 				return err
 			}
+			if err := policypresetstore.Write(staged, presetsForRestoreTest(t, "source"), kr, time.Unix(1_785_300_000, 0)); err != nil {
+				return err
+			}
 			return asasetstore.Write(staged, sourceSet, kr, time.Unix(1_785_300_000, 0))
 		},
 	})
@@ -181,6 +187,9 @@ func TestRollbackKeepsTheOutgoingASASet(t *testing.T) {
 		Operation: genstore.OperationCredentialRestore, OperationID: "restore-b",
 		CreatedAt: time.Unix(1_785_300_001, 0), Integrity: kr,
 		Apply: func(staged storepaths.GenPaths) error {
+			if err := policypresetstore.Write(staged, presetsForRestoreTest(t, "outgoing"), kr, time.Unix(1_785_300_001, 0)); err != nil {
+				return err
+			}
 			return asasetstore.Write(staged, outgoingSet, kr, time.Unix(1_785_300_001, 0))
 		},
 	})
@@ -209,6 +218,9 @@ func TestRollbackKeepsTheOutgoingASASet(t *testing.T) {
 	}
 	if e := got.Entries(); len(e) != 1 || e[0].UnitName != "OUTGO" {
 		t.Fatalf("rolled-back set = %+v, want the outgoing generation's", e)
+	}
+	if names := presetNames(t, third, kr); !slices.Equal(names, []string{"outgoing"}) {
+		t.Fatalf("rolled-back presets = %v, want the outgoing generation's", names)
 	}
 }
 

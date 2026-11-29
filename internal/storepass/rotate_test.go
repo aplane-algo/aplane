@@ -22,6 +22,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
+	"github.com/aplane-algo/aplane/internal/policypresets"
+	"github.com/aplane-algo/aplane/internal/policypresetstore"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
 
@@ -80,6 +82,10 @@ func newRotateFixture(t *testing.T) rotateFixture {
 			if err := asasetstore.Write(staged, rotateASASet(t), kr, time.Unix(1_785_200_000, 0)); err != nil {
 				return err
 			}
+			// Policy presets: rotation must re-sign their sidecar too.
+			if err := policypresetstore.Write(staged, rotatePolicyPresets(t), kr, time.Unix(1_785_200_000, 0)); err != nil {
+				return err
+			}
 			fixture.accountPath = filepath.Join(staged.KeysDir(), "ACCOUNT.key")
 			fixture.deletedPath = filepath.Join(staged.DeletedKeysDir(), "DELETED.key")
 			fixture.templatePath = staged.KeyTypeTemplate("example.v1")
@@ -114,6 +120,15 @@ func newRotateFixture(t *testing.T) rotateFixture {
 	fixture.templatePath = active.KeyTypeTemplate("example.v1")
 	fixture.deletedTplPath = active.DeletedKeyTypeTemplate("removed.v1")
 	return fixture
+}
+
+func rotatePolicyPresets(t *testing.T) *policypresets.Set {
+	t.Helper()
+	set, err := policypresets.New([]policypresets.Preset{{Name: "ops", Document: []byte(`{"key":"default"}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
 }
 
 func rotateASASet(t *testing.T) *asaset.Set {
@@ -260,6 +275,10 @@ func TestRotatePublishesCompleteFreshTermSuccessor(t *testing.T) {
 	set, err := asasetstore.Load(active, kr)
 	if err != nil || len(set.Entries()) != 1 {
 		t.Fatalf("successor asa set = %+v, %v; want it re-signed for the successor term", set, err)
+	}
+	presets, err := policypresetstore.Load(active, kr)
+	if err != nil || len(presets.Presets()) != 1 {
+		t.Fatalf("successor policy presets = %+v, %v; want them re-signed for the successor term", presets, err)
 	}
 	anchor, ok := kr.HistoricalGenerationAnchor(rotateFirstGeneration)
 	if !ok {

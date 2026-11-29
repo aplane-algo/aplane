@@ -76,6 +76,14 @@ func (d *fakeDeps) WithStoreMutation(fn func() error) error {
 	return fn()
 }
 
+func (d *fakeDeps) TryWithStoreInspection(fn func() error) error {
+	if !d.mu.TryLock() {
+		return ErrStoreBusy
+	}
+	defer d.mu.Unlock()
+	return fn()
+}
+
 // builtinNetworksChain is a chain view with only the built-in networks and
 // no assets.
 type builtinNetworksChain struct{}

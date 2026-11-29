@@ -58,6 +58,14 @@ var auditedByHandler = map[string]struct{ success, failure []string }{
 		[]string{"LogASASetUpdateIntentDurableContext", "LogASASetRemoveResultContext"},
 		[]string{"LogASASetUpdateIntentDurableContext", "LogASASetRemoveResultContext"},
 	},
+	protocol.MsgTypeSavePolicyPreset: {
+		[]string{"LogPolicyPresetUpdateIntentDurableContext", "LogPolicyPresetSaveResultContext"},
+		[]string{"LogPolicyPresetUpdateIntentDurableContext", "LogPolicyPresetSaveResultContext"},
+	},
+	protocol.MsgTypeDeletePolicyPreset: {
+		[]string{"LogPolicyPresetUpdateIntentDurableContext", "LogPolicyPresetDeleteResultContext"},
+		[]string{"LogPolicyPresetUpdateIntentDurableContext", "LogPolicyPresetDeleteResultContext"},
+	},
 	protocol.MsgTypeSourceTokenSet: {
 		[]string{"LogSourceTokenChangeIntentDurableContext", "LogSourceTokenChangeResultContext"},
 		[]string{"LogSourceTokenChangeIntentDurableContext", "LogSourceTokenChangeResultContext"},
@@ -135,6 +143,8 @@ var unaudited = map[string]bool{
 	protocol.MsgTypeCheckPolicy:            true,
 	protocol.MsgTypeListASASet:             true,
 	protocol.MsgTypeLookupASA:              true,
+	protocol.MsgTypeListPolicyPresets:      true,
+	protocol.MsgTypeGetPolicyPreset:        true,
 	protocol.MsgTypeSourceTokenList:        true,
 	protocol.MsgTypeListCosignerReferences: true,
 	protocol.MsgTypeGetCosignerReference:   true,

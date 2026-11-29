@@ -1023,8 +1023,8 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `templates.view` | List template library | `templates` | Yes |
 | `templates.install` | Install a template | `template` | Yes |
 | `templates.remove` | Remove an installed template | `template` | Yes |
-| `policy.view` | View signer policy | `policy` | No |
-| `policy.update` | Update signer policy; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy`) | `policy`, `source_tokens` | No |
+| `policy.view` | View signer policy | `policy`, `asa_set`, `policy_presets` | No |
+| `policy.update` | Update signer policy, the ASA set and the policy presets; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy`) | `policy`, `asa_set`, `policy_presets`, `source_tokens` | No |
 | `settings.view` | View admin settings | `settings` | No |
 | `settings.update` | Update admin settings | `settings` | No |
 | `clients.view` | List enrolled client keys and their live connections, and the enrollment requests waiting for approval | `clients`, `client_enrollment` | No |
@@ -1413,6 +1413,10 @@ Events:
 - `ASA_SET_UPDATE_SUCCEEDED`
 - `ASA_SET_UPDATE_FAILED`
 - `ASA_SET_UPDATE_COMMIT_UNCERTAIN`
+- `POLICY_PRESET_UPDATE_INTENT`
+- `POLICY_PRESET_UPDATE_SUCCEEDED`
+- `POLICY_PRESET_UPDATE_FAILED`
+- `POLICY_PRESET_UPDATE_COMMIT_UNCERTAIN`
 - `SOURCE_TOKEN_CHANGE_INTENT`
 - `SOURCE_TOKEN_SET`
 - `SOURCE_TOKEN_REMOVED`
@@ -1673,7 +1677,8 @@ Store-management audit semantics:
   the operation ID, the affected generation IDs or archive entries, and
   `byte_count` (see [Reconciliation and quarantine](ARCH_STORE.md#reconciliation-and-quarantine)
   and [Deleted archive capacity](ARCH_STORE.md#deleted-archive-capacity))
-- live policy and ASA set changes (`apply_policy`, `add_asa`, `remove_asa`)
+- live policy, ASA set and policy preset changes (`apply_policy`,
+  `add_asa`, `remove_asa`, `save_policy_preset`, `delete_policy_preset`)
   are audited in intent/outcome pairs at the admin session boundary, for
   both node roles and every admin client. After authorization, the intent
   is written durably before the service runs; a missing audit log refuses

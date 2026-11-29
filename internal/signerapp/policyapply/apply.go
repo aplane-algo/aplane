@@ -204,6 +204,27 @@ func Check(env Env, current *policyruntime.NodePolicy, req adminproto.CheckPolic
 	return result
 }
 
+// PresetProblems checks a document an operator saves as one of the node's
+// presets. It must decode as the node's default for env.Role; what
+// admission would refuse on the node today, and the document's advisories,
+// are warnings, since a preset is starting text, and a document started
+// from it is checked again as any document is when it is applied.
+func PresetProblems(env Env, document []byte) (errs, warnings []adminproto.PolicyProblem, err error) {
+	doc := adminproto.PolicyDocument{Key: policy.DefaultKey, Document: string(document)}
+	decoded, decodeErr := policy.DecodePolicyV1(document, policy.DefaultKey, env.Role)
+	if decodeErr != nil {
+		errs, warnings = BoundProblems([]adminproto.PolicyProblem{documentProblem(doc.Key, decodeErr)}, nil)
+		return errs, warnings, nil
+	}
+	ctx, err := NodeContext(env)
+	if err != nil {
+		return nil, nil, Error{protocol.ResultCodePolicyContextUnavailable, fmt.Sprintf("the node's policy context is unavailable: %v", err)}
+	}
+	warnings = append(admissionProblems(ctx, doc.Key, decoded), advisoryWarnings(env, doc)...)
+	errs, warnings = BoundProblems(nil, warnings)
+	return errs, warnings, nil
+}
+
 // Diagnostics are bounded so a response always fits one admin frame: a
 // valid document can produce tens of thousands of findings.
 const (

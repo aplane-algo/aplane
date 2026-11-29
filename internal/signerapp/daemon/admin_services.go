@@ -857,6 +857,13 @@ func (d signerAdminAppDeps) WithStoreMutation(fn func() error) error {
 	return d.signer.withStoreMutation(fn)
 }
 
+func (d signerAdminAppDeps) TryWithStoreInspection(fn func() error) error {
+	if err := d.signer.tryWithStoreInspection(fn); !errors.Is(err, errStoreBusy) {
+		return err
+	}
+	return signeradmin.ErrStoreBusy
+}
+
 func (d signerAdminAppDeps) RestoreLimiter() backupadmin.RestoreLimiter {
 	return d.signer.restoreAttemptLimiter()
 }

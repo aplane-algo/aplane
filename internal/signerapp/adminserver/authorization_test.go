@@ -5,6 +5,7 @@ package adminserver
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
@@ -325,5 +326,41 @@ func TestASASetMessagesAuthorizeAsPolicy(t *testing.T) {
 		if authorizer.got.action != auth.ActionPolicyView || authorizer.got.resource.Type != "asa_set" {
 			t.Fatalf("read: authorization = %+v", authorizer.got)
 		}
+	}
+}
+
+// Presets are policy material: reading them takes policy.view and changing
+// them policy.update, on the policy_presets resource, and a refusal stops
+// the request before its service runs.
+func TestPolicyPresetMessagesAuthorizeAsPolicy(t *testing.T) {
+	svc := &stubServices{}
+	session, authorizer, _ := boundPolicySession(svc)
+	session.HandleSavePolicyPreset(&protocol.SavePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "save-1", Type: protocol.MsgTypeSavePolicyPreset}, Name: "ops"})
+	if svc.savePresetCalls != 1 || authorizer.got.action != auth.ActionPolicyUpdate || authorizer.got.resource != (auth.Resource{Type: "policy_presets", ID: "ops"}) {
+		t.Fatalf("save: calls = %d, authorization = %+v", svc.savePresetCalls, authorizer.got)
+	}
+	session.HandleDeletePolicyPreset(&protocol.DeletePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "del-1", Type: protocol.MsgTypeDeletePolicyPreset}, Name: "ops"})
+	if svc.deletePresetCalls != 1 || authorizer.got.action != auth.ActionPolicyUpdate || authorizer.got.resource.Type != "policy_presets" {
+		t.Fatalf("delete: calls = %d, authorization = %+v", svc.deletePresetCalls, authorizer.got)
+	}
+	for _, read := range []func(){
+		func() {
+			session.HandleListPolicyPresets(&protocol.ListPolicyPresetsMessage{BaseMessage: protocol.BaseMessage{ID: "l", Type: protocol.MsgTypeListPolicyPresets}})
+		},
+		func() {
+			session.HandleGetPolicyPreset(&protocol.GetPolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "g", Type: protocol.MsgTypeGetPolicyPreset}, Name: "ops"})
+		},
+	} {
+		read()
+		if authorizer.got.action != auth.ActionPolicyView || authorizer.got.resource.Type != "policy_presets" {
+			t.Fatalf("read: authorization = %+v", authorizer.got)
+		}
+	}
+
+	authorizer.err = errors.New("not authorized")
+	session.HandleSavePolicyPreset(&protocol.SavePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "save-2", Type: protocol.MsgTypeSavePolicyPreset}, Name: "ops"})
+	session.HandleDeletePolicyPreset(&protocol.DeletePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "del-2", Type: protocol.MsgTypeDeletePolicyPreset}, Name: "ops"})
+	if svc.savePresetCalls != 1 || svc.deletePresetCalls != 1 {
+		t.Fatalf("a refused change ran: save %d, delete %d", svc.savePresetCalls, svc.deletePresetCalls)
 	}
 }

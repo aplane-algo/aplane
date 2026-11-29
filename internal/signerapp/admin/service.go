@@ -33,6 +33,9 @@ type Deps interface {
 	Config() *serverconfig.ServerConfig
 	KeyPaths() storepaths.Paths
 	WithStoreMutation(fn func() error) error
+	// TryWithStoreInspection runs fn under the store mutation lock if it is
+	// free, and returns ErrStoreBusy without running it if not.
+	TryWithStoreInspection(fn func() error) error
 	SSHInfo() SSHInfo
 	// Warnf logs an operator-facing warning to the signer's log.
 	Warnf(format string, args ...any)
@@ -45,6 +48,10 @@ type SettingAudit interface {
 	LogSettingChangeIntentDurable(ctx context.Context, operationID, key, oldValue, newValue string) error
 	LogSettingChanged(ctx context.Context, operationID, key, oldValue, newValue string)
 }
+
+// ErrStoreBusy is TryWithStoreInspection's refusal while something else
+// holds the store mutation lock.
+var ErrStoreBusy = errors.New("the store is busy")
 
 type Service struct {
 	Deps    Deps

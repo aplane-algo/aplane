@@ -31,6 +31,7 @@ func TestParsePolicyCommandGrammar(t *testing.T) {
 		wantRole     string
 		wantList     bool
 		wantRescue   bool
+		wantReplace  bool
 		wantErr      string
 	}{
 		{name: "verb required", wantErr: "requires a verb"},
@@ -83,6 +84,22 @@ func TestParsePolicyCommandGrammar(t *testing.T) {
 		{name: "role only for template", args: []string{"status", "--role", "signer"}, wantErr: "--role applies only"},
 		{name: "role is not embedded", args: []string{"template", "--role", "signer", "--embedded", "signer"}, wantErr: "--role applies only"},
 		{name: "role names a node role", args: []string{"template", "--role", "operator", "--list-presets"}, wantErr: "signer or cosigner"},
+		{name: "preset list", args: []string{"preset", "list"}, wantVerb: policycmd.VerbPreset, wantArgs: []string{"list"}},
+		{name: "preset show", args: []string{"preset", "show", "ops"}, wantVerb: policycmd.VerbPreset, wantArgs: []string{"show", "ops"}},
+		{name: "preset save", args: []string{"preset", "save", "ops", "ops.json"}, wantVerb: policycmd.VerbPreset, wantArgs: []string{"save", "ops", "ops.json"}},
+		{name: "preset replace", args: []string{"preset", "save", "--replace", "ops", "ops.json"}, wantVerb: policycmd.VerbPreset, wantArgs: []string{"save", "ops", "ops.json"}, wantReplace: true},
+		{name: "preset delete", args: []string{"preset", "delete", "ops"}, wantVerb: policycmd.VerbPreset, wantArgs: []string{"delete", "ops"}},
+		{name: "preset clear", args: []string{"preset", "clear"}, wantVerb: policycmd.VerbPreset, wantArgs: []string{"clear"}},
+		{name: "preset clear takes nothing", args: []string{"preset", "clear", "ops"}, wantErr: "usage: apadmin policy preset"},
+		{name: "preset needs an action", args: []string{"preset"}, wantErr: "usage: apadmin policy preset"},
+		{name: "preset action unknown", args: []string{"preset", "rename", "a", "b"}, wantErr: "usage: apadmin policy preset"},
+		{name: "preset show needs a name", args: []string{"preset", "show"}, wantErr: "usage: apadmin policy preset"},
+		{name: "preset list takes nothing", args: []string{"preset", "list", "ops"}, wantErr: "usage: apadmin policy preset"},
+		{name: "preset save reads a file", args: []string{"preset", "save", "ops", "-"}, wantErr: "reads a file"},
+		{name: "replace only for save", args: []string{"preset", "delete", "--replace", "ops"}, wantErr: "--replace applies only"},
+		{name: "replace only for presets", args: []string{"apply", "--replace", "a.json"}, wantErr: "--replace applies only"},
+		{name: "rescue has no presets", args: []string{"rescue", "preset", "list"}, wantErr: "need a running signer"},
+		{name: "preset takes no other flag", args: []string{"preset", "delete", "--yes", "ops"}, wantErr: "takes no flag but save's --replace"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -96,7 +113,7 @@ func TestParsePolicyCommandGrammar(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if command.Verb != tt.wantVerb || command.Key != tt.wantKey || command.Embedded != tt.wantEmbedded || command.Preset != tt.wantPreset || command.ListPresets != tt.wantList || command.PresetRole != tt.wantRole || rescue != tt.wantRescue ||
+			if command.Verb != tt.wantVerb || command.Key != tt.wantKey || command.Embedded != tt.wantEmbedded || command.Preset != tt.wantPreset || command.ListPresets != tt.wantList || command.PresetRole != tt.wantRole || rescue != tt.wantRescue || command.Replace != tt.wantReplace ||
 				strings.Join(command.Args, ",") != strings.Join(tt.wantArgs, ",") {
 				t.Fatalf("command = %#v rescue=%t", command, rescue)
 			}

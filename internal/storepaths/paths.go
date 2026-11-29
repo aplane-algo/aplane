@@ -111,6 +111,11 @@ const DefaultPolicyFileName = "default.json"
 // assets only.
 const ASASetFileName = "asa_set.json"
 
+// PolicyPresetsFileName is the node's own policy presets
+// (aplane.policy-presets.v1) at a generation root. Its absence means the
+// built-in presets only.
+const PolicyPresetsFileName = "policy_presets.json"
+
 // NodeRoleSidecarName is the generation-root integrity record for the
 // data-root node role document.
 const NodeRoleSidecarName = "node.yaml.hmac"

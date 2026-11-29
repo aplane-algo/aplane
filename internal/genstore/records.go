@@ -74,12 +74,18 @@ var generationAuthorityFiles = []string{
 //     candidate validation (policyruntime.Load) requires on both roles;
 //   - the ASA set and its sidecar, whose absence means the built-in assets
 //     only, and which candidate validation authenticates when present
-//     (asasetstore.Load).
+//     (asasetstore.Load);
+//   - the policy presets and their sidecar, whose absence means the
+//     built-in presets only, and which only their readers authenticate
+//     (policypresetstore.Load) and a passphrase change, which re-signs
+//     them: signing never reads them, so no other commit refuses them.
 var generationOptionalAuthorityFiles = []string{
 	"default.json",
 	"default.json.hmac",
 	"asa_set.json",
 	"asa_set.json.hmac",
+	"policy_presets.json",
+	"policy_presets.json.hmac",
 }
 
 // presentAuthorityFiles returns the required authority files plus each

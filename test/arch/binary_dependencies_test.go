@@ -29,6 +29,7 @@ var signerStorePackages = []string{
 	modulePrefix + "/internal/storepass",
 	modulePrefix + "/internal/storelock",
 	modulePrefix + "/internal/asasetstore",
+	modulePrefix + "/internal/policypresetstore",
 	modulePrefix + "/internal/stagetable",
 }
 

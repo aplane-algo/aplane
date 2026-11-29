@@ -1,0 +1,11 @@
+{
+  "format": "aplane.policy-presets.v1",
+  "presets": [
+    {
+      "name": "escaped",
+      "document": {
+        "description": "A line and a paragraph\u2029break"
+      }
+    }
+  ]
+}

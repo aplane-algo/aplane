@@ -28,8 +28,9 @@ var refusedInRecovery = []string{
 
 // answeredInRecovery are the admin requests the session does not refuse as
 // locked while the signer is in recovery. Several are then refused by their
-// service: a policy apply, an ASA set change and a source token request each
-// require an unlocked signer under the store mutation lock.
+// service: a policy apply, an ASA set change, a policy preset request and a
+// source token request each require an unlocked signer under the store
+// mutation lock.
 //
 // Of these, the requests that read what a reload publishes are:
 //   - get_policy, get_policy_context, get_policy_document and check_policy,
@@ -49,14 +50,15 @@ var refusedInRecovery = []string{
 var answeredInRecovery = []string{
 	"abort_backup_import", "add_asa", "append_backup_import", "apply_policy",
 	"approve_enrollment", "begin_backup_import", "check_policy", "commit_backup_import",
-	"discard_abandoned_generations", "export_cosigner_public", "get_admin_settings", "get_cosigner_reference",
-	"get_policy", "get_policy_context", "get_policy_document", "import_client_key",
-	"list_asa_set", "list_backups", "list_cosigner_references", "list_deleted_archive",
-	"list_enrolled_keys", "list_generations", "list_key_types", "list_pending_enrollments",
-	"lock_identity", "lookup_asa", "preview_restore", "prune_deleted_archive",
-	"prune_generation_quarantine", "read_backup_chunk", "reconcile_store", "reject_enrollment",
-	"remove_asa", "restore_backup", "revoke_all_enrolled_keys", "revoke_enrolled_key",
-	"rollback_restore", "sign_response", "source_token_list", "source_token_remove",
+	"delete_policy_preset", "discard_abandoned_generations", "export_cosigner_public", "get_admin_settings",
+	"get_cosigner_reference", "get_policy", "get_policy_context", "get_policy_document",
+	"get_policy_preset", "import_client_key", "list_asa_set", "list_backups",
+	"list_cosigner_references", "list_deleted_archive", "list_enrolled_keys", "list_generations",
+	"list_key_types", "list_pending_enrollments", "list_policy_presets", "lock_identity",
+	"lookup_asa", "preview_restore", "prune_deleted_archive", "prune_generation_quarantine",
+	"read_backup_chunk", "reconcile_store", "reject_enrollment", "remove_asa",
+	"restore_backup", "revoke_all_enrolled_keys", "revoke_enrolled_key", "rollback_restore",
+	"save_policy_preset", "sign_response", "source_token_list", "source_token_remove",
 	"source_token_set", "unlock", "update_admin_setting",
 }
 

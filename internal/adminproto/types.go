@@ -1155,3 +1155,76 @@ type ExportKeyResult struct {
 	Code      string
 	Error     string
 }
+
+// PolicyPresetInfo describes one of a node's own policy presets. Valid is
+// false for a preset that no longer decodes for the node, with Problem
+// saying why; Summary is its document's description.
+type PolicyPresetInfo struct {
+	Name    string
+	Summary string
+	SHA256  string
+	Size    int
+	Valid   bool
+	Problem string
+}
+
+type ListPolicyPresetsResult struct {
+	Success bool
+	Presets []PolicyPresetInfo
+	Code    string
+	Error   string
+}
+
+type GetPolicyPresetRequest struct {
+	Name string
+}
+
+type GetPolicyPresetResult struct {
+	Success bool
+	Info    PolicyPresetInfo
+	// Document is the preset's document, compact JSON.
+	Document string
+	Code     string
+	Error    string
+}
+
+// SavePolicyPresetRequest saves Document as the preset Name: a new preset
+// when ExpectedSHA256 is empty, or a replacement for the one whose document
+// it names.
+type SavePolicyPresetRequest struct {
+	Name           string
+	Document       string
+	ExpectedSHA256 string
+}
+
+type SavePolicyPresetResult struct {
+	Success bool
+	Info    PolicyPresetInfo
+	// Errors are why the document was refused; Warnings what admission
+	// would refuse today and the document's advisories, which never block a
+	// save.
+	Errors          []PolicyProblem
+	Warnings        []PolicyProblem
+	GenerationID    string
+	CommitUncertain bool
+	Code            string
+	Error           string
+}
+
+// DeletePolicyPresetRequest deletes the preset Name, the one whose document
+// ExpectedSHA256 names when it is set, or with All (and no name) every
+// preset, without reading them: the repair for presets that no longer
+// authenticate.
+type DeletePolicyPresetRequest struct {
+	Name           string
+	ExpectedSHA256 string
+	All            bool
+}
+
+type DeletePolicyPresetResult struct {
+	Success         bool
+	GenerationID    string
+	CommitUncertain bool
+	Code            string
+	Error           string
+}

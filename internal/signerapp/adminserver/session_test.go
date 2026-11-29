@@ -103,6 +103,10 @@ type stubServices struct {
 	sourceTokenResult      adminproto.SourceTokenChangeResult
 	listSourceTokensResult adminproto.ListSourceTokensResult
 	removeASAResult        adminproto.RemoveASAResult
+	savePresetCalls        int
+	deletePresetCalls      int
+	savePresetResult       adminproto.SavePolicyPresetResult
+	deletePresetResult     adminproto.DeletePolicyPresetResult
 	lastInstallTemplate    adminproto.InstallLibraryTemplateRequest
 	lastShowInstalled      adminproto.ShowInstalledTemplateRequest
 	lastShowLibrary        adminproto.ShowLibraryTemplateRequest
@@ -228,6 +232,20 @@ func (s *stubServices) AddASA(req adminproto.AddASARequest) adminproto.AddASARes
 func (s *stubServices) RemoveASA(req adminproto.RemoveASARequest) adminproto.RemoveASAResult {
 	s.removeASACalls++
 	return s.removeASAResult
+}
+func (s *stubServices) ListPolicyPresets() adminproto.ListPolicyPresetsResult {
+	return adminproto.ListPolicyPresetsResult{Success: true}
+}
+func (s *stubServices) GetPolicyPreset(req adminproto.GetPolicyPresetRequest) adminproto.GetPolicyPresetResult {
+	return adminproto.GetPolicyPresetResult{}
+}
+func (s *stubServices) SavePolicyPreset(req adminproto.SavePolicyPresetRequest) adminproto.SavePolicyPresetResult {
+	s.savePresetCalls++
+	return s.savePresetResult
+}
+func (s *stubServices) DeletePolicyPreset(req adminproto.DeletePolicyPresetRequest) adminproto.DeletePolicyPresetResult {
+	s.deletePresetCalls++
+	return s.deletePresetResult
 }
 func (s *stubServices) SetSourceToken(req adminproto.SetSourceTokenRequest) adminproto.SourceTokenChangeResult {
 	s.sourceTokenCalls = append(s.sourceTokenCalls, "set")

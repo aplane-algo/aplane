@@ -239,6 +239,52 @@ In the apadmin TUI, `e` on the signer default in Policy Defaults, or `p` on
 a key's Key Details, offers the same choice of starting text as on a
 cosigner.
 
+### Your own presets
+
+A node can keep presets of its own: policies you saved as starting text,
+beside the built-in ones. Like a built-in preset, one is only where a policy
+starts. Applying it gives the key, or the node default, a full copy, so
+editing or deleting the preset later never changes a policy that started
+from it.
+
+```bash
+apadmin policy export > ops.json            # or write one from a template
+apadmin policy preset save ops ops.json     # save it as the preset "ops"
+apadmin policy preset list                  # the node's own presets
+apadmin policy preset show ops > ops.json   # write one out to edit
+apadmin policy preset save --replace ops ops.json
+apadmin policy preset delete ops
+apadmin policy preset clear                 # delete them all
+```
+
+A preset is saved as the node default, so the file's `"key"` must be
+`"default"`; to save a key's own policy, change its `"key"` first. The
+document must be a valid default for the node's role. What the node would
+refuse to apply today, such as a network it does not know, is a warning and
+does not stop the save, since the policy you start from it is checked again
+when you apply it. A name is lowercase letters, digits, `-` and `_`, and
+cannot be a built-in preset's. A node holds at most 32 presets, each at most
+256 KiB, and all of them at most 1 MiB as the node stores them (about three
+of the largest).
+
+`save` without `--replace` refuses a name that is taken. `--replace` reads
+the preset again just before it saves and replaces only that, so it cannot
+overwrite a change made in the moment between; it does not know what you
+read earlier with `show`, so a change someone made since then is replaced.
+Saving the document a preset already holds changes nothing. Presets need a
+running, unlocked signer; `apadmin policy rescue` has none. They are not part
+of the node's policy, so saving one changes no `policy_set_sha256` and never
+interrupts a review in progress. Backups do not carry them. A release that
+changes the policy format lists a preset that no longer decodes as invalid;
+delete it or save a new one.
+
+If the presets file itself is damaged, so it no longer authenticates, every
+other preset command fails, and so does a passphrase change, which signs the
+file again; refused, the change leaves the signer locked, as any refused
+passphrase change does. No other change reads the presets. `apadmin policy
+preset clear`, on the unlocked signer, deletes every preset without reading
+them and repairs it.
+
 ### When to give a key its own file
 
 Keep keys on the default while one rulebook fits them all: the default is

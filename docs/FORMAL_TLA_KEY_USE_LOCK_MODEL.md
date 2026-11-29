@@ -155,7 +155,8 @@ waits for it; KU2 and KU3 cover that case.
   the build, in `reloadViewLocked`), and every one of them and the
   reconcile that promotes hold the store mutation lock
   (`productruntime.Runtime.FollowCommit`, for policy apply, the ASA set,
-  restore and rollback, and the restore's checkpoint failures;
+  the policy presets, restore and rollback, and the restore's checkpoint
+  failures;
   `productruntime.Runtime.Reconcile`; and `productruntime.Runtime.Reload`,
   which enters recovery by the same failure rule, for a content defect in
   the selected generation, a root that moved or no longer authenticates, or

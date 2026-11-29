@@ -183,4 +183,14 @@ const (
 	ResultCodeASARemoveFailed      = "asa_remove_failed"
 	ResultCodeASACommitUncertain   = "asa_commit_uncertain"
 	ResultCodeASAReloadFailed      = "asa_reload_failed"
+
+	// Policy preset results.
+	ResultCodePolicyPresetNameInvalid     = "policy_preset_name_invalid"
+	ResultCodePolicyPresetInvalid         = "policy_preset_invalid"
+	ResultCodePolicyPresetExists          = "policy_preset_exists"
+	ResultCodePolicyPresetChanged         = "policy_preset_changed"
+	ResultCodePolicyPresetLimit           = "policy_preset_limit"
+	ResultCodePolicyPresetFailed          = "policy_preset_failed"
+	ResultCodePolicyPresetCommitUncertain = "policy_preset_commit_uncertain"
+	ResultCodePolicyPresetReloadFailed    = "policy_preset_reload_failed"
 )
