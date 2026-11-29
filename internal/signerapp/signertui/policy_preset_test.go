@@ -161,7 +161,7 @@ func TestPolicyPresetPickOffersSignerPresets(t *testing.T) {
 	}
 	signer.width = 100
 	rendered := stripANSI(signer.renderPolicyPresetPick())
-	for _, want := range []string{"> Edit the current policy", "Preset transfers-only", "(fill in placeholders)"} {
+	for _, want := range []string{"> Edit the current policy", "Preset transfers-only"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("signer picker lacks %q:\n%s", want, rendered)
 		}

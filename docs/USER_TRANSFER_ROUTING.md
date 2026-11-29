@@ -369,6 +369,10 @@ Routes reference address sets with `@name`:
 "destinations": ["@payroll"]
 ```
 
+A list may be empty, the flat one or one network's. It then matches no
+address, so a route that needs a member of it matches nothing: a set can be
+created first and its addresses added later.
+
 Set names may use lowercase ASCII letters, digits, `_`, and `-`. A single
 address set cannot mix flat and network-specific shapes. `*` is not a valid
 network key inside an address set; use the flat-list shape when the same
@@ -1106,7 +1110,7 @@ Common validation failures:
 - bare numeric ASA IDs, or ASA IDs and amounts outside the uint64 range,
 - amounts written as JSON numbers instead of decimal strings,
 - mixed flat-and-network address-set shape in one address set,
-- empty address sets or asset sets,
+- an address set's network map with no network, or an empty asset set,
 - unresolved `@address_set` or `@asset_set` references,
 - `reject_above < review_above`,
 - route `limits` naming a network or asset the route does not cover (with

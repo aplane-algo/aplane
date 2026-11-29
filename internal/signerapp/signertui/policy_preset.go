@@ -127,11 +127,7 @@ func (m Model) renderPolicyPresetPick() string {
 			lines = append(lines, cursor+policyPresetFirstChoice(pick.row))
 		} else {
 			preset := pick.presets[i-1]
-			summary := preset.Summary
-			if preset.Placeholders {
-				summary += " (fill in placeholders)"
-			}
-			wrapped := strings.Split(wrapPlainText(summary, summaryWidth), "\n")
+			wrapped := strings.Split(wrapPlainText(preset.Summary, summaryWidth), "\n")
 			lines = append(lines, fmt.Sprintf("%sPreset %-20s %s", cursor, preset.Name, wrapped[0]))
 			for _, continuation := range wrapped[1:] {
 				lines = append(lines, strings.Repeat(" ", summaryColumn)+continuation)

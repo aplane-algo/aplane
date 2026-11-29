@@ -101,7 +101,13 @@ func (m Model) FooterKeys() string {
 	if m.prompt.kind != promptNone {
 		return ""
 	}
-	return "tab: Pane | enter: Edit | a: Add | d: Remove | u: Undo | p: Problems | x: Explain | t: Try | ?: Help | s: Check and review | ctrl+g: JSON | esc: Close"
+	enter := "enter: Edit"
+	if m.focus == paneForm && m.sectionCursor < len(m.sections) {
+		if fs := m.sections[m.sectionCursor].Fields; m.fieldCursor < len(fs) && fs[m.fieldCursor].Edit == nil && fs[m.fieldCursor].Add != nil {
+			enter = "enter: Add an address"
+		}
+	}
+	return "tab: Pane | " + enter + " | a: Add | d: Remove | u: Undo | p: Problems | x: Explain | t: Try | ?: Help | s: Check and review | ctrl+g: JSON | esc: Close"
 }
 
 func (m Model) documentView() string {
@@ -172,6 +178,11 @@ func (m Model) formLines(width int) ([]string, int) {
 		}
 		label := ansi.Truncate(termsafe.Line(f.Label), labelW, "…")
 		label += strings.Repeat(" ", labelW-lipgloss.Width(label))
+		if f.Member {
+			// The list's name row above shows the label; the mark is where
+			// each wrapped address starts.
+			label = strings.Repeat(" ", max(0, labelW-1)) + "·"
+		}
 		value := termsafe.Line(f.Value)
 		switch {
 		case f.Missing:

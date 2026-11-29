@@ -26,10 +26,9 @@ import (
 // not hold, and a signer's permitted transactions still follow User
 // Auto-Approve.
 //
-// A preset may carry comments, removed on apply, and placeholders such as
-// "REPLACE-WITH-DESTINATION-ADDRESS" for values only the operator knows.
-// A placeholder is never a valid value, so check rejects the document at
-// the placeholder's JSON Pointer until it is filled in.
+// A preset may carry comments, removed on apply. Every preset applies as
+// shipped: a value only the operator knows starts safe, as an empty address
+// set that matches nothing or a cap the operator may change.
 
 //go:embed presets/cosigner/*.jsonc presets/signer/*.jsonc
 var presetFiles embed.FS
@@ -38,26 +37,20 @@ var presetFiles embed.FS
 type Preset struct {
 	Name    string
 	Summary string
-	// Placeholders reports that the document has values the operator must
-	// fill in before check accepts it.
-	Placeholders bool
 }
-
-// PresetPlaceholderPrefix starts every placeholder value in a preset.
-const PresetPlaceholderPrefix = "REPLACE-WITH-"
 
 var cosignerPresets = []Preset{
 	{Name: "deny-all", Summary: "Cosign nothing"},
 	{Name: "self-only", Summary: "Self-transfers only: opt-ins and self-payments; nothing leaves an account"},
-	{Name: "listed-destinations", Summary: "Transfers to the addresses you list, and nowhere else", Placeholders: true},
-	{Name: "capped-any", Summary: "Transfers anywhere, refusing any ALGO transfer above your per-network cap", Placeholders: true},
+	{Name: "listed-destinations", Summary: "Transfers to the addresses you list, and nowhere else"},
+	{Name: "capped-any", Summary: "Transfers anywhere, refusing any ALGO transfer above the per-network cap (100 ALGO on mainnet)"},
 	{Name: "any-transfer", Summary: "Transfers anywhere; no spend protection (testing)"},
 }
 
 var signerPresets = []Preset{
 	{Name: "deny-all", Summary: "Sign nothing: every transaction is rejected"},
 	{Name: "self-only", Summary: "Self-transfers only: opt-ins and self-payments; no other transaction type"},
-	{Name: "listed-destinations", Summary: "Payments and asset transfers to the addresses you list; opt-ins need the sender listed", Placeholders: true},
+	{Name: "listed-destinations", Summary: "Payments and asset transfers to the addresses you list; opt-ins need the sender listed"},
 	{Name: "transfers-only", Summary: "Payments and asset transfers anywhere; every other transaction type is rejected"},
 }
 
@@ -115,9 +108,6 @@ func PresetTemplate(role noderole.Role, name, key string) (string, error) {
 			return "", fmt.Errorf("preset %s: %w", preset.Name, err)
 		}
 		header = fmt.Sprintf("// Policy for key %s, from the %q preset:\n// %s.\n// This file replaces the default for that key: every field is required,\n// nothing is inherited. Comments are removed on apply.\n", key, preset.Name, preset.Summary)
-	}
-	if preset.Placeholders {
-		header += fmt.Sprintf("// Fill in every %s... value before applying; check rejects the\n// document until you do.\n", PresetPlaceholderPrefix)
 	}
 	if role == noderole.RoleSigner {
 		header += "// " + strings.Join(wrapWords(SignerPresetNote, 74), "\n// ") + "\n"

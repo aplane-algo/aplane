@@ -235,12 +235,8 @@ func TestPolicyPresetPickShowsWholeSummariesAtMinSize(t *testing.T) {
 		}}, MinWidth, MinHeight)
 		view := strings.Join(strings.Fields(stripANSI(m.View())), " ")
 		for _, preset := range presets {
-			want := preset.Summary
-			if preset.Placeholders {
-				want += " (fill in placeholders)"
-			}
-			if !strings.Contains(view, want) {
-				t.Errorf("%s: %q missing from:\n%s", role, want, stripANSI(m.View()))
+			if !strings.Contains(view, preset.Summary) {
+				t.Errorf("%s: %q missing from:\n%s", role, preset.Summary, stripANSI(m.View()))
 			}
 		}
 	}

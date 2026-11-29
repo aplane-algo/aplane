@@ -190,9 +190,9 @@ func TestPolicyFormKeepsTheCheckProblemsUntilTheNextCheck(t *testing.T) {
 	}
 }
 
-// A preset with placeholders opens in the form with each placeholder marked
-// at its field.
-func TestPolicyPresetWithPlaceholdersOpensInTheForm(t *testing.T) {
+// listed-destinations opens in the form with no problem to fix: its address
+// set starts empty, ready for addresses.
+func TestPolicyPresetWithAnEmptySetOpensInTheForm(t *testing.T) {
 	m := cosignerPoliciesModel("default")
 	m.width, m.height = 120, 40
 	m = selectKeyA(t, m)
@@ -210,11 +210,11 @@ func TestPolicyPresetWithPlaceholdersOpensInTheForm(t *testing.T) {
 	if m.viewState != ViewPolicyEdit || m.policies.apply.edit.mode != policyEditForm || m.policies.apply.edit.preset != "listed-destinations" {
 		t.Fatalf("preset: view %v mode %v preset %q", m.viewState, m.policies.apply.edit.mode, m.policies.apply.edit.preset)
 	}
-	if errs, _ := m.policies.apply.edit.form.Counts(); errs == 0 {
-		t.Fatal("the placeholder is not a problem in the form")
+	if errs, _ := m.policies.apply.edit.form.Counts(); errs != 0 {
+		t.Fatalf("the preset opens with %d problems", errs)
 	}
-	if !strings.Contains(stripANSI(m.renderPolicyEdit()), "✗") {
-		t.Fatalf("the outline does not mark the placeholder's section:\n%s", stripANSI(m.renderPolicyEdit()))
+	if view := stripANSI(m.renderPolicyEdit()); strings.Contains(view, "✗") {
+		t.Fatalf("the outline marks a problem:\n%s", view)
 	}
 }
 

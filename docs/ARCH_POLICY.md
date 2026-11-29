@@ -1156,7 +1156,10 @@ mix of `*` and concrete tokens.
 
 Address sets accept either a flat list, which applies on every network, or a
 map keyed by network context token. `*` is not a valid network key inside an
-address set; use the flat-list shape for all-network membership. Asset sets
+address set; use the flat-list shape for all-network membership. A list may
+be empty, the flat one or one network's, and then matches no address: a
+route or rekey edge that needs a member of it matches nothing. A network map
+names at least one network. Asset sets
 are maps from network context token to asset terms (`algo` or `asa:<id>`); they do not accept a
 flat-list shape because ASA IDs are network-local.
 
@@ -1870,19 +1873,19 @@ so every new cosigner key needs routes before it is usable. Every cosigner
 preset sets `reject_rekey` and the three `reject_*` flags, allows only `pay`
 and `axfer`, and caps the fee at 10000 microAlgos:
 
-| Preset | Allows | Placeholders |
-|--------|--------|--------------|
-| `deny-all` | Nothing | none |
-| `self-only` | Any account sending any asset to itself (ASA opt-ins, self-payments) | none |
-| `listed-destinations` | Any account sending any asset to the addresses in `@destinations` | the destination addresses |
-| `capped-any` | Any transfer anywhere, refusing an ALGO transfer above the cap on a capped network | the mainnet ALGO cap; add other networks yourself |
-| `any-transfer` | Any transfer anywhere; no spend protection, for testing | none |
+| Preset | Allows | Ships with |
+|--------|--------|------------|
+| `deny-all` | Nothing | |
+| `self-only` | Any account sending any asset to itself (ASA opt-ins, self-payments) | |
+| `listed-destinations` | Any account sending any asset to the addresses in `@destinations` | an empty `@destinations`, so it refuses every transfer until addresses are added |
+| `capped-any` | Any transfer anywhere, refusing an ALGO transfer above the cap on a capped network | a 100 ALGO cap on mainnet; other networks are uncapped until added |
+| `any-transfer` | Any transfer anywhere; no spend protection, for testing | |
 
-A placeholder is a string starting `REPLACE-WITH-`, which no address or
-amount can be, so `check` rejects an unfilled preset at the placeholder's JSON
-Pointer and a half-edited preset cannot be applied. Tests pin that each
-preset, once filled, passes the JSON Schema and the decoder with no advisory,
-and allows exactly what its name says.
+Every preset applies as shipped: none holds a value `check` rejects. Tests
+pin that each preset passes the JSON Schema and the decoder with no
+advisory, that an unchanged `listed-destinations` refuses every transfer,
+and that each allows exactly what its name says once its set has an
+address.
 
 Signer presets are a stricter start than the shipped signer default:
 
@@ -1890,7 +1893,7 @@ Signer presets are a stricter start than the shipped signer default:
 |--------|--------|
 | `deny-all` | Nothing |
 | `self-only` | `pay` and `axfer` to the sender itself |
-| `listed-destinations` | `pay` and `axfer` to `@destinations` (a placeholder); an opt-in needs the sender listed |
+| `listed-destinations` | `pay` and `axfer` to `@destinations`, which ships empty; an opt-in needs the sender listed |
 | `transfers-only` | `pay` and `axfer` to any address |
 
 Each sets `transaction_types` `"*": "reject"` (required on a signer),

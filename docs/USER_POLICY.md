@@ -160,19 +160,18 @@ intent. A preset is only starting text. It goes through the same `check`,
 `diff`, and `apply` as any other document, and the diff shows exactly what it
 opens compared with what governs the key now.
 
-| Preset | Allows | Placeholders |
-|--------|--------|--------------|
-| `deny-all` | Nothing | none |
-| `self-only` | Any account sending any asset to itself (ASA opt-ins, self-payments) | none |
-| `listed-destinations` | Any account sending any asset to the addresses in `@destinations` | the destination addresses |
-| `capped-any` | Any transfer anywhere, refusing an ALGO transfer above the cap on a capped network | the mainnet ALGO cap; add other networks yourself |
-| `any-transfer` | Any transfer anywhere; no spend protection, for testing | none |
+| Preset | Allows | You set |
+|--------|--------|---------|
+| `deny-all` | Nothing | |
+| `self-only` | Any account sending any asset to itself (ASA opt-ins, self-payments) | |
+| `listed-destinations` | Any account sending any asset to the addresses in `@destinations` | the addresses: `@destinations` starts empty, and until you add one every transfer is refused |
+| `capped-any` | Any transfer anywhere, refusing an ALGO transfer above the cap on a capped network | the cap, 100 ALGO on mainnet as shipped; add other networks yourself |
+| `any-transfer` | Any transfer anywhere; no spend protection, for testing | |
 
 Every preset refuses close-outs, clawbacks, rekeys, and every transaction type
 other than payments and asset transfers, and caps the fee at 0.01 ALGO; edit
-the document to change any of that. A placeholder looks like
-`REPLACE-WITH-DESTINATION-ADDRESS` and is never a valid value, so `check`
-rejects the document at the placeholder until you fill it in.
+the document to change any of that. Every preset can be applied as it
+stands.
 
 ```bash
 apadmin policy template --list-presets
@@ -194,12 +193,12 @@ presets but not their meaning, so the command line takes `--role signer` to
 select them; without `--role`, `--preset` and `--list-presets` mean the
 cosigner presets, as before.
 
-| Preset | Allows | Placeholders |
-|--------|--------|--------------|
-| `deny-all` | Nothing: every transaction is rejected | none |
-| `self-only` | Payments and asset transfers to the sender itself (ASA opt-ins, self-payments, nonzero ones too) | none |
-| `listed-destinations` | Payments and asset transfers to the addresses in `@destinations`; an ASA opt-in passes only if the sender is listed | the destination addresses |
-| `transfers-only` | Payments and asset transfers to any address; amounts are not capped | none |
+| Preset | Allows | You set |
+|--------|--------|---------|
+| `deny-all` | Nothing: every transaction is rejected | |
+| `self-only` | Payments and asset transfers to the sender itself (ASA opt-ins, self-payments, nonzero ones too) | |
+| `listed-destinations` | Payments and asset transfers to the addresses in `@destinations`; an ASA opt-in passes only if the sender is listed | the addresses: `@destinations` starts empty, and until you add one every transfer is rejected |
+| `transfers-only` | Payments and asset transfers to any address; amounts are not capped | |
 
 Every signer preset rejects every other transaction type (application calls,
 asset configuration and freezes, key registration), close-outs, clawbacks
@@ -480,7 +479,10 @@ them:
     Before you press enter, the editor shows what the ID is on the field's
     network and whether this node's ASA set has it. `a` adds to a section (a route, a
     set, a member, a limit, a transaction type, a rekey edge, or a starting
-    value for a missing or broken part), `C` copies the selected route,
+    value for a missing or broken part). An address set, each network's list
+    in one, and blocked destinations each start with a row naming the list
+    and counting its addresses: enter there adds an address to that list, and
+    `d` there removes the list. `C` copies the selected route,
     address or rekey edge, `d` removes the selected field or route, and `u`
     and `ctrl+r` undo and redo. The format, role and key cannot be changed:
     the editor changes this one document.
@@ -505,8 +507,7 @@ them:
   from: the document it would open on anyway, or one of the role's presets
   ([cosigner](#cosigner-presets), [signer](#signer-presets)). For a key that
   has its own policy, a preset resets it: the review shows what changes from
-  the key's current policy, and applying replaces it. A preset's
-  placeholders are shown as problems on their fields until you fill them in.
+  the key's current policy, and applying replaces it.
 - **Comments.** The JSON view takes `//` and `/* */` comments outside
   strings. They are removed when the document goes back to the form, which
   says so, and before the document reaches the node, so they never appear in

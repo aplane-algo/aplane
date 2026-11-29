@@ -22,6 +22,72 @@ func outlineFixture(t *testing.T, name string) (*File, []Section) {
 	return f, Outline(f, f.Problems, asa.BuiltinMetadata)
 }
 
+// An address list leads with a row naming it, whose enter add appends to
+// that list and which removes the whole list; its addresses' rows follow it
+// at once, marked as members, and edit and carry no add.
+func TestAnAddressListsNameRowAddsToIt(t *testing.T) {
+	const added = "KVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVDNKFTE"
+	// noBlocked empties signer_key_full.json's blocked destinations.
+	noBlocked := func(doc string) string {
+		return regexp.MustCompile(`"blocked_destinations": \[[^\]]*\]`).ReplaceAllString(doc, `"blocked_destinations": []`)
+	}
+	for _, tc := range []struct {
+		fixture, list, label, count, remove string
+		edit                                func(string) string
+	}{
+		{"signer_key_empty_address_sets.json", "/address_sets/destinations", "Add an address to @destinations", "(none)", "/address_sets/destinations", nil},
+		{"signer_key_empty_address_sets.json", "/address_sets/per_network/testnet", "Add an address to @per_network on testnet", "(none)", "/address_sets/per_network", nil},
+		{"signer_key_full.json", "/address_sets/treasury", "Add an address to @treasury", "1 address", "/address_sets/treasury", nil},
+		{"signer_key_full.json", "/address_sets/ops/mainnet", "Add an address to @ops on mainnet", "1 address", "/address_sets/ops/mainnet", nil},
+		{"signer_key_full.json", "/transfer_policy/blocked_destinations", "Add a blocked destination", "1 address", "/transfer_policy/blocked_destinations", nil},
+		{"signer_key_full.json", "/transfer_policy/blocked_destinations", "Add a blocked destination", "(none)", "/transfer_policy/blocked_destinations", noBlocked},
+	} {
+		data := fixture(t, tc.fixture)
+		if tc.edit != nil {
+			data = []byte(tc.edit(string(data)))
+		}
+		f := LoadFile(writeFile(t, t.TempDir(), "doc.json", data))
+		var name *Field
+		var members []Field
+		for _, s := range Outline(f, f.Problems, asa.BuiltinMetadata) {
+			for i := range s.Fields {
+				if s.Fields[i].Pointer != tc.list {
+					continue
+				}
+				name = &s.Fields[i]
+				for _, m := range s.Fields[i+1:] {
+					if !strings.HasPrefix(m.Pointer, tc.list+"/") {
+						break
+					}
+					members = append(members, m)
+				}
+			}
+		}
+		if name == nil || name.Edit != nil || name.Add == nil || name.Add.Label != tc.label || name.Value != tc.count ||
+			name.Remove == nil || name.Remove.Pointer != tc.remove || name.Member {
+			t.Errorf("%s %s: name row %+v, want the add %q, %q, and removing %s", tc.fixture, tc.list, name, tc.label, tc.count, tc.remove)
+			continue
+		}
+		if len(members) != len(f.Draft.At(tc.list).Items()) {
+			t.Errorf("%s %s: %d address rows right after its name row, for %d addresses", tc.fixture, tc.list, len(members), len(f.Draft.At(tc.list).Items()))
+		}
+		for _, m := range members {
+			if m.Edit == nil || m.Add != nil || !m.Member {
+				t.Errorf("%s: address row %+v, want a member with an edit and no add", m.Pointer, m)
+			}
+		}
+		before := len(f.Draft.At(tc.list).Items())
+		d, err := name.Add.Apply(f.Draft, nil, added)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.label, err)
+		}
+		items := d.At(tc.list).Items()
+		if len(items) != before+1 || items[len(items)-1].Text() != added {
+			t.Errorf("%s: %s holds %d items, want %d ending in the new address", tc.label, tc.list, len(items), before+1)
+		}
+	}
+}
+
 // TestOutlineShowsEveryValue: for every parsable fixture, every scalar in the
 // document is inside some field's pointer, so nothing in a file is hidden.
 func TestOutlineShowsEveryValue(t *testing.T) {

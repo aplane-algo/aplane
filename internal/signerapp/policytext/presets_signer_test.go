@@ -5,7 +5,6 @@ package policytext
 
 import (
 	"bytes"
-	"errors"
 	"sort"
 	"strings"
 	"testing"
@@ -35,7 +34,7 @@ func signerPresetConfig(t *testing.T, name string) *policy.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stripped, err := StripComments([]byte(fillPresetPlaceholders(text)))
+	stripped, err := StripComments([]byte(listDestination(text)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,10 +49,10 @@ func signerPresetConfig(t *testing.T, name string) *policy.Config {
 	return cfg
 }
 
-// Every signer preset, once filled, decodes for a key and for the node
+// Every signer preset, as shipped, decodes for a key and for the node
 // default, passes the published schema, draws no advisory, and carries the
 // shared note in its header.
-func TestSignerPresetsDecodeOnceFilled(t *testing.T) {
+func TestSignerPresetsDecodeAsShipped(t *testing.T) {
 	schema := compilePresetSchema(t)
 	presets := Presets(noderole.RoleSigner)
 	if got := presetNames(presets); got != "deny-all self-only listed-destinations transfers-only" {
@@ -65,13 +64,10 @@ func TestSignerPresetsDecodeOnceFilled(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s/%s: %v", preset.Name, key, err)
 			}
-			if got := strings.Contains(text, PresetPlaceholderPrefix); got != preset.Placeholders {
-				t.Errorf("%s: carries placeholders = %v, Placeholders = %v", preset.Name, got, preset.Placeholders)
-			}
 			if !strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(text, "//", "")), " "), SignerPresetNote) {
 				t.Errorf("%s: the header lacks the signer note", preset.Name)
 			}
-			stripped, err := StripComments([]byte(fillPresetPlaceholders(text)))
+			stripped, err := StripComments([]byte(text))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,15 +87,40 @@ func TestSignerPresetsDecodeOnceFilled(t *testing.T) {
 			}
 		}
 	}
+}
+
+// listed-destinations applied before any address is added rejects every
+// transfer, the sender's own opt-in included: its set is empty and matches
+// nothing.
+func TestSignerListedDestinationsAsShippedRejectsEveryTransfer(t *testing.T) {
 	text, err := PresetTemplate(noderole.RoleSigner, "listed-destinations", signerPresetKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stripped, _ := StripComments([]byte(text))
-	_, err = policy.DecodePolicyV1(stripped, signerPresetKey, noderole.RoleSigner)
-	var docErr *policy.DocumentError
-	if !errors.As(err, &docErr) || docErr.Pointer != "/address_sets/destinations/0" {
-		t.Fatalf("unfilled listed-destinations: %v, want an error at its placeholder", err)
+	stripped, err := StripComments([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := policy.DecodePolicyV1(stripped, signerPresetKey, noderole.RoleSigner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := doc.Compile(policy.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainnet := presetGenesis(t, apconfig.AlgorandMainnetGenesisHash)
+	for _, to := range []types.Address{presetSender, presetListed, presetOther} {
+		for _, txn := range []types.Transaction{
+			{Type: types.PaymentTx, Header: types.Header{Sender: presetSender, Fee: 1000, GenesisHash: mainnet},
+				PaymentTxnFields: types.PaymentTxnFields{Receiver: to, Amount: 1}},
+			{Type: types.AssetTransferTx, Header: types.Header{Sender: presetSender, Fee: 1000, GenesisHash: mainnet},
+				AssetTransferTxnFields: types.AssetTransferTxnFields{XferAsset: 777, AssetReceiver: to}},
+		} {
+			if got := evaluateSignerPreset(t, cfg, txn); got.Outcome != policyeval.Reject {
+				t.Errorf("%s to %s = %s, want Reject", txn.Type, to, got.Outcome)
+			}
+		}
 	}
 }
 

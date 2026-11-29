@@ -14,6 +14,31 @@ before it was renamed `enroll`.
   needs a fresh install root. The release archive's `install_readme.txt`
   says so before the installer does anything else.
 
+## Presets apply as shipped; an address set may be empty
+
+No preset holds a placeholder any more, so every one can be applied as it
+stands.
+
+- **An address set may be empty.** In `aplane.policy.v1`, an address set's
+  list, flat or for one network, may be `[]`. It matches no address, so a
+  route or rekey edge that needs a member of it matches nothing. A network
+  map must still name a network. The published JSON Schema says the same.
+- **`listed-destinations` starts with an empty `@destinations`,** on both
+  roles. Applied unchanged, it rejects every transfer until you add an
+  address. It used to hold `REPLACE-WITH-DESTINATION-ADDRESS`, which check
+  refused.
+- **`capped-any` caps mainnet ALGO transfers at 100 ALGO.** The cap used to
+  be a placeholder; change it in the document or the form.
+- **No "(fill in placeholders)".** The preset picker no longer adds it to a
+  summary, and `apadmin policy template --preset` no longer writes a line
+  asking for placeholders in the header.
+- **Enter on an address list's name adds an address.** In apadmin's policy
+  form, each address set (and each network's list in one) and blocked
+  destinations lead with a row naming the list and counting its addresses,
+  with the addresses under it. Enter there asks for an address and adds it,
+  and the footer says `enter: Add an address`; enter on an address still
+  edits it, and `d` on the name row removes the whole list.
+
 ## apadmin's policy editor is a form; appolicy no longer edits
 
 - **apadmin edits policy in a form.** `e` on the Policies screen opens the
@@ -42,8 +67,7 @@ before it was renamed `enroll`.
 - **`p` on Key Details edits that key's policy**, as `e` does on its row of
   the Policies list, and leaving the editor returns to Key Details.
 - **Comments are removed on entering the form**, as they already were on
-  apply. A preset's guidance comments are no longer shown; its placeholders
-  are marked as problems at their fields.
+  apply. A preset's guidance comments are no longer shown.
 - **appolicy no longer edits policy.** `appolicy open` and `appolicy PATH`
   are refused with a pointer to apadmin's editor. `check`, `fmt`, `explain`,
   `try` and `test` are unchanged; the cases `test` runs are now written by

@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policycontext"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // selectField moves the cursor onto the field at pointer.
@@ -199,6 +200,133 @@ func TestCopyInTheTUI(t *testing.T) {
 	m, _ = press(t, m, "C")
 	if !strings.Contains(view(m), "Nothing to copy here") {
 		t.Fatal("C on a field with nothing to copy did not say so")
+	}
+}
+
+// enter on the row naming an address list asks for an address and appends
+// it, whether the list is empty or not, and the footer says enter adds there;
+// on an address's row enter still edits that address.
+func TestEnterOnAnAddressListsNameAddsAnAddress(t *testing.T) {
+	const first, second = "CEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEI7JH2AYM", "KVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVDNKFTE"
+	m := editModel(t, "signer_key_empty_address_sets.json")
+	for _, step := range []struct{ address, want string }{
+		{first, `["` + first + `"]`},
+		{second, `["` + first + `", "` + second + `"]`},
+	} {
+		m = selectField(t, m, "/address_sets/destinations")
+		if !strings.Contains(m.FooterKeys(), " | enter: Add an address | ") {
+			t.Fatalf("footer on the set's row: %q", m.FooterKeys())
+		}
+		m, _ = press(t, m, "enter")
+		if m.prompt.kind != promptAdd || !strings.Contains(view(m), "Add an address to @destinations") {
+			t.Fatalf("enter on the set's row:\n%s", view(m))
+		}
+		m = typeText(t, m, step.address)
+		m, _ = press(t, m, "enter")
+		if got := compact(m, "/address_sets/destinations"); got != step.want {
+			t.Fatalf("destinations = %s, want %s", got, step.want)
+		}
+		if got := selected(m).Pointer; got != "/address_sets/destinations" {
+			t.Fatalf("after the add the cursor is on %s, want the set's row", got)
+		}
+	}
+	if !strings.Contains(view(m), "2 addresses") {
+		t.Fatalf("the set's row does not count its addresses:\n%s", view(m))
+	}
+
+	m = selectField(t, m, "/address_sets/destinations/1")
+	if !strings.Contains(m.FooterKeys(), " | enter: Edit | ") {
+		t.Fatalf("footer on an address's row: %q", m.FooterKeys())
+	}
+	m, _ = press(t, m, "enter")
+	if m.prompt.kind != promptEdit {
+		t.Fatalf("enter on an address's row opened prompt %v, want its edit", m.prompt.kind)
+	}
+	m, _ = press(t, m, "esc")
+
+	m = selectField(t, m, "/address_sets/per_network/testnet")
+	m, _ = press(t, m, "enter")
+	if m.prompt.kind != promptAdd || !strings.Contains(view(m), "Add an address to @per_network on testnet") {
+		t.Fatalf("enter on a network's list:\n%s", view(m))
+	}
+
+	m = editModel(t, "signer_key_full.json")
+	m = selectField(t, m, "/transfer_policy/blocked_destinations")
+	m, _ = press(t, m, "enter")
+	if m.prompt.kind != promptAdd || !strings.Contains(view(m), "Add a blocked destination") {
+		t.Fatalf("enter on blocked destinations:\n%s", view(m))
+	}
+}
+
+func selected(m Model) policyauthor.Field {
+	return m.sections[m.sectionCursor].Fields[m.fieldCursor]
+}
+
+// Removing a list's last address leaves the cursor on that list's name row,
+// not on the next list's, so a second d removes this list. d on a name row
+// removes that list: a network's list while its set has other networks,
+// then the whole set.
+func TestRemovingFromAnAddressListStaysInIt(t *testing.T) {
+	m := editModel(t, "signer_key_full.json")
+	for _, step := range []struct{ at, then string }{
+		{"/address_sets/treasury/0", "/address_sets/treasury"},
+		{"/address_sets/treasury", ""},
+		{"/address_sets/ops/mainnet/0", "/address_sets/ops/mainnet"},
+		{"/address_sets/ops/mainnet", "/address_sets/ops/testnet"},
+	} {
+		m = selectField(t, m, step.at)
+		m, _ = press(t, m, "d", "y")
+		if m.session.Current().Draft.At(step.at).Exists() {
+			t.Fatalf("d y on %s left it in place", step.at)
+		}
+		if step.then != "" && selected(m).Pointer != step.then {
+			t.Fatalf("after removing %s the cursor is on %s, want %s", step.at, selected(m).Pointer, step.then)
+		}
+	}
+	if keys := m.session.Current().Draft.At("/address_sets/ops").Keys(); len(keys) != 1 || keys[0] != "testnet" {
+		t.Fatalf("@ops holds %v, want testnet only", keys)
+	}
+	m, _ = press(t, m, "d")
+	if !strings.Contains(view(m), "Remove @ops?") {
+		t.Fatalf("d on the last network's list:\n%s", view(m))
+	}
+	m, _ = press(t, m, "y")
+	if m.session.Current().Draft.At("/address_sets/ops").Exists() {
+		t.Fatal("removing the last network's list left @ops")
+	}
+
+	m = selectField(t, m, "/transfer_policy/blocked_destinations/0")
+	m, _ = press(t, m, "d", "y")
+	if got := selected(m).Pointer; got != "/transfer_policy/blocked_destinations" {
+		t.Fatalf("after removing the last blocked destination the cursor is on %s", got)
+	}
+}
+
+// An address list's addresses sit under its name row: each shows a mark
+// where its label would be, and the name row keeps the label. Another list
+// with the same label keeps its own.
+func TestAnAddressListsAddressesSitUnderItsName(t *testing.T) {
+	const addr = "KVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVDNKFTE"
+	doc := strings.Replace(string(fixture(t, "signer_key_full.json")), `"treasury": [`,
+		`"a": {"b c": ["`+addr+`"]}, "a b": {"c": ["`+addr+`"]}, "treasury": [`, 1)
+	m := sizedEditor(t, []byte(doc), 140, 40)
+	m = selectField(t, m, "/address_sets/treasury")
+	lines, _ := m.formLines(100)
+	var names, marks int
+	for _, line := range lines {
+		line = ansi.Strip(line)
+		switch {
+		case strings.HasPrefix(line, "@a b c "):
+			names++
+		case strings.Contains(line, addr):
+			if strings.TrimLeft(line, " ") != "·  "+addr {
+				t.Errorf("address row %q, want the mark then the address", line)
+			}
+			marks++
+		}
+	}
+	if names != 2 || marks != 2 {
+		t.Fatalf("%d name rows labelled @a b c and %d marked addresses, want 2 and 2:\n%s", names, marks, ansi.Strip(strings.Join(lines, "\n")))
 	}
 }
 

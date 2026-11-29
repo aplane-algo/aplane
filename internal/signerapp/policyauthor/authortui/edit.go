@@ -85,14 +85,18 @@ func (m Model) newInput(value string) textinput.Model {
 	return in
 }
 
-// editField opens the editor for the selected field, or shows it in full
-// when it cannot be edited.
+// editField opens the editor for the selected field; on a row naming an
+// address list it adds an address instead, and it shows any other field
+// that cannot be edited in full.
 func (m Model) editField() Model {
 	s := m.sections[m.sectionCursor]
 	if m.fieldCursor >= len(s.Fields) {
 		return m
 	}
 	f := s.Fields[m.fieldCursor]
+	if f.Edit == nil && f.Add != nil {
+		return m.startOneAdd(*f.Add, "add")
+	}
 	if f.Edit == nil {
 		return m.openField()
 	}
@@ -227,7 +231,8 @@ func (m Model) promptKeys(msg tea.KeyMsg) (Model, tea.Cmd) {
 		case "y":
 			r := p.removal
 			m.prompt = prompt{}
-			return m.apply(strings.ToUpper(r.Label[:1])+r.Label[1:], r.Apply), nil
+			m = m.apply(strings.ToUpper(r.Label[:1])+r.Label[1:], r.Apply)
+			return m.keepInList(r.Pointer), nil
 		case "n":
 			m.prompt = prompt{}
 		}
@@ -240,12 +245,7 @@ func (m Model) promptKeys(msg tea.KeyMsg) (Model, tea.Cmd) {
 			case "down", "j":
 				p.pick = min(len(p.adds)-1, p.pick+1)
 			case "enter":
-				if !p.adds[p.pick].NeedsInput() {
-					return m.applyAdd(p.adds[p.pick], ""), nil
-				}
-				p.picking = false
-				p.title, p.hint = p.adds[p.pick].Label, p.adds[p.pick].Prompt+" · enter: add · esc: cancel"
-				p.input = m.newInput("")
+				return m.startOneAdd(p.adds[p.pick], "add"), nil
 			}
 			return m, nil
 		}
@@ -327,16 +327,20 @@ func (m Model) startAdd() Model {
 		m.status = "Nothing can be added to " + m.sections[m.sectionCursor].Title
 		return m
 	}
-	p := prompt{kind: promptAdd, adds: adds, title: "Add to " + m.sections[m.sectionCursor].Title, hint: "up/down: choose · enter: select · esc: cancel", picking: true}
 	if len(adds) == 1 {
-		if !adds[0].NeedsInput() {
-			return m.applyAdd(adds[0], "")
-		}
-		p.picking = false
-		p.title, p.hint = adds[0].Label, adds[0].Prompt+" · enter: add · esc: cancel"
-		p.input = m.newInput("")
+		return m.startOneAdd(adds[0], "add")
 	}
-	m.prompt = p
+	m.prompt = prompt{kind: promptAdd, adds: adds, title: "Add to " + m.sections[m.sectionCursor].Title, hint: "up/down: choose · enter: select · esc: cancel", picking: true}
+	return m
+}
+
+// startOneAdd runs a, or first asks for its input; verb names what enter
+// does in the hint.
+func (m Model) startOneAdd(a policyauthor.AddAction, verb string) Model {
+	if !a.NeedsInput() {
+		return m.applyAdd(a, "")
+	}
+	m.prompt = prompt{kind: promptAdd, adds: []policyauthor.AddAction{a}, title: a.Label, hint: a.Prompt + " · enter: " + verb + " · esc: cancel", input: m.newInput("")}
 	return m
 }
 
@@ -368,11 +372,7 @@ func (m Model) startCopy() Model {
 		m.status = "Nothing to copy here; sets are copied with a in their section"
 		return m
 	}
-	if !a.NeedsInput() {
-		return m.applyAdd(*a, "")
-	}
-	m.prompt = prompt{kind: promptAdd, adds: []policyauthor.AddAction{*a}, title: a.Label, hint: a.Prompt + " · enter: copy · esc: cancel", input: m.newInput("")}
-	return m
+	return m.startOneAdd(*a, "copy")
 }
 
 // startRemove asks to confirm removing the selected field, or the selected
@@ -390,6 +390,24 @@ func (m Model) startRemove() Model {
 		return m
 	}
 	m.prompt = prompt{kind: promptRemove, removal: *r, title: strings.ToUpper(r.Label[:1]) + r.Label[1:] + "?", hint: "y: remove · n/esc: keep"}
+	return m
+}
+
+// keepInList steps the cursor back after removing a list's last item, when
+// the row that moved under it begins another list, so the next d stays in
+// the list it was removing from.
+func (m Model) keepInList(removed string) Model {
+	cut := strings.LastIndex(removed, "/")
+	if m.focus != paneForm || cut < 0 {
+		return m
+	}
+	list, fields := removed[:cut], m.sections[m.sectionCursor].Fields
+	in := func(i int) bool {
+		return i >= 0 && i < len(fields) && (fields[i].Pointer == list || strings.HasPrefix(fields[i].Pointer, list+"/"))
+	}
+	if !in(m.fieldCursor) && in(m.fieldCursor-1) {
+		m.fieldCursor--
+	}
 	return m
 }
 
@@ -429,9 +447,9 @@ func (m Model) promptLines() []string {
 	case promptAdd:
 		if p.picking {
 			for i, a := range p.adds {
-				line := "  " + a.Label
+				line := "  " + termsafe.Line(a.Label)
 				if i == p.pick {
-					line = m.styles.selected.Render("> " + a.Label)
+					line = m.styles.selected.Render("> " + termsafe.Line(a.Label))
 				}
 				lines = append(lines, ansi.Truncate(line, m.width, "…"))
 			}

@@ -6,7 +6,6 @@ package policytext
 import (
 	"bytes"
 	"encoding/base64"
-	"errors"
 	"sort"
 	"strings"
 	"testing"
@@ -28,15 +27,14 @@ var (
 	presetOther  = types.Address{0x33}
 )
 
-// presetCap is the mainnet ALGO cap the tests fill into capped-any.
-const presetCap = 50_000_000
+// presetCap is the mainnet ALGO cap capped-any ships with: 100 ALGO.
+const presetCap = 100_000_000
 
-// fillPresetPlaceholders replaces every placeholder with a valid value.
-func fillPresetPlaceholders(text string) string {
-	return strings.NewReplacer(
-		`"REPLACE-WITH-DESTINATION-ADDRESS"`, `"`+presetListed.String()+`"`,
-		`"REPLACE-WITH-MAX-MICROALGOS"`, `"50000000"`,
-	).Replace(text)
+// listDestination adds presetListed to a listed-destinations preset's empty
+// set, as an operator does before the key sends anywhere. Other presets
+// come back unchanged.
+func listDestination(text string) string {
+	return strings.Replace(text, `"destinations": []`, `"destinations": ["`+presetListed.String()+`"]`, 1)
 }
 
 func decodePreset(t *testing.T, text, key string) (*policy.PolicyV1, error) {
@@ -48,11 +46,11 @@ func decodePreset(t *testing.T, text, key string) (*policy.PolicyV1, error) {
 	return policy.DecodePolicyV1(stripped, key, noderole.RoleCosigner)
 }
 
-// Every preset, once its placeholders are filled, decodes for the key it was
-// rendered for and for the node default, passes the published JSON Schema,
-// and draws no advisory: each carries a fee cap, and no reject_* flag
-// contradicts a route.
-func TestCosignerPresetsDecodeOnceFilled(t *testing.T) {
+// Every preset, as shipped, decodes for the key it was rendered for and for
+// the node default, passes the published JSON Schema, and draws no
+// advisory: each carries a fee cap, and no reject_* flag contradicts a
+// route.
+func TestCosignerPresetsDecodeAsShipped(t *testing.T) {
 	schema := compilePresetSchema(t)
 	presets := Presets(noderole.RoleCosigner)
 	if len(presets) == 0 {
@@ -64,14 +62,11 @@ func TestCosignerPresetsDecodeOnceFilled(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s/%s: %v", preset.Name, key, err)
 			}
-			if got := strings.Contains(text, PresetPlaceholderPrefix); got != preset.Placeholders {
-				t.Errorf("%s: carries placeholders = %v, Placeholders = %v", preset.Name, got, preset.Placeholders)
-			}
-			doc, err := decodePreset(t, fillPresetPlaceholders(text), key)
+			doc, err := decodePreset(t, text, key)
 			if err != nil {
 				t.Fatalf("%s/%s: %v", preset.Name, key, err)
 			}
-			stripped, err := StripComments([]byte(fillPresetPlaceholders(text)))
+			stripped, err := StripComments([]byte(text))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,21 +87,32 @@ func TestCosignerPresetsDecodeOnceFilled(t *testing.T) {
 	}
 }
 
-// An unfilled preset fails check at the placeholder, so it cannot be
-// applied half-edited.
-func TestCosignerPresetPlaceholdersFailCheck(t *testing.T) {
-	for name, pointer := range map[string]string{
-		"listed-destinations": "/address_sets/destinations/0",
-		"capped-any":          "/limits/mainnet/algo/reject_above",
-	} {
-		text, err := PresetTemplate(noderole.RoleCosigner, name, presetTestKey)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = decodePreset(t, text, presetTestKey)
-		var docErr *policy.DocumentError
-		if !errors.As(err, &docErr) || docErr.Pointer != pointer {
-			t.Errorf("%s: error %v, want one at %s", name, err, pointer)
+// listed-destinations applied before any address is added refuses every
+// transfer: its set is empty and matches nothing.
+func TestCosignerListedDestinationsAsShippedRefusesEveryTransfer(t *testing.T) {
+	text, err := PresetTemplate(noderole.RoleCosigner, "listed-destinations", presetTestKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := decodePreset(t, text, presetTestKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := doc.Compile(policy.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainnet := presetGenesis(t, apconfig.AlgorandMainnetGenesisHash)
+	for _, to := range []types.Address{presetSender, presetListed, presetOther} {
+		for _, txn := range []types.Transaction{
+			{Type: types.PaymentTx, Header: types.Header{Sender: presetSender, Fee: 1000, GenesisHash: mainnet},
+				PaymentTxnFields: types.PaymentTxnFields{Receiver: to, Amount: 1}},
+			{Type: types.AssetTransferTx, Header: types.Header{Sender: presetSender, Fee: 1000, GenesisHash: mainnet},
+				AssetTransferTxnFields: types.AssetTransferTxnFields{XferAsset: 777, AssetReceiver: to}},
+		} {
+			if presetViolations(txn, cfg) == "" {
+				t.Errorf("%s to %s passes an empty listed-destinations", txn.Type, to)
+			}
 		}
 	}
 }
@@ -161,7 +167,7 @@ func TestCosignerPresetVerdicts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc, err := decodePreset(t, fillPresetPlaceholders(text), presetTestKey)
+		doc, err := decodePreset(t, listDestination(text), presetTestKey)
 		if err != nil {
 			t.Fatal(err)
 		}
