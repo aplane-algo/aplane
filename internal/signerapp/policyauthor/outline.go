@@ -421,22 +421,34 @@ func (o *outliner) limits(limits policy.DraftNode, cosigner bool) []Field {
 	var out []Field
 	for _, network := range limits.Keys() {
 		assets := limits.Member(network)
-		if assets.Kind() != "object" {
-			out = append(out, Field{Label: network, Pointer: assets.Pointer(), Value: render(assets), Remove: &Removal{Label: "remove " + network, Pointer: assets.Pointer()}})
+		gone := &Removal{Label: "remove the " + network + " limits", Pointer: assets.Pointer()}
+		switch {
+		case assets.Kind() != "object":
+			out = append(out, Field{Label: network, Pointer: assets.Pointer(), Value: render(assets), Remove: gone})
 			continue
+		case len(assets.Keys()) == 0:
+			// Check refuses a network naming no asset; its row lets it go.
+			out = append(out, Field{Label: network, Pointer: assets.Pointer(), Value: "{} (no asset)", Remove: gone})
 		}
 		for _, asset := range assets.Keys() {
-			out = append(out, o.thresholdFields(network, asset, assets.Member(asset), cosigner)...)
+			// A network's only limit takes the network with it, which would
+			// otherwise be left naming no asset.
+			whole := assets.Member(asset).Pointer()
+			if len(assets.Keys()) == 1 {
+				whole = assets.Pointer()
+			}
+			out = append(out, o.thresholdFields(network, asset, assets.Member(asset), whole, cosigner)...)
 		}
 	}
 	return out
 }
 
-// thresholdFields gives each threshold of one asset its own amount field.
-// Removing the only threshold set removes the asset's entry.
-func (o *outliner) thresholdFields(network, asset string, t policy.DraftNode, cosigner bool) []Field {
+// thresholdFields gives each threshold of one limit its own amount field.
+// Removing the limit, as removing its only threshold set does, removes
+// whole: the limit, or its network when it is the network's only one.
+func (o *outliner) thresholdFields(network, asset string, t policy.DraftNode, whole string, cosigner bool) []Field {
 	label := network + " " + o.assetLabel(network, asset)
-	entry := &Removal{Label: "remove the " + label + " limit", Pointer: t.Pointer()}
+	entry := &Removal{Label: "remove the " + label + " limit", Pointer: whole}
 	if t.Kind() != "object" {
 		return []Field{{Label: label, Pointer: t.Pointer(), Value: render(t), Remove: entry}}
 	}
@@ -464,11 +476,15 @@ func (o *outliner) thresholdFields(network, asset string, t policy.DraftNode, co
 		default:
 			f.Value = render(v)
 		}
-		if v.Exists() {
+		switch {
+		case v.Exists() && set == 1:
+			f.Remove = entry
+		case v.Exists():
 			f.Remove = &Removal{Label: "remove this threshold", Pointer: f.Pointer}
-			if set == 1 {
-				f.Remove = entry
-			}
+		case set == 0:
+			// A limit setting none of the role's thresholds, which check
+			// refuses, goes from any of its rows.
+			f.Remove = entry
 		}
 		out = append(out, f)
 	}

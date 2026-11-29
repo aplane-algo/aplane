@@ -39,6 +39,12 @@ stands.
   for an address and adds it, and the footer says `enter: Add an address`;
   enter on an address still edits it, and `d` on the name row removes the
   whole list.
+- **Removing a network's last limit removes the network.** In the form,
+  removing the only limit on a network, on the node or on a route, used to
+  leave the network naming no asset, which check refuses, with no row to
+  remove it from. It now removes the network too. A network naming no
+  asset, a limit setting no threshold, and an address or asset set whose
+  network map names no network, each show a row that removes it.
 
 ## apadmin's policy editor is a form; appolicy no longer edits
 

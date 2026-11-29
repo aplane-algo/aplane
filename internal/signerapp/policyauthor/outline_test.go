@@ -134,6 +134,94 @@ func TestASetWithNoNetworkHasARowToRemove(t *testing.T) {
 	}
 }
 
+// withLimits is fixture name with its node limits replaced by limits.
+func withLimits(t *testing.T, name, limits string) string {
+	t.Helper()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(fixture(t, name), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["limits"] = json.RawMessage(limits)
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// Removing a limit never leaves a network naming no asset, which check
+// refuses: a network's only limit takes the network with it, on the node and
+// on a route. A network that names no asset, or a limit that sets none of the
+// role's thresholds, has a row that removes it.
+func TestRemovingALimitLeavesNoEmptyNetwork(t *testing.T) {
+	const signer, cosigner = "signer_key_full.json", "cosigner_key_full.json"
+	full := string(fixture(t, signer))
+	for _, tc := range []struct {
+		name, doc, row, removes, problem string
+		// onRow: the problem is the row's own, at its pointer.
+		onRow bool
+	}{
+		{name: "one of two limits on a network", doc: full, row: "/limits/mainnet/asa:31566704/reject_above", removes: "/limits/mainnet/asa:31566704"},
+		{name: "a network's only limit", doc: withLimits(t, signer, `{"mainnet": {"algo": {"reject_above": "5"}}}`),
+			row: "/limits/mainnet/algo/reject_above", removes: "/limits/mainnet"},
+		{name: "a route network's only limit", doc: full, row: "/transfer_policy/routes/1/limits/mainnet/algo/review_above", removes: "/transfer_policy/routes/1/limits/mainnet"},
+		{name: "one of two route networks", doc: full, row: "/transfer_policy/routes/2/limits/mainnet/asa:31566704/reject_above", removes: "/transfer_policy/routes/2/limits/mainnet"},
+		{name: "a network naming no asset", doc: withLimits(t, signer, `{"testnet": {}, "mainnet": {"algo": {"reject_above": "5"}}}`),
+			row: "/limits/testnet", removes: "/limits/testnet", problem: "network limits must name at least one asset", onRow: true},
+		{name: "a limit setting no threshold", doc: withLimits(t, signer, `{"mainnet": {"algo": {}, "asa:31566704": {"reject_above": "5"}}}`),
+			row: "/limits/mainnet/algo/reject_above", removes: "/limits/mainnet/algo", problem: "thresholds must set review_above or reject_above"},
+		{name: "a network's only limit setting no threshold", doc: withLimits(t, signer, `{"mainnet": {"algo": {}}}`),
+			row: "/limits/mainnet/algo/review_above", removes: "/limits/mainnet", problem: "thresholds must set review_above or reject_above"},
+		{name: "a network's only limit that is not an object", doc: withLimits(t, signer, `{"mainnet": {"algo": 5}}`),
+			row: "/limits/mainnet/algo", removes: "/limits/mainnet", problem: "must be an object", onRow: true},
+		{name: "a cosigner limit holding only review_above", doc: withLimits(t, cosigner, `{"mainnet": {"algo": {"review_above": "5"}, "asa:31566704": {"reject_above": "5"}}}`),
+			row: "/limits/mainnet/algo/reject_above", removes: "/limits/mainnet/algo", problem: "cosigner policy cannot produce review verdicts"},
+	} {
+		f := LoadFile(writeFile(t, t.TempDir(), "doc.json", []byte(tc.doc)))
+		if tc.problem != "" && (len(f.Problems) == 0 || !strings.Contains(f.Problems[0].Message, tc.problem)) {
+			t.Fatalf("%s: problems %+v, want %q", tc.name, f.Problems, tc.problem)
+		}
+		var row *Field
+		for _, s := range Outline(f, f.Problems, asa.BuiltinMetadata) {
+			for i := range s.Fields {
+				if s.Fields[i].Pointer == tc.row {
+					row = &s.Fields[i]
+				}
+			}
+		}
+		if row == nil || row.Remove == nil || row.Remove.Pointer != tc.removes {
+			t.Errorf("%s: row %+v, want one removing %s", tc.name, row, tc.removes)
+			continue
+		}
+		if tc.onRow && (len(row.Problems) != 1 || !strings.Contains(row.Problems[0].Message, tc.problem)) {
+			t.Errorf("%s: the row carries %+v, want %q", tc.name, row.Problems, tc.problem)
+		}
+		d, err := row.Remove.Apply(f.Draft)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		data, err := d.Canonical()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		for _, p := range LoadFile(writeFile(t, t.TempDir(), "doc.json", data)).Problems {
+			if p.Severity == SeverityError {
+				t.Errorf("%s: after the removal: %+v", tc.name, p)
+			}
+		}
+	}
+
+	// A threshold not set beside one that is has nothing to remove.
+	f := LoadFile(writeFile(t, t.TempDir(), "doc.json", []byte(full)))
+	for _, s := range Outline(f, f.Problems, asa.BuiltinMetadata) {
+		for _, field := range s.Fields {
+			if field.Pointer == "/limits/mainnet/asa:31566704/review_above" && (!field.Absent || field.Remove != nil) {
+				t.Errorf("the unset threshold beside a set one: %+v", field)
+			}
+		}
+	}
+}
+
 // TestOutlineShowsEveryValue: for every parsable fixture, every scalar in the
 // document is inside some field's pointer, so nothing in a file is hidden.
 func TestOutlineShowsEveryValue(t *testing.T) {
