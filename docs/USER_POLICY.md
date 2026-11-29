@@ -480,9 +480,10 @@ them:
     network and whether this node's ASA set has it. `a` adds to a section (a route, a
     set, a member, a limit, a transaction type, a rekey edge, or a starting
     value for a missing or broken part). An address set, each network's list
-    in one, and blocked destinations each start with a row naming the list
-    and counting its addresses: enter there adds an address to that list, and
-    `d` there removes the list. `C` copies the selected route,
+    in one, and blocked destinations (once the document has the field; `a`
+    on Blocked destinations adds the first) each start with a row naming the
+    list and counting its addresses: enter there adds an address to that
+    list, and `d` there removes the list. `C` copies the selected route,
     address or rekey edge, `d` removes the selected field or route, and `u`
     and `ctrl+r` undo and redo. The format, role and key cannot be changed:
     the editor changes this one document.

@@ -34,10 +34,11 @@ stands.
   asking for placeholders in the header.
 - **Enter on an address list's name adds an address.** In apadmin's policy
   form, each address set (and each network's list in one) and blocked
-  destinations lead with a row naming the list and counting its addresses,
-  with the addresses under it. Enter there asks for an address and adds it,
-  and the footer says `enter: Add an address`; enter on an address still
-  edits it, and `d` on the name row removes the whole list.
+  destinations, once the document has them, lead with a row naming the list
+  and counting its addresses, with the addresses under it. Enter there asks
+  for an address and adds it, and the footer says `enter: Add an address`;
+  enter on an address still edits it, and `d` on the name row removes the
+  whole list.
 
 ## apadmin's policy editor is a form; appolicy no longer edits
 

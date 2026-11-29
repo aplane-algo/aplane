@@ -176,12 +176,12 @@ func (m Model) formLines(width int) ([]string, int) {
 		if i == m.fieldCursor {
 			selected = len(lines)
 		}
-		label := ansi.Truncate(termsafe.Line(f.Label), labelW, "…")
-		label += strings.Repeat(" ", labelW-lipgloss.Width(label))
-		if f.Member {
-			// The list's name row above shows the label; the mark is where
-			// each wrapped address starts.
-			label = strings.Repeat(" ", max(0, labelW-1)) + "·"
+		// A member's list name row above shows the label; the mark is where
+		// each wrapped address starts.
+		label := strings.Repeat(" ", max(0, labelW-1)) + "·"
+		if !f.Member {
+			label = ansi.Truncate(termsafe.Line(f.Label), labelW, "…")
+			label += strings.Repeat(" ", labelW-lipgloss.Width(label))
 		}
 		value := termsafe.Line(f.Value)
 		switch {

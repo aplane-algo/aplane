@@ -88,6 +88,52 @@ func TestAnAddressListsNameRowAddsToIt(t *testing.T) {
 	}
 }
 
+// A set whose network map names no network, which check refuses, is one row
+// carrying the decoder's problem, and removing it removes the set and the
+// problem with it: address and asset sets alike.
+func TestASetWithNoNetworkHasARowToRemove(t *testing.T) {
+	assets := strings.Replace(string(fixture(t, "signer_key_full.json")), `"usd": {`, `"empty": {}, "usd": {`, 1)
+	for _, tc := range []struct {
+		name, pointer, problem string
+		data                   []byte
+	}{
+		{"address set", "/address_sets/no_networks", "an address set's network map must name at least one network", fixture(t, "invalid/address_set_network_map_empty.json")},
+		{"asset set", "/asset_sets/empty", "asset set must not be empty", []byte(assets)},
+	} {
+		f := LoadFile(writeFile(t, t.TempDir(), "doc.json", tc.data))
+		var rows []Field
+		for _, s := range Outline(f, f.Problems, asa.BuiltinMetadata) {
+			for _, field := range s.Fields {
+				if field.Pointer == tc.pointer || strings.HasPrefix(field.Pointer, tc.pointer+"/") {
+					rows = append(rows, field)
+				}
+			}
+		}
+		if len(rows) != 1 || rows[0].Pointer != tc.pointer || rows[0].Remove == nil || rows[0].Remove.Pointer != tc.pointer ||
+			len(rows[0].Problems) != 1 || !strings.Contains(rows[0].Problems[0].Message, tc.problem) {
+			t.Errorf("%s: rows %+v, want one that removes %s and carries %q", tc.name, rows, tc.pointer, tc.problem)
+			continue
+		}
+		d, err := rows[0].Remove.Apply(f.Draft)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		data, err := d.Canonical()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		after := LoadFile(writeFile(t, t.TempDir(), "doc.json", data))
+		if d.At(tc.pointer).Exists() {
+			t.Errorf("%s: removing the row left %s", tc.name, tc.pointer)
+		}
+		for _, p := range after.Problems {
+			if p.Pointer == tc.pointer {
+				t.Errorf("%s: the problem stayed after the removal: %+v", tc.name, p)
+			}
+		}
+	}
+}
+
 // TestOutlineShowsEveryValue: for every parsable fixture, every scalar in the
 // document is inside some field's pointer, so nothing in a file is hidden.
 func TestOutlineShowsEveryValue(t *testing.T) {

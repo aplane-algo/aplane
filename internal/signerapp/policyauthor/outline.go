@@ -499,7 +499,9 @@ func (o *outliner) assetLabel(network, asset string) string {
 	return e.assetName(network, ref)
 }
 
-// addressSets lists every member, one field per address, grouped by network.
+// addressSets lists each set's lists, flat or one per network, each as its
+// name row and one row per address. A network map naming no network, which
+// check refuses, is one row, so it can be removed.
 func (o *outliner) addressSets(sets policy.DraftNode) []Field {
 	if !sets.Exists() {
 		return nil
@@ -514,6 +516,9 @@ func (o *outliner) addressSets(sets policy.DraftNode) []Field {
 		case "array":
 			out = append(out, listFields("@"+name+" (every network)", set, &Removal{Label: "remove @" + name, Pointer: set.Pointer()}, addressAdd(name, "", set))...)
 		case "object":
+			if len(set.Keys()) == 0 {
+				out = append(out, noNetworkField(name, set))
+			}
 			for _, network := range set.Keys() {
 				list := set.Member(network)
 				gone := &Removal{Label: "remove @" + name + " on " + network, Pointer: list.Pointer()}
@@ -582,6 +587,9 @@ func (o *outliner) assetSets(sets policy.DraftNode) []Field {
 			out = append(out, Field{Label: "@" + name, Pointer: set.Pointer(), Value: render(set), Remove: &Removal{Label: "remove @" + name, Pointer: set.Pointer()}})
 			continue
 		}
+		if len(set.Keys()) == 0 {
+			out = append(out, noNetworkField(name, set))
+		}
 		for _, network := range set.Keys() {
 			list := set.Member(network)
 			var refs []string
@@ -607,6 +615,11 @@ func (o *outliner) assetSets(sets policy.DraftNode) []Field {
 		}
 	}
 	return out
+}
+
+// noNetworkField is the row of a set whose network map names no network.
+func noNetworkField(name string, set policy.DraftNode) Field {
+	return Field{Label: "@" + name, Pointer: set.Pointer(), Value: "{} (no network)", Remove: &Removal{Label: "remove @" + name, Pointer: set.Pointer()}}
 }
 
 func assetSetAdd() AddAction {

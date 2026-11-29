@@ -393,9 +393,10 @@ func (m Model) startRemove() Model {
 	return m
 }
 
-// keepInList steps the cursor back after removing a list's last item, when
-// the row that moved under it begins another list, so the next d stays in
-// the list it was removing from.
+// keepInList steps the cursor back after a removal when the row that moved
+// under it lies outside what held the removed field (a list for an address,
+// a set for one network's list), so the next d stays inside it rather than
+// reaching the next list or set.
 func (m Model) keepInList(removed string) Model {
 	cut := strings.LastIndex(removed, "/")
 	if m.focus != paneForm || cut < 0 {
