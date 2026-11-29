@@ -10,7 +10,6 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/backup"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
@@ -104,13 +103,6 @@ func TestRowsPadUserTextInColumns(t *testing.T) {
 		{PrimaryAlias: "田中の署名者", WitnessKeyID: witnessKey}, {PrimaryAlias: "ops", WitnessKeyID: witnessKey},
 	}}}, MinWidth, MinHeight)
 	checkColumnAligned(t, "cosigner picker", stripANSI(picker.View()), "abcdef0123...", 2, MinWidth)
-
-	policies := sizedForTest(t, Model{viewState: ViewPolicies, policies: policiesState{policy: protocol.PolicyMessage{NodeRole: "signer",
-		Keys: []protocol.PolicyKeyStatusWire{{Key: "田中のキー", Status: adminproto.PolicyKeyOwn}, {Key: "ABC", Status: adminproto.PolicyKeyOwn}}}}}, MinWidth, MinHeight)
-	checkColumnAligned(t, "policies", stripANSI(policies.View()), "  own policy", 2, MinWidth)
-	if view := stripANSI(policies.View()); !strings.Contains(view, "> 田中のキー  own policy") {
-		t.Errorf("policies: the key is cut though it fits:\n%s", view)
-	}
 
 	library := sizedForTest(t, Model{viewState: ViewTemplateLibrary, library: libraryState{templates: []protocol.LibraryTemplateInfo{
 		{FileName: "田中のテンプレート.yaml", TemplateType: "generic"}, {FileName: "ops.yaml", TemplateType: "generic"},

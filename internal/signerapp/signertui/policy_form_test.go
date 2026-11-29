@@ -132,8 +132,8 @@ func TestPolicyJSONViewRefusesWhatTheFormCannotTake(t *testing.T) {
 // switch; an unchanged document closes at once, whatever its layout.
 func TestPolicyEditDiscardAcrossViews(t *testing.T) {
 	closed, _ := pressPolicyKey(t, inPolicyJSONView(t, openFormOnKeyA(t)), "esc")
-	if closed.viewState != ViewPolicies {
-		t.Fatalf("esc on an unedited JSON view: view %v, want the list", closed.viewState)
+	if closed.viewState != ViewKeyDetails {
+		t.Fatalf("esc on an unedited JSON view: view %v, want Key Details", closed.viewState)
 	}
 	m := toggleFirstGuard(t, openFormOnKeyA(t))
 	m, _ = pressPolicyKey(t, m, "esc") // the form pane to the outline
@@ -151,8 +151,8 @@ func TestPolicyEditDiscardAcrossViews(t *testing.T) {
 	if !json.policies.apply.edit.confirmDiscard {
 		t.Fatal("esc in the JSON view of an edited document did not ask first")
 	}
-	if gone, _ := pressPolicyKey(t, json, "esc"); gone.viewState != ViewPolicies {
-		t.Fatalf("second esc: view %v, want the list", gone.viewState)
+	if gone, _ := pressPolicyKey(t, json, "esc"); gone.viewState != ViewKeyDetails {
+		t.Fatalf("second esc: view %v, want Key Details", gone.viewState)
 	}
 }
 
@@ -195,8 +195,7 @@ func TestPolicyFormKeepsTheCheckProblemsUntilTheNextCheck(t *testing.T) {
 func TestPolicyPresetWithAnEmptySetOpensInTheForm(t *testing.T) {
 	m := cosignerPoliciesModel("default")
 	m.width, m.height = 120, 40
-	m = selectKeyA(t, m)
-	m, _ = pressPolicyKey(t, m, "e")
+	m, _ = editKeyA(t, m)
 	index := -1
 	for i, p := range policytext.Presets(noderole.RoleCosigner) {
 		if p.Name == "listed-destinations" {

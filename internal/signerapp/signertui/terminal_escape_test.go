@@ -289,7 +289,7 @@ func TestLongReadErrorsWrapToTheWindow(t *testing.T) {
 	library := Model{width: MinWidth, height: MinHeight, viewState: ViewLibraryTemplateDetails, library: libraryState{
 		detailsKeyType: "aplane.htlc.v1", detailsError: long,
 	}}
-	for name, rendered := range map[string]string{"Policies": policies.renderPolicies(), "library details": library.renderLibraryTemplateDetails()} {
+	for name, rendered := range map[string]string{"Policy Defaults": policies.renderPolicies(), "library details": library.renderLibraryTemplateDetails()} {
 		plain := stripANSI(rendered)
 		for _, line := range strings.Split(plain, "\n") {
 			if visibleWidth(line) > MinWidth {

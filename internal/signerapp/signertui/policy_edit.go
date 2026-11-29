@@ -186,26 +186,25 @@ func (m Model) openPolicyEditForRow(row policyRow) (tea.Model, tea.Cmd) {
 	return m, m.sendGetPolicyDocumentCmd(fetchKey, "", id)
 }
 
-// keyDetailsPolicyKey is the policy key of the key Key Details shows, and
-// false when the node's role gives that kind of key no policy: a signer's
-// policies are its account keys', a cosigner's its cosigner keys'.
-func (m Model) keyDetailsPolicyKey() (string, bool) {
-	isCosignerKey := witness.IsKeyType(m.details.keyType)
+// policySelector is the document key a held key's own policy is stored
+// under: its address on a signer and its Witness Key ID on a cosigner. It is
+// false for a key no policy on this node names.
+func (m Model) policySelector(keyType, address string) (string, bool) {
+	isCosignerKey := witness.IsKeyType(keyType)
 	switch {
 	case m.isCosignerNode() && isCosignerKey:
-		key, err := witness.NormalizeID(m.details.address)
+		key, err := witness.NormalizeID(address)
 		return key, err == nil
-	case !m.isCosignerNode() && !isCosignerKey && m.details.address != "":
-		return m.details.address, true
+	case !m.isCosignerNode() && !isCosignerKey && address != "":
+		return address, true
 	}
 	return "", false
 }
 
-// openKeyPolicyEdit edits the policy of the key Key Details shows, as e does
-// on the key's row of the Policies list. The editor waits on its loading
-// screen for the summary and context the list would have read.
+// openKeyPolicyEdit edits the policy of the key Key Details shows. The
+// editor waits on its loading screen for the policy summary and context.
 func (m Model) openKeyPolicyEdit() (tea.Model, tea.Cmd) {
-	key, ok := m.keyDetailsPolicyKey()
+	key, ok := m.policySelector(m.details.keyType, m.details.address)
 	if !ok {
 		return m, nil
 	}
@@ -216,7 +215,7 @@ func (m Model) openKeyPolicyEdit() (tea.Model, tea.Cmd) {
 	return m.requestPolicy()
 }
 
-// continueKeyPolicyEdit opens the key's row once the summary has arrived.
+// continueKeyPolicyEdit opens the key's policy once the summary has arrived.
 func (m Model) continueKeyPolicyEdit() (tea.Model, tea.Cmd) {
 	m.policies.keyEditWaiting = false
 	if !m.policySummaryReady() {
@@ -310,13 +309,13 @@ func policyEditorInputFor(text string) (textarea.Model, bool) {
 
 func (m Model) refusePolicyEditTooLarge() Model {
 	return m.closePolicyApply(fmt.Sprintf(
-		"This policy is too large to edit here (more than %d lines). Export it with apadmin policy export, edit the file, and load it with a on the Policies list.",
+		"This policy is too large to edit here (more than %d lines). Export it with apadmin policy export, edit the file, and load it with a on Policy Defaults.",
 		policyEditMaxLines,
 	))
 }
 
 // livePolicyAuthorContext is what the form checks a document against: the
-// node's own networks and ASA set, from the policy context the Policies view
+// node's own networks and ASA set, from the policy context Policy Defaults
 // loaded, or the built-in tables while none is loaded.
 func (m Model) livePolicyAuthorContext() (*policyauthor.NodeContext, policyauthor.AssetLookup, policyauthor.Networks) {
 	var node *policyauthor.NodeContext
@@ -587,7 +586,7 @@ func (m Model) submitPolicyEdit() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.policies.err != "" || !m.policies.policy.Success {
-		reopen := "reopen Policies"
+		reopen := "reopen Policy Defaults"
 		if m.policies.keyEdit != "" {
 			reopen = "press p on Key Details again"
 		}

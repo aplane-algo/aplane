@@ -13,7 +13,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/policytext"
 )
 
 // longErrorScreen is one screen of the long-error sweep: build draws it at
@@ -58,9 +60,10 @@ func populatedLongErrorScreens() []longErrorScreen {
 		{"policies", func(t *testing.T, standalone bool) Model {
 			var keys []protocol.PolicyKeyStatusWire
 			for i := range 30 {
-				keys = append(keys, protocol.PolicyKeyStatusWire{Key: fmt.Sprintf("P%057d", i), Status: adminproto.PolicyKeyOwn})
+				keys = append(keys, protocol.PolicyKeyStatusWire{Key: fmt.Sprintf("P%057d", i), Status: adminproto.PolicyKeyNotHeld})
 			}
-			return sizedForTest(t, Model{viewState: ViewPolicies, standalone: standalone, policies: policiesState{selected: 29,
+			last := len(policytext.Presets(noderole.RoleSigner)) + 29
+			return sizedForTest(t, Model{viewState: ViewPolicies, standalone: standalone, policies: policiesState{selected: last,
 				policy: protocol.PolicyMessage{NodeRole: "signer", Keys: keys, PolicySetSHA256: strings.Repeat("ab", 32)}}}, MinWidth, MinHeight)
 		}, fmt.Sprintf("P%057d", 29)},
 		{"enrolled clients", func(t *testing.T, standalone bool) Model {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/asaset"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/noderole"
@@ -15,7 +16,9 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/policycontext"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/policytext"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // defaultDocInfo is the node default's summary row.
@@ -109,8 +112,8 @@ func TestKeyListPolicyShortcutOpensPolicies(t *testing.T) {
 	if got.viewState != ViewPolicies || !got.policies.loading || got.policies.returnView != ViewKeyList || cmd == nil {
 		t.Fatalf("after p: view %v loading %v return %v cmd %v", got.viewState, got.policies.loading, got.policies.returnView, cmd)
 	}
-	if !strings.Contains(stripANSI(m.View()), "p: Policies") {
-		t.Fatal("key list does not advertise the policies shortcut")
+	if !strings.Contains(stripANSI(m.View()), "p: Policy defaults") {
+		t.Fatal("key list does not advertise the Policy Defaults shortcut")
 	}
 }
 
@@ -144,54 +147,213 @@ func openLoadedDocument(t *testing.T, m Model, doc protocol.PolicyDocumentMessag
 	return next.(Model)
 }
 
-func TestPoliciesViewListsTheDefaultAndKeysAndOpensDocuments(t *testing.T) {
+// The Policy Defaults list shows the node default, the role's presets and the
+// policies for keys the node does not hold, and none of the held keys: a held
+// key's policy is reached from Key Details. enter opens a document.
+func TestPolicyDefaultsListsTheDefaultPresetsAndKeysNotHeld(t *testing.T) {
 	doc := policytest.Cosigner(t, policyViewKeyA, "")
 	m := loadedPoliciesModel(protocol.PolicyMessage{
 		Success:         true,
 		NodeRole:        "cosigner",
 		Documents:       []protocol.PolicyDocumentInfoWire{defaultDocInfo, {Key: policyViewKeyA, SHA256: "0123456789abcdef0123", Size: len(doc), SignedAtUnix: 1700000000}},
-		Keys:            []protocol.PolicyKeyStatusWire{{Key: policyViewKeyB, Status: "default"}, {Key: policyViewKeyA, Status: "own"}},
+		Keys:            []protocol.PolicyKeyStatusWire{{Key: policyViewKeyB, Status: "own"}, {Key: policyViewKeyA, Status: adminproto.PolicyKeyNotHeld}},
 		PolicySetSHA256: "set-digest",
 	})
+	presets := policytext.Presets(noderole.RoleCosigner)
 	rendered := stripANSI(m.renderPolicies())
-	for _, want := range []string{"  node default\n", "node default (governs every key without its own policy)",
-		policyViewKeyB + "  default", policyViewKeyA + "  own policy", "set-digest", "cosigner node"} {
-		if !strings.Contains(rendered, want) {
-			t.Fatalf("policies view missing %q:\n%s", want, rendered)
+	want := []string{"Policy Defaults", "cosigner node", "> Node default", "governs every key without its own policy",
+		"node default (governs every key without its own policy)", "\nPresets\n", "\nPolicies for keys not held\n", "  " + policyViewKeyA, "set-digest"}
+	for _, p := range presets {
+		want = append(want, "  "+p.Name)
+	}
+	for _, w := range want {
+		if !strings.Contains(rendered, w) {
+			t.Fatalf("Policy Defaults missing %q:\n%s", w, rendered)
 		}
 	}
-	if strings.Contains(rendered, fmt.Sprintf("%d bytes", len(doc))) {
-		t.Fatalf("details for an unselected row:\n%s", rendered)
+	if strings.Contains(rendered, policyViewKeyB) {
+		t.Fatalf("a held key is listed:\n%s", rendered)
 	}
-	selected := m
-	selected.policies.selected = 2
-	rendered = stripANSI(selected.renderPolicies())
-	for _, want := range []string{fmt.Sprintf("%d bytes", len(doc)), "applied 2023-11-14"} {
-		if !strings.Contains(rendered, want) {
-			t.Fatalf("selected row details missing %q:\n%s", want, rendered)
-		}
-	}
-	if rows := m.policyRows(); len(rows) != 3 || rows[0].key != policy.DefaultKey || rows[1].key != policyViewKeyB || rows[1].doc != nil {
-		t.Fatalf("rows = %+v, want the default first", rows)
+	rows := m.defaultsRows()
+	if len(rows) != 2+len(presets) || rows[0].policy == nil || rows[0].policy.key != policy.DefaultKey ||
+		rows[1].preset == nil || rows[1].preset.Name != presets[0].Name || rows[len(rows)-1].policy == nil || rows[len(rows)-1].policy.key != policyViewKeyA {
+		t.Fatalf("rows = %+v, want the default, the presets, then key A", rows)
 	}
 
-	// The key on the default has no document of its own, so enter stays on
-	// the list.
-	next, _ := m.handlePoliciesKeys(tea.KeyMsg{Type: tea.KeyDown})
-	next, cmd := next.(Model).handlePoliciesKeys(tea.KeyMsg{Type: tea.KeyEnter})
-	if next.(Model).viewState != ViewPolicies || cmd != nil {
-		t.Fatal("enter on a key without a policy of its own left the list")
+	// A key not held: its details and its document.
+	m.policies.selected = len(rows) - 1
+	rendered = stripANSI(m.renderPolicies())
+	for _, w := range []string{"> " + policyViewKeyA, "policy, key not held", fmt.Sprintf("%d bytes", len(doc)), "applied 2023-11-14"} {
+		if !strings.Contains(rendered, w) {
+			t.Fatalf("selected row details missing %q:\n%s", w, rendered)
+		}
 	}
-	next, _ = next.(Model).handlePoliciesKeys(tea.KeyMsg{Type: tea.KeyDown})
-	m = openLoadedDocument(t, next.(Model), protocol.PolicyDocumentMessage{Success: true, Key: policyViewKeyA, Document: doc, SHA256: "abc"})
+	m = openLoadedDocument(t, m, protocol.PolicyDocumentMessage{Success: true, Key: policyViewKeyA, Document: doc, SHA256: "abc"})
 	if !strings.Contains(stripANSI(m.renderPolicyDocument()), `"role": "cosigner"`) {
 		t.Fatalf("document view:\n%s", m.renderPolicyDocument())
 	}
+	if footer := m.policiesFooterText(); !strings.HasPrefix(footer, "e: Edit | x: Explain | ") {
+		t.Fatalf("document footer = %q", footer)
+	}
+	explained, _ := pressPolicyKey(t, m, "x")
+	if page := stripANSI(explained.renderPolicyDocument()); !strings.Contains(page, "Cosigner key document for "+policyViewKeyA) ||
+		!strings.HasPrefix(explained.policiesFooterText(), "e: Edit | x: Text | ") {
+		t.Fatalf("x on a stored document:\n%s", page)
+	}
+	broken := m
+	broken.policies.document.Document = "{"
+	broken, _ = pressPolicyKey(t, broken, "x")
+	if page := stripANSI(broken.renderPolicyDocument()); !strings.Contains(page, "This document does not decode, so it cannot be explained.") {
+		t.Fatalf("x on a document that does not decode:\n%s", page)
+	}
 
-	next, _ = m.handlePolicyDocumentKeys(tea.KeyMsg{Type: tea.KeyEsc})
+	next, _ := m.handlePolicyDocumentKeys(tea.KeyMsg{Type: tea.KeyEsc})
 	next, _ = next.(Model).handlePoliciesKeys(tea.KeyMsg{Type: tea.KeyEsc})
 	if next.(Model).viewState != ViewKeyList {
 		t.Fatalf("esc returned to %v, want ViewKeyList", next.(Model).viewState)
+	}
+}
+
+// Reading the summary again keeps the selected row where it can, and holds
+// it on the last row when the list has shrunk below it.
+func TestPolicyDefaultsSelectionSurvivesAReload(t *testing.T) {
+	summary := func(keys ...string) protocol.PolicyMessage {
+		msg := protocol.PolicyMessage{Success: true, NodeRole: "signer", Documents: []protocol.PolicyDocumentInfoWire{defaultDocInfo}, PolicySetSHA256: "set-digest"}
+		for _, key := range keys {
+			msg.Keys = append(msg.Keys, protocol.PolicyKeyStatusWire{Key: key, Status: adminproto.PolicyKeyNotHeld})
+		}
+		return msg
+	}
+	reload := func(m Model, msg protocol.PolicyMessage) Model {
+		next, _ := m.requestPolicy()
+		msg.ID = next.(Model).policies.pendingPolicyID
+		next, _ = next.(Model).handlePolicyLoaded(PolicyLoadedMsg{Policy: msg})
+		return next.(Model)
+	}
+	m := loadedPoliciesModel(summary(policyViewKeyA))
+	last := len(policytext.Presets(noderole.RoleSigner))
+	m.policies.selected = last
+	if m = reload(m, summary(policyViewKeyA)); m.policies.selected != last {
+		t.Fatalf("a reload moved the cursor off the last preset to %d", m.policies.selected)
+	}
+	m.policies.selected = last + 1
+	if m = reload(m, summary()); m.policies.selected != last {
+		t.Fatalf("the key's row went: selected %d, want the last row %d", m.policies.selected, last)
+	}
+}
+
+// enter on a preset shows its text as the node default would start from it,
+// and x shows it in plain language. A preset is not edited in place, so
+// neither e on its row nor on its page opens the editor.
+func TestPolicyDefaultsShowsAPreset(t *testing.T) {
+	m := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer",
+		Documents: []protocol.PolicyDocumentInfoWire{defaultDocInfo}, PolicySetSHA256: "set-digest"})
+	m.width, m.height = 120, 40
+	preset := policytext.Presets(noderole.RoleSigner)[0]
+	m.policies.selected = 1
+	if footer := m.policiesFooterText(); strings.Contains(footer, "e: Edit") {
+		t.Fatalf("a preset's row offers e: %q", footer)
+	}
+	if rendered := stripANSI(m.renderPolicies()); !strings.Contains(rendered, preset.Summary) {
+		t.Fatalf("the selected preset's summary is not shown in full:\n%s", rendered)
+	}
+	if edited, cmd := pressPolicyKey(t, m, "e"); edited.viewState != ViewPolicies || cmd != nil {
+		t.Fatalf("e on a preset's row: view %v cmd %v", edited.viewState, cmd)
+	}
+
+	m, cmd := pressPolicyKey(t, m, "enter")
+	text, err := policytext.PresetTemplate(noderole.RoleSigner, preset.Name, policy.DefaultKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := stripANSI(m.renderPolicyDocument())
+	if m.viewState != ViewPolicyDocument || cmd != nil || m.policies.document.Document != text ||
+		!strings.Contains(page, "Preset "+preset.Name) || !strings.Contains(page, `"format": "aplane.policy.v1"`) {
+		t.Fatalf("enter on a preset: view %v cmd %v\n%s", m.viewState, cmd, page)
+	}
+	if footer := m.policiesFooterText(); !strings.HasPrefix(footer, "x: Explain | esc/q: Back") {
+		t.Fatalf("preset page footer = %q", footer)
+	}
+	if edited, _ := pressPolicyKey(t, m, "e"); edited.viewState != ViewPolicyDocument || edited.policies.apply.edit.active {
+		t.Fatalf("e on a preset's page: view %v", edited.viewState)
+	}
+
+	m, _ = pressPolicyKey(t, m, "x")
+	page = stripANSI(m.renderPolicyDocument())
+	if !strings.Contains(page, "Signer default document: governs every key that has no document of its own") ||
+		strings.Contains(page, `"format"`) || !strings.HasPrefix(m.policiesFooterText(), "x: Text | ") {
+		t.Fatalf("x on a preset's page:\n%s\nfooter %q", page, m.policiesFooterText())
+	}
+	m, _ = pressPolicyKey(t, m, "x")
+	if !strings.Contains(stripANSI(m.renderPolicyDocument()), `"format": "aplane.policy.v1"`) {
+		t.Fatal("a second x does not return to the text")
+	}
+
+	m, _ = pressPolicyKey(t, m, "x")
+	m, _ = pressPolicyKey(t, m, "esc")
+	if m.viewState != ViewPolicies || m.policies.selected != 1 || m.policies.documentPreset != nil || m.policies.docExplain {
+		t.Fatalf("esc: view %v selected %d preset %v explain %v", m.viewState, m.policies.selected, m.policies.documentPreset, m.policies.docExplain)
+	}
+	// A stored document opened next is its own, as text.
+	m.policies.selected = 0
+	m = openLoadedDocument(t, m, protocol.PolicyDocumentMessage{Success: true, Key: policy.DefaultKey, Document: policytest.EmbeddedDefault(t, noderole.RoleSigner), SHA256: "abc"})
+	if page := stripANSI(m.renderPolicyDocument()); strings.Contains(page, "Preset ") || !strings.Contains(page, "sha256 abc") {
+		t.Fatalf("the default after a preset:\n%s", page)
+	}
+}
+
+// Explain keeps its indents when it wraps: a route stays nested under
+// "Routes:", its wrapped lines with it.
+func TestPolicyExplainKeepsIndents(t *testing.T) {
+	m := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer",
+		Documents: []protocol.PolicyDocumentInfoWire{defaultDocInfo}, PolicySetSHA256: "set-digest"})
+	for i, preset := range policytext.Presets(noderole.RoleSigner) {
+		if preset.Name == "listed-destinations" {
+			m.policies.selected = 1 + i
+		}
+	}
+	m, _ = pressPolicyKey(t, m, "enter")
+	m, _ = pressPolicyKey(t, m, "x")
+	m.width = 40
+	lines := m.policyExplainLines()
+	route := -1
+	for i, line := range lines {
+		if strings.HasPrefix(line, "  listed-destinations: from any to") {
+			route = i
+		}
+	}
+	if route < 0 || !strings.HasPrefix(lines[route+1], "  ") || strings.HasPrefix(lines[route+1], "  listed") {
+		t.Fatalf("the route is not nested, or its wrapped line is not:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+// Each view of a preset fits the smallest window apadmin runs in.
+func TestPolicyDefaultsPresetFitsAtMinSize(t *testing.T) {
+	for _, role := range []noderole.Role{noderole.RoleSigner, noderole.RoleCosigner} {
+		for i, preset := range policytext.Presets(role) {
+			m := sizedForTest(t, Model{viewState: ViewPolicies, policies: policiesState{selected: 1 + i, policy: protocol.PolicyMessage{
+				Success: true, NodeRole: string(role), Documents: []protocol.PolicyDocumentInfoWire{defaultDocInfo}, PolicySetSHA256: strings.Repeat("ab", 32),
+			}}}, MinWidth, MinHeight)
+			for _, keys := range [][]tea.KeyType{nil, {tea.KeyEnter}, {tea.KeyEnter, tea.KeyRunes}, {tea.KeyEnter, tea.KeyRunes, tea.KeyPgDown}} {
+				shown := m
+				for _, key := range keys {
+					msg := tea.KeyMsg{Type: key}
+					if key == tea.KeyRunes {
+						msg.Runes = []rune("x")
+					}
+					shown = updateModel(t, shown, msg)
+				}
+				view := stripANSI(shown.View())
+				if lines := strings.Count(view, "\n") + 1; lines > MinHeight {
+					t.Errorf("%s %s %v: %d lines", role, preset.Name, keys, lines)
+				}
+				for _, line := range strings.Split(view, "\n") {
+					if w := lipgloss.Width(line); w > MinWidth {
+						t.Errorf("%s %s %v: a line %d wide: %q", role, preset.Name, keys, w, line)
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -251,8 +413,9 @@ func TestPoliciesViewIgnoresStaleResponses(t *testing.T) {
 		Success:   true,
 		NodeRole:  "cosigner",
 		Documents: []protocol.PolicyDocumentInfoWire{defaultDocInfo, {Key: policyViewKeyA, SHA256: "a"}, {Key: policyViewKeyB, SHA256: "b"}},
-		Keys:      []protocol.PolicyKeyStatusWire{{Key: policyViewKeyA, Status: "own"}, {Key: policyViewKeyB, Status: "own"}},
+		Keys:      []protocol.PolicyKeyStatusWire{{Key: policyViewKeyA, Status: adminproto.PolicyKeyNotHeld}, {Key: policyViewKeyB, Status: adminproto.PolicyKeyNotHeld}},
 	})
+	m.policies.selected = len(m.defaultsRows()) - 2
 	next, _ := m.handlePoliciesKeys(tea.KeyMsg{Type: tea.KeyEnter})
 	staleID := next.(Model).policies.pendingDocumentID
 	next, _ = next.(Model).handlePolicyDocumentKeys(tea.KeyMsg{Type: tea.KeyEsc})

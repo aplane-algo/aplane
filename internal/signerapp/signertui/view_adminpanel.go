@@ -51,7 +51,7 @@ func (m Model) adminRows() []adminRow {
 		adminRow{section: "Runtime", label: "Passphrase unlock", key: "", value: passphraseMethodDisplay(s.PassphraseMethod), editable: false},
 		adminRow{section: "Runtime", label: m.rolePortLabel(), key: "", value: fmt.Sprintf("%d", s.SignerPort), editable: false},
 		adminRow{section: "Runtime", label: "TEAL compile network", key: "", value: s.TEALCompileNet, editable: false},
-		adminRow{section: "Runtime", label: "Policies", key: "", value: "view active policy", editable: false, action: "open_policies"},
+		adminRow{section: "Runtime", label: "Policy defaults", key: "", value: "node default and presets", editable: false, action: "open_policies"},
 	)
 
 	rows = append(rows,

@@ -10,16 +10,21 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
+	"github.com/aplane-algo/aplane/internal/signerapp/policytext"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 )
 
-// The policies view lists the node's active policy documents and shows their
-// exact bytes. A document changes only through the workflow in
-// policy_apply.go, which takes a policy file or an edit from policy_edit.go
-// through the same check, diff, and apply steps as apadmin policy apply.
+// The Policy Defaults view lists what keys start from: the node default, the
+// role's built-in presets, and any policies stored for keys the node does not
+// hold. It shows a document's exact bytes or a preset's text, either in plain
+// language too. A key's own policy is edited from Key Details. A document
+// changes only through the workflow in policy_apply.go, which takes a policy
+// file or an edit from policy_edit.go through the same check, diff, and apply
+// steps as apadmin policy apply.
 
 // policiesState is the policy list, the document viewer, and the
 // load-policy-file workflow.
@@ -32,6 +37,10 @@ type policiesState struct {
 	returnView   ViewState
 	document     protocol.PolicyDocumentMessage
 	docLoading   bool
+	// documentPreset is the preset the document view shows, or nil for a
+	// stored document; docExplain shows the document in plain language.
+	documentPreset *policytext.Preset
+	docExplain     bool
 	// pendingPolicyID and pendingDocumentID name the requests this view is
 	// waiting for; responses to any other request are stale and ignored.
 	pendingPolicyID   string
@@ -84,8 +93,9 @@ type PolicyLoadedMsg struct {
 	Policy protocol.PolicyMessage
 }
 
-// policyRow is one line of the policies list: the node default first, then
-// every held key with its coverage, then documents for keys not held.
+// policyRow is one of the node's policy documents or held keys: the node
+// default first, then every held key with its coverage, then documents for
+// keys not held.
 type policyRow struct {
 	// key is the document key the row stands for: "default" or a selector.
 	key    string
@@ -152,7 +162,7 @@ func (m Model) policyContextProblem() string {
 	case m.policies.contextErr != "" && m.policies.keyEdit != "":
 		return "The node's policy context could not be read: " + m.policies.contextErr + ". Leave the editor and press p to try again"
 	case m.policies.contextErr != "":
-		return "The node's policy context could not be read: " + m.policies.contextErr + ". Refresh the Policies list (r) and try again"
+		return "The node's policy context could not be read: " + m.policies.contextErr + ". Refresh Policy Defaults (r) and try again"
 	case m.policies.snapshot == "" || m.policies.loadedContext == nil:
 		return "The node's policy context is still loading; try again"
 	}
@@ -198,6 +208,9 @@ func (m Model) settlePolicySnapshot() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handlePolicyLoaded(msg PolicyLoadedMsg) (tea.Model, tea.Cmd) {
+	if isKeyListPolicyRead(msg.Policy.ID) {
+		return m.handleKeyListPolicy(msg), nil
+	}
 	if msg.Policy.ID == "" || msg.Policy.ID != m.policies.pendingPolicyID {
 		return m, nil
 	}
@@ -211,8 +224,8 @@ func (m Model) handlePolicyLoaded(msg PolicyLoadedMsg) (tea.Model, tea.Cmd) {
 			m.policies.err = "policy is unavailable"
 		}
 	}
-	if rows := m.policyRows(); m.policies.selected >= len(rows) {
-		m.policies.selected = 0
+	if rows := m.defaultsRows(); m.policies.selected >= len(rows) {
+		m.policies.selected = max(0, len(rows)-1)
 	}
 	next, cmd := m.settlePolicySnapshot()
 	return next.(Model).resumeKeyPolicyEdit(cmd)
@@ -254,8 +267,48 @@ func (m Model) policyRows() []policyRow {
 	return rows
 }
 
+// defaultsRow is one line of the Policy Defaults list: the node default or a
+// policy for a key the node does not hold (policy), or a built-in preset.
+type defaultsRow struct {
+	policy *policyRow
+	preset *policytext.Preset
+}
+
+// defaultsRows lists the node default, then the role's presets, then the
+// policies stored for keys the node does not hold.
+func (m Model) defaultsRows() []defaultsRow {
+	all := m.policyRows()
+	var rows []defaultsRow
+	for i := range all {
+		if all[i].key == policy.DefaultKey {
+			rows = append(rows, defaultsRow{policy: &all[i]})
+		}
+	}
+	if role, err := noderole.ParseRole(m.policies.policy.NodeRole); err == nil {
+		presets := policytext.Presets(role)
+		for i := range presets {
+			rows = append(rows, defaultsRow{preset: &presets[i]})
+		}
+	}
+	for i := range all {
+		if all[i].status == adminproto.PolicyKeyNotHeld {
+			rows = append(rows, defaultsRow{policy: &all[i]})
+		}
+	}
+	return rows
+}
+
+func (m Model) selectedDefaultsRow() (defaultsRow, bool) {
+	rows := m.defaultsRows()
+	if m.policies.selected < 0 || m.policies.selected >= len(rows) {
+		return defaultsRow{}, false
+	}
+	return rows[m.policies.selected], true
+}
+
 func (m Model) handlePoliciesKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	rows := m.policyRows()
+	rows := m.defaultsRows()
+	row, ok := m.selectedDefaultsRow()
 	switch msg.String() {
 	case "esc", "q":
 		m.viewState = m.policies.returnView
@@ -269,8 +322,8 @@ func (m Model) handlePoliciesKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "x":
 		return m.openPolicyExport()
 	case "e":
-		if m.policies.selected < len(rows) {
-			return m.openPolicyPresetPick(rows[m.policies.selected])
+		if ok && row.policy != nil {
+			return m.openPolicyPresetPick(*row.policy)
 		}
 	case "up", "k":
 		if m.policies.selected > 0 {
@@ -281,17 +334,40 @@ func (m Model) handlePoliciesKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.policies.selected++
 		}
 	case "enter":
-		if m.policies.selected < len(rows) && rows[m.policies.selected].doc != nil {
+		switch {
+		case !ok:
+		case row.preset != nil:
+			return m.openPresetDocument(*row.preset), nil
+		case row.policy.doc != nil:
 			m.policies.scrollOffset = 0
 			m.policies.document = protocol.PolicyDocumentMessage{}
+			m.policies.documentPreset, m.policies.docExplain = nil, false
 			m.policies.docLoading = true
 			m.policies.pendingDocumentID = newRequestID("policy-doc")
 			m.viewState = ViewPolicyDocument
-			key := rows[m.policies.selected].doc.Key
-			return m, m.sendGetPolicyDocumentCmd(key, "", m.policies.pendingDocumentID)
+			return m, m.sendGetPolicyDocumentCmd(row.policy.doc.Key, "", m.policies.pendingDocumentID)
 		}
 	}
 	return m, nil
+}
+
+// openPresetDocument shows preset's text as the node default would start
+// from it.
+func (m Model) openPresetDocument(preset policytext.Preset) Model {
+	role, err := noderole.ParseRole(m.policies.policy.NodeRole)
+	var text string
+	if err == nil {
+		text, err = policytext.PresetTemplate(role, preset.Name, policy.DefaultKey)
+	}
+	if err != nil {
+		m.policies.status = "Cannot show that preset: " + err.Error()
+		return m
+	}
+	m.policies.scrollOffset = 0
+	m.policies.document = protocol.PolicyDocumentMessage{Success: true, Key: policy.DefaultKey, Document: text}
+	m.policies.documentPreset, m.policies.docExplain = &preset, false
+	m.viewState = ViewPolicyDocument
+	return m
 }
 
 func (m Model) handlePolicyDocumentLoaded(msg PolicyDocumentLoadedMsg) (tea.Model, tea.Cmd) {
@@ -318,6 +394,9 @@ func (m Model) policyDocumentLines() []string {
 	if m.policies.docLoading || !doc.Success {
 		return nil
 	}
+	if m.policies.docExplain {
+		return m.policyExplainLines()
+	}
 	// The node stores a file's exact bytes, so a policy written on Windows
 	// has CRLF line ends, which are line ends here.
 	lines := strings.Split(strings.TrimRight(doc.Document, "\n"), "\n")
@@ -327,11 +406,38 @@ func (m Model) policyDocumentLines() []string {
 	return lines
 }
 
+// policyExplainLines is the shown document in plain language, escaped and
+// then wrapped to the view with each line's indent kept, since the indent is
+// what nests a route under its heading. Stored documents and presets decode,
+// so one that does not is only named.
+func (m Model) policyExplainLines() []string {
+	f := policyauthor.ParseBytes("document", []byte(m.policies.document.Document))
+	if f.Document == nil {
+		return []string{"This document does not decode, so it cannot be explained."}
+	}
+	_, lookup, _ := m.livePolicyAuthorContext()
+	var lines []string
+	for _, line := range strings.Split(strings.TrimRight(policyauthor.Explain(f.Document, lookup), "\n"), "\n") {
+		lines = append(lines, wrapIndentedLine(terminalSafe(line), m.policyDocumentWidth())...)
+	}
+	return lines
+}
+
 // policyDocumentKeys is the document view's footer without its scroll keys.
-const policyDocumentKeys = "e: Edit | esc/q: Back"
+// A preset is starting text, edited only once a document starts from it.
+func (m Model) policyDocumentKeys() string {
+	keys := "x: Explain | esc/q: Back"
+	if m.policies.docExplain {
+		keys = "x: Text | esc/q: Back"
+	}
+	if m.policies.documentPreset == nil {
+		keys = "e: Edit | " + keys
+	}
+	return keys
+}
 
 func (m Model) policyDocumentVisibleLines() int {
-	return m.pagerVisibleLines(m.policyDocumentHeader(m.policyDocumentWidth()), policyDocumentKeys+" | "+pagerScrollKeys)
+	return m.pagerVisibleLines(m.policyDocumentHeader(m.policyDocumentWidth()), m.policyDocumentKeys()+" | "+pagerScrollKeys)
 }
 
 func (m Model) handlePolicyDocumentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -341,9 +447,16 @@ func (m Model) handlePolicyDocumentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.policies.scrollOffset = 0
 		m.policies.pendingDocumentID = ""
 		m.policies.docLoading = false
+		m.policies.documentPreset, m.policies.docExplain = nil, false
 		return m, nil
 	case "e":
-		return m.openPolicyEditForDocument()
+		if m.policies.documentPreset == nil {
+			return m.openPolicyEditForDocument()
+		}
+	case "x":
+		m.policies.docExplain = !m.policies.docExplain
+		m.policies.scrollOffset = 0
+		return m, nil
 	}
 	scrollPager(&m.policies.scrollOffset, msg.String(), len(m.policyDocumentLines()), m.policyDocumentVisibleLines())
 	return m, nil
@@ -351,7 +464,7 @@ func (m Model) handlePolicyDocumentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) renderPolicies() string {
 	var header strings.Builder
-	header.WriteString(titleStyle.Render("Policies"))
+	header.WriteString(titleStyle.Render("Policy Defaults"))
 	header.WriteString("\n")
 	switch {
 	case m.policies.loading:
@@ -364,27 +477,18 @@ func (m Model) renderPolicies() string {
 	p := m.policies.policy
 	header.WriteString(subtitleStyle.Render(fmt.Sprintf("%s node", p.NodeRole)))
 	header.WriteString("\n\n")
-	rows := m.policyRows()
-	var lines []string
-	if len(rows) == 0 {
-		lines = append(lines, "No policy documents.")
-	}
-	labelWidth := m.policyLabelWidth(rows)
-	for i, row := range rows {
-		cursor := "  "
-		if i == m.policies.selected {
-			cursor = "> "
-		}
-		lines = append(lines, cursor+padRight(ellipsizeMiddle(terminalSafe(row.key), labelWidth), labelWidth)+"  "+policyRowStatus(row.key, row.status))
-	}
+	lines, selectedLine := m.defaultsLines()
 
 	var footer strings.Builder
 	footer.WriteString("\n")
-	if m.policies.selected >= 0 && m.policies.selected < len(rows) {
-		selected := rows[m.policies.selected]
-		footer.WriteString(wrapPlainText(policyStatusLabel(selected.key, selected.status), m.tableWidth()) + "\n")
-		if selected.doc != nil {
-			footer.WriteString(policyDocumentMeta(*selected.doc) + "\n")
+	if row, ok := m.selectedDefaultsRow(); ok {
+		if row.preset != nil {
+			footer.WriteString(wrapPlainText(row.preset.Summary, m.tableWidth()) + "\n")
+		} else {
+			footer.WriteString(wrapPlainText(policyStatusLabel(row.policy.key), m.tableWidth()) + "\n")
+			if row.policy.doc != nil {
+				footer.WriteString(policyDocumentMeta(*row.policy.doc) + "\n")
+			}
 		}
 		footer.WriteString("\n")
 	}
@@ -396,49 +500,56 @@ func (m Model) renderPolicies() string {
 		footer.WriteString("\n")
 	}
 	fixed := strings.Count(header.String(), "\n") + strings.Count(footer.String(), "\n")
-	return header.String() + m.listWindow(lines, m.policies.selected, fixed) + footer.String()
+	return header.String() + m.listWindow(lines, selectedLine, fixed) + footer.String()
 }
 
-// policyStatusColumnWidth fits the longest policyRowStatus.
-const policyStatusColumnWidth = 12
-
-// policyLabelWidth sizes the list so an address, 58 characters, stays whole at
-// MinWidth and statuses line up.
-func (m Model) policyLabelWidth(rows []policyRow) int {
-	const cursorAndGap = 2 + 2
-	longest := 0
+// defaultsLines lays the Policy Defaults rows out under their headings, one
+// line each, and says which line is the selected row's. A preset's summary
+// and a key are cut to the width; the selected one is shown whole below.
+func (m Model) defaultsLines() ([]string, int) {
+	rows := m.defaultsRows()
+	if len(rows) == 0 {
+		return []string{"No policy documents."}, 0
+	}
+	width := m.tableWidth()
+	nameWidth := len("Node default")
 	for _, row := range rows {
-		longest = max(longest, ansi.StringWidth(terminalSafe(row.key)))
+		if row.preset != nil {
+			nameWidth = max(nameWidth, len(row.preset.Name))
+		}
 	}
-	return min(longest, max(m.tableWidth()-cursorAndGap-policyStatusColumnWidth, 8))
+	var lines []string
+	selectedLine, heading := 0, ""
+	for i, row := range rows {
+		section, line := "", ""
+		switch {
+		case row.preset != nil:
+			section, line = "Presets", padRight(row.preset.Name, nameWidth)+"  "+row.preset.Summary
+		case row.policy.key == policy.DefaultKey:
+			line = padRight("Node default", nameWidth) + "  governs every key without its own policy"
+		default:
+			section, line = "Policies for keys not held", ellipsizeMiddle(terminalSafe(row.policy.key), width-2)
+		}
+		if section != heading {
+			lines = append(lines, "", section)
+			heading = section
+		}
+		cursor := "  "
+		if i == m.policies.selected {
+			cursor, selectedLine = "> ", len(lines)
+		}
+		lines = append(lines, ellipsize(cursor+line, width))
+	}
+	return lines, selectedLine
 }
 
-// policyRowStatus is the status on a list row; policyStatusLabel, shown below
-// the list, is the same status in full.
-func policyRowStatus(key, status string) string {
-	switch {
-	case key == policy.DefaultKey:
-		return "node default"
-	case status == adminproto.PolicyKeyOwn:
-		return "own policy"
-	case status == adminproto.PolicyKeyNotHeld:
-		return "key not held"
-	default:
-		return "default"
-	}
-}
-
-func policyStatusLabel(key, status string) string {
-	switch {
-	case key == policy.DefaultKey:
+// policyStatusLabel is a Policy Defaults row's status in full: the node
+// default's, or a stored policy's for a key the node does not hold.
+func policyStatusLabel(key string) string {
+	if key == policy.DefaultKey {
 		return "node default (governs every key without its own policy)"
-	case status == adminproto.PolicyKeyOwn:
-		return "own policy"
-	case status == adminproto.PolicyKeyNotHeld:
-		return "policy, key not held"
-	default:
-		return "default"
 	}
+	return "policy, key not held"
 }
 
 func policyDocumentMeta(doc protocol.PolicyDocumentInfoWire) string {
@@ -470,6 +581,9 @@ func policyDocumentTitle() string {
 // policyDocumentHeader is what the document view draws above the document.
 func (m Model) policyDocumentHeader(width int) string {
 	doc := m.policies.document
+	if preset := m.policies.documentPreset; preset != nil {
+		return titleStyle.Render("Preset "+preset.Name) + "\n" + subtitleStyle.Render(wrapPlainText(preset.Summary, width)) + "\n\n"
+	}
 	return policyDocumentTitle() + subtitleStyle.Render(ellipsize(terminalSafe(doc.Key+"  sha256 "+doc.SHA256), width)) + "\n\n"
 }
 
@@ -498,11 +612,14 @@ func (m Model) renderPolicyDocument() string {
 
 func (m Model) policiesFooterText() string {
 	if m.viewState == ViewPolicyDocument {
-		footer := policyDocumentKeys
+		footer := m.policyDocumentKeys()
 		if len(m.policyDocumentLines()) > m.policyDocumentVisibleLines() {
 			footer += " | " + pagerScrollKeys
 		}
 		return footer
+	}
+	if row, ok := m.selectedDefaultsRow(); ok && row.preset != nil {
+		return "up/down: Select | enter: View | a: Load file | x: Export | r: Refresh | esc/q: Back"
 	}
 	return "up/down: Select | enter: View | e: Edit | a: Load file | x: Export | r: Refresh | esc/q: Back"
 }

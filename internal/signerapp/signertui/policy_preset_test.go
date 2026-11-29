@@ -20,8 +20,7 @@ import (
 func TestPolicyPresetPickOpensPresetForKeyOnTheDefault(t *testing.T) {
 	m := cosignerPoliciesModel("default")
 	m.width, m.height = 120, 40
-	m = selectKeyA(t, m)
-	m, cmd := pressPolicyKey(t, m, "e")
+	m, cmd := editKeyA(t, m)
 	if m.viewState != ViewPolicyPresetPick || cmd != nil {
 		t.Fatalf("e on a cosigner key on the default: view %v cmd %v, want the picker", m.viewState, cmd)
 	}
@@ -71,8 +70,7 @@ func TestPolicyPresetPickOpensPresetForKeyOnTheDefault(t *testing.T) {
 // default, the node default with the key filled in, fetched from the daemon.
 func TestPolicyPresetPickFirstChoiceKeepsTheOldPath(t *testing.T) {
 	m := cosignerPoliciesModel("default")
-	m = selectKeyA(t, m)
-	m, _ = pressPolicyKey(t, m, "e")
+	m, _ = editKeyA(t, m)
 	m, _ = pressPolicyKey(t, m, "up")
 	m, cmd := pressPolicyKey(t, m, "enter")
 	edit := m.policies.apply.edit
@@ -104,8 +102,7 @@ func TestPolicyPresetPickForTheDefaultAndEsc(t *testing.T) {
 func TestPolicyPresetPickResetsAKeysOwnPolicy(t *testing.T) {
 	own := cosignerPoliciesModel("own", protocol.PolicyDocumentInfoWire{Key: policyViewKeyA, SHA256: "abc", Size: 10})
 	own.width, own.height = 120, 40
-	own = selectKeyA(t, own)
-	m, _ := pressPolicyKey(t, own, "e")
+	m, _ := editKeyA(t, own)
 	if m.viewState != ViewPolicyPresetPick {
 		t.Fatalf("e on a key with its own policy: view %v, want the picker", m.viewState)
 	}

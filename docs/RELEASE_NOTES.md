@@ -14,6 +14,18 @@ before it was renamed `enroll`.
   needs a fresh install root. The release archive's `install_readme.txt`
   says so before the installer does anything else.
 
+## apadmin: p opens Policy Defaults
+
+- **`p` on the key list opens Policy Defaults** instead of a list of every
+  key's policy. It shows the node default, the role's built-in presets, and
+  any policy stored for a key the node no longer holds. Enter shows a
+  preset's text, and `x` on any document or preset switches to its
+  plain-language explanation. `e` edits the node default; `a` (load a file)
+  and `x` (export) work as before.
+- **A key's own policy is edited from Key Details** (`p`), as before; it is
+  no longer listed on the policy screen. The key list marks each key that has
+  a policy of its own with "own policy".
+
 ## Presets apply as shipped; an address set may be empty
 
 No preset holds a placeholder any more, so every one can be applied as it
