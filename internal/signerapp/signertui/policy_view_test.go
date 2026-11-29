@@ -327,6 +327,39 @@ func TestPolicyExplainKeepsIndents(t *testing.T) {
 	}
 }
 
+// x explains a document only once it is shown: while it loads, or when it
+// could not be read, there is nothing to explain and the footer offers no x.
+func TestPolicyDocumentExplainWaitsForTheDocument(t *testing.T) {
+	m := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer",
+		Documents: []protocol.PolicyDocumentInfoWire{defaultDocInfo}, PolicySetSHA256: "set-digest"})
+	m, _ = pressPolicyKey(t, m, "enter")
+	if !m.policies.docLoading {
+		t.Fatal("enter on the default did not request it")
+	}
+	for _, state := range []string{"loading", "failed"} {
+		if state == "failed" {
+			m.policies.docLoading = false
+			m.policies.document = protocol.PolicyDocumentMessage{Error: "denied"}
+		}
+		if footer := m.policiesFooterText(); strings.Contains(footer, "x:") || strings.Contains(footer, "e:") {
+			t.Fatalf("%s: the footer offers x or e: %q", state, footer)
+		}
+		if pressed, _ := pressPolicyKey(t, m, "x"); pressed.policies.docExplain {
+			t.Fatalf("%s: x turned Explain on", state)
+		}
+	}
+}
+
+// A node with no default document lists its presets first, under their
+// heading, with no blank line above it.
+func TestPolicyDefaultsWithoutADefaultStartsWithThePresets(t *testing.T) {
+	m := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer", PolicySetSHA256: "set"})
+	lines, _ := m.defaultsLines()
+	if len(lines) == 0 || lines[0] != "Presets" {
+		t.Fatalf("lines = %q, want the presets' heading first", lines)
+	}
+}
+
 // Each view of a preset fits the smallest window apadmin runs in.
 func TestPolicyDefaultsPresetFitsAtMinSize(t *testing.T) {
 	for _, role := range []noderole.Role{noderole.RoleSigner, noderole.RoleCosigner} {

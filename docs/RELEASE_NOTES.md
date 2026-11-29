@@ -60,9 +60,10 @@ stands.
 
 ## apadmin's policy editor is a form; appolicy no longer edits
 
-- **apadmin edits policy in a form.** `e` on the Policies screen opens the
-  document as an outline beside the fields of a section, checked as you edit
-  against the node's networks and ASA set. Choices are limited to what the
+- **apadmin edits policy in a form.** `e` on the node default in Policy
+  Defaults, or `p` on a key's Key Details, opens the document as an outline
+  beside the fields of a section, checked as you edit against the node's
+  networks and ASA set. Choices are limited to what the
   role allows, amounts are typed in display units, and Explain (`x`), Try
   (`t`) and undo (`u`) are on hand. `s` or `ctrl+s` sends the document
   through the same check, review and apply as before.
@@ -79,12 +80,12 @@ stands.
   assets share is refused, and `algo` in any case is the native coin. The
   edit bar shows the asset the name resolves to, and the limit is stored
   under its ID.
-- **A key's own policy can be reset to a preset.** `e` on a key that has its
-  own policy now offers the presets too, after "Edit the current policy".
+- **A key's own policy can be reset to a preset.** Editing a key that has
+  its own policy now offers the presets too, after "Edit the current policy".
   The review shows what changes from the key's current policy, and applying
   replaces it.
-- **`p` on Key Details edits that key's policy**, as `e` does on its row of
-  the Policies list, and leaving the editor returns to Key Details.
+- **`p` on Key Details edits that key's policy**, and leaving the editor
+  returns to Key Details.
 - **Comments are removed on entering the form**, as they already were on
   apply. A preset's guidance comments are no longer shown.
 - **appolicy no longer edits policy.** `appolicy open` and `appolicy PATH`

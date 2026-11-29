@@ -1697,7 +1697,7 @@ signer settings and status:
 - Color theme
 - `require_contained` and `require_cosigner`, on signer nodes
 - Admin transport, node role, passphrase unlock method, and TEAL compile network
-- A `Policies` row that opens the policies view
+- A `Policy defaults` row that opens Policy Defaults
 - SSH enabled state, port, fingerprint, and connected-client count
 - Build information
 
@@ -1745,7 +1745,10 @@ Details (below). Instead the key list marks each held key whose summary
 status is `own` with `own policy`. It reads `get_policy` itself, under request
 IDs of its own, whenever it reads the keys and after an apply; a read the
 next listing supersedes is dropped, answer or failure, and a refused or failed
-read marks no key.
+read marks no key. A summary Policy Defaults or Key Details reads marks the
+keys too, and a lock, recovery or the session's end clears the marks and the
+read in flight. Replies on the admin connection arrive in request order, so
+the last accepted summary is the newest.
 
 Below the list, the selected row shows its full status (`node default (governs
 every key without its own policy)`, `policy, key not held`) and its document's
@@ -1754,14 +1757,14 @@ a preset's summary in full. The `policy_set_sha256` follows those details.
 Enter on a document fetches it with `get_policy_document` and opens a
 read-only scrollable view of its exact bytes; enter on a preset opens the same
 view on `policytext.PresetTemplate` for the default key, without a daemon
-request. `x` there switches to `policyauthor.Explain` of the document and
-back. Esc returns.
+request. Once the document is shown, `x` there switches to
+`policyauthor.Explain` of it and back. Esc returns.
 
 A policy document changes only through one check, review, and apply workflow
 (`internal/signerapp/signertui/policy_apply.go`), which follows the same steps
 as `apadmin policy apply FILE`. It has two sources for the candidate document:
 `a` loads one policy file, and `e` opens the in-place editor described below.
-The policies view reads the summary and `get_policy_context` together, and
+Policy Defaults reads the summary and `get_policy_context` together, and
 holds the composite snapshot only once the context names the summary's
 `policy_set_sha256` (otherwise it reads both again); export and review wait
 until it has one.

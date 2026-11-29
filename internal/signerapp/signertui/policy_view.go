@@ -106,8 +106,12 @@ type policyRow struct {
 // clearPolicyWorkflow ends whatever policy screen was open when the lock,
 // recovery or the session's end took over: no view returns to it, and the
 // replies it waits for must not open it again over the screen that took over.
+//
+// The key list's policy marks and its summary read go too: the next unlock
+// reads them again, and a reply to a read made before cannot mark the keys.
 func (m *Model) clearPolicyWorkflow() {
 	m.policies = policiesState{}
+	m.keylist.ownPolicy, m.keylist.pendingPolicyID = nil, ""
 }
 
 func (m Model) openPolicies() (tea.Model, tea.Cmd) {
@@ -218,7 +222,10 @@ func (m Model) handlePolicyLoaded(msg PolicyLoadedMsg) (tea.Model, tea.Cmd) {
 	m.policies.loading = false
 	m.policies.policy = msg.Policy
 	m.policies.err = ""
-	if !msg.Policy.Success {
+	if msg.Policy.Success {
+		// The newest summary marks the key list too, whichever read it.
+		m.keylist.ownPolicy = ownPolicyKeys(msg.Policy)
+	} else {
 		m.policies.err = msg.Policy.Error
 		if m.policies.err == "" {
 			m.policies.err = "policy is unavailable"
@@ -424,8 +431,12 @@ func (m Model) policyExplainLines() []string {
 }
 
 // policyDocumentKeys is the document view's footer without its scroll keys.
-// A preset is starting text, edited only once a document starts from it.
+// A preset is starting text, edited only once a document starts from it, and
+// a document still loading, or that could not be read, offers neither e nor x.
 func (m Model) policyDocumentKeys() string {
+	if m.policies.docLoading || !m.policies.document.Success {
+		return "esc/q: Back"
+	}
 	keys := "x: Explain | esc/q: Back"
 	if m.policies.docExplain {
 		keys = "x: Text | esc/q: Back"
@@ -454,6 +465,9 @@ func (m Model) handlePolicyDocumentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.openPolicyEditForDocument()
 		}
 	case "x":
+		if m.policies.docLoading || !m.policies.document.Success {
+			return m, nil
+		}
 		m.policies.docExplain = !m.policies.docExplain
 		m.policies.scrollOffset = 0
 		return m, nil
@@ -531,7 +545,10 @@ func (m Model) defaultsLines() ([]string, int) {
 			section, line = "Policies for keys not held", ellipsizeMiddle(terminalSafe(row.policy.key), width-2)
 		}
 		if section != heading {
-			lines = append(lines, "", section)
+			if len(lines) > 0 {
+				lines = append(lines, "")
+			}
+			lines = append(lines, section)
 			heading = section
 		}
 		cursor := "  "

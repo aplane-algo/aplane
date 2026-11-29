@@ -188,16 +188,21 @@ func (m Model) handleKeyListPolicy(msg PolicyLoadedMsg) Model {
 	}
 	m.keylist.pendingPolicyID = ""
 	m.keylist.ownPolicy = nil
-	if !msg.Policy.Success {
-		return m
-	}
-	m.keylist.ownPolicy = make(map[string]bool)
-	for _, key := range msg.Policy.Keys {
-		if key.Status == adminproto.PolicyKeyOwn {
-			m.keylist.ownPolicy[key.Key] = true
-		}
+	if msg.Policy.Success {
+		m.keylist.ownPolicy = ownPolicyKeys(msg.Policy)
 	}
 	return m
+}
+
+// ownPolicyKeys is the keys a policy summary says have a policy of their own.
+func ownPolicyKeys(p protocol.PolicyMessage) map[string]bool {
+	own := make(map[string]bool)
+	for _, key := range p.Keys {
+		if key.Status == adminproto.PolicyKeyOwn {
+			own[key.Key] = true
+		}
+	}
+	return own
 }
 
 // handleFailure routes an untyped failure, from the daemon (ErrorMsg) or from
