@@ -99,8 +99,8 @@ Important vocabulary:
 - the fixed product keystore and key files,
 - product runtime config, policy documents (`default.json` and
   `policies/<selector>.json`), a cosigner's encrypted source token files
-  (`source_tokens/<selector>.enc`), the ASA set (`asa_set.json`), the
-  enrolled-client registry, the persisted
+  (`source_tokens/<selector>.enc`), the ASA set (`asa_set.json`), the policy
+  presets (`policy_presets.json`), the enrolled-client registry, the persisted
   enrollment queue (`.ssh/pending_enrollments.json`), and key type state,
 - encrypted installed templates,
 - rotating stage tables (`stages/<address>.stages`, a rebuildable cache),
@@ -173,6 +173,7 @@ DTOs and contract fixtures.
 | Cosigned assembly request | Request-scoped | base and cosigner component signatures plus group bytes | assembled signed group bytes | `/sign/assemble` | `internal/signerapp/signing`, `pkg/signerapi` |
 | App call metadata | Request-scoped | caller/engine prepared request | approval description context | `app_call_info` | `pkg/signerapi`, `internal/engine`, `internal/signerapp/signing` |
 | ASA set | Signer identity | `asa_set.json` plus `asa_set.json.hmac` at the generation root (`aplane.asa-set.v1`), optional; entries keyed by genesis hash and asset ID | `asaset.Set`, published with `NodePolicy` by `productruntime.Runtime.SetVerifiedPolicyState`; `asaset.Effective` adds the built-in table | `apadmin asa list\|add\|remove` through `list_asa_set`, `lookup_asa`, `add_asa`, `remove_asa` (each change mints a generation) | `internal/asaset`, `internal/asasetstore`, `internal/policycontext` |
+| Policy presets | Signer identity | `policy_presets.json` plus `policy_presets.json.hmac` at the generation root (`aplane.policy-presets.v1`), optional; presets keyed by name, each an `aplane.policy.v1` default for the node's role | `policypresets.Set`, read from the active generation under the store mutation lock for each request; never published to the runtime, since signing never reads it | `apadmin policy preset list\|show\|save\|delete\|clear` through `list_policy_presets`, `get_policy_preset`, `save_policy_preset`, `delete_policy_preset` (each change that changes something mints a generation) | `internal/policypresets`, `internal/policypresetstore`, `internal/signerapp/admin` |
 | ASA metadata | Network-scoped cache (client only) | `cache/<network>_asa_cache.json` in client data | operation-local metadata lookup | client display | `internal/cache`, `internal/asa`. The signer's asset metadata is its ASA set (`asa_set.json`), not a cache. |
 | Client alias/set/auth/signer caches | Client data dir | `APCLIENT_DATA/cache/*.json` | client state snapshots | shell/MCP structured output | `internal/clientstate`, `internal/cache`, `internal/refname` for alias/set names |
 | Plugin | Client data dir | `plugins.available/<name>`, `plugins.yaml`, checksums | plugin manager process state | plugin JSON-RPC result | `internal/plugin`, `internal/apshellcli` |
@@ -276,6 +277,8 @@ identities/default/
     default.json.hmac
     asa_set.json           # optional ASA set: the operator's asset confirmations, both roles
     asa_set.json.hmac
+    policy_presets.json    # optional policy presets: the operator's own starting documents, both roles
+    policy_presets.json.hmac
     policies/<selector>.json           # per-key policy, both roles: address on signer nodes, Witness Key ID on cosigner nodes
     policies/<selector>.json.hmac
     source_tokens/<selector>.enc       # cosigner only: a policy selector's source tokens (Witness Key ID or default)

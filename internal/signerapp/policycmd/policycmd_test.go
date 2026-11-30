@@ -87,6 +87,12 @@ type fakeOnlineSession struct {
 	tokenPage    int
 	tokensDenied bool
 	tokenLists   int
+	// presets are the node's own presets by name, compact; presetSaves and
+	// presetDeletes record the requests that changed them.
+	presets       map[string]string
+	presetBusy    int // store_busy answers to give preset reads first
+	presetSaves   []protocol.SavePolicyPresetMessage
+	presetDeletes []protocol.DeletePolicyPresetMessage
 }
 
 // builtinContext is the context of a node of role with the built-in
@@ -254,6 +260,8 @@ func (f *fakeOnlineSession) SendAndReceive(message interface{}, _ time.Duration)
 	case protocol.SourceTokenListMessage:
 		f.tokenLists++
 		return f.sourceTokenList(request)
+	case protocol.ListPolicyPresetsMessage, protocol.GetPolicyPresetMessage, protocol.SavePolicyPresetMessage, protocol.DeletePolicyPresetMessage:
+		return f.presetReply(request)
 	case protocol.CheckPolicyMessage:
 		f.checks = append(f.checks, request)
 		reply := protocol.CheckPolicyResultMessage{Success: true, Valid: true}
@@ -505,7 +513,7 @@ func TestProductionVerbCatalogIsUnique(t *testing.T) {
 		}
 		seen[verb] = true
 	}
-	if !seen[VerbCheck] || !seen[VerbDiff] || !seen[VerbApply] || !seen[VerbTemplate] || len(seen) != 7 {
+	if !seen[VerbCheck] || !seen[VerbDiff] || !seen[VerbApply] || !seen[VerbTemplate] || !seen[VerbPreset] || len(seen) != 8 {
 		t.Fatalf("production verbs = %#v", ProductionVerbs)
 	}
 }

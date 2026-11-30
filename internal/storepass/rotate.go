@@ -18,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/policypresetstore"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/templatestore"
 	"github.com/aplane-algo/aplane/internal/testcheckpoint"
@@ -325,7 +326,7 @@ func reencryptSealedGeneration(
 		} else if entry.Term != 0 {
 			return counts, fmt.Errorf("plaintext member %s carries term %d", entry.Path, entry.Term)
 		}
-		if entry.Path == storepaths.NodeRoleSidecarName || isPolicySidecarMember(entry.Path) || entry.Path == asaSetSidecarMember {
+		if entry.Path == storepaths.NodeRoleSidecarName || isPolicySidecarMember(entry.Path) || entry.Path == asaSetSidecarMember || entry.Path == policyPresetsSidecarMember {
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(staged.Dir(), filepath.FromSlash(entry.Path)), output, 0o600); err != nil {
@@ -354,6 +355,9 @@ func reencryptSealedGeneration(
 	if err := resignASASetMember(staged, members, oldKeyring, successorKeyring, now); err != nil {
 		return counts, err
 	}
+	if err := resignPolicyPresetsMember(staged, members, oldKeyring, successorKeyring, now); err != nil {
+		return counts, err
+	}
 
 	nodeSidecar, err := noderole.ParseSidecar(members[storepaths.NodeRoleSidecarName])
 	if err != nil {
@@ -380,7 +384,8 @@ func generationMemberContext(relative string) (crypto.ObjectContext, bool, strin
 	base := filepath.Base(relative)
 	switch {
 	case relative == storepaths.NodeRoleSidecarName, isPolicyDocumentMember(relative), isPolicySidecarMember(relative),
-		relative == storepaths.ASASetFileName, relative == asaSetSidecarMember:
+		relative == storepaths.ASASetFileName, relative == asaSetSidecarMember,
+		relative == storepaths.PolicyPresetsFileName, relative == policyPresetsSidecarMember:
 		return crypto.ObjectContext{}, false, "", nil
 	case strings.HasPrefix(relative, "keys/"), strings.HasPrefix(relative, "deleted/keys/"):
 		if strings.HasSuffix(base, keys.WitnessPublicMetadataSuffix) {
@@ -495,6 +500,36 @@ func resignASASetMember(staged storepaths.GenPaths, members map[string][]byte, o
 		return fmt.Errorf("re-sign outgoing asa set: %w", err)
 	}
 	return os.WriteFile(staged.ASASetIntegritySidecar(), resigned, 0o600)
+}
+
+// policyPresetsSidecarMember is the policy presets' sidecar as a generation
+// member.
+const policyPresetsSidecarMember = storepaths.PolicyPresetsFileName + ".hmac"
+
+// resignPolicyPresetsMember verifies the outgoing policy presets' sidecar
+// under the old keyring and writes one signed by the successor, as for the
+// ASA set.
+func resignPolicyPresetsMember(staged storepaths.GenPaths, members map[string][]byte, oldKeyring, successorKeyring *crypto.Keyring, now time.Time) error {
+	data, hasFile := members[storepaths.PolicyPresetsFileName]
+	sidecarBytes, hasSidecar := members[policyPresetsSidecarMember]
+	// The presets are re-signed from their exact authenticated bytes, as
+	// every authority file is, so presets that do not authenticate refuse
+	// the change. The refused change leaves the signer locked; unlocked
+	// again, clear repairs them.
+	const repair = "; apadmin policy preset clear replaces them with none"
+	switch {
+	case !hasFile && !hasSidecar:
+		return nil
+	case !hasSidecar:
+		return fmt.Errorf("outgoing %s has no sidecar%s", storepaths.PolicyPresetsFileName, repair)
+	case !hasFile:
+		return fmt.Errorf("outgoing %s has no %s%s", policyPresetsSidecarMember, storepaths.PolicyPresetsFileName, repair)
+	}
+	resigned, err := policypresetstore.Resign(data, sidecarBytes, oldKeyring, successorKeyring, now)
+	if err != nil {
+		return fmt.Errorf("re-sign outgoing policy presets%s: %w", repair, err)
+	}
+	return os.WriteFile(staged.PolicyPresetsIntegritySidecar(), resigned, 0o600)
 }
 
 func updatePassphraseHelper(result *RotateResult, opts RotateOptions) {

@@ -1780,6 +1780,11 @@ in [ARCH_STORE.md](ARCH_STORE.md#generations).
 | `template --embedded signer\|cosigner [--key K]` | Write the shipped default for that role instead; needs no node and no passphrase |
 | `template [--role signer\|cosigner] --preset NAME [--key K]` | Write a preset instead (cosigner without `--role`); needs no node and no passphrase |
 | `template [--role signer\|cosigner] --list-presets` | List the presets for the role (cosigner without `--role`) |
+| `preset list` | List the node's own presets, each with its summary, or that it no longer decodes for the node |
+| `preset show NAME` | Write one of them, indented |
+| `preset save [--replace] NAME FILE` | Save the default policy `FILE` as the preset `NAME`; with `--replace`, replace the node's preset of that name, naming the document read |
+| `preset delete NAME` | Delete a preset, naming the document read; documents started from it are unchanged |
+| `preset clear` | Delete every preset without reading them: the repair for a presets file that no longer authenticates |
 
 Each file is one document and names its key in its `key` field; several
 files apply in one commit. Diffs are effective: `diff` compares decoded
@@ -1862,11 +1867,34 @@ default is never silently replaced by the shipped one. Each template carries
 a header comment; stripped of it, a template decodes equal to the document it
 stands for (`policytext.Template`, `policytext.EmbeddedTemplate`).
 
+### Presets
+
 Presets (`policytext.Presets`, `policytext.PresetTemplate`) are named
 starting documents per role, embedded from
 `internal/signerapp/policytext/presets/<role>/*.jsonc`. A preset is starting
 text only: it adds no policy semantics and reaches the node through the same
 check, diff, and apply; after creation the document has no link to it.
+
+A node also holds presets of its own, saved by its operator
+(`internal/policypresets`, format `aplane.policy-presets.v1`, in the
+generation's `policy_presets.json` under the `policy-presets` integrity
+domain; `internal/policypresetstore`). Each is an `aplane.policy.v1`
+document for the node's role with `key: "default"`, named by lowercase
+letters, digits, `-` and `_` (at most 40), never a built-in preset's name of
+either role. A node holds at most 32, each at most 256 KiB compact and the
+file at most 1 MiB as stored, indented (about three of the largest). A save must decode as the node's default
+(`policyapply.PresetProblems`); what admission would refuse today, and the
+document's advisories, are warnings, since a document started from it is
+checked again when applied. Signing never reads them, so unlock does not: a
+stored preset that no longer decodes, after a release changes the format, is
+listed as invalid and never blocks anything. Only the presets' readers
+authenticate them, so a file that does not authenticate fails only the
+preset requests, and a passphrase change, which re-signs it, never another
+commit; `apadmin policy preset clear` replaces it with none. A document
+started from one is a full copy, so editing or deleting a preset never
+changes a key's or the default's policy. They are not part of
+`policy_set_sha256` or the composite snapshot, so a preset change never
+invalidates a policy review. Backups do not carry them.
 
 Cosigner presets exist because the shipped cosigner default cosigns nothing,
 so every new cosigner key needs routes before it is usable. Every cosigner
@@ -2095,6 +2123,10 @@ Implementation source of truth:
   service.
 - `internal/asaset`, `internal/asasetstore`: the ASA set (`aplane.asa-set.v1`),
   its built-in table, and its authenticated storage in a generation.
+- `internal/policypresets`, `internal/policypresetstore`: a node's own policy
+  presets (`aplane.policy-presets.v1`) and their authenticated storage in a
+  generation; `internal/signerapp/admin/policypresets.go` lists, reads,
+  saves and deletes them.
 - `internal/policycontext`: the pure policy context (role, networks, ASA
   set) and the context and snapshot digests.
 - `internal/policyadmission`: the admission rules for submitted documents.

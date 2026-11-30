@@ -17,8 +17,9 @@ const resultCodesFile = "internal/protocol/error_codes.go"
 
 // TestAdminResultCodesComeFromProtocol keeps admin and daemon result codes in
 // internal/protocol, where producers and clients share them. Where the packages
-// that emit them give a code (a result's Code, the code of policyapply.Error or
-// asaError, or the fallback code argument to result-code helpers), they write
+// that emit them give a code (a result's Code, the code of policyapply.Error,
+// asaError or presetError, or the fallback code argument to result-code
+// helpers), they write
 // no string, and nowhere do they write out a code that internal/protocol names.
 func TestAdminResultCodesComeFromProtocol(t *testing.T) {
 	emitters := []string{
@@ -70,7 +71,7 @@ func TestAdminResultCodesComeFromProtocol(t *testing.T) {
 					requireNoString(node.Value)
 				}
 			case *ast.CompositeLit:
-				if name := typeName(node.Type); (name == "Error" || name == "asaError") && len(node.Elts) > 0 {
+				if name := typeName(node.Type); (name == "Error" || name == "asaError" || name == "presetError") && len(node.Elts) > 0 {
 					if _, keyed := node.Elts[0].(*ast.KeyValueExpr); !keyed {
 						requireNoString(node.Elts[0])
 					}

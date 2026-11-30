@@ -21,6 +21,7 @@ const (
 	nodeRoleIntegrityHKDFInfo       = "aplane node role integrity v1"
 	generationSealIntegrityHKDFInfo = "aplane generation seal integrity v1"
 	asaSetIntegrityHKDFInfo         = "aplane asa set integrity v1"
+	policyPresetsIntegrityHKDFInfo  = "aplane policy presets integrity v1"
 )
 
 // IntegrityDomain selects one independently derived per-term HMAC key.
@@ -32,6 +33,7 @@ const (
 	IntegrityDomainNodeRole       IntegrityDomain = "node-role"
 	IntegrityDomainGenerationSeal IntegrityDomain = "generation-seal"
 	IntegrityDomainASASet         IntegrityDomain = "asa-set"
+	IntegrityDomainPolicyPresets  IntegrityDomain = "policy-presets"
 )
 
 // SignIntegrity authenticates payload under the current term's key for
@@ -119,6 +121,8 @@ func (kr *Keyring) integrityKeyForTerm(domain IntegrityDomain, term int64) ([]by
 		info = generationSealIntegrityHKDFInfo
 	case IntegrityDomainASASet:
 		info = asaSetIntegrityHKDFInfo
+	case IntegrityDomainPolicyPresets:
+		info = policyPresetsIntegrityHKDFInfo
 	default:
 		return nil, fmt.Errorf("unknown integrity domain %q", domain)
 	}

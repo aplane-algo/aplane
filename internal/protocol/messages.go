@@ -157,6 +157,17 @@ const (
 	MsgTypeRemoveASA       = "remove_asa"        // Client → server: remove an operator confirmation
 	MsgTypeRemoveASAResult = "remove_asa_result" // Server → client: remove result, or the references blocking it
 
+	// Policy preset message types: the node's own presets, starting text
+	// saved beside the presets apadmin is built with.
+	MsgTypeListPolicyPresets        = "list_policy_presets"         // Client → server: request the node's own presets
+	MsgTypePolicyPresets            = "policy_presets"              // Server → client: the presets, without their documents
+	MsgTypeGetPolicyPreset          = "get_policy_preset"           // Client → server: request one preset's document
+	MsgTypePolicyPreset             = "policy_preset"               // Server → client: one preset and its document
+	MsgTypeSavePolicyPreset         = "save_policy_preset"          // Client → server: save a document as a preset
+	MsgTypeSavePolicyPresetResult   = "save_policy_preset_result"   // Server → client: save result, or why the document was refused
+	MsgTypeDeletePolicyPreset       = "delete_policy_preset"        // Client → server: delete a preset
+	MsgTypeDeletePolicyPresetResult = "delete_policy_preset_result" // Server → client: delete result
+
 	// Source token message types: a cosigner node's tokens for the external
 	// sources its policy documents name. No message carries a token back.
 	MsgTypeSourceTokenSet          = "source_token_set"           // Client → server: set one source's token for a selector
@@ -1693,6 +1704,82 @@ type RemoveASAResultMessage struct {
 	BlockingOmitted int            `json:"blocking_omitted,omitempty"`
 	Code            string         `json:"code,omitempty"`
 	Error           string         `json:"error,omitempty"`
+}
+
+// PolicyPresetInfo describes one of a node's own presets: its name, its
+// document's description as the summary, its document's digest and size,
+// and whether it still decodes for the node, with why not.
+type PolicyPresetInfo struct {
+	Name    string `json:"name"`
+	Summary string `json:"summary,omitempty"`
+	SHA256  string `json:"sha256"`
+	Size    int    `json:"size"`
+	Valid   bool   `json:"valid"`
+	Problem string `json:"problem,omitempty"`
+}
+
+type ListPolicyPresetsMessage struct{ BaseMessage }
+
+type PolicyPresetsMessage struct {
+	BaseMessage
+	Success bool               `json:"success"`
+	Presets []PolicyPresetInfo `json:"presets"`
+	Code    string             `json:"code,omitempty"`
+	Error   string             `json:"error,omitempty"`
+}
+
+type GetPolicyPresetMessage struct {
+	BaseMessage
+	Name string `json:"name"`
+}
+
+type PolicyPresetMessage struct {
+	BaseMessage
+	Success  bool             `json:"success"`
+	Preset   PolicyPresetInfo `json:"preset"`
+	Document string           `json:"document,omitempty"`
+	Code     string           `json:"code,omitempty"`
+	Error    string           `json:"error,omitempty"`
+}
+
+// SavePolicyPresetMessage saves document as the preset name: a new preset
+// when expected_sha256 is empty, or a replacement for the one whose
+// document it names.
+type SavePolicyPresetMessage struct {
+	BaseMessage
+	Name           string `json:"name"`
+	Document       string `json:"document"`
+	ExpectedSHA256 string `json:"expected_sha256,omitempty"`
+}
+
+type SavePolicyPresetResultMessage struct {
+	BaseMessage
+	Success         bool                `json:"success"`
+	Preset          PolicyPresetInfo    `json:"preset"`
+	Errors          []PolicyProblemWire `json:"errors,omitempty"`
+	Warnings        []PolicyProblemWire `json:"warnings,omitempty"`
+	GenerationID    string              `json:"generation_id,omitempty"`
+	CommitUncertain bool                `json:"commit_uncertain,omitempty"`
+	Code            string              `json:"code,omitempty"`
+	Error           string              `json:"error,omitempty"`
+}
+
+// DeletePolicyPresetMessage deletes the preset name, or with all (and no
+// name) every preset, without reading them.
+type DeletePolicyPresetMessage struct {
+	BaseMessage
+	Name           string `json:"name,omitempty"`
+	ExpectedSHA256 string `json:"expected_sha256,omitempty"`
+	All            bool   `json:"all,omitempty"`
+}
+
+type DeletePolicyPresetResultMessage struct {
+	BaseMessage
+	Success         bool   `json:"success"`
+	GenerationID    string `json:"generation_id,omitempty"`
+	CommitUncertain bool   `json:"commit_uncertain,omitempty"`
+	Code            string `json:"code,omitempty"`
+	Error           string `json:"error,omitempty"`
 }
 
 // Source token states, as the source token results report them.

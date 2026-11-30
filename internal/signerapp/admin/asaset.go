@@ -235,7 +235,9 @@ func (s Service) mutateASASet(generationID *string, uncertain *bool, change func
 			if err != nil {
 				return err
 			}
-			id, mintErr := s.mintASASet(active, next, kr)
+			id, mintErr := s.mintGeneration(active, ASAOperation, "asa-", kr, func(staged storepaths.GenPaths, now time.Time) error {
+				return asasetstore.Write(staged, next, kr, now)
+			})
 			*generationID = id
 			if mintErr != nil {
 				if genstore.MintOutcomeOf(mintErr) != genstore.NotCommitted {
@@ -266,7 +268,11 @@ func (s Service) mutateASASet(generationID *string, uncertain *bool, change func
 	return err
 }
 
-func (s Service) mintASASet(active storepaths.GenPaths, set *asaset.Set, kr *crypto.Keyring) (string, error) {
+// mintGeneration mints the successor of active that write makes, recorded
+// as operation with an operation ID of idPrefix and the generation ID, and
+// checked by the node's standard candidate validation: the commit of an ASA
+// set or policy preset change.
+func (s Service) mintGeneration(active storepaths.GenPaths, operation, idPrefix string, kr *crypto.Keyring, write func(staged storepaths.GenPaths, now time.Time) error) (string, error) {
 	now := s.now()
 	generationID, err := genstore.NewGenerationID(now)
 	if err != nil {
@@ -275,12 +281,12 @@ func (s Service) mintASASet(active storepaths.GenPaths, set *asaset.Set, kr *cry
 	_, err = genstore.Mint(s.Deps.KeyPaths(), genstore.MintRequest{
 		GenerationID: generationID,
 		Parent:       active.GenerationID(),
-		Operation:    ASAOperation,
-		OperationID:  "asa-" + generationID,
+		Operation:    operation,
+		OperationID:  idPrefix + generationID,
 		CreatedAt:    now,
 		Integrity:    kr,
 		Apply: func(staged storepaths.GenPaths) error {
-			return asasetstore.Write(staged, set, kr, now)
+			return write(staged, now)
 		},
 		ValidateCandidate: storevalidate.StandardCandidate(s.Deps.KeyPaths(), s.Runtime.NodeRole(), s.Deps.DataDir(), s.Deps.Config(), kr),
 	})

@@ -1,0 +1,39 @@
+{
+  "format": "aplane.policy-presets.v2",
+  "presets": [
+    {
+      "name": "older-format",
+      "document": {
+        "format": "aplane.policy.v0",
+        "key": "default"
+      }
+    },
+    {
+      "name": "ops",
+      "document": {
+        "format": "aplane.policy.v1",
+        "role": "signer",
+        "key": "default",
+        "description": "Ops: payments and asset transfers only",
+        "rekeys": "reject_foreign_rekey",
+        "reject_close_remainder": true,
+        "reject_asset_close": true,
+        "reject_clawback": true,
+        "always_review_warnings": true,
+        "auto_approve_self_noop_transfer": false,
+        "max_fee_microalgos": "80000",
+        "transaction_types": {
+          "*": "reject",
+          "pay": "allow",
+          "axfer": "allow"
+        },
+        "transfer_policy": {
+          "on_no_route": "operator_default",
+          "close_on_no_route": "reject",
+          "clawback_on_no_route": "reject",
+          "routes": []
+        }
+      }
+    }
+  ]
+}

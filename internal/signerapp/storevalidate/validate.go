@@ -266,6 +266,11 @@ func TemplateRepairDestination(opts Options, repairedKeyTypes map[string]bool) (
 // (a DeletedArchiveStrayError), more cosigner credentials than a store
 // holds, and a source token file for a key the generation does not hold.
 // scan is the generation's credential scan.
+//
+// The policy presets are checked by none of these: signing never reads
+// them, and each preset request authenticates them when it reads them, so
+// damaged presets refuse only those requests (and a passphrase change, which
+// re-signs them), never a commit that carries them forward.
 func CommitOnlyDamage(opts Options, scan *keys.KeyScanReport) error {
 	if err := requireKeyring(opts); err != nil {
 		return err

@@ -17,10 +17,13 @@ import (
 	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/asasetstore"
 	"github.com/aplane-algo/aplane/internal/genstore"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
+	"github.com/aplane-algo/aplane/internal/policypresets"
+	"github.com/aplane-algo/aplane/internal/policypresetstore"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/signerapp/storevalidate"
 	"github.com/aplane-algo/aplane/internal/storeinit"
@@ -133,6 +136,57 @@ func TestCandidateAuthenticatesTheASASet(t *testing.T) {
 	writeDamage(t, active.ASASetIntegritySidecar())
 	if err := storevalidate.Candidate(opts); err == nil || !strings.Contains(err.Error(), "asa set") {
 		t.Fatalf("Candidate() with a damaged asa set sidecar error = %v", err)
+	}
+}
+
+// No commit checks the policy presets: signing never reads them, and each
+// preset request authenticates them when it reads them. A generation whose
+// presets do not authenticate still passes candidate validation, the
+// commit-only checks and a recovery restore's destination check, so damaged
+// presets refuse only the preset requests, never a commit carrying them.
+func TestCommitsLeavePolicyPresetsToTheirReaders(t *testing.T) {
+	clientreg.RegisterClient()
+	root := t.TempDir()
+	paths := storepaths.NewPaths(root)
+	passphrase := []byte("storevalidate-test-passphrase")
+	if _, err := storeinit.Initialize(passphrase, storeinit.Options{ValidateCandidate: storevalidate.FirstGeneration,
+		DataDir: root, Paths: paths, Role: noderole.RoleSigner,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	active, kr, err := genstore.ResolveStoreRoot(paths, passphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kr.Zero()
+	presets, err := policypresets.New([]policypresets.Preset{{Name: "ops", Document: []byte(`{"key": "default"}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := policypresetstore.Write(active, presets, kr, time.Unix(1_785_200_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	writeDamage(t, active.PolicyPresetsIntegritySidecar())
+	if _, err := policypresetstore.Load(active, kr); err == nil {
+		t.Fatal("the damaged presets authenticate")
+	}
+	opts := storevalidate.Options{
+		Paths: paths, Candidate: active, Keyring: kr,
+		ExpectedRole: noderole.RoleSigner, DataDir: root,
+		Config: &serverconfig.ServerConfig{},
+	}
+	if err := storevalidate.Candidate(opts); err != nil {
+		t.Fatalf("Candidate() refused damaged presets: %v", err)
+	}
+	scan, err := keys.ScanKeysDirectory(active, kr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storevalidate.CommitOnlyDamage(opts, scan); err != nil {
+		t.Fatalf("CommitOnlyDamage() refused damaged presets: %v", err)
+	}
+	if err := storevalidate.RecoveryDestination(opts, map[string]bool{"REPAIR": true}); err != nil {
+		t.Fatalf("RecoveryDestination() refused damaged presets: %v", err)
 	}
 }
 

@@ -84,6 +84,11 @@ func parsePolicyCommand(args []string, stderr io.Writer) (policycmd.Command, boo
 		command.Verb = verb
 		args = args[1:]
 	}
+	// A preset action comes before its flags: preset save --replace NAME FILE.
+	var presetAction []string
+	if command.Verb == policycmd.VerbPreset && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		presetAction, args = args[:1], args[1:]
+	}
 	fs := flag.NewFlagSet("apadmin policy", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	mode := ""
@@ -119,6 +124,17 @@ Verbs:
                     list the presets for the role (cosigner by default)
                     The --embedded, --preset, and --list-presets forms need
                     no node and no passphrase.
+  preset list       list the node's own presets: documents saved as
+                    starting text beside the built-in ones
+  preset show NAME  write one of them
+  preset save [--replace] NAME FILE
+                    save the default policy FILE as the preset NAME, or
+                    with --replace replace the node's preset of that name
+  preset delete NAME
+                    delete a preset; a document started from a preset is a
+                    copy and never changes with it
+  preset clear      delete every preset without reading them: the repair
+                    when they no longer authenticate
 
 apply and remove ask for confirmation on the terminal; --yes skips it.
 Flags come before the files or keys; a file whose name starts with "-"
@@ -152,6 +168,7 @@ apply and remove, and reject --ipc-path.
 	listPresets := fs.Bool("list-presets", false, "template only: list the presets for --role")
 	presetRole := fs.String("role", "", "template --preset and --list-presets only: the role whose presets to use, signer or cosigner (default cosigner)")
 	yes := fs.Bool("yes", false, "apply or remove without asking for confirmation")
+	replace := fs.Bool("replace", false, "preset save only: replace the node's preset of that name")
 	all := fs.String("all", "", "export only: write every document and the node's context into this new or empty directory")
 	nodeContext := fs.String("node-context", "", "check, diff and apply: compare the node with this export context instead of the one beside the files")
 	noNodeContext := fs.Bool("no-node-context", false, "check, diff and apply: compare the node with no export context, even for files from an export")
@@ -159,7 +176,7 @@ apply and remove, and reject --ipc-path.
 		return command, rescue, err
 	}
 	if command.Verb == "" {
-		return command, rescue, fmt.Errorf("policy requires a verb: status, export, check, diff, apply, remove, or template")
+		return command, rescue, fmt.Errorf("policy requires a verb: status, export, check, diff, apply, remove, template, or preset")
 	}
 	operands, err := policyOperands(fs, args)
 	if err != nil {
@@ -178,7 +195,11 @@ apply and remove, and reject --ipc-path.
 	command.ExportDir = *all
 	command.NodeContext = *nodeContext
 	command.NoNodeContext = *noNodeContext
-	command.Args = operands
+	command.Replace = *replace
+	command.Args = append(presetAction, operands...)
+	if rescue && command.Verb == policycmd.VerbPreset {
+		return command, rescue, fmt.Errorf("policy presets need a running signer; policy rescue has none")
+	}
 	// The one validation of the command: the runners and
 	// WriteOfflineTemplate take it as given.
 	if err := command.Validate(); err != nil {

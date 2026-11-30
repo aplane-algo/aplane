@@ -5,9 +5,9 @@ package backupadmin
 
 import (
 	"bytes"
-	"github.com/aplane-algo/aplane/internal/signerapp/storevalidate"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -23,7 +23,10 @@ import (
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
+	"github.com/aplane-algo/aplane/internal/policypresets"
+	"github.com/aplane-algo/aplane/internal/policypresetstore"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
+	"github.com/aplane-algo/aplane/internal/signerapp/storevalidate"
 	"github.com/aplane-algo/aplane/internal/storeinit"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/lsig/clientreg"
@@ -216,9 +219,43 @@ func activeASASetForRestoreTest(t *testing.T, paths storepaths.Paths) []asaset.E
 	return set.Entries()
 }
 
-// Backups do not carry the ASA set: restore and rollback keep the
-// destination's own set.
-func TestRestoreAndRollbackKeepTheDestinationASASet(t *testing.T) {
+// presetsForRestoreTest is a one-preset set whose preset is named name.
+func presetsForRestoreTest(t *testing.T, name string) *policypresets.Set {
+	t.Helper()
+	set, err := policypresets.New([]policypresets.Preset{{Name: name, Document: []byte(`{}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+// presetNames lists the names of the presets gen holds.
+func presetNames(t *testing.T, gen storepaths.GenPaths, kr *crypto.Keyring) []string {
+	t.Helper()
+	set, err := policypresetstore.Load(gen, kr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range set.Presets() {
+		names = append(names, p.Name)
+	}
+	return names
+}
+
+func activePresetsForRestoreTest(t *testing.T, paths storepaths.Paths) []string {
+	t.Helper()
+	active, kr, err := genstore.ResolveStoreRoot(paths, backupAdminTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kr.Zero()
+	return presetNames(t, active, kr)
+}
+
+// Backups carry neither the ASA set nor the presets: restore and rollback
+// keep the destination's own.
+func TestRestoreAndRollbackKeepTheDestinationASASetAndPresets(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
 	ir := unlockedCosignerRuntime(t, paths)
 	active, kr, err := genstore.ResolveStoreRoot(paths, backupAdminTestPassphrase)
@@ -226,6 +263,9 @@ func TestRestoreAndRollbackKeepTheDestinationASASet(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := asasetstore.Write(active, asaSetForRestoreTest(t, 7, "DEST"), kr, time.Unix(1_700_000_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := policypresetstore.Write(active, presetsForRestoreTest(t, "dest"), kr, time.Unix(1_700_000_000, 0)); err != nil {
 		t.Fatal(err)
 	}
 	kr.Zero()
@@ -242,10 +282,16 @@ func TestRestoreAndRollbackKeepTheDestinationASASet(t *testing.T) {
 	if got := activeASASetForRestoreTest(t, paths); len(got) != 1 || got[0].UnitName != "DEST" {
 		t.Fatalf("set after restore = %+v, want the destination's", got)
 	}
+	if got := activePresetsForRestoreTest(t, paths); !slices.Equal(got, []string{"dest"}) {
+		t.Fatalf("presets after restore = %v, want the destination's", got)
+	}
 	if rolled := service.RollbackRestore(adminproto.RollbackRestoreRequest{OperationID: "rollback"}); !rolled.Success {
 		t.Fatalf("RollbackRestore() = %+v", rolled)
 	}
 	if got := activeASASetForRestoreTest(t, paths); len(got) != 1 || got[0].UnitName != "DEST" {
 		t.Fatalf("set after rollback = %+v, want the destination's", got)
+	}
+	if got := activePresetsForRestoreTest(t, paths); !slices.Equal(got, []string{"dest"}) {
+		t.Fatalf("presets after rollback = %v, want the destination's", got)
 	}
 }

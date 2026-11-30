@@ -76,8 +76,9 @@ func loadRollbackGenerationSource(
 // policies/ and the per-key source_tokens/ in a staging copy of the
 // outgoing generation: restore installs key policies and source tokens with
 // their keys, so undoing a restore undoes those too. Deleted archives, the
-// node default policy and its source tokens, the ASA set, and node role
-// authority remain monotonic and therefore come from the outgoing state.
+// node default policy and its source tokens, the ASA set, the policy
+// presets, and node role authority remain monotonic and therefore come from
+// the outgoing state.
 // Source members are consumed only from exact seal-verified buffers; each
 // encrypted one is opened under its own term and sealed again under the
 // current one.

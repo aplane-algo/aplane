@@ -193,6 +193,17 @@ func (g GenPaths) ASASetPath() string {
 	return filepath.Join(g.root, ASASetFileName)
 }
 
+// PolicyPresetsPath is the generation-owned policy presets file.
+func (g GenPaths) PolicyPresetsPath() string {
+	return filepath.Join(g.root, PolicyPresetsFileName)
+}
+
+// PolicyPresetsIntegritySidecar is the generation-owned integrity record of
+// the policy presets file.
+func (g GenPaths) PolicyPresetsIntegritySidecar() string {
+	return filepath.Join(g.root, PolicyPresetsFileName+".hmac")
+}
+
 // ASASetIntegritySidecar is the generation-owned integrity record of the ASA
 // set.
 func (g GenPaths) ASASetIntegritySidecar() string {

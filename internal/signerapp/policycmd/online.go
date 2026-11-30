@@ -44,6 +44,9 @@ func (r OnlineRunner) Run(ctx context.Context, command Command, streams Streams)
 	if err := authenticateAndUnlock(r.Session, passphrase); err != nil {
 		return err
 	}
+	if command.Verb == VerbPreset {
+		return runPreset(command, streams, onlineBackend{session: r.Session})
+	}
 	return run(ctx, command, streams, onlineBackend{session: r.Session})
 }
 
@@ -147,7 +150,13 @@ func (b onlineBackend) Apply(_ context.Context, req adminproto.ApplyPolicyReques
 }
 
 func (b onlineBackend) roundTrip(request any, wantType string, response any) error {
-	raw, err := b.session.SendAndReceive(request, OnlineTimeout)
+	return b.roundTripWithin(request, wantType, response, OnlineTimeout)
+}
+
+// roundTripWithin is roundTrip with the wait for the answer bounded by
+// timeout.
+func (b onlineBackend) roundTripWithin(request any, wantType string, response any, timeout time.Duration) error {
+	raw, err := b.session.SendAndReceive(request, timeout)
 	if err != nil {
 		return err
 	}

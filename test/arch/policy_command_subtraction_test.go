@@ -340,7 +340,10 @@ func TestPolicyWorkflowImportsStayInOwningBoundaries(t *testing.T) {
 		// policytext holds the text-level helpers for policy documents
 		// (comments, templates, presets). It has no store or admin
 		// dependencies, so policy authoring can use it without policyreview.
+		// The admin service reads only its preset names, to keep a node's
+		// own presets from taking a built-in one's.
 		"github.com/aplane-algo/aplane/internal/signerapp/policytext": {
+			filepath.Join("internal", "signerapp", "admin"):        true,
 			filepath.Join("internal", "signerapp", "policyauthor"): true,
 			filepath.Join("internal", "signerapp", "policyreview"): true,
 			filepath.Join("internal", "signerapp", "policycmd"):    true,

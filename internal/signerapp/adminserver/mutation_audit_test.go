@@ -58,6 +58,24 @@ func (a *mutationAudit) LogASASetRemoveResultContext(ctx SessionContext, id stri
 	a.results = append(a.results, result)
 }
 
+func (a *mutationAudit) LogPolicyPresetUpdateIntentDurableContext(ctx SessionContext, id, action, name, expected string) error {
+	if a.intentErr != nil {
+		return a.intentErr
+	}
+	a.note("preset-intent:"+action+":"+id, ctx)
+	return nil
+}
+
+func (a *mutationAudit) LogPolicyPresetSaveResultContext(ctx SessionContext, id string, req adminproto.SavePolicyPresetRequest, result adminproto.SavePolicyPresetResult) {
+	a.note("preset-result:save:"+id, ctx)
+	a.results = append(a.results, result)
+}
+
+func (a *mutationAudit) LogPolicyPresetDeleteResultContext(ctx SessionContext, id string, req adminproto.DeletePolicyPresetRequest, result adminproto.DeletePolicyPresetResult) {
+	a.note("preset-result:delete:"+id, ctx)
+	a.results = append(a.results, result)
+}
+
 // orderedServices records when the service ran relative to the audit calls.
 type orderedServices struct {
 	*stubServices
@@ -138,6 +156,62 @@ func TestPolicyAndASAChangesRefuseWithoutADurableIntent(t *testing.T) {
 			}
 			if !strings.Contains(msgs[0].Error, "apadmin policy rescue") || strings.Contains(msgs[1].Error, "rescue") {
 				t.Fatalf("rescue advice: policy %q, asa %q", msgs[0].Error, msgs[1].Error)
+			}
+		})
+	}
+}
+
+// A preset change is audited as a policy change is: a durable intent before
+// the service runs and one outcome after it, and no change without its
+// intent. Presets have no rescue form, so the refusal names none.
+func TestPolicyPresetChangesRecordIntentThenOneOutcome(t *testing.T) {
+	audit := &mutationAudit{}
+	svc := &stubServices{
+		savePresetResult:   adminproto.SavePolicyPresetResult{Success: true, GenerationID: "gen-2"},
+		deletePresetResult: adminproto.DeletePolicyPresetResult{Code: "not_found", Error: "no such preset"},
+	}
+	session, _, conn, _ := boundAuditedPolicySession(svc, audit)
+	session.HandleSavePolicyPreset(&protocol.SavePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "save-1", Type: protocol.MsgTypeSavePolicyPreset}, Name: "ops", Document: "{}"})
+	session.HandleDeletePolicyPreset(&protocol.DeletePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "del-1", Type: protocol.MsgTypeDeletePolicyPreset}, Name: "ops"})
+	session.HandleDeletePolicyPreset(&protocol.DeletePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "clear-1", Type: protocol.MsgTypeDeletePolicyPreset}, All: true})
+	want := []string{"preset-intent:save:save-1", "preset-result:save:save-1", "preset-intent:delete:del-1", "preset-result:delete:del-1", "preset-intent:delete-all:clear-1", "preset-result:delete:clear-1"}
+	if strings.Join(audit.events, " ") != strings.Join(want, " ") {
+		t.Fatalf("audit order:\n got %v\nwant %v", audit.events, want)
+	}
+	if svc.savePresetCalls != 1 || svc.deletePresetCalls != 2 {
+		t.Fatalf("services ran: save %d, delete %d", svc.savePresetCalls, svc.deletePresetCalls)
+	}
+	msgs := decodeAdminProtoWrites(t, conn)
+	if len(msgs) != 3 || !msgs[0].Success || msgs[1].Success || msgs[1].Code != "not_found" {
+		t.Fatalf("responses = %+v", msgs)
+	}
+}
+
+func TestPolicyPresetChangesRefuseWithoutADurableIntent(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		audit Audit
+		code  string
+	}{
+		{"no logger", &mutationAudit{intentErr: ErrAuditUnavailable}, protocol.ResultCodeAuditUnavailable},
+		{"a failed write", &mutationAudit{intentErr: errors.New("sync audit log: no space left on device")}, protocol.ResultCodeAuditWriteFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &stubServices{}
+			session, _, conn, _ := boundAuditedPolicySession(svc, tt.audit)
+			session.HandleSavePolicyPreset(&protocol.SavePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "save-1", Type: protocol.MsgTypeSavePolicyPreset}, Name: "ops"})
+			session.HandleDeletePolicyPreset(&protocol.DeletePolicyPresetMessage{BaseMessage: protocol.BaseMessage{ID: "del-1", Type: protocol.MsgTypeDeletePolicyPreset}, Name: "ops"})
+			if svc.savePresetCalls+svc.deletePresetCalls != 0 {
+				t.Fatalf("a change ran without its intent: save %d delete %d", svc.savePresetCalls, svc.deletePresetCalls)
+			}
+			msgs := decodeAdminProtoWrites(t, conn)
+			if len(msgs) != 2 {
+				t.Fatalf("responses = %+v", msgs)
+			}
+			for i, m := range msgs {
+				if m.Success || m.Code != tt.code || strings.Contains(m.Error, "rescue") {
+					t.Fatalf("response %d = %+v, want %s naming no rescue", i, m, tt.code)
+				}
 			}
 		})
 	}

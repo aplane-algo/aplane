@@ -11,7 +11,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 )
 
-// Live policy and ASA set changes. Each request writes a durable intent
+// Live policy, ASA set and policy preset changes. Each request writes a durable intent
 // before the change runs, and one outcome entry after it: SUCCEEDED,
 // FAILED or COMMIT_UNCERTAIN. The intent records what was asked; the
 // outcome what happened, with the evidence the commit captured under the
@@ -19,8 +19,8 @@ import (
 // outcome, which is not proof of failure: the generation records say what
 // committed. The request ID correlates the two within a session.
 //
-// Entries name documents by selector and assets by chain and ID; they never
-// carry document contents. Intents are written before the request is
+// Entries name documents by selector, presets by name, and assets by chain
+// and ID; they never carry document contents. Intents are written before the request is
 // validated, so every string from a request, and every error text that may
 // echo one, is bounded: an entry stays small whatever was sent. Selector
 // lists are bounded too, with the number left out. normalizeEntry applies
@@ -156,6 +156,54 @@ func (a *AuditLogger) logASAResult(ctx adminserver.SessionContext, operationID, 
 		entry.Event, entry.Outcome = AuditASASetUpdateUncertain, "commit_uncertain"
 	default:
 		entry.Event, entry.Outcome = AuditASASetUpdateFailed, "failed"
+	}
+	if !success {
+		entry.ResultCode, entry.Reason = code, boundText(reason, maxAuditReason)
+	}
+	a.Log(entry)
+}
+
+// LogPolicyPresetUpdateIntentDurableContext records a save_policy_preset or
+// delete_policy_preset request before it runs: the action, the preset's name
+// and the digest of the document it expects to replace or delete, the
+// request's expectation, not verified state.
+func (a *AuditLogger) LogPolicyPresetUpdateIntentDurableContext(ctx adminserver.SessionContext, operationID, action, name, expectedSHA256 string) error {
+	entry := sessionAuditFields(ctx)
+	entry.Event = AuditPolicyPresetUpdateIntent
+	entry.Outcome = "requested"
+	entry.OperationID = operationID
+	entry.PolicyPresetAction, entry.PolicyPreset, entry.ExpectedPolicyPresetSHA256 = action, name, expectedSHA256
+	return a.logDurable(entry)
+}
+
+// LogPolicyPresetSaveResultContext records what a save_policy_preset
+// request did, with the saved document's digest.
+func (a *AuditLogger) LogPolicyPresetSaveResultContext(ctx adminserver.SessionContext, operationID string, req adminproto.SavePolicyPresetRequest, result adminproto.SavePolicyPresetResult) {
+	a.logPolicyPresetResult(ctx, operationID, "save", req.Name, req.ExpectedSHA256, result.Info.SHA256, result.Success, result.CommitUncertain, result.GenerationID, result.Code, result.Error)
+}
+
+// LogPolicyPresetDeleteResultContext records what a delete_policy_preset
+// request did.
+func (a *AuditLogger) LogPolicyPresetDeleteResultContext(ctx adminserver.SessionContext, operationID string, req adminproto.DeletePolicyPresetRequest, result adminproto.DeletePolicyPresetResult) {
+	a.logPolicyPresetResult(ctx, operationID, adminserver.PresetDeleteAction(req), req.Name, req.ExpectedSHA256, "", result.Success, result.CommitUncertain, result.GenerationID, result.Code, result.Error)
+}
+
+func (a *AuditLogger) logPolicyPresetResult(ctx adminserver.SessionContext, operationID, action, name, expected, saved string, success, uncertain bool, generationID, code, reason string) {
+	entry := sessionAuditFields(ctx)
+	entry.OperationID = operationID
+	entry.PolicyPresetAction, entry.PolicyPreset = action, name
+	entry.ExpectedPolicyPresetSHA256, entry.PolicyPresetSHA256 = expected, saved
+	entry.GenerationID = generationID
+	switch {
+	case success:
+		// A save of the document already stored, or clearing none, mints
+		// nothing.
+		changed := generationID != ""
+		entry.Event, entry.Outcome, entry.Changed = AuditPolicyPresetUpdateSucceeded, "succeeded", &changed
+	case uncertain:
+		entry.Event, entry.Outcome = AuditPolicyPresetUpdateUncertain, "commit_uncertain"
+	default:
+		entry.Event, entry.Outcome = AuditPolicyPresetUpdateFailed, "failed"
 	}
 	if !success {
 		entry.ResultCode, entry.Reason = code, boundText(reason, maxAuditReason)

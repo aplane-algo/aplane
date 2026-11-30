@@ -61,6 +61,7 @@ routing, client enrollment, or approval prompts.
       node.yaml.hmac
       default.json          # node default policy (aplane.policy.v1), both roles
       asa_set.json[.hmac]   # optional ASA set (aplane.asa-set.v1); absent means built-ins only
+      policy_presets.json[.hmac]  # optional policy presets (aplane.policy-presets.v1); absent means built-ins only
       default.json.hmac
       policies/<selector>.json       # one key's own policy; address or Witness Key ID
       policies/<selector>.json.hmac
@@ -218,6 +219,7 @@ moved behind an existing owner.
 | `internal/stagetable` when invoked by the daemon | Rotating accounts' stage address tables (`identities/default/stages/`): plaintext caches, removed on key delete, rebuilt from the seed when missing or damaged |
 | `internal/policy`, `internal/signerapp/policyapply`, `internal/noderole` when invoked by the daemon | Authenticated policy documents, policy-apply generation commits, and node-role state |
 | `internal/asasetstore` when invoked by the daemon, candidate validation or passphrase rotation | The authenticated ASA set (`asa_set.json` and its sidecar, under the `asa-set` integrity domain) |
+| `internal/policypresetstore` when invoked by the daemon or passphrase rotation | The node's own policy presets (`policy_presets.json` and its sidecar, under the `policy-presets` integrity domain): starting text that signing never reads, so unlock does not either |
 | `internal/cosigner/cosignerrefs` when invoked by the daemon | Public cosigner-reference inventory |
 | `internal/signerapp/clientregistry` when invoked by the daemon | Enrolled client key registry (`identities/default/.ssh/authorized_keys`) |
 | `internal/signerapp/enrollqueue` when invoked by the daemon | Pending enrollment queue (`identities/default/.ssh/pending_enrollments.json`) |
@@ -545,6 +547,7 @@ inventory:
 - policy documents and integrity sidecars (`default.json` when present,
   `policies/` and `deleted/policies/`), on both node roles;
 - the ASA set and its integrity sidecar, when present;
+- the policy presets and their integrity sidecar, when present;
 - node-role integrity sidecar;
 - term numbers, sizes, and exact digests.
 
@@ -559,7 +562,8 @@ they are immutable except for explicit generation pruning.
 
 Credential restore, restore rollback reconstruction, initialization, rebuild,
 passphrase change, policy apply, ASA set updates (operation
-`asa-set-update`), and the offline template repair (operation
+`asa-set-update`), policy preset changes (operation `policy-preset-update`),
+and the offline template repair (operation
 `template-repair`, `apstore template repair`) mint generations. A policy apply or
 removal that changes the policy set, online or rescue, mints one generation
 with operation `policy-apply` (`internal/signerapp/policyapply`), so each
@@ -598,8 +602,9 @@ enters recovery; callers do not blindly retry. So is a root that cannot be
 read back after the error, or that matches neither the old record nor the
 candidate (`genstore.RootCommitUncertain`): the candidate may have landed.
 `genstore.Mint` classifies its own failure (`MintOutcomeOf`: not committed,
-committed, or uncertain), and policy apply, the ASA set, restore and
-rollback follow it with `productruntime.Runtime.FollowCommit`; the
+committed, or uncertain), and policy apply, the ASA set, the policy
+presets, restore and rollback follow it with
+`productruntime.Runtime.FollowCommit`; the
 passphrase change reloads with the new passphrase under its store
 maintenance. Once the one root rename is
 visible and directory-durable, there is no second witness or publication step.
@@ -619,7 +624,8 @@ Changing the passphrase also replaces the current data-encryption term:
    every key file, template and source token file, including those archived
    under `deleted/`, with the same object context; the node-role sidecar,
    every policy sidecar, including the documents archived under
-   `deleted/policies/`, and the ASA set sidecar when present;
+   `deleted/policies/`, and the ASA set and policy presets sidecars when
+   present;
 8. validate and publish the complete successor;
 9. replace `store-root.enc` with the new wrapped keyring and selector in one
    durable operation;
@@ -663,16 +669,30 @@ source's historical anchor after a passphrase change that carried the
 capability), and sealed again under the current term with the same
 `source-tokens` object context. The node default `default.json` and its
 token file `source_tokens/default.enc`, the
-ASA set (`asa_set.json`), the deleted archives, and node role authority are
-kept from the outgoing generation. Backup archives carry neither the node
-default nor the ASA set: a fresh node restored from a backup has the built-in
-assets only until its operator confirms assets again.
+ASA set (`asa_set.json`), the policy presets (`policy_presets.json`), the
+deleted archives, and node role authority are kept from the outgoing
+generation. Backup archives carry none of the node default, the ASA set or
+the policy presets: a fresh node restored from a backup has the built-in
+assets and presets only until its operator confirms assets and saves presets
+again. Only the presets' readers authenticate them: signing never reads
+them, so neither unlock nor any commit's candidate validation does, and a
+commit carries them forward as they are, pinned by the seal. A presets file
+that no longer authenticates therefore fails only the preset requests that
+read it, and a passphrase change, which re-signs it from its authenticated
+bytes and, refused, leaves the signer locked as any refused change does; no
+other commit's validation refuses it. On the unlocked signer, `apadmin
+policy preset clear` (`delete_policy_preset` with `all`) replaces it with
+none without reading it. A file that is not a regular file fails the
+generation's structure check, as for any authority file.
 
 **Upgrade boundary.** A generation that carries `asa_set.json` is refused by
 binaries older than the ASA set (their structure validation reports an
 unsupported entry). Such a generation is minted only after an operator
 confirms an asset, so a store without confirmations stays readable by the
 previous release; one with them cannot be downgraded across this boundary.
+`policy_presets.json` draws the same boundary: it is minted only when an
+operator saves a preset, and a generation that carries it, deleted to none
+included, is refused by binaries older than the policy presets.
 
 ### Reconciliation and quarantine
 
@@ -720,7 +740,7 @@ take at most 32 MiB at 8,192 keys. Signer account keys have no hard cap: key
 generation and import add to the selected generation in place and do not
 check the limits. A store past them keeps signing, but every
 operation that commits a new generation (passphrase change, policy apply, ASA
-set changes, restore and its rollback) is refused, because its new generation
+set and policy preset changes, restore and its rollback) is refused, because its new generation
 would not fit quarantine. On a signer the byte limit binds somewhere between
 about 10,000 and 45,000 keys, depending on the key type, per-key policies and
 how full the deleted archive is.
@@ -2114,8 +2134,8 @@ Mechanism:
   active generation
 - every reload or unlock that leaves another generation in service ends by
   moving the running watcher onto that generation's directories, whatever
-  committed it (a policy apply, an ASA set update, a restore, a rollback, a
-  passphrase change) and whether it ends unlocked or in recovery. A reconcile
+  committed it (a policy apply, an ASA set update, a policy preset change, a
+  restore, a rollback, a passphrase change) and whether it ends unlocked or in recovery. A reconcile
   renews the watches of the generation it leaves in service, in case its
   directories were replaced. Where none is in service (a lock, a recovery bound
   to none) the watcher stays where it was. If the move fails, the watcher keeps

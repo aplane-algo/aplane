@@ -41,7 +41,9 @@ The transitions transcribe the post-commit reload and the recovery paths:
   `store_root_commit.tla`, collapsed to one step here). They stand for
   `ApplyPolicy` in `internal/signerapp/admin/policy.go`, the ASA set
   confirm/remove mint in `internal/signerapp/admin/asaset.go`
-  (`mutateASASet`), the restore and rollback paths in
+  (`mutateASASet`), the policy preset save/delete mint in
+  `internal/signerapp/admin/policypresets.go` (`mutatePolicyPresets`), the
+  restore and rollback paths in
   `internal/signerapp/backupadmin`, and the recovery reconcile in
   `internal/signerapp/daemon/admin_services.go`. `BeginReload` also stands
   for the reloads with no commit that run on an unlocked signer: the
@@ -79,7 +81,8 @@ The transitions transcribe the post-commit reload and the recovery paths:
   defect of the selected generation, on a store not in doubt. After a commit
   the root has moved, so every failure is `ReloadFail`. That is
   `productruntime.Runtime.FollowCommit`, which policy apply, the ASA set,
-  restore and rollback call once their `WithKeyring` callback has returned,
+  the policy presets, restore and rollback call once their `WithKeyring`
+  callback has returned,
   inside their `WithStoreMutation`; the recovery reconcile,
   `productruntime.Runtime.Reconcile`, enters recovery itself on any failure
   (it once did so only after `ReconcileStore` had released the lock).
@@ -88,7 +91,8 @@ The transitions transcribe the post-commit reload and the recovery paths:
   address) enters recovery itself, in `productruntime.Runtime.Reload`,
   before its caller releases the lock; it once published an empty key
   snapshot and left the signer unlocked.
-  Policy apply and the ASA set change commit only on an unlocked signer,
+  Policy apply, the ASA set change and the policy preset change commit only
+  on an unlocked signer,
   and restore, rollback and the recovery reconcile run only on one unlocked
   or in recovery, each checked under the lock, as the watcher's reload and
   the in-place writes run only on one unlocked: a lock that landed while the
@@ -171,7 +175,8 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   `exitRecoveryIfReconciled` rescan (a model-extension candidate); every
   invariant it checks still holds, and the code's path is one of the runs the
   model allows.
-- `CommitRoot` stands for policy apply, the ASA set, restore, and rollback,
+- `CommitRoot` stands for policy apply, the ASA set, the policy presets,
+  restore, and rollback,
   and also for a commit whose outcome is uncertain: the candidate is visible
   but not confirmed durable, or the root cannot be read back or matches
   neither the old record nor the candidate (`genstore.RootCommitUncertain`).
@@ -179,9 +184,10 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   and a caller treats any mint failure but `NotCommitted` as one it cannot
   vouch for; `FollowCommit` enters recovery before its build, since the
   caller cannot tell whether the root moved, and publishes recovery's view
-  of what the build found after it. Policy apply and the ASA set
-  change are refused unless the runtime is unlocked
-  (`admin/policy.go::commitAndReload`, `admin/asaset.go::mutateASASet`), so
+  of what the build found after it. Policy apply, the ASA set change and the
+  policy preset change are refused unless the runtime is unlocked
+  (`admin/policy.go::commitAndReload`, `admin/asaset.go::mutateASASet`,
+  `admin/policypresets.go::mutatePolicyPresets`), so
   only restore and rollback commit from recovery. A refused mutation never
   takes `CommitRoot`, a run the model already has. The offline template
   repair, outside `Next`, repairs a store whose unlock entered recovery,

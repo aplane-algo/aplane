@@ -67,6 +67,10 @@ type SettingsServices interface {
 	LookupASA(req adminproto.LookupASARequest) adminproto.LookupASAResult
 	AddASA(req adminproto.AddASARequest) adminproto.AddASAResult
 	RemoveASA(req adminproto.RemoveASARequest) adminproto.RemoveASAResult
+	ListPolicyPresets() adminproto.ListPolicyPresetsResult
+	GetPolicyPreset(req adminproto.GetPolicyPresetRequest) adminproto.GetPolicyPresetResult
+	SavePolicyPreset(req adminproto.SavePolicyPresetRequest) adminproto.SavePolicyPresetResult
+	DeletePolicyPreset(req adminproto.DeletePolicyPresetRequest) adminproto.DeletePolicyPresetResult
 }
 
 type KeyServices interface {
@@ -139,6 +143,9 @@ type Audit interface {
 	LogASASetUpdateIntentDurableContext(ctx SessionContext, operationID, action, network, genesisHash string, assetID uint64) error
 	LogASASetAddResultContext(ctx SessionContext, operationID string, req adminproto.AddASARequest, result adminproto.AddASAResult)
 	LogASASetRemoveResultContext(ctx SessionContext, operationID string, req adminproto.RemoveASARequest, result adminproto.RemoveASAResult)
+	LogPolicyPresetUpdateIntentDurableContext(ctx SessionContext, operationID, action, name, expectedSHA256 string) error
+	LogPolicyPresetSaveResultContext(ctx SessionContext, operationID string, req adminproto.SavePolicyPresetRequest, result adminproto.SavePolicyPresetResult)
+	LogPolicyPresetDeleteResultContext(ctx SessionContext, operationID string, req adminproto.DeletePolicyPresetRequest, result adminproto.DeletePolicyPresetResult)
 	// Neither source token method takes the token.
 	LogSourceTokenChangeIntentDurableContext(ctx SessionContext, operationID, action, selector, source string) error
 	LogSourceTokenChangeResultContext(ctx SessionContext, operationID, action, selector, source string, result adminproto.SourceTokenChangeResult)

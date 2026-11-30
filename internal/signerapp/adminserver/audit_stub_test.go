@@ -70,6 +70,18 @@ func (a *stubAudit) LogASASetRemoveResultContext(ctx SessionContext, _ string, _
 	a.record("LogASASetRemoveResultContext", ctx)
 }
 
+func (a *stubAudit) LogPolicyPresetUpdateIntentDurableContext(ctx SessionContext, _, _, _, _ string) error {
+	return a.intent("LogPolicyPresetUpdateIntentDurableContext", ctx)
+}
+
+func (a *stubAudit) LogPolicyPresetSaveResultContext(ctx SessionContext, _ string, _ adminproto.SavePolicyPresetRequest, _ adminproto.SavePolicyPresetResult) {
+	a.record("LogPolicyPresetSaveResultContext", ctx)
+}
+
+func (a *stubAudit) LogPolicyPresetDeleteResultContext(ctx SessionContext, _ string, _ adminproto.DeletePolicyPresetRequest, _ adminproto.DeletePolicyPresetResult) {
+	a.record("LogPolicyPresetDeleteResultContext", ctx)
+}
+
 func (a *stubAudit) LogSourceTokenChangeIntentDurableContext(ctx SessionContext, _ string, _ string, _ string, _ string) error {
 	return a.intent("LogSourceTokenChangeIntentDurableContext", ctx)
 }
