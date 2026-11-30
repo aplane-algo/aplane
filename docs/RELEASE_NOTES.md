@@ -34,8 +34,10 @@ before it was renamed `enroll`.
     `Flow == ""` rather than `"cosigned2"`.
   - **API breaks (no aliases):** `SigningFlowCosigned1` / `SIGNING_FLOW_COSIGNED1`
     is replaced by `SigningFlowCosigned2` / `SIGNING_FLOW_COSIGNED2`, and
-    `Component.NeedsCosigner()` is replaced by `NeedsCosignerFor(requiredOn)`
-    (Go `pkg/signerapi` and the Go, TypeScript, and Python SDKs; TypeScript
+    component cosigner-need helpers now take `required_on`:
+    `Component.NeedsCosignerFor(requiredOn)` in Go (`pkg/signerapi` and the Go
+    SDK), `componentNeedsCosignerFor(component, requiredOn)` in TypeScript, and
+    `component_needs_cosigner_for(component, required_on)` in Python (TypeScript
     `CosignedSignTarget.cosignerRequiredOn` is now required).
 - **Rekey-only cosigning (`cosigner_scope: rekey_only`).** Plain host accounts
   (`aplane.falcon1024.v1` and `aplane.ed25519.v1`), both bounded (`bounded2`)
