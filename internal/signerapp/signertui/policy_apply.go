@@ -98,7 +98,7 @@ func (m Model) openPolicyApply() (tea.Model, tea.Cmd) {
 }
 
 // closePolicyApply ends the apply workflow, or the edit, with status: on the
-// Policies list, or on Key Details when that is where the edit was opened.
+// Policy Defaults list, or on Key Details when that is where the edit was opened.
 func (m Model) closePolicyApply(status string) Model {
 	if m.policies.keyEdit != "" {
 		m.policies = policiesState{}
@@ -405,10 +405,12 @@ func (m Model) handlePolicyApplyResult(msg PolicyApplyResultMsg) (tea.Model, tea
 	if m.policies.keyEdit != "" {
 		m = m.closePolicyApply(status)
 		// The key's sources may have changed with its policy.
-		return m, m.requestSourceTokens()
+		return m, tea.Batch(m.requestSourceTokens(), m.requestKeyListPolicy())
 	}
 	m = m.closePolicyApply(status)
-	return m.requestPolicy()
+	keyList := m.requestKeyListPolicy()
+	next, cmd := m.requestPolicy()
+	return next, tea.Batch(cmd, keyList)
 }
 
 // failPendingPolicyApply routes an untyped failure (authorization denial, a

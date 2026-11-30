@@ -181,6 +181,13 @@ type keyListState struct {
 	cosignerKeys bool
 	filterInput  string // current filter text
 	filterActive bool   // true when filter input is focused
+	// ownPolicy holds the keys the node's policy summary says have a policy
+	// of their own: read whenever the keys are, and from any summary Policy
+	// Defaults or Key Details reads; pendingPolicyID names the key list's
+	// own read. A session that cannot read the summary marks none, and a
+	// lock, recovery or the session's end clears both.
+	ownPolicy       map[string]bool
+	pendingPolicyID string
 }
 
 // signingState is the signing-approval popup.

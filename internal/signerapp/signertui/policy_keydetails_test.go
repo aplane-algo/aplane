@@ -63,8 +63,8 @@ func backOnKeyDetails(t *testing.T, m Model, status string) {
 	}
 }
 
-// p on Key Details edits the key's policy as e does on its row of the
-// Policies list, and every way out returns to Key Details.
+// p on Key Details edits the key's policy, and every way out returns to Key
+// Details.
 func TestKeyDetailsPEditsTheKeysPolicy(t *testing.T) {
 	m := cosignerKeyDetails()
 	if footer := m.viewFooterText(); !strings.Contains(footer, "p=policy") {
@@ -249,12 +249,11 @@ func TestKeyDetailsPWaitsForTheContextToConfirmTheSummary(t *testing.T) {
 	}
 }
 
-// On the list, a choice made while the summary is read again waits for it
-// rather than leaving a blank picker.
+// A choice made while the summary is read again waits for it rather than
+// leaving a blank picker.
 func TestPolicyPresetPickWaitsForASummaryReadAgain(t *testing.T) {
 	m := cosignerPoliciesModel("default")
-	m = selectKeyA(t, m)
-	m, _ = pressPolicyKey(t, m, "e")
+	m, _ = editKeyA(t, m)
 	if m.viewState != ViewPolicyPresetPick {
 		t.Fatalf("e: view %v, want the picker", m.viewState)
 	}

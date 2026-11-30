@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/policytext"
+	"github.com/aplane-algo/aplane/internal/witness"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -106,17 +107,22 @@ func setPolicyEditText(m Model, text string) Model {
 	return m
 }
 
-// selectKeyA moves the list cursor from the default row to key A's row.
-func selectKeyA(t *testing.T, m Model) Model {
+// editKeyA opens key A's policy as p on its Key Details does once the
+// summary m holds is the node's: the starting-text picker, or the editor.
+func editKeyA(t *testing.T, m Model) (Model, tea.Cmd) {
 	t.Helper()
-	m, _ = pressPolicyKey(t, m, "down")
-	if rows := m.policyRows(); m.policies.selected >= len(rows) || rows[m.policies.selected].key != policyViewKeyA {
-		t.Fatalf("selected row %d of %+v, want key A", m.policies.selected, rows)
+	keyType := "ed25519"
+	if m.isCosignerNode() {
+		keyType = witness.Falcon1024V1
 	}
-	return m
+	m.details = keyDetailsState{address: policyViewKeyA, keyType: keyType}
+	m.policies.keyEdit = policyViewKeyA
+	m.viewState = ViewPolicyEdit
+	next, cmd := m.continueKeyPolicyEdit()
+	return next.(Model), cmd
 }
 
-// pressPolicyEdit presses e on the policies list and, when the cosigner
+// pressPolicyEdit presses e on the Policy Defaults list and, when the
 // starting-text picker opens, takes its first choice: the text the editor
 // opened on before presets existed.
 func pressPolicyEdit(t *testing.T, m Model) (Model, tea.Cmd) {
@@ -128,13 +134,23 @@ func pressPolicyEdit(t *testing.T, m Model) (Model, tea.Cmd) {
 	return pressPolicyKey(t, m, "enter")
 }
 
-// openEditorForKeyOnDefault presses e on key A, which follows the default,
+// pressKeyAEdit opens key A's policy as Key Details does and takes the
+// picker's first choice, as pressPolicyEdit does.
+func pressKeyAEdit(t *testing.T, m Model) (Model, tea.Cmd) {
+	t.Helper()
+	m, cmd := editKeyA(t, m)
+	if m.viewState != ViewPolicyPresetPick {
+		return m, cmd
+	}
+	return pressPolicyKey(t, m, "enter")
+}
+
+// openEditorForKeyOnDefault opens key A's policy, which follows the default,
 // and delivers the default the editor asked for. The editor opens on the
 // default with the key filled in.
 func openEditorForKeyOnDefault(t *testing.T, m Model) Model {
 	t.Helper()
-	m = selectKeyA(t, m)
-	m, cmd := pressPolicyEdit(t, m)
+	m, cmd := pressKeyAEdit(t, m)
 	edit := m.policies.apply.edit
 	if m.viewState != ViewPolicyEdit || !edit.loading || edit.templateFor != policyViewKeyA || edit.pendingDocumentID == "" || cmd == nil {
 		t.Fatalf("e on a key on the default: view %v edit %+v cmd %v, want the default requested", m.viewState, edit, cmd)
@@ -217,16 +233,18 @@ func TestPolicyEditStartsKeyOnTheDefaultFromTheDefault(t *testing.T) {
 		Policy:      &protocol.PolicyMessage{Success: true, GenerationID: "gen-7"},
 	}})
 	m = next.(Model)
-	if m.viewState != ViewPolicies || m.policies.apply.edit.active || m.policies.status != "Applied "+policyViewKeyA+".json as generation gen-7" {
-		t.Fatalf("applied: view %v status %q edit %+v", m.viewState, m.policies.status, m.policies.apply.edit)
+	if m.viewState != ViewKeyDetails || m.policies.apply.edit.active || m.details.status != "Applied "+policyViewKeyA+".json as generation gen-7" {
+		t.Fatalf("applied: view %v status %q edit %+v", m.viewState, m.details.status, m.policies.apply.edit)
+	}
+	if m.keylist.pendingPolicyID == "" {
+		t.Fatal("the apply did not read the summary again for the key list's marks")
 	}
 }
 
 func TestPolicyEditLoadsTheKeysOwnDocument(t *testing.T) {
 	m := cosignerPoliciesModel("own", protocol.PolicyDocumentInfoWire{Key: policyViewKeyA, SHA256: "abc", Size: 10})
 	m.width, m.height = 120, 40
-	m = selectKeyA(t, m)
-	m, cmd := pressPolicyEdit(t, m)
+	m, cmd := pressKeyAEdit(t, m)
 	edit := m.policies.apply.edit
 	if m.viewState != ViewPolicyEdit || !edit.loading || edit.pendingDocumentID == "" || edit.templateFor != "" || cmd == nil {
 		t.Fatalf("e: view %v edit %+v cmd %v, want the key's own document requested", m.viewState, edit, cmd)
@@ -246,8 +264,8 @@ func TestPolicyEditLoadsTheKeysOwnDocument(t *testing.T) {
 
 	// An unchanged document closes on the first esc.
 	closed, _ := pressPolicyKey(t, m, "esc")
-	if closed.viewState != ViewPolicies || closed.policies.apply.edit.active {
-		t.Fatalf("esc: view %v, want the list", closed.viewState)
+	if closed.viewState != ViewKeyDetails || closed.policies.apply.edit.active {
+		t.Fatalf("esc: view %v, want Key Details", closed.viewState)
 	}
 
 	// The check loads the key's own document so the review shows field changes.
@@ -358,14 +376,18 @@ func TestPolicyEditDiscardNeedsSecondEsc(t *testing.T) {
 	}
 
 	discarded, _ := pressPolicyKey(t, m, "esc")
-	if discarded.viewState != ViewPolicies || discarded.policies.apply.edit.active {
-		t.Fatalf("second esc: view %v, want the list", discarded.viewState)
+	if discarded.viewState != ViewKeyDetails || discarded.policies.apply.edit.active {
+		t.Fatalf("second esc: view %v, want Key Details", discarded.viewState)
 	}
 }
 
 func TestPolicyEditRefusesKeyTheNodeDoesNotHold(t *testing.T) {
 	m := cosignerPoliciesModel("key_not_held", protocol.PolicyDocumentInfoWire{Key: policyViewKeyA, SHA256: "abc", Size: 10})
-	m = selectKeyA(t, m)
+	rows := m.defaultsRows()
+	m.policies.selected = len(rows) - 1
+	if row := rows[m.policies.selected]; row.policy == nil || row.policy.key != policyViewKeyA {
+		t.Fatalf("the last row is %+v, want key A's policy", row)
+	}
 	m, cmd := pressPolicyEdit(t, m)
 	if m.viewState != ViewPolicies || cmd != nil || !strings.Contains(m.policies.status, "does not hold key "+policyViewKeyA) {
 		t.Fatalf("e: view %v status %q cmd %v", m.viewState, m.policies.status, cmd)
@@ -516,11 +538,10 @@ func TestPolicyEditRequestFailuresReachTheEditor(t *testing.T) {
 
 	// The document could not be loaded: there is nothing to edit.
 	m = cosignerPoliciesModel("own", protocol.PolicyDocumentInfoWire{Key: policyViewKeyA, SHA256: "abc", Size: 10})
-	m = selectKeyA(t, m)
-	m, _ = pressPolicyEdit(t, m)
+	m, _ = pressKeyAEdit(t, m)
 	m, handled = m.failPendingPolicyApply(m.policies.apply.edit.pendingDocumentID, errors.New("not connected"))
-	if !handled || m.viewState != ViewPolicies || !strings.Contains(m.policies.status, "Could not open the policy for editing: not connected") {
-		t.Fatalf("failed load: handled %v view %v status %q", handled, m.viewState, m.policies.status)
+	if !handled || m.viewState != ViewKeyDetails || !strings.Contains(m.details.status, "Could not open the policy for editing: not connected") {
+		t.Fatalf("failed load: handled %v view %v status %q", handled, m.viewState, m.details.status)
 	}
 }
 

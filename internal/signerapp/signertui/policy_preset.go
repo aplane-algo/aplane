@@ -77,7 +77,7 @@ func (m Model) handlePolicyPresetPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "enter":
 		// A summary being read again, after the context showed it stale, is
-		// not yet the node's: the choice waits for it, as e on the list does.
+		// not yet the node's: the choice waits for it, as e does.
 		if !m.policySummaryReady() {
 			return m, nil
 		}

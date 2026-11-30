@@ -136,8 +136,8 @@ func TestPolicyApplyLoadsFileForKeyOnTheDefault(t *testing.T) {
 		Policy:      &protocol.PolicyMessage{Success: true, GenerationID: "gen-7"},
 	}})
 	m = next.(Model)
-	if m.viewState != ViewPolicies || !m.policies.loading || cmd == nil || m.policies.apply.path != "" {
-		t.Fatalf("applied: view %v loading %v apply %+v", m.viewState, m.policies.loading, m.policies.apply)
+	if m.viewState != ViewPolicies || !m.policies.loading || cmd == nil || m.policies.apply.path != "" || m.keylist.pendingPolicyID == "" {
+		t.Fatalf("applied: view %v loading %v apply %+v key list read %q", m.viewState, m.policies.loading, m.policies.apply, m.keylist.pendingPolicyID)
 	}
 	if m.policies.status != "Applied key-a.json as generation gen-7" {
 		t.Fatalf("status = %q", m.policies.status)

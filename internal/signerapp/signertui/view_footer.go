@@ -35,7 +35,7 @@ func (m Model) viewFooterText() string {
 		if len(m.sourceTokens.rows) > 0 {
 			parts = append(parts, "o=source tokens")
 		}
-		if _, ok := m.keyDetailsPolicyKey(); ok {
+		if _, ok := m.policySelector(m.details.keyType, m.details.address); ok {
 			parts = append(parts, "p=policy")
 		}
 		if m.details.teal != "" {
@@ -170,7 +170,7 @@ func (m Model) viewFooterText() string {
 	case ViewDisplaceConfirm:
 		return "left/right/tab: Focus | enter/space: Select | y: Proceed | n/esc: Cancel"
 	case ViewAdminPanel:
-		return "p: Policies | k: KeyTypes | l: Lock | esc: Back"
+		return "p: Policy defaults | k: KeyTypes | l: Lock | esc: Back"
 	case ViewPolicies, ViewPolicyDocument:
 		return m.policiesFooterText()
 	case ViewPolicyApplyForm, ViewPolicyApplyReview:

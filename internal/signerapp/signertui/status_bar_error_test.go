@@ -15,7 +15,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
@@ -357,15 +356,13 @@ func TestFailedCosignerListShowsOnceOnTheManager(t *testing.T) {
 // would be, so no screen keeps an empty row for it: in the middle the list
 // shows a row fewer than at either end.
 func TestListWindowShowsARowForAMarkerItDoesNotNeed(t *testing.T) {
-	var keys []protocol.PolicyKeyStatusWire
+	var rows []string
 	for i := range 30 {
-		keys = append(keys, protocol.PolicyKeyStatusWire{Key: fmt.Sprintf("P%057d", i), Status: adminproto.PolicyKeyOwn})
+		rows = append(rows, fmt.Sprintf("P%057d", i))
 	}
-	shown := func(selected int) (rows int, above, below bool) {
-		m := sizedForTest(t, Model{viewState: ViewPolicies, policies: policiesState{selected: selected,
-			policy: protocol.PolicyMessage{NodeRole: "signer", Keys: keys, PolicySetSHA256: strings.Repeat("ab", 32)}}}, MinWidth, MinHeight)
-		view := stripANSI(m.View())
-		return strings.Count(view, "  P0") + strings.Count(view, "> P0"), strings.Contains(view, "▲"), strings.Contains(view, "▼")
+	shown := func(selected int) (count int, above, below bool) {
+		window := stripANSI(selectionRows(rows, selected, 12))
+		return strings.Count(window, "P0"), strings.Contains(window, "▲"), strings.Contains(window, "▼")
 	}
 	middle, _, _ := shown(15)
 	if rows, above, below := shown(0); rows != middle+1 || above || !below {

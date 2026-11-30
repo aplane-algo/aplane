@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/theme"
@@ -157,7 +159,50 @@ func (m Model) handleKeysListMsg(msg KeysListMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.keylist.scrollOffset = m.keyListScrollOffset(len(displayKeys))
-	return m, nil
+	return m, m.requestKeyListPolicy()
+}
+
+// keyListPolicyRead prefixes the request IDs of the key list's summary
+// reads. Keys are listed twice for one change (the change's own reply and
+// the keys-changed notice), so a read can be superseded while in flight;
+// its answer, or its failure, is still the key list's, never the status
+// bar's.
+const keyListPolicyRead = "keylist-policy"
+
+func isKeyListPolicyRead(id string) bool {
+	return strings.HasPrefix(id, keyListPolicyRead+"-")
+}
+
+// requestKeyListPolicy reads the policy summary the key list marks keys
+// with a policy of their own from.
+func (m *Model) requestKeyListPolicy() tea.Cmd {
+	m.keylist.pendingPolicyID = newRequestID(keyListPolicyRead)
+	return m.sendGetPolicyCmd(m.keylist.pendingPolicyID)
+}
+
+// handleKeyListPolicy takes the marks from the latest read; a superseded
+// read's answer is dropped.
+func (m Model) handleKeyListPolicy(msg PolicyLoadedMsg) Model {
+	if msg.Policy.ID != m.keylist.pendingPolicyID {
+		return m
+	}
+	m.keylist.pendingPolicyID = ""
+	m.keylist.ownPolicy = nil
+	if msg.Policy.Success {
+		m.keylist.ownPolicy = ownPolicyKeys(msg.Policy)
+	}
+	return m
+}
+
+// ownPolicyKeys is the keys a policy summary says have a policy of their own.
+func ownPolicyKeys(p protocol.PolicyMessage) map[string]bool {
+	own := make(map[string]bool)
+	for _, key := range p.Keys {
+		if key.Status == adminproto.PolicyKeyOwn {
+			own[key.Key] = true
+		}
+	}
+	return own
 }
 
 // handleFailure routes an untyped failure, from the daemon (ErrorMsg) or from
@@ -170,6 +215,12 @@ func (m Model) handleFailure(id string, err error) (Model, tea.Cmd) {
 	}
 	if next, ok := m.failPendingSourceTokens(id, err); ok {
 		return next, nil
+	}
+	if isKeyListPolicyRead(id) {
+		if id == m.keylist.pendingPolicyID {
+			m.keylist.pendingPolicyID, m.keylist.ownPolicy = "", nil
+		}
+		return m, nil
 	}
 	if next, cmd, ok := m.failPendingPolicyExport(id, err); ok {
 		return next, cmd

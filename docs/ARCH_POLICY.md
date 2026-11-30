@@ -1944,13 +1944,16 @@ compiles the documents. `apstore policy sign` is an offline store mutation
 and requires the store mutation lock. Hand-placed documents take effect only
 after the next successful reload, unlock, or restart.
 
-The apadmin TUI Policies view lists the default first (labelled "node
-default"), then every held key as
-"own policy" or "default", then stored documents for keys not held. Enter
-opens a document; `e` edits it (a key on the default opens the editor on the
-default with the key filled in, marked "No policy of its own yet"; on a
-cosigner node, `e` on the default or on a key on the default first offers the
-presets, and a chosen preset opens marked with its name); `a` loads a file; review shows the effective diff; `y` applies.
+The apadmin TUI Policy Defaults view lists the node default first, then the
+role's built-in presets, then stored documents for keys not held; held keys
+are not listed, and the key list marks those with a document of their own
+("own policy", from the `get_policy` summary it reads with the keys). Enter
+opens a document or a preset's text, and `x` there shows it explained;
+`e` edits the default, and `p` on a key's Key Details edits that key's
+document (a key on the default opens the editor on the default with the key
+filled in, marked "No policy of its own yet"). Both first offer the presets,
+and a chosen preset opens marked with its name; `a` loads a file; review
+shows the effective diff; `y` applies.
 
 ## Backup and Restore
 

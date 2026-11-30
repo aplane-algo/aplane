@@ -4,12 +4,15 @@
 package tui
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
@@ -508,5 +511,148 @@ func TestKeyListSelectionResetsWhenTheShownRoleChanges(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The key list reads the policy summary whenever it reads the keys, and marks
+// the keys with a policy of their own: a signer key by its address, a
+// cosigner key by its Witness Key ID. A summary it cannot read marks none.
+func TestKeyListMarksKeysWithTheirOwnPolicy(t *testing.T) {
+	const own, onDefault = "OWNPOLICYADDR", "DEFAULTADDR"
+	for _, role := range []string{"signer", "cosigner"} {
+		keyType, ownKey := "ed25519", own
+		if role == "cosigner" {
+			keyType, ownKey = witness.Falcon1024V1, policyViewKeyA
+		}
+		m := Model{width: 120, height: 24, admin: adminPanelState{settings: &AdminSettings{NodeRole: role}}}
+		next, cmd := m.handleKeysListMsg(KeysListMsg{Keys: []KeyInfo{{Address: ownKey, KeyType: keyType}, {Address: onDefault, KeyType: keyType}}})
+		m = next.(Model)
+		if cmd == nil || m.keylist.pendingPolicyID == "" {
+			t.Fatalf("%s: listing the keys did not read the policy summary", role)
+		}
+		m = updateModel(t, m, PolicyLoadedMsg{Policy: protocol.PolicyMessage{
+			BaseMessage: protocol.BaseMessage{ID: m.keylist.pendingPolicyID}, Success: true, NodeRole: role,
+			Keys: []protocol.PolicyKeyStatusWire{{Key: ownKey, Status: adminproto.PolicyKeyOwn}, {Key: onDefault, Status: adminproto.PolicyKeyDefault}},
+		}})
+		var marked []string
+		for _, line := range strings.Split(stripANSI(m.renderKeyListView()), "\n") {
+			if strings.HasSuffix(line, "  own policy") {
+				marked = append(marked, line)
+			}
+		}
+		if m.keylist.pendingPolicyID != "" || len(marked) != 1 || !strings.Contains(marked[0], ownKey[:8]) {
+			t.Fatalf("%s: marked %q, want only the key with its own policy", role, marked)
+		}
+
+		// A read superseded by the next listing answers to nothing, and its
+		// failure reaches neither the marks nor the status bar.
+		next, _ = m.handleKeysListMsg(KeysListMsg{Keys: m.keylist.keys})
+		first := next.(Model).keylist.pendingPolicyID
+		next, _ = next.(Model).handleKeysListMsg(KeysListMsg{Keys: m.keylist.keys})
+		relisted := next.(Model)
+		relisted = updateModel(t, relisted, PolicyLoadedMsg{Policy: protocol.PolicyMessage{
+			BaseMessage: protocol.BaseMessage{ID: first}, Success: true, NodeRole: role,
+		}})
+		relisted, _ = relisted.handleFailure(first, errors.New("not authorized"))
+		if relisted.keylist.pendingPolicyID == "" || relisted.lastError != "" || !relisted.keylist.ownPolicy[ownKey] {
+			t.Fatalf("%s: a superseded read: pending %q, error %q, marks %v", role, relisted.keylist.pendingPolicyID, relisted.lastError, relisted.keylist.ownPolicy)
+		}
+
+		// A summary the node will not give (a locked signer) or the session
+		// may not read leaves no mark.
+		refused := updateModel(t, relisted, PolicyLoadedMsg{Policy: protocol.PolicyMessage{
+			BaseMessage: protocol.BaseMessage{ID: relisted.keylist.pendingPolicyID}, Success: false, Error: "signer is locked",
+		}})
+		if refused.keylist.pendingPolicyID != "" || strings.Contains(stripANSI(refused.renderKeyListView()), "own policy") {
+			t.Fatalf("%s: a refused read left marks", role)
+		}
+		failed, _ := relisted.handleFailure(relisted.keylist.pendingPolicyID, errors.New("not authorized"))
+		if failed.keylist.pendingPolicyID != "" || failed.lastError != "" || strings.Contains(stripANSI(failed.renderKeyListView()), "own policy") {
+			t.Fatalf("%s: a failed read left marks or an error", role)
+		}
+	}
+}
+
+// The mark fits beside a long key type at the narrowest window: the address
+// gives way to it, brackets and all.
+func TestKeyListMarkFitsAtMinWidth(t *testing.T) {
+	const address = "MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQABCDEF"
+	m := Model{width: MinWidth, height: MinHeight, admin: adminPanelState{settings: &AdminSettings{NodeRole: "signer"}},
+		keylist: keyListState{keys: []KeyInfo{{Address: address, KeyType: "example.recurring-payments.v1", TemplateProvenanceStatus: "conflict"}},
+			ownPolicy: map[string]bool{address: true}}}
+	for _, line := range strings.Split(stripANSI(m.renderKeyListView()), "\n") {
+		if strings.Contains(line, "[template mismatch]") {
+			if !strings.HasSuffix(line, "[template mismatch]  own policy") || ansi.StringWidth(line) > MinWidth {
+				t.Fatalf("row %q (%d wide)", line, ansi.StringWidth(line))
+			}
+			return
+		}
+	}
+	t.Fatal("the key's row is not drawn")
+}
+
+// The key list's summary read is its own: it marks the keys and neither
+// fills nor clears the summary an open Policy Defaults screen waits for.
+func TestKeyListPolicyReadLeavesPolicyDefaultsAlone(t *testing.T) {
+	m := Model{viewState: ViewKeyList}
+	next, _ := m.openPolicies()
+	m = next.(Model)
+	_ = m.requestKeyListPolicy()
+	m = updateModel(t, m, PolicyLoadedMsg{Policy: protocol.PolicyMessage{
+		BaseMessage: protocol.BaseMessage{ID: m.keylist.pendingPolicyID}, Success: true, NodeRole: "signer",
+		Keys: []protocol.PolicyKeyStatusWire{{Key: "OWNPOLICYADDR", Status: adminproto.PolicyKeyOwn}},
+	}})
+	if m.keylist.pendingPolicyID != "" || !m.keylist.ownPolicy["OWNPOLICYADDR"] {
+		t.Fatalf("the key list's read: pending %q marks %v", m.keylist.pendingPolicyID, m.keylist.ownPolicy)
+	}
+	if !m.policies.loading || m.policies.pendingPolicyID == "" || m.policies.policy.NodeRole != "" {
+		t.Fatalf("the key list's summary reached Policy Defaults: %+v", m.policies)
+	}
+}
+
+// A summary Policy Defaults or Key Details reads marks the key list too, so
+// a change made elsewhere shows once either screen reads it.
+func TestPolicyDefaultsSummaryMarksTheKeyList(t *testing.T) {
+	m := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer", PolicySetSHA256: "set",
+		Keys: []protocol.PolicyKeyStatusWire{{Key: "OWNPOLICYADDR", Status: adminproto.PolicyKeyOwn}, {Key: "OTHER", Status: adminproto.PolicyKeyDefault}}})
+	if !m.keylist.ownPolicy["OWNPOLICYADDR"] || m.keylist.ownPolicy["OTHER"] {
+		t.Fatalf("marks after the Policy Defaults summary: %v", m.keylist.ownPolicy)
+	}
+}
+
+// A summary that failed to read leaves the marks the last one made.
+func TestAFailedSummaryLeavesTheMarks(t *testing.T) {
+	m := Model{viewState: ViewKeyList}
+	next, _ := m.openPolicies()
+	m = next.(Model)
+	m.keylist.ownPolicy = map[string]bool{"OWNPOLICYADDR": true}
+	m = updateModel(t, m, PolicyLoadedMsg{Policy: protocol.PolicyMessage{BaseMessage: protocol.BaseMessage{ID: m.policies.pendingPolicyID}, Error: "busy"}})
+	if !m.keylist.ownPolicy["OWNPOLICYADDR"] {
+		t.Fatalf("a failed summary cleared the marks: %v", m.keylist.ownPolicy)
+	}
+}
+
+// A lock, recovery and the session's end clear the marks and the read in
+// flight: the next unlock reads them again, and a reply to a read made
+// before cannot mark the keys.
+func TestKeyListPolicyStateEndsWithTheSession(t *testing.T) {
+	for name, end := range map[string]func(*Model){
+		"lock":        (*Model).applySignerLockedState,
+		"recovery":    (*Model).applySignerRecoveryState,
+		"session end": (*Model).endAdminSession,
+	} {
+		m := Model{}
+		_ = m.requestKeyListPolicy()
+		id := m.keylist.pendingPolicyID
+		m.keylist.ownPolicy = map[string]bool{"OWNPOLICYADDR": true}
+		end(&m)
+		if m.keylist.ownPolicy != nil || m.keylist.pendingPolicyID != "" {
+			t.Fatalf("%s kept marks %v and read %q", name, m.keylist.ownPolicy, m.keylist.pendingPolicyID)
+		}
+		m = updateModel(t, m, PolicyLoadedMsg{Policy: protocol.PolicyMessage{BaseMessage: protocol.BaseMessage{ID: id}, Success: true,
+			Keys: []protocol.PolicyKeyStatusWire{{Key: "OWNPOLICYADDR", Status: adminproto.PolicyKeyOwn}}}})
+		if m.keylist.ownPolicy != nil {
+			t.Fatalf("after %s, a reply to the read made before marked %v", name, m.keylist.ownPolicy)
+		}
 	}
 }

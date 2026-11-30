@@ -242,18 +242,19 @@ func TestPolicyPresetPickShowsWholeSummariesAtMinSize(t *testing.T) {
 	}
 }
 
-// A long policy list follows the selection, and the details and the result of
-// an apply stay on screen below it.
+// A long Policy Defaults list follows the selection, and the details and the
+// result of an apply stay on screen below it.
 func TestPoliciesListFollowsSelection(t *testing.T) {
 	var keys []protocol.PolicyKeyStatusWire
 	for i := range 30 {
-		keys = append(keys, protocol.PolicyKeyStatusWire{Key: fmt.Sprintf("%058d", i), Status: adminproto.PolicyKeyOwn})
+		keys = append(keys, protocol.PolicyKeyStatusWire{Key: fmt.Sprintf("%058d", i), Status: adminproto.PolicyKeyNotHeld})
 	}
+	presets := len(policytext.Presets(noderole.RoleSigner))
 	const status = "Applied key.json as generation gen-1793866881-1e4859eb with a message long enough to wrap onto a second line."
 	for _, selected := range []int{0, 15, 29} {
 		for _, standalone := range []bool{false, true} {
 			m := sizedForTest(t, Model{viewState: ViewPolicies, standalone: standalone, policies: policiesState{
-				selected: selected, status: status,
+				selected: presets + selected, status: status,
 				policy: protocol.PolicyMessage{NodeRole: "signer", Keys: keys, PolicySetSHA256: strings.Repeat("ab", 32)},
 			}}, MinWidth, MinHeight)
 			view := stripANSI(m.View())
@@ -280,10 +281,10 @@ func TestPoliciesListFitsAtMinSize(t *testing.T) {
 		},
 		Keys:            []protocol.PolicyKeyStatusWire{{Key: address, Status: adminproto.PolicyKeyNotHeld}},
 		PolicySetSHA256: strings.Repeat("ab", 32),
-	}, selected: 1}}, MinWidth, MinHeight)
+	}, selected: 1 + len(policytext.Presets(noderole.RoleSigner))}}, MinWidth, MinHeight)
 	view := stripANSI(m.View())
 	for _, want := range []string{
-		address + "  key not held", "policy, key not held", "256 bytes", "applied 2023-11-14",
+		"Policies for keys not held", "> " + address, "policy, key not held", "256 bytes", "applied 2023-11-14",
 		strings.Repeat("ab", 32)[:40],
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(view), " "), strings.Join(strings.Fields(want), " ")) {

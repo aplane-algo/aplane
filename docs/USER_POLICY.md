@@ -178,11 +178,12 @@ apadmin policy template --list-presets
 apadmin policy template --preset listed-destinations --key <WitnessKeyID> > key.json
 ```
 
-`--preset` needs no node and no passphrase. In the apadmin TUI, pressing `e`
-on a cosigner key or on the cosigner default (or `p` on the key's Key Details)
-first asks for the starting text: the current document, or one of the
-presets. A preset chosen for a key with a policy of its own replaces that
-policy once you review and apply it.
+`--preset` needs no node and no passphrase. In the apadmin TUI, Policy
+Defaults (`p`) lists the presets: enter shows a preset's text and `x` its
+plain-language explanation. Pressing `e` on the node default there, or `p`
+on a cosigner key's Key Details, first asks for the starting text: the
+current document, or one of the presets. A preset chosen for a key with a
+policy of its own replaces that policy once you review and apply it.
 
 ### Signer presets
 
@@ -234,8 +235,9 @@ apadmin policy template --role signer --list-presets
 apadmin policy template --role signer --preset listed-destinations --key <ADDRESS> > key.json
 ```
 
-In the apadmin TUI, `e` on the signer default or on a held key offers the
-same choice of starting text as on a cosigner.
+In the apadmin TUI, `e` on the signer default in Policy Defaults, or `p` on
+a key's Key Details, offers the same choice of starting text as on a
+cosigner.
 
 ### When to give a key its own file
 
@@ -404,7 +406,7 @@ writes a [cosigner preset](#cosigner-presets), or with `--role signer` a
 forms that need no node and no passphrase, for writing policy on a machine
 that has no store.
 
-The apadmin TUI can also load one policy file: open Policies (`p`), press `a`,
+The apadmin TUI can also load one policy file: open Policy Defaults (`p`), press `a`,
 and enter the file path, or press `ctrl+o` to browse for it. The browser
 starts in your newest `~/policy-export-*` directory and lists `.json` files.
 The TUI checks the file, shows the same diff as `apadmin policy diff`, and
@@ -421,7 +423,7 @@ when the review shows just your edits (see
 remove documents or take several files at once; `apadmin policy` covers
 those.
 
-To take a copy of the node's current policy, open Policies (`p`) and press
+To take a copy of the node's current policy, open Policy Defaults (`p`) and press
 `x`. The TUI writes the same export as `apadmin policy export --all`, into a
 new or empty directory (the prompt suggests `~/policy-export-<time>`): the
 node default as `default.json`, each key's own document as `<key>.json`, and
@@ -434,19 +436,22 @@ offline with `appolicy`, edited in any text editor, and installed again with
 
 ### Editing a policy in apadmin
 
-To change a policy without a file, open Policies (`p`), select the document,
-and press `e`. The list shows the node default first, labelled "node default",
-then every held key marked "own policy" or "default", and any stored file for
-a key the node no longer holds ("key not held"). Below the list, the selected
-row shows its status in full and its document's size, SHA-256, and applied
-time. The document opens in the editor. Edit it, then press `s` (or
-`ctrl+s`): apadmin checks the document, shows the same diff as a file load,
-and applies it only after you press `y`. Nothing is stored before that.
+Policy Defaults (`p` on the key list) shows what keys start from: the node
+default, which governs every key without a policy of its own, then the
+role's presets, then any stored file for a key the node no longer holds
+("Policies for keys not held"). Below the list, the selected row shows its
+status in full and its document's size, SHA-256, and applied time, or a
+preset's summary in full. Enter opens a document or a preset, and `x` there
+switches between its text and its plain-language explanation.
 
-To edit one key's policy, you can also press `p` on its Key Details screen
-(an account key on a signer node, a cosigner key on a cosigner node). It does
-what `e` does on the key's row, and leaving the editor, or applying, returns
-you to Key Details.
+To change the node default without a file, select it and press `e`. To
+change one key's policy, press `p` on its Key Details screen (an account key
+on a signer node, a cosigner key on a cosigner node); the key list marks
+each key that has a policy of its own with "own policy". The document opens
+in the editor. Edit it, then press `s` (or `ctrl+s`): apadmin checks the
+document, shows the same diff as a file load, and applies it only after you
+press `y`. Nothing is stored before that. Leaving the editor, or applying,
+returns you to where you opened it.
 
 The editor has two views of the one document, and `ctrl+g` switches between
 them:

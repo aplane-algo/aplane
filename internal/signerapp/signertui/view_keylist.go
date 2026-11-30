@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/aplane-algo/aplane/internal/keytypeux"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
@@ -23,8 +24,8 @@ import (
 var hexPattern = regexp.MustCompile(`0x[0-9a-fA-F]+`)
 
 const (
-	keyListHelpText         = "g: Generate | i: Import | e: Cosigners | c: Clients | b: Backups | p: Policies | l: Lock | /: Filter | s: Settings | q: Quit"
-	cosignerKeyListHelpText = "g: Generate | i: Import | c: Clients | b: Backups | p: Policies | l: Lock | /: Filter | s: Settings | q: Quit"
+	keyListHelpText         = "g: Generate | i: Import | e: Cosigners | c: Clients | b: Backups | p: Policy defaults | l: Lock | /: Filter | s: Settings | q: Quit"
+	cosignerKeyListHelpText = "g: Generate | i: Import | c: Clients | b: Backups | p: Policy defaults | l: Lock | /: Filter | s: Settings | q: Quit"
 )
 
 // truncateLongHex shortens hex values longer than maxLen characters
@@ -269,12 +270,19 @@ func (m Model) writeKeyRows(sb *strings.Builder, displayKeys, tabKeys []KeyInfo)
 			prefix = "  "
 		}
 
-		keyTypeText := keyTypeDisplayWithTemplateProvenanceStatus(key.KeyType, key.TemplateProvenanceStatus)
-		keyTypeSuffix := "  " + keyTypeText
-		line := fmt.Sprintf("%s%s  %s",
+		keyType := styledKeyTypeWithTemplateProvenanceStatus(key.KeyType, key.TemplateProvenanceStatus)
+		policyMark := ""
+		if selector, ok := m.policySelector(key.KeyType, key.Address); ok && m.keylist.ownPolicy[selector] {
+			policyMark = "  own policy"
+		}
+		// The address gives way to the key type as drawn, brackets included,
+		// and the mark.
+		suffix := "  " + ansi.Strip(keyType) + policyMark
+		line := fmt.Sprintf("%s%s  %s%s",
 			prefix,
-			formatKeyAddress(key.Address, key.KeyType, keyAddressWidth(m.width, prefix, keyTypeSuffix), true),
-			styledKeyTypeWithTemplateProvenanceStatus(key.KeyType, key.TemplateProvenanceStatus),
+			formatKeyAddress(key.Address, key.KeyType, keyAddressWidth(m.width, prefix, suffix), true),
+			keyType,
+			subtitleStyle.Render(policyMark),
 		)
 
 		if i == m.keylist.selectedKey {

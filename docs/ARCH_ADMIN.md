@@ -26,7 +26,7 @@ enforcement, store serialization, and audit emission.
   - [View States](#view-states)
   - [Cosigner Reference Manager](#cosigner-reference-manager)
   - [Admin Panel](#admin-panel)
-  - [Policies View](#policies-view)
+  - [Policy Defaults View](#policy-defaults-view)
   - [Local Activity And Idle Locking](#local-activity-and-idle-locking)
   - [Error Handling](#error-handling)
   - [Key Files](#key-files)
@@ -1162,7 +1162,7 @@ operations use the one process-owned runtime; `apadmin`, `apapprover`, and
 - default builds keep the `-test` flag surface but reject it with a stub error instead of exposing the non-interactive path.
 
 The `apadmin` TUI's policy workflow is described in
-[Policies View](#policies-view).
+[Policy Defaults View](#policy-defaults-view).
 
 ## Signer Admin TUI
 
@@ -1697,7 +1697,7 @@ signer settings and status:
 - Color theme
 - `require_contained` and `require_cosigner`, on signer nodes
 - Admin transport, node role, passphrase unlock method, and TEAL compile network
-- A `Policies` row that opens the policies view
+- A `Policy defaults` row that opens Policy Defaults
 - SSH enabled state, port, fingerprint, and connected-client count
 - Build information
 
@@ -1727,31 +1727,44 @@ lists the setting unsaved clear it.
 Backup creation and managed restore open directly from the key list with `b`
 and `r`.
 
-### Policies View
+### Policy Defaults View
 
-`p` on the key list or Settings, and the Settings `Policies` row, open a
-list of the node's policy documents and key coverage, loaded with the
-`get_policy` admin message (`internal/signerapp/signertui/policy_view.go`).
-The list is the same on both node roles:
+`p` on the key list or Settings, and the Settings `Policy defaults` row, open
+Policy Defaults, loaded with the `get_policy` admin message
+(`internal/signerapp/signertui/policy_view.go`). It lists what keys start
+from, the same on both node roles, under headings:
 
-- the `default` row first, labelled `node default`,
-- then every held key (address on a signer node, Witness Key ID on a cosigner
-  node) with its status: `own policy` or `default`,
-- then stored documents for keys the node does not hold: `key not held`.
+- the node default first (`Node default`),
+- then the role's built-in presets (`policytext.Presets`), each with its
+  summary,
+- then stored documents for keys the node does not hold (`Policies for keys
+  not held`).
+
+Held keys are not listed: a held key's own document is edited from Key
+Details (below). Instead the key list marks each held key whose summary
+status is `own` with `own policy`. It reads `get_policy` itself, under request
+IDs of its own, whenever it reads the keys and after an apply; a read the
+next listing supersedes is dropped, answer or failure, and a refused or failed
+read marks no key. A summary Policy Defaults or Key Details reads marks the
+keys too, and a lock, recovery or the session's end clears the marks and the
+read in flight. Replies on the admin connection arrive in request order, so
+the last accepted summary is the newest.
 
 Below the list, the selected row shows its full status (`node default (governs
-every key without its own policy)`, `policy, key not held`) and, for a row with
-a document, its size, SHA-256, and applied time from the sidecar's diagnostic
-`signed_at`. The `policy_set_sha256` follows those details.
-Enter fetches that document with `get_policy_document` and opens a read-only
-scrollable view of its exact bytes; Esc returns. A key on `default` has no
-document of its own to open.
+every key without its own policy)`, `policy, key not held`) and its document's
+size, SHA-256, and applied time from the sidecar's diagnostic `signed_at`, or
+a preset's summary in full. The `policy_set_sha256` follows those details.
+Enter on a document fetches it with `get_policy_document` and opens a
+read-only scrollable view of its exact bytes; enter on a preset opens the same
+view on `policytext.PresetTemplate` for the default key, without a daemon
+request. Once the document is shown, `x` there switches to
+`policyauthor.Explain` of it and back. Esc returns.
 
 A policy document changes only through one check, review, and apply workflow
 (`internal/signerapp/signertui/policy_apply.go`), which follows the same steps
 as `apadmin policy apply FILE`. It has two sources for the candidate document:
 `a` loads one policy file, and `e` opens the in-place editor described below.
-The policies view reads the summary and `get_policy_context` together, and
+Policy Defaults reads the summary and `get_policy_context` together, and
 holds the composite snapshot only once the context names the summary's
 `policy_set_sha256` (otherwise it reads both again); export and review wait
 until it has one.
@@ -1829,20 +1842,20 @@ uses the same `get_policy`, `get_policy_context`, `get_policy_document`,
 
 #### Policy Editor
 
-`e` in the policies list or the document view opens `ViewPolicyEdit`
+`e` on the node default, or on a stored document's view, opens `ViewPolicyEdit`
 (`internal/signerapp/signertui/policy_edit.go`) on one document. The editor is
 only another source for the workflow above: `s` or `ctrl+s` sends the
 document through steps 2 to 4, and nothing is stored before the confirmed
 apply.
 
-`p` on Key Details opens the same edit for that key's row without showing the
-list (`openKeyPolicyEdit`): the editor's loading screen waits for the summary
-and the context that confirms it (or fails to be read), then the row opens as
-`e` would open it. Every way out of the edit, an apply included, returns to
-Key Details, which reads the key's source tokens again after an apply. The
-lock, recovery and the session's end clear the policy workflow, from Key
-Details or the list, so no reply still in flight opens a policy screen over
-theirs.
+`p` on Key Details opens the edit for that key (`openKeyPolicyEdit`): the
+editor's loading screen waits for the summary and the context that confirms
+it (or fails to be read), then opens the key's policy as `e` opens the
+default. Every way out of the edit, an apply included, returns to Key
+Details, which reads the key's source tokens again after an apply. A preset's
+view has no `e`: a preset is only starting text. The lock, recovery and the
+session's end clear the policy workflow, from Key Details or Policy Defaults,
+so no reply still in flight opens a policy screen over theirs.
 
 It has two views of the document, and `ctrl+g` switches between them:
 
@@ -1851,7 +1864,7 @@ It has two views of the document, and `ctrl+g` switches between them:
   section's fields, with Explain, Try, and undo. It edits the document
   through a `policyauthor.Session` over `policyauthor.NewInMemory`, checked
   against `policyauthor.LiveNodeContext`, the node's networks and ASA set from
-  the `get_policy_context` answer the Policies view loaded (the built-in
+  the `get_policy_context` answer Policy Defaults loaded (the built-in
   tables until it arrives). It writes nothing, and reads only the answer
   files a try names; keys it does not own come back to the TUI as an
   `Action` (submit, close, the JSON view),
@@ -1874,12 +1887,12 @@ It has two views of the document, and `ctrl+g` switches between them:
   document of its own that does what the default did, so a key's policy always
   starts from exactly what it was already doing; on a cosigner node that is
   the deny-all default. A key the node does not hold cannot be edited.
-- **Presets.** On either role, `e` on the default row or on any held key
-  first opens a starting-text picker (`ViewPolicyPresetPick`,
+- **Presets.** On either role, `e` on the default or `p` on a held key's
+  Key Details first opens a starting-text picker (`ViewPolicyPresetPick`,
   `policy_preset.go`) listing the role's presets, each with its one-line
   summary. Its first choice is the path above;
   each other choice opens the editor on `policytext.PresetTemplate` for that
-  row's key, without a daemon request. For a key with `own policy` that is a
+  key, without a daemon request. For a key with `own policy` that is a
   reset: the review diffs the preset against the key's own document, and
   applying replaces it. See [ARCH_POLICY.md](ARCH_POLICY.md#admin-surface).
 - **Comments.** The JSON view's text may carry `//` and `/* */` comments
