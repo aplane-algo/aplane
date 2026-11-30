@@ -4,19 +4,20 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/policytext"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // Editing the node default or a held key first offers a choice of starting
 // text: what the editor would open on anyway (the current document, or the
-// node default for a key without one), or one of the role's presets
-// (policytext.Presets). A preset is only starting text; it reaches the node through the same check,
+// node default for a key without one), one of the role's presets
+// (policytext.Presets), or one of the node's own that still decodes. A
+// preset is only starting text; it reaches the node through the same check,
 // diff review, and confirmed apply as any other edit, and for a key with a
 // policy of its own the review is against that policy, which applying
 // replaces.
@@ -42,7 +43,7 @@ func (m Model) openPolicyPresetPick(row policyRow) (tea.Model, tea.Cmd) {
 		return m.openPolicyEditForRow(row)
 	}
 	presets := policytext.Presets(role)
-	if len(presets) == 0 || (row.key != policy.DefaultKey && !m.policyKeyHeld(row.key)) {
+	if (len(presets) == 0 && len(m.validNodePresets()) == 0) || (row.key != policy.DefaultKey && !m.policyKeyHeld(row.key)) {
 		return m.openPolicyEditForRow(row)
 	}
 	m.policies.presetPick = policyPresetPickState{row: row, presets: presets}
@@ -62,7 +63,8 @@ func policyPresetFirstChoice(row policyRow) string {
 
 func (m Model) handlePolicyPresetPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	pick := &m.policies.presetPick
-	choices := 1 + len(pick.presets)
+	nodePresets := m.validNodePresets()
+	choices := 1 + len(pick.presets) + len(nodePresets)
 	switch msg.String() {
 	case "esc", "q":
 		m.policies.presetPick = policyPresetPickState{}
@@ -77,16 +79,20 @@ func (m Model) handlePolicyPresetPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "enter":
 		// A summary being read again, after the context showed it stale, is
-		// not yet the node's: the choice waits for it, as e does.
-		if !m.policySummaryReady() {
+		// not yet the node's: the choice waits for it, as e does. So does a
+		// node preset the list, read again since, no longer has.
+		if !m.policySummaryReady() || pick.selected >= choices {
 			return m, nil
 		}
 		row := pick.row
 		selected := pick.selected
 		presets := pick.presets
 		m.policies.presetPick = policyPresetPickState{}
-		if selected == 0 {
+		switch {
+		case selected == 0:
 			return m.openPolicyEditForRow(row)
+		case selected > len(presets):
+			return m.openForPresetEditor(nodePresetOpen{purpose: openPresetToStartPolicy, name: nodePresets[selected-1-len(presets)].Name, row: row})
 		}
 		role, err := noderole.ParseRole(m.policies.policy.NodeRole)
 		var text string
@@ -107,39 +113,76 @@ func (m Model) handlePolicyPresetPickKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) renderPolicyPresetPick() string {
 	pick := m.policies.presetPick
-	header := []string{titleStyle.Render("Start Policy")}
+	choices := []presetChoice{{label: policyPresetFirstChoice(pick.row)}}
+	for _, p := range pick.presets {
+		choices = append(choices, presetChoice{label: "Preset " + p.Name, summary: p.Summary})
+	}
+	for _, p := range m.validNodePresets() {
+		choices = append(choices, presetChoice{label: "Node preset " + terminalSafe(p.Name), summary: terminalSafe(p.Summary)})
+	}
+	lines, selectedLine := m.presetChoiceLines(choices, pick.selected)
+	// The title's margin is a rendered line of its own.
+	header := strings.Split(titleStyle.Render("Start Policy"), "\n")
+	if problem := m.policies.nodePresets.listErr; problem != "" {
+		header = append(header, wrapFitted("Node presets unavailable: "+terminalSafe(problem), m.tableWidth())...)
+	}
+	return strings.Join(fitPresetPick(header, lines, selectedLine, m.windowBodyHeight()), "\n")
+}
 
-	// A summary wraps under itself, so each choice can span several lines;
-	// the picker scrolls by line and follows the end of the selected choice.
-	const summaryColumn = len("> Preset ") + 20 + 1
+// presetChoice is one choice of a starting-text picker: what it is, and a
+// summary beside it.
+type presetChoice struct {
+	label, summary string
+}
+
+// presetChoiceLines lays choices out, each summary wrapped beside its label
+// in one column, and says which line ends the selected choice. The column
+// fits the longest label up to half the window; a longer label puts its
+// summary on the lines below, so a summary is always whole.
+func (m Model) presetChoiceLines(choices []presetChoice, selected int) ([]string, int) {
+	const cursorWidth = 2
+	limit := max(30, m.width/2) - cursorWidth - 1
+	labelWidth := 0
+	for _, c := range choices {
+		if w := lipgloss.Width(c.label); c.summary != "" && w <= limit {
+			labelWidth = max(labelWidth, w)
+		}
+	}
+	column := cursorWidth + labelWidth + 1
 	summaryWidth := 0
 	if m.width > 0 {
-		summaryWidth = max(20, m.width-summaryColumn)
+		summaryWidth = max(20, m.width-column)
 	}
 	var lines []string
 	selectedLine := 0
-	for i := 0; i <= len(pick.presets); i++ {
+	for i, c := range choices {
 		cursor := "  "
-		if i == pick.selected {
+		if i == selected {
 			cursor = "> "
 		}
-		if i == 0 {
-			lines = append(lines, cursor+policyPresetFirstChoice(pick.row))
-		} else {
-			preset := pick.presets[i-1]
-			wrapped := strings.Split(wrapPlainText(preset.Summary, summaryWidth), "\n")
-			lines = append(lines, fmt.Sprintf("%sPreset %-20s %s", cursor, preset.Name, wrapped[0]))
-			for _, continuation := range wrapped[1:] {
-				lines = append(lines, strings.Repeat(" ", summaryColumn)+continuation)
-			}
+		var summary []string
+		if c.summary != "" {
+			summary = strings.Split(wrapPlainText(c.summary, summaryWidth), "\n")
 		}
-		if i == pick.selected {
+		if len(summary) > 0 && lipgloss.Width(c.label) <= labelWidth {
+			lines = append(lines, cursor+padRight(c.label, labelWidth)+" "+summary[0])
+			summary = summary[1:]
+		} else {
+			lines = append(lines, cursor+c.label)
+		}
+		for _, continuation := range summary {
+			lines = append(lines, strings.Repeat(" ", column)+continuation)
+		}
+		if i == selected {
 			selectedLine = len(lines) - 1
 		}
 	}
-	// Count rendered lines: a styled entry may span more than one.
-	header = strings.Split(strings.Join(header, "\n"), "\n")
-	return strings.Join(fitPresetPick(header, lines, selectedLine, m.windowBodyHeight()), "\n")
+	if m.width > 0 {
+		for i := range lines {
+			lines[i] = ellipsize(lines[i], m.width)
+		}
+	}
+	return lines, selectedLine
 }
 
 // fitPresetPick lays the picker into height lines (0 for no limit), so the

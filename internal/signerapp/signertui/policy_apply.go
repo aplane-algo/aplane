@@ -107,6 +107,7 @@ func (m Model) closePolicyApply(status string) Model {
 		return m
 	}
 	m.policies.apply = policyApplyState{}
+	m.policies.nodePresets.name = nodePresetNameState{}
 	m.policies.status = status
 	m.viewState = ViewPolicies
 	return m
@@ -376,7 +377,16 @@ func (m Model) handlePolicyApplyReviewKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) 
 
 func (m Model) handlePolicyApplyResult(msg PolicyApplyResultMsg) (tea.Model, tea.Cmd) {
 	apply := &m.policies.apply
-	if msg.Result.ID == "" || msg.Result.ID != apply.pendingApplyID {
+	if msg.Result.ID == "" {
+		return m, nil
+	}
+	if msg.Result.ID != apply.pendingApplyID {
+		// The daemon enters recovery, and pushes the status that clears the
+		// workflow and the apply with it, before it answers an apply that
+		// may have committed.
+		if msg.Result.CommitUncertain && apply.pendingApplyID == "" {
+			return m.showRecoveryBlockedReply("Policy apply: " + policyResultError(msg.Result.Code, msg.Result.Error, "policy apply failed"))
+		}
 		return m, nil
 	}
 	apply.pendingApplyID = ""
@@ -421,7 +431,11 @@ func (m Model) handlePolicyApplyResult(msg PolicyApplyResultMsg) (tea.Model, tea
 func (m Model) failPendingPolicyApply(id string, err error) (Model, bool) {
 	apply := &m.policies.apply
 	if id != "" && id == apply.edit.pendingDocumentID {
-		return m.closePolicyApply("Could not open the policy for editing: " + err.Error()), true
+		subject := "the policy for editing"
+		if apply.edit.opening != nil {
+			subject = apply.edit.opening.subject()
+		}
+		return m.closePolicyApply("Could not open " + subject + ": " + err.Error()), true
 	}
 	if id == "" || (id != apply.pendingCheckID && id != apply.pendingDocumentID && id != apply.pendingApplyID) {
 		return m, false

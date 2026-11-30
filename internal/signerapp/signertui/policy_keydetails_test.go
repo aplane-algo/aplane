@@ -48,7 +48,19 @@ func deliverKeyPolicySummary(m Model, status string) Model {
 		Keys:            []protocol.PolicyKeyStatusWire{{Key: policyViewKeyA, Status: status}},
 		PolicySetSHA256: "set-digest",
 	}})
-	return deliverPolicyContext(next.(Model), "set-digest")
+	return answerNodePresets(deliverPolicyContext(next.(Model), "set-digest"))
+}
+
+// answerNodePresets answers the preset list read m waits on, if any, with no
+// presets.
+func answerNodePresets(m Model) Model {
+	if m.policies.nodePresets.pendingListID == "" {
+		return m
+	}
+	next, _ := m.handleNodePresetsLoaded(NodePresetsLoadedMsg{List: protocol.PolicyPresetsMessage{
+		BaseMessage: protocol.BaseMessage{ID: m.policies.nodePresets.pendingListID}, Success: true,
+	}})
+	return next.(Model)
 }
 
 // backOnKeyDetails checks the edit left for Key Details with status and left
@@ -169,7 +181,7 @@ func TestKeyDetailsPReportsWhyItCannotEdit(t *testing.T) {
 		BaseMessage: protocol.BaseMessage{ID: m.policies.pendingPolicyID}, Success: true, NodeRole: "cosigner",
 		Documents: []protocol.PolicyDocumentInfoWire{defaultDocInfo}, PolicySetSHA256: "set-digest",
 	}})
-	m = deliverPolicyContext(next.(Model), "set-digest")
+	m = answerNodePresets(deliverPolicyContext(next.(Model), "set-digest"))
 	backOnKeyDetails(t, m, "The node's policy does not list key "+policyViewKeyA+"; its policy cannot be edited.")
 
 	// A screen that took over without ending the workflow is not replaced.
@@ -244,9 +256,54 @@ func TestKeyDetailsPWaitsForTheContextToConfirmTheSummary(t *testing.T) {
 	}})
 	m = next.(Model)
 	m, _ = update(t, m, ErrorMsg{ID: m.policies.pendingContextID, Error: errors.New("not authorized")})
-	if m.viewState != ViewPolicyPresetPick {
+	if m = answerNodePresets(m); m.viewState != ViewPolicyPresetPick {
 		t.Fatalf("context unreadable: view %v, want the picker", m.viewState)
 	}
+}
+
+// p on Key Details waits for the node's presets too, so Start Policy opens
+// with them, or with why they are missing.
+func TestKeyDetailsPWaitsForTheNodesPresets(t *testing.T) {
+	m := pressKeyDetailsP(t, cosignerKeyDetails())
+	next, _ := m.handlePolicyLoaded(PolicyLoadedMsg{Policy: protocol.PolicyMessage{
+		BaseMessage: protocol.BaseMessage{ID: m.policies.pendingPolicyID}, Success: true, NodeRole: "cosigner",
+		Documents:       []protocol.PolicyDocumentInfoWire{defaultDocInfo},
+		Keys:            []protocol.PolicyKeyStatusWire{{Key: policyViewKeyA, Status: adminproto.PolicyKeyDefault}},
+		PolicySetSHA256: "set-digest",
+	}})
+	m = deliverPolicyContext(next.(Model), "set-digest")
+	if m.viewState != ViewPolicyEdit || !m.policies.keyEditWaiting {
+		t.Fatalf("before the presets: view %v, want the editor still waiting", m.viewState)
+	}
+	m = updateModel(t, m, NodePresetsLoadedMsg{List: protocol.PolicyPresetsMessage{
+		BaseMessage: protocol.BaseMessage{ID: m.policies.nodePresets.pendingListID}, Success: true, Presets: []protocol.PolicyPresetInfo{opsPreset},
+	}})
+	if m.viewState != ViewPolicyPresetPick || !strings.Contains(stripANSI(m.renderPolicyPresetPick()), "Node preset ops") {
+		t.Fatalf("with the presets: view %v\n%s", m.viewState, stripANSI(m.renderPolicyPresetPick()))
+	}
+
+	m = pressKeyDetailsP(t, backOnKeyDetailsAfterEsc(t, m))
+	next, _ = m.handlePolicyLoaded(PolicyLoadedMsg{Policy: protocol.PolicyMessage{
+		BaseMessage: protocol.BaseMessage{ID: m.policies.pendingPolicyID}, Success: true, NodeRole: "cosigner",
+		Documents:       []protocol.PolicyDocumentInfoWire{defaultDocInfo},
+		Keys:            []protocol.PolicyKeyStatusWire{{Key: policyViewKeyA, Status: adminproto.PolicyKeyDefault}},
+		PolicySetSHA256: "set-digest",
+	}})
+	m = deliverPolicyContext(next.(Model), "set-digest")
+	m = updateModel(t, m, sendFailedMsg{ID: m.policies.nodePresets.pendingListID, Error: errors.New("not connected")})
+	if rendered := stripANSI(m.renderPolicyPresetPick()); m.viewState != ViewPolicyPresetPick || !strings.Contains(rendered, "Node presets unavailable: not connected") {
+		t.Fatalf("a failed list: view %v\n%s", m.viewState, rendered)
+	}
+}
+
+// backOnKeyDetailsAfterEsc leaves the picker for Key Details.
+func backOnKeyDetailsAfterEsc(t *testing.T, m Model) Model {
+	t.Helper()
+	m, _ = pressPolicyKey(t, m, "esc")
+	if m.viewState != ViewKeyDetails {
+		t.Fatalf("esc: view %v, want Key Details", m.viewState)
+	}
+	return m
 }
 
 // A choice made while the summary is read again waits for it rather than

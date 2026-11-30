@@ -474,6 +474,10 @@ func (m Model) renderViewContent() string {
 		content = m.renderPolicyEdit()
 	case ViewPolicyPresetPick:
 		content = m.renderPolicyPresetPick()
+	case ViewPolicyPresetSource:
+		content = m.renderNodePresetSource()
+	case ViewPolicyPresetName:
+		content = m.renderNodePresetName()
 	case ViewPolicyExportForm:
 		content = m.renderPolicyExportForm()
 	case ViewBackupDeleteConfirm:

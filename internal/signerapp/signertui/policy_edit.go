@@ -85,6 +85,12 @@ type policyEditState struct {
 	confirmDiscard bool
 	// pendingDocumentID names the document request the editor is waiting on.
 	pendingDocumentID string
+	// opening is what that request is for when it opens a node preset, or a
+	// new one's source; nil for a policy's own document.
+	opening *nodePresetOpen
+	// nodePreset is the node preset the editor saves to, or nil when it
+	// edits a policy.
+	nodePreset *nodePresetTarget
 }
 
 // policyEditMode is the view the policy editor shows. The JSON view is the
@@ -247,6 +253,12 @@ func (m Model) openPolicyEditForDocument() (tea.Model, tea.Cmd) {
 
 func (m Model) handlePolicyEditDocumentLoaded(msg PolicyDocumentLoadedMsg) (tea.Model, tea.Cmd) {
 	edit := m.policies.apply.edit
+	if edit.opening != nil {
+		if !msg.Document.Success {
+			return m.closePolicyApply("Could not open " + edit.opening.subject() + ": " + policyResultError(msg.Document.Code, msg.Document.Error, "document is unavailable")), nil
+		}
+		return m.finishPresetEditorOpen(msg.Document.Document, "")
+	}
 	if !msg.Document.Success {
 		detail := policyResultError(msg.Document.Code, msg.Document.Error, "document is unavailable")
 		return m.closePolicyApply("Could not open the policy for editing: " + detail), nil
@@ -421,7 +433,7 @@ func (m Model) switchPolicyEditToForm() Model {
 		return m
 	}
 	if file.Key != edit.key {
-		edit.notice = fmt.Sprintf("The \"key\" field must stay %s. This editor changes that document; load a file to set another key's.", edit.key)
+		edit.notice = keyChangeRefusal(*edit)
 		return m
 	}
 	if role, err := noderole.ParseRole(m.policies.policy.NodeRole); err == nil && file.Role != role {
@@ -441,6 +453,9 @@ func (m Model) switchPolicyEditToForm() Model {
 		if err != nil {
 			edit.notice = err.Error()
 			return m
+		}
+		if edit.nodePreset != nil {
+			form = withPresetSubmit(form)
 		}
 		edit.form, edit.hasForm = form, true
 	}
@@ -477,7 +492,9 @@ func (m Model) handlePolicyEditKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if apply.busy != "" {
-		if msg.String() == "esc" {
+		// A preset's save may commit; its answer says what happened, so it
+		// is waited for.
+		if msg.String() == "esc" && m.policies.nodePresets.pendingSaveID == "" {
 			// Stop waiting for the check; the text stays for another attempt.
 			apply.busy = ""
 			apply.pendingCheckID = ""
@@ -581,11 +598,12 @@ func (m Model) submitPolicyEdit() (tea.Model, tea.Cmd) {
 	// The review is built from the policy summary: whether the key has an
 	// active document to diff against, and the policy set the apply names. A
 	// summary that is still reloading is not yet the node's current state.
-	if m.policies.loading {
+	// A preset is saved without a review.
+	if m.policies.loading && edit.nodePreset == nil {
 		apply.err = "The policy summary is reloading; press ctrl+s again in a moment."
 		return m, nil
 	}
-	if m.policies.err != "" || !m.policies.policy.Success {
+	if edit.nodePreset == nil && (m.policies.err != "" || !m.policies.policy.Success) {
 		reopen := "reopen Policy Defaults"
 		if m.policies.keyEdit != "" {
 			reopen = "press p on Key Details again"
@@ -607,20 +625,34 @@ func (m Model) submitPolicyEdit() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	label := policyEditLabel(edit.key)
+	if edit.nodePreset != nil {
+		label = "preset.json"
+	}
 	doc, err := policyreview.DocumentFromText(label, text)
 	if err != nil {
 		apply.err = err.Error()
 		return m, nil
 	}
 	if doc.Key != edit.key {
-		apply.err = fmt.Sprintf("The \"key\" field must stay %s. This editor changes that document; load a file to set another key's.", edit.key)
+		apply.err = keyChangeRefusal(*edit)
 		return m, nil
 	}
-	apply.doc = doc
 	apply.file = label
+	if edit.nodePreset != nil {
+		return m.submitNodePreset(doc)
+	}
+	apply.doc = doc
 	apply.busy = "Checking policy..."
 	apply.pendingCheckID = newRequestID("policy-check")
 	return m, m.sendCheckPolicyCmd(doc, apply.pendingCheckID)
+}
+
+// keyChangeRefusal is why the edited document may not change its "key".
+func keyChangeRefusal(edit policyEditState) string {
+	if edit.nodePreset != nil {
+		return fmt.Sprintf("A preset is stored as a node default: its \"key\" field must stay %s.", policy.DefaultKey)
+	}
+	return fmt.Sprintf("The \"key\" field must stay %s. This editor changes that document; load a file to set another key's.", edit.key)
 }
 
 // policyJSONSyntaxError reports a JSON syntax error with its line and column,
@@ -735,7 +767,14 @@ func (m Model) fitPolicyEditor() Model {
 func (m Model) policyEditHeader(width int) string {
 	edit := m.policies.apply.edit
 	hint := "Nothing is stored until the edit is checked, reviewed, and applied."
-	switch {
+	title, target := "Edit Policy", policyTargetLabel(edit.key)
+	switch preset := edit.nodePreset; {
+	case preset != nil && preset.name == "":
+		title, target = "New Preset", "node preset, named when saved"
+		hint = "Nothing is stored until ctrl+s saves it. Started from " + terminalSafe(preset.from) + "."
+	case preset != nil:
+		title, target = "Edit Preset", "node preset "+terminalSafe(preset.name)
+		hint = "Saving replaces the preset."
 	case edit.preset != "" && edit.isNew:
 		hint = fmt.Sprintf("Started from the %q preset. Applying it gives the key its own policy.", edit.preset)
 	case edit.preset != "":
@@ -744,14 +783,17 @@ func (m Model) policyEditHeader(width int) string {
 		hint = "No policy of its own yet: this is the node default with the key filled in. Applying it gives the key its own policy."
 	}
 	view := "JSON view"
-	if edit.mode == policyEditForm {
+	switch {
+	case edit.mode == policyEditForm:
 		view = "Form view"
-	} else if edit.preset != "" || edit.isNew {
+	case edit.nodePreset != nil:
+		hint += " Comments are removed on save."
+	case edit.preset != "" || edit.isNew:
 		hint += " Comments are removed on apply."
 	}
 	// The title shares its line with the view and the state, so it takes no
 	// margin below it.
-	title := titleStyle.MarginBottom(0).Render("Edit Policy") + "  " + subtitleStyle.Render(view)
+	title = titleStyle.MarginBottom(0).Render(title) + "  " + subtitleStyle.Render(view)
 	if m.policyEditModified() {
 		title += "  " + warningStyle.Render("modified")
 	}
@@ -763,7 +805,7 @@ func (m Model) policyEditHeader(width int) string {
 		}
 	}
 	return title + "\n" +
-		subtitleStyle.Render(ellipsize(policyTargetLabel(edit.key), width)) + "\n" +
+		subtitleStyle.Render(ellipsize(target, width)) + "\n" +
 		helpStyle.Render(ellipsize(hint, width)) + "\n"
 }
 
@@ -819,12 +861,16 @@ func (m Model) policyEditFooterText() string {
 	switch {
 	case apply.edit.loading:
 		return "esc: Cancel"
+	case apply.busy != "" && m.policies.nodePresets.pendingSaveID != "":
+		return "Saving..."
 	case apply.busy != "":
 		return "esc: Stop waiting"
 	case apply.edit.confirmDiscard:
 		return "esc: Discard changes | any other key: Keep editing"
 	case apply.edit.mode == policyEditForm:
 		return apply.edit.form.FooterKeys()
+	case apply.edit.nodePreset != nil:
+		return "ctrl+s: Save | ctrl+g: Form view | esc: Cancel"
 	default:
 		return "ctrl+s: Check and review | ctrl+g: Form view | esc: Cancel"
 	}

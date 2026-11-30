@@ -713,6 +713,18 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 	MsgTypeApplyPolicyResult: decodeAs(func(result ApplyPolicyResultMessage) tea.Msg {
 		return PolicyApplyResultMsg{Result: result}
 	}),
+	protocol.MsgTypePolicyPresets: decodeAs(func(list protocol.PolicyPresetsMessage) tea.Msg {
+		return NodePresetsLoadedMsg{List: list}
+	}),
+	protocol.MsgTypePolicyPreset: decodeAs(func(preset protocol.PolicyPresetMessage) tea.Msg {
+		return NodePresetLoadedMsg{Preset: preset}
+	}),
+	protocol.MsgTypeSavePolicyPresetResult: decodeAs(func(result protocol.SavePolicyPresetResultMessage) tea.Msg {
+		return NodePresetSavedMsg{Result: result}
+	}),
+	protocol.MsgTypeDeletePolicyPresetResult: decodeAs(func(result protocol.DeletePolicyPresetResultMessage) tea.Msg {
+		return NodePresetDeletedMsg{Result: result}
+	}),
 	MsgTypeAdminSettings: decodeAs(func(settings AdminSettingsMessage) tea.Msg {
 		return AdminSettingsMsg{
 			Settings: AdminSettings{

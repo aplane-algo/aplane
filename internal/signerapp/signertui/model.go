@@ -77,6 +77,8 @@ const (
 	ViewPolicyApplyReview   // Diff review and confirmation before a policy apply
 	ViewPolicyEdit          // In-place editor for one policy document: the form, or its JSON
 	ViewPolicyPresetPick    // Starting-text choice before editing a policy
+	ViewPolicyPresetSource  // What a new node preset starts from
+	ViewPolicyPresetName    // Name prompt when a new node preset is saved
 	ViewPolicyExportForm    // Directory prompt for exporting the active policy
 	ViewTemplateLibrary     // Browse optional KeyType Library entries
 	ViewTemplateInstallConfirm
