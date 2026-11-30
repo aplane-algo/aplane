@@ -234,6 +234,9 @@ func (m Model) handleFailure(id string, err error) (Model, tea.Cmd) {
 	if next, ok := m.failPendingBackupDelete(id, err); ok {
 		return next, nil
 	}
+	if next, cmd, ok := m.failPendingNodePresets(id, err); ok {
+		return next, cmd
+	}
 	if next, ok := m.failPendingPolicyApply(id, err); ok {
 		return next, nil
 	}

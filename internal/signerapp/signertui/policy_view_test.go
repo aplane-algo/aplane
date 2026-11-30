@@ -162,7 +162,7 @@ func TestPolicyDefaultsListsTheDefaultPresetsAndKeysNotHeld(t *testing.T) {
 	presets := policytext.Presets(noderole.RoleCosigner)
 	rendered := stripANSI(m.renderPolicies())
 	want := []string{"Policy Defaults", "cosigner node", "> Node default", "governs every key without its own policy",
-		"node default (governs every key without its own policy)", "\nPresets\n", "\nPolicies for keys not held\n", "  " + policyViewKeyA, "set-digest"}
+		"node default (governs every key without its own policy)", "\nBuilt-in presets\n", "\nPolicies for keys not held\n", "  " + policyViewKeyA, "set-digest"}
 	for _, p := range presets {
 		want = append(want, "  "+p.Name)
 	}
@@ -355,7 +355,7 @@ func TestPolicyDocumentExplainWaitsForTheDocument(t *testing.T) {
 func TestPolicyDefaultsWithoutADefaultStartsWithThePresets(t *testing.T) {
 	m := loadedPoliciesModel(protocol.PolicyMessage{Success: true, NodeRole: "signer", PolicySetSHA256: "set"})
 	lines, _ := m.defaultsLines()
-	if len(lines) == 0 || lines[0] != "Presets" {
+	if len(lines) == 0 || lines[0] != "Built-in presets" {
 		t.Fatalf("lines = %q, want the presets' heading first", lines)
 	}
 }

@@ -182,8 +182,9 @@ apadmin policy template --preset listed-destinations --key <WitnessKeyID> > key.
 Defaults (`p`) lists the presets: enter shows a preset's text and `x` its
 plain-language explanation. Pressing `e` on the node default there, or `p`
 on a cosigner key's Key Details, first asks for the starting text: the
-current document, or one of the presets. A preset chosen for a key with a
-policy of its own replaces that policy once you review and apply it.
+current document, or one of the presets, built-in or the node's own. A
+preset chosen for a key with a policy of its own replaces that policy once
+you review and apply it.
 
 ### Signer presets
 
@@ -277,6 +278,15 @@ of the node's policy, so saving one changes no `policy_set_sha256` and never
 interrupts a review in progress. Backups do not carry them. A release that
 changes the policy format lists a preset that no longer decodes as invalid;
 delete it or save a new one.
+
+In the apadmin TUI, Policy Defaults (`p`) lists the node's presets under
+"Node presets", after the built-in ones: enter shows one, `x` there explains
+it, `e` edits it and `d` deletes it. `n` starts a new preset from the row it
+is pressed on, or from anything else it lists: the node default, a built-in
+or node preset, or a key's own policy, which becomes a default. Edit it,
+then press `s` (or `ctrl+s`) to save; a new preset asks for its name first.
+Editing the node default or a key's policy offers the node's presets after
+the built-in ones.
 
 If the presets file itself is damaged, so it no longer authenticates, every
 other preset command fails, and so does a passphrase change, which signs the
@@ -484,7 +494,8 @@ offline with `appolicy`, edited in any text editor, and installed again with
 
 Policy Defaults (`p` on the key list) shows what keys start from: the node
 default, which governs every key without a policy of its own, then the
-role's presets, then any stored file for a key the node no longer holds
+role's built-in presets and the node's own, then any stored file for a key
+the node no longer holds
 ("Policies for keys not held"). Below the list, the selected row shows its
 status in full and its document's size, SHA-256, and applied time, or a
 preset's summary in full. Enter opens a document or a preset, and `x` there
@@ -556,8 +567,9 @@ them:
   marked "No policy of its own yet". Applying it, changed or not, gives the key
   its own policy. Any other document opens as stored.
 - **Presets.** `e` on the default or on any key first asks what to start
-  from: the document it would open on anyway, or one of the role's presets
-  ([cosigner](#cosigner-presets), [signer](#signer-presets)). For a key that
+  from: the document it would open on anyway, one of the role's presets
+  ([cosigner](#cosigner-presets), [signer](#signer-presets)), or one of the
+  node's own ([Your own presets](#your-own-presets)). For a key that
   has its own policy, a preset resets it: the review shows what changes from
   the key's current policy, and applying replaces it.
 - **Comments.** The JSON view takes `//` and `/* */` comments outside

@@ -40,7 +40,7 @@ type Action int
 
 const (
 	ActionNone Action = iota
-	// ActionSubmit asks the host to check and review the document (s, ctrl+s).
+	// ActionSubmit asks the host to do what WithSubmit names (s, ctrl+s).
 	ActionSubmit
 	// ActionClose asks the host to leave the editor (q, or esc at the outline).
 	ActionClose
@@ -87,6 +87,10 @@ type Model struct {
 	networks policyauthor.Networks
 	try      tryForm
 
+	// submitLabel and submitHelp name what s and ctrl+s ask the host to do,
+	// in the footer and on the help page.
+	submitLabel, submitHelp string
+
 	status string
 }
 
@@ -99,9 +103,17 @@ func New(ws *policyauthor.Workspace, lookup policyauthor.AssetLookup, networks p
 	if err != nil {
 		return Model{}, err
 	}
-	m := Model{ws: ws, session: session, lookup: lookup, styles: newStyles(), width: 100, height: 30, networks: networks}
+	m := Model{ws: ws, session: session, lookup: lookup, styles: newStyles(), width: 100, height: 30, networks: networks,
+		submitLabel: "Check and review", submitHelp: "check and review the document; nothing is stored until you apply it"}
 	m = m.relayout()
 	return m, nil
+}
+
+// WithSubmit names what s and ctrl+s ask the host to do: label in the
+// footer, help on the help page. New names a check and review.
+func (m Model) WithSubmit(label, help string) Model {
+	m.submitLabel, m.submitHelp = label, help
+	return m
 }
 
 // SetSize sets the area View draws in.

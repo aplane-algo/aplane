@@ -40,6 +40,8 @@ func pressPolicyKey(t *testing.T, m Model, key string) (Model, tea.Cmd) {
 		msg = tea.KeyMsg{Type: tea.KeyUp}
 	case "enter":
 		msg = tea.KeyMsg{Type: tea.KeyEnter}
+	case "backspace":
+		msg = tea.KeyMsg{Type: tea.KeyBackspace}
 	}
 	var next tea.Model
 	var cmd tea.Cmd
@@ -54,6 +56,10 @@ func pressPolicyKey(t *testing.T, m Model, key string) (Model, tea.Cmd) {
 		next, cmd = m.handlePolicyApplyReviewKeys(msg)
 	case ViewPolicyPresetPick:
 		next, cmd = m.handlePolicyPresetPickKeys(msg)
+	case ViewPolicyPresetSource:
+		next, cmd = m.handleNodePresetSourceKeys(msg)
+	case ViewPolicyPresetName:
+		next, cmd = m.handleNodePresetNameKeys(msg)
 	default:
 		t.Fatalf("no policy key handler for view %v", m.viewState)
 	}

@@ -35,6 +35,10 @@ before it was renamed `enroll`.
   other preset commands and a passphrase change refuse until then (a
   refused passphrase change leaves the signer locked). No other commit
   reads the presets.
+- **In apadmin,** Policy Defaults lists them under Node presets: enter
+  views one, `e` edits it and `d` deletes it, and `n` starts a new one from
+  the node default, any preset, or a key's own policy. Editing a policy
+  offers them after the built-in presets.
 - **Upgrade boundary:** a generation that holds presets is refused by
   earlier binaries, as one with an ASA set is.
 

@@ -1680,7 +1680,8 @@ identifies the current screen. The enum has families for:
   first (making the reply late) or not.
 - Destructive confirmations (`ViewDeleteConfirm`, `ViewRevokeClientConfirm`, `ViewLockConfirm`, `ViewDisplaceConfirm`)
 - Policies (`ViewPolicies`, `ViewPolicyDocument`, `ViewPolicyApplyForm`,
-  `ViewPolicyApplyReview`, `ViewPolicyEdit`)
+  `ViewPolicyApplyReview`, `ViewPolicyEdit`, `ViewPolicyPresetPick`,
+  `ViewPolicyPresetSource`, `ViewPolicyPresetName`, `ViewPolicyExportForm`)
 - Settings panel (`ViewAdminPanel`)
 - KeyType Library (`ViewTemplateLibrary`, install confirm/loading, `ViewLibraryTemplateDetails`)
 - `ViewError`
@@ -1800,8 +1801,11 @@ Policy Defaults, loaded with the `get_policy` admin message
 from, the same on both node roles, under headings:
 
 - the node default first (`Node default`),
-- then the role's built-in presets (`policytext.Presets`), each with its
-  summary,
+- then the role's built-in presets (`policytext.Presets`, `Built-in
+  presets`), each with its summary,
+- then the node's own presets (`Node presets`, read with
+  `list_policy_presets` beside the summary), each with its summary, or
+  `does not decode` and why; a list the node refuses is named below the rows,
 - then stored documents for keys the node does not hold (`Policies for keys
   not held`).
 
@@ -1818,12 +1822,13 @@ the last accepted summary is the newest.
 Below the list, the selected row shows its full status (`node default (governs
 every key without its own policy)`, `policy, key not held`) and its document's
 size, SHA-256, and applied time from the sidecar's diagnostic `signed_at`, or
-a preset's summary in full. The `policy_set_sha256` follows those details.
-Enter on a document fetches it with `get_policy_document` and opens a
-read-only scrollable view of its exact bytes; enter on a preset opens the same
-view on `policytext.PresetTemplate` for the default key, without a daemon
-request. Once the document is shown, `x` there switches to
-`policyauthor.Explain` of it and back. Esc returns.
+a preset's summary in full, with a node preset's size and SHA-256. The
+`policy_set_sha256` follows those details. Enter on a document fetches it
+with `get_policy_document` and opens a read-only scrollable view of its exact
+bytes; enter on a preset opens the same view on `policytext.PresetTemplate`
+for the default key, without a daemon request, and on a node preset on its
+document from `get_policy_preset`. Once the document is shown, `x` there
+switches to `policyauthor.Explain` of it and back. Esc returns.
 
 A policy document changes only through one check, review, and apply workflow
 (`internal/signerapp/signertui/policy_apply.go`), which follows the same steps
@@ -1890,9 +1895,11 @@ For a loaded file:
    the apply if the active policy, ASA set or network mapping changed after
    the review was built. On success the list reloads and
    shows the new generation ID; on failure the review shows the daemon's error
-   and must be left and restarted. A `commit_uncertain` result means the
-   daemon has entered recovery without sending a status message, so the TUI
-   opens the Store Recovery screen with the daemon's error.
+   and must be left and restarted. A `commit_uncertain` result opens the
+   Store Recovery screen with the daemon's error. The daemon enters recovery,
+   and pushes the `status` that ends the policy workflow and its pending
+   apply, before it answers; an uncertain answer that matches no apply in
+   flight is therefore still taken as this one's, and names the cause.
 
 Request IDs tie each response to the pending step. An untyped failure such as
 an authorization denial releases the pending step only when its request ID
@@ -1914,9 +1921,9 @@ document through steps 2 to 4, and nothing is stored before the confirmed
 apply.
 
 `p` on Key Details opens the edit for that key (`openKeyPolicyEdit`): the
-editor's loading screen waits for the summary and the context that confirms
-it (or fails to be read), then opens the key's policy as `e` opens the
-default. Every way out of the edit, an apply included, returns to Key
+editor's loading screen waits for the summary, the context that confirms it
+(or fails to be read), and the node's preset list (answered or failed), then
+opens the key's policy as `e` opens the default. Every way out of the edit, an apply included, returns to Key
 Details, which reads the key's source tokens again after an apply. A preset's
 view has no `e`: a preset is only starting text. The lock, recovery and the
 session's end clear the policy workflow, from Key Details or Policy Defaults,
@@ -1955,9 +1962,12 @@ It has two views of the document, and `ctrl+g` switches between them:
 - **Presets.** On either role, `e` on the default or `p` on a held key's
   Key Details first opens a starting-text picker (`ViewPolicyPresetPick`,
   `policy_preset.go`) listing the role's presets, each with its one-line
-  summary. Its first choice is the path above;
-  each other choice opens the editor on `policytext.PresetTemplate` for that
-  key, without a daemon request. For a key with `own policy` that is a
+  summary, then the node's presets that still decode, or, when their list
+  failed, the node's error under the title. Its first choice is the path
+  above; a built-in choice opens the editor on
+  `policytext.PresetTemplate` for that key, without a daemon request, and a
+  node preset on `policytext.NodePresetTemplate` of its document from
+  `get_policy_preset`. For a key with `own policy` that is a
   reset: the review diffs the preset against the key's own document, and
   applying replaces it. See [ARCH_POLICY.md](ARCH_POLICY.md#admin-surface).
 - **Comments.** The JSON view's text may carry `//` and `/* */` comments
@@ -1998,6 +2008,44 @@ It has two views of the document, and `ctrl+g` switches between them:
   terminal's own paste, which arrives as key input. The component's `ctrl+v`
   binding is disabled: it would read the machine's clipboard through an
   external helper program and return a message the view does not receive.
+
+#### Node Presets
+
+The editor also edits a node preset (`policy_node_presets.go`), saving it
+with `save_policy_preset` instead of the check, review, and apply workflow: a
+preset is not the node's policy, so there is nothing to review against. Its
+document is a node default, so its `"key"` stays `default`, and the form's
+`s` says `Save`.
+
+- **Edit.** `e` on a `Node presets` row, or on its document's view, opens
+  the editor on the preset's document from `get_policy_preset`, indented. A
+  save names that document's digest as `expected_sha256`, so a change made
+  since it was read is refused (`policy_preset_changed`), not replaced.
+- **New.** `n` opens `ViewPolicyPresetSource`, listing the node default, the
+  built-in presets, the node's presets, and every stored key's own policy,
+  with the selected row's chosen. The editor opens on
+  `policytext.NodePresetDraft` of that document under a header naming it; a
+  key's policy takes the key `default`. A built-in preset needs no daemon
+  request; the others are read with `get_policy_document` or
+  `get_policy_preset`. `s` opens `ViewPolicyPresetName`, which checks the
+  name as the node does (`policypresets.ValidateName`, the built-in names of
+  both roles, the listed presets) before it saves. A name the node refuses
+  returns there; keys wait while the save is in flight.
+- **Answers.** A save returns to Policy Defaults with its generation and
+  how many warnings the node found, and reads the list again. A document
+  that is not a valid default returns to the editor with the node's errors
+  and warnings at their fields. A save or delete that may have committed
+  (`commit_uncertain`) opens the Store Recovery screen with the node's error,
+  whether it arrives before the daemon's pushed recovery `status` or, as the
+  daemon sends them, after it, as for an apply.
+- **Delete.** `d` on a `Node presets` row asks on the status line; only `y`
+  sends `delete_policy_preset` with the listed digest. Policy Defaults then
+  reads the list again, keeping the selection on its row; after a save it
+  selects the preset saved.
+
+The TUI has no `clear`: a presets file that no longer authenticates fails
+the list, which names the error, and `apadmin policy preset clear` repairs
+it.
 
 ### Local Activity And Idle Locking
 

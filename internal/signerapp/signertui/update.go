@@ -345,6 +345,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case PolicyApplyResultMsg:
 		return m.handlePolicyApplyResult(msg)
 
+	case NodePresetsLoadedMsg:
+		return m.handleNodePresetsLoaded(msg)
+
+	case NodePresetLoadedMsg:
+		return m.handleNodePresetLoaded(msg)
+
+	case NodePresetSavedMsg:
+		return m.handleNodePresetSaved(msg)
+
+	case NodePresetDeletedMsg:
+		return m.handleNodePresetDeleted(msg)
+
 	case PolicyExportWrittenMsg:
 		return m.handlePolicyExportWritten(msg)
 
@@ -635,6 +647,10 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handlePolicyEditKeys(msg)
 	case ViewPolicyPresetPick:
 		return m.handlePolicyPresetPickKeys(msg)
+	case ViewPolicyPresetSource:
+		return m.handleNodePresetSourceKeys(msg)
+	case ViewPolicyPresetName:
+		return m.handleNodePresetNameKeys(msg)
 	case ViewPolicyExportForm:
 		return m.handlePolicyExportFormKeys(msg)
 	case ViewTemplateLibrary:
@@ -711,6 +727,7 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewDisplaceConfirm,
 		ViewPolicyApplyForm,
 		ViewPolicyExportForm,
+		ViewPolicyPresetName,
 		ViewTemplateInstallConfirm,
 		ViewTemplateInstalling,
 		ViewError:

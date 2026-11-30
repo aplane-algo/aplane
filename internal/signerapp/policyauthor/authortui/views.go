@@ -268,7 +268,7 @@ func (m Model) openHelp() Model {
 		"  p          list every problem; enter jumps to it",
 		"  x          explain the document in plain language",
 		"  t          try a transaction: what the document, as edited, decides",
-		"  s ctrl+s   check and review the document; nothing is stored until you apply it",
+		"  s ctrl+s   " + m.submitHelp,
 		"  ctrl+g J   edit the document as JSON (ctrl+g returns to the form)",
 		"  esc q      leave the editor",
 		"",

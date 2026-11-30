@@ -177,8 +177,13 @@ func (m Model) viewFooterText() string {
 		return m.policyApplyFooterText()
 	case ViewPolicyEdit:
 		return m.policyEditFooterText()
-	case ViewPolicyPresetPick:
+	case ViewPolicyPresetPick, ViewPolicyPresetSource:
 		return "up/down: Select | enter: Open in editor | esc/q: Back"
+	case ViewPolicyPresetName:
+		if m.policies.apply.busy != "" {
+			return "Saving..."
+		}
+		return "enter: Save | esc: Back to the editor"
 	case ViewPolicyExportForm:
 		if m.policies.export.busy != "" {
 			return "esc: Cancel"

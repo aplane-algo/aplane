@@ -15,7 +15,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/keystore"
-	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policypresets"
 	"github.com/aplane-algo/aplane/internal/policypresetstore"
@@ -180,12 +179,8 @@ func presetNameAllowed(name string) error {
 	if err := policypresets.ValidateName(name); err != nil {
 		return err
 	}
-	for _, role := range []noderole.Role{noderole.RoleSigner, noderole.RoleCosigner} {
-		for _, p := range policytext.Presets(role) {
-			if p.Name == name {
-				return fmt.Errorf("%q is a built-in preset's name; choose another", name)
-			}
-		}
+	if policytext.IsBuiltInPresetName(name) {
+		return fmt.Errorf("%q is a built-in preset's name; choose another", name)
 	}
 	return nil
 }

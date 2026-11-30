@@ -20,46 +20,48 @@ import (
 // name. The shipped default stands in when no node is reachable, on an
 // explicit request only.
 
-// documentKeyPattern finds the document's top-level "key" member. A quote
-// inside a JSON string is escaped, so the unescaped quote the pattern
-// requires before "key" cannot occur inside a string value.
-var documentKeyPattern = regexp.MustCompile(`(^|[^\\])"key"\s*:\s*"` + policy.DefaultKey + `"`)
-
 // Template renders defaultDocument, a node default for role, as the starting
 // document for key. key may be policy.DefaultKey to annotate the default
 // itself. The default must decode for role.
 func Template(role noderole.Role, key string, defaultDocument []byte) (string, error) {
-	if _, err := policy.DecodePolicyV1(defaultDocument, policy.DefaultKey, role); err != nil {
-		return "", fmt.Errorf("default policy: %w", err)
-	}
-	body := string(defaultDocument)
-	var header string
-	if key == policy.DefaultKey {
-		header = fmt.Sprintf("// This node's default policy: the rulebook for every %s key without a\n// policy of its own. Every field is required. Comments are removed on apply.\n", role)
-	} else {
-		var err error
-		if body, err = renameDocumentKey(body, key); err != nil {
-			return "", fmt.Errorf("default policy: %w", err)
-		}
-		header = fmt.Sprintf("// Policy for key %s, started from this node's default policy.\n// This file replaces the default for that key: every field is required,\n// nothing is inherited. Comments are removed on apply.\n", key)
-	}
-	return header + body, nil
+	return keyedTemplate(role, key, string(defaultDocument), "default policy",
+		fmt.Sprintf("// This node's default policy: the rulebook for every %s key without a\n// policy of its own. Every field is required. Comments are removed on apply.\n", role),
+		fmt.Sprintf("// Policy for key %s, started from this node's default policy.\n// This file replaces the default for that key: every field is required,\n// nothing is inherited. Comments are removed on apply.\n", key))
 }
 
-// renameDocumentKey replaces the "default" value of body's one top-level
-// "key" member with key, leaving every other byte as it was.
-func renameDocumentKey(body, key string) (string, error) {
-	matches := documentKeyPattern.FindAllStringIndex(body, -1)
+// keyedTemplate renders body, which must decode as a node default for role,
+// under defaultHeader as the default, or under keyHeader as key's policy
+// with the key filled in. what names body in errors.
+func keyedTemplate(role noderole.Role, key, body, what, defaultHeader, keyHeader string) (string, error) {
+	if _, err := policy.DecodePolicyV1([]byte(body), policy.DefaultKey, role); err != nil {
+		return "", fmt.Errorf("%s: %w", what, err)
+	}
+	if key == policy.DefaultKey {
+		return defaultHeader + body, nil
+	}
+	body, err := renameDocumentKey(body, policy.DefaultKey, key)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", what, err)
+	}
+	return keyHeader + body, nil
+}
+
+// renameDocumentKey replaces the value from of body's one top-level "key"
+// member with to, leaving every other byte as it was. A quote inside a JSON
+// string is escaped, so the unescaped quote the pattern requires before
+// "key" cannot occur inside a string value.
+func renameDocumentKey(body, from, to string) (string, error) {
+	pattern := regexp.MustCompile(`(^|[^\\])"key"\s*:\s*"` + regexp.QuoteMeta(from) + `"`)
+	matches := pattern.FindAllStringIndex(body, -1)
 	if len(matches) != 1 {
-		return "", fmt.Errorf("document does not carry exactly one top-level \"key\" member")
+		return "", fmt.Errorf("document does not carry exactly one top-level \"key\" member %q", from)
 	}
 	match := matches[0]
-	prefix := body[:match[0]]
 	matched := body[match[0]:match[1]]
-	replaced := strings.Replace(matched, `"`+policy.DefaultKey+`"`, fmt.Sprintf("%q", key), 1)
-	// The first capture group keeps the character before "key" (or nothing
-	// at the start of the text); replace only the value.
-	return prefix + replaced + body[match[1]:], nil
+	// The match ends with the value; the character before "key" (or nothing
+	// at the start of the text) and the member name stay as they were.
+	value := strings.LastIndex(matched, `"`+from+`"`)
+	return body[:match[0]] + matched[:value] + fmt.Sprintf("%q", to) + body[match[1]:], nil
 }
 
 // EmbeddedTemplate renders the shipped default for role as the starting

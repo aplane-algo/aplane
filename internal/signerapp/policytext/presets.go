@@ -84,27 +84,16 @@ func Presets(role noderole.Role) []Preset {
 // PresetTemplate renders preset name for role as the starting document for
 // key, or for the node default when key is policy.DefaultKey.
 func PresetTemplate(role noderole.Role, name, key string) (string, error) {
-	preset, ok := findPreset(role, name)
-	if !ok {
-		var names []string
-		for _, p := range Presets(role) {
-			names = append(names, p.Name)
-		}
-		if len(names) == 0 {
-			return "", fmt.Errorf("there are no %s policy presets", role)
-		}
-		return "", fmt.Errorf("unknown %s policy preset %q; expected one of %s", role, name, strings.Join(names, ", "))
-	}
-	data, err := presetFiles.ReadFile("presets/" + string(role) + "/" + preset.Name + ".jsonc")
+	preset, data, err := PresetDocument(role, name)
 	if err != nil {
-		return "", fmt.Errorf("read preset %s: %w", preset.Name, err)
+		return "", err
 	}
 	body := string(data)
 	var header string
 	if key == policy.DefaultKey {
 		header = fmt.Sprintf("// This node's default policy, from the %q preset:\n// %s.\n// It governs every %s key without a policy of its own. Every field is\n// required. Comments are removed on apply.\n", preset.Name, preset.Summary, role)
 	} else {
-		if body, err = renameDocumentKey(body, key); err != nil {
+		if body, err = renameDocumentKey(body, policy.DefaultKey, key); err != nil {
 			return "", fmt.Errorf("preset %s: %w", preset.Name, err)
 		}
 		header = fmt.Sprintf("// Policy for key %s, from the %q preset:\n// %s.\n// This file replaces the default for that key: every field is required,\n// nothing is inherited. Comments are removed on apply.\n", key, preset.Name, preset.Summary)
@@ -113,6 +102,38 @@ func PresetTemplate(role noderole.Role, name, key string) (string, error) {
 		header += "// " + strings.Join(wrapWords(SignerPresetNote, 74), "\n// ") + "\n"
 	}
 	return header + body, nil
+}
+
+// PresetDocument is preset name for role and its document as it ships, a
+// node default with comments, without the header a template adds.
+func PresetDocument(role noderole.Role, name string) (Preset, []byte, error) {
+	preset, ok := findPreset(role, name)
+	if !ok {
+		var names []string
+		for _, p := range Presets(role) {
+			names = append(names, p.Name)
+		}
+		if len(names) == 0 {
+			return Preset{}, nil, fmt.Errorf("there are no %s policy presets", role)
+		}
+		return Preset{}, nil, fmt.Errorf("unknown %s policy preset %q; expected one of %s", role, name, strings.Join(names, ", "))
+	}
+	data, err := presetFiles.ReadFile("presets/" + string(role) + "/" + preset.Name + ".jsonc")
+	if err != nil {
+		return Preset{}, nil, fmt.Errorf("read preset %s: %w", preset.Name, err)
+	}
+	return preset, data, nil
+}
+
+// IsBuiltInPresetName reports whether name is a built-in preset's on either
+// role, which no node preset may take.
+func IsBuiltInPresetName(name string) bool {
+	for _, role := range []noderole.Role{noderole.RoleSigner, noderole.RoleCosigner} {
+		if _, ok := findPreset(role, name); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func findPreset(role noderole.Role, name string) (Preset, bool) {

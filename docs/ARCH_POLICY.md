@@ -1973,15 +1973,18 @@ and requires the store mutation lock. Hand-placed documents take effect only
 after the next successful reload, unlock, or restart.
 
 The apadmin TUI Policy Defaults view lists the node default first, then the
-role's built-in presets, then stored documents for keys not held; held keys
+role's built-in presets and the node's own, then stored documents for keys
+not held; held keys
 are not listed, and the key list marks those with a document of their own
 ("own policy", from the `get_policy` summary it reads with the keys). Enter
 opens a document or a preset's text, and `x` there shows it explained;
 `e` edits the default, and `p` on a key's Key Details edits that key's
 document (a key on the default opens the editor on the default with the key
 filled in, marked "No policy of its own yet"). Both first offer the presets,
-and a chosen preset opens marked with its name; `a` loads a file; review
-shows the effective diff; `y` applies.
+built-in then the node's own, and a chosen preset opens marked with its
+name; `a` loads a file; review shows the effective diff; `y` applies. `n`
+starts a node preset and `e` and `d` edit and delete one; a preset is saved
+with `save_policy_preset`, without a review.
 
 ## Backup and Restore
 

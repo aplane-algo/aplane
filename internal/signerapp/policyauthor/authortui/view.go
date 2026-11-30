@@ -107,7 +107,7 @@ func (m Model) FooterKeys() string {
 			enter = "enter: Add an address"
 		}
 	}
-	return "tab: Pane | " + enter + " | a: Add | d: Remove | u: Undo | p: Problems | x: Explain | t: Try | ?: Help | s: Check and review | ctrl+g: JSON | esc: Close"
+	return "tab: Pane | " + enter + " | a: Add | d: Remove | u: Undo | p: Problems | x: Explain | t: Try | ?: Help | s: " + m.submitLabel + " | ctrl+g: JSON | esc: Close"
 }
 
 func (m Model) documentView() string {
