@@ -695,6 +695,8 @@ type PreparedHostProfile struct {
 	CosignerRequired bool
 	// CosignerKeyType is the cosigner's key type, when the account has one.
 	CosignerKeyType string
+	// CosignerRequiredOn lists the host paths guarded by the cosigner.
+	CosignerRequiredOn []string
 	// Bounds is nil for a plain host.
 	Bounds *PreparedHostBounds
 }

@@ -345,6 +345,10 @@ func TestBoundaryFileWithoutSpendIsOverlaysOnly(t *testing.T) {
 	if err != nil || !refused.NoBounds || refused.Rekey != boundary.RekeyRefused {
 		t.Fatalf("refused = %+v, %v", refused, err)
 	}
+	rekeyOnly, err := (&App{}).PreviewBoundaryFile(boundaryHostKeyType, writeBoundaryBody(t, "spend: [pay]\nrecipients: ["+target+"]\nrekey: {authority: spending_key}\ncosigner: ops-cosigner\ncosigner_scope: rekey_only\n"))
+	if err != nil || rekeyOnly.CosignerScope != boundary.CosignerScopeRekeyOnly || rekeyOnly.Parameters[boundary.ParameterCosignerScope] != boundary.CosignerScopeRekeyOnly {
+		t.Fatalf("rekey_only preview = %+v, %v", rekeyOnly, err)
+	}
 	for name, body := range map[string]string{
 		"recipients without spend": "recipients: [" + target + "]\nrekey: {authority: spending_key}\n",
 		"a scope without spend":    "recipient_scope: any\nrekey: {authority: spending_key}\n",

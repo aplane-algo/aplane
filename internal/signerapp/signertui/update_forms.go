@@ -533,8 +533,12 @@ func (m Model) handleCosignerSelectorKey(msg tea.KeyMsg, keyType string, param l
 		return next, true, errText
 	case "backspace", "delete":
 		// An optional cosigner, as on the overlay form, can be removed again.
+		// Clearing the cosigner also clears any chosen cosigner scope.
 		if !param.Required && m.forms.genericLSigParams != nil {
 			m.forms.genericLSigParams[param.Name] = ""
+			if param.Name == overlayCosigner {
+				m.forms.genericLSigParams[overlayCosignerScope] = ""
+			}
 		}
 		return m, true, ""
 	case "left", "right", "<", ">", "insert":
@@ -710,7 +714,8 @@ func (m Model) initGenericLSigParamsForKeyType(keyType string) Model {
 // operator sees.
 func (m Model) resumeCosignerImport() Model {
 	oldParams := m.forms.genericLSigParams
-	m = m.initGenericLSigParamsForKeyType(m.cosigner.pendingKeyType)
+	keyType := m.cosigner.pendingKeyType
+	m = m.initGenericLSigParamsForKeyType(keyType)
 	for name, value := range oldParams {
 		if _, ok := m.forms.genericLSigParams[name]; ok {
 			m.forms.genericLSigParams[name] = value
@@ -718,6 +723,22 @@ func (m Model) resumeCosignerImport() Model {
 	}
 	if _, ok := m.forms.genericLSigParams[cosignerrefs.ParamCosignerName]; ok {
 		m.forms.genericLSigParams[cosignerrefs.ParamCosignerName] = m.cosigner.pendingWitnessID
+		// Re-resolve the form now that a cosigner is filled so dynamic overlay
+		// fields (such as cosigner_scope) keep any value the operator chose.
+		if spec := m.paramSpecFor(keyType); spec != nil {
+			m.forms.genericLSigParamOrder = make([]string, len(spec.Params))
+			for i, p := range spec.Params {
+				m.forms.genericLSigParamOrder[i] = p.Name
+				if p.Name == cosignerrefs.ParamCosignerName {
+					continue
+				}
+				if value, existed := oldParams[p.Name]; existed {
+					m.forms.genericLSigParams[p.Name] = value
+				} else if _, present := m.forms.genericLSigParams[p.Name]; !present {
+					m.forms.genericLSigParams[p.Name] = defaultParamValue(p)
+				}
+			}
+		}
 		for index, name := range m.forms.genericLSigParamOrder {
 			if name == cosignerrefs.ParamCosignerName {
 				m.forms.generateFocus = index

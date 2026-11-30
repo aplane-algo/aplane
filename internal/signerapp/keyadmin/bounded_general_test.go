@@ -167,6 +167,16 @@ func TestGenerationRequirements(t *testing.T) {
 	delete(limitsCosigned, boundary.ParameterRecipients)
 	limitsCosigned[boundary.ParameterRecipientScope] = boundary.RecipientScopeAny
 	limitsCosigned[hostmeta.CosignerPublicKeyParameter] = hex.EncodeToString(publicKey)
+	// Rekey-only cosigned accounts guard rekeys, not spends: require_cosigner
+	// requires a cosigner on spends, and neither form is contained.
+	rekeyOnlyAllowlist := generalParams(boundary.RekeySpendingKey)
+	rekeyOnlyAllowlist[hostmeta.CosignerPublicKeyParameter] = hex.EncodeToString(publicKey)
+	rekeyOnlyAllowlist[boundary.ParameterCosignerScope] = boundary.CosignerScopeRekeyOnly
+	rekeyOnlyLimits := generalParams(boundary.RekeySpendingKey)
+	delete(rekeyOnlyLimits, boundary.ParameterRecipients)
+	rekeyOnlyLimits[boundary.ParameterRecipientScope] = boundary.RecipientScopeAny
+	rekeyOnlyLimits[hostmeta.CosignerPublicKeyParameter] = hex.EncodeToString(publicKey)
+	rekeyOnlyLimits[boundary.ParameterCosignerScope] = boundary.CosignerScopeRekeyOnly
 
 	tests := []struct {
 		name               string
@@ -175,8 +185,8 @@ func TestGenerationRequirements(t *testing.T) {
 		rejected, accepted []map[string]string
 		want               string
 	}{
-		{"contained", true, false, []map[string]string{spendingKey, limitsOnly, limitsCosigned, cosignedSpending, plusCosigned}, []map[string]string{refused, cosigned}, "require_contained"},
-		{"cosigner", false, true, []map[string]string{spendingKey, refused, limitsOnly}, []map[string]string{cosigned, limitsCosigned, cosignedSpending, plusCosigned}, "require_cosigner"},
+		{"contained", true, false, []map[string]string{spendingKey, limitsOnly, limitsCosigned, cosignedSpending, plusCosigned, rekeyOnlyAllowlist, rekeyOnlyLimits}, []map[string]string{refused, cosigned}, "require_contained"},
+		{"cosigner", false, true, []map[string]string{spendingKey, refused, limitsOnly, rekeyOnlyAllowlist, rekeyOnlyLimits}, []map[string]string{cosigned, limitsCosigned, cosignedSpending, plusCosigned}, "require_cosigner"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

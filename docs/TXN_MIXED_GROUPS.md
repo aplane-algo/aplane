@@ -16,15 +16,20 @@ shape and aggregate fee before any signature is produced.
 ## Mixed Cosigned/Non-Cosigned Groups
 
 `apshell` also supports atomic groups that mix cosigned targets with ordinary
-signer-managed senders. A cosigned target may be a transaction whose sender is a
-cosigned account, or a transaction whose sender resolves through the auth cache
-to a cosigned effective signer/AuthAddr. If any original position has a cosigned
-effective signer, the client uses the cosigned orchestration path for the whole
-group, builds one canonical group, and signs every participant over those same
-frozen bytes.
+signer-managed senders. A cosigned target is a transaction whose sender (or
+effective signer/AuthAddr via the auth cache) is a `cosigned2` account **and**
+whose transaction path is in `host.cosigner.required_on` (spends when `spend` is
+listed; rekeys when `spending_rekey` is listed). If any original position is a
+cosigned target, the client uses the `cosigned2` orchestration path for the
+whole group, builds one canonical group, and signs every participant over those
+same frozen bytes. Positions of a `cosigned2` account whose path is outside
+`required_on` (such as a `rekey_only` spend or a Corridor listed rekey) sign as
+ordinary `/sign` passthrough positions — and a group with no cosigned targets
+goes straight through `/sign`.
 
 Cosigned positions are signed through `/sign/component` plus `/sign/assemble`.
-Ordinary signer-managed originals are signed by an intermediate primary-signer
+Ordinary signer-managed originals (including uncosigned paths of `cosigned2`
+accounts) are signed by an intermediate primary-signer
 `/sign` request over the full canonical group: ordinary originals are sign-mode
 entries, cosigned targets are `foreign` entries with accurate selected-path
 `lsig_resources` hints, and client-signed dummies are `foreign` context entries. The
@@ -34,16 +39,21 @@ assembly.
 A bounded-cosigner target (`cosigned2` signing flow) follows its own
 choreography over the same frozen group: the user signer issues the bounded
 base components first, then the cosigner signs. Each base component names its
-path. A listed rekey (`listed_rekey`) needs no cosigner signature, so the client
-asks the cosigner only for the other targets, and sends no cosigner request when
-every target is a listed rekey. In the intermediate `/sign` request each
-bounded-cosigner target's `lsig_resources` hint comes from its component's
+path (`spend`, `spending_rekey`, or `listed_rekey`). The client asks the
+cosigner only for targets whose reported path is in `host.cosigner.required_on`
+(for example, skipping the cosigner on a `plus_cosigned` listed rekey), and
+sends no cosigner request when no target needs one. In the intermediate `/sign`
+request each cosigned target's `lsig_resources` hint comes from its component's
 path.
 
-Ordinary `/sign` rejects every cosigned account. A cosigned authorizer
+Ordinary `/sign` rejects any transaction whose path is in the account's
+`host.cosigner.required_on` (`cosigner_required`), and `/sign/assemble` rejects
+any locally held cosigned path presented as passthrough. A cosigned path
 therefore never becomes a one-party `AuthAddress` request: it goes through
 component signing and assembly, and assembly verifies `AuthAddr` is the
-cosigned account when the decoded sender differs.
+cosigned account when the decoded sender differs. Uncosigned paths outside
+`required_on` (`rekey_only` spends and listed rekeys) sign through `/sign` and
+are admitted as passthrough in mixed groups.
 
 The remaining limitation is policy scope. Component messages bind role and
 target transaction ID; cosigner policy is transaction-fact based and does not

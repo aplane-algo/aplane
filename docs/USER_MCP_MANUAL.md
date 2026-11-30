@@ -453,9 +453,13 @@ policy. The client orchestrates this automatically when any effective signer is
 a cosigned account (`signing_flow` `cosigned2`) — it never receives account
 signing keys:
 
-- Cosigned accounts and cosigner keys are **never** signed via plain `/sign`
-  (it rejects them). They go through `/sign/component` (kinds `base`
-  and `cosigner`) and `/sign/assemble`.
+- Cosigner witness keys (`.cos`) are **never** signed via plain `/sign` (it
+  rejects them). On cosigned accounts (`signing_flow: cosigned2`), paths in
+  `host.cosigner.required_on` are rejected on plain `/sign` (`cosigner_required`)
+  and go through `/plan`, `/sign/component` (kinds `base` and `cosigner`), and
+  `/sign/assemble`. Paths outside `required_on` (such as `rekey_only` spends and
+  Corridor listed rekeys) sign directly through `/sign` without contacting the
+  cosigner.
 - Cosigner endpoints live in `endpoints.yaml` with `role: cosigner`. For each
   operation, the client queries authenticated `/keys` and routes to the one
   endpoint advertising the required embedded public key.

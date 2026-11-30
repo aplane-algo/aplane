@@ -39,6 +39,11 @@ const (
 	// ParameterCosigner is the signer-side reference selector. It is resolved to
 	// a public key before an instance is selected.
 	ParameterCosigner = "cosigner"
+	// ParameterCosignerScope selects which paths the cosigner guards. Absent or
+	// "all" guards every path the rekey setting permits (spends, and spending-key
+	// rekeys when enabled); "rekey_only" guards only spending-key rekeys, leaving
+	// spends to the spending key alone.
+	ParameterCosignerScope = "cosigner_scope"
 
 	// DefaultMaxFee is the fee ceiling of a bounded account whose request names
 	// none, in microAlgos.
@@ -50,6 +55,9 @@ const (
 
 	RecipientScopeListed = "listed"
 	RecipientScopeAny    = "any"
+
+	CosignerScopeAll       = "all"
+	CosignerScopeRekeyOnly = "rekey_only"
 
 	// RekeySpendingKey lets the spending key rekey the account, with the cosigner
 	// on a cosigned account. RekeyOnlyThese lets the spending key alone rekey it

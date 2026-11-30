@@ -314,8 +314,8 @@ func (s Service) checkGenerationRequirements(creation *resolvedCreation) *Error 
 	if requireContained && (metadata == nil || !metadata.Contained()) {
 		return &Error{Kind: ErrorInvalidInput, Message: "this signer requires new accounts to pay only listed recipients and to refuse rekeys or take only listed ones (require_contained)"}
 	}
-	if requireCosigner && (metadata == nil || metadata.Cosigner == nil) {
-		return &Error{Kind: ErrorInvalidInput, Message: "this signer requires new accounts to have a cosigner (require_cosigner)"}
+	if requireCosigner && (metadata == nil || metadata.Cosigner == nil || !metadata.Cosigner.RequiresPath(hostmeta.PathSpend)) {
+		return &Error{Kind: ErrorInvalidInput, Message: "this signer requires new accounts to require a cosigner on spends (require_cosigner)"}
 	}
 	return nil
 }

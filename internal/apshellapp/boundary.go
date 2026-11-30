@@ -40,6 +40,7 @@ type BoundaryPreview struct {
 	RekeyTo       []string
 	Cosigner      string
 	CosignerIsKey bool
+	CosignerScope string
 }
 
 // CheckBoundaryKeyType confirms from the signer's inventory that keyType takes
@@ -81,12 +82,13 @@ func (a *App) PreviewBoundaryFile(keyType, path string) (*BoundaryPreview, error
 	}
 	_, bounded := parameters[boundary.ParameterSpendEffects]
 	preview := &BoundaryPreview{
-		KeyType:      keyType,
-		Parameters:   parameters,
-		NoBounds:     !bounded,
-		Rekey:        parameters[boundary.ParameterRekeyAuthority],
-		Cosigner:     parameters[boundary.ParameterCosigner],
-		AnyRecipient: parameters[boundary.ParameterRecipientScope] == boundary.RecipientScopeAny,
+		KeyType:       keyType,
+		Parameters:    parameters,
+		NoBounds:      !bounded,
+		Rekey:         parameters[boundary.ParameterRekeyAuthority],
+		Cosigner:      parameters[boundary.ParameterCosigner],
+		CosignerScope: parameters[boundary.ParameterCosignerScope],
+		AnyRecipient:  parameters[boundary.ParameterRecipientScope] == boundary.RecipientScopeAny,
 	}
 	if bounded {
 		preview.Transfers = strings.Split(parameters[boundary.ParameterSpendEffects], ",")

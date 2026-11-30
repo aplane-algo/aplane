@@ -1045,3 +1045,20 @@ anchors change because all four routes follow the modeled
 run unchanged at 3,537 distinct states at depth 15; deep run unchanged at 5,682
 at depth 16; all 15 negative controls unchanged). The companion, KU1, KU2, and
 `AGENTS.md` follow.
+
+Changed 2026-11-30: `bounded_cosigner.tla` generalizes cosigner path
+requirements over `input.spendCosigned \in BOOLEAN` (`CosignedPath(i)`),
+renames `BS2_ListedRekeyWithoutCosigner` to `BS2_UncosignedPathWithoutCosigner`,
+and narrows A8's passthrough guard to `~input.ptLocalCosignedPath` (modeling
+`rejectLocalCosignedPassthrough`, which admits locally held uncosigned paths
+such as rekey-only spends and listed rekeys while failing closed on cosigned
+paths and unclassifiable transactions). The positive run grows to 4,255,744
+distinct states at depth 4, and three negative controls are added:
+`bounded_cosigner_negative_cosigned.cfg` (violates
+`BS3_CosignedAuthoritiesVerified` at 4,208,750 states, depth 3),
+`bounded_cosigner_negative_uncosigned.cfg` (violates
+`BS2_UncosignedPathWithoutCosigner` at 4,245,374 states, depth 4), and
+`bounded_cosigner_negative_passthrough.cfg` (violates `A8_PassthroughTxidBound`
+at 4,200,576 states, depth 3). `FORMAL_TRACEABILITY.md` rows A2, A8, A15, and
+PS7, `FORMAL_TLA_BOUNDED_COSIGNER_MODEL.md`, `FORMAL_SIGNING_AUTHORITY_MODEL.md`,
+and `FORMAL_PLUGIN_SIGNING_MODEL.md` follow. `make formal-test` now has 51 runs.

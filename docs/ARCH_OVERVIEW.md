@@ -179,7 +179,7 @@ signature algorithm.
 | Flow | What must happen |
 |---|---|
 | Ordinary, empty label | `/sign` produces native signatures or assembles the held LogicSig's bytecode and arguments. Native keys, DSA-backed LogicSigs, and generic LogicSigs have different cryptographic behavior within this path. An account with the overlays but no cosigner takes it too: a bounded host's program enforces the compiled `bounded2` transaction envelope, a plain host's (`plain1`) only its rekey setting, and a spending-key rekey or a rekey to an address on the account's rekey-to list is signed here as well. |
-| `cosigned2` | A cosigned account, on a bounded or plain host: the program additionally requires a cosigner for spending and for a cosigned rekey. A rekey to an address on the account's rekey-to list takes the spending key alone; the client asks the cosigner for every other target. Plain `/sign` refuses these accounts. |
+| `cosigned2` | A cosigned account, on a bounded or plain host: the program additionally requires a cosigner on each path in `host.cosigner.required_on` (spends and cosigned rekeys under default `cosigner_scope: all`; spending-key rekeys only under `cosigner_scope: rekey_only`). Paths outside `required_on` (rekey-only spends and listed rekeys) take the spending key alone and may sign directly through `/sign`, while `cosigned2` still accepts them; plain `/sign` refuses any path in `required_on` (`cosigner_required`). |
 | `rotating1` | Each accepted spend also hands authorization to the next deterministically derived stage. Preparation and signing use dedicated rotating endpoints. |
 
 For cosigned signing, the client first obtains a canonical group from `/plan`.

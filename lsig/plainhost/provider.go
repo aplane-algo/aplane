@@ -52,12 +52,19 @@ var RekeyAuthorities = []string{boundary.RekeyRefused, boundary.RekeySpendingKey
 var CosignerKeyTypes = []string{hostmeta.DefaultCosignerComponentKeyType, witness.Ed25519V1}
 
 // Arrangement is one overlay arrangement: a rekey setting, with or without a
-// cosigner, named by its key type (empty for none). Plus cosigned always has
-// one: without it the spending key alone rekeys anywhere, which is
-// spending_key.
+// cosigner, named by its key type (empty for none), and an optional cosigner
+// scope (empty for the default "all", or boundary.CosignerScopeRekeyOnly for
+// rekey-only cosigning). Plus cosigned always has a cosigner: without it the
+// spending key alone rekeys anywhere, which is spending_key.
 type Arrangement struct {
-	Rekey    string
-	Cosigner string
+	Rekey         string
+	Cosigner      string
+	CosignerScope string
+}
+
+// isRekeyOnly reports whether the arrangement guards only spending-key rekeys.
+func (a Arrangement) isRekeyOnly() bool {
+	return a.CosignerScope == boundary.CosignerScopeRekeyOnly
 }
 
 // HasRekeyList reports whether the arrangement takes a rekey-to list.
@@ -67,8 +74,9 @@ func (a Arrangement) HasRekeyList() bool {
 
 // Arrangements is the plain host's grammar, in order: each rekey setting
 // without and then with a default cosigner, then each rekey setting with each
-// other cosigner type. The default arrangements keep the order they had before
-// there were other types.
+// other cosigner type, and finally the rekey-only cosigner arrangements
+// (spending_key and plus_cosigned for each cosigner key type). Existing
+// arrangements keep their exact order, descriptors, and fingerprints.
 func Arrangements() []Arrangement {
 	var arrangements []Arrangement
 	for _, rekey := range RekeyAuthorities {
@@ -82,6 +90,13 @@ func Arrangements() []Arrangement {
 			arrangements = append(arrangements, Arrangement{Rekey: rekey, Cosigner: cosigner})
 		}
 	}
+	for _, cosigner := range CosignerKeyTypes {
+		for _, rekey := range []string{boundary.RekeySpendingKey, boundary.RekeyPlusCosigned} {
+			arrangements = append(arrangements, Arrangement{
+				Rekey: rekey, Cosigner: cosigner, CosignerScope: boundary.CosignerScopeRekeyOnly,
+			})
+		}
+	}
 	return arrangements
 }
 
@@ -93,18 +108,31 @@ func storedCosigner(metadata *hostmeta.Metadata) string {
 	return metadata.Cosigner.ComponentKeyType
 }
 
+// storedCosignerScope is a stored account's non-default cosigner scope, empty
+// for the default (all) scope or an uncosigned account.
+func storedCosignerScope(metadata *hostmeta.Metadata) string {
+	if metadata.Cosigner != nil && !metadata.Cosigner.RequiresPath(hostmeta.PathSpend) {
+		return boundary.CosignerScopeRekeyOnly
+	}
+	return ""
+}
+
 // cosignerAuthorization is the cosigner contract for a cosigner of
-// componentKeyType on a rekey setting.
-func cosignerAuthorization(componentKeyType string, setting hostmeta.RekeySetting) (*hostmeta.CosignerAuthorization, error) {
+// componentKeyType on a rekey setting and scope.
+func cosignerAuthorization(componentKeyType string, setting hostmeta.RekeySetting, rekeyOnly bool) (*hostmeta.CosignerAuthorization, error) {
 	_, signatureMaxSize, ok := hostmeta.CosignerSizes(componentKeyType)
 	if !ok {
 		return nil, fmt.Errorf("unsupported cosigner key type %q", componentKeyType)
+	}
+	requiredOn, err := hostmeta.CosignerRequiredOnForScope(setting, rekeyOnly)
+	if err != nil {
+		return nil, err
 	}
 	return &hostmeta.CosignerAuthorization{
 		Contract:         hostmeta.CosignerContractV1,
 		ComponentKeyType: componentKeyType,
 		SignatureMaxSize: signatureMaxSize,
-		RequiredOn:       hostmeta.CosignerRequiredOn(setting),
+		RequiredOn:       requiredOn,
 	}, nil
 }
 
@@ -246,7 +274,7 @@ func newComposer(plain Plain, base Base, selected Arrangement) (*composeddsa.Com
 		Rekey:    setting,
 	}
 	if selected.Cosigner != "" {
-		cosigner, err := cosignerAuthorization(selected.Cosigner, setting)
+		cosigner, err := cosignerAuthorization(selected.Cosigner, setting, selected.isRekeyOnly())
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +297,7 @@ func newComposer(plain Plain, base Base, selected Arrangement) (*composeddsa.Com
 		Layer3:        &composeddsa.Layer3Policy{Policy: hostmeta.Layer3PolicyNone},
 	})
 	metadata := composer.HostMetadata()
-	if metadata == nil || storedCosigner(metadata) != selected.Cosigner {
+	if metadata == nil || storedCosigner(metadata) != selected.Cosigner || storedCosignerScope(metadata) != selected.CosignerScope {
 		return nil, fmt.Errorf("the overlay program has no valid contract")
 	}
 	return composer, nil
@@ -333,6 +361,13 @@ func creationParameters() []lsigprovider.ParameterDef {
 			Options:     slices.Clone(CosignerKeyTypes),
 		},
 		{
+			Name:        boundary.ParameterCosignerScope,
+			Label:       "Cosigner Scope",
+			Description: "Which paths the cosigner guards: all (default: spends, and spending-key rekeys when enabled) or rekey_only (only spending-key rekeys; spends use the spending key alone).",
+			Type:        "string",
+			Options:     []string{boundary.CosignerScopeAll, boundary.CosignerScopeRekeyOnly},
+		},
+		{
 			Name:        boundary.ParameterRekeyAuthority,
 			Label:       "Rekey Authority",
 			Description: "How the account can be rekeyed: never (refused); by the spending key, with the cosigner too on a cosigned account (spending_key); by the spending key alone, only to an address on its rekey-to list (only_these); or by the spending key alone to a listed address and with the cosigner to any other (plus_cosigned).",
@@ -370,7 +405,7 @@ func present(params map[string]string) (map[string]string, error) {
 // one, a plain1 or bounded2 contract: any overlay or bounds parameter with a
 // value does.
 func hasContract(params map[string]string) bool {
-	for _, name := range []string{boundary.ParameterCosigner, boundary.ParameterRekeyAuthority, boundary.ParameterRekeyTo,
+	for _, name := range []string{boundary.ParameterCosigner, boundary.ParameterCosignerScope, boundary.ParameterRekeyAuthority, boundary.ParameterRekeyTo,
 		hostmeta.CosignerPublicKeyParameter, hostmeta.CosignerKeyTypeParameter, hostmeta.RekeyListRootParameter} {
 		if _, ok := params[name]; ok {
 			return true
@@ -607,7 +642,11 @@ func (p *Provider) StoredFingerprint(_ map[string]string, metadata *hostmeta.Met
 	}
 	switch metadata.Contract {
 	case hostmeta.PlainContract:
-		stored := Arrangement{Rekey: storedRekey(metadata), Cosigner: storedCosigner(metadata)}
+		stored := Arrangement{
+			Rekey:         storedRekey(metadata),
+			Cosigner:      storedCosigner(metadata),
+			CosignerScope: storedCosignerScope(metadata),
+		}
 		selected, ok := p.byArrangement[stored]
 		if !ok {
 			return "", fmt.Errorf("unsupported plain host arrangement %s", descriptor(stored))
@@ -660,7 +699,14 @@ func shapeFromMetadata(metadata *hostmeta.Metadata) (Shape, error) {
 	if err := hostmeta.ValidateRekeySetting(metadata.Rekey); err != nil {
 		return Shape{}, fmt.Errorf("stored account: %w", err)
 	}
-	shape := Shape{Arrangement: Arrangement{Rekey: storedRekey(metadata), Cosigner: storedCosigner(metadata)}, Spend: spend}
+	shape := Shape{
+		Arrangement: Arrangement{
+			Rekey:         storedRekey(metadata),
+			Cosigner:      storedCosigner(metadata),
+			CosignerScope: storedCosignerScope(metadata),
+		},
+		Spend: spend,
+	}
 	switch bounds.Layer3Policy {
 	case hostmeta.Layer3PolicyFixedAllowlist:
 		shape.Encoding = boundary.EncodingInline
@@ -865,17 +911,17 @@ func pathFees(metadata *hostmeta.Metadata, opcodes lsigresource.OpcodeProfile, p
 	return fees, nil
 }
 
-// CreationWarnings says when a bounded account can't pay for its own
-// transactions. The program doesn't exist yet, so it is sized by what it must
-// hold: the public keys it checks and an inline recipient list. The result is a
-// lower bound, and a ceiling just above it may still fall short once the program
-// is compiled; signing reports that case when it plans the group.
+// CreationWarnings reports pre-creation advisories for plain1 and bounded2
+// accounts: a mandatory warning when a rekey-only cosigned account has no
+// recipient list (so spends use the spending key alone without recipient
+// bounds), and a lower-bound fee warning when a bounded account's fee ceiling
+// cannot pay for its own transactions alone.
 func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) {
 	request, err := present(params)
 	if err != nil {
 		return nil, err
 	}
-	if !hasBounds(request) {
+	if !hasContract(request) {
 		return nil, nil
 	}
 	selected, values, err := p.resolve(request)
@@ -883,9 +929,21 @@ func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) 
 		return nil, err
 	}
 	metadata := selected.composer.HostMetadata()
+	var warnings []string
+	if metadata.Cosigner != nil && !metadata.Cosigner.RequiresPath(hostmeta.PathSpend) && !metadata.HasRecipientList() {
+		// Each warning's first sentence stands alone within generate_review's
+		// compact 42-char summary budget.
+		if metadata.Bounds == nil {
+			warnings = append(warnings, "Spends have no bounds or cosigner. "+
+				"On a plain host, the spending key alone can make any payment, asset transfer, app call, or close-out; the cosigner guards only rekeys.")
+		} else {
+			warnings = append(warnings, "Spends can pay anyone without a cosigner. "+
+				"This account has no recipient list, so the spending key alone can send its allowed transfer kinds to any address; the cosigner guards only rekeys.")
+		}
+	}
 	maxFee := metadata.FeeCeiling()
 	if maxFee == nil {
-		return nil, nil
+		return warnings, nil
 	}
 	programBytes := p.base.Ops.PublicKeySize()
 	if metadata.Cosigner != nil {
@@ -908,13 +966,13 @@ func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) 
 			short = append(short, fmt.Sprintf("%s (at least %d)", path.name, path.fee))
 		}
 	}
-	if len(short) == 0 {
-		return nil, nil
+	if len(short) > 0 {
+		// The first sentence stands alone: a review with no room shows only it.
+		warnings = append(warnings, fmt.Sprintf("Fee limit %d is too low to pay alone. "+
+			"A transaction on its own costs more: %s. Batch it with others that share the cost, or have another account in the group pay its fees.",
+			*maxFee, strings.Join(short, ", ")))
 	}
-	// The first sentence stands alone: a review with no room shows only it.
-	return []string{fmt.Sprintf("Fee limit %d is too low to pay alone. "+
-		"A transaction on its own costs more: %s. Batch it with others that share the cost, or have another account in the group pay its fees.",
-		*maxFee, strings.Join(short, ", "))}, nil
+	return warnings, nil
 }
 
 // addressBytes is what one inline recipient adds to a program.

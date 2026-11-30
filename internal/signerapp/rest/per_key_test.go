@@ -147,6 +147,12 @@ func TestEveryBoundaryProviderSupportsTheBoundaryWorkflow(t *testing.T) {
 			if got, want := metadata.Cosigner != nil, slices.Contains(preset.Fields, boundary.ParameterCosigner); got != want {
 				t.Errorf("%s: preset %s cosigner = %v, want %v", provider.KeyType(), preset.Name, got, want)
 			}
+			if metadata.Cosigner != nil {
+				wantSpend := preset.Fixed[boundary.ParameterCosignerScope] != boundary.CosignerScopeRekeyOnly
+				if got := metadata.Cosigner.RequiresPath(hostmeta.PathSpend); got != wantSpend {
+					t.Errorf("%s: preset %s cosigner spend = %v, want %v", provider.KeyType(), preset.Name, got, wantSpend)
+				}
+			}
 		}
 	}
 	if perKey == 0 {

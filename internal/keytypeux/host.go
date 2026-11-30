@@ -4,6 +4,7 @@
 package keytypeux
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
@@ -33,7 +34,9 @@ func HostLabel(info *signerapi.HostInfo) string {
 	if info.Bounds != nil {
 		layer3Policy = info.Bounds.Layer3Policy
 	}
-	return hostLabel(info.Contract, layer3Policy, hostmeta.RekeySetting(info.Rekey), info.RekeyList != nil, info.Cosigner != nil)
+	cosigner := info.Cosigner != nil
+	cosignerOnSpend := cosigner && slices.Contains(info.Cosigner.RequiredOn, hostmeta.PathSpend)
+	return hostLabel(info.Contract, layer3Policy, hostmeta.RekeySetting(info.Rekey), info.RekeyList != nil, cosigner, cosignerOnSpend)
 }
 
 // HostMetadataLabel is HostLabel for a key's durable metadata.
@@ -41,15 +44,18 @@ func HostMetadataLabel(metadata *hostmeta.Metadata) string {
 	if metadata == nil {
 		return ""
 	}
-	return hostLabel(metadata.Contract, metadata.Layer3Policy(), metadata.Rekey, metadata.RekeyList != nil, metadata.Cosigner != nil)
+	cosigner := metadata.Cosigner != nil
+	cosignerOnSpend := metadata.Cosigner.RequiresPath(hostmeta.PathSpend)
+	return hostLabel(metadata.Contract, metadata.Layer3Policy(), metadata.Rekey, metadata.RekeyList != nil, cosigner, cosignerOnSpend)
 }
 
-func hostLabel(contract, layer3Policy string, rekey hostmeta.RekeySetting, rekeyList, cosigner bool) string {
+func hostLabel(contract, layer3Policy string, rekey hostmeta.RekeySetting, rekeyList, cosigner, cosignerOnSpend bool) string {
 	policy, ok := boundedPolicyLabels[layer3Policy]
 	if !ok {
 		policy = "Policy " + layer3Policy
 	}
-	// A plain host has no host rules; the cosigner's policy decides what it signs.
+	// A plain host has no host rules; the cosigner's policy decides what it signs
+	// when spends are cosigned, or the spending key alone when rekey-only.
 	if contract == hostmeta.PlainContract {
 		policy = "Plain host"
 	}
@@ -64,7 +70,10 @@ func hostLabel(contract, layer3Policy string, rekey hostmeta.RekeySetting, rekey
 		rekeyLabel = "cosigned rekey"
 	}
 	parts := []string{policy, rekeyLabel}
-	if cosigner {
+	switch {
+	case cosigner && !cosignerOnSpend:
+		parts = append(parts, "rekey-only cosigner")
+	case cosigner:
 		parts = append(parts, "cosigner")
 	}
 	return strings.Join(parts, " · ")

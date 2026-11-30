@@ -35,7 +35,7 @@ import (
 // the stored metadata and fingerprints, and the error text of each refusal. It
 // pins the hosts' output across refactors; a change that moves it changes what
 // an account is or what a user is told.
-const plainHostOutputDigest = "e6366e21c9c0a6d87b2400a035028ea4dc075a2caeba1fec695e6a8ea1ac26c1"
+const plainHostOutputDigest = "61112a1750114cb5c9827e79e0e7cb26dee3592dd81c3ef97aae2134625b1763"
 
 // characterizationDumpEnv names a file the characterization test writes its
 // records to, so two runs can be compared line by line.
@@ -285,6 +285,9 @@ func TestPlainHostOutputIsUnchanged(t *testing.T) {
 		characterizeRequest(c, b, b.name+" empty parameters", map[string]string{}, true)
 		for _, arrangement := range plainhost.Arrangements() {
 			name := fmt.Sprintf("%s arrangement rekey=%s cosigner=%s", b.name, arrangement.Rekey, arrangement.Cosigner)
+			if arrangement.CosignerScope != "" {
+				name += " cosigner_scope=" + arrangement.CosignerScope
+			}
 			request := requestFor(arrangement)
 			characterizeRequest(c, b, name, request, true)
 			for _, upper := range []bool{false, true} {

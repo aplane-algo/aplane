@@ -2209,8 +2209,10 @@ Lifecycle:
 11. Cosigner keys are component-signing keys, not spending accounts.
 12. Cosigner public sidecars are derived public metadata and must not
     be treated as independent signing authority.
-13. Cosigned account keys use the cosigned flow (`cosigned2`); normal `/sign`
-    rejects them.
+13. Cosigned account keys advertise `cosigned2`; paths in
+    `host.cosigner.required_on` use `cosigned2` and normal `/sign` rejects them
+    (`cosigner_required`), while paths outside `required_on` (`rekey_only`
+    spends and listed rekeys) may also sign through `/sign`.
 14. Live backup restore validates the full selected credential set before one
     generation commit. It must not change the node default policy or its
     source tokens, templates, key-type state, or configuration; it writes only

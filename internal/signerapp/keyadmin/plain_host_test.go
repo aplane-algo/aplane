@@ -281,11 +281,20 @@ func TestPlainHostGeneratesFromAReview(t *testing.T) {
 func TestGenerationRequirementsGovernPlainHosts(t *testing.T) {
 	ir, service, _ := setupPlainHost(t)
 	cosigned := map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference, boundary.ParameterRekeyAuthority: boundary.RekeyRefused}
+	rekeyOnly := map[string]string{
+		cosignerrefs.ParamCosignerName:   prepareTestReference,
+		boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
+		boundary.ParameterCosignerScope:  boundary.CosignerScopeRekeyOnly,
+	}
 	uncosigned := map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese, boundary.ParameterRekeyTo: listedTarget.String()}
 
 	ir.Config().SetGenerationRequirements(false, true)
 	t.Cleanup(func() { ir.Config().SetGenerationRequirements(false, false) })
-	for name, params := range map[string]map[string]string{"the plain program": nil, "an uncosigned plain host": uncosigned} {
+	for name, params := range map[string]map[string]string{
+		"the plain program":        nil,
+		"an uncosigned plain host": uncosigned,
+		"a rekey-only plain host":  rekeyOnly,
+	} {
 		if _, err := service.PrepareGenerateKey(plainHostKeyType, params); err == nil || !strings.Contains(err.Message, "require_cosigner") {
 			t.Fatalf("%s: PrepareGenerateKey() error = %#v", name, err)
 		}
@@ -295,6 +304,21 @@ func TestGenerationRequirementsGovernPlainHosts(t *testing.T) {
 	}
 	if _, err := service.PrepareGenerateKey(plainHostKeyType, cosigned); err != nil {
 		t.Fatalf("a cosigned plain host: PrepareGenerateKey() error = %#v", err)
+	}
+
+	// Without require_cosigner, a rekey-only plain host prepares with its
+	// required_on and creation warning projected over IPC.
+	ir.Config().SetGenerationRequirements(false, false)
+	prepared, prepErr := service.PrepareGenerateKey(plainHostKeyType, rekeyOnly)
+	if prepErr != nil {
+		t.Fatalf("PrepareGenerateKey(rekey_only plain host) error = %#v", prepErr)
+	}
+	projected := ProjectPrepareGenerateIPC(prepared, nil)
+	if projected.Host == nil || !slices.Equal(projected.Host.CosignerRequiredOn, []string{hostmeta.PathSpendingRekey}) {
+		t.Fatalf("projected Host = %+v, want CosignerRequiredOn=[spending_rekey]", projected.Host)
+	}
+	if len(projected.Warnings) == 0 || !strings.HasPrefix(projected.Warnings[0], "Spends have no bounds or cosigner.") {
+		t.Fatalf("projected Warnings = %v, want plain1 rekey-only warning", projected.Warnings)
 	}
 
 	// Every plain host spends anywhere, so none is contained.

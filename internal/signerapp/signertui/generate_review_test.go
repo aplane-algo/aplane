@@ -49,6 +49,7 @@ func preparedAccount(policy, rekey string, cosigner bool, recipients int) Prepar
 	}
 	if cosigner {
 		prepared.CosignerKeyID = strings.Repeat("c3d4", 16)
+		prepared.Host.CosignerRequiredOn = hostmeta.CosignerRequiredOn(hostmeta.RekeySetting(rekey))
 	}
 	return prepared
 }
@@ -765,7 +766,7 @@ func TestBoundaryPresetScreenFitsAt80x24(t *testing.T) {
 			forms: formsState{boundaryKeyType: boundedHostKeyType, boundaryPresetIndex: index}}
 		m = sizedForTest(t, m, MinWidth, MinHeight)
 		view := stripANSI(assertFitsWindow(t, m))
-		for _, want := range []string{"No bounds", "Allowlist", "Locked Allowlist", "Corridor", "Custom bounds", "Load boundary file"} {
+		for _, want := range []string{"No bounds", "Allowlist", "Guarded Allowlist", "Locked Allowlist", "Corridor", "Custom bounds", "Load boundary file"} {
 			if !strings.Contains(view, want) {
 				t.Errorf("row %d: preset screen lacks %q:\n%s", index, want, view)
 			}
@@ -803,8 +804,9 @@ func TestPresetAsksOnlyForWhatItLeavesOpen(t *testing.T) {
 		want   []string
 	}{
 		{0, []string{"recipients"}},
-		{1, []string{"recipients", boundary.ParameterRekeyTo}},
-		{2, []string{"recipients", boundary.ParameterRekeyTo, boundary.ParameterCosigner}},
+		{1, []string{"recipients", boundary.ParameterCosigner}},
+		{2, []string{"recipients", boundary.ParameterRekeyTo}},
+		{3, []string{"recipients", boundary.ParameterRekeyTo, boundary.ParameterCosigner}},
 	} {
 		preset := boundary.Presets()[test.preset]
 		m := Model{forms: formsState{boundaryKeyType: boundedHostKeyType, boundaryPreset: &preset}}
@@ -849,7 +851,7 @@ func TestPresetSubmissionCarriesItsFixedChoices(t *testing.T) {
 func TestImportedCosignerFillsThePresetField(t *testing.T) {
 	falcon.RegisterClient()
 	useRegistryKeyTypes(t)
-	preset := boundary.Presets()[2]
+	preset := boundary.Presets()[3]
 	m := Model{viewState: ViewGenerateParams, forms: formsState{boundaryKeyType: boundedHostKeyType, boundaryPreset: &preset}}
 	m = m.initGenericLSigParamsForKeyType(boundedHostKeyType)
 	m.forms.genericLSigParams[boundary.ParameterRecipients] = "typed"
@@ -953,6 +955,7 @@ func TestPlainHostReviewFitsAndStatesWhatDecides(t *testing.T) {
 				decides := "spending key alone decides"
 				if arrangement.cosigned {
 					prepared.CosignerKeyID = strings.Repeat("c3d4", 16)
+					prepared.Host.CosignerRequiredOn = hostmeta.CosignerRequiredOn(hostmeta.RekeySetting(arrangement.rekey))
 					decides = "cosigner's policy decides"
 				}
 				m := Model{viewState: ViewGenerateReview, width: 80, height: 23, standalone: true, forms: formsState{review: &prepared}}
@@ -1005,7 +1008,12 @@ func TestReviewDetailsNameClassicalTargetsAndTheProtection(t *testing.T) {
 
 	classical := prepared
 	classical.KeyType = "aplane.ed25519.v1"
-	classical.Host = &protocol.PreparedHostProfile{Rekey: boundary.RekeySpendingKey, RekeyList: true, CosignerRequired: true}
+	classical.Host = &protocol.PreparedHostProfile{
+		Rekey:              boundary.RekeySpendingKey,
+		RekeyList:          true,
+		CosignerRequired:   true,
+		CosignerRequiredOn: []string{hostmeta.PathSpend, hostmeta.PathSpendingRekey},
+	}
 	m.forms.review = &classical
 	details = strings.Join(strings.Fields(strings.ReplaceAll(stripANSI(m.renderGenerateReviewDetails()), "║", " ")), " ")
 	if strings.Contains(details, "confirm it is a post-quantum key") || strings.Contains(details, "a classical key, so") {
@@ -1106,4 +1114,223 @@ func TestTemplateReviewNamesAClassicalBase(t *testing.T) {
 			t.Fatalf("base %q: classical note shown = %v, want %v:\n%s", base, got, classical, view)
 		}
 	}
+}
+
+// Rekey-only cosigned reviews state that spends use the spending key alone,
+// show "Rekeys only" on the Cosigner row and Details view, render the signer's
+// no-recipient-list warnings cleanly at 80x24 (alone and combined with other
+// warnings), never claim spend cosigning, and fit at 80x24 across the full
+// matrix of spending keys, cosigner key types, bounds policies, rekey modes,
+// and warnings.
+func TestRekeyOnlyReviewsAndWarningsFitAt80x24(t *testing.T) {
+	// Exact warning text produced by lsig/plainhost.Provider.CreationWarnings.
+	plainWarn := "Spends have no bounds or cosigner. On a plain host, the spending key alone can make any payment, asset transfer, app call, or close-out; the cosigner guards only rekeys."
+	limitsWarn := "Spends can pay anyone without a cosigner. This account has no recipient list, so the spending key alone can send its allowed transfer kinds to any address; the cosigner guards only rekeys."
+	feeWarn := feeLimitWarning(0, "spend (at least 2000), spending_rekey (at least 3060)")
+	heldWarn := cosignerHeldWarning(testAddress(9))
+
+	for _, tc := range []struct {
+		name      string
+		prepared  PrepareGenerateResultMessage
+		wants     []string
+		forbids   []string
+		wantScope string
+		warnings  []string
+	}{
+		{
+			name: "plain1 rekey_only with warning",
+			prepared: PrepareGenerateResultMessage{
+				Success:           true,
+				KeyType:           "aplane.falcon1024.v1",
+				Parameters:        map[string]string{},
+				Fingerprint:       "1:" + strings.Repeat("c", 64),
+				ReviewFingerprint: "1:" + strings.Repeat("d", 64),
+				BoundaryDigest:    strings.Repeat("e", 64),
+				CosignerKeyID:     strings.Repeat("c3d4", 16),
+				Host: &protocol.PreparedHostProfile{
+					Rekey:              boundary.RekeySpendingKey,
+					CosignerRequired:   true,
+					CosignerRequiredOn: []string{hostmeta.PathSpendingRekey},
+				},
+			},
+			wants:     []string{"spending key alone decides", "Rekeys only,", "Spends use the spending key alone; rekeying out needs both keys.", "Warning: Spends have no bounds or cosigner. See details."},
+			forbids:   []string{"cosigner's policy decides", "Required,"},
+			wantScope: "Cosigner scope: Rekeys only: spends use the spending key alone; rekeys require the cosigner.",
+			warnings:  []string{plainWarn},
+		},
+		{
+			name: "plain1 rekey_only combined with cosigner-held warning",
+			prepared: PrepareGenerateResultMessage{
+				Success:           true,
+				KeyType:           "aplane.ed25519.v1",
+				Parameters:        map[string]string{},
+				Fingerprint:       "1:" + strings.Repeat("c", 64),
+				ReviewFingerprint: "1:" + strings.Repeat("d", 64),
+				BoundaryDigest:    strings.Repeat("e", 64),
+				CosignerKeyID:     strings.Repeat("c3d4", 16),
+				Host: &protocol.PreparedHostProfile{
+					Rekey:              boundary.RekeySpendingKey,
+					CosignerRequired:   true,
+					CosignerKeyType:    witness.Ed25519V1,
+					CosignerRequiredOn: []string{hostmeta.PathSpendingRekey},
+				},
+			},
+			wants:     []string{"spending key alone decides", "Rekeys only,", "Warning: 2 things to read before generating. See details."},
+			forbids:   []string{"cosigner's policy decides", "Required,"},
+			wantScope: "Cosigner scope: Rekeys only: spends use the spending key alone; rekeys require the cosigner.",
+			warnings:  []string{plainWarn, heldWarn},
+		},
+		{
+			name: "bounded2 limits-only rekey_only with warning",
+			prepared: func() PrepareGenerateResultMessage {
+				p := preparedAccount(hostmeta.Layer3PolicyNone, boundary.RekeySpendingKey, true, 0)
+				p.Parameters = map[string]string{boundary.ParameterRecipientScope: boundary.RecipientScopeAny}
+				p.Host.CosignerRequiredOn = []string{hostmeta.PathSpendingRekey}
+				return p
+			}(),
+			wants:     []string{"Recipients: any; only the fee limit and transfer kinds apply", "Rekeys only,", "Warning: Spends can pay anyone without a cosigner. See details."},
+			forbids:   []string{"Required,"},
+			wantScope: "Cosigner scope: Rekeys only: spends use the spending key alone; rekeys require the cosigner.",
+			warnings:  []string{limitsWarn},
+		},
+		{
+			name: "bounded2 limits-only rekey_only combined with fee warning",
+			prepared: func() PrepareGenerateResultMessage {
+				p := preparedAccount(hostmeta.Layer3PolicyNone, boundary.RekeySpendingKey, true, 0)
+				p.Parameters = map[string]string{boundary.ParameterRecipientScope: boundary.RecipientScopeAny}
+				p.Host.Bounds.MaxFee = 0
+				p.Host.CosignerRequiredOn = []string{hostmeta.PathSpendingRekey}
+				return p
+			}(),
+			wants:     []string{"Rekeys only,", "Warning: 2 things to read before generating. See details."},
+			forbids:   []string{"Required,"},
+			wantScope: "Cosigner scope: Rekeys only: spends use the spending key alone; rekeys require the cosigner.",
+			warnings:  []string{limitsWarn, feeWarn},
+		},
+		{
+			name: "Guarded Allowlist has no warning row",
+			prepared: func() PrepareGenerateResultMessage {
+				p := preparedAccount(hostmeta.Layer3PolicyFixedAllowlist, boundary.RekeySpendingKey, true, 2)
+				p.Host.CosignerRequiredOn = []string{hostmeta.PathSpendingRekey}
+				return p
+			}(),
+			wants:     []string{"Rekeys only,", "Spends use the spending key alone; rekeying out needs both keys.", "GENERATE"},
+			forbids:   []string{"Warning:", "Required,"},
+			wantScope: "Cosigner scope: Rekeys only: spends use the spending key alone; rekeys require the cosigner.",
+		},
+		{
+			name: "plus_cosigned rekey_only",
+			prepared: func() PrepareGenerateResultMessage {
+				p := preparedAccount(hostmeta.Layer3PolicyMerkleAllowlist, boundary.RekeySpendingKey, true, 11)
+				p.Host.RekeyList = true
+				p.Host.CosignerRequiredOn = []string{hostmeta.PathSpendingRekey}
+				p.Parameters[hostmeta.RekeyListEntriesParameter] = testAddress(1) + "," + testAddress(2)
+				return p
+			}(),
+			wants:     []string{"Rekeys only,", "These 2, spending key alone; others need the cosigner", "Spends and listed rekeys use the spending key alone; others need both."},
+			forbids:   []string{"Warning:", "Required,"},
+			wantScope: "Cosigner scope: Rekeys only: spends and listed rekeys use the spending key alone; other rekeys require the cosigner.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prepared := tc.prepared
+			prepared.Warnings = tc.warnings
+			base := Model{viewState: ViewGenerateReview, standalone: true, connectionState: ConnectionConnected, forms: formsState{review: &prepared}}
+			m := sizedForTest(t, base, MinWidth, MinHeight)
+			view := stripANSI(assertFitsWindow(t, m))
+			if strings.Contains(view, "Panel lines") {
+				t.Fatalf("review scrolls at 80x24:\n%s", view)
+			}
+			flat := flatReview(view)
+			for _, want := range tc.wants {
+				if !strings.Contains(flat, want) {
+					t.Errorf("review lacks %q:\n%s", want, view)
+				}
+			}
+			for _, forbid := range tc.forbids {
+				if strings.Contains(flat, forbid) {
+					t.Errorf("review should not contain %q:\n%s", forbid, view)
+				}
+			}
+			m.viewState = ViewGenerateReviewDetails
+			m.height = 400
+			details := flatReview(m.renderGenerateReviewDetails())
+			if !strings.Contains(details, tc.wantScope) {
+				t.Errorf("details lack %q:\n%s", tc.wantScope, details)
+			}
+			for _, w := range tc.warnings {
+				if !strings.Contains(details, w) {
+					t.Errorf("details lack warning %q:\n%s", w, details)
+				}
+			}
+		})
+	}
+
+	// Exhaustive 80x24 fit matrix across spending key type, cosigner key type,
+	// bounds policy, rekey mode, and warnings (0, 1, 2).
+	t.Run("matrix fits at 80x24 without scrolling", func(t *testing.T) {
+		policies := []struct {
+			name   string
+			policy string
+			plain  bool
+		}{
+			{"inline", hostmeta.Layer3PolicyFixedAllowlist, false},
+			{"merkle", hostmeta.Layer3PolicyMerkleAllowlist, false},
+			{"limits", hostmeta.Layer3PolicyNone, false},
+			{"plain1", "", true},
+		}
+		warningSets := []struct {
+			name     string
+			warnings []string
+		}{
+			{"none", nil},
+			{"one", []string{limitsWarn}},
+			{"two", []string{limitsWarn, heldWarn}},
+		}
+		for _, keyType := range []string{"aplane.falcon1024.v1", "aplane.ed25519.v1"} {
+			for _, cosignerType := range []string{witness.Falcon1024V1, witness.Ed25519V1} {
+				for _, pol := range policies {
+					for _, listed := range []bool{false, true} {
+						for _, ws := range warningSets {
+							p := preparedAccount(pol.policy, boundary.RekeySpendingKey, true, 11)
+							p.KeyType = keyType
+							p.Host.CosignerKeyType = cosignerType
+							p.Host.CosignerRequiredOn = []string{hostmeta.PathSpendingRekey}
+							p.Host.RekeyList = listed
+							if listed {
+								p.Parameters[hostmeta.RekeyListEntriesParameter] = testAddress(1) + "," + testAddress(2)
+							}
+							if pol.plain {
+								p.Host.Bounds = nil
+								p.Parameters = map[string]string{}
+								if listed {
+									p.Parameters[hostmeta.RekeyListEntriesParameter] = testAddress(1) + "," + testAddress(2)
+								}
+							} else if pol.policy == hostmeta.Layer3PolicyNone {
+								p.Parameters[boundary.ParameterRecipientScope] = boundary.RecipientScopeAny
+								delete(p.Parameters, boundary.ParameterRecipients)
+							}
+							p.Warnings = ws.warnings
+							base := Model{viewState: ViewGenerateReview, standalone: true, connectionState: ConnectionConnected, forms: formsState{review: &p}}
+							m := sizedForTest(t, base, MinWidth, MinHeight)
+							view := stripANSI(assertFitsWindow(t, m))
+							tall := sizedForTest(t, base, MinWidth, 400)
+							need := strings.Count(strings.TrimRight(stripANSI(tall.renderViewContent()), "\n"), "\n") + 1
+							if strings.Contains(view, "Panel lines") || need > m.windowBodyHeight() {
+								t.Fatalf("%s/%s/%s/listed=%v/warn=%s needs %d rows (have %d):\n%s",
+									keyType, cosignerType, pol.name, listed, ws.name, need, m.windowBodyHeight(), view)
+							}
+							flat := flatReview(view)
+							for _, button := range []string{"CANCEL", "DETAILS", "GENERATE"} {
+								if !strings.Contains(flat, button) {
+									t.Fatalf("%s/%s/%s/listed=%v/warn=%s missing %s:\n%s",
+										keyType, cosignerType, pol.name, listed, ws.name, button, view)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	})
 }

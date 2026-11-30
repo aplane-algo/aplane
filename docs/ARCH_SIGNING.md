@@ -1386,9 +1386,11 @@ that takes none.
 
 Bounded LogicSig DSA is the transaction-aware case: pure spends,
 spending-key rekeys, and listed rekeys use their declared base, derived, and
-runtime argument slots. A cosigner-enabled bounded spend or cosigned rekey adds
-the cosigner slot after the Layer-3 slots, and every transaction of a cosigned
-account uses the user-first bounded component choreography above.
+runtime argument slots. On a cosigned account, paths listed in
+`host.cosigner.required_on` add the cosigner slot after the Layer-3 slots and
+use the user-first `cosigned2` component choreography above; paths outside
+`required_on` (`rekey_only` spends and listed rekeys) may also sign directly
+through `/sign` (with the cosigner slot omitted).
 
 A pure rekey under `only_these` takes the `listed_rekey` path, sized from that
 path's resource profile. Under `plus_cosigned` a pure rekey to a listed target
@@ -1715,8 +1717,8 @@ Errors arrive as a non-2xx `ErrorResponse`.
   check, then the nonparticipation check. Every request that reaches the
   gates is judged at every position by the first. A request refused before
   the gates is refused for that earlier reason, with its own code, and
-  nothing is signed: for example a cosigned account sent to `/sign`
-  (`cosigner_required`), a witness or rotating key type as an
+  nothing is signed: for example a cosigned account's cosigned path sent to
+  `/sign` (`cosigner_required`), a witness or rotating key type as an
   ordinary signing authority, a `/sign/component` target that is not an
   admitted cosigned spend or rekey, or a planning error. Those checks keep
   their order.

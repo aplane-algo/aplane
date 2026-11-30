@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -427,21 +428,27 @@ func TestCosignedSendLabelsOnlyTheUserSignersRequest(t *testing.T) {
 	}
 }
 
-// The cosigner is asked for every target whose component needs it, after the
-// user side, and never for a listed rekey, which assembles without its signature.
+// The cosigner is asked only for targets whose component path is listed in
+// host.cosigner.required_on, after the user side; any path outside required_on
+// assembles without a cosigner signature.
 func TestBoundedCosignerSimulateUsesUserFirstChoreography(t *testing.T) {
+	both := []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey}
 	for _, tc := range []struct {
-		path, events string
+		name       string
+		path       string
+		requiredOn []string
+		events     string
 	}{
-		{signerapi.ComponentPathSpend, "base,keys,cosigner,assemble"},
-		{signerapi.ComponentPathSpendingRekey, "base,keys,cosigner,assemble"},
-		{signerapi.ComponentPathListedRekey, "base,assemble"},
+		{"spend", signerapi.ComponentPathSpend, both, "base,keys,cosigner,assemble"},
+		{"spending_rekey", signerapi.ComponentPathSpendingRekey, both, "base,keys,cosigner,assemble"},
+		{"listed_rekey", signerapi.ComponentPathListedRekey, both, "base,assemble"},
+		{"spending_rekey_outside_required_on", signerapi.ComponentPathSpendingRekey, []string{signerapi.ComponentPathSpend}, "base,assemble"},
 	} {
-		t.Run(tc.path, func(t *testing.T) { testBoundedCosignerChoreography(t, tc.path, tc.events) })
+		t.Run(tc.name, func(t *testing.T) { testBoundedCosignerChoreography(t, tc.path, tc.requiredOn, tc.events) })
 	}
 }
 
-func testBoundedCosignerChoreography(t *testing.T, path, wantEvents string) {
+func testBoundedCosignerChoreography(t *testing.T, path string, requiredOn []string, wantEvents string) {
 	publicKey, _ := testFalconCosignerKeypair(t, 0x72)
 	cosignerHex := hex.EncodeToString(publicKey)
 	txn := testPaymentTxn(t, testAddress(1), testAddress(2), "bounded-cosigner")
@@ -494,8 +501,8 @@ func testBoundedCosignerChoreography(t *testing.T, path, wantEvents string) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if got := req.Targets[0].CosignerSignature != ""; got != (path != signerapi.ComponentPathListedRekey) {
-			t.Errorf("%s assembly carries a cosigner signature = %v", path, got)
+		if got := req.Targets[0].CosignerSignature != ""; got != slices.Contains(requiredOn, path) {
+			t.Errorf("%s assembly carries a cosigner signature = %v (required_on=%v)", path, got, requiredOn)
 		}
 		signed := hex.EncodeToString(msgpack.Encode(types.SignedTxn{Txn: txn}))
 		_ = json.NewEncoder(w).Encode(signerapi.AssemblyResponse{RequestID: req.RequestID, SignedGroup: []string{signed}})
@@ -511,7 +518,7 @@ func testBoundedCosignerChoreography(t *testing.T, path, wantEvents string) {
 		c.SetSigningFlowForAddress(account, signerapi.SigningFlowCosigned2)
 		c.SetCosignerComponentKeyTypeForAddress(account, witness.Falcon1024V1)
 		c.SetCosignerPublicKeyForAddress(account, cosignerHex)
-		c.SetCosignerRequiredOnForAddress(account, []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey})
+		c.SetCosignerRequiredOnForAddress(account, requiredOn)
 		c.SetHostContractForAddress(account, signerapi.HostContractBounded2)
 		c.SetHostMaxFeeForAddress(account, 10_000)
 		c.SetLogicSigResourceProfile(account, lsigresource.Profile{

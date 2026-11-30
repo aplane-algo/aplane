@@ -177,10 +177,11 @@ from the presence of a witness key alone.
 | `ed25519` | Native | none | Ed25519, self-owned | none | empty flow; `/sign` |
 | `falcon1024` | Native PQ | none | protocol Falcon-1024 scheme `f1`, self-owned | none | empty flow; `/sign`; supported consensus v42 or v43; top-level `PQsig` |
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | plain DSA program | Falcon-1024, self-owned | none | empty flow; `/sign` |
-| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, with a cosigner | DSA LogicSig | plain host `plain1`; any rekey setting | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on every spend and cosigned rekey | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` |
+| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, with a cosigner | DSA LogicSig | plain host `plain1`; any rekey setting | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on every spend and cosigned rekey (`cosigner_scope: all`), or on spending-key rekeys only (`cosigner_scope: rekey_only`) | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (paths outside `required_on` may also sign through `/sign`) |
 | `aplane.falcon1024.v1` or `aplane.ed25519.v1`, overlays without a cosigner | DSA LogicSig | plain host `plain1`; rekey refused, spending key or only these | the type itself | none | empty flow; `/sign` |
 | `aplane.falcon1024.v1` or `aplane.ed25519.v1`, Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; spending-key rekey | the type itself | none | empty flow; spend and rekey through `/sign` |
-| `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | plain host `bounded2`; framework Merkle recipient allowlist; rekey only to a listed address (*only these*) | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend, never on a listed rekey | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` |
+| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, Guarded Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; cosigned spending-key rekey | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on `spending_rekey` only (`cosigner_scope: rekey_only`) | `cosigned2` (rekeys); spends sign directly through `/sign` |
+| `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | plain host `bounded2`; framework Merkle recipient allowlist; rekey only to a listed address (*only these*) | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend, never on a listed rekey | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (listed rekeys may also sign through `/sign`) |
 | `aplane.rotating-triple-xmss.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024 and Ed25519 stage keys and an RFC 8391 XMSS tree shared by 1,024 stages, derived from one seed | none | `rotating1`; the signer also chooses the stage's one-time leaf |
 | `aplane.rotating-triple-slhdsa.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024, two-layer SLH-DSA-SHA2-128 and Ed25519 per-stage keys derived from one seed | none | `rotating1`; stateless hash signing, no leaf allocation |
 | `aplane.rotating-triple-wotsc.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024, Ed25519 and a tree of 64 WOTS+C keys per stage, derived from one seed | none | `rotating1`, as XMSS; the signer chooses the stage's one-time leaf |
@@ -224,15 +225,18 @@ Library, then created like any other key type.
   account of its own. Expert templates name either type as their base without
   enabling it for standalone creation; the template's own enablement applies.
 - **With overlay parameters only** (`rekey_authority` `refused`,
-  `spending_key`, `only_these` or `plus_cosigned`, and optionally `cosigner=`
-  and, for a list option, `rekey_to=`), it renders the `plain1` contract: the
-  spending key and the overlays, no fee ceiling, no transaction-type list.
-  There are eleven arrangements: each rekey setting without a cosigner or with
-  one of either cosigner key type, Falcon-1024 or Ed25519, except
-  `plus_cosigned`, which needs one (without it the spending key alone rekeys
-  anywhere, which is `spending_key`). The cosigner reference decides the type,
-  which the account records as `cosigner_key_type` when it is not the default,
-  Falcon-1024.
+  `spending_key`, `only_these` or `plus_cosigned`, and optionally `cosigner=`,
+  `cosigner_scope=` (`all` or `rekey_only`), and, for a list option, `rekey_to=`),
+  it renders the `plain1` contract: the spending key and the overlays, no fee
+  ceiling, no transaction-type list. There are fifteen arrangements: the eleven
+  uncosigned or spend-cosigned (`cosigner_scope=all`) arrangements — each rekey
+  setting without a cosigner or with one of either cosigner key type,
+  Falcon-1024 or Ed25519, except `plus_cosigned`, which needs one (without it
+  the spending key alone rekeys anywhere, which is `spending_key`) — plus four
+  rekey-only (`cosigner_scope=rekey_only`) arrangements (`spending_key` and
+  `plus_cosigned`, each with a Falcon-1024 or Ed25519 cosigner). The cosigner
+  reference decides the type, which the account records as `cosigner_key_type`
+  when it is not the default, Falcon-1024.
 - **With any bounds parameter** (`spend_effects`, `recipients`,
   `recipient_scope`, `list_encoding`, `max_fee`), it renders a `bounded2`
   shape: the bounds beside the same overlays, described in
@@ -603,7 +607,7 @@ Examples of the composed ontology:
 |----------|--------|----------|----------|-------------|
 | `ed25519` | n/a | `ed25519` | true | Native Algorand Ed25519 account; not a LogicSig |
 | `falcon1024` | n/a | `native_pq` | true | Native protocol Falcon-1024 account (scheme `f1`, supported consensus v42 or v43); not a LogicSig |
-| `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 11 `plain1` arrangements (a rekey setting, an optional cosigner of either type and an optional rekey-to list), or one of 231 `bounded2` shapes (the bounds beside those overlays); the composition base of composed accounts |
+| `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 15 `plain1` arrangements (a rekey setting, an optional cosigner of either type, optional `cosigner_scope`, and an optional rekey-to list), or one of 315 `bounded2` shapes (the bounds beside those overlays); the composition base of composed accounts |
 | `aplane.ed25519.v1` | `aplane.ed25519` | `dsa_lsig` | true | Library-visible plain host on Ed25519 (classical), with the same grammar as `aplane.falcon1024.v1`; distinct from native `ed25519` |
 | `aplane.htlc.v1` | `htlc` | `generic_lsig` | false | Optional template library: hash time-locked ALGO payment |
 | `aplane.rotating-triple-xmss.v1` | `aplane.rotating-triple-xmss` | `rotating_lsig` | false | Library-visible rotating account: Falcon-1024 + RFC 8391 XMSS + Ed25519 stage program, `rotating1` flow; signer-side only (no client provider) |
@@ -1720,18 +1724,22 @@ subsets are the seven non-empty subsets of `pay`, `axfer` and `asset_opt_in`. Th
 recipient rule is one of three policies: an inline allowlist, a Merkle allowlist, or
 limits-only (`layer3_policy: none`, selected by `recipient_scope=any`), which has no
 list, so the envelope's fee ceiling and transfer kinds are the whole
-spending rule. The arrangements are the eleven `plain1` ones, chosen with
-`rekey_authority` and the optional cosigner, of either type: `refused` without or with a cosigner (no
-rekey path at all); `spending_key` without a cosigner (the spending key can rekey to any
-address) or with one (a cosigned rekey: the spending key and the cosigner, whose
-`rekey_policy` picks the targets); `only_these` without or with a cosigner (the spending
-key alone can rekey only to an address on the account's rekey-to list, `rekey_to`,
-every other rekey is refused, and the cosigner is not asked); and `plus_cosigned`, which
-needs a cosigner (a listed target takes the spending key alone, any other the spending
-key and the cosigner).
+spending rule. The arrangements are the fifteen `plain1` ones, chosen with
+`rekey_authority`, the optional cosigner (of either type), and optional `cosigner_scope`:
+the eleven uncosigned or spend-cosigned (`cosigner_scope=all`, the default) arrangements —
+`refused` without or with a cosigner (no rekey path at all); `spending_key` without a
+cosigner (the spending key can rekey to any address) or with one (a cosigned rekey: the
+spending key and the cosigner, whose `rekey_policy` picks the targets); `only_these`
+without or with a cosigner (the spending key alone can rekey only to an address on the
+account's rekey-to list, `rekey_to`, every other rekey is refused, and the cosigner is not
+asked); and `plus_cosigned`, which needs a cosigner (a listed target takes the spending
+key alone, any other the spending key and the cosigner) — plus the four rekey-only
+(`cosigner_scope=rekey_only`) arrangements (`spending_key` and `plus_cosigned`, each with
+a Falcon-1024 or Ed25519 cosigner, where spends use the spending key alone and only
+spending-key rekeys require the cosigner).
 
-The grammar is every combination the contracts allow: 3 policies x 11 arrangements x 7
-subsets, 231 `bounded2` shapes per base, beside the eleven `plain1` arrangements. That
+The grammar is every combination the contracts allow: 3 policies x 15 arrangements x 7
+subsets, 315 `bounded2` shapes per base, beside the fifteen `plain1` arrangements. That
 includes a refused rekey and a refused account whose transfer kinds cannot send what
 it holds. Which one suits an account is the user's choice; the review says what it
 means.
@@ -1743,19 +1751,21 @@ The fee ceiling is a value, not part of the shape:
   2^53 - 1, the largest value every client reads exactly as a JSON number. It is
   written in plain decimal: a sign or a leading zero is refused, by
   `boundary.ParseMaxFee`, which the boundary file parser and the provider share.
-- The 231 shapes, and the grammar fingerprint that covers them, are at the default
+- The 315 shapes, and the grammar fingerprint that covers them, are at the default
   ceiling.
 - Another ceiling is the same shape compiled with that value: the same shape
   descriptor, its own shape fingerprint and its own boundary digest. The provider
   builds such a program when a request or a stored account first names the
   ceiling, and the grammar fingerprint does not change.
-- The presets (Allowlist, Locked Allowlist, Corridor) fill in 10,000, and a sample
-  boundary file written from a preset says `max_fee: 10000`.
+- The presets (Allowlist, Guarded Allowlist, Locked Allowlist, Corridor) fill in 10,000,
+  and a sample boundary file written from a preset says `max_fee: 10000`.
 
 An `only_these` shape declares `rekey: refused` plus a rekey-to list, and a
 `plus_cosigned` shape `rekey: spending_key` plus a rekey-to list. A cosigned shape's
-cosigner record names `required_on: [spend]`, or `[spend, spending_rekey]` when the
-account takes a spending-key rekey. `Shapes()` is the single enumeration: inline and
+cosigner record names `required_on: [spend]` (`refused` or `only_these`),
+`[spend, spending_rekey]` (`spending_key` or `plus_cosigned` with default
+`cosigner_scope=all`), or `[spending_rekey]` (`spending_key` or `plus_cosigned` with
+`cosigner_scope=rekey_only`). `Shapes()` is the single enumeration: inline and
 Merkle allowlists, then limits-only; within
 each, every arrangement in `Arrangements()` order, and within that every transfer
 subset. Each shape is an ordinary schema-v2 template spec with no author TEAL, so it
@@ -1772,13 +1782,14 @@ Ed25519 spending key is classical, which the review says.
 |---|---|
 | Boundary file | `boundary.ParseFile` parses `aplane.boundary.v1` strictly: no unknown fields, duplicate keys, aliases, merge keys, extra documents, or non-string scalars, except that `max_fee` may be written as a number. The grammar has no field that can carry TEAL, a template, a base key type, or runtime arguments. A file without `spend` has no bounds: it describes a `plain1` arrangement and may not set `recipients`, `recipient_scope`, `encoding` or `max_fee`. An empty `spend` is refused, not read as none. The file applies to the plain type it is used with; it names no key type. |
 | Requests | A request with any bounds parameter goes through `selectShape`, the security gate for file and direct requests alike, and needs `spend_effects`. One with overlay parameters only resolves to a `plain1` arrangement, and one with no parameters to the plain program, which refuses any parameter, so a misspelled one is an error rather than a weaker account. The client sends public values, never a path or the YAML, and a cosigner name stays a name for the signer to resolve. |
-| Stored parameters | A shape's canonical values include the selectors `spend_effects`, `rekey_authority`, and `list_encoding`, with `auto` resolved, `recipient_scope` only when it is `any` (`listed` is the default), `max_fee` only when it is not 10,000 (so a request that says `max_fee=10000` and one that leaves it out resolve to the same contract, shape fingerprint and boundary digest), and `rekey_to` in canonical address order for `only_these` and `plus_cosigned`. Generation adds the list's root as `rekey_to_root`, which no request can set and which does not select the shape. The generator resolves stored values a second time, so they must select the same shape. Only a shape's declared parameters reach its composer, because those enter the canonical behavior encoding. |
+| Stored parameters | A shape's canonical values include the selectors `spend_effects`, `rekey_authority`, and `list_encoding`, with `auto` resolved, `recipient_scope` only when it is `any` (`listed` is the default), `max_fee` only when it is not 10,000 (so a request that says `max_fee=10000` and one that leaves it out resolve to the same contract, shape fingerprint and boundary digest), `cosigner_scope` only when it is `rekey_only` (`all` is the default and is normalized away), and `rekey_to` in canonical address order for `only_these` and `plus_cosigned`. Generation adds the list's root as `rekey_to_root`, which no request can set and which does not select the shape. The generator resolves stored values a second time, so they must select the same shape. Only a shape's declared parameters reach its composer, because those enter the canonical behavior encoding. |
+| Cosigner scope | `cosigner_scope` is optional and needs a cosigner: `all` (default: spends, plus spending-key rekeys when enabled) or `rekey_only` (only spending-key rekeys; spends use the spending key alone). `rekey_only` requires `rekey_authority` `spending_key` or `plus_cosigned` (`refused` and `only_these` have no cosigned rekey path and are refused). |
 | Rekey-to list | `rekey_authority=only_these` or `plus_cosigned` needs `rekey_to`, 1 to 16 distinct nonzero addresses, and `rekey_to` needs one of them. `plus_cosigned` needs `cosigner`; without one the spending key could already rekey anywhere, which is `spending_key`. `refused`, `only_these` and `spending_key` take a cosigner or not. Any address may be listed, even one that can never act on the account (such as a witness key's native address), with one exception: generation refuses a list that names a rotating account this signer holds (see [Account Generation](#account-generation), step 5). Which other addresses to list is the user's choice, and apadmin's review flags a listed key this signer holds. The tree and its proof are in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md#rekey-to-list-compatibility-contract). |
 | Encoding | `auto` is inline through 10 recipients and Merkle from 11. Explicit inline stops at 30. The list holds at most 65,536 distinct nonzero addresses. |
 | Recipient scope | Absent or `listed`, a list is required, in the file and the request alike. Leaving the list out never opens an account. `any` must be asked for, and refuses `recipients` (even empty) and `list_encoding`. An empty or unknown scope is an error. The `none` policy is offered only here: an expert template that declares it is refused when parsed. |
 | Fee and arguments | A shape's compiled ceiling is the request's `max_fee`, 10,000 microAlgos when absent; a `plain1` arrangement has none. `max_fee` must parse as a `uint64`; no value is refused. There are no runtime arguments. The base is the plain host's own: Falcon-1024 or Ed25519. |
 | Resources | `BuildHostMetadata` solves the spend path, and each rekey path the account has (`spending_rekey` for `spending_key`, `listed_rekey` for `only_these`, both for `plus_cosigned`), under the current consensus profile and refuses one that cannot run within one transaction's resources, before the key is saved. This is a backstop: signing still checks the actual network. A ceiling below what a path costs when the account pays alone is not refused. |
-| Fee warning | The provider implements `lsigprovider.CreationAdvisor`, which preparation and generation each call once. When a path costs more than the ceiling, the one warning names each such path and its cost, and says to batch it with transactions that share the cost or have another account in the group pay. The cost is that of a lone transaction: in a group the account's own transactions can share it. The program doesn't exist at review, so it is sized by what it must hold (the spending public key, the cosigner's on a cosigned account, and an inline recipient list): the cost is a lower bound, a ceiling just above it can still fall short, and signing reports that when it plans the group. The warning reaches the apadmin review as `prepare_generate_result.warnings` and an HTTP caller as `warnings` in the `/admin/generate` response, which apshell prints. It refuses nothing. |
+| Creation warnings | The provider implements `lsigprovider.CreationAdvisor`, which preparation and generation each call once. It raises a warning in two families, which compose when both apply and refuse nothing: (1) **rekey-only without a recipient list** — on `plain1` + `rekey_only` ("Spends have no bounds or cosigner. ..."), and on `bounded2` limits-only (`recipient_scope=any`) + `rekey_only` ("Spends can pay anyone without a cosigner. ..."), since neither bounds recipients nor cosigns spends (an allowlist account such as Guarded Allowlist carries no such warning); (2) **fee ceiling below lone-transaction cost** — names each path whose lower-bound cost exceeds `max_fee` and says to batch it with transactions that share the cost or have another account pay. The program doesn't exist at review, so fee costs are lower bounds sized from the public keys and any inline recipient list. Warnings reach the apadmin review as `prepare_generate_result.warnings` and an HTTP caller as `warnings` in the `/admin/generate` response, which apshell prints. |
 | Mnemonics | No mnemonic import. The account recovers from its encrypted credential or a backup. |
 
 Three identities have separate jobs, and `lsigprovider.Instance` carries each one:
@@ -1806,13 +1817,15 @@ refuse every rekey, or every rekey but one to a listed address (`only_these`), a
 a recipient list, `hostmeta.Metadata.Contained`, so a limits-only account never is,
 even with a cosigner, and neither is a `spending_key` or `plus_cosigned` one, which is
 only as strong as its two online keys; fees, capped per transaction only, are outside
-it) and
-`require_cosigner` in the product runtime config apply to the plain hosts, the per-key
-types, on every creation route, under the mutation lock, and generation rechecks them
-after a review. A `plain1` account is never contained, since its spends are open, and
-the plain program has neither a contract nor a cosigner, so either setting refuses it.
-They do not reach existing accounts or expert templates. Both are writable admin
-settings, shown in apadmin's Settings panel on signer nodes.
+it) and `require_cosigner` (new accounts must require a cosigner **on spends**,
+`metadata.Cosigner != nil && metadata.Cosigner.RequiresPath(hostmeta.PathSpend)`, so
+rekey-only cosigned accounts are refused alongside uncosigned accounts) in the product
+runtime config apply to the plain hosts, the per-key types, on every creation route,
+under the mutation lock, and generation rechecks them after a review. A `plain1` account
+is never contained, since its spends are open, and the plain program has neither a
+contract nor a cosigner, so either setting refuses it. They do not reach existing
+accounts or expert templates. Both are writable admin settings, shown in apadmin's
+Settings panel on signer nodes (`Require contained accounts` and `Require cosigner on spends`).
 
 **Discovery.** `/keytypes` reports `per_key_contract: true` for a type with an
 `InstanceResolver`, with no signing flow or bounded profile, because each account has its
@@ -1844,15 +1857,17 @@ can have per-key types without reporting them, and they're unsupported.
 **apadmin.** Choosing a plain host opens its preset screen, "New <type> Account",
 which lists No bounds, the presets, Custom bounds, and Load boundary file.
 `boundary.Presets()` is the one definition behind the presets and sample boundary
-files: Allowlist is `spending_key`; Locked Allowlist is `only_these` and
-asks for `rekey_to`; Corridor is `only_these` with a cosigner and asks for `rekey_to`
-too. No bounds and Custom bounds are the screen's own rows: No bounds is the overlay
+files: Allowlist is `spending_key`; Guarded Allowlist is `spending_key` with a
+cosigner and `cosigner_scope=rekey_only` (spends use the spending key alone within the
+allowlist, rekeys need the cosigner); Locked Allowlist is `only_these` and asks for
+`rekey_to`; Corridor is `only_these` with a spend-cosigner and asks for `rekey_to` too.
+No bounds and Custom bounds are the screen's own rows: No bounds is the overlay
 form without a bounds group (a `plain1` account), and Custom bounds offers every bounds
 field without a file, with the transfer kinds required. Load boundary file reads a file and sends its
 public values. Every choice but the file opens the overlay form (see
 [ARCH_ADMIN.md](ARCH_ADMIN.md#choosing-a-generate-flow)): its bounds, then the cosigner,
-the rekey-to list and the rekey choice, which a preset fills in and the operator can
-change.
+the `Cosigner on` scope control (when a cosigner is selected or required), the rekey-to
+list and the rekey choice, which a preset fills in and the operator can change.
 Every parameterized request is prepared first. A bounded
 result goes to a review screen that keeps fingerprints and digests in a details view.
 For an account with a rekey-to list (`prepare_generate_result.bounded.rekey_list`,
@@ -1895,7 +1910,9 @@ authorization, and unattended callers skip it.
 **Labels.** `keytypeux.HostLabel` builds descriptions such as `Merkle allowlist · no
 rekey · cosigner` from stored metadata, for `keys` and apadmin's key details; an account
 with a rekey-to list says `rekey to listed only`, a cosigned spending-key rekey
-`cosigned rekey`, and `plus_cosigned` `rekey to listed, or cosigned`. A custom
+`cosigned rekey`, and `plus_cosigned` `rekey to listed, or cosigned`. A rekey-only
+cosigned account (`spend` absent from `required_on`) says `rekey-only cosigner` instead
+of `cosigner` (for example, `Allowlist · cosigned rekey · rekey-only cosigner`). A custom
 policy says only that it is custom, because its conditions are the author's code.
 
 ## See also

@@ -335,10 +335,12 @@ what was reviewed.
   (`internal/engine/plugin_presign.go::checkManagedSlotsReady`): a connected
   signer; each managed sender's auth address filled when the cache has none and
   the key list refreshed when a slot's effective signer is not in it
-  (`refreshSubmitSigningState`); a rotating sender refused, and an effective
-  signer on the cosigned flow refused, since presign-plan runs neither
-  choreography; and each slot's placed LogicSig arguments checked against its
-  effective signer's declared ones. Plugin-owned slots are not judged. These
+  (`refreshSubmitSigningState`); a rotating sender refused, and any slot whose
+  transaction path requires a cosigned flow (or an unknown flow) refused, since
+  presign-plan runs neither choreography (paths of a `cosigned2` account outside
+  `host.cosigner.required_on`, such as `rekey_only` spends and Corridor listed
+  rekeys, are admitted and sign through `/sign`); and each slot's placed
+  LogicSig arguments checked against its effective signer's declared ones. Plugin-owned slots are not judged. These
   only refuse, before anything is planned or signed, and change none of the
   modeled gates or their order: without them the signer or algod refused the
   same slots later. The model carries none of this state. Go test:

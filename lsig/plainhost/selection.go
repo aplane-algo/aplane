@@ -126,11 +126,44 @@ func resolveOverlays(params, normalized map[string]string) (overlays, error) {
 		return overlays{}, fmt.Errorf("%s=%s needs a cosigner; without one it is %s=%s",
 			boundary.ParameterRekeyAuthority, boundary.RekeyPlusCosigned, boundary.ParameterRekeyAuthority, boundary.RekeySpendingKey)
 	}
+	cosignerScope, err := canonicalCosignerScope(params, cosigner, rekey)
+	if err != nil {
+		return overlays{}, err
+	}
 	rekeyTo, err := canonicalRekeyTo(params, normalized, rekey)
 	if err != nil {
 		return overlays{}, err
 	}
-	return overlays{arrangement: Arrangement{Rekey: rekey, Cosigner: cosignerType}, cosigner: cosigner, rekeyTo: rekeyTo}, nil
+	return overlays{
+		arrangement: Arrangement{Rekey: rekey, Cosigner: cosignerType, CosignerScope: cosignerScope},
+		cosigner:    cosigner,
+		rekeyTo:     rekeyTo,
+	}, nil
+}
+
+// canonicalCosignerScope returns "" for the default (all) scope or
+// boundary.CosignerScopeRekeyOnly for rekey-only cosigning.
+func canonicalCosignerScope(params map[string]string, cosigner, rekey string) (string, error) {
+	scope, present := params[boundary.ParameterCosignerScope]
+	if !present {
+		return "", nil
+	}
+	if cosigner == "" {
+		return "", fmt.Errorf("%s needs a cosigner", boundary.ParameterCosignerScope)
+	}
+	switch scope {
+	case boundary.CosignerScopeAll:
+		return "", nil
+	case boundary.CosignerScopeRekeyOnly:
+		if rekey != boundary.RekeySpendingKey && rekey != boundary.RekeyPlusCosigned {
+			return "", fmt.Errorf("%s=%s requires %s=%s or %s",
+				boundary.ParameterCosignerScope, boundary.CosignerScopeRekeyOnly,
+				boundary.ParameterRekeyAuthority, boundary.RekeySpendingKey, boundary.RekeyPlusCosigned)
+		}
+		return boundary.CosignerScopeRekeyOnly, nil
+	default:
+		return "", fmt.Errorf("%s must be %s or %s", boundary.ParameterCosignerScope, boundary.CosignerScopeAll, boundary.CosignerScopeRekeyOnly)
+	}
 }
 
 // resolveCosignerType is the key type of a request's cosigner, empty for none.
@@ -177,6 +210,11 @@ func (o overlays) addTo(values map[string]string) {
 	// account keeps the parameters it has always had.
 	if o.arrangement.Cosigner != "" && o.arrangement.Cosigner != hostmeta.DefaultCosignerComponentKeyType {
 		values[hostmeta.CosignerKeyTypeParameter] = o.arrangement.Cosigner
+	}
+	// Recorded only when non-default ("rekey_only"), keeping existing accounts'
+	// canonical parameters unchanged.
+	if o.arrangement.CosignerScope != "" {
+		values[boundary.ParameterCosignerScope] = o.arrangement.CosignerScope
 	}
 	if o.rekeyTo != "" {
 		values[boundary.ParameterRekeyTo] = o.rekeyTo

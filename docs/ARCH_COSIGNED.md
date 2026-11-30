@@ -151,11 +151,14 @@ reference by Witness Key ID, but the durable key stores the resolved public key.
 The overlay is the same on both hosts:
 
 - **Plain host** (`plain1`): `aplane.falcon1024.v1` or `aplane.ed25519.v1`
-  created with `cosigner=`, a rekey setting and no bounds. Its program checks signatures
-  and the overlays only: every transaction without `RekeyTo` is a spend,
-  closes and clawback included, and there is no fee ceiling, so the cosigner's
-  policy is what restricts what gets signed. The Ed25519 spending key is
-  classical.
+  created with `cosigner=`, a rekey setting, optional `cosigner_scope=`, and no
+  bounds. Its program checks signatures and the overlays only: every
+  transaction without `RekeyTo` is a spend, closes and clawback included, and
+  there is no fee ceiling. Under default `cosigner_scope=all` (`spend` in
+  `required_on`), the cosigner's policy is what restricts what gets signed;
+  under `cosigner_scope=rekey_only` (`required_on: [spending_rekey]`), the
+  spending key alone decides spends (which generation warns about) and only
+  rekeys ask the cosigner. The Ed25519 spending key is classical.
 - **Bounded host** (`bounded2`): `aplane.falcon1024.v1` or `aplane.ed25519.v1`
   created with bounds as well, or an expert template, with its on-chain limits
   and the cosigner. The Ed25519 spending key is classical here too.
@@ -710,17 +713,18 @@ listed rekeys (spending key alone):
    cosigner is asked only after the user side is complete. Each cosigned
    position in that request is budgeted on its component's path.
 4. Route those exact frozen transactions to the cosigner endpoint and request a
-   cosigner-role `/sign/component` signature for every target except a
-   `listed_rekey` one. When no target needs the cosigner, no cosigner request
-   is sent.
-5. Return the base component, receipt, cosigner signature (none for a listed
-   rekey), and exact group to the user signer through `/sign/assemble`.
+   cosigner-role `/sign/component` signature for every target whose reported
+   path is in `host.cosigner.required_on`. When no target needs the cosigner, no
+   cosigner request is sent.
+5. Return the base component, receipt, cosigner signature (none for any path
+   outside `required_on`, such as a listed rekey or a `rekey_only` spend), and
+   exact group to the user signer through `/sign/assemble`.
 6. The signer classifies each target again from the canonical transaction and
    stored metadata, through the planner's function, and requires a cosigner
-   signature on `spend` and `spending_rekey` and refuses one on
-   `listed_rekey`. It verifies all sources, derives declared Merkle and list
-   proofs, constructs the metadata-declared argument layout, and returns the
-   executable group.
+   signature on every path in `host.cosigner.required_on` and refuses one on
+   every path outside `required_on`. It verifies all sources, derives declared
+   Merkle and list proofs, constructs the metadata-declared argument layout, and
+   returns the executable group.
 
 The `path` mark is a routing hint. A client that skips the cosigner on a path
 that needs it, or asks it on a listed rekey, gets no group from assembly, so a

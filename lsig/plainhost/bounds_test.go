@@ -110,6 +110,9 @@ func shapeRequest(shape plainhost.Shape, recipients string) map[string]string {
 			params[hostmeta.CosignerKeyTypeParameter] = shape.Cosigner
 		}
 	}
+	if shape.CosignerScope != "" {
+		params[boundary.ParameterCosignerScope] = shape.CosignerScope
+	}
 	return params
 }
 
@@ -164,13 +167,17 @@ func TestShapesEnumerateTheGrammar(t *testing.T) {
 		{Rekey: boundary.RekeyPlusCosigned, Cosigner: falconCosigner},
 		{Rekey: boundary.RekeyRefused, Cosigner: witness.Ed25519V1}, {Rekey: boundary.RekeySpendingKey, Cosigner: witness.Ed25519V1},
 		{Rekey: boundary.RekeyOnlyThese, Cosigner: witness.Ed25519V1}, {Rekey: boundary.RekeyPlusCosigned, Cosigner: witness.Ed25519V1},
+		{Rekey: boundary.RekeySpendingKey, Cosigner: falconCosigner, CosignerScope: boundary.CosignerScopeRekeyOnly},
+		{Rekey: boundary.RekeyPlusCosigned, Cosigner: falconCosigner, CosignerScope: boundary.CosignerScopeRekeyOnly},
+		{Rekey: boundary.RekeySpendingKey, Cosigner: witness.Ed25519V1, CosignerScope: boundary.CosignerScopeRekeyOnly},
+		{Rekey: boundary.RekeyPlusCosigned, Cosigner: witness.Ed25519V1, CosignerScope: boundary.CosignerScopeRekeyOnly},
 	}
 	if !slices.Equal(plainhost.Arrangements(), arrangements) {
 		t.Fatalf("Arrangements() = %v, want %v", plainhost.Arrangements(), arrangements)
 	}
 	subsets := []string{"pay", "axfer", "pay,axfer", "asset_opt_in", "pay,asset_opt_in", "axfer,asset_opt_in", "pay,axfer,asset_opt_in"}
 	shapes := plainhost.Shapes()
-	if want := len(policies) * len(arrangements) * len(subsets); len(shapes) != want || want != 231 {
+	if want := len(policies) * len(arrangements) * len(subsets); len(shapes) != want || want != 315 {
 		t.Fatalf("Shapes() = %d, want %d", len(shapes), want)
 	}
 	perPolicy := len(arrangements) * len(subsets)
@@ -179,8 +186,8 @@ func TestShapesEnumerateTheGrammar(t *testing.T) {
 		policy := policies[index/perPolicy]
 		arrangement := arrangements[index%perPolicy/len(subsets)]
 		subset := subsets[index%len(subsets)]
-		if shape.Policy() != policy || shape.Rekey != arrangement.Rekey || shape.Cosigner != arrangement.Cosigner || joinEffects(shape.Spend) != subset {
-			t.Fatalf("shape %d is %s, want policy %s, %s, cosigner %v, spend %s", index, shape.Descriptor(), policy, arrangement.Rekey, arrangement.Cosigner, subset)
+		if shape.Policy() != policy || shape.Rekey != arrangement.Rekey || shape.Cosigner != arrangement.Cosigner || shape.CosignerScope != arrangement.CosignerScope || joinEffects(shape.Spend) != subset {
+			t.Fatalf("shape %d is %s, want policy %s, %s, cosigner %v (scope %q), spend %s", index, shape.Descriptor(), policy, arrangement.Rekey, arrangement.Cosigner, arrangement.CosignerScope, subset)
 		}
 		if shape.Encoding != encodings[policy] || shape.AnyRecipient != (policy == hostmeta.Layer3PolicyNone) {
 			t.Fatalf("shape %d %s: encoding %q, any recipient %v", index, shape.Descriptor(), shape.Encoding, shape.AnyRecipient)
@@ -264,8 +271,14 @@ func TestEveryShapeResolvesAndAgreesWithItsMetadata(t *testing.T) {
 					if (bounded.RekeyList != nil) != shape.HasRekeyList() {
 						t.Fatalf("rekey-to list metadata = %v", bounded.RekeyList)
 					}
-					if bounded.Cosigner != nil && !slices.Equal(bounded.Cosigner.RequiredOn, hostmeta.CosignerRequiredOn(bounded.Rekey)) {
-						t.Fatalf("cosigner required_on = %v under rekey %s", bounded.Cosigner.RequiredOn, bounded.Rekey)
+					if bounded.Cosigner != nil {
+						wantReq, err := hostmeta.CosignerRequiredOnForScope(bounded.Rekey, shape.CosignerScope == boundary.CosignerScopeRekeyOnly)
+						if err != nil {
+							t.Fatalf("CosignerRequiredOnForScope() error = %v", err)
+						}
+						if !slices.Equal(bounded.Cosigner.RequiredOn, wantReq) {
+							t.Fatalf("cosigner required_on = %v under rekey %s scope %q, want %v", bounded.Cosigner.RequiredOn, bounded.Rekey, shape.CosignerScope, wantReq)
+						}
 					}
 					if len(bounded.RuntimeArgs) != 0 {
 						t.Fatalf("the shape declares runtime arguments %v", bounded.RuntimeArgs)
@@ -1407,12 +1420,13 @@ func TestPresetAndItsFileResolveTheSame(t *testing.T) {
 func TestPresetChoicesAreFrozen(t *testing.T) {
 	presets := boundary.Presets()
 	for _, test := range []struct {
-		name, rekey, encoding string
-		fields                []string
+		name, rekey, encoding, cosignerScope string
+		fields                               []string
 	}{
-		{"allowlist", boundary.RekeySpendingKey, boundary.EncodingAuto, []string{boundary.ParameterRecipients}},
-		{"locked-allowlist", boundary.RekeyOnlyThese, boundary.EncodingAuto, []string{boundary.ParameterRecipients, boundary.ParameterRekeyTo}},
-		{"corridor", boundary.RekeyOnlyThese, boundary.EncodingMerkle, []string{boundary.ParameterRecipients, boundary.ParameterRekeyTo, boundary.ParameterCosigner}},
+		{"allowlist", boundary.RekeySpendingKey, boundary.EncodingAuto, "", []string{boundary.ParameterRecipients}},
+		{"guarded-allowlist", boundary.RekeySpendingKey, boundary.EncodingAuto, boundary.CosignerScopeRekeyOnly, []string{boundary.ParameterRecipients, boundary.ParameterCosigner}},
+		{"locked-allowlist", boundary.RekeyOnlyThese, boundary.EncodingAuto, "", []string{boundary.ParameterRecipients, boundary.ParameterRekeyTo}},
+		{"corridor", boundary.RekeyOnlyThese, boundary.EncodingMerkle, "", []string{boundary.ParameterRecipients, boundary.ParameterRekeyTo, boundary.ParameterCosigner}},
 	} {
 		index := slices.IndexFunc(presets, func(preset boundary.Preset) bool { return preset.Name == test.name })
 		if index < 0 {
@@ -1422,7 +1436,7 @@ func TestPresetChoicesAreFrozen(t *testing.T) {
 		if preset.Fixed[boundary.ParameterSpendEffects] != joinEffects(everyTransfer) {
 			t.Errorf("%s spend = %q", test.name, preset.Fixed[boundary.ParameterSpendEffects])
 		}
-		if preset.Fixed[boundary.ParameterRekeyAuthority] != test.rekey || preset.Fixed[boundary.ParameterListEncoding] != test.encoding {
+		if preset.Fixed[boundary.ParameterRekeyAuthority] != test.rekey || preset.Fixed[boundary.ParameterListEncoding] != test.encoding || preset.Fixed[boundary.ParameterCosignerScope] != test.cosignerScope {
 			t.Errorf("%s fixed = %v", test.name, preset.Fixed)
 		}
 		if strings.Join(preset.Fields, ",") != strings.Join(test.fields, ",") {
@@ -1456,7 +1470,7 @@ func TestPresetChoicesAreFrozen(t *testing.T) {
 			}
 		}
 	}
-	if len(presets) != 3 {
+	if len(presets) != 4 {
 		t.Fatalf("%d presets", len(presets))
 	}
 	// The timelock preset went with the framework timelock.
@@ -2016,7 +2030,14 @@ func TestFeeCeilingWarning(t *testing.T) {
 	const prefix = "Fee limit %d is too low to pay alone. A transaction on its own costs more: "
 	for _, b := range bases(t) {
 		for _, shape := range plainhost.Shapes() {
-			if warnings := creationWarnings(t, b.provider, shapeRequest(shape, testRecipients(2))); len(warnings) != 0 {
+			warnings := creationWarnings(t, b.provider, shapeRequest(shape, testRecipients(2)))
+			if shape.AnyRecipient && shape.CosignerScope == boundary.CosignerScopeRekeyOnly {
+				if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "Spends can pay anyone without a cosigner.") {
+					t.Fatalf("%s %s: the default ceiling warnings = %v, want only the rekey-only warning", b.name, shape.Descriptor(), warnings)
+				}
+				continue
+			}
+			if len(warnings) != 0 {
 				t.Fatalf("%s %s: the default ceiling warns: %v", b.name, shape.Descriptor(), warnings)
 			}
 		}
@@ -2209,10 +2230,16 @@ func TestCreationWarningsRefuseWhatTheProviderRefuses(t *testing.T) {
 				t.Fatalf("%s: %s: CreationWarnings() = %v, %v; ResolveInstance() error = %v", b.name, name, warnings, err, resolveErr)
 			}
 		}
-		// A request with an overlay but no bounds is valid and has no advice, even
-		// where the overlay itself would be refused: that is ResolveInstance's to say.
-		if warnings, err := b.provider.CreationWarnings(map[string]string{boundary.ParameterRekeyAuthority: "nobody"}); err != nil || warnings != nil {
-			t.Fatalf("%s: CreationWarnings(no bounds) = %v, %v", b.name, warnings, err)
+		// A request with an invalid overlay (no bounds) also matches ResolveInstance's refusal.
+		invalidPlain := map[string]string{boundary.ParameterRekeyAuthority: "nobody"}
+		_, resolveErr := b.provider.ResolveInstance(invalidPlain)
+		warnings, err := b.provider.CreationWarnings(invalidPlain)
+		if err == nil || resolveErr == nil || err.Error() != resolveErr.Error() || warnings != nil {
+			t.Fatalf("%s: CreationWarnings(invalid plain) = %v, %v; ResolveInstance() error = %v", b.name, warnings, err, resolveErr)
+		}
+		// A valid non-rekey-only overlay with no bounds has no advice.
+		if warnings, err := b.provider.CreationWarnings(map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}); err != nil || warnings != nil {
+			t.Fatalf("%s: CreationWarnings(plain refused) = %v, %v", b.name, warnings, err)
 		}
 	}
 }
@@ -2312,27 +2339,32 @@ func TestBoundsFingerprintGoldens(t *testing.T) {
 		firstShape, fullShape, boundaryDigest string
 		allowlists, spendingKeyShapes, limits string
 		edAllowlists, edLimits                string
+		rekeyOnlyAllowlists, rekeyOnlyLimits  string
 	}
 	want := map[string]goldens{
 		"falcon": {
-			firstShape:        "1:b5266cee501e3b9a20164484fa2e4334b420bd5a47f7e45e5d9020f7d1896590",
-			fullShape:         "1:b4efb8a343077eb838ca3646354fc98e02a6bc2cc6e455048afc484ed0b9b263",
-			boundaryDigest:    "fc7c7b20998e33024636c11e56653a24320c16028330fab2b2c6e7dc8e95ff38",
-			allowlists:        "c9f373cfd2e4c8ce88f7d54b43cd41f8499b9767ff8e6b27594fc597f0fab878",
-			edAllowlists:      "b5ce590549dedb1f8ed0d51b4f6d5f1c26def9166723e9fba3a21254ec04cd5f",
-			edLimits:          "9a6d8922766eeb589b59aedf2895f9e8a8cd522473a3605ee814d6502aea7de8",
-			spendingKeyShapes: "04b005aad4c708001aa709a4445d329d68c9cdf385b0c0ff101b2525afdf1fcb",
-			limits:            "ed48000cae1be962081a58fcc294d9c4fbf0847ced6b34d0e66e55403793cabb",
+			firstShape:          "1:b5266cee501e3b9a20164484fa2e4334b420bd5a47f7e45e5d9020f7d1896590",
+			fullShape:           "1:b4efb8a343077eb838ca3646354fc98e02a6bc2cc6e455048afc484ed0b9b263",
+			boundaryDigest:      "fc7c7b20998e33024636c11e56653a24320c16028330fab2b2c6e7dc8e95ff38",
+			allowlists:          "c9f373cfd2e4c8ce88f7d54b43cd41f8499b9767ff8e6b27594fc597f0fab878",
+			edAllowlists:        "b5ce590549dedb1f8ed0d51b4f6d5f1c26def9166723e9fba3a21254ec04cd5f",
+			edLimits:            "9a6d8922766eeb589b59aedf2895f9e8a8cd522473a3605ee814d6502aea7de8",
+			rekeyOnlyAllowlists: "958c77e114f61ac15977c158f5188b02288b2aca5d9ec2c65bf285c25d9df67a",
+			rekeyOnlyLimits:     "6032cfaf8c2a20ac2a714042d23be1f298a4479da0c66ecb1206685d23832d30",
+			spendingKeyShapes:   "04b005aad4c708001aa709a4445d329d68c9cdf385b0c0ff101b2525afdf1fcb",
+			limits:              "ed48000cae1be962081a58fcc294d9c4fbf0847ced6b34d0e66e55403793cabb",
 		},
 		"ed25519": {
-			firstShape:        "1:602f2e2819cc80b7cd3d52553d665a27d154223aef57fb7cd7d9ae33de724bc5",
-			fullShape:         "1:15c970558356419748a4e56f1f0e9b29fda4940320c2e63466901d20fc1d7d87",
-			boundaryDigest:    "42d94bb4bdaceec99f8a55c499448002a4aff488c4ab15dd39ae70e23d08e1cf",
-			allowlists:        "3ac0b4b28e9d132f37ccbd8157aa7fda8be40dd51d92a9d5419d64e751eae53f",
-			edAllowlists:      "9bf31577d66514565570d77129b7f9cb0fcf0c07bc0ca308aa856a080bf2025d",
-			edLimits:          "4de874862435914234dc570ec8b7b2ac97814988f741d380bfda9b86565ef00d",
-			spendingKeyShapes: "5096e3e3cbc549e54f153df445d884b6cbb156de09f00f1ecf8741fad176ac32",
-			limits:            "48e3e3c545e6c39d008a5dcffecb0160b76e1ee7ad66a16e59db4c0ab8899bfe",
+			firstShape:          "1:602f2e2819cc80b7cd3d52553d665a27d154223aef57fb7cd7d9ae33de724bc5",
+			fullShape:           "1:15c970558356419748a4e56f1f0e9b29fda4940320c2e63466901d20fc1d7d87",
+			boundaryDigest:      "42d94bb4bdaceec99f8a55c499448002a4aff488c4ab15dd39ae70e23d08e1cf",
+			allowlists:          "3ac0b4b28e9d132f37ccbd8157aa7fda8be40dd51d92a9d5419d64e751eae53f",
+			edAllowlists:        "9bf31577d66514565570d77129b7f9cb0fcf0c07bc0ca308aa856a080bf2025d",
+			edLimits:            "4de874862435914234dc570ec8b7b2ac97814988f741d380bfda9b86565ef00d",
+			rekeyOnlyAllowlists: "0ac6e24ecc689b3a23287493a12b99219910ca58d1cc1c46ab1b17b788bb9a6c",
+			rekeyOnlyLimits:     "5b7a9c84b1a11d2c73b44cff77042c44405cbb5ae0ef379f46a0b232e0304095",
+			spendingKeyShapes:   "5096e3e3cbc549e54f153df445d884b6cbb156de09f00f1ecf8741fad176ac32",
+			limits:              "48e3e3c545e6c39d008a5dcffecb0160b76e1ee7ad66a16e59db4c0ab8899bfe",
 		},
 	}
 	shapes := plainhost.Shapes()
@@ -2344,14 +2376,20 @@ func TestBoundsFingerprintGoldens(t *testing.T) {
 			spendingKey := sha256.New()
 			// Limits-only shapes, with fingerprints and digests.
 			limits := sha256.New()
-			// The Ed25519-cosigned shapes, apart: the hashes above cover the
-			// shapes without a cosigner or with the default one, in grammar
-			// order, exactly as they did before there were other types.
+			// The Ed25519-cosigned and rekey-only shapes, apart: the hashes above
+			// cover the existing shapes in grammar order, proving their rendered
+			// output, fingerprints, and digests did not change.
 			edAllowlists, edLimits := sha256.New(), sha256.New()
+			rekeyOnlyAllowlists, rekeyOnlyLimits := sha256.New(), sha256.New()
 			for _, shape := range shapes {
+				rekeyOnly := shape.CosignerScope == boundary.CosignerScopeRekeyOnly
 				edCosigned := shape.Cosigner == witness.Ed25519V1
 				rendered := allowlists
 				switch {
+				case shape.AnyRecipient && rekeyOnly:
+					rendered = rekeyOnlyLimits
+				case rekeyOnly:
+					rendered = rekeyOnlyAllowlists
 				case shape.AnyRecipient && edCosigned:
 					rendered = edLimits
 				case shape.AnyRecipient:
@@ -2396,6 +2434,8 @@ func TestBoundsFingerprintGoldens(t *testing.T) {
 				{"limits-only shapes", hex.EncodeToString(limits.Sum(nil)), golden.limits},
 				{"Ed25519-cosigned allowlist programs", hex.EncodeToString(edAllowlists.Sum(nil)), golden.edAllowlists},
 				{"Ed25519-cosigned limits-only shapes", hex.EncodeToString(edLimits.Sum(nil)), golden.edLimits},
+				{"rekey-only allowlist programs", hex.EncodeToString(rekeyOnlyAllowlists.Sum(nil)), golden.rekeyOnlyAllowlists},
+				{"rekey-only limits-only shapes", hex.EncodeToString(rekeyOnlyLimits.Sum(nil)), golden.rekeyOnlyLimits},
 			} {
 				if check.got != check.want {
 					t.Errorf("%s = %s, want %s", check.name, check.got, check.want)

@@ -279,17 +279,21 @@ narrow read-only signer-cache view. `cosigned.go` owns that wiring and re-export
 the discovery types and error sentinels used by existing engine callers. The
 dependency and exported-surface boundaries are pinned by `test/arch`.
 
-The same isolated package dispatches explicit inventory flow labels. `cosigned2`
-uses user-first bounded component release, cosigner-role component signing, and
-bounded assembly, for spends and rekeys, on a plain or bounded host. Each base component names its
-path; the client asks the cosigner for every target but a `listed_rekey` one,
-sends no cosigner request when no target needs one, and budgets each cosigned
-position in a mixed group on its component's path. It rejects unknown labels,
-`bounded-cosigner1` and the retired `cosigner1` and `bounded1` among them.
-Accounts with the overlays but no online cosigner advertise no flow and
-continue through ordinary signing. A `plain1` account has no fee ceiling: the client caches each
-account's contract and checks a planned fee only against a `bounded2` account's
-`max_fee`.
+The same isolated package dispatches explicit inventory flow labels. For
+`cosigned2` accounts, clients route by transaction path against cached
+`host.cosigner.required_on`: paths outside `required_on` (such as `rekey_only`
+spends and Corridor listed rekeys) go directly through `/sign`, while paths in
+`required_on` (or any target missing cached `required_on`, failing closed) use
+`cosigned2` user-first bounded component release, cosigner-role component
+signing, and bounded assembly, on a plain or bounded host. Each base component
+names its path; the client asks the cosigner only for targets whose path is in
+`required_on`, sends no cosigner request when no target needs one, and budgets
+each cosigned position in a mixed group on its component's path. It rejects
+unknown labels, `bounded-cosigner1` and the retired `cosigner1` and `bounded1`
+among them. Accounts with the overlays but no online cosigner advertise no flow
+and continue through ordinary signing. A `plain1` account has no fee ceiling:
+the client caches each account's contract and checks a planned fee only against
+a `bounded2` account's `max_fee`.
 
 Submission and confirmation diagnostics are returned on typed result values as
 `Output` strings and structured warnings. Shell rendering lives in

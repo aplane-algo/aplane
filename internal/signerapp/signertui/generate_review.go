@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -153,11 +154,21 @@ func recipientList(parameters map[string]string) []string {
 	return strings.Split(value, ",")
 }
 
+// reviewCosignerOnSpend reports whether the prepared host account requires the
+// cosigner on spends.
+func reviewCosignerOnSpend(profile *protocol.PreparedHostProfile) bool {
+	if profile == nil || !profile.CosignerRequired {
+		return false
+	}
+	return slices.Contains(profile.CosignerRequiredOn, hostmeta.PathSpend)
+}
+
 // reviewRekey states who can rekey the account and what that means, because the
 // escape path is the most consequential choice on the screen.
 func reviewRekey(review PrepareGenerateResultMessage) (label, consequence string) {
 	setting := hostmeta.RekeySetting(review.Host.Rekey)
 	cosigned := review.Host.CosignerRequired
+	rekeyOnly := cosigned && !reviewCosignerOnSpend(review.Host)
 	plain := review.Host.Bounds == nil
 	if review.Host.RekeyList {
 		count := len(rekeyToList(review))
@@ -171,6 +182,10 @@ func reviewRekey(review PrepareGenerateResultMessage) (label, consequence string
 			short := fmt.Sprintf("These %d", count)
 			if count == 1 {
 				short = "This one"
+			}
+			if rekeyOnly {
+				return short + ", spending key alone; others need the cosigner",
+					"Spends and listed rekeys use the spending key alone; others need both."
 			}
 			return short + ", spending key alone; others need the cosigner",
 				"The spending key alone can hand the account to " + them + ". Any other rekey needs both online keys."
@@ -190,6 +205,9 @@ func reviewRekey(review PrepareGenerateResultMessage) (label, consequence string
 		}
 		return "None", "No rekey path. Losing a required authority cannot be repaired."
 	case hostmeta.RekeySpendingKey:
+		if rekeyOnly {
+			return "Spending key and cosigner", "Spends use the spending key alone; rekeying out needs both keys."
+		}
 		if cosigned {
 			return "Spending key and cosigner", "Together they can rekey out of this boundary, to a target both nodes' policies allow."
 		}
@@ -204,9 +222,9 @@ func reviewRekey(review PrepareGenerateResultMessage) (label, consequence string
 // called recipients to code the framework does not check. Overstating what an account
 // can pay is the mistake to avoid, so only the policies with no list say "any". A
 // policy this client does not know claims neither: it is named, with the details.
-func reviewRecipients(bounds *protocol.PreparedHostBounds, cosigned bool, recipients []string) (row, note string) {
+func reviewRecipients(bounds *protocol.PreparedHostBounds, cosignerOnSpend bool, recipients []string) (row, note string) {
 	if bounds == nil {
-		if cosigned {
+		if cosignerOnSpend {
 			return reviewRow("Recipients", "any; the cosigner's policy decides what it signs"), ""
 		}
 		return reviewRow("Recipients", "any; the spending key alone decides"), ""
@@ -247,7 +265,8 @@ func (m Model) renderGenerateReview() string {
 	sb.WriteString("\n\n")
 	sb.WriteString(reviewRow("Key type", displayKeyType(review.KeyType)+", fixed once created"))
 	sb.WriteString(reviewRow("Transfers", transfersLabel(profile)))
-	row, note := reviewRecipients(profile.Bounds, profile.CosignerRequired, recipientList(review.Parameters))
+	cosignerOnSpend := reviewCosignerOnSpend(profile)
+	row, note := reviewRecipients(profile.Bounds, cosignerOnSpend, recipientList(review.Parameters))
 	// An account on a classical base, such as Ed25519, has a classical spending
 	// key, with or without bounds; say so where it is chosen.
 	// So is an Ed25519 cosigner: a second algorithm beside the spending key's,
@@ -267,7 +286,10 @@ func (m Model) renderGenerateReview() string {
 	rekey, consequence := reviewRekey(*review)
 	sb.WriteString(reviewRow("Rekey", rekey))
 	cosigner := "None"
-	if profile.CosignerRequired {
+	switch {
+	case profile.CosignerRequired && !cosignerOnSpend:
+		cosigner = "Rekeys only, " + ellipsizeMiddle(review.CosignerKeyID, reviewIDWidth-13)
+	case profile.CosignerRequired:
 		cosigner = "Required, " + ellipsizeMiddle(review.CosignerKeyID, reviewIDWidth-10)
 	}
 	sb.WriteString(reviewRow("Cosigner", cosigner))
@@ -348,6 +370,13 @@ func (m Model) renderGenerateReviewDetails() string {
 	}
 	field("Rekey protection", wrapText(reviewRekeyProtection(*review), 64))
 	field("Cosigner Witness Key ID", review.CosignerKeyID)
+	if review.Host.CosignerRequired && !reviewCosignerOnSpend(review.Host) {
+		scopeText := "Rekeys only: spends use the spending key alone; rekeys require the cosigner."
+		if review.Host.RekeyList {
+			scopeText = "Rekeys only: spends and listed rekeys use the spending key alone; other rekeys require the cosigner."
+		}
+		field("Cosigner scope", wrapText(scopeText, 64))
+	}
 	if review.BoundaryDigest != "" {
 		field("Grammar fingerprint", review.ReviewFingerprint)
 		field("Selected-shape fingerprint", review.Fingerprint)

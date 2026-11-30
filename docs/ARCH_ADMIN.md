@@ -445,7 +445,7 @@ interlocks.
 
 #### Key Management
 
-- `prepare_generate_key`: `key_type`, optional `parameters` -> `prepare_generate_result`: `success`, optional `key_type`, `base_key_type`, `parameters`, `fingerprint`, `review_fingerprint`, `boundary_digest`, `host`, `cosigner_key_id`, `warnings`, `code`, `error`. `base_key_type` names the spending key's signature base when the key type composes over one (a plain host is its own; a composed template names one), so the review can say whether that key is post-quantum. Local IPC only, under `keys.generate`. It runs generation's checks and reports the resolved request so apadmin can review it. It creates no key, changes no store state, and has no address, because the spending key does not exist yet. A reference name resolves to its public key in `parameters`, and `host` carries `rekey` (`refused` or `spending_key`), optional `rekey_list` (true when the account has a rekey-to list, whose entries are `parameters.rekey_to`: *only these* under `rekey: refused`, a rekey only to a listed address; *plus cosigned* under `rekey: spending_key` with `cosigner_required`, a listed address with the spending key alone and any other with the cosigner too; there is no root yet, because it depends on the spending key), `cosigner_required`, optional `cosigner_key_type` (the cosigner's key type, when there is one, so the review can say whether it is post-quantum), and `bounds` (present for a bounded host and absent for a plain one, which has no host rules: `spend_effects`, `max_fee` and `layer3_policy`). A reference name resolves to its type too: `parameters.cosigner_key_type` when the type is not the default, Falcon-1024. `warnings` is an optional list of strings, the signer's notes for the reviewer (today, a bounded fee limit below what the account's own transactions cost, a cosigner key this signer also holds as an account's key, and a rekey-to list that names the account's own Ed25519 cosigner's address); a warning refuses nothing and `success` stays true
+- `prepare_generate_key`: `key_type`, optional `parameters` -> `prepare_generate_result`: `success`, optional `key_type`, `base_key_type`, `parameters`, `fingerprint`, `review_fingerprint`, `boundary_digest`, `host`, `cosigner_key_id`, `warnings`, `code`, `error`. `base_key_type` names the spending key's signature base when the key type composes over one (a plain host is its own; a composed template names one), so the review can say whether that key is post-quantum. Local IPC only, under `keys.generate`. It runs generation's checks and reports the resolved request so apadmin can review it. It creates no key, changes no store state, and has no address, because the spending key does not exist yet. A reference name resolves to its public key in `parameters`, and `host` carries `rekey` (`refused` or `spending_key`), optional `rekey_list` (true when the account has a rekey-to list, whose entries are `parameters.rekey_to`: *only these* under `rekey: refused`, a rekey only to a listed address; *plus cosigned* under `rekey: spending_key` with `cosigner_required`, a listed address with the spending key alone and any other with the cosigner too; there is no root yet, because it depends on the spending key), `cosigner_required`, optional `cosigner_key_type` (the cosigner's key type, when there is one, so the review can say whether it is post-quantum), optional `cosigner_required_on` (the host paths guarded by the cosigner: `["spend"]`, `["spend", "spending_rekey"]`, or `["spending_rekey"]`), and `bounds` (present for a bounded host and absent for a plain one, which has no host rules: `spend_effects`, `max_fee` and `layer3_policy`). A reference name resolves to its type too: `parameters.cosigner_key_type` when the type is not the default, Falcon-1024. `warnings` is an optional list of strings, the signer's notes for the reviewer (today, a rekey-only cosigned account without a recipient list, a bounded fee limit below what the account's own transactions cost, a cosigner key this signer also holds as an account's key, and a rekey-to list that names the account's own Ed25519 cosigner's address); a warning refuses nothing and `success` stays true
 - `generate_key`: `key_type`, optional `name`, optional `expected_fingerprint`, optional `expected_boundary_digest`, optional `parameters`; accepted over IPC, but generated recovery material is not returned over the admin protocol. the rotating key types (such as `aplane.rotating-triple-wotsc.v1`) require the parameter `network` (a network the signer knows, or a base64 genesis hash)
 - `generate_result`: `success`, optional `address`, `key_type`, `parameters`, `warnings`, `code`, `error`. `code` is `recovery_blocked` when the key was written but the reload after it entered recovery, for a content defect in the selected generation or a store root that no longer authenticates; `error` then names the cause, `address` and `key_type` name the key that was written, and the signer has pushed a `status` in recovery before the reply. `delete_result` and `import_result` answer the same way, `import_result` naming the imported key. Any key change whose reload fails was still written: its audit event is recorded before the reload, and a deletion removes the account's stage table either way. `warnings` is an optional list of strings, the signer's notes about the account it created, left out when there are none. They are the same kinds as `prepare_generate_result.warnings`, computed again at generation, so the list can differ from the review's when the signer's keys changed in between. A warning refused nothing and `success` stays true
 - `delete_key`: `address` -> `delete_result`: `success`, optional `code`, `error`
@@ -1014,7 +1014,9 @@ Writable admin settings:
 - `passphrase_timeout`
 - `require_contained` and `require_cosigner`: restrict new
   accounts of the per-key types only, the plain hosts (`aplane.falcon1024.v1`,
-  `aplane.ed25519.v1`), the plain program included
+  `aplane.ed25519.v1`), the plain program included (`require_cosigner` requires
+  a cosigner on spends, refusing accounts without a cosigner or with
+  `cosigner_scope: rekey_only`)
 - `theme` (`auto`, `dark` or `light`; `auto` when none is saved): the
   signer-admin UI theme. apadmin and apconsole apply it once connected and
   detect the terminal's background before that.
@@ -1265,8 +1267,8 @@ with `per_key_contract` and `boundary_schema` `aplane.boundary.v1` opens the pre
 screen, and the form records it in `boundaryKeyType`, so later preset and boundary-file
 steps use that value rather than a constant. Both plain hosts report the schema. The
 preset screen, titled "New <type> Account", lists titles only, with the selected row's
-description under it: **No bounds**, the presets (**Allowlist**, **Locked Allowlist**,
-**Corridor**), **Custom bounds**, then **Load boundary file**. No bounds
+description under it: **No bounds**, the presets (**Allowlist**, **Guarded Allowlist**,
+**Locked Allowlist**, **Corridor**), **Custom bounds**, then **Load boundary file**. No bounds
 opens the overlay form without bounds; Custom bounds opens it with every bounds field
 the type declares, the transfer kinds required; a preset opens it with the preset's
 fields. A per-key type with no `boundary_schema` would use the parameter form. Nothing
@@ -1275,32 +1277,41 @@ here depends on the key type's name.
 On a per-key type that offers a cosigner (`cosigner_component_key_types`) and declares
 `rekey_authority` (with options) and `rekey_to`, the parameter form is the overlay form
 (`overlay_form.go`): the bounds as one group first (a preset's fields, every bounds
-field under Custom bounds, none under No bounds), then three controls over `cosigner`,
-`rekey_to` and `rekey_authority`: Optional cosigner (Cosigner, marked required, under a
-preset that needs one), Add rekey-to addresses, and Allow rekeys (Rekey-to option once
-the list has addresses). The form the Cosigners manager opens, with no preset, has no
-bounds. An optional bounds choice (the recipient scope
+field under Custom bounds, none under No bounds), then controls over `cosigner`,
+`cosigner_scope` (shown as **Cosigner on** when a cosigner is selected or required by a
+preset: "Spends and rekeys" for `all`, "Rekeys only" for `rekey_only`), `rekey_to` and
+`rekey_authority`: Optional cosigner (Cosigner, marked required, under a preset that
+needs one), Cosigner on (when cosigned), Add rekey-to addresses, and Allow rekeys
+(Rekey-to option once the list has addresses). The form the Cosigners manager opens,
+with no preset, has no bounds. An optional bounds choice (the recipient scope
 and the list encoding under Custom bounds) starts as "Not set" and is left out of the
 request until the operator picks one. Custom bounds also has a Fee Limit field
 (`max_fee`); left empty, it is left out of the request and the signer applies 10,000
 microAlgos. The cosigner is the picker,
-optional unless a preset needs it, and Backspace clears it; its label names the
-algorithm of the cosigner key type. The rekey control offers the type's declared
-settings that fit: `refused` ("No, never") and `spending_key` ("Yes, spending key
-alone", or "Yes, spending key and cosigner") without a list, on a bounded form as on
-any other, `only_these` with one, and `plus_cosigned` with one and a cosigner. A
-setting the control no longer offers moves to its first. Empty fields are left out of
-the request, and a preset's fixed values never override a field the form shows, so the
-operator's rekey choice wins over the preset's. The raw cosigner key and list root are
-never fields. Nothing in the form refuses a combination the type declares; the review
-states what it means and the signer checks it.
+optional unless a preset needs it, and Backspace clears it (along with `cosigner_scope`);
+its label names the algorithm of the cosigner key type. The rekey control offers the
+type's declared settings that fit: `refused` ("No, never") and `spending_key` ("Yes,
+spending key alone", or "Yes, spending key and cosigner") without a list, on a bounded
+form as on any other, `only_these` with one, and `plus_cosigned` with one and a
+cosigner; when **Cosigner on** is "Rekeys only", choices narrow to `spending_key`
+without a list or `plus_cosigned` with one. A setting the control no longer offers moves
+to its first. Empty fields and default `cosigner_scope=all` are left out of the request,
+and a preset's fixed values never override a field the form shows, so the operator's
+rekey and cosigner-scope choices win over the preset's. The raw cosigner key and list
+root are never fields. Nothing in the form refuses a combination the type declares; the
+review states what it means and the signer checks it.
 
 A compiled list stands in until the signer's list arrives, so a type can be selected before
 it can be classified. That isn't read as an ordinary type: the form shows an error and
 requests the list again instead of opening the plain form, because the plain form would
 build the wrong request for a per-key type.
 
-The review (`generate_review.go`) reads `prepare_generate_result.host`. With
+The review (`generate_review.go`) reads `prepare_generate_result.host` (including
+`cosigner_required_on`). On a rekey-only cosigned account (`spend` absent from
+`cosigner_required_on`), the Cosigner row reads "Rekeys only, <keyID>" instead of
+"Required, <keyID>", the consequence text and Details (`Cosigner scope`) state that
+spends use the spending key alone while rekeys require the cosigner, and a `plain1`
+review states that the spending key alone decides spends. With
 `rekey_list` set, its Rekey row names the number of listed addresses and says the
 spending key alone can hand the account to any of them. Under *plus cosigned* it reads "These N,
 spending key alone; others need the cosigner" and says any other rekey needs both
@@ -1319,12 +1330,17 @@ the details show each in full. A warning refuses nothing: GENERATE stays availab
   N the count. A line each would push the buttons out of the 80x24 window on the longest
   review.
 
-There are two warnings today, and one account can have both:
+There are four warning families today, and one account can have more than one:
 
+- a rekey-only cosigned account without a recipient list (`plain1` + `rekey_only`, or
+  `bounded2` limits-only + `rekey_only`; see
+  [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#the-bounds));
 - a bounded account's fee limit below what its own transactions cost (see
   [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#the-bounds));
 - a cosigner key this signer also holds as an account's key (see
-  [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#account-generation)).
+  [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#account-generation));
+- a rekey-to list that names the account's own Ed25519 cosigner's address (a listed
+  rekey would hand the account to a key that signs only cosigner messages).
 
 The generated-account screen (`renderGenerateDisplay` in `view_forms.go`) shows
 `generate_result.warnings` again, between the account's type and the recovery note:
