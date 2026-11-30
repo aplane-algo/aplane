@@ -301,7 +301,7 @@ func (m Model) renderParamField(sb *strings.Builder, spec *paramSpec, keyType st
 		// are optional, so they get no "(optional)"; one a preset needs
 		// says "(required)" instead.
 		labelText = paramDef.Label
-		if paramDef.Required && paramDef.Name != overlayRekey {
+		if paramDef.Required && paramDef.Name != overlayRekey && paramDef.Name != overlayCosignerScope {
 			labelText += " (required)"
 		}
 	}

@@ -533,8 +533,12 @@ func (m Model) handleCosignerSelectorKey(msg tea.KeyMsg, keyType string, param l
 		return next, true, errText
 	case "backspace", "delete":
 		// An optional cosigner, as on the overlay form, can be removed again.
+		// Clearing the cosigner also clears any chosen cosigner scope.
 		if !param.Required && m.forms.genericLSigParams != nil {
 			m.forms.genericLSigParams[param.Name] = ""
+			if param.Name == overlayCosigner {
+				m.forms.genericLSigParams[overlayCosignerScope] = ""
+			}
 		}
 		return m, true, ""
 	case "left", "right", "<", ">", "insert":

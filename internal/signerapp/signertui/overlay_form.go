@@ -28,9 +28,10 @@ import (
 // preset's) last choice; while the control doesn't offer it, the control shows
 // and sends its first option instead, and the choice returns when it fits again.
 const (
-	overlayCosigner = boundary.ParameterCosigner
-	overlayList     = boundary.ParameterRekeyTo
-	overlayRekey    = boundary.ParameterRekeyAuthority
+	overlayCosigner      = boundary.ParameterCosigner
+	overlayCosignerScope = boundary.ParameterCosignerScope
+	overlayList          = boundary.ParameterRekeyTo
+	overlayRekey         = boundary.ParameterRekeyAuthority
 
 	overlaySectionBounds   = "Bounds"
 	overlaySectionOverlays = "Cosigner and rekeys"
@@ -41,8 +42,8 @@ const (
 // and the list, so they are never typed here.
 func isOverlayParameter(name string) bool {
 	switch name {
-	case overlayCosigner, overlayList, overlayRekey,
-		hostmeta.CosignerPublicKeyParameter, hostmeta.RekeyListRootParameter:
+	case overlayCosigner, overlayCosignerScope, overlayList, overlayRekey,
+		hostmeta.CosignerPublicKeyParameter, hostmeta.CosignerKeyTypeParameter, hostmeta.RekeyListRootParameter:
 		return true
 	}
 	return false
@@ -58,27 +59,43 @@ func paramNamed(params []lsigprovider.ParameterDef, name string) (lsigprovider.P
 }
 
 // overlayRekeyOptions is what the rekey control offers: the type's declared
-// rekey settings that fit whether there is a list and a cosigner, in the type's
-// order. Plus cosigned needs a cosigner.
-func overlayRekeyOptions(declared []string, listed, cosigned bool) []string {
+// rekey settings that fit whether there is a list, a cosigner, and whether the
+// cosigner guards rekeys only. Plus cosigned needs a cosigner; rekey-only
+// cosigning requires spending_key (unlisted) or plus_cosigned (listed).
+func overlayRekeyOptions(declared []string, listed, cosigned, rekeyOnly bool) []string {
 	options := make([]string, 0, 2)
 	for _, option := range declared {
 		switch option {
-		case boundary.RekeyRefused, boundary.RekeySpendingKey:
+		case boundary.RekeyRefused:
+			if !listed && !rekeyOnly {
+				options = append(options, option)
+			}
+		case boundary.RekeySpendingKey:
 			if !listed {
 				options = append(options, option)
 			}
 		case boundary.RekeyOnlyThese:
-			if listed {
+			if listed && !rekeyOnly {
 				options = append(options, option)
 			}
 		case boundary.RekeyPlusCosigned:
-			if listed && cosigned {
+			if listed && (cosigned || rekeyOnly) {
 				options = append(options, option)
 			}
 		}
 	}
 	return options
+}
+
+// overlayCosignerScopeLabel names a cosigner scope for the control.
+func overlayCosignerScopeLabel(value string) string {
+	switch value {
+	case boundary.CosignerScopeAll, "":
+		return "Spends and rekeys"
+	case boundary.CosignerScopeRekeyOnly:
+		return "Rekeys only"
+	}
+	return value
 }
 
 // overlayRekeyLabel names a rekey setting for the control.
@@ -147,6 +164,9 @@ func (m Model) overlaySpec(keyType string, spec *paramSpec, preset *boundary.Pre
 	cosigned := strings.TrimSpace(values[overlayCosigner]) != ""
 	// A preset that needs a list shows the list's options from the start.
 	listed := strings.TrimSpace(values[overlayList]) != "" || needs[overlayList]
+	_, hasScope := paramNamed(spec.Params, overlayCosignerScope)
+	showScope := hasScope && (cosigned || needs[overlayCosigner])
+	rekeyOnly := showScope && values[overlayCosignerScope] == boundary.CosignerScopeRekeyOnly
 
 	// A preset that needs a cosigner marks it "(required)", so its label
 	// drops "Optional".
@@ -157,7 +177,7 @@ func (m Model) overlaySpec(keyType string, spec *paramSpec, preset *boundary.Pre
 	cosigner := lsigprovider.ParameterDef{
 		Name:        overlayCosigner,
 		Label:       cosignerLabel,
-		Description: "An enrolled cosigner that must approve every spend. Leave it empty for none.",
+		Description: "An enrolled cosigner that guards spends and rekeys, or rekeys only. Leave it empty for none.",
 		Type:        "select",
 		Required:    needs[overlayCosigner],
 	}
@@ -167,15 +187,26 @@ func (m Model) overlaySpec(keyType string, spec *paramSpec, preset *boundary.Pre
 	rekey := rekeyDef
 	rekey.Required = true
 	rekey.Default = ""
-	rekey.Options = overlayRekeyOptions(rekeyDef.Options, listed, cosigned)
+	rekey.Options = overlayRekeyOptions(rekeyDef.Options, listed, cosigned, rekeyOnly)
 	rekey.Label = "Allow rekeys"
 	if listed {
 		rekey.Label = "Rekey-to option"
 	}
 
-	params := make([]lsigprovider.ParameterDef, 0, len(bounds)+3)
+	params := make([]lsigprovider.ParameterDef, 0, len(bounds)+4)
 	params = append(params, bounds...)
-	params = append(params, cosigner, list, rekey)
+	params = append(params, cosigner)
+	if showScope {
+		params = append(params, lsigprovider.ParameterDef{
+			Name:        overlayCosignerScope,
+			Label:       "Cosigner on",
+			Description: "Whether the cosigner guards spends and rekeys, or rekeys only.",
+			Type:        "string",
+			Options:     []string{boundary.CosignerScopeAll, boundary.CosignerScopeRekeyOnly},
+			Required:    true,
+		})
+	}
+	params = append(params, list, rekey)
 	var sections []paramSection
 	if len(bounds) > 0 {
 		sections = append(sections, paramSection{Start: 0, Title: overlaySectionBounds})
@@ -190,8 +221,10 @@ func (m Model) overlaySpec(keyType string, spec *paramSpec, preset *boundary.Pre
 		Validate:    validateParams(params),
 		OptionLabel: func(name, value string) string {
 			switch {
+			case name == overlayCosignerScope:
+				return overlayCosignerScopeLabel(value)
 			case name == overlayRekey:
-				return overlayRekeyLabel(value, cosigned)
+				return overlayRekeyLabel(value, cosigned || needs[overlayCosigner])
 			case value == "":
 				return "Not set"
 			}
@@ -200,14 +233,19 @@ func (m Model) overlaySpec(keyType string, spec *paramSpec, preset *boundary.Pre
 	}
 }
 
-// dropEmptyParameters leaves out the fields left empty: an overlay form sends
-// only what was chosen, so an empty cosigner or list is no cosigner or list.
+// dropEmptyParameters leaves out the fields left empty and default overlay
+// values (such as cosigner_scope=all): an overlay form sends only what was
+// chosen, so an empty cosigner or list is no cosigner or list.
 func dropEmptyParameters(params map[string]string) map[string]string {
 	out := make(map[string]string, len(params))
 	for name, value := range params {
-		if strings.TrimSpace(value) != "" {
-			out[name] = value
+		if strings.TrimSpace(value) == "" {
+			continue
 		}
+		if name == overlayCosignerScope && value == boundary.CosignerScopeAll {
+			continue
+		}
+		out[name] = value
 	}
 	return out
 }

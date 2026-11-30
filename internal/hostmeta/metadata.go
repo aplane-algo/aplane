@@ -507,14 +507,27 @@ func ValidateCosignerAuthorizationProfile(cosigner *CosignerAuthorization, rekey
 	return nil
 }
 
-// CosignerRequiredOn is every path a cosigned account's cosigner signs: each
-// spend, and each rekey the spending key may make, which needs the cosigner
-// too. A listed rekey never asks the cosigner.
+// CosignerRequiredOn is every path a cosigned account's cosigner signs under
+// the default (all) scope: each spend, and each rekey the spending key may
+// make, which needs the cosigner too. A listed rekey never asks the cosigner.
 func CosignerRequiredOn(rekey RekeySetting) []string {
 	if rekey == RekeySpendingKey {
 		return []string{PathSpend, PathSpendingRekey}
 	}
 	return []string{PathSpend}
+}
+
+// CosignerRequiredOnForScope returns the paths a cosigner guards for the given
+// rekey setting and scope. When rekeyOnly is true, only spending_rekey is
+// guarded, which requires rekey == RekeySpendingKey.
+func CosignerRequiredOnForScope(rekey RekeySetting, rekeyOnly bool) ([]string, error) {
+	if !rekeyOnly {
+		return CosignerRequiredOn(rekey), nil
+	}
+	if rekey != RekeySpendingKey {
+		return nil, fmt.Errorf("rekey-only cosigning requires rekey %s", RekeySpendingKey)
+	}
+	return []string{PathSpendingRekey}, nil
 }
 
 // CosignerSizes is a cosigner key type's public key size and largest

@@ -678,10 +678,11 @@ func ProtocolPrepareGenerateResultMessage(id string, result adminproto.PrepareGe
 	}
 	if profile := result.Host; profile != nil {
 		message.Host = &protocol.PreparedHostProfile{
-			Rekey:            profile.Rekey,
-			RekeyList:        profile.RekeyList,
-			CosignerRequired: profile.CosignerRequired,
-			CosignerKeyType:  profile.CosignerKeyType,
+			Rekey:              profile.Rekey,
+			RekeyList:          profile.RekeyList,
+			CosignerRequired:   profile.CosignerRequired,
+			CosignerKeyType:    profile.CosignerKeyType,
+			CosignerRequiredOn: append([]string(nil), profile.CosignerRequiredOn...),
 		}
 		if bounds := profile.Bounds; bounds != nil {
 			message.Host.Bounds = &protocol.PreparedHostBounds{

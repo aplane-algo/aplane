@@ -38,6 +38,19 @@ func Presets() []Preset {
 			Fields: []string{ParameterRecipients},
 		},
 		{
+			Name:        "guarded-allowlist",
+			Title:       "Guarded Allowlist",
+			Description: "Pays only listed recipients with the spending key alone. Rekeying requires the cosigner too.",
+			Fixed: map[string]string{
+				ParameterSpendEffects:   allTransfers,
+				ParameterMaxFee:         DefaultMaxFeeText,
+				ParameterRekeyAuthority: RekeySpendingKey,
+				ParameterListEncoding:   EncodingAuto,
+				ParameterCosignerScope:  CosignerScopeRekeyOnly,
+			},
+			Fields: []string{ParameterRecipients, ParameterCosigner},
+		},
+		{
 			Name:        "locked-allowlist",
 			Title:       "Locked Allowlist",
 			Description: "Pays only listed recipients. It can be rekeyed only to an address on its rekey-to list.",
@@ -96,6 +109,9 @@ func (p Preset) SampleBoundaryFile(values SampleValues) string {
 	}
 	if slices.Contains(p.Fields, ParameterCosigner) {
 		sb.WriteString("cosigner: " + values.Cosigner + "\n")
+	}
+	if scope := p.Fixed[ParameterCosignerScope]; scope != "" {
+		sb.WriteString(ParameterCosignerScope + ": " + scope + "\n")
 	}
 	return sb.String()
 }

@@ -4,6 +4,7 @@
 package keyadmin
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
@@ -71,6 +72,7 @@ func ProjectPrepareGenerateIPC(prepared *PreparedGeneration, err *Error) adminpr
 		}
 		if metadata.Cosigner != nil {
 			profile.CosignerKeyType = metadata.Cosigner.ComponentKeyType
+			profile.CosignerRequiredOn = slices.Clone(metadata.Cosigner.RequiredOn)
 		}
 		result.Host = profile
 	}

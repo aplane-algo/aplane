@@ -67,16 +67,20 @@ included as normal user-account operations.
   with no fee ceiling. Rekey is the pure self-payment form only, on the paths its
   setting gives: none (`refused`), the spending key (with the cosigner on a cosigned
   account), a listed address (`only_these`), or both (`plus_cosigned`). On a
-  cosigned plain host the cosigner signs every spend and cosigned rekey, and its
-  policy is what restricts them: a `pay` or `axfer` needs a transfer route, a
-  rekey needs an allowed pure rekey edge, and any other type is signed only if
-  the cosigner's `transaction_types` allows it, on that verdict alone.
+  spend-cosigned plain host (`cosigner_scope: all`, the default) the cosigner
+  signs every spend and cosigned rekey, and its policy is what restricts them:
+  a `pay` or `axfer` needs a transfer route, a rekey needs an allowed pure rekey
+  edge, and any other type is signed only if the cosigner's `transaction_types`
+  allows it, on that verdict alone. With `cosigner_scope: rekey_only`, spends
+  use the spending key alone through `/sign` and only spending-key rekeys ask
+  the cosigner.
 - A plain host account with bounds (`aplane.falcon1024.v1` or `aplane.ed25519.v1`
   with any bounds parameter, contract `bounded2`) is a bounded account. Each
   account's shape decides which of `pay`, `axfer`, and `asset_opt_in` it admits,
   whether a recipient list (inline or Merkle) limits non-self destinations, and
-  whether a cosigner signs every spend. A
-  limits-only account has no list, so any destination is
+  whether a cosigner signs spends and rekeys (`cosigner_scope: all`) or
+  spending-key rekeys only (`cosigner_scope: rekey_only`, as in Guarded
+  Allowlist). A limits-only account has no list, so any destination is
   a `Y`. It rejects close, clawback, and all non-transfer transaction types. Rekey
   is the `bounded2` pure self-payment form authorized by the spending key, which no
   recipient list gates: never (`refused`), to any address

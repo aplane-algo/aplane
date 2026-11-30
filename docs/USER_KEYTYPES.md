@@ -320,6 +320,7 @@ The overlays:
 |---|---|
 | `rekey_authority` | `refused` (never rekeyed), `spending_key` (with the cosigner too on a cosigned account), `only_these` (only to a listed address, with the spending key alone), or `plus_cosigned` (a listed address with the spending key alone, any other with the cosigner) |
 | `cosigner` | optional: a cosigner reference name or Witness Key ID; `plus_cosigned` needs one |
+| `cosigner_scope` | optional, needs `cosigner`: `all` (default: spends, plus spending-key rekeys when enabled) or `rekey_only` (only spending-key rekeys; spends use the spending key alone; requires `rekey_authority` `spending_key` or `plus_cosigned`) |
 | `rekey_to` | with `only_these` or `plus_cosigned`: the 1 to 16 addresses the account may be rekeyed to |
 
 ```text
@@ -330,10 +331,13 @@ generate aplane.falcon1024.v1
 
 In apadmin, **Generate account** on a plain host opens its preset screen (see
 [Choosing rules in apadmin](#choosing-rules-in-apadmin)). **No bounds** opens
-three choices:
+the overlay controls:
 
 - **Optional cosigner**: Enter opens the cosigner picker;
   Backspace removes the choice. Left as **None**, the account has no cosigner.
+- **Cosigner on** (shown once a cosigner is chosen): **Spends and rekeys** (`all`,
+  the default) or **Rekeys only** (`rekey_only`, which requires a cosigned rekey
+  setting).
 - **Add rekey-to addresses**: full addresses, one per line or comma-separated.
 - **Allow rekeys** (without a list): **No, never** or **Yes**, by the spending
   key alone, or with the cosigner when there is one. With addresses in the list,
@@ -345,10 +349,13 @@ rekey setting, so the plain program comes from apshell's `generate` with no
 parameters.
 
 The plain program is the same program composed accounts are built on. A cosigned
-account without bounds signs through the cosigned flow, its cosigner asked for
-every spend and cosigned rekey, and the cosigner's policy is what restricts what
-it signs. One without a cosigner signs through ordinary `/sign`, by the spending
-key alone. The Ed25519 plain host's spending key is classical, not post-quantum,
+account without bounds advertises the `cosigned2` flow. Under default
+`cosigner_scope=all`, its cosigner is asked for every spend and cosigned rekey,
+and the cosigner's policy is what restricts what it signs. Under
+`cosigner_scope=rekey_only`, its cosigner is asked only on rekeys (spends sign
+through `/sign` by the spending key alone, and creation warns that spends have no
+bounds or cosigner). One without a cosigner signs through ordinary `/sign`, by the
+spending key alone. The Ed25519 plain host's spending key is classical, not post-quantum,
 with or without bounds; the apadmin review says so.
 
 Which arrangement suits an account is your choice: APlane offers every one,
@@ -377,6 +384,7 @@ Generate a key and choose a plain host, such as `aplane.falcon1024.v1`. The pres
 |---|---|---|
 | No bounds | No bounds: the overlays alone (see [Plain Hosts](#plain-hosts)) | The overlay choices |
 | Allowlist | All transfer kinds; a fee limit of 10,000 microAlgos; the spending key alone can rekey it, to any address; automatic list encoding | Recipients |
+| Guarded Allowlist | All transfer kinds; a fee limit of 10,000 microAlgos; spends use the spending key alone within the recipient list, and rekeys require the cosigner (`cosigner_scope: rekey_only`, `rekey_authority: spending_key`); automatic list encoding | Recipients, cosigner |
 | Locked Allowlist | All transfer kinds; a fee limit of 10,000 microAlgos; it can be rekeyed only to an address on its [rekey-to list](#rekey-to-lists); automatic list encoding | Recipients, rekey-to addresses |
 | Corridor | All transfer kinds; a fee limit of 10,000 microAlgos; a cosigner on every spend; Merkle list; it can be rekeyed only to an address on its rekey-to list, with the spending key alone | Recipients, rekey-to addresses, cosigner |
 | Custom bounds | Nothing fixed: every bounds field, without a file | Transfer kinds, and any of recipients, recipient scope, list encoding, fee limit (left empty, 10,000 microAlgos) |
@@ -387,14 +395,17 @@ ALGO only, for a limits-only account, or for another fee limit, use Custom bound
 boundary file.
 
 A bounded choice's form shows its bounds first (recipients, or with
-Custom bounds every bounds field), then the same three choices as No bounds: **Require a
-cosigner**, **Add rekey-to addresses**, and **Allow rekeys** or, with a list, **Rekey-to
+Custom bounds every bounds field), then the same overlay choices as No bounds: **Optional
+cosigner** (or **Cosigner (required)**), **Cosigner on** (once a cosigner is selected or
+required), **Add rekey-to addresses**, and **Allow rekeys** or, with a list, **Rekey-to
 option**. A preset fills them in as the table says and you can change them: a cosigner
 and a rekey-to list the preset asks for are required, and the rekey choice offers every
-setting that fits, **No, never** included.
+setting that fits, **No, never** included (under **Rekeys only**, rekey choices narrow to
+spending-key rekey without a list, or listed plus cosigned with one).
 
 Before generating, apadmin shows what the signer resolved, including the cosigner it will
-use. For an account with a rekey-to list, the Rekey row reads "Only these N addresses,
+use (**Required** for spend-cosigned accounts, or **Rekeys only** for `rekey_only`
+accounts). For an account with a rekey-to list, the Rekey row reads "Only these N addresses,
 spending key alone". A cosigned account that takes rekeys reads "Spending key and cosigner", or, with a
 list beside them, "These N, spending key alone; others need the cosigner". Press `d` for
 every parameter, fingerprint, and recipient; the details also say which kind of
@@ -405,8 +416,14 @@ rest are post-quantum, since an address doesn't reveal its key type. These are
 statements: nothing here refuses a choice.
 
 The review also shows the signer's warnings on one line, with the full text under
-**DETAILS**. A warning refuses nothing: **GENERATE** stays available. There are two:
+**DETAILS**. A warning refuses nothing: **GENERATE** stays available. There are three
+warning families:
 
+- a rekey-only cosigned account without a recipient list (`plain1` + `rekey_only` warns
+  "Spends have no bounds or cosigner.", and a limits-only `bounded2` account with
+  `recipient_scope: any` + `rekey_only` warns "Spends can pay anyone without a cosigner.";
+  Guarded Allowlist and other allowlist accounts have a recipient list and raise no such
+  warning);
 - a fee limit below what one of the account's transactions costs on its own;
 - a cosigner key that this signer also holds as an account's key.
 
@@ -512,6 +529,7 @@ These addresses are illustrations, not funding destinations.
 | `rekey.authority` | Required. `refused` (never rekeyed), `spending_key` (the spending key can rekey, to any address; with a cosigner, only together with the cosigner, to a target the cosigner's policy allows), `only_these` (the spending key alone can rekey, but only to an address in `rekey.to`; a cosigner is not asked), or `plus_cosigned` (needs a cosigner: the spending key alone to an address in `rekey.to`, or the spending key and the cosigner to any other target the cosigner's policy allows). |
 | `rekey.to` | Required with `only_these` and `plus_cosigned`, and refused with `refused` and `spending_key`. 1 to 16 distinct nonzero addresses, written literally. See [Rekey-to lists](#rekey-to-lists). |
 | `cosigner` | Optional. A cosigner reference name on the signer, or a Witness Key ID. `plus_cosigned` needs one. |
+| `cosigner_scope` | Optional, and needs `cosigner`. `all` (default: spends, plus spending-key rekeys when enabled) or `rekey_only` (only spending-key rekeys; spends use the spending key alone; requires `rekey.authority` `spending_key` or `plus_cosigned`). |
 
 Every combination the fields allow is an account, and which one suits yours is your
 choice; the review says what it means. A `refused` account has no way out but its
@@ -524,9 +542,11 @@ rekey:
 cosigner: ops-cosigner
 ```
 
-This file has no `spend`, so it describes a cosigned account without bounds: the cosigner
-is asked for every spend and every rekey, and its policy decides what it signs. apshell's
-local summary says "Bounds: none".
+This file has no `spend`, so it describes a cosigned account without bounds: by default
+(`cosigner_scope: all`) the cosigner is asked for every spend and every rekey, and its
+policy decides what it signs; adding `cosigner_scope: rekey_only` asks the cosigner only
+on rekeys (creation warns that spends have no bounds or cosigner). apshell's local summary
+says "Bounds: none".
 
 A limits-only account limits how it spends, not to whom: whoever holds its spending key
 (and its cosigner, if it has one) can send everything it holds to any address, one
@@ -646,7 +666,7 @@ listed key. A limits-only account is not contained, with or without a cosigner. 
 contained, with or without a cosigner, and neither is a `plus_cosigned` one: whoever
 holds its online keys can rekey it anywhere. Fees are outside that limit: each transaction's fee is capped at the account's
 fee limit, but a stolen spending key can still spend the balance on fees, one
-transaction at a time. `require_cosigner` refuses accounts without a cosigner. They apply on every route, to
+transaction at a time. `require_cosigner` ("Require cosigner on spends" in apadmin) refuses accounts without a cosigner on spends, including `rekey_only` cosigned accounts. They apply on every route, to
 both plain hosts: an account without bounds is never contained, and the plain program,
 with no cosigner, fails both. They do not affect existing accounts or imported templates.
 

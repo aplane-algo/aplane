@@ -134,20 +134,22 @@ func (m Model) pressOnField(t *testing.T, name string, key tea.KeyMsg) Model {
 func TestOverlayFormPutsTheBoundsBeforeTheOverlays(t *testing.T) {
 	overlayInventory(t)
 	for _, test := range []struct {
-		keyType string
-		preset  int
-		bounds  []string
+		keyType  string
+		preset   int
+		bounds   []string
+		overlays []string
 	}{
-		{plainFalconKeyType, noBounds, nil},
-		{plainEd25519KeyType, noBounds, nil},
-		{boundedHostKeyType, 0, []string{boundary.ParameterRecipients}},
-		{boundedHostKeyType, 2, []string{boundary.ParameterRecipients}},
-		{plainEd25519KeyType, 1, []string{boundary.ParameterRecipients}},
-		{boundedHostKeyType, customBounds, customBoundsPreset.Fields},
-		{plainEd25519KeyType, customBounds, customBoundsPreset.Fields},
+		{plainFalconKeyType, noBounds, nil, []string{overlayCosigner, overlayList, overlayRekey}},
+		{plainEd25519KeyType, noBounds, nil, []string{overlayCosigner, overlayList, overlayRekey}},
+		{boundedHostKeyType, 0, []string{boundary.ParameterRecipients}, []string{overlayCosigner, overlayList, overlayRekey}},
+		{boundedHostKeyType, 1, []string{boundary.ParameterRecipients}, []string{overlayCosigner, overlayCosignerScope, overlayList, overlayRekey}},
+		{plainEd25519KeyType, 2, []string{boundary.ParameterRecipients}, []string{overlayCosigner, overlayList, overlayRekey}},
+		{boundedHostKeyType, 3, []string{boundary.ParameterRecipients}, []string{overlayCosigner, overlayCosignerScope, overlayList, overlayRekey}},
+		{boundedHostKeyType, customBounds, customBoundsPreset.Fields, []string{overlayCosigner, overlayList, overlayRekey}},
+		{plainEd25519KeyType, customBounds, customBoundsPreset.Fields, []string{overlayCosigner, overlayList, overlayRekey}},
 	} {
 		spec := overlayForm(t, test.keyType, test.preset).formSpec(t)
-		want := append(append([]string(nil), test.bounds...), overlayCosigner, overlayList, overlayRekey)
+		want := append(append([]string(nil), test.bounds...), test.overlays...)
 		if got := paramNames(spec.Params); !slices.Equal(got, want) {
 			t.Errorf("%s preset %d: fields = %v, want %v", test.keyType, test.preset, got, want)
 		}
@@ -314,7 +316,7 @@ func TestOverlayRekeyFollowsTheListAndTheCosigner(t *testing.T) {
 	}
 
 	// A preset that needs a cosigner keeps it required.
-	corridor := overlayForm(t, boundedHostKeyType, 2)
+	corridor := overlayForm(t, boundedHostKeyType, 3)
 	corridor.forms.genericLSigParams[overlayCosigner] = "WITNESS"
 	corridor = corridor.pressOnField(t, overlayCosigner, tea.KeyMsg{Type: tea.KeyBackspace})
 	if got := corridor.forms.genericLSigParams[overlayCosigner]; got != "WITNESS" {
@@ -505,13 +507,97 @@ func TestCustomBoundsLeavesChoicesUnsetAndTheManagerFormHasNone(t *testing.T) {
 	m = m.initGenericLSigParamsForKeyType(plainFalconKeyType)
 	m.forms.genericLSigParams[overlayCosigner] = "WITNESS"
 	spec := m.formSpec(t)
-	if got := paramNames(spec.Params); !slices.Equal(got, []string{overlayCosigner, overlayList, overlayRekey}) {
+	if got := paramNames(spec.Params); !slices.Equal(got, []string{overlayCosigner, overlayCosignerScope, overlayList, overlayRekey}) {
 		t.Fatalf("manager form fields = %v, want the overlays alone", got)
 	}
 	m.forms.generateFocus = len(spec.Params)
 	next, _ := m.handleGenerateParamsKeys(tea.KeyMsg{Type: tea.KeyEnter})
 	if sent := next.(Model).forms.pendingGenerateParams; fmt.Sprint(sent) != fmt.Sprint(map[string]string{overlayCosigner: "WITNESS", overlayRekey: boundary.RekeyRefused}) {
 		t.Fatalf("manager form sent %v", sent)
+	}
+}
+
+// Cosigner scope appears when a cosigner is set or required by preset, limits
+// rekey choices when rekey_only is selected, clears with an optional cosigner,
+// and submits cosigner_scope=rekey_only only when chosen (omitting default all).
+func TestOverlayCosignerScopeTransitionsAndGuardedAllowlist(t *testing.T) {
+	overlayInventory(t)
+	recipient, target := testAddress(1), testAddress(2)
+
+	// Guarded Allowlist opens with cosigner_scope=rekey_only and rekey=spending_key.
+	guarded := overlayForm(t, boundedHostKeyType, 1)
+	spec := guarded.formSpec(t)
+	scope, ok := paramNamed(spec.Params, overlayCosignerScope)
+	if !ok || shownOption(scope, guarded.forms.genericLSigParams[overlayCosignerScope]) != boundary.CosignerScopeRekeyOnly {
+		t.Fatalf("Guarded Allowlist scope = %+v (val=%q)", scope, guarded.forms.genericLSigParams[overlayCosignerScope])
+	}
+	if got := guarded.shownRekey(t); got != boundary.RekeySpendingKey {
+		t.Fatalf("Guarded Allowlist rekey = %q, want spending_key", got)
+	}
+	rekey, _ := paramNamed(spec.Params, overlayRekey)
+	if !slices.Equal(rekey.Options, []string{boundary.RekeySpendingKey}) {
+		t.Fatalf("Guarded Allowlist rekey options = %v, want [spending_key]", rekey.Options)
+	}
+
+	// Submitting Guarded Allowlist sends cosigner_scope=rekey_only and spending_key.
+	guarded.forms.genericLSigParams[boundary.ParameterRecipients] = recipient
+	guarded.forms.genericLSigParams[overlayCosigner] = "WITNESS"
+	guarded.forms.generateFocus = len(guarded.formSpec(t).Params)
+	next, _ := guarded.handleGenerateParamsKeys(tea.KeyMsg{Type: tea.KeyEnter})
+	submitted := next.(Model)
+	if submitted.viewState != ViewGenerating {
+		t.Fatalf("Guarded Allowlist submit view = %v, err = %q", submitted.viewState, submitted.forms.generateError)
+	}
+	if submitted.forms.pendingGenerateParams[overlayCosignerScope] != boundary.CosignerScopeRekeyOnly ||
+		submitted.forms.pendingGenerateParams[overlayRekey] != boundary.RekeySpendingKey {
+		t.Fatalf("Guarded Allowlist sent %v", submitted.forms.pendingGenerateParams)
+	}
+
+	// Switching Guarded Allowlist's Cosigner on to "all" restores refused rekey
+	// and omits default cosigner_scope=all on submit.
+	switched := overlayForm(t, boundedHostKeyType, 1)
+	switched.forms.genericLSigParams[boundary.ParameterRecipients] = recipient
+	switched.forms.genericLSigParams[overlayCosigner] = "WITNESS"
+	switched = switched.pressOnField(t, overlayCosignerScope, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(">")})
+	if switched.forms.genericLSigParams[overlayCosignerScope] != boundary.CosignerScopeAll {
+		t.Fatalf("after cycling scope: %q, want all", switched.forms.genericLSigParams[overlayCosignerScope])
+	}
+	rekey, _ = paramNamed(switched.formSpec(t).Params, overlayRekey)
+	if !slices.Equal(rekey.Options, []string{boundary.RekeyRefused, boundary.RekeySpendingKey}) {
+		t.Fatalf("after switching to all, rekey options = %v", rekey.Options)
+	}
+	switched.forms.generateFocus = len(switched.formSpec(t).Params)
+	next, _ = switched.handleGenerateParamsKeys(tea.KeyMsg{Type: tea.KeyEnter})
+	if _, hasScope := next.(Model).forms.pendingGenerateParams[overlayCosignerScope]; hasScope {
+		t.Fatalf("default cosigner_scope=all should be omitted: %v", next.(Model).forms.pendingGenerateParams)
+	}
+
+	// On plain host: adding a cosigner reveals Cosigner on; switching to
+	// rekey_only restricts rekey to spending_key (unlisted) or plus_cosigned
+	// (listed); clearing the optional cosigner clears and hides cosigner_scope.
+	plain := overlayForm(t, plainFalconKeyType, noBounds)
+	if _, has := paramNamed(plain.formSpec(t).Params, overlayCosignerScope); has {
+		t.Fatal("cosigner_scope shown without a cosigner")
+	}
+	plain.forms.genericLSigParams[overlayCosigner] = "WITNESS"
+	plain = plain.pressOnField(t, overlayCosignerScope, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(">")})
+	if plain.forms.genericLSigParams[overlayCosignerScope] != boundary.CosignerScopeRekeyOnly {
+		t.Fatalf("scope = %q, want rekey_only", plain.forms.genericLSigParams[overlayCosignerScope])
+	}
+	if got := plain.shownRekey(t); got != boundary.RekeySpendingKey {
+		t.Fatalf("unlisted rekey_only shownRekey = %q, want spending_key", got)
+	}
+	plain.forms.genericLSigParams[overlayList] = target
+	rekey, _ = paramNamed(plain.formSpec(t).Params, overlayRekey)
+	if !slices.Equal(rekey.Options, []string{boundary.RekeyPlusCosigned}) || plain.shownRekey(t) != boundary.RekeyPlusCosigned {
+		t.Fatalf("listed rekey_only options = %v, shown = %q", rekey.Options, plain.shownRekey(t))
+	}
+	plain = plain.pressOnField(t, overlayCosigner, tea.KeyMsg{Type: tea.KeyBackspace})
+	if plain.forms.genericLSigParams[overlayCosigner] != "" || plain.forms.genericLSigParams[overlayCosignerScope] != "" {
+		t.Fatalf("clearing cosigner left cosigner=%q scope=%q", plain.forms.genericLSigParams[overlayCosigner], plain.forms.genericLSigParams[overlayCosignerScope])
+	}
+	if _, has := paramNamed(plain.formSpec(t).Params, overlayCosignerScope); has {
+		t.Fatal("cosigner_scope remained visible after clearing cosigner")
 	}
 }
 

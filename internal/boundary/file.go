@@ -36,7 +36,8 @@ type File struct {
 		// To is the rekey-to list, with authority only_these or plus_cosigned.
 		To []string `yaml:"to"`
 	} `yaml:"rekey"`
-	Cosigner *string `yaml:"cosigner"`
+	Cosigner      *string `yaml:"cosigner"`
+	CosignerScope *string `yaml:"cosigner_scope"`
 }
 
 // ParseFile strictly parses a boundary file. This grammar is closed: it
@@ -116,6 +117,20 @@ func ParseFile(data []byte) (*File, error) {
 	if file.Cosigner != nil && strings.TrimSpace(*file.Cosigner) == "" {
 		return nil, fmt.Errorf("boundary file: cosigner is empty")
 	}
+	if file.CosignerScope != nil {
+		if file.Cosigner == nil {
+			return nil, fmt.Errorf("boundary file: %s requires cosigner", ParameterCosignerScope)
+		}
+		switch *file.CosignerScope {
+		case CosignerScopeAll:
+		case CosignerScopeRekeyOnly:
+			if file.Rekey.Authority != RekeySpendingKey && file.Rekey.Authority != RekeyPlusCosigned {
+				return nil, fmt.Errorf("boundary file: %s %s requires rekey.authority %s or %s", ParameterCosignerScope, CosignerScopeRekeyOnly, RekeySpendingKey, RekeyPlusCosigned)
+			}
+		default:
+			return nil, fmt.Errorf("boundary file: %s must be %s or %s", ParameterCosignerScope, CosignerScopeAll, CosignerScopeRekeyOnly)
+		}
+	}
 	if file.MaxFee != nil {
 		if strings.TrimSpace(*file.MaxFee) == "" {
 			return nil, fmt.Errorf("boundary file: max_fee is empty")
@@ -159,6 +174,9 @@ func (f *File) CreationParameters() map[string]string {
 	}
 	if f.Cosigner != nil {
 		params[ParameterCosigner] = *f.Cosigner
+	}
+	if f.CosignerScope != nil {
+		params[ParameterCosignerScope] = *f.CosignerScope
 	}
 	return params
 }

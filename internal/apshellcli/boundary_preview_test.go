@@ -30,6 +30,8 @@ func TestBoundaryPreviewDescribesEveryRekeySetting(t *testing.T) {
 			[]string{"spending key alone, which can rekey the account anywhere"}},
 		{"bounded, plus cosigned", apshellapp.BoundaryPreview{Transfers: []string{"pay"}, AnyRecipient: true, Rekey: boundary.RekeyPlusCosigned,
 			RekeyTo: []string{"A"}, Cosigner: "ops"}, []string{"or elsewhere with the cosigner"}},
+		{"bounded, rekey-only cosigner", apshellapp.BoundaryPreview{Transfers: []string{"pay"}, AnyRecipient: true, Rekey: boundary.RekeySpendingKey,
+			Cosigner: "ops", CosignerScope: boundary.CosignerScopeRekeyOnly}, []string{"Cosigner on: rekeys only (spends use the spending key alone)"}},
 	} {
 		var out bytes.Buffer
 		renderBoundaryPreview(&REPLState{Out: &out}, &test.preview)

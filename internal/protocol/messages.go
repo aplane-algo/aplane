@@ -829,6 +829,9 @@ type PreparedHostProfile struct {
 	CosignerRequired bool `json:"cosigner_required,omitempty"`
 	// CosignerKeyType is the cosigner's key type, when the account has one.
 	CosignerKeyType string `json:"cosigner_key_type,omitempty"`
+	// CosignerRequiredOn lists the host paths guarded by the cosigner
+	// (e.g. ["spend"], ["spend", "spending_rekey"], or ["spending_rekey"]).
+	CosignerRequiredOn []string `json:"cosigner_required_on,omitempty"`
 	// Bounds is absent for a plain host.
 	Bounds *PreparedHostBounds `json:"bounds,omitempty"`
 }

@@ -48,7 +48,7 @@ func TestAdminRowsGroupEditableSettingsFirst(t *testing.T) {
 		"Passphrase timeout",
 		"Color theme",
 		"Require contained accounts",
-		"Require cosigned accounts",
+		"Require cosigner on spends",
 	}
 	for i, want := range wantLabels {
 		if rows[i].label != want {

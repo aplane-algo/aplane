@@ -412,23 +412,24 @@ assembly work unchanged. It differs only in what the host allows:
 | Fee ceiling | none: neither the key file nor `/keys` has a `bounds` object |
 | Layer 3 | `none`, with no author TEAL |
 | Rekey setting | as `bounded2`: `refused` or `spending_key`, either with a rekey-to list (`only_these`, `plus_cosigned`) |
-| Cosigner | optional; `plus_cosigned` needs one |
+| Cosigner | optional; `plus_cosigned` needs one; `cosigner_scope` is `all` (default) or `rekey_only` (`spending_key` or `plus_cosigned` only) |
 | Templates | cannot declare `plain1` |
 | Flow labels | none (ordinary `/sign`) without a cosigner; `cosigned2` with a cosigner |
 
 The program has no envelope. After the spending-key check it dispatches on
 `RekeyTo`: a transaction that doesn't rekey goes straight to the spend path, which
-calls the cosigner subroutine on a cosigned account and accepts. A rekey takes the
+calls the cosigner subroutine when `spend` is in `required_on` and accepts. A rekey takes the
 same rekey body as on `bounded2` (see [Pure rekey](#pure-rekey)), so it passes only
 in pure rekey normal form, without a fee bound, on the paths the rekey setting
 gives. A rekey still can't carry a close, an asset close or a clawback, and
 `refused` without a list refuses every rekey but leaves closes, so the spending key
 can still empty the account.
 
-Without a cosigner the spending key alone decides every spend. With one, the
-cosigner's policy is the only restriction on spends, so the cosigner sees every
-transaction type and effect; `PLAIN_EFFECT_CLASSIFICATIONS.json` lists the fields it
-judges under `cosigner_policy`.
+Without a cosigner — or with `cosigner_scope: rekey_only` (`required_on: [spending_rekey]`),
+which generation warns about — the spending key alone decides every spend. With a
+spend-cosigned account (`spend` in `required_on`), the cosigner's policy is the only
+restriction on spends, so the cosigner sees every transaction type and effect;
+`PLAIN_EFFECT_CLASSIFICATIONS.json` lists the fields it judges under `cosigner_policy`.
 
 Durable validation requires `bounds` absent on `plain1` and present on
 `bounded2`, through `hostmeta.CheckBounds`, and refuses an unknown contract;

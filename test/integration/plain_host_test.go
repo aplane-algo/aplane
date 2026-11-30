@@ -100,6 +100,9 @@ func newPlainHostAccount(t *testing.T, network *harness.TestnetConfig, keyType s
 		if arrangement.Cosigner != hostmeta.DefaultCosignerComponentKeyType {
 			params[hostmeta.CosignerKeyTypeParameter] = arrangement.Cosigner
 		}
+		if arrangement.CosignerScope != "" {
+			params[boundary.ParameterCosignerScope] = arrangement.CosignerScope
+		}
 		account.cosignerPrivateKey = cosignerPrivate
 		account.cosignerKeyType = arrangement.Cosigner
 	}
@@ -257,6 +260,9 @@ func TestPlainHostArrangementsOnChainLocalnet(t *testing.T) {
 
 	for _, tc := range cases {
 		name := fmt.Sprintf("%s/%s/cosigner=%v", tc.keyType, tc.arrangement.Rekey, tc.arrangement.Cosigner)
+		if tc.arrangement.CosignerScope != "" {
+			name += "/scope=" + tc.arrangement.CosignerScope
+		}
 		t.Run(name, func(t *testing.T) {
 			listed := algocrypto.GenerateAccount()
 			otherListed := algocrypto.GenerateAccount()
@@ -317,17 +323,23 @@ func TestPlainHostArrangementsOnChainLocalnet(t *testing.T) {
 
 			t.Run("payment", func(t *testing.T) { submit(true, payment(funder.GetAddress(), 10_000, "a"), nil) })
 			if cosigned {
-				t.Run("payment without the cosigner", func(t *testing.T) {
-					submit(false, payment(funder.GetAddress(), 10_000, "b"), withoutCosigner)
-				})
-				t.Run("payment with a wrong cosigner signature", func(t *testing.T) {
-					slot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
-					submit(false, payment(funder.GetAddress(), 10_000, "b2"), func(args [][]byte) [][]byte {
-						args[slot] = append([]byte(nil), args[slot]...)
-						args[slot][len(args[slot])/2] ^= 0xff
-						return args
+				if tc.arrangement.CosignerScope == boundary.CosignerScopeRekeyOnly {
+					t.Run("payment without the cosigner", func(t *testing.T) {
+						submit(true, payment(funder.GetAddress(), 10_000, "b"), withoutCosigner)
 					})
-				})
+				} else {
+					t.Run("payment without the cosigner", func(t *testing.T) {
+						submit(false, payment(funder.GetAddress(), 10_000, "b"), withoutCosigner)
+					})
+					t.Run("payment with a wrong cosigner signature", func(t *testing.T) {
+						slot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
+						submit(false, payment(funder.GetAddress(), 10_000, "b2"), func(args [][]byte) [][]byte {
+							args[slot] = append([]byte(nil), args[slot]...)
+							args[slot][len(args[slot])/2] ^= 0xff
+							return args
+						})
+					})
+				}
 			}
 			t.Run("wrong spending signature", func(t *testing.T) {
 				submit(false, payment(funder.GetAddress(), 10_000, "c"), func(args [][]byte) [][]byte {

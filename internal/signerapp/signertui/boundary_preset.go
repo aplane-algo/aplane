@@ -43,7 +43,7 @@ func (m Model) paramSpecFor(keyType string) *paramSpec {
 			params = append(params, lsigprovider.ParameterDef{
 				Name:        field,
 				Label:       "Witness Key ID",
-				Description: "Imported cosigner that must approve every spend",
+				Description: "Imported cosigner that guards spends and rekeys, or rekeys only",
 				Type:        "select",
 				Required:    true,
 			})

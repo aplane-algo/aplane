@@ -55,6 +55,9 @@ func boundsRequest(shape plainhost.Shape, recipients []string, cosignerKey []byt
 		if shape.Cosigner != hostmeta.DefaultCosignerComponentKeyType {
 			params[hostmeta.CosignerKeyTypeParameter] = shape.Cosigner
 		}
+		if shape.CosignerScope != "" {
+			params[boundary.ParameterCosignerScope] = shape.CosignerScope
+		}
 	}
 	if shape.HasRekeyList() {
 		params[boundary.ParameterRekeyTo] = strings.Join(rekeyTo, ",")
@@ -191,7 +194,7 @@ func TestBoundsShapeMatrixOnChainLocalnet(t *testing.T) {
 		if offered[shape.Policy()] == nil {
 			offered[shape.Policy()] = make(map[plainhost.Arrangement]bool)
 		}
-		offered[shape.Policy()][plainhost.Arrangement{Rekey: shape.Rekey, Cosigner: shape.Cosigner}] = true
+		offered[shape.Policy()][plainhost.Arrangement{Rekey: shape.Rekey, Cosigner: shape.Cosigner, CosignerScope: shape.CosignerScope}] = true
 	}
 	for policy, arrangements := range offered {
 		for _, arrangement := range plainhost.Arrangements() {
@@ -341,13 +344,23 @@ func TestBoundsShapeMatrixOnChainLocalnet(t *testing.T) {
 				t.Run("listed recipient without a proof", func(t *testing.T) { expect(false, payment(allowed.String(), "g"), nil, nil) })
 			}
 			if shape.Cosigner != "" {
-				t.Run("no cosigner signature", func(t *testing.T) {
-					slot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
-					expect(false, payment(account.address, "h"), nil, func(_ types.Digest, args [][]byte) [][]byte {
-						args[slot] = []byte{}
-						return args
+				if shape.CosignerScope == boundary.CosignerScopeRekeyOnly {
+					t.Run("spend without cosigner signature", func(t *testing.T) {
+						slot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
+						expect(mayPay, payment(account.address, "h"), nil, func(_ types.Digest, args [][]byte) [][]byte {
+							args[slot] = []byte{}
+							return args
+						})
 					})
-				})
+				} else {
+					t.Run("no cosigner signature", func(t *testing.T) {
+						slot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
+						expect(false, payment(account.address, "h"), nil, func(_ types.Digest, args [][]byte) [][]byte {
+							args[slot] = []byte{}
+							return args
+						})
+					})
+				}
 			}
 			if shape.AnyRecipient {
 				// With no list, the envelope is the whole rule. Every accepted case here

@@ -90,6 +90,9 @@ func requestFor(arrangement plainhost.Arrangement) map[string]string {
 			params[hostmeta.CosignerKeyTypeParameter] = arrangement.Cosigner
 		}
 	}
+	if arrangement.CosignerScope != "" {
+		params[boundary.ParameterCosignerScope] = arrangement.CosignerScope
+	}
 	if arrangement.Rekey == boundary.RekeyOnlyThese || arrangement.Rekey == boundary.RekeyPlusCosigned {
 		params[boundary.ParameterRekeyTo] = testRekeyTo()
 	}
@@ -136,8 +139,8 @@ func TestNoParametersIsThePlainProgram(t *testing.T) {
 // Every arrangement, with or without a cosigner, renders plain1 with no envelope
 // and records a fingerprint its stored metadata leads back to.
 func TestEveryArrangementResolvesToPlain1(t *testing.T) {
-	if got := len(plainhost.Arrangements()); got != 11 {
-		t.Fatalf("%d arrangements, want 11: four rekey settings with each of two cosigner types, three without", got)
+	if got := len(plainhost.Arrangements()); got != 15 {
+		t.Fatalf("%d arrangements, want 15: four spend-cosigned and two rekey-only settings with each of two cosigner types, plus three without", got)
 	}
 	for _, b := range bases(t) {
 		t.Run(b.name, func(t *testing.T) {
@@ -388,11 +391,13 @@ func TestHostOpcodeProfileIsSeparate(t *testing.T) {
 // program in order, and 147 timelock shapes are no longer among them. No
 // remaining program changed. They moved again when plain hosts took Ed25519
 // cosigners: 88 programs joined (4 arrangements, 84 shapes), and no existing
-// one changed, as TestArrangementGoldens and TestBoundsFingerprintGoldens show.
+// one changed. They moved a third time (grammarRevision 3) when rekey-only
+// cosigning joined: 88 more programs (4 arrangements, 84 shapes), and no
+// existing one changed, as TestArrangementGoldens and TestBoundsFingerprintGoldens show.
 func TestPlainHostGrammarGoldens(t *testing.T) {
 	want := map[string]string{
-		"falcon":  "1:ba9ece48628a5c2288280c46a20fb5e27efa86edbdad4fa7dc016e48baee9a15",
-		"ed25519": "1:97e3e35be312bd01dec3ef122d7836c180befb4510e4582125aa1ba177cc6cc1",
+		"falcon":  "1:4a3c4ac379b5ef34013081b077e13ad745f511bfcb9ee85d926f06e7a1606def",
+		"ed25519": "1:779cad46cce84d1ce1044a338e12b3adac9b07e6b7bcf43f92ff04c870fd770e",
 	}
 	for _, b := range bases(t) {
 		if got := b.provider.GrammarFingerprint(); got != want[b.name] {
@@ -422,6 +427,10 @@ func TestArrangementGoldens(t *testing.T) {
 				programs:     "3f96db42c2a6ce3389ec653d74b7188dd12297d4f1a63e371d8e5e5338f4ca5e",
 				fingerprints: "b99583f66e0ae23af5cc3f90bc30ff7a09c90132974739302ff2f1b9fed9e0bc",
 			},
+			boundary.CosignerScopeRekeyOnly: {
+				programs:     "baa7dbb194faa621cdae7468e56f4230c86a1a71ad88cdc5dd4586d3770c6ed0",
+				fingerprints: "20cc57d34abdb6ad910be8e00018eb36995ea67ca3e331d4e73253409d846037",
+			},
 		},
 		"ed25519": {
 			"": {
@@ -432,14 +441,21 @@ func TestArrangementGoldens(t *testing.T) {
 				programs:     "d0a89a199b81fd0614c498713fe2eea1a7bebde66fbdc6dea0254c8790344b74",
 				fingerprints: "a901515e486589e7432c6f4c083f4b9b3c5f971a025911748c137d3c3c72528c",
 			},
+			boundary.CosignerScopeRekeyOnly: {
+				programs:     "bf4a7a7b702738338f8d74d8d872334eb4a8ee406b506e224b2a4c1353d21e51",
+				fingerprints: "7c5841a351a3d7b44e47ebebffc16a746360d5e7bf2d025ed28022b8cbe74425",
+			},
 		},
 	}
 	for _, b := range bases(t) {
 		programs, fingerprints := map[string]hash.Hash{}, map[string]hash.Hash{}
 		for _, arrangement := range plainhost.Arrangements() {
 			set, label := "", legacyArrangement(arrangement)
-			if arrangement.Cosigner != "" && arrangement.Cosigner != hostmeta.DefaultCosignerComponentKeyType {
-				set, label = arrangement.Cosigner, fmt.Sprintf("%+v", arrangement)
+			switch {
+			case arrangement.CosignerScope == boundary.CosignerScopeRekeyOnly:
+				set, label = boundary.CosignerScopeRekeyOnly, fmt.Sprintf("%+v", arrangement)
+			case arrangement.Cosigner != "" && arrangement.Cosigner != hostmeta.DefaultCosignerComponentKeyType:
+				set, label = arrangement.Cosigner, fmt.Sprintf("{Rekey:%s Cosigner:%s}", arrangement.Rekey, arrangement.Cosigner)
 			}
 			if programs[set] == nil {
 				programs[set], fingerprints[set] = sha256.New(), sha256.New()

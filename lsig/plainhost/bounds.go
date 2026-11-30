@@ -109,8 +109,12 @@ func (s Shape) Descriptor() string {
 	default:
 		cosigner = s.Cosigner
 	}
-	return fmt.Sprintf("spend=%s;policy=%s;rekey=%s;cosigner=%s",
+	desc := fmt.Sprintf("spend=%s;policy=%s;rekey=%s;cosigner=%s",
 		strings.Join(spend, ","), s.Policy(), s.Rekey, cosigner)
+	if s.CosignerScope != "" {
+		desc += ";" + boundary.ParameterCosignerScope + "=" + s.CosignerScope
+	}
+	return desc
 }
 
 // Shapes enumerates every shape, in a stable order: inline and Merkle
@@ -165,11 +169,13 @@ func shapeSpec(plain Plain, shape Shape, maxFee uint64) (*composeddsa.TemplateSp
 		Rekey:        shape.Rekey,
 	}
 	if shape.Cosigner != "" {
-		// The cosigner signs every spend, and every rekey the spending key
-		// declares; a listed rekey never asks it.
+		requiredOn, err := hostmeta.CosignerRequiredOnForScope(arrangementSetting(shape.Rekey), shape.isRekeyOnly())
+		if err != nil {
+			return nil, err
+		}
 		bounded.Cosigner = &generictemplate.BoundedCosignerSpec{
 			Contract:         hostmeta.CosignerContractV1,
-			RequiredOn:       hostmeta.CosignerRequiredOn(arrangementSetting(shape.Rekey)),
+			RequiredOn:       requiredOn,
 			ComponentKeyType: shape.Cosigner,
 		}
 	}
@@ -232,7 +238,8 @@ func newShapeComposer(plain Plain, base Base, shape Shape, maxFee uint64) (*comp
 		return nil, err
 	}
 	metadata := composer.HostMetadata()
-	if metadata == nil || metadata.Contract != hostmeta.BoundedContract || storedCosigner(metadata) != shape.Cosigner {
+	if metadata == nil || metadata.Contract != hostmeta.BoundedContract ||
+		storedCosigner(metadata) != shape.Cosigner || storedCosignerScope(metadata) != shape.CosignerScope {
 		return nil, fmt.Errorf("the bounded program has no valid contract")
 	}
 	return composer, nil

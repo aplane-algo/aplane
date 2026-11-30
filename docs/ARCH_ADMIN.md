@@ -1014,7 +1014,9 @@ Writable admin settings:
 - `passphrase_timeout`
 - `require_contained` and `require_cosigner`: restrict new
   accounts of the per-key types only, the plain hosts (`aplane.falcon1024.v1`,
-  `aplane.ed25519.v1`), the plain program included
+  `aplane.ed25519.v1`), the plain program included (`require_cosigner` requires
+  a cosigner on spends, refusing accounts without a cosigner or with
+  `cosigner_scope: rekey_only`)
 - `theme` (`auto`, `dark` or `light`; `auto` when none is saved): the
   signer-admin UI theme. apadmin and apconsole apply it once connected and
   detect the terminal's background before that.
@@ -1265,8 +1267,8 @@ with `per_key_contract` and `boundary_schema` `aplane.boundary.v1` opens the pre
 screen, and the form records it in `boundaryKeyType`, so later preset and boundary-file
 steps use that value rather than a constant. Both plain hosts report the schema. The
 preset screen, titled "New <type> Account", lists titles only, with the selected row's
-description under it: **No bounds**, the presets (**Allowlist**, **Locked Allowlist**,
-**Corridor**), **Custom bounds**, then **Load boundary file**. No bounds
+description under it: **No bounds**, the presets (**Allowlist**, **Guarded Allowlist**,
+**Locked Allowlist**, **Corridor**), **Custom bounds**, then **Load boundary file**. No bounds
 opens the overlay form without bounds; Custom bounds opens it with every bounds field
 the type declares, the transfer kinds required; a preset opens it with the preset's
 fields. A per-key type with no `boundary_schema` would use the parameter form. Nothing
@@ -1275,32 +1277,41 @@ here depends on the key type's name.
 On a per-key type that offers a cosigner (`cosigner_component_key_types`) and declares
 `rekey_authority` (with options) and `rekey_to`, the parameter form is the overlay form
 (`overlay_form.go`): the bounds as one group first (a preset's fields, every bounds
-field under Custom bounds, none under No bounds), then three controls over `cosigner`,
-`rekey_to` and `rekey_authority`: Optional cosigner (Cosigner, marked required, under a
-preset that needs one), Add rekey-to addresses, and Allow rekeys (Rekey-to option once
-the list has addresses). The form the Cosigners manager opens, with no preset, has no
-bounds. An optional bounds choice (the recipient scope
+field under Custom bounds, none under No bounds), then controls over `cosigner`,
+`cosigner_scope` (shown as **Cosigner on** when a cosigner is selected or required by a
+preset: "Spends and rekeys" for `all`, "Rekeys only" for `rekey_only`), `rekey_to` and
+`rekey_authority`: Optional cosigner (Cosigner, marked required, under a preset that
+needs one), Cosigner on (when cosigned), Add rekey-to addresses, and Allow rekeys
+(Rekey-to option once the list has addresses). The form the Cosigners manager opens,
+with no preset, has no bounds. An optional bounds choice (the recipient scope
 and the list encoding under Custom bounds) starts as "Not set" and is left out of the
 request until the operator picks one. Custom bounds also has a Fee Limit field
 (`max_fee`); left empty, it is left out of the request and the signer applies 10,000
 microAlgos. The cosigner is the picker,
-optional unless a preset needs it, and Backspace clears it; its label names the
-algorithm of the cosigner key type. The rekey control offers the type's declared
-settings that fit: `refused` ("No, never") and `spending_key` ("Yes, spending key
-alone", or "Yes, spending key and cosigner") without a list, on a bounded form as on
-any other, `only_these` with one, and `plus_cosigned` with one and a cosigner. A
-setting the control no longer offers moves to its first. Empty fields are left out of
-the request, and a preset's fixed values never override a field the form shows, so the
-operator's rekey choice wins over the preset's. The raw cosigner key and list root are
-never fields. Nothing in the form refuses a combination the type declares; the review
-states what it means and the signer checks it.
+optional unless a preset needs it, and Backspace clears it (along with `cosigner_scope`);
+its label names the algorithm of the cosigner key type. The rekey control offers the
+type's declared settings that fit: `refused` ("No, never") and `spending_key` ("Yes,
+spending key alone", or "Yes, spending key and cosigner") without a list, on a bounded
+form as on any other, `only_these` with one, and `plus_cosigned` with one and a
+cosigner; when **Cosigner on** is "Rekeys only", choices narrow to `spending_key`
+without a list or `plus_cosigned` with one. A setting the control no longer offers moves
+to its first. Empty fields and default `cosigner_scope=all` are left out of the request,
+and a preset's fixed values never override a field the form shows, so the operator's
+rekey and cosigner-scope choices win over the preset's. The raw cosigner key and list
+root are never fields. Nothing in the form refuses a combination the type declares; the
+review states what it means and the signer checks it.
 
 A compiled list stands in until the signer's list arrives, so a type can be selected before
 it can be classified. That isn't read as an ordinary type: the form shows an error and
 requests the list again instead of opening the plain form, because the plain form would
 build the wrong request for a per-key type.
 
-The review (`generate_review.go`) reads `prepare_generate_result.host`. With
+The review (`generate_review.go`) reads `prepare_generate_result.host` (including
+`cosigner_required_on`). On a rekey-only cosigned account (`spend` absent from
+`cosigner_required_on`), the Cosigner row reads "Rekeys only, <keyID>" instead of
+"Required, <keyID>", the consequence text and Details (`Cosigner scope`) state that
+spends use the spending key alone while rekeys require the cosigner, and a `plain1`
+review states that the spending key alone decides spends. With
 `rekey_list` set, its Rekey row names the number of listed addresses and says the
 spending key alone can hand the account to any of them. Under *plus cosigned* it reads "These N,
 spending key alone; others need the cosigner" and says any other rekey needs both
@@ -1319,8 +1330,11 @@ the details show each in full. A warning refuses nothing: GENERATE stays availab
   N the count. A line each would push the buttons out of the 80x24 window on the longest
   review.
 
-There are two warnings today, and one account can have both:
+There are three warning families today, and one account can have more than one:
 
+- a rekey-only cosigned account without a recipient list (`plain1` + `rekey_only`, or
+  `bounded2` limits-only + `rekey_only`; see
+  [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#the-bounds));
 - a bounded account's fee limit below what its own transactions cost (see
   [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#the-bounds));
 - a cosigner key this signer also holds as an account's key (see

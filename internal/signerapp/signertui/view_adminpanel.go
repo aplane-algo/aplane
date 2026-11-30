@@ -42,7 +42,7 @@ func (m Model) adminRows() []adminRow {
 		// A cosigner node holds no accounts to restrict.
 		rows = append(rows,
 			adminRow{section: "User-Editable", label: "Require contained accounts", key: adminproto.AdminSettingRequireContained, value: boolStr(s.RequireContained), editable: true, isBool: true},
-			adminRow{section: "User-Editable", label: "Require cosigned accounts", key: adminproto.AdminSettingRequireCosigner, value: boolStr(s.RequireCosigner), editable: true, isBool: true},
+			adminRow{section: "User-Editable", label: "Require cosigner on spends", key: adminproto.AdminSettingRequireCosigner, value: boolStr(s.RequireCosigner), editable: true, isBool: true},
 		)
 	}
 	rows = append(rows,

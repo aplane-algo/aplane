@@ -23,9 +23,10 @@ import (
 // program's revision changes only when that program's behavior does.
 const (
 	// grammarRevision covers the host's grammar as a whole: 1 was the plain1
-	// arrangements alone, 2 adds the bounded shapes. It reaches only the
-	// grammar fingerprint, so no account's provenance depends on it.
-	grammarRevision = 2
+	// arrangements alone, 2 adds the bounded shapes, 3 adds the rekey_only
+	// cosigner scope. It reaches only the grammar fingerprint, so no account's
+	// provenance depends on it.
+	grammarRevision = 3
 	// arrangementResolverRevision covers how resolve turns an overlays request
 	// into values.
 	arrangementResolverRevision = 1
@@ -57,6 +58,9 @@ func descriptor(selected Arrangement) string {
 		name = "cosigner/" + name
 	default:
 		name = "cosigner=" + selected.Cosigner + "/" + name
+	}
+	if selected.CosignerScope != "" {
+		name += "/" + boundary.ParameterCosignerScope + "=" + selected.CosignerScope
 	}
 	return name
 }

@@ -892,28 +892,43 @@ asset IDs are network-local. See
 [USER_KEYTYPES.md](USER_KEYTYPES.md#bounded-accounts) and
 [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md).
 
-A bounded cosigner signs every spend and every rekey the spending key declares
-(a cosigned rekey), and never a listed rekey. A cosigned `spending_key` or
-`plus_cosigned` account is only as strong as its two online keys: whoever holds the
-spending key and the cosigner, or controls the cosigner node's policy, can rekey it
-anywhere, out of its recipient list. Only `refused` and `only_these` bound where the
-account can go independently of those keys. A cosigned account whose cosigner is lost
-can no longer spend; under `only_these` or `plus_cosigned` its listed key can still
-take it over. A `refused` account with a cosigner can neither close nor be rekeyed,
-so its funds cannot be recovered if the cosigner is lost.
+A bounded cosigner signs every path in `required_on`, and never a listed rekey:
+on spend-cosigned accounts (`cosigner_scope: all`, the default) that is every
+spend and every cosigned rekey; on rekey-only accounts
+(`cosigner_scope: rekey_only`, such as the Guarded Allowlist preset) that is
+only spending-key rekeys, while spends use the spending key alone through
+`/sign`. A cosigned `spending_key` or `plus_cosigned` account is only as strong
+as its two online keys: whoever holds the spending key and the cosigner, or
+controls the cosigner node's policy, can rekey it anywhere, out of its recipient
+list. Only `refused` and `only_these` bound where the account can go
+independently of those keys. A spend-cosigned account whose cosigner is lost can
+no longer spend (a rekey-only account can still spend within its bounds, and
+cannot execute cosigned rekeys); under `only_these` or `plus_cosigned` its
+listed key can still take it over. A `refused` account with a cosigner can
+neither close nor be rekeyed, so its funds cannot be recovered if the cosigner
+is lost.
 
 #### Plain Host With A Cosigner
 
 A plain host with a cosigner and no bounds (`aplane.falcon1024.v1` or
-`aplane.ed25519.v1`, contract `plain1`) signs through the cosigned flow: a base component and a
-cosigner component on every spend and cosigned rekey. Its program does not
-restrict transaction shape once both signatures verify, so cosigner policy is
-the spending boundary. It replaced the dedicated cosigned account type.
+`aplane.ed25519.v1`, contract `plain1`) advertises `cosigned2`. Under default
+`cosigner_scope: all`, both a base component and a cosigner component are
+required on every spend and cosigned rekey, so cosigner policy is the spending
+boundary. Under `cosigner_scope: rekey_only`, spends use the spending key alone
+through `/sign` (generation warns that spends have no bounds or cosigner) and
+only spending-key rekeys require the cosigner. It replaced the dedicated
+cosigned account type.
 
-The Corridor preset of `aplane.falcon1024.v1` is instead a bounded account. It
-requires a cosigner signature only on bounded spend paths, applies a
-framework-owned Merkle recipient policy, and can be rekeyed only to an address on
-its rekey-to list, with the spending key alone. Its flow is `cosigned2`. See
+The Guarded Allowlist preset of `aplane.falcon1024.v1` is a bounded account
+with `cosigner_scope: rekey_only` and `rekey_authority: spending_key`: spends
+stay within its framework recipient allowlist using the spending key alone
+through `/sign`, while rekeying out requires the cosigner through `cosigned2`.
+
+The Corridor preset of `aplane.falcon1024.v1` is instead a spend-cosigned
+bounded account. It requires a cosigner signature only on bounded spend paths,
+applies a framework-owned Merkle recipient policy, and can be rekeyed only to an
+address on its rekey-to list, with the spending key alone. Its flow is
+`cosigned2` (listed rekeys may also sign directly through `/sign`). See
 [KEYTYPE_CAPABILITIES.md](KEYTYPE_CAPABILITIES.md) for the per-operation matrix
 and [ARCH_COSIGNED.md](ARCH_COSIGNED.md#corridor-v1) for its complete contract.
 

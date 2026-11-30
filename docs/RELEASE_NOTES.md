@@ -14,6 +14,42 @@ before it was renamed `enroll`.
   needs a fresh install root. The release archive's `install_readme.txt`
   says so before the installer does anything else.
 
+## Rekey-only cosigning (`cosigner_scope: rekey_only`) and `cosigned2`
+
+- **Cosigned signing flow is now `cosigned2` (replacing `cosigned1`).** Every
+  cosigned account advertises `signing_flow: cosigned2`, and clients route by
+  transaction path against `host.cosigner.required_on`: paths outside
+  `required_on` sign directly through `/sign` without contacting the cosigner,
+  while paths in `required_on` run the `cosigned2` choreography (`/plan`,
+  `/sign/component`, `/sign/assemble`). Because a Corridor account's listed
+  rekey is outside `required_on`, clients now send Corridor listed rekeys
+  directly through `/sign` (while `cosigned2` still accepts them). Those listed
+  rekeys now record `/sign` signer audit events instead of `cosigned2`
+  component/assemble events, and SDK sends routed through `/sign` (Corridor
+  listed rekeys and `rekey_only` spends) return `Flow == ""` rather than
+  `"cosigned2"`.
+- **Rekey-only cosigning (`cosigner_scope: rekey_only`).** Plain host accounts
+  (`aplane.falcon1024.v1` and `aplane.ed25519.v1`), both bounded (`bounded2`)
+  and unbounded (`plain1`), accept `cosigner_scope: rekey_only` beside
+  `rekey_authority` `spending_key` or `plus_cosigned`. The compiled program
+  omits the cosigner check on spends (`required_on: ["spending_rekey"]`), so
+  spends use the spending key alone through `/sign` (including in `presign-plan`
+  plugin groups and mixed-group passthroughs), while spending-key rekeys require
+  both keys through `cosigned2`.
+- **Guarded Allowlist preset.** `apadmin` and `boundary.Presets()` add **Guarded
+  Allowlist** (`guarded-allowlist`): a bounded recipient allowlist with
+  `cosigner_scope: rekey_only` and `rekey_authority: spending_key`, so routine
+  spends to allowlisted recipients run with the spending key alone while
+  rekeying out requires the cosigner.
+- **`apadmin` overlay form, review, and warnings.** Selecting or requiring a
+  cosigner shows a **Cosigner on** control (**Spends and rekeys** / **Rekeys
+  only**). Review screens show `Cosigner: Rekeys only, <keyID>`, `keytypeux`
+  labels show `rekey-only cosigner`, and creation warns when `rekey_only` is
+  paired with no recipient list (`plain1` or limits-only `bounded2`).
+- **`require_cosigner` requires a cosigner on spends.** Renamed in `apadmin`
+  Settings to **Require cosigner on spends**; when enabled, it refuses both
+  uncosigned and `rekey_only` accounts.
+
 ## A node keeps presets of its own
 
 - **`apadmin policy preset list | show | save [--replace] | delete`** saves
