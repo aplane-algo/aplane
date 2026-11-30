@@ -27,6 +27,7 @@ type cosignedTarget struct {
 	Account                  string
 	CosignerComponentKeyType string
 	CosignerPublicKey        string
+	CosignerRequiredOn       []string
 	// HostMaxFee is a bounded host's fee ceiling, nil on a plain host.
 	HostMaxFee *uint64
 	// HostPath is the path the signer's base component named for a cosigned
@@ -50,7 +51,7 @@ const (
 	// without a cosigner included: the signer's transaction-aware host path
 	// sits behind /sign.
 	flowRoutePlain flowRoute = iota
-	// flowRouteCosigned routes through the cosigned1 component
+	// flowRouteCosigned routes through the cosigned2 component
 	// orchestration.
 	flowRouteCosigned
 	// flowRouteUnknown fails closed: the client must be upgraded. Unknown
@@ -63,7 +64,7 @@ func routeForSigningFlow(flow string) flowRoute {
 	switch flow {
 	case "":
 		return flowRoutePlain
-	case signerapi.SigningFlowCosigned1:
+	case signerapi.SigningFlowCosigned2:
 		return flowRouteCosigned
 	default:
 		return flowRouteUnknown
@@ -129,10 +130,9 @@ func (s *Signer) SignAndSubmitGroup(txns []types.Transaction, opts clientsign.Su
 	return s.signAndSubmitCosignedGroup(txns, targets, targetsByIndex, opts, w)
 }
 
-// signAndSubmitCosignedGroup runs the cosigned1 choreography: the user
+// signAndSubmitCosignedGroup runs the cosigned2 choreography: the user
 // signer's base components, then the cosigner's for each target whose path needs
-// one. A listed rekey takes none: the signer's component says so, and assembly
-// checks it again.
+// one according to host.cosigner.required_on. Assembly checks the path again.
 func (s *Signer) signAndSubmitCosignedGroup(txns []types.Transaction, targets []cosignedTarget, targetsByIndex map[int]cosignedTarget, opts clientsign.SubmitOptions, w io.Writer) ([]string, []types.Transaction, error) {
 	requests, err := s.buildBaseComponentRequests(txns, targetsByIndex, opts)
 	if err != nil {
@@ -160,7 +160,7 @@ func (s *Signer) signAndSubmitCosignedGroup(txns []types.Transaction, targets []
 	}
 	cosigned := make([]cosignedTarget, 0, len(targets))
 	for _, target := range targets {
-		if components[target.Index].NeedsCosigner() {
+		if components[target.Index].NeedsCosignerFor(target.CosignerRequiredOn) {
 			cosigned = append(cosigned, target)
 		}
 	}
@@ -187,7 +187,7 @@ func (s *Signer) signAndSubmitCosignedGroup(txns []types.Transaction, targets []
 			BaseSignatures: component.BaseSignatures, RuntimeArgs: component.RuntimeArgs,
 			AssemblyReceipt: component.AssemblyReceipt, BaseSourceRequestID: baseRequestID,
 		}
-		if component.NeedsCosigner() {
+		if component.NeedsCosignerFor(target.CosignerRequiredOn) {
 			cosignerSignature, ok := cosignerSignatures[target.Index]
 			if !ok {
 				return nil, nil, fmt.Errorf("cosigner endpoint returned no signature for target index %d", target.Index)
@@ -572,6 +572,10 @@ func (s *Signer) cosignedTargets(txns []types.Transaction) ([]cosignedTarget, er
 		if err != nil {
 			return nil, fmt.Errorf("cosigned account %s has invalid cosigner_public_key metadata: %w", account, err)
 		}
+		cosignerRequiredOn, ok := s.cache.CosignerRequiredOn(account)
+		if !ok {
+			return nil, fmt.Errorf("cosigned account %s is missing cosigner required_on metadata; run keys refresh", account)
+		}
 		hostMaxFee, err := s.hostFeeCeiling(account)
 		if err != nil {
 			return nil, err
@@ -582,6 +586,7 @@ func (s *Signer) cosignedTargets(txns []types.Transaction) ([]cosignedTarget, er
 			Account:                  account,
 			CosignerComponentKeyType: cosignerComponentKeyType,
 			CosignerPublicKey:        canonicalPublicKey,
+			CosignerRequiredOn:       cosignerRequiredOn,
 			HostMaxFee:               hostMaxFee,
 		})
 	}

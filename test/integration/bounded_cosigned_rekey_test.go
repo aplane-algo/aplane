@@ -134,7 +134,7 @@ func newCosignedNode(t *testing.T, cosignerKeyType string) *cosignedNode {
 
 // account generates a cosigned bounded account on the plain host keyType that
 // pays the funder only, with the given rekey authority and rekey-to list, and
-// funds it. Its signer cache is refreshed so the engine routes it on cosigned1.
+// funds it. Its signer cache is refreshed so the engine routes it on cosigned2.
 func (n *cosignedNode) account(t *testing.T, keyType, rekey string, rekeyTo ...string) string {
 	t.Helper()
 	params := map[string]string{
@@ -158,8 +158,8 @@ func (n *cosignedNode) account(t *testing.T, keyType, rekey string, rekeyTo ...s
 		if key.Address != address {
 			continue
 		}
-		if key.SigningFlow != signerapi.SigningFlowCosigned1 {
-			t.Fatalf("%s signing flow = %q, want %s", address, key.SigningFlow, signerapi.SigningFlowCosigned1)
+		if key.SigningFlow != signerapi.SigningFlowCosigned2 {
+			t.Fatalf("%s signing flow = %q, want %s", address, key.SigningFlow, signerapi.SigningFlowCosigned2)
 		}
 		if key.Host == nil || key.Host.Contract != signerapi.HostContractBounded2 {
 			t.Fatalf("%s contract = %+v, want %s", address, key.Host, signerapi.HostContractBounded2)

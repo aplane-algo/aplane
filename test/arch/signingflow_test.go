@@ -33,7 +33,7 @@ var clientPackageDirs = []string{
 // forbiddenCosignedSwitches are the compiled key-type classification helpers
 // that would silently re-couple clients to compiled key families. A client
 // using them cannot handle a cosigned key family it was not compiled with;
-// routing must come from signing_flow (see signerapi.SigningFlowCosigned1).
+// routing must come from signing_flow (see signerapi.SigningFlowCosigned2).
 // The first two named the retired dedicated cosigned type and stay listed so
 // they cannot return.
 var forbiddenCosignedSwitches = []string{

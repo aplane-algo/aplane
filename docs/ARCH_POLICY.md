@@ -759,7 +759,7 @@ envelope or raise its `max_fee`.
 Every transaction classified onto a bounded rekey path, spending-key
 (`spending_rekey`, cosigned or not) or listed (`listed_rekey`), triggers the
 stable client-signing Always Review rule
-`host_rekey_requires_review`, on ordinary `/sign` and on the `cosigned1`
+`host_rekey_requires_review`, on ordinary `/sign` and on the `cosigned2`
 base component step alike. The rule runs after hard
 rejection and before every Always Approve or Operator Default path. It therefore
 defeats `auto_approve_self_noop_transfer` and warning configuration;

@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
@@ -27,11 +28,12 @@ func TestCosignedSignerCacheViewDelegation(t *testing.T) {
 
 	signerCache := cache.NewSignerCache()
 	signerCache.AddAddress(addr, "aplane.falcon1024.v1", "logic_sig")
-	signerCache.SetSigningFlowForAddress(addr, signerapi.SigningFlowCosigned1)
+	signerCache.SetSigningFlowForAddress(addr, signerapi.SigningFlowCosigned2)
 	signerCache.SetHostContractForAddress(addr, signerapi.HostContractBounded2)
 	signerCache.SetHostMaxFeeForAddress(addr, 10_000)
 	signerCache.SetCosignerComponentKeyTypeForAddress(addr, witness.Falcon1024V1)
 	signerCache.SetCosignerPublicKeyForAddress(addr, cosignerHex)
+	signerCache.SetCosignerRequiredOnForAddress(addr, []string{signerapi.ComponentPathSpend})
 	signerCache.SetLogicSigResourceProfile(addr, lsigresource.Profile{ProgramBytes: 1_500, Default: &lsigresource.PathProfile{MaxOpcodeCost: 1}})
 	signerCache.AddAddress(nativeFalconAddr, nativefalcon.KeyType, "native_pq")
 
@@ -41,8 +43,8 @@ func TestCosignedSignerCacheViewDelegation(t *testing.T) {
 		t.Fatalf("AuthorizationKind(native Falcon) = %q/%v, want %s/true", got, ok, algorithm.AuthorizationNativePQ)
 	}
 
-	if got := view.SigningFlow(addr); got != signerapi.SigningFlowCosigned1 {
-		t.Fatalf("SigningFlow() = %q, want %q", got, signerapi.SigningFlowCosigned1)
+	if got := view.SigningFlow(addr); got != signerapi.SigningFlowCosigned2 {
+		t.Fatalf("SigningFlow() = %q, want %q", got, signerapi.SigningFlowCosigned2)
 	}
 	if got, ok := view.HostContract(addr); !ok || got != signerapi.HostContractBounded2 {
 		t.Fatalf("HostContract() = %q/%v", got, ok)
@@ -55,6 +57,9 @@ func TestCosignedSignerCacheViewDelegation(t *testing.T) {
 	}
 	if got, ok := view.CosignerPublicKey(addr); !ok || got != cosignerHex {
 		t.Fatalf("CosignerPublicKey() = %q/%v, want %s/true", got, ok, cosignerHex)
+	}
+	if got, ok := view.CosignerRequiredOn(addr); !ok || !slices.Equal(got, []string{signerapi.ComponentPathSpend}) {
+		t.Fatalf("CosignerRequiredOn() = %v/%v, want [spend]/true", got, ok)
 	}
 	if profile, ok := view.LogicSigResourceProfile(addr); !ok || profile.ProgramBytes != 1_500 {
 		t.Fatalf("LogicSigResourceProfile() = %+v/%v, want profile", profile, ok)

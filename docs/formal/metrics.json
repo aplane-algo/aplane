@@ -36,7 +36,21 @@
   },
   {
     "spec": "bounded_cosigner",
-    "distinct_states": 2127872,
+    "distinct_states": 4255744,
+    "depth": 4
+  },
+  {
+    "spec": "bounded_cosigner",
+    "cfg": "bounded_cosigner_negative_cosigned",
+    "expected_invariant_violation": "BS3_CosignedAuthoritiesVerified",
+    "distinct_states": 4208750,
+    "depth": 3
+  },
+  {
+    "spec": "bounded_cosigner",
+    "cfg": "bounded_cosigner_negative_uncosigned",
+    "expected_invariant_violation": "BS2_UncosignedPathWithoutCosigner",
+    "distinct_states": 4245374,
     "depth": 4
   },
   {

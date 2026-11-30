@@ -39,9 +39,10 @@ type SignerCache struct {
 	GenericLsigs              map[string]bool                 `json:"generic_lsigs"`                 // address -> true if generic lsig (no signature needed)
 	LogicSigResources         map[string]lsigresource.Profile `json:"logic_sig_resources,omitempty"`
 	SigningArgs               map[string][]SigningArgInfo     `json:"signing_args"`                           // address -> key-file signing arg schema for LogicSigs
-	SigningFlows              map[string]string               `json:"signing_flows,omitempty"`                // address -> signing choreography label (e.g. "cosigned1"); empty = plain /sign
-	CosignerComponentKeyTypes map[string]string               `json:"cosigner_component_key_types,omitempty"` // address -> cosigner component key type for signing_flow "cosigned1"
+	SigningFlows              map[string]string               `json:"signing_flows,omitempty"`                // address -> signing choreography label (e.g. "cosigned2"); empty = plain /sign
+	CosignerComponentKeyTypes map[string]string               `json:"cosigner_component_key_types,omitempty"` // address -> cosigner component key type for signing_flow "cosigned2"
 	CosignerPublicKeys        map[string]string               `json:"cosigner_public_keys,omitempty"`         // address -> embedded cosigner public key hex
+	CosignerRequiredOn        map[string][]string             `json:"cosigner_required_on,omitempty"`         // address -> host.cosigner.required_on paths
 	HostMaxFees               map[string]uint64               `json:"host_max_fees,omitempty"`                // address -> a bounded host's max_fee
 	HostContracts             map[string]string               `json:"host_contracts,omitempty"`               // address -> host contract (bounded2, plain1)
 	Locked                    bool                            `json:"-"`                                      // True if signer reported 403 (locked) on last /keys check

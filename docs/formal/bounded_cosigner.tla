@@ -1,33 +1,40 @@
 ---------------------- MODULE bounded_cosigner ----------------------
 (*
-Machine-checkable model for the cosigned1 planning and assembly choreography
+Machine-checkable model for the cosigned2 planning and assembly choreography
 implemented by internal/engine/cosigned/submit.go and
 internal/signerapp/signing/host_cosigner.go.
 
-A cosigned account's target takes one of three paths: a spend and a declared
-(cosigned) rekey need the spending key and the cosigner; a listed rekey needs
-the spending key and the rekey-to list's proof, and never the cosigner. The
-paths are the same on a bounded host (contract bounded2) and a plain host
-(plain1): the host decides which transactions classify onto which path, which
-this model abstracts as the classified input. An account without a cosigner
-signs through /sign, not this flow. The
-signer's base component names the path, and the client asks the cosigner only
-when that path needs it; but the client may also ask or skip wrongly, and may
-present or drop a cosigner signature it holds, so both choices are inputs here,
-and assembly decides the path again.
+A cosigned account's target takes one of three paths: spend, cosigned rekey
+(spending_rekey), or listed rekey. Which paths require the cosigner is declared
+in the account's host.cosigner.required_on (modeled by spendCosigned: always
+cosigned_rekey, plus spend when spendCosigned is TRUE; a listed rekey never
+takes the cosigner). The ~spendCosigned case is checked ahead of PR B; on this
+branch host_cosigner.go::hostPathNeedsCosigner checks path != listed_rekey,
+which matches required_on for every account that can exist today. Paths outside
+required_on need the spending key and their
+required derived arguments (Merkle proof for a bounded spend, list proof for a
+listed rekey), and never the cosigner. The paths are the same on a bounded host
+(contract bounded2) and a plain host (plain1): the host decides which
+transactions classify onto which path, which this model abstracts as the
+classified input. An account without a cosigner signs through /sign, not this
+flow. The signer's base component names the path, and the client asks the
+cosigner only when that path is in required_on; but the client may also ask or
+skip wrongly, and may present or drop a cosigner signature it holds, so both
+choices are inputs here, and assembly decides the path again.
 
 The model checks the security-bearing order and final acceptance boundary:
 
   BS1 : a cosigner request can occur only after finalized classification,
         signer policy, operator approval, and base-component release.
-  BS2 : a listed rekey outputs only with the assembly receipt, the base
-        signature and a valid list proof, and with no cosigner signature
-        presented at assembly. Assembly cannot see whether the client asked
-        the cosigner; that the first-party client never asks for a listed rekey
-        is a client property, tested in Go. (The number once covered the
-        external-admin path; this branch takes its place.)
-  BS3 : spend and cosigned-rekey output require a valid assembly receipt plus
-        valid base and cosigner signatures and cosigner policy.
+  BS2 : a path outside CosignedPath(input) (a listed rekey, or a spend when
+        ~spendCosigned) outputs only with the assembly receipt, the base
+        signature and its required derived arguments, and with no cosigner
+        signature presented at assembly. Assembly cannot see whether the client
+        asked the cosigner; that the first-party client never asks on an
+        uncosigned path is a client property, tested in Go. (The number once
+        covered the external-admin path; this branch takes its place.)
+  BS3 : a path in CosignedPath(input) outputs only with a valid assembly
+        receipt plus valid base and cosigner signatures and cosigner policy.
   BS4 : output requires exact target coverage and a path-valid argument-source
         layout; spend and listed rekey additionally require successful derived
         arguments (the Merkle proof, and the list proof).
@@ -53,17 +60,27 @@ See FORMAL_TLA_BOUNDED_COSIGNER_MODEL.md for the prose companion.
 *)
 EXTENDS TLC
 
+CONSTANTS
+    \* Guard switches for negative-control runs (all TRUE in the real model).
+    CheckCosignedSig,          \* require Presented /\ cosignerSig on CosignedPath(input)
+    ForbidUncosignedCosigner   \* refuse Presented on AdmittedPath \ CosignedPath(input)
+
+ASSUME CheckCosignedSig \in BOOLEAN /\ ForbidUncosignedCosigner \in BOOLEAN
+
 ----------------------------------------------------------------------------
 (* Inputs and state *)
 
 Path == {"spend", "cosigned_rekey", "listed_rekey", "invalid"}
 
-(* The paths the cosigned flow carries, and those the cosigner signs. *)
+(* The paths the cosigned flow carries, and those the cosigner signs for a
+   given account contract (host.cosigner.required_on). *)
 AdmittedPath == {"spend", "cosigned_rekey", "listed_rekey"}
-CosignedPath == {"spend", "cosigned_rekey"}
+CosignedPath(i) ==
+    IF i.spendCosigned THEN {"spend", "cosigned_rekey"} ELSE {"cosigned_rekey"}
 
 Input == [
     path         : Path,
+    spendCosigned : BOOLEAN,
     finalized    : BOOLEAN,
     classified   : BOOLEAN,
     metadata     : BOOLEAN,
@@ -165,8 +182,8 @@ AssembleStep ==
             /\ input.metadata
             /\ input.receipt
             /\ input.baseSig
-            /\ (input.path \in CosignedPath => Presented /\ input.cosignerSig)
-            /\ (input.path = "listed_rekey" => ~Presented)
+            /\ (CheckCosignedSig => (input.path \in CosignedPath(input) => Presented /\ input.cosignerSig))
+            /\ (ForbidUncosignedCosigner => ((input.path \in AdmittedPath \ CosignedPath(input)) => ~Presented))
             /\ input.coverage
             /\ input.sourceLayout
             /\ (input.path \in {"spend", "listed_rekey"} => input.derived)
@@ -200,8 +217,8 @@ BS1_UserFirst ==
         /\ baseReleased
         /\ BaseGate(input)
 
-BS2_ListedRekeyWithoutCosigner ==
-    (output /\ input.path = "listed_rekey") =>
+BS2_UncosignedPathWithoutCosigner ==
+    (output /\ input.path \in (AdmittedPath \ CosignedPath(input))) =>
         /\ baseReleased
         /\ ~Presented
         /\ input.receipt
@@ -209,7 +226,7 @@ BS2_ListedRekeyWithoutCosigner ==
         /\ input.derived
 
 BS3_CosignedAuthoritiesVerified ==
-    (output /\ input.path \in CosignedPath) =>
+    (output /\ input.path \in CosignedPath(input)) =>
         /\ baseReleased
         /\ cosignerRequested
         /\ Presented
@@ -244,7 +261,7 @@ BS7_AtomicOutput ==
 Safety ==
     /\ TypeOK
     /\ BS1_UserFirst
-    /\ BS2_ListedRekeyWithoutCosigner
+    /\ BS2_UncosignedPathWithoutCosigner
     /\ BS3_CosignedAuthoritiesVerified
     /\ BS4_DeclaredArgumentsOnly
     /\ BS5_CanonicalGroupBound

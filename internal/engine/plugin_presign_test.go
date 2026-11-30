@@ -986,7 +986,7 @@ func TestPresignManagedSlotsMeetTheDefaultFlowsPreconditions(t *testing.T) {
 		{Address: hashlock.String(), KeyType: "aplane.htlc.v1", IsGenericLsig: true,
 			SigningArgs: []signerapi.RuntimeArgInfo{{Name: "preimage", Type: "bytes", Required: true, MaxSize: 64}}},
 		{Address: rotating.String(), KeyType: "aplane.rotating-triple-xmss.v1", SigningFlow: signerapi.SigningFlowRotating1},
-		{Address: cosigned.String(), KeyType: "test.bounded-cosigner.v1", SigningFlow: signerapi.SigningFlowCosigned1},
+		{Address: cosigned.String(), KeyType: "test.bounded-cosigner.v1", SigningFlow: signerapi.SigningFlowCosigned2},
 	}
 	authAddrs := map[string]string{rekeyed.String(): native.String(), lsigRekeyed.String(): hashlock.String()}
 	refs := map[string]string{plugin.String(): "plugin-ref"}
@@ -1014,7 +1014,7 @@ func TestPresignManagedSlotsMeetTheDefaultFlowsPreconditions(t *testing.T) {
 		{"a rotating account", rotating,
 			"transaction 2: a rotating account's transaction must be sent alone"},
 		{"a cosigned account", cosigned,
-			`transaction 2: ` + cosigned.String() + ` signs through the "cosigned1" signing flow, which a presign-plan group cannot use`},
+			`transaction 2: ` + cosigned.String() + ` signs through the "cosigned2" signing flow, which a presign-plan group cannot use`},
 	} {
 		t.Run(tc.name+" is refused before /plan", func(t *testing.T) {
 			f := newLsigArgsEngine(t, keys, authAddrs)

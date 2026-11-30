@@ -5,6 +5,7 @@ package cache
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
@@ -24,6 +25,7 @@ func NewSignerCache() SignerCache {
 		SigningFlows:              make(map[string]string),
 		CosignerComponentKeyTypes: make(map[string]string),
 		CosignerPublicKeys:        make(map[string]string),
+		CosignerRequiredOn:        make(map[string][]string),
 		HostMaxFees:               make(map[string]uint64),
 		HostContracts:             make(map[string]string),
 	}
@@ -122,7 +124,7 @@ func (cache *SignerCache) SetLogicSigResourceProfile(address string, profile lsi
 }
 
 // SigningFlowForAddress returns the signing choreography label the signer
-// inventory reported for an address (e.g. "cosigned1"). Empty means the
+// inventory reported for an address (e.g. "cosigned2"). Empty means the
 // ordinary /sign path.
 func (cache *SignerCache) SigningFlowForAddress(address string) string {
 	return cache.SigningFlows[address]
@@ -187,6 +189,29 @@ func (cache *SignerCache) SetCosignerPublicKeyForAddress(address, publicKeyHex s
 		return
 	}
 	cache.CosignerPublicKeys[address] = publicKeyHex
+}
+
+// CosignerRequiredOnForAddress returns a defensive copy of the host paths that
+// require the cosigner for a cosigned account, when signer inventory exposed them.
+func (cache *SignerCache) CosignerRequiredOnForAddress(address string) ([]string, bool) {
+	paths, ok := cache.CosignerRequiredOn[address]
+	if !ok || len(paths) == 0 {
+		return nil, false
+	}
+	return slices.Clone(paths), true
+}
+
+// SetCosignerRequiredOnForAddress stores a defensive copy of, or clears, the
+// host paths that require the cosigner for a cosigned account.
+func (cache *SignerCache) SetCosignerRequiredOnForAddress(address string, requiredOn []string) {
+	if cache.CosignerRequiredOn == nil {
+		cache.CosignerRequiredOn = make(map[string][]string)
+	}
+	if len(requiredOn) == 0 {
+		delete(cache.CosignerRequiredOn, address)
+		return
+	}
+	cache.CosignerRequiredOn[address] = slices.Clone(requiredOn)
 }
 
 // HostMaxFeeForAddress returns the on-chain fee ceiling advertised for a

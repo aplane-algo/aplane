@@ -12,7 +12,7 @@ import (
 func TestCanAuthorizeOtherAccounts(t *testing.T) {
 	for flow, want := range map[string]bool{
 		"":                             true,
-		signerapi.SigningFlowCosigned1: true,
+		signerapi.SigningFlowCosigned2: true,
 		// Retired labels are unknown, so a leftover account fails closed as
 		// a rekey target: the dedicated cosigned flow, and the label a
 		// bounded account without a cosigner once advertised.

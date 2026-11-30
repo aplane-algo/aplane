@@ -162,7 +162,7 @@ The overlay is the same on both hosts:
 
 A [Corridor](#corridor-v1) account is a bounded host: `aplane.falcon1024.v1`
 with a framework Merkle recipient policy, the cosigner, and a rekey-to list
-(*only these*). Every cosigned account advertises `signing_flow: cosigned1` and
+(*only these*). Every cosigned account advertises `signing_flow: cosigned2` and
 is discovered from metadata, never from a key-type switch.
 
 The stored `base_key_type` names the spending construction used for the base
@@ -639,7 +639,7 @@ the node's SSH server forwards every channel to its own listener.
 
 Runtime cosigned-send routing works like this:
 
-1. Signer inventory labels a cosigned account with `signing_flow: cosigned1`,
+1. Signer inventory labels a cosigned account with `signing_flow: cosigned2`,
    and exposes its `cosigner_component_key_type` and required cosigner public
    key. The client routes on the flow label (key-type strings are opaque to the
    client) and fails fast on flow labels it does not implement, the retired
@@ -681,7 +681,7 @@ rekeyed, in which case it is the resolved `AuthAddr`. Supported cases include:
   standard account and `AuthAddr` is the cosigned account,
 - mixed groups containing cosigned and non-cosigned signer-controlled positions.
 
-The flow is `cosigned1`, a user-first choreography. It carries a cosigned
+The flow is `cosigned2`, a user-first choreography. It carries a cosigned
 account's spends (on a `plain1` account, any transaction that doesn't rekey,
 closes and clawback included), its cosigned rekeys (spending key and cosigner) and its
 listed rekeys (spending key alone):
@@ -992,11 +992,11 @@ The dimensions are independent:
 | Layer-3 policy | framework-owned `merkle_allowlist` |
 | Spend auxiliary authority | `cosigner1`, a Falcon-1024 or Ed25519 witness, required on spend, never asked for a listed rekey |
 | Rekey setting | `refused` plus a rekey-to list (*only these*) |
-| Advertised signing flow | `cosigned1` |
+| Advertised signing flow | `cosigned2` |
 
 Changing one dimension does not reinterpret the others. In particular,
 `bounded2` is the on-chain envelope and durable metadata vocabulary, while
-`cosigned1` is the client/server choreography used to obtain a complete
+`cosigned2` is the client/server choreography used to obtain a complete
 spend or listed-rekey signature.
 
 The canonical profile and behavior parameter encodings are frozen by
@@ -1153,7 +1153,7 @@ Primary packages and files:
 - `internal/signerapp/daemon`: HTTP runtime (`http_runtime.go`) that registers
   these routes on the signer mux and dispatches them to the `rest` service
   methods.
-- `internal/engine/cosigned`: cosigned (`cosigned1`) transaction
+- `internal/engine/cosigned`: cosigned (`cosigned2`) transaction
   orchestration and cosigner endpoint resolution; `internal/engine` composes
   that owner into the client runtime.
 - `internal/config`: endpoint registry parsing (`schema_version` 2 only, unknown

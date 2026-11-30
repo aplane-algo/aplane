@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
@@ -590,5 +591,26 @@ func TestIsAccountSignableRefusesARotatingAuthorizer(t *testing.T) {
 		if got := IsAccountSignable(address, signers, &auth); got != want {
 			t.Errorf("IsAccountSignable(%s) = %t, want %t", address, got, want)
 		}
+	}
+}
+
+func TestSignerCacheCosignerRequiredOnClonesSlices(t *testing.T) {
+	sc := NewSignerCache()
+	in := []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey}
+	sc.SetCosignerRequiredOnForAddress("ADDR", in)
+	in[0] = "mutated"
+
+	got, ok := sc.CosignerRequiredOnForAddress("ADDR")
+	if !ok || !slices.Equal(got, []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey}) {
+		t.Fatalf("CosignerRequiredOnForAddress() = %v/%v, want defensive copy", got, ok)
+	}
+	got[0] = "mutated-again"
+	again, ok := sc.CosignerRequiredOnForAddress("ADDR")
+	if !ok || !slices.Equal(again, []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey}) {
+		t.Fatalf("CosignerRequiredOnForAddress() after caller edit = %v/%v", again, ok)
+	}
+	sc.SetCosignerRequiredOnForAddress("ADDR", nil)
+	if _, ok := sc.CosignerRequiredOnForAddress("ADDR"); ok {
+		t.Fatal("CosignerRequiredOnForAddress() = true after clearing")
 	}
 }

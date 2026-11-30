@@ -381,11 +381,11 @@ plain host (`plain1`) or a bounded host (`bounded2`). They are not accepted by
 `/sign`; the client uses the cosigned flow: `/plan`, base
 `/sign/component`, cosigner `/sign/component` (except for a listed rekey),
 `/sign/assemble`, then algod submit. Inventory advertises
-`signing_flow: cosigned1` for those keys. Cosigner witness keys are selected by an uppercase,
+`signing_flow: cosigned2` for those keys. Cosigner witness keys are selected by an uppercase,
 52-character txid-shaped Witness Key ID and are not Algorand spending accounts.
 
 Host account keys with durable `host.cosigner` use the distinct
-`cosigned1` flow, for example a Corridor `aplane.falcon1024.v1` account. Their
+`cosigned2` flow, for example a Corridor `aplane.falcon1024.v1` account. Their
 spends and rekeys use `/plan`, kind-tagged `/sign/component`, and
 `/sign/assemble`; a listed rekey skips the cosigner component.
 
@@ -424,20 +424,20 @@ ends a description with (`lsigprovider.DescriptionText`).
 ### Bounded Authorization
 
 `bounded2` is the bounded authorization contract, used both by accounts that sign
-through ordinary `/sign` and by the `cosigned1` signing choreography. Normative field inventory, encodings, and custody
+through ordinary `/sign` and by the `cosigned2` signing choreography. Normative field inventory, encodings, and custody
 rules live in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md). From a data-model perspective:
 
 - Durable non-secret capability is stored on the account key as
   `host`, owned by
   `internal/hostmeta` and assembled by `lsig/composeddsa` at generation.
 - Inventory advertises no `signing_flow` without a cosigner (ordinary `/sign`)
-  and `cosigned1` with a cosigner.
+  and `cosigned2` with a cosigner.
 - The stored `rekey` setting is `refused` or `spending_key`. The spending key is
   signer-managed (`.key`). An account that declares `rekey: refused` has no rekey
   path unless it also carries a rekey-to list (`rekey_list`: contract, depth,
   root), *only these*; `spending_key` plus a list on a cosigned account is *plus
   cosigned*. Without a cosigner, spending-key and listed rekeys go through ordinary
-  `/sign`; with one, every rekey goes through `cosigned1`, and the cosigner
+  `/sign`; with one, every rekey goes through `cosigned2`, and the cosigner
   record's `required_on` names `spending_rekey` beside `rekey: spending_key`. The list's entries are the stored `rekey_to` creation
   parameter, never projected to `/keys`; its salts derive from the spending key, so
   the key file and its backups are the only copy of what it needs.
@@ -694,9 +694,9 @@ local, rebuildable state:
 JSON cache files use an HMAC envelope version plus a payload-level
 `schema_version`, which every write records. The signed envelope has
 `version: 1`; alias, set, ASA, and auth-address payloads carry
-`schema_version: 1`, while `signer_cache.json` carries `schema_version: 5`
-(structured LogicSig resources, `host_contracts`, `host_max_fees`, and
-`authorization_kinds`). A missing or unsupported payload
+`schema_version: 1`, while `signer_cache.json` carries `schema_version: 6`
+(structured LogicSig resources, `host_contracts`, `host_max_fees`,
+`cosigner_required_on`, and `authorization_kinds`). A missing or unsupported payload
 version is rejected and the cache is rebuilt from empty or seed data; the
 signer cache then rebuilds from authenticated signer inventory without
 invalidating unrelated client caches. Cache
@@ -718,8 +718,8 @@ are rejected.
   inventory. It may persist address key types, the `authorization_kinds`
   the signer reports (`authorization_kind` per address), generic-LogicSig flags,
   structured `logic_sig_resources`, key-file signing argument schemas,
-  `signing_flows`, `cosigner_component_key_types`, `cosigner_public_keys`, and
-  `host_max_fees` (a bounded host's `bounds.max_fee` per address).
+  `signing_flows`, `cosigner_component_key_types`, `cosigner_public_keys`,
+  `cosigner_required_on`, and `host_max_fees` (a bounded host's `bounds.max_fee` per address).
   Each LogicSig resource profile keeps final compiled program bytes separate
   from path-specific maximum argument bytes and reviewed opcode-cost ceilings.
   Bounded profiles expose exactly the spend, spending-rekey, and listed-rekey
@@ -921,7 +921,7 @@ Primary projections:
 HTTP authentication resolves the connection's enrolled client key to a
 `client:<fingerprint>` principal, and handlers use the process-owned product
 runtime. Clients route signing on inventory `signing_flow`
-labels (`cosigned1`, `rotating1`, or empty for plain `/sign`) and
+labels (`cosigned2`, `rotating1`, or empty for plain `/sign`) and
 must fail closed on unknown labels.
 
 ### Admin Protocol
@@ -1052,7 +1052,7 @@ durable sign request table.
 
 ### Cosigned Signing Lifecycle
 
-1. Client detects a cosigned account (`signing_flow: cosigned1`) from `/keys`
+1. Client detects a cosigned account (`signing_flow: cosigned2`) from `/keys`
    metadata and local signer inventory.
 2. Client sends the intended originals to `/plan`, freezes the planned
    canonical group, classifies cosigned, non-cosigned, and dummy positions, and
@@ -1209,7 +1209,7 @@ These decisions are part of the current data model and contract surface:
 | Cosigner routing is operation-scoped runtime state. | Clients query authenticated `/keys` for each cosigned operation; no cosigner-key inventory is persisted in `endpoints.yaml`. |
 | `cosigners/<name>.json` records are public generation references. | They help the TUI select a cosigner public key but do not prove endpoint ownership or signer custody. |
 | Cosigned account key files store the resolved embedded public key. | Endpoint alias, reference name, and route selection are client/runtime concerns, not sign-time authority for the key. |
-| Inventory `signing_flow` labels are frozen routing tokens. | Clients implement empty, `cosigned1`, and `rotating1` and fail closed on unknown labels, the retired `cosigner1` and `bounded1` included. A choreography change mints a new label (`cosigned1` replaced `bounded-cosigner1`), so an old client refuses the key. |
+| Inventory `signing_flow` labels are frozen routing tokens. | Clients implement empty, `cosigned2`, and `rotating1` and fail closed on unknown labels, the retired `cosigner1` and `bounded1` included. A choreography change mints a new label, so an old client refuses the key. |
 | Live `/sign` responds with `GroupSignResponse`. | There is no separate signerapi `SignResponse` DTO. |
 | Recovery material is released only by explicit local native-key export. | `export_key` requires local IPC, authorization, an unlocked healthy store and fresh passphrase verification; only native Ed25519/Falcon are eligible. Generate results still omit mnemonics. |
 | `internal/signerapp/signing` uses SDK DTOs at the service boundary. | It is not a duplicate durable authority; request DTO changes belong in `pkg/signerapi` with fixtures. |
@@ -1341,7 +1341,7 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | Rotating account key | signing authority | `.key` category `rotating_lsig` | address, rotating stage material, stage table | `internal/keys`, `internal/signerapp/signing`, `lsig/*` | Inventory uses `signing_flow: rotating1`; served only by `/sign/rotating/prepare` and `/sign/rotating/sign`; ordinary signing endpoints refuse with `rotating_signing_required`. |
 | DSA LogicSig key | signing authority | `.key` category `dsa_lsig` | address, bytecode, private signing key, signing args | `internal/keys`, `internal/signerapp/signing`, `lsig/*` | Stored bytecode and `signing_args` are sign-time authority. |
 | Generic LogicSig key | signing authority | `.key` category `generic_lsig` | address, bytecode, runtime arg schema | `internal/keys`, `lsig/generictemplate` | TEAL-only key stores no private signing key; address derives from bytecode. |
-| Cosigned account key | signing/assembly authority | `.key` category `dsa_lsig`, bounded metadata with `cosigner` (a `plain1` account of a plain host such as `aplane.falcon1024.v1`, or a `bounded2` one such as a Corridor `aplane.falcon1024.v1` account) | local base key, bytecode, bounded metadata, embedded cosigner public key | `lsig/composeddsa`, `internal/hostmeta`, `internal/signerapp/signing` | `/sign` rejects every transaction of the account; inventory uses `signing_flow: cosigned1`; bounded component and assembly endpoints consume stored metadata. |
+| Cosigned account key | signing/assembly authority | `.key` category `dsa_lsig`, bounded metadata with `cosigner` (a `plain1` account of a plain host such as `aplane.falcon1024.v1`, or a `bounded2` one such as a Corridor `aplane.falcon1024.v1` account) | local base key, bytecode, bounded metadata, embedded cosigner public key | `lsig/composeddsa`, `internal/hostmeta`, `internal/signerapp/signing` | `/sign` rejects every transaction of the account; inventory uses `signing_flow: cosigned2`; bounded component and assembly endpoints consume stored metadata. |
 | Bounded account key metadata | signing authority metadata | key payload `host` | inventory `host` / path sizing | `internal/hostmeta`, `lsig/composeddsa`, `internal/keys`, `internal/signerapp/signing` | Required for bounded (`bounded2`) and plain host (`plain1`) DSA keys; the `bounds` object, and so `max_fee`, is present on `bounded2` and absent on `plain1`, in the key payload and in inventory alike. |
 | Cosigner witness key | component-sign authority | `.cos` category `witness`, key type `aplane.witness-*` | raw cosigner-role witness key | `internal/keygen`, `internal/signing`, `internal/signerapp/signing` | Selected by Witness Key ID; `/sign` rejects; cosigner-role `/sign/component` only; not a spending account. |
 | Witness Key ID | public selector | 52-character uppercase base32 SHA-512/256 of canonical length-prefixed domain, key type, and public key bytes | cosigner key row `address`, public reference `witness_key_id`, and cosigner `component_key` fields | `internal/witness` | Txid-shaped but not a valid Algorand address; rejected where an Algorand address is required. |
@@ -1349,7 +1349,7 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | Key creation parameters | provenance/generation input | key payload `parameters` | `/keys` `parameters`, key details | `internal/keys`, `internal/keymgmt` | Canonical payload parser rejects duplicate object members, unknown fields, and noncanonical aliases. |
 | LogicSig bytecode | signing authority | key payload `lsig_bytecode` | LogicSig address and signing assembly | `internal/keys`, `internal/signerapp/signing` | Bytecode must derive an off-curve address. |
 | Signing args | signing authority | key payload `signing_args` | `internal/signingargs.Info`, `/keys` `signing_args` | `internal/signingargs`, `internal/keys` | Per-key snapshot; distinct from `/keytypes` runtime args. |
-| Signing flow label | wire/runtime routing projection | inventory `signing_flow` on `/keys` and `/keytypes` | client route selection (`cosigned1`, `rotating1`, or empty) | `pkg/signerapi`, `internal/signerapp/rest`, clients | Frozen labels; unknown flows fail closed; empty means ordinary `/sign`. |
+| Signing flow label | wire/runtime routing projection | inventory `signing_flow` on `/keys` and `/keytypes` | client route selection (`cosigned2`, `rotating1`, or empty) | `pkg/signerapi`, `internal/signerapp/rest`, clients | Frozen labels; unknown flows fail closed; empty means ordinary `/sign`. |
 | LogicSig derivation record | signing authority metadata | key payload `lsig_derivation`, absent on an unsalted key | stored final-bytecode derivation contract | `internal/lsigsalt`, `internal/keys` | `algod_v13_auto_salt` keys require final TEAL v13+ bytecode. Unknown or internally inconsistent derivation records reject scan and signing, and a restore skips the key. |
 | Base key type | signing authority metadata | key payload `base_key_type` | base provider lookup for DSA keys | `internal/keys`, `internal/signerapp/signing` | Required for composed/DSA signing that needs base provider ops. |
 | Template fingerprint | provenance | key payload `template_fingerprint` | inventory provenance status/note | `internal/lsigprovider`, `internal/keys` | Covers behavior and a YAML template's `valid_rekey_target`; versioned (`1:` prefix); identifier-independent (base key types projected to stable `base_primitive` tokens); provenance only, conflicts do not block signing; a stored value that is not byte-identical to the registered one, another version prefix or no prefix included, is a conflict. |

@@ -206,6 +206,7 @@ func buildSignerCache(keys []signerapi.KeyInfo) (cache.SignerCache, error) {
 		if host := keyInfo.Host; host != nil {
 			if host.Cosigner != nil {
 				next.SetCosignerPublicKeyForAddress(keyInfo.Address, host.Cosigner.PublicKeyHex)
+				next.SetCosignerRequiredOnForAddress(keyInfo.Address, host.Cosigner.RequiredOn)
 			}
 			next.SetHostContractForAddress(keyInfo.Address, host.Contract)
 			// A plain host has no bounds, and so no fee ceiling.
@@ -447,6 +448,14 @@ func (s *State) SignerCacheCosignerPublicKey(address string) (string, bool) {
 	s.signerCacheMu.RLock()
 	defer s.signerCacheMu.RUnlock()
 	return s.signerCache.CosignerPublicKeyForAddress(address)
+}
+
+// SignerCacheCosignerRequiredOn returns a defensive copy of the cosigner
+// required_on paths cached for a cosigned account.
+func (s *State) SignerCacheCosignerRequiredOn(address string) ([]string, bool) {
+	s.signerCacheMu.RLock()
+	defer s.signerCacheMu.RUnlock()
+	return s.signerCache.CosignerRequiredOnForAddress(address)
 }
 
 // SignerCacheHostContract returns the host contract cached

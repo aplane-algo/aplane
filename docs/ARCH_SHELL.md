@@ -279,7 +279,7 @@ narrow read-only signer-cache view. `cosigned.go` owns that wiring and re-export
 the discovery types and error sentinels used by existing engine callers. The
 dependency and exported-surface boundaries are pinned by `test/arch`.
 
-The same isolated package dispatches explicit inventory flow labels. `cosigned1`
+The same isolated package dispatches explicit inventory flow labels. `cosigned2`
 uses user-first bounded component release, cosigner-role component signing, and
 bounded assembly, for spends and rekeys, on a plain or bounded host. Each base component names its
 path; the client asks the cosigner for every target but a `listed_rekey` one,

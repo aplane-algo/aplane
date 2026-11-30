@@ -31,7 +31,7 @@ entries, cosigned targets are `foreign` entries with accurate selected-path
 resulting signed ordinary originals and dummies are then passed through to
 assembly.
 
-A bounded-cosigner target (`cosigned1` signing flow) follows its own
+A bounded-cosigner target (`cosigned2` signing flow) follows its own
 choreography over the same frozen group: the user signer issues the bounded
 base components first, then the cosigner signs. Each base component names its
 path. A listed rekey (`listed_rekey`) needs no cosigner signature, so the client

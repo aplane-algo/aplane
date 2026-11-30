@@ -112,7 +112,7 @@ The former drift entry on signer-domain gating of user components and the
 client-routed simulation of the `cosigner1` choreography closed by retirement:
 phase 5 of the account overlays removed the user component role, its approval
 gate (`internal/signerapp/signing/component_gate.go`) and `cosigner1`
-(`23550e0d`). The `cosigned1` user-first ordering and assembly, for spends,
+(`23550e0d`). The `cosigned2` user-first ordering and assembly, for spends,
 cosigned rekeys and listed rekeys, are covered by
 [formal/bounded_cosigner.tla](formal/bounded_cosigner.tla), and its simulation
 route by `TestBoundedCosignerSimulateUsesUserFirstChoreography`; the TLA+ model

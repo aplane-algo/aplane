@@ -79,7 +79,7 @@ spending key declares (`spending_rekey`), and never a listed rekey. Its record's
 `required_on` is `[spend]`, or `[spend, spending_rekey]` when the account
 declares `rekey: spending_key`; template, profile, and durable-metadata
 validation require exactly that list. Such an account signs through the
-`cosigned1` flow, which carries spends, cosigned rekeys and listed rekeys. A
+`cosigned2` flow, which carries spends, cosigned rekeys and listed rekeys. A
 cosigned account that declares `rekey: refused` with no list can never be
 rekeyed: a lost or compromised cosigner cannot be escaped, and the program
 cannot be replaced. A plain host makes one with a cosigner and
@@ -125,7 +125,7 @@ complete value-spending policy.
 | Framework Layer-3 policies | `fixed_allowlist`, `merkle_allowlist`; `none` for the plain hosts' limits-only shapes only |
 | Framework allowlist with author TEAL | `fixed_allowlist_custom`, `merkle_allowlist_custom` |
 | Inline recipient maximum | 30 entries |
-| Flow labels | none (ordinary `/sign`) without a cosigner; `cosigned1` with a cosigner |
+| Flow labels | none (ordinary `/sign`) without a cosigner; `cosigned2` with a cosigner |
 | Online cosigner endpoints | `POST /plan`, `POST /sign/component`, `POST /sign/assemble` |
 | Bundled composed templates | none; the plain hosts `aplane.falcon1024.v1` and `aplane.ed25519.v1` offer the allowlist and limits-only shapes |
 
@@ -133,9 +133,9 @@ complete value-spending policy.
 account without bounds declares `plain1`), and neither has protocol aliases. Flow labels version the client/server choreography, not the contract.
 An account without a cosigner signs through ordinary `/sign` and advertises no
 flow. A cosigned
-account advertises `cosigned1`, which replaced `bounded-cosigner1` when the flow
-began to carry rekeys: a client that knows only the spend-only choreography then
-refuses a cosigned key instead of asking the cosigner to sign a listed rekey.
+account advertises `cosigned2`, minted when a base component's need for the
+cosigner began to come from `host.cosigner.required_on`: an older client then
+refuses a cosigned key instead of asking the cosigner for a path that takes none.
 
 Generation also refuses a workflow the spending base can't complete. The
 cosigner flow needs a Falcon-1024 or Ed25519 spending key, on `bounded2` and
@@ -411,7 +411,7 @@ assembly work unchanged. It differs only in what the host allows:
 | Rekey setting | as `bounded2`: `refused` or `spending_key`, either with a rekey-to list (`only_these`, `plus_cosigned`) |
 | Cosigner | optional; `plus_cosigned` needs one |
 | Templates | cannot declare `plain1` |
-| Flow labels | none (ordinary `/sign`) without a cosigner; `cosigned1` with a cosigner |
+| Flow labels | none (ordinary `/sign`) without a cosigner; `cosigned2` with a cosigner |
 
 The program has no envelope. After the spending-key check it dispatches on
 `RekeyTo`: a transaction that doesn't rekey goes straight to the spend path, which
@@ -535,7 +535,7 @@ new parameter types require a new encoding rule before use by bounded.
 
 ### Bounded-cosigner assembly receipt
 
-For `cosigned1`, the user signer also returns a Falcon-signed assembly
+For `cosigned2`, the user signer also returns a Falcon-signed assembly
 receipt on every path, listed rekeys included. With `field` as above, `metadata_json` equal to JSON encoding of the
 normalized durable `host` structure, and runtime arguments
 sorted by name, its message is:
@@ -954,7 +954,7 @@ consulting the installed template.
 ## Routing and Approval
 
 `/keys` and `/keytypes` advertise no `signing_flow` for profiles without a
-cosigner, which sign through ordinary `/sign`, and `signing_flow: cosigned1`
+cosigner, which sign through ordinary `/sign`, and `signing_flow: cosigned2`
 for profiles whose durable
 metadata contains `cosigner.contract: cosigner1`. Both expose the same typed
 `host` object. `/keytypes` exposes definition-level
@@ -975,10 +975,10 @@ rekey. Clients route:
   `rekey_target_not_listed`;
 - every pure spend and pure rekey of a cosigned account through the first-party
   client's user-first `/plan`, kind-tagged signer and cosigner `/sign/component`,
-  then signer `/sign/assemble` choreography (`cosigned1`); and
+  then signer `/sign/assemble` choreography (`cosigned2`); and
 - malformed, hybrid, refused, or unknown effects to local rejection.
 
-In `cosigned1`, each base component in the `/sign/component` response
+In `cosigned2`, each base component in the `/sign/component` response
 carries `path`: `spend`, `spending_rekey` or `listed_rekey`, the path the signer
 classified. The client asks the cosigner for every target except a
 `listed_rekey` one, sends no cosigner request when no target needs one, and

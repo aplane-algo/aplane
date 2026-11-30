@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -285,19 +286,19 @@ func TestPopulateSignerCacheReadsBoundedCosignerMetadata(t *testing.T) {
 	state := New("testnet")
 	if err := state.PopulateSignerCache([]signerapi.KeyInfo{{
 		Address: "BOUNDED", KeyType: "aplane.custom-bounded-cosigner.v1",
-		SigningFlow:              signerapi.SigningFlowCosigned1,
+		SigningFlow:              signerapi.SigningFlowCosigned2,
 		CosignerComponentKeyType: "aplane.witness-falcon1024.v1",
 		Host: &signerapi.HostInfo{
 			Contract: "bounded2",
 			Bounds:   &signerapi.HostBoundsInfo{MaxFee: 10_000},
-			Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "abcd"},
+			Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "abcd", RequiredOn: []string{signerapi.ComponentPathSpend}},
 		},
 	}, {
 		Address: "PLAIN", KeyType: "aplane.falcon1024.v1",
-		SigningFlow: signerapi.SigningFlowCosigned1,
+		SigningFlow: signerapi.SigningFlowCosigned2,
 		Host: &signerapi.HostInfo{
 			Contract: "plain1",
-			Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "ef01"},
+			Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "ef01", RequiredOn: []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey}},
 		},
 	}}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
@@ -305,7 +306,13 @@ func TestPopulateSignerCacheReadsBoundedCosignerMetadata(t *testing.T) {
 	if got, ok := state.SignerCacheCosignerPublicKey("BOUNDED"); !ok || got != "abcd" {
 		t.Fatalf("cosigner public key = %q/%v", got, ok)
 	}
-	if got := state.SignerCacheSigningFlow("BOUNDED"); got != signerapi.SigningFlowCosigned1 {
+	if got, ok := state.SignerCacheCosignerRequiredOn("BOUNDED"); !ok || !slices.Equal(got, []string{signerapi.ComponentPathSpend}) {
+		t.Fatalf("cosigner required_on = %v/%v", got, ok)
+	}
+	if got, ok := state.SignerCacheCosignerRequiredOn("PLAIN"); !ok || !slices.Equal(got, []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey}) {
+		t.Fatalf("plain cosigner required_on = %v/%v", got, ok)
+	}
+	if got := state.SignerCacheSigningFlow("BOUNDED"); got != signerapi.SigningFlowCosigned2 {
 		t.Fatalf("bounded cosigner flow = %q", got)
 	}
 	if got, ok := state.SignerCacheHostMaxFee("BOUNDED"); !ok || got != 10_000 {
@@ -574,9 +581,10 @@ func TestPopulateAndSaveSignerCacheLockedReplacesEveryEntry(t *testing.T) {
 	seed.GenericLsigs = map[string]bool{"OLD": true}
 	seed.LogicSigResources = map[string]lsigresource.Profile{"OLD": {ProgramBytes: 1}}
 	seed.SigningArgs = map[string][]cache.SigningArgInfo{"OLD": {{Name: "x"}}}
-	seed.SigningFlows = map[string]string{"OLD": "cosigned1"}
+	seed.SigningFlows = map[string]string{"OLD": "cosigned2"}
 	seed.CosignerComponentKeyTypes = map[string]string{"OLD": "t"}
 	seed.CosignerPublicKeys = map[string]string{"OLD": "ab"}
+	seed.CosignerRequiredOn = map[string][]string{"OLD": {"spend"}}
 	seed.HostMaxFees = map[string]uint64{"OLD": 7}
 	seed.HostContracts = map[string]string{"OLD": "plain1"}
 	seed.Locked = true
@@ -589,11 +597,12 @@ func TestPopulateAndSaveSignerCacheLockedReplacesEveryEntry(t *testing.T) {
 			KeyType:           "aplane.falcon1024.v1",
 			AuthorizationKind: "logic_sig",
 			IsGenericLsig:     true,
-			SigningFlow:       "cosigned1",
+			SigningFlow:       "cosigned2",
 			SigningArgs:       []signerapi.RuntimeArgInfo{{Name: "secret", Type: "bytes", Required: true}},
 			Host: &signerapi.HostInfo{
 				Contract: "bounded2",
 				Bounds:   &signerapi.HostBoundsInfo{MaxFee: maxFee},
+				Cosigner: &signerapi.HostCosignerInfo{RequiredOn: []string{"spend"}},
 			},
 		}})
 	}); err != nil {
@@ -606,7 +615,7 @@ func TestPopulateAndSaveSignerCacheLockedReplacesEveryEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"schema_version":5,"keys":{"NEW":"aplane.falcon1024.v1"},"authorization_kinds":{"NEW":"logic_sig"},"generic_lsigs":{"NEW":true},"signing_args":{"NEW":[{"name":"secret","type":"bytes","required":true}]},"signing_flows":{"NEW":"cosigned1"},"host_max_fees":{"NEW":5000},"host_contracts":{"NEW":"bounded2"}}`
+	want := `{"schema_version":6,"keys":{"NEW":"aplane.falcon1024.v1"},"authorization_kinds":{"NEW":"logic_sig"},"generic_lsigs":{"NEW":true},"signing_args":{"NEW":[{"name":"secret","type":"bytes","required":true}]},"signing_flows":{"NEW":"cosigned2"},"cosigner_required_on":{"NEW":["spend"]},"host_max_fees":{"NEW":5000},"host_contracts":{"NEW":"bounded2"}}`
 	if string(got) != want {
 		t.Fatalf("signer cache after populate\n got: %s\nwant: %s", got, want)
 	}
@@ -800,7 +809,7 @@ func TestEverySignerCacheMethodIsRaceSafe(t *testing.T) {
 		KeyType:                  "aplane.falcon1024.v1",
 		AuthorizationKind:        "logic_sig",
 		IsGenericLsig:            true,
-		SigningFlow:              signerapi.SigningFlowCosigned1,
+		SigningFlow:              signerapi.SigningFlowCosigned2,
 		CosignerComponentKeyType: "aplane.witness-falcon1024.v1",
 		LogicSigResources: &signerapi.LogicSigResourceProfile{
 			Default: &signerapi.LogicSigResourceUsage{ProgramBytes: 128, ArgumentBytes: 64, MaxOpcodeCost: 20_000},
@@ -809,7 +818,7 @@ func TestEverySignerCacheMethodIsRaceSafe(t *testing.T) {
 		Host: &signerapi.HostInfo{
 			Contract: "bounded2",
 			Bounds:   &signerapi.HostBoundsInfo{MaxFee: maxFee},
-			Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "abcd"},
+			Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "abcd", RequiredOn: []string{signerapi.ComponentPathSpend}},
 		},
 	}}
 	validArgs := map[string][]byte{"secret": []byte("ok")}
@@ -844,6 +853,7 @@ func TestEverySignerCacheMethodIsRaceSafe(t *testing.T) {
 		{"SignerCacheSigningFlow", func(s *State) { _ = s.SignerCacheSigningFlow(addr) }},
 		{"SignerCacheCosignerComponentKeyType", func(s *State) { _, _ = s.SignerCacheCosignerComponentKeyType(addr) }},
 		{"SignerCacheCosignerPublicKey", func(s *State) { _, _ = s.SignerCacheCosignerPublicKey(addr) }},
+		{"SignerCacheCosignerRequiredOn", func(s *State) { _, _ = s.SignerCacheCosignerRequiredOn(addr) }},
 		{"SignerCacheHostContract", func(s *State) { _, _ = s.SignerCacheHostContract(addr) }},
 		{"SignerCacheHostMaxFee", func(s *State) { _, _ = s.SignerCacheHostMaxFee(addr) }},
 		{"SignerCacheIsGenericLsig", func(s *State) { _ = s.SignerCacheIsGenericLsig(addr) }},
