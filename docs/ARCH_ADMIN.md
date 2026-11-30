@@ -827,11 +827,11 @@ saved beside the presets apadmin is built with (see
 [ARCH_POLICY.md](ARCH_POLICY.md#presets)); signing never reads them. Reading
 them takes `policy.view` and changing them `policy.update`, on resource
 `policy_presets`; none is open to `auth_only` sessions. Each request that
-gets past its request checks (a save's name and document, a get's or
-delete's name) reads the active generation under the store mutation lock,
-refused with `recovery_blocked` in recovery and with `signer_locked` on a
-runtime that is not unlocked. Reads are store inspections: during a store
-change they answer retryable `store_busy` instead of waiting.
+gets past its request checks (a save's, get's or delete's name) reads the
+active generation under the store mutation lock, refused with
+`recovery_blocked` in recovery and with `signer_locked` on a runtime that is
+not unlocked. Reads are store inspections: during a store change they
+answer retryable `store_busy` instead of waiting.
 
 - preset info: `name`, optional `summary` (the document's description, cut
   at 512 bytes), `sha256` and `size` of its compact document, `valid`
