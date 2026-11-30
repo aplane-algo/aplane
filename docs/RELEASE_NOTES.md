@@ -16,26 +16,37 @@ before it was renamed `enroll`.
 
 ## Rekey-only cosigning (`cosigner_scope: rekey_only`) and `cosigned2`
 
-- **Cosigned signing flow is now `cosigned2` (replacing `cosigned1`).** Every
-  cosigned account advertises `signing_flow: cosigned2`, and clients route by
-  transaction path against `host.cosigner.required_on`: paths outside
-  `required_on` sign directly through `/sign` without contacting the cosigner,
-  while paths in `required_on` run the `cosigned2` choreography (`/plan`,
-  `/sign/component`, `/sign/assemble`). Because a Corridor account's listed
-  rekey is outside `required_on`, clients now send Corridor listed rekeys
-  directly through `/sign` (while `cosigned2` still accepts them). Those listed
-  rekeys now record `/sign` signer audit events instead of `cosigned2`
-  component/assemble events, and SDK sends routed through `/sign` (Corridor
-  listed rekeys and `rekey_only` spends) return `Flow == ""` rather than
-  `"cosigned2"`.
+- **Cosigned signing flow is now `cosigned2` (replacing `cosigned1`); upgrade
+  clients and SDKs in lockstep with the signer.** Every cosigned account
+  advertises `signing_flow: cosigned2`, and clients route by transaction path
+  against `host.cosigner.required_on`: paths outside `required_on` sign directly
+  through `/sign` without contacting the cosigner, while paths in `required_on`
+  run the `cosigned2` choreography (`/plan`, `/sign/component`,
+  `/sign/assemble`). Un-upgraded clients refuse `cosigned2` up front as an
+  unknown flow.
+  - **Corridor listed rekeys:** because a Corridor account's listed rekey is
+    outside `required_on`, clients now send Corridor listed rekeys directly
+    through `/sign` (while `cosigned2` still accepts them), and Corridor listed
+    rekeys are now admitted in `presign-plan` plugin groups and as mixed-group
+    passthroughs. Those listed rekeys now record `/sign` signer audit events
+    instead of `cosigned2` component/assemble events, and SDK sends routed
+    through `/sign` (Corridor listed rekeys and `rekey_only` spends) return
+    `Flow == ""` rather than `"cosigned2"`.
+  - **API breaks (no aliases):** `SigningFlowCosigned1` / `SIGNING_FLOW_COSIGNED1`
+    is replaced by `SigningFlowCosigned2` / `SIGNING_FLOW_COSIGNED2`, and
+    `Component.NeedsCosigner()` is replaced by `NeedsCosignerFor(requiredOn)`
+    (Go `pkg/signerapi` and the Go, TypeScript, and Python SDKs; TypeScript
+    `CosignedSignTarget.cosignerRequiredOn` is now required).
 - **Rekey-only cosigning (`cosigner_scope: rekey_only`).** Plain host accounts
   (`aplane.falcon1024.v1` and `aplane.ed25519.v1`), both bounded (`bounded2`)
   and unbounded (`plain1`), accept `cosigner_scope: rekey_only` beside
-  `rekey_authority` `spending_key` or `plus_cosigned`. The compiled program
-  omits the cosigner check on spends (`required_on: ["spending_rekey"]`), so
-  spends use the spending key alone through `/sign` (including in `presign-plan`
-  plugin groups and mixed-group passthroughs), while spending-key rekeys require
-  both keys through `cosigned2`.
+  `rekey_authority` `spending_key` or `plus_cosigned`, and schema-v2 composed
+  templates accept `required_on: [spending_rekey]` beside `spending_key` or
+  `plus_cosigned`. The compiled program omits the cosigner check on spends
+  (`required_on: ["spending_rekey"]`), so spends use the spending key alone
+  through `/sign` (including in `presign-plan` plugin groups and mixed-group
+  passthroughs), while spending-key rekeys require both keys through
+  `cosigned2`.
 - **Guarded Allowlist preset.** `apadmin` and `boundary.Presets()` add **Guarded
   Allowlist** (`guarded-allowlist`): a bounded recipient allowlist with
   `cosigner_scope: rekey_only` and `rekey_authority: spending_key`, so routine

@@ -15,12 +15,15 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
 	"github.com/aplane-algo/aplane/internal/cosigner/message"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
@@ -580,6 +583,15 @@ func TestAssembleHostTargetCarriesPlainHostSpends(t *testing.T) {
 func TestPlainSignRefusesCosignedPaths(t *testing.T) {
 	cosignerKey := bytes.Repeat([]byte{0x47}, hostmeta.DefaultCosignerPublicKeySize)
 	bounded := boundedCosignerTestMetadata(t, cosignerKey)
+	corridor := hostmeta.Clone(bounded)
+	corridor.RekeyList = &hostmeta.RekeyList{Contract: hostmeta.RekeyListContractV1, Depth: rekeylist.Depth, RootHex: strings.Repeat("aa", 32)}
+	corridor.DerivedArgs = []hostmeta.DerivedArg{{Name: "rekey_list_proof", Kind: hostmeta.DerivedArgRekeyListProof, Parameter: hostmeta.RekeyListEntriesParameter, MaxSize: rekeylist.ProofSize}}
+	cosignerSlot := corridor.ArgumentLayout[1]
+	cosignerSlot.Index = 2
+	corridor.ArgumentLayout = []hostmeta.ArgumentSlot{corridor.ArgumentLayout[0], {
+		Index: 1, Name: "rekey_list_proof", Source: hostmeta.ArgSourceDerived, MaxSize: rekeylist.ProofSize,
+		Paths: hostmeta.ArgumentPathMask{Spend: hostmeta.ArgForbidden, SpendingRekey: hostmeta.ArgForbidden, ListedRekey: hostmeta.ArgRequired},
+	}, cosignerSlot}
 	plain := hostmeta.Clone(bounded)
 	plain.Contract, plain.Bounds = hostmeta.PlainContract, nil
 	rekeyOnly := hostmeta.Clone(bounded)
@@ -597,7 +609,7 @@ func TestPlainSignRefusesCosignedPaths(t *testing.T) {
 	}{
 		"spend-cosigned bounded spend":         {bounded, hostPathPureSpend, true},
 		"spend-cosigned plain spend":           {plain, hostPathPureSpend, true},
-		"spend-cosigned Corridor listed rekey": {bounded, hostPathListedRekey, false},
+		"spend-cosigned Corridor listed rekey": {corridor, hostPathListedRekey, false},
 		"rekey-only bounded spend":             {rekeyOnly, hostPathPureSpend, false},
 		"rekey-only plain spend":               {rekeyOnlyPlain, hostPathPureSpend, false},
 		"rekey-only bounded spending rekey":    {rekeyOnly, hostPathSpendingKeyRekey, true},
@@ -612,6 +624,125 @@ func TestPlainSignRefusesCosignedPaths(t *testing.T) {
 	}
 	if err := cosignerRequired(); err.Code() != signerapi.ErrCodeCosignerRequired {
 		t.Fatalf("refusal code = %q", err.Code())
+	}
+}
+
+// A2 end-to-end: SignGroupWithContext refuses a cosigned path with
+// cosigner_required before policy approval or key use, while admitting
+// uncosigned paths (rekey-only spend, Corridor listed rekey) through approval.
+func TestSignGroupWithContextRefusesCosignedPathBeforeApproval(t *testing.T) {
+	cosignerKey := bytes.Repeat([]byte{0x47}, hostmeta.DefaultCosignerPublicKeySize)
+	bytecode := []byte{0x06, 0x20, 0x01, 0x01, 0x22, 0x44, 0x56}
+	corridorAddr := logicSigAddressForTest(t, bytecode)
+	rekeyOnlyBytecode := []byte{0x06, 0x20, 0x01, 0x01, 0x22, 0x44, 0x57}
+	rekeyOnlyAddr := logicSigAddressForTest(t, rekeyOnlyBytecode)
+	listedTarget := types.Address{0x72}
+	unlistedTarget := types.Address{0x73}
+	recipient := types.Address{0x74}
+
+	corridorMeta := boundedCosignerTestMetadata(t, cosignerKey)
+	corridorMeta.RekeyList = &hostmeta.RekeyList{Contract: hostmeta.RekeyListContractV1, Depth: rekeylist.Depth, RootHex: strings.Repeat("aa", 32)}
+	corridorMeta.DerivedArgs = []hostmeta.DerivedArg{{Name: "rekey_list_proof", Kind: hostmeta.DerivedArgRekeyListProof, Parameter: hostmeta.RekeyListEntriesParameter, MaxSize: rekeylist.ProofSize}}
+	cosignerSlot := corridorMeta.ArgumentLayout[1]
+	cosignerSlot.Index = 2
+	corridorMeta.ArgumentLayout = []hostmeta.ArgumentSlot{corridorMeta.ArgumentLayout[0], {
+		Index: 1, Name: "rekey_list_proof", Source: hostmeta.ArgSourceDerived, MaxSize: rekeylist.ProofSize,
+		Paths: hostmeta.ArgumentPathMask{Spend: hostmeta.ArgForbidden, SpendingRekey: hostmeta.ArgForbidden, ListedRekey: hostmeta.ArgRequired},
+	}, cosignerSlot}
+	if err := corridorMeta.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	rekeyOnlyMeta := boundedCosignerTestMetadata(t, cosignerKey)
+	rekeyOnlyMeta.Rekey = hostmeta.RekeySpendingKey
+	rekeyOnlyMeta.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	rekeyOnlyMeta.ArgumentLayout[1].Paths = hostmeta.CosignerSlotPaths(rekeyOnlyMeta.Cosigner)
+	if err := rekeyOnlyMeta.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	const keyType = "aplane.falcon1024.v1"
+	spendingPubHex := hex.EncodeToString(bytes.Repeat([]byte{0x46}, hostmeta.DefaultCosignerPublicKeySize))
+	profile := &lsigresource.Profile{
+		ProgramBytes:  3_000,
+		Spend:         &lsigresource.PathProfile{MaxOpcodeCost: 1},
+		SpendingRekey: &lsigresource.PathProfile{MaxOpcodeCost: 1},
+		ListedRekey:   &lsigresource.PathProfile{MaxOpcodeCost: 1},
+	}
+	snapshot := PlannerRuntimeSnapshot{
+		KeyTypes: map[string]string{
+			corridorAddr:  keyType,
+			rekeyOnlyAddr: keyType,
+		},
+		KeyFiles: map[string]string{
+			corridorAddr:  corridorAddr + ".key",
+			rekeyOnlyAddr: rekeyOnlyAddr + ".key",
+		},
+		KeyMetadata: map[string]PlannerKeyMetadata{
+			corridorAddr: {
+				Category:          keys.CategoryDSALsig,
+				BaseKeyType:       keyType,
+				PublicKeyHex:      spendingPubHex,
+				Host:              corridorMeta,
+				LogicSigResources: profile,
+				Parameters: map[string]string{
+					boundary.ParameterRecipients: recipient.String(),
+					boundary.ParameterRekeyTo:    listedTarget.String(),
+				},
+			},
+			rekeyOnlyAddr: {
+				Category:          keys.CategoryDSALsig,
+				BaseKeyType:       keyType,
+				PublicKeyHex:      spendingPubHex,
+				Host:              rekeyOnlyMeta,
+				LogicSigResources: profile,
+				Parameters: map[string]string{
+					boundary.ParameterRecipients: recipient.String(),
+				},
+			},
+		},
+	}
+
+	makeReq := func(sender, receiver string, amount uint64, rekeyTo types.Address) signerapi.GroupSignRequest {
+		txn := testnetPaymentTransaction(t, sender, receiver, amount)
+		txn.Fee = 1_000
+		txn.RekeyTo = rekeyTo
+		return signerapi.GroupSignRequest{
+			Requests: []signerapi.SignRequest{{
+				AuthAddress: sender,
+				TxnBytesHex: txnutil.EncodeWithPrefixHex(txn),
+			}},
+		}
+	}
+
+	for _, tc := range []struct {
+		name    string
+		req     signerapi.GroupSignRequest
+		refused bool
+	}{
+		{"spend-cosigned spend refused before approval", makeReq(corridorAddr, recipient.String(), 1_000, types.Address{}), true},
+		{"rekey-only spending rekey refused before approval", makeReq(rekeyOnlyAddr, rekeyOnlyAddr, 0, unlistedTarget), true},
+		{"rekey-only spend passes up-front gate to approval", makeReq(rekeyOnlyAddr, recipient.String(), 1_000, types.Address{}), false},
+		{"Corridor listed rekey passes up-front gate to approval", makeReq(corridorAddr, corridorAddr, 0, listedTarget), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &rekeyGateHarness{}
+			svc := rekeyTargetSignService(snapshot)
+			h.configure(t, svc, policy.RekeysAllow, false)
+			_, err := svc.SignGroupWithContext(context.Background(), tc.req, nil)
+			if tc.refused {
+				if err == nil || err.Code() != signerapi.ErrCodeCosignerRequired {
+					t.Fatalf("SignGroupWithContext() err = %v, want %s", err, signerapi.ErrCodeCosignerRequired)
+				}
+				if h.prompts != 0 || h.approval.Len() != 0 || h.executes != 0 {
+					t.Fatalf("prompts=%d approval=%q executes=%d; want refusal before approval", h.prompts, h.approval.String(), h.executes)
+				}
+				return
+			}
+			if err == nil || err.Kind != ErrorLocked || h.prompts != 1 || h.executes != 1 {
+				t.Fatalf("SignGroupWithContext() err=%v prompts=%d executes=%d; want approval + KeyUse reached", err, h.prompts, h.executes)
+			}
+		})
 	}
 }
 

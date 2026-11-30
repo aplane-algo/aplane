@@ -416,7 +416,7 @@ rest are post-quantum, since an address doesn't reveal its key type. These are
 statements: nothing here refuses a choice.
 
 The review also shows the signer's warnings on one line, with the full text under
-**DETAILS**. A warning refuses nothing: **GENERATE** stays available. There are three
+**DETAILS**. A warning refuses nothing: **GENERATE** stays available. There are four
 warning families:
 
 - a rekey-only cosigned account without a recipient list (`plain1` + `rekey_only` warns
@@ -425,7 +425,8 @@ warning families:
   Guarded Allowlist and other allowlist accounts have a recipient list and raise no such
   warning);
 - a fee limit below what one of the account's transactions costs on its own;
-- a cosigner key that this signer also holds as an account's key.
+- a cosigner key that this signer also holds as an account's key;
+- a rekey-to list that names the account's own Ed25519 cosigner's address.
 
 One warning shows as its first sentence. Several show as one line with their count, and
 **DETAILS** lists each in full:

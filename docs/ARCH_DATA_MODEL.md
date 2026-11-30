@@ -437,8 +437,13 @@ rules live in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md). From a data-model pers
   path unless it also carries a rekey-to list (`rekey_list`: contract, depth,
   root), *only these*; `spending_key` plus a list on a cosigned account is *plus
   cosigned*. Without a cosigner, spending-key and listed rekeys go through ordinary
-  `/sign`; with one, every rekey goes through `cosigned2`, and the cosigner
-  record's `required_on` names `spending_rekey` beside `rekey: spending_key`. The list's entries are the stored `rekey_to` creation
+  `/sign`; with one, paths in `host.cosigner.required_on` go through `cosigned2`
+  (and paths outside `required_on`, such as `rekey_only` spends and Corridor
+  listed rekeys, sign directly through `/sign` while `cosigned2` also accepts
+  them). The cosigner record's `required_on` is `[spend]` (`refused` /
+  `only_these`), `[spend, spending_rekey]` (`spending_key` / `plus_cosigned`
+  with default `cosigner_scope: all`), or `[spending_rekey]` (`rekey_only`). The
+  list's entries are the stored `rekey_to` creation
   parameter, never projected to `/keys`; its salts derive from the spending key, so
   the key file and its backups are the only copy of what it needs.
 - The signer classifies each target against the account's path declaration,
@@ -1035,9 +1040,10 @@ keys.
    `/sign/rotating/prepare` and `/sign/rotating/sign`; ordinary targets use
    `/plan` or `/sign`.
 3. Signer validates request shape and transaction network. Plain `/sign`
-   rejects witness key types, every transaction of a cosigned account, on a
-   plain or bounded host (`cosigner_required`), and rotating accounts
-   (`rotating_signing_required`).
+   rejects witness key types, any host target whose path is in
+   `host.cosigner.required_on` (`cosigner_required`), and rotating accounts
+   (`rotating_signing_required`); paths of a cosigned account outside
+   `required_on` (`rekey_only` spends and listed rekeys) sign on `/sign`.
 4. Signer canonicalizes group and computes mutations (bounded planning
    classifies effects after fee pooling, and refuses a rekey to an address
    that is not on the rekey-to list of an account that takes no other rekey,
@@ -1341,7 +1347,7 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | Rotating account key | signing authority | `.key` category `rotating_lsig` | address, rotating stage material, stage table | `internal/keys`, `internal/signerapp/signing`, `lsig/*` | Inventory uses `signing_flow: rotating1`; served only by `/sign/rotating/prepare` and `/sign/rotating/sign`; ordinary signing endpoints refuse with `rotating_signing_required`. |
 | DSA LogicSig key | signing authority | `.key` category `dsa_lsig` | address, bytecode, private signing key, signing args | `internal/keys`, `internal/signerapp/signing`, `lsig/*` | Stored bytecode and `signing_args` are sign-time authority. |
 | Generic LogicSig key | signing authority | `.key` category `generic_lsig` | address, bytecode, runtime arg schema | `internal/keys`, `lsig/generictemplate` | TEAL-only key stores no private signing key; address derives from bytecode. |
-| Cosigned account key | signing/assembly authority | `.key` category `dsa_lsig`, bounded metadata with `cosigner` (a `plain1` account of a plain host such as `aplane.falcon1024.v1`, or a `bounded2` one such as a Corridor `aplane.falcon1024.v1` account) | local base key, bytecode, bounded metadata, embedded cosigner public key | `lsig/composeddsa`, `internal/hostmeta`, `internal/signerapp/signing` | `/sign` rejects every transaction of the account; inventory uses `signing_flow: cosigned2`; bounded component and assembly endpoints consume stored metadata. |
+| Cosigned account key | signing/assembly authority | `.key` category `dsa_lsig`, bounded metadata with `cosigner` (a `plain1` account of a plain host such as `aplane.falcon1024.v1`, or a `bounded2` one such as a Guarded Allowlist or Corridor `aplane.falcon1024.v1` account) | local base key, bytecode, bounded metadata, embedded cosigner public key | `lsig/composeddsa`, `internal/hostmeta`, `internal/signerapp/signing` | `/sign` rejects any target whose path is in `host.cosigner.required_on` (`cosigner_required`) and signs paths outside `required_on`; inventory uses `signing_flow: cosigned2`; bounded component and assembly endpoints consume stored metadata. |
 | Bounded account key metadata | signing authority metadata | key payload `host` | inventory `host` / path sizing | `internal/hostmeta`, `lsig/composeddsa`, `internal/keys`, `internal/signerapp/signing` | Required for bounded (`bounded2`) and plain host (`plain1`) DSA keys; the `bounds` object, and so `max_fee`, is present on `bounded2` and absent on `plain1`, in the key payload and in inventory alike. |
 | Cosigner witness key | component-sign authority | `.cos` category `witness`, key type `aplane.witness-*` | raw cosigner-role witness key | `internal/keygen`, `internal/signing`, `internal/signerapp/signing` | Selected by Witness Key ID; `/sign` rejects; cosigner-role `/sign/component` only; not a spending account. |
 | Witness Key ID | public selector | 52-character uppercase base32 SHA-512/256 of canonical length-prefixed domain, key type, and public key bytes | cosigner key row `address`, public reference `witness_key_id`, and cosigner `component_key` fields | `internal/witness` | Txid-shaped but not a valid Algorand address; rejected where an Algorand address is required. |

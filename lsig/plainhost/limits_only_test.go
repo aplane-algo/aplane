@@ -23,7 +23,7 @@ import (
 // arrangements by 7 subsets before them.
 const limitsShapesStart = 210
 
-// limitsOnlyShapes are the last family. Index order is frozen by the goldens.
+// limitsOnlyShapes are the last family, after the inline and Merkle families.
 func limitsOnlyShapes(t *testing.T) []plainhost.Shape {
 	t.Helper()
 	shapes := plainhost.Shapes()[limitsShapesStart:]

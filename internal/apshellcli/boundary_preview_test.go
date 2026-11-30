@@ -31,7 +31,7 @@ func TestBoundaryPreviewDescribesEveryRekeySetting(t *testing.T) {
 		{"bounded, plus cosigned", apshellapp.BoundaryPreview{Transfers: []string{"pay"}, AnyRecipient: true, Rekey: boundary.RekeyPlusCosigned,
 			RekeyTo: []string{"A"}, Cosigner: "ops"}, []string{"or elsewhere with the cosigner"}},
 		{"bounded, rekey-only cosigner", apshellapp.BoundaryPreview{Transfers: []string{"pay"}, AnyRecipient: true, Rekey: boundary.RekeySpendingKey,
-			Cosigner: "ops", CosignerScope: boundary.CosignerScopeRekeyOnly}, []string{"Cosigner on: rekeys only (spends use the spending key alone)"}},
+			Cosigner: "ops", CosignerScope: boundary.CosignerScopeRekeyOnly}, []string{"  Scope:      rekeys only (spends use the spending key alone)"}},
 	} {
 		var out bytes.Buffer
 		renderBoundaryPreview(&REPLState{Out: &out}, &test.preview)
@@ -113,6 +113,20 @@ func TestResolvedGenerationPrintsTheFeeLimitAndWarnings(t *testing.T) {
 		"  Warning:        a second note\n"
 	if text != want {
 		t.Fatalf("record =\n%s\nwant\n%s", text, want)
+	}
+
+	rekeyOnlyText := render(&apshellapp.GenerateKeyCommandResult{
+		KeyType: "aplane.falcon1024.v1", Address: "ADDRESS", CosignerKeyID: "COSIGNER",
+		Parameters: map[string]string{
+			boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
+			boundary.ParameterCosignerScope:  boundary.CosignerScopeRekeyOnly,
+		},
+	})
+	wantRekeyOnly := "  Cosigner:       COSIGNER\n" +
+		"  Cosigner on:    rekeys only\n" +
+		"  Rekey:          spending_key\n"
+	if rekeyOnlyText != wantRekeyOnly {
+		t.Fatalf("rekey-only record =\n%s\nwant\n%s", rekeyOnlyText, wantRekeyOnly)
 	}
 
 	for _, test := range []struct {

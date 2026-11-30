@@ -2377,7 +2377,8 @@ func TestBoundsFingerprintGoldens(t *testing.T) {
 			// Limits-only shapes, with fingerprints and digests.
 			limits := sha256.New()
 			// The Ed25519-cosigned and rekey-only shapes, apart: the hashes above
-			// cover the existing shapes in grammar order, proving none moved.
+			// cover the existing shapes in grammar order, proving their rendered
+			// output, fingerprints, and digests did not change.
 			edAllowlists, edLimits := sha256.New(), sha256.New()
 			rekeyOnlyAllowlists, rekeyOnlyLimits := sha256.New(), sha256.New()
 			for _, shape := range shapes {

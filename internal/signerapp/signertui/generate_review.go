@@ -155,14 +155,10 @@ func recipientList(parameters map[string]string) []string {
 }
 
 // reviewCosignerOnSpend reports whether the prepared host account requires the
-// cosigner on spends. An older/stub profile that sets CosignerRequired without
-// CosignerRequiredOn defaults to true so it never understates cosigner control.
+// cosigner on spends.
 func reviewCosignerOnSpend(profile *protocol.PreparedHostProfile) bool {
 	if profile == nil || !profile.CosignerRequired {
 		return false
-	}
-	if len(profile.CosignerRequiredOn) == 0 {
-		return true
 	}
 	return slices.Contains(profile.CosignerRequiredOn, hostmeta.PathSpend)
 }
@@ -189,7 +185,7 @@ func reviewRekey(review PrepareGenerateResultMessage) (label, consequence string
 			}
 			if rekeyOnly {
 				return short + ", spending key alone; others need the cosigner",
-					"Spends use the spending key alone. Handover to " + them + " uses it alone; other rekeys need the cosigner."
+					"Spends and listed rekeys use the spending key alone; others need both."
 			}
 			return short + ", spending key alone; others need the cosigner",
 				"The spending key alone can hand the account to " + them + ". Any other rekey needs both online keys."
@@ -210,7 +206,7 @@ func reviewRekey(review PrepareGenerateResultMessage) (label, consequence string
 		return "None", "No rekey path. Losing a required authority cannot be repaired."
 	case hostmeta.RekeySpendingKey:
 		if rekeyOnly {
-			return "Spending key and cosigner", "Spends use the spending key alone. Rekeying out needs both keys, to a target both nodes' policies allow."
+			return "Spending key and cosigner", "Spends use the spending key alone; rekeying out needs both keys."
 		}
 		if cosigned {
 			return "Spending key and cosigner", "Together they can rekey out of this boundary, to a target both nodes' policies allow."
@@ -375,7 +371,11 @@ func (m Model) renderGenerateReviewDetails() string {
 	field("Rekey protection", wrapText(reviewRekeyProtection(*review), 64))
 	field("Cosigner Witness Key ID", review.CosignerKeyID)
 	if review.Host.CosignerRequired && !reviewCosignerOnSpend(review.Host) {
-		field("Cosigner scope", wrapText("Rekeys only: spends use the spending key alone; rekeys require the cosigner.", 64))
+		scopeText := "Rekeys only: spends use the spending key alone; rekeys require the cosigner."
+		if review.Host.RekeyList {
+			scopeText = "Rekeys only: spends and listed rekeys use the spending key alone; other rekeys require the cosigner."
+		}
+		field("Cosigner scope", wrapText(scopeText, 64))
 	}
 	if review.BoundaryDigest != "" {
 		field("Grammar fingerprint", review.ReviewFingerprint)

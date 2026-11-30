@@ -525,6 +525,9 @@ func CosignerRequiredOnForScope(rekey RekeySetting, rekeyOnly bool) ([]string, e
 		return CosignerRequiredOn(rekey), nil
 	}
 	if rekey != RekeySpendingKey {
+		// Deliberately layered guard: boundary and plainhost reject rekey_only
+		// without spending_key earlier, and hostmeta re-enforces it here so no
+		// caller can build an invalid required_on slice directly.
 		return nil, fmt.Errorf("rekey-only cosigning requires rekey %s", RekeySpendingKey)
 	}
 	return []string{PathSpendingRekey}, nil

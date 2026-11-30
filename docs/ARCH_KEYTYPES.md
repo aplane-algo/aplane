@@ -225,15 +225,18 @@ Library, then created like any other key type.
   account of its own. Expert templates name either type as their base without
   enabling it for standalone creation; the template's own enablement applies.
 - **With overlay parameters only** (`rekey_authority` `refused`,
-  `spending_key`, `only_these` or `plus_cosigned`, and optionally `cosigner=`
-  and, for a list option, `rekey_to=`), it renders the `plain1` contract: the
-  spending key and the overlays, no fee ceiling, no transaction-type list.
-  There are eleven arrangements: each rekey setting without a cosigner or with
-  one of either cosigner key type, Falcon-1024 or Ed25519, except
-  `plus_cosigned`, which needs one (without it the spending key alone rekeys
-  anywhere, which is `spending_key`). The cosigner reference decides the type,
-  which the account records as `cosigner_key_type` when it is not the default,
-  Falcon-1024.
+  `spending_key`, `only_these` or `plus_cosigned`, and optionally `cosigner=`,
+  `cosigner_scope=` (`all` or `rekey_only`), and, for a list option, `rekey_to=`),
+  it renders the `plain1` contract: the spending key and the overlays, no fee
+  ceiling, no transaction-type list. There are fifteen arrangements: the eleven
+  uncosigned or spend-cosigned (`cosigner_scope=all`) arrangements — each rekey
+  setting without a cosigner or with one of either cosigner key type,
+  Falcon-1024 or Ed25519, except `plus_cosigned`, which needs one (without it
+  the spending key alone rekeys anywhere, which is `spending_key`) — plus four
+  rekey-only (`cosigner_scope=rekey_only`) arrangements (`spending_key` and
+  `plus_cosigned`, each with a Falcon-1024 or Ed25519 cosigner). The cosigner
+  reference decides the type, which the account records as `cosigner_key_type`
+  when it is not the default, Falcon-1024.
 - **With any bounds parameter** (`spend_effects`, `recipients`,
   `recipient_scope`, `list_encoding`, `max_fee`), it renders a `bounded2`
   shape: the bounds beside the same overlays, described in
@@ -604,7 +607,7 @@ Examples of the composed ontology:
 |----------|--------|----------|----------|-------------|
 | `ed25519` | n/a | `ed25519` | true | Native Algorand Ed25519 account; not a LogicSig |
 | `falcon1024` | n/a | `native_pq` | true | Native protocol Falcon-1024 account (scheme `f1`, supported consensus v42 or v43); not a LogicSig |
-| `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 11 `plain1` arrangements (a rekey setting, an optional cosigner of either type and an optional rekey-to list), or one of 231 `bounded2` shapes (the bounds beside those overlays); the composition base of composed accounts |
+| `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 15 `plain1` arrangements (a rekey setting, an optional cosigner of either type, optional `cosigner_scope`, and an optional rekey-to list), or one of 315 `bounded2` shapes (the bounds beside those overlays); the composition base of composed accounts |
 | `aplane.ed25519.v1` | `aplane.ed25519` | `dsa_lsig` | true | Library-visible plain host on Ed25519 (classical), with the same grammar as `aplane.falcon1024.v1`; distinct from native `ed25519` |
 | `aplane.htlc.v1` | `htlc` | `generic_lsig` | false | Optional template library: hash time-locked ALGO payment |
 | `aplane.rotating-triple-xmss.v1` | `aplane.rotating-triple-xmss` | `rotating_lsig` | false | Library-visible rotating account: Falcon-1024 + RFC 8391 XMSS + Ed25519 stage program, `rotating1` flow; signer-side only (no client provider) |
@@ -1717,7 +1720,8 @@ their overlays and bounds. Both bases take the same grammar.
 
 A shape is a spend subset, a recipient rule, and an overlay arrangement, compiled
 with a fee ceiling. The spend
-subsets are the seven non-empty subsets of `pay`, `axfer` and `asset_opt_in`. The recipient rule is one of three policies: an inline allowlist, a Merkle allowlist, or
+subsets are the seven non-empty subsets of `pay`, `axfer` and `asset_opt_in`. The
+recipient rule is one of three policies: an inline allowlist, a Merkle allowlist, or
 limits-only (`layer3_policy: none`, selected by `recipient_scope=any`), which has no
 list, so the envelope's fee ceiling and transfer kinds are the whole
 spending rule. The arrangements are the fifteen `plain1` ones, chosen with

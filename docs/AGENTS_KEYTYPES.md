@@ -219,9 +219,11 @@ For bounded (`bounded2`) work, read
   address), or `plus_cosigned` (`spending_key` plus the list, cosigner
   required: a listed target takes the spending key alone, any other the spending
   key and the cosigner);
-- a cosigner's `required_on` is `[spend]`, or `[spend, spending_rekey]` with
+- a cosigner's `required_on` is `[spend]` (`refused` or `only_these`), or
+  `[spend, spending_rekey]` or `[spending_rekey]` (rekey-only cosigning) with
   `spending_key` or `plus_cosigned`; the cosigner slot is required on exactly
-  those paths and forbidden on `listed_rekey`, which never asks the cosigner;
+  those paths and forbidden on every other path (including `listed_rekey`, which
+  never asks the cosigner, and `spend` under `[spending_rekey]`);
 - no framework rule makes a `refused` profile without a list keep a transfer
   (`pay`, and `axfer` beside `asset_opt_in`); a template that drops one can
   strand what the account holds, so review that choice;

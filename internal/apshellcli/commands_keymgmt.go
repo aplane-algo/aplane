@@ -154,7 +154,7 @@ func renderBoundaryPreview(r *REPLState, preview *apshellapp.BoundaryPreview) {
 		r.println("              so an edited reference changes the authority. Prefer a Witness Key ID.")
 	}
 	if preview.CosignerScope == boundary.CosignerScopeRekeyOnly {
-		r.println("  Cosigner on: rekeys only (spends use the spending key alone)")
+		r.println("  Scope:      rekeys only (spends use the spending key alone)")
 	}
 }
 
@@ -164,12 +164,8 @@ func renderResolvedGeneration(r *REPLState, result *apshellapp.GenerateKeyComman
 	if result.CosignerKeyID != "" {
 		r.printf("  Cosigner:       %s\n", result.CosignerKeyID)
 	}
-	if scope := result.Parameters[boundary.ParameterCosignerScope]; scope != "" {
-		if scope == boundary.CosignerScopeRekeyOnly {
-			r.println("  Cosigner on:    rekeys only")
-		} else {
-			r.printf("  Cosigner on:    %s\n", scope)
-		}
+	if result.Parameters[boundary.ParameterCosignerScope] == boundary.CosignerScopeRekeyOnly {
+		r.println("  Cosigner on:    rekeys only")
 	}
 	if rekey := result.Parameters[boundary.ParameterRekeyAuthority]; rekey != "" {
 		r.printf("  Rekey:          %s\n", rekey)

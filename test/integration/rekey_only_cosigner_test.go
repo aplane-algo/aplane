@@ -9,8 +9,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +36,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
+	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -294,7 +300,7 @@ func TestRekeyOnlyCosignerLogicSigExecutionLocalnet(t *testing.T) {
 					txn.CloseRemainderTo = funderAddress
 					return txn
 				}},
-				{"non-zero asset_close_to", func() types.Transaction {
+				{"axfer rekey with asset_close_to", func() types.Transaction {
 					txn := corridorAssetTransferTxn(t, mustSuggestedParams(t, testnet), account.address, account.address, 0, assetID, "rekey-only-hybrid-aclose")
 					txn.AssetCloseTo = funderAddress
 					txn.RekeyTo = finalTarget.Address
@@ -559,6 +565,56 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 	n := newCosignedNode(t, witness.Falcon1024V1)
 	activatePlainHosts(t, n)
 
+	// Observe every HTTP path the engine hits on the signer so "via /sign"
+	// subtests prove direct /sign routing (no /plan, /sign/component, or
+	// /sign/assemble calls) rather than only checking cosigner call counts.
+	signerTarget, err := url.Parse(n.signerd.GetURL())
+	if err != nil {
+		t.Fatalf("parse signer URL: %v", err)
+	}
+	var signCalls, planCalls, componentCalls, assembleCalls atomic.Int32
+	proxy := httputil.NewSingleHostReverseProxy(signerTarget)
+	obs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sign":
+			signCalls.Add(1)
+		case "/plan":
+			planCalls.Add(1)
+		case "/sign/component":
+			componentCalls.Add(1)
+		case "/sign/assemble":
+			assembleCalls.Add(1)
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(obs.Close)
+	n.eng.Connection.SignerClient = signerclient.NewSignerClient(obs.URL)
+
+	type routeCounts struct{ sign, plan, component, assemble, cosigner int32 }
+	snapshotCounts := func() routeCounts {
+		return routeCounts{
+			sign:      signCalls.Load(),
+			plan:      planCalls.Load(),
+			component: componentCalls.Load(),
+			assemble:  assembleCalls.Load(),
+			cosigner:  n.cosignerCalls.Load(),
+		}
+	}
+	assertDelta := func(t *testing.T, label string, before, want routeCounts) {
+		t.Helper()
+		after := snapshotCounts()
+		got := routeCounts{
+			sign:      after.sign - before.sign,
+			plan:      after.plan - before.plan,
+			component: after.component - before.component,
+			assemble:  after.assemble - before.assemble,
+			cosigner:  after.cosigner - before.cosigner,
+		}
+		if got != want {
+			t.Fatalf("%s: route calls = %+v, want %+v", label, got, want)
+		}
+	}
+
 	ctx := context.Background()
 	generateAndFund := func(t *testing.T, params map[string]string, wantWarnings []string) string {
 		t.Helper()
@@ -645,7 +701,7 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 	// 4. Spend-cosigned account for mixed-group testing.
 	spendCosigned := n.account(t, plainFalconKeyType, boundary.RekeyRefused)
 
-	spendZeroCosigner := func(t *testing.T, account string, amount uint64, note string) {
+	spendDirectViaSign := func(t *testing.T, account string, amount uint64, note string) {
 		t.Helper()
 		sp, err := n.network.GetSuggestedParams()
 		if err != nil {
@@ -655,26 +711,30 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		before := n.cosignerCalls.Load()
+		before := snapshotCounts()
 		if err := n.submit(t, txn); err != nil {
 			t.Fatalf("spend %s: %v", account, err)
 		}
-		if got := n.cosignerCalls.Load() - before; got != 0 {
-			t.Fatalf("rekey-only spend of %s made %d cosigner calls, want 0", account, got)
-		}
+		assertDelta(t, "direct /sign spend of "+account, before, routeCounts{sign: 1})
 	}
 
 	t.Run("guarded allowlist spend via /sign uses 0 cosigner calls", func(t *testing.T) {
-		spendZeroCosigner(t, guarded, 10_000, "guarded-spend")
+		spendDirectViaSign(t, guarded, 10_000, "guarded-spend")
 	})
 
 	t.Run("plain1 rekey_only spend via /sign uses 0 cosigner calls", func(t *testing.T) {
-		spendZeroCosigner(t, plainRO, 10_000, "plain1-ro-spend")
+		spendDirectViaSign(t, plainRO, 10_000, "plain1-ro-spend")
 	})
 
 	t.Run("plus_cosigned rekey_only spend and listed rekey use 0 cosigner calls", func(t *testing.T) {
-		spendZeroCosigner(t, plusListed, 10_000, "plus-ro-spend")
+		spendDirectViaSign(t, plusListed, 10_000, "plus-ro-spend")
+		// On plus_cosigned, required_on includes spending_rekey and /keys hides
+		// the private rekey_to list, so the client routes rekeys through
+		// cosigned2 and skips calling the cosigner once /sign/component reports
+		// path=listed_rekey.
+		before := snapshotCounts()
 		n.rekey(t, plusListed, listedTarget, 0)
+		assertDelta(t, "plus_cosigned listed rekey", before, routeCounts{plan: 1, component: 1, assemble: 1, cosigner: 0})
 	})
 
 	t.Run("presign-plan plugin group admits Guarded Allowlist spend with 0 cosigner calls", func(t *testing.T) {
@@ -749,7 +809,7 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		before := n.cosignerCalls.Load()
+		before := snapshotCounts()
 		res, err := n.eng.SignAndSubmitTransactions(ctx, []types.Transaction{txnA, txnB}, true)
 		if err != nil {
 			t.Fatalf("mixed group SignAndSubmitTransactions: %v", err)
@@ -757,9 +817,7 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 		if !res.Confirmed || len(res.TxIDs) < 2 {
 			t.Fatalf("mixed group not confirmed: %+v", res)
 		}
-		if got := n.cosignerCalls.Load() - before; got != 1 {
-			t.Fatalf("mixed group made %d cosigner calls, want 1", got)
-		}
+		assertDelta(t, "mixed group passthrough", before, routeCounts{sign: 1, plan: 1, component: 1, assemble: 1, cosigner: 1})
 	})
 
 	// Allow cosigned rekeys on the signer to verify rekey paths through cosigned2.
@@ -767,9 +825,11 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 	mustReplaceIPCPolicySetting(t, ipc, "rekeys", string(policy.RekeysAllow))
 
 	t.Run("rekey_only rekeys route through cosigned2 with 1 cosigner call", func(t *testing.T) {
-		n.rekey(t, guarded, algocrypto.GenerateAccount(), 1)
-		n.rekey(t, plusUnlisted, algocrypto.GenerateAccount(), 1)
-		n.rekey(t, plainRO, algocrypto.GenerateAccount(), 1)
+		for _, acct := range []string{guarded, plusUnlisted, plainRO} {
+			before := snapshotCounts()
+			n.rekey(t, acct, algocrypto.GenerateAccount(), 1)
+			assertDelta(t, "cosigned2 rekey of "+acct, before, routeCounts{plan: 1, component: 1, assemble: 1, cosigner: 1})
+		}
 	})
 
 	t.Run("require_cosigner refuses rekey_only generation", func(t *testing.T) {

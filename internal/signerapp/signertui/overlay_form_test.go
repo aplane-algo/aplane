@@ -599,6 +599,41 @@ func TestOverlayCosignerScopeTransitionsAndGuardedAllowlist(t *testing.T) {
 	if _, has := paramNamed(plain.formSpec(t).Params, overlayCosignerScope); has {
 		t.Fatal("cosigner_scope remained visible after clearing cosigner")
 	}
+
+	// Importing a new cosigner from an optional-cosigner form must preserve a
+	// chosen rekey_only scope and rekey setting instead of silently resetting them.
+	for _, tc := range []struct {
+		name   string
+		preset int
+	}{
+		{"no bounds", noBounds},
+		{"allowlist", 0},
+		{"locked allowlist", 2},
+		{"custom bounds", customBounds},
+	} {
+		t.Run("resumeCosignerImport preserves scope on "+tc.name, func(t *testing.T) {
+			m := overlayForm(t, boundedHostKeyType, tc.preset)
+			m.forms.genericLSigParams[overlayCosigner] = "OLD_WITNESS"
+			m.forms.genericLSigParams[overlayCosignerScope] = boundary.CosignerScopeRekeyOnly
+			m.forms.genericLSigParams[overlayRekey] = boundary.RekeySpendingKey
+			m.cosigner.pendingKeyType = boundedHostKeyType
+			m.cosigner.pendingWitnessID = "NEW_WITNESS"
+			m = m.resumeCosignerImport()
+			if got := m.forms.genericLSigParams[overlayCosigner]; got != "NEW_WITNESS" {
+				t.Fatalf("cosigner = %q, want NEW_WITNESS", got)
+			}
+			if got := m.forms.genericLSigParams[overlayCosignerScope]; got != boundary.CosignerScopeRekeyOnly {
+				t.Fatalf("cosigner_scope = %q, want rekey_only", got)
+			}
+			wantRekey := boundary.RekeySpendingKey
+			if tc.preset == 2 {
+				wantRekey = boundary.RekeyPlusCosigned
+			}
+			if got := m.shownRekey(t); got != wantRekey {
+				t.Fatalf("shownRekey = %q, want %q", got, wantRekey)
+			}
+		})
+	}
 }
 
 // A cosigner imported from the form comes back focused and in view: at 80x24 a

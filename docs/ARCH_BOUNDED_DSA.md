@@ -33,14 +33,16 @@ others with the cosigner* (`plus_cosigned`): a listed target takes the spending
 key and a list proof, and any other target the spending key and the cosigner. A
 listed rekey never asks the cosigner.
 
-| Rekey setting | Cosigner | Spend needs | Rekey needs |
+| Rekey setting | Cosigner (`cosigner_scope`) | Spend needs | Rekey needs |
 |---|---|---|---|
-| `refused` | no or yes | spending key, plus the cosigner if any | refused |
+| `refused` | no or yes (`all`) | spending key, plus the cosigner if any | refused |
 | `spending_key` | no | spending key | spending key, any target |
-| `spending_key` | yes | spending key + cosigner | spending key + cosigner; the cosigner's `rekey_policy` picks targets |
+| `spending_key` | yes (`all`) | spending key + cosigner | spending key + cosigner; the cosigner's `rekey_policy` picks targets |
+| `spending_key` | yes (`rekey_only`) | spending key | spending key + cosigner; the cosigner's `rekey_policy` picks targets |
 | `only_these` | no | spending key | spending key; target on the list |
-| `only_these` | yes | spending key + cosigner | spending key; target on the list; the cosigner is not asked |
-| `plus_cosigned` | yes | spending key + cosigner | spending key alone to a listed target, or spending key + cosigner to any target the cosigner's policy allows |
+| `only_these` | yes (`all`) | spending key + cosigner | spending key; target on the list; the cosigner is not asked |
+| `plus_cosigned` | yes (`all`) | spending key + cosigner | spending key alone to a listed target, or spending key + cosigner to any target the cosigner's policy allows |
+| `plus_cosigned` | yes (`rekey_only`) | spending key | spending key alone to a listed target, or spending key + cosigner to any target the cosigner's policy allows |
 
 The table is what the program requires. A cosigned rekey must also pass this
 signer's own `rekeys` setting before the cosigner is asked: under the default
