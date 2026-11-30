@@ -57,7 +57,8 @@ tests, not modeled. So are the presign-plan managed slots' signing
 preconditions, which follow the network check there and come before `/plan`
 (`engine/plugin_presign.go::checkManagedSlotsReady`, the default flow's
 `checkReadyToSign` for the slots APlane signs: auth fill and key refresh, a
-rotating or cosigned sender refused, LogicSig arguments checked); they only
+rotating sender, or a slot whose transaction path needs a cosigned flow (or an
+unknown flow), refused, LogicSig arguments checked); they only
 refuse, and change none of the modeled gates. So are the refusals of a step's LogicSig arguments
 (`arg:` words), which the model does not transcribe either and which change
 none of its gates: `CheckPluginGroup` refuses any for a pregrouped-signed

@@ -74,12 +74,15 @@ Layer 3 or author code runs, so no Layer 3 policy applies to a rekey. The
 cosigner check is the only check outside the rekey path that a rekey can
 reach, and only a cosigned rekey reaches it.
 
-On a cosigned account the cosigner signs every spend and every rekey the
-spending key declares (`spending_rekey`), and never a listed rekey. Its record's
-`required_on` is `[spend]`, or `[spend, spending_rekey]` when the account
-declares `rekey: spending_key`; template, profile, and durable-metadata
-validation require exactly that list. Such an account signs through the
-`cosigned2` flow, which carries spends, cosigned rekeys and listed rekeys. A
+On a cosigned account the cosigner signs every path listed in its record's
+`required_on`, and never a listed rekey. Its record's `required_on` is
+`[spend]` when `rekey: refused`, or `[spend, spending_rekey]` or
+`[spending_rekey]` (rekey-only cosigning) when the account declares
+`rekey: spending_key` (`spending_key` or `plus_cosigned`); template, profile,
+and durable-metadata validation require one of those exact lists. Such an
+account advertises `signing_flow: cosigned2`, which carries spends, cosigned
+rekeys and listed rekeys; paths outside `required_on` (a rekey-only account's
+spends, and any listed rekey) may also sign directly through `/sign`. A
 cosigned account that declares `rekey: refused` with no list can never be
 rekeyed: a lost or compromised cosigner cannot be escaped, and the program
 cannot be replaced. A plain host makes one with a cosigner and
@@ -970,31 +973,35 @@ approval. The list hides its entries from the chain and from inventory, not from
 an enrolled client of the account's own signer, which can already ask for the
 rekey. Clients route:
 
-- a pure spend or rekey of an account without a cosigner to ordinary `/sign`,
-  rekeys with forced review; the signer refuses an unlisted target with
-  `rekey_target_not_listed`;
-- every pure spend and pure rekey of a cosigned account through the first-party
-  client's user-first `/plan`, kind-tagged signer and cosigner `/sign/component`,
-  then signer `/sign/assemble` choreography (`cosigned2`); and
+- a pure spend or rekey of an account without a cosigner, and any path outside
+  `host.cosigner.required_on` (a rekey-only account's spend or a Corridor
+  `only_these` listed rekey), to ordinary `/sign`, rekeys with forced review;
+  the signer refuses an unlisted target with `rekey_target_not_listed`;
+- any transaction of a cosigned account whose path is in
+  `host.cosigner.required_on` (and any rekey under `plus_cosigned`, where only
+  the signer can classify listed vs. unlisted) through the first-party client's
+  user-first `/plan`, kind-tagged signer and cosigner `/sign/component`, then
+  signer `/sign/assemble` choreography (`cosigned2`); and
 - malformed, hybrid, refused, or unknown effects to local rejection.
 
 In `cosigned2`, each base component in the `/sign/component` response
 carries `path`: `spend`, `spending_rekey` or `listed_rekey`, the path the signer
-classified. The client asks the cosigner for every target except a
-`listed_rekey` one, sends no cosigner request when no target needs one, and
-budgets a cosigned position in a mixed group on its component's path. The mark
-routes the request only. `/sign/assemble` classifies the canonical transaction
-against stored metadata again, through the planner's function, then requires a
-cosigner signature on `spend` and `spending_rekey` and refuses one on
-`listed_rekey`, so `cosigner_signature` is optional on an assembly target. A wrong mark can stall a request, never weaken it. The cosigner
+classified. The client asks the cosigner for every target whose `path` is in
+`host.cosigner.required_on`, sends no cosigner request when no target needs one,
+and budgets a cosigned position in a mixed group on its component's path. The
+mark routes the request only. `/sign/assemble` classifies the canonical
+transaction against stored metadata again, through the planner's function, then
+requires a cosigner signature on every path in `required_on` and refuses one on
+every path outside `required_on`, so `cosigner_signature` is optional on an
+assembly target. A wrong mark can stall a request, never weaken it. The cosigner
 node decides a cosigned rekey as it decides any rekey, by its `reject_rekey`,
-`rekey_policy` edge and pure-shape check; a listed rekey never reaches it.
+`rekey_policy` edge and pure-shape check; an uncosigned path never reaches it.
 
-Ordinary `/sign` rejects every target of a cosigned account
-(`cosigner_required`), a listed rekey included, because only the cosigned
-flow carries that account. Signer-side classification remains authoritative for
-each target it signs or assembles. Unknown flow labels fail closed, the retired
-`cosigner1` flow label among them.
+Ordinary `/sign` rejects every host target whose path is in
+`host.cosigner.required_on` (`cosigner_required`), and directly signs paths
+outside `required_on` (rekey-only spends and listed rekeys). Signer-side
+classification remains authoritative for each target it signs or assembles.
+Unknown flow labels fail closed, the retired `cosigner1` flow label among them.
 Every bounded rekey, spending-key, cosigned or listed, on either flow, triggers the
 stable unconditional `host_rekey_requires_review` rule before
 policy self-no-op autoapproval, regardless of warning configuration. User

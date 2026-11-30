@@ -6,9 +6,12 @@
 > full finite state space, so no deep configuration exists for this module.
 > Expected-failure negative controls
 > [formal/bounded_cosigner_negative_cosigned.cfg](formal/bounded_cosigner_negative_cosigned.cfg)
-> (`BS3_CosignedAuthoritiesVerified` violated at 4,208,750 states, depth 3) and
+> (`BS3_CosignedAuthoritiesVerified` violated at 4,208,750 states, depth 3),
 > [formal/bounded_cosigner_negative_uncosigned.cfg](formal/bounded_cosigner_negative_uncosigned.cfg)
-> (`BS2_UncosignedPathWithoutCosigner` violated at 4,245,374 states, depth 4)
+> (`BS2_UncosignedPathWithoutCosigner` violated at 4,245,374 states, depth 4),
+> and
+> [formal/bounded_cosigner_negative_passthrough.cfg](formal/bounded_cosigner_negative_passthrough.cfg)
+> (`A8_PassthroughTxidBound` violated at 4,200,576 states, depth 3)
 > are recorded in `formal/metrics.json`.
 
 This model checks the first-party client's stage order and the security-bearing
@@ -24,10 +27,7 @@ A cosigned account's target takes one of three paths: spend, cosigned rekey
 address on the account's rekey-to list). Which paths require the cosigner comes
 from the account's `host.cosigner.required_on`, modeled by `spendCosigned`:
 `CosignedPath(i)` is always `{"cosigned_rekey"}`, plus `"spend"` when
-`spendCosigned` is `TRUE`. The `~spendCosigned` case is checked here ahead of
-the signer path-split change; the signer's current `hostPathNeedsCosigner` rule
-(`path != listed_rekey`) gives the same answer as `required_on` for every
-account that can exist today. A listed rekey never takes the cosigner: the list is
+`spendCosigned` is `TRUE`. A listed rekey never takes the cosigner: the list is
 the owner's standing statement. A path outside `CosignedPath(i)` needs the
 spending key and its required derived arguments (Merkle proof for a bounded
 spend, list proof for a listed rekey) and never the cosigner. The
@@ -58,7 +58,7 @@ The spec lives at [formal/bounded_cosigner.tla](formal/bounded_cosigner.tla).
 | BS3 | Output on a path in `CosignedPath(i)` requires a valid assembly receipt plus valid base and cosigner authorities | `BS3_CosignedAuthoritiesVerified` |
 | BS4 | Exact target coverage and path-valid argument sources gate output | `BS4_DeclaredArgumentsOnly` |
 | BS5 | Canonical transaction bytes remain bound | `BS5_CanonicalGroupBound` |
-| A8 | Passthrough bytes are kept only with the canonical entry's txid, a signature, and no locally held cosigned signer | `A8_PassthroughTxidBound` |
+| A8 | Passthrough bytes are kept only with the canonical entry's txid, a signature, and no locally held cosigned path (or unclassifiable locally held cosigned transaction) | `A8_PassthroughTxidBound` |
 | BS6 | Invalid or signer-gate-rejected paths cannot output | `BS6_InvalidNeverOutputs` |
 | BS7 | Failure returns no partial group | `BS7_AtomicOutput` |
 
@@ -70,8 +70,9 @@ and approval decisions, assembly-receipt validity, signature validity, whether
 the client asks the cosigner and presents its signature, the cosigner's policy, metadata stability, exact
 target coverage, argument-source/path-mask validity, derived-argument success
 (the Merkle proof on a spend, the list proof on a listed rekey), the three
-passthrough checks (decoded txid, signature present, no locally held cosigned
-signer), and canonical-byte binding. TLC checks 4,255,744 distinct states,
+passthrough checks (decoded txid, signature present, and `~ptLocalCosignedPath`
+standing for the fail-closed `rejectLocalCosignedPassthrough` helper), and
+canonical-byte binding. TLC checks 4,255,744 distinct states,
 depth 4, with no counterexample (`formal/metrics.json`). The paths are the same
 on a bounded host and a plain host: the host decides only which transactions
 classify onto which path, which `classified` abstracts.
@@ -119,9 +120,14 @@ or generated TEAL.
 - Removing source-layout, coverage, or byte-binding conjuncts violates BS4 or
   BS5.
 - Removing any one of the three passthrough conjuncts (decoded txid, signature
-  present, no locally held cosigned signer) violates `A8_PassthroughTxidBound`.
-  Each of the three was run on 2026-11-08, when A8 moved here, and violates
-  `Safety`.
+  present, or `~input.ptLocalCosignedPath`) violates `A8_PassthroughTxidBound`.
+  The decoded-txid and signature-present mutations were run on 2026-11-08, when
+  A8 moved here, and violate `Safety`. Dropping `~input.ptLocalCosignedPath`
+  (`ForbidLocalCosignedPassthrough = FALSE`,
+  [formal/bounded_cosigner_negative_passthrough.cfg](formal/bounded_cosigner_negative_passthrough.cfg))
+  is checked on every `make formal-test` run; the fail-closed refusal of an
+  unclassifiable transaction inside `rejectLocalCosignedPassthrough` is pinned
+  by `TestRejectLocalCosignedPassthrough`.
 - Setting output on a failed branch violates BS6 or BS7.
 
 The checked model passes its standard exhaustive run.
@@ -144,9 +150,10 @@ The checked model passes its standard exhaustive run.
   verification, including the metadata-hash and runtime-argument binding
   checked concretely by `TestHostAssemblyReceiptBindsRuntimeAndMetadata`.
 - The external-admin branch (the signer's admin partial plus offline completion)
-  was removed with the admin key; BS2 now covers the listed-rekey branch in its
-  place. An uncosigned account's listed rekey goes through ordinary `/sign` and
-  never reaches this choreography.
+  was removed with the admin key; BS2 now covers paths outside
+  `CosignedPath(i)` (listed rekeys, and spends when `~spendCosigned`) in its
+  place. Paths outside `required_on` may also be signed directly through
+  ordinary `/sign`; this choreography still accepts them too.
 - The cosigner node does not know a target's path; it applies its own policy
   (`reject_rekey`, `rekey_policy`) to whatever it is asked. `cosignerPolicy`
   abstracts that verdict for every path.
@@ -162,10 +169,12 @@ A1, A3, A6, A7 and A14 described the dedicated account's user component and
 its assembly, and were retired with it; BS3 and BS5 cover what assembly checks
 in their place. Anchors are in [FORMAL_TRACEABILITY.md](FORMAL_TRACEABILITY.md).
 
-- **A2, direct signing rejects witness keys and cosigned accounts.** `/sign`
+- **A2, direct signing rejects witness keys and cosigned paths.** `/sign`
   refuses a witness key, which signs only cosigner components through
-  `/sign/component`, and an account with a cosigner, which signs only through the
-  cosigned flow.
+  `/sign/component`, and any plan containing a host target whose path is in
+  `host.cosigner.required_on`, which signs only through the cosigned flow. A
+  cosigned account's paths outside `required_on` (rekey-only spends and listed
+  rekeys) may be signed directly through `/sign`.
 - **A4, cosigner policy before key load.** Cosigner-role component signing
   resolves and evaluates the requested witness key's policy (its own document,
   else the cosigner default) before loading the private key; with no policy
@@ -176,7 +185,10 @@ in their place. Anchors are in [FORMAL_TRACEABILITY.md](FORMAL_TRACEABILITY.md).
 - **A8, passthrough bytes stay bound to their group entry.** Assembly keeps
   passthrough signed bytes only when their decoded transaction ID equals the
   canonical entry's, a signature is present, and the effective signer (sender,
-  or AuthAddr when rekeyed) is not a cosigned account this signer holds.
+  or AuthAddr when rekeyed) is not a locally held cosigned account on a path in
+  `host.cosigner.required_on` (failing closed if classification fails).
+  Locally held uncosigned paths (rekey-only spends and listed rekeys signed via
+  `/sign`) are admitted as passthrough.
 - **A9, endpoint mapping is routing, not trust.** `/keys` resolves an
   operation-scoped route only; every required witness key needs exactly one live
   configured endpoint, with no implicit primary-signer fallback. Security still

@@ -284,9 +284,11 @@ func (e *Engine) submitPlannedPluginGroup(ctx context.Context, canonicalTxns []t
 // signer or algod: a connected signer; each managed sender's auth address,
 // queried when the cache has none, and a fresh key list when a managed slot's
 // effective signer is not in it (refreshSubmitSigningState); a rotating
-// account refused, since it signs alone and the signer forms its group; an
-// effective signer on the cosigned flow refused, since its signatures come
-// from that flow, which presign-plan does not run; and each slot's placed
+// account refused, since it signs alone and the signer forms its group; a
+// slot whose transaction path requires a cosigned flow (or an unknown flow)
+// refused, since its signatures come from that flow, which presign-plan does
+// not run (uncosigned paths such as rekey-only spends and Corridor listed
+// rekeys sign through /sign and are admitted); and each slot's placed
 // LogicSig arguments checked against its effective signer's declared ones.
 // Plugin-owned slots are the plugin's to sign and are not judged.
 func (e *Engine) checkManagedSlotsReady(ctx context.Context, txns []types.Transaction, pluginSignerRefs map[string]string, lsigArgs []map[string][]byte) error {
@@ -310,7 +312,11 @@ func (e *Engine) checkManagedSlotsReady(ctx context.Context, txns []types.Transa
 		}
 		if cosigned.HasCosignedEffectiveSigner(managed[j : j+1]) {
 			signer := e.AuthCache.ResolveEffectiveSigner(sender)
-			return fmt.Errorf("transaction %d: %s signs through the %q signing flow, which a presign-plan group cannot use", i+1, signer, e.SignerCacheSigningFlow(signer))
+			kind := "spend"
+			if !txn.RekeyTo.IsZero() {
+				kind = "rekey"
+			}
+			return fmt.Errorf("transaction %d: this %s of %s needs the %q signing flow, which a presign-plan group cannot use", i+1, kind, signer, e.SignerCacheSigningFlow(signer))
 		}
 		if err := e.validateSlotLsigArgs(txn, lsigArgsAt(lsigArgs, i)); err != nil {
 			return fmt.Errorf("transaction %d: invalid LogicSig arguments: %w", i+1, err)

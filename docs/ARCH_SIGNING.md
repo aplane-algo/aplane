@@ -1340,33 +1340,39 @@ They still route on advertised signing flows and resource metadata.
 
 ## Bounded-Cosigner Flow
 
-For inventory rows with `signing_flow: cosigned2`, the client must:
+For inventory rows with `signing_flow: cosigned2`, paths outside
+`host.cosigner.required_on` (a rekey-only account's spends and Corridor
+`only_these` listed rekeys) may be signed directly through ordinary `/sign`. For
+any transaction whose path is in `host.cosigner.required_on` (or when using
+`cosigned2` uniformly), the client must:
 
 1. call `POST /plan` to freeze canonical bytes, dummies, fees, and group ID;
 2. call `POST /sign/component` with `kind:"base"` on the user signer, which validates the
    group and applies signer policy/operator approval before returning base args,
    the assembly receipt, and each target's `path` (`spend`, `spending_rekey`, or
    `listed_rekey`);
-3. finish any ordinary signer slots through `/sign`, budgeting each cosigned
-   position on its component's path, then request the cosigner-role signature
-   over those exact finalized bytes with `POST /sign/component` for every target
-   whose path is not `listed_rekey`; when no target needs one, send no cosigner
+3. finish any ordinary signer slots (including uncosigned paths of cosigned
+   accounts) through `/sign`, budgeting each cosigned position on its
+   component's path, then request the cosigner-role signature over those exact
+   finalized bytes with `POST /sign/component` for every target whose `path` is
+   in `host.cosigner.required_on`; when no target needs one, send no cosigner
    request;
 4. call `POST /sign/assemble` on the user signer with the components, leaving
-   `cosigner_signature` empty on a listed rekey;
+   `cosigner_signature` empty on paths outside `required_on`;
 5. submit or simulate the exact returned signed group.
 
 The flow carries a cosigned account's spends, its cosigned rekeys (spending key
 and cosigner) and its listed rekeys (spending key alone). Ordinary `/sign`
-rejects every target of a cosigned account, listed rekeys included, with
-`cosigner_required`. The `path` mark routes the request only:
-`/sign/assemble` classifies the canonical transaction against stored metadata
-again, through the planner's function, and requires a cosigner signature on
-`spend` and `spending_rekey` and refuses one on `listed_rekey`. A wrong mark can
-stall a request, never weaken it. `cosigned2` was minted when a base
-component's need for the cosigner began to come from `host.cosigner.required_on`,
-so a client that knows only an older choreography refuses a cosigned key instead
-of asking the cosigner for a path that takes none.
+signs paths outside `host.cosigner.required_on` and rejects any plan containing
+a host target whose path is in `required_on` with `cosigner_required`. The
+`path` mark routes the request only: `/sign/assemble` classifies the canonical
+transaction against stored metadata again, through the planner's function, and
+requires a cosigner signature on paths in `required_on` and refuses one on
+paths outside `required_on`. A wrong mark can stall a request, never weaken it.
+`cosigned2` was minted when a base component's need for the cosigner began to
+come from `host.cosigner.required_on`, so a client that knows only an older
+choreography refuses a cosigned key instead of asking the cosigner for a path
+that takes none.
 
 ## Summary Table
 
@@ -1482,7 +1488,7 @@ The stable wire-contract `code` values that SDK clients branch on are defined in
 | `unavailable` | temporary inability to serve the request | `503` |
 | `cache_refresh` | store mutated but the signer key cache failed to refresh | `500` |
 | `internal` | unexpected server-side failure | `500` |
-| `cosigner_required` | a cosigned account's spend or rekey, on a plain or bounded host, listed rekeys included, sent to ordinary `/sign` | `400` |
+| `cosigner_required` | a cosigned account's transaction whose path is in `host.cosigner.required_on`, on a plain or bounded host, sent to ordinary `/sign` | `400` |
 | `rekey_target_not_listed` | a rekey on a host account with a rekey-to list, plain or bounded, to an address not on the list; nothing was signed | `400` |
 | `rotating_signing_required` | rotating account sent to `/plan`, `/sign` or `/sign/component` | `400` |
 | `rotating_stage_unproven` | the signer has not yet found the rotating account's live stage; its background scan continues and a retry usually succeeds | `409` |
@@ -1694,13 +1700,13 @@ Errors arrive as a non-2xx `ErrorResponse`.
   repeated field or an explicit empty field is refused before anything is
   simulated or submitted.
 - Bounded pure spends, spending-key-authorized rekeys, and listed rekeys return
-  complete LogicSigs from `/sign` only when the account has no cosigner. A
-  rekey on an account that takes only listed rekeys, to an address not on its
-  list, is rejected with `code:"rekey_target_not_listed"`.
-- Every transaction of a cosigned account, spends, cosigned
-  rekeys and listed rekeys alike, is rejected with
-  `code:"cosigner_required"`; it must use the `cosigned2` choreography
-  below.
+  complete LogicSigs from `/sign` when the transaction's path is not in
+  `host.cosigner.required_on` (accounts without a cosigner, rekey-only spends,
+  and listed rekeys). A rekey on an account that takes only listed rekeys, to an
+  address not on its list, is rejected with `code:"rekey_target_not_listed"`.
+- Any transaction of a cosigned account whose path is in
+  `host.cosigner.required_on` is rejected on `/sign` with
+  `code:"cosigner_required"`; it must use the `cosigned2` choreography below.
 - Rotating accounts (`signing_flow: rotating1`) are rejected before approval
   with `code:"rotating_signing_required"` on `/plan`, `/sign` and
   `/sign/component`.
@@ -2313,8 +2319,9 @@ warning does not establish that no leaf was reused.
   rekey may go to a listed address with the spending key alone, under
   `rekey: refused` (*only these*) or, with a cosigner, `rekey: spending_key`
   (*plus cosigned*); the entries are never published), `cosigner` (for
-  `cosigned2`; its `required_on` is `[spend]`, or `[spend, spending_rekey]`
-  beside `rekey: spending_key`), `runtime_args`,
+  `cosigned2`; its `required_on` is `[spend]` when `rekey: refused`, or
+  `[spend, spending_rekey]` or `[spending_rekey]` beside
+  `rekey: spending_key`), `runtime_args`,
   `derived_args`, the path-specific
   `argument_layout` (each slot with `spend`, `spending_rekey`, and
   `listed_rekey` rules), and `bounds`. `bounds` is present on `bounded2` and

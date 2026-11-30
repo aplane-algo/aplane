@@ -54,6 +54,13 @@
     "depth": 4
   },
   {
+    "spec": "bounded_cosigner",
+    "cfg": "bounded_cosigner_negative_passthrough",
+    "expected_invariant_violation": "A8_PassthroughTxidBound",
+    "distinct_states": 4200576,
+    "depth": 3
+  },
+  {
     "spec": "approval_coordinator",
     "cfg": "approval_coordinator_liveness",
     "distinct_states": 490,

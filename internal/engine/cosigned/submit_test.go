@@ -230,9 +230,80 @@ func TestCosignedTargetsRequireCosignerRequiredOnMetadata(t *testing.T) {
 	sc.SetCosignerRequiredOnForAddress(sender, nil)
 	txn := testPaymentTxn(t, testAddress(1), testAddress(2), "cosigned")
 
+	if !s.HasCosignedEffectiveSigner([]types.Transaction{txn}) {
+		t.Fatal("HasCosignedEffectiveSigner() = false with missing required_on, want fail-closed true")
+	}
 	_, err := s.cosignedTargets([]types.Transaction{txn})
 	if err == nil || !strings.Contains(err.Error(), "missing cosigner required_on") {
 		t.Fatalf("cosignedTargets() error = %v, want missing cosigner required_on", err)
+	}
+}
+
+func TestCosignedPathAwareRouting(t *testing.T) {
+	rekeyOnlyAddr := testAddress(1)
+	corridorAddr := testAddress(2)
+	spendAndRekeyAddr := testAddress(3)
+	receiver := testAddress(4)
+	cosignerHex := testCosignerPublicKeyHex(0xd6)
+
+	s, _ := newTestSigner(t, func(c *cache.SignerCache) {
+		for addr, requiredOn := range map[string][]string{
+			rekeyOnlyAddr.String():     {signerapi.ComponentPathSpendingRekey},
+			corridorAddr.String():      {signerapi.ComponentPathSpend},
+			spendAndRekeyAddr.String(): {signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey},
+		} {
+			c.AddAddress(addr, "aplane.falcon1024.v1", "logic_sig")
+			c.SetSigningFlowForAddress(addr, signerapi.SigningFlowCosigned2)
+			c.SetCosignerComponentKeyTypeForAddress(addr, witness.Falcon1024V1)
+			c.SetCosignerPublicKeyForAddress(addr, cosignerHex)
+			c.SetCosignerRequiredOnForAddress(addr, requiredOn)
+			c.SetHostContractForAddress(addr, signerapi.HostContractBounded2)
+			c.SetHostMaxFeeForAddress(addr, 10_000)
+			setTestLogicSigResources(c, addr, 4000)
+		}
+	})
+
+	spend := func(sender types.Address) types.Transaction {
+		return testPaymentTxn(t, sender, receiver, "spend")
+	}
+	rekey := func(sender types.Address) types.Transaction {
+		txn := testPaymentTxn(t, sender, sender, "rekey")
+		txn.Amount = 0
+		txn.RekeyTo = receiver
+		return txn
+	}
+
+	for _, tc := range []struct {
+		name         string
+		txns         []types.Transaction
+		wantCosigned bool
+		wantTargets  []int
+	}{
+		{"rekey_only spend routes to /sign", []types.Transaction{spend(rekeyOnlyAddr)}, false, nil},
+		{"rekey_only rekey routes to cosigned2", []types.Transaction{rekey(rekeyOnlyAddr)}, true, []int{0}},
+		{"Corridor spend routes to cosigned2", []types.Transaction{spend(corridorAddr)}, true, []int{0}},
+		{"Corridor rekey routes to /sign", []types.Transaction{rekey(corridorAddr)}, false, nil},
+		{"spend+rekey spend routes to cosigned2", []types.Transaction{spend(spendAndRekeyAddr)}, true, []int{0}},
+		{"spend+rekey rekey routes to cosigned2", []types.Transaction{rekey(spendAndRekeyAddr)}, true, []int{0}},
+		{"mixed Corridor spend + rekey_only spend only targets Corridor", []types.Transaction{spend(corridorAddr), spend(rekeyOnlyAddr)}, true, []int{0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.HasCosignedEffectiveSigner(tc.txns); got != tc.wantCosigned {
+				t.Fatalf("HasCosignedEffectiveSigner() = %v, want %v", got, tc.wantCosigned)
+			}
+			targets, err := s.cosignedTargets(tc.txns)
+			if err != nil {
+				t.Fatalf("cosignedTargets() error = %v", err)
+			}
+			if len(targets) != len(tc.wantTargets) {
+				t.Fatalf("cosignedTargets() count = %d, want %d", len(targets), len(tc.wantTargets))
+			}
+			for i, wantIdx := range tc.wantTargets {
+				if targets[i].Index != wantIdx {
+					t.Fatalf("targets[%d].Index = %d, want %d", i, targets[i].Index, wantIdx)
+				}
+			}
+		})
 	}
 }
 

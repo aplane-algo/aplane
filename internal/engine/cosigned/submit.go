@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
@@ -87,14 +88,35 @@ type frozenGroup struct {
 	OriginalCount int
 }
 
-// HasCosignedEffectiveSigner reports whether any transaction's effective
-// signer declares a component signing flow (signing_flow in signer
-// inventory).
+// txnUsesCosignedFlow reports whether txn requires the cosigned2 component
+// flow (or an unknown flow that must fail closed in cosignedTargets). Paths
+// outside host.cosigner.required_on (rekey-only spends and Corridor listed
+// rekeys) sign directly through /sign; a missing required_on cache entry fails
+// closed into cosigned2.
+func (s *Signer) txnUsesCosignedFlow(account string, txn types.Transaction) bool {
+	switch routeForSigningFlow(s.cache.SigningFlow(account)) {
+	case flowRoutePlain:
+		return false
+	case flowRouteUnknown:
+		return true
+	}
+	requiredOn, ok := s.cache.CosignerRequiredOn(account)
+	if !ok {
+		return true
+	}
+	if txn.RekeyTo.IsZero() {
+		return slices.Contains(requiredOn, signerapi.ComponentPathSpend)
+	}
+	return slices.Contains(requiredOn, signerapi.ComponentPathSpendingRekey)
+}
+
+// HasCosignedEffectiveSigner reports whether any transaction requires a
+// cosigned component flow (or an unknown signing flow that must fail closed).
 func (s *Signer) HasCosignedEffectiveSigner(txns []types.Transaction) bool {
 	for _, txn := range txns {
 		sender := txn.Sender.String()
 		effectiveSigner := s.authCache.ResolveEffectiveSigner(sender)
-		if routeForSigningFlow(s.cache.SigningFlow(effectiveSigner)) != flowRoutePlain {
+		if s.txnUsesCosignedFlow(effectiveSigner, txn) {
 			return true
 		}
 	}
@@ -176,7 +198,7 @@ func (s *Signer) signAndSubmitCosignedGroup(txns []types.Transaction, targets []
 		}
 	}
 	if skipped := len(targets) - len(cosigned); skipped > 0 {
-		_, _ = fmt.Fprintf(w, "[COSIGNED] %d listed rekey(s) need no cosigner\n", skipped)
+		_, _ = fmt.Fprintf(w, "[COSIGNED] %d target(s) need no cosigner\n", skipped)
 	}
 
 	assemblyTargets := make([]signerapi.AssemblyTarget, 0, len(targets))
@@ -552,12 +574,11 @@ func (s *Signer) cosignedTargets(txns []types.Transaction) ([]cosignedTarget, er
 	for i, txn := range txns {
 		sender := txn.Sender.String()
 		account := s.authCache.ResolveEffectiveSigner(sender)
-		flow := s.cache.SigningFlow(account)
-		switch routeForSigningFlow(flow) {
-		case flowRoutePlain:
+		if !s.txnUsesCosignedFlow(account, txn) {
 			continue
-		case flowRouteCosigned:
-		default:
+		}
+		flow := s.cache.SigningFlow(account)
+		if routeForSigningFlow(flow) != flowRouteCosigned {
 			return nil, fmt.Errorf("account %s requires signing flow %q, which this client does not support; upgrade the client", account, flow)
 		}
 		cosignerComponentKeyType, ok := s.cache.CosignerComponentKeyType(account)

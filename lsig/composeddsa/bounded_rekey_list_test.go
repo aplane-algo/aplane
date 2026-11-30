@@ -149,8 +149,10 @@ func TestOnlyTheseRules(t *testing.T) {
 	for _, test := range []struct{ rekey, requiredOn, want string }{
 		{"only_these", "[spend]", ""},
 		{"only_these", "[spend, spending_rekey]", "exactly [spend] with rekey refused"},
+		{"only_these", "[spending_rekey]", "exactly [spend] with rekey refused"},
 		{"plus_cosigned", "[spend, spending_rekey]", ""},
-		{"plus_cosigned", "[spend]", "exactly [spend, spending_rekey] with rekey spending_key"},
+		{"plus_cosigned", "[spending_rekey]", ""},
+		{"plus_cosigned", "[spend]", "[spend, spending_rekey] or [spending_rekey] with rekey spending_key"},
 	} {
 		yaml := strings.Replace(onlyTheseTemplateYAML, "  rekey: only_these\n",
 			"  rekey: "+test.rekey+"\n  cosigner:\n    contract: cosigner1\n    required_on: "+test.requiredOn+"\n", 1)

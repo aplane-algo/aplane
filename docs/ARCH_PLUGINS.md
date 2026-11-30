@@ -864,9 +864,9 @@ default flow gives every transaction it signs: each sender's auth address is
 looked up when the client has none cached, so a rekeyed account is planned under
 its authorizer; the key list is refreshed when a slot's signer is not in it; and a
 slot is refused, by its position, when its sender is a rotating account (which
-signs alone), when its signer signs through the cosigned flow (which
-`presign-plan` does not run), or when its LogicSig arguments do not match what
-its signer declares. APlane validates the live client algod against the v42/v43 allowlist before
+signs alone), when the slot's path needs the cosigned flow (or an unknown flow,
+which `presign-plan` does not run), or when its LogicSig arguments do not match
+what its signer declares. APlane validates the live client algod against the v42/v43 allowlist before
 invoking a `presign-plan` callback. It performs the same check before broadcasting
 or simulating a `pregrouped-signed` group verbatim.
 

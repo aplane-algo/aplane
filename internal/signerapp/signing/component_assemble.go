@@ -88,10 +88,11 @@ func validateCosignedPassthrough(ctx context.Context, passthrough signerapi.Asse
 	if !bytes.Equal(txID[:], entry.TxID[:]) {
 		return "", badRequest(fmt.Sprintf("passthrough index %d signed transaction does not match group transaction", passthrough.TargetIndex))
 	}
-	// A cosigned account this signer holds must be authorized through the
-	// component and assembly flow (spending key and cosigner), never slipped in
-	// as a passthrough that bypasses that verification. Reject if the
-	// passthrough's effective signer is a locally held cosigned account.
+	// A cosigned path of an account this signer holds must be authorized through
+	// the component and assembly flow (spending key and cosigner), never slipped
+	// in as a passthrough that bypasses that verification. Reject if the
+	// passthrough takes a cosigned path of a locally held account (or fails
+	// classification).
 	if err := rejectLocalCosignedPassthrough(ctx, stxn, passthrough.TargetIndex, session); err != nil {
 		return "", err
 	}
@@ -109,10 +110,12 @@ func validateCosignedPassthrough(ctx context.Context, passthrough signerapi.Asse
 }
 
 // rejectLocalCosignedPassthrough rejects a passthrough whose effective signer
-// (sender, or AuthAddr when rekeyed) is a cosigned account this signer holds:
-// such an account must be authorized through component signing and assembly,
-// not forwarded as an already-signed passthrough. Accounts this signer does
-// not hold (the common passthrough case) are left alone.
+// (sender, or AuthAddr when rekeyed) is a locally held cosigned account on a
+// path that requires the cosigner (or whose transaction fails classification):
+// such a path must be authorized through component signing and assembly, not
+// forwarded as an already-signed passthrough. Uncosigned paths of a locally
+// held cosigned account (rekey-only spends and listed rekeys, signed via /sign)
+// and accounts this signer does not hold are admitted.
 func rejectLocalCosignedPassthrough(ctx context.Context, stxn types.SignedTxn, targetIndex int, session componentKeyGetter) *ServiceError {
 	var zero types.Address
 	candidates := []types.Address{stxn.Txn.Sender}
@@ -133,7 +136,7 @@ func rejectLocalCosignedPassthrough(ctx context.Context, stxn types.SignedTxn, t
 			}
 			// Only a genuine not-found means this is a foreign passthrough. Any
 			// other error (locked session, decrypt/storage failure) must fail
-			// closed: treating it as "not held" would let a cosigned account slip
+			// closed: treating it as "not held" would let a cosigned path slip
 			// through as passthrough during exactly the conditions this check
 			// guards against.
 			switch {
@@ -148,12 +151,16 @@ func rejectLocalCosignedPassthrough(ctx context.Context, stxn types.SignedTxn, t
 		if km == nil {
 			continue // not held by this signer — a legitimate foreign passthrough
 		}
-		cosigned := km.Host != nil && km.Host.Cosigner != nil
+		var rejectLocal bool
+		if km.Host != nil && km.Host.Cosigner != nil {
+			path, _, classifyErr := hostAccountPath(stxn.Txn, km.Host, km.Parameters)
+			rejectLocal = classifyErr != nil || hostPathNeedsCosigner(km.Host, path)
+		}
 		zeroLoadedKeyMaterial(km)
 		if err := ctx.Err(); err != nil {
 			return canceledSignRequest(err)
 		}
-		if cosigned {
+		if rejectLocal {
 			return badRequest(fmt.Sprintf("passthrough index %d requires component assembly and cannot be supplied as passthrough", targetIndex))
 		}
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore"
+	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
@@ -52,8 +53,19 @@ func TestValidateHostComponentPlanAdmitsOnlyCosignedPaths(t *testing.T) {
 	if _, err := validateHostComponentPlan(request, plan); err == nil {
 		t.Fatal("validateHostComponentPlan(non-cosigner) error = nil")
 	}
-	if !hostPathNeedsCosigner(hostPathPureSpend) || !hostPathNeedsCosigner(hostPathSpendingKeyRekey) || hostPathNeedsCosigner(hostPathListedRekey) {
-		t.Fatal("the cosigner signs a listed rekey, or skips a spend or a declared rekey")
+	if !hostPathNeedsCosigner(metadata, hostPathPureSpend) || hostPathNeedsCosigner(metadata, hostPathSpendingKeyRekey) || hostPathNeedsCosigner(metadata, hostPathListedRekey) {
+		t.Fatal("spend-only cosigner metadata disagreed with hostPathNeedsCosigner")
+	}
+	allCosigned := hostmeta.Clone(metadata)
+	allCosigned.Rekey = hostmeta.RekeySpendingKey
+	allCosigned.Cosigner.RequiredOn = []string{hostmeta.PathSpend, hostmeta.PathSpendingRekey}
+	if !hostPathNeedsCosigner(allCosigned, hostPathPureSpend) || !hostPathNeedsCosigner(allCosigned, hostPathSpendingKeyRekey) || hostPathNeedsCosigner(allCosigned, hostPathListedRekey) {
+		t.Fatal("spend+rekey cosigner metadata disagreed with hostPathNeedsCosigner")
+	}
+	rekeyOnly := hostmeta.Clone(allCosigned)
+	rekeyOnly.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	if hostPathNeedsCosigner(rekeyOnly, hostPathPureSpend) || !hostPathNeedsCosigner(rekeyOnly, hostPathSpendingKeyRekey) || hostPathNeedsCosigner(rekeyOnly, hostPathListedRekey) {
+		t.Fatal("rekey-only cosigner metadata disagreed with hostPathNeedsCosigner")
 	}
 }
 
@@ -222,6 +234,25 @@ func TestAssembleHostTargetFollowsThePathForTheCosigner(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Rekey-only cosigning: spending_key rekey requires the cosigner, spends do not.
+	rekeyOnly := hostmeta.Clone(cosignedRekey)
+	rekeyOnly.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	rekeyOnly.ArgumentLayout[1].Paths = hostmeta.CosignerSlotPaths(rekeyOnly.Cosigner)
+	if err := rekeyOnly.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Plus-cosigned with rekey-only cosigning: spend alone, listed rekey with proof
+	// alone, unlisted rekey with cosigner.
+	plusRekeyOnly := hostmeta.Clone(onlyThese)
+	plusRekeyOnly.Bounds.SpendEffects = []string{hostmeta.SpendEffectPay}
+	plusRekeyOnly.Rekey = hostmeta.RekeySpendingKey
+	plusRekeyOnly.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	plusRekeyOnly.ArgumentLayout[2].Paths = hostmeta.CosignerSlotPaths(plusRekeyOnly.Cosigner)
+	if err := plusRekeyOnly.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
 	payment := func(receiver string, amount uint64) types.Transaction {
 		txn := paymentTransaction(t, account, receiver, amount)
 		txn.Fee = 1_000
@@ -246,6 +277,15 @@ func TestAssembleHostTargetFollowsThePathForTheCosigner(t *testing.T) {
 		{"a listed rekey alone", onlyThese, rekey(listedTarget), false, "", 2},
 		{"a listed rekey with the cosigner", onlyThese, rekey(listedTarget), true, "takes no cosigner_signature", 0},
 		{"an unlisted rekey", onlyThese, rekey(otherTarget), false, "not on this account's rekey-to list", 0},
+		{"rekey-only spend alone", rekeyOnly, payment(otherTarget.String(), 7), false, "", 1},
+		{"rekey-only spend with cosigner", rekeyOnly, payment(otherTarget.String(), 7), true, "takes no cosigner_signature on spend", 0},
+		{"rekey-only rekey without cosigner", rekeyOnly, rekey(otherTarget), false, "needs a cosigner_signature on spending_rekey", 0},
+		{"rekey-only rekey with cosigner", rekeyOnly, rekey(otherTarget), true, "", 2},
+		{"plus-cosigned rekey-only spend alone", plusRekeyOnly, payment(otherTarget.String(), 7), false, "", 1},
+		{"plus-cosigned rekey-only listed rekey alone", plusRekeyOnly, rekey(listedTarget), false, "", 2},
+		{"plus-cosigned rekey-only listed rekey with cosigner", plusRekeyOnly, rekey(listedTarget), true, "takes no cosigner_signature on listed_rekey", 0},
+		{"plus-cosigned rekey-only unlisted rekey without cosigner", plusRekeyOnly, rekey(otherTarget), false, "needs a cosigner_signature on spending_rekey", 0},
+		{"plus-cosigned rekey-only unlisted rekey with cosigner", plusRekeyOnly, rekey(otherTarget), true, "", 3},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			group, err := canonical.DecodeGroupHex([]string{txnutil.EncodeWithPrefixHex(test.txn)})
@@ -424,6 +464,21 @@ func layoutOf(construction sigconstruction.Construction) hostmeta.SignatureArgLa
 	return hostmeta.SignatureArgLayout{Count: layout.Count(), MaxSizes: layout.MaxSizes()}
 }
 
+func TestHostPathNeedsCosignerFailsClosedOnUnmappedPath(t *testing.T) {
+	cosignerPub, _ := testFalconComponentKeypair(t, 0x71)
+	cosigned := boundedCosignerTestMetadata(t, cosignerPub)
+	uncosigned := &hostmeta.Metadata{Contract: hostmeta.PlainContract}
+	if !hostPathNeedsCosigner(cosigned, hostPath("future_path")) {
+		t.Fatal("hostPathNeedsCosigner(cosigned, unmapped) = false, want true (fail closed)")
+	}
+	if hostPathNeedsCosigner(uncosigned, hostPath("future_path")) {
+		t.Fatal("hostPathNeedsCosigner(uncosigned, unmapped) = true, want false")
+	}
+	if hostPathNeedsCosigner(nil, hostPath("future_path")) {
+		t.Fatal("hostPathNeedsCosigner(nil, unmapped) = true, want false")
+	}
+}
+
 func TestBoundedCosignerRequiredEmitsContractedCode(t *testing.T) {
 	err := cosignerRequired()
 	if err.Code() != signerapi.ErrCodeCosignerRequired {
@@ -519,30 +574,148 @@ func TestAssembleHostTargetCarriesPlainHostSpends(t *testing.T) {
 	}
 }
 
-// A2: plain /sign refuses any plan with a cosigned account, a plain host's or a
-// bounded host's, before signing anything; an account without a cosigner is
-// signed there.
-func TestPlainSignRefusesACosignedAccount(t *testing.T) {
+// A2: plain /sign refuses any plan with a host target whose path requires the
+// cosigner (in host.cosigner.required_on), and signs paths outside required_on
+// (rekey-only spends, listed rekeys, and accounts without a cosigner).
+func TestPlainSignRefusesCosignedPaths(t *testing.T) {
 	cosignerKey := bytes.Repeat([]byte{0x47}, hostmeta.DefaultCosignerPublicKeySize)
 	bounded := boundedCosignerTestMetadata(t, cosignerKey)
 	plain := hostmeta.Clone(bounded)
 	plain.Contract, plain.Bounds = hostmeta.PlainContract, nil
+	rekeyOnly := hostmeta.Clone(bounded)
+	rekeyOnly.Rekey = hostmeta.RekeySpendingKey
+	rekeyOnly.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	rekeyOnly.ArgumentLayout[1].Paths = hostmeta.CosignerSlotPaths(rekeyOnly.Cosigner)
+	rekeyOnlyPlain := hostmeta.Clone(rekeyOnly)
+	rekeyOnlyPlain.Contract, rekeyOnlyPlain.Bounds = hostmeta.PlainContract, nil
 	uncosigned := hostmeta.Clone(plain)
 	uncosigned.Cosigner = nil
 	for name, test := range map[string]struct {
 		metadata *hostmeta.Metadata
+		path     hostPath
 		refused  bool
 	}{
-		"cosigned bounded host":         {bounded, true},
-		"cosigned plain host":           {plain, true},
-		"plain host without a cosigner": {uncosigned, false},
+		"spend-cosigned bounded spend":         {bounded, hostPathPureSpend, true},
+		"spend-cosigned plain spend":           {plain, hostPathPureSpend, true},
+		"spend-cosigned Corridor listed rekey": {bounded, hostPathListedRekey, false},
+		"rekey-only bounded spend":             {rekeyOnly, hostPathPureSpend, false},
+		"rekey-only plain spend":               {rekeyOnlyPlain, hostPathPureSpend, false},
+		"rekey-only bounded spending rekey":    {rekeyOnly, hostPathSpendingKeyRekey, true},
+		"rekey-only plain spending rekey":      {rekeyOnlyPlain, hostPathSpendingKeyRekey, true},
+		"rekey-only listed rekey":              {rekeyOnly, hostPathListedRekey, false},
+		"plain host without a cosigner":        {uncosigned, hostPathPureSpend, false},
 	} {
-		plan := &PlanResult{HostItems: []*hostPlanItem{nil, {Metadata: test.metadata, Path: hostPathPureSpend}}}
+		plan := &PlanResult{HostItems: []*hostPlanItem{nil, {Metadata: test.metadata, Path: test.path}}}
 		if got := planHasCosignedHostTarget(plan); got != test.refused {
 			t.Fatalf("%s: planHasCosignedHostTarget() = %v, want %v", name, got, test.refused)
 		}
 	}
 	if err := cosignerRequired(); err.Code() != signerapi.ErrCodeCosignerRequired {
 		t.Fatalf("refusal code = %q", err.Code())
+	}
+}
+
+// Executor directly signs uncosigned paths of a cosigned account (rekey-only
+// spend and Corridor listed rekey) with the cosigner slot omitted, and refuses
+// cosigned paths with ErrorCosignerRequired.
+func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
+	spendingPub, spendingPriv := testFalconComponentKeypair(t, 0x67)
+	cosignerPub, _ := testFalconComponentKeypair(t, 0x68)
+	bytecode := []byte{0x06, 0x20, 0x01, 0x01, 0x22, 0x44, 0x56}
+	account := logicSigAddressForTest(t, bytecode)
+	listedTarget := types.Address{0x71}
+
+	baseType := uniqueSigningTestFamily("test-optionb-base")
+	coresigning.Register(&testNativeSigningProvider{family: baseType})
+	lsigprovider.RegisterIfAbsent(&testBaseSignatureProvider{keyType: baseType, family: baseType})
+
+	rekeyOnly := boundedCosignerTestMetadata(t, cosignerPub)
+	rekeyOnly.Rekey = hostmeta.RekeySpendingKey
+	rekeyOnly.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	rekeyOnly.ArgumentLayout[1].Paths = hostmeta.CosignerSlotPaths(rekeyOnly.Cosigner)
+	if err := rekeyOnly.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := rekeylist.FromSpendingKey(spendingPriv, []types.Address{listedTarget})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := list.Root()
+	list.Zero()
+	corridor := boundedCosignerTestMetadata(t, cosignerPub)
+	corridor.RekeyList = &hostmeta.RekeyList{Contract: hostmeta.RekeyListContractV1, Depth: rekeylist.Depth, RootHex: hex.EncodeToString(root[:])}
+	corridor.DerivedArgs = []hostmeta.DerivedArg{{Name: "rekey_list_proof", Kind: hostmeta.DerivedArgRekeyListProof, Parameter: hostmeta.RekeyListEntriesParameter, MaxSize: rekeylist.ProofSize}}
+	cosignerSlot := corridor.ArgumentLayout[1]
+	cosignerSlot.Index = 2
+	corridor.ArgumentLayout = []hostmeta.ArgumentSlot{corridor.ArgumentLayout[0], {
+		Index: 1, Name: "rekey_list_proof", Source: hostmeta.ArgSourceDerived, MaxSize: rekeylist.ProofSize,
+		Paths: hostmeta.ArgumentPathMask{Spend: hostmeta.ArgForbidden, SpendingRekey: hostmeta.ArgForbidden, ListedRekey: hostmeta.ArgRequired},
+	}, cosignerSlot}
+	if err := corridor.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	spendTxn := paymentTransaction(t, account, types.Address{0x72}.String(), 10)
+	spendTxn.Fee = 1_000
+	rekeyTxn := paymentTransaction(t, account, account, 0)
+	rekeyTxn.Fee = 1_000
+	rekeyTxn.RekeyTo = listedTarget
+
+	makeSession := func(meta *hostmeta.Metadata, params map[string]string) *keystore.KeySession {
+		session := keystore.NewKeySession(cancelAfterGetKeyStore{key: &coresigning.KeyMaterial{
+			Type:        baseType,
+			BaseKeyType: baseType,
+			Category:    keys.CategoryDSALsig,
+			PublicKey:   append([]byte(nil), spendingPub...),
+			Value:       &coresigning.LsigKeyMaterial{PrivateKey: append([]byte(nil), spendingPriv...)},
+			Bytecode:    append([]byte(nil), bytecode...),
+			Host:        hostmeta.Clone(meta),
+			Parameters:  params,
+		}})
+		session.InitializeSession()
+		return session
+	}
+
+	exec := &Executor{}
+	// 1. Rekey-only spend signs directly with 1 arg (base sig only; cosigner slot trimmed).
+	signedSpend, _, svcErr := exec.signSingleTransaction(spendTxn, account, account, nil,
+		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(rekeyOnly)}, makeSession(rekeyOnly, nil), t.Context())
+	if svcErr != nil {
+		t.Fatalf("rekey-only spend signSingleTransaction() error = %#v", svcErr)
+	}
+	var stxn types.SignedTxn
+	if err := msgpack.Decode(signedSpend, &stxn); err != nil {
+		t.Fatalf("decode signed spend: %v", err)
+	}
+	if len(stxn.Lsig.Args) != 1 {
+		t.Fatalf("rekey-only spend lsig args = %d, want 1", len(stxn.Lsig.Args))
+	}
+
+	// 2. Rekey-only spending_rekey is refused with ErrorCosignerRequired.
+	if _, _, svcErr := exec.signSingleTransaction(rekeyTxn, account, account, nil,
+		&hostPlanItem{Path: hostPathSpendingKeyRekey, Metadata: hostmeta.Clone(rekeyOnly)}, makeSession(rekeyOnly, nil), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
+		t.Fatalf("rekey-only spending_rekey error = %#v, want ErrorCosignerRequired", svcErr)
+	}
+
+	// 3. Corridor listed_rekey signs directly with 2 args (base sig + list proof; cosigner slot trimmed).
+	params := map[string]string{hostmeta.RekeyListEntriesParameter: listedTarget.String()}
+	signedRekey, _, svcErr := exec.signSingleTransaction(rekeyTxn, account, account, nil,
+		&hostPlanItem{Path: hostPathListedRekey, Metadata: hostmeta.Clone(corridor)}, makeSession(corridor, params), t.Context())
+	if svcErr != nil {
+		t.Fatalf("Corridor listed_rekey signSingleTransaction() error = %#v", svcErr)
+	}
+	var stxnRekey types.SignedTxn
+	if err := msgpack.Decode(signedRekey, &stxnRekey); err != nil {
+		t.Fatalf("decode signed listed rekey: %v", err)
+	}
+	if len(stxnRekey.Lsig.Args) != 2 {
+		t.Fatalf("Corridor listed_rekey lsig args = %d, want 2", len(stxnRekey.Lsig.Args))
+	}
+
+	// 4. Corridor spend is refused with ErrorCosignerRequired.
+	if _, _, svcErr := exec.signSingleTransaction(spendTxn, account, account, nil,
+		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(corridor)}, makeSession(corridor, params), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
+		t.Fatalf("Corridor spend error = %#v, want ErrorCosignerRequired", svcErr)
 	}
 }

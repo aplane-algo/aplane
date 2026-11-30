@@ -219,7 +219,7 @@ func TestMetadataValidateCosignerAuthorization(t *testing.T) {
 	// record and in the slot's mask.
 	spendingRekey := Clone(metadata)
 	spendingRekey.Rekey = RekeySpendingKey
-	if err := spendingRekey.ValidateProfile(); err == nil || !strings.Contains(err.Error(), "exactly [spend, spending_rekey] with rekey spending_key") {
+	if err := spendingRekey.ValidateProfile(); err == nil || !strings.Contains(err.Error(), "[spend, spending_rekey] or [spending_rekey] with rekey spending_key") {
 		t.Fatalf("ValidateProfile() error = %v, want the cosigned rekey's required_on", err)
 	}
 	spendingRekey.Cosigner.RequiredOn = CosignerRequiredOn(RekeySpendingKey)
@@ -232,6 +232,48 @@ func TestMetadataValidateCosignerAuthorization(t *testing.T) {
 	}
 	if got, want := spendingRekey.ArgumentBytesForPath(PathSpendingRekey), 1280+DefaultCosignerSignatureMaxSize; got != want {
 		t.Fatalf("cosigned spending-rekey argument bytes = %d, want %d", got, want)
+	}
+
+	// Rekey-only cosigning: required_on is [spending_rekey] with spending_key rekey,
+	// so spends exclude the cosigner signature and spending rekeys include it.
+	rekeyOnly := Clone(spendingRekey)
+	rekeyOnly.Cosigner.RequiredOn = []string{PathSpendingRekey}
+	rekeyOnly.ArgumentLayout[1].Paths = CosignerSlotPaths(rekeyOnly.Cosigner)
+	if err := rekeyOnly.Validate(); err != nil {
+		t.Fatalf("rekey-only cosigner: Validate() error = %v", err)
+	}
+	if rekeyOnly.Cosigner.RequiresPath(PathSpend) || !rekeyOnly.Cosigner.RequiresPath(PathSpendingRekey) || rekeyOnly.Cosigner.RequiresPath(PathListedRekey) {
+		t.Fatalf("rekey-only RequiresPath unexpected: %+v", rekeyOnly.Cosigner.RequiredOn)
+	}
+	if got, want := rekeyOnly.ArgumentBytesForPath(PathSpend), 1280; got != want {
+		t.Fatalf("rekey-only spend argument bytes = %d, want %d", got, want)
+	}
+	if got, want := rekeyOnly.ArgumentBytesForPath(PathSpendingRekey), 1280+DefaultCosignerSignatureMaxSize; got != want {
+		t.Fatalf("rekey-only spending-rekey argument bytes = %d, want %d", got, want)
+	}
+	if got, want := rekeyOnly.ArgumentBytesForPath(PathListedRekey), 1280; got != want {
+		t.Fatalf("rekey-only listed-rekey argument bytes = %d, want %d", got, want)
+	}
+
+	// Refused combinations for ValidateCosignerAuthorizationProfile.
+	for _, tc := range []struct {
+		name       string
+		rekey      RekeySetting
+		requiredOn []string
+	}{
+		{name: "rekey_only with refused", rekey: RekeyRefused, requiredOn: []string{PathSpendingRekey}},
+		{name: "spend_only with spending_key", rekey: RekeySpendingKey, requiredOn: []string{PathSpend}},
+		{name: "empty required_on", rekey: RekeySpendingKey, requiredOn: nil},
+		{name: "listed_rekey in required_on", rekey: RekeySpendingKey, requiredOn: []string{PathSpend, PathListedRekey}},
+		{name: "reversed order", rekey: RekeySpendingKey, requiredOn: []string{PathSpendingRekey, PathSpend}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Clone(rekeyOnly).Cosigner
+			c.RequiredOn = tc.requiredOn
+			if err := ValidateCosignerAuthorizationProfile(c, tc.rekey); err == nil {
+				t.Fatalf("ValidateCosignerAuthorizationProfile(%v, %s) = nil, want error", tc.requiredOn, tc.rekey)
+			}
+		})
 	}
 }
 
@@ -438,8 +480,23 @@ func TestMetadataValidateCosignedRekeyLists(t *testing.T) {
 	// leaves it out is refused rather than read as only these.
 	plus := cosignedListMetadata(t, RekeySpendingKey)
 	plus.Cosigner.RequiredOn = []string{PathSpend}
-	if err := plus.Validate(); err == nil || !strings.Contains(err.Error(), "exactly [spend, spending_rekey]") {
+	if err := plus.Validate(); err == nil || !strings.Contains(err.Error(), "[spend, spending_rekey] or [spending_rekey]") {
 		t.Fatalf("plus cosigned with a spend-only cosigner: error = %v", err)
+	}
+	// Rekey-only on plus_cosigned is valid when the slot mask matches.
+	plus.Cosigner.RequiredOn = []string{PathSpendingRekey}
+	plus.ArgumentLayout[2].Paths = CosignerSlotPaths(plus.Cosigner)
+	if err := plus.Validate(); err != nil {
+		t.Fatalf("plus cosigned with rekey-only cosigner: Validate() error = %v", err)
+	}
+	if got, want := plus.ArgumentBytesForPath(PathSpend), 64; got != want {
+		t.Fatalf("plus cosigned rekey-only spend bytes = %d, want %d", got, want)
+	}
+	if got, want := plus.ArgumentBytesForPath(PathSpendingRekey), 64+DefaultCosignerSignatureMaxSize; got != want {
+		t.Fatalf("plus cosigned rekey-only spending-rekey bytes = %d, want %d", got, want)
+	}
+	if got, want := plus.ArgumentBytesForPath(PathListedRekey), 64+RekeyListProofSize; got != want {
+		t.Fatalf("plus cosigned rekey-only listed-rekey bytes = %d, want %d", got, want)
 	}
 }
 

@@ -359,7 +359,8 @@ type StatusResponse struct {
 // assembly. A target may be a spend or a rekey. Each base component names the
 // path the signer classified, and whether that path needs a cosigner component
 // comes from the account's host.cosigner.required_on; assembly classifies the
-// transaction again before it accepts or forbids a cosigner signature.
+// transaction again before it accepts or forbids a cosigner signature, and a
+// path outside required_on may also be signed directly through /sign.
 const SigningFlowCosigned2 = "cosigned2"
 
 // SigningFlowRotating1 names the rotating account choreography: the signer

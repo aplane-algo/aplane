@@ -5,7 +5,6 @@ package hostmeta
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
@@ -347,7 +346,7 @@ func (c *argumentLayoutCheck) complete() error {
 // one of them.
 func CosignerSlotPaths(cosigner *CosignerAuthorization) ArgumentPathMask {
 	rule := func(path string) string {
-		if cosigner != nil && slices.Contains(cosigner.RequiredOn, path) {
+		if cosigner.RequiresPath(path) {
 			return ArgRequired
 		}
 		return ArgForbidden

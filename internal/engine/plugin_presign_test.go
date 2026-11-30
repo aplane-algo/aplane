@@ -981,12 +981,19 @@ func TestPresignManagedSlotsMeetTheDefaultFlowsPreconditions(t *testing.T) {
 	rekeyed, native := testAddress(32), testAddress(33)
 	lsigRekeyed, hashlock := testAddress(34), testAddress(35)
 	rotating, cosigned := testAddress(36), testAddress(37)
+	rekeyOnly, corridor, unknownFlow := testAddress(38), testAddress(39), testAddress(40)
 	keys := []signerapi.KeyInfo{
 		{Address: native.String(), KeyType: "ed25519"},
 		{Address: hashlock.String(), KeyType: "aplane.htlc.v1", IsGenericLsig: true,
 			SigningArgs: []signerapi.RuntimeArgInfo{{Name: "preimage", Type: "bytes", Required: true, MaxSize: 64}}},
 		{Address: rotating.String(), KeyType: "aplane.rotating-triple-xmss.v1", SigningFlow: signerapi.SigningFlowRotating1},
-		{Address: cosigned.String(), KeyType: "test.bounded-cosigner.v1", SigningFlow: signerapi.SigningFlowCosigned2},
+		{Address: cosigned.String(), KeyType: "test.bounded-cosigner.v1", SigningFlow: signerapi.SigningFlowCosigned2,
+			Host: &signerapi.HostInfo{Contract: signerapi.HostContractBounded2, Cosigner: &signerapi.HostCosignerInfo{RequiredOn: []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey}}}},
+		{Address: rekeyOnly.String(), KeyType: "aplane.falcon1024.v1", SigningFlow: signerapi.SigningFlowCosigned2,
+			Host: &signerapi.HostInfo{Contract: signerapi.HostContractBounded2, Cosigner: &signerapi.HostCosignerInfo{RequiredOn: []string{signerapi.ComponentPathSpendingRekey}}}},
+		{Address: corridor.String(), KeyType: "aplane.falcon1024.v1", SigningFlow: signerapi.SigningFlowCosigned2,
+			Host: &signerapi.HostInfo{Contract: signerapi.HostContractBounded2, Cosigner: &signerapi.HostCosignerInfo{RequiredOn: []string{signerapi.ComponentPathSpend}}}},
+		{Address: unknownFlow.String(), KeyType: "aplane.future.v1", SigningFlow: "future9"},
 	}
 	authAddrs := map[string]string{rekeyed.String(): native.String(), lsigRekeyed.String(): hashlock.String()}
 	refs := map[string]string{plugin.String(): "plugin-ref"}
@@ -1004,22 +1011,53 @@ func TestPresignManagedSlotsMeetTheDefaultFlowsPreconditions(t *testing.T) {
 			t.Fatalf("/plan requests = %+v, want the managed slot under its authorizer %s", plans, native)
 		}
 	})
+	t.Run("a rekey-only spend is admitted to /plan", func(t *testing.T) {
+		f := newLsigArgsEngine(t, keys, authAddrs)
+		_, err := f.eng.SignAndSubmitWithPluginSigners(context.Background(),
+			[]types.Transaction{f.payment(t, plugin), f.payment(t, rekeyOnly)}, refs, nil, notReached, LsigArgs{})
+		if err == nil || !strings.Contains(err.Error(), "group planning failed") {
+			t.Fatalf("SignAndSubmitWithPluginSigners(rekey-only spend) error = %v, want /plan reached", err)
+		}
+		if plans := plansOf(f); len(plans) != 1 || plans[0][1].AuthAddress != rekeyOnly.String() {
+			t.Fatalf("/plan requests = %+v, want rekey-only spend admitted", plans)
+		}
+	})
+	t.Run("a Corridor listed rekey is admitted to /plan", func(t *testing.T) {
+		f := newLsigArgsEngine(t, keys, authAddrs)
+		rekeyTxn := f.payment(t, corridor)
+		rekeyTxn.RekeyTo = native
+		_, err := f.eng.SignAndSubmitWithPluginSigners(context.Background(),
+			[]types.Transaction{f.payment(t, plugin), rekeyTxn}, refs, nil, notReached, LsigArgs{})
+		if err == nil || !strings.Contains(err.Error(), "group planning failed") {
+			t.Fatalf("SignAndSubmitWithPluginSigners(Corridor rekey) error = %v, want /plan reached", err)
+		}
+		if plans := plansOf(f); len(plans) != 1 || plans[0][1].AuthAddress != corridor.String() {
+			t.Fatalf("/plan requests = %+v, want Corridor rekey admitted", plans)
+		}
+	})
 	for _, tc := range []struct {
-		name   string
-		sender types.Address
-		want   string
+		name  string
+		build func(*testing.T, *lsigArgsEngine) types.Transaction
+		want  string
 	}{
-		{"a required LogicSig argument of the authorizer is missing", lsigRekeyed,
+		{"a required LogicSig argument of the authorizer is missing", func(t *testing.T, f *lsigArgsEngine) types.Transaction { return f.payment(t, lsigRekeyed) },
 			"transaction 2: invalid LogicSig arguments: missing required argument: preimage"},
-		{"a rotating account", rotating,
+		{"a rotating account", func(t *testing.T, f *lsigArgsEngine) types.Transaction { return f.payment(t, rotating) },
 			"transaction 2: a rotating account's transaction must be sent alone"},
-		{"a cosigned account", cosigned,
-			`transaction 2: ` + cosigned.String() + ` signs through the "cosigned2" signing flow, which a presign-plan group cannot use`},
+		{"a spend-cosigned spend", func(t *testing.T, f *lsigArgsEngine) types.Transaction { return f.payment(t, cosigned) },
+			`transaction 2: this spend of ` + cosigned.String() + ` needs the "cosigned2" signing flow, which a presign-plan group cannot use`},
+		{"a rekey-only rekey", func(t *testing.T, f *lsigArgsEngine) types.Transaction {
+			txn := f.payment(t, rekeyOnly)
+			txn.RekeyTo = native
+			return txn
+		}, `transaction 2: this rekey of ` + rekeyOnly.String() + ` needs the "cosigned2" signing flow, which a presign-plan group cannot use`},
+		{"an unknown signing flow", func(t *testing.T, f *lsigArgsEngine) types.Transaction { return f.payment(t, unknownFlow) },
+			`transaction 2: this spend of ` + unknownFlow.String() + ` needs the "future9" signing flow, which a presign-plan group cannot use`},
 	} {
 		t.Run(tc.name+" is refused before /plan", func(t *testing.T) {
 			f := newLsigArgsEngine(t, keys, authAddrs)
 			_, err := f.eng.SignAndSubmitWithPluginSigners(context.Background(),
-				[]types.Transaction{f.payment(t, plugin), f.payment(t, tc.sender)}, refs, nil, notReached, LsigArgs{})
+				[]types.Transaction{f.payment(t, plugin), tc.build(t, f)}, refs, nil, notReached, LsigArgs{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("SignAndSubmitWithPluginSigners() error = %v, want %q", err, tc.want)
 			}
