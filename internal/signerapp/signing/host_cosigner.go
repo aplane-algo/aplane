@@ -40,11 +40,17 @@ var componentPaths = map[hostPath]string{
 }
 
 // hostPathNeedsCosigner reports whether the cosigner signs a cosigned
-// account's transaction on this path. It signs every spend and every declared
-// rekey; a listed rekey never asks it, since the list is the owner's standing
-// statement.
-func hostPathNeedsCosigner(path hostPath) bool {
-	return path != hostPathListedRekey
+// account's transaction on this path, according to host.cosigner.required_on.
+// An unmapped path fails closed so a new hostPath cannot silently bypass A2.
+func hostPathNeedsCosigner(metadata *hostmeta.Metadata, path hostPath) bool {
+	if metadata == nil || metadata.Cosigner == nil {
+		return false
+	}
+	name, ok := componentPaths[path]
+	if !ok {
+		return true
+	}
+	return metadata.Cosigner.RequiresPath(name)
 }
 
 func validateHostComponentPlan(req signerapi.ComponentRequest, plan *PlanResult) ([]int, *ServiceError) {
@@ -309,10 +315,12 @@ func assembleHostTarget(ctx context.Context, target signerapi.AssemblyTarget, en
 	}
 	var cosignerSignature []byte
 	switch {
-	case !hostPathNeedsCosigner(path):
-		// A listed rekey never asks the cosigner, so it carries no signature.
+	case !hostPathNeedsCosigner(metadata, path):
+		// Paths outside required_on (a listed rekey, or a spend on a
+		// rekey-only cosigned account) never ask the cosigner and carry no
+		// cosigner signature.
 		if target.CosignerSignature != "" {
-			return "", badRequest(fmt.Sprintf("target index %d is a listed rekey, which takes no cosigner_signature", target.TargetIndex))
+			return "", badRequest(fmt.Sprintf("target index %d takes no cosigner_signature on %s", target.TargetIndex, componentPaths[path]))
 		}
 	case target.CosignerSignature == "":
 		return "", badRequest(fmt.Sprintf("target index %d needs a cosigner_signature on %s", target.TargetIndex, componentPaths[path]))

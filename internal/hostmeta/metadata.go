@@ -471,6 +471,11 @@ func equalCosignerAuthorization(a, b *CosignerAuthorization) bool {
 		slices.Equal(a.RequiredOn, b.RequiredOn)
 }
 
+// RequiresPath reports whether the cosigner is required on path.
+func (c *CosignerAuthorization) RequiresPath(path string) bool {
+	return c != nil && slices.Contains(c.RequiredOn, path)
+}
+
 // ValidateCosignerAuthorizationProfile checks definition-level cosigner fields
 // against the account's rekey setting. Instance public-key fields are validated
 // by Metadata.Validate after key generation.
@@ -488,8 +493,16 @@ func ValidateCosignerAuthorizationProfile(cosigner *CosignerAuthorization, rekey
 	if cosigner.SignatureMaxSize != signatureMaxSize {
 		return fmt.Errorf("cosigner signature_max_size %d invalid (expected %d)", cosigner.SignatureMaxSize, signatureMaxSize)
 	}
-	if want := CosignerRequiredOn(rekey); !slices.Equal(cosigner.RequiredOn, want) {
-		return fmt.Errorf("cosigner required_on must be exactly [%s] with rekey %s", strings.Join(want, ", "), rekey)
+	switch rekey {
+	case RekeySpendingKey:
+		if !slices.Equal(cosigner.RequiredOn, []string{PathSpend, PathSpendingRekey}) &&
+			!slices.Equal(cosigner.RequiredOn, []string{PathSpendingRekey}) {
+			return fmt.Errorf("cosigner required_on must be [%s, %s] or [%s] with rekey %s", PathSpend, PathSpendingRekey, PathSpendingRekey, rekey)
+		}
+	default:
+		if want := CosignerRequiredOn(rekey); !slices.Equal(cosigner.RequiredOn, want) {
+			return fmt.Errorf("cosigner required_on must be exactly [%s] with rekey %s", strings.Join(want, ", "), rekey)
+		}
 	}
 	return nil
 }

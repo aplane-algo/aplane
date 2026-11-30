@@ -82,6 +82,12 @@ func TestValidateArgumentLayoutAccepts(t *testing.T) {
 			m.ArgumentLayout[slotCosigner].Paths = CosignerSlotPaths(m.Cosigner)
 			return m
 		}},
+		{"cosigner required on spending rekey only", func() *Metadata {
+			m := layoutTestMetadata()
+			m.Cosigner.RequiredOn = []string{PathSpendingRekey}
+			m.ArgumentLayout[slotCosigner].Paths = CosignerSlotPaths(m.Cosigner)
+			return m
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

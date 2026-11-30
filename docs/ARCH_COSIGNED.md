@@ -170,24 +170,30 @@ component's key material and signature packing. It does not make the base
 provider responsible for overlay metadata, creation parameters, TEAL, cosigner
 reference resolution, or final LogicSig argument assembly.
 
-Cosigned accounts and cosigner keys are never signed through raw `/sign`:
+Signing endpoints split by key type and host path:
 
-- a cosigned account's spends, cosigned rekeys and listed rekeys use `/plan`,
-  `/sign/component` with a base target and (except for a listed rekey)
-  a cosigner target, then `/sign/assemble` for source-aware final assembly;
+- a cosigned account's paths in `host.cosigner.required_on` use `/plan`,
+  `/sign/component` with a base target and a cosigner target, then
+  `/sign/assemble` for source-aware final assembly; `cosigned2` also carries
+  paths outside `required_on` (such as a listed rekey under `plus_cosigned`)
+  with no cosigner request;
+- a cosigned account's paths outside `required_on` (a rekey-only account's
+  spend, or a Corridor `only_these` listed rekey) may also be signed directly
+  through ordinary `/sign` in one round trip, and may appear as passthrough legs
+  in a mixed cosigned group;
 - cosigner keys use `/sign/component` with `kind:"cosigner"`;
-- ordinary `/sign` rejects cosigner key types and every plan with a cosigned
-  account, listed rekeys included.
+- ordinary `/sign` never signs cosigner key types or any plan containing a host
+  target whose path is in `host.cosigner.required_on` (`cosigner_required`).
 
 An account with the overlays but no cosigner (a plain host or bounded account
 without one) signs through ordinary `/sign` and advertises no `signing_flow`, and
 the plain program with no overlays signs there as any LogicSig does.
 
 This preserves the two-party invariant: a cosigned account requires both a
-spending signature and, on every path but a listed rekey, a cosigner component
-signature. The endpoint split is also a contract statement: `/sign` returns
-only submittable signed transactions produced by keys this signer can complete
-alone, while the component/assembly surface handles partial, multi-party
+spending signature and, on every path in `host.cosigner.required_on`, a cosigner
+component signature. The endpoint split is also a contract statement: `/sign`
+returns only submittable signed transactions produced by keys this signer can
+complete alone, while the component/assembly surface handles multi-party
 authorization.
 
 ## Component-Flow Unification Invariants
@@ -843,14 +849,16 @@ false, a non-zero `RekeyTo` is authorized only when the transaction is a pure
 sender-to-target edge; an edge may use `*` on either side, and `self` as a
 target. Missing `rekey_policy` still fails closed.
 
-A cosigned account asks the cosigner for every spend and every cosigned
-rekey (`rekey: spending_key`, or an unlisted target under `plus_cosigned`): such
-a rekey reaches the cosigner node as any rekey does, and `reject_rekey`, the
-`rekey_policy` edge and the pure-shape check decide. A listed rekey takes the
-spending key alone and never reaches the cosigner node, so on an account with a
-rekey-to list `reject_rekey:true` does not stop a rekey to a listed address, and
-`rekey_policy` picks only cosigned-rekey targets. The list is the owner's
-standing statement, fixed in the program.
+A cosigned account asks the cosigner for every path in its
+`host.cosigner.required_on` (every spend when `spend` is listed, and every
+cosigned rekey under `rekey: spending_key` or an unlisted target under
+`plus_cosigned`): such a rekey reaches the cosigner node as any rekey does, and
+`reject_rekey`, the `rekey_policy` edge and the pure-shape check decide. A path
+outside `required_on` (a listed rekey, or a spend on a rekey-only cosigned
+account) takes the spending key alone and never reaches the cosigner node, so
+on an account with a rekey-to list `reject_rekey:true` does not stop a rekey to
+a listed address, and `rekey_policy` picks only cosigned-rekey targets. The list
+is the owner's standing statement, fixed in the program.
 
 A cosigner document may also define external checks: REST lookups whose
 JSON answers must satisfy rules the document states, run only on a request
@@ -892,11 +900,13 @@ cryptographically.
 Mixed cosigned/non-cosigned groups use one canonical group and preserve full
 approval context:
 
-- cosigned targets receive a base component and, except on a listed rekey, a
-  cosigner component,
-- non-cosigned signer targets use ordinary `/sign`, which completes before the
-  cosigner is asked, so the user-first choreography covers the whole group and
-  a rejected non-cosigned position never reaches the cosigner,
+- cosigned targets receive a base component and, on every path in
+  `host.cosigner.required_on`, a cosigner component,
+- non-cosigned signer targets (including a cosigned account's paths outside
+  `required_on`, such as a rekey-only spend or Corridor listed rekey) use
+  ordinary `/sign`, which completes before the cosigner is asked, so the
+  user-first choreography covers the whole group and a rejected non-cosigned
+  position never reaches the cosigner,
 - resource-dummy transactions are included consistently for LogicSig argument
   and opcode capacity,
 - signer-side `/sign` sees the complete group context for non-cosigned approval
@@ -1089,11 +1099,13 @@ verifies the base signature, receipt, cosigner signature, durable metadata,
 source/path masks, derived Merkle proof, frozen TxID, LogicSig address, and
 authorizer binding.
 
-A listed rekey takes the same flow without the cosigner call: the base
-component names `path: listed_rekey`, the client sends no cosigner request, and
-assembly takes no cosigner signature and adds the list proof. The cosigner node
-never sees it, so its `reject_rekey` does not apply. Ordinary `/sign` rejects
-every Corridor transaction, spends and listed rekeys alike.
+A Corridor listed rekey (`required_on: [spend]`) routes directly through
+ordinary `/sign` with the spending key alone and the list proof; `cosigned2`
+still accepts a listed rekey as well (the base component names
+`path: listed_rekey`, the client sends no cosigner request, and assembly takes
+no cosigner signature and adds the list proof). In either case the cosigner
+node never sees it, so its `reject_rekey` does not apply. Ordinary `/sign`
+rejects Corridor spends (`cosigner_required`).
 
 The cosigner component is transaction-scoped: it binds the cosigner role and TxID,
 not the Corridor account, authorizer, or program. Final assembly and

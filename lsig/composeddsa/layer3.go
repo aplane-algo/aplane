@@ -172,7 +172,7 @@ func (c *ComposedDSA) renderLayer3Policy(params map[string]string, profile *Host
 	}
 	if c.layer3.Policy == hostmeta.Layer3PolicyNone {
 		// A comment only: the spend falls through to the accept block.
-		if profile != nil && profile.Bounds == nil && profile.Cosigner != nil {
+		if profile != nil && profile.Bounds == nil && profile.Cosigner.RequiresPath(hostmeta.PathSpend) {
 			return "// === plain host: no host rules; the cosigner signed this spend ===\n", nil
 		}
 		if profile != nil && profile.Bounds == nil {

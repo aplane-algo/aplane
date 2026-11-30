@@ -220,15 +220,16 @@ func withTransactionIndex(index int, err *ServiceError) *ServiceError {
 	return &ServiceError{Kind: err.Kind, Message: fmt.Sprintf("transaction %d: %s", index+1, err.Message), RefusedPosition: &position}
 }
 
-// planHasCosignedHostTarget reports whether any host position belongs to a
-// cosigned account, which signs only through the cosigned flow, even on a listed
-// rekey that needs no cosigner component.
+// planHasCosignedHostTarget reports whether any host position takes a path
+// listed in host.cosigner.required_on, which signs only through the cosigned
+// flow. Paths outside required_on (rekey-only spends and listed rekeys) may
+// sign directly through /sign.
 func planHasCosignedHostTarget(plan *PlanResult) bool {
 	if plan == nil {
 		return false
 	}
 	for _, item := range plan.HostItems {
-		if item != nil && item.Metadata != nil && item.Metadata.Cosigner != nil {
+		if item != nil && hostPathNeedsCosigner(item.Metadata, item.Path) {
 			return true
 		}
 	}

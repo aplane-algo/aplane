@@ -54,7 +54,7 @@ func (c *ComposedDSA) renderHostPrelude(publicKey []byte, params map[string]stri
 	if profile.Bounds == nil {
 		// A plain host has no envelope: no fee ceiling and no transaction-type
 		// list. A transaction that doesn't rekey goes straight to the spend path,
-		// where the cosigner signs it.
+		// where the cosigner signs it when required_on includes spend.
 		b.WriteString("// === plain host: rekey dispatch ===\n")
 		b.WriteString("txn RekeyTo\nglobal ZeroAddress\n!=\n")
 		b.WriteString("bnz " + hostRekeyLabel + "\n")
@@ -159,7 +159,7 @@ func (c *ComposedDSA) renderHostPrelude(publicKey []byte, params map[string]stri
 	}
 
 	b.WriteString(hostSpendLabel + ":\n")
-	if profile.Cosigner != nil {
+	if profile.Cosigner != nil && profile.Cosigner.RequiresPath(hostmeta.PathSpend) {
 		b.WriteString("callsub " + hostCosignerLabel + "\n")
 		b.WriteString("b " + boundedLayer3Label + "\n\n")
 		b.WriteString(boundedLayer3Label + ":\n")

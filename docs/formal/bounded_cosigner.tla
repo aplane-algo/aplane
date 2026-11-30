@@ -8,10 +8,7 @@ A cosigned account's target takes one of three paths: spend, cosigned rekey
 (spending_rekey), or listed rekey. Which paths require the cosigner is declared
 in the account's host.cosigner.required_on (modeled by spendCosigned: always
 cosigned_rekey, plus spend when spendCosigned is TRUE; a listed rekey never
-takes the cosigner). The ~spendCosigned case is checked ahead of PR B; on this
-branch host_cosigner.go::hostPathNeedsCosigner checks path != listed_rekey,
-which matches required_on for every account that can exist today. Paths outside
-required_on need the spending key and their
+takes the cosigner). Paths outside required_on need the spending key and their
 required derived arguments (Merkle proof for a bounded spend, list proof for a
 listed rekey), and never the cosigner. The paths are the same on a bounded host
 (contract bounded2) and a plain host (plain1): the host decides which
@@ -41,9 +38,10 @@ The model checks the security-bearing order and final acceptance boundary:
   BS5 : output preserves the exact canonical bytes.
   A8  : passthrough bytes are kept only when their decoded transaction ID is
         the canonical entry's, a signature is present, and the effective signer
-        is not a cosigned account this signer holds, which must be assembled
-        instead. (Moved here from the retired guarded_assembly model with the
-        dedicated cosigned account; the cosigned flow keeps the check.)
+        is not a locally held cosigned path (or an unclassifiable transaction on
+        a locally held cosigned account), which must be assembled instead.
+        (Moved here from the retired guarded_assembly model with the dedicated
+        cosigned account; the cosigned flow keeps the check.)
   BS6 : invalid or rejected paths never produce output.
   BS7 : output is atomic: failure at any stage produces no partial result.
 
@@ -62,10 +60,13 @@ EXTENDS TLC
 
 CONSTANTS
     \* Guard switches for negative-control runs (all TRUE in the real model).
-    CheckCosignedSig,          \* require Presented /\ cosignerSig on CosignedPath(input)
-    ForbidUncosignedCosigner   \* refuse Presented on AdmittedPath \ CosignedPath(input)
+    CheckCosignedSig,               \* require Presented /\ cosignerSig on CosignedPath(input)
+    ForbidUncosignedCosigner,       \* refuse Presented on AdmittedPath \ CosignedPath(input)
+    ForbidLocalCosignedPassthrough  \* refuse ptLocalCosignedPath (A8 fail-closed helper)
 
-ASSUME CheckCosignedSig \in BOOLEAN /\ ForbidUncosignedCosigner \in BOOLEAN
+ASSUME CheckCosignedSig \in BOOLEAN
+    /\ ForbidUncosignedCosigner \in BOOLEAN
+    /\ ForbidLocalCosignedPassthrough \in BOOLEAN
 
 ----------------------------------------------------------------------------
 (* Inputs and state *)
@@ -97,7 +98,10 @@ Input == [
     derived      : BOOLEAN,
     ptTxid       : BOOLEAN,
     ptHasSig     : BOOLEAN,
-    ptLocalCosigned : BOOLEAN,
+    \* TRUE when rejectLocalCosignedPassthrough rejects the passthrough:
+    \* either a locally held cosigned path or an unclassifiable transaction
+    \* on a locally held cosigned account (fail closed).
+    ptLocalCosignedPath : BOOLEAN,
     bytes        : BOOLEAN
 ]
 
@@ -171,7 +175,8 @@ Presented == cosignerReleased /\ input.presentCosigner
    base signature, the cosigner signature where the path needs one and its
    absence where it does not, source/path masks, derived arguments,
    passthrough binding (validateCosignedPassthrough: the
-   decoded txid, a signature, and no locally held cosigned signer), and
+   decoded txid, a signature, and no locally held cosigned path or
+   unclassifiable locally held cosigned transaction), and
    canonical transaction bytes before returning one atomic group. A client
    that skipped the cosigner assembles from base_released. *)
 AssembleStep ==
@@ -189,7 +194,7 @@ AssembleStep ==
             /\ (input.path \in {"spend", "listed_rekey"} => input.derived)
             /\ input.ptTxid
             /\ input.ptHasSig
-            /\ ~input.ptLocalCosigned
+            /\ (ForbidLocalCosignedPassthrough => ~input.ptLocalCosignedPath)
             /\ input.bytes
        IN
             /\ output' = success
@@ -248,7 +253,7 @@ A8_PassthroughTxidBound ==
     output =>
         /\ input.ptTxid
         /\ input.ptHasSig
-        /\ ~input.ptLocalCosigned
+        /\ ~input.ptLocalCosignedPath
 
 BS6_InvalidNeverOutputs ==
     (input.path = "invalid" \/ ~BaseGate(input)) => ~output

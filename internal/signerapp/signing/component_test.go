@@ -23,6 +23,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/rekeylist"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	sigverify "github.com/aplane-algo/aplane/internal/sigconstruction/verify"
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
@@ -774,15 +775,25 @@ func TestAssembleDecodedCosignedVerifiesAndBuildsSignedGroup(t *testing.T) {
 // account a sender is rekeyed to, it is refused, so a passthrough can never
 // carry a cosigned account's transaction past the cosigner.
 func TestAssembleDecodedRejectsALocallyHeldCosignedAccountAsPassthrough(t *testing.T) {
+	cosignerPub, _ := testFalconComponentKeypair(t, 0x73)
+	validSpendCosigned := boundedCosignerTestMetadata(t, cosignerPub)
 	cosigned := types.Address{31}.String()
 	rekeyed := types.Address{32}.String()
 	txn := paymentTransaction(t, cosigned, types.Address{33}.String(), 5)
+	txn.Fee = 1000
 	rekeyedTxn := paymentTransaction(t, rekeyed, types.Address{33}.String(), 6)
+	rekeyedTxn.Fee = 1000
+	// Confirm both transactions classify cleanly onto the cosigned spend path so
+	// this test pins A8's cosigned-path arm rather than the fail-closed arm.
+	for label, candidate := range map[string]types.Transaction{"sender": txn, "rekeyed": rekeyedTxn} {
+		path, _, err := hostAccountPath(candidate, validSpendCosigned, nil)
+		if err != nil || path != hostPathPureSpend {
+			t.Fatalf("hostAccountPath(%s) = (%v, %v), want (%v, nil)", label, path, err, hostPathPureSpend)
+		}
+	}
 	held := func() *componentKeyTestSession {
 		return &componentKeyTestSession{keysByAddr: map[string]*coresigning.KeyMaterial{
-			cosigned: {Type: "aplane.falcon1024.v1", Host: &hostmeta.Metadata{
-				Contract: hostmeta.PlainContract, Cosigner: &hostmeta.CosignerAuthorization{Contract: hostmeta.CosignerContractV1},
-			}},
+			cosigned: {Type: "aplane.falcon1024.v1", Host: validSpendCosigned},
 		}}
 	}
 	var cosignedAddress types.Address
@@ -822,6 +833,110 @@ func TestAssembleDecodedRejectsALocallyHeldCosignedAccountAsPassthrough(t *testi
 		Passthrough:   []signerapi.AssemblyPassthroughItem{{TargetIndex: 0, SignedTxnHex: signed}},
 	}, group, uncosigned); err != nil {
 		t.Fatalf("assembleDecoded(held account without a cosigner) error = %v", err)
+	}
+}
+
+// TestRejectLocalCosignedPassthrough pins A8's path-aware passthrough guard:
+// locally held cosigned accounts are refused on cosigned paths and fail closed
+// on unclassifiable transactions, while uncosigned paths (rekey-only spends and
+// listed rekeys signed via /sign) are admitted.
+func TestRejectLocalCosignedPassthrough(t *testing.T) {
+	_, spendingPriv := testFalconComponentKeypair(t, 0x74)
+	cosignerPub, _ := testFalconComponentKeypair(t, 0x75)
+	account := types.Address{41}.String()
+	listedTarget := types.Address{42}
+	otherTarget := types.Address{43}
+
+	spendCosigned := boundedCosignerTestMetadata(t, cosignerPub)
+	rekeyOnly := boundedCosignerTestMetadata(t, cosignerPub)
+	rekeyOnly.Rekey = hostmeta.RekeySpendingKey
+	rekeyOnly.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	rekeyOnly.ArgumentLayout[1].Paths = hostmeta.CosignerSlotPaths(rekeyOnly.Cosigner)
+	if err := rekeyOnly.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := rekeylist.FromSpendingKey(spendingPriv, []types.Address{listedTarget})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := list.Root()
+	list.Zero()
+	corridor := boundedCosignerTestMetadata(t, cosignerPub)
+	corridor.RekeyList = &hostmeta.RekeyList{Contract: hostmeta.RekeyListContractV1, Depth: rekeylist.Depth, RootHex: hex.EncodeToString(root[:])}
+	corridor.DerivedArgs = []hostmeta.DerivedArg{{Name: "rekey_list_proof", Kind: hostmeta.DerivedArgRekeyListProof, Parameter: hostmeta.RekeyListEntriesParameter, MaxSize: rekeylist.ProofSize}}
+	cosignerSlot := corridor.ArgumentLayout[1]
+	cosignerSlot.Index = 2
+	corridor.ArgumentLayout = []hostmeta.ArgumentSlot{corridor.ArgumentLayout[0], {
+		Index: 1, Name: "rekey_list_proof", Source: hostmeta.ArgSourceDerived, MaxSize: rekeylist.ProofSize,
+		Paths: hostmeta.ArgumentPathMask{Spend: hostmeta.ArgForbidden, SpendingRekey: hostmeta.ArgForbidden, ListedRekey: hostmeta.ArgRequired},
+	}, cosignerSlot}
+	if err := corridor.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	plusRekeyOnly := hostmeta.Clone(corridor)
+	plusRekeyOnly.Rekey = hostmeta.RekeySpendingKey
+	plusRekeyOnly.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	plusRekeyOnly.ArgumentLayout[2].Paths = hostmeta.CosignerSlotPaths(plusRekeyOnly.Cosigner)
+	if err := plusRekeyOnly.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	spendTxn := paymentTransaction(t, account, otherTarget.String(), 5)
+	spendTxn.Fee = 1_000
+	listedRekeyTxn := paymentTransaction(t, account, account, 0)
+	listedRekeyTxn.Fee = 1_000
+	listedRekeyTxn.RekeyTo = listedTarget
+	unlistedRekeyTxn := paymentTransaction(t, account, account, 0)
+	unlistedRekeyTxn.Fee = 1_000
+	unlistedRekeyTxn.RekeyTo = otherTarget
+	overFeeSpend := spendTxn
+	overFeeSpend.Fee = 999_999
+
+	listParams := map[string]string{hostmeta.RekeyListEntriesParameter: listedTarget.String()}
+	for _, tc := range []struct {
+		name     string
+		metadata *hostmeta.Metadata
+		params   map[string]string
+		txn      types.Transaction
+		wantErr  bool
+	}{
+		{"spend-cosigned spend refused", spendCosigned, nil, spendTxn, true},
+		{"rekey-only spend admitted", rekeyOnly, nil, spendTxn, false},
+		{"rekey-only spending rekey refused", rekeyOnly, nil, unlistedRekeyTxn, true},
+		{"Corridor listed rekey admitted", corridor, listParams, listedRekeyTxn, false},
+		{"Corridor unlisted rekey fails closed", corridor, listParams, unlistedRekeyTxn, true},
+		{"Corridor spend refused", corridor, listParams, spendTxn, true},
+		{"plus-cosigned rekey-only listed rekey admitted", plusRekeyOnly, listParams, listedRekeyTxn, false},
+		{"plus-cosigned rekey-only unlisted rekey refused", plusRekeyOnly, listParams, unlistedRekeyTxn, true},
+		{"plus-cosigned rekey-only spend admitted", plusRekeyOnly, listParams, spendTxn, false},
+		{"unclassifiable over-fee txn fails closed", rekeyOnly, nil, overFeeSpend, true},
+		{"missing rekey list parameter fails closed", corridor, nil, listedRekeyTxn, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			secret := bytes.Repeat([]byte{0xAB}, 32)
+			km := &coresigning.KeyMaterial{
+				Type:       "aplane.falcon1024.v1",
+				Value:      secret,
+				Host:       hostmeta.Clone(tc.metadata),
+				Parameters: tc.params,
+			}
+			session := &componentKeyTestSession{keysByAddr: map[string]*coresigning.KeyMaterial{account: km}}
+			stxn := types.SignedTxn{Txn: tc.txn, Lsig: types.LogicSig{Logic: []byte{0x06, 0x81, 0x01}}}
+			err := rejectLocalCosignedPassthrough(context.Background(), stxn, 0, session)
+			if tc.wantErr && (err == nil || err.Kind != ErrorBadRequest || !strings.Contains(err.Message, "requires component assembly")) {
+				t.Fatalf("rejectLocalCosignedPassthrough() = %#v, want component assembly refusal", err)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("rejectLocalCosignedPassthrough() = %#v, want nil", err)
+			}
+			for i, b := range secret {
+				if b != 0 {
+					t.Fatalf("key material not zeroed at byte %d: %#x", i, b)
+				}
+			}
+		})
 	}
 }
 

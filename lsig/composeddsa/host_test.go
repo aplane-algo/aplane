@@ -277,7 +277,7 @@ func TestBoundedCosignedRekeyCallsTheCosignerCheck(t *testing.T) {
 	}
 	params := map[string]string{hostmeta.CosignerPublicKeyParameter: cosignerKey}
 	if _, err := newBoundedTestProvider(profile).GenerateTEAL([]byte{1}, params); err == nil ||
-		!strings.Contains(err.Error(), "exactly [spend, spending_rekey] with rekey spending_key") {
+		!strings.Contains(err.Error(), "[spend, spending_rekey] or [spending_rekey] with rekey spending_key") {
 		t.Fatalf("a spend-only cosigner beside a spending-key rekey: error = %v", err)
 	}
 	profile.Cosigner.RequiredOn = hostmeta.CosignerRequiredOn(hostmeta.RekeySpendingKey)
@@ -302,6 +302,82 @@ func TestBoundedCosignedRekeyCallsTheCosignerCheck(t *testing.T) {
 	}
 	if n := strings.Count(teal, cosignerKey); n != 1 {
 		t.Fatalf("the cosigner key compiles %d times, want once", n)
+	}
+}
+
+// Rekey-only cosigning (required_on: [spending_rekey]) keeps the cosigner
+// subroutine for the rekey branch and omits it on the spend path.
+func TestBoundedRekeyOnlyCosignerOmitsSpendCall(t *testing.T) {
+	cosignerKey := strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)
+	for _, tc := range []struct {
+		name      string
+		rekeyList *hostmeta.RekeyList
+		params    map[string]string
+	}{
+		{
+			name:   "spending_key",
+			params: map[string]string{hostmeta.CosignerPublicKeyParameter: cosignerKey},
+		},
+		{
+			name:      "plus_cosigned",
+			rekeyList: &hostmeta.RekeyList{Contract: hostmeta.RekeyListContractV1, Depth: 4},
+			params: map[string]string{
+				hostmeta.CosignerPublicKeyParameter: cosignerKey,
+				hostmeta.RekeyListEntriesParameter:  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
+				hostmeta.RekeyListRootParameter:     strings.Repeat("00", 32),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := &HostProfile{
+				Contract:  hostmeta.BoundedContract,
+				Bounds:    &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
+				Rekey:     hostmeta.RekeySpendingKey,
+				RekeyList: tc.rekeyList,
+				Cosigner: &hostmeta.CosignerAuthorization{
+					Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+					SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpendingRekey},
+				},
+			}
+			provider := newBoundedTestProvider(profile)
+			teal, err := provider.GenerateTEAL([]byte{1}, tc.params)
+			if err != nil {
+				t.Fatalf("GenerateTEAL() error = %v", err)
+			}
+			rekey := strings.Index(teal, hostRekeyLabel+":")
+			check := strings.Index(teal, hostCosignerLabel+":")
+			spend := strings.Index(teal, hostSpendLabel+":")
+			if rekey < 0 || check < rekey || spend < check {
+				t.Fatalf("rekey at %d, cosigner check at %d, spend at %d:\n%s", rekey, check, spend, teal)
+			}
+			if !strings.Contains(teal[rekey:check], "callsub "+hostCosignerLabel+"\n") {
+				t.Fatalf("rekey branch does not call cosigner subroutine:\n%s", teal[rekey:check])
+			}
+			if strings.Contains(teal[spend:], hostCosignerLabel) || strings.Contains(teal[spend:], boundedLayer3Label) {
+				t.Fatalf("rekey-only spend path unexpectedly references cosigner or layer3 jump:\n%s", teal[spend:])
+			}
+			metadata := provider.HostMetadata()
+			if metadata == nil || metadata.Cosigner.RequiresPath(hostmeta.PathSpend) || !metadata.Cosigner.RequiresPath(hostmeta.PathSpendingRekey) {
+				t.Fatalf("metadata = %+v", metadata)
+			}
+			allProfile := cloneHostProfile(profile)
+			allProfile.Cosigner.RequiredOn = hostmeta.CosignerRequiredOn(hostmeta.RekeySpendingKey)
+			allMeta := newBoundedTestProvider(allProfile).HostMetadata()
+			if got, want := allMeta.ArgumentBytesForPath(hostmeta.PathSpend)-metadata.ArgumentBytesForPath(hostmeta.PathSpend), hostmeta.DefaultCosignerSignatureMaxSize; got != want {
+				t.Fatalf("spend argument byte savings = %d, want %d", got, want)
+			}
+			rekeyOnlyCanon, err := CanonicalBoundedProfile(profile, metadata)
+			if err != nil {
+				t.Fatalf("CanonicalBoundedProfile(rekey_only) error = %v", err)
+			}
+			allCanon, err := CanonicalBoundedProfile(allProfile, allMeta)
+			if err != nil {
+				t.Fatalf("CanonicalBoundedProfile(all) error = %v", err)
+			}
+			if hex.EncodeToString(rekeyOnlyCanon) == hex.EncodeToString(allCanon) {
+				t.Fatal("rekey-only and spend-cosigned canonical profiles collided")
+			}
+		})
 	}
 }
 

@@ -217,7 +217,7 @@ func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSen
 	if err := verifyHostPlanIntegrity(hostItem, keyMaterial); err != nil {
 		return nil, keyMaterial.Type, err
 	}
-	if keyMaterial.Host != nil && keyMaterial.Host.Cosigner != nil {
+	if hostItem != nil && hostPathNeedsCosigner(keyMaterial.Host, hostItem.Path) {
 		return nil, keyMaterial.Type, cosignerRequired()
 	}
 

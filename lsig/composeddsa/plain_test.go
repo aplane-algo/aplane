@@ -149,3 +149,36 @@ func TestPlainHostWithoutACosigner(t *testing.T) {
 	}
 	assertOrderedMarkers(t, teal, "bnz "+hostRekeyLabel, hostRekeyLabel+":", hostSpendLabel+":", hostAcceptLabel+":")
 }
+
+// A rekey-only cosigned plain host checks the cosigner only on rekeys; spends
+// bypass the cosigner subroutine and say the spending key alone signed them.
+func TestPlainHostRekeyOnlyCosigner(t *testing.T) {
+	profile := plainTestProfile(hostmeta.RekeySpendingKey)
+	profile.Cosigner.RequiredOn = []string{hostmeta.PathSpendingRekey}
+	provider := newPlainTestProvider(profile, "", &Layer3Policy{Policy: hostmeta.Layer3PolicyNone})
+	cosignerKey := strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)
+	teal, err := provider.GenerateTEAL([]byte{0x01}, map[string]string{hostmeta.CosignerPublicKeyParameter: cosignerKey})
+	if err != nil {
+		t.Fatalf("GenerateTEAL() error = %v", err)
+	}
+	rekey := strings.Index(teal, hostRekeyLabel+":")
+	check := strings.Index(teal, hostCosignerLabel+":")
+	spend := strings.Index(teal, hostSpendLabel+":")
+	if rekey < 0 || check < rekey || spend < check {
+		t.Fatalf("rekey at %d, cosigner check at %d, spend at %d:\n%s", rekey, check, spend, teal)
+	}
+	if !strings.Contains(teal[rekey:check], "callsub "+hostCosignerLabel+"\nb "+hostAcceptLabel) {
+		t.Fatalf("rekey branch missing cosigner call:\n%s", teal[rekey:check])
+	}
+	if strings.Contains(teal[spend:], hostCosignerLabel) || strings.Contains(teal[spend:], "the cosigner signed") {
+		t.Fatalf("rekey-only spend path calls or claims cosigner:\n%s", teal[spend:])
+	}
+	if !strings.Contains(teal[spend:], "the spending key alone signed this spend") {
+		t.Fatalf("rekey-only spend path missing spending-key comment:\n%s", teal[spend:])
+	}
+	allMeta := newPlainTestProvider(plainTestProfile(hostmeta.RekeySpendingKey), "", &Layer3Policy{Policy: hostmeta.Layer3PolicyNone}).HostMetadata()
+	rekeyOnlyMeta := provider.HostMetadata()
+	if got, want := allMeta.ArgumentBytesForPath(hostmeta.PathSpend)-rekeyOnlyMeta.ArgumentBytesForPath(hostmeta.PathSpend), hostmeta.DefaultCosignerSignatureMaxSize; got != want {
+		t.Fatalf("plain1 spend argument byte savings = %d, want %d", got, want)
+	}
+}
