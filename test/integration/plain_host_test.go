@@ -706,10 +706,10 @@ func TestPlainHostThroughSigner(t *testing.T) {
 	}{
 		{"cosigned plain host on Falcon", plainFalconKeyType, map[string]string{
 			cosignerrefs.ParamCosignerName: cosignedReferenceName, boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
-		}, signerapi.SigningFlowCosigned1, true},
+		}, signerapi.SigningFlowCosigned2, true},
 		{"cosigned plain host on Ed25519", plainEd25519KeyType, map[string]string{
 			cosignerrefs.ParamCosignerName: cosignedReferenceName, boundary.ParameterRekeyAuthority: boundary.RekeyRefused,
-		}, signerapi.SigningFlowCosigned1, true},
+		}, signerapi.SigningFlowCosigned2, true},
 		{"plain host without a cosigner", plainFalconKeyType, map[string]string{
 			boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese, boundary.ParameterRekeyTo: algocrypto.GenerateAccount().Address.String(),
 		}, "", false},

@@ -193,7 +193,7 @@ role.
 |---------|----------|----------------------|
 | `ed25519` | native | default-enabled |
 | `falcon1024` | native_pq | **default-enabled** (protocol-native post-quantum) |
-| `aplane.falcon1024.v1` | dsa_lsig plain host (`plain1` with overlays, `bounded2` with bounds: allowlist and Corridor presets; cosigned ones use `cosigned1`) | default-enabled on signer nodes |
+| `aplane.falcon1024.v1` | dsa_lsig plain host (`plain1` with overlays, `bounded2` with bounds: allowlist and Corridor presets; cosigned ones use `cosigned2`) | default-enabled on signer nodes |
 | `aplane.ed25519.v1` | Ed25519 dsa_lsig plain host, the same grammar | library-visible |
 | `aplane.htlc.v1` | generic_lsig | optional template |
 | `aplane.rotating-triple-xmss.v1` | rotating LogicSig | library-visible |
@@ -450,7 +450,7 @@ without bounds, generated with a `cosigner=`) embeds a cosigner's public key in 
 LogicSig, so a transaction needs **two** authorizations: the user signer proves
 control, and a separate **cosigner** signer authorizes the facts under cosigner
 policy. The client orchestrates this automatically when any effective signer is
-a cosigned account (`signing_flow` `cosigned1`) — it never receives account
+a cosigned account (`signing_flow` `cosigned2`) — it never receives account
 signing keys:
 
 - Cosigned accounts and cosigner keys are **never** signed via plain `/sign`

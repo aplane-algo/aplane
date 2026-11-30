@@ -1229,8 +1229,8 @@ func main() {
 	if err != nil {
 		fail("send through cosigner discovery", err)
 	}
-	if sent.Flow != aplane.SigningFlowCosigned1 {
-		fail("send through cosigner discovery", fmt.Errorf("took flow %q, want %q", sent.Flow, aplane.SigningFlowCosigned1))
+	if sent.Flow != aplane.SigningFlowCosigned2 {
+		fail("send through cosigner discovery", fmt.Errorf("took flow %q, want %q", sent.Flow, aplane.SigningFlowCosigned2))
 	}
 	if sent.Outcome != aplane.SendOutcomeConfirmed || sent.ConfirmedRound == 0 {
 		fail("send through cosigner discovery", fmt.Errorf("not confirmed: %s", sent.Outcome))
@@ -1382,7 +1382,7 @@ from algosdk.v2client import algod
 
 from aplanesdk import (
     SEND_OUTCOME_CONFIRMED,
-    SIGNING_FLOW_COSIGNED1,
+    SIGNING_FLOW_COSIGNED2,
     CosignerDiscoveryError,
     PreparedGroup,
     SignerClient,
@@ -1416,8 +1416,8 @@ def validate_discovery(algod_client, primary_data: str, discovery_data: str, acc
             note=b"aplane python sdk cosigner discovery validate",
             fee=MIN_TXN_FEE,
         )
-    if result.flow != SIGNING_FLOW_COSIGNED1:
-        raise RuntimeError(f"discovery send took flow {result.flow!r}, want {SIGNING_FLOW_COSIGNED1!r}")
+    if result.flow != SIGNING_FLOW_COSIGNED2:
+        raise RuntimeError(f"discovery send took flow {result.flow!r}, want {SIGNING_FLOW_COSIGNED2!r}")
     if result.outcome != SEND_OUTCOME_CONFIRMED or not result.confirmed_round:
         raise RuntimeError(f"discovery send was not confirmed: {result.outcome!r}")
     print(f"Python SDK cosigner discovery send confirmed: {result.tx_ids[0]} in round {result.confirmed_round}")
@@ -1641,7 +1641,7 @@ run_typescript_sdk_plain_host_validate() {
 import algosdk from "algosdk";
 import {
   SEND_OUTCOME_CONFIRMED,
-  SIGNING_FLOW_COSIGNED1,
+  SIGNING_FLOW_COSIGNED2,
   SignerClient,
   signPreparedCosignedGroup,
 } from "aplanesdk";
@@ -1669,8 +1669,8 @@ async function validateDiscovery(algodClient, discoveryData, account) {
       note: new TextEncoder().encode("aplane typescript sdk cosigner discovery validate"),
       fee: MIN_TXN_FEE,
     });
-    if (result.flow !== SIGNING_FLOW_COSIGNED1) {
-      throw new Error(`discovery send took flow ${JSON.stringify(result.flow)}, want ${SIGNING_FLOW_COSIGNED1}`);
+    if (result.flow !== SIGNING_FLOW_COSIGNED2) {
+      throw new Error(`discovery send took flow ${JSON.stringify(result.flow)}, want ${SIGNING_FLOW_COSIGNED2}`);
     }
     if (result.outcome !== SEND_OUTCOME_CONFIRMED || !result.confirmedRound) {
       throw new Error(`discovery send was not confirmed: ${result.outcome}`);

@@ -68,7 +68,7 @@ func (s Service) BuildKeyInfoList(ir *productruntime.Runtime) []signerapi.KeyInf
 			// Without a cosigner a bounded account signs through ordinary
 			// /sign, so it advertises no flow.
 			if cosigner := metadata.Host.Cosigner; cosigner != nil {
-				keyInfo.SigningFlow = signerapi.SigningFlowCosigned1
+				keyInfo.SigningFlow = signerapi.SigningFlowCosigned2
 				keyInfo.CosignerComponentKeyType = cosigner.ComponentKeyType
 			}
 			keyInfo.Host = hostInfo(metadata.Host)
@@ -292,7 +292,7 @@ func describeProvider(info *signerapi.KeyTypeInfo, provider lsigprovider.LSigPro
 	if hostProvider, ok := provider.(hostInventoryProvider); ok {
 		if metadata := hostProvider.HostMetadata(); metadata != nil {
 			if metadata.Cosigner != nil {
-				info.SigningFlow = signerapi.SigningFlowCosigned1
+				info.SigningFlow = signerapi.SigningFlowCosigned2
 				info.CosignerComponentKeyTypes = []string{metadata.Cosigner.ComponentKeyType}
 			}
 			info.Host = hostInfo(metadata)

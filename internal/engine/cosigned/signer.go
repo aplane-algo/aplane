@@ -44,6 +44,9 @@ type SignerCacheView interface {
 	// CosignerPublicKey returns the cosigner public key embedded in a cosigned
 	// account's LogicSig, as advertised in inventory.
 	CosignerPublicKey(address string) (string, bool)
+	// CosignerRequiredOn returns the host paths that require the cosigner for a
+	// cosigned account, as advertised in inventory.
+	CosignerRequiredOn(address string) ([]string, bool)
 	// HostContract returns the advertised host contract:
 	// bounded2 has a fee ceiling, plain1 has none.
 	HostContract(address string) (string, bool)

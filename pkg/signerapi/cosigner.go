@@ -3,7 +3,10 @@
 
 package signerapi
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 const maxComponentGroupSize = 16
 
@@ -68,9 +71,9 @@ type Component struct {
 	RuntimeArgs     map[string]string   `json:"runtime_args,omitempty"`
 	AssemblyReceipt string              `json:"assembly_receipt,omitempty"`
 	// Path is the path the signer classified a base target on: spend,
-	// spending_rekey or listed_rekey. A listed rekey takes no cosigner
-	// component; the client asks the cosigner for every other path. It routes
-	// the request only: assembly classifies the transaction again.
+	// spending_rekey or listed_rekey. Whether it takes a cosigner component
+	// comes from the account's host.cosigner.required_on. It routes the
+	// request only: assembly classifies the transaction again.
 	Path string `json:"path,omitempty"`
 }
 
@@ -82,10 +85,11 @@ const (
 	ComponentPathListedRekey   = "listed_rekey"
 )
 
-// NeedsCosigner reports whether a base component's path takes a cosigner
-// component. A path this package does not name fails validation first.
-func (c Component) NeedsCosigner() bool {
-	return c.Path != ComponentPathListedRekey
+// NeedsCosignerFor reports whether a base component's path takes a cosigner
+// component under the account's host.cosigner.required_on list. A path this
+// package does not name fails validation first.
+func (c Component) NeedsCosignerFor(requiredOn []string) bool {
+	return slices.Contains(requiredOn, c.Path)
 }
 
 type ComponentResponse struct {

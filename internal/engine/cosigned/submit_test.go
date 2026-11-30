@@ -170,9 +170,10 @@ func TestBoundedCosignerTargetsAndComponentRequestShape(t *testing.T) {
 	cosignerHex := testCosignerPublicKeyHex(0xd6)
 	s, sc := newTestSigner(t, func(c *cache.SignerCache) {
 		c.AddAddress(bounded, "test.bounded-cosigner.v1", "logic_sig")
-		c.SetSigningFlowForAddress(bounded, signerapi.SigningFlowCosigned1)
+		c.SetSigningFlowForAddress(bounded, signerapi.SigningFlowCosigned2)
 		c.SetCosignerComponentKeyTypeForAddress(bounded, witness.Falcon1024V1)
 		c.SetCosignerPublicKeyForAddress(bounded, cosignerHex)
+		c.SetCosignerRequiredOnForAddress(bounded, []string{signerapi.ComponentPathSpend})
 		c.SetHostContractForAddress(bounded, signerapi.HostContractBounded2)
 		c.SetHostMaxFeeForAddress(bounded, 10_000)
 		setTestLogicSigResources(c, bounded, 4000)
@@ -204,7 +205,7 @@ func TestBoundedCosignerTargetsAndComponentRequestShape(t *testing.T) {
 	if mode, _ := requests[1].Mode(); mode != signerapi.RequestModeSign || requests[1].LsigResources != nil {
 		t.Fatalf("plain context request = %#v", requests[1])
 	}
-	if sc.SigningFlowForAddress(bounded) != signerapi.SigningFlowCosigned1 || !s.HasCosignedEffectiveSigner(txns) {
+	if sc.SigningFlowForAddress(bounded) != signerapi.SigningFlowCosigned2 || !s.HasCosignedEffectiveSigner(txns) {
 		t.Fatal("bounded-cosigner flow did not enter cosigned orchestration")
 	}
 }
@@ -219,6 +220,19 @@ func TestCosignedTargetsRequireCosignerComponentKeyTypeMetadata(t *testing.T) {
 	_, err := s.cosignedTargets([]types.Transaction{txn})
 	if err == nil || !strings.Contains(err.Error(), "missing cosigner_component_key_type") {
 		t.Fatalf("cosignedTargets() error = %v, want missing cosigner_component_key_type", err)
+	}
+}
+
+func TestCosignedTargetsRequireCosignerRequiredOnMetadata(t *testing.T) {
+	sender := testAddress(1).String()
+	cosignerHex := testCosignerPublicKeyHex(0xd6)
+	s, sc := newCosignedTestSigner(t, sender, 1500, cosignerHex)
+	sc.SetCosignerRequiredOnForAddress(sender, nil)
+	txn := testPaymentTxn(t, testAddress(1), testAddress(2), "cosigned")
+
+	_, err := s.cosignedTargets([]types.Transaction{txn})
+	if err == nil || !strings.Contains(err.Error(), "missing cosigner required_on") {
+		t.Fatalf("cosignedTargets() error = %v, want missing cosigner required_on", err)
 	}
 }
 
@@ -555,6 +569,9 @@ func (v testCacheView) CosignerComponentKeyType(address string) (string, bool) {
 func (v testCacheView) CosignerPublicKey(address string) (string, bool) {
 	return v.c.CosignerPublicKeyForAddress(address)
 }
+func (v testCacheView) CosignerRequiredOn(address string) ([]string, bool) {
+	return v.c.CosignerRequiredOnForAddress(address)
+}
 func (v testCacheView) HostContract(address string) (string, bool) {
 	return v.c.HostContractForAddress(address)
 }
@@ -591,8 +608,9 @@ func newCosignedTestSigner(t *testing.T, sender string, programBytes int, cosign
 	t.Helper()
 	return newTestSigner(t, func(signerCache *cache.SignerCache) {
 		signerCache.AddAddress(sender, "aplane.falcon1024.v1", "logic_sig")
-		signerCache.SetSigningFlowForAddress(sender, signerapi.SigningFlowCosigned1)
+		signerCache.SetSigningFlowForAddress(sender, signerapi.SigningFlowCosigned2)
 		signerCache.SetCosignerComponentKeyTypeForAddress(sender, witness.Falcon1024V1)
+		signerCache.SetCosignerRequiredOnForAddress(sender, []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey})
 		signerCache.SetHostContractForAddress(sender, signerapi.HostContractPlain1)
 		if programBytes > 0 {
 			setTestCosignedResources(signerCache, sender, programBytes)
@@ -972,9 +990,10 @@ func TestBoundedTargetsTakeTheirFeeCeilingFromTheContract(t *testing.T) {
 	setup := func(contract string, maxFee *uint64) *Signer {
 		s, _ := newTestSigner(t, func(c *cache.SignerCache) {
 			c.AddAddress(account, "aplane.falcon1024.v1", "logic_sig")
-			c.SetSigningFlowForAddress(account, signerapi.SigningFlowCosigned1)
+			c.SetSigningFlowForAddress(account, signerapi.SigningFlowCosigned2)
 			c.SetCosignerComponentKeyTypeForAddress(account, witness.Falcon1024V1)
 			c.SetCosignerPublicKeyForAddress(account, testCosignerPublicKeyHex(0xd6))
+			c.SetCosignerRequiredOnForAddress(account, []string{signerapi.ComponentPathSpend})
 			c.SetHostContractForAddress(account, contract)
 			if maxFee != nil {
 				c.SetHostMaxFeeForAddress(account, *maxFee)

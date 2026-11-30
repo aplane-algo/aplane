@@ -37,7 +37,7 @@ func TestInspectRoutesMatchesResolverAndClosesConnections(t *testing.T) {
 				}
 				return ep, []DiscoveredCosignerComponentKey{{KeyType: "test.v1", PublicKey: "aa", ComponentKey: "key"}}, nil
 			}
-			key := signerapi.KeyInfo{Address: "account", SigningFlow: signerapi.SigningFlowCosigned1, CosignerComponentKeyType: "test.v1", Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "AA"}}}
+			key := signerapi.KeyInfo{Address: "account", SigningFlow: signerapi.SigningFlowCosigned2, CosignerComponentKeyType: "test.v1", Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "AA"}}}
 			result := s.InspectRoutes(t.Context(), []signerapi.KeyInfo{key})
 			if len(result.Accounts) != 1 || result.Accounts[0].State != tc.want {
 				t.Fatalf("status = %+v", result)
@@ -70,9 +70,9 @@ func TestInspectRoutesRetainsUnmatchedAndInvalidRequirements(t *testing.T) {
 		return resolverTestEndpoint("a"), nil, nil
 	}}
 	keys := []signerapi.KeyInfo{
-		{Address: "a", SigningFlow: signerapi.SigningFlowCosigned1, CosignerComponentKeyType: "test.v1", Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "aa"}}},
-		{Address: "b", SigningFlow: signerapi.SigningFlowCosigned1, CosignerComponentKeyType: "test.v1", Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "bb"}}},
-		{Address: "c", SigningFlow: signerapi.SigningFlowCosigned1},
+		{Address: "a", SigningFlow: signerapi.SigningFlowCosigned2, CosignerComponentKeyType: "test.v1", Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "aa"}}},
+		{Address: "b", SigningFlow: signerapi.SigningFlowCosigned2, CosignerComponentKeyType: "test.v1", Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "bb"}}},
+		{Address: "c", SigningFlow: signerapi.SigningFlowCosigned2},
 		{Address: "d", SigningFlow: "future-flow"},
 		{Address: "plain"},
 	}
@@ -99,7 +99,7 @@ func TestInspectRoutesCancellationPreservesPartialObservations(t *testing.T) {
 		cancel()
 		return &resolvedCosignerEndpoint{cleanup: func() { closes.Add(1) }}, []DiscoveredCosignerComponentKey{{KeyType: "test.v1", PublicKey: "aa"}}, nil
 	}}
-	result := s.InspectRoutes(ctx, []signerapi.KeyInfo{{Address: "account", SigningFlow: signerapi.SigningFlowCosigned1, CosignerComponentKeyType: "test.v1", Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "aa"}}}})
+	result := s.InspectRoutes(ctx, []signerapi.KeyInfo{{Address: "account", SigningFlow: signerapi.SigningFlowCosigned2, CosignerComponentKeyType: "test.v1", Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "aa"}}}})
 	if len(result.Connections) != 1 || result.Accounts[0].State != "route check incomplete" || result.DiscoveryError != context.Canceled.Error() || closes.Load() != 1 {
 		t.Fatalf("result=%+v closes=%d", result, closes.Load())
 	}
@@ -128,10 +128,10 @@ func TestInspectRoutesReadsTheCosignerKeyFromHost(t *testing.T) {
 		return resolverTestEndpoint("a"), []DiscoveredCosignerComponentKey{{KeyType: "test.v1", PublicKey: "aa", ComponentKey: "key"}}, nil
 	}}
 	keys := []signerapi.KeyInfo{
-		{Address: "params", SigningFlow: signerapi.SigningFlowCosigned1, CosignerComponentKeyType: "test.v1", Parameters: map[string]string{"cosigner_public_key": "aa"}},
-		{Address: "both", SigningFlow: signerapi.SigningFlowCosigned1, CosignerComponentKeyType: "test.v1", Parameters: map[string]string{"cosigner_public_key": "aa"},
+		{Address: "params", SigningFlow: signerapi.SigningFlowCosigned2, CosignerComponentKeyType: "test.v1", Parameters: map[string]string{"cosigner_public_key": "aa"}},
+		{Address: "both", SigningFlow: signerapi.SigningFlowCosigned2, CosignerComponentKeyType: "test.v1", Parameters: map[string]string{"cosigner_public_key": "aa"},
 			Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "bb"}}},
-		{Address: "struct", SigningFlow: signerapi.SigningFlowCosigned1, CosignerComponentKeyType: "test.v1",
+		{Address: "struct", SigningFlow: signerapi.SigningFlowCosigned2, CosignerComponentKeyType: "test.v1",
 			Host: &signerapi.HostInfo{Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "aa"}}},
 	}
 	result := s.InspectRoutes(t.Context(), keys)

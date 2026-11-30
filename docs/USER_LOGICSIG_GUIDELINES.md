@@ -913,7 +913,7 @@ the spending boundary. It replaced the dedicated cosigned account type.
 The Corridor preset of `aplane.falcon1024.v1` is instead a bounded account. It
 requires a cosigner signature only on bounded spend paths, applies a
 framework-owned Merkle recipient policy, and can be rekeyed only to an address on
-its rekey-to list, with the spending key alone. Its flow is `cosigned1`. See
+its rekey-to list, with the spending key alone. Its flow is `cosigned2`. See
 [KEYTYPE_CAPABILITIES.md](KEYTYPE_CAPABILITIES.md) for the per-operation matrix
 and [ARCH_COSIGNED.md](ARCH_COSIGNED.md#corridor-v1) for its complete contract.
 

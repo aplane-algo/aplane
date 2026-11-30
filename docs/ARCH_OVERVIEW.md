@@ -179,7 +179,7 @@ signature algorithm.
 | Flow | What must happen |
 |---|---|
 | Ordinary, empty label | `/sign` produces native signatures or assembles the held LogicSig's bytecode and arguments. Native keys, DSA-backed LogicSigs, and generic LogicSigs have different cryptographic behavior within this path. An account with the overlays but no cosigner takes it too: a bounded host's program enforces the compiled `bounded2` transaction envelope, a plain host's (`plain1`) only its rekey setting, and a spending-key rekey or a rekey to an address on the account's rekey-to list is signed here as well. |
-| `cosigned1` | A cosigned account, on a bounded or plain host: the program additionally requires a cosigner for spending and for a cosigned rekey. A rekey to an address on the account's rekey-to list takes the spending key alone; the client asks the cosigner for every other target. Plain `/sign` refuses these accounts. |
+| `cosigned2` | A cosigned account, on a bounded or plain host: the program additionally requires a cosigner for spending and for a cosigned rekey. A rekey to an address on the account's rekey-to list takes the spending key alone; the client asks the cosigner for every other target. Plain `/sign` refuses these accounts. |
 | `rotating1` | Each accepted spend also hands authorization to the next deterministically derived stage. Preparation and signing use dedicated rotating endpoints. |
 
 For cosigned signing, the client first obtains a canonical group from `/plan`.
@@ -416,7 +416,7 @@ metadata for app calls.
 Read [ARCH_COSIGNED.md](ARCH_COSIGNED.md) before changing cosigner node behavior,
 cosigned account generation, cosigner keys, cosigned transaction
 orchestration, endpoint-discovered cosigners, `/sign/component` /
-`/sign/assemble` behavior, the `cosigned1` flow, or the canonical Corridor v1
+`/sign/assemble` behavior, the `cosigned2` flow, or the canonical Corridor v1
 bounded-cosigner profile.
 
 Read [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md) before changing composer-owned transaction
@@ -2082,11 +2082,11 @@ consume frozen canonical group bytes. The old bounded-specific component and
 assembly routes are retired and return 404. The invariants that survive that
 migration are owned by [ARCH_COSIGNED.md](ARCH_COSIGNED.md).
 
-The cosigned choreography is named `cosigned1`. Signer `/keys` inventory
-labels cosigned accounts with `signing_flow: cosigned1` and
+The cosigned choreography is named `cosigned2`. Signer `/keys` inventory
+labels cosigned accounts with `signing_flow: cosigned2` and
 `cosigner_component_key_type`; clients route on the flow label, treat key-type
 and component-key-type strings as opaque, and fail fast on flow labels they do
-not implement, the retired `cosigner1` included. The `cosigned1` label is
+not implement, the retired `cosigner1` included. The `cosigned2` label is
 frozen: any choreography change mints a new label, and unrelated future
 mechanisms get their own label family. The refreshed `signing_flow` is the
 routing authority.

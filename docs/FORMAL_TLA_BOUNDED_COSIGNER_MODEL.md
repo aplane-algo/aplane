@@ -1,29 +1,43 @@
 # Bounded Cosigner Machine-Checkable Model
 
 > Status: TLC checked over every abstract input combination; the recorded run
-> generated 2,127,872 distinct reachable states at depth 4 and found no
+> generated 4,255,744 distinct reachable states at depth 4 and found no
 > counterexamples for `Safety`. The normal configuration exhausts the model's
 > full finite state space, so no deep configuration exists for this module.
+> Expected-failure negative controls
+> [formal/bounded_cosigner_negative_cosigned.cfg](formal/bounded_cosigner_negative_cosigned.cfg)
+> (`BS3_CosignedAuthoritiesVerified` violated at 4,208,750 states, depth 3) and
+> [formal/bounded_cosigner_negative_uncosigned.cfg](formal/bounded_cosigner_negative_uncosigned.cfg)
+> (`BS2_UncosignedPathWithoutCosigner` violated at 4,245,374 states, depth 4)
+> are recorded in `formal/metrics.json`.
 
 This model checks the first-party client's stage order and the security-bearing
-final acceptance boundary of the `cosigned1` choreography, and the passthrough
+final acceptance boundary of the `cosigned2` choreography, and the passthrough
 binding (A8) it took over from the retired cosigned assembly model. First-party
 orchestration releases an ordinary base signature, requests the
 cosigner only after signer policy and operator approval, and then uses the
 shared `/sign/assemble` route, whose targets are all bounded-cosigner targets,
 to derive and place the declared arguments.
 
-A cosigned account's target takes one of three paths. A spend and a cosigned
-rekey (the account's declared spending-key rekey) need the cosigner. A listed
-rekey (a rekey to an address on the account's rekey-to list) needs the list's
-proof and never the cosigner: the list is the owner's standing statement. The
+A cosigned account's target takes one of three paths: spend, cosigned rekey
+(the account's declared spending-key rekey), or listed rekey (a rekey to an
+address on the account's rekey-to list). Which paths require the cosigner comes
+from the account's `host.cosigner.required_on`, modeled by `spendCosigned`:
+`CosignedPath(i)` is always `{"cosigned_rekey"}`, plus `"spend"` when
+`spendCosigned` is `TRUE`. The `~spendCosigned` case is checked here ahead of
+the signer path-split change; the signer's current `hostPathNeedsCosigner` rule
+(`path != listed_rekey`) gives the same answer as `required_on` for every
+account that can exist today. A listed rekey never takes the cosigner: the list is
+the owner's standing statement. A path outside `CosignedPath(i)` needs the
+spending key and its required derived arguments (Merkle proof for a bounded
+spend, list proof for a listed rekey) and never the cosigner. The
 signer's base component names the path, and the client asks the cosigner only
-when that path needs it. The client's choices are inputs here: whether it asks the
+when that path is in `required_on`. The client's choices are inputs here: whether it asks the
 cosigner (`askCosigner`) and whether it presents a signature it holds
 (`presentCosigner`). A client that asks, skips, or drops wrongly is in the state
 space, and assembly, which decides the path again from the canonical
 transaction, must catch it. Assembly sees only what is presented: it cannot tell
-whether a client asked the cosigner about a listed rekey and dropped the
+whether a client asked the cosigner about an uncosigned path and dropped the
 answer. That the first-party client never asks is a client property, pinned by
 `TestBoundedCosignerSimulateUsesUserFirstChoreography`.
 
@@ -40,8 +54,8 @@ The spec lives at [formal/bounded_cosigner.tla](formal/bounded_cosigner.tla).
 | Invariant | Meaning | TLA+ predicate |
 |---|---|---|
 | BS1 | In the modeled first-party flow, user policy, approval, and base release precede the cosigner request | `BS1_UserFirst` |
-| BS2 | A listed rekey outputs with the receipt, the base signature and the list proof, and with no cosigner signature presented | `BS2_ListedRekeyWithoutCosigner` |
-| BS3 | Spend and cosigned-rekey output require a valid assembly receipt plus valid base and cosigner authorities | `BS3_CosignedAuthoritiesVerified` |
+| BS2 | A path outside `CosignedPath(i)` (a listed rekey, or a spend when `~spendCosigned`) outputs with the receipt, the base signature and its required derived arguments, and with no cosigner signature presented | `BS2_UncosignedPathWithoutCosigner` |
+| BS3 | Output on a path in `CosignedPath(i)` requires a valid assembly receipt plus valid base and cosigner authorities | `BS3_CosignedAuthoritiesVerified` |
 | BS4 | Exact target coverage and path-valid argument sources gate output | `BS4_DeclaredArgumentsOnly` |
 | BS5 | Canonical transaction bytes remain bound | `BS5_CanonicalGroupBound` |
 | A8 | Passthrough bytes are kept only with the canonical entry's txid, a signature, and no locally held cosigned signer | `A8_PassthroughTxidBound` |
@@ -51,13 +65,13 @@ The spec lives at [formal/bounded_cosigner.tla](formal/bounded_cosigner.tla).
 ## What TLC actually verifies
 
 `Init` enumerates every combination of path (spend, cosigned rekey, listed
-rekey or invalid), finalized-plan and classification outcomes, signer policy
+rekey or invalid), whether spend is cosigned (`spendCosigned`), finalized-plan and classification outcomes, signer policy
 and approval decisions, assembly-receipt validity, signature validity, whether
 the client asks the cosigner and presents its signature, the cosigner's policy, metadata stability, exact
 target coverage, argument-source/path-mask validity, derived-argument success
 (the Merkle proof on a spend, the list proof on a listed rekey), the three
 passthrough checks (decoded txid, signature present, no locally held cosigned
-signer), and canonical-byte binding. TLC checks 2,127,872 distinct states,
+signer), and canonical-byte binding. TLC checks 4,255,744 distinct states,
 depth 4, with no counterexample (`formal/metrics.json`). The paths are the same
 on a bounded host and a plain host: the host decides only which transactions
 classify onto which path, which `classified` abstracts.
@@ -94,10 +108,14 @@ or generated TEAL.
 - Removing the receipt conjunct or either signature conjunct from
   `AssembleStep` violates `BS3_CosignedAuthoritiesVerified`.
 - Removing `AssembleStep`'s refusal of a presented cosigner signature on a
-  listed rekey, or its list-proof conjunct, violates
-  `BS2_ListedRekeyWithoutCosigner`; removing its cosigner conjunct on a cosigned
-  path violates `BS3_CosignedAuthoritiesVerified`. Each of the three was run on
-  2026-11-08 and violates `Safety`.
+  path outside `CosignedPath(input)` (`ForbidUncosignedCosigner = FALSE`,
+  [formal/bounded_cosigner_negative_uncosigned.cfg](formal/bounded_cosigner_negative_uncosigned.cfg)),
+  or its derived-argument conjunct, violates
+  `BS2_UncosignedPathWithoutCosigner`; removing its cosigner conjunct on a
+  path in `CosignedPath(input)` (`CheckCosignedSig = FALSE`,
+  [formal/bounded_cosigner_negative_cosigned.cfg](formal/bounded_cosigner_negative_cosigned.cfg))
+  violates `BS3_CosignedAuthoritiesVerified`. Both negative controls are
+  checked on every `make formal-test` run.
 - Removing source-layout, coverage, or byte-binding conjuncts violates BS4 or
   BS5.
 - Removing any one of the three passthrough conjuncts (decoded txid, signature
@@ -139,7 +157,7 @@ The checked model passes its standard exhaustive run.
 
 These invariants came from the cosigned signing model, retired with the
 dedicated cosigned account in phase 5 of the account overlays; they describe
-code the cosigned flow (`cosigned1`) keeps. A8 is now machine-checked above.
+code the cosigned flow (`cosigned2`) keeps. A8 is now machine-checked above.
 A1, A3, A6, A7 and A14 described the dedicated account's user component and
 its assembly, and were retired with it; BS3 and BS5 cover what assembly checks
 in their place. Anchors are in [FORMAL_TRACEABILITY.md](FORMAL_TRACEABILITY.md).
@@ -177,9 +195,9 @@ in their place. Anchors are in [FORMAL_TRACEABILITY.md](FORMAL_TRACEABILITY.md).
   keys; a cosigner node refuses spending keys, cosigned accounts included.
   Conflicting inventory fails closed for the whole node.
 - **A15, clients route on versioned signing-flow metadata.** The cosigned
-  choreography is `cosigned1`, frozen: a change mints a new label. Clients take
+  choreography is `cosigned2`, frozen: a change mints a new label. Clients take
   `""` down the plain `/sign` path, a bounded account without a cosigner
-  included, `cosigned1` through component orchestration and `rotating1` through
+  included, `cosigned2` through component orchestration and `rotating1` through
   the rotating flow, and refuse any other label, `cosigner1` and `bounded1`
   included, before any component request.
 

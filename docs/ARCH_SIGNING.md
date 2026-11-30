@@ -1340,7 +1340,7 @@ They still route on advertised signing flows and resource metadata.
 
 ## Bounded-Cosigner Flow
 
-For inventory rows with `signing_flow: cosigned1`, the client must:
+For inventory rows with `signing_flow: cosigned2`, the client must:
 
 1. call `POST /plan` to freeze canonical bytes, dummies, fees, and group ID;
 2. call `POST /sign/component` with `kind:"base"` on the user signer, which validates the
@@ -1363,9 +1363,10 @@ rejects every target of a cosigned account, listed rekeys included, with
 `/sign/assemble` classifies the canonical transaction against stored metadata
 again, through the planner's function, and requires a cosigner signature on
 `spend` and `spending_rekey` and refuses one on `listed_rekey`. A wrong mark can
-stall a request, never weaken it. `cosigned1` replaced `bounded-cosigner1`,
-which carried spends only, so a client that knows only the old choreography
-refuses a cosigned key instead of asking the cosigner to sign a listed rekey.
+stall a request, never weaken it. `cosigned2` was minted when a base
+component's need for the cosigner began to come from `host.cosigner.required_on`,
+so a client that knows only an older choreography refuses a cosigned key instead
+of asking the cosigner for a path that takes none.
 
 ## Summary Table
 
@@ -1698,7 +1699,7 @@ Errors arrive as a non-2xx `ErrorResponse`.
   list, is rejected with `code:"rekey_target_not_listed"`.
 - Every transaction of a cosigned account, spends, cosigned
   rekeys and listed rekeys alike, is rejected with
-  `code:"cosigner_required"`; it must use the `cosigned1` choreography
+  `code:"cosigner_required"`; it must use the `cosigned2` choreography
   below.
 - Rotating accounts (`signing_flow: rotating1`) are rejected before approval
   with `code:"rotating_signing_required"` on `/plan`, `/sign` and
@@ -2294,7 +2295,7 @@ warning does not establish that no leaf was reused.
   (JavaScript `sign()`, a transaction file, a plugin's default group,
   presign-plan managed slots, cosigned contextual positions) reads no kind and
   leaves authorization to the signer.
-- optional `signing_flow`: explicit signing choreography label. `cosigned1`
+- optional `signing_flow`: explicit signing choreography label. `cosigned2`
   selects the user-first bounded
   component/cosigner/assembly flow for a cosigned account's spends and rekeys,
   on a plain or bounded host, `rotating1` selects the rotating account
@@ -2303,16 +2304,16 @@ warning does not establish that no leaf was reused.
   dispatch these cases explicitly and fail closed on labels they do not
   implement, the retired `cosigner1` and `bounded1` included.
 - optional `cosigner_component_key_type`: the cosigner component key type used by
-  this key's `signing_flow` (for `cosigned1`)
+  this key's `signing_flow` (for `cosigned2`)
 - optional `host`: present for a bounded or plain host
-  account, with an empty `signing_flow` or `cosigned1`.
+  account, with an empty `signing_flow` or `cosigned2`.
   It contains `contract` (`bounded2`, or `plain1` for a plain host account without bounds),
   `base_signature_arg_layout`, `rekey` (`refused` or `spending_key`),
   optional `rekey_list` (`contract` `rekey_list1`, `depth`, and `root`: a pure
   rekey may go to a listed address with the spending key alone, under
   `rekey: refused` (*only these*) or, with a cosigner, `rekey: spending_key`
   (*plus cosigned*); the entries are never published), `cosigner` (for
-  `cosigned1`; its `required_on` is `[spend]`, or `[spend, spending_rekey]`
+  `cosigned2`; its `required_on` is `[spend]`, or `[spend, spending_rekey]`
   beside `rekey: spending_key`), `runtime_args`,
   `derived_args`, the path-specific
   `argument_layout` (each slot with `spend`, `spending_rekey`, and
@@ -2654,7 +2655,7 @@ Cross-SDK compatibility-bearing behavior:
   `listed_rekey` path-mask field, and classify `rekey_target_not_listed`
   as a request error
   (`test/contracts/signerapi/error_code_classifications.json`). For a
-  `cosigned1` account they take the path from the base component's
+  `cosigned2` account they take the path from the base component's
   `path` instead, since under *plus cosigned* only the signer knows whether a
   target is listed.
 - For equivalent normalized typed transaction intents, SDK prep should converge
@@ -2730,7 +2731,7 @@ Cross-SDK compatibility-bearing behavior:
   typed field, an out-of-range number or trailing data as unreadable. A new
   field can be added to an answer freely; changing the type of an existing
   field breaks every SDK.
-- For a `cosigned1` account the SDKs find the cosigner themselves when the
+- For a `cosigned2` account the SDKs find the cosigner themselves when the
   client was created from a client data directory: they read `/keys` from each
   `endpoints.yaml` endpoint with role `cosigner` and use the one that lists a
   witness record whose address is the Witness Key ID derived from its key type

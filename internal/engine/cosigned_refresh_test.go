@@ -56,7 +56,7 @@ func TestRefreshSubmitSigningStateDiscoversCosignedAuthorizer(t *testing.T) {
 			}, {
 				Address:                  cosigned,
 				KeyType:                  "aplane.falcon1024.v1",
-				SigningFlow:              signerapi.SigningFlowCosigned1,
+				SigningFlow:              signerapi.SigningFlowCosigned2,
 				CosignerComponentKeyType: witness.Falcon1024V1,
 				LogicSigResources:        testPublicLogicSigProfile(1_500),
 				Host: &signerapi.HostInfo{
@@ -124,7 +124,7 @@ func TestRefreshSubmitSigningStateDoesNotRefreshCachedAuthAddress(t *testing.T) 
 			}, {
 				Address:                  cosigned,
 				KeyType:                  "aplane.falcon1024.v1",
-				SigningFlow:              signerapi.SigningFlowCosigned1,
+				SigningFlow:              signerapi.SigningFlowCosigned2,
 				CosignerComponentKeyType: witness.Falcon1024V1,
 				LogicSigResources:        testPublicLogicSigProfile(1_500),
 				Host: &signerapi.HostInfo{

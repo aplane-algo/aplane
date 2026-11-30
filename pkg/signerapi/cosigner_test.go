@@ -174,19 +174,41 @@ func TestComponentResponseValidateForRequestRejectsOutOfGroupIndex(t *testing.T)
 }
 
 // A base component names the path the signer classified, from the closed
-// set; the client skips the cosigner on a listed rekey only.
+// set; whether it needs the cosigner comes from required_on.
 func TestComponentResponseNamesTheHostPath(t *testing.T) {
 	component := Component{
 		TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: "BOUNDED",
 		BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1",
 	}
-	for path, needsCosigner := range map[string]bool{ComponentPathSpend: true, ComponentPathSpendingRekey: true, ComponentPathListedRekey: false} {
-		component.Path = path
-		if err := (ComponentResponse{RequestID: "request-1", Components: []Component{component}}).Validate(); err != nil {
-			t.Fatalf("path %s: Validate() error = %v", path, err)
-		}
-		if component.NeedsCosigner() != needsCosigner {
-			t.Fatalf("path %s: NeedsCosigner() = %v", path, !needsCosigner)
+	for _, tc := range []struct {
+		name       string
+		requiredOn []string
+		want       map[string]bool
+	}{
+		{
+			name:       "spend_and_rekey",
+			requiredOn: []string{ComponentPathSpend, ComponentPathSpendingRekey},
+			want:       map[string]bool{ComponentPathSpend: true, ComponentPathSpendingRekey: true, ComponentPathListedRekey: false},
+		},
+		{
+			name:       "spend_only",
+			requiredOn: []string{ComponentPathSpend},
+			want:       map[string]bool{ComponentPathSpend: true, ComponentPathSpendingRekey: false, ComponentPathListedRekey: false},
+		},
+		{
+			name:       "rekey_only",
+			requiredOn: []string{ComponentPathSpendingRekey},
+			want:       map[string]bool{ComponentPathSpend: false, ComponentPathSpendingRekey: true, ComponentPathListedRekey: false},
+		},
+	} {
+		for path, needsCosigner := range tc.want {
+			component.Path = path
+			if err := (ComponentResponse{RequestID: "request-1", Components: []Component{component}}).Validate(); err != nil {
+				t.Fatalf("%s path %s: Validate() error = %v", tc.name, path, err)
+			}
+			if got := component.NeedsCosignerFor(tc.requiredOn); got != needsCosigner {
+				t.Fatalf("%s path %s: NeedsCosignerFor(%v) = %v, want %v", tc.name, path, tc.requiredOn, got, needsCosigner)
+			}
 		}
 	}
 	for _, path := range []string{"", "admin_rekey"} {

@@ -508,9 +508,10 @@ func testBoundedCosignerChoreography(t *testing.T, path, wantEvents string) {
 	s, _ := newTestSigner(t, func(c *cache.SignerCache) {
 		account := txn.Sender.String()
 		c.AddAddress(account, "test.bounded-cosigner.v1", "logic_sig")
-		c.SetSigningFlowForAddress(account, signerapi.SigningFlowCosigned1)
+		c.SetSigningFlowForAddress(account, signerapi.SigningFlowCosigned2)
 		c.SetCosignerComponentKeyTypeForAddress(account, witness.Falcon1024V1)
 		c.SetCosignerPublicKeyForAddress(account, cosignerHex)
+		c.SetCosignerRequiredOnForAddress(account, []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey})
 		c.SetHostContractForAddress(account, signerapi.HostContractBounded2)
 		c.SetHostMaxFeeForAddress(account, 10_000)
 		c.SetLogicSigResourceProfile(account, lsigresource.Profile{
@@ -546,8 +547,8 @@ func TestMixedGroupsFinishUserSideBeforeCosigner(t *testing.T) {
 	}{
 		{name: "plain host", wantEvents: "base,sign,keys,cosigner,assemble"},
 		{name: "plain host sign rejected", rejectSign: true, wantEvents: "base,sign"},
-		{name: "cosigned1", bounded: true, wantEvents: "base,sign,keys,cosigner,assemble"},
-		{name: "cosigned1 sign rejected", bounded: true, rejectSign: true, wantEvents: "base,sign"},
+		{name: "cosigned2", bounded: true, wantEvents: "base,sign,keys,cosigner,assemble"},
+		{name: "cosigned2 sign rejected", bounded: true, rejectSign: true, wantEvents: "base,sign"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			publicKey, _ := testFalconCosignerKeypair(t, 0x73)
@@ -582,9 +583,10 @@ func TestMixedGroupsFinishUserSideBeforeCosigner(t *testing.T) {
 				s, _ = newTestSigner(t, func(c *cache.SignerCache) {
 					c.AddAddress(ordinary, "ed25519", "ed25519")
 					c.AddAddress(cosigned, "test.bounded-cosigner.v1", "logic_sig")
-					c.SetSigningFlowForAddress(cosigned, signerapi.SigningFlowCosigned1)
+					c.SetSigningFlowForAddress(cosigned, signerapi.SigningFlowCosigned2)
 					c.SetCosignerComponentKeyTypeForAddress(cosigned, witness.Falcon1024V1)
 					c.SetCosignerPublicKeyForAddress(cosigned, cosignerHex)
+					c.SetCosignerRequiredOnForAddress(cosigned, []string{signerapi.ComponentPathSpend})
 					c.SetHostContractForAddress(cosigned, signerapi.HostContractBounded2)
 					c.SetHostMaxFeeForAddress(cosigned, 10_000)
 					c.SetLogicSigResourceProfile(cosigned, lsigresource.Profile{
@@ -647,9 +649,10 @@ func TestBoundedCosignerRejectsPlannedFeeBeforeReleasingComponents(t *testing.T)
 	s, _ := newTestSigner(t, func(c *cache.SignerCache) {
 		account := txn.Sender.String()
 		c.AddAddress(account, "test.bounded-cosigner.v1", "logic_sig")
-		c.SetSigningFlowForAddress(account, signerapi.SigningFlowCosigned1)
+		c.SetSigningFlowForAddress(account, signerapi.SigningFlowCosigned2)
 		c.SetCosignerComponentKeyTypeForAddress(account, witness.Falcon1024V1)
 		c.SetCosignerPublicKeyForAddress(account, cosignerHex)
+		c.SetCosignerRequiredOnForAddress(account, []string{signerapi.ComponentPathSpend, signerapi.ComponentPathSpendingRekey})
 		c.SetHostContractForAddress(account, signerapi.HostContractBounded2)
 		c.SetHostMaxFeeForAddress(account, uint64(txn.Fee)-1)
 		c.SetLogicSigResourceProfile(account, lsigresource.Profile{

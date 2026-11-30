@@ -56,6 +56,10 @@ func (v cosignedSignerCacheView) CosignerPublicKey(address string) (string, bool
 	return v.core.SignerCacheCosignerPublicKey(address)
 }
 
+func (v cosignedSignerCacheView) CosignerRequiredOn(address string) ([]string, bool) {
+	return v.core.SignerCacheCosignerRequiredOn(address)
+}
+
 func (v cosignedSignerCacheView) HostContract(address string) (string, bool) {
 	return v.core.SignerCacheHostContract(address)
 }
