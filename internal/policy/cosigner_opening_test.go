@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
+
 	"github.com/aplane-algo/aplane/internal/noderole"
 )
 
@@ -82,6 +84,24 @@ func TestCosignerMayAllowAnyTransactionType(t *testing.T) {
 	// A cosigner still can't review.
 	_, err := DecodePolicyV1(cosignerJSON(t, testWitnessKeyIDV1, `{"transaction_types":{"appl":"review"}}`), testWitnessKeyIDV1, noderole.RoleCosigner)
 	assertDocumentError(t, err, "/transaction_types/appl", "cannot produce review verdicts")
+}
+
+// A rekey rule whose sender or targets name only an empty address set
+// compiles and allows nothing.
+func TestCosignerRekeyRuleOnAnEmptySetAllowsNothing(t *testing.T) {
+	doc := mustCosignerDoc(t, testWitnessKeyIDV1, fmt.Sprintf(`{"reject_rekey":false,"address_sets":{"none":[]},"rekey_policy":{"allowed":[
+		{"sender":"@none","targets":["*"]},
+		{"sender":%q,"targets":["@none"]}
+	]}}`, v1Ops.String()))
+	cfg, err := doc.Compile(DefaultConfig())
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	for _, edge := range [][2]types.Address{{v1Ops, v1Vendor}, {v1Ops, v1Ops}, {v1Other, v1Vendor}} {
+		if cfg.RekeyPolicy.Allows(edge[0], edge[1]) {
+			t.Errorf("a rule on an empty set allows %s to %s", edge[0], edge[1])
+		}
+	}
 }
 
 // A cosigner rekey_policy may be open: "*" as a sender or a target, and "self"

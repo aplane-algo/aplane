@@ -88,6 +88,7 @@ func TestDecodePolicyV1ReportsJSONPointer(t *testing.T) {
 		{"clawback without asset_sources", signer(tp(fmt.Sprintf(route, `,"allow_clawback":true`))), DefaultKey, noderole.RoleSigner, "/transfer_policy/routes/0", "allow_clawback and asset_sources"},
 		{"duplicate route id", signer(tp(fmt.Sprintf(route, "") + "," + fmt.Sprintf(route, ""))), DefaultKey, noderole.RoleSigner, "/transfer_policy/routes/1/id", "duplicate route id"},
 		{"duplicate address in set", signer(fmt.Sprintf(`"address_sets":{"ops":[%q,%q]}`, v1Ops.String(), v1Ops.String())), DefaultKey, noderole.RoleSigner, "/address_sets/ops/1", "duplicate address"},
+		{"address set network map without a network", signer(`"address_sets":{"ops":{}}`), DefaultKey, noderole.RoleSigner, "/address_sets/ops", "network map must name at least one network"},
 		{"description too long", signer(fmt.Sprintf(`"description":%q`, strings.Repeat("中", maxPolicyDescriptionLength+1))), DefaultKey, noderole.RoleSigner, "/description", "1024 characters"},
 		{"invalid on_no_route", signer(`"transfer_policy":{"on_no_route":"allow"}`), DefaultKey, noderole.RoleSigner, "/transfer_policy/on_no_route", "must be one of"},
 		{"invalid close_on_no_route", signer(`"transfer_policy":{"close_on_no_route":"allow"}`), DefaultKey, noderole.RoleSigner, "/transfer_policy/close_on_no_route", "must be one of"},

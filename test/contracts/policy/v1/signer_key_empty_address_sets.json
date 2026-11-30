@@ -1,0 +1,60 @@
+{
+  "format": "aplane.policy.v1",
+  "role": "signer",
+  "key": "CEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEI7JH2AYM",
+  "rekeys": "reject_foreign_rekey",
+  "reject_close_remainder": false,
+  "reject_asset_close": false,
+  "reject_clawback": false,
+  "always_review_warnings": false,
+  "auto_approve_self_noop_transfer": false,
+  "max_fee_microalgos": "0",
+  "transaction_types": {
+    "*": "reject",
+    "pay": "allow",
+    "axfer": "allow"
+  },
+  "address_sets": {
+    "destinations": [],
+    "per_network": {
+      "testnet": []
+    }
+  },
+  "transfer_policy": {
+    "on_no_route": "reject",
+    "close_on_no_route": "reject",
+    "clawback_on_no_route": "reject",
+    "routes": [
+      {
+        "id": "listed",
+        "networks": [
+          "*"
+        ],
+        "sources": [
+          "*"
+        ],
+        "assets": [
+          "*"
+        ],
+        "destinations": [
+          "@destinations"
+        ]
+      },
+      {
+        "id": "testnet-senders",
+        "networks": [
+          "testnet"
+        ],
+        "sources": [
+          "@per_network"
+        ],
+        "assets": [
+          "algo"
+        ],
+        "destinations": [
+          "*"
+        ]
+      }
+    ]
+  }
+}

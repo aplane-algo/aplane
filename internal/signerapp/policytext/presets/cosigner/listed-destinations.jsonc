@@ -10,9 +10,9 @@
   "max_fee_microalgos": "10000",
   "transaction_types": { "pay": "allow", "axfer": "allow" },
   "address_sets": {
-    // Replace the placeholder with the addresses this key may send to, one
-    // per entry. check rejects the document until every entry is an address.
-    "destinations": ["REPLACE-WITH-DESTINATION-ADDRESS"]
+    // Add the addresses this key may send to. While the set is empty, every
+    // transfer is refused.
+    "destinations": []
   },
   "transfer_policy": {
     "routes": [

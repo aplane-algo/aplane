@@ -19,7 +19,9 @@
   "max_fee_microalgos": "80000",
   "transaction_types": { "*": "reject", "pay": "allow", "axfer": "allow" },
   "address_sets": {
-    "destinations": ["REPLACE-WITH-DESTINATION-ADDRESS"]
+    // Add the addresses this key may send to. While the set is empty, every
+    // transfer is rejected.
+    "destinations": []
   },
   "transfer_policy": {
     "on_no_route": "reject",

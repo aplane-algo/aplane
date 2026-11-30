@@ -106,6 +106,15 @@ func TestExplainListsEverySetMember(t *testing.T) {
 	}
 }
 
+// An empty address set, flat or for one network, is explained as holding no
+// address.
+func TestExplainShowsAnEmptySet(t *testing.T) {
+	out := explainFixture(t, "signer_key_empty_address_sets.json", nil)
+	assertLines(t, out,
+		"Address set @destinations (every network):\n  (none)\n",
+		"Address set @per_network:\n  testnet:\n    (none)\n")
+}
+
 // TestExplainSelfNoOpIsConditional: the flag is an Always Approve rule, so it
 // is described as eligibility that deny and review rules come before, and as
 // unreachable when the document rejects the types it covers.

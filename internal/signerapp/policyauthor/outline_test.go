@@ -22,6 +22,206 @@ func outlineFixture(t *testing.T, name string) (*File, []Section) {
 	return f, Outline(f, f.Problems, asa.BuiltinMetadata)
 }
 
+// An address list leads with a row naming it, whose enter add appends to
+// that list and which removes the whole list; its addresses' rows follow it
+// at once, marked as members, and edit and carry no add.
+func TestAnAddressListsNameRowAddsToIt(t *testing.T) {
+	const added = "KVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVKVDNKFTE"
+	// noBlocked empties signer_key_full.json's blocked destinations.
+	noBlocked := func(doc string) string {
+		return regexp.MustCompile(`"blocked_destinations": \[[^\]]*\]`).ReplaceAllString(doc, `"blocked_destinations": []`)
+	}
+	for _, tc := range []struct {
+		fixture, list, label, count, remove string
+		edit                                func(string) string
+	}{
+		{"signer_key_empty_address_sets.json", "/address_sets/destinations", "Add an address to @destinations", "(none)", "/address_sets/destinations", nil},
+		{"signer_key_empty_address_sets.json", "/address_sets/per_network/testnet", "Add an address to @per_network on testnet", "(none)", "/address_sets/per_network", nil},
+		{"signer_key_full.json", "/address_sets/treasury", "Add an address to @treasury", "1 address", "/address_sets/treasury", nil},
+		{"signer_key_full.json", "/address_sets/ops/mainnet", "Add an address to @ops on mainnet", "1 address", "/address_sets/ops/mainnet", nil},
+		{"signer_key_full.json", "/transfer_policy/blocked_destinations", "Add a blocked destination", "1 address", "/transfer_policy/blocked_destinations", nil},
+		{"signer_key_full.json", "/transfer_policy/blocked_destinations", "Add a blocked destination", "(none)", "/transfer_policy/blocked_destinations", noBlocked},
+	} {
+		data := fixture(t, tc.fixture)
+		if tc.edit != nil {
+			data = []byte(tc.edit(string(data)))
+		}
+		f := LoadFile(writeFile(t, t.TempDir(), "doc.json", data))
+		var name *Field
+		var members []Field
+		for _, s := range Outline(f, f.Problems, asa.BuiltinMetadata) {
+			for i := range s.Fields {
+				if s.Fields[i].Pointer != tc.list {
+					continue
+				}
+				name = &s.Fields[i]
+				for _, m := range s.Fields[i+1:] {
+					if !strings.HasPrefix(m.Pointer, tc.list+"/") {
+						break
+					}
+					members = append(members, m)
+				}
+			}
+		}
+		if name == nil || name.Edit != nil || name.Add == nil || name.Add.Label != tc.label || name.Value != tc.count ||
+			name.Remove == nil || name.Remove.Pointer != tc.remove || name.Member {
+			t.Errorf("%s %s: name row %+v, want the add %q, %q, and removing %s", tc.fixture, tc.list, name, tc.label, tc.count, tc.remove)
+			continue
+		}
+		if len(members) != len(f.Draft.At(tc.list).Items()) {
+			t.Errorf("%s %s: %d address rows right after its name row, for %d addresses", tc.fixture, tc.list, len(members), len(f.Draft.At(tc.list).Items()))
+		}
+		for _, m := range members {
+			if m.Edit == nil || m.Add != nil || !m.Member {
+				t.Errorf("%s: address row %+v, want a member with an edit and no add", m.Pointer, m)
+			}
+		}
+		before := len(f.Draft.At(tc.list).Items())
+		d, err := name.Add.Apply(f.Draft, nil, added)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.label, err)
+		}
+		items := d.At(tc.list).Items()
+		if len(items) != before+1 || items[len(items)-1].Text() != added {
+			t.Errorf("%s: %s holds %d items, want %d ending in the new address", tc.label, tc.list, len(items), before+1)
+		}
+	}
+}
+
+// A set whose network map names no network, which check refuses, is one row
+// carrying the decoder's problem, and removing it removes the set and the
+// problem with it: address and asset sets alike.
+func TestASetWithNoNetworkHasARowToRemove(t *testing.T) {
+	assets := strings.Replace(string(fixture(t, "signer_key_full.json")), `"usd": {`, `"empty": {}, "usd": {`, 1)
+	for _, tc := range []struct {
+		name, pointer, problem string
+		data                   []byte
+	}{
+		{"address set", "/address_sets/no_networks", "an address set's network map must name at least one network", fixture(t, "invalid/address_set_network_map_empty.json")},
+		{"asset set", "/asset_sets/empty", "asset set must not be empty", []byte(assets)},
+	} {
+		f := LoadFile(writeFile(t, t.TempDir(), "doc.json", tc.data))
+		var rows []Field
+		for _, s := range Outline(f, f.Problems, asa.BuiltinMetadata) {
+			for _, field := range s.Fields {
+				if field.Pointer == tc.pointer || strings.HasPrefix(field.Pointer, tc.pointer+"/") {
+					rows = append(rows, field)
+				}
+			}
+		}
+		if len(rows) != 1 || rows[0].Pointer != tc.pointer || rows[0].Remove == nil || rows[0].Remove.Pointer != tc.pointer ||
+			len(rows[0].Problems) != 1 || !strings.Contains(rows[0].Problems[0].Message, tc.problem) {
+			t.Errorf("%s: rows %+v, want one that removes %s and carries %q", tc.name, rows, tc.pointer, tc.problem)
+			continue
+		}
+		d, err := rows[0].Remove.Apply(f.Draft)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		data, err := d.Canonical()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		after := LoadFile(writeFile(t, t.TempDir(), "doc.json", data))
+		if d.At(tc.pointer).Exists() {
+			t.Errorf("%s: removing the row left %s", tc.name, tc.pointer)
+		}
+		for _, p := range after.Problems {
+			if p.Pointer == tc.pointer {
+				t.Errorf("%s: the problem stayed after the removal: %+v", tc.name, p)
+			}
+		}
+	}
+}
+
+// withLimits is fixture name with its node limits replaced by limits.
+func withLimits(t *testing.T, name, limits string) string {
+	t.Helper()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(fixture(t, name), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["limits"] = json.RawMessage(limits)
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// Removing a limit never leaves a network naming no asset, which check
+// refuses: a network's only limit takes the network with it, on the node and
+// on a route. A network that names no asset, or a limit that sets none of the
+// role's thresholds, has a row that removes it.
+func TestRemovingALimitLeavesNoEmptyNetwork(t *testing.T) {
+	const signer, cosigner = "signer_key_full.json", "cosigner_key_full.json"
+	full := string(fixture(t, signer))
+	for _, tc := range []struct {
+		name, doc, row, removes, problem string
+		// onRow: the problem is the row's own, at its pointer.
+		onRow bool
+	}{
+		{name: "one of two limits on a network", doc: full, row: "/limits/mainnet/asa:31566704/reject_above", removes: "/limits/mainnet/asa:31566704"},
+		{name: "a network's only limit", doc: withLimits(t, signer, `{"mainnet": {"algo": {"reject_above": "5"}}}`),
+			row: "/limits/mainnet/algo/reject_above", removes: "/limits/mainnet"},
+		{name: "a route network's only limit", doc: full, row: "/transfer_policy/routes/1/limits/mainnet/algo/review_above", removes: "/transfer_policy/routes/1/limits/mainnet"},
+		{name: "one of two route networks", doc: full, row: "/transfer_policy/routes/2/limits/mainnet/asa:31566704/reject_above", removes: "/transfer_policy/routes/2/limits/mainnet"},
+		{name: "a network naming no asset", doc: withLimits(t, signer, `{"testnet": {}, "mainnet": {"algo": {"reject_above": "5"}}}`),
+			row: "/limits/testnet", removes: "/limits/testnet", problem: "network limits must name at least one asset", onRow: true},
+		{name: "a limit setting no threshold", doc: withLimits(t, signer, `{"mainnet": {"algo": {}, "asa:31566704": {"reject_above": "5"}}}`),
+			row: "/limits/mainnet/algo/reject_above", removes: "/limits/mainnet/algo", problem: "thresholds must set review_above or reject_above"},
+		{name: "a network's only limit setting no threshold", doc: withLimits(t, signer, `{"mainnet": {"algo": {}}}`),
+			row: "/limits/mainnet/algo/review_above", removes: "/limits/mainnet", problem: "thresholds must set review_above or reject_above"},
+		{name: "a network's only limit that is not an object", doc: withLimits(t, signer, `{"mainnet": {"algo": 5}}`),
+			row: "/limits/mainnet/algo", removes: "/limits/mainnet", problem: "must be an object", onRow: true},
+		{name: "a cosigner limit holding only review_above", doc: withLimits(t, cosigner, `{"mainnet": {"algo": {"review_above": "5"}, "asa:31566704": {"reject_above": "5"}}}`),
+			row: "/limits/mainnet/algo/reject_above", removes: "/limits/mainnet/algo", problem: "cosigner policy cannot produce review verdicts"},
+	} {
+		f := LoadFile(writeFile(t, t.TempDir(), "doc.json", []byte(tc.doc)))
+		if tc.problem != "" && (len(f.Problems) == 0 || !strings.Contains(f.Problems[0].Message, tc.problem)) {
+			t.Fatalf("%s: problems %+v, want %q", tc.name, f.Problems, tc.problem)
+		}
+		var row *Field
+		for _, s := range Outline(f, f.Problems, asa.BuiltinMetadata) {
+			for i := range s.Fields {
+				if s.Fields[i].Pointer == tc.row {
+					row = &s.Fields[i]
+				}
+			}
+		}
+		if row == nil || row.Remove == nil || row.Remove.Pointer != tc.removes {
+			t.Errorf("%s: row %+v, want one removing %s", tc.name, row, tc.removes)
+			continue
+		}
+		if tc.onRow && (len(row.Problems) != 1 || !strings.Contains(row.Problems[0].Message, tc.problem)) {
+			t.Errorf("%s: the row carries %+v, want %q", tc.name, row.Problems, tc.problem)
+		}
+		d, err := row.Remove.Apply(f.Draft)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		data, err := d.Canonical()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		for _, p := range LoadFile(writeFile(t, t.TempDir(), "doc.json", data)).Problems {
+			if p.Severity == SeverityError {
+				t.Errorf("%s: after the removal: %+v", tc.name, p)
+			}
+		}
+	}
+
+	// A threshold not set beside one that is has nothing to remove.
+	f := LoadFile(writeFile(t, t.TempDir(), "doc.json", []byte(full)))
+	for _, s := range Outline(f, f.Problems, asa.BuiltinMetadata) {
+		for _, field := range s.Fields {
+			if field.Pointer == "/limits/mainnet/asa:31566704/review_above" && (!field.Absent || field.Remove != nil) {
+				t.Errorf("the unset threshold beside a set one: %+v", field)
+			}
+		}
+	}
+}
+
 // TestOutlineShowsEveryValue: for every parsable fixture, every scalar in the
 // document is inside some field's pointer, so nothing in a file is hidden.
 func TestOutlineShowsEveryValue(t *testing.T) {

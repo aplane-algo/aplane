@@ -75,6 +75,18 @@ func TestScreensEscapePolicyFileText(t *testing.T) {
 	assertNoRawControls(t, "problem lines", strings.Join(lines, "\n"))
 }
 
+// A set's name reaches the add picker, and the prompt enter opens on its
+// list's row, as escapes.
+func TestAnAddressListsAddEscapesTheSetName(t *testing.T) {
+	doc := strings.Replace(string(fixture(t, "signer_key_full.json")), `"treasury": [`, `"t\u001b[8mx\u202e": [`, 1)
+	m := sizedEditor(t, []byte(doc), 200, 60)
+	m = selectField(t, m, "/address_sets/t\x1b[8mx\u202e")
+	add, _ := press(t, m, "enter")
+	assertNoRawControls(t, "list add prompt", strings.Join(add.promptLines(), "\n"), `Add an address to @t\x1b[8mx\u202e`)
+	picker, _ := press(t, m, "a")
+	assertNoRawControls(t, "add picker", strings.Join(picker.promptLines(), "\n"), `Add an address to @t\x1b[8mx\u202e`)
+}
+
 // The edit bar shows the value being edited as it is; View still escapes it.
 func TestViewEscapesTheValueBeingEdited(t *testing.T) {
 	m := sizedEditor(t, evilDocument(t, ""), 200, 60)

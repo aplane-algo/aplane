@@ -349,6 +349,39 @@ func TestTransferRoutingAddressSetsMatchByNetwork(t *testing.T) {
 	assertRoutingRuleIDs(t, CheckTxnTransferRoutingReviewPolicyLints(clawback, cfg), nil)
 }
 
+// An empty address list, flat or for one network, matches no address, so a
+// route that needs a member of it matches nothing. A clawback route whose
+// asset_sources is an empty set stays a clawback route: it matches neither
+// an ordinary transfer nor a clawback.
+func TestTransferRoutingEmptyAddressSetsMatchNothing(t *testing.T) {
+	cfg := routingConfig(t, `{
+  "address_sets": {"flat": [], "per_network": {"testnet": []}},
+  "transfer_policy": {"on_no_route": "reject", "clawback_on_no_route": "reject", "routes": [
+    {"id": "to_flat", "networks": ["*"], "sources": ["*"], "assets": ["*"], "destinations": ["@flat"]},
+    {"id": "from_per_network", "networks": ["*"], "sources": ["@per_network"], "assets": ["*"], "destinations": ["*"]},
+    {"id": "claw_from_flat", "networks": ["*"], "sources": ["*"], "asset_sources": ["@flat"], "assets": ["*"], "destinations": ["*"], "allow_clawback": true}
+  ]}
+}`)
+	header := types.Header{Sender: types.Address{1}, GenesisHash: testGenesisDigest(t, apconfig.AlgorandTestnetGenesisHash)}
+	pay := types.Transaction{
+		Type:             types.PaymentTx,
+		Header:           header,
+		PaymentTxnFields: types.PaymentTxnFields{Receiver: types.Address{2}, Amount: 1},
+	}
+	assertRoutingRuleIDs(t, CheckTxnTransferRoutingPolicyLints(pay, cfg), []string{TransferRoutingRouteMissRuleID})
+
+	axfer := types.Transaction{
+		Type:                   types.AssetTransferTx,
+		Header:                 header,
+		AssetTransferTxnFields: types.AssetTransferTxnFields{XferAsset: 123, AssetReceiver: types.Address{2}, AssetAmount: 1},
+	}
+	assertRoutingRuleIDs(t, CheckTxnTransferRoutingPolicyLints(axfer, cfg), []string{TransferRoutingRouteMissRuleID})
+
+	clawback := axfer
+	clawback.AssetSender = types.Address{3}
+	assertRoutingRuleIDs(t, CheckTxnTransferRoutingPolicyLints(clawback, cfg), []string{TransferRoutingClawbackRejectedRuleID})
+}
+
 func TestTransferRoutingAssetSetAndOverlappingThresholds(t *testing.T) {
 	source := types.Address{1}
 	dest := types.Address{2}

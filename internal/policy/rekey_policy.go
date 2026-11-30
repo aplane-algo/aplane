@@ -57,6 +57,8 @@ func (p *RekeyPolicy) Allows(sender, target types.Address) bool {
 // term compiler. allowSelf is true for targets only: a sender is always
 // itself, so "self" there would be "*" under another name. The decoder
 // refuses it with that reason; the term compiler's refusal is the backstop.
+// A side that names only empty address sets resolves to no address, and the
+// rule then allows nothing.
 func compileRekeyAddressTerms(label string, raw []string, addressSets map[string]compiledAddressSet, allowSelf bool) (compiledAddressTerms, error) {
 	if len(raw) == 0 {
 		return compiledAddressTerms{}, fmt.Errorf("rekey_policy.%s is required", label)
@@ -73,8 +75,5 @@ func compileRekeyAddressTerms(label string, raw []string, addressSets map[string
 		out.Direct = append(out.Direct, set.Flat...)
 	}
 	out.Sets = nil
-	if !out.Wildcard && !out.Self && len(out.Direct) == 0 {
-		return compiledAddressTerms{}, fmt.Errorf("rekey_policy.%s must resolve to at least one address", label)
-	}
 	return out, nil
 }

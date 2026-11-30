@@ -36,7 +36,10 @@ type Section struct {
 // Field is one row of a section's form. Missing marks a field the role
 // requires that the document lacks; Absent an optional field that is not set;
 // Unknown a member the format does not define. Edit, when set, says how the
-// field is edited, and Remove what deleting it removes.
+// field is edited, and Remove what deleting it removes. Add, when set, is
+// what enter runs on a row with no edit: another address for the list the
+// row names. Member marks an address under its list's name row, which the
+// form draws without repeating the label.
 type Field struct {
 	Label    string
 	Pointer  string
@@ -48,6 +51,8 @@ type Field struct {
 	Edit     *EditSpec
 	Remove   *Removal
 	Copy     *AddAction
+	Add      *AddAction
+	Member   bool
 	Problems []Problem
 }
 
@@ -416,22 +421,34 @@ func (o *outliner) limits(limits policy.DraftNode, cosigner bool) []Field {
 	var out []Field
 	for _, network := range limits.Keys() {
 		assets := limits.Member(network)
-		if assets.Kind() != "object" {
-			out = append(out, Field{Label: network, Pointer: assets.Pointer(), Value: render(assets), Remove: &Removal{Label: "remove " + network, Pointer: assets.Pointer()}})
+		gone := &Removal{Label: "remove the " + network + " limits", Pointer: assets.Pointer()}
+		switch {
+		case assets.Kind() != "object":
+			out = append(out, Field{Label: network, Pointer: assets.Pointer(), Value: render(assets), Remove: gone})
 			continue
+		case len(assets.Keys()) == 0:
+			// Check refuses a network naming no asset; its row lets it go.
+			out = append(out, Field{Label: network, Pointer: assets.Pointer(), Value: "{} (no asset)", Remove: gone})
 		}
 		for _, asset := range assets.Keys() {
-			out = append(out, o.thresholdFields(network, asset, assets.Member(asset), cosigner)...)
+			// A network's only limit takes the network with it, which would
+			// otherwise be left naming no asset.
+			whole := assets.Member(asset).Pointer()
+			if len(assets.Keys()) == 1 {
+				whole = assets.Pointer()
+			}
+			out = append(out, o.thresholdFields(network, asset, assets.Member(asset), whole, cosigner)...)
 		}
 	}
 	return out
 }
 
-// thresholdFields gives each threshold of one asset its own amount field.
-// Removing the only threshold set removes the asset's entry.
-func (o *outliner) thresholdFields(network, asset string, t policy.DraftNode, cosigner bool) []Field {
+// thresholdFields gives each threshold of one limit its own amount field.
+// Removing the limit, as removing its only threshold set does, removes
+// whole: the limit, or its network when it is the network's only one.
+func (o *outliner) thresholdFields(network, asset string, t policy.DraftNode, whole string, cosigner bool) []Field {
 	label := network + " " + o.assetLabel(network, asset)
-	entry := &Removal{Label: "remove the " + label + " limit", Pointer: t.Pointer()}
+	entry := &Removal{Label: "remove the " + label + " limit", Pointer: whole}
 	if t.Kind() != "object" {
 		return []Field{{Label: label, Pointer: t.Pointer(), Value: render(t), Remove: entry}}
 	}
@@ -459,11 +476,15 @@ func (o *outliner) thresholdFields(network, asset string, t policy.DraftNode, co
 		default:
 			f.Value = render(v)
 		}
-		if v.Exists() {
+		switch {
+		case v.Exists() && set == 1:
+			f.Remove = entry
+		case v.Exists():
 			f.Remove = &Removal{Label: "remove this threshold", Pointer: f.Pointer}
-			if set == 1 {
-				f.Remove = entry
-			}
+		case set == 0:
+			// A limit setting none of the role's thresholds, which check
+			// refuses, goes from any of its rows.
+			f.Remove = entry
 		}
 		out = append(out, f)
 	}
@@ -494,7 +515,9 @@ func (o *outliner) assetLabel(network, asset string) string {
 	return e.assetName(network, ref)
 }
 
-// addressSets lists every member, one field per address, grouped by network.
+// addressSets lists each set's lists, flat or one per network, each as its
+// name row and one row per address. A network map naming no network, which
+// check refuses, is one row, so it can be removed.
 func (o *outliner) addressSets(sets policy.DraftNode) []Field {
 	if !sets.Exists() {
 		return nil
@@ -507,15 +530,18 @@ func (o *outliner) addressSets(sets policy.DraftNode) []Field {
 		set := sets.Member(name)
 		switch set.Kind() {
 		case "array":
-			out = append(out, listFields("@"+name+" (every network)", set, TermAddress, &Removal{Label: "remove @" + name, Pointer: set.Pointer()})...)
+			out = append(out, listFields("@"+name+" (every network)", set, &Removal{Label: "remove @" + name, Pointer: set.Pointer()}, addressAdd(name, "", set))...)
 		case "object":
+			if len(set.Keys()) == 0 {
+				out = append(out, noNetworkField(name, set))
+			}
 			for _, network := range set.Keys() {
 				list := set.Member(network)
 				gone := &Removal{Label: "remove @" + name + " on " + network, Pointer: list.Pointer()}
 				if len(set.Keys()) == 1 {
 					gone = &Removal{Label: "remove @" + name, Pointer: set.Pointer()}
 				}
-				out = append(out, listFields("@"+name+" "+network, list, TermAddress, gone)...)
+				out = append(out, listFields("@"+name+" "+network, list, gone, addressAdd(name, network, list))...)
 			}
 		default:
 			out = append(out, Field{Label: "@" + name, Pointer: set.Pointer(), Value: render(set), Remove: &Removal{Label: "remove @" + name, Pointer: set.Pointer()}})
@@ -543,14 +569,24 @@ func (o *outliner) addressSetAdds(sets policy.DraftNode) []AddAction {
 		set := sets.Member(name)
 		switch set.Kind() {
 		case "array":
-			adds = append(adds, addItem("Add an address to @"+name, "address", set.Pointer(), TermAddress))
+			adds = append(adds, addressAdd(name, "", set))
 		case "object":
 			for _, network := range set.Keys() {
-				adds = append(adds, addItem("Add an address to @"+name+" on "+network, "address", set.Member(network).Pointer(), TermAddress))
+				adds = append(adds, addressAdd(name, network, set.Member(network)))
 			}
 		}
 	}
 	return adds
+}
+
+// addressAdd adds an address to set name's list, the flat one when network
+// is "" and that network's otherwise.
+func addressAdd(name, network string, list policy.DraftNode) AddAction {
+	label := "Add an address to @" + name
+	if network != "" {
+		label += " on " + network
+	}
+	return addItem(label, "address", list.Pointer(), TermAddress)
 }
 
 func (o *outliner) assetSets(sets policy.DraftNode) []Field {
@@ -566,6 +602,9 @@ func (o *outliner) assetSets(sets policy.DraftNode) []Field {
 		if set.Kind() != "object" {
 			out = append(out, Field{Label: "@" + name, Pointer: set.Pointer(), Value: render(set), Remove: &Removal{Label: "remove @" + name, Pointer: set.Pointer()}})
 			continue
+		}
+		if len(set.Keys()) == 0 {
+			out = append(out, noNetworkField(name, set))
 		}
 		for _, network := range set.Keys() {
 			list := set.Member(network)
@@ -594,6 +633,11 @@ func (o *outliner) assetSets(sets policy.DraftNode) []Field {
 	return out
 }
 
+// noNetworkField is the row of a set whose network map names no network.
+func noNetworkField(name string, set policy.DraftNode) Field {
+	return Field{Label: "@" + name, Pointer: set.Pointer(), Value: "{} (no network)", Remove: &Removal{Label: "remove @" + name, Pointer: set.Pointer()}}
+}
+
 func assetSetAdd() AddAction {
 	return AddAction{Label: "Add an asset set", Prompt: "name and network, e.g. usd mainnet", apply: func(d *policy.Draft, _ *NodeContext, input string) (*policy.Draft, error) {
 		parts := strings.Fields(input)
@@ -604,23 +648,29 @@ func assetSetAdd() AddAction {
 	}}
 }
 
-// listFields gives each item of an array its own field, so every member is on
-// screen with its own pointer and can be edited or removed. empty is what
-// removing the field of an empty list removes.
-func listFields(label string, list policy.DraftNode, term TermKind, empty *Removal) []Field {
+// listFields shows an address list as a row naming it, where enter adds an
+// address and removing removes the list, then one row per address, so every
+// member is on screen with its own pointer and can be edited or removed.
+func listFields(label string, list policy.DraftNode, whole *Removal, add AddAction) []Field {
 	if list.Kind() != "array" {
-		return []Field{{Label: label, Pointer: list.Pointer(), Value: render(list), Remove: empty}}
+		return []Field{{Label: label, Pointer: list.Pointer(), Value: render(list), Remove: whole}}
 	}
 	items := list.Items()
-	if len(items) == 0 {
-		return []Field{{Label: label, Pointer: list.Pointer(), Value: "(none)", Remove: empty}}
+	count := "(none)"
+	switch len(items) {
+	case 0:
+	case 1:
+		count = "1 address"
+	default:
+		count = fmt.Sprintf("%d addresses", len(items))
 	}
-	out := make([]Field, 0, len(items))
+	out := []Field{{Label: label, Pointer: list.Pointer(), Value: count, Remove: whole, Add: &add}}
 	for i, item := range items {
 		out = append(out, Field{Label: label, Pointer: item.Pointer(), Value: render(item),
-			Edit:   &EditSpec{Kind: EditTerm, Pointer: item.Pointer(), Term: term},
+			Edit:   &EditSpec{Kind: EditTerm, Pointer: item.Pointer(), Term: TermAddress},
 			Remove: &Removal{Label: "remove this address", Pointer: item.Pointer()},
-			Copy:   duplicateItem("Copy this address", list.Pointer(), i, item)})
+			Copy:   duplicateItem("Copy this address", list.Pointer(), i, item),
+			Member: true})
 	}
 	return out
 }
@@ -665,7 +715,7 @@ func (o *outliner) transfers(tp policy.DraftNode, cosigner bool) {
 	blocked := tp.Member("blocked_destinations")
 	o.add(Section{ID: "blocked", Title: fmt.Sprintf("Blocked destinations (%d)", len(blocked.Items())), Depth: 1, Pointer: "/transfer_policy/blocked_destinations",
 		Fields: blockedFields(blocked),
-		Adds:   []AddAction{addItem("Add a blocked destination", "address", "/transfer_policy/blocked_destinations", TermAddress)}})
+		Adds:   []AddAction{blockedAdd()}})
 	routes := tp.Member("routes")
 	switch {
 	case !routes.Exists():
@@ -693,7 +743,11 @@ func blockedFields(blocked policy.DraftNode) []Field {
 	if !blocked.Exists() {
 		return nil
 	}
-	return listFields("never to", blocked, TermAddress, &Removal{Label: "remove blocked_destinations", Pointer: blocked.Pointer()})
+	return listFields("never to", blocked, &Removal{Label: "remove blocked_destinations", Pointer: blocked.Pointer()}, blockedAdd())
+}
+
+func blockedAdd() AddAction {
+	return addItem("Add a blocked destination", "address", "/transfer_policy/blocked_destinations", TermAddress)
 }
 
 func routeAdd() AddAction {

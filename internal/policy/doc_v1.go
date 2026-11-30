@@ -388,7 +388,7 @@ func (d *policyV1Decoder) transferPolicy() error {
 		return err
 	}
 	if n := tp.field("blocked_destinations"); n != nil {
-		if d.doc.BlockedDestinations, err = decodeAddressList(n, 0); err != nil {
+		if d.doc.BlockedDestinations, err = decodeAddressList(n); err != nil {
 			return err
 		}
 	}
@@ -750,9 +750,12 @@ func decodeSets(r *jsonObjectReader) (map[string]AddressSetV1, map[string]AssetS
 	return addressSets, assetSets, nil
 }
 
+// decodeAddressSet reads a flat list or a network map of lists. A list may
+// be empty and then matches no address, so a set can start empty and be
+// filled in later; a network map still names at least one network.
 func decodeAddressSet(node *jsonNode) (AddressSetV1, error) {
 	if node.kind == nodeArray {
-		addrs, err := decodeAddressList(node, 1)
+		addrs, err := decodeAddressList(node)
 		return AddressSetV1{Flat: addrs}, err
 	}
 	r, err := readJSONObject(node, "address set")
@@ -760,7 +763,7 @@ func decodeAddressSet(node *jsonNode) (AddressSetV1, error) {
 		return AddressSetV1{}, docErrorf(node.pointer, "address set must be an address list or a network map")
 	}
 	if len(node.keys) == 0 {
-		return AddressSetV1{}, docErrorf(node.pointer, "address set must not be empty")
+		return AddressSetV1{}, docErrorf(node.pointer, "an address set's network map must name at least one network")
 	}
 	set := AddressSetV1{ByNetwork: make(map[string][]types.Address, len(node.keys))}
 	for _, network := range node.keys {
@@ -768,7 +771,7 @@ func decodeAddressSet(node *jsonNode) (AddressSetV1, error) {
 		if err := validatePolicyNetwork(netNode.pointer, network); err != nil {
 			return AddressSetV1{}, err
 		}
-		if set.ByNetwork[network], err = decodeAddressList(netNode, 1); err != nil {
+		if set.ByNetwork[network], err = decodeAddressList(netNode); err != nil {
 			return AddressSetV1{}, err
 		}
 	}
@@ -870,8 +873,8 @@ func decodeRekeyPolicy(node *jsonNode) ([]RekeyRuleV1, error) {
 	return rules, r.finish()
 }
 
-func decodeAddressList(node *jsonNode, minItems int) ([]types.Address, error) {
-	items, err := jsonArrayItems(node, minItems)
+func decodeAddressList(node *jsonNode) ([]types.Address, error) {
+	items, err := jsonArrayItems(node, 0)
 	if err != nil {
 		return nil, err
 	}

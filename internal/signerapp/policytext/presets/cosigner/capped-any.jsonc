@@ -10,14 +10,14 @@
   "max_fee_microalgos": "10000",
   "transaction_types": { "pay": "allow", "axfer": "allow" },
   // Caps are per network and per asset, in base units (microALGO for algo).
-  // Replace the placeholder with the largest single ALGO transfer this key
-  // may cosign on mainnet; check rejects the document until it is a number.
-  // A network with no entry here is uncapped: add one for each network this
-  // key signs on, e.g. "testnet". ASAs are uncapped unless you add an
-  // "asa:<id>" entry with its own reject_above.
+  // The mainnet cap is 100 ALGO: change it to the largest single ALGO
+  // transfer this key may cosign there. A network with no entry here is
+  // uncapped: add one for each network this key signs on, e.g. "testnet".
+  // ASAs are uncapped unless you add an "asa:<id>" entry with its own
+  // reject_above.
   "limits": {
     "mainnet": {
-      "algo": { "reject_above": "REPLACE-WITH-MAX-MICROALGOS" }
+      "algo": { "reject_above": "100000000" }
     }
   },
   "transfer_policy": {
