@@ -13,6 +13,7 @@ make analyze-keyzero       # Key material zeroing
 make analyze-keylog        # Key material in logs
 make analyze-insecurerand  # Insecure random usage
 make analyze-seedphrase    # Seed phrases committed to files
+make analyze-keyfiles      # aplane key files (*.key) tracked by git
 ```
 
 ## Analyzers
@@ -55,6 +56,15 @@ Ensures `crypto/rand` is used instead of `math/rand` in security-critical paths.
 **What it checks:**
 - `math/rand` imports in critical directories
 - `rand.Seed`, `rand.Intn`, etc. without `crypto/rand` import
+
+### analyze-keyfiles
+
+Fails if git tracks any aplane key file (`*.key`). It is a Makefile check, not a
+Go analyzer.
+
+`.gitignore` keeps these files out of `git add`, but not out of `git add -f`.
+The pre-commit hook makes the same check on the index. This target catches a
+commit made without the hook, and CI runs it through `security-analysis`.
 
 ### analyze-seedphrase
 

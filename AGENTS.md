@@ -139,6 +139,7 @@ make analyze-keyzero      # Check key material zeroing
 make analyze-keylog       # Check for keys in logs
 make analyze-insecurerand # Check for insecure random
 make analyze-seedphrase   # Check for BIP-39 seed phrases in files
+make analyze-keyfiles     # Check that no aplane key file (*.key) is tracked
 ```
 
 ### Client Logging

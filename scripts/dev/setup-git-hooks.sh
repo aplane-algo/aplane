@@ -14,8 +14,9 @@ set -euo pipefail
 #   - The hooks are one copy, shared by every worktree. Running an older copy of
 #     this script from a worktree on an old branch replaces them for all.
 #
-#   pre-commit  format, vet, the testmode build, staticcheck, the seed-phrase
-#               scan and lint. It takes seconds.
+#   pre-commit  refuses aplane key files (*.key), then runs format, vet, the
+#               testmode build, staticcheck, the seed-phrase scan and lint. It
+#               takes seconds.
 #   pre-push    the unit suite (make test). It takes minutes, so it runs once
 #               per push and not on every commit. CI runs it again on the PR.
 
@@ -35,6 +36,18 @@ set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
+
+# .gitignore keeps *.key out of git add, but git add -f gets past it. This reads
+# the index the commit is made from. It is inline, not a make target, because
+# every worktree shares this hook and one on an older branch has no such target.
+# CI runs make analyze-keyfiles for commits made with --no-verify.
+key_files="$(git ls-files -- '*.key')"
+if [ -n "$key_files" ]; then
+	echo "pre-commit: aplane key files (*.key) must never be committed:" >&2
+	echo "$key_files" | sed 's/^/  /' >&2
+	echo "pre-commit: unstage them with: git rm --cached <file>" >&2
+	exit 1
+fi
 
 gopath_bin="$(go env GOPATH)/bin"
 export PATH="$gopath_bin:$PATH"

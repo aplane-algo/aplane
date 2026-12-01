@@ -41,8 +41,11 @@ contract tests, integration tests, and a clean-tree check.
 `scripts/dev/setup-git-hooks.sh` installs two hooks in the main checkout. Linked
 worktrees use the same ones:
 
-- **pre-commit** runs formatting, vet, the testmode build, staticcheck, the
-  seed-phrase scan and lint. It takes seconds and runs no tests.
+- **pre-commit** refuses a commit whose index holds an aplane key file
+  (`*.key`), even one added with `git add -f`. It then runs formatting, vet, the
+  testmode build, staticcheck, the seed-phrase scan and lint. It takes seconds
+  and runs no tests. CI's `make analyze-keyfiles` catches a commit made without
+  the hook.
 - **pre-push** runs the unit suite (`make test`), which takes minutes. It tests
   the checked-out tree, not the commits being pushed, and warns when the two
   differ or the tree has uncommitted changes. A push that sends nothing the
@@ -181,6 +184,7 @@ make security-analysis              # Run all analyzers
 go run ./analysis/keyzero .         # Check key material zeroing
 go run ./analysis/keylog .          # Check for keys in logs
 go run ./analysis/insecurerand .    # Check for insecure random
+make analyze-keyfiles               # Check that no aplane key file is tracked
 go run ./analysis/seedphrase -git . # Check for committed seed phrases
 ```
 
