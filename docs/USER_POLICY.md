@@ -163,15 +163,25 @@ opens compared with what governs the key now.
 | Preset | Allows | You set |
 |--------|--------|---------|
 | `deny-all` | Nothing | |
+| `rekey-guard` | Rekeying any account to the addresses in `@rekey_targets`; no spend | the addresses: `@rekey_targets` starts empty, and until you add one every rekey is refused |
 | `self-only` | Any account sending any asset to itself (ASA opt-ins, self-payments) | |
 | `listed-destinations` | Any account sending any asset to the addresses in `@destinations` | the addresses: `@destinations` starts empty, and until you add one every transfer is refused |
 | `capped-any` | Any transfer anywhere, refusing an ALGO transfer above the cap on a capped network | the cap, 100 ALGO on mainnet as shipped; add other networks yourself |
 | `any-transfer` | Any transfer anywhere; no spend protection, for testing | |
 
-Every preset refuses close-outs, clawbacks, rekeys, and every transaction type
-other than payments and asset transfers, and caps the fee at 0.01 ALGO; edit
-the document to change any of that. Every preset can be applied as it
-stands.
+Every preset refuses close-outs, clawbacks, and every transaction type other
+than payments and asset transfers, and caps the fee at 0.01 ALGO; edit the
+document to change any of that. Every preset but `rekey-guard` refuses every
+rekey. Every preset can be applied as it stands.
+
+`rekey-guard` is for an account whose cosigner guards only rekeys
+(`cosigner_scope: rekey_only`, such as the Guarded Allowlist key type preset).
+Its spends never ask the cosigner, so the preset cosigns no spend; it cosigns
+a rekey only to an address you add to `@rekey_targets`. A rekey to an address
+on the account's own rekey-to list never asks the cosigner, so it doesn't
+need listing. Setting `"reject_rekey": false` alone, as in any other preset,
+still refuses every rekey: the cosigner also needs a `rekey_policy` edge, which
+`rekey-guard` supplies.
 
 ```bash
 apadmin policy template --list-presets

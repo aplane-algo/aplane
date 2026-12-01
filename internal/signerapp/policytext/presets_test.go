@@ -16,6 +16,7 @@ import (
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyeval"
 	"github.com/aplane-algo/aplane/pkg/policyschema"
 )
 
@@ -117,8 +118,13 @@ func TestCosignerListedDestinationsAsShippedRefusesEveryTransfer(t *testing.T) {
 	}
 }
 
-// Each preset allows what its name says and nothing more. Every preset
-// refuses rekeys through reject_rekey, checked on the compiled config.
+// rekeyPresets are the cosigner presets that leave reject_rekey off, so their
+// rekey_policy decides; every other preset refuses rekeys through the flag.
+var rekeyPresets = map[string]bool{"rekey-guard": true}
+
+// Each preset allows what its name says and nothing more. Every preset but
+// those in rekeyPresets refuses rekeys through reject_rekey, checked on the
+// compiled config; TestCosignerRekeyGuardRekeys covers rekey-guard's rekeys.
 func TestCosignerPresetVerdicts(t *testing.T) {
 	mainnet := presetGenesis(t, apconfig.AlgorandMainnetGenesisHash)
 	testnet := presetGenesis(t, apconfig.AlgorandTestnetGenesisHash)
@@ -153,6 +159,7 @@ func TestCosignerPresetVerdicts(t *testing.T) {
 	alwaysRefused := []string{"close-out", "fee over cap", "application call", "key registration", "unknown network pay"}
 	allowed := map[string][]string{
 		"deny-all":            nil,
+		"rekey-guard":         nil,
 		"self-only":           {"self payment", "asset to self"},
 		"listed-destinations": {"payment to listed", "asset to listed"},
 		"capped-any":          {"self payment", "payment to listed", "payment to other", "asset to listed", "asset to self", "mainnet at cap", "testnet over cap"},
@@ -177,8 +184,8 @@ func TestCosignerPresetVerdicts(t *testing.T) {
 		}
 		// The cosigner signing path refuses rekeys from this flag before
 		// any rule below runs.
-		if !cfg.RejectRekey {
-			t.Errorf("%s: reject_rekey is false", preset.Name)
+		if cfg.RejectRekey == rekeyPresets[preset.Name] {
+			t.Errorf("%s: reject_rekey = %v", preset.Name, cfg.RejectRekey)
 		}
 		allows := map[string]bool{}
 		for _, name := range want {
@@ -198,6 +205,71 @@ func TestCosignerPresetVerdicts(t *testing.T) {
 		for _, name := range alwaysRefused {
 			if allows[name] {
 				t.Errorf("%s: expectations allow %s, which every preset refuses", preset.Name, name)
+			}
+		}
+	}
+}
+
+// rekey-guard cosigns a rekey only to an address its operator lists in
+// @rekey_targets, and only as a 0 ALGO self-payment; as shipped it cosigns
+// nothing, and it never cosigns a spend.
+func TestCosignerRekeyGuardRekeys(t *testing.T) {
+	mainnet := presetGenesis(t, apconfig.AlgorandMainnetGenesisHash)
+	rekey := func(to types.Address, receiver types.Address, amount uint64) types.Transaction {
+		return types.Transaction{Type: types.PaymentTx,
+			Header:           types.Header{Sender: presetSender, Fee: 1000, GenesisHash: mainnet, RekeyTo: to},
+			PaymentTxnFields: types.PaymentTxnFields{Receiver: receiver, Amount: types.MicroAlgos(amount)}}
+	}
+	closing := rekey(presetListed, presetSender, 0)
+	closing.CloseRemainderTo = presetListed
+	axferRekey := types.Transaction{Type: types.AssetTransferTx,
+		Header:                 types.Header{Sender: presetSender, Fee: 1000, GenesisHash: mainnet, RekeyTo: presetListed},
+		AssetTransferTxnFields: types.AssetTransferTxnFields{XferAsset: 777, AssetReceiver: presetSender}}
+	highFee := rekey(presetListed, presetSender, 0)
+	highFee.Fee = 20_000
+	txns := map[string]types.Transaction{
+		"rekey to listed":            rekey(presetListed, presetSender, 0),
+		"rekey to other":             rekey(presetOther, presetSender, 0),
+		"rekey back to self":         rekey(presetSender, presetSender, 0),
+		"rekey with amount":          rekey(presetListed, presetSender, 1),
+		"rekey paying another":       rekey(presetListed, presetListed, 0),
+		"rekey closing out":          closing,
+		"rekey as asset transfer":    axferRekey,
+		"rekey over fee cap":         highFee,
+		"self payment without rekey": rekey(types.Address{}, presetSender, 0),
+		"payment to listed":          rekey(types.Address{}, presetListed, 1),
+	}
+	for _, listed := range []bool{false, true} {
+		text, err := PresetTemplate(noderole.RoleCosigner, "rekey-guard", presetTestKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if listed {
+			text = strings.Replace(text, `"rekey_targets": []`, `"rekey_targets": ["`+presetListed.String()+`"]`, 1)
+		}
+		doc, err := decodePreset(t, text, presetTestKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := doc.Compile(policy.DefaultConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, txn := range txns {
+			verdict, err := policyeval.Evaluate(policyeval.Input{
+				Role:  policyeval.RoleCosigner,
+				Group: []types.Transaction{txn},
+				Slots: []policyeval.Slot{{Index: 0, Policy: cfg}},
+			})
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			want := policyeval.Reject
+			if listed && name == "rekey to listed" {
+				want = policyeval.Approve
+			}
+			if verdict.Outcome != want {
+				t.Errorf("listed=%v: %s outcome = %v (violations %v), want %v", listed, name, verdict.Outcome, verdict.Violations, want)
 			}
 		}
 	}

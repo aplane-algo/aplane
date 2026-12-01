@@ -21,10 +21,10 @@ import (
 // Signer presets give a stricter start than the shipped signer default,
 // which allows every transaction type and leaves routing misses to the
 // operator default. The two roles' presets share names but not meaning: a
-// cosigner refuses every rekey it is asked to sign (a rekey to an account's
-// listed address never asks it), a signer only rekeys to addresses it does
-// not hold, and a signer's permitted transactions still follow User
-// Auto-Approve.
+// cosigner preset refuses every rekey it is asked to sign except rekey-guard's
+// listed targets (a rekey to an account's listed address never asks it), a
+// signer only rekeys to addresses it does not hold, and a signer's permitted
+// transactions still follow User Auto-Approve.
 //
 // A preset may carry comments, removed on apply. Every preset applies as
 // shipped: a value only the operator knows starts safe, as an empty address
@@ -41,6 +41,7 @@ type Preset struct {
 
 var cosignerPresets = []Preset{
 	{Name: "deny-all", Summary: "Cosign nothing"},
+	{Name: "rekey-guard", Summary: "Rekeys to the addresses you list, and no spend (for rekey-only cosigned accounts)"},
 	{Name: "self-only", Summary: "Self-transfers only: opt-ins and self-payments; nothing leaves an account"},
 	{Name: "listed-destinations", Summary: "Transfers to the addresses you list, and nowhere else"},
 	{Name: "capped-any", Summary: "Transfers anywhere, refusing any ALGO transfer above the per-network cap (100 ALGO on mainnet)"},
