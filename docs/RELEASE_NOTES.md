@@ -54,6 +54,10 @@ before it was renamed `enroll`.
   `cosigner_scope: rekey_only` and `rekey_authority: spending_key`, so routine
   spends to allowlisted recipients run with the spending key alone while
   rekeying out requires the cosigner.
+- **`rekey-guard` cosigner policy preset.** The cosigner-side companion to a
+  rekey-only account: it cosigns no spend and cosigns a rekey (a 0 ALGO
+  self-payment) only to an address in `@rekey_targets`, which ships empty so
+  the preset refuses every rekey until targets are added.
 - **`apadmin` overlay form, review, and warnings.** Selecting or requiring a
   cosigner shows a **Cosigner on** control (**Spends and rekeys** / **Rekeys
   only**). Review screens show `Cosigner: Rekeys only, <keyID>`, `keytypeux`

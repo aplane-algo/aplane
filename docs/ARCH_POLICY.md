@@ -1898,12 +1898,14 @@ invalidates a policy review. Backups do not carry them.
 
 Cosigner presets exist because the shipped cosigner default cosigns nothing,
 so every new cosigner key needs routes before it is usable. Every cosigner
-preset sets `reject_rekey` and the three `reject_*` flags, allows only `pay`
-and `axfer`, and caps the fee at 10000 microAlgos:
+preset sets the three `reject_*` flags for close-outs and clawbacks, allows
+only `pay` and `axfer` (`rekey-guard` only `pay`), and caps the fee at 10000
+microAlgos. Every preset but `rekey-guard` sets `reject_rekey`:
 
 | Preset | Allows | Ships with |
 |--------|--------|------------|
 | `deny-all` | Nothing | |
+| `rekey-guard` | A rekey of any account, as a 0 ALGO self-payment, to the addresses in `@rekey_targets`; no spend. For `cosigner_scope: rekey_only` accounts, whose spends never ask the cosigner | an empty `@rekey_targets`, so it refuses every rekey until addresses are added |
 | `self-only` | Any account sending any asset to itself (ASA opt-ins, self-payments) | |
 | `listed-destinations` | Any account sending any asset to the addresses in `@destinations` | an empty `@destinations`, so it refuses every transfer until addresses are added |
 | `capped-any` | Any transfer anywhere, refusing an ALGO transfer above the cap on a capped network | a 100 ALGO cap on mainnet; other networks are uncapped until added |
@@ -1913,7 +1915,9 @@ Every preset applies as shipped: none holds a value `check` rejects. Tests
 pin that each preset passes the JSON Schema and the decoder with no
 advisory, that an unchanged `listed-destinations` refuses every transfer,
 and that each allows exactly what its name says once its set has an
-address.
+address. For `rekey-guard` they run rekeys through the cosigner verdict:
+unchanged it refuses every rekey, and with a target listed it cosigns only a
+0 ALGO self-payment rekey to that target.
 
 Signer presets are a stricter start than the shipped signer default:
 

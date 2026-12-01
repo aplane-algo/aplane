@@ -1,0 +1,32 @@
+// For accounts whose cosigner guards only rekeys (cosigner_scope rekey_only,
+// such as Guarded Allowlist): their spends never ask the cosigner, so this
+// policy cosigns no spend. It cosigns a rekey, a 0 ALGO self-payment, only
+// to an address in @rekey_targets. A rekey to an address on the account's
+// own rekey-to list never asks the cosigner, so it need not be listed here.
+{
+  "format": "aplane.policy.v1",
+  "role": "cosigner",
+  "key": "default",
+  "description": "Rekey guard: cosigns no spend; any account may be rekeyed to the addresses in @rekey_targets, and nowhere else.",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "reject_rekey": false,
+  "max_fee_microalgos": "10000",
+  // A cosigned rekey is a payment. With no routes, every other payment is
+  // refused.
+  "transaction_types": { "pay": "allow" },
+  "address_sets": {
+    // Add the addresses an account may be rekeyed to with this cosigner.
+    // While the set is empty, every rekey is refused.
+    "rekey_targets": []
+  },
+  "rekey_policy": {
+    "allowed": [
+      { "sender": "*", "targets": ["@rekey_targets"] }
+    ]
+  },
+  "transfer_policy": {
+    "routes": []
+  }
+}
