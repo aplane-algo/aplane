@@ -114,6 +114,7 @@ func main() {
 			IPCPath: ipcPath,
 			Detail:  "systemd attach mode; daemon lifecycle is not managed by apconsole",
 		}, nil)
+		watchConsoleSignals(nil)
 		// The private managed store prevents this operator process from reading
 		// node.yaml directly. Keep the shell fail-closed until authenticated
 		// admin settings identify the node as a signer.
@@ -305,6 +306,7 @@ func startConsole(connector tui.AdminConnector, dataDir string, initialNodeRole 
 			}
 		})
 	}
+	consoleProgram.Store(p)
 	consolePhase.Store(consoleRunning)
 	final, err := p.Run()
 	consolePhase.Store(consoleShuttingDown)

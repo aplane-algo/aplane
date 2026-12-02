@@ -234,6 +234,11 @@ func Run(dataDir string) int {
 		return 1
 	}
 
+	// Catch shutdown signals before the IPC socket exists, so one that arrives
+	// while startup finishes still records the stop and removes the socket.
+	runCtx, stopSignals := signal.NotifyContext(context.Background(), shutdownSignals()...)
+	defer stopSignals()
+
 	// The admin listener starts only after the startup unlock has published
 	// its state, so no admin login or unlock can run beside that reload.
 	if err := startIPCServer(server, config.IPCPath); err != nil {
@@ -271,8 +276,6 @@ func Run(dataDir string) int {
 		return 1
 	}
 	server.setSSHRuntime(sshRuntime)
-	runCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stopSignals()
 
 	// A service that fails to start or serve exits non-zero (RunLifecycle has
 	// already logged it); a shutdown signal exits 0.
@@ -281,6 +284,18 @@ func Run(dataDir string) int {
 		return 1
 	}
 	return 0
+}
+
+// shutdownSignals are the signals that stop the signer cleanly. A hangup is
+// one, so a closed terminal or SSH session still records the stop and removes
+// the IPC socket, unless it was ignored at start (nohup): watching a signal
+// would undo that.
+func shutdownSignals() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	return signals
 }
 
 // shutdownTimeout is the deadline every service stop shares.

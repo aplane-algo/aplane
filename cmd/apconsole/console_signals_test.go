@@ -11,30 +11,37 @@ import (
 )
 
 // During startup a signal stops the daemon this console started and exits
-// with the signal's status; once the TUI runs it is left to the TUI, and
-// during shutdown it is absorbed so the cleanup finishes.
+// with the signal's status. Once the TUI runs a hangup quits it and anything
+// else is left to Bubble Tea, and during shutdown every signal is absorbed so
+// the cleanup finishes.
 func TestConsoleSignalsByPhase(t *testing.T) {
 	for _, tc := range []struct {
 		phase    int32
 		sig      os.Signal
 		stopped  bool
+		quit     bool
 		exitCode int
 	}{
-		{consoleStarting, os.Interrupt, true, 130},
-		{consoleStarting, syscall.SIGTERM, true, 143},
-		{consoleRunning, os.Interrupt, false, -1},
-		{consoleShuttingDown, os.Interrupt, false, -1},
-		{consoleShuttingDown, syscall.SIGTERM, false, -1},
+		{consoleStarting, os.Interrupt, true, false, 130},
+		{consoleStarting, syscall.SIGTERM, true, false, 143},
+		{consoleStarting, syscall.SIGHUP, true, false, 129},
+		{consoleRunning, os.Interrupt, false, false, -1},
+		{consoleRunning, syscall.SIGTERM, false, false, -1},
+		{consoleRunning, syscall.SIGHUP, false, true, -1},
+		{consoleShuttingDown, os.Interrupt, false, false, -1},
+		{consoleShuttingDown, syscall.SIGTERM, false, false, -1},
+		{consoleShuttingDown, syscall.SIGHUP, false, false, -1},
 	} {
-		stopped, code := false, -1
-		handleConsoleSignal(tc.phase, tc.sig, func() { stopped = true }, func(c int) { code = c })
-		if stopped != tc.stopped || code != tc.exitCode {
-			t.Errorf("phase %d, %v: stopped=%v exit=%d; want stopped=%v exit=%d", tc.phase, tc.sig, stopped, code, tc.stopped, tc.exitCode)
+		stopped, quit, code := false, false, -1
+		handleConsoleSignal(tc.phase, tc.sig, func() { stopped = true }, func() { quit = true }, func(c int) { code = c })
+		if stopped != tc.stopped || quit != tc.quit || code != tc.exitCode {
+			t.Errorf("phase %d, %v: stopped=%v quit=%v exit=%d; want stopped=%v quit=%v exit=%d",
+				tc.phase, tc.sig, stopped, quit, code, tc.stopped, tc.quit, tc.exitCode)
 		}
 	}
 	// No daemon to stop: startup still exits.
 	code := -1
-	handleConsoleSignal(consoleStarting, os.Interrupt, nil, func(c int) { code = c })
+	handleConsoleSignal(consoleStarting, os.Interrupt, nil, nil, func(c int) { code = c })
 	if code != 130 {
 		t.Fatalf("exit without a daemon = %d, want 130", code)
 	}

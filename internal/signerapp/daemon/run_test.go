@@ -5,8 +5,11 @@ package daemon
 
 import (
 	"os"
+	"os/exec"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -102,4 +105,32 @@ func TestStartupWarningsReadTheSettingsInEffect(t *testing.T) {
 			t.Fatalf("warnings = %q, want the manual-approval warning", warnings)
 		}
 	})
+}
+
+// A hangup stops the signer cleanly, unless it was ignored at start (nohup):
+// watching it would undo that. An ignore cannot be undone in-process, so the
+// ignored case runs in a copy of this test started with SIGHUP ignored.
+func TestShutdownSignalsKeepAnIgnoredHangupIgnored(t *testing.T) {
+	const childEnv = "APLANE_TEST_SIGHUP_IGNORED_CHILD"
+	watched := slices.Contains(shutdownSignals(), os.Signal(syscall.SIGHUP))
+	if os.Getenv(childEnv) == "1" {
+		if !signal.Ignored(syscall.SIGHUP) || watched {
+			t.Fatalf("started with SIGHUP ignored: ignored=%v, watched=%v; want ignored and not watched",
+				signal.Ignored(syscall.SIGHUP), watched)
+		}
+		return
+	}
+	if signal.Ignored(syscall.SIGHUP) {
+		t.Skip("the test started with SIGHUP ignored")
+	}
+	if !watched {
+		t.Fatal("SIGHUP is not a shutdown signal")
+	}
+	cmd := exec.Command("sh", "-c", `trap "" HUP; exec "$0" "$@"`,
+		os.Args[0], "-test.run=^TestShutdownSignalsKeepAnIgnoredHangupIgnored$", "-test.count=1", "-test.v")
+	cmd.Env = append(os.Environ(), childEnv+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestShutdownSignalsKeepAnIgnoredHangupIgnored") {
+		t.Fatalf("child started with SIGHUP ignored: %v\n%s", err, out)
+	}
 }
