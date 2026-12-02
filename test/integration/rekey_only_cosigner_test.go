@@ -644,7 +644,6 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 		boundary.ParameterSpendEffects:   "pay,axfer,asset_opt_in",
 		boundary.ParameterRecipients:     n.funder.GetAddress(),
 		boundary.ParameterListEncoding:   boundary.EncodingAuto,
-		boundary.ParameterMaxFee:         boundary.DefaultMaxFeeText,
 		boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
 		cosignerrefs.ParamCosignerName:   cosignedReferenceName,
 		boundary.ParameterCosignerScope:  boundary.CosignerScopeRekeyOnly,

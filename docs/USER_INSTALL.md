@@ -250,8 +250,8 @@ the cosigner's address. Complete them in this order:
    use, from the configured `endpoint.advertise_url`.
 2. On the primary signer, choose a key type that takes a cosigner: the
    plain host `aplane.falcon1024.v1`, which is enabled by default and whose
-   Corridor preset is cosigned, or `aplane.ed25519.v1`, enabled first through
-   the KeyType Library. Start **Generate account** in `apadmin`, select that
+   Corridor preset is cosigned, or `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`,
+   enabled first through the KeyType Library. Start **Generate account** in `apadmin`, select that
    type and a preset (or **No bounds**), open **Optional cosigner**
    (**Cosigner** under a preset that requires one, such as Corridor), and
    choose **Use key file...**. Compare

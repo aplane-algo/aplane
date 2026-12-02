@@ -19,6 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/witness"
+	"github.com/aplane-algo/aplane/lsig/clientreg"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -120,6 +121,26 @@ func TestPreviewCarriesTheFeeLimit(t *testing.T) {
 		preview, err := (&App{}).PreviewBoundaryFile(boundaryHostKeyType, writeBoundary(t, line))
 		if err == nil || !strings.Contains(err.Error(), want) || preview != nil {
 			t.Fatalf("PreviewBoundaryFile(%q) = %+v, %v; want error %q", line, preview, err, want)
+		}
+	}
+}
+
+// The preview names the key type's own default fee limit, as this client's build
+// of the key type reports it: each plain host has its own.
+func TestPreviewCarriesTheKeyTypesDefaultFee(t *testing.T) {
+	clientreg.RegisterClient()
+	for keyType, want := range map[string]string{
+		"aplane.falcon1024.v1": "10000",
+		"aplane.ed25519.v1":    "10000",
+		"aplane.slhdsa128s.v1": "50000",
+		"example.unknown.v1":   "",
+	} {
+		preview, err := (&App{}).PreviewBoundaryFile(keyType, writeBoundary(t, ""))
+		if err != nil {
+			t.Fatalf("%s: %v", keyType, err)
+		}
+		if preview.MaxFee != "" || preview.DefaultMaxFee != want {
+			t.Fatalf("%s: preview fee %q, default %q; want default %q", keyType, preview.MaxFee, preview.DefaultMaxFee, want)
 		}
 	}
 }

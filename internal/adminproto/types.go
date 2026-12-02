@@ -37,7 +37,7 @@ type AdminSettings struct {
 	EndpointDisplayURL   string
 	Theme                string
 	// These restrict new accounts of the per-key types, the plain hosts
-	// (aplane.falcon1024.v1, aplane.ed25519.v1), only.
+	// (aplane.falcon1024.v1, aplane.ed25519.v1, aplane.slhdsa128s.v1), only.
 	RequireContained bool
 	RequireCosigner  bool
 	// UnsavedSettings are the settings whose value in effect is ahead of

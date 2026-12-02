@@ -205,12 +205,14 @@ func SharesComponentKey(a Construction, aKey []byte, b Construction, bKey []byte
 // Production catalog. It is closed and compiled: there is no runtime registration,
 // and tests build their own definitions with New.
 var (
-	falcon1024Construction = mustConstruction(Definition{ID: "falcon1024", Components: []ComponentSpec{{Name: "falcon", Primitive: PrimitiveFalcon1024}}})
-	ed25519Construction    = mustConstruction(Definition{ID: "ed25519", Components: []ComponentSpec{{Name: "ed25519", Primitive: PrimitiveEd25519}}})
+	falcon1024Construction     = mustConstruction(Definition{ID: "falcon1024", Components: []ComponentSpec{{Name: "falcon", Primitive: PrimitiveFalcon1024}}})
+	ed25519Construction        = mustConstruction(Definition{ID: "ed25519", Components: []ComponentSpec{{Name: "ed25519", Primitive: PrimitiveEd25519}}})
+	slhdsaSHA2128sConstruction = mustConstruction(Definition{ID: "slhdsa-sha2-128s", Components: []ComponentSpec{{Name: "slhdsa", Primitive: PrimitiveSLHDSASHA2128s}}})
 
 	baseConstructions = map[string]Construction{
 		"aplane.falcon1024.v1": falcon1024Construction,
 		"aplane.ed25519.v1":    ed25519Construction,
+		"aplane.slhdsa128s.v1": slhdsaSHA2128sConstruction,
 	}
 	witnessConstructions = map[string]Construction{
 		witness.Falcon1024V1: falcon1024Construction,
@@ -231,6 +233,10 @@ func Falcon1024() Construction { return falcon1024Construction }
 
 // Ed25519 returns the single-component Ed25519 construction.
 func Ed25519() Construction { return ed25519Construction }
+
+// SLHDSASHA2128s returns the single-component SLH-DSA-SHA2-128s construction. It
+// is a spending base only; no witness key type uses it.
+func SLHDSASHA2128s() Construction { return slhdsaSHA2128sConstruction }
 
 // ForBaseKeyType resolves a spending base through the production catalog. Both
 // lookups apply keytypecatalog.Canonicalize, the one key-type normalization the

@@ -56,7 +56,7 @@ bound where authority can go independently of the online keys. A cosigned
 `spending_key` account and a `plus_cosigned` one are exactly as strong as the
 spending key and the cosigner together: whoever holds both, or controls the
 cosigner node's policy, can rekey the account anywhere. The plain hosts
-`aplane.falcon1024.v1` and `aplane.ed25519.v1` offer every row, with bounds
+`aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` offer every row, with bounds
 (`bounded2`) or without (`plain1`); expert templates may declare any row.
 
 `bounded2` has three ordered regions:
@@ -124,7 +124,7 @@ complete value-spending policy.
 | Rekey-to list | contract `rekey_list1`: a salted hiding tree of depth 4, 1 to 16 addresses |
 | Rekey and Layer 3 | a rekey never reaches Layer 3; only a cosigned rekey reaches the cosigner check |
 | Cosigner paths | `required_on: [spend]`, or `[spend, spending_rekey]` beside `rekey: spending_key`; never `listed_rekey` |
-| Compiled `max_fee` | required; any value from 0 to 2^53 - 1. The plain hosts' shapes default to 10,000 microAlgos |
+| Compiled `max_fee` | required; any value from 0 to 2^53 - 1. A plain host's shapes default to its base's default: 10,000 microAlgos on Falcon-1024 and Ed25519, 50,000 on SLH-DSA-SHA2-128s |
 | Layer-3 arguments | declared static runtime (spend only) and signer-derived slots |
 | Signer-derived primitives | fixed-depth Merkle allowlist proof (512 bytes, spend); rekey-to list proof (160 bytes, listed rekey) |
 | Framework Layer-3 policies | `fixed_allowlist`, `merkle_allowlist`; `none` for the plain hosts' limits-only shapes only |
@@ -132,7 +132,7 @@ complete value-spending policy.
 | Inline recipient maximum | 30 entries |
 | Flow labels | none (ordinary `/sign`) without a cosigner; `cosigned2` with a cosigner |
 | Online cosigner endpoints | `POST /plan`, `POST /sign/component`, `POST /sign/assemble` |
-| Bundled composed templates | none; the plain hosts `aplane.falcon1024.v1` and `aplane.ed25519.v1` offer the allowlist and limits-only shapes |
+| Bundled composed templates | none; the plain hosts `aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` offer the allowlist and limits-only shapes |
 
 `bounded2` is the only contract a bounded shape or template declares (a plain host
 account without bounds declares `plain1`), and neither has protocol aliases. Flow labels version the client/server choreography, not the contract.
@@ -143,8 +143,8 @@ cosigner began to come from `host.cosigner.required_on`: an older client then
 refuses a cosigned key instead of asking the cosigner for a path that takes none.
 
 Generation also refuses a workflow the spending base can't complete. The
-cosigner flow needs a Falcon-1024 or Ed25519 spending key, on `bounded2` and
-`plain1` alike, so a cosigner on another base is refused, as is any
+cosigner flow needs a Falcon-1024, Ed25519 or SLH-DSA-SHA2-128s spending key, on
+`bounded2` and `plain1` alike, so a cosigner on another base is refused, as is any
 bounded profile on a base the support policy doesn't list. The policy is keyed by
 the base's signature construction from `internal/sigconstruction`, so a registered
 base with no construction is refused too. This is an admission decision for new
@@ -161,7 +161,7 @@ account must keep signing, so the signer keeps its own table of the spending
 constructions each workflow completes
 (`internal/signerapp/signing/host_construction.go`). It resolves an account's
 construction from its durable contract and `base_key_type`. The cosigner flow
-completes Falcon-1024 and Ed25519 on `bounded2` and `plain1`. A valid signature on any other base is refused where it
+completes Falcon-1024, Ed25519 and SLH-DSA-SHA2-128s (`slhdsa-sha2-128s`) on `bounded2` and `plain1`. A valid signature on any other base is refused where it
 always was, before an assembly it couldn't finish. Admission must stay within
 the signer's table, or it would create accounts the signer can't complete;
 `TestBoundedGenerationAdmitsOnlySignableWorkflows` checks that. Verification itself
@@ -180,19 +180,24 @@ such a cosigner isn't independent of this signer. See
 `max_fee` has no budget limit, only a wire limit:
 
 - A template states its own `max_fee`, and a plain host request may state one
-  (`max_fee`, absent means 10,000 microAlgos). Any value is valid, 0 included,
+  (`max_fee`; absent means the base's default, 10,000 microAlgos on Falcon-1024
+  and Ed25519 and 50,000 on SLH-DSA-SHA2-128s). Any value is valid, 0 included,
   up to 9,007,199,254,740,991 (2^53 - 1), the largest value every client reads exactly as a JSON number.
-- The 10,000 microAlgo default supports the currently measured Falcon/Falcon
-  fixed-list shape at a 1,000 microAlgo network minimum fee. It is not a promise
-  of viability on networks with a higher minimum fee.
+- The Falcon-1024 and Ed25519 default of 10,000 microAlgos supports the currently
+  measured Falcon/Falcon fixed-list shape at a 1,000 microAlgo network minimum fee.
+  The SLH-DSA-SHA2-128s default of 50,000 is five times the 10,000 microAlgos its
+  10-transaction group costs at that minimum, the ratio Falcon's 10,000 has to its
+  two-transaction group. Neither is a promise of viability on networks with a
+  higher minimum fee.
 - A ceiling below what a path costs as a lone transaction is not refused. The
   account then can't send that transaction alone: other signer-controlled
   transactions in the group, its own or another account's, must take the rest
   of the charge (see [FEE_HANDLING.md](FEE_HANDLING.md)). On a plain host
   the generation review warns about it; see
   [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#the-bounds).
-- Generation still refuses a program with a path that doesn't fit one
-  transaction's resource limits.
+- Generation still refuses a program with a path that doesn't fit the network's
+  resource limits as a transaction on its own, with the resource dummies its group
+  needs.
 
 Group size and network-fee viability are path-specific. The
 planner resolves argument/opcode dummies and priced program bytes for the
@@ -221,7 +226,10 @@ fee ceiling, slot layout, and path routing.
 
 No bounded template is bundled. The plain hosts
 (see [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#the-bounds)) offer the allowlist
-and limits-only shapes. Compiler-backed maximum-path measurements for three fixture templates
+and limits-only shapes. Every path of a plain host's program declares its base's
+opcode ceiling: 20,000 on Falcon-1024 and Ed25519, and 187,172 on SLH-DSA-SHA2-128s,
+whose spends and rekeys are each one 10-transaction group. Compiler-backed
+maximum-path measurements for three fixture templates
 are frozen by `TestBoundedFixtureCompiledBudgetMatrix`:
 
 | Fixture | Layer 3 | Rekey | Final bytecode | Spend args / v42 group / fee |
@@ -396,8 +404,8 @@ anywhere.
 
 ## The plain1 contract
 
-`plain1` is the plain host's contract, which the plain types `aplane.falcon1024.v1`
-and `aplane.ed25519.v1` render when they are given overlay parameters and no bounds
+`plain1` is the plain host's contract, which the plain types `aplane.falcon1024.v1`,
+`aplane.ed25519.v1` and `aplane.slhdsa128s.v1` render when they are given overlay parameters and no bounds
 (see [plain hosts](ARCH_KEYTYPES.md#plain-hosts)); with any bounds parameter they
 render a `bounded2` shape instead. It is stored in the same
 `host` record as `bounded2`, without that record's `bounds` object, so the
@@ -407,7 +415,7 @@ assembly work unchanged. It differs only in what the host allows:
 | Property | `plain1` value |
 |---|---|
 | Contract identifier | `plain1` |
-| Spending bases | Falcon-1024 and Ed25519; an Ed25519 spending key is classical |
+| Spending bases | Falcon-1024, Ed25519 and SLH-DSA-SHA2-128s; an Ed25519 spending key is classical |
 | TEAL version | 13 |
 | Spend | every transaction without `RekeyTo`, of any type, closes, asset closes and clawback included (`open_spend`) |
 | Spend effects | none declared: neither the key file nor `/keys` has a `bounds` object |
@@ -1029,7 +1037,9 @@ SHA512/256(
 )
 ```
 
-`selected_fingerprint` is the selected arrangement's or shape's fingerprint. A cosigner
+`base_primitive` is the base's frozen token: `falcon1024-v1`, `ed25519-lsig-v1` or
+`slhdsa-sha2-128s-lsig-v1`. `selected_fingerprint` is the selected arrangement's or
+shape's fingerprint. A cosigner
 key is a behavior parameter, so it is covered there, and so are a rekey-to list's
 entries. The digest excludes the list's root, which depends on the spending key, the
 spending key itself, filenames, reference names, and labels, and it binds the selected

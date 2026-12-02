@@ -67,10 +67,11 @@ type StoredConfig struct {
 	// config.yaml, so a theme change never rewrites the operator's file.
 	Theme string `yaml:"theme,omitempty"`
 	// These restrict new accounts of the per-key types, the plain hosts
-	// (aplane.falcon1024.v1, aplane.ed25519.v1), only: RequireContained requires
-	// listed recipients and no open rekey, and RequireCosigner requires a
-	// cosigner on spends (refusing rekey-only cosigned accounts). They do not
-	// reach existing accounts or separately enabled expert templates.
+	// (aplane.falcon1024.v1, aplane.ed25519.v1, aplane.slhdsa128s.v1), only:
+	// RequireContained requires listed recipients and no open rekey, and
+	// RequireCosigner requires a cosigner on spends (refusing rekey-only
+	// cosigned accounts). They do not reach existing accounts or separately
+	// enabled expert templates.
 	RequireContained *bool `yaml:"require_contained,omitempty"`
 	RequireCosigner  *bool `yaml:"require_cosigner,omitempty"`
 }

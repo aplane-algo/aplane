@@ -25,8 +25,8 @@ func TestCanonicalCompiledLogicSigInventory(t *testing.T) {
 	// The Falcon plain host, which carries the bounds and the overlays, is the
 	// one LogicSig type enabled by default, as the general bounded type it
 	// replaces was. The protocol-native types are too, but they register outside
-	// lsig. The Ed25519 plain host and the other compiled types are opt-in
-	// through the library.
+	// lsig. The Ed25519 and SLH-DSA-SHA2-128s plain hosts and the other
+	// compiled types are opt-in through the library.
 	defaultEnabled := catalogKeyTypes(keytypecatalog.DefaultEnabled())
 	if !reflect.DeepEqual(defaultEnabled, []string{"aplane.falcon1024.v1"}) {
 		t.Fatalf("default-enabled compiled LogicSig inventory = %v, want aplane.falcon1024.v1 only", defaultEnabled)
@@ -38,6 +38,7 @@ func TestCanonicalCompiledLogicSigInventory(t *testing.T) {
 		"aplane.rotating-triple-slhdsa.v1",
 		"aplane.rotating-triple-wotsc.v1",
 		"aplane.rotating-triple-xmss.v1",
+		"aplane.slhdsa128s.v1",
 	}
 	if !reflect.DeepEqual(libraryVisible, wantLibraryVisible) {
 		t.Fatalf("library-visible compiled LogicSig inventory = %v, want %v", libraryVisible, wantLibraryVisible)
@@ -106,6 +107,7 @@ func TestRegisterClientMarksLibraryVisible(t *testing.T) {
 
 	libraryGatedKeyTypes := []string{
 		"aplane.ed25519.v1",
+		"aplane.slhdsa128s.v1",
 	}
 
 	for _, keyType := range libraryGatedKeyTypes {

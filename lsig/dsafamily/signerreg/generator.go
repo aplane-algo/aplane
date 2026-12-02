@@ -5,6 +5,7 @@ package signerreg
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -43,10 +44,27 @@ type hostMetadataProvider interface {
 // LogicSigGenerator implements keygen.Generator for LogicSig-backed DSA
 // families. It is family-neutral: keypair generation dispatches through the
 // per-key-type ops map and mnemonic/seed derivation through the family's
-// registered mnemonic handler.
+// registered mnemonic handler, or, for a family with no mnemonic, a raw seed
+// from crypto/rand.
 type LogicSigGenerator struct {
 	family          string
 	keygenOpsByType map[string]LogicSigKeygenOps
+	// rawSeedSize is the seed a family with no mnemonic draws for
+	// GenerateRandom; zero for a mnemonic family.
+	rawSeedSize int
+}
+
+// NewRawSeedLogicSigGenerator returns a generator for a family with no
+// mnemonic: GenerateRandom hands its ops seedSize bytes from crypto/rand, and
+// nothing derives the seed from words. Mnemonic generation finds no handler
+// for the family and fails.
+func NewRawSeedLogicSigGenerator(family string, keygenOpsByType map[string]LogicSigKeygenOps, seedSize int) *LogicSigGenerator {
+	if seedSize <= 0 {
+		panic("LogicSigGenerator requires a positive raw seed size")
+	}
+	generator := NewLogicSigGenerator(family, keygenOpsByType)
+	generator.rawSeedSize = seedSize
+	return generator
 }
 
 // NewLogicSigGenerator returns a generator for the specified family.
@@ -255,8 +273,18 @@ func (g *LogicSigGenerator) GenerateFromMnemonic(ctx context.Context, paths stor
 // keyType must be a registered versioned type (e.g., "aplane.falcon1024.v1").
 // Seed and entropy come from the family's registered mnemonic handler so
 // families with a non-BIP-39 scheme derive correctly. The handler derives the
-// seed from the words, so it still makes them, but they go no further.
+// seed from the words, so it still makes them, but they go no further. A family
+// with no mnemonic takes its raw seed from crypto/rand instead.
 func (g *LogicSigGenerator) GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *crypto.Keyring, keyType string, params map[string]string) (*keygen.GenerationResult, error) {
+	if g.rawSeedSize > 0 {
+		// Nothing stands between the random bit generator and the key: no
+		// words, no KDF. generateKey zeroes the seed.
+		seed := make([]byte, g.rawSeedSize)
+		if _, err := rand.Read(seed); err != nil {
+			return nil, fmt.Errorf("read key generation seed: %w", err)
+		}
+		return g.generateKey(ctx, paths, seed, kr, keyType, params)
+	}
 	handler, err := mnemonicreg.GetHandler(g.RoutingFamily())
 	if err != nil {
 		return nil, err

@@ -637,6 +637,7 @@ aplane/
 │   │   └── v1/                    # v1 standard provider, ops, composer, reference vectors
 │   ├── plainhost/                 # Plain host: the plain LogicSig types with optional overlays (plain1) and bounds (bounded2)
 │   ├── ed25519lsig/               # Ed25519 LogicSig DSA base and plain host
+│   ├── slhdsa128s/                # SLH-DSA-SHA2-128s LogicSig DSA plain host, not a template base (family/, signerops/, signerreg/, v1/)
 │   ├── composeddsa/               # Generic ComposedDSA composer
 │   ├── dsafamily/                 # Client-safe DSA family registration descriptors
 │   ├── signerreg/                 # Built-in signer-side LogicSig provider registration
@@ -1995,8 +1996,8 @@ declaration it is classified against, and the single finalized-transaction
 classification boundary are specified in
 [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md).
 
-Bounded accounts are the bounds of the plain hosts `aplane.falcon1024.v1` and
-`aplane.ed25519.v1`: a request with any bounds parameter selects one of their
+Bounded accounts are the bounds of the plain hosts `aplane.falcon1024.v1`,
+`aplane.ed25519.v1` and `aplane.slhdsa128s.v1`: a request with any bounds parameter selects one of their
 `bounded2` shapes. The Corridor preset of `aplane.falcon1024.v1` composes the framework Merkle policy with a cosigner spend gate and a rekey-to list: it can be rekeyed only to a listed address, with the spending key alone. A cosigned account can also take cosigned rekeys (the spending key and the cosigner). The normative field inventory, canonical encodings, vectors,
 schema, and normal forms are in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md).
 

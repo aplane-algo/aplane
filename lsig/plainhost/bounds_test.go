@@ -25,6 +25,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -40,8 +41,13 @@ var everyTransfer = []txeffects.SpendEffect{txeffects.SpendEffectPay, txeffects.
 // base it composed on.
 var verifyOp = map[string]string{"falcon": "falcon_verify", "ed25519": "ed25519verify_bare"}
 
-// spendingCheck is the base's signature check over the spending key.
+// spendingCheck is the base's signature check over the spending key; the
+// SLH-DSA verifier loads its key's two halves into scratch.
 func spendingCheck(b base) string {
+	if b.name == "slhdsa128s" {
+		half := len(b.spendingKey) / 2
+		return "pushbytes 0x" + hex.EncodeToString(b.spendingKey[:half]) + "\nstore 0\npushbytes 0x" + hex.EncodeToString(b.spendingKey[half:]) + "\nstore 1\n"
+	}
 	return "pushbytes 0x" + hex.EncodeToString(b.spendingKey) + "\n" + verifyOp[b.name] + "\n"
 }
 
@@ -237,10 +243,6 @@ func TestShapeDescriptorFormat(t *testing.T) {
 func TestEveryShapeResolvesAndAgreesWithItsMetadata(t *testing.T) {
 	for _, b := range bases(t) {
 		t.Run(b.name, func(t *testing.T) {
-			other := verifyOp["ed25519"]
-			if b.name == "ed25519" {
-				other = verifyOp["falcon"]
-			}
 			fingerprints := make(map[string]string)
 			for _, shape := range plainhost.Shapes() {
 				t.Run(shape.Descriptor(), func(t *testing.T) {
@@ -259,7 +261,7 @@ func TestEveryShapeResolvesAndAgreesWithItsMetadata(t *testing.T) {
 					if bounded.Layer3Policy() != shape.Policy() || strings.Join(bounded.Bounds.SpendEffects, ",") != joinEffects(shape.Spend) {
 						t.Fatalf("policy %s, spend %v", bounded.Layer3Policy(), bounded.Bounds.SpendEffects)
 					}
-					if bounded.FeeCeiling() == nil || *bounded.FeeCeiling() != boundary.DefaultMaxFee {
+					if bounded.FeeCeiling() == nil || *bounded.FeeCeiling() != b.defaultMaxFee {
 						t.Fatalf("MaxFee = %v", bounded.FeeCeiling())
 					}
 					if bounded.Rekey != wantRekeySetting(shape.Rekey) {
@@ -328,10 +330,15 @@ func TestEveryShapeResolvesAndAgreesWithItsMetadata(t *testing.T) {
 						hostmeta.DefaultCosignerComponentKeyType: verifyOp["falcon"],
 						witness.Ed25519V1:                        verifyOp["ed25519"],
 					}[shape.Cosigner]
-					if !strings.Contains(teal, spendingCheck(b)) || (strings.Contains(teal, other) && other != cosignerOp) {
+					if !strings.Contains(teal, spendingCheck(b)) {
 						t.Fatalf("program does not verify on its base:\n%s", teal)
 					}
-					if !strings.Contains(teal, "txn Fee\npushint 10000\n<=\nassert\n") {
+					for name, op := range verifyOp {
+						if name != b.name && op != cosignerOp && strings.Contains(teal, op) {
+							t.Fatalf("program checks %s beside its base:\n%s", op, teal)
+						}
+					}
+					if !strings.Contains(teal, feeCheck(b.defaultMaxFee)) {
 						t.Fatal("program has no fee ceiling")
 					}
 					metadata, err := b.provider.BuildHostMetadata(b.spendingKey, prepared, make([]byte, 3_000))
@@ -853,7 +860,7 @@ func TestFingerprintScopes(t *testing.T) {
 // A shape composes with its host's salt style, not the template schema's, so an
 // account and a plain key on the same spending key differ only by their bounds.
 func TestShapesFollowTheHostSaltStyle(t *testing.T) {
-	unsalted, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleNone})
+	unsalted, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleNone, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1442,28 +1449,22 @@ func TestPresetChoicesAreFrozen(t *testing.T) {
 		if strings.Join(preset.Fields, ",") != strings.Join(test.fields, ",") {
 			t.Errorf("%s fields = %v", test.name, preset.Fields)
 		}
-		// Each preset states the default fee ceiling, which its sample file writes
-		// directly after the transfer kinds and which parses back as written.
-		if got := preset.Fixed[boundary.ParameterMaxFee]; got != "10000" || got != strconv.FormatUint(boundary.DefaultMaxFee, 10) {
-			t.Errorf("%s max_fee = %q", test.name, got)
-		}
-		if slices.Contains(preset.Fields, boundary.ParameterMaxFee) {
-			t.Errorf("%s asks the operator for max_fee", test.name)
+		// No preset sets a fee ceiling or asks for one, and neither does its
+		// sample file: each account takes its key type's default.
+		if _, set := preset.Fixed[boundary.ParameterMaxFee]; set || slices.Contains(preset.Fields, boundary.ParameterMaxFee) {
+			t.Errorf("%s sets or asks for max_fee", test.name)
 		}
 		sample := preset.SampleBoundaryFile(boundary.SampleValues{
 			Recipients: []string{testAddress(1)}, Cosigner: "ops-cosigner", RekeyTo: []string{rekeyTarget(0x08)},
 		})
-		if !strings.Contains(sample, "spend: [pay, axfer, asset_opt_in]\nmax_fee: 10000\n") || strings.Count(sample, "max_fee") != 1 {
-			t.Errorf("%s sample file does not write max_fee after spend:\n%s", test.name, sample)
+		if strings.Contains(sample, "max_fee") {
+			t.Errorf("%s sample file writes max_fee:\n%s", test.name, sample)
 		}
 		file, err := boundary.ParseFile([]byte(sample))
 		if err != nil {
 			t.Fatalf("%s sample file: %v\n%s", test.name, err, sample)
 		}
 		parameters := file.CreationParameters()
-		if got := parameters[boundary.ParameterMaxFee]; got != "10000" {
-			t.Errorf("%s sample file parses max_fee as %q", test.name, got)
-		}
 		for name, value := range preset.Fixed {
 			if parameters[name] != value {
 				t.Errorf("%s sample file parses %s as %q, want %q", test.name, name, parameters[name], value)
@@ -1680,17 +1681,18 @@ func TestDefaultFeeCeilingIsTheAccountWithoutOne(t *testing.T) {
 			if _, persisted := want.Values[boundary.ParameterMaxFee]; persisted {
 				t.Fatalf("%s %s: the default ceiling is persisted", b.name, shape.Descriptor())
 			}
-			if want.Host.FeeCeiling() == nil || *want.Host.FeeCeiling() != boundary.DefaultMaxFee || boundary.DefaultMaxFee != 10_000 {
+			if want.Host.FeeCeiling() == nil || *want.Host.FeeCeiling() != b.defaultMaxFee {
 				t.Fatalf("%s %s: default MaxFee = %v", b.name, shape.Descriptor(), want.Host.FeeCeiling())
 			}
 			if want.Fingerprint != b.provider.ShapeFingerprintForTest(shape) {
 				t.Fatalf("%s %s: the default is not the grammar's own program", b.name, shape.Descriptor())
 			}
 			wantTEAL := shapeTEAL(t, b, absent)
-			if strings.Count(wantTEAL, feeCheck(10_000)) != 1 {
-				t.Fatalf("%s %s: the default program does not check the fee against 10000 once:\n%s", b.name, shape.Descriptor(), wantTEAL)
+			if strings.Count(wantTEAL, feeCheck(b.defaultMaxFee)) != 1 {
+				t.Fatalf("%s %s: the default program does not check the fee against %d once:\n%s", b.name, shape.Descriptor(), b.defaultMaxFee, wantTEAL)
 			}
-			for _, spelling := range []string{"10000", " 10000 "} {
+			named := strconv.FormatUint(b.defaultMaxFee, 10)
+			for _, spelling := range []string{named, " " + named + " "} {
 				named := maps.Clone(absent)
 				named[boundary.ParameterMaxFee] = spelling
 				got, err := b.provider.ResolveInstance(named)
@@ -1732,8 +1734,8 @@ func TestFeeCeilingSelectsItsOwnProgram(t *testing.T) {
 				t.Fatal(err)
 			}
 			standardTEAL := shapeTEAL(t, b, absent)
-			seen := map[string]uint64{standard.Fingerprint: boundary.DefaultMaxFee}
-			digests := map[string]uint64{standard.BoundaryDigest: boundary.DefaultMaxFee}
+			seen := map[string]uint64{standard.Fingerprint: b.defaultMaxFee}
+			digests := map[string]uint64{standard.BoundaryDigest: b.defaultMaxFee}
 			for _, ceiling := range []uint64{0, 1, 9_999, 10_001, 20_000, hostmeta.MaxFeeLimit} {
 				name := fmt.Sprintf("%s %s max_fee=%d", b.name, shape.Descriptor(), ceiling)
 				canonical := strconv.FormatUint(ceiling, 10)
@@ -1762,7 +1764,7 @@ func TestFeeCeilingSelectsItsOwnProgram(t *testing.T) {
 				}
 				// Apart from the ceiling it is the default account's contract.
 				sameButFee := hostmeta.Clone(instance.Host)
-				sameButFee.Bounds.MaxFee = new(boundary.DefaultMaxFee)
+				sameButFee.Bounds.MaxFee = new(b.defaultMaxFee)
 				if !reflect.DeepEqual(sameButFee, hostmeta.Clone(standard.Host)) {
 					t.Fatalf("%s: the contract differs beyond the ceiling", name)
 				}
@@ -1781,10 +1783,10 @@ func TestFeeCeilingSelectsItsOwnProgram(t *testing.T) {
 				}
 
 				teal := shapeTEAL(t, b, params)
-				if strings.Count(teal, feeCheck(ceiling)) != 1 || strings.Contains(teal, feeCheck(boundary.DefaultMaxFee)) {
+				if strings.Count(teal, feeCheck(ceiling)) != 1 || strings.Contains(teal, feeCheck(b.defaultMaxFee)) {
 					t.Fatalf("%s: the program does not check the fee against %d alone:\n%s", name, ceiling, teal)
 				}
-				if strings.Replace(teal, feeCheck(ceiling), feeCheck(boundary.DefaultMaxFee), 1) != standardTEAL {
+				if strings.Replace(teal, feeCheck(ceiling), feeCheck(b.defaultMaxFee), 1) != standardTEAL {
 					t.Fatalf("%s: the program differs from the default one beyond the fee check", name)
 				}
 
@@ -1862,7 +1864,7 @@ func TestStoredFingerprintBuildsACustomCeilingOnDemand(t *testing.T) {
 		}
 		// And it is not the default-ceiling account's.
 		standard := hostmeta.Clone(instance.Host)
-		standard.Bounds.MaxFee = new(boundary.DefaultMaxFee)
+		standard.Bounds.MaxFee = new(b.defaultMaxFee)
 		if def, err := fresh.StoredFingerprint(nil, standard); err != nil || def == got || def != fresh.ShapeFingerprintForTest(shape) {
 			t.Fatalf("%s: StoredFingerprint(default) = %q, %v", b.name, def, err)
 		}
@@ -1967,7 +1969,7 @@ func TestCustomFeeCeilingsResolveConcurrently(t *testing.T) {
 		want := map[key]*lsigprovider.Instance{}
 		for s, shape := range shapes {
 			for c := range distinct {
-				instance, err := alone.ResolveInstance(requestFor(shape, 50_000+c))
+				instance, err := alone.ResolveInstance(requestFor(shape, 60_000+c))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1983,22 +1985,22 @@ func TestCustomFeeCeilingsResolveConcurrently(t *testing.T) {
 				for range repeats {
 					wg.Go(func() {
 						<-start
-						params := requestFor(shape, 50_000+c)
+						params := requestFor(shape, 60_000+c)
 						instance, err := b.provider.ResolveInstance(params)
 						if err != nil {
-							failures <- fmt.Sprintf("%s max_fee=%d: %v", shape.Descriptor(), 50_000+c, err)
+							failures <- fmt.Sprintf("%s max_fee=%d: %v", shape.Descriptor(), 60_000+c, err)
 							return
 						}
 						expected := want[key{s, c}]
 						if instance.Fingerprint != expected.Fingerprint || instance.BoundaryDigest != expected.BoundaryDigest ||
 							!maps.Equal(instance.Values, expected.Values) || !reflect.DeepEqual(instance.Host, expected.Host) {
-							failures <- fmt.Sprintf("%s max_fee=%d resolved to another account", shape.Descriptor(), 50_000+c)
+							failures <- fmt.Sprintf("%s max_fee=%d resolved to another account", shape.Descriptor(), 60_000+c)
 						}
 						if _, err := b.provider.CreationWarnings(params); err != nil {
-							failures <- fmt.Sprintf("%s max_fee=%d: CreationWarnings() error = %v", shape.Descriptor(), 50_000+c, err)
+							failures <- fmt.Sprintf("%s max_fee=%d: CreationWarnings() error = %v", shape.Descriptor(), 60_000+c, err)
 						}
 						if got, err := b.provider.StoredFingerprint(nil, instance.Host); err != nil || got != expected.Fingerprint {
-							failures <- fmt.Sprintf("%s max_fee=%d: StoredFingerprint() = %q, %v", shape.Descriptor(), 50_000+c, got, err)
+							failures <- fmt.Sprintf("%s max_fee=%d: StoredFingerprint() = %q, %v", shape.Descriptor(), 60_000+c, got, err)
 						}
 					})
 				}
@@ -2251,14 +2253,14 @@ func TestParseMaxFee(t *testing.T) {
 	if hostmeta.MaxFeeLimit != 9007199254740991 {
 		t.Fatalf("MaxFeeLimit = %d", hostmeta.MaxFeeLimit)
 	}
-	if boundary.DefaultMaxFeeText != "10000" || boundary.DefaultMaxFee != 10_000 {
-		t.Fatalf("default = %q, %d", boundary.DefaultMaxFeeText, boundary.DefaultMaxFee)
+	if boundary.DefaultMaxFee != 10_000 {
+		t.Fatalf("default = %d", boundary.DefaultMaxFee)
 	}
 	for _, test := range []struct {
 		text string
 		want uint64
 	}{
-		{"0", 0}, {"1", 1}, {"999", 999}, {"10000", 10_000}, {boundary.DefaultMaxFeeText, boundary.DefaultMaxFee},
+		{"0", 0}, {"1", 1}, {"999", 999}, {"10000", 10_000}, {"50000", 50_000},
 		{"20000", 20_000}, {" 20000 ", 20_000}, {"\t20000\n", 20_000},
 		{"4294967296", 1 << 32}, {"9007199254740990", 1<<53 - 2}, {"9007199254740991", hostmeta.MaxFeeLimit},
 	} {
@@ -2365,6 +2367,18 @@ func TestBoundsFingerprintGoldens(t *testing.T) {
 			rekeyOnlyLimits:     "5b7a9c84b1a11d2c73b44cff77042c44405cbb5ae0ef379f46a0b232e0304095",
 			spendingKeyShapes:   "5096e3e3cbc549e54f153df445d884b6cbb156de09f00f1ecf8741fad176ac32",
 			limits:              "48e3e3c545e6c39d008a5dcffecb0160b76e1ee7ad66a16e59db4c0ab8899bfe",
+		},
+		"slhdsa128s": {
+			firstShape:          "1:0d25a509e9c28e98e4b6ebf1e4ad98a6333c8b821ba03706573004f5f761e7a5",
+			fullShape:           "1:b72ff0f7ad4d881e54e48e35fa62102a3c1f5c945f8d27fe5c8fedce9a6a988e",
+			boundaryDigest:      "1fc6efb989289d9a5890b8f92a0f010ec535941cc7b1238a7535baa39cb807af",
+			allowlists:          "a989cc6beb5ccf1870e0dd69f0137ca5aaf1d2964f1d7d775e367f1fcdbf66af",
+			edAllowlists:        "546da8b6bdc6641cc7a17ff37da7c1a5e208a7a50db7db6b90ba69d52cb98377",
+			edLimits:            "dc27707892eec205b772a916e548c87df8b8fb3cd72328a11117a6c0f047cdb5",
+			rekeyOnlyAllowlists: "d5644f825170839b91d65eb266bfb183c61d2f55893b68de14cdb8236165d792",
+			rekeyOnlyLimits:     "28cadef4a0870a1ed28fedce3e44a8562c0ac9910405515655c43ce46ef06f31",
+			spendingKeyShapes:   "de77197c2968087716a4957cc3362f3d49652ceada84e5907046b94f69429bd0",
+			limits:              "c6d8ef71c6d757d5c6fb9eb7d3f05dc932cd16b2263444e2bd7c1312ac96a2ad",
 		},
 	}
 	shapes := plainhost.Shapes()

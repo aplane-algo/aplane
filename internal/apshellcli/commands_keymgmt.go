@@ -102,10 +102,14 @@ func renderBoundaryPreview(r *REPLState, preview *apshellapp.BoundaryPreview) {
 	if !preview.NoBounds {
 		r.printf("  Transfers:  %s\n", strings.Join(preview.Transfers, ", "))
 		fee := preview.MaxFee
-		if fee == "" || fee == boundary.DefaultMaxFeeText {
-			fee = boundary.DefaultMaxFeeText + " (default)"
+		if fee == "" && preview.DefaultMaxFee == "" {
+			r.println("  Fee limit:  the key type's default")
+		} else {
+			if fee == "" || fee == preview.DefaultMaxFee {
+				fee = preview.DefaultMaxFee + " (default)"
+			}
+			r.printf("  Fee limit:  %s microAlgos per transaction\n", fee)
 		}
-		r.printf("  Fee limit:  %s microAlgos per transaction\n", fee)
 	}
 	switch {
 	case preview.NoBounds:

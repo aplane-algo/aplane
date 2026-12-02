@@ -17,6 +17,9 @@ type PrimitiveID string
 const (
 	PrimitiveFalcon1024 PrimitiveID = "falcon1024"
 	PrimitiveEd25519    PrimitiveID = "ed25519"
+	// PrimitiveSLHDSASHA2128s is SLH-DSA-SHA2-128s of FIPS 205, pure interface,
+	// empty context, verified by the TEAL core in slhdsa_sha2_128s.teal.
+	PrimitiveSLHDSASHA2128s PrimitiveID = "slhdsa-sha2-128s"
 )
 
 // argSlot is one LogicSig argument of a primitive's proof.
@@ -69,5 +72,12 @@ var primitiveProfiles = map[PrimitiveID]*primitiveProfile{
 			}
 			return [][]byte{signature}, nil
 		},
+	},
+	PrimitiveSLHDSASHA2128s: {
+		postQuantum:   true,
+		publicKeySize: SLHDSASHA2128sPublicKeySize,
+		slots:         slhdsaSHA2128sSlots,
+		render:        renderSLHDSASHA2128s,
+		pack:          packSLHDSASHA2128s,
 	},
 }

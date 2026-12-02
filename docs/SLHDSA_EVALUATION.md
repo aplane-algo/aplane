@@ -25,6 +25,18 @@ height 63, set `RotatingSlhdsaHeight = 63` and export `GOFLAGS=-tags=testmode`.
 If the standard height-63 shape graduates after independent review, it ships
 under its own key-type identifier rather than altering `.v1`.
 
+## The SLH-DSA-SHA2-128s plain host
+
+`aplane.slhdsa128s.v1` is a separate, opt-in key type: a plain host whose
+spending key uses the standard SLH-DSA-SHA2-128s parameter set (h = 63), signs
+hedged and verifies every signature before release. It is not a rotating account
+and not the rotating type's height-63 build: its key comes from 48 random bytes,
+not the rotating seed derivation, and its accounts are plain host accounts. Its
+contract and evidence are in
+[ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host). This record covers
+the rotating type alone, and the rotating type's height-63 build stays
+review-only, as described above.
+
 ## Why the hypertree was rescaled
 
 SLH-DSA-SHA2-128s carries a 63-level hypertree so that one key can sign

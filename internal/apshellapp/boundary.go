@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/keytypecatalog"
+	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -28,11 +30,14 @@ type BoundaryPreview struct {
 	// NoBounds is a file without spend: the overlays alone, a plain1 account.
 	NoBounds  bool
 	Transfers []string
-	// MaxFee is the file's fee limit, or empty for the default.
-	MaxFee     string
-	Recipients int
-	ListDigest string
-	Encoding   string
+	// MaxFee is the file's fee limit, or empty for the key type's default.
+	MaxFee string
+	// DefaultMaxFee is the key type's default fee limit, as this client's build
+	// of it reports, or empty when the client doesn't carry the key type.
+	DefaultMaxFee string
+	Recipients    int
+	ListDigest    string
+	Encoding      string
 	// AnyRecipient is a limits-only request: no recipient list.
 	AnyRecipient bool
 	Rekey        string
@@ -93,6 +98,9 @@ func (a *App) PreviewBoundaryFile(keyType, path string) (*BoundaryPreview, error
 	if bounded {
 		preview.Transfers = strings.Split(parameters[boundary.ParameterSpendEffects], ",")
 		preview.MaxFee = parameters[boundary.ParameterMaxFee]
+		if host, ok := lsigprovider.Get(keyType).(interface{ DefaultMaxFee() uint64 }); ok {
+			preview.DefaultMaxFee = strconv.FormatUint(host.DefaultMaxFee(), 10)
+		}
 	}
 	if list := parameters[boundary.ParameterRekeyTo]; list != "" {
 		preview.RekeyTo = strings.Split(list, ",")

@@ -35,13 +35,17 @@ import (
 	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
+	"github.com/aplane-algo/aplane/lsig/slhdsa128s"
+	slhfamily "github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
+	slhsignerops "github.com/aplane-algo/aplane/lsig/slhdsa128s/signerops"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
 
 const (
-	plainFalconKeyType  = "aplane.falcon1024.v1"
-	plainEd25519KeyType = "aplane.ed25519.v1"
+	plainFalconKeyType     = "aplane.falcon1024.v1"
+	plainEd25519KeyType    = "aplane.ed25519.v1"
+	plainSLHDSA128sKeyType = "aplane.slhdsa128s.v1"
 )
 
 // plainHostAccount is a plain host built with test-held keys, as the signer
@@ -54,6 +58,7 @@ func plainHostProvider(t *testing.T, network *harness.TestnetConfig, keyType str
 	t.Helper()
 	falcon1024.RegisterClient()
 	ed25519lsig.RegisterClient()
+	slhdsa128s.RegisterClient()
 	provider, ok := lsigprovider.Get(keyType).(*plainhost.Provider)
 	if !ok {
 		t.Fatalf("%s is not a plain host", keyType)
@@ -63,9 +68,21 @@ func plainHostProvider(t *testing.T, network *harness.TestnetConfig, keyType str
 }
 
 // newSpendingKey generates a plain host's spending key: Ed25519 on the Ed25519
-// host, returned as edKey too, and Falcon-1024 otherwise.
+// host, returned as edKey too, SLH-DSA-SHA2-128s on that host, and Falcon-1024
+// otherwise.
 func newSpendingKey(t *testing.T, keyType string) ([]byte, []byte, stded25519.PrivateKey) {
 	t.Helper()
+	if keyType == plainSLHDSA128sKeyType {
+		seed := make([]byte, slhfamily.SeedSize)
+		if _, err := cryptorand.Read(seed); err != nil {
+			t.Fatal(err)
+		}
+		public, private, err := slhsignerops.New().GenerateKeypair(seed)
+		if err != nil {
+			t.Fatalf("generate SLH-DSA spending key: %v", err)
+		}
+		return public, private, nil
+	}
 	if keyType == plainEd25519KeyType {
 		public, private, err := stded25519.GenerateKey(cryptorand.Reader)
 		if err != nil {
@@ -93,6 +110,7 @@ func newPlainHostAccount(t *testing.T, network *harness.TestnetConfig, keyType s
 	var account plainHostAccount
 	spendingPublic, spendingPrivate, edKey := newSpendingKey(t, keyType)
 	account.edKey = edKey
+	account.spendingKeyType = keyType
 	params := map[string]string{boundary.ParameterRekeyAuthority: arrangement.Rekey}
 	if arrangement.Cosigner != "" {
 		cosignerPublic, cosignerPrivate := newTestCosignerKey(t, arrangement.Cosigner)
@@ -493,8 +511,10 @@ func TestPlainHostArrangementsOnChainLocalnet(t *testing.T) {
 // by default and takes no activation.
 func activatePlainHosts(t *testing.T, n *cosignedNode) {
 	t.Helper()
-	if result := activateKeyType(t, n, plainEd25519KeyType); !result.Success {
-		t.Fatalf("activate %s: %+v", plainEd25519KeyType, result)
+	for _, keyType := range []string{plainEd25519KeyType, plainSLHDSA128sKeyType} {
+		if result := activateKeyType(t, n, keyType); !result.Success {
+			t.Fatalf("activate %s: %+v", keyType, result)
+		}
 	}
 }
 
@@ -726,6 +746,13 @@ func TestPlainHostThroughSigner(t *testing.T) {
 			boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese, boundary.ParameterRekeyTo: algocrypto.GenerateAccount().Address.String(),
 		}, "", false},
 		{"the plain program", plainFalconKeyType, nil, "", false},
+		// The SLH-DSA-SHA2-128s host: its plain program, and cosigned, where the
+		// signer checks the three-slot spending signature, and the receipt in the
+		// same encoding, before it releases the base component and at assembly.
+		{"the SLH-DSA-SHA2-128s plain program", plainSLHDSA128sKeyType, nil, "", false},
+		{"cosigned plain host on SLH-DSA-SHA2-128s", plainSLHDSA128sKeyType, map[string]string{
+			cosignerrefs.ParamCosignerName: cosignedReferenceName, boundary.ParameterRekeyAuthority: boundary.RekeyRefused,
+		}, signerapi.SigningFlowCosigned2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp, err := n.client.AdminGenerateWithContext(context.Background(), tc.keyType, tc.params)
@@ -798,6 +825,60 @@ func TestPlainHostThroughSigner(t *testing.T) {
 			}
 		})
 	}
+
+	// The SLH-DSA-SHA2-128s key is a valid rekey target: a native account rekeyed
+	// to its plain program spends and closes through the signer, which signs as
+	// the authorizer.
+	t.Run("a native account rekeyed to the SLH-DSA-SHA2-128s plain program", func(t *testing.T) {
+		resp, err := n.client.AdminGenerateWithContext(context.Background(), plainSLHDSA128sKeyType, nil)
+		if err != nil || resp.Address == "" {
+			t.Fatalf("generate: %+v, %v", resp, err)
+		}
+		if !waitForKey(t, n.signerd.GetURL(), resp.Address, 10*time.Second) {
+			t.Fatalf("signer did not reload %s", resp.Address)
+		}
+		native := algocrypto.GenerateAccount()
+		member := native.Address.String()
+		if err := n.funder.FundMicroAlgosAndWait(member, 1_000_000); err != nil {
+			t.Fatalf("fund %s: %v", member, err)
+		}
+		rekey := n.rekeyTxn(t, member, resp.Address)
+		txid, signed, err := signing.SignTransactionWithKey(native.PrivateKey, rekey)
+		if err != nil {
+			t.Fatalf("sign the rekey: %v", err)
+		}
+		if _, err := n.network.Client.SendRawTransaction(signed).Do(context.Background()); err != nil {
+			t.Fatalf("submit the rekey: %v", err)
+		}
+		if _, err := n.network.WaitForConfirmation(txid, 10); err != nil {
+			t.Fatalf("confirm the rekey: %v", err)
+		}
+		if err := n.eng.EnsureSignerCache(context.Background()); err != nil {
+			t.Fatalf("refresh signer cache: %v", err)
+		}
+		sp, err := n.network.GetSuggestedParams()
+		if err != nil {
+			t.Fatalf("suggested params: %v", err)
+		}
+		spend, err := transaction.MakePaymentTxn(member, n.funder.GetAddress(), 10_000, []byte("rekeyed-slhdsa-spend"), "", sp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.submit(t, spend); err != nil {
+			t.Fatalf("payment: %v", err)
+		}
+		closeOut, err := transaction.MakePaymentTxn(member, n.funder.GetAddress(), 0, []byte("rekeyed-slhdsa-close"), n.funder.GetAddress(), sp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.submit(t, closeOut); err != nil {
+			t.Fatalf("close: %v", err)
+		}
+		info, err := n.network.Client.AccountInformation(member).Do(context.Background())
+		if err != nil || info.Amount != 0 {
+			t.Fatalf("after the close %s holds %d, %v", member, info.Amount, err)
+		}
+	})
 }
 
 // meshMember is a native account rekeyed to a bounded program, and the key its

@@ -6,7 +6,8 @@ package signing
 // The O4 agreement harness (account overlays design, invariant O4). Three places
 // classify a bounded transaction: the rendered program, the argument layout's path
 // masks, and this package's planner. For every bounded2 shape and every plain1
-// arrangement of the plain host, on both of its bases (Falcon-1024 and Ed25519),
+// arrangement of the plain host, on each of its bases (Falcon-1024, Ed25519, and
+// SLH-DSA-SHA2-128s with a stand-in check of its three slots),
 // the harness renders the real program, runs it in an offline interpreter on every
 // transaction in a corpus under every combination of supplied, wrong and absent
 // arguments, and requires the program to accept exactly when:
@@ -52,6 +53,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/cosigner/message"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/internal/merkleallowlist"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
@@ -62,6 +64,7 @@ import (
 	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
+	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -92,6 +95,8 @@ var (
 	agSpendingKey = bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize)
 	// agEd25519SpendingKey is the Ed25519 plain host's spending key.
 	agEd25519SpendingKey = bytes.Repeat([]byte{0x22}, 32)
+	// agSLHDSASpendingKey is the SLH-DSA-SHA2-128s plain host's spending key.
+	agSLHDSASpendingKey = bytes.Repeat([]byte{0x23}, 32)
 	// agSpendingPrivateKey is the private half the rekey-to list's seed derives
 	// from. The harness fakes signatures, so any fixed bytes serve.
 	agSpendingPrivateKey = bytes.Repeat([]byte{0x31}, falconfamily.PrivateKeySize)
@@ -187,6 +192,25 @@ func agTag(key, data []byte) []byte {
 	return sum[:]
 }
 
+// agSLHDSAOps is the SLH-DSA-SHA2-128s base with its real three-slot argument
+// layout and a stand-in check of each slot. The harness models routing and
+// argument placement; the real verifier over every program and corpus
+// transaction is beyond the interpreter's reach, and is checked on its own
+// against the primitive, the ACVP vectors and a node (lsig/slhdsa128s,
+// test/integration).
+type agSLHDSAOps struct{ *slhv1.Ops }
+
+func (agSLHDSAOps) BuildVerifyTEAL(publicKey []byte) (string, error) {
+	var b strings.Builder
+	for slot := range slhv1.NewOps().SignatureArgLayout().Count {
+		fmt.Fprintf(&b, "txn TxID\narg %d\npushbytes 0x%s\ned25519verify_bare\n", slot, hex.EncodeToString(publicKey))
+		if slot > 0 {
+			b.WriteString("&&\n")
+		}
+	}
+	return b.String(), nil
+}
+
 var agHooks = avmsim.Hooks{
 	Falcon:  func(data, sig, key []byte) bool { return bytes.Equal(sig, agTag(key, data)) },
 	Ed25519: func(data, sig, key []byte) bool { return bytes.Equal(sig, agTag(key, data)) },
@@ -262,11 +286,11 @@ func agAddressName(a types.Address) string {
 // agCorpus is every inventory transaction type, with and without each danger
 // field; pay and axfer to self, to two listed recipients and to an unlisted one,
 // with zero and nonzero amounts (an axfer of zero to self is the opt-in form);
-// and a fee under, at and over the ceiling. RekeyTo is unset, a target on no list, or the first rekey-to list entry,
+// and a fee under, at and over maxFee, the base's default ceiling. RekeyTo is unset, a target on no list, or the first rekey-to list entry,
 // so every rekey variant (pure, with an amount, another recipient, a close or
 // clawback field, or another type) also reaches a list shape with a proof that
 // verifies; the second entry and the account itself take the pure rekey alone.
-func agCorpus() ([]*agTxn, error) {
+func agCorpus(maxFee uint64) ([]*agTxn, error) {
 	type base struct {
 		name     string
 		txn      types.Transaction
@@ -313,7 +337,7 @@ func agCorpus() ([]*agTxn, error) {
 				if pureOnly[rekeyTo] && (!pureBase || danger != 0) {
 					continue
 				}
-				for _, fee := range []uint64{1_000, boundary.DefaultMaxFee, boundary.DefaultMaxFee + 1} {
+				for _, fee := range []uint64{1_000, maxFee, maxFee + 1} {
 					{
 						txn := b.txn
 						txn.Sender = agSender
@@ -481,10 +505,14 @@ type agAccount struct {
 	plain       bool
 	name        string
 	spendingKey []byte
-	teal        string
-	program     *avmsim.Program
-	metadata    *hostmeta.Metadata
-	keyMaterial *coresigning.KeyMaterial
+	// defaultMaxFee is the base's fee ceiling, which every harness shape takes,
+	// and corpus the transactions the account is run on, with fees around it.
+	defaultMaxFee uint64
+	corpus        []*agTxn
+	teal          string
+	program       *avmsim.Program
+	metadata      *hostmeta.Metadata
+	keyMaterial   *coresigning.KeyMaterial
 	// snapshot is the planner's view of the account, as the signer scans it.
 	snapshot    PlannerRuntimeSnapshot
 	cosignerKey []byte
@@ -648,7 +676,8 @@ func agBuildAccount(provider agHost, list *agList, spec agSpec, corpus []*agTxn)
 		return nil, fmt.Errorf("%s: contract %s, want %s", name, metadata.Contract, wantContract)
 	}
 	a := &agAccount{
-		shape: shape, plain: spec.plain, name: name, spendingKey: spec.spendingKey, teal: teal, program: program, metadata: metadata,
+		shape: shape, plain: spec.plain, name: name, spendingKey: spec.spendingKey, defaultMaxFee: agDefaultMaxFee(provider.BaseKeyType()),
+		corpus: corpus, teal: teal, program: program, metadata: metadata,
 		keyMaterial: &coresigning.KeyMaterial{
 			Type: provider.KeyType(), BaseKeyType: provider.BaseKeyType(), PublicKey: spec.spendingKey,
 			Value:      &coresigning.LsigKeyMaterial{PrivateKey: agSpendingPrivateKey},
@@ -797,9 +826,19 @@ func (a *agAccount) agRekeyRule(tx *agTxn) string {
 	return "host: the account refuses rekeys"
 }
 
-// feeWithinCeiling is the bounded host's fee ceiling; a plain host has none.
+// agDefaultMaxFee is each base's default fee ceiling, stated here rather than
+// read from the program or its metadata.
+func agDefaultMaxFee(baseKeyType string) uint64 {
+	if baseKeyType == "aplane.slhdsa128s.v1" {
+		return slhv1.DefaultMaxFee
+	}
+	return boundary.DefaultMaxFee
+}
+
+// feeWithinCeiling is the bounded host's fee ceiling, its base's default; a
+// plain host has none.
 func (a *agAccount) feeWithinCeiling(tx *agTxn) bool {
-	return a.plain || uint64(tx.txn.Fee) <= boundary.DefaultMaxFee
+	return a.plain || uint64(tx.txn.Fee) <= a.defaultMaxFee
 }
 
 // agRequests is the one request the planner sees for each corpus transaction.
@@ -976,30 +1015,40 @@ func (a *agAccount) states(slot agSlot, tx *agTxn) []agState {
 var agFixture struct {
 	once     sync.Once
 	err      error
-	corpus   []*agTxn
 	accounts []*agAccount
 }
 
-func agLoad(t *testing.T) ([]*agTxn, []*agAccount) {
+func agLoad(t *testing.T) []*agAccount {
 	t.Helper()
 	agFixture.once.Do(func() {
 		falcon1024.RegisterClient()
-		corpus, err := agCorpus()
-		if err != nil {
-			agFixture.err = err
-			return
+		// Each base's accounts run on a corpus whose fees sit around its own
+		// default ceiling.
+		corpora := map[uint64][]*agTxn{}
+		for _, maxFee := range []uint64{boundary.DefaultMaxFee, slhv1.DefaultMaxFee} {
+			corpus, err := agCorpus(maxFee)
+			if err != nil {
+				agFixture.err = err
+				return
+			}
+			corpora[maxFee] = corpus
 		}
 		list, err := newAgList()
 		if err != nil {
 			agFixture.err = err
 			return
 		}
-		falconPlain, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt})
+		falconPlain, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 		if err != nil {
 			agFixture.err = err
 			return
 		}
-		ed25519Plain, err := plainhost.Wrap(ed25519v1.NewProvider(), plainhost.Base{Ops: ed25519v1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt})
+		ed25519Plain, err := plainhost.Wrap(ed25519v1.NewProvider(), plainhost.Base{Ops: ed25519v1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+		if err != nil {
+			agFixture.err = err
+			return
+		}
+		slhPlain, err := plainhost.Wrap(slhv1.NewProvider(), plainhost.Base{Ops: agSLHDSAOps{slhv1.NewOps()}, SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: slhv1.HostOpcodeCeiling, DefaultMaxFee: slhv1.DefaultMaxFee})
 		if err != nil {
 			agFixture.err = err
 			return
@@ -1012,12 +1061,14 @@ func agLoad(t *testing.T) ([]*agTxn, []*agAccount) {
 		for _, shape := range plainhost.Shapes() {
 			builds = append(builds,
 				build{falconPlain, agShapeSpec("falcon1024", agSpendingKey, shape)},
-				build{ed25519Plain, agShapeSpec("ed25519", agEd25519SpendingKey, shape)})
+				build{ed25519Plain, agShapeSpec("ed25519", agEd25519SpendingKey, shape)},
+				build{slhPlain, agShapeSpec("slhdsa128s", agSLHDSASpendingKey, shape)})
 		}
 		for _, arrangement := range plainhost.Arrangements() {
 			builds = append(builds,
 				build{falconPlain, agPlainSpec("falcon1024", agSpendingKey, arrangement)},
-				build{ed25519Plain, agPlainSpec("ed25519", agEd25519SpendingKey, arrangement)})
+				build{ed25519Plain, agPlainSpec("ed25519", agEd25519SpendingKey, arrangement)},
+				build{slhPlain, agPlainSpec("slhdsa128s", agSLHDSASpendingKey, arrangement)})
 		}
 		accounts := make([]*agAccount, len(builds))
 		errs := make([]error, len(builds))
@@ -1026,16 +1077,16 @@ func agLoad(t *testing.T) ([]*agTxn, []*agAccount) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				accounts[i], errs[i] = agBuildAccount(b.host, list, b.spec, corpus)
+				accounts[i], errs[i] = agBuildAccount(b.host, list, b.spec, corpora[agDefaultMaxFee(b.host.BaseKeyType())])
 			}()
 		}
 		wg.Wait()
-		agFixture.corpus, agFixture.accounts, agFixture.err = corpus, accounts, errors.Join(errs...)
+		agFixture.accounts, agFixture.err = accounts, errors.Join(errs...)
 	})
 	if agFixture.err != nil {
 		t.Fatal(agFixture.err)
 	}
-	return agFixture.corpus, agFixture.accounts
+	return agFixture.accounts
 }
 
 // ---- running ----
@@ -1110,12 +1161,26 @@ func agCompare(t *testing.T, a *agAccount, program *avmsim.Program, corpus []*ag
 				values[s] = append(values[s], a.value(slot, state, tx))
 			}
 		}
+		// A base signature's slots carry one signature, which the signer fills
+		// together, so they take the first base slot's state together.
+		leader := make([]int, len(a.slots))
+		firstBase := -1
+		for s, slot := range a.slots {
+			leader[s] = s
+			if slot.role == agRoleBase {
+				if firstBase < 0 {
+					firstBase = s
+				}
+				leader[s] = firstBase
+			}
+		}
 		choice := make([]int, len(a.slots))
 		for {
 			states := make([]agState, len(a.slots))
 			args := make([][]byte, len(a.slots))
 			for s := range a.slots {
-				states[s], args[s] = options[s][choice[s]], values[s][choice[s]]
+				c := choice[leader[s]]
+				states[s], args[s] = options[s][c], values[s][c]
 			}
 			want := plan.wants(states)
 			forms := [][][]byte{args}
@@ -1132,6 +1197,9 @@ func agCompare(t *testing.T, a *agAccount, program *avmsim.Program, corpus []*ag
 			// Advance the odometer over the slots' states.
 			s := 0
 			for ; s < len(choice); s++ {
+				if leader[s] != s {
+					continue
+				}
 				if choice[s]++; choice[s] < len(options[s]) {
 					break
 				}
@@ -1148,19 +1216,22 @@ func agCompare(t *testing.T, a *agAccount, program *avmsim.Program, corpus []*ag
 // TestBoundedPlannerAgreesWithProgram is the O4 agreement check for every shape.
 func TestBoundedPlannerAgreesWithProgram(t *testing.T) {
 	started := time.Now()
-	corpus, accounts := agLoad(t)
+	accounts := agLoad(t)
 	var mu sync.Mutex
-	total, accepted, admittedPairs := 0, 0, 0
+	total, accepted, admittedPairs, pairs := 0, 0, 0, 0
+	for _, a := range accounts {
+		pairs += len(a.corpus)
+	}
 	t.Cleanup(func() {
-		t.Logf("%d shapes x %d transactions (%d admitted pairs), %d program runs (%d accepted), %s",
-			len(accounts), len(corpus), admittedPairs, total, accepted, time.Since(started).Round(time.Millisecond))
+		t.Logf("%d shapes, %d shape-transaction pairs (%d admitted), %d program runs (%d accepted), %s",
+			len(accounts), pairs, admittedPairs, total, accepted, time.Since(started).Round(time.Millisecond))
 	})
 	for _, a := range accounts {
 		t.Run(a.name, func(t *testing.T) {
 			t.Parallel()
 			disagreements, admitted, rekeysAccepted, acceptedRuns := 0, 0, 0, 0
 			rekeyMismatches, listedAdmitted := 0, map[types.Address]bool{}
-			for i, tx := range corpus {
+			for i, tx := range a.corpus {
 				plan := &a.plans[i]
 				// The planner's own rekey decisions are the rekey rule's, both
 				// ways, and it names the refusal of a target off the list.
@@ -1207,7 +1278,7 @@ func TestBoundedPlannerAgreesWithProgram(t *testing.T) {
 					t.Errorf("%s / %s: the program rejects the signer's own arguments for %s (fault: %v)", a.name, tx.name, plan.path, fault)
 				}
 			}
-			runs := agCompare(t, a, a.program, corpus, func(r agRun) bool {
+			runs := agCompare(t, a, a.program, a.corpus, func(r agRun) bool {
 				if r.got {
 					acceptedRuns++
 				}
@@ -1349,23 +1420,41 @@ func agCheckRekeyFirst(a *agAccount) error {
 		}
 	}
 	spendingKey := "0x" + hex.EncodeToString(a.spendingKey)
-	sawKey := false
 	verifies := func(op string) bool { return op == "falcon_verify" || op == "ed25519verify_bare" }
-	for ; i < len(lines) && !verifies(lines[i].op); i++ {
-		l := lines[i]
-		switch {
-		case l.op == "txn" && len(l.args) == 1 && l.args[0] == "TxID":
-		case l.op == "arg" && len(l.args) == 1 && baseSlots[l.args[0]]:
-		case l.op == "pushbytes" && len(l.args) == 1 && l.args[0] == spendingKey:
-			sawKey = true
-		default:
-			return fmt.Errorf("instruction %q precedes the spending signature check", l)
+	// check reads one verification from start: its pushes and the signature
+	// opcode. It returns the index after the opcode.
+	check := func(start int) (int, error) {
+		sawKey := false
+		j := start
+		for ; j < len(lines) && !verifies(lines[j].op); j++ {
+			l := lines[j]
+			switch {
+			case l.op == "txn" && len(l.args) == 1 && l.args[0] == "TxID":
+			case l.op == "arg" && len(l.args) == 1 && baseSlots[l.args[0]]:
+			case l.op == "pushbytes" && len(l.args) == 1 && l.args[0] == spendingKey:
+				sawKey = true
+			default:
+				return 0, fmt.Errorf("instruction %q precedes the spending signature check", l)
+			}
 		}
+		if j >= len(lines) || !sawKey {
+			return 0, fmt.Errorf("the program does not start with the spending key's signature check")
+		}
+		return j + 1, nil
 	}
-	if i >= len(lines) || !sawKey {
-		return fmt.Errorf("the program does not start with the spending key's signature check")
+	next, err := check(i)
+	if err != nil {
+		return err
 	}
-	i++
+	i = next
+	// A base whose signature spans several slots checks each, joined by &&.
+	for {
+		next, err := check(i)
+		if err != nil || next >= len(lines) || lines[next].op != "&&" {
+			break
+		}
+		i = next + 1
+	}
 	expect := func(what string, want ...string) error {
 		for _, w := range want {
 			if i >= len(lines) || lines[i].String() != w {
@@ -1561,7 +1650,7 @@ func agCheckListSubroutine(lines []agLine, label string) error {
 
 // TestBoundedProgramChecksRekeyFirst checks O11's layout for every shape.
 func TestBoundedProgramChecksRekeyFirst(t *testing.T) {
-	_, accounts := agLoad(t)
+	accounts := agLoad(t)
 	for _, a := range accounts {
 		if err := agCheckRekeyFirst(a); err != nil {
 			t.Errorf("%s: %v", a.name, err)
@@ -1574,7 +1663,7 @@ func TestBoundedProgramChecksRekeyFirst(t *testing.T) {
 // an argument or a host rule, or a listed rekey reach any argument but its proof or
 // skip the stored root, and accept a salt push.
 func TestBoundedRekeyFirstCheckRefusesOtherLayouts(t *testing.T) {
-	_, accounts := agLoad(t)
+	accounts := agLoad(t)
 	find := func(rekey string, cosigner bool) *agAccount {
 		want := ""
 		if cosigner {
@@ -2036,7 +2125,7 @@ var agMutants = []agMutant{
 // is the other way round: it must reject something the planner admits, and must
 // not accept anything the planner refuses before then.
 func TestBoundedAgreementMutantsAreCaught(t *testing.T) {
-	corpus, accounts := agLoad(t)
+	accounts := agLoad(t)
 	for _, m := range agMutants {
 		t.Run(m.name, func(t *testing.T) {
 			t.Parallel()
@@ -2056,7 +2145,7 @@ func TestBoundedAgreementMutantsAreCaught(t *testing.T) {
 					t.Fatalf("%s: assemble the mutant: %v", a.name, err)
 				}
 				var caught, wrongWay *agRun
-				agCompare(t, a, program, corpus, func(r agRun) bool {
+				agCompare(t, a, program, a.corpus, func(r agRun) bool {
 					opens, breaks := r.got && !r.want, !r.got && r.want
 					switch {
 					case (opens && !m.rejects) || (breaks && m.rejects):

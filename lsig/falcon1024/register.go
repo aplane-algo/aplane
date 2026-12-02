@@ -24,6 +24,8 @@ package falcon
 import (
 	"sync"
 
+	"github.com/aplane-algo/aplane/internal/boundary"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/dsafamily"
@@ -53,6 +55,10 @@ func RegisterClient() {
 				DSA: plainhost.MustWrap(&v1.Falcon1024V1{}, plainhost.Base{
 					Ops:       v1.NewFalconOps(),
 					SaltStyle: lsigsalt.StyleAlgodAutoSalt,
+					// Two signature checks and, on a listed rekey, the list
+					// proof, within one transaction's budget.
+					OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling,
+					DefaultMaxFee: boundary.DefaultMaxFee,
 				}),
 			}},
 			Extra: []func(){func() {

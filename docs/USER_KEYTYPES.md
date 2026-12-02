@@ -52,12 +52,12 @@ APlane has two optional key type paths:
 The protocol-native key types, `ed25519` and `falcon1024`, and the Falcon plain
 host `aplane.falcon1024.v1` are default-enabled on signer nodes; they are available
 without extra steps and cannot be turned off.
-The plain LogicSig types `aplane.falcon1024.v1` and `aplane.ed25519.v1` are
-plain hosts (see [Plain hosts](#plain-hosts)): with no parameters the plain
-program, with overlays a `plain1` account, and with bounds a bounded account (see
-[Bounded Accounts](#bounded-accounts)). `aplane.ed25519.v1` is library-visible
-and, like the rotating types, requires product-local enablement. Neither takes
-mnemonic import. Existing and restored
+The plain LogicSig types `aplane.falcon1024.v1`, `aplane.ed25519.v1` and
+`aplane.slhdsa128s.v1` are plain hosts (see [Plain hosts](#plain-hosts)): with no
+parameters the plain program, with overlays a `plain1` account, and with bounds a
+bounded account (see [Bounded Accounts](#bounded-accounts)). `aplane.ed25519.v1`
+and `aplane.slhdsa128s.v1` are library-visible and, like the rotating types,
+require product-local enablement. None takes mnemonic import. Existing and restored
 keys remain visible and signable whether or not their type permits creation.
 
 YAML templates are different: a library YAML file is only an install source. It
@@ -213,7 +213,8 @@ Enable a library-visible compiled provider:
 apadmin -d $APSIGNER_DATA keytype enable aplane.ed25519.v1
 ```
 
-This enables the Ed25519 plain host; see [Plain Hosts](#plain-hosts). Bounded,
+This enables the Ed25519 plain host; see [Plain Hosts](#plain-hosts). Enable
+the SLH-DSA-SHA2-128s plain host, `aplane.slhdsa128s.v1`, the same way. Bounded,
 cosigned and Corridor accounts on Falcon-1024 need no enabling: they are
 accounts of `aplane.falcon1024.v1`, and Corridor is its Corridor preset.
 
@@ -300,10 +301,10 @@ It does not import a new YAML source; use `template import` for that.
 
 ## Plain Hosts
 
-`aplane.falcon1024.v1` and `aplane.ed25519.v1` are plain hosts: a spending key
-with the overlays and bounds you choose. `aplane.falcon1024.v1` needs no setup;
-enable `aplane.ed25519.v1` first (`apadmin keytype enable`). What you ask for
-picks the account:
+`aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` are plain
+hosts: a spending key with the overlays and bounds you choose. `aplane.falcon1024.v1`
+needs no setup; enable `aplane.ed25519.v1` or `aplane.slhdsa128s.v1` first
+(`apadmin keytype enable`). What you ask for picks the account:
 
 - **No parameters**: the plain program, the spending-key check alone.
 - **Overlays only** (`rekey_authority`, and optionally `cosigner` and
@@ -363,15 +364,71 @@ including those that protect little, such as an account whose only overlay
 is a rekey-to list (the address is pinned to listed keys, but the spending key
 alone can spend or close everything).
 
+### SLH-DSA-SHA2-128s accounts
+
+`aplane.slhdsa128s.v1` is a plain host whose spending key is SLH-DSA-SHA2-128s,
+the hash-based signature of FIPS 205. Implements SLH-DSA-SHA2-128s as specified in
+FIPS 205 (pure interface, empty context); checked against the NIST ACVP vectors;
+not CMVP-validated. It takes the same grammar as `aplane.falcon1024.v1`: no
+parameters for the plain program, overlays for a `plain1` account, and bounds,
+presets included, for a [bounded account](#bounded-accounts). Unlike the Falcon
+and Ed25519 types, it is not a base for YAML templates: a composed template can't
+name it as `base_key_type`. Its cosigner can be either type. The SLH-DSA spending
+key is required on every path, so an Ed25519 cosigner never makes the account
+weaker than SLH-DSA.
+
+Enable it through apadmin's KeyType Library, or:
+
+```bash
+apadmin -d $APSIGNER_DATA keytype enable aplane.slhdsa128s.v1
+```
+
+Then generate it as any plain host: in apadmin, **Generate account** opens its
+preset screen, and in apshell:
+
+```text
+generate aplane.slhdsa128s.v1
+generate aplane.slhdsa128s.v1 rekey_authority=only_these rekey_to=<address>
+generate aplane.slhdsa128s.v1 --boundary rules.yaml
+```
+
+Its signature is 7,856 bytes, and checking it takes up to 183,172 opcodes, which
+sets what its transactions cost:
+
+- Every spend and rekey is one 10-transaction group: the account's transaction
+  and 9 resource dummies the signer adds. The fee is 10 minimum fees (0.010 ALGO)
+  plus the signer's charge.
+- A group can hold one transaction such a key authorizes, so an opt-in and a
+  transfer from the same account take two groups. A group with one has room for
+  at most 6 other transactions, and other LogicSigs in it draw on the same pooled
+  budget.
+- A pre-grouped request must already carry that budget: the signer never adds
+  dummies to a group that is already fixed.
+- A bounded account's fee limit is 50,000 microAlgos unless you set another, five
+  times the group's 10,000 minimum, so a spend that pays for its own group still
+  leaves room for the signer's charge. The presets use that default.
+- A policy fee cap (`max_fee_microalgos`) is checked against the account's own
+  transaction, which carries the whole group's fee. The
+  [cosigner presets](ARCH_POLICY.md) cap it at 10,000 microAlgos, the group's
+  minimum with nothing to spare, so a cosigner node that serves these accounts
+  needs a higher cap; the signer presets' 80,000 is enough.
+- Signing takes about half a second.
+
+The key has no recovery phrase: it is generated from random bytes, not words.
+Back it up as an encrypted aplane key file, with
+[managed backups](USER_STORE_MGMT.md#managed-backup-with-apadmin)
+(`apadmin backup create`) and restore.
+
 ## Bounded Accounts
 
-A bounded account is a plain host account with bounds: an `aplane.falcon1024.v1` or
-`aplane.ed25519.v1` account limited to the transfer kinds you choose, with a fee limit per transaction
-(10,000 microAlgos unless you set another), and to a fixed list of recipients. A limits-only account has no list:
+A bounded account is a plain host account with bounds: an `aplane.falcon1024.v1`,
+`aplane.ed25519.v1` or `aplane.slhdsa128s.v1` account limited to the transfer kinds you choose, with a fee limit per transaction
+(its key type's default unless you set another: 10,000 microAlgos on `aplane.falcon1024.v1` and
+`aplane.ed25519.v1`, 50,000 on `aplane.slhdsa128s.v1`), and to a fixed list of recipients. A limits-only account has no list:
 it can pay anyone, and only its transfer kinds and per-transaction fee limit apply. The
 overlays (a cosigner, a rekey setting, a rekey-to list) sit beside the bounds, as on any
-plain host account. `aplane.falcon1024.v1` needs no setup; `aplane.ed25519.v1` must be
-enabled first, and its spending key is classical. Choose the rules when you generate the
+plain host account. `aplane.falcon1024.v1` needs no setup; `aplane.ed25519.v1` and
+`aplane.slhdsa128s.v1` must be enabled first, and the Ed25519 spending key is classical. Choose the rules when you generate the
 account. They are compiled into the account's program, so they cannot change
 afterwards, and editing a file later does nothing to an existing account.
 
@@ -383,14 +440,16 @@ Generate a key and choose a plain host, such as `aplane.falcon1024.v1`. The pres
 | Choice | What it sets | You supply |
 |---|---|---|
 | No bounds | No bounds: the overlays alone (see [Plain Hosts](#plain-hosts)) | The overlay choices |
-| Allowlist | All transfer kinds; a fee limit of 10,000 microAlgos; the spending key alone can rekey it, to any address; automatic list encoding | Recipients |
-| Guarded Allowlist | All transfer kinds; a fee limit of 10,000 microAlgos; spends use the spending key alone within the recipient list, and rekeys require the cosigner (`cosigner_scope: rekey_only`, `rekey_authority: spending_key`); automatic list encoding | Recipients, cosigner |
-| Locked Allowlist | All transfer kinds; a fee limit of 10,000 microAlgos; it can be rekeyed only to an address on its [rekey-to list](#rekey-to-lists); automatic list encoding | Recipients, rekey-to addresses |
-| Corridor | All transfer kinds; a fee limit of 10,000 microAlgos; a cosigner on every spend; Merkle list; it can be rekeyed only to an address on its rekey-to list, with the spending key alone | Recipients, rekey-to addresses, cosigner |
-| Custom bounds | Nothing fixed: every bounds field, without a file | Transfer kinds, and any of recipients, recipient scope, list encoding, fee limit (left empty, 10,000 microAlgos) |
+| Allowlist | All transfer kinds; the key type's default fee limit; the spending key alone can rekey it, to any address; automatic list encoding | Recipients |
+| Guarded Allowlist | All transfer kinds; the key type's default fee limit; spends use the spending key alone within the recipient list, and rekeys require the cosigner (`cosigner_scope: rekey_only`, `rekey_authority: spending_key`); automatic list encoding | Recipients, cosigner |
+| Locked Allowlist | All transfer kinds; the key type's default fee limit; it can be rekeyed only to an address on its [rekey-to list](#rekey-to-lists); automatic list encoding | Recipients, rekey-to addresses |
+| Corridor | All transfer kinds; the key type's default fee limit; a cosigner on every spend; Merkle list; it can be rekeyed only to an address on its rekey-to list, with the spending key alone | Recipients, rekey-to addresses, cosigner |
+| Custom bounds | Nothing fixed: every bounds field, without a file | Transfer kinds, and any of recipients, recipient scope, list encoding, fee limit (left empty, the key type's default) |
 | Load boundary file | Whatever the file says | The file |
 
-"All transfer kinds" means `pay`, `axfer`, and `asset_opt_in`. For a narrower list, such as
+The default fee limit is 10,000 microAlgos on `aplane.falcon1024.v1` and `aplane.ed25519.v1`,
+and 50,000 on `aplane.slhdsa128s.v1`. "All transfer kinds" means `pay`, `axfer`, and
+`asset_opt_in`. For a narrower list, such as
 ALGO only, for a limits-only account, or for another fee limit, use Custom bounds or a
 boundary file.
 
@@ -526,7 +585,7 @@ These addresses are illustrations, not funding destinations.
 | `recipients` | With `spend`, required unless `recipient_scope: any` is set. 1 to 65,536 distinct nonzero addresses, written literally: aliases and sets are not expanded. |
 | `recipient_scope` | Optional. Left out or written as `listed`, the file needs a list. `any` makes a limits-only account: no list, and it can't be combined with `recipients` or `encoding`. Leaving out the list never means `any`: you must write it. |
 | `encoding` | Optional, and needs a list. `auto` (the default) is inline through 10 recipients and Merkle above that. `inline` accepts at most 30. |
-| `max_fee` | Optional, and needs `spend`. The most the account may pay in fees on one transaction: a whole number of microAlgos in plain decimal (no sign or leading zero), at most 9,007,199,254,740,991, written as a number or a string. Left out, it is 10,000, and writing `10000` makes the same account as leaving it out. Any value is accepted, 0 included. Below what one of its transactions costs on its own, the account needs a group that shares the cost or another account to pay; the apadmin review warns about that. |
+| `max_fee` | Optional, and needs `spend`. The most the account may pay in fees on one transaction: a whole number of microAlgos in plain decimal (no sign or leading zero), at most 9,007,199,254,740,991, written as a number or a string. Left out, it is the key type's default: 10,000 on `aplane.falcon1024.v1` and `aplane.ed25519.v1`, 50,000 on `aplane.slhdsa128s.v1`. Writing the default makes the same account as leaving it out. Any value is accepted, 0 included. Below what one of its transactions costs on its own, the account needs a group that shares the cost or another account to pay; the apadmin review warns about that. |
 | `rekey.authority` | Required. `refused` (never rekeyed), `spending_key` (the spending key can rekey, to any address; with a cosigner, only together with the cosigner, to a target the cosigner's policy allows), `only_these` (the spending key alone can rekey, but only to an address in `rekey.to`; a cosigner is not asked), or `plus_cosigned` (needs a cosigner: the spending key alone to an address in `rekey.to`, or the spending key and the cosigner to any other target the cosigner's policy allows). |
 | `rekey.to` | Required with `only_these` and `plus_cosigned`, and refused with `refused` and `spending_key`. 1 to 16 distinct nonzero addresses, written literally. See [Rekey-to lists](#rekey-to-lists). |
 | `cosigner` | Optional. A cosigner reference name on the signer, or a Witness Key ID. `plus_cosigned` needs one. |
@@ -557,8 +616,8 @@ per transaction.
 Unknown fields, duplicate keys, YAML aliases, and non-string values are refused
 (`max_fee` alone may be a number), and the file has no way to carry TEAL or a template.
 
-The fee limit is compiled into the account's program. A limit other than 10,000 is the
-same arrangement of rules with that value, and it has its own fingerprint and boundary
+The fee limit is compiled into the account's program. A limit other than the key type's
+default is the same arrangement of rules with that value, and it has its own fingerprint and boundary
 digest.
 
 The list's encoding changes what becomes public. Inline shows the whole list once the
@@ -642,7 +701,9 @@ generate aplane.ed25519.v1 spend_effects=pay,axfer rekey_authority=refused recip
 ```
 
 With `--boundary`, apshell shows a local summary and asks before creating the account.
-The summary lists the fee limit and a rekey-to list's addresses; for a file without `spend` it says "Bounds: none". On
+The summary lists the fee limit and a rekey-to list's addresses; for a file without `spend` it says "Bounds: none".
+A file without `max_fee` shows the key type's default, such as `50000 (default)`, or
+"the key type's default" when this apshell doesn't carry the key type. On
 a cosigned account it says the cosigner is not asked for a listed address, and names
 who can make any other rekey. The
 signer has not seen that summary, so a cosigner name in it is unresolved, and editing
@@ -668,7 +729,7 @@ contained, with or without a cosigner, and neither is a `plus_cosigned` one: who
 holds its online keys can rekey it anywhere. Fees are outside that limit: each transaction's fee is capped at the account's
 fee limit, but a stolen spending key can still spend the balance on fees, one
 transaction at a time. `require_cosigner` ("Require cosigner on spends" in apadmin) refuses accounts without a cosigner on spends, including `rekey_only` cosigned accounts. They apply on every route, to
-both plain hosts: an account without bounds is never contained, and the plain program,
+every plain host: an account without bounds is never contained, and the plain program,
 with no cosigner, fails both. They do not affect existing accounts or imported templates.
 
 Review these points before funding an account:

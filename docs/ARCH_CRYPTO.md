@@ -33,7 +33,7 @@ The cryptographic subsystem is split across these packages:
 |---|---|
 | Native signing | `internal/signing`, `internal/signing/ed25519`, `internal/signing/falcon1024` |
 | LogicSig provider interfaces, registry, and off-curve validation | `internal/lsigprovider`, `internal/logicsigdsa`, `internal/genericlsig`, `internal/lsigsalt` |
-| Built-in LogicSig families | `lsig/`, especially `lsig/falcon1024`, `lsig/ed25519lsig`, `lsig/plainhost`, `lsig/composeddsa`, `lsig/generictemplate`, `lsig/rotatingtriplewotsc`, `lsig/rotatingtriplexmss`, `lsig/rotatingtripleslhdsa`, `lsig/rotatingfamily` |
+| Built-in LogicSig families | `lsig/`, especially `lsig/falcon1024`, `lsig/ed25519lsig`, `lsig/slhdsa128s`, `lsig/plainhost`, `lsig/composeddsa`, `lsig/generictemplate`, `lsig/rotatingtriplewotsc`, `lsig/rotatingtriplexmss`, `lsig/rotatingtripleslhdsa`, `lsig/rotatingfamily` |
 | Algorithm metadata, keygen, mnemonics | `internal/algorithm`, `internal/keygen`, `internal/mnemonic` |
 | Key-type visibility and state | `internal/keytypecatalog`, `internal/keytypestate` |
 | Encrypted key/template persistence | `internal/crypto`, `internal/keys`, `internal/keystore`, `internal/templatestore`, `internal/templatelibrary` |
@@ -118,8 +118,8 @@ Built-in and bundled key types include:
 
 - native `ed25519`
 - native `falcon1024` (top-level protocol `PQsig`, 25-word recovery)
-- plain DSA LogicSigs `aplane.falcon1024.v1` and `aplane.ed25519.v1`, which are
-  also plain hosts: with a rekey setting and optional cosigner and rekey-to
+- plain DSA LogicSigs `aplane.falcon1024.v1`, `aplane.ed25519.v1` and
+  `aplane.slhdsa128s.v1`, which are also plain hosts: with a rekey setting and optional cosigner and rekey-to
   list they render `plain1`, and with bounds as well (transfer kinds, a
   recipient list, or limits only) a `bounded2` shape
 - the witness keys `aplane.witness-falcon1024.v1` and
@@ -172,6 +172,7 @@ Built-in LogicSig DSA providers live under `lsig/`. The compiled providers are:
 |---|---|---|
 | `aplane.falcon1024.v1` | `aplane.falcon1024` | default-enabled on signer nodes (plain host) |
 | `aplane.ed25519.v1` | `aplane.ed25519` | library-visible (plain host) |
+| `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | library-visible (plain host; see [SLH-DSA-SHA2-128s plain host](#slh-dsa-sha2-128s-plain-host)) |
 
 These providers implement the unified `internal/lsigprovider.SigningProvider`
 surface. `internal/logicsigdsa` is the DSA-oriented filtered view over
@@ -207,7 +208,7 @@ Falcon plain host `aplane.falcon1024.v1` are enabled by default.
 
 All newly generated APlane LogicSig accounts are kept off the Ed25519 curve at
 generation time by the TEAL v13 compiler's auto-salting assembler. Straight
-Falcon, Ed25519 LogicSig, cosigned cosigner, composed DSA, and explicit
+Falcon, Ed25519 LogicSig, SLH-DSA-SHA2-128s LogicSig, cosigned cosigner, composed DSA, and explicit
 `derivation_version: 3` template paths compile through algod, accept the final
 compiler-produced bytecode only when the reported address matches it, and
 reject an on-curve result. The key file records
@@ -668,6 +669,84 @@ Start here when changing the subsystem:
 - `docs/DEV_KEYTYPES.md`
 - `docs/ARCH_OVERVIEW.md`
 - `docs/ARCH_CONTRACTS.md`
+
+## SLH-DSA-SHA2-128s plain host
+
+`aplane.slhdsa128s.v1` (`lsig/slhdsa128s`, family `aplane.slhdsa128s`) is an
+opt-in compiled plain host whose spending key uses the standard SLH-DSA-SHA2-128s
+parameter set of FIPS 205: n = 16, h = 63, d = 7, h' = 9, a = 12, k = 14,
+lg w = 4, m = 30. Implements SLH-DSA-SHA2-128s as specified in FIPS 205 (pure
+interface, empty context); checked against the NIST ACVP vectors; not
+CMVP-validated. The primitive is `internal/crypto/slhdsa` at the standard shape
+(`slhdsa.SHA2128s`), the code the rotating SLH-DSA triple below runs at its
+rescaled shape.
+
+- **Keys.** The public key is 32 bytes, PK.seed || PK.root; the private key is 64
+  bytes, SK.seed || SK.prf || PK.seed || PK.root. Key generation draws 48 bytes
+  (SK.seed || SK.prf || PK.seed) from Go's `crypto/rand` and runs
+  `slh_keygen_internal` (FIPS 205 algorithm 18) on them, with no KDF and no
+  mnemonic in between. The shared LogicSig generator draws them in its raw-seed
+  mode (`GeneratorSpec.RawSeedSize` in `lsig/dsafamily/signerreg`), and mnemonic
+  generation finds no handler for the family and fails. The key has no recovery
+  phrase: its backup is the encrypted aplane key file.
+- **FIPS mode.** `crypto/rand` is an SP 800-90A DRBG only when the signer runs
+  with `GODEBUG=fips140=on`. That is the documented setting for FIPS deployments;
+  the key type does not require it.
+- **Message.** Every signature covers M' = 0x00 || 0x00 || TxID: the pure
+  interface with an empty context, over the raw 32-byte TxID.
+- **Signing.** Hedged, the FIPS 205 default: each signature takes a fresh 16-byte
+  opt_rand from `crypto/rand`. Every signature is verified under the key's own
+  public key before it leaves the signer, and one that fails is never released
+  (`signerops.ErrSelfCheck`): a fault during signing could otherwise leak a second
+  one-time signature. Signing takes about 0.45 s.
+- **Signature.** 7,856 bytes, carried in three LogicSig arguments: 2,928 (R and
+  the FORS signature), 2,816 (hypertree layers 0 to 3) and 2,112 (layers 4 to 6).
+- **Verifier.** The frozen TEAL core `internal/sigconstruction/slhdsa_sha2_128s.teal`
+  is the catalog primitive and construction `slhdsa-sha2-128s`, and the template
+  fingerprint projects the base to the frozen `base_primitive` token
+  `slhdsa-sha2-128s-lsig-v1`. Signer-side verification is in
+  `internal/sigconstruction/verify`: the signer holding a cosigned account
+  checks its spending proof there before it releases a base component, and at
+  assembly checks it again with the assembly receipt, which the spending key
+  signs and which travels in the same three-slot encoding. The cosigner never
+  sees either.
+- **Cost.** The plain program is 1,061 bytes (1,064 when algod salts it). Its
+  opcode cost is exactly 36,802 + 41 × WOTS+ chain steps. A layer takes at most
+  510 steps, 3,570 over seven, so the verifier's worst case is 183,172; typical
+  signatures cost about 110,000 to 117,000. The plain program ends without
+  `return`, so when algod salts it the appended `intcblock` runs too, one more
+  opcode: it declares 183,173. Overlay and bounded programs end in `return`, so
+  their salt never runs, and declare 187,172 on every path, the verifier's worst
+  case plus a 4,000 overlay allowance. The costliest overlay
+  measured is 2,831 (a spend with a Merkle recipient list and an Ed25519
+  cosigner; 2,631 with a Falcon cosigner), and a listed rekey's overlay is 286.
+- **Group.** Every spend and rekey is one 10-transaction group, the account's
+  transaction and 9 dummies. The opcode pool is 10 × 20,000, less the dummies'
+  own 3 each, and the arguments stay under 10,000 bytes on every path: 7,856,
+  plus a cosigner signature of up to 1,232 and a proof of up to 512. The fee is
+  10 minimum fees (0.010 ALGO) plus the signer's charge, and a bounded account's
+  default fee ceiling is 50,000 microAlgos.
+- **Limits.** A group holds one transaction a 128s key authorizes: two would
+  need about 367,000 opcodes, over the 320,000 a 16-transaction group pools. A
+  group with a 128s spend has room for at most 6 other transactions, and other
+  LogicSigs in it draw on the same pooled budget. The signer never adds dummies
+  to an immutable group, so a pre-grouped request must already carry the
+  budget.
+- **Evidence.** The TEAL core runs in the test interpreter against the Go
+  primitive: valid signatures, a flipped bit in every 16-byte node, wrong
+  lengths and swapped layers. It also runs the 14 NIST ACVP sigVer cases whose
+  input fits the AVM's 4,096-byte value limit; the other 14 have long messages
+  and are covered by the Go primitive's own test (production messages are 34
+  bytes). A golden program pins the bytes, and node traces on LocalNet pin the
+  cost formula.
+
+It is not a composition base for YAML templates. With overlays and bounds it is
+a plain host like the others (see [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#plain-hosts)),
+with a Falcon-1024 or Ed25519 cosigner. Its spending key is required on every
+path, so an Ed25519 cosigner never lowers an account below SLH-DSA. It is a
+separate key type from `aplane.rotating-triple-slhdsa.v1`, whose hypertree is
+rescaled; that type's height-63 build stays review-only
+([SLHDSA_EVALUATION.md](SLHDSA_EVALUATION.md)).
 
 ## Rotating SLH-DSA triple
 

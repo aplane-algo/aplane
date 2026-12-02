@@ -30,9 +30,11 @@ LogicSigs use complete encrypted credentials or backups. Do not add LogicSig
 mnemonic recovery to new designs. Internal seed derivation is separate and
 remains supported.
 
-The plain Falcon and Ed25519 LogicSig providers are plain hosts (`lsig/plainhost`):
-the composition base every composed account names, and accounts of their own,
-with or without overlays and bounds (`aplane.ed25519.v1` once enabled). Keep their
+The plain Falcon, Ed25519 and SLH-DSA-SHA2-128s LogicSig providers are plain hosts
+(`lsig/plainhost`): accounts of their own, with or without overlays and bounds
+(`aplane.ed25519.v1` and `aplane.slhdsa128s.v1` once enabled), and, for Falcon and
+Ed25519, the composition base every composed account names. `aplane.slhdsa128s.v1`
+is not a template base. Keep their
 no-parameter program byte-identical: it is the base and the program of restored
 plain keys.
 See [plain hosts](ARCH_KEYTYPES.md#plain-hosts).
@@ -57,7 +59,7 @@ Do not edit shipped library templates or Go providers just to satisfy a user's
 custom policy. Shipped templates, compiled providers, and installed template key
 types are compatibility boundaries. Changing the behavior of an existing key
 type such as `aplane.htlc.v1` or `aplane.falcon1024.v1` can break existing
-keys and backups. The plain hosts (`aplane.falcon1024.v1`, `aplane.ed25519.v1`),
+keys and backups. The plain hosts (`aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`),
 with their overlays and bounds, are Go-defined. `aplane.htlc.v1` is the only
 bundled YAML template.
 
@@ -445,8 +447,8 @@ Files under top-level `library/templates/` are library entries, not active
 runtime definitions by presence alone. New stores install no templates; every
 template requires an authenticated import or KeyType Library install, and
 every creatable LogicSig key type (compiled or template) except the Falcon
-plain host `aplane.falcon1024.v1` is opt-in, the Ed25519 plain host
-`aplane.ed25519.v1` included. Only the protocol-native `ed25519` and
+plain host `aplane.falcon1024.v1` is opt-in, the Ed25519 and SLH-DSA-SHA2-128s
+plain hosts `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` included. Only the protocol-native `ed25519` and
 `falcon1024` and the Falcon plain host `aplane.falcon1024.v1` are enabled by
 default.
 

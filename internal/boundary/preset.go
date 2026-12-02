@@ -22,7 +22,8 @@ type Preset struct {
 }
 
 // Presets returns the guided arrangements. A narrower transfer list, such as
-// ALGO only, needs a boundary file: presets do not ask about it.
+// ALGO only, needs a boundary file: presets do not ask about it. No preset sets
+// a fee ceiling, so an account takes its key type's default.
 func Presets() []Preset {
 	return []Preset{
 		{
@@ -31,7 +32,6 @@ func Presets() []Preset {
 			Description: "Pays only listed recipients. The spending key alone can rekey it.",
 			Fixed: map[string]string{
 				ParameterSpendEffects:   allTransfers,
-				ParameterMaxFee:         DefaultMaxFeeText,
 				ParameterRekeyAuthority: RekeySpendingKey,
 				ParameterListEncoding:   EncodingAuto,
 			},
@@ -43,7 +43,6 @@ func Presets() []Preset {
 			Description: "Pays only listed recipients with the spending key alone. Rekeying requires the cosigner too.",
 			Fixed: map[string]string{
 				ParameterSpendEffects:   allTransfers,
-				ParameterMaxFee:         DefaultMaxFeeText,
 				ParameterRekeyAuthority: RekeySpendingKey,
 				ParameterListEncoding:   EncodingAuto,
 				ParameterCosignerScope:  CosignerScopeRekeyOnly,
@@ -56,7 +55,6 @@ func Presets() []Preset {
 			Description: "Pays only listed recipients. It can be rekeyed only to an address on its rekey-to list.",
 			Fixed: map[string]string{
 				ParameterSpendEffects:   allTransfers,
-				ParameterMaxFee:         DefaultMaxFeeText,
 				ParameterRekeyAuthority: RekeyOnlyThese,
 				ParameterListEncoding:   EncodingAuto,
 			},
@@ -68,7 +66,6 @@ func Presets() []Preset {
 			Description: "A Merkle list and a cosigner on every spend. It can be rekeyed only to an address on its rekey-to list, with the spending key alone.",
 			Fixed: map[string]string{
 				ParameterSpendEffects:   allTransfers,
-				ParameterMaxFee:         DefaultMaxFeeText,
 				ParameterRekeyAuthority: RekeyOnlyThese,
 				ParameterListEncoding:   EncodingMerkle,
 			},
@@ -90,9 +87,6 @@ func (p Preset) SampleBoundaryFile(values SampleValues) string {
 	var sb strings.Builder
 	sb.WriteString("schema: " + SchemaV1 + "\n")
 	sb.WriteString("spend: [" + strings.ReplaceAll(p.Fixed[ParameterSpendEffects], ",", ", ") + "]\n")
-	if fee := p.Fixed[ParameterMaxFee]; fee != "" {
-		sb.WriteString("max_fee: " + fee + "\n")
-	}
 	if slices.Contains(p.Fields, ParameterRecipients) {
 		sb.WriteString("recipients:\n")
 		for _, recipient := range values.Recipients {

@@ -31,9 +31,9 @@ included as normal user-account operations.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `ed25519` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
 | `falcon1024` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, no parameters | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, overlays only (`plain1`) | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | C |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, with bounds (`bounded2`) | C | N | C | C | N | N | N | N | N | N | C |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, no parameters | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, overlays only (`plain1`) | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | C |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, with bounds (`bounded2`) | C | N | C | C | N | N | N | N | N | N | C |
 | `aplane.htlc.v1` | C | C | N | N | N | N | N | N | N | N | N |
 | `aplane.rotating-triple-xmss.v1` | C | N | C | C | C | C | C | C | C | C | C |
 | `aplane.rotating-triple-slhdsa.v1` | C | N | C | C | C | C | C | C | C | C | C |
@@ -57,12 +57,12 @@ included as normal user-account operations.
 
 ## Condition Notes
 
-- `ed25519`, native `falcon1024`, and the plain programs of `aplane.falcon1024.v1` and
-  `aplane.ed25519.v1` (no parameters) do not restrict transaction type or special
+- `ed25519`, native `falcon1024`, and the plain programs of `aplane.falcon1024.v1`,
+  `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` (no parameters) do not restrict transaction type or special
   transaction fields at the key-type layer. Local signer policy remains the safety
   boundary.
-- A plain host account with overlays only (`aplane.falcon1024.v1` or
-  `aplane.ed25519.v1` with a rekey setting and no bounds, contract `plain1`) admits
+- A plain host account with overlays only (`aplane.falcon1024.v1`,
+  `aplane.ed25519.v1` or `aplane.slhdsa128s.v1` with a rekey setting and no bounds, contract `plain1`) admits
   every transaction that doesn't rekey, of any type, closes and clawback included,
   with no fee ceiling. Rekey is the pure self-payment form only, on the paths its
   setting gives: none (`refused`), the spending key (with the cosigner on a cosigned
@@ -74,8 +74,8 @@ included as normal user-account operations.
   allows it, on that verdict alone. With `cosigner_scope: rekey_only`, spends
   use the spending key alone through `/sign` and only spending-key rekeys ask
   the cosigner.
-- A plain host account with bounds (`aplane.falcon1024.v1` or `aplane.ed25519.v1`
-  with any bounds parameter, contract `bounded2`) is a bounded account. Each
+- A plain host account with bounds (`aplane.falcon1024.v1`, `aplane.ed25519.v1` or
+  `aplane.slhdsa128s.v1` with any bounds parameter, contract `bounded2`) is a bounded account. Each
   account's shape decides which of `pay`, `axfer`, and `asset_opt_in` it admits,
   whether a recipient list (inline or Merkle) limits non-self destinations, and
   whether a cosigner signs spends and rekeys (`cosigner_scope: all`) or
@@ -91,6 +91,10 @@ included as normal user-account operations.
   with the cosigner too). A Merkle list needs a
   signer-generated 512-byte proof for a non-self destination; self-send and asset
   opt-in need none.
+- `aplane.slhdsa128s.v1` admits what the other plain hosts admit, shape for shape,
+  but every spend and rekey is one 10-transaction group, and a group holds one such
+  spend and at most 6 other transactions (see
+  [USER_KEYTYPES.md](USER_KEYTYPES.md#slh-dsa-sha2-128s-accounts)).
 - `aplane.rotating-triple-wotsc.v1` admits any transaction type, but every transaction must rekey to an address other
   than the sender, must not close out ALGO, and must have a validity window
   of at most 100 rounds; that is the condition behind every `C`. The signer

@@ -8,8 +8,8 @@ This document describes APlane's cosigner subsystem: node roles, cosigner keys,
 cosigned accounts, endpoint discovery, cosigned transaction orchestration, and
 the trust boundaries between a user signer and a cosigner signer. A cosigned
 account is a LogicSig account with the cosigner overlay, on either host: a plain
-host (`plain1`: the plain key types `aplane.falcon1024.v1` and
-`aplane.ed25519.v1` with overlays only) or a bounded host (`bounded2`: the same
+host (`plain1`: the plain key types `aplane.falcon1024.v1`,
+`aplane.ed25519.v1` and `aplane.slhdsa128s.v1` with overlays only) or a bounded host (`bounded2`: the same
 plain key types with bounds, or an expert template). It also describes
 [Corridor v1](#corridor-v1), the Corridor preset of `aplane.falcon1024.v1`, which
 composes cosigner authorization into `bounded2`.
@@ -122,11 +122,14 @@ Current cosigner key types:
 - `aplane.witness-falcon1024.v1`
 - `aplane.witness-ed25519.v1`
 
-A plain host account (`aplane.falcon1024.v1`, `aplane.ed25519.v1`), with or
-without bounds, takes a cosigner of either type; a composed template's cosigner
-is Falcon-1024. On a Falcon account an Ed25519 cosigner adds a second algorithm:
-a forger must defeat both. It is classical, so it adds nothing against a quantum
-computer, and the generation review says so. The cosigner's type decides how
+A plain host account (`aplane.falcon1024.v1`, `aplane.ed25519.v1`,
+`aplane.slhdsa128s.v1`), with or without bounds, takes a cosigner of either type;
+a composed template's cosigner is Falcon-1024. On a Falcon account an Ed25519
+cosigner adds a second algorithm: a forger must defeat both. It is classical, so it
+adds nothing against a quantum computer, and the generation review says so. On an
+`aplane.slhdsa128s.v1` account the SLH-DSA-SHA2-128s spending key is required on
+every path, so an Ed25519 cosigner never lowers the account below SLH-DSA. The
+cosigner's type decides how
 the program checks its signature (`falcon_verify` or `ed25519verify_bare`), the
 signature slot's size (1,423 or 64 bytes) and the key's (1,793 or 32 bytes);
 the message is the same for both.
@@ -150,8 +153,8 @@ key is compiled into the program. Generation may accept a public cosigner
 reference by Witness Key ID, but the durable key stores the resolved public key.
 The overlay is the same on both hosts:
 
-- **Plain host** (`plain1`): `aplane.falcon1024.v1` or `aplane.ed25519.v1`
-  created with `cosigner=`, a rekey setting, optional `cosigner_scope=`, and no
+- **Plain host** (`plain1`): `aplane.falcon1024.v1`, `aplane.ed25519.v1` or
+  `aplane.slhdsa128s.v1` created with `cosigner=`, a rekey setting, optional `cosigner_scope=`, and no
   bounds. Its program checks signatures and the overlays only: every
   transaction without `RekeyTo` is a spend, closes and clawback included, and
   there is no fee ceiling. Under default `cosigner_scope=all` (`spend` in
@@ -159,14 +162,23 @@ The overlay is the same on both hosts:
   under `cosigner_scope=rekey_only` (`required_on: [spending_rekey]`), the
   spending key alone decides spends (which generation warns about) and only
   rekeys ask the cosigner. The Ed25519 spending key is classical.
-- **Bounded host** (`bounded2`): `aplane.falcon1024.v1` or `aplane.ed25519.v1`
-  created with bounds as well, or an expert template, with its on-chain limits
+- **Bounded host** (`bounded2`): `aplane.falcon1024.v1`, `aplane.ed25519.v1` or
+  `aplane.slhdsa128s.v1` created with bounds as well, or an expert template, with its on-chain limits
   and the cosigner. The Ed25519 spending key is classical here too.
 
 A [Corridor](#corridor-v1) account is a bounded host: `aplane.falcon1024.v1`
 with a framework Merkle recipient policy, the cosigner, and a rekey-to list
 (*only these*). Every cosigned account advertises `signing_flow: cosigned2` and
 is discovered from metadata, never from a key-type switch.
+
+An `aplane.slhdsa128s.v1` account's 7,856-byte spending signature fills three
+LogicSig arguments, and verifying it takes up to 183,172 opcodes, so each of its
+spends and rekeys is one 10-transaction group (see
+[ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host)). The signer verifies
+its spending proof with the SLH-DSA verifier in `internal/sigconstruction/verify`
+before it releases a base component, and at assembly checks the proof again
+with the assembly receipt, a raw signature it reads in the same three-slot
+encoding. The cosigner endpoint never receives either.
 
 The stored `base_key_type` names the spending construction used for the base
 component's key material and signature packing. It does not make the base
@@ -993,7 +1005,10 @@ individually.
 Corridor is the Corridor preset of the Falcon plain host `aplane.falcon1024.v1`,
 which composes cosigner authorization into `bounded2`. It is a shape of that
 compiled provider, not a separate key type, authorization-contract identifier,
-key category, or special transaction classifier.
+key category, or special transaction classifier. The other plain hosts offer the
+same preset; this section describes the Falcon account, and an
+`aplane.slhdsa128s.v1` one differs in its base, its 10-transaction group, and its
+default fee ceiling, 50,000 microAlgos.
 
 The dimensions are independent:
 
@@ -1022,7 +1037,9 @@ cosigner. Corridor's profile differs from it only in encoding `rekey: refused`,
 ### Accepted Transactions
 
 Every accepted path requires the Falcon spending signature and
-`Fee <= max_fee`, which the Corridor preset sets to 10,000 microAlgos. Spend paths admit only:
+`Fee <= max_fee`. The preset sets no `max_fee`, so an account made from it takes
+the key type's default, 10,000 microAlgos on `aplane.falcon1024.v1`, unless its
+request names another. Spend paths admit only:
 
 - pure payments;
 - pure asset transfers; and
@@ -1143,8 +1160,8 @@ of manufacturing extra dummies.
 Its worst-case spend argument layout is derived from durable bounded metadata.
 The planner evaluates the selected
 path, adds only required resource dummies, applies the v42 program surcharge,
-and rejects the finalized transaction if its fee exceeds the compiled 10,000
-microAlgo ceiling. Compiler golden values are toolchain-pinned; the stored
+and rejects the finalized transaction if its fee exceeds the compiled ceiling
+(10,000 microAlgos unless the account was created with another). Compiler golden values are toolchain-pinned; the stored
 final bytecode is authoritative.
 
 ## Implementation Map

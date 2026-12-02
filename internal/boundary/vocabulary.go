@@ -31,7 +31,7 @@ const (
 	// kinds, with no recipient list.
 	ParameterRecipientScope = "recipient_scope"
 	// ParameterMaxFee is a bounded account's fee ceiling per transaction, in
-	// microAlgos. Absent means DefaultMaxFee.
+	// microAlgos. Absent means the key type's own default.
 	ParameterMaxFee = "max_fee"
 	// ParameterRekeyTo is a rekey-to list's addresses, required with
 	// rekey_authority=only_these or plus_cosigned and refused otherwise.
@@ -45,8 +45,10 @@ const (
 	// spends to the spending key alone.
 	ParameterCosignerScope = "cosigner_scope"
 
-	// DefaultMaxFee is the fee ceiling of a bounded account whose request names
-	// none, in microAlgos.
+	// DefaultMaxFee is the fee ceiling, in microAlgos, of a bounded Falcon-1024
+	// or Ed25519 plain host account whose request names none. Each plain host
+	// sets its own default; the SLH-DSA-SHA2-128s host's is higher, because its
+	// spends take ten transactions.
 	DefaultMaxFee uint64 = 10_000
 
 	EncodingAuto   = "auto"
@@ -70,9 +72,6 @@ const (
 	RekeyPlusCosigned = hostmeta.RekeyPlusCosigned
 	RekeyRefused      = string(hostmeta.RekeyRefused)
 )
-
-// DefaultMaxFeeText is DefaultMaxFee as a request or a file writes it.
-var DefaultMaxFeeText = strconv.FormatUint(DefaultMaxFee, 10)
 
 // ParseMaxFee reads a fee ceiling. Only the plain decimal form is accepted: a
 // leading zero or a sign would read differently elsewhere, as YAML reads 010 as

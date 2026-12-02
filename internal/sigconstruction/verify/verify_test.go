@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/algorandfoundation/falcon-signatures/falcongo"
+	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/internal/falconparams"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 )
@@ -261,4 +262,58 @@ func TestSwappedComponentKeysAreRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// SLH-DSA-SHA2-128s verifies the pure interface with an empty context over its
+// three slots, each of its exact size.
+func TestSLHDSAVerifiesItsSlots(t *testing.T) {
+	var skSeed, skPrf, pkSeed [slhdsa.N]byte
+	skSeed[0], skPrf[0], pkSeed[0] = 1, 2, 3
+	sk := slhdsa.SHA2128s.KeyGenFromSeeds(&skSeed, &skPrf, &pkSeed)
+	defer sk.Zero()
+	message := []byte("transaction id")
+	signature, err := slhdsa.SHA2128s.Sign(sk, message, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	construction, public := sigconstruction.SLHDSASHA2128s(), sk.Public.Bytes()
+	slots, err := construction.PackSignature(signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(construction, public, message, slots...); err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+	internal := slhdsa.SHA2128s.SignInternal(sk, message, &sk.Public.Seed)
+	if Verify(construction, public, message, mustPack(t, internal)...) == nil {
+		t.Fatal("Verify() accepted a signature over M without the pure-interface prefix")
+	}
+	tampered := mustPack(t, bytes.Clone(signature))
+	tampered[2][len(tampered[2])-1] ^= 1
+	moved := [][]byte{slots[0], append(bytes.Clone(slots[1]), slots[2][0]), slots[2][1:]}
+	for name, proof := range map[string][][]byte{
+		"tampered":       tampered,
+		"moved boundary": moved,
+		"two slots":      slots[:2],
+		"one slot":       {signature},
+	} {
+		if err := Verify(construction, public, message, proof...); err == nil {
+			t.Fatalf("%s: Verify() accepted", name)
+		}
+	}
+	if err := Verify(construction, public, []byte("other"), slots...); err == nil {
+		t.Fatal("Verify() accepted the wrong message")
+	}
+	if err := Verify(construction, public[1:], message, slots...); err == nil {
+		t.Fatal("Verify() accepted a short key")
+	}
+}
+
+func mustPack(t *testing.T, signature []byte) [][]byte {
+	t.Helper()
+	slots, err := sigconstruction.SLHDSASHA2128s().PackSignature(signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slots
 }

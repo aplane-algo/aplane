@@ -2447,7 +2447,7 @@ accounts by `/keys`. Its optional cosigner stays a plain optional parameter: a
 reference never turns into a required selector with a default.
 
 `boundary_schema` names the boundary file grammar a per-key type's requests take:
-`aplane.boundary.v1` on both plain hosts. It is absent on a type whose requests no
+`aplane.boundary.v1` on every plain host. It is absent on a type whose requests no
 grammar describes. Clients offer boundary presets and boundary files only when it
 names a grammar they know, never from `per_key_contract` alone.
 
@@ -2471,10 +2471,10 @@ witness key types on a cosigner node). A library key type the store enables
 only after unlock. Cosigner reference options apply as when unlocked: they
 live outside the generation and need no unlock.
 
-The plain Falcon and Ed25519 LogicSig types are plain hosts, listed in `/keytypes`
-as per-key types (`per_key_contract`) with `boundary_schema` `aplane.boundary.v1`:
-`aplane.falcon1024.v1` on every signer node, since it is default-enabled, and
-`aplane.ed25519.v1` once enabled. The advertised LogicSig types report
+The plain Falcon, Ed25519 and SLH-DSA-SHA2-128s LogicSig types are plain hosts, listed
+in `/keytypes` as per-key types (`per_key_contract`) with `boundary_schema`
+`aplane.boundary.v1`: `aplane.falcon1024.v1` on every signer node, since it is
+default-enabled, and `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` once enabled. The advertised LogicSig types report
 `mnemonic_import: false`.
 See [plain hosts](ARCH_KEYTYPES.md#plain-hosts).
 

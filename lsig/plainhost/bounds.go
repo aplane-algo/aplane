@@ -150,13 +150,13 @@ func Shapes() []Shape {
 // shapeSpec expresses a shape in the expert template schema under the host's own
 // identity, so a shape gets every check an imported template gets and cannot
 // reach a composer state a template could not.
-func shapeSpec(plain Plain, shape Shape, maxFee uint64) (*composeddsa.TemplateSpec, error) {
+func shapeSpec(plain Plain, base Base, shape Shape, maxFee uint64) (*composeddsa.TemplateSpec, error) {
 	publisher, family, version, err := splitKeyType(plain.KeyType())
 	if err != nil {
 		return nil, err
 	}
 	derivationVersion := shapeDerivationVersion
-	opcodeCost := uint64(opcodeCost)
+	opcodeCost := base.OpcodeCeiling
 	spend := make([]string, len(shape.Spend))
 	for i, effect := range shape.Spend {
 		spend[i] = string(effect)
@@ -224,7 +224,7 @@ func shapeSpec(plain Plain, shape Shape, maxFee uint64) (*composeddsa.TemplateSp
 // newShapeComposer composes a shape over the host's base, under its identity and
 // salt style.
 func newShapeComposer(plain Plain, base Base, shape Shape, maxFee uint64) (*composeddsa.ComposedDSA, error) {
-	spec, err := shapeSpec(plain, shape, maxFee)
+	spec, err := shapeSpec(plain, base, shape, maxFee)
 	if err != nil {
 		return nil, err
 	}
