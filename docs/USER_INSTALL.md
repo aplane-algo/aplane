@@ -300,6 +300,15 @@ Simply install to different paths:
 
 Each instance gets its own random ports, keystore, and `start.sh` launcher. They can run simultaneously without interference.
 
+### Running processes
+
+A local or client install refuses to run while a process started from a binary
+under the install root is still running, apconsole or apsigner for example, and
+lists each one. That includes one left running after the install root was
+deleted: its binary shows as `(deleted)`, and such a signer cannot be reached
+any more, because its IPC socket went with the directory. Quit apconsole or stop
+the listed processes, then rerun the install.
+
 ### Existing install paths
 
 In-place upgrades are supported only when the existing install meets the
