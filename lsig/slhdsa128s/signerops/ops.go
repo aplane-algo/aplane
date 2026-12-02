@@ -63,6 +63,7 @@ func (o *Ops) Sign(privateKey []byte, message []byte) ([]byte, error) {
 	}
 	defer sk.Zero()
 	var optRand [slhdsa.N]byte
+	defer crypto.ZeroBytes(optRand[:])
 	if _, err := rand.Read(optRand[:]); err != nil {
 		return nil, fmt.Errorf("read SLH-DSA randomness: %w", err)
 	}
