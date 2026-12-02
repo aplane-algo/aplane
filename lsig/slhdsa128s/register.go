@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+// Package slhdsa128s registers the SLH-DSA-SHA2-128s LogicSig DSA family.
+package slhdsa128s
+
+import (
+	"sync"
+
+	"github.com/aplane-algo/aplane/internal/algorithm"
+	"github.com/aplane-algo/aplane/internal/lsigsalt"
+	"github.com/aplane-algo/aplane/lsig/dsafamily"
+	"github.com/aplane-algo/aplane/lsig/plainhost"
+	"github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
+	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
+)
+
+const (
+	FamilyName = family.Name
+	KeyTypeV1  = family.KeyTypeV1
+)
+
+type metadata struct{}
+
+func (metadata) RoutingFamily() string        { return FamilyName }
+func (metadata) CryptoSignatureSize() int     { return family.SignatureSize }
+func (metadata) MnemonicWordCount() int       { return family.MnemonicWordCount }
+func (metadata) SupportsMnemonicImport() bool { return false }
+func (metadata) MnemonicScheme() string       { return family.MnemonicScheme }
+func (metadata) AuthorizationKind() algorithm.AuthorizationKind {
+	return algorithm.AuthorizationLogicSig
+}
+func (metadata) CurrentLsigVersion() int      { return 1 }
+func (metadata) SupportedLsigVersions() []int { return []int{1} }
+func (metadata) DefaultDerivation() string    { return "algorand-standard" }
+func (metadata) DisplayColor() string         { return family.DisplayColor }
+
+var registerClientOnce sync.Once
+
+// RegisterClient registers the plain host. It is not a composition base for
+// YAML templates.
+func RegisterClient() {
+	registerClientOnce.Do(func() {
+		dsafamily.RegisterClient(dsafamily.ClientRegistration{
+			Metadata: metadata{},
+			KeyTypes: []dsafamily.KeyType{{
+				KeyType: KeyTypeV1,
+				DSA: plainhost.MustWrap(v1.NewProvider(), plainhost.Base{
+					Ops:           v1.NewOps(),
+					SaltStyle:     lsigsalt.StyleAlgodAutoSalt,
+					OpcodeCeiling: v1.HostOpcodeCeiling,
+					DefaultMaxFee: v1.DefaultMaxFee,
+				}),
+			}},
+		})
+	})
+}

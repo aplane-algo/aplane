@@ -23,6 +23,7 @@ var declaredValidRekeyTarget = map[string]bool{
 	"falcon1024":           true,
 	"aplane.falcon1024.v1": true,
 	"aplane.ed25519.v1":    true,
+	"aplane.slhdsa128s.v1": true,
 	// A rotating account's address is its one-time stage 0 program, for
 	// another account and for its own.
 	"aplane.rotating-triple-xmss.v1":   false,

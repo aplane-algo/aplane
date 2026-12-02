@@ -755,7 +755,7 @@ security model of each one before funding or relying on it.
 
 Each key type declares `valid_rekey_target`
 ([ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#valid-rekey-target)): `true` for the plain
-hosts `aplane.falcon1024.v1` and `aplane.ed25519.v1`, `false` for the rotating
+hosts `aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1`, `false` for the rotating
 key types and for `aplane.htlc.v1`.
 
 ### Signer-Gated Compiled Providers
@@ -791,6 +791,24 @@ signs as a normal Algorand account, while `aplane.ed25519.v1` derives an
 off-curve LogicSig account whose program performs Ed25519 verification.
 Transaction policy is expected to live primarily in signer approval and local
 signer policy.
+
+#### `aplane.slhdsa128s.v1`
+
+- SLH-DSA-SHA2-128s LogicSig DSA (FIPS 205, pure interface, empty context)
+- library-visible and signer-gated
+- with no parameters, best understood as a LogicSig signing primitive rather
+  than a full TEAL spending policy
+- a plain host with the same overlays and bounds as `aplane.falcon1024.v1`, on
+  a hash-based post-quantum spending key; not a base for YAML templates
+
+This provider verifies a 7,856-byte SLH-DSA-SHA2-128s signature over the
+transaction ID inside a LogicSig, through a frozen TEAL verifier. Implements
+SLH-DSA-SHA2-128s as specified in FIPS 205 (pure interface, empty context);
+checked against the NIST ACVP vectors; not CMVP-validated. Every spend and rekey
+is one 10-transaction group, a group holds at most one such spend, and a
+bounded account's fee ceiling defaults to 50,000 microAlgos. Transaction policy
+is expected to live primarily in signer approval and local signer policy. See
+[ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host).
 
 #### `aplane.rotating-triple-wotsc.v1`
 
@@ -866,11 +884,12 @@ beyond those checks lives in signer approval and local signer policy.
 
 #### Plain Host With Bounds
 
-A plain host with bounds (`aplane.falcon1024.v1` or `aplane.ed25519.v1` with any
-bounds parameter) is a bounded account: its spending key with a `bounded2`
-program chosen from a fixed set of shapes, one for each combination the contract
-allows. `aplane.falcon1024.v1` is default-enabled and spends with Falcon-1024;
-`aplane.ed25519.v1` spends with a classical Ed25519 key. The composer-owned envelope admits only pure payments, pure asset transfers,
+A plain host with bounds (`aplane.falcon1024.v1`, `aplane.ed25519.v1` or
+`aplane.slhdsa128s.v1` with any bounds parameter) is a bounded account: its
+spending key with a `bounded2` program chosen from a fixed set of shapes, one for
+each combination the contract allows. `aplane.falcon1024.v1` is default-enabled
+and spends with Falcon-1024; `aplane.ed25519.v1` spends with a classical Ed25519
+key, and `aplane.slhdsa128s.v1` with SLH-DSA-SHA2-128s. The composer-owned envelope admits only pure payments, pure asset transfers,
 independently authorized asset opt-ins, or a pure self-payment rekey, caps the
 protected transaction fee, and denies close and clawback effects before Layer 3.
 A rekey never reaches Layer 3. With `rekey_authority=refused` the account has no
@@ -910,8 +929,9 @@ is lost.
 
 #### Plain Host With A Cosigner
 
-A plain host with a cosigner and no bounds (`aplane.falcon1024.v1` or
-`aplane.ed25519.v1`, contract `plain1`) advertises `cosigned2`. Under default
+A plain host with a cosigner and no bounds (`aplane.falcon1024.v1`,
+`aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, contract `plain1`) advertises
+`cosigned2`. Under default
 `cosigner_scope: all`, both a base component and a cosigner component are
 required on every spend and cosigned rekey, so cosigner policy is the spending
 boundary. Under `cosigner_scope: rekey_only`, spends use the spending key alone

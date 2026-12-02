@@ -99,8 +99,9 @@ func TestLayoutConcatenatesComponents(t *testing.T) {
 	}
 }
 
-// No production primitive has several slots, so a local descriptor proves that one
-// component is not assumed to be one argument. It is not in the production catalog.
+// A local multi-slot descriptor beside a one-slot primitive proves that one
+// component is not assumed to be one argument, whatever the production
+// primitives' shapes. It is not in the production catalog.
 func TestMultiSlotPrimitiveKeepsItsBoundaries(t *testing.T) {
 	multi := &primitiveProfile{
 		publicKeySize: 4,

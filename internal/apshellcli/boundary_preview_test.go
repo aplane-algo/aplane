@@ -47,22 +47,27 @@ func TestBoundaryPreviewDescribesEveryRekeySetting(t *testing.T) {
 	}
 }
 
-// A bounded account's summary states its fee limit: the default when the file
-// names none, the file's own otherwise. An account with no bounds has no limit.
+// A bounded account's summary states its fee limit: the key type's default when
+// the file names none, the file's own otherwise. An account with no bounds has no
+// limit.
 func TestBoundaryPreviewStatesTheFeeLimit(t *testing.T) {
-	bounded := apshellapp.BoundaryPreview{Transfers: []string{"pay", "axfer"}, AnyRecipient: true, Rekey: boundary.RekeyRefused}
+	bounded := apshellapp.BoundaryPreview{Transfers: []string{"pay", "axfer"}, AnyRecipient: true, Rekey: boundary.RekeyRefused, DefaultMaxFee: "10000"}
 	for _, test := range []struct {
-		name   string
-		maxFee string
-		want   string
+		name          string
+		maxFee        string
+		defaultMaxFee string
+		want          string
 	}{
-		{"default", "", "  Fee limit:  10000 (default) microAlgos per transaction\n"},
-		{"custom", "20000", "  Fee limit:  20000 microAlgos per transaction\n"},
-		{"zero", "0", "  Fee limit:  0 microAlgos per transaction\n"},
-		{"largest", "9007199254740991", "  Fee limit:  9007199254740991 microAlgos per transaction\n"},
+		{"default", "", "10000", "  Fee limit:  10000 (default) microAlgos per transaction\n"},
+		{"another key type's default", "", "50000", "  Fee limit:  50000 (default) microAlgos per transaction\n"},
+		{"the default named", "50000", "50000", "  Fee limit:  50000 (default) microAlgos per transaction\n"},
+		{"a key type this client doesn't carry", "", "", "  Fee limit:  the key type's default\n"},
+		{"custom", "20000", "10000", "  Fee limit:  20000 microAlgos per transaction\n"},
+		{"zero", "0", "10000", "  Fee limit:  0 microAlgos per transaction\n"},
+		{"largest", "9007199254740991", "10000", "  Fee limit:  9007199254740991 microAlgos per transaction\n"},
 	} {
 		preview := bounded
-		preview.MaxFee = test.maxFee
+		preview.MaxFee, preview.DefaultMaxFee = test.maxFee, test.defaultMaxFee
 		var out bytes.Buffer
 		renderBoundaryPreview(&REPLState{Out: &out}, &preview)
 		text := out.String()
@@ -73,7 +78,7 @@ func TestBoundaryPreviewStatesTheFeeLimit(t *testing.T) {
 		if !strings.Contains(text, "  Transfers:  pay, axfer\n"+test.want) {
 			t.Errorf("%s: the fee limit does not follow the transfers:\n%s", test.name, text)
 		}
-		if test.maxFee != "" && strings.Contains(text, "(default)") {
+		if test.maxFee != "" && test.maxFee != test.defaultMaxFee && strings.Contains(text, "(default)") {
 			t.Errorf("%s: a named limit reads as the default:\n%s", test.name, text)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/algorand/falcon"
 	"github.com/algorandfoundation/falcon-signatures/falcongo"
+	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/internal/falconparams"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 )
@@ -52,6 +53,8 @@ func verifyPrimitive(primitive sigconstruction.PrimitiveID, publicKey, message [
 		return verifyFalcon1024(publicKey, message, slots[0])
 	case sigconstruction.PrimitiveEd25519:
 		return verifyEd25519(publicKey, message, slots[0])
+	case sigconstruction.PrimitiveSLHDSASHA2128s:
+		return verifySLHDSASHA2128s(publicKey, message, slots)
 	default:
 		return fmt.Errorf("primitive %q has no verifier", primitive)
 	}
@@ -72,6 +75,29 @@ func verifyFalcon1024(publicKey, message, signature []byte) error {
 func verifyEd25519(publicKey, message, signature []byte) error {
 	if !ed25519.Verify(ed25519.PublicKey(publicKey), message, signature) {
 		return fmt.Errorf("ed25519 signature verification failed")
+	}
+	return nil
+}
+
+// verifySLHDSASHA2128s is slh_verify, FIPS 205 algorithm 24, with an empty
+// context, over the signature its slots carry. Each slot must have its exact
+// size, as the TEAL verifier requires, so a signature split differently is
+// refused here too.
+func verifySLHDSASHA2128s(publicKey, message []byte, slots [][]byte) error {
+	sizes := sigconstruction.SLHDSASHA2128s().Layout().MaxSizes()
+	signature := make([]byte, 0, sigconstruction.SLHDSASHA2128sSignatureSize)
+	for i, slot := range slots {
+		if len(slot) != sizes[i] {
+			return fmt.Errorf("slhdsa-sha2-128s signature slot %d is %d bytes, expected %d", i, len(slot), sizes[i])
+		}
+		signature = append(signature, slot...)
+	}
+	pk, err := slhdsa.ParsePublicKey(publicKey)
+	if err != nil {
+		return fmt.Errorf("slhdsa-sha2-128s public key: %w", err)
+	}
+	if err := slhdsa.SHA2128s.Verify(pk, message, signature, nil); err != nil {
+		return fmt.Errorf("slhdsa-sha2-128s signature verification failed: %w", err)
 	}
 	return nil
 }

@@ -134,7 +134,7 @@ N is not supported`; such a template must set `derivation_version: 3`. Provider-
 bare DSA versions use compiler auto-salting. Assignments are: omitted
 `derivation_version` means unsalted, and explicit `derivation_version: 3` means
 compiler-owned TEAL v13 auto-salting.
-The bundled `aplane.falcon1024.v1` and `aplane.ed25519.v1` (plain programs, and
+The bundled `aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` (plain programs, and
 every overlay and bounded program of the plain hosts) all use the compiler-owned mode. User template TEAL cannot choose salt style, must remain relocatable,
 and must not depend on absolute constant-block layout or numeric `bytec`/`intc`
 indexes.
@@ -225,15 +225,17 @@ Go-defined key types:
 | `aplane.witness-falcon1024.v1` | Witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/falcon1024/keygen/witness.go` |
 | `aplane.witness-ed25519.v1` | Ed25519 witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/ed25519lsig/keygen/witness.go` |
 | `aplane.ed25519.v1` | Plain host on Ed25519, with the same grammar | Go-defined | library-visible | `lsig/ed25519lsig`, `lsig/plainhost`, `internal/boundary` |
+| `aplane.slhdsa128s.v1` | Plain host on SLH-DSA-SHA2-128s (FIPS 205), with the same grammar; not a template composition base | Go-defined | library-visible | `lsig/slhdsa128s`, `internal/sigconstruction/slhdsa_sha2_128s.teal`, `lsig/plainhost`, `internal/boundary` |
 
 Compiled key types can be registered as binary capabilities without being
 default-visible for generation. Visibility is recorded in
 `internal/keytypecatalog`: only the protocol-native `ed25519` and `falcon1024`
 and the Falcon plain host `aplane.falcon1024.v1` (signer nodes) and the witness key types `aplane.witness-falcon1024.v1` and
-`aplane.witness-ed25519.v1` (cosigner nodes) are default-enabled. The plain `aplane.falcon1024.v1` and
-`aplane.ed25519.v1` providers are plain hosts, and `aplane.ed25519.v1` is
-library-visible and enabled per node. With no parameters they are the
-composition base and the plain program, with overlay parameters only they render
+`aplane.witness-ed25519.v1` (cosigner nodes) are default-enabled. The plain `aplane.falcon1024.v1`,
+`aplane.ed25519.v1` and `aplane.slhdsa128s.v1` providers are plain hosts, and
+`aplane.ed25519.v1` and `aplane.slhdsa128s.v1` are library-visible and enabled per
+node. With no parameters they are the plain program (and the Falcon and Ed25519
+types the composition base of templates), with overlay parameters only they render
 `plain1`, and with any bounds parameter a `bounded2` shape. No LogicSig type takes mnemonic
 import. See [plain hosts](ARCH_KEYTYPES.md#plain-hosts).
 
@@ -675,6 +677,12 @@ signing.
    `-- signerreg/    signer-side registration
    ```
 
+   A family that is not a template base, such as `lsig/slhdsa128s/`, doesn't call
+   `composeddsa.RegisterBase`. A family with no mnemonic registers its generator
+   with `GeneratorSpec.RawSeedSize` (`lsig/dsafamily/signerreg`) instead of a
+   mnemonic handler: `GenerateRandom` then hands its ops that many bytes from
+   crypto/rand, and mnemonic generation finds no handler and fails.
+
    The adapter delegates to the catalog: `BuildVerifyTEAL` to `VerifyTEAL`,
    `SignatureArgLayout` to `Layout`, and `BuildSignatureArgs` to `PackSignature`.
    `Construction()` is part of `DSAOps` and must return the construction the catalog
@@ -709,7 +717,17 @@ Before a construction is real, tests can compose it without touching production:
 operations and salt style (`plainhost.Base`), under the plain key type's identity, and
 fails if one can't be built, so the grammar never offers a program that errors on first
 use. Each family wraps its own plain provider when it registers, with `plainhost.MustWrap`
-(`lsig/falcon1024/register.go`, `lsig/ed25519lsig/register.go`).
+(`lsig/falcon1024/register.go`, `lsig/ed25519lsig/register.go`, `lsig/slhdsa128s/register.go`).
+
+`plainhost.Base` also carries two per-base values. `OpcodeCeiling` is every overlay and
+bounded program's ceiling on every path, and is part of each program's fingerprint:
+20,000 on Falcon-1024 and Ed25519 (`lsigresource.SingleTransactionOpcodeCeiling`), and
+187,172 on SLH-DSA-SHA2-128s, its verifier's worst case plus a 4,000 overlay allowance.
+`DefaultMaxFee` is a bounded program's fee ceiling when the request names none: 10,000
+(`boundary.DefaultMaxFee`) on Falcon-1024 and Ed25519, 50,000 on SLH-DSA-SHA2-128s. `Wrap`
+refuses zero, or an opcode ceiling above `lsigresource.MaximumDeclaredOpcodeCost` or a fee
+above `hostmeta.MaxFeeLimit`. A stored account persists `max_fee` only when it differs from
+its base's default, and the `max_fee` parameter's description names that default.
 
 Listing a shape grants nothing. A shape can build and still be refused at generation,
 because the support policy decides. Don't put a support check in provider construction:

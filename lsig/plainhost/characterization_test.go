@@ -37,6 +37,10 @@ import (
 // an account is or what a user is told.
 const plainHostOutputDigest = "61112a1750114cb5c9827e79e0e7cb26dee3592dd81c3ef97aae2134625b1763"
 
+// slhdsa128sOutputDigest is the same record for the SLH-DSA-SHA2-128s host. It
+// is kept apart so the two hosts above are shown unchanged by its arrival.
+const slhdsa128sOutputDigest = "9052f2271120fd2b81f03fe37bc7d7e0936f006554ae329152d301716525a37e"
+
 // characterizationDumpEnv names a file the characterization test writes its
 // records to, so two runs can be compared line by line.
 const characterizationDumpEnv = "APLANE_PLAINHOST_CHARACTERIZATION_DUMP"
@@ -63,11 +67,11 @@ func (c *characterization) add(name string, value any) {
 	c.lines = append(c.lines, name+" = "+text)
 }
 
-func (c *characterization) digest(t *testing.T) string {
+func (c *characterization) digest(t *testing.T, suffix string) string {
 	t.Helper()
 	joined := strings.Join(c.lines, "\n") + "\n"
 	if path := os.Getenv(characterizationDumpEnv); path != "" {
-		if err := os.WriteFile(path, []byte(joined), 0o600); err != nil {
+		if err := os.WriteFile(path+suffix, []byte(joined), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -269,63 +273,77 @@ func refusedRequests() map[string]map[string]string {
 // TestPlainHostOutputIsUnchanged pins everything the plain hosts produce. See
 // plainHostOutputDigest.
 func TestPlainHostOutputIsUnchanged(t *testing.T) {
-	c := &characterization{}
 	client := characterizationAlgod(t)
-	for _, b := range bases(t) {
-		p := b.provider
-		p.SetAlgodClient(client)
-		c.add(b.name+" key type", p.KeyType())
-		c.add(b.name+" creation params", p.CreationParams())
-		c.add(b.name+" runtime args", p.RuntimeArgs())
-		c.add(b.name+" grammar fingerprint", p.GrammarFingerprint())
-		fingerprint, ok := lsigprovider.CompatibilityFingerprintOf(p)
-		c.add(b.name+" compatibility fingerprint", fmt.Sprintf("%s %v", fingerprint, ok))
-		c.add(b.name+" opcode profile", p.HostLogicSigOpcodeProfile())
-		characterizeRequest(c, b, b.name+" no parameters", nil, true)
-		characterizeRequest(c, b, b.name+" empty parameters", map[string]string{}, true)
-		for _, arrangement := range plainhost.Arrangements() {
-			name := fmt.Sprintf("%s arrangement rekey=%s cosigner=%s", b.name, arrangement.Rekey, arrangement.Cosigner)
-			if arrangement.CosignerScope != "" {
-				name += " cosigner_scope=" + arrangement.CosignerScope
-			}
-			request := requestFor(arrangement)
-			characterizeRequest(c, b, name, request, true)
-			for _, upper := range []bool{false, true} {
-				if hexed, ok := withHexCosigner(request, upper); ok {
-					characterizeRequest(c, b, fmt.Sprintf("%s hex cosigner upper=%v", name, upper), hexed, true)
-				}
+	all := bases(t)
+	for _, test := range []struct {
+		bases  []base
+		suffix string
+		want   string
+	}{
+		{all[:2], "", plainHostOutputDigest},
+		{all[2:], ".slhdsa128s", slhdsa128sOutputDigest},
+	} {
+		c := &characterization{}
+		for _, b := range test.bases {
+			characterizeBase(c, b, client)
+		}
+		if got := c.digest(t, test.suffix); got != test.want {
+			t.Errorf("plain host output digest%s = %s, want %s (set %s to a file path to dump the records)", test.suffix, got, test.want, characterizationDumpEnv)
+		}
+	}
+}
+
+func characterizeBase(c *characterization, b base, client *algod.Client) {
+	p := b.provider
+	p.SetAlgodClient(client)
+	c.add(b.name+" key type", p.KeyType())
+	c.add(b.name+" creation params", p.CreationParams())
+	c.add(b.name+" runtime args", p.RuntimeArgs())
+	c.add(b.name+" grammar fingerprint", p.GrammarFingerprint())
+	fingerprint, ok := lsigprovider.CompatibilityFingerprintOf(p)
+	c.add(b.name+" compatibility fingerprint", fmt.Sprintf("%s %v", fingerprint, ok))
+	c.add(b.name+" opcode profile", p.HostLogicSigOpcodeProfile())
+	characterizeRequest(c, b, b.name+" no parameters", nil, true)
+	characterizeRequest(c, b, b.name+" empty parameters", map[string]string{}, true)
+	for _, arrangement := range plainhost.Arrangements() {
+		name := fmt.Sprintf("%s arrangement rekey=%s cosigner=%s", b.name, arrangement.Rekey, arrangement.Cosigner)
+		if arrangement.CosignerScope != "" {
+			name += " cosigner_scope=" + arrangement.CosignerScope
+		}
+		request := requestFor(arrangement)
+		characterizeRequest(c, b, name, request, true)
+		for _, upper := range []bool{false, true} {
+			if hexed, ok := withHexCosigner(request, upper); ok {
+				characterizeRequest(c, b, fmt.Sprintf("%s hex cosigner upper=%v", name, upper), hexed, true)
 			}
 		}
-		for i, shape := range plainhost.Shapes() {
-			for _, count := range []int{1, 3, 12} {
-				if shape.AnyRecipient && count != 1 {
-					continue
-				}
-				name := fmt.Sprintf("%s shape %s encoding=%s recipients=%d", b.name, shape.Descriptor(), shape.Encoding, count)
-				request := shapeRequest(shape, testRecipients(count))
-				// Derive a few shapes of each kind.
-				derive := count != 12 && i%9 == 0
-				characterizeRequest(c, b, name, request, derive)
-				if count == 3 || shape.AnyRecipient {
-					for _, upper := range []bool{false, true} {
-						if hexed, ok := withHexCosigner(request, upper); ok {
-							characterizeRequest(c, b, fmt.Sprintf("%s hex cosigner upper=%v", name, upper), hexed, derive)
-						}
+	}
+	for i, shape := range plainhost.Shapes() {
+		for _, count := range []int{1, 3, 12} {
+			if shape.AnyRecipient && count != 1 {
+				continue
+			}
+			name := fmt.Sprintf("%s shape %s encoding=%s recipients=%d", b.name, shape.Descriptor(), shape.Encoding, count)
+			request := shapeRequest(shape, testRecipients(count))
+			// Derive a few shapes of each kind.
+			derive := count != 12 && i%9 == 0
+			characterizeRequest(c, b, name, request, derive)
+			if count == 3 || shape.AnyRecipient {
+				for _, upper := range []bool{false, true} {
+					if hexed, ok := withHexCosigner(request, upper); ok {
+						characterizeRequest(c, b, fmt.Sprintf("%s hex cosigner upper=%v", name, upper), hexed, derive)
 					}
 				}
 			}
 		}
-		refused := refusedRequests()
-		names := make([]string, 0, len(refused))
-		for name := range refused {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
-			characterizeRequest(c, b, b.name+" request "+name, refused[name], true)
-		}
 	}
-	if got := c.digest(t); got != plainHostOutputDigest {
-		t.Fatalf("plain host output digest = %s, want %s (set %s to a file path to dump the records)", got, plainHostOutputDigest, characterizationDumpEnv)
+	refused := refusedRequests()
+	names := make([]string, 0, len(refused))
+	for name := range refused {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		characterizeRequest(c, b, b.name+" request "+name, refused[name], true)
 	}
 }

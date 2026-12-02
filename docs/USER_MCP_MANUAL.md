@@ -195,6 +195,7 @@ role.
 | `falcon1024` | native_pq | **default-enabled** (protocol-native post-quantum) |
 | `aplane.falcon1024.v1` | dsa_lsig plain host (`plain1` with overlays, `bounded2` with bounds: allowlist and Corridor presets; cosigned ones use `cosigned2`) | default-enabled on signer nodes |
 | `aplane.ed25519.v1` | Ed25519 dsa_lsig plain host, the same grammar | library-visible |
+| `aplane.slhdsa128s.v1` | SLH-DSA-SHA2-128s dsa_lsig plain host, the same grammar; every spend and rekey is a 10-transaction group | library-visible |
 | `aplane.htlc.v1` | generic_lsig | optional template |
 | `aplane.rotating-triple-xmss.v1` | rotating LogicSig | library-visible |
 | `aplane.rotating-triple-slhdsa.v1` | rotating LogicSig | library-visible |
@@ -241,7 +242,7 @@ a supported provider. Compiler-auto-salted records carry
 
 ### Restricted variants (the safety is in the program)
 
-- `aplane.falcon1024.v1` or `aplane.ed25519.v1` with bounds — a bounded account.
+- `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1` with bounds — a bounded account.
   Its presets are an allowlist (pay and asset-transfer receivers must be self or listed, with a
   signer-generated Merkle proof for a long list), a locked allowlist that can be
   rekeyed only to an address on its rekey-to list, and Corridor. Close, clawback, and

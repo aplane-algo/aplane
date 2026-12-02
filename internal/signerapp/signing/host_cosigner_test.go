@@ -30,6 +30,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
+	slhsignerops "github.com/aplane-algo/aplane/lsig/slhdsa128s/signerops"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -197,6 +198,102 @@ func TestAssembleHostTargetVerifiesBothAuthorities(t *testing.T) {
 	}
 	if len(signed.Lsig.Args) != 2 || !bytes.Equal(signed.Lsig.Args[0], baseSignature) || !bytes.Equal(signed.Lsig.Args[1], cosignerSignature) {
 		t.Fatalf("assembled args = %#v", signed.Lsig.Args)
+	}
+}
+
+// A base whose signature spans three slots, SLH-DSA-SHA2-128s, assembles too: the
+// base signature in its three slots and the receipt, a raw signature, in the
+// same encoding.
+func TestAssembleHostTargetVerifiesAThreeSlotBase(t *testing.T) {
+	spendingPublicKey, spendingPrivateKey, err := slhsignerops.New().GenerateKeypair(bytes.Repeat([]byte{0x47}, 48))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cosignerPublicKey, cosignerPrivateKey := testFalconComponentKeypair(t, 0x48)
+	bytecode := []byte{0x06, 0x20, 0x01, 0x01, 0x22, 0x44, 0x56}
+	account := logicSigAddressForTest(t, bytecode)
+	txn := paymentTransaction(t, account, types.Address{0x49}.String(), 7)
+	txn.Fee = 1_000
+	group, err := canonical.DecodeGroupHex([]string{txnutil.EncodeWithPrefixHex(txn)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := boundedCosignerTestMetadata(t, cosignerPublicKey)
+	layout := sigconstruction.SLHDSASHA2128s().Layout()
+	metadata.BaseSignatureArgLayout = hostmeta.SignatureArgLayout{Count: layout.Count(), MaxSizes: layout.MaxSizes()}
+	metadata.ArgumentLayout = hostmeta.BaseArgumentLayout(metadata.BaseSignatureArgLayout)
+	cosignerSlot := len(metadata.ArgumentLayout)
+	metadata.ArgumentLayout = append(metadata.ArgumentLayout, hostmeta.ArgumentSlot{
+		Index: cosignerSlot, Name: hostmeta.CosignerSignatureSlot, Source: hostmeta.ArgSourceCosigner, MaxSize: hostmeta.DefaultCosignerSignatureMaxSize,
+		Paths: hostmeta.ArgumentPathMask{Spend: hostmeta.ArgRequired, SpendingRekey: hostmeta.ArgForbidden, ListedRekey: hostmeta.ArgForbidden},
+	})
+	if err := metadata.Validate(); err != nil {
+		t.Fatalf("test metadata invalid: %v", err)
+	}
+	sign := func(message []byte) []byte {
+		signature, err := slhsignerops.New().Sign(spendingPrivateKey, message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signature
+	}
+	txID := group.Entries[0].TxID
+	baseSignature := sign(txID[:])
+	baseSlots, err := sigconstruction.SLHDSASHA2128s().PackSignature(baseSignature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptMessage, err := hostAssemblyReceiptMessage(account, txID[:], metadata, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := sign(receiptMessage[:])
+	cosignerMessage := message.ComponentMessage(message.RoleCosigner, txID)
+	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	newKeyMaterial := func() *coresigning.KeyMaterial {
+		return &coresigning.KeyMaterial{
+			Type: "aplane.slhdsa128s.v1", Category: keys.CategoryDSALsig,
+			BaseKeyType: "aplane.slhdsa128s.v1", PublicKey: append([]byte(nil), spendingPublicKey...),
+			Bytecode: append([]byte(nil), bytecode...), Host: hostmeta.Clone(metadata),
+		}
+	}
+	target := signerapi.AssemblyTarget{
+		TargetIndex: 0, AuthAddress: account,
+		AssemblyReceipt: hex.EncodeToString(receipt), CosignerSignature: hex.EncodeToString(cosignerSignature),
+	}
+	for _, slot := range baseSlots {
+		target.BaseSignatures = append(target.BaseSignatures, hex.EncodeToString(slot))
+	}
+	assemble := func(target signerapi.AssemblyTarget) (string, *ServiceError) {
+		return assembleHostTarget(context.Background(), target, group.Entries[0], &componentKeyTestSession{key: newKeyMaterial()})
+	}
+	badReceipt := target
+	badReceipt.AssemblyReceipt = hex.EncodeToString(baseSignature)
+	if _, svcErr := assemble(badReceipt); svcErr == nil {
+		t.Fatal("assembleHostTarget(a receipt over another message) error = nil")
+	}
+	oneSlot := target
+	oneSlot.BaseSignatures = []string{hex.EncodeToString(baseSignature)}
+	if _, svcErr := assemble(oneSlot); svcErr == nil {
+		t.Fatal("assembleHostTarget(the base signature in one slot) error = nil")
+	}
+	signedHex, svcErr := assemble(target)
+	if svcErr != nil {
+		t.Fatalf("assembleHostTarget() error = %v", svcErr)
+	}
+	signedBytes, err := hex.DecodeString(signedHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var signed types.SignedTxn
+	if err := msgpack.Decode(signedBytes, &signed); err != nil {
+		t.Fatal(err)
+	}
+	if len(signed.Lsig.Args) != 4 || !bytes.Equal(bytes.Join(signed.Lsig.Args[:3], nil), baseSignature) || !bytes.Equal(signed.Lsig.Args[3], cosignerSignature) {
+		t.Fatalf("assembled %d args", len(signed.Lsig.Args))
 	}
 }
 
@@ -397,6 +494,19 @@ func TestHostSpendingProofRequiresSupportedConstruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	edSignature := ed25519.Sign(edPrivateKey, message)
+	slhPublicKey, slhPrivateKey, err := slhsignerops.New().GenerateKeypair(bytes.Repeat([]byte{7}, 48))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slhSignature, err := slhsignerops.New().Sign(slhPrivateKey, message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slhProof, err := sigconstruction.SLHDSASHA2128s().PackSignature(slhSignature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slhLayout := layoutOf(sigconstruction.SLHDSASHA2128s())
 
 	for name, workflow := range map[string]hostSigningWorkflow{
 		"cosigner": hostWorkflowCosigner,
@@ -423,8 +533,14 @@ func TestHostSpendingProofRequiresSupportedConstruction(t *testing.T) {
 				"plain host on Falcon":      {"aplane.falcon1024.v1", hostmeta.PlainContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, true},
 				"plain host on Ed25519":     {"aplane.ed25519.v1", hostmeta.PlainContract, layoutOf(sigconstruction.Ed25519()), edPublicKey, message, [][]byte{edSignature}, true},
 				"plain host, wrong message": {"aplane.ed25519.v1", hostmeta.PlainContract, layoutOf(sigconstruction.Ed25519()), edPublicKey, []byte("other"), [][]byte{edSignature}, false},
-				"unknown contract":          {"aplane.falcon1024.v1", "bounded-unknown", falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
-				"witness as a base":         {witness.Falcon1024V1, hostmeta.BoundedContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
+				// The SLH-DSA-SHA2-128s host under both contracts, over its three slots.
+				"valid on SLH-DSA":       {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, slhLayout, slhPublicKey, message, slhProof, true},
+				"plain host on SLH-DSA":  {"aplane.slhdsa128s.v1", hostmeta.PlainContract, slhLayout, slhPublicKey, message, slhProof, true},
+				"SLH-DSA, wrong message": {"aplane.slhdsa128s.v1", hostmeta.PlainContract, slhLayout, slhPublicKey, []byte("other"), slhProof, false},
+				"SLH-DSA, one slot":      {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, slhLayout, slhPublicKey, message, [][]byte{slhSignature}, false},
+				"SLH-DSA, stored as one": {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{7856}}, slhPublicKey, message, [][]byte{slhSignature}, false},
+				"unknown contract":       {"aplane.falcon1024.v1", "bounded-unknown", falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
+				"witness as a base":      {witness.Falcon1024V1, hostmeta.BoundedContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
 				// Stored metadata that disagrees with the construction is refused, even
 				// with a valid signature, rather than trusted on either side.
 				"stored max size differs":   {"aplane.falcon1024.v1", hostmeta.BoundedContract, hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}}, falconPublicKey, message, [][]byte{falconSignature}, false},

@@ -100,7 +100,7 @@ from the one the approval covered. It is one more fail-closed conjunct inside
 
 Validation outcomes are intentionally abstract booleans. The model checks that
 the implementation consumes each outcome at the correct gate; it does not
-prove Falcon or Ed25519 cryptography, msgpack canonicalization, Merkle proof construction,
+prove Falcon, Ed25519 or SLH-DSA cryptography, msgpack canonicalization, Merkle proof construction,
 or generated TEAL.
 
 ## Mutation expectations
@@ -143,7 +143,7 @@ The checked model passes its standard exhaustive run.
   derived/runtime, and cosigner sources plus their path masks. The Go
   implementation and compiler tests verify the concrete order and slot sizes.
 - The bounded assembly receipt is an abstract boolean. The code mints a
-  receipt signed by the spending key (the account's base, Falcon or Ed25519)
+  receipt signed by the spending key (the account's base: Falcon-1024, Ed25519 or SLH-DSA-SHA2-128s)
   when it releases the base component on any of the three paths, and verifies
   it against the spending public key during assembly, before checking the
   cosigner signature or placing any argument; `receipt` abstracts that whole

@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
 	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/slhdsa128s"
 )
 
 var (
@@ -50,6 +51,18 @@ func Ed25519PlainHostEntry() keytypecatalog.Entry {
 	}
 }
 
+// SLHDSA128sPlainHostEntry is the SLH-DSA-SHA2-128s plain host's catalog
+// entry; see FalconPlainHostEntry.
+func SLHDSA128sPlainHostEntry() keytypecatalog.Entry {
+	return keytypecatalog.Entry{
+		KeyType:      slhdsa128s.KeyTypeV1,
+		Family:       slhdsa128s.FamilyName,
+		Availability: keytypecatalog.AvailabilityLibrary,
+		// As the Falcon plain host: subject to its own overlays and bounds.
+		ValidRekeyTarget: true,
+	}
+}
+
 // RegisterClient registers client-safe LogicSig metadata, derivation, and catalog entries.
 // This is idempotent and safe to call multiple times.
 //
@@ -64,6 +77,8 @@ func RegisterClient() {
 		falcon.RegisterClient()
 		keytypecatalog.Register(Ed25519PlainHostEntry())
 		ed25519lsig.RegisterClient()
+		keytypecatalog.Register(SLHDSA128sPlainHostEntry())
+		slhdsa128s.RegisterClient()
 		// The rotating accounts have no client-side provider; each entry only
 		// makes the key type opt-in. Signer binaries register its storage,
 		// stage cryptography and generator through lsig/signerreg. None is a

@@ -43,7 +43,7 @@ another merely because two dimensions currently use the same string.
 | **Authority lifecycle** | How does the account's authorizer evolve over time? | no mandatory rotation; mandatory per-spend rotation to the next stage (`rotating_lsig`) | Key category; for rotating types the `internal/rotatingkey` profile |
 | **Authorization contract** | Which reusable, versioned on-chain envelope and metadata vocabulary constrain this LogicSig? | `bounded2` (bounded host), `plain1` (plain host) | Template `bounded.contract` and durable `host.contract` |
 | **Policy/profile** | What concrete behavior narrows the account contract? | fixed allowlist, Merkle recipient proof, Corridor composition | Full key-type provider/template plus behavior parameters |
-| **Base key type** | Which signature construction produces the account's DSA signature arguments? | `aplane.falcon1024.v1`, `aplane.ed25519.v1` | Stored `base_key_type` and composed provider definition |
+| **Base key type** | Which signature construction produces the account's DSA signature arguments? | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` | Stored `base_key_type` and composed provider definition |
 | **Auxiliary authority enrollment** | Which additional authority participates, for which role or operation, and under whose custody? | cosigner witness | Embedded public key, durable metadata, and custody-specific message contract |
 | **Signing flow** | Which versioned client/server protocol obtains a usable signature for this key? | empty ordinary flow, `cosigned2`, `rotating1` | Signer-advertised `signing_flow` |
 | **Endpoint choreography** | Which ordered calls implement the selected flow for this transaction path? | `/sign`; `/sign/component` then `/sign/assemble`; `/sign/rotating/prepare` then `/sign/rotating/sign` | Flow contract, transaction classification, and HTTP DTOs |
@@ -177,10 +177,11 @@ from the presence of a witness key alone.
 | `ed25519` | Native | none | Ed25519, self-owned | none | empty flow; `/sign` |
 | `falcon1024` | Native PQ | none | protocol Falcon-1024 scheme `f1`, self-owned | none | empty flow; `/sign`; supported consensus v42 or v43; top-level `PQsig` |
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | plain DSA program | Falcon-1024, self-owned | none | empty flow; `/sign` |
-| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, with a cosigner | DSA LogicSig | plain host `plain1`; any rekey setting | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on every spend and cosigned rekey (`cosigner_scope: all`), or on spending-key rekeys only (`cosigner_scope: rekey_only`) | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (paths outside `required_on` may also sign through `/sign`) |
-| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, overlays without a cosigner | DSA LogicSig | plain host `plain1`; rekey refused, spending key or only these | the type itself | none | empty flow; `/sign` |
-| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; spending-key rekey | the type itself | none | empty flow; spend and rekey through `/sign` |
-| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, Guarded Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; cosigned spending-key rekey | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on `spending_rekey` only (`cosigner_scope: rekey_only`) | `cosigned2` (rekeys); spends sign directly through `/sign` |
+| `aplane.slhdsa128s.v1`, no parameters | DSA LogicSig | plain DSA program | SLH-DSA-SHA2-128s (FIPS 205), self-owned | none | empty flow; `/sign`; one 10-transaction group per spend or rekey |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, with a cosigner | DSA LogicSig | plain host `plain1`; any rekey setting | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on every spend and cosigned rekey (`cosigner_scope: all`), or on spending-key rekeys only (`cosigner_scope: rekey_only`) | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (paths outside `required_on` may also sign through `/sign`) |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, overlays without a cosigner | DSA LogicSig | plain host `plain1`; rekey refused, spending key or only these | the type itself | none | empty flow; `/sign` |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; spending-key rekey | the type itself | none | empty flow; spend and rekey through `/sign` |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, Guarded Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; cosigned spending-key rekey | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on `spending_rekey` only (`cosigner_scope: rekey_only`) | `cosigned2` (rekeys); spends sign directly through `/sign` |
 | `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | plain host `bounded2`; framework Merkle recipient allowlist; rekey only to a listed address (*only these*) | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend, never on a listed rekey | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (listed rekeys may also sign through `/sign`) |
 | `aplane.rotating-triple-xmss.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024 and Ed25519 stage keys and an RFC 8391 XMSS tree shared by 1,024 stages, derived from one seed | none | `rotating1`; the signer also chooses the stage's one-time leaf |
 | `aplane.rotating-triple-slhdsa.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024, two-layer SLH-DSA-SHA2-128 and Ed25519 per-stage keys derived from one seed | none | `rotating1`; stateless hash signing, no leaf allocation |
@@ -211,19 +212,23 @@ require advancing more than one dimension together.
 
 ## Plain hosts
 
-`aplane.falcon1024.v1` and `aplane.ed25519.v1` are plain hosts
-(`lsig/plainhost`, which wraps each family's plain provider). One key type per
-base offers every overlay and every bound. `aplane.falcon1024.v1` is
+`aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` are
+plain hosts (`lsig/plainhost`, which wraps each family's plain provider). One key
+type per base offers every overlay and every bound. `aplane.falcon1024.v1` is
 default-enabled on signer nodes, so every signer can create its accounts with no
-setup, and it does not appear in the KeyType Library. `aplane.ed25519.v1` is
-library-visible: opt-in per node through `apadmin keytype enable` or the KeyType
-Library, then created like any other key type.
+setup, and it does not appear in the KeyType Library. `aplane.ed25519.v1` and
+`aplane.slhdsa128s.v1` are library-visible: opt-in per node through
+`apadmin keytype enable` or the KeyType Library, then created like any other key
+type.
 
 - **With no parameters** a plain type is the plain program: the bare
   spending-key check. It is the composition base every bounded and composed
   account names as `base_key_type`, the program of restored plain keys, and an
-  account of its own. Expert templates name either type as their base without
-  enabling it for standalone creation; the template's own enablement applies.
+  account of its own. Expert templates name `aplane.falcon1024.v1` or
+  `aplane.ed25519.v1` as their base without enabling it for standalone creation;
+  the template's own enablement applies. `aplane.slhdsa128s.v1` is not a
+  composition base for templates: only its own arrangements and shapes compose
+  over it.
 - **With overlay parameters only** (`rekey_authority` `refused`,
   `spending_key`, `only_these` or `plus_cosigned`, and optionally `cosigner=`,
   `cosigner_scope=` (`all` or `rekey_only`), and, for a list option, `rekey_to=`),
@@ -246,9 +251,15 @@ A `plain1` account's every transaction without `RekeyTo` is a spend: any type,
 closes and clawback included. A `RekeyTo` passes only as a pure rekey, on the
 paths the arrangement gives. A cosigned account signs through `cosigned2`, and
 one without a cosigner and the plain program through `/sign`. The Ed25519 plain host's spending key is classical; apadmin's review
-says so. `/keytypes` reports both types `per_key_contract` with
+says so. `/keytypes` reports every plain host `per_key_contract` with
 `boundary_schema` `aplane.boundary.v1`, so a boundary file or a preset can
 describe any of their accounts, and apshell also takes the parameters directly.
+
+The grammar is the same on every base, but each base sets its programs' opcode
+ceiling and default fee ceiling (see [The bounds](#the-bounds)).
+`aplane.slhdsa128s.v1` verifies a 7,856-byte SLH-DSA-SHA2-128s signature, so
+every spend and rekey of its accounts is one 10-transaction group; its
+cryptography is in [ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host).
 
 ## Mnemonic backup and recovery
 
@@ -296,8 +307,8 @@ own explicit definition.
 
 | Rotating | Bounded | Cosigned | Status |
 |---|---|---|---|
-| No | No | No | **Implemented:** the plain Falcon and Ed25519 programs, and plain hosts without a cosigner |
-| No | No | Yes | **Implemented:** plain hosts (`plain1`) with a cosigner, on Falcon-1024 or Ed25519 |
+| No | No | No | **Implemented:** the plain Falcon, Ed25519 and SLH-DSA-SHA2-128s programs, and plain hosts without a cosigner |
+| No | No | Yes | **Implemented:** plain hosts (`plain1`) with a cosigner, on Falcon-1024, Ed25519 or SLH-DSA-SHA2-128s |
 | No | Yes | No | **Implemented:** the plain hosts' `bounded2` shapes without a cosigner: allowlists and limits-only |
 | No | Yes | Yes | **Implemented:** the plain hosts' `bounded2` shapes with a cosigner, such as the Corridor preset of `aplane.falcon1024.v1` |
 | Yes | No | No | **Implemented:** `aplane.rotating-triple-xmss.v1`, `aplane.rotating-triple-slhdsa.v1`, `aplane.rotating-triple-wotsc.v1` |
@@ -389,7 +400,11 @@ Five ideas stay separate:
 - An **account key type** owns account semantics. A construction doesn't.
 
 `base_key_type` keeps its name and now names a construction. Every production base is
-a construction of one, and stored data doesn't change. Multi-component constructions
+a construction of one, and stored data doesn't change. The production catalog has
+three, each one primitive with the same ID: `falcon1024`, `ed25519` and
+`slhdsa-sha2-128s` (SLH-DSA-SHA2-128s of FIPS 205, pure interface, empty context,
+verified on chain by the frozen TEAL core `internal/sigconstruction/slhdsa_sha2_128s.teal`).
+`slhdsa-sha2-128s` is a spending base only; no witness key type uses it. Multi-component constructions
 exist only in tests: production has no signature encoding for one, and it can't
 register or generate one. Adding a production hybrid needs a reviewed definition, a
 signature encoding, credentials, and explicit contract support. `bounded2` freezes
@@ -593,8 +608,8 @@ Examples of the composed ontology:
 |---|---|---|---|
 | `ed25519` | Native | n/a | none |
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | Plain DSA | none |
-| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, cosigned | DSA LogicSig | Plain host (`plain1`) | signer-custodied Falcon witness enrolled as cosigner |
-| `aplane.falcon1024.v1` or `aplane.ed25519.v1`, Allowlist preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework allowlist policy; spending-key rekey | none |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, cosigned | DSA LogicSig | Plain host (`plain1`) | signer-custodied witness (Falcon-1024 or Ed25519) enrolled as cosigner |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, Allowlist preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework allowlist policy; spending-key rekey | none |
 | `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework Merkle policy; rekey only to a listed address | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend |
 | `aplane.htlc.v1` | Generic LogicSig | generic TEAL policy | none |
 | `aplane.rotating-triple-xmss.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program (Falcon-1024, RFC 8391 XMSS-SHA2_16_256 and Ed25519, all required), a new program per spend; one XMSS tree per 1,024 stages, 64 leaves per stage | none; the signer reads the chain for the live stage (`rotating1` flow) |
@@ -609,6 +624,7 @@ Examples of the composed ontology:
 | `falcon1024` | n/a | `native_pq` | true | Native protocol Falcon-1024 account (scheme `f1`, supported consensus v42 or v43); not a LogicSig |
 | `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 15 `plain1` arrangements (a rekey setting, an optional cosigner of either type, optional `cosigner_scope`, and an optional rekey-to list), or one of 315 `bounded2` shapes (the bounds beside those overlays); the composition base of composed accounts |
 | `aplane.ed25519.v1` | `aplane.ed25519` | `dsa_lsig` | true | Library-visible plain host on Ed25519 (classical), with the same grammar as `aplane.falcon1024.v1`; distinct from native `ed25519` |
+| `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | `dsa_lsig` | true | Library-visible plain host on SLH-DSA-SHA2-128s (FIPS 205), with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one 10-transaction group; no mnemonic; not a composition base for templates |
 | `aplane.htlc.v1` | `htlc` | `generic_lsig` | false | Optional template library: hash time-locked ALGO payment |
 | `aplane.rotating-triple-xmss.v1` | `aplane.rotating-triple-xmss` | `rotating_lsig` | false | Library-visible rotating account: Falcon-1024 + RFC 8391 XMSS + Ed25519 stage program, `rotating1` flow; signer-side only (no client provider) |
 | `aplane.rotating-triple-slhdsa.v1` | `aplane.rotating-triple-slhdsa` | `rotating_lsig` | false | Library-visible rotating account: Falcon-1024 + two-layer SLH-DSA-SHA2-128 + Ed25519; `rotating1`, signer-side codec and cryptography |
@@ -631,7 +647,8 @@ restrictions (its bounds, a cosigner, its program). It is a declaration, not a
 guarantee: the signer does not check that an account rekeyed to such a key can
 do everything an ordinary account does. A key type whose accounts are
 controlled by a DSA private key (`ed25519`, `falcon1024`, and the plain hosts
-`aplane.falcon1024.v1` and `aplane.ed25519.v1` with their overlays and bounds)
+`aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` with their
+overlays and bounds)
 declares true. A rotating key type declares false, so the valid rekey target
 check refuses a rekey to a rotating account at any position, whatever the
 setting; the rotating signer invariant stands behind it as a second line. A generic
@@ -913,6 +930,7 @@ signer's inventory reports.
 │ no cryptographic keys      │    │                                           │
 │                            │    │ lsig/plainhost/          Plain host       │
 │                            │    │ lsig/ed25519lsig/        Ed25519 LSig     │
+│                            │    │ lsig/slhdsa128s/         SLH-DSA LSig     │
 │ Sources:                   │    │ lsig/composeddsa/                         │
 │   Optional library YAML    │    │   └── template.go      YAML compositions  │
 │   Product key type state   │    │ Shared TEAL substitution:                 │
@@ -1001,7 +1019,8 @@ validation, and signing helpers that the diagram omits) and gives a one-line rol
 | `lsig/composeddsa` | Generic runtime-compiled LogicSig composer used by DSA-backed composed templates, and parser/provider builder for composed DSA YAML templates |
 | `lsig/falcon1024` | Falcon-1024 DSA base provider; `v1/composer.go` is the Falcon-specific wrapper over `lsig/composeddsa` |
 | `lsig/ed25519lsig` | Ed25519 LogicSig DSA provider, registered as a plain host |
-| `lsig/plainhost` | The plain host: wraps a family's plain provider with the overlay arrangements (`plain1`) |
+| `lsig/slhdsa128s` | SLH-DSA-SHA2-128s (FIPS 205) LogicSig DSA provider, registered as a plain host; signer-side key generation and hedged signing in `signerops` |
+| `lsig/plainhost` | The plain host: wraps a family's plain provider with the overlay arrangements (`plain1`) and the bounds (`bounded2`), under each base's opcode ceiling and default fee ceiling (`plainhost.Base`) |
 | `internal/witness` | Witness-key vocabulary and identity (key IDs, sizes, public references) |
 | `internal/falconparams` | Client-safe Falcon-1024 size constants shared by LogicSig, witness, and signer metadata |
 | `internal/hostmeta` | Durable, non-secret host metadata stored with a LogicSig key: a plain or a bounded host's contract |
@@ -1014,7 +1033,7 @@ validation, and signing helpers that the diagram omits) and gives a one-line rol
 | `lsig/rotatingfamily` | What the rotating key types share: registration descriptor and generator (`signerreg`), the stage's Ed25519 and Falcon-1024 half (`stagesign`), stage program salt search and strict parse (`stageprog`), and the contract suite each key type runs (`rotatingtest`) |
 | `internal/avmsim` | Test support only: the offline TEAL interpreter the rotating stage verifier tests and the bounded planner-program agreement test run programs in |
 | `internal/crypto/xmss` | RFC 8391 XMSS-SHA2_16_256: tree generation, signing at a caller-chosen leaf, verification; stateless by design |
-| `lsig/dsafamily` | Client-safe registration descriptor shared by DSA families (signer-side descriptor in `lsig/dsafamily/signerreg`) |
+| `lsig/dsafamily` | Client-safe registration descriptor shared by DSA families (signer-side descriptor and generator in `lsig/dsafamily/signerreg`; a family with no mnemonic sets `GeneratorSpec.RawSeedSize`, and its seed comes from crypto/rand) |
 | `lsig/signerreg` | Registers all built-in LogicSig signer-side providers with their catalog availability |
 | `internal/signerapp/templates` | Read-only keystore template reload coordinator and state/fingerprint policy |
 | `lsig/generictemplate` | Parser/provider builder for generic YAML templates |
@@ -1026,7 +1045,7 @@ validation, and signing helpers that the diagram omits) and gives a one-line rol
 | Category | Example Key Types | Has Keys | Signing |
 |----------|-------------------|----------|---------|
 | `generic_lsig` | `aplane.htlc.v1` after template import | No | TEAL-only authorization |
-| `dsa_lsig` | plain hosts `aplane.falcon1024.v1` and `aplane.ed25519.v1`, with or without overlays and bounds; imported composed Falcon templates | Yes | Cryptographic signature |
+| `dsa_lsig` | plain hosts `aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1`, with or without overlays and bounds; imported composed Falcon templates | Yes | Cryptographic signature |
 | `rotating_lsig` | `aplane.rotating-triple-xmss.v1`, `aplane.rotating-triple-slhdsa.v1`, `aplane.rotating-triple-wotsc.v1` | Yes | Per-stage hybrid signatures through the `rotating1` flow; signer-side codec, not an `lsigprovider` provider |
 
 ### Interface hierarchy
@@ -1143,6 +1162,9 @@ lsig/clientreg.RegisterClient()
     ├── keytypecatalog.Register(aplane.ed25519.v1, library)
     │   └── ed25519lsig.RegisterClient()
     │       └── plainhost.MustWrap(v1.NewProvider()) → the plain host
+    ├── keytypecatalog.Register(aplane.slhdsa128s.v1, library)
+    │   └── slhdsa128s.RegisterClient()
+    │       └── plainhost.MustWrap(v1.NewProvider()) → the plain host (no composition base)
     ├── keytypecatalog.Register(aplane.rotating-triple-xmss.v1, library)
     │   └── (no client provider)
     ├── keytypecatalog.Register(aplane.rotating-triple-slhdsa.v1, library)
@@ -1716,7 +1738,21 @@ presets, and receipt, which clients use; `lsig/plainhost` holds the arrangements
 shapes (`bounds.go`), the request gate (`selection.go`) and the provider. Each shape
 composes over the plain host's own base and salt style, under the plain key type's
 identity, so a bounded account and a plain key on the same spending key differ only by
-their overlays and bounds. Both bases take the same grammar.
+their overlays and bounds. Every base takes the same grammar.
+
+Each base sets two values the grammar does not (`plainhost.Base`):
+
+| Base | `OpcodeCeiling` | `DefaultMaxFee` |
+|---|---|---|
+| Falcon-1024, Ed25519 | 20,000, one transaction's budget | 10,000 microAlgos (`boundary.DefaultMaxFee`) |
+| SLH-DSA-SHA2-128s | 187,172: the verifier's worst case, 183,172, plus a 4,000 overlay allowance | 50,000 microAlgos |
+
+`OpcodeCeiling` is every overlay and bounded program's ceiling on every path, and is
+part of each program's fingerprint. `DefaultMaxFee` is a shape's fee ceiling when the
+request names none. An SLH-DSA-SHA2-128s spend or rekey is one 10-transaction group,
+whose minimum fee is 10,000 microAlgos; its default is five times that, the ratio
+Falcon's 10,000 has to its two-transaction group, so a spend that pays for its group
+still leaves room for the signer's charge.
 
 A shape is a spend subset, a recipient rule, and an overlay arrangement, compiled
 with a fee ceiling. The spend
@@ -1747,18 +1783,21 @@ means.
 The fee ceiling is a value, not part of the shape:
 
 - `max_fee` is an optional bounds parameter, a whole number of microAlgos. Absent
-  means 10,000 (`boundary.DefaultMaxFee`). Any value is valid, 0 included, up to
+  means the base's default: 10,000 on Falcon-1024 and Ed25519, 50,000 on
+  SLH-DSA-SHA2-128s, which the parameter's description states ("Absent means
+  10,000" or "Absent means 50,000"). Any value is valid, 0 included, up to
   2^53 - 1, the largest value every client reads exactly as a JSON number. It is
   written in plain decimal: a sign or a leading zero is refused, by
   `boundary.ParseMaxFee`, which the boundary file parser and the provider share.
-- The 315 shapes, and the grammar fingerprint that covers them, are at the default
-  ceiling.
+- The 315 shapes, and the grammar fingerprint that covers them, are at the base's
+  default ceiling.
 - Another ceiling is the same shape compiled with that value: the same shape
   descriptor, its own shape fingerprint and its own boundary digest. The provider
   builds such a program when a request or a stored account first names the
   ceiling, and the grammar fingerprint does not change.
-- The presets (Allowlist, Guarded Allowlist, Locked Allowlist, Corridor) fill in 10,000,
-  and a sample boundary file written from a preset says `max_fee: 10000`.
+- The presets (Allowlist, Guarded Allowlist, Locked Allowlist, Corridor) set no
+  `max_fee`, so an account made from one takes its base's default, and a sample
+  boundary file written from a preset has no `max_fee` line.
 
 An `only_these` shape declares `rekey: refused` plus a rekey-to list, and a
 `plus_cosigned` shape `rekey: spending_key` plus a rekey-to list. A cosigned shape's
@@ -1770,25 +1809,27 @@ Merkle allowlists, then limits-only; within
 each, every arrangement in `Arrangements()` order, and within that every transfer
 subset. Each shape is an ordinary schema-v2 template spec with no author TEAL, so it
 passes every check an imported template passes. The provider holds one composer per
-arrangement and per shape at the default ceiling, a bounded cache of the shapes
+arrangement and per shape at the base's default ceiling, a bounded cache of the shapes
 compiled with another ceiling, and no per-account state.
 
 Generation admission (`lsig/composeddsa/host_support.go`) and the signer's
 completed workflows (`internal/signerapp/signing/host_construction.go`) admit
-`bounded2` and `plain1` on Falcon-1024 and Ed25519, with and without a cosigner. The
-Ed25519 spending key is classical, which the review says.
+`bounded2` and `plain1` on Falcon-1024, Ed25519 and SLH-DSA-SHA2-128s, with and without
+a cosigner of either type. The Ed25519 spending key is classical, which the review says.
+The SLH-DSA-SHA2-128s spending key is required on every path, so an Ed25519 cosigner
+never lowers such an account below SLH-DSA.
 
 | Concern | Rule |
 |---|---|
 | Boundary file | `boundary.ParseFile` parses `aplane.boundary.v1` strictly: no unknown fields, duplicate keys, aliases, merge keys, extra documents, or non-string scalars, except that `max_fee` may be written as a number. The grammar has no field that can carry TEAL, a template, a base key type, or runtime arguments. A file without `spend` has no bounds: it describes a `plain1` arrangement and may not set `recipients`, `recipient_scope`, `encoding` or `max_fee`. An empty `spend` is refused, not read as none. The file applies to the plain type it is used with; it names no key type. |
 | Requests | A request with any bounds parameter goes through `selectShape`, the security gate for file and direct requests alike, and needs `spend_effects`. One with overlay parameters only resolves to a `plain1` arrangement, and one with no parameters to the plain program, which refuses any parameter, so a misspelled one is an error rather than a weaker account. The client sends public values, never a path or the YAML, and a cosigner name stays a name for the signer to resolve. |
-| Stored parameters | A shape's canonical values include the selectors `spend_effects`, `rekey_authority`, and `list_encoding`, with `auto` resolved, `recipient_scope` only when it is `any` (`listed` is the default), `max_fee` only when it is not 10,000 (so a request that says `max_fee=10000` and one that leaves it out resolve to the same contract, shape fingerprint and boundary digest), `cosigner_scope` only when it is `rekey_only` (`all` is the default and is normalized away), and `rekey_to` in canonical address order for `only_these` and `plus_cosigned`. Generation adds the list's root as `rekey_to_root`, which no request can set and which does not select the shape. The generator resolves stored values a second time, so they must select the same shape. Only a shape's declared parameters reach its composer, because those enter the canonical behavior encoding. |
+| Stored parameters | A shape's canonical values include the selectors `spend_effects`, `rekey_authority`, and `list_encoding`, with `auto` resolved, `recipient_scope` only when it is `any` (`listed` is the default), `max_fee` only when it differs from its base's default (so a request that says `max_fee=10000` on Falcon-1024 or Ed25519, or `max_fee=50000` on SLH-DSA-SHA2-128s, and one that leaves it out resolve to the same contract, shape fingerprint and boundary digest), `cosigner_scope` only when it is `rekey_only` (`all` is the default and is normalized away), and `rekey_to` in canonical address order for `only_these` and `plus_cosigned`. Generation adds the list's root as `rekey_to_root`, which no request can set and which does not select the shape. The generator resolves stored values a second time, so they must select the same shape. Only a shape's declared parameters reach its composer, because those enter the canonical behavior encoding. |
 | Cosigner scope | `cosigner_scope` is optional and needs a cosigner: `all` (default: spends, plus spending-key rekeys when enabled) or `rekey_only` (only spending-key rekeys; spends use the spending key alone). `rekey_only` requires `rekey_authority` `spending_key` or `plus_cosigned` (`refused` and `only_these` have no cosigned rekey path and are refused). |
 | Rekey-to list | `rekey_authority=only_these` or `plus_cosigned` needs `rekey_to`, 1 to 16 distinct nonzero addresses, and `rekey_to` needs one of them. `plus_cosigned` needs `cosigner`; without one the spending key could already rekey anywhere, which is `spending_key`. `refused`, `only_these` and `spending_key` take a cosigner or not. Any address may be listed, even one that can never act on the account (such as a witness key's native address), with one exception: generation refuses a list that names a rotating account this signer holds (see [Account Generation](#account-generation), step 5). Which other addresses to list is the user's choice, and apadmin's review flags a listed key this signer holds. The tree and its proof are in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md#rekey-to-list-compatibility-contract). |
 | Encoding | `auto` is inline through 10 recipients and Merkle from 11. Explicit inline stops at 30. The list holds at most 65,536 distinct nonzero addresses. |
 | Recipient scope | Absent or `listed`, a list is required, in the file and the request alike. Leaving the list out never opens an account. `any` must be asked for, and refuses `recipients` (even empty) and `list_encoding`. An empty or unknown scope is an error. The `none` policy is offered only here: an expert template that declares it is refused when parsed. |
-| Fee and arguments | A shape's compiled ceiling is the request's `max_fee`, 10,000 microAlgos when absent; a `plain1` arrangement has none. `max_fee` must parse as a `uint64`; no value is refused. There are no runtime arguments. The base is the plain host's own: Falcon-1024 or Ed25519. |
-| Resources | `BuildHostMetadata` solves the spend path, and each rekey path the account has (`spending_rekey` for `spending_key`, `listed_rekey` for `only_these`, both for `plus_cosigned`), under the current consensus profile and refuses one that cannot run within one transaction's resources, before the key is saved. This is a backstop: signing still checks the actual network. A ceiling below what a path costs when the account pays alone is not refused. |
+| Fee and arguments | A shape's compiled ceiling is the request's `max_fee`, its base's default when absent (10,000 microAlgos on Falcon-1024 and Ed25519, 50,000 on SLH-DSA-SHA2-128s); a `plain1` arrangement has none. `max_fee` must parse as a `uint64`; no value is refused. There are no runtime arguments. The base is the plain host's own: Falcon-1024, Ed25519 or SLH-DSA-SHA2-128s. |
+| Resources | `BuildHostMetadata` solves the spend path, and each rekey path the account has (`spending_rekey` for `spending_key`, `listed_rekey` for `only_these`, both for `plus_cosigned`), under the current consensus profile as a transaction on its own, with the resource dummies its group needs (an SLH-DSA-SHA2-128s path takes nine), and refuses one that cannot run, before the key is saved. This is a backstop: signing still checks the actual network. A ceiling below what a path costs when the account pays alone is not refused. |
 | Creation warnings | The provider implements `lsigprovider.CreationAdvisor`, which preparation and generation each call once. It raises a warning in two families, which compose when both apply and refuse nothing: (1) **rekey-only without a recipient list** — on `plain1` + `rekey_only` ("Spends have no bounds or cosigner. ..."), and on `bounded2` limits-only (`recipient_scope=any`) + `rekey_only` ("Spends can pay anyone without a cosigner. ..."), since neither bounds recipients nor cosigns spends (an allowlist account such as Guarded Allowlist carries no such warning); (2) **fee ceiling below lone-transaction cost** — names each path whose lower-bound cost exceeds `max_fee` and says to batch it with transactions that share the cost or have another account pay. The program doesn't exist at review, so fee costs are lower bounds sized from the public keys and any inline recipient list. Warnings reach the apadmin review as `prepare_generate_result.warnings` and an HTTP caller as `warnings` in the `/admin/generate` response, which apshell prints. |
 | Mnemonics | No mnemonic import. The account recovers from its encrypted credential or a backup. |
 
@@ -1831,7 +1872,7 @@ Settings panel on signer nodes (`Require contained accounts` and `Require cosign
 `InstanceResolver`, with no signing flow or bounded profile, because each account has its
 own. It still names the cosigner component type, but does not turn the cosigner field
 into a required selector: a cosigner is optional here. A per-key type whose requests a
-boundary file grammar describes also reports `boundary_schema`: both plain hosts report
+boundary file grammar describes also reports `boundary_schema`: every plain host reports
 `aplane.boundary.v1`.
 
 **Client routing.** apadmin and apshell choose the preset and boundary-file flows from
@@ -1891,12 +1932,14 @@ other result generates as entered. After generation the operator can save a
 `aplane.boundary-receipt.v1` receipt beside where apadmin runs. It names the saved
 address, documents the account, and cannot restore it.
 
-**apshell.** `generate aplane.falcon1024.v1 --boundary <file>` (or `aplane.ed25519.v1`)
+**apshell.** `generate aplane.falcon1024.v1 --boundary <file>` (or another plain host)
 reads the file locally and shows a summary labelled as local, because the guarantee is
 weaker than apadmin's review: the signer has not seen it, and a cosigner name stays
 unresolved until creation. The summary lists a rekey-to list's addresses and, on a
 cosigned account, says the cosigner is not asked for a listed address; for a file
-without `spend` it says "Bounds: none". Without `--boundary`, `generate` takes the same
+without `spend` it says "Bounds: none". A file without `max_fee` shows the key type's
+default, as this client's build of the key type reports it (for example `50000 (default)`),
+or "the key type's default" when the client doesn't carry the key type. Without `--boundary`, `generate` takes the same
 bounds and overlay parameters directly, as `name=value` arguments. A stable Witness Key ID can only select
 that authority, and apshell confirms the result
 against it, reporting an account it cannot confirm. The file's values are literal, so

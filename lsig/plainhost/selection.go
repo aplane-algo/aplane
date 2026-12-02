@@ -32,7 +32,7 @@ type selection struct {
 // must obey is checked here on the flat parameters. Its output selects the same
 // shape when resolved again, because the generator resolves the persisted values
 // a second time.
-func selectShape(params map[string]string, defs []lsigprovider.ParameterDef) (*selection, error) {
+func selectShape(params map[string]string, defs []lsigprovider.ParameterDef, defaultMaxFee uint64) (*selection, error) {
 	if err := checkKnown(params, defs); err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func selectShape(params map[string]string, defs []lsigprovider.ParameterDef) (*s
 	if err != nil {
 		return nil, err
 	}
-	maxFee, err := canonicalMaxFee(params)
+	maxFee, err := canonicalMaxFee(params, defaultMaxFee)
 	if err != nil {
 		return nil, err
 	}
@@ -87,8 +87,8 @@ func selectShape(params map[string]string, defs []lsigprovider.ParameterDef) (*s
 	if anyRecipient {
 		values[boundary.ParameterRecipientScope] = boundary.RecipientScopeAny
 	}
-	// Likewise only a ceiling other than the default.
-	if maxFee != boundary.DefaultMaxFee {
+	// Likewise only a ceiling other than the base's default.
+	if maxFee != defaultMaxFee {
 		values[boundary.ParameterMaxFee] = strconv.FormatUint(maxFee, 10)
 	}
 	return &selection{
@@ -277,12 +277,12 @@ func canonicalRecipientScope(params map[string]string) (string, error) {
 	}
 }
 
-// canonicalMaxFee returns the fee ceiling, the default when the request names
-// none.
-func canonicalMaxFee(params map[string]string) (uint64, error) {
+// canonicalMaxFee returns the fee ceiling, the base's default when the request
+// names none.
+func canonicalMaxFee(params map[string]string, defaultMaxFee uint64) (uint64, error) {
 	value, present := params[boundary.ParameterMaxFee]
 	if !present {
-		return boundary.DefaultMaxFee, nil
+		return defaultMaxFee, nil
 	}
 	return boundary.ParseMaxFee(value)
 }

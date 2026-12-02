@@ -140,11 +140,16 @@ func TestSignatureConstructionsStayClientSafe(t *testing.T) {
 }
 
 // TestSignatureVerificationHoldsNoAuthority keeps shared verification on public
-// inputs: it can't reach a signing path, a credential, or a family package.
+// inputs: it can't reach the signer's signing paths, a credential, or a family
+// package. A primitive library it verifies with may sign too.
 func TestSignatureVerificationHoldsNoAuthority(t *testing.T) {
 	allowed := map[string]bool{
 		modulePrefix + "/internal/falconparams":    true,
 		modulePrefix + "/internal/sigconstruction": true,
+		// The SLH-DSA primitive, the module's own counterpart of the external
+		// Falcon library. Like that library it can also sign, but it holds no
+		// key: verification reaches it with public inputs only.
+		modulePrefix + "/internal/crypto/slhdsa": true,
 	}
 	imports, ok := moduleImports(t)[modulePrefix+"/internal/sigconstruction/verify"]
 	if !ok {

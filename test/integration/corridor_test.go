@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/boundary"
+	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/internal/witness"
 
 	"github.com/aplane-algo/aplane/internal/cosigner/message"
@@ -22,10 +23,13 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/merkleallowlist"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
+	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
+	slhsignerops "github.com/aplane-algo/aplane/lsig/slhdsa128s/signerops"
+	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
@@ -49,46 +53,87 @@ func TestCorridorDeclaredOpcodeCeilings(t *testing.T) {
 		t.Fatalf("load funding account: %v", err)
 	}
 	funderAddress := mustDecodeAddress(t, funder.GetAddress())
-	provider := plainHostProvider(t, network, plainFalconKeyType)
-	// Each cosigner type's program is its own, and is checked at its maximum.
-	for _, cosignerKeyType := range witness.KeyTypes {
-		t.Run(cosignerKeyType, func(t *testing.T) {
-			listed := algocrypto.GenerateAccount()
-			account := newCorridorAccountFor(t, provider, cosignerKeyType, []types.Address{listed.Address}, funderAddress)
-			proof := account.proofFor(t, funderAddress)
-			if err := funder.FundMicroAlgosAndWait(account.address, 500_000); err != nil {
-				t.Fatalf("fund Corridor opcode-validation account: %v", err)
-			}
-			t.Cleanup(func() {
-				handOver(t, network, account, listed.Address, "corridor-opcode-cleanup")
-				bestEffortCloseRekeyedAccount(t, network, account.address, funder.GetAddress(), listed.PrivateKey)
-			})
+	// Each base's and each cosigner type's program is its own, and is checked
+	// at its maximum.
+	for _, keyType := range []string{plainFalconKeyType, plainSLHDSA128sKeyType} {
+		provider := plainHostProvider(t, network, keyType)
+		for _, cosignerKeyType := range witness.KeyTypes {
+			t.Run(keyType+"/"+cosignerKeyType, func(t *testing.T) {
+				listed := algocrypto.GenerateAccount()
+				account := newCorridorAccountFor(t, provider, cosignerKeyType, []types.Address{listed.Address}, funderAddress)
+				proof := account.proofFor(t, funderAddress)
+				if err := funder.FundMicroAlgosAndWait(account.address, 500_000); err != nil {
+					t.Fatalf("fund Corridor opcode-validation account: %v", err)
+				}
+				t.Cleanup(func() {
+					handOver(t, network, account, listed.Address, "corridor-opcode-cleanup")
+					bestEffortCloseRekeyedAccount(t, network, account.address, funder.GetAddress(), listed.PrivateKey)
+				})
 
-			sp := mustSuggestedParams(t, network)
-			spendTxn := corridorPaymentTxn(t, sp, account.address, funder.GetAddress(), 0, "corridor-opcode-spend")
-			spendGroup, _ := account.signedGroup(t, spendTxn, proof, nil)
-			rekeyTxn := corridorPaymentTxn(t, sp, account.address, account.address, 0, "corridor-opcode-listed-rekey")
-			rekeyTxn.RekeyTo = listed.Address
-			rekeyGroup, _ := account.signedGroup(t, rekeyTxn, nil, nil)
+				sp := mustSuggestedParams(t, network)
+				spendTxn := corridorPaymentTxn(t, sp, account.address, funder.GetAddress(), 0, "corridor-opcode-spend")
+				spendGroup, _ := account.signedGroup(t, spendTxn, proof, nil)
+				rekeyTxn := corridorPaymentTxn(t, sp, account.address, account.address, 0, "corridor-opcode-listed-rekey")
+				rekeyTxn.RekeyTo = listed.Address
+				rekeyGroup, _ := account.signedGroup(t, rekeyTxn, nil, nil)
 
-			report, err := harness.ValidateDeclaredOpcodeCeiling(context.Background(), compileAlgod, harness.OpcodeCeilingValidation{
-				Name:          "Corridor " + corridorShapeFor(cosignerKeyType).Descriptor(),
-				FinalProgram:  account.bytecode,
-				Profile:       provider.HostLogicSigOpcodeProfile(),
-				Bounded:       true,
-				RequiredPaths: []lsigresource.AuthorizationPath{lsigresource.PathSpend, lsigresource.PathListedRekey},
-				Vectors: []harness.OpcodeCeilingVector{
-					{Name: "maximum-spend", Path: lsigresource.PathSpend, SignedTxns: spendGroup, LSigIndex: 0},
-					{Name: "maximum-listed-rekey", Path: lsigresource.PathListedRekey, SignedTxns: rekeyGroup, LSigIndex: 0},
-				},
+				report, err := harness.ValidateDeclaredOpcodeCeiling(context.Background(), compileAlgod, harness.OpcodeCeilingValidation{
+					Name:          "Corridor " + corridorShapeFor(cosignerKeyType).Descriptor(),
+					FinalProgram:  account.bytecode,
+					Profile:       provider.HostLogicSigOpcodeProfile(),
+					Bounded:       true,
+					RequiredPaths: []lsigresource.AuthorizationPath{lsigresource.PathSpend, lsigresource.PathListedRekey},
+					Vectors: []harness.OpcodeCeilingVector{
+						{Name: "maximum-spend", Path: lsigresource.PathSpend, SignedTxns: spendGroup, LSigIndex: 0},
+						{Name: "maximum-listed-rekey", Path: lsigresource.PathListedRekey, SignedTxns: rekeyGroup, LSigIndex: 0},
+					},
+				})
+				if err != nil {
+					t.Fatalf("validate Corridor opcode ceilings: %v", err)
+				}
+				for path, observed := range report.Paths {
+					t.Logf("Corridor path %d opcode cost: %d observed / %d declared", path, observed.MaximumObserved, observed.DeclaredCeiling)
+				}
+				if keyType == plainSLHDSA128sKeyType {
+					requireSLHDSA128sWorstCaseFits(t, account, report, map[lsigresource.AuthorizationPath][]types.SignedTxn{
+						lsigresource.PathSpend: spendGroup, lsigresource.PathListedRekey: rekeyGroup,
+					}, provider.HostLogicSigOpcodeProfile())
+				}
 			})
-			if err != nil {
-				t.Fatalf("validate Corridor opcode ceilings: %v", err)
-			}
-			for path, observed := range report.Paths {
-				t.Logf("Corridor path %d opcode cost: %d observed / %d declared", path, observed.MaximumObserved, observed.DeclaredCeiling)
-			}
-		})
+		}
+	}
+}
+
+// requireSLHDSA128sWorstCaseFits separates each measured 128s execution into
+// the verifier's exact cost for its signature's chain steps and the overlays'
+// cost, then requires the overlays beside the verifier's worst case to stay
+// within the declared ceiling: one run proves its own steps only.
+func requireSLHDSA128sWorstCaseFits(t *testing.T, account corridorExecutionAccount, report harness.OpcodeCeilingReport, groups map[lsigresource.AuthorizationPath][]types.SignedTxn, declared lsigresource.OpcodeProfile) {
+	t.Helper()
+	pk, err := slhdsa.ParsePublicKey(account.userPrivateKey[2*slhdsa.N:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ceilings := map[lsigresource.AuthorizationPath]uint64{
+		lsigresource.PathSpend: declared.Spend, lsigresource.PathSpendingRekey: declared.SpendingRekey, lsigresource.PathListedRekey: declared.ListedRekey,
+	}
+	for path, group := range groups {
+		txID := algocrypto.TransactionID(group[0].Txn)
+		var sig []byte
+		for _, arg := range group[0].Lsig.Args[:3] {
+			sig = append(sig, arg...)
+		}
+		stats, err := slhdsa.SHA2128s.VerifyStats(pk, append([]byte{0, 0}, txID...), sig)
+		if err != nil {
+			t.Fatalf("path %d: the spending signature does not verify: %v", path, err)
+		}
+		observed := report.Paths[path].MaximumObserved
+		// An overlay program ends in return, so its salt never runs.
+		overlay := observed - slhv1.OpcodeCost(stats.Chain, false)
+		if worst := slhv1.VerifierMaxOpcodeCost + overlay; worst > ceilings[path] {
+			t.Fatalf("path %d: the overlays cost %d, so the worst case is %d, above the declared %d", path, overlay, worst, ceilings[path])
+		}
+		t.Logf("path %d: %d chain steps, overlays %d, worst case %d of %d declared", path, stats.Chain, overlay, slhv1.VerifierMaxOpcodeCost+overlay, ceilings[path])
 	}
 }
 
@@ -283,9 +328,13 @@ type corridorExecutionAccount struct {
 	address         string
 	bytecode        []byte
 	recipientsParam string
-	// userPrivateKey is the spending key: Falcon-1024 or, with edKey set, Ed25519.
-	userPrivateKey     []byte
-	edKey              stded25519.PrivateKey
+	// userPrivateKey is the spending key: Falcon-1024, SLH-DSA-SHA2-128s on that
+	// host or, with edKey set, Ed25519.
+	userPrivateKey []byte
+	edKey          stded25519.PrivateKey
+	// spendingKeyType is the plain host the account is, which its spending
+	// signature's encoding follows.
+	spendingKeyType    string
 	cosignerPrivateKey []byte
 	// cosignerKeyType is the cosigner's key type, which its signature follows.
 	cosignerKeyType string
@@ -469,6 +518,13 @@ func (a corridorExecutionAccount) signBase(t *testing.T, message []byte) []byte 
 	if a.edKey != nil {
 		return stded25519.Sign(a.edKey, message)
 	}
+	if a.spendingKeyType == plainSLHDSA128sKeyType {
+		signature, err := slhsignerops.New().Sign(a.userPrivateKey, message)
+		if err != nil {
+			t.Fatalf("sign spending message: %v", err)
+		}
+		return signature
+	}
 	signature, err := signerops.New().Sign(a.userPrivateKey, message)
 	if err != nil {
 		t.Fatalf("sign spending message: %v", err)
@@ -539,6 +595,13 @@ func (a corridorExecutionAccount) spendArgs(t *testing.T, baseSignature, proof, 
 	args := make([][]byte, len(a.metadata.ArgumentLayout))
 	baseIndex := 0
 	baseValues := [][]byte{baseSignature}
+	if a.spendingKeyType == plainSLHDSA128sKeyType {
+		packed, err := sigconstruction.SLHDSASHA2128s().PackSignature(baseSignature)
+		if err != nil {
+			t.Fatalf("pack the spending signature: %v", err)
+		}
+		baseValues = packed
+	}
 	for _, slot := range a.metadata.ArgumentLayout {
 		var value []byte
 		switch slot.Source {

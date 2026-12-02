@@ -60,7 +60,7 @@ func TestLimitsOnlyShapeResolvesFromAnExplicitScope(t *testing.T) {
 		if bounded.Contract != hostmeta.BoundedContract || bounded.Layer3Policy() != hostmeta.Layer3PolicyNone {
 			t.Fatalf("%s: contract %s, policy %s", b.name, bounded.Contract, bounded.Layer3Policy())
 		}
-		if bounded.FeeCeiling() == nil || *bounded.FeeCeiling() != boundary.DefaultMaxFee || !slices.Equal(bounded.Bounds.SpendEffects, []string{"pay"}) {
+		if bounded.FeeCeiling() == nil || *bounded.FeeCeiling() != b.defaultMaxFee || !slices.Equal(bounded.Bounds.SpendEffects, []string{"pay"}) {
 			t.Fatalf("%s: limits = %v %v", b.name, bounded.FeeCeiling(), bounded.Bounds.SpendEffects)
 		}
 		if len(bounded.DerivedArgs) != 0 || len(bounded.RuntimeArgs) != 0 {
@@ -197,7 +197,6 @@ func canonicalProfile(t *testing.T, provider *plainhost.Provider, shape plainhos
 // the fee ceiling, effect gate, close fields and rekey path are the shipped ones.
 func TestLimitsOnlyProgramIsTheEnvelopeAlone(t *testing.T) {
 	const (
-		feeCeiling = "txn Fee\npushint 10000\n<=\nassert\n"
 		noLayer3   = "// === no framework Layer 3: the envelope bounds every spend ===\n"
 		layer3Done = "__aplane_bounded1_layer3_done:\n"
 	)
@@ -217,7 +216,7 @@ func TestLimitsOnlyProgramIsTheEnvelopeAlone(t *testing.T) {
 		for _, shape := range limitsOnlyShapes(t) {
 			t.Run(b.name+"/"+shape.Descriptor(), func(t *testing.T) {
 				teal := render(t, shape, "")
-				if !strings.Contains(teal, "// === bounded transaction envelope ===\n"+feeCeiling) {
+				if !strings.Contains(teal, "// === bounded transaction envelope ===\n"+feeCheck(b.defaultMaxFee)) {
 					t.Fatal("program has no fee ceiling")
 				}
 				for effect, label := range labels {

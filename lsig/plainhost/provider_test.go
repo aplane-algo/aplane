@@ -19,33 +19,42 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/internal/witness"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
+	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
 
 type base struct {
 	name        string
 	provider    *plainhost.Provider
 	spendingKey []byte
+	// defaultMaxFee is the base's fee ceiling when a request names none.
+	defaultMaxFee uint64
 }
 
 func bases(t *testing.T) []base {
 	t.Helper()
-	falcon, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt})
+	falcon, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ed, err := plainhost.Wrap(ed25519v1.NewProvider(), plainhost.Base{Ops: ed25519v1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt})
+	ed, err := plainhost.Wrap(ed25519v1.NewProvider(), plainhost.Base{Ops: ed25519v1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slh, err := plainhost.Wrap(slhv1.NewProvider(), plainhost.Base{Ops: slhv1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: slhv1.HostOpcodeCeiling, DefaultMaxFee: slhv1.DefaultMaxFee})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return []base{
-		{"falcon", falcon, bytes.Repeat([]byte{0x22}, family.PublicKeySize)},
-		{"ed25519", ed, bytes.Repeat([]byte{0x22}, 32)},
+		{"falcon", falcon, bytes.Repeat([]byte{0x22}, family.PublicKeySize), boundary.DefaultMaxFee},
+		{"ed25519", ed, bytes.Repeat([]byte{0x22}, 32), boundary.DefaultMaxFee},
+		{"slhdsa128s", slh, bytes.Repeat([]byte{0x22}, 32), slhv1.DefaultMaxFee},
 	}
 }
 
@@ -396,8 +405,9 @@ func TestHostOpcodeProfileIsSeparate(t *testing.T) {
 // existing one changed, as TestArrangementGoldens and TestBoundsFingerprintGoldens show.
 func TestPlainHostGrammarGoldens(t *testing.T) {
 	want := map[string]string{
-		"falcon":  "1:4a3c4ac379b5ef34013081b077e13ad745f511bfcb9ee85d926f06e7a1606def",
-		"ed25519": "1:779cad46cce84d1ce1044a338e12b3adac9b07e6b7bcf43f92ff04c870fd770e",
+		"falcon":     "1:4a3c4ac379b5ef34013081b077e13ad745f511bfcb9ee85d926f06e7a1606def",
+		"ed25519":    "1:779cad46cce84d1ce1044a338e12b3adac9b07e6b7bcf43f92ff04c870fd770e",
+		"slhdsa128s": "1:578e3ac427f54e8df30b26d5b417c84a29494753f08438d022f6fcdcb027a522",
 	}
 	for _, b := range bases(t) {
 		if got := b.provider.GrammarFingerprint(); got != want[b.name] {
@@ -444,6 +454,20 @@ func TestArrangementGoldens(t *testing.T) {
 			boundary.CosignerScopeRekeyOnly: {
 				programs:     "bf4a7a7b702738338f8d74d8d872334eb4a8ee406b506e224b2a4c1353d21e51",
 				fingerprints: "7c5841a351a3d7b44e47ebebffc16a746360d5e7bf2d025ed28022b8cbe74425",
+			},
+		},
+		"slhdsa128s": {
+			"": {
+				programs:     "336c3cfc677cf216fd0b73399859eec153e54df834a792c5b0530ec41cf18d55",
+				fingerprints: "6e3dcd3b48969bdc639501ce0d956f79442c2e7dc7bfab51514b87bcb2cc9806",
+			},
+			witness.Ed25519V1: {
+				programs:     "3bbb8283708c27e011e14b2c4b3c3cd6d21f44a22ea1b141465e5442ffb37613",
+				fingerprints: "0442ccf3ffb8fd94a956dfb61f6691c4fc19706c65a3130c58727ee6a46e8aa7",
+			},
+			boundary.CosignerScopeRekeyOnly: {
+				programs:     "9afb33335a633ce7518cc951a010e00e5c90161b8f5e7c48c2db312650ee561e",
+				fingerprints: "9fb9343c38c153c89cde4622ee32771068acb129e2fe0b248d8d8a304897f6e5",
 			},
 		},
 	}

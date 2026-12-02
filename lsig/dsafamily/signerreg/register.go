@@ -24,8 +24,12 @@ type GeneratorSpec struct {
 	// Ops maps each accepted key type (and the family name, when accepted) to
 	// its keypair-generation ops.
 	Ops map[string]LogicSigKeygenOps
-	// Mnemonic is the handler registered for Family.
+	// Mnemonic is the handler registered for Family. A family with no mnemonic
+	// leaves it nil and sets RawSeedSize instead.
 	Mnemonic mnemonic.Handler
+	// RawSeedSize is how many bytes from crypto/rand a family with no mnemonic
+	// hands its keygen ops.
+	RawSeedSize int
 }
 
 // SignerRegistration is the signer-side half of a family's capabilities.
@@ -49,8 +53,15 @@ func RegisterSigner(r SignerRegistration) {
 	r.RegisterClient()
 	signing.Register(r.SigningProvider)
 	for _, g := range r.Generators {
-		keygen.Register(NewLogicSigGenerator(g.Family, g.Ops))
-		mnemonic.Register(g.Mnemonic)
+		switch {
+		case g.Mnemonic != nil && g.RawSeedSize == 0:
+			keygen.Register(NewLogicSigGenerator(g.Family, g.Ops))
+			mnemonic.Register(g.Mnemonic)
+		case g.Mnemonic == nil && g.RawSeedSize > 0:
+			keygen.Register(NewRawSeedLogicSigGenerator(g.Family, g.Ops, g.RawSeedSize))
+		default:
+			panic("generator for " + g.Family + " needs exactly one of a mnemonic handler and a raw seed size")
+		}
 	}
 	for _, fn := range r.Extra {
 		fn()

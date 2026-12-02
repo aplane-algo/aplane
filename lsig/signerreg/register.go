@@ -14,6 +14,7 @@ import (
 	rotatingslhsignerreg "github.com/aplane-algo/aplane/lsig/rotatingtripleslhdsa/signerreg"
 	rotatingwotscsignerreg "github.com/aplane-algo/aplane/lsig/rotatingtriplewotsc/signerreg"
 	rotatingxmsssignerreg "github.com/aplane-algo/aplane/lsig/rotatingtriplexmss/signerreg"
+	slhdsa128ssignerreg "github.com/aplane-algo/aplane/lsig/slhdsa128s/signerreg"
 )
 
 var registerSignerOnce sync.Once
@@ -25,6 +26,7 @@ func RegisterSigner() {
 		clientreg.RegisterClient()
 		falconsignerreg.RegisterSigner()
 		ed25519lsigsignerreg.RegisterSigner()
+		slhdsa128ssignerreg.RegisterSigner()
 		// A cosigner key is no account type's: its cosigner node needs it
 		// registered whatever the Ed25519 plain host's availability, or its
 		// .cos files would no longer load.

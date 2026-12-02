@@ -40,6 +40,11 @@ var hostSupportPolicy = map[hostSupportKey]hostWorkflowSupport{
 	// classical, which the review says.
 	{hostmeta.PlainContract, sigconstruction.Falcon1024().ID()}: {cosigner: true},
 	{hostmeta.PlainContract, sigconstruction.Ed25519().ID()}:    {cosigner: true},
+	// The SLH-DSA-SHA2-128s plain host under both contracts. Its spending key is
+	// required on every path, so neither cosigner type lowers an account below
+	// SLH-DSA.
+	{hostmeta.BoundedContract, sigconstruction.SLHDSASHA2128s().ID()}: {cosigner: true},
+	{hostmeta.PlainContract, sigconstruction.SLHDSASHA2128s().ID()}:   {cosigner: true},
 }
 
 // hostGenerationPolicy answers the support question for one composer.

@@ -18,20 +18,24 @@ import (
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
 	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
 
 // The plain LogicSig bases a bounded account can be composed over.
 const (
 	plainFalcon1024LsigKeyType = "aplane.falcon1024.v1"
 	plainEd25519LsigKeyType    = "aplane.ed25519.v1"
+	plainSLHDSA128sLsigKeyType = "aplane.slhdsa128s.v1"
 )
 
 func TestHostSpendingConstructionResolvesFromTheDurableBase(t *testing.T) {
 	for _, workflow := range []hostSigningWorkflow{hostWorkflowCosigner} {
-		// A bounded host is cosigned on either base (account overlays phase 6.5).
+		// A bounded host is cosigned on any of the bases (account overlays
+		// phase 6.5, and the SLH-DSA-SHA2-128s host).
 		for keyType, want := range map[string]sigconstruction.ConstructionID{
 			plainFalcon1024LsigKeyType: sigconstruction.Falcon1024().ID(),
 			plainEd25519LsigKeyType:    sigconstruction.Ed25519().ID(),
+			plainSLHDSA128sLsigKeyType: sigconstruction.SLHDSASHA2128s().ID(),
 		} {
 			construction, ok := hostSpendingConstruction(hostmeta.BoundedContract, keyType, workflow)
 			if !ok || construction.ID() != want {
@@ -51,10 +55,11 @@ func TestHostSpendingConstructionResolvesFromTheDurableBase(t *testing.T) {
 	if _, ok := hostSpendingConstruction(hostmeta.BoundedContract, plainFalcon1024LsigKeyType, 0); ok {
 		t.Fatal("an unnamed workflow has a construction")
 	}
-	// The plain host's cosigned flow completes both of its bases.
+	// The plain host's cosigned flow completes each of its bases.
 	for keyType, want := range map[string]sigconstruction.ConstructionID{
 		plainFalcon1024LsigKeyType: sigconstruction.Falcon1024().ID(),
 		plainEd25519LsigKeyType:    sigconstruction.Ed25519().ID(),
+		plainSLHDSA128sLsigKeyType: sigconstruction.SLHDSASHA2128s().ID(),
 	} {
 		construction, ok := hostSpendingConstruction(hostmeta.PlainContract, keyType, hostWorkflowCosigner)
 		if !ok || construction.ID() != want {
@@ -76,6 +81,7 @@ func TestBoundedGenerationAdmitsOnlySignableWorkflows(t *testing.T) {
 	}{
 		{plainFalcon1024LsigKeyType, "aplane.falcon1024", falconv1.NewFalconOps(), falconfamily.PublicKeySize},
 		{plainEd25519LsigKeyType, "aplane.ed25519", ed25519v1.NewOps(), ed25519.PublicKeySize},
+		{plainSLHDSA128sLsigKeyType, "aplane.slhdsa128s", slhv1.NewOps(), sigconstruction.SLHDSASHA2128sPublicKeySize},
 	}
 	cosigner := &hostmeta.CosignerAuthorization{
 		Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -36,12 +37,6 @@ import (
 	txsigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-)
-
-const (
-	// opcodeCost is every path's ceiling: two signature checks and, on a listed
-	// rekey, the list proof, within one transaction's budget.
-	opcodeCost = lsigresource.SingleTransactionOpcodeCeiling
 )
 
 // RekeyAuthorities is every rekey setting a plain host takes, in order.
@@ -154,6 +149,15 @@ type Plain interface {
 type Base struct {
 	Ops       composeddsa.DSAOps
 	SaltStyle lsigsalt.Style
+	// OpcodeCeiling is every overlay and bounded program's reviewed ceiling on
+	// every path: the base's signature check and the overlays' checks, the
+	// cosigner's and, on a listed rekey, the list proof. It is part of each
+	// program's fingerprint.
+	OpcodeCeiling uint64
+	// DefaultMaxFee is a bounded program's fee ceiling when the request names
+	// none: a few times what the base's own transactions cost, so a spend
+	// that pays for its group and the signer's charge stays under it.
+	DefaultMaxFee uint64
 }
 
 // program is one selectable composer, a plain1 arrangement or a bounded2 shape,
@@ -210,10 +214,16 @@ func Wrap(plain Plain, base Base) (*Provider, error) {
 	if plain == nil || base.Ops == nil {
 		return nil, fmt.Errorf("plain host needs a plain provider and its base operations")
 	}
+	if base.OpcodeCeiling == 0 || base.OpcodeCeiling > lsigresource.MaximumDeclaredOpcodeCost {
+		return nil, fmt.Errorf("plain host %s: opcode ceiling %d is not in 1..%d", plain.KeyType(), base.OpcodeCeiling, lsigresource.MaximumDeclaredOpcodeCost)
+	}
+	if base.DefaultMaxFee == 0 || base.DefaultMaxFee > hostmeta.MaxFeeLimit {
+		return nil, fmt.Errorf("plain host %s: default fee ceiling %d is not in 1..%d", plain.KeyType(), base.DefaultMaxFee, hostmeta.MaxFeeLimit)
+	}
 	provider := &Provider{
 		Plain:         plain,
 		base:          base,
-		params:        creationParameters(),
+		params:        creationParameters(base.DefaultMaxFee),
 		byArrangement: make(map[Arrangement]*program),
 	}
 	for _, selected := range Arrangements() {
@@ -234,7 +244,7 @@ func (p *Provider) loadShapes() error {
 		byShape := make(map[string]*program)
 		ordered := append([]*program(nil), p.arrangements...)
 		for _, shape := range Shapes() {
-			composer, err := newShapeComposer(p.Plain, p.base, shape, boundary.DefaultMaxFee)
+			composer, err := newShapeComposer(p.Plain, p.base, shape, p.base.DefaultMaxFee)
 			if err != nil {
 				p.shapesErr = fmt.Errorf("plain host %s, shape %s: %w", p.KeyType(), shape.Descriptor(), err)
 				return
@@ -292,7 +302,7 @@ func newComposer(plain Plain, base Base, selected Arrangement) (*composeddsa.Com
 		Description:   plain.Description(),
 		Ops:           base.Ops,
 		SaltStyle:     base.SaltStyle,
-		OpcodeProfile: lsigresource.HostOpcodeProfile(opcodeCost, opcodeCost, opcodeCost),
+		OpcodeProfile: lsigresource.HostOpcodeProfile(base.OpcodeCeiling, base.OpcodeCeiling, base.OpcodeCeiling),
 		Host:          profile,
 		Layer3:        &composeddsa.Layer3Policy{Policy: hostmeta.Layer3PolicyNone},
 	})
@@ -307,7 +317,7 @@ func newComposer(plain Plain, base Base, selected Arrangement) (*composeddsa.Com
 // parameter is optional here, since no parameters select the plain program; a
 // request with overlays or bounds must give a rekey authority, and one with
 // bounds the transfer kinds, which resolve checks.
-func creationParameters() []lsigprovider.ParameterDef {
+func creationParameters(defaultMaxFee uint64) []lsigprovider.ParameterDef {
 	cosigner := composeddsa.CosignerParameterDef(hostmeta.DefaultCosignerComponentKeyType)
 	cosigner.Required = false
 	cosigner.Description = "The cosigner's public key, which the signer fills from a cosigner reference: a Falcon-1024 key, or an Ed25519 one with " + hostmeta.CosignerKeyTypeParameter + "."
@@ -343,9 +353,9 @@ func creationParameters() []lsigprovider.ParameterDef {
 		{
 			Name:        boundary.ParameterMaxFee,
 			Label:       "Fee Limit",
-			Description: "Bounds: the most the account may pay in fees on one transaction, in microAlgos. Absent means 10,000. Below what one of its transactions costs alone, it needs a group that shares the cost or another account to pay.",
+			Description: "Bounds: the most the account may pay in fees on one transaction, in microAlgos. Absent means " + formatMicroAlgos(defaultMaxFee) + ". Below what one of its transactions costs alone, it needs a group that shares the cost or another account to pay.",
 			Type:        "uint64",
-			Example:     "10000",
+			Example:     strconv.FormatUint(defaultMaxFee, 10),
 		},
 		{
 			Name:        boundary.ParameterCosigner,
@@ -384,6 +394,24 @@ func creationParameters() []lsigprovider.ParameterDef {
 		cosigner,
 	}
 }
+
+// formatMicroAlgos writes an amount with thousands separators, as the
+// parameter descriptions do.
+func formatMicroAlgos(amount uint64) string {
+	digits := strconv.FormatUint(amount, 10)
+	var b strings.Builder
+	for i, digit := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(digit)
+	}
+	return b.String()
+}
+
+// DefaultMaxFee is the fee ceiling a bounded account over this base takes when
+// its request names none.
+func (p *Provider) DefaultMaxFee() uint64 { return p.base.DefaultMaxFee }
 
 // present refuses a parameter given with an empty value. A request that names a
 // parameter but gives no value is ambiguous, and reading it as absent can create a
@@ -444,7 +472,7 @@ func plainRequest(params map[string]string) (map[string]string, bool, error) {
 // plain1 arrangement.
 func (p *Provider) resolve(params map[string]string) (*program, map[string]string, error) {
 	if hasBounds(params) {
-		selected, err := selectShape(params, p.params)
+		selected, err := selectShape(params, p.params, p.base.DefaultMaxFee)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -485,7 +513,7 @@ func (p *Provider) shapeProgram(shape Shape, maxFee uint64) (*program, error) {
 	if !ok {
 		return nil, fmt.Errorf("unsupported bounded shape %s", shape.Descriptor())
 	}
-	if maxFee == boundary.DefaultMaxFee {
+	if maxFee == p.base.DefaultMaxFee {
 		return standard, nil
 	}
 	key := customShape{shape.Descriptor(), maxFee}
@@ -832,7 +860,7 @@ func (p *Provider) BuildHostMetadata(publicKey []byte, params map[string]string,
 
 // HostLogicSigOpcodeProfile is every program's path ceilings.
 func (p *Provider) HostLogicSigOpcodeProfile() lsigresource.OpcodeProfile {
-	return lsigresource.HostOpcodeProfile(opcodeCost, opcodeCost, opcodeCost)
+	return lsigresource.HostOpcodeProfile(p.base.OpcodeCeiling, p.base.OpcodeCeiling, p.base.OpcodeCeiling)
 }
 
 // SetAlgodClient configures TEAL compilation for the plain program and every

@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
+	"github.com/aplane-algo/aplane/internal/boundary"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/dsafamily"
@@ -49,6 +51,9 @@ func RegisterClient() {
 				DSA: plainhost.MustWrap(v1.NewProvider(), plainhost.Base{
 					Ops:       v1.NewOps(),
 					SaltStyle: lsigsalt.StyleAlgodAutoSalt,
+					// As the Falcon plain host: within one transaction's budget.
+					OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling,
+					DefaultMaxFee: boundary.DefaultMaxFee,
 				}),
 			}},
 			Extra: []func(){func() {

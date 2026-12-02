@@ -456,10 +456,10 @@ interlocks.
 - `keys_list`: `keys`, where each key has `address`, `key_type`, optional `name`, optional `template_provenance_status`, optional `template_provenance_note`
 - `keys_changed`: `key_count`
 
-Mnemonic import permits native `ed25519` and `falcon1024` only. The two plain
+Mnemonic import permits native `ed25519` and `falcon1024` only. The plain
 LogicSig types are [plain hosts](ARCH_KEYTYPES.md#plain-hosts) (`aplane.falcon1024.v1`
-enabled by default, `aplane.ed25519.v1` enabled per node), generated with or
-without overlays and bounds; neither takes mnemonic import.
+enabled by default, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` enabled per node),
+generated with or without overlays and bounds; none takes mnemonic import.
 
 > **Boundary note — admin `keys_list` is not the HTTP key inventory.** The admin
 > transport entry is `protocol.AdminKeyInfo` (thin: address, key type, name,
@@ -1014,7 +1014,7 @@ Writable admin settings:
 - `passphrase_timeout`
 - `require_contained` and `require_cosigner`: restrict new
   accounts of the per-key types only, the plain hosts (`aplane.falcon1024.v1`,
-  `aplane.ed25519.v1`), the plain program included (`require_cosigner` requires
+  `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`), the plain program included (`require_cosigner` requires
   a cosigner on spends, refusing accounts without a cosigner or with
   `cosigner_scope: rekey_only`)
 - `theme` (`auto`, `dark` or `light`; `auto` when none is saved): the
@@ -1265,7 +1265,7 @@ text from the TUI's own, which is why the views escape first.
 The Generate form classifies the selected key type from the signer's inventory. A type
 with `per_key_contract` and `boundary_schema` `aplane.boundary.v1` opens the preset
 screen, and the form records it in `boundaryKeyType`, so later preset and boundary-file
-steps use that value rather than a constant. Both plain hosts report the schema. The
+steps use that value rather than a constant. Every plain host reports the schema. The
 preset screen, titled "New <type> Account", lists titles only, with the selected row's
 description under it: **No bounds**, the presets (**Allowlist**, **Guarded Allowlist**,
 **Locked Allowlist**, **Corridor**), **Custom bounds**, then **Load boundary file**. No bounds
@@ -1286,8 +1286,9 @@ needs one), Cosigner on (when cosigned), Add rekey-to addresses, and Allow rekey
 with no preset, has no bounds. An optional bounds choice (the recipient scope
 and the list encoding under Custom bounds) starts as "Not set" and is left out of the
 request until the operator picks one. Custom bounds also has a Fee Limit field
-(`max_fee`); left empty, it is left out of the request and the signer applies 10,000
-microAlgos. The cosigner is the picker,
+(`max_fee`); left empty, it is left out of the request and the signer applies the key
+type's default, 10,000 microAlgos on Falcon-1024 and Ed25519 and 50,000 on
+SLH-DSA-SHA2-128s. The cosigner is the picker,
 optional unless a preset needs it, and Backspace clears it (along with `cosigner_scope`);
 its label names the algorithm of the cosigner key type. The rekey control offers the
 type's declared settings that fit: `refused` ("No, never") and `spending_key` ("Yes,

@@ -238,9 +238,8 @@ func TestOverlayFormSendsTheChoices(t *testing.T) {
 			values: map[string]string{boundary.ParameterRecipients: recipient, overlayList: target, overlayRekey: boundary.RekeyOnlyThese},
 			want: map[string]string{
 				boundary.ParameterRecipients: recipient, overlayList: target, overlayRekey: boundary.RekeyOnlyThese,
+				// The preset sets no fee limit: the key type's default applies.
 				boundary.ParameterSpendEffects: "pay,axfer,asset_opt_in", boundary.ParameterListEncoding: boundary.EncodingAuto,
-				// The preset states the default fee limit.
-				boundary.ParameterMaxFee: "10000",
 			},
 		},
 		{
@@ -248,9 +247,8 @@ func TestOverlayFormSendsTheChoices(t *testing.T) {
 			values: map[string]string{boundary.ParameterRecipients: recipient, overlayCosigner: "WITNESS", overlayRekey: boundary.RekeyOnlyThese},
 			want: map[string]string{
 				boundary.ParameterRecipients: recipient, overlayCosigner: "WITNESS", overlayRekey: boundary.RekeyRefused,
+				// The preset sets no fee limit: the key type's default applies.
 				boundary.ParameterSpendEffects: "pay,axfer,asset_opt_in", boundary.ParameterListEncoding: boundary.EncodingAuto,
-				// The preset states the default fee limit.
-				boundary.ParameterMaxFee: "10000",
 			},
 		},
 	} {

@@ -101,6 +101,7 @@ func newBoundsAccount(t *testing.T, provider *plainhost.Provider, shape plainhos
 		recipientsParam:    instance.Values[boundary.ParameterRecipients],
 		userPrivateKey:     spendingPrivate,
 		edKey:              edKey,
+		spendingKeyType:    provider.KeyType(),
 		cosignerPrivateKey: cosignerPrivate,
 		cosignerKeyType:    cosignerKeyType,
 		metadata:           metadata,

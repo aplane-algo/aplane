@@ -14,6 +14,60 @@ before it was renamed `enroll`.
   needs a fresh install root. The release archive's `install_readme.txt`
   says so before the installer does anything else.
 
+## SLH-DSA-SHA2-128s plain host (`aplane.slhdsa128s.v1`)
+
+- **New key type `aplane.slhdsa128s.v1`, opt-in.** A third plain host beside
+  `aplane.falcon1024.v1` and `aplane.ed25519.v1`, on the standard
+  SLH-DSA-SHA2-128s parameter set. With no parameters it is the plain
+  program, the signature check of the TxID alone; with overlays a `plain1`
+  account; with bounds a `bounded2` shape, the Allowlist, Guarded Allowlist,
+  Locked Allowlist and Corridor presets included. Enable it like
+  `aplane.ed25519.v1` (`apadmin keytype enable aplane.slhdsa128s.v1` or the
+  KeyType Library). It is a valid rekey target, and `require_contained` and
+  `require_cosigner` govern it as they do the other plain hosts. A cosigner
+  may be Falcon-1024 or Ed25519; the SLH-DSA spending key is required on
+  every path, so an Ed25519 cosigner never lowers the account below SLH-DSA.
+- **Conformance.** Implements SLH-DSA-SHA2-128s as specified in FIPS 205
+  (pure interface, empty context); checked against the NIST ACVP vectors; not
+  CMVP-validated. Keys come from 48 bytes of `crypto/rand` with no KDF;
+  signing is hedged, and every signature is verified under the key's own
+  public key before it leaves the signer. For FIPS deployments, run the
+  signer with `GODEBUG=fips140=on`.
+- **Cost: ten transactions.** Verifying a signature takes up to 183,172
+  opcodes, and the 7,856-byte signature fills three LogicSig arguments, so
+  every spend and rekey is one 10-transaction group, the account's
+  transaction and 9 dummies, for 10 minimum fees (0.010 ALGO) plus the
+  signer's charge. Signing takes about 0.45 s.
+- **Limits.** One transaction authorized by such a key per group (an opt-in
+  and a transfer from one account take two groups), with room for at most
+  6 other transactions, and other LogicSigs in the group draw on the same
+  pooled budget. The signer never adds dummies to an immutable group, so a
+  pre-grouped request must already carry the budget.
+- **No mnemonic.** The key has no recovery phrase and no import; back it up
+  as an encrypted aplane key file (`apadmin backup create`). It is not a
+  base for YAML templates.
+- **Its default fee ceiling is 50,000 microAlgos**, five times its group's
+  10,000 minimum fee, when a bounded request names none.
+
+## Presets no longer set a fee ceiling
+
+- **The four presets no longer set `max_fee`.** An account made from a preset
+  takes its key type's default: 10,000 microAlgos on `aplane.falcon1024.v1`
+  and `aplane.ed25519.v1`, so those accounts resolve exactly as before, and
+  50,000 on `aplane.slhdsa128s.v1`. A sample boundary file written from a
+  preset no longer has a `max_fee` line.
+- **A stored account persists `max_fee` only when it differs from its key
+  type's default**, so `max_fee=10000` on Falcon-1024 or Ed25519, and
+  `max_fee=50000` on SLH-DSA-SHA2-128s, makes the same account as leaving it
+  out. The `max_fee` parameter's description names the default for its key
+  type.
+- **apshell's local boundary-file preview** shows the key type's default
+  when the file sets none, such as `50000 (default)`, or "the key type's
+  default" when the client doesn't carry the key type.
+- **API:** `boundary.DefaultMaxFeeText` is removed. `boundary.DefaultMaxFee`
+  (10,000) is the Falcon-1024 and Ed25519 default; each plain host sets its
+  own through `plainhost.Base.DefaultMaxFee`, beside `OpcodeCeiling`.
+
 ## Rekey-only cosigning (`cosigner_scope: rekey_only`) and `cosigned2`
 
 - **Cosigned signing flow is now `cosigned2` (replacing `cosigned1`); upgrade

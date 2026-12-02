@@ -24,6 +24,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
+	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	sigverify "github.com/aplane-algo/aplane/internal/sigconstruction/verify"
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -234,10 +235,25 @@ func signBaseComponent(ctx context.Context, req signerapi.GroupSignRequest, plan
 // complete, or metadata that disagrees with its construction, is refused at the same
 // point as a proof that fails to verify.
 func hostSpendingProofVerifies(keyMaterial *coresigning.KeyMaterial, workflow hostSigningWorkflow, message []byte, proof ...[]byte) bool {
-	authorization := keyMaterial.Host
-	construction, supported := hostSpendingConstruction(authorization.Contract, keyMaterial.BaseKeyType, workflow)
-	return supported &&
-		hostLayoutMatches(construction, authorization.BaseSignatureArgLayout) &&
+	construction, supported := hostSpendingConstruction(keyMaterial.Host.Contract, keyMaterial.BaseKeyType, workflow)
+	return supported && hostProofVerifies(construction, keyMaterial, message, proof)
+}
+
+// hostReceiptVerifies checks an assembly receipt: the spending key's raw
+// signature over the receipt message, which a base whose signature spans several
+// argument slots carries in its construction's encoding, as its spending proof
+// is carried.
+func hostReceiptVerifies(keyMaterial *coresigning.KeyMaterial, message, receipt []byte) bool {
+	construction, supported := hostSpendingConstruction(keyMaterial.Host.Contract, keyMaterial.BaseKeyType, hostWorkflowCosigner)
+	if !supported {
+		return false
+	}
+	slots, err := construction.PackSignature(receipt)
+	return err == nil && hostProofVerifies(construction, keyMaterial, message, slots)
+}
+
+func hostProofVerifies(construction sigconstruction.Construction, keyMaterial *coresigning.KeyMaterial, message []byte, proof [][]byte) bool {
+	return hostLayoutMatches(construction, keyMaterial.Host.BaseSignatureArgLayout) &&
 		sigverify.Verify(construction, keyMaterial.PublicKey, message, proof...) == nil
 }
 
@@ -310,7 +326,7 @@ func assembleHostTarget(ctx context.Context, target signerapi.AssemblyTarget, en
 	}
 	defer crypto.ZeroBytes(receipt)
 	receiptMessage, receiptErr := hostAssemblyReceiptMessage(target.AuthAddress, entry.TxID[:], metadata, runtimeArgs)
-	if receiptErr != nil || !hostSpendingProofVerifies(keyMaterial, hostWorkflowCosigner, receiptMessage[:], receipt) {
+	if receiptErr != nil || !hostReceiptVerifies(keyMaterial, receiptMessage[:], receipt) {
 		return "", badRequest(fmt.Sprintf("target index %d assembly receipt is invalid or stale", target.TargetIndex))
 	}
 	var cosignerSignature []byte
