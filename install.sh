@@ -1734,14 +1734,21 @@ write_prod_operator_root_metadata() {
     chmod 640 "$target"
 }
 
-abort_if_macos_install_processes_running() {
-    local install_root="$1"
-    [ "$(uname -s)" = "Darwin" ] || return 0
+# install_process_exes prints "<pid><TAB><executable>" for this user's running
+# processes. On Linux the executable comes from /proc, which keeps a process's
+# path after its file is deleted (with " (deleted)" appended) and needs no
+# name: pgrep matches only the first 15 characters. macOS has no /proc, so
+# there only the release binaries are looked up, by name.
+install_process_exes() {
+    local proc pid exe name
+    if [ -d /proc/self ]; then
+        for proc in /proc/[0-9]*; do
+            exe="$(readlink "$proc/exe" 2>/dev/null)" || continue
+            printf '%s\t%s\n' "${proc#/proc/}" "$exe"
+        done
+        return 0
+    fi
     command -v pgrep >/dev/null 2>&1 || return 0
-
-    install_root="${install_root%/}"
-    local found=0
-    local pid exe
     for name in "${RELEASE_BINARIES[@]}"; do
         while IFS= read -r pid; do
             [ -n "$pid" ] || continue
@@ -1752,34 +1759,42 @@ abort_if_macos_install_processes_running() {
             if [ "${exe#/}" = "$exe" ]; then
                 exe="$(ps -p "$pid" -o command= 2>/dev/null | awk '{print $1}' || true)"
             fi
-            case "$exe" in
-                "$install_root"/*)
-                    if [ "$found" = "0" ]; then
-                        echo "Error: APlane processes from this install are still running:" >&2
-                        found=1
-                    fi
-                    echo "  pid $pid: $exe" >&2
-                    ;;
-            esac
+            printf '%s\t%s\n' "$pid" "$exe"
         done <<EOF
 $(pgrep -x "$name" 2>/dev/null || true)
 EOF
     done
+}
+
+# abort_if_install_processes_running refuses to install while a process runs
+# from a binary under the install root. Replacing its files would leave it
+# running unseen, and one already running from deleted files (the root was
+# removed while apconsole or apsigner ran) is a signer nothing can reach.
+abort_if_install_processes_running() {
+    local install_root="${1%/}"
+    local physical_root
+    physical_root="$(cd "$install_root" 2>/dev/null && pwd -P || true)"
+    local found=0
+    local pid exe
+    while IFS=$'\t' read -r pid exe; do
+        [ -n "$pid" ] || continue
+        case "$exe" in
+            "$install_root"/* | "${physical_root:-$install_root}"/*)
+                if [ "$found" = "0" ]; then
+                    echo "Error: APlane processes from this install are still running:" >&2
+                    found=1
+                fi
+                echo "  pid $pid: $exe" >&2
+                ;;
+        esac
+    done <<EOF
+$(install_process_exes)
+EOF
 
     if [ "$found" = "1" ]; then
         echo "" >&2
-        echo "Installation terminating due to running APlane processes." >&2
-        echo "Please stop those processes and restart the installation with:" >&2
-        echo "  ./install.sh" >&2
-        echo "" >&2
-        echo "If you installed from the bootstrap command, you can restart with:" >&2
-        echo "  curl -fsSL https://raw.githubusercontent.com/aplane-algo/aplane/main/bootstrap-install.sh | bash" >&2
-        echo "" >&2
-        echo "For the default local install, the common long-running process is usually stopped with:" >&2
-        echo "  pkill apsigner 2>/dev/null || true" >&2
-        echo "" >&2
-        echo "If you use a custom path or flags, pass the same arguments again, for example:" >&2
-        echo "  curl -fsSL https://raw.githubusercontent.com/aplane-algo/aplane/main/bootstrap-install.sh | bash -s -- /path/to/aplane" >&2
+        echo "Stop them (quit apconsole, or kill each pid listed), then rerun:" >&2
+        echo "  $RERUN_CMD" >&2
         exit 1
     fi
 }
@@ -1884,7 +1899,7 @@ if [ "$CLIENT_MODE" = "1" ]; then
 
     APCLIENT_DIR="$CLIENT_PATH/apclient"
     BINDIR="$APCLIENT_DIR/bin"
-    abort_if_macos_install_processes_running "$CLIENT_PATH"
+    abort_if_install_processes_running "$CLIENT_PATH"
     if [ -d "$APCLIENT_DIR" ] && ! dir_is_empty "$APCLIENT_DIR"; then
         require_supported_upgrade "$CLIENT_PATH/install/release.json" "client install" "$CLIENT_PATH"
     fi
@@ -2094,7 +2109,7 @@ if [ "$LOCAL_MODE" = "1" ]; then
     if [ "$LOCAL_SIGNER_STOP_CHECKED" != "1" ]; then
         require_local_signer_stopped "$DATA_DIR" "$INSTALL_MODE"
     fi
-    abort_if_macos_install_processes_running "$LOCAL_PATH"
+    abort_if_install_processes_running "$LOCAL_PATH"
 
     # Pick random available ports for this install
     SIGNER_PORT="$(find_available_port)"
