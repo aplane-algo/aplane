@@ -129,6 +129,53 @@ func TestStartConsoleStopsOwnedDaemonOnInterrupt(t *testing.T) {
 	}
 }
 
+// A hangup, as when the terminal or SSH session closes, quits the running
+// console as a quit does: the owned apsigner stopped, stdio restored, exit 0.
+// Bubble Tea does not handle SIGHUP, so without the watcher it would kill the
+// console and leave the child running.
+func TestStartConsoleStopsOwnedDaemonOnHangup(t *testing.T) {
+	stdio := swapConsoleStdio(t)
+	dp := startOwnedFakeDaemon(t)
+
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGHUP)
+	handled := make(chan struct{})
+	go func() {
+		defer close(handled)
+		handleConsoleSignals(signals, nil)
+	}()
+	t.Cleanup(func() {
+		signal.Stop(signals)
+		close(signals)
+		<-handled
+	})
+
+	codes := make(chan int, 1)
+	go func() {
+		codes <- startConsole(testConnector{}, t.TempDir(), "cosigner", nil, nil, false, dp, ownedDaemonModel(dp))
+	}()
+	deadline := time.After(10 * time.Second)
+	for consolePhase.Load() != consoleRunning {
+		select {
+		case code := <-codes:
+			t.Fatalf("console returned %d before it ran", code)
+		case <-deadline:
+			t.Fatal("console did not start")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	_ = syscall.Kill(os.Getpid(), syscall.SIGHUP)
+	select {
+	case code := <-codes:
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0", code)
+		}
+		assertConsoleCleanedUp(t, stdio, dp)
+	case <-deadline:
+		t.Fatal("console did not return after SIGHUP")
+	}
+}
+
 type panickingConnector struct{}
 
 func (panickingConnector) Connect() (io.ReadWriteCloser, error) {

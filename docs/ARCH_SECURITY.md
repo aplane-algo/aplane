@@ -2049,12 +2049,13 @@ applies `lock_on_disconnect` in the normal disconnect cleanup path.
 
 #### Shutdown Path
 
-On `SIGINT` / `SIGTERM`, or when a service fails to start or serve,
-`internal/signerapp/startup.RunLifecycle` first ends the context every
-service was started with, so the rotating stage-table worker stops its passes
-at once, then stops started services in reverse start order. It destroys the
-one product runtime and closes audit logging only when no stop reports that a
-request handler may still be running:
+On `SIGINT` / `SIGTERM` / `SIGHUP` (a closed terminal or SSH session; a
+`SIGHUP` ignored at start, as under `nohup`, stays ignored), or when a service
+fails to start or serve, `internal/signerapp/startup.RunLifecycle` first ends
+the context every service was started with, so the rotating stage-table worker
+stops its passes at once, then stops started services in reverse start order.
+It destroys the one product runtime and closes audit logging only when no stop
+reports that a request handler may still be running:
 
 All service stops share one 5 s shutdown deadline.
 

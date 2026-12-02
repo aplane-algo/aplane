@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -182,6 +183,63 @@ func TestASecondSignerOnADataDirectoryIsRefused(t *testing.T) {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Errorf("the next signer left %s: %v", path, err)
 		}
+	}
+}
+
+// A hangup, as when the terminal or SSH session apsigner runs in closes, stops
+// it cleanly: it exits 0, records SERVER_STOP and removes its IPC socket, so
+// nothing is left for the next signer or an admin client to trip on.
+func TestAHangupStopsTheSignerCleanly(t *testing.T) {
+	const passphrase = "hangup-passphrase"
+	env := newFreshStoreEnv(t, passphrase)
+	env.initialize()
+	env.startSigner(passphrase)
+	socket := filepath.Join(env.dataDir, "run", "aplane.sock")
+	if _, err := os.Lstat(socket); err != nil {
+		t.Fatalf("IPC socket before the hangup: %v", err)
+	}
+
+	p := env.signer
+	if err := p.cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- p.cmd.Wait() }()
+	select {
+	case err := <-exited:
+		p.waited = true
+		if err != nil {
+			logs, _ := os.ReadFile(p.logPath)
+			t.Fatalf("apsigner after SIGHUP: %v, want exit 0\n%s", err, logs)
+		}
+	case <-time.After(10 * time.Second):
+		_ = p.cmd.Process.Kill()
+		<-exited
+		p.waited = true
+		t.Fatal("apsigner still running 10 s after SIGHUP")
+	}
+
+	if _, err := os.Lstat(socket); !os.IsNotExist(err) {
+		t.Errorf("IPC socket after the hangup: %v, want it removed", err)
+	}
+	auditLog, err := os.ReadFile(filepath.Join(env.dataDir, "audit.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Closing the audit log may flush rate-limit summaries after the stop, so
+	// look for the stop after the last start rather than at the very end.
+	lines := strings.Split(strings.TrimSpace(string(auditLog)), "\n")
+	stopped := false
+	for _, line := range lines {
+		switch {
+		case strings.Contains(line, `"event":"SERVER_START"`):
+			stopped = false
+		case strings.Contains(line, `"event":"SERVER_STOP"`):
+			stopped = true
+		}
+	}
+	if !stopped {
+		t.Fatalf("no SERVER_STOP after the last SERVER_START:\n%s", auditLog)
 	}
 }
 
