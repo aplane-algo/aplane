@@ -1268,25 +1268,27 @@ with `per_key_contract` and `boundary_schema` `aplane.boundary.v1` opens the pre
 screen, and the form records it in `boundaryKeyType`, so later preset and boundary-file
 steps use that value rather than a constant. Every plain host reports the schema. The
 preset screen, titled "New <type> Account", lists titles only, with the selected row's
-description under it: **No bounds**, the presets (**Allowlist**, **Guarded Allowlist**,
-**Locked Allowlist**, **Corridor**), **Custom bounds**, then **Load boundary file**. No bounds
-opens the overlay form without bounds; Custom bounds opens it with every bounds field
-the type declares, the transfer kinds required; a preset opens it with the preset's
-fields. A per-key type with no `boundary_schema` would use the parameter form. Nothing
-here depends on the key type's name.
+description under it: **Standard**, **Standard Cosigned**, the presets (**Allowlist**,
+**Guarded Allowlist**, **Locked Allowlist**, **Corridor**), **Custom bounds**, then **Load
+boundary file**. Standard generates the plain program at once: it sends no parameters,
+so there is no form and no review, and a refusal returns to the Generate form. Standard
+Cosigned opens the overlay form without bounds and with the cosigner required; Custom
+bounds opens it with every bounds field the type declares, the transfer kinds required;
+a preset opens it with the preset's fields. A per-key type with no `boundary_schema`
+would use the parameter form. Nothing here depends on the key type's name.
 
 On a per-key type that offers a cosigner (`cosigner_component_key_types`) and declares
 `rekey_authority` (with options) and `rekey_to`, the parameter form is the overlay form
 (`overlay_form.go`): the bounds as one group first (a preset's fields, every bounds
-field under Custom bounds, none under No bounds), then controls over `cosigner`,
+field under Custom bounds, none under Standard Cosigned), then controls over `cosigner`,
 `cosigner_scope` (shown as **Cosigner on** when a cosigner is selected or required by a
 preset: "Spends and rekeys" for `all`, "Rekeys only" for `rekey_only`), `rekey_to` and
 `rekey_authority`: Optional cosigner (Cosigner, marked required, under a preset that
 needs one), Cosigner on (when cosigned), Add rekey-to addresses, and Allow rekeys
-(Rekey-to option once the list has addresses). The form the Cosigners manager opens,
-with no preset, has no bounds. An optional bounds choice (the recipient scope
-and the list encoding under Custom bounds) starts as "Not set" and is left out of the
-request until the operator picks one. Custom bounds also has a Fee Limit field
+(Rekey-to option once the list has addresses). On a plain host the Cosigners manager
+opens Standard Cosigned with its cosigner chosen. An optional bounds choice (the
+recipient scope and the list encoding under Custom bounds) starts as "Not set" and is
+left out of the request until the operator picks one. Custom bounds also has a Fee Limit field
 (`max_fee`); left empty, it is left out of the request and the signer applies the key
 type's default, 10,000 microAlgos on Falcon-1024 and Ed25519 and 50,000 on
 SLH-DSA-SHA2-128s and leanSPHINCS. The cosigner is the picker,
@@ -1296,8 +1298,10 @@ type's declared settings that fit: `refused` ("No, never") and `spending_key` ("
 spending key alone", or "Yes, spending key and cosigner") without a list, on a bounded
 form as on any other, `only_these` with one, and `plus_cosigned` with one and a
 cosigner; when **Cosigner on** is "Rekeys only", choices narrow to `spending_key`
-without a list or `plus_cosigned` with one. A setting the control no longer offers moves
-to its first. Empty fields and default `cosigner_scope=all` are left out of the request,
+without a list or `plus_cosigned` with one. The control starts at the preset's fixed
+setting (`spending_key` under Standard Cosigned), or at its first, `refused`, under
+Custom bounds. A setting the control no longer offers moves to its first. Empty fields
+and default `cosigner_scope=all` are left out of the request,
 and a preset's fixed values never override a field the form shows, so the operator's
 rekey and cosigner-scope choices win over the preset's. The raw cosigner key and list
 root are never fields. Nothing in the form refuses a combination the type declares; the

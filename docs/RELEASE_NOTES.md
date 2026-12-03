@@ -14,6 +14,23 @@ before it was renamed `enroll`.
   needs a fresh install root. The release archive's `install_readme.txt`
   says so before the installer does anything else.
 
+## apadmin: Standard and Standard Cosigned
+
+- **Standard is a new first choice** on apadmin's preset screen for a plain host.
+  It generates the plain program at once, with nothing to fill in: the spending
+  key alone signs every transaction, rekeys included, the closest to a native
+  account. It is what apshell's `generate` makes with no parameters, which
+  apadmin could not make before.
+- **"No bounds" is now "Standard Cosigned"**, and its cosigner is required. Its
+  **Allow rekeys** control starts at "Yes, spending key and cosigner", not "No,
+  never", so the account can be rekeyed to another key later; "No, never" is
+  still offered, and it is permanent. The form the Cosigners manager opens is
+  Standard Cosigned too.
+- An account without bounds that has overlays but no cosigner, such as one that
+  is never rekeyed, now comes from a boundary file or apshell's `generate`. Bounded choices are
+  unchanged: presets start at their own rekey setting and Custom bounds at "No,
+  never".
+
 ## leanSPHINCS plain host, beta (`aplane.leansphincs-beta.v1`)
 
 - **New key type `aplane.leansphincs-beta.v1`, an opt-in beta.** A fourth

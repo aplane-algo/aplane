@@ -1918,16 +1918,21 @@ between `8c2c54bf`, which added per-key instances, and `b861ce55`, which added t
 can have per-key types without reporting them, and they're unsupported.
 
 **apadmin.** Choosing a plain host opens its preset screen, "New <type> Account",
-which lists No bounds, the presets, Custom bounds, and Load boundary file.
+which lists Standard, Standard Cosigned, the presets, Custom bounds, and Load boundary
+file.
 `boundary.Presets()` is the one definition behind the presets and sample boundary
 files: Allowlist is `spending_key`; Guarded Allowlist is `spending_key` with a
 cosigner and `cosigner_scope=rekey_only` (spends use the spending key alone within the
 allowlist, rekeys need the cosigner); Locked Allowlist is `only_these` and asks for
 `rekey_to`; Corridor is `only_these` with a spend-cosigner and asks for `rekey_to` too.
-No bounds and Custom bounds are the screen's own rows: No bounds is the overlay
-form without a bounds group (a `plain1` account), and Custom bounds offers every bounds
-field without a file, with the transfer kinds required. Load boundary file reads a file and sends its
-public values. Every choice but the file opens the overlay form (see
+Standard, Standard Cosigned and Custom bounds are the screen's own rows. Standard
+generates the plain program with no parameters, the closest to a native account: the
+spending key alone signs every transaction, rekeys included. Standard Cosigned is the
+overlay form without a bounds group and with the cosigner required (a cosigned `plain1`
+account, its rekey choice starting at `spending_key`). Custom bounds offers every bounds
+field without a file, with the transfer kinds required. Load boundary file reads a file
+and sends its public values. Every choice but Standard and the file opens the overlay
+form (see
 [ARCH_ADMIN.md](ARCH_ADMIN.md#choosing-a-generate-flow)): its bounds, then the cosigner,
 the `Cosigner on` scope control (when a cosigner is selected or required), the rekey-to
 list and the rekey choice, which a preset fills in and the operator can change.

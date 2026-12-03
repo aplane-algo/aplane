@@ -124,12 +124,58 @@ func TestChoosingAPresetOpensTheClassifiedTypesForm(t *testing.T) {
 		info.CreationParams = append(info.CreationParams, protocol.TemplateParamInfo{Name: name, Label: name, Type: "string"})
 	}
 	withInventory(t, info)
-	// Row 0 is No bounds; the first preset is the next row.
-	m := Model{viewState: ViewBoundaryPreset, forms: formsState{boundaryKeyType: secondPerKeyType, boundaryPresetIndex: 1}}
+	// Rows 0 and 1 are Standard and Standard Cosigned; the first preset is row 2.
+	m := Model{viewState: ViewBoundaryPreset, forms: formsState{boundaryKeyType: secondPerKeyType, boundaryPresetIndex: 2}}
 	next, _ := m.handleBoundaryPresetKeys(tea.KeyMsg{Type: tea.KeyEnter})
 	got := next.(Model)
 	if got.viewState != ViewGenerateParams || !slices.Equal(got.forms.genericLSigParamOrder, preset.Fields) {
 		t.Fatalf("view = %v, fields = %v", got.viewState, got.forms.genericLSigParamOrder)
+	}
+}
+
+// Standard is the plain program: Enter on it generates at once with no
+// parameters, with no form and no review.
+func TestStandardGeneratesThePlainProgram(t *testing.T) {
+	withInventory(t, protocol.KeyTypeInfo{KeyType: secondPerKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1})
+	clientConn, serverConn := net.Pipe()
+	defer func() { _ = serverConn.Close() }()
+	client := NewAdminClient(&queueConnector{conns: []io.ReadWriteCloser{clientConn}})
+	if err := client.Connect(); err != nil {
+		t.Fatalf("Connect() error = %v", err)
+	}
+	defer client.Disconnect()
+	lines := make(chan []byte, 1)
+	go func() {
+		line, err := bufio.NewReader(serverConn).ReadBytes('\n')
+		if err == nil {
+			lines <- line
+		}
+	}()
+
+	m := Model{adminClient: client, viewState: ViewBoundaryPreset, forms: formsState{
+		boundaryKeyType: secondPerKeyType, genericLSigParams: map[string]string{"stale": "value"},
+	}}
+	next, cmd := m.handleBoundaryPresetKeys(tea.KeyMsg{Type: tea.KeyEnter})
+	got := next.(Model)
+	if got.viewState != ViewGenerating || cmd == nil {
+		t.Fatalf("view = %v, error = %q", got.viewState, got.forms.generateError)
+	}
+	// A refusal returns to the Generate form, not a stale parameter form.
+	if got.forms.boundaryPreset != nil || got.forms.boundaryKeyType != "" || got.forms.genericLSigParams != nil {
+		t.Fatalf("Standard left the preset flow open: %+v", got.forms)
+	}
+	go cmd()
+	select {
+	case line := <-lines:
+		var request protocol.GenerateKeyMessage
+		if err := json.Unmarshal(line, &request); err != nil {
+			t.Fatal(err)
+		}
+		if request.Type != protocol.MsgTypeGenerateKey || request.KeyType != secondPerKeyType || len(request.Parameters) != 0 {
+			t.Fatalf("request = %+v", request)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out reading the generate request")
 	}
 }
 

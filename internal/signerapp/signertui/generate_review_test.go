@@ -766,7 +766,7 @@ func TestBoundaryPresetScreenFitsAt80x24(t *testing.T) {
 			forms: formsState{boundaryKeyType: boundedHostKeyType, boundaryPresetIndex: index}}
 		m = sizedForTest(t, m, MinWidth, MinHeight)
 		view := stripANSI(assertFitsWindow(t, m))
-		for _, want := range []string{"No bounds", "Allowlist", "Guarded Allowlist", "Locked Allowlist", "Corridor", "Custom bounds", "Load boundary file"} {
+		for _, want := range []string{"Standard", "Standard Cosigned", "Allowlist", "Guarded Allowlist", "Locked Allowlist", "Corridor", "Custom bounds", "Load boundary file"} {
 			if !strings.Contains(view, want) {
 				t.Errorf("row %d: preset screen lacks %q:\n%s", index, want, view)
 			}
@@ -779,7 +779,7 @@ func TestBoundaryPresetScreenFitsAt80x24(t *testing.T) {
 		}
 		// Only the selected row's description is shown, in the box under
 		// the list, and nothing moves as the selection does.
-		if index == 0 && (!strings.Contains(view, "Standard unbounded") || strings.Contains(view, "Pays only listed")) {
+		if index == 0 && (!strings.Contains(view, "The spending key alone signs every") || strings.Contains(view, "No bounds on what")) {
 			t.Errorf("row 0 shows the wrong description:\n%s", view)
 		}
 		lines := strings.Split(view, "\n")
