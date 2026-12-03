@@ -60,15 +60,18 @@ func (m Model) generateSelection() string {
 	return getKeyTypeByIndex(m.forms.generateKeyType)
 }
 
-// endBoundaryFlow forgets the preset flow's type, preset and file. They outlive the
-// account the flow generates, so every flow that chooses a type starts here: the
-// type and preset are what generateSelection, the Esc target and the preset's fixed
-// values read, and a stale pair would steer a later flow to the earlier type.
+// endBoundaryFlow forgets the preset flow's type, preset and file, and whether the
+// cosigner manager opened the form. They outlive the flow, so every flow that
+// chooses a type starts here: the type and preset are what generateSelection, the
+// Esc target and the preset's fixed values read, and a stale pair would steer a
+// later flow to the earlier type. A stale manager mark would send the later
+// form's Esc to the manager.
 func (m Model) endBoundaryFlow() Model {
 	m.forms.boundaryPreset = nil
 	m.forms.boundaryKeyType = ""
 	m.forms.boundaryFile = ""
 	m.forms.boundaryFileRequest = false
+	m.cosigner.generateFromManager = false
 	return m
 }
 
