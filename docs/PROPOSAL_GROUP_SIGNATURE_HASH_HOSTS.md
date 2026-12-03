@@ -176,3 +176,209 @@ the SLH-DSA-128s cost cap, since the leader carries the only verification.
   another sender, an earlier rekey, and the sender left out of the message.
 - The usual gates: a high-depth review, a LocalNet run that includes a Réti-shaped
   group, and model updates for the signer changes in section 4.3.
+
+## Pass-2 analysis
+
+Independent review of sections 1–6 against the codebase (2026-12-03). Preserves
+findings and trade-offs as a second pass rather than rewriting the original note.
+
+### Verdict
+
+The core cryptographic and AVM induction idea is sound and strictly cleaner than
+the section 5 alternatives if multi-transaction app interactions from hash-based
+accounts are a product goal. Beyond unlocking Réti and general 3+ tx app groups,
+it halves 2-tx batches (16 → 8 txns) and cuts signing latency by N× for N-tx
+groups (one sign-twice run instead of N).
+
+Before building, the design needs two security tightenings, one AVM correction,
+and explicit coverage of planner, executor, and simulator scope. Shipping v1
+plain-only (no overlays, bounds, or cosigner) is strongly recommended.
+
+### Security tightenings required
+
+1. **Drop the 1-byte follower `index` argument; enforce a full `0 .. GroupIndex - 1`
+   loop checking both `RekeyTo` and `CloseRemainderTo` (sections 2 and 4.4).**
+   - Section 2's 1-byte `index` option breaks section 4.4: in
+     `[tx0: S (old key, RekeyTo=0), tx1: S (old key, RekeyTo=P), tx2: S (P follower pointing to tx0)]`,
+     checking only the pointed-to `index` skips `tx1`'s rekey and executes `tx2`
+     under `P` without `P`'s signature.
+   - Checking only `RekeyTo == ZeroAddress` also leaves a `CloseRemainderTo`
+     loophole: in Algorand consensus, a payment with `CloseRemainderTo != ZeroAddress`
+     that empties an account (with no assets/apps) deletes the account record and
+     resets `AuthAddr` back to the account's own address. If `S == P` was rekeyed
+     away to another key or restricted LogicSig `K`, `K` could close `P` in `tx0`
+     (`RekeyTo=0`, `CloseRemainderTo=X`), have `tx1` re-fund `P` (resetting
+     `AuthAddr` back to `P`), and execute `tx2` as a `P` follower without `P`'s
+     signature.
+   - **Fix:** No follower arguments. Run one deterministic loop over
+     `i = 0 .. txn GroupIndex - 1` (at most 15 iterations): whenever
+     `gtxns i Sender == txn Sender`, assert both `gtxns i RekeyTo == ZeroAddress`
+     and `gtxns i CloseRemainderTo == ZeroAddress`, and record `hasEarlier = 1`.
+     If `hasEarlier == 1`, accept (`pushint 1; return`); otherwise assert
+     `txn GroupID != bzero(32)` and verify the signature over
+     `sha512_256(domain || txn GroupID || txn Sender)`. With both fields zero on
+     all earlier same-sender txns, `S.AuthAddr` cannot change via outer txns,
+     account deletion, or inner txns (an app can only inner-rekey `S` if
+     `S.AuthAddr` is already that app's address, which cannot sign an earlier
+     outer tx).
+
+2. **Tighten section 4.3: key the signer invariant on `txn.Sender` and forbid
+   `foreign`, `passthrough`, and other `AuthAddress` slots.**
+   - Checking only `AuthAddress` or relying on `HeldForeign` misses three bypasses:
+     - *External account rekeyed to `P` + `foreign`:* If external `S` (`S != P`,
+       not in the keystore) is rekeyed on-chain to `P`, a client submits
+       `tx0 (Sender=S, AuthAddress=P, sign)` and `tx1 (Sender=S, foreign)`. Once
+       `P` signs `tx0`, the attacker attaches `P`'s public bytecode (no args) to
+       `tx1` as a follower.
+     - *`passthrough` signature swap:* The signer does not cryptographically
+       verify `passthrough` bytes in `internal/signerapp/signing/planner.go`. A
+       client submitting `tx0 (Sender=S, AuthAddress=P, sign)` and
+       `tx1 (Sender=S, passthrough)` with arbitrary signed bytes can replace
+       `tx1`'s signature with `P`'s follower bytecode without changing `GroupID`,
+       bypassing policy and approval for `tx1`.
+     - *Unapproved slot before the leader:* If `tx0 (Sender=S, foreign/passthrough)`
+       precedes `tx1 (Sender=S, AuthAddress=P, sign)`, the attacker moves `P`'s
+       leader signature to `tx0` and makes `tx1` the follower.
+   - **Required planner invariant:** For every `Sender` that has at least one
+     `sign`-mode slot under a group-signing key `P`, *every* transaction in the
+     group with that `Sender` must be a `sign`-mode slot with `AuthAddress == P`
+     (no `foreign`, no `passthrough`, no other `AuthAddress`). Also fail fast at
+     plan time if any non-final transaction for that `Sender` sets non-zero
+     `RekeyTo` or `CloseRemainderTo`, and reject group-signing keys from
+     cosigner/component/frozen-component paths in v1.
+   - Both `docs/formal/sign_boundary.tla` (currently independent per-slot modes)
+     and `docs/formal/signer_invariants.tla` need this cross-slot same-sender
+     coupling invariant.
+
+### AVM and simulator verification (section 6 answers)
+
+- **`global GroupID` does not exist:** Use **`txn GroupID`** (TEAL v1, 32 bytes;
+  all zero when ungrouped). `global` only exposes `GroupSize`.
+- **Confirmed in LogicSig mode:** `txn GroupIndex` (TEAL v1) and stack-indexed
+  `gtxns Sender`, `gtxns RekeyTo`, and `gtxns CloseRemainderTo` (TEAL v3) are
+  valid in LogicSig mode.
+- **Confirmed no authorizer field:** No `txn`/`gtxns` field exposes `AuthAddr` or
+  `Lsig` (`acct_params_get AcctAuthAddr` is Application mode only).
+- **`internal/avmsim` gap:** `internal/avmsim/avmsim.go` executes a single `Txn`
+  map and does not currently implement `gtxns` or group context (`txn GroupID`
+  and `txn GroupIndex` work via the map, but prototyping the follower loop needs
+  a small `Group []Txn` + `gtxns` extension to `avmsim` first).
+
+### Planner, resource, fee, and execution scope (codebase check)
+
+- **Program bytes and fee surcharges (section 2 checked against `solver.go` and
+  `native_pq_fee.go`):**
+  - Current compiled plain programs are 931 B (934 B salted) for
+    `lsig/leansphincsbeta/v1` and 1,064 B (salted) for `lsig/slhdsa128s/v1`.
+    Leader/follower logic plus `sha512_256(domain || GroupID || Sender)` adds
+    roughly 80–110 B (~1,010–1,040 B and ~1,140–1,170 B).
+  - `MaxProgramBytes = 16,000` is per transaction, not per group.
+    `freeProgramBytes = GroupSize * 1,000`; excess bytes are not rejected and
+    cost 0.1 microAlgo/byte (`PerByteTxnSurcharge=100`, `feeFactorScale=1_000_000`,
+    `MinTxnFee=1_000`).
+  - Réti groups (4–5 real + 3–4 dummies = 8 txns, 8,000 B free) total ~4.1–5.9 KB
+    and incur **zero program surcharge** for both families. Even 16 same-sender
+    SLH-DSA-128s txns (~18.7 KB) add only ~270 microAlgos total, already handled
+    by `applyGroupFees`.
+- **SLH-DSA-128s opcode headroom:**
+  - `lsig/slhdsa128s/v1/cost.go` caps plain `MaxOpcodeCost = 155,949`
+    (`HostOpcodeCeiling = 159,948`) against an 8-tx budget of 160,000.
+  - Plain mode has 4,051 opcodes of headroom — enough for `sha512_256` (35) plus
+    leader/follower loops across 8 txns (~800–1,000 opcodes worst-case), provided
+    followers declare their small follower opcode cost instead of `MaxOpcodeCost`.
+  - If overlays are ever added, `HostOpcodeCeiling` leaves only 52 opcodes, so
+    `MaxSignedSteps` would need to drop slightly to keep 8-tx overlay groups from
+    spilling to 9 txns.
+- **Plumbing seams not detailed in sections 1–6:**
+  - `internal/signerapp/signing/planner_runtime.go` (`calculateLogicSigResources`)
+    currently assigns full `ArgumentBytes` and `MaxOpcodeCost` to every LogicSig
+    slot. It must group slots by `(Sender, AuthAddress)` for group-signing keys
+    and assign leader `Usage` to the lowest index and follower `Usage` (full
+    `ProgramBytes`, `0` `ArgumentBytes`, small loop `MaxOpcodeCost`) to the rest.
+    External/client pre-grouped fee estimation (`pkg/signerapi`, `internal/engine`)
+    would also need leader/follower awareness if immutable groups are supported.
+  - `internal/signerapp/signing/execution.go` (`executeGroupSigning`) currently
+    signs slot-by-slot over `txn.ID()`. It must derive
+    `sha512_256(domain || GroupID || Sender)` once per `(Sender, AuthAddress)`
+    (enforcing `GroupID != 0`), run sign-twice + verify once for the leader, and
+    attach bare `LogicSig{Logic: bytecode}` (no args) to followers.
+  - **Réti compatibility confirmed:** `examples/external_plugins/reti/src/reti-plugin.ts`
+    returns raw unsigned transactions and `internal/engine/plugin_transactions.go`
+    strips `txn.Group`, so Réti groups reach the signer as mutable ungrouped
+    requests and receive dummies and fee pooling automatically.
+
+### Scope, alternatives, and key-type notes
+
+- **Plain-only v1 (section 4.5):** `bounded2` forbids `appl` transactions anyway,
+  so Réti and DeFi flows only need plain (or later `plain1`). Shipping v1
+  plain-only solves the motivating use cases with minimal blast radius. (If
+  cosigning is ever added, a per-tx Ed25519 cosigner adds only 64 B/tx — 4 txns
+  is `7,740 + 256 = 7,996 B`, still 8 txns — whereas a Falcon cosigner would need
+  group-level cosigner signing too.)
+- **Section 5 alternatives:**
+  - *Atomic rekey-to-stand-in:* Strictly worse. Even though the hash key's
+    signature on `tx0` commits to `GroupID`, it requires minting/managing
+    ephemeral stand-in keys, tracking intra-group `AuthAddr` shifts through
+    `plugin_signing.tla` and review UI, and fails under policies or allowlists
+    that restrict rekeys.
+  - *Helper account for Réti's two `gas` calls:* Only a cheap throwaway stopgap
+    if Réti is the sole immediate need; reward-token opt-in still needs a
+    separate group, and any other 3+ tx app flow remains unsupported.
+- **Key-type proliferation (section 3):** Keeping existing `aplane.slhdsa128s.v1`
+  and `aplane.leansphincs-beta.v1` accounts unchanged is right. Longer term, when
+  `leansphincs` graduates out of beta to `aplane.leansphincs.v1`, consider
+  whether group-signing should be the only plain mode rather than carrying two
+  permanent plain variants.
+
+### Downsides vs. current per-TxID v1
+
+1. **Security and trust-boundary shift (largest downside):**
+   - *Loss of on-chain 1:1 per-transaction isolation:* Today, Algorand consensus
+     guarantees signing `tx0`'s `TxID` can never authorize `tx1` from the same
+     `Sender`, even if the signer had a bug in `foreign` or `passthrough`
+     handling. Under group-signing, one signature authorizes every transaction
+     from `Sender` in the group and the follower bytecode is public (no args).
+     That shifts a critical safety boundary from on-chain cryptography into the
+     signer's group-validation guard (section 4.3); a bug or future bypass in
+     that check turns a partial-group sign into unauthorized blind-signing of
+     other same-sender slots.
+   - *Consensus-coupled TEAL invariant:* Current v1 TEAL verifies only
+     `Sig(txn TxID)` with zero cross-transaction logic. Group-sig TEAL relies on
+     an inductive invariant over Algorand's intra-group state transitions
+     (`RekeyTo`, `CloseRemainderTo`, inner-tx rekey rules), making it harder to
+     audit and slightly more sensitive to future AVM changes that could alter
+     `AuthAddr` mid-group.
+2. **Permanent architectural complexity:**
+   - Adds a second signing paradigm alongside the uniform per-`TxID` model used
+     by every other key type, spanning `planner.go`, `planner_runtime.go`,
+     `execution.go`, `sign_boundary.tla`, and `signer_invariants.tla`.
+   - Doubles hash-based plain key types in `sigconstruction`, docs, tests, and
+     user choice; existing v1 addresses cannot upgrade in place.
+3. **Features and semantics lost vs. current v1:**
+   - No `plain1` (cosigner / rekey-to list) or `bounded2` (transfer bounds) out
+     of the box.
+   - No partial-group / mixed-authorizer signing for the same `Sender` (cannot
+     mix a signed slot with a `foreign` or `passthrough` slot from `Sender`).
+   - No mid-group rekeying into or out of the key while spending in both halves
+     of the group (`RekeyTo` and `CloseRemainderTo` are valid only on `Sender`'s
+     last slot).
+   - Strictly requires `GroupID != 0` (never supports ungrouped single
+     transactions, even if Algorand ever raises per-tx LogicSig limits enough for
+     standalone hash signatures).
+4. **External tooling and verification friction:**
+   - Offline verification is no longer per-transaction: auditing a follower
+     requires the entire group (to locate the leader and verify `GroupID` and
+     earlier `RekeyTo`/`CloseRemainderTo`) plus knowledge of the custom
+     `sha512_256(domain || GroupID || Sender)` message format instead of `TxID`.
+   - Any external SDK or dApp constructing an immutable (pre-grouped) transaction
+     group must understand leader vs. follower resource budgeting to size dummies
+     and fees up front.
+5. **Minor on-chain overhead:**
+   - +~80–110 program bytes per transaction and a small loop cost per follower
+     (negligible for fees, but consumes ~800–1,000 of SLH-DSA-128s's 4,051-opcode
+     plain headroom in an 8-tx group).
+
+**Trade-off summary:** Current v1 is strictly simpler and safer for cold storage,
+simple 1–2 tx transfers, and `plain1`/`bounded2` vaults. Group-sig pays a real
+complexity and trust-boundary cost in exchange for multi-tx app/DeFi usability
+(like Réti), half-size 2-tx groups, and N× faster multi-tx signing.
