@@ -111,3 +111,48 @@ func TestMaterializeCombinesOnlyDerivedAndDurableFields(t *testing.T) {
 		t.Fatalf("usage = %#v", usage)
 	}
 }
+
+// A group-signing plain program declares a follower beside its leader. The
+// follower carries the program and no argument bytes; a bounded profile
+// can't declare one yet.
+func TestFollowerPath(t *testing.T) {
+	t.Parallel()
+
+	args := uint64(7_740)
+	profile, err := Materialize(1_000, &args, nil, OpcodeProfile{Default: 91_700, Follower: 400})
+	if err != nil {
+		t.Fatal(err)
+	}
+	follower, err := profile.UsageForPath(PathFollower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if follower != (Usage{ProgramBytes: 1_000, MaxOpcodeCost: 400}) {
+		t.Fatalf("follower usage = %#v", follower)
+	}
+	leader, err := profile.UsageForPath(PathDefault)
+	if err != nil || leader != (Usage{ProgramBytes: 1_000, ArgumentBytes: 7_740, MaxOpcodeCost: 91_700}) {
+		t.Fatalf("leader usage = %#v, %v", leader, err)
+	}
+	cloned := profile.Clone()
+	cloned.Follower.MaxOpcodeCost = 1
+	if profile.Follower.MaxOpcodeCost != 400 {
+		t.Fatal("clone aliases the follower path")
+	}
+
+	plain, err := Materialize(1_000, &args, nil, DefaultOpcodeProfile(91_700))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plain.UsageForPath(PathFollower); !errors.Is(err, ErrInvalidUsage) {
+		t.Fatalf("a profile without a follower: error = %v", err)
+	}
+	bounded := HostOpcodeProfile(1, 1, 1)
+	bounded.Follower = 1
+	if err := bounded.Validate(true); !errors.Is(err, ErrInvalidUsage) {
+		t.Fatalf("bounded follower: error = %v", err)
+	}
+	if err := (OpcodeProfile{Default: 1, Follower: MaximumDeclaredOpcodeCost + 1}).Validate(false); !errors.Is(err, ErrInvalidUsage) {
+		t.Fatalf("oversized follower: error = %v", err)
+	}
+}

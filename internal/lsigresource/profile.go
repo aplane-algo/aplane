@@ -22,6 +22,9 @@ const (
 	// list. Every bounded profile carries it, as it carries the spending-key
 	// rekey, whether or not this account can take it.
 	PathListedRekey
+	// PathFollower is a group-signing program's later transaction from the
+	// same account: it rests on the leader's signature and reads no argument.
+	PathFollower
 )
 
 // MaximumDeclaredOpcodeCost is the largest path ceiling accepted in durable
@@ -36,6 +39,9 @@ type OpcodeProfile struct {
 	Spend         uint64 `json:"spend,omitempty"`
 	SpendingRekey uint64 `json:"spending_rekey,omitempty"`
 	ListedRekey   uint64 `json:"listed_rekey,omitempty"`
+	// Follower is a group-signing plain program's ceiling for a transaction
+	// that rests on an earlier one's signature. Default is then the leader's.
+	Follower uint64 `json:"follower,omitempty"`
 }
 
 // DefaultOpcodeProfile returns the closed profile for a non-bounded LogicSig.
@@ -71,7 +77,17 @@ func (p OpcodeProfile) Validate(bounded bool) error {
 	if err := check("spending_rekey", p.SpendingRekey, bounded); err != nil {
 		return err
 	}
-	return check("listed_rekey", p.ListedRekey, bounded)
+	if err := check("listed_rekey", p.ListedRekey, bounded); err != nil {
+		return err
+	}
+	// Only a plain program signs once per group so far; it may declare a follower.
+	if bounded && p.Follower != 0 {
+		return fmt.Errorf("%w: follower opcode ceiling is not valid for this profile", ErrInvalidUsage)
+	}
+	if p.Follower > MaximumDeclaredOpcodeCost {
+		return fmt.Errorf("%w: follower opcode ceiling %d exceeds maximum %d", ErrInvalidUsage, p.Follower, MaximumDeclaredOpcodeCost)
+	}
+	return nil
 }
 
 // PathProfile is the maximum resource use of one reachable authorization path.
@@ -90,6 +106,8 @@ type Profile struct {
 	Spend         *PathProfile `json:"spend,omitempty"`
 	SpendingRekey *PathProfile `json:"spending_rekey,omitempty"`
 	ListedRekey   *PathProfile `json:"listed_rekey,omitempty"`
+	// Follower carries no argument bytes: the leader holds the signature.
+	Follower *PathProfile `json:"follower,omitempty"`
 }
 
 // Materialize combines derived program/argument sizes with the durable opcode
@@ -102,6 +120,9 @@ func Materialize(programBytes uint64, defaultArgs *uint64, hostArgs map[Authoriz
 	profile := Profile{ProgramBytes: programBytes}
 	if !bounded {
 		profile.Default = &PathProfile{ArgumentBytes: *defaultArgs, MaxOpcodeCost: opcodes.Default}
+		if opcodes.Follower != 0 {
+			profile.Follower = &PathProfile{MaxOpcodeCost: opcodes.Follower}
+		}
 		return profile, nil
 	}
 	spend, spendOK := hostArgs[PathSpend]
@@ -131,6 +152,8 @@ func (p Profile) UsageForPath(path AuthorizationPath) (Usage, error) {
 		selected = p.SpendingRekey
 	case PathListedRekey:
 		selected = p.ListedRekey
+	case PathFollower:
+		selected = p.Follower
 	default:
 		return Usage{}, fmt.Errorf("%w: unknown authorization path %d", ErrInvalidUsage, path)
 	}
@@ -155,6 +178,7 @@ func (p Profile) Clone() Profile {
 		Spend:         clonePathProfile(p.Spend),
 		SpendingRekey: clonePathProfile(p.SpendingRekey),
 		ListedRekey:   clonePathProfile(p.ListedRekey),
+		Follower:      clonePathProfile(p.Follower),
 	}
 }
 

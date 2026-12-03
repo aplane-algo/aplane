@@ -163,6 +163,8 @@ func opcodeCeilingForPath(profile lsigresource.OpcodeProfile, path lsigresource.
 		ceiling = profile.SpendingRekey
 	case lsigresource.PathListedRekey:
 		ceiling = profile.ListedRekey
+	case lsigresource.PathFollower:
+		ceiling = profile.Follower
 	default:
 		return 0, fmt.Errorf("unknown authorization path %d", path)
 	}
@@ -182,6 +184,8 @@ func opcodePathName(path lsigresource.AuthorizationPath) string {
 		return "spending_rekey"
 	case lsigresource.PathListedRekey:
 		return "listed_rekey"
+	case lsigresource.PathFollower:
+		return "follower"
 	default:
 		return fmt.Sprintf("unknown(%d)", path)
 	}
