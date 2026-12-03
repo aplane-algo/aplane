@@ -150,9 +150,9 @@ func (m Model) overlaySpec(keyType string, spec *paramSpec, preset *boundary.Pre
 			}
 		}
 	}
-	// Without a preset (the Cosigners manager opens the form directly) the form
-	// has no bounds, as No bounds does. An optional bounds choice, which only
-	// Custom bounds offers, can be left unset: its first option is "".
+	// Without a preset the form has no bounds, as Standard Cosigned does. An
+	// optional bounds choice, which only Custom bounds offers, can be left
+	// unset: its first option is "".
 	for i, def := range bounds {
 		if !def.Required && len(def.Options) > 0 {
 			bounds[i].Options = append([]string{""}, def.Options...)

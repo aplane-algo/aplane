@@ -180,8 +180,8 @@ cosigner key: `aplane.witness-falcon1024.v1`, or `aplane.witness-ed25519.v1`
 for a second algorithm beside a Falcon account's. Choose **Export Cosigner Key**; the file
 holds the public key only, and the result screen shows the address to give
 clients. On the primary signer, start **Generate account**, select the
-default-enabled plain host `aplane.falcon1024.v1`, choose **No bounds**, open
-**Optional cosigner**, and choose **Use key file...** (or **Paste
+default-enabled plain host `aplane.falcon1024.v1`, choose **Standard Cosigned**,
+open **Cosigner**, and choose **Use key file...** (or **Paste
 public JSON...**). Compare the full Witness Key ID before importing, choose
 whether to allow rekeys or add rekey-to addresses, then review and generate
 the account. The type's Corridor preset is a cosigned account too, with

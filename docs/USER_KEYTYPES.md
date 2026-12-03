@@ -222,8 +222,8 @@ accounts of `aplane.falcon1024.v1`, and Corridor is its Corridor preset.
 
 Before generating a cosigned account, choose **Export Cosigner Key** on the
 cosigner. On the primary signer, start **Generate account** in `apadmin`,
-select a plain host, choose a preset (or **No bounds**), then open the **Require a
-cosigner** field and choose **Use key file...** or **Paste public JSON...**. Compare the complete Witness Key ID with the value
+select a plain host, choose **Standard Cosigned** (or a preset), then open the
+**Cosigner** field and choose **Use key file...** or **Paste public JSON...**. Compare the complete Witness Key ID with the value
 shown on the cosigner and import; the form returns with that key selected. A
 key that is already imported is offered under its existing name rather than
 imported again. The UI submits the stable Witness Key ID and the signer
@@ -334,23 +334,26 @@ generate aplane.falcon1024.v1
 ```
 
 In apadmin, **Generate account** on a plain host opens its preset screen (see
-[Choosing rules in apadmin](#choosing-rules-in-apadmin)). **No bounds** opens
-the overlay controls:
+[Choosing rules in apadmin](#choosing-rules-in-apadmin)). **Standard** generates the
+plain program at once, with nothing to choose: the spending key alone signs every
+transaction, rekeys included, as on a native account. It is what apshell's `generate`
+makes with no parameters.
 
-- **Optional cosigner**: Enter opens the cosigner picker;
-  Backspace removes the choice. Left as **None**, the account has no cosigner.
-- **Cosigner on** (shown once a cosigner is chosen): **Spends and rekeys** (`all`,
-  the default) or **Rekeys only** (`rekey_only`, which requires a cosigned rekey
-  setting).
+**Standard Cosigned**, with no bounds, opens the overlay controls:
+
+- **Cosigner (required)**: Enter opens the cosigner picker.
+- **Cosigner on**: **Spends and rekeys** (`all`, the default) or **Rekeys only**
+  (`rekey_only`, which requires a cosigned rekey setting).
 - **Add rekey-to addresses**: full addresses, one per line or comma-separated.
-- **Allow rekeys** (without a list): **No, never** or **Yes**, by the spending
-  key alone, or with the cosigner when there is one. With addresses in the list,
-  this becomes **Rekey-to option**: **Only these addresses**, or, with a
-  cosigner, **These, plus others with the cosigner**.
+- **Allow rekeys** (without a list): starts at **Yes, spending key and cosigner**.
+  **No, never** can't be undone later: the setting is part of the account's program.
+  With addresses in the list, this becomes **Rekey-to option**: **Only these
+  addresses** or **These, plus others with the cosigner**.
 
-The review that follows says what the choices add up to. apadmin always sends a
-rekey setting, so the plain program comes from apshell's `generate` with no
-parameters.
+The review that follows says what the choices add up to. For an account without
+bounds that has overlays but no cosigner, such as one that is never rekeyed or is
+rekeyed only to listed addresses, use a boundary file or apshell's `generate`, as in
+the examples above.
 
 The plain program is the same program composed accounts are built on. A cosigned
 account without bounds advertises the `cosigned2` flow. Under default
@@ -526,7 +529,8 @@ Generate a key and choose a plain host, such as `aplane.falcon1024.v1`. The pres
 
 | Choice | What it sets | You supply |
 |---|---|---|
-| No bounds | No bounds: the overlays alone (see [Plain Hosts](#plain-hosts)) | The overlay choices |
+| Standard | Nothing: the plain program, where the spending key alone signs every transaction, rekeys included (see [Plain Hosts](#plain-hosts)) | Nothing |
+| Standard Cosigned | No bounds: a cosigner and the overlays, with rekeys by the spending key and the cosigner unless you change it | Cosigner, and the overlay choices |
 | Allowlist | All transfer kinds; the key type's default fee limit; the spending key alone can rekey it, to any address; automatic list encoding | Recipients |
 | Guarded Allowlist | All transfer kinds; the key type's default fee limit; spends use the spending key alone within the recipient list, and rekeys require the cosigner (`cosigner_scope: rekey_only`, `rekey_authority: spending_key`); automatic list encoding | Recipients, cosigner |
 | Locked Allowlist | All transfer kinds; the key type's default fee limit; it can be rekeyed only to an address on its [rekey-to list](#rekey-to-lists); automatic list encoding | Recipients, rekey-to addresses |
@@ -541,7 +545,7 @@ ALGO only, for a limits-only account, or for another fee limit, use Custom bound
 boundary file.
 
 A bounded choice's form shows its bounds first (recipients, or with
-Custom bounds every bounds field), then the same overlay choices as No bounds: **Optional
+Custom bounds every bounds field), then the same overlay choices as Standard Cosigned: **Optional
 cosigner** (or **Cosigner (required)**), **Cosigner on** (once a cosigner is selected or
 required), **Add rekey-to addresses**, and **Allow rekeys** or, with a list, **Rekey-to
 option**. A preset fills them in as the table says and you can change them: a cosigner

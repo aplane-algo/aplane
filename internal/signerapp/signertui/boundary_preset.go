@@ -65,13 +65,23 @@ func (m Model) paramSpecFor(keyType string) *paramSpec {
 	}
 }
 
-// The two choices the preset screen offers beside the presets: no bounds at
-// all, and every bounds field without a file.
+// The three choices the preset screen offers beside the presets: Standard, the
+// plain program with nothing to set; Standard Cosigned, no bounds with a
+// cosigner; and every bounds field without a file.
 var (
-	noBoundsPreset = boundary.Preset{
-		Name:        "no-bounds",
-		Title:       "No bounds",
-		Description: "Standard unbounded",
+	standardPreset = boundary.Preset{
+		Name:        "standard",
+		Title:       "Standard",
+		Description: "The spending key alone signs every transaction, rekeys included: no bounds, no cosigner, nothing to set. The closest to a native account.",
+	}
+	// Standard Cosigned starts with rekeys by the spending key and the
+	// cosigner, so the account can still be handed to another key.
+	standardCosignedPreset = boundary.Preset{
+		Name:        "standard-cosigned",
+		Title:       "Standard Cosigned",
+		Description: "No bounds on what it can spend, with a cosigner on spends and rekeys, or on rekeys only. Rekeys are allowed unless you choose otherwise.",
+		Fixed:       map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey},
+		Fields:      []string{boundary.ParameterCosigner},
 	}
 	customBoundsPreset = boundary.Preset{
 		Name:        "custom-bounds",
@@ -83,9 +93,10 @@ var (
 )
 
 // boundaryPresetChoices is what the preset screen lists before the file route:
-// no bounds, the presets, and custom bounds.
+// Standard, Standard Cosigned, the presets, and custom bounds.
 func boundaryPresetChoices() []boundary.Preset {
-	return append(append([]boundary.Preset{noBoundsPreset}, boundary.Presets()...), customBoundsPreset)
+	choices := append([]boundary.Preset{standardPreset, standardCosignedPreset}, boundary.Presets()...)
+	return append(choices, customBoundsPreset)
 }
 
 // boundaryPresetRows is the choices plus the file route.
@@ -118,6 +129,9 @@ func (m Model) handleBoundaryPresetKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.submitBoundaryFile()
 		}
 		preset := boundaryPresetChoices()[m.forms.boundaryPresetIndex]
+		if preset.Name == standardPreset.Name {
+			return m.generateStandard()
+		}
 		m.forms.boundaryPreset = &preset
 		m.forms.boundaryFileRequest = false
 		m = m.initGenericLSigParamsForKeyType(m.forms.boundaryKeyType)
@@ -125,6 +139,17 @@ func (m Model) handleBoundaryPresetKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.viewState = ViewGenerateParams
 	}
 	return m, nil
+}
+
+// generateStandard generates the plain program. It takes no parameters, so
+// there is no form to fill in and nothing for a review to describe; a refusal
+// returns to the Generate form, as a native type's does.
+func (m Model) generateStandard() (tea.Model, tea.Cmd) {
+	keyType := m.forms.boundaryKeyType
+	m = m.endBoundaryFlow()
+	m.forms.genericLSigParams = nil
+	id := m.beginOperation(ViewGenerating)
+	return m, m.sendGenerateKeyCmd(keyType, nil, id)
 }
 
 func (m Model) boundaryFileRowSelected() bool {

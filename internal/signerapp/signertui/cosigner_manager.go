@@ -323,6 +323,13 @@ func (m Model) beginGenerateWithCosignerReference(keyTypeIndex int, reference Co
 		return m, nil
 	}
 	m = m.endBoundaryFlow()
+	// On a type that takes the presets, the form is Standard Cosigned with this
+	// cosigner chosen.
+	if takesBoundary, _ := keyTypeTakesBoundary(keyType); takesBoundary {
+		preset := standardCosignedPreset
+		m.forms.boundaryKeyType = keyType
+		m.forms.boundaryPreset = &preset
+	}
 	m.forms.generateKeyType = keyTypeIndex
 	m.forms.generateFocus = 0
 	m.forms.generateError = ""

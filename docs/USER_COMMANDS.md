@@ -942,9 +942,9 @@ cosigner's address:
    plain host, `aplane.falcon1024.v1` (enabled by default, with the Corridor
    preset), `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or
    `aplane.leansphincs-beta.v1` (enable it first). In apadmin, **Generate
-   account**, select that type and a preset (or **No bounds**), open
-   **Optional cosigner** (**Cosigner** under a preset that requires one,
-   such as Corridor), and choose **Use key file...** (or **Paste public
+   account**, select that type and **Standard Cosigned** (or a preset), open
+   **Cosigner** (**Optional cosigner** under a preset that doesn't require
+   one, such as Allowlist), and choose **Use key file...** (or **Paste public
    JSON...**). Compare the complete Witness Key ID with the cosigner, then
    import. The account form returns with the cosigner filled in and the other
    parameters kept. A key that is already imported is offered under its

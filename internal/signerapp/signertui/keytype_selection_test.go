@@ -177,6 +177,7 @@ func TestFinishedPresetLeavesTheNextFlowAlone(t *testing.T) {
 
 	m := Model{viewState: ViewGenerateForm, width: 80, height: 24, forms: formsState{generateKeyType: generateIndexOf(t, boundedHostKeyType)}}
 	m, _ = pressGenerateKey(t, m, enter)
+	m.forms.boundaryPresetIndex = 1 // Standard Cosigned: Standard has no form
 	next, _ := m.handleBoundaryPresetKeys(enter)
 	m = next.(Model)
 	if m.viewState != ViewGenerateParams || m.forms.boundaryPreset == nil {

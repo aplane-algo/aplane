@@ -65,8 +65,8 @@ func testAddress(seed byte) string {
 // The preset screen's choices, as overlayForm takes them: an index into
 // boundary.Presets(), or one of these.
 const (
-	noBounds     = -1
-	customBounds = -2
+	standardCosigned = -1
+	customBounds     = -2
 )
 
 // overlayForm opens Generate's form for keyType through a preset screen choice,
@@ -84,14 +84,15 @@ func overlayForm(t *testing.T, keyType string, presetIndex int) Model {
 	if m.viewState != ViewBoundaryPreset {
 		t.Fatalf("%s: view = %v, want the preset screen", keyType, m.viewState)
 	}
+	name := customBoundsPreset.Name
 	switch presetIndex {
-	case noBounds:
-		m.forms.boundaryPresetIndex = 0
+	case standardCosigned:
+		name = standardCosignedPreset.Name
 	case customBounds:
-		m.forms.boundaryPresetIndex = len(boundary.Presets()) + 1
 	default:
-		m.forms.boundaryPresetIndex = presetIndex + 1
+		name = boundary.Presets()[presetIndex].Name
 	}
+	m.forms.boundaryPresetIndex = slices.IndexFunc(boundaryPresetChoices(), func(p boundary.Preset) bool { return p.Name == name })
 	next, _ = m.handleBoundaryPresetKeys(tea.KeyMsg{Type: tea.KeyEnter})
 	m = next.(Model)
 	if m.viewState != ViewGenerateParams {
@@ -139,8 +140,8 @@ func TestOverlayFormPutsTheBoundsBeforeTheOverlays(t *testing.T) {
 		bounds   []string
 		overlays []string
 	}{
-		{plainFalconKeyType, noBounds, nil, []string{overlayCosigner, overlayList, overlayRekey}},
-		{plainEd25519KeyType, noBounds, nil, []string{overlayCosigner, overlayList, overlayRekey}},
+		{plainFalconKeyType, standardCosigned, nil, []string{overlayCosigner, overlayCosignerScope, overlayList, overlayRekey}},
+		{plainEd25519KeyType, standardCosigned, nil, []string{overlayCosigner, overlayCosignerScope, overlayList, overlayRekey}},
 		{boundedHostKeyType, 0, []string{boundary.ParameterRecipients}, []string{overlayCosigner, overlayList, overlayRekey}},
 		{boundedHostKeyType, 1, []string{boundary.ParameterRecipients}, []string{overlayCosigner, overlayCosignerScope, overlayList, overlayRekey}},
 		{plainEd25519KeyType, 2, []string{boundary.ParameterRecipients}, []string{overlayCosigner, overlayList, overlayRekey}},
@@ -173,11 +174,11 @@ func TestOverlayRekeyControlOffersWhatTheTypeDeclares(t *testing.T) {
 		listed, cosigned bool
 		want             []string
 	}{
-		{plainFalconKeyType, noBounds, false, false, []string{boundary.RekeyRefused, boundary.RekeySpendingKey}},
-		{plainFalconKeyType, noBounds, false, true, []string{boundary.RekeyRefused, boundary.RekeySpendingKey}},
-		{plainFalconKeyType, noBounds, true, false, []string{boundary.RekeyOnlyThese}},
-		{plainFalconKeyType, noBounds, true, true, []string{boundary.RekeyOnlyThese, boundary.RekeyPlusCosigned}},
-		{plainEd25519KeyType, noBounds, true, true, []string{boundary.RekeyOnlyThese, boundary.RekeyPlusCosigned}},
+		{plainFalconKeyType, standardCosigned, false, false, []string{boundary.RekeyRefused, boundary.RekeySpendingKey}},
+		{plainFalconKeyType, standardCosigned, false, true, []string{boundary.RekeyRefused, boundary.RekeySpendingKey}},
+		{plainFalconKeyType, standardCosigned, true, false, []string{boundary.RekeyOnlyThese}},
+		{plainFalconKeyType, standardCosigned, true, true, []string{boundary.RekeyOnlyThese, boundary.RekeyPlusCosigned}},
+		{plainEd25519KeyType, standardCosigned, true, true, []string{boundary.RekeyOnlyThese, boundary.RekeyPlusCosigned}},
 		// Bounds take every rekey setting too (ninth amendment).
 		{boundedHostKeyType, 0, false, false, []string{boundary.RekeyRefused, boundary.RekeySpendingKey}},
 		{boundedHostKeyType, 0, false, true, []string{boundary.RekeyRefused, boundary.RekeySpendingKey}},
@@ -219,17 +220,28 @@ func TestOverlayFormSendsTheChoices(t *testing.T) {
 		want    map[string]string
 	}{
 		{
-			name: "plain, nothing chosen", keyType: plainFalconKeyType, preset: noBounds,
-			values: map[string]string{},
-			want:   map[string]string{overlayRekey: boundary.RekeyRefused},
+			name:    "standard cosigned, only the cosigner chosen: rekeys by the spending key and the cosigner",
+			keyType: plainFalconKeyType, preset: standardCosigned,
+			values: map[string]string{overlayCosigner: "WITNESS"},
+			want:   map[string]string{overlayCosigner: "WITNESS", overlayRekey: boundary.RekeySpendingKey},
 		},
 		{
-			name: "plain, spending key alone", keyType: plainEd25519KeyType, preset: noBounds,
-			values: map[string]string{overlayRekey: boundary.RekeySpendingKey},
-			want:   map[string]string{overlayRekey: boundary.RekeySpendingKey},
+			name: "standard cosigned, never rekeyed", keyType: plainEd25519KeyType, preset: standardCosigned,
+			values: map[string]string{overlayCosigner: "WITNESS", overlayRekey: boundary.RekeyRefused},
+			want:   map[string]string{overlayCosigner: "WITNESS", overlayRekey: boundary.RekeyRefused},
 		},
 		{
-			name: "plain, cosigned plus others", keyType: plainFalconKeyType, preset: noBounds,
+			name: "standard cosigned, a list moves the choice to only these", keyType: plainFalconKeyType, preset: standardCosigned,
+			values: map[string]string{overlayCosigner: "WITNESS", overlayList: target},
+			want:   map[string]string{overlayCosigner: "WITNESS", overlayList: target, overlayRekey: boundary.RekeyOnlyThese},
+		},
+		{
+			name: "custom bounds, nothing chosen: never rekeyed", keyType: plainEd25519KeyType, preset: customBounds,
+			values: map[string]string{boundary.ParameterSpendEffects: "pay"},
+			want:   map[string]string{boundary.ParameterSpendEffects: "pay", overlayRekey: boundary.RekeyRefused},
+		},
+		{
+			name: "standard cosigned, plus others", keyType: plainFalconKeyType, preset: standardCosigned,
 			values: map[string]string{overlayCosigner: "WITNESS", overlayList: target, overlayRekey: boundary.RekeyPlusCosigned},
 			want:   map[string]string{overlayCosigner: "WITNESS", overlayList: target, overlayRekey: boundary.RekeyPlusCosigned},
 		},
@@ -282,9 +294,9 @@ func (m Model) shownRekey(t *testing.T) string {
 // again. An optional cosigner can be removed.
 func TestOverlayRekeyFollowsTheListAndTheCosigner(t *testing.T) {
 	overlayInventory(t)
-	m := overlayForm(t, plainFalconKeyType, noBounds)
-	if got := m.shownRekey(t); got != boundary.RekeyRefused {
-		t.Fatalf("initial rekey = %q, want refused", got)
+	m := overlayForm(t, plainFalconKeyType, 0)
+	if got := m.shownRekey(t); got != boundary.RekeySpendingKey {
+		t.Fatalf("initial rekey = %q, want Allowlist's spending_key", got)
 	}
 	m.forms.genericLSigParams[overlayCosigner] = "WITNESS"
 	m = m.pressOnField(t, overlayList, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(testAddress(1))})
@@ -314,11 +326,13 @@ func TestOverlayRekeyFollowsTheListAndTheCosigner(t *testing.T) {
 	}
 
 	// A preset that needs a cosigner keeps it required.
-	corridor := overlayForm(t, boundedHostKeyType, 3)
-	corridor.forms.genericLSigParams[overlayCosigner] = "WITNESS"
-	corridor = corridor.pressOnField(t, overlayCosigner, tea.KeyMsg{Type: tea.KeyBackspace})
-	if got := corridor.forms.genericLSigParams[overlayCosigner]; got != "WITNESS" {
-		t.Fatalf("backspace removed Corridor's required cosigner: %q", got)
+	for _, preset := range []int{standardCosigned, 3} {
+		required := overlayForm(t, boundedHostKeyType, preset)
+		required.forms.genericLSigParams[overlayCosigner] = "WITNESS"
+		required = required.pressOnField(t, overlayCosigner, tea.KeyMsg{Type: tea.KeyBackspace})
+		if got := required.forms.genericLSigParams[overlayCosigner]; got != "WITNESS" {
+			t.Fatalf("preset %d: backspace removed the required cosigner: %q", preset, got)
+		}
 	}
 }
 
@@ -339,12 +353,24 @@ func TestOverlayFormStartsAsThePresetSays(t *testing.T) {
 		}
 	}
 
-	m := overlayForm(t, plainFalconKeyType, noBounds)
+	// Standard Cosigned starts with rekeys by the spending key and the cosigner.
+	m := overlayForm(t, plainFalconKeyType, standardCosigned)
+	spec := m.formSpec(t)
+	if got := m.shownRekey(t); got != boundary.RekeySpendingKey {
+		t.Fatalf("Standard Cosigned opens with rekey %q, want spending_key", got)
+	}
+	if got := spec.optionLabel(overlayRekey, boundary.RekeySpendingKey); got != "Yes, spending key and cosigner" {
+		t.Fatalf("Standard Cosigned's rekey choice reads %q", got)
+	}
+	if spec.DisplayName != "Standard Cosigned" {
+		t.Fatalf("form title = %q", spec.DisplayName)
+	}
+
 	m.forms.genericLSigParams[overlayCosigner] = "WITNESS"
 	m.forms.genericLSigParams[overlayList] = testAddress(1)
 	m.forms.genericLSigParams[overlayRekey] = boundary.RekeyPlusCosigned
 	m = m.initGenericLSigParamsForKeyType(plainFalconKeyType)
-	if got := m.shownRekey(t); got != boundary.RekeyRefused || m.forms.genericLSigParams[overlayRekey] != boundary.RekeyRefused {
+	if got := m.shownRekey(t); got != boundary.RekeySpendingKey || m.forms.genericLSigParams[overlayRekey] != boundary.RekeySpendingKey {
 		t.Fatalf("a reopened form starts from the old one: rekey %q", m.forms.genericLSigParams[overlayRekey])
 	}
 }
@@ -361,7 +387,7 @@ func TestOverlayFormFitsAt80x24(t *testing.T) {
 		keyType string
 		preset  int
 	}{
-		{plainFalconKeyType, noBounds}, {plainEd25519KeyType, noBounds},
+		{plainFalconKeyType, standardCosigned}, {plainEd25519KeyType, standardCosigned},
 		{boundedHostKeyType, 0}, {boundedHostKeyType, 1}, {boundedHostKeyType, 2}, {boundedHostKeyType, 3},
 		{plainEd25519KeyType, 2}, {boundedHostKeyType, customBounds}, {plainEd25519KeyType, customBounds},
 	} {
@@ -440,9 +466,9 @@ func TestImportedCosignerFillsTheOverlayForm(t *testing.T) {
 }
 
 // Custom bounds leaves an optional choice unset until the operator picks one,
-// so a limits-only account can be made without a
-// file; and the Cosigners manager's form, which has no preset, has no bounds.
-func TestCustomBoundsLeavesChoicesUnsetAndTheManagerFormHasNone(t *testing.T) {
+// so a limits-only account can be made without a file; and the Cosigners
+// manager's form is Standard Cosigned, with no bounds.
+func TestCustomBoundsLeavesChoicesUnsetAndTheManagerFormIsStandardCosigned(t *testing.T) {
 	overlayInventory(t)
 	for name, test := range map[string]struct {
 		values  map[string]string
@@ -498,19 +524,21 @@ func TestCustomBoundsLeavesChoicesUnsetAndTheManagerFormHasNone(t *testing.T) {
 		}
 	}
 
-	// The manager opens the form with a cosigner and no preset.
-	m := Model{viewState: ViewGenerateParams, cosigner: cosignerState{loaded: true}}
+	// The manager opens Standard Cosigned with its cosigner chosen.
+	m := Model{viewState: ViewCosignerReferenceDetails, cosigner: cosignerState{loaded: true}}
 	index, _ := keyTypeIndex(plainFalconKeyType, generateKeyTypeIDs())
-	m.forms.generateKeyType = index
-	m = m.initGenericLSigParamsForKeyType(plainFalconKeyType)
-	m.forms.genericLSigParams[overlayCosigner] = "WITNESS"
+	opened, _ := m.beginGenerateWithCosignerReference(index, CosignerReferenceInfo{Name: "lab", ComponentKey: "WITNESS", KeyType: witness.Falcon1024V1})
+	m = opened.(Model)
 	spec := m.formSpec(t)
 	if got := paramNames(spec.Params); !slices.Equal(got, []string{overlayCosigner, overlayCosignerScope, overlayList, overlayRekey}) {
 		t.Fatalf("manager form fields = %v, want the overlays alone", got)
 	}
+	if cosigner, _ := paramNamed(spec.Params, overlayCosigner); spec.DisplayName != "Standard Cosigned" || !cosigner.Required {
+		t.Fatalf("manager form %q, cosigner required %v", spec.DisplayName, cosigner.Required)
+	}
 	m.forms.generateFocus = len(spec.Params)
 	next, _ := m.handleGenerateParamsKeys(tea.KeyMsg{Type: tea.KeyEnter})
-	if sent := next.(Model).forms.pendingGenerateParams; fmt.Sprint(sent) != fmt.Sprint(map[string]string{overlayCosigner: "WITNESS", overlayRekey: boundary.RekeyRefused}) {
+	if sent := next.(Model).forms.pendingGenerateParams; fmt.Sprint(sent) != fmt.Sprint(map[string]string{overlayCosigner: "WITNESS", overlayRekey: boundary.RekeySpendingKey}) {
 		t.Fatalf("manager form sent %v", sent)
 	}
 }
@@ -570,10 +598,10 @@ func TestOverlayCosignerScopeTransitionsAndGuardedAllowlist(t *testing.T) {
 		t.Fatalf("default cosigner_scope=all should be omitted: %v", next.(Model).forms.pendingGenerateParams)
 	}
 
-	// On plain host: adding a cosigner reveals Cosigner on; switching to
+	// Under Custom bounds: adding a cosigner reveals Cosigner on; switching to
 	// rekey_only restricts rekey to spending_key (unlisted) or plus_cosigned
 	// (listed); clearing the optional cosigner clears and hides cosigner_scope.
-	plain := overlayForm(t, plainFalconKeyType, noBounds)
+	plain := overlayForm(t, plainEd25519KeyType, customBounds)
 	if _, has := paramNamed(plain.formSpec(t).Params, overlayCosignerScope); has {
 		t.Fatal("cosigner_scope shown without a cosigner")
 	}
@@ -604,7 +632,7 @@ func TestOverlayCosignerScopeTransitionsAndGuardedAllowlist(t *testing.T) {
 		name   string
 		preset int
 	}{
-		{"no bounds", noBounds},
+		{"standard cosigned", standardCosigned},
 		{"allowlist", 0},
 		{"locked allowlist", 2},
 		{"custom bounds", customBounds},
