@@ -91,8 +91,8 @@ For a current ownership map and source-of-truth files, prefer `docs/ARCH_OVERVIE
   - `signerops/`: Signer-side signing operations
   - `signerreg/`: Signer registration
 - `lsig/ed25519lsig/`: Ed25519 LogicSig DSA family (base key type `aplane.ed25519.v1`)
-- `lsig/slhdsa128s/`: SLH-DSA-SHA2-128s (FIPS 205) LogicSig DSA family (`aplane.slhdsa128s.v1`): a plain host only, not a template composition base; no mnemonic, key from crypto/rand; hedged signing verified before release
-- `lsig/leansphincsbeta/`: leanSPHINCS over Keccak-256 LogicSig DSA family (`aplane.leansphincs-beta.v1`), an opt-in beta pinned to leanVM `daa95928`: a plain host only, not a template composition base; no mnemonic, key from crypto/rand; hedged signing verified before release; primitive in `internal/crypto/leansphincs`
+- `lsig/slhdsa128s/`: SLH-DSA-SHA2-128s (FIPS 205) LogicSig DSA family (`aplane.slhdsa128s.v1`): a plain host only, not a template composition base; no mnemonic, key from crypto/rand; hedged signing, run twice and verified before release
+- `lsig/leansphincsbeta/`: leanSPHINCS over Keccak-256 LogicSig DSA family (`aplane.leansphincs-beta.v1`), an opt-in beta pinned to leanVM `daa95928`: a plain host only, not a template composition base; no mnemonic, key from crypto/rand; hedged signing, run twice and verified before release; primitive in `internal/crypto/leansphincs`
 - `lsig/plainhost/`: The plain host: wraps `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` with the overlay arrangements (`plain1`: an optional cosigner and rekey-to list, no host rules) and the bounds (`bounded2` shapes: transfer kinds, recipient list or limits only, beside the overlays), under each base's opcode ceiling and default fee ceiling (`plainhost.Base`); the family-neutral boundary file grammar, presets, and receipt are in `internal/boundary/`
 - `lsig/composeddsa/`: Runtime-compiled LogicSig composer for DSA-based schemes (bounded and plain hosts, overlays, composed templates)
 - `lsig/dsafamily/`: Shared DSA family registration descriptors and key generator

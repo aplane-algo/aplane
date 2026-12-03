@@ -421,7 +421,10 @@ Its signature is 7,856 bytes, which sets what its transactions cost:
   minimum fee, so a cosigner node that serves such accounts needs a higher cap;
   an Ed25519-cosigned spend's group of 8 or 9 stays under it. The signer presets'
   80,000 is enough.
-- Signing takes about half a second.
+- Signing takes about 0.7 s, and a cosigned spend about twice that, since it
+  also signs an assembly receipt. The signer signs each message twice and
+  releases the signature only if both runs agree, so a one-off hardware fault
+  during signing can't release a signature that weakens the key.
 
 The key has no recovery phrase: it is generated from random bytes, not words.
 Back it up as an encrypted aplane key file, with
@@ -493,7 +496,10 @@ Its signature is 7,740 bytes, which sets what its transactions cost:
   higher cap. The signer presets' 80,000 is enough.
 - A key must not sign more than 2^30 messages (about 1.07 billion). Nothing
   counts them.
-- Signing takes about 0.16 s.
+- Signing takes about 0.4 s, and a cosigned spend about twice that, since it
+  also signs an assembly receipt. The signer signs each message twice and
+  releases the signature only if both runs agree, so a one-off hardware fault
+  during signing can't release a signature that weakens the key.
 
 The key has no recovery phrase: it is generated from random bytes, not words.
 Back it up as an encrypted aplane key file, with

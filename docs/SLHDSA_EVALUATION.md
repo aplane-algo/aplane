@@ -29,7 +29,7 @@ under its own key-type identifier rather than altering `.v1`.
 
 `aplane.slhdsa128s.v1` is a separate, opt-in key type: a plain host whose
 spending key uses the standard SLH-DSA-SHA2-128s parameter set (h = 63), signs
-hedged and verifies every signature before release. It is not a rotating account
+hedged and checks every signature before release. It is not a rotating account
 and not the rotating type's height-63 build: its key comes from 48 random bytes,
 not the rotating seed derivation, and its accounts are plain host accounts. Its
 contract and evidence are in

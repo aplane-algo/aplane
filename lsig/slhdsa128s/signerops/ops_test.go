@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
@@ -81,7 +82,7 @@ func testKey(t *testing.T) (public, private []byte) {
 // Sign is the hedged pure interface with an empty context: each signature
 // verifies, R differs between two signatures of one message, and the
 // randomness is neither absent nor PK.seed, which would be the deterministic
-// variant.
+// variant. Each signature is made twice with the same randomness.
 func TestSignIsHedged(t *testing.T) {
 	public, private := testKey(t)
 	pk, err := slhdsa.ParsePublicKey(public)
@@ -93,6 +94,7 @@ func TestSignIsHedged(t *testing.T) {
 	// that.
 	var seen [][slhdsa.N]byte
 	var buffers []*[slhdsa.N]byte
+	var runs [][]byte
 	ops := &Ops{maxSteps: v1.MaxSignedSteps, sign: func(sk *slhdsa.SigningKey, msg, ctx []byte, optRand *[slhdsa.N]byte) ([]byte, error) {
 		if ctx != nil {
 			t.Fatalf("context = %x, want none", ctx)
@@ -101,7 +103,9 @@ func TestSignIsHedged(t *testing.T) {
 			t.Fatal("signing used the deterministic variant: no randomness")
 		}
 		seen, buffers = append(seen, *optRand), append(buffers, optRand)
-		return slhdsa.SHA2128s.Sign(sk, msg, ctx, optRand)
+		sig, err := slhdsa.SHA2128s.Sign(sk, msg, ctx, optRand)
+		runs = append(runs, sig)
+		return sig, err
 	}}
 	msg := []byte("transaction id")
 	first, err := ops.Sign(private, msg)
@@ -120,8 +124,8 @@ func TestSignIsHedged(t *testing.T) {
 	if bytes.Equal(first[:slhdsa.N], second[:slhdsa.N]) {
 		t.Fatal("two signatures of one message share R")
 	}
-	if len(seen) != 2 {
-		t.Fatalf("signed %d times", len(seen))
+	if len(seen) != 4 || seen[0] != seen[1] || seen[2] != seen[3] {
+		t.Fatalf("signed %d times; want each signature's two runs to share their randomness", len(seen))
 	}
 	var zero [slhdsa.N]byte
 	for i, optRand := range seen {
@@ -132,8 +136,78 @@ func TestSignIsHedged(t *testing.T) {
 			t.Fatal("the randomness was not zeroed after signing")
 		}
 	}
-	if seen[0] == seen[1] {
+	if seen[0] == seen[2] {
 		t.Fatal("two signatures used the same randomness")
+	}
+	// The first run is released and the second, its copy, zeroed.
+	for i, released := range [][]byte{first, second} {
+		if &runs[2*i][0] != &released[0] || !bytes.Equal(runs[2*i+1], make([]byte, len(runs[2*i+1]))) {
+			t.Fatalf("signature %d: not the first run released and the second zeroed", i)
+		}
+	}
+}
+
+// A signature the second run does not reproduce is never returned, and every
+// run is zeroed: a first run that verifies but differs from the second, as a
+// fault that corrupts a tree before its path and root are read from it would
+// leave; a second run that differs only deep in the signature, where such a
+// fault would show; and a second run that fails.
+func TestSignWithholdsASignatureASecondRunDoesNotReproduce(t *testing.T) {
+	public, private := testKey(t)
+	pk, err := slhdsa.ParsePublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := []byte("transaction id")
+	errRun := errors.New("second run failed")
+	for _, tc := range []struct {
+		name                 string
+		otherRandomnessFirst bool // the first run signs with other randomness
+		flipSecondLastByte   bool
+		failSecond           bool
+		want                 error
+	}{
+		{name: "first run verifies but differs", otherRandomnessFirst: true, want: ErrSelfCheck},
+		{name: "second run differs in its last byte", flipSecondLastByte: true, want: ErrSelfCheck},
+		{name: "second run fails", failSecond: true, want: errRun},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var given [][]byte
+			ops := &Ops{maxSteps: v1.MaxSignedSteps, sign: func(sk *slhdsa.SigningKey, msg, ctx []byte, optRand *[slhdsa.N]byte) ([]byte, error) {
+				run, r := len(given), *optRand
+				if run == 0 && tc.otherRandomnessFirst {
+					r[0] ^= 1
+				}
+				sig, err := slhdsa.SHA2128s.Sign(sk, msg, ctx, &r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				given = append(given, sig)
+				if run == 0 && slhdsa.SHA2128s.Verify(pk, msg, sig, ctx) != nil {
+					t.Fatal("the first run does not verify")
+				}
+				if run == 1 && tc.flipSecondLastByte {
+					sig[len(sig)-1] ^= 1
+				}
+				if run == 1 && tc.failSecond {
+					return nil, errRun
+				}
+				return sig, nil
+			}}
+			sig, err := ops.Sign(private, msg)
+			if !errors.Is(err, tc.want) || sig != nil {
+				t.Fatalf("Sign() = %d bytes, %v; want %v and nothing", len(sig), err, tc.want)
+			}
+			if len(given) != 2 {
+				t.Fatalf("signed %d times, want 2", len(given))
+			}
+			if !bytes.Equal(given[0], make([]byte, len(given[0]))) {
+				t.Fatal("the withheld first run was not zeroed")
+			}
+			if !errors.Is(err, errRun) && !bytes.Equal(given[1], make([]byte, len(given[1]))) {
+				t.Fatal("the second run was not zeroed")
+			}
+		})
 	}
 }
 
@@ -182,7 +256,7 @@ func chainSteps(t *testing.T, public, message, signature []byte) int {
 }
 
 // A signature over the cost cap is withheld, zeroed, and the message signed
-// again; the one released is within the cap.
+// again; the one released is within the cap, and only it is run twice.
 func TestSignResignsOverTheCostCap(t *testing.T) {
 	public, private := testKey(t)
 	sk, err := slhdsa.ParseSigningKey(private)
@@ -204,11 +278,16 @@ func TestSignResignsOverTheCostCap(t *testing.T) {
 			signatures, steps = append(signatures, sig), append(steps, s)
 		}
 	}
+	// Each new randomness gets the next signature, and a second run with the
+	// same randomness the same one again.
 	var given [][]byte
 	var randomness [][slhdsa.N]byte
 	ops := &Ops{maxSteps: steps[1], sign: func(_ *slhdsa.SigningKey, _, _ []byte, optRand *[slhdsa.N]byte) ([]byte, error) {
-		randomness = append(randomness, *optRand)
-		sig := bytes.Clone(signatures[len(given)])
+		attempt := slices.Index(randomness, *optRand)
+		if attempt < 0 {
+			attempt, randomness = len(randomness), append(randomness, *optRand)
+		}
+		sig := bytes.Clone(signatures[attempt])
 		given = append(given, sig)
 		return sig, nil
 	}}
@@ -216,18 +295,19 @@ func TestSignResignsOverTheCostCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(given) != 2 || !bytes.Equal(got, signatures[1]) {
-		t.Fatalf("signed %d times; released the signature of %d steps? %v", len(given), steps[1], bytes.Equal(got, signatures[1]))
+	if len(randomness) != 2 || len(given) != 3 || !bytes.Equal(got, signatures[1]) {
+		t.Fatalf("%d attempts in %d runs; released the signature of %d steps? %v; want 2 attempts, the second run twice",
+			len(randomness), len(given), steps[1], bytes.Equal(got, signatures[1]))
 	}
-	if !bytes.Equal(given[0], make([]byte, len(given[0]))) {
-		t.Fatal("the withheld signature was not zeroed")
-	}
-	if randomness[0] == randomness[1] {
-		t.Fatal("the second attempt reused the first attempt's randomness")
+	for _, i := range []int{0, 2} {
+		if !bytes.Equal(given[i], make([]byte, len(given[i]))) {
+			t.Fatalf("run %d, withheld, was not zeroed", i)
+		}
 	}
 }
 
-// Signing gives up after a bounded number of tries, releasing nothing.
+// Signing gives up after a bounded number of tries, releasing nothing; no
+// attempt over the cap is run twice.
 func TestSignGivesUpAtTheAttemptLimit(t *testing.T) {
 	_, private := testKey(t)
 	sk, err := slhdsa.ParseSigningKey(private)

@@ -16,12 +16,11 @@ import (
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta/family"
 )
 
-// ErrSelfCheck reports a signature that did not verify under the signing key's
-// own public key, as a fault during signing can leave; it is never released.
-// The check catches a fault that leaves the signature inconsistent. A fault
-// that corrupts a tree before its path and root are read from it gives a
-// consistent signature, which the check cannot tell from a good one.
-var ErrSelfCheck = errors.New("leanSPHINCS signature failed its verification before release")
+// ErrSelfCheck reports a signature withheld by the checks before release, as a
+// fault during signing can leave: one that does not verify under the signing
+// key's own public key, or one that a second signing run with the same
+// randomness does not reproduce. It is never released.
+var ErrSelfCheck = errors.New("leanSPHINCS signature failed its check before release")
 
 type Ops struct {
 	// sign is leansphincs.Sign; a test replaces it to model a fault.
@@ -51,7 +50,7 @@ func (o *Ops) GenerateKeypair(seed []byte) (publicKey, privateKey []byte, err er
 // Sign is hedged leanSPHINCS signing of a 32-byte transaction ID: a fresh
 // 16-byte opt_rand from crypto/rand for every signature, which only the
 // randomizer depends on. Each signature is verified under the key's public key
-// before it is returned.
+// and reproduced by a second signing run before it is returned.
 func (o *Ops) Sign(privateKey []byte, message []byte) ([]byte, error) {
 	if len(privateKey) != family.PrivateKeySize {
 		return nil, fmt.Errorf("invalid leanSPHINCS private key size: expected %d, got %d", family.PrivateKeySize, len(privateKey))
@@ -74,5 +73,31 @@ func (o *Ops) Sign(privateKey []byte, message []byte) ([]byte, error) {
 		crypto.ZeroBytes(signature)
 		return nil, ErrSelfCheck
 	}
+	if err := o.reproduce(sk, message, &optRand, signature); err != nil {
+		crypto.ZeroBytes(signature)
+		return nil, err
+	}
 	return signature, nil
+}
+
+// reproduce signs message again with the same randomness and requires the same
+// bytes. A fault that corrupts a FORS or lower-layer tree before its path and
+// root are read from it leaves a signature that verifies, in which the
+// one-time key above that tree has signed a wrong root; a second signature
+// through that key would let anyone holding both forge. A fault in a counter
+// search can likewise end on a later admissible counter, a valid signature that
+// reveals a second codeword under one key. Signing is deterministic given
+// optRand, and a transient fault does not repeat identically, so the two runs
+// differ. Both runs read the top tree sk holds; a fault there gives a root no
+// program embeds, and no one-time key signs it.
+func (o *Ops) reproduce(sk *leansphincs.SigningKey, message []byte, optRand *[leansphincs.N]byte, signature []byte) error {
+	again, err := o.sign(sk, message, optRand)
+	if err != nil {
+		return err
+	}
+	defer crypto.ZeroBytes(again)
+	if !bytes.Equal(again, signature) {
+		return fmt.Errorf("%w: a second signing run gave different bytes", ErrSelfCheck)
+	}
+	return nil
 }
