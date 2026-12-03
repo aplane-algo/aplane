@@ -35,6 +35,7 @@ func TestCanonicalCompiledLogicSigInventory(t *testing.T) {
 	libraryVisible := catalogKeyTypes(keytypecatalog.LibraryVisible())
 	wantLibraryVisible := []string{
 		"aplane.ed25519.v1",
+		"aplane.leansphincs-beta.v1",
 		"aplane.rotating-triple-slhdsa.v1",
 		"aplane.rotating-triple-wotsc.v1",
 		"aplane.rotating-triple-xmss.v1",

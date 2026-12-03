@@ -30,6 +30,7 @@ import (
 	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
 	falconlsigv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
+	leanv1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -85,8 +86,10 @@ func TestIncludedKeyTypesSignInBatchedGroups(t *testing.T) {
 	if !waitForKey(t, signerd.GetURL(), fundingAddress, 10*time.Second) {
 		t.Fatalf("signer did not reload imported funding key %s", fundingAddress)
 	}
-	if err := apadmin.ActivateKeyType("aplane.slhdsa128s.v1"); err != nil {
-		t.Fatalf("activate aplane.slhdsa128s.v1: %v", err)
+	for _, keyType := range []string{"aplane.slhdsa128s.v1", "aplane.leansphincs-beta.v1"} {
+		if err := apadmin.ActivateKeyType(keyType); err != nil {
+			t.Fatalf("activate %s: %v", keyType, err)
+		}
 	}
 
 	status, err := testnet.Client.Status().Do(context.Background())
@@ -110,6 +113,14 @@ func TestIncludedKeyTypesSignInBatchedGroups(t *testing.T) {
 		},
 		{
 			keyType: "aplane.falcon1024.v1",
+		},
+		// The leanSPHINCS plain program, generated once the type is activated.
+		// Its batch, with two HTLC accounts, pools eight transactions' worth of
+		// argument budget for it; it is kept apart from the SLH-DSA account,
+		// as the two signatures with a third account's would pass a group's
+		// 16,000 bytes.
+		{
+			keyType: "aplane.leansphincs-beta.v1",
 		},
 		{
 			keyType:          "aplane.htlc.v1",
@@ -1122,6 +1133,8 @@ func matrixDeclaredOpcodeProfile(t *testing.T, account includedKeyTypeCase) lsig
 		return (&falconlsigv1.Falcon1024V1{}).LogicSigOpcodeProfile()
 	case "aplane.slhdsa128s.v1":
 		return slhv1.NewProvider().LogicSigOpcodeProfile()
+	case "aplane.leansphincs-beta.v1":
+		return leanv1.NewProvider().LogicSigOpcodeProfile()
 	case "aplane.htlc.v1":
 		data, err := templates.ReadFile(keyType + ".yaml")
 		if err != nil {

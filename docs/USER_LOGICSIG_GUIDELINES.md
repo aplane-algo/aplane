@@ -755,8 +755,9 @@ security model of each one before funding or relying on it.
 
 Each key type declares `valid_rekey_target`
 ([ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#valid-rekey-target)): `true` for the plain
-hosts `aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1`, `false` for the rotating
-key types and for `aplane.htlc.v1`.
+hosts `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
+`aplane.leansphincs-beta.v1`, `false` for the rotating key types and for
+`aplane.htlc.v1`.
 
 ### Signer-Gated Compiled Providers
 
@@ -809,6 +810,28 @@ checked against the NIST ACVP vectors; not CMVP-validated. A plain spend is one
 10; a bounded account's fee ceiling defaults to 50,000 microAlgos. Transaction policy
 is expected to live primarily in signer approval and local signer policy. See
 [ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host).
+
+#### `aplane.leansphincs-beta.v1`
+
+- leanSPHINCS LogicSig DSA over Ethereum's Keccak-256, an opt-in beta pinned to
+  the leanVM specification at commit `daa95928`
+- library-visible and signer-gated
+- with no parameters, best understood as a LogicSig signing primitive rather
+  than a full TEAL spending policy
+- a plain host with the same overlays and bounds as `aplane.falcon1024.v1`, on
+  a hash-based post-quantum spending key; not a base for YAML templates
+
+This provider verifies a 7,740-byte leanSPHINCS signature over the transaction ID
+inside a LogicSig, at 91,437 opcodes for every signature. leanSPHINCS is not a
+NIST or FIPS standard; the argument for it is the leanSPHINCS proof of strong
+unforgeability. Keys and signatures match EthLib's leanSPHINCS test vectors. A
+key must not sign more than 2^30 messages, and nothing counts them. A plain spend
+or a listed rekey is one 8-transaction group, and paths with a Merkle recipient
+list's proof or a Falcon cosigner take 9 or 10; a bounded account's fee ceiling
+defaults to 50,000 microAlgos. An account stays on the beta's parameters for
+good, since its address is its program's hash. Transaction policy is expected to
+live primarily in signer approval and local signer policy. See
+[ARCH_CRYPTO.md](ARCH_CRYPTO.md#leansphincs-plain-host-beta).
 
 #### `aplane.rotating-triple-wotsc.v1`
 
@@ -884,12 +907,13 @@ beyond those checks lives in signer approval and local signer policy.
 
 #### Plain Host With Bounds
 
-A plain host with bounds (`aplane.falcon1024.v1`, `aplane.ed25519.v1` or
-`aplane.slhdsa128s.v1` with any bounds parameter) is a bounded account: its
-spending key with a `bounded2` program chosen from a fixed set of shapes, one for
-each combination the contract allows. `aplane.falcon1024.v1` is default-enabled
-and spends with Falcon-1024; `aplane.ed25519.v1` spends with a classical Ed25519
-key, and `aplane.slhdsa128s.v1` with SLH-DSA-SHA2-128s. The composer-owned envelope admits only pure payments, pure asset transfers,
+A plain host with bounds (`aplane.falcon1024.v1`, `aplane.ed25519.v1`,
+`aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` with any bounds parameter)
+is a bounded account: its spending key with a `bounded2` program chosen from a
+fixed set of shapes, one for each combination the contract allows.
+`aplane.falcon1024.v1` is default-enabled and spends with Falcon-1024;
+`aplane.ed25519.v1` spends with a classical Ed25519 key, `aplane.slhdsa128s.v1`
+with SLH-DSA-SHA2-128s, and `aplane.leansphincs-beta.v1` with leanSPHINCS. The composer-owned envelope admits only pure payments, pure asset transfers,
 independently authorized asset opt-ins, or a pure self-payment rekey, caps the
 protected transaction fee, and denies close and clawback effects before Layer 3.
 A rekey never reaches Layer 3. With `rekey_authority=refused` the account has no
@@ -930,7 +954,8 @@ is lost.
 #### Plain Host With A Cosigner
 
 A plain host with a cosigner and no bounds (`aplane.falcon1024.v1`,
-`aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, contract `plain1`) advertises
+`aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1`,
+contract `plain1`) advertises
 `cosigned2`. Under default
 `cosigner_scope: all`, both a base component and a cosigner component are
 required on every spend and cosigned rekey, so cosigner policy is the spending

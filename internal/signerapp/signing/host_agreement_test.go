@@ -7,7 +7,9 @@ package signing
 // classify a bounded transaction: the rendered program, the argument layout's path
 // masks, and this package's planner. For every bounded2 shape and every plain1
 // arrangement of the plain host, on each of its bases (Falcon-1024, Ed25519, and
-// SLH-DSA-SHA2-128s with a stand-in check of its three slots),
+// SLH-DSA-SHA2-128s with a stand-in check of its three slots; leanSPHINCS, whose
+// three slots, default fee and composition are the same, would render the same
+// programs under that stand-in, so it is not run again),
 // the harness renders the real program, runs it in an offline interpreter on every
 // transaction in a corpus under every combination of supplied, wrong and absent
 // arguments, and requires the program to accept exactly when:

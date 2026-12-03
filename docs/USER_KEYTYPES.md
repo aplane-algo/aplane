@@ -52,11 +52,12 @@ APlane has two optional key type paths:
 The protocol-native key types, `ed25519` and `falcon1024`, and the Falcon plain
 host `aplane.falcon1024.v1` are default-enabled on signer nodes; they are available
 without extra steps and cannot be turned off.
-The plain LogicSig types `aplane.falcon1024.v1`, `aplane.ed25519.v1` and
-`aplane.slhdsa128s.v1` are plain hosts (see [Plain hosts](#plain-hosts)): with no
-parameters the plain program, with overlays a `plain1` account, and with bounds a
-bounded account (see [Bounded Accounts](#bounded-accounts)). `aplane.ed25519.v1`
-and `aplane.slhdsa128s.v1` are library-visible and, like the rotating types,
+The plain LogicSig types `aplane.falcon1024.v1`, `aplane.ed25519.v1`,
+`aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` are plain hosts (see
+[Plain hosts](#plain-hosts)): with no parameters the plain program, with overlays a
+`plain1` account, and with bounds a bounded account (see
+[Bounded Accounts](#bounded-accounts)). `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`
+and `aplane.leansphincs-beta.v1` are library-visible and, like the rotating types,
 require product-local enablement. None takes mnemonic import. Existing and restored
 keys remain visible and signable whether or not their type permits creation.
 
@@ -214,7 +215,8 @@ apadmin -d $APSIGNER_DATA keytype enable aplane.ed25519.v1
 ```
 
 This enables the Ed25519 plain host; see [Plain Hosts](#plain-hosts). Enable
-the SLH-DSA-SHA2-128s plain host, `aplane.slhdsa128s.v1`, the same way. Bounded,
+the SLH-DSA-SHA2-128s plain host, `aplane.slhdsa128s.v1`, and the leanSPHINCS beta,
+`aplane.leansphincs-beta.v1`, the same way. Bounded,
 cosigned and Corridor accounts on Falcon-1024 need no enabling: they are
 accounts of `aplane.falcon1024.v1`, and Corridor is its Corridor preset.
 
@@ -301,9 +303,10 @@ It does not import a new YAML source; use `template import` for that.
 
 ## Plain Hosts
 
-`aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` are plain
-hosts: a spending key with the overlays and bounds you choose. `aplane.falcon1024.v1`
-needs no setup; enable `aplane.ed25519.v1` or `aplane.slhdsa128s.v1` first
+`aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
+`aplane.leansphincs-beta.v1` are plain hosts: a spending key with the overlays and
+bounds you choose. `aplane.falcon1024.v1` needs no setup; enable
+`aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` first
 (`apadmin keytype enable`). What you ask for picks the account:
 
 - **No parameters**: the plain program, the spending-key check alone.
@@ -425,16 +428,88 @@ Back it up as an encrypted aplane key file, with
 [managed backups](USER_STORE_MGMT.md#managed-backup-with-apadmin)
 (`apadmin backup create`) and restore.
 
+### leanSPHINCS accounts (beta)
+
+`aplane.leansphincs-beta.v1` is a plain host whose spending key is leanSPHINCS, a
+hash-based signature over Ethereum's Keccak-256, offered as an opt-in beta. It is
+not a NIST or FIPS standard; the argument for its security is the leanSPHINCS
+proof. It follows the leanVM specification at commit `daa95928`, which calls its
+parameters "not the definitive parameter set", hence "beta" in the name. Its keys
+and signatures match EthLib's leanSPHINCS test vectors, so they are valid
+leanSPHINCS on Ethereum too.
+
+An account stays on its parameters for good, because its address is the hash of
+its program. A later specification would be a new key type
+(`aplane.leansphincs-beta.v2`, or a family of its own for a definitive parameter
+set), and moving to it means moving the funds, or rekeying the account to a new
+key.
+
+It takes the same grammar as `aplane.falcon1024.v1`: no parameters for the plain
+program, overlays for a `plain1` account, and bounds, presets included, for a
+[bounded account](#bounded-accounts). Like `aplane.slhdsa128s.v1`, it is not a
+base for YAML templates. Its cosigner can be either type. The leanSPHINCS
+spending key is required on every path, so an Ed25519 cosigner never makes the
+account weaker than leanSPHINCS.
+
+Enable it through apadmin's KeyType Library, or:
+
+```bash
+apadmin -d $APSIGNER_DATA keytype enable aplane.leansphincs-beta.v1
+```
+
+Then generate it as any plain host: in apadmin, **Generate account** opens its
+preset screen, and in apshell:
+
+```text
+generate aplane.leansphincs-beta.v1
+generate aplane.leansphincs-beta.v1 rekey_authority=only_these rekey_to=<address>
+generate aplane.leansphincs-beta.v1 --boundary rules.yaml
+```
+
+Its signature is 7,740 bytes, which sets what its transactions cost:
+
+- A plain spend is one 8-transaction group: the account's transaction and 7
+  resource dummies the signer adds, or other transactions of the group in their
+  place. The fee is 8 minimum fees (0.008 ALGO) plus the signer's charge. A spend
+  with an Ed25519 cosigner and a listed rekey stay at 8; a spend that carries a
+  Merkle recipient list's proof takes 9, and one with a Falcon cosigner 10. A
+  Corridor account spends in 10 and makes a listed rekey in 8.
+- Checking a signature costs 91,437 opcodes, the same for every signature, so
+  unlike `aplane.slhdsa128s.v1` it needs no cost cap.
+- A group's other transactions count toward its budget, and other LogicSigs in
+  it draw on the same budget. Two plain spends from such accounts fit one
+  16-transaction group.
+- A pre-grouped request must already carry that budget: the signer never adds
+  dummies to a group that is already fixed.
+- A bounded account's fee limit is 50,000 microAlgos unless you set another, five
+  times the 10,000 minimum of its costliest path's group, so a spend that pays for
+  its own group still leaves room for the signer's charge. The presets use that
+  default.
+- A policy fee cap (`max_fee_microalgos`) is checked against the account's own
+  transaction, which carries the whole group's fee. The
+  [cosigner presets](ARCH_POLICY.md) cap it at 10,000 microAlgos, which binds only
+  an account with a Falcon cosigner: its spends take 10 transactions, which reach
+  that at the minimum fee, so a cosigner node that serves such accounts needs a
+  higher cap. The signer presets' 80,000 is enough.
+- A key must not sign more than 2^30 messages (about 1.07 billion). Nothing
+  counts them.
+- Signing takes about 0.16 s.
+
+The key has no recovery phrase: it is generated from random bytes, not words.
+Back it up as an encrypted aplane key file, with
+[managed backups](USER_STORE_MGMT.md#managed-backup-with-apadmin)
+(`apadmin backup create`) and restore.
+
 ## Bounded Accounts
 
 A bounded account is a plain host account with bounds: an `aplane.falcon1024.v1`,
-`aplane.ed25519.v1` or `aplane.slhdsa128s.v1` account limited to the transfer kinds you choose, with a fee limit per transaction
+`aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` account limited to the transfer kinds you choose, with a fee limit per transaction
 (its key type's default unless you set another: 10,000 microAlgos on `aplane.falcon1024.v1` and
-`aplane.ed25519.v1`, 50,000 on `aplane.slhdsa128s.v1`), and to a fixed list of recipients. A limits-only account has no list:
+`aplane.ed25519.v1`, 50,000 on `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`), and to a fixed list of recipients. A limits-only account has no list:
 it can pay anyone, and only its transfer kinds and per-transaction fee limit apply. The
 overlays (a cosigner, a rekey setting, a rekey-to list) sit beside the bounds, as on any
-plain host account. `aplane.falcon1024.v1` needs no setup; `aplane.ed25519.v1` and
-`aplane.slhdsa128s.v1` must be enabled first, and the Ed25519 spending key is classical. Choose the rules when you generate the
+plain host account. `aplane.falcon1024.v1` needs no setup; `aplane.ed25519.v1`,
+`aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` must be enabled first, and the Ed25519 spending key is classical. Choose the rules when you generate the
 account. They are compiled into the account's program, so they cannot change
 afterwards, and editing a file later does nothing to an existing account.
 
@@ -454,7 +529,7 @@ Generate a key and choose a plain host, such as `aplane.falcon1024.v1`. The pres
 | Load boundary file | Whatever the file says | The file |
 
 The default fee limit is 10,000 microAlgos on `aplane.falcon1024.v1` and `aplane.ed25519.v1`,
-and 50,000 on `aplane.slhdsa128s.v1`. "All transfer kinds" means `pay`, `axfer`, and
+and 50,000 on `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`. "All transfer kinds" means `pay`, `axfer`, and
 `asset_opt_in`. For a narrower list, such as
 ALGO only, for a limits-only account, or for another fee limit, use Custom bounds or a
 boundary file.
@@ -591,7 +666,7 @@ These addresses are illustrations, not funding destinations.
 | `recipients` | With `spend`, required unless `recipient_scope: any` is set. 1 to 65,536 distinct nonzero addresses, written literally: aliases and sets are not expanded. |
 | `recipient_scope` | Optional. Left out or written as `listed`, the file needs a list. `any` makes a limits-only account: no list, and it can't be combined with `recipients` or `encoding`. Leaving out the list never means `any`: you must write it. |
 | `encoding` | Optional, and needs a list. `auto` (the default) is inline through 10 recipients and Merkle above that. `inline` accepts at most 30. |
-| `max_fee` | Optional, and needs `spend`. The most the account may pay in fees on one transaction: a whole number of microAlgos in plain decimal (no sign or leading zero), at most 9,007,199,254,740,991, written as a number or a string. Left out, it is the key type's default: 10,000 on `aplane.falcon1024.v1` and `aplane.ed25519.v1`, 50,000 on `aplane.slhdsa128s.v1`. Writing the default makes the same account as leaving it out. Any value is accepted, 0 included. Below what one of its transactions costs on its own, the account needs a group that shares the cost or another account to pay; the apadmin review warns about that. |
+| `max_fee` | Optional, and needs `spend`. The most the account may pay in fees on one transaction: a whole number of microAlgos in plain decimal (no sign or leading zero), at most 9,007,199,254,740,991, written as a number or a string. Left out, it is the key type's default: 10,000 on `aplane.falcon1024.v1` and `aplane.ed25519.v1`, 50,000 on `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`. Writing the default makes the same account as leaving it out. Any value is accepted, 0 included. Below what one of its transactions costs on its own, the account needs a group that shares the cost or another account to pay; the apadmin review warns about that. |
 | `rekey.authority` | Required. `refused` (never rekeyed), `spending_key` (the spending key can rekey, to any address; with a cosigner, only together with the cosigner, to a target the cosigner's policy allows), `only_these` (the spending key alone can rekey, but only to an address in `rekey.to`; a cosigner is not asked), or `plus_cosigned` (needs a cosigner: the spending key alone to an address in `rekey.to`, or the spending key and the cosigner to any other target the cosigner's policy allows). |
 | `rekey.to` | Required with `only_these` and `plus_cosigned`, and refused with `refused` and `spending_key`. 1 to 16 distinct nonzero addresses, written literally. See [Rekey-to lists](#rekey-to-lists). |
 | `cosigner` | Optional. A cosigner reference name on the signer, or a Witness Key ID. `plus_cosigned` needs one. |

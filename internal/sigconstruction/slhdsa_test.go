@@ -32,7 +32,7 @@ func TestSLHDSASizesMatchTheImplementation(t *testing.T) {
 	if total != p.SignatureSize || SLHDSASHA2128sSignatureSize != p.SignatureSize {
 		t.Fatalf("slots total %d, constant %d, signature %d", total, SLHDSASHA2128sSignatureSize, p.SignatureSize)
 	}
-	if construction.PublicKeySize() != slhdsa.PublicKeySize || slhdsaN != slhdsa.N {
+	if construction.PublicKeySize() != slhdsa.PublicKeySize || hashN != slhdsa.N {
 		t.Fatalf("public key %d bytes", construction.PublicKeySize())
 	}
 	if !construction.PostQuantum() {
@@ -68,7 +68,7 @@ func TestSLHDSAPackSignatureTakesTheExactLength(t *testing.T) {
 // The verifier reads its three arguments from the first slot it is given and
 // embeds the key's two halves; nothing is left unsubstituted.
 func TestSLHDSAVerifyTEALPlacesTheKeyAndArguments(t *testing.T) {
-	key := append(bytes.Repeat([]byte{0xab}, slhdsaN), bytes.Repeat([]byte{0xcd}, slhdsaN)...)
+	key := append(bytes.Repeat([]byte{0xab}, hashN), bytes.Repeat([]byte{0xcd}, hashN)...)
 	teal, err := SLHDSASHA2128s().VerifyTEAL(key, "txn TxID", 3)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestSLHDSAVerifyTEALPlacesTheKeyAndArguments(t *testing.T) {
 	if !strings.HasPrefix(teal, "txn TxID\n") || strings.Contains(teal, "@") {
 		t.Fatalf("rendered verifier:\n%s", teal)
 	}
-	for _, want := range []string{"pushbytes 0x" + strings.Repeat("ab", slhdsaN) + "\nstore 0\n", "pushbytes 0x" + strings.Repeat("cd", slhdsaN) + "\nstore 1\n"} {
+	for _, want := range []string{"pushbytes 0x" + strings.Repeat("ab", hashN) + "\nstore 0\n", "pushbytes 0x" + strings.Repeat("cd", hashN) + "\nstore 1\n"} {
 		if strings.Count(teal, want) != 1 {
 			t.Fatalf("the key half %q is not pushed once", want)
 		}

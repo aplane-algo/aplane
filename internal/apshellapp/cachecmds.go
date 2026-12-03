@@ -52,6 +52,7 @@ func (a *App) Alias(ctx context.Context, args []string) (*AliasCommandResult, er
 				{Code: "signable_falcon", Message: "Yellow = signable falcon"},
 				{Code: "signable_ed25519", Message: "Cyan = signable ed25519"},
 				{Code: "signable_slhdsa128s", Message: "Green = signable SLH-DSA-SHA2-128s"},
+				{Code: "signable_leansphincs", Message: "Blue = signable leanSPHINCS (beta)"},
 			}
 		}
 		return result, nil

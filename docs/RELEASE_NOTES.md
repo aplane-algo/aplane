@@ -14,6 +14,55 @@ before it was renamed `enroll`.
   needs a fresh install root. The release archive's `install_readme.txt`
   says so before the installer does anything else.
 
+## leanSPHINCS plain host, beta (`aplane.leansphincs-beta.v1`)
+
+- **New key type `aplane.leansphincs-beta.v1`, an opt-in beta.** A fourth
+  plain host beside `aplane.falcon1024.v1`, `aplane.ed25519.v1` and
+  `aplane.slhdsa128s.v1`, on leanSPHINCS over Ethereum's Keccak-256. With no
+  parameters it is the plain program, the signature check of the TxID alone;
+  with overlays a `plain1` account; with bounds a `bounded2` shape, the
+  Allowlist, Guarded Allowlist, Locked Allowlist and Corridor presets
+  included. Enable it like `aplane.slhdsa128s.v1`
+  (`apadmin keytype enable aplane.leansphincs-beta.v1` or the KeyType
+  Library). It is a valid rekey target, and `require_contained` and
+  `require_cosigner` govern it as they do the other plain hosts. A cosigner
+  may be Falcon-1024 or Ed25519.
+- **Why beta.** It follows the leanVM specification at commit `daa95928`
+  (2026-12-02), which calls its parameters "not the definitive parameter
+  set". A change to the specification during the beta would ship as
+  `aplane.leansphincs-beta.v2`, and a definitive parameter set as its own
+  family, such as `aplane.leansphincs.v1`. An account stays on its parameters
+  for good, since its address is its program's hash: moving to a later
+  version means moving the funds, or rekeying the account to a new key.
+- **Conformance.** leanSPHINCS is not a NIST or FIPS standard; the argument
+  for it is the leanSPHINCS proof of strong unforgeability. Keys and
+  signatures are byte-compatible with EthLib's leanSPHINCS test vectors
+  (commit `c4474ed4`), vendored and pinned by tests, so they are valid
+  leanSPHINCS on Ethereum too. The key is a 32-byte SK.seed from
+  `crypto/rand`; signing is hedged, and every signature is verified under the
+  key's own public key before it leaves the signer. A key must not sign more
+  than 2^30 messages; nothing counts them.
+- **Cost: eight transactions.** The 7,740-byte signature fills three LogicSig
+  arguments, so a plain spend, one with an Ed25519 cosigner, and a listed
+  rekey are each one 8-transaction group, for 8 minimum fees (0.008 ALGO)
+  plus the signer's charge; a Merkle recipient-list proof makes 9, and a
+  Falcon cosigner 10. The verifier costs 91,437 opcodes for every signature,
+  so unlike `aplane.slhdsa128s.v1` it needs no cost cap. Signing takes about
+  0.16 s.
+- **Limits.** Two plain spends from such accounts fit one 16-transaction
+  group. The signer never adds dummies to an immutable group, so a
+  pre-grouped request must already carry the budget.
+- **No mnemonic.** The key has no recovery phrase and no import; back it up
+  as an encrypted aplane key file (`apadmin backup create`). It is not a
+  base for YAML templates.
+- **Its default fee ceiling is 50,000 microAlgos**, as on
+  `aplane.slhdsa128s.v1`: five times the 10,000 minimum fee of its costliest
+  path's group, when a bounded request names none. The cosigner presets'
+  10,000 fee cap binds only Falcon-cosigned accounts, whose spends take 10
+  transactions.
+- **apshell's alias list shows its accounts in blue**, and the legend says
+  "Blue = signable leanSPHINCS (beta)".
+
 ## SLH-DSA-SHA2-128s plain host (`aplane.slhdsa128s.v1`)
 
 - **New key type `aplane.slhdsa128s.v1`, opt-in.** A third plain host beside

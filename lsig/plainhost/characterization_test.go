@@ -41,6 +41,10 @@ const plainHostOutputDigest = "61112a1750114cb5c9827e79e0e7cb26dee3592dd81c3ef97
 // is kept apart so the two hosts above are shown unchanged by its arrival.
 const slhdsa128sOutputDigest = "7fb40b2578e0782f011c37e555d90811231bba038b67852606f9863a6ecbca09"
 
+// leanSPHINCSOutputDigest is the same record for the leanSPHINCS (beta) host,
+// kept apart likewise.
+const leanSPHINCSOutputDigest = "46db872e7aeff9b89e12ea73cbb151832359e2e41fac226db24b8cc2ae05cd4c"
+
 // characterizationDumpEnv names a file the characterization test writes its
 // records to, so two runs can be compared line by line.
 const characterizationDumpEnv = "APLANE_PLAINHOST_CHARACTERIZATION_DUMP"
@@ -281,7 +285,8 @@ func TestPlainHostOutputIsUnchanged(t *testing.T) {
 		want   string
 	}{
 		{all[:2], "", plainHostOutputDigest},
-		{all[2:], ".slhdsa128s", slhdsa128sOutputDigest},
+		{all[2:3], ".slhdsa128s", slhdsa128sOutputDigest},
+		{all[3:], ".leansphincs", leanSPHINCSOutputDigest},
 	} {
 		c := &characterization{}
 		for _, b := range test.bases {

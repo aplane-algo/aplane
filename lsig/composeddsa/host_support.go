@@ -45,6 +45,9 @@ var hostSupportPolicy = map[hostSupportKey]hostWorkflowSupport{
 	// SLH-DSA.
 	{hostmeta.BoundedContract, sigconstruction.SLHDSASHA2128s().ID()}: {cosigner: true},
 	{hostmeta.PlainContract, sigconstruction.SLHDSASHA2128s().ID()}:   {cosigner: true},
+	// The leanSPHINCS (beta) plain host, as SLH-DSA-SHA2-128s.
+	{hostmeta.BoundedContract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}: {cosigner: true},
+	{hostmeta.PlainContract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}:   {cosigner: true},
 }
 
 // hostGenerationPolicy answers the support question for one composer.

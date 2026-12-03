@@ -1230,7 +1230,8 @@ type AdminSettingsMessage struct {
 	BaseMessage
 	UserAutoApprove bool `json:"user_auto_approve"`
 	// These restrict new accounts of the per-key types, the plain hosts
-	// (aplane.falcon1024.v1, aplane.ed25519.v1, aplane.slhdsa128s.v1), only.
+	// (aplane.falcon1024.v1, aplane.ed25519.v1, aplane.slhdsa128s.v1,
+	// aplane.leansphincs-beta.v1), only.
 	RequireContained     bool   `json:"require_contained,omitempty"`
 	RequireCosigner      bool   `json:"require_cosigner,omitempty"`
 	LockOnDisconnect     bool   `json:"lock_on_disconnect"`

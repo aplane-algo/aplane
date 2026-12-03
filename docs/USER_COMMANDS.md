@@ -940,7 +940,8 @@ cosigner's address:
    should use, taken from `endpoint.advertise_url` when it is configured.
 2. **On the primary signer:** choose a key type that takes a cosigner: a
    plain host, `aplane.falcon1024.v1` (enabled by default, with the Corridor
-   preset), `aplane.ed25519.v1` or `aplane.slhdsa128s.v1` (enable either first). In apadmin, **Generate
+   preset), `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or
+   `aplane.leansphincs-beta.v1` (enable it first). In apadmin, **Generate
    account**, select that type and a preset (or **No bounds**), open
    **Optional cosigner** (**Cosigner** under a preset that requires one,
    such as Corridor), and choose **Use key file...** (or **Paste public
@@ -1514,7 +1515,7 @@ For installing or activating optional key types, and for boundary files, see
 apshell's own flags, written `--flag file` or `--flag=file`; every `param=value` goes to
 the signer. A flag never takes a `param=value` as its file, so a forgotten file name stops
 the command instead of dropping a parameter; write `--flag=file` for a file name with `=`. `--boundary` needs a type whose requests take the boundary grammar, which
-today means the plain hosts (`aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`), and sets every
+today means the plain hosts (`aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`), and sets every
 parameter, so it takes no others. Without it, a plain host takes the same bounds and
 overlay parameters directly; a file without `spend` asks for an account without bounds.
 With `--boundary`, apshell reads the signer's key types first; if it can't, or the type

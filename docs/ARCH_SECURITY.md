@@ -2232,6 +2232,15 @@ when memory protection is enabled, until the runtime reuses or frees it.
   non-ASCII text, which no payload aplane writes contains, is decoded through
   a string. The decoded
   `Payload` holds the key as bytes, zeroed when the payload is released.
+- **Hash state in the hash-based signers.** The SLH-DSA and leanSPHINCS
+  primitives (`internal/crypto/slhdsa`, `internal/crypto/leansphincs`) hash
+  SK.seed in PRF and SK.prf in PRF_msg, through Go's SHA-256 and HMAC and
+  x/crypto's legacy Keccak-256. Each `Sum` finishes on a copy of the hash state,
+  which holds the last block absorbed, and HMAC keeps its key-derived pads in
+  its own state. The primitives clear their hash instances when an operation
+  ends (leanSPHINCS after every call) and zero their own buffers; the copies
+  inside the libraries remain. A hash written to clear its own finalization copy would
+  remove them.
 - **Exported recovery phrase.** The word encoders that turn a key into its
   recovery phrase return strings: algosdk's `mnemonic` package for Algorand
   keys, and `falcon-signatures/mnemonic` for BIP-39 words. The export copies

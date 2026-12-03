@@ -33,7 +33,7 @@ The cryptographic subsystem is split across these packages:
 |---|---|
 | Native signing | `internal/signing`, `internal/signing/ed25519`, `internal/signing/falcon1024` |
 | LogicSig provider interfaces, registry, and off-curve validation | `internal/lsigprovider`, `internal/logicsigdsa`, `internal/genericlsig`, `internal/lsigsalt` |
-| Built-in LogicSig families | `lsig/`, especially `lsig/falcon1024`, `lsig/ed25519lsig`, `lsig/slhdsa128s`, `lsig/plainhost`, `lsig/composeddsa`, `lsig/generictemplate`, `lsig/rotatingtriplewotsc`, `lsig/rotatingtriplexmss`, `lsig/rotatingtripleslhdsa`, `lsig/rotatingfamily` |
+| Built-in LogicSig families | `lsig/`, especially `lsig/falcon1024`, `lsig/ed25519lsig`, `lsig/slhdsa128s`, `lsig/leansphincsbeta`, `lsig/plainhost`, `lsig/composeddsa`, `lsig/generictemplate`, `lsig/rotatingtriplewotsc`, `lsig/rotatingtriplexmss`, `lsig/rotatingtripleslhdsa`, `lsig/rotatingfamily` |
 | Algorithm metadata, keygen, mnemonics | `internal/algorithm`, `internal/keygen`, `internal/mnemonic` |
 | Key-type visibility and state | `internal/keytypecatalog`, `internal/keytypestate` |
 | Encrypted key/template persistence | `internal/crypto`, `internal/keys`, `internal/keystore`, `internal/templatestore`, `internal/templatelibrary` |
@@ -118,10 +118,11 @@ Built-in and bundled key types include:
 
 - native `ed25519`
 - native `falcon1024` (top-level protocol `PQsig`, 25-word recovery)
-- plain DSA LogicSigs `aplane.falcon1024.v1`, `aplane.ed25519.v1` and
-  `aplane.slhdsa128s.v1`, which are also plain hosts: with a rekey setting and optional cosigner and rekey-to
-  list they render `plain1`, and with bounds as well (transfer kinds, a
-  recipient list, or limits only) a `bounded2` shape
+- plain DSA LogicSigs `aplane.falcon1024.v1`, `aplane.ed25519.v1`,
+  `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`, which are also plain
+  hosts: with a rekey setting and optional cosigner and rekey-to list they render
+  `plain1`, and with bounds as well (transfer kinds, a recipient list, or limits
+  only) a `bounded2` shape
 - the witness keys `aplane.witness-falcon1024.v1` and
   `aplane.witness-ed25519.v1`, held by a cosigner
 - the generic `aplane.htlc.v1` template
@@ -173,6 +174,7 @@ Built-in LogicSig DSA providers live under `lsig/`. The compiled providers are:
 | `aplane.falcon1024.v1` | `aplane.falcon1024` | default-enabled on signer nodes (plain host) |
 | `aplane.ed25519.v1` | `aplane.ed25519` | library-visible (plain host) |
 | `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | library-visible (plain host; see [SLH-DSA-SHA2-128s plain host](#slh-dsa-sha2-128s-plain-host)) |
+| `aplane.leansphincs-beta.v1` | `aplane.leansphincs-beta` | library-visible (plain host, beta; see [leanSPHINCS plain host (beta)](#leansphincs-plain-host-beta)) |
 
 These providers implement the unified `internal/lsigprovider.SigningProvider`
 surface. `internal/logicsigdsa` is the DSA-oriented filtered view over
@@ -208,7 +210,7 @@ Falcon plain host `aplane.falcon1024.v1` are enabled by default.
 
 All newly generated APlane LogicSig accounts are kept off the Ed25519 curve at
 generation time by the TEAL v13 compiler's auto-salting assembler. Straight
-Falcon, Ed25519 LogicSig, SLH-DSA-SHA2-128s LogicSig, cosigned cosigner, composed DSA, and explicit
+Falcon, Ed25519 LogicSig, SLH-DSA-SHA2-128s LogicSig, leanSPHINCS LogicSig, cosigned cosigner, composed DSA, and explicit
 `derivation_version: 3` template paths compile through algod, accept the final
 compiler-produced bytecode only when the reported address matches it, and
 reject an on-curve result. The key file records
@@ -697,8 +699,10 @@ rescaled shape.
 - **Signing.** Hedged, the FIPS 205 default: each signature takes a fresh 16-byte
   opt_rand from `crypto/rand`. Every signature is verified under the key's own
   public key before it leaves the signer, and one that fails is never released
-  (`signerops.ErrSelfCheck`): a fault during signing could otherwise leak a second
-  one-time signature. Signing takes about 0.45 s.
+  (`signerops.ErrSelfCheck`). That catches a fault that leaves the signature
+  inconsistent; a fault that corrupts a tree before its path and root are read
+  from it gives a consistent signature, which the check cannot tell from a good
+  one. Signing takes about 0.45 s.
 - **Signature.** 7,856 bytes, carried in three LogicSig arguments: 2,928 (R and
   the FORS signature), 2,816 (hypertree layers 0 to 3) and 2,112 (layers 4 to 6).
 - **Verifier.** The frozen TEAL core `internal/sigconstruction/slhdsa_sha2_128s.teal`
@@ -755,6 +759,84 @@ path, so an Ed25519 cosigner never lowers an account below SLH-DSA. It is a
 separate key type from `aplane.rotating-triple-slhdsa.v1`, whose hypertree is
 rescaled; that type's height-63 build stays review-only
 ([SLHDSA_EVALUATION.md](SLHDSA_EVALUATION.md)).
+
+## leanSPHINCS plain host (beta)
+
+`aplane.leansphincs-beta.v1` (`lsig/leansphincsbeta`, family
+`aplane.leansphincs-beta`) is an opt-in compiled plain host whose spending key is
+leanSPHINCS over Ethereum's Keccak-256. The primitive is
+`internal/crypto/leansphincs`. The family name carries "beta" because leanVM calls
+these parameters "not the definitive parameter set". A change to the
+specification during the beta would ship as `aplane.leansphincs-beta.v2`, and a
+definitive parameter set as its own family, such as `aplane.leansphincs.v1`. A
+beta account stays on its parameters for good, because its address is its
+program's hash: moving to a later version means moving the funds, or rekeying the
+account to a new key.
+
+- **Specification.** The leanVM repository at commit `daa95928` (2026-12-02).
+  Keys and signatures are byte-compatible with EthLib's leanSPHINCS test vectors
+  (EthLib commit `c4474ed4`, CC0-1.0), vendored in
+  `internal/crypto/leansphincs/testdata/ethlib` and pinned by tests, so a key and
+  its signatures are valid leanSPHINCS on Ethereum too.
+- **Parameters.** Ethereum's Keccak-256 throughout, the function the AVM's
+  `keccak256` opcode computes, not SHA3-256. n = 16; a hypertree of 3 layers of
+  heights 8, 8 and 10 from the bottom (h = 26); FORS with k = 24 trees of height
+  a = 10; WOTS+C one-time signatures of 64 chains of base-4 digits, whose sum must
+  be exactly 128. A 32-bit counter makes the sum come out right, and the signer
+  searches for the least admissible one. F, H, T_l and PRF are each
+  Trunc16(Keccak-256(PK.seed || ADRS || M)), with FIPS 205's full 32-byte address.
+- **Keys.** The public key is 32 bytes, PK.seed || PK.root. The private key is
+  SK.seed, 32 bytes, the whole secret key, drawn from Go's `crypto/rand`. It has
+  no recovery phrase: its backup is the encrypted aplane key file, as for
+  `aplane.slhdsa128s.v1`. Key generation takes about 0.06 s.
+- **Message.** Every signature covers the raw 32-byte TxID, framed by
+  leanSPHINCS's own PRF_msg (context "leanSPHINCS"). The key type makes no
+  FIPS 205 claim.
+- **Signing.** Hedged: each signature takes a fresh 16-byte opt_rand from
+  `crypto/rand`, which enters only PRF_msg, the randomizer R. R picks the FORS
+  instance, but each one-time key above it signs the same value whatever R is,
+  and its counter search is deterministic, so a key never reveals two codewords.
+  Every signature is verified under the key's own public key before it leaves the
+  signer, and one that fails is never released (`signerops.ErrSelfCheck`).
+  Signing takes about 0.16 s, because it rebuilds the top tree; verifying takes
+  well under a millisecond.
+- **Signature.** 7,740 bytes, carried in three LogicSig arguments: 2,128 (R and
+  FORS trees 0 to 11), 2,112 (FORS trees 12 to 23) and 3,500 (the three hypertree
+  layers).
+- **Verifier.** The TEAL core `internal/sigconstruction/leansphincs_keccak_beta1.teal`
+  is the catalog primitive and construction `leansphincs-keccak-beta1`, and the
+  template fingerprint projects the base to the `base_primitive` token
+  `leansphincs-keccak-beta1-lsig-v1`.
+- **Cost.** The verifier costs exactly the same for every valid signature:
+  91,437 opcodes, 491 Keccak-256 calls at 130 each (63,830) plus fixed
+  bookkeeping, measured on a node by the LocalNet test. When algod salts the plain
+  program, the salt's one opcode runs too, for 91,438. The plain program declares
+  91,438 (`v1.MaxOpcodeCost`), and every overlay and bounded program declares
+  95,437 on every path (`v1.HostOpcodeCeiling`: the verifier plus the 4,000
+  overlay allowance 128s uses). Since the cost never varies, no cost cap is
+  needed, unlike 128s.
+- **Group.** The arguments set the group, not the opcodes: 7,740 bytes for the
+  signature, plus a cosigner signature (64 for Ed25519, up to 1,423 for Falcon)
+  and a list proof (160 for a rekey-to list, 512 for a Merkle recipient list)
+  where the path takes one. A plain spend (7,740), one with an Ed25519 cosigner
+  (7,804) and a listed rekey (7,900) are each one 8-transaction group, for 8
+  minimum fees (0.008 ALGO) plus the signer's charge. A Merkle recipient-list
+  proof makes 9 (8,252, or 8,316 with an Ed25519 cosigner), and a Falcon cosigner
+  10 (up to 9,163, or 9,675 with a Merkle proof). A Corridor account spends in 10
+  and makes a listed rekey in 8. A bounded account's default fee ceiling is
+  50,000 microAlgos, five times the 10,000 minimum of its costliest path's
+  10-transaction group.
+- **Limits.** Two plain spends fit one 16-transaction group (15,480 argument
+  bytes), tested on chain. The signer never adds dummies to an immutable group, so
+  a pre-grouped request must already carry the budget. A key must not sign more
+  than 2^30 messages; nothing counts them.
+- **Security.** leanSPHINCS is not a NIST or FIPS standard. The argument for it is
+  the leanSPHINCS proof: strong unforgeability, with a forgery probability of at
+  most (q + 2^19) × 2^-127 after q signatures, for q up to about 1.18 billion.
+
+It is not a composition base for YAML templates. With overlays and bounds it is
+a plain host like the others (see [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#plain-hosts)),
+with a Falcon-1024 or Ed25519 cosigner, and it is a valid rekey target.
 
 ## Rotating SLH-DSA triple
 

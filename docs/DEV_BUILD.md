@@ -60,6 +60,7 @@ aplane/
 │   ├── falcon1024/           # Falcon-1024 DSA provider
 │   ├── ed25519lsig/          # Ed25519 LogicSig DSA provider
 │   ├── slhdsa128s/           # SLH-DSA-SHA2-128s LogicSig DSA provider (plain host)
+│   ├── leansphincsbeta/      # leanSPHINCS (Keccak-256, beta) LogicSig DSA provider (plain host)
 │   ├── plainhost/            # Plain host: plain LogicSig types with optional overlays and bounds
 │   ├── generictemplate/      # YAML-backed generic LogicSig providers
 │   └── composeddsa/          # DSA + TEAL-suffix composition helpers

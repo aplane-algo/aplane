@@ -18,19 +18,61 @@ import (
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/witness"
+	leansignerops "github.com/aplane-algo/aplane/lsig/leansphincsbeta/signerops"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 	slhsignerops "github.com/aplane-algo/aplane/lsig/slhdsa128s/signerops"
 )
 
-// Every arrangement and shape over the SLH-DSA-SHA2-128s base plans each path
-// it has into eight transactions, as its plain program does, unless the path's
-// arguments need more: the signature's 7,856 bytes with a cosigner's signature
-// or a proof. No path needs more than ten.
-func TestSLHDSA128sProgramsPlanByTheirArguments(t *testing.T) {
-	b := bases(t)[2]
-	if b.name != "slhdsa128s" {
-		t.Fatalf("base %s", b.name)
+// hashBase is a hash-based plain host base, SLH-DSA-SHA2-128s or leanSPHINCS:
+// a signature of about 7,800 bytes in three argument slots, which sets the
+// group of most of its paths.
+type hashBase struct {
+	base
+	keypair      func(seed []byte) ([]byte, []byte, error)
+	sign         func(privateKey, message []byte) ([]byte, error)
+	seedSize     int
+	construction sigconstruction.Construction
+	// groups is the group each kind of path takes, as the documentation
+	// states it.
+	groups map[string]uint64
+}
+
+func hashBases(t *testing.T) []hashBase {
+	t.Helper()
+	all := bases(t)
+	slh, lean := slhsignerops.New(), leansignerops.New()
+	hashBases := []hashBase{{
+		base: all[2], keypair: slh.GenerateKeypair, sign: slh.Sign, seedSize: 48, construction: sigconstruction.SLHDSASHA2128s(),
+		groups: map[string]uint64{
+			"plain1 spend, no cosigner": 8, "plain1 spend, Ed25519 cosigner": 8, "plain1 listed rekey": 9,
+			"plain1 spend, Falcon cosigner": 10, "Merkle spend, Ed25519 cosigner": 9,
+			"Merkle spend, Falcon cosigner (Corridor)": 10, "Corridor listed rekey": 9,
+		},
+	}, {
+		base: all[3], keypair: lean.GenerateKeypair, sign: lean.Sign, seedSize: 32, construction: sigconstruction.LeanSPHINCSKeccakBeta1(),
+		groups: map[string]uint64{
+			"plain1 spend, no cosigner": 8, "plain1 spend, Ed25519 cosigner": 8, "plain1 listed rekey": 8,
+			"plain1 spend, Falcon cosigner": 10, "Merkle spend, Ed25519 cosigner": 9,
+			"Merkle spend, Falcon cosigner (Corridor)": 10, "Corridor listed rekey": 8,
+		},
+	}}
+	if hashBases[0].name != "slhdsa128s" || hashBases[1].name != "leansphincs" {
+		t.Fatalf("bases %s, %s", hashBases[0].name, hashBases[1].name)
 	}
+	return hashBases
+}
+
+// Every arrangement and shape over a hash-based base plans each path it has
+// into eight transactions, as its plain program does, unless the path's
+// arguments need more: the signature's 7,856 or 7,740 bytes with a cosigner's
+// signature or a proof. No path needs more than ten.
+func TestHashBasedProgramsPlanByTheirArguments(t *testing.T) {
+	for _, b := range hashBases(t) {
+		t.Run(b.name, func(t *testing.T) { checkProgramsPlanByTheirArguments(t, b.base) })
+	}
+}
+
+func checkProgramsPlanByTheirArguments(t *testing.T, b base) {
 	consensus, err := lsigresource.CurrentConsensus()
 	if err != nil {
 		t.Fatal(err)
@@ -80,11 +122,18 @@ func TestSLHDSA128sProgramsPlanByTheirArguments(t *testing.T) {
 	}
 }
 
-// The group each kind of path takes, as the documentation states it: the
-// signature alone or with an Ed25519 cosigner signature fits eight
-// transactions, a list proof makes nine, and a Falcon cosigner signature ten.
-func TestSLHDSA128sGroupSizesByPath(t *testing.T) {
-	b := bases(t)[2]
+// The group each kind of path takes, as the documentation states it. On
+// SLH-DSA-SHA2-128s the signature alone or with an Ed25519 cosigner signature
+// fits eight transactions, a list proof makes nine, and a Falcon cosigner
+// signature ten. leanSPHINCS's shorter signature takes a rekey list's proof in
+// eight.
+func TestHashBasedGroupSizesByPath(t *testing.T) {
+	for _, b := range hashBases(t) {
+		t.Run(b.name, func(t *testing.T) { checkGroupSizesByPath(t, b) })
+	}
+}
+
+func checkGroupSizesByPath(t *testing.T, b hashBase) {
 	consensus, err := lsigresource.CurrentConsensus()
 	if err != nil {
 		t.Fatal(err)
@@ -92,20 +141,23 @@ func TestSLHDSA128sGroupSizesByPath(t *testing.T) {
 	merkle := func(cosigner string) map[string]string {
 		return shapeRequest(plainhost.Shape{Spend: everyTransfer, Encoding: boundary.EncodingMerkle, Rekey: boundary.RekeyOnlyThese, Cosigner: cosigner}, testRecipients(2))
 	}
-	for _, test := range []struct {
+	tests := []struct {
 		name   string
 		params map[string]string
 		path   string
-		want   uint64
 	}{
-		{"plain1 spend, no cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused}), hostmeta.PathSpend, 8},
-		{"plain1 spend, Ed25519 cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused, Cosigner: witness.Ed25519V1}), hostmeta.PathSpend, 8},
-		{"plain1 listed rekey", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyOnlyThese}), hostmeta.PathListedRekey, 9},
-		{"plain1 spend, Falcon cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused, Cosigner: falconCosigner}), hostmeta.PathSpend, 10},
-		{"Merkle spend, Ed25519 cosigner", merkle(witness.Ed25519V1), hostmeta.PathSpend, 9},
-		{"Merkle spend, Falcon cosigner (Corridor)", merkle(falconCosigner), hostmeta.PathSpend, 10},
-		{"Corridor listed rekey", merkle(falconCosigner), hostmeta.PathListedRekey, 9},
-	} {
+		{"plain1 spend, no cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused}), hostmeta.PathSpend},
+		{"plain1 spend, Ed25519 cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused, Cosigner: witness.Ed25519V1}), hostmeta.PathSpend},
+		{"plain1 listed rekey", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyOnlyThese}), hostmeta.PathListedRekey},
+		{"plain1 spend, Falcon cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused, Cosigner: falconCosigner}), hostmeta.PathSpend},
+		{"Merkle spend, Ed25519 cosigner", merkle(witness.Ed25519V1), hostmeta.PathSpend},
+		{"Merkle spend, Falcon cosigner (Corridor)", merkle(falconCosigner), hostmeta.PathSpend},
+		{"Corridor listed rekey", merkle(falconCosigner), hostmeta.PathListedRekey},
+	}
+	if len(tests) != len(b.groups) {
+		t.Fatalf("%d paths, %d expected groups", len(tests), len(b.groups))
+	}
+	for _, test := range tests {
 		instance, err := b.provider.ResolveInstance(test.params)
 		if err != nil {
 			t.Fatalf("%s: %v", test.name, err)
@@ -120,8 +172,8 @@ func TestSLHDSA128sGroupSizesByPath(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if plan.GroupSize != test.want {
-			t.Errorf("%s: %d transactions, want %d", test.name, plan.GroupSize, test.want)
+		if want, ok := b.groups[test.name]; !ok || plan.GroupSize != want {
+			t.Errorf("%s: %d transactions, want %d", test.name, plan.GroupSize, want)
 		}
 	}
 }
@@ -130,24 +182,29 @@ func descriptorForTest(arrangement plainhost.Arrangement) string {
 	return "rekey=" + arrangement.Rekey + " cosigner=" + arrangement.Cosigner + " scope=" + arrangement.CosignerScope
 }
 
-// A cosigned plain1 program over the SLH-DSA-SHA2-128s base, as generation
+// A cosigned plain1 program over each hash-based base, as generation
 // renders it, runs the real verifier: the core's boolean is asserted before the
 // overlay prelude, and the cosigner's check follows. The interpreter takes a real
 // signature in three slots; the cosigner's signature opcode is a hook. The
 // agreement harness covers routing with a stand-in base, so this is the one
 // place the real core runs inside an overlay program offline.
-func TestSLHDSA128sOverlayProgramRunsTheRealVerifier(t *testing.T) {
-	b := bases(t)[2]
-	public, private, err := slhsignerops.New().GenerateKeypair(bytes.Repeat([]byte{0x5d}, 48))
+func TestHashBasedOverlayProgramRunsTheRealVerifier(t *testing.T) {
+	for _, b := range hashBases(t) {
+		t.Run(b.name, func(t *testing.T) { checkOverlayProgramRunsTheRealVerifier(t, b) })
+	}
+}
+
+func checkOverlayProgramRunsTheRealVerifier(t *testing.T, b hashBase) {
+	public, private, err := b.keypair(bytes.Repeat([]byte{0x5d}, b.seedSize))
 	if err != nil {
 		t.Fatal(err)
 	}
-	txid := sha256.Sum256([]byte("slhdsa128s overlay program"))
-	signature, err := slhsignerops.New().Sign(private, txid[:])
+	txid := sha256.Sum256([]byte(b.name + " overlay program"))
+	signature, err := b.sign(private, txid[:])
 	if err != nil {
 		t.Fatal(err)
 	}
-	slots, err := sigconstruction.SLHDSASHA2128s().PackSignature(signature)
+	slots, err := b.construction.PackSignature(signature)
 	if err != nil {
 		t.Fatal(err)
 	}

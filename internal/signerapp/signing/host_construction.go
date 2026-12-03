@@ -20,8 +20,8 @@ const (
 
 // hostSigningConstructions lists, for each durable contract and workflow, the
 // spending constructions this signer's code completes: the receipt and component
-// choreography for a cosigner, on Falcon, Ed25519 or SLH-DSA-SHA2-128s for both
-// a bounded and a plain host.
+// choreography for a cosigner, on Falcon, Ed25519, SLH-DSA-SHA2-128s or
+// leanSPHINCS for both a bounded and a plain host.
 //
 // This is a fact about the signing implementation, so it is kept apart from the
 // generation admission policy in composeddsa. Admission decides which accounts
@@ -31,10 +31,10 @@ const (
 // TestBoundedGenerationAdmitsOnlySignableWorkflows pins that.
 var hostSigningConstructions = map[string]map[hostSigningWorkflow][]sigconstruction.ConstructionID{
 	hostmeta.BoundedContract: {
-		hostWorkflowCosigner: {sigconstruction.Falcon1024().ID(), sigconstruction.Ed25519().ID(), sigconstruction.SLHDSASHA2128s().ID()},
+		hostWorkflowCosigner: {sigconstruction.Falcon1024().ID(), sigconstruction.Ed25519().ID(), sigconstruction.SLHDSASHA2128s().ID(), sigconstruction.LeanSPHINCSKeccakBeta1().ID()},
 	},
 	hostmeta.PlainContract: {
-		hostWorkflowCosigner: {sigconstruction.Falcon1024().ID(), sigconstruction.Ed25519().ID(), sigconstruction.SLHDSASHA2128s().ID()},
+		hostWorkflowCosigner: {sigconstruction.Falcon1024().ID(), sigconstruction.Ed25519().ID(), sigconstruction.SLHDSASHA2128s().ID(), sigconstruction.LeanSPHINCSKeccakBeta1().ID()},
 	},
 }
 

@@ -27,6 +27,8 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+
+	"golang.org/x/crypto/sha3"
 )
 
 const (
@@ -446,6 +448,15 @@ func (p *Program) Run(txn Txn, args [][]byte, hooks Hooks) (bool, error) { //nol
 			if b, err = popBytes(); err == nil {
 				sum := sha512.Sum512_256(b)
 				err = push(B(sum[:]))
+			}
+		case "keccak256":
+			// Ethereum's Keccak-256, the original padding: what the AVM's
+			// keccak256 computes, not SHA3-256.
+			var b []byte
+			if b, err = popBytes(); err == nil {
+				h := sha3.NewLegacyKeccak256()
+				h.Write(b)
+				err = push(B(h.Sum(nil)))
 			}
 		case "concat":
 			var a, b []byte

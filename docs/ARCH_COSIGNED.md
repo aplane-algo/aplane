@@ -9,7 +9,8 @@ cosigned accounts, endpoint discovery, cosigned transaction orchestration, and
 the trust boundaries between a user signer and a cosigner signer. A cosigned
 account is a LogicSig account with the cosigner overlay, on either host: a plain
 host (`plain1`: the plain key types `aplane.falcon1024.v1`,
-`aplane.ed25519.v1` and `aplane.slhdsa128s.v1` with overlays only) or a bounded host (`bounded2`: the same
+`aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` with
+overlays only) or a bounded host (`bounded2`: the same
 plain key types with bounds, or an expert template). It also describes
 [Corridor v1](#corridor-v1), the Corridor preset of `aplane.falcon1024.v1`, which
 composes cosigner authorization into `bounded2`.
@@ -123,13 +124,15 @@ Current cosigner key types:
 - `aplane.witness-ed25519.v1`
 
 A plain host account (`aplane.falcon1024.v1`, `aplane.ed25519.v1`,
-`aplane.slhdsa128s.v1`), with or without bounds, takes a cosigner of either type;
+`aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`), with or without bounds,
+takes a cosigner of either type;
 a composed template's cosigner is Falcon-1024. On a Falcon account an Ed25519
 cosigner adds a second algorithm: a forger must defeat both. It is classical, so it
 adds nothing against a quantum computer, and the generation review says so. On an
 `aplane.slhdsa128s.v1` account the SLH-DSA-SHA2-128s spending key is required on
-every path, so an Ed25519 cosigner never lowers the account below SLH-DSA. The
-cosigner's type decides how
+every path, so an Ed25519 cosigner never lowers the account below SLH-DSA, and
+the same holds for the leanSPHINCS spending key of an
+`aplane.leansphincs-beta.v1` account. The cosigner's type decides how
 the program checks its signature (`falcon_verify` or `ed25519verify_bare`), the
 signature slot's size (1,423 or 64 bytes) and the key's (1,793 or 32 bytes);
 the message is the same for both.
@@ -153,18 +156,20 @@ key is compiled into the program. Generation may accept a public cosigner
 reference by Witness Key ID, but the durable key stores the resolved public key.
 The overlay is the same on both hosts:
 
-- **Plain host** (`plain1`): `aplane.falcon1024.v1`, `aplane.ed25519.v1` or
-  `aplane.slhdsa128s.v1` created with `cosigner=`, a rekey setting, optional `cosigner_scope=`, and no
-  bounds. Its program checks signatures and the overlays only: every
-  transaction without `RekeyTo` is a spend, closes and clawback included, and
-  there is no fee ceiling. Under default `cosigner_scope=all` (`spend` in
-  `required_on`), the cosigner's policy is what restricts what gets signed;
+- **Plain host** (`plain1`): `aplane.falcon1024.v1`, `aplane.ed25519.v1`,
+  `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` created with `cosigner=`,
+  a rekey setting, optional `cosigner_scope=`, and no bounds. Its program checks
+  signatures and the overlays only: every transaction without `RekeyTo` is a
+  spend, closes and clawback included, and there is no fee ceiling. Under
+  default `cosigner_scope=all` (`spend` in `required_on`), the cosigner's policy
+  is what restricts what gets signed;
   under `cosigner_scope=rekey_only` (`required_on: [spending_rekey]`), the
   spending key alone decides spends (which generation warns about) and only
   rekeys ask the cosigner. The Ed25519 spending key is classical.
-- **Bounded host** (`bounded2`): `aplane.falcon1024.v1`, `aplane.ed25519.v1` or
-  `aplane.slhdsa128s.v1` created with bounds as well, or an expert template, with its on-chain limits
-  and the cosigner. The Ed25519 spending key is classical here too.
+- **Bounded host** (`bounded2`): `aplane.falcon1024.v1`, `aplane.ed25519.v1`,
+  `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` created with bounds as
+  well, or an expert template, with its on-chain limits and the cosigner. The
+  Ed25519 spending key is classical here too.
 
 A [Corridor](#corridor-v1) account is a bounded host: `aplane.falcon1024.v1`
 with a framework Merkle recipient policy, the cosigner, and a rekey-to list
@@ -180,6 +185,15 @@ its spending proof with the SLH-DSA verifier in `internal/sigconstruction/verify
 before it releases a base component, and at assembly checks the proof again
 with the assembly receipt, a raw signature it reads in the same three-slot
 encoding. The cosigner endpoint never receives either.
+
+An `aplane.leansphincs-beta.v1` account's 7,740-byte spending signature also fills
+three LogicSig arguments, but its verifier costs the same 91,437 opcodes for every
+signature, so the arguments alone set the group and no cost cap applies: 8
+transactions for a plain spend, a spend with an Ed25519 cosigner, or a listed
+rekey; 9 with a Merkle recipient-list proof; 10 with a Falcon cosigner (see
+[ARCH_CRYPTO.md](ARCH_CRYPTO.md#leansphincs-plain-host-beta)). As on a 128s
+account, the signer checks the spending proof before it releases a base component
+and again, with the assembly receipt in the three-slot encoding, at assembly.
 
 The stored `base_key_type` names the spending construction used for the base
 component's key material and signature packing. It does not make the base
@@ -1012,7 +1026,9 @@ same preset; this section describes the Falcon account, and an
 transactions with the default Falcon cosigner and 9 with an Ed25519 one, as the
 Merkle proof and cosigner signature need the argument space; a listed rekey
 takes 9), and its default fee ceiling, 50,000
-microAlgos.
+microAlgos. An `aplane.leansphincs-beta.v1` one differs in the same ways: a spend
+takes 10 transactions with the default Falcon cosigner and 9 with an Ed25519 one,
+a listed rekey takes 8, and its default fee ceiling is 50,000 microAlgos.
 
 The dimensions are independent:
 

@@ -458,8 +458,9 @@ interlocks.
 
 Mnemonic import permits native `ed25519` and `falcon1024` only. The plain
 LogicSig types are [plain hosts](ARCH_KEYTYPES.md#plain-hosts) (`aplane.falcon1024.v1`
-enabled by default, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` enabled per node),
-generated with or without overlays and bounds; none takes mnemonic import.
+enabled by default, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
+`aplane.leansphincs-beta.v1` enabled per node), generated with or without overlays
+and bounds; none takes mnemonic import.
 
 > **Boundary note — admin `keys_list` is not the HTTP key inventory.** The admin
 > transport entry is `protocol.AdminKeyInfo` (thin: address, key type, name,
@@ -1014,7 +1015,7 @@ Writable admin settings:
 - `passphrase_timeout`
 - `require_contained` and `require_cosigner`: restrict new
   accounts of the per-key types only, the plain hosts (`aplane.falcon1024.v1`,
-  `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`), the plain program included (`require_cosigner` requires
+  `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`), the plain program included (`require_cosigner` requires
   a cosigner on spends, refusing accounts without a cosigner or with
   `cosigner_scope: rekey_only`)
 - `theme` (`auto`, `dark` or `light`; `auto` when none is saved): the
@@ -1288,7 +1289,7 @@ and the list encoding under Custom bounds) starts as "Not set" and is left out o
 request until the operator picks one. Custom bounds also has a Fee Limit field
 (`max_fee`); left empty, it is left out of the request and the signer applies the key
 type's default, 10,000 microAlgos on Falcon-1024 and Ed25519 and 50,000 on
-SLH-DSA-SHA2-128s. The cosigner is the picker,
+SLH-DSA-SHA2-128s and leanSPHINCS. The cosigner is the picker,
 optional unless a preset needs it, and Backspace clears it (along with `cosigner_scope`);
 its label names the algorithm of the cosigner key type. The rekey control offers the
 type's declared settings that fit: `refused` ("No, never") and `spending_key` ("Yes,

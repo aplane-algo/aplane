@@ -150,6 +150,8 @@ func TestSignatureVerificationHoldsNoAuthority(t *testing.T) {
 		// Falcon library. Like that library it can also sign, but it holds no
 		// key: verification reaches it with public inputs only.
 		modulePrefix + "/internal/crypto/slhdsa": true,
+		// The leanSPHINCS primitive, likewise.
+		modulePrefix + "/internal/crypto/leansphincs": true,
 	}
 	imports, ok := moduleImports(t)[modulePrefix+"/internal/sigconstruction/verify"]
 	if !ok {

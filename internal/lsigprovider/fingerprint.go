@@ -35,9 +35,10 @@ const CompatibilityFingerprintVersion = 1
 // field. A genuine base behavior change gets a *new* token (different hash),
 // which is the correct conflict signal.
 var fingerprintBasePrimitives = map[string]string{
-	"aplane.falcon1024.v1": "falcon1024-v1",
-	"aplane.ed25519.v1":    "ed25519-lsig-v1",
-	"aplane.slhdsa128s.v1": "slhdsa-sha2-128s-lsig-v1",
+	"aplane.falcon1024.v1":       "falcon1024-v1",
+	"aplane.ed25519.v1":          "ed25519-lsig-v1",
+	"aplane.slhdsa128s.v1":       "slhdsa-sha2-128s-lsig-v1",
+	"aplane.leansphincs-beta.v1": "leansphincs-keccak-beta1-lsig-v1",
 }
 
 // FingerprintBasePrimitive maps a raw base key type to its frozen behavior

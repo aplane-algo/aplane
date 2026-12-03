@@ -84,9 +84,10 @@ func TestHashCompatibilitySpecCarriesVersionPrefix(t *testing.T) {
 // every key in the field. Add rows, never rename tokens.
 func TestFingerprintBasePrimitiveFrozenMap(t *testing.T) {
 	frozen := map[string]string{
-		"aplane.falcon1024.v1": "falcon1024-v1",
-		"aplane.ed25519.v1":    "ed25519-lsig-v1",
-		"aplane.slhdsa128s.v1": "slhdsa-sha2-128s-lsig-v1",
+		"aplane.falcon1024.v1":       "falcon1024-v1",
+		"aplane.ed25519.v1":          "ed25519-lsig-v1",
+		"aplane.slhdsa128s.v1":       "slhdsa-sha2-128s-lsig-v1",
+		"aplane.leansphincs-beta.v1": "leansphincs-keccak-beta1-lsig-v1",
 	}
 	for raw, want := range frozen {
 		if got := FingerprintBasePrimitive(raw); got != want {

@@ -20,6 +20,10 @@ const (
 	// PrimitiveSLHDSASHA2128s is SLH-DSA-SHA2-128s of FIPS 205, pure interface,
 	// empty context, verified by the TEAL core in slhdsa_sha2_128s.teal.
 	PrimitiveSLHDSASHA2128s PrimitiveID = "slhdsa-sha2-128s"
+	// PrimitiveLeanSPHINCSKeccakBeta1 is leanSPHINCS over Keccak-256 as leanVM
+	// specifies it at commit daa95928, a parameter set its authors call not
+	// definitive, verified by the TEAL core in leansphincs_keccak_beta1.teal.
+	PrimitiveLeanSPHINCSKeccakBeta1 PrimitiveID = "leansphincs-keccak-beta1"
 )
 
 // argSlot is one LogicSig argument of a primitive's proof.
@@ -77,7 +81,18 @@ var primitiveProfiles = map[PrimitiveID]*primitiveProfile{
 		postQuantum:   true,
 		publicKeySize: SLHDSASHA2128sPublicKeySize,
 		slots:         slhdsaSHA2128sSlots,
-		render:        renderSLHDSASHA2128s,
-		pack:          packSLHDSASHA2128s,
+		render: func(publicKey []byte, firstArg int) string {
+			return renderHashCore(slhdsaSHA2128sTEAL, publicKey, firstArg)
+		},
+		pack: packExact("SLH-DSA-SHA2-128s", slhdsaSHA2128sSlots),
+	},
+	PrimitiveLeanSPHINCSKeccakBeta1: {
+		postQuantum:   true,
+		publicKeySize: LeanSPHINCSPublicKeySize,
+		slots:         leanSPHINCSSlots,
+		render: func(publicKey []byte, firstArg int) string {
+			return renderHashCore(leanSPHINCSTEAL, publicKey, firstArg)
+		},
+		pack: packExact("leanSPHINCS", leanSPHINCSSlots),
 	},
 }
