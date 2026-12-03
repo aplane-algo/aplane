@@ -1,6 +1,10 @@
 # Proposal: One Signature per Group for the Hash-Based Plain Hosts
 
-**Status:** future design note, not scheduled. Written 2026-12-03.
+**Status:** accepted 2026-12-03 and being built as `aplane.slhdsa128s.v2` and
+`aplane.leansphincs-beta.v2`. The design as accepted is in
+[section 7](#7-design-record), and [section 8](#8-review-resolution) records which
+points of sections 1-6 and the Pass-2 analysis it takes. Where they disagree,
+sections 7 and 8 win.
 **Applies to:** `aplane.leansphincs-beta.v1` and `aplane.slhdsa128s.v1`, through a
 new key type for each. Existing accounts are unchanged.
 
@@ -382,3 +386,172 @@ plain-only (no overlays, bounds, or cosigner) is strongly recommended.
 simple 1–2 tx transfers, and `plain1`/`bounded2` vaults. Group-sig pays a real
 complexity and trust-boundary cost in exchange for multi-tx app/DeFi usability
 (like Réti), half-size 2-tx groups, and N× faster multi-tx signing.
+
+## 7. Design record
+
+The record [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#design-record) asks for, for the
+plain program of the two v2 key types. Overlays and bounds on v2 get their own
+entry before they are built (section 7.9).
+
+**Classification:** a new protocol design. The signature constructions are
+unchanged; the authority binding changes, because the spending proof signs a group
+transcript instead of a transaction ID.
+
+### 7.1 Identity and scope
+
+- Key types `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2`, in the existing
+  families `aplane.slhdsa128s` and `aplane.leansphincs-beta`. Their constructions
+  are v1's: `slhdsa-sha2-128s` and `leansphincs-keccak-beta1`.
+- Mechanism: a LogicSig plain program, opt-in like v1.
+- Reused: the plain `/sign` choreography, with no `signing_flow` label; the
+  LogicSig resource solver; hedged signing with its second run (sign twice).
+- Introduced: the group spending message (7.4), the signer's same-sender rule
+  (7.6), and a follower path in the stored opcode profile (7.5).
+
+### 7.2 Operation authority
+
+- One signature by the spending key authorizes every transaction the account sends
+  in the group. As on v1's plain program, that covers any transaction type,
+  rekeys and close-outs included.
+- The leader is the account's first transaction in the group. It requires a
+  non-zero group ID and verifies the signature.
+- A follower is any later transaction from the account. It loops over every
+  earlier transaction in the group and, for each one from the same sender,
+  asserts that `RekeyTo` and `CloseRemainderTo` are zero. Having found one, it
+  needs no signature. So a rekey or close-out is possible only on the account's
+  last transaction in the group under this program.
+- Policy gates: every transaction from the account in the group is a sign slot
+  (7.6), so policy, review and approval run on each one, as for v1.
+- Forbidden: signing when the group holds a transaction from the account that
+  isn't a sign slot under the same key, and signing a zero group ID.
+- Recovery: as v1. The key file is the only authority; there is no mnemonic.
+
+### 7.3 Cryptography and custody
+
+The algorithms, key generation from `crypto/rand`, and the second signing run
+are v1's. Each v2 account has a fresh key. A v2 key never signs a transaction
+ID and a v1 key never signs a group message; the domain string separates the
+messages anyway.
+
+### 7.4 Bindings
+
+The leader signs `sha512_256("APLANE_GROUP_AUTH_V1" || global GroupID || txn Sender)`,
+32 bytes. The program reads the group ID with `global GroupID` (TEAL v5, both
+modes); there is no `txn GroupID` field.
+
+- **Group:** the group ID commits to every transaction in the group, in order,
+  and through them to the network (genesis hash) and the validity window.
+- **Account:** the sender. Two accounts authorized by the same program need two
+  leaders.
+- **Not bound, by design:** the authorizing program's address (the follower rule
+  keeps one authorizer per sender across the group), the leader's index (any
+  first same-sender transaction may lead), and LogicSig arguments (outside every
+  ID).
+
+### 7.5 Durable authority
+
+The key file has v1's shape. The key type is v2, and the stored LogicSig
+resource profile gains a follower opcode ceiling beside the leader's. Bytecode
+is persisted as for v1. Nothing is derived.
+
+### 7.6 Choreography
+
+- Clients use plain `/sign` with no new label.
+- The signer finalizes the group, dummies included, then works per
+  (sender, authorizer) under a v2 key. It builds the message once, signs once
+  with the second run, puts the signature arguments on the lowest-index
+  transaction, and attaches the bare program to the rest.
+- **Same-sender rule:** if any slot signs for sender S under v2 key P, every
+  transaction in the group from S must be a sign slot with authorizer P. A
+  `foreign` slot, a `passthrough` slot or another authorizer for S is refused
+  before signing. The reason is that LogicSigs sit outside every transaction ID
+  and the group ID. After the signer returns, anyone can attach P's public
+  program as a follower to any transaction from S in the group, so the leader's
+  signature authorizes all of them.
+- The planner also refuses a non-final transaction from S with `RekeyTo` or
+  `CloseRemainderTo` set. The program refuses it too. This is a layered guard,
+  so a slow hash signature isn't made for a group that would fail.
+- A v2 key is refused in the cosigner, component and frozen-component paths.
+- **Partial signing:** not possible for a v2 account, by the same-sender rule.
+- **Retry:** a new group is a new message; nothing is persisted.
+- **Immutable groups:** as for v1. They must meet the resources without dummies.
+- **Restore:** unchanged.
+
+### 7.7 Resources and compatibility
+
+- **Leader:** v1's argument bytes (7,856 for SLH-DSA-128s, 7,740 for leanSPHINCS),
+  and v1's opcodes plus the message and the group-ID check.
+- **Follower:** the program only, no argument bytes, and the loop's opcodes (at
+  most 15 iterations).
+- **Group size:** N of the account's transactions need max(8, N) transactions,
+  one signature in all. v1 needs 8 per transaction.
+- **Fees:** each transaction carries the program, so a large group pays the
+  solver-priced surcharge beyond `group size x 1,000` program bytes (about
+  270 microAlgos for 16 SLH-DSA-128s transactions).
+- **SLH-DSA-128s cost cap:** the leader and up to 7 followers still fit the
+  8-transaction pool.
+- **Version boundary:** new key types; v1 is unchanged.
+
+The exact program sizes and opcode ceilings are pinned by golden programs and
+LocalNet traces when the programs are built.
+
+### 7.8 Evidence
+
+- **Simulator mutation tests**, each of which must fail: a zero group ID; a
+  follower with no earlier same-sender transaction and no signature; an earlier
+  same-sender `RekeyTo`; an earlier same-sender `CloseRemainderTo`; a signature
+  for another sender; a signature over a TxID; a message without the domain.
+- **Golden programs and cost constants** from node traces.
+- **LocalNet runs:**
+  - a lone spend;
+  - two and eight of the account's transactions in one group;
+  - a group shaped like a Réti deposit;
+  - a rekey as the account's last transaction;
+  - an account rekeyed to a v2 key beside the key's own account (two leaders);
+  - on-chain refusal of a follower without a leader, and after an earlier
+    rekey or close-out.
+- **Planner refusals:** an unrequested same-sender slot, and a `foreign` or
+  `passthrough` slot from the account.
+- **Formal models:** `sign_boundary.tla` and `signer_invariants.tla` gain the
+  same-sender rule, with negative controls.
+- **An SDK integration test.**
+
+### 7.9 Not covered
+
+- **Overlays and bounds on v2:** the cosigner, the rekey-to list and the
+  `bounded2` shapes. They need their own entry: how the cosigner signs once per
+  group, followers running per-transaction rules, and SLH-DSA-128s's opcode
+  budget, where an overlay program already uses all but a few dozen opcodes of
+  the pool.
+- **Retiring v1 from generation:** once v2 covers overlays. v1 keeps signing.
+
+## 8. Review resolution
+
+Checked against go-algorand and aplane on 2026-12-03.
+
+**Taken:**
+
+- 4.1 (sender in the message) and 4.2 (refuse a zero group ID).
+- Pass-2 tightening 1: the full loop over earlier transactions, checking both
+  `RekeyTo` and `CloseRemainderTo`. A close-out clears the whole account record,
+  `AuthAddr` included (`ledger/apply/payment.go`, `CloseAccount`), and the
+  authorizer check runs against the state left by earlier transactions in the
+  group (`ledger/eval/eval.go`).
+- Pass-2 tightening 2: the same-sender rule keyed on `Sender` (7.6), with the
+  sharper reason given there.
+- The resource, execution, simulator and Réti findings in the Pass-2 codebase
+  check.
+- The downside that per-transaction isolation moves from consensus into the
+  signer's same-sender rule. That rule is now the security boundary, which is why
+  the formal models carry it.
+
+**Not taken:**
+
+- Section 2's 1-byte follower index. It is broken, as Pass-2 shows.
+- Pass-2's "`global GroupID` does not exist; use `txn GroupID`". `global GroupID`
+  exists from TEAL v5 in both modes (`data/transactions/logic/fields.go`), and no
+  `txn GroupID` field exists. Section 4.1's wording was right.
+
+**Corrected:** `sha512_256` costs 45 opcodes from TEAL v2, not 35. The 52 spare
+opcodes for an SLH-DSA-128s overlay program are counted against 160,000. The pool
+the cost cap uses reserves the dummies' opcodes, which leaves fewer than 41.
