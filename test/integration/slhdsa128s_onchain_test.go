@@ -27,9 +27,10 @@ import (
 )
 
 const (
-	// slhdsa128sDummies is the plain program's budget: its opcode ceiling needs
-	// ten pooled units, and its 7,856 argument bytes eight.
-	slhdsa128sDummies = 9
+	// slhdsa128sDummies is the plain program's budget: its 7,856 argument
+	// bytes need eight pooled units, and the signer's cost cap keeps its
+	// opcodes within them.
+	slhdsa128sDummies = 7
 	// slhdsa128sUnsaltedSize is the plain program's size for every key; algod's
 	// salt adds "intcblock 1 <salt>" to one whose address would be a curve point.
 	slhdsa128sUnsaltedSize = 1_061
@@ -176,7 +177,7 @@ func submitSLHDSA128s(t *testing.T, testnet *harness.TestnetConfig, spend slhdsa
 }
 
 // TestSLHDSA128sPlainProgramOnChain runs the plain program on a real network
-// with a test-held key: a spend in a ten-transaction group lands, the program
+// with a test-held key: a spend in an eight-transaction group lands, the program
 // refuses a damaged, resized, misdirected or foreign signature, and the
 // node's opcode cost equals the cost model.
 func TestSLHDSA128sPlainProgramOnChain(t *testing.T) {

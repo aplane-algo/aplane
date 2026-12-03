@@ -2369,16 +2369,16 @@ func TestBoundsFingerprintGoldens(t *testing.T) {
 			limits:              "48e3e3c545e6c39d008a5dcffecb0160b76e1ee7ad66a16e59db4c0ab8899bfe",
 		},
 		"slhdsa128s": {
-			firstShape:          "1:0d25a509e9c28e98e4b6ebf1e4ad98a6333c8b821ba03706573004f5f761e7a5",
-			fullShape:           "1:b72ff0f7ad4d881e54e48e35fa62102a3c1f5c945f8d27fe5c8fedce9a6a988e",
-			boundaryDigest:      "1fc6efb989289d9a5890b8f92a0f010ec535941cc7b1238a7535baa39cb807af",
+			firstShape:          "1:c97baffb5fa473816e56a32c0244a125c497b4316e25812fe153392a7bca10cc",
+			fullShape:           "1:ff7bca2b9154c7647fe0659afdd4bdc26ae6fff466032f85da25a8a723a92dfa",
+			boundaryDigest:      "2278b8b6072a7caeecbe263655c59501946432679a272d150f9ae62b190c92ff",
 			allowlists:          "a989cc6beb5ccf1870e0dd69f0137ca5aaf1d2964f1d7d775e367f1fcdbf66af",
 			edAllowlists:        "546da8b6bdc6641cc7a17ff37da7c1a5e208a7a50db7db6b90ba69d52cb98377",
-			edLimits:            "dc27707892eec205b772a916e548c87df8b8fb3cd72328a11117a6c0f047cdb5",
+			edLimits:            "9e30220cd4d4b186557eae3edc289b98c1ec080dc81f8befbaf8d71afa376a65",
 			rekeyOnlyAllowlists: "d5644f825170839b91d65eb266bfb183c61d2f55893b68de14cdb8236165d792",
-			rekeyOnlyLimits:     "28cadef4a0870a1ed28fedce3e44a8562c0ac9910405515655c43ce46ef06f31",
-			spendingKeyShapes:   "de77197c2968087716a4957cc3362f3d49652ceada84e5907046b94f69429bd0",
-			limits:              "c6d8ef71c6d757d5c6fb9eb7d3f05dc932cd16b2263444e2bd7c1312ac96a2ad",
+			rekeyOnlyLimits:     "f33cc0306936e6c7c72e0cf7dc71309478471c715de897426acfd42bad701ffc",
+			spendingKeyShapes:   "884fc92bef3b073925ddaacbfa868926b3396a43f54a741367028dbf37678606",
+			limits:              "6933374727f1c1d4b5dc8afdf9644cf78269f22a13506db25bf368bb1ff42956",
 		},
 	}
 	shapes := plainhost.Shapes()

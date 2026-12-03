@@ -195,7 +195,7 @@ role.
 | `falcon1024` | native_pq | **default-enabled** (protocol-native post-quantum) |
 | `aplane.falcon1024.v1` | dsa_lsig plain host (`plain1` with overlays, `bounded2` with bounds: allowlist and Corridor presets; cosigned ones use `cosigned2`) | default-enabled on signer nodes |
 | `aplane.ed25519.v1` | Ed25519 dsa_lsig plain host, the same grammar | library-visible |
-| `aplane.slhdsa128s.v1` | SLH-DSA-SHA2-128s dsa_lsig plain host, the same grammar; every spend and rekey is a 10-transaction group | library-visible |
+| `aplane.slhdsa128s.v1` | SLH-DSA-SHA2-128s dsa_lsig plain host, the same grammar; every spend and rekey is a group of 8 to 10 transactions | library-visible |
 | `aplane.htlc.v1` | generic_lsig | optional template |
 | `aplane.rotating-triple-xmss.v1` | rotating LogicSig | library-visible |
 | `aplane.rotating-triple-slhdsa.v1` | rotating LogicSig | library-visible |

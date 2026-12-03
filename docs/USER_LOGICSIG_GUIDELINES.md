@@ -804,9 +804,9 @@ signer policy.
 This provider verifies a 7,856-byte SLH-DSA-SHA2-128s signature over the
 transaction ID inside a LogicSig, through a frozen TEAL verifier. Implements
 SLH-DSA-SHA2-128s as specified in FIPS 205 (pure interface, empty context);
-checked against the NIST ACVP vectors; not CMVP-validated. Every spend and rekey
-is one 10-transaction group, a group holds at most one such spend, and a
-bounded account's fee ceiling defaults to 50,000 microAlgos. Transaction policy
+checked against the NIST ACVP vectors; not CMVP-validated. A plain spend is one
+8-transaction group, and paths with a list proof or a Falcon cosigner take 9 or
+10; a bounded account's fee ceiling defaults to 50,000 microAlgos. Transaction policy
 is expected to live primarily in signer approval and local signer policy. See
 [ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host).
 

@@ -186,9 +186,9 @@ such a cosigner isn't independent of this signer. See
 - The Falcon-1024 and Ed25519 default of 10,000 microAlgos supports the currently
   measured Falcon/Falcon fixed-list shape at a 1,000 microAlgo network minimum fee.
   The SLH-DSA-SHA2-128s default of 50,000 is five times the 10,000 microAlgos its
-  10-transaction group costs at that minimum, the ratio Falcon's 10,000 has to its
-  two-transaction group. Neither is a promise of viability on networks with a
-  higher minimum fee.
+  costliest path's 10-transaction group costs at that minimum, the ratio
+  Falcon's 10,000 has to its two-transaction group. Neither is a promise of
+  viability on networks with a higher minimum fee.
 - A ceiling below what a path costs as a lone transaction is not refused. The
   account then can't send that transaction alone: other signer-controlled
   transactions in the group, its own or another account's, must take the rest
@@ -227,8 +227,8 @@ fee ceiling, slot layout, and path routing.
 No bounded template is bundled. The plain hosts
 (see [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#the-bounds)) offer the allowlist
 and limits-only shapes. Every path of a plain host's program declares its base's
-opcode ceiling: 20,000 on Falcon-1024 and Ed25519, and 187,172 on SLH-DSA-SHA2-128s,
-whose spends and rekeys are each one 10-transaction group. Compiler-backed
+opcode ceiling: 20,000 on Falcon-1024 and Ed25519, and 159,948 on SLH-DSA-SHA2-128s,
+whose spends and rekeys are each one group of 8 to 10 transactions. Compiler-backed
 maximum-path measurements for three fixture templates
 are frozen by `TestBoundedFixtureCompiledBudgetMatrix`:
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
+	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
 
 func unhex(t *testing.T, s string) []byte {
@@ -87,12 +88,19 @@ func TestSignIsHedged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var seen []*[slhdsa.N]byte
-	ops := &Ops{sign: func(sk *slhdsa.SigningKey, msg, ctx []byte, optRand *[slhdsa.N]byte) ([]byte, error) {
+	// The randomness each signature used, copied when it is used: Sign zeroes
+	// its buffer afterwards, so the buffers themselves are kept only to check
+	// that.
+	var seen [][slhdsa.N]byte
+	var buffers []*[slhdsa.N]byte
+	ops := &Ops{maxSteps: v1.MaxSignedSteps, sign: func(sk *slhdsa.SigningKey, msg, ctx []byte, optRand *[slhdsa.N]byte) ([]byte, error) {
 		if ctx != nil {
 			t.Fatalf("context = %x, want none", ctx)
 		}
-		seen = append(seen, optRand)
+		if optRand == nil {
+			t.Fatal("signing used the deterministic variant: no randomness")
+		}
+		seen, buffers = append(seen, *optRand), append(buffers, optRand)
 		return slhdsa.SHA2128s.Sign(sk, msg, ctx, optRand)
 	}}
 	msg := []byte("transaction id")
@@ -115,10 +123,17 @@ func TestSignIsHedged(t *testing.T) {
 	if len(seen) != 2 {
 		t.Fatalf("signed %d times", len(seen))
 	}
-	for _, optRand := range seen {
-		if optRand == nil || bytes.Equal(optRand[:], pk.Seed[:]) {
+	var zero [slhdsa.N]byte
+	for i, optRand := range seen {
+		if optRand == pk.Seed || optRand == zero {
 			t.Fatal("signing used the deterministic variant")
 		}
+		if *buffers[i] != zero {
+			t.Fatal("the randomness was not zeroed after signing")
+		}
+	}
+	if seen[0] == seen[1] {
+		t.Fatal("two signatures used the same randomness")
 	}
 }
 
@@ -127,7 +142,7 @@ func TestSignIsHedged(t *testing.T) {
 func TestSignWithholdsASignatureThatFailsItsCheck(t *testing.T) {
 	_, private := testKey(t)
 	var faulted []byte
-	ops := &Ops{sign: func(sk *slhdsa.SigningKey, msg, ctx []byte, optRand *[slhdsa.N]byte) ([]byte, error) {
+	ops := &Ops{maxSteps: v1.MaxSignedSteps, sign: func(sk *slhdsa.SigningKey, msg, ctx []byte, optRand *[slhdsa.N]byte) ([]byte, error) {
 		sig, err := slhdsa.SHA2128s.Sign(sk, msg, ctx, optRand)
 		sig[len(sig)/2] ^= 1
 		faulted = sig
@@ -148,5 +163,111 @@ func TestSignRefusesAnotherKeySize(t *testing.T) {
 		if _, err := New().Sign(key, []byte("m")); err == nil {
 			t.Fatalf("a %d-byte private key was accepted", len(key))
 		}
+	}
+}
+
+// chainSteps is a signature's WOTS+ chain steps, which its verification cost
+// follows.
+func chainSteps(t *testing.T, public, message, signature []byte) int {
+	t.Helper()
+	pk, err := slhdsa.ParsePublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := slhdsa.SHA2128s.VerifyStats(pk, append([]byte{0, 0}, message...), signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stats.Chain
+}
+
+// A signature over the cost cap is withheld, zeroed, and the message signed
+// again; the one released is within the cap.
+func TestSignResignsOverTheCostCap(t *testing.T) {
+	public, private := testKey(t)
+	sk, err := slhdsa.ParseSigningKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := []byte("transaction id")
+	// Two signatures of the message with different randomness and costs.
+	var signatures [][]byte
+	var steps []int
+	for i := byte(0); len(signatures) < 2; i++ {
+		var optRand [slhdsa.N]byte
+		optRand[0] = i
+		sig, err := slhdsa.SHA2128s.Sign(sk, msg, nil, &optRand)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := chainSteps(t, public, msg, sig); len(steps) == 0 || s < steps[0] {
+			signatures, steps = append(signatures, sig), append(steps, s)
+		}
+	}
+	var given [][]byte
+	var randomness [][slhdsa.N]byte
+	ops := &Ops{maxSteps: steps[1], sign: func(_ *slhdsa.SigningKey, _, _ []byte, optRand *[slhdsa.N]byte) ([]byte, error) {
+		randomness = append(randomness, *optRand)
+		sig := bytes.Clone(signatures[len(given)])
+		given = append(given, sig)
+		return sig, nil
+	}}
+	got, err := ops.Sign(private, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(given) != 2 || !bytes.Equal(got, signatures[1]) {
+		t.Fatalf("signed %d times; released the signature of %d steps? %v", len(given), steps[1], bytes.Equal(got, signatures[1]))
+	}
+	if !bytes.Equal(given[0], make([]byte, len(given[0]))) {
+		t.Fatal("the withheld signature was not zeroed")
+	}
+	if randomness[0] == randomness[1] {
+		t.Fatal("the second attempt reused the first attempt's randomness")
+	}
+}
+
+// Signing gives up after a bounded number of tries, releasing nothing.
+func TestSignGivesUpAtTheAttemptLimit(t *testing.T) {
+	_, private := testKey(t)
+	sk, err := slhdsa.ParseSigningKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := []byte("transaction id")
+	signature, err := slhdsa.SHA2128s.Sign(sk, msg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var given [][]byte
+	ops := &Ops{maxSteps: 0, sign: func(*slhdsa.SigningKey, []byte, []byte, *[slhdsa.N]byte) ([]byte, error) {
+		sig := bytes.Clone(signature)
+		given = append(given, sig)
+		return sig, nil
+	}}
+	got, err := ops.Sign(private, msg)
+	if !errors.Is(err, ErrCostCap) || got != nil || len(given) != maxSignAttempts {
+		t.Fatalf("Sign() = %d bytes, %v after %d tries; want nothing and ErrCostCap after %d", len(got), err, len(given), maxSignAttempts)
+	}
+	for _, sig := range given {
+		if !bytes.Equal(sig, make([]byte, len(sig))) {
+			t.Fatal("a withheld signature was not zeroed")
+		}
+	}
+}
+
+// Signing releases only what the account's declared ceilings assume.
+func TestNewCapsAtTheDeclaredSteps(t *testing.T) {
+	if New().maxSteps != v1.MaxSignedSteps {
+		t.Fatalf("cap = %d, want %d", New().maxSteps, v1.MaxSignedSteps)
+	}
+	public, private := testKey(t)
+	msg := []byte("transaction id")
+	sig, err := New().Sign(private, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps := chainSteps(t, public, msg, sig); steps > v1.MaxSignedSteps {
+		t.Fatalf("released a signature of %d steps", steps)
 	}
 }

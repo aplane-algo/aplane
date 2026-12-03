@@ -392,26 +392,32 @@ generate aplane.slhdsa128s.v1 rekey_authority=only_these rekey_to=<address>
 generate aplane.slhdsa128s.v1 --boundary rules.yaml
 ```
 
-Its signature is 7,856 bytes, and checking it takes up to 183,172 opcodes, which
-sets what its transactions cost:
+Its signature is 7,856 bytes, which sets what its transactions cost:
 
-- Every spend and rekey is one 10-transaction group: the account's transaction
-  and 9 resource dummies the signer adds. The fee is 10 minimum fees (0.010 ALGO)
-  plus the signer's charge.
-- A group can hold one transaction such a key authorizes, so an opt-in and a
-  transfer from the same account take two groups. A group with one has room for
-  at most 6 other transactions, and other LogicSigs in it draw on the same pooled
-  budget.
+- A plain spend is one 8-transaction group: the account's transaction and 7
+  resource dummies the signer adds, or other transactions of the group in their
+  place. The fee is 8 minimum fees (0.008 ALGO) plus the signer's charge. A path
+  that also carries a list proof takes 9 transactions, and one with a Falcon
+  cosigner 10; an Ed25519 cosigner alone stays at 8.
+- Checking a signature can cost up to 183,172 opcodes, more than eight
+  transactions pool, so the signer releases only signatures within a cost cap
+  and otherwise signs again; in practice it never needs to.
+- A group's other transactions count toward its budget, and other LogicSigs in
+  it draw on the same budget. Two plain spends from such accounts fit one
+  16-transaction group.
 - A pre-grouped request must already carry that budget: the signer never adds
   dummies to a group that is already fixed.
 - A bounded account's fee limit is 50,000 microAlgos unless you set another, five
-  times the group's 10,000 minimum, so a spend that pays for its own group still
-  leaves room for the signer's charge. The presets use that default.
+  times the 10,000 minimum of its costliest path's group, so a spend that pays for
+  its own group still leaves room for the signer's charge. The presets use that
+  default.
 - A policy fee cap (`max_fee_microalgos`) is checked against the account's own
   transaction, which carries the whole group's fee. The
-  [cosigner presets](ARCH_POLICY.md) cap it at 10,000 microAlgos, the group's
-  minimum with nothing to spare, so a cosigner node that serves these accounts
-  needs a higher cap; the signer presets' 80,000 is enough.
+  [cosigner presets](ARCH_POLICY.md) cap it at 10,000 microAlgos. An account with
+  a Falcon cosigner spends in a 10-transaction group, which reaches that at the
+  minimum fee, so a cosigner node that serves such accounts needs a higher cap;
+  an Ed25519-cosigned spend's group of 8 or 9 stays under it. The signer presets'
+  80,000 is enough.
 - Signing takes about half a second.
 
 The key has no recovery phrase: it is generated from random bytes, not words.

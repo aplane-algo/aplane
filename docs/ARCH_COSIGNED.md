@@ -172,8 +172,9 @@ with a framework Merkle recipient policy, the cosigner, and a rekey-to list
 is discovered from metadata, never from a key-type switch.
 
 An `aplane.slhdsa128s.v1` account's 7,856-byte spending signature fills three
-LogicSig arguments, and verifying it takes up to 183,172 opcodes, so each of its
-spends and rekeys is one 10-transaction group (see
+LogicSig arguments, so each of its spends and rekeys is one group of 8 to 10
+transactions, as its arguments need, with the signer's cost cap keeping the
+verifier within that budget (see
 [ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host)). The signer verifies
 its spending proof with the SLH-DSA verifier in `internal/sigconstruction/verify`
 before it releases a base component, and at assembly checks the proof again
@@ -1007,8 +1008,11 @@ which composes cosigner authorization into `bounded2`. It is a shape of that
 compiled provider, not a separate key type, authorization-contract identifier,
 key category, or special transaction classifier. The other plain hosts offer the
 same preset; this section describes the Falcon account, and an
-`aplane.slhdsa128s.v1` one differs in its base, its 10-transaction group, and its
-default fee ceiling, 50,000 microAlgos.
+`aplane.slhdsa128s.v1` one differs in its base, its groups (a spend takes 10
+transactions with the default Falcon cosigner and 9 with an Ed25519 one, as the
+Merkle proof and cosigner signature need the argument space; a listed rekey
+takes 9), and its default fee ceiling, 50,000
+microAlgos.
 
 The dimensions are independent:
 

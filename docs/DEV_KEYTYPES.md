@@ -722,7 +722,8 @@ use. Each family wraps its own plain provider when it registers, with `plainhost
 `plainhost.Base` also carries two per-base values. `OpcodeCeiling` is every overlay and
 bounded program's ceiling on every path, and is part of each program's fingerprint:
 20,000 on Falcon-1024 and Ed25519 (`lsigresource.SingleTransactionOpcodeCeiling`), and
-187,172 on SLH-DSA-SHA2-128s, its verifier's worst case plus a 4,000 overlay allowance.
+159,948 on SLH-DSA-SHA2-128s, its verifier at the signer's cost cap (2,906 chain steps)
+plus a 4,000 overlay allowance.
 `DefaultMaxFee` is a bounded program's fee ceiling when the request names none: 10,000
 (`boundary.DefaultMaxFee`) on Falcon-1024 and Ed25519, 50,000 on SLH-DSA-SHA2-128s. `Wrap`
 refuses zero, or an opcode ceiling above `lsigresource.MaximumDeclaredOpcodeCost` or a fee

@@ -39,7 +39,7 @@ const plainHostOutputDigest = "61112a1750114cb5c9827e79e0e7cb26dee3592dd81c3ef97
 
 // slhdsa128sOutputDigest is the same record for the SLH-DSA-SHA2-128s host. It
 // is kept apart so the two hosts above are shown unchanged by its arrival.
-const slhdsa128sOutputDigest = "9052f2271120fd2b81f03fe37bc7d7e0936f006554ae329152d301716525a37e"
+const slhdsa128sOutputDigest = "7fb40b2578e0782f011c37e555d90811231bba038b67852606f9863a6ecbca09"
 
 // characterizationDumpEnv names a file the characterization test writes its
 // records to, so two runs can be compared line by line.

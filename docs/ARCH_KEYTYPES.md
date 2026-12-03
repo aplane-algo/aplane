@@ -177,7 +177,7 @@ from the presence of a witness key alone.
 | `ed25519` | Native | none | Ed25519, self-owned | none | empty flow; `/sign` |
 | `falcon1024` | Native PQ | none | protocol Falcon-1024 scheme `f1`, self-owned | none | empty flow; `/sign`; supported consensus v42 or v43; top-level `PQsig` |
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | plain DSA program | Falcon-1024, self-owned | none | empty flow; `/sign` |
-| `aplane.slhdsa128s.v1`, no parameters | DSA LogicSig | plain DSA program | SLH-DSA-SHA2-128s (FIPS 205), self-owned | none | empty flow; `/sign`; one 10-transaction group per spend or rekey |
+| `aplane.slhdsa128s.v1`, no parameters | DSA LogicSig | plain DSA program | SLH-DSA-SHA2-128s (FIPS 205), self-owned | none | empty flow; `/sign`; one 8-transaction group per spend or rekey |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, with a cosigner | DSA LogicSig | plain host `plain1`; any rekey setting | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on every spend and cosigned rekey (`cosigner_scope: all`), or on spending-key rekeys only (`cosigner_scope: rekey_only`) | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (paths outside `required_on` may also sign through `/sign`) |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, overlays without a cosigner | DSA LogicSig | plain host `plain1`; rekey refused, spending key or only these | the type itself | none | empty flow; `/sign` |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1` or `aplane.slhdsa128s.v1`, Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; spending-key rekey | the type itself | none | empty flow; spend and rekey through `/sign` |
@@ -258,8 +258,9 @@ describe any of their accounts, and apshell also takes the parameters directly.
 The grammar is the same on every base, but each base sets its programs' opcode
 ceiling and default fee ceiling (see [The bounds](#the-bounds)).
 `aplane.slhdsa128s.v1` verifies a 7,856-byte SLH-DSA-SHA2-128s signature, so
-every spend and rekey of its accounts is one 10-transaction group; its
-cryptography is in [ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host).
+every spend and rekey of its accounts is one group of 8 to 10 transactions, as
+its arguments need; its cryptography and the signer's cost cap are in
+[ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host).
 
 ## Mnemonic backup and recovery
 
@@ -624,7 +625,7 @@ Examples of the composed ontology:
 | `falcon1024` | n/a | `native_pq` | true | Native protocol Falcon-1024 account (scheme `f1`, supported consensus v42 or v43); not a LogicSig |
 | `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 15 `plain1` arrangements (a rekey setting, an optional cosigner of either type, optional `cosigner_scope`, and an optional rekey-to list), or one of 315 `bounded2` shapes (the bounds beside those overlays); the composition base of composed accounts |
 | `aplane.ed25519.v1` | `aplane.ed25519` | `dsa_lsig` | true | Library-visible plain host on Ed25519 (classical), with the same grammar as `aplane.falcon1024.v1`; distinct from native `ed25519` |
-| `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | `dsa_lsig` | true | Library-visible plain host on SLH-DSA-SHA2-128s (FIPS 205), with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one 10-transaction group; no mnemonic; not a composition base for templates |
+| `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | `dsa_lsig` | true | Library-visible plain host on SLH-DSA-SHA2-128s (FIPS 205), with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one group of 8 to 10 transactions; no mnemonic; not a composition base for templates |
 | `aplane.htlc.v1` | `htlc` | `generic_lsig` | false | Optional template library: hash time-locked ALGO payment |
 | `aplane.rotating-triple-xmss.v1` | `aplane.rotating-triple-xmss` | `rotating_lsig` | false | Library-visible rotating account: Falcon-1024 + RFC 8391 XMSS + Ed25519 stage program, `rotating1` flow; signer-side only (no client provider) |
 | `aplane.rotating-triple-slhdsa.v1` | `aplane.rotating-triple-slhdsa` | `rotating_lsig` | false | Library-visible rotating account: Falcon-1024 + two-layer SLH-DSA-SHA2-128 + Ed25519; `rotating1`, signer-side codec and cryptography |
@@ -1745,14 +1746,15 @@ Each base sets two values the grammar does not (`plainhost.Base`):
 | Base | `OpcodeCeiling` | `DefaultMaxFee` |
 |---|---|---|
 | Falcon-1024, Ed25519 | 20,000, one transaction's budget | 10,000 microAlgos (`boundary.DefaultMaxFee`) |
-| SLH-DSA-SHA2-128s | 187,172: the verifier's worst case, 183,172, plus a 4,000 overlay allowance | 50,000 microAlgos |
+| SLH-DSA-SHA2-128s | 159,948: the verifier at the signer's cost cap, 155,948, plus a 4,000 overlay allowance | 50,000 microAlgos |
 
 `OpcodeCeiling` is every overlay and bounded program's ceiling on every path, and is
 part of each program's fingerprint. `DefaultMaxFee` is a shape's fee ceiling when the
-request names none. An SLH-DSA-SHA2-128s spend or rekey is one 10-transaction group,
-whose minimum fee is 10,000 microAlgos; its default is five times that, the ratio
-Falcon's 10,000 has to its two-transaction group, so a spend that pays for its group
-still leaves room for the signer's charge.
+request names none. An SLH-DSA-SHA2-128s spend or rekey is one group of 8 to 10
+transactions; the costliest, 10, has a minimum fee of 10,000 microAlgos, and its
+default is five times that, the ratio Falcon's 10,000 has to its two-transaction
+group, so a spend that pays for its group still leaves room for the signer's
+charge.
 
 A shape is a spend subset, a recipient rule, and an overlay arrangement, compiled
 with a fee ceiling. The spend

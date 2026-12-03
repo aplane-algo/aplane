@@ -407,7 +407,7 @@ func TestPlainHostGrammarGoldens(t *testing.T) {
 	want := map[string]string{
 		"falcon":     "1:4a3c4ac379b5ef34013081b077e13ad745f511bfcb9ee85d926f06e7a1606def",
 		"ed25519":    "1:779cad46cce84d1ce1044a338e12b3adac9b07e6b7bcf43f92ff04c870fd770e",
-		"slhdsa128s": "1:578e3ac427f54e8df30b26d5b417c84a29494753f08438d022f6fcdcb027a522",
+		"slhdsa128s": "1:92ee0d3f46b9afdf1a7420212a729ffca1650fb5984b94632e92637df4b16977",
 	}
 	for _, b := range bases(t) {
 		if got := b.provider.GrammarFingerprint(); got != want[b.name] {
@@ -459,15 +459,15 @@ func TestArrangementGoldens(t *testing.T) {
 		"slhdsa128s": {
 			"": {
 				programs:     "336c3cfc677cf216fd0b73399859eec153e54df834a792c5b0530ec41cf18d55",
-				fingerprints: "6e3dcd3b48969bdc639501ce0d956f79442c2e7dc7bfab51514b87bcb2cc9806",
+				fingerprints: "177b4a0d9ba530bd8a4a189e55ac9ad967c096c242b06ebad63f34f9f07696b3",
 			},
 			witness.Ed25519V1: {
 				programs:     "3bbb8283708c27e011e14b2c4b3c3cd6d21f44a22ea1b141465e5442ffb37613",
-				fingerprints: "0442ccf3ffb8fd94a956dfb61f6691c4fc19706c65a3130c58727ee6a46e8aa7",
+				fingerprints: "c55341b9a950c269e37050a796916a3bdc3ca24755b357555b66aeab5fff877a",
 			},
 			boundary.CosignerScopeRekeyOnly: {
 				programs:     "9afb33335a633ce7518cc951a010e00e5c90161b8f5e7c48c2db312650ee561e",
-				fingerprints: "9fb9343c38c153c89cde4622ee32771068acb129e2fe0b248d8d8a304897f6e5",
+				fingerprints: "ad14d7fd51e14b5abe72e6a10d6b32d6ebe3ca31b3478c383111f2789ab39cc8",
 			},
 		},
 	}
