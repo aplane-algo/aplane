@@ -47,8 +47,8 @@ const (
 
 	// DefaultMaxFee is the fee ceiling, in microAlgos, of a bounded Falcon-1024
 	// or Ed25519 plain host account whose request names none. Each plain host
-	// sets its own default; the SLH-DSA-SHA2-128s host's is higher, because its
-	// spends take eight to ten transactions.
+	// sets its own default; the SLH-DSA-SHA2-128s and leanSPHINCS hosts' is
+	// higher, because their spends take eight to ten transactions.
 	DefaultMaxFee uint64 = 10_000
 
 	EncodingAuto   = "auto"

@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
 	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/leansphincsbeta"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s"
 )
 
@@ -63,6 +64,19 @@ func SLHDSA128sPlainHostEntry() keytypecatalog.Entry {
 	}
 }
 
+// LeanSPHINCSBetaPlainHostEntry is the leanSPHINCS (beta) plain host's catalog
+// entry; see FalconPlainHostEntry. Its parameters are leanVM's at commit
+// daa95928, which its authors call not definitive, so it stays opt-in.
+func LeanSPHINCSBetaPlainHostEntry() keytypecatalog.Entry {
+	return keytypecatalog.Entry{
+		KeyType:      leansphincsbeta.KeyTypeV1,
+		Family:       leansphincsbeta.FamilyName,
+		Availability: keytypecatalog.AvailabilityLibrary,
+		// As the Falcon plain host: subject to its own overlays and bounds.
+		ValidRekeyTarget: true,
+	}
+}
+
 // RegisterClient registers client-safe LogicSig metadata, derivation, and catalog entries.
 // This is idempotent and safe to call multiple times.
 //
@@ -79,6 +93,8 @@ func RegisterClient() {
 		ed25519lsig.RegisterClient()
 		keytypecatalog.Register(SLHDSA128sPlainHostEntry())
 		slhdsa128s.RegisterClient()
+		keytypecatalog.Register(LeanSPHINCSBetaPlainHostEntry())
+		leansphincsbeta.RegisterClient()
 		// The rotating accounts have no client-side provider; each entry only
 		// makes the key type opt-in. Signer binaries register its storage,
 		// stage cryptography and generator through lsig/signerreg. None is a

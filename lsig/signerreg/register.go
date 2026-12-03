@@ -11,6 +11,7 @@ import (
 	ed25519witnesskeygen "github.com/aplane-algo/aplane/lsig/ed25519lsig/keygen"
 	ed25519lsigsignerreg "github.com/aplane-algo/aplane/lsig/ed25519lsig/signerreg"
 	falconsignerreg "github.com/aplane-algo/aplane/lsig/falcon1024/signerreg"
+	leansphincsbetasignerreg "github.com/aplane-algo/aplane/lsig/leansphincsbeta/signerreg"
 	rotatingslhsignerreg "github.com/aplane-algo/aplane/lsig/rotatingtripleslhdsa/signerreg"
 	rotatingwotscsignerreg "github.com/aplane-algo/aplane/lsig/rotatingtriplewotsc/signerreg"
 	rotatingxmsssignerreg "github.com/aplane-algo/aplane/lsig/rotatingtriplexmss/signerreg"
@@ -27,6 +28,7 @@ func RegisterSigner() {
 		falconsignerreg.RegisterSigner()
 		ed25519lsigsignerreg.RegisterSigner()
 		slhdsa128ssignerreg.RegisterSigner()
+		leansphincsbetasignerreg.RegisterSigner()
 		// A cosigner key is no account type's: its cosigner node needs it
 		// registered whatever the Ed25519 plain host's availability, or its
 		// .cos files would no longer load.

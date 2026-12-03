@@ -30,6 +30,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
+	leansignerops "github.com/aplane-algo/aplane/lsig/leansphincsbeta/signerops"
 	slhsignerops "github.com/aplane-algo/aplane/lsig/slhdsa128s/signerops"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -201,11 +202,31 @@ func TestAssembleHostTargetVerifiesBothAuthorities(t *testing.T) {
 	}
 }
 
-// A base whose signature spans three slots, SLH-DSA-SHA2-128s, assembles too: the
-// base signature in its three slots and the receipt, a raw signature, in the
-// same encoding.
+// A base whose signature spans three slots, SLH-DSA-SHA2-128s or leanSPHINCS,
+// assembles too: the base signature in its three slots and the receipt, a raw
+// signature, in the same encoding.
 func TestAssembleHostTargetVerifiesAThreeSlotBase(t *testing.T) {
-	spendingPublicKey, spendingPrivateKey, err := slhsignerops.New().GenerateKeypair(bytes.Repeat([]byte{0x47}, 48))
+	slh, lean := slhsignerops.New(), leansignerops.New()
+	for _, base := range []struct {
+		keyType      string
+		seedSize     int
+		keypair      func(seed []byte) ([]byte, []byte, error)
+		sign         func(privateKey, message []byte) ([]byte, error)
+		construction sigconstruction.Construction
+	}{
+		{"aplane.slhdsa128s.v1", 48, slh.GenerateKeypair, slh.Sign, sigconstruction.SLHDSASHA2128s()},
+		{"aplane.leansphincs-beta.v1", 32, lean.GenerateKeypair, lean.Sign, sigconstruction.LeanSPHINCSKeccakBeta1()},
+	} {
+		t.Run(base.keyType, func(t *testing.T) {
+			checkAssembleThreeSlotBase(t, base.keyType, base.construction, base.sign, func() ([]byte, []byte, error) {
+				return base.keypair(bytes.Repeat([]byte{0x47}, base.seedSize))
+			})
+		})
+	}
+}
+
+func checkAssembleThreeSlotBase(t *testing.T, keyType string, construction sigconstruction.Construction, signWith func(privateKey, message []byte) ([]byte, error), keypair func() ([]byte, []byte, error)) {
+	spendingPublicKey, spendingPrivateKey, err := keypair()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +240,7 @@ func TestAssembleHostTargetVerifiesAThreeSlotBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	metadata := boundedCosignerTestMetadata(t, cosignerPublicKey)
-	layout := sigconstruction.SLHDSASHA2128s().Layout()
+	layout := construction.Layout()
 	metadata.BaseSignatureArgLayout = hostmeta.SignatureArgLayout{Count: layout.Count(), MaxSizes: layout.MaxSizes()}
 	metadata.ArgumentLayout = hostmeta.BaseArgumentLayout(metadata.BaseSignatureArgLayout)
 	cosignerSlot := len(metadata.ArgumentLayout)
@@ -231,7 +252,7 @@ func TestAssembleHostTargetVerifiesAThreeSlotBase(t *testing.T) {
 		t.Fatalf("test metadata invalid: %v", err)
 	}
 	sign := func(message []byte) []byte {
-		signature, err := slhsignerops.New().Sign(spendingPrivateKey, message)
+		signature, err := signWith(spendingPrivateKey, message)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,7 +260,7 @@ func TestAssembleHostTargetVerifiesAThreeSlotBase(t *testing.T) {
 	}
 	txID := group.Entries[0].TxID
 	baseSignature := sign(txID[:])
-	baseSlots, err := sigconstruction.SLHDSASHA2128s().PackSignature(baseSignature)
+	baseSlots, err := construction.PackSignature(baseSignature)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,8 +276,8 @@ func TestAssembleHostTargetVerifiesAThreeSlotBase(t *testing.T) {
 	}
 	newKeyMaterial := func() *coresigning.KeyMaterial {
 		return &coresigning.KeyMaterial{
-			Type: "aplane.slhdsa128s.v1", Category: keys.CategoryDSALsig,
-			BaseKeyType: "aplane.slhdsa128s.v1", PublicKey: append([]byte(nil), spendingPublicKey...),
+			Type: keyType, Category: keys.CategoryDSALsig,
+			BaseKeyType: keyType, PublicKey: append([]byte(nil), spendingPublicKey...),
 			Bytecode: append([]byte(nil), bytecode...), Host: hostmeta.Clone(metadata),
 		}
 	}
@@ -507,6 +528,19 @@ func TestHostSpendingProofRequiresSupportedConstruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	slhLayout := layoutOf(sigconstruction.SLHDSASHA2128s())
+	leanPublicKey, leanPrivateKey, err := leansignerops.New().GenerateKeypair(bytes.Repeat([]byte{8}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	leanSignature, err := leansignerops.New().Sign(leanPrivateKey, message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leanProof, err := sigconstruction.LeanSPHINCSKeccakBeta1().PackSignature(leanSignature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leanLayout := layoutOf(sigconstruction.LeanSPHINCSKeccakBeta1())
 
 	for name, workflow := range map[string]hostSigningWorkflow{
 		"cosigner": hostWorkflowCosigner,
@@ -539,8 +573,14 @@ func TestHostSpendingProofRequiresSupportedConstruction(t *testing.T) {
 				"SLH-DSA, wrong message": {"aplane.slhdsa128s.v1", hostmeta.PlainContract, slhLayout, slhPublicKey, []byte("other"), slhProof, false},
 				"SLH-DSA, one slot":      {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, slhLayout, slhPublicKey, message, [][]byte{slhSignature}, false},
 				"SLH-DSA, stored as one": {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{7856}}, slhPublicKey, message, [][]byte{slhSignature}, false},
-				"unknown contract":       {"aplane.falcon1024.v1", "bounded-unknown", falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
-				"witness as a base":      {witness.Falcon1024V1, hostmeta.BoundedContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
+				// The leanSPHINCS host likewise, over its own three slots.
+				"valid on leanSPHINCS":          {"aplane.leansphincs-beta.v1", hostmeta.BoundedContract, leanLayout, leanPublicKey, message, leanProof, true},
+				"plain host on leanSPHINCS":     {"aplane.leansphincs-beta.v1", hostmeta.PlainContract, leanLayout, leanPublicKey, message, leanProof, true},
+				"leanSPHINCS, wrong message":    {"aplane.leansphincs-beta.v1", hostmeta.PlainContract, leanLayout, leanPublicKey, bytes.Repeat([]byte{6}, 32), leanProof, false},
+				"leanSPHINCS, SLH-DSA's layout": {"aplane.leansphincs-beta.v1", hostmeta.BoundedContract, slhLayout, leanPublicKey, message, leanProof, false},
+				"SLH-DSA, leanSPHINCS's proof":  {"aplane.slhdsa128s.v1", hostmeta.BoundedContract, slhLayout, slhPublicKey, message, leanProof, false},
+				"unknown contract":              {"aplane.falcon1024.v1", "bounded-unknown", falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
+				"witness as a base":             {witness.Falcon1024V1, hostmeta.BoundedContract, falconLayout, falconPublicKey, message, [][]byte{falconSignature}, false},
 				// Stored metadata that disagrees with the construction is refused, even
 				// with a valid signature, rather than trusted on either side.
 				"stored max size differs":   {"aplane.falcon1024.v1", hostmeta.BoundedContract, hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{1280}}, falconPublicKey, message, [][]byte{falconSignature}, false},

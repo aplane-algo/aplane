@@ -130,10 +130,11 @@ func TestPreviewCarriesTheFeeLimit(t *testing.T) {
 func TestPreviewCarriesTheKeyTypesDefaultFee(t *testing.T) {
 	clientreg.RegisterClient()
 	for keyType, want := range map[string]string{
-		"aplane.falcon1024.v1": "10000",
-		"aplane.ed25519.v1":    "10000",
-		"aplane.slhdsa128s.v1": "50000",
-		"example.unknown.v1":   "",
+		"aplane.falcon1024.v1":       "10000",
+		"aplane.ed25519.v1":          "10000",
+		"aplane.slhdsa128s.v1":       "50000",
+		"aplane.leansphincs-beta.v1": "50000",
+		"example.unknown.v1":         "",
 	} {
 		preview, err := (&App{}).PreviewBoundaryFile(keyType, writeBoundary(t, ""))
 		if err != nil {

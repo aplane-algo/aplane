@@ -42,9 +42,10 @@ var everyTransfer = []txeffects.SpendEffect{txeffects.SpendEffectPay, txeffects.
 var verifyOp = map[string]string{"falcon": "falcon_verify", "ed25519": "ed25519verify_bare"}
 
 // spendingCheck is the base's signature check over the spending key; the
-// SLH-DSA verifier loads its key's two halves into scratch.
+// hash-based verifiers, SLH-DSA and leanSPHINCS, load their key's two halves
+// into scratch.
 func spendingCheck(b base) string {
-	if b.name == "slhdsa128s" {
+	if b.name == "slhdsa128s" || b.name == "leansphincs" {
 		half := len(b.spendingKey) / 2
 		return "pushbytes 0x" + hex.EncodeToString(b.spendingKey[:half]) + "\nstore 0\npushbytes 0x" + hex.EncodeToString(b.spendingKey[half:]) + "\nstore 1\n"
 	}
@@ -2367,6 +2368,18 @@ func TestBoundsFingerprintGoldens(t *testing.T) {
 			rekeyOnlyLimits:     "5b7a9c84b1a11d2c73b44cff77042c44405cbb5ae0ef379f46a0b232e0304095",
 			spendingKeyShapes:   "5096e3e3cbc549e54f153df445d884b6cbb156de09f00f1ecf8741fad176ac32",
 			limits:              "48e3e3c545e6c39d008a5dcffecb0160b76e1ee7ad66a16e59db4c0ab8899bfe",
+		},
+		"leansphincs": {
+			firstShape:          "1:924d1181d781f2659ab7ebbc0e138c80312bfb6ed83bc4ea18864a98976c3327",
+			fullShape:           "1:72d4c6224c91e7bb8db8ca8dfe64773e5277104f1be17a278e18a1d5b23503d1",
+			boundaryDigest:      "9791444ca9a1cf6e3fb514a41208f308077db67f060b89c29046df0844f75fd6",
+			allowlists:          "351d97cd1af1e2423e794cf6e696ece9ddd10e136b5203a24bb80ec7acfba982",
+			edAllowlists:        "e65b77c5e60b1ed24f6a44f9838d0ff62626d76ef820909c4c1d6f1c6d3b79a8",
+			edLimits:            "296061284a24d7affbafd54b97783d506e0016781c3c675602e3b2ede3f7afae",
+			rekeyOnlyAllowlists: "57331eafeac0ffbe0ac27c44c3fae1483807c8067aec6031dcbc2c8d22a69653",
+			rekeyOnlyLimits:     "130343df16dbd82c64d0711d9aadeff568b0aabbf4e0d790f69311c9f6b1a7e1",
+			spendingKeyShapes:   "59350224d033de02d46f69b2b2595668d458f9b0a9bc90e8b60f42db6167bb1f",
+			limits:              "08389fbd156544df995eeafa6d22816746898a0e3fed320ae3ca269f5c2ec102",
 		},
 		"slhdsa128s": {
 			firstShape:          "1:c97baffb5fa473816e56a32c0244a125c497b4316e25812fe153392a7bca10cc",

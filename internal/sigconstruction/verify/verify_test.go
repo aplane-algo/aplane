@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/algorandfoundation/falcon-signatures/falcongo"
+	"github.com/aplane-algo/aplane/internal/crypto/leansphincs"
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/internal/falconparams"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
@@ -316,4 +317,52 @@ func mustPack(t *testing.T, signature []byte) [][]byte {
 		t.Fatal(err)
 	}
 	return slots
+}
+
+func TestLeanSPHINCSVerifiesItsSlots(t *testing.T) {
+	sk, err := leansphincs.NewSigningKey(bytes.Repeat([]byte{1}, leansphincs.SeedSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sk.Zero()
+	message := bytes.Repeat([]byte{7}, leansphincs.MessageSize)
+	signature, err := leansphincs.Sign(sk, message, &sk.Public.Seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	construction, public := sigconstruction.LeanSPHINCSKeccakBeta1(), sk.Public.Bytes()
+	slots, err := construction.PackSignature(signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Verify(construction, public, message, slots...); err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+	tampered, err := construction.PackSignature(bytes.Clone(signature))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered[2][len(tampered[2])-1] ^= 1
+	moved := [][]byte{slots[0], append(bytes.Clone(slots[1]), slots[2][0]), slots[2][1:]}
+	other := bytes.Clone(message)
+	other[0] ^= 1
+	for name, proof := range map[string][][]byte{
+		"tampered":       tampered,
+		"moved boundary": moved,
+		"two slots":      slots[:2],
+		"one slot":       {signature},
+	} {
+		if err := Verify(construction, public, message, proof...); err == nil {
+			t.Fatalf("%s: Verify() accepted", name)
+		}
+	}
+	if err := Verify(construction, public, other, slots...); err == nil {
+		t.Fatal("Verify() accepted the wrong message")
+	}
+	if err := Verify(construction, public, []byte("transaction id"), slots...); err == nil {
+		t.Fatal("Verify() accepted a message that is not 32 bytes")
+	}
+	if err := Verify(construction, public[1:], message, slots...); err == nil {
+		t.Fatal("Verify() accepted a short key")
+	}
 }

@@ -30,14 +30,20 @@ LogicSigs use complete encrypted credentials or backups. Do not add LogicSig
 mnemonic recovery to new designs. Internal seed derivation is separate and
 remains supported.
 
-The plain Falcon, Ed25519 and SLH-DSA-SHA2-128s LogicSig providers are plain hosts
-(`lsig/plainhost`): accounts of their own, with or without overlays and bounds
-(`aplane.ed25519.v1` and `aplane.slhdsa128s.v1` once enabled), and, for Falcon and
-Ed25519, the composition base every composed account names. `aplane.slhdsa128s.v1`
-is not a template base. Keep their
+The plain Falcon, Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS LogicSig providers are
+plain hosts (`lsig/plainhost`): accounts of their own, with or without overlays and
+bounds (`aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`
+once enabled), and, for Falcon and Ed25519, the composition base every composed
+account names. `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` are not
+template bases. Keep their
 no-parameter program byte-identical: it is the base and the program of restored
 plain keys.
 See [plain hosts](ARCH_KEYTYPES.md#plain-hosts).
+
+`aplane.leansphincs-beta.v1` is pinned to the leanVM specification at commit
+`daa95928`. A beta account's address is its program's hash, so a change to that
+specification ships as a new key type, `aplane.leansphincs-beta.v2`, and a
+definitive parameter set as its own family; never change v1 in place.
 
 ## Signature Constructions
 
@@ -59,9 +65,9 @@ Do not edit shipped library templates or Go providers just to satisfy a user's
 custom policy. Shipped templates, compiled providers, and installed template key
 types are compatibility boundaries. Changing the behavior of an existing key
 type such as `aplane.htlc.v1` or `aplane.falcon1024.v1` can break existing
-keys and backups. The plain hosts (`aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`),
-with their overlays and bounds, are Go-defined. `aplane.htlc.v1` is the only
-bundled YAML template.
+keys and backups. The plain hosts (`aplane.falcon1024.v1`, `aplane.ed25519.v1`,
+`aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`), with their overlays and
+bounds, are Go-defined. `aplane.htlc.v1` is the only bundled YAML template.
 
 Installing a user-loaded template with `apadmin template import` requires the
 product-store passphrase through an authenticated daemon admin session. An AI
@@ -447,8 +453,9 @@ Files under top-level `library/templates/` are library entries, not active
 runtime definitions by presence alone. New stores install no templates; every
 template requires an authenticated import or KeyType Library install, and
 every creatable LogicSig key type (compiled or template) except the Falcon
-plain host `aplane.falcon1024.v1` is opt-in, the Ed25519 and SLH-DSA-SHA2-128s
-plain hosts `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` included. Only the protocol-native `ed25519` and
+plain host `aplane.falcon1024.v1` is opt-in, the Ed25519, SLH-DSA-SHA2-128s and
+leanSPHINCS plain hosts `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
+`aplane.leansphincs-beta.v1` included. Only the protocol-native `ed25519` and
 `falcon1024` and the Falcon plain host `aplane.falcon1024.v1` are enabled by
 default.
 

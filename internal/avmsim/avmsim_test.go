@@ -50,6 +50,8 @@ func TestAVMSimOpcodes(t *testing.T) {
 		{"dup2 keeps the order", "pushint 1\npushint 2\ndup2\npushint 2\n==\nassert\npushint 1\n==\nassert\npushint 2\n==\nassert\npushint 1\n==\nreturn"},
 		{"pop", "pushint 1\npushint 0\npop\nreturn"},
 		{"sha512_256", "pushbytes 0xab\nsha512_256\npushbytes 0x" + hex.EncodeToString(digest[:]) + "\n==\nreturn"},
+		// Ethereum's Keccak-256 of the empty string; SHA3-256 gives a7ffc6f8...
+		{"keccak256 is Ethereum's Keccak", "pushbytes 0x\nkeccak256\npushbytes 0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470\n==\nreturn"},
 		{"falls off the end with one true value", "pushint 1"},
 	}
 	for _, tc := range pass {

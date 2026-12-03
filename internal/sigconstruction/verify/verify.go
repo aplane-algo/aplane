@@ -13,6 +13,7 @@ import (
 
 	"github.com/algorand/falcon"
 	"github.com/algorandfoundation/falcon-signatures/falcongo"
+	"github.com/aplane-algo/aplane/internal/crypto/leansphincs"
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/internal/falconparams"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
@@ -55,6 +56,8 @@ func verifyPrimitive(primitive sigconstruction.PrimitiveID, publicKey, message [
 		return verifyEd25519(publicKey, message, slots[0])
 	case sigconstruction.PrimitiveSLHDSASHA2128s:
 		return verifySLHDSASHA2128s(publicKey, message, slots)
+	case sigconstruction.PrimitiveLeanSPHINCSKeccakBeta1:
+		return verifyLeanSPHINCS(publicKey, message, slots)
 	default:
 		return fmt.Errorf("primitive %q has no verifier", primitive)
 	}
@@ -84,13 +87,9 @@ func verifyEd25519(publicKey, message, signature []byte) error {
 // size, as the TEAL verifier requires, so a signature split differently is
 // refused here too.
 func verifySLHDSASHA2128s(publicKey, message []byte, slots [][]byte) error {
-	sizes := sigconstruction.SLHDSASHA2128s().Layout().MaxSizes()
-	signature := make([]byte, 0, sigconstruction.SLHDSASHA2128sSignatureSize)
-	for i, slot := range slots {
-		if len(slot) != sizes[i] {
-			return fmt.Errorf("slhdsa-sha2-128s signature slot %d is %d bytes, expected %d", i, len(slot), sizes[i])
-		}
-		signature = append(signature, slot...)
+	signature, err := joinExactSlots(sigconstruction.SLHDSASHA2128s(), slots)
+	if err != nil {
+		return err
 	}
 	pk, err := slhdsa.ParsePublicKey(publicKey)
 	if err != nil {
@@ -100,4 +99,36 @@ func verifySLHDSASHA2128s(publicKey, message []byte, slots [][]byte) error {
 		return fmt.Errorf("slhdsa-sha2-128s signature verification failed: %w", err)
 	}
 	return nil
+}
+
+// verifyLeanSPHINCS is leanSPHINCS verification of a 32-byte message over the
+// signature its slots carry, each slot at its exact size, as for SLH-DSA.
+func verifyLeanSPHINCS(publicKey, message []byte, slots [][]byte) error {
+	signature, err := joinExactSlots(sigconstruction.LeanSPHINCSKeccakBeta1(), slots)
+	if err != nil {
+		return err
+	}
+	pk, err := leansphincs.ParsePublicKey(publicKey)
+	if err != nil {
+		return fmt.Errorf("leansphincs public key: %w", err)
+	}
+	if err := leansphincs.Verify(pk, message, signature); err != nil {
+		return fmt.Errorf("leansphincs signature verification failed: %w", err)
+	}
+	return nil
+}
+
+// joinExactSlots joins a multi-slot signature, each slot at its exact size, as
+// the TEAL verifier requires, so a signature split differently is refused here
+// too.
+func joinExactSlots(construction sigconstruction.Construction, slots [][]byte) ([]byte, error) {
+	sizes := construction.Layout().MaxSizes()
+	var signature []byte
+	for i, slot := range slots {
+		if len(slot) != sizes[i] {
+			return nil, fmt.Errorf("%s signature slot %d is %d bytes, expected %d", construction.ID(), i, len(slot), sizes[i])
+		}
+		signature = append(signature, slot...)
+	}
+	return signature, nil
 }

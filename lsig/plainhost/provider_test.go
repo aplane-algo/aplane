@@ -25,6 +25,7 @@ import (
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	leanv1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
@@ -51,10 +52,15 @@ func bases(t *testing.T) []base {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lean, err := plainhost.Wrap(leanv1.NewProvider(), plainhost.Base{Ops: leanv1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: leanv1.HostOpcodeCeiling, DefaultMaxFee: leanv1.DefaultMaxFee})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return []base{
 		{"falcon", falcon, bytes.Repeat([]byte{0x22}, family.PublicKeySize), boundary.DefaultMaxFee},
 		{"ed25519", ed, bytes.Repeat([]byte{0x22}, 32), boundary.DefaultMaxFee},
 		{"slhdsa128s", slh, bytes.Repeat([]byte{0x22}, 32), slhv1.DefaultMaxFee},
+		{"leansphincs", lean, bytes.Repeat([]byte{0x22}, 32), leanv1.DefaultMaxFee},
 	}
 }
 
@@ -405,9 +411,10 @@ func TestHostOpcodeProfileIsSeparate(t *testing.T) {
 // existing one changed, as TestArrangementGoldens and TestBoundsFingerprintGoldens show.
 func TestPlainHostGrammarGoldens(t *testing.T) {
 	want := map[string]string{
-		"falcon":     "1:4a3c4ac379b5ef34013081b077e13ad745f511bfcb9ee85d926f06e7a1606def",
-		"ed25519":    "1:779cad46cce84d1ce1044a338e12b3adac9b07e6b7bcf43f92ff04c870fd770e",
-		"slhdsa128s": "1:92ee0d3f46b9afdf1a7420212a729ffca1650fb5984b94632e92637df4b16977",
+		"falcon":      "1:4a3c4ac379b5ef34013081b077e13ad745f511bfcb9ee85d926f06e7a1606def",
+		"ed25519":     "1:779cad46cce84d1ce1044a338e12b3adac9b07e6b7bcf43f92ff04c870fd770e",
+		"slhdsa128s":  "1:92ee0d3f46b9afdf1a7420212a729ffca1650fb5984b94632e92637df4b16977",
+		"leansphincs": "1:f3fda177fb8cc0d789c18c292630857f054383ede41193bfc62066bab2afc7d6",
 	}
 	for _, b := range bases(t) {
 		if got := b.provider.GrammarFingerprint(); got != want[b.name] {
@@ -454,6 +461,20 @@ func TestArrangementGoldens(t *testing.T) {
 			boundary.CosignerScopeRekeyOnly: {
 				programs:     "bf4a7a7b702738338f8d74d8d872334eb4a8ee406b506e224b2a4c1353d21e51",
 				fingerprints: "7c5841a351a3d7b44e47ebebffc16a746360d5e7bf2d025ed28022b8cbe74425",
+			},
+		},
+		"leansphincs": {
+			"": {
+				programs:     "2d389fb486557f3cc41cdb983023f245b6f823a91137ac96586bb20200c16c43",
+				fingerprints: "f53d5d71b0ab9c7bab6494fbcd5a23e54932e688e40a93a0448721b52abee958",
+			},
+			witness.Ed25519V1: {
+				programs:     "a8f426c0163b248ad1217210f26aeec949e8a15d273d0049a8bb7c4574eb3ca3",
+				fingerprints: "bb9d722c710586eff7d6dfdb1db60d89b7fac8123d0d9e8bdb314d1a104361d9",
+			},
+			boundary.CosignerScopeRekeyOnly: {
+				programs:     "63e6662db45b8e954f96cf52c7e0e271ebd1552b56403774bc8b4ff5902a5d27",
+				fingerprints: "711169025924c8abaf866dc21023a95d0954e372c1c4f9cefc0be92ab265c020",
 			},
 		},
 		"slhdsa128s": {

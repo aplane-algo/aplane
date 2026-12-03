@@ -23,12 +23,10 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/merkleallowlist"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
-	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
-	slhsignerops "github.com/aplane-algo/aplane/lsig/slhdsa128s/signerops"
 	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 
@@ -55,7 +53,7 @@ func TestCorridorDeclaredOpcodeCeilings(t *testing.T) {
 	funderAddress := mustDecodeAddress(t, funder.GetAddress())
 	// Each base's and each cosigner type's program is its own, and is checked
 	// at its maximum.
-	for _, keyType := range []string{plainFalconKeyType, plainSLHDSA128sKeyType} {
+	for _, keyType := range []string{plainFalconKeyType, plainSLHDSA128sKeyType, plainLeanSPHINCSKeyType} {
 		provider := plainHostProvider(t, network, keyType)
 		for _, cosignerKeyType := range witness.KeyTypes {
 			t.Run(keyType+"/"+cosignerKeyType, func(t *testing.T) {
@@ -331,8 +329,8 @@ type corridorExecutionAccount struct {
 	address         string
 	bytecode        []byte
 	recipientsParam string
-	// userPrivateKey is the spending key: Falcon-1024, SLH-DSA-SHA2-128s on that
-	// host or, with edKey set, Ed25519.
+	// userPrivateKey is the spending key: Falcon-1024, a hash-based key on a
+	// hash-based host or, with edKey set, Ed25519.
 	userPrivateKey []byte
 	edKey          stded25519.PrivateKey
 	// spendingKeyType is the plain host the account is, which its spending
@@ -521,8 +519,8 @@ func (a corridorExecutionAccount) signBase(t *testing.T, message []byte) []byte 
 	if a.edKey != nil {
 		return stded25519.Sign(a.edKey, message)
 	}
-	if a.spendingKeyType == plainSLHDSA128sKeyType {
-		signature, err := slhsignerops.New().Sign(a.userPrivateKey, message)
+	if base, ok := hashBases[a.spendingKeyType]; ok {
+		signature, err := base.sign(a.userPrivateKey, message)
 		if err != nil {
 			t.Fatalf("sign spending message: %v", err)
 		}
@@ -598,8 +596,8 @@ func (a corridorExecutionAccount) spendArgs(t *testing.T, baseSignature, proof, 
 	args := make([][]byte, len(a.metadata.ArgumentLayout))
 	baseIndex := 0
 	baseValues := [][]byte{baseSignature}
-	if a.spendingKeyType == plainSLHDSA128sKeyType {
-		packed, err := sigconstruction.SLHDSASHA2128s().PackSignature(baseSignature)
+	if base, ok := hashBases[a.spendingKeyType]; ok {
+		packed, err := base.construction.PackSignature(baseSignature)
 		if err != nil {
 			t.Fatalf("pack the spending signature: %v", err)
 		}

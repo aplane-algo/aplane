@@ -73,9 +73,10 @@ Native recovery phrases can also be explicitly displayed through local AP Admin.
 Encrypted backups remain the recovery method for other credential classes.
 
 Mnemonic import, export, and recovery are reserved for native accounts. The
-plain hosts `aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1`,
-like every LogicSig type, refuse mnemonic import; their keys restore from encrypted
-backups. `aplane.slhdsa128s.v1` has no recovery phrase at all: its key comes from
+plain hosts `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
+`aplane.leansphincs-beta.v1`, like every LogicSig type, refuse mnemonic import; their
+keys restore from encrypted backups. `aplane.slhdsa128s.v1` and
+`aplane.leansphincs-beta.v1` have no recovery phrase at all: their keys come from
 random bytes, not words. See
 [the native-only policy](ARCH_KEYTYPES.md#mnemonic-backup-and-recovery).
 

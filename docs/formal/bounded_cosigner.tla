@@ -170,8 +170,9 @@ Presented == cosignerReleased /\ input.presentCosigner
 
 (* POST /sign/assemble revalidates metadata, classifies the canonical
    transaction against the stored contract again, verifies the assembly
-   receipt, signed by the spending key (Falcon, Ed25519 or SLH-DSA), against the
-   bounded spending public key, and then checks exact target coverage, the
+   receipt, signed by the spending key (Falcon, Ed25519, SLH-DSA or
+   leanSPHINCS), against the bounded spending public key, and then checks exact
+   target coverage, the
    base signature, the cosigner signature where the path needs one and its
    absence where it does not, source/path masks, derived arguments,
    passthrough binding (validateCosignedPassthrough: the

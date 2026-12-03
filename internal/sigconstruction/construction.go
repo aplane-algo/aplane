@@ -208,11 +208,13 @@ var (
 	falcon1024Construction     = mustConstruction(Definition{ID: "falcon1024", Components: []ComponentSpec{{Name: "falcon", Primitive: PrimitiveFalcon1024}}})
 	ed25519Construction        = mustConstruction(Definition{ID: "ed25519", Components: []ComponentSpec{{Name: "ed25519", Primitive: PrimitiveEd25519}}})
 	slhdsaSHA2128sConstruction = mustConstruction(Definition{ID: "slhdsa-sha2-128s", Components: []ComponentSpec{{Name: "slhdsa", Primitive: PrimitiveSLHDSASHA2128s}}})
+	leanSPHINCSConstruction    = mustConstruction(Definition{ID: "leansphincs-keccak-beta1", Components: []ComponentSpec{{Name: "leansphincs", Primitive: PrimitiveLeanSPHINCSKeccakBeta1}}})
 
 	baseConstructions = map[string]Construction{
-		"aplane.falcon1024.v1": falcon1024Construction,
-		"aplane.ed25519.v1":    ed25519Construction,
-		"aplane.slhdsa128s.v1": slhdsaSHA2128sConstruction,
+		"aplane.falcon1024.v1":       falcon1024Construction,
+		"aplane.ed25519.v1":          ed25519Construction,
+		"aplane.slhdsa128s.v1":       slhdsaSHA2128sConstruction,
+		"aplane.leansphincs-beta.v1": leanSPHINCSConstruction,
 	}
 	witnessConstructions = map[string]Construction{
 		witness.Falcon1024V1: falcon1024Construction,
@@ -237,6 +239,10 @@ func Ed25519() Construction { return ed25519Construction }
 // SLHDSASHA2128s returns the single-component SLH-DSA-SHA2-128s construction. It
 // is a spending base only; no witness key type uses it.
 func SLHDSASHA2128s() Construction { return slhdsaSHA2128sConstruction }
+
+// LeanSPHINCSKeccakBeta1 returns the single-component leanSPHINCS construction, a
+// spending base only, like SLH-DSA-SHA2-128s.
+func LeanSPHINCSKeccakBeta1() Construction { return leanSPHINCSConstruction }
 
 // ForBaseKeyType resolves a spending base through the production catalog. Both
 // lookups apply keytypecatalog.Canonicalize, the one key-type normalization the

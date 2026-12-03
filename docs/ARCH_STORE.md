@@ -1036,7 +1036,7 @@ subject to the node role gate above.
 |---|---|---|---|---|
 | Unsupported by binary | No provider is registered in the current process. | No. | No, if signing needs that provider; native/DSA key types need registered support. | Install/run a binary that supports the key type. |
 | Role-forbidden key type | The node role does not allow this key class. | No, even if the provider is default-enabled or enabled. | No for active inventory; reload rejects role-conflicting active keys. | Use a data root initialized for the correct node role. |
-| Default-enabled account-signing provider | Provider/generator is registered and cataloged as default-enabled; no identity record required. These are the protocol-native `ed25519` and `falcon1024` and the Falcon plain host `aplane.falcon1024.v1`; the Ed25519 and SLH-DSA-SHA2-128s plain hosts `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` and other selectable compiled LogicSig providers are library-visible. | Yes on signer nodes. | Yes on signer nodes, if the key file is valid and the transaction network supports its authorization kind. | None. |
+| Default-enabled account-signing provider | Provider/generator is registered and cataloged as default-enabled; no identity record required. These are the protocol-native `ed25519` and `falcon1024` and the Falcon plain host `aplane.falcon1024.v1`; the Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS plain hosts `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` and other selectable compiled LogicSig providers are library-visible. | Yes on signer nodes. | Yes on signer nodes, if the key file is valid and the transaction network supports its authorization kind. | None. |
 | Default-enabled cosigner key type | Raw cosigner-key generator/signing support is registered and cataloged as default-enabled. The current types are `aplane.witness-falcon1024.v1` and `aplane.witness-ed25519.v1`. | Yes on cosigner nodes. | Component-signing only on cosigner nodes; never normal spending `/sign`. | None. |
 | Library-visible compiled provider, inactive | Provider is registered and cataloged as library-visible; no identity `keytypes/<key_type>.json` record exists. | No. | Existing key may sign if the provider is registered, the key file is valid, and the node role allows it. | Enable from KeyType Library or `apadmin keytype enable`. |
 | Library-visible compiled provider, enabled and fingerprint consistent | `keytypes/<key_type>.json` has `source:"compiled"`, `state:"enabled"`, and matching fingerprint. | Yes when allowed by node role. | Yes, if the key file is valid and allowed by node role. | Disable, if no stored key uses it. |
@@ -1500,14 +1500,14 @@ TEAL authorization, but its pre-release derivation moved in place to TEAL v13
 compiler auto-salting. Its seed derivation and stored key material are not
 interchangeable with native `falcon1024`.
 
-Plain `aplane.falcon1024.v1`, `aplane.ed25519.v1` and `aplane.slhdsa128s.v1` are
-[plain hosts](ARCH_KEYTYPES.md#plain-hosts) (`aplane.falcon1024.v1`
-default-enabled, the others opt-in per node), with no mnemonic
-import; `aplane.slhdsa128s.v1` has no mnemonic at all, its key coming from
-`crypto/rand`. Their stored credentials, internal derivation, and encrypted
-backup/restore contracts are unchanged; a plain host account with overlays also
-stores its `plain1` host metadata, and one with bounds its `bounded2`
-metadata, with the `bounds` object.
+Plain `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
+`aplane.leansphincs-beta.v1` are [plain hosts](ARCH_KEYTYPES.md#plain-hosts)
+(`aplane.falcon1024.v1` default-enabled, the others opt-in per node), with no
+mnemonic import; `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` have no
+mnemonic at all, their keys coming from `crypto/rand`. Their stored credentials,
+internal derivation, and encrypted backup/restore contracts are unchanged; a plain
+host account with overlays also stores its `plain1` host metadata, and one with
+bounds its `bounded2` metadata, with the `bounds` object.
 
 This section uses **versioned signing-metadata keys** for key files that carry
 `signing_metadata_version`. Every LogicSig key records version 1; a host

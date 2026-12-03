@@ -39,10 +39,12 @@ authority and accepts the transaction only if the program succeeds.
 
 APlane's bounded accounts are the bounds of its plain LogicSig key types:
 `aplane.falcon1024.v1`, which uses Falcon-1024 spending signatures,
-`aplane.ed25519.v1`, which uses classical Ed25519 ones, and
-`aplane.slhdsa128s.v1`, which uses SLH-DSA-SHA2-128s ones of FIPS 205. The signature supplies
-authentication; the LogicSig program supplies the transaction restrictions.
-Native Falcon authorization alone does not provide those bounds.
+`aplane.ed25519.v1`, which uses classical Ed25519 ones,
+`aplane.slhdsa128s.v1`, which uses SLH-DSA-SHA2-128s ones of FIPS 205, and
+`aplane.leansphincs-beta.v1`, an opt-in beta, which uses leanSPHINCS ones over
+Keccak-256. The signature supplies authentication; the LogicSig program supplies
+the transaction restrictions. Native Falcon authorization alone does not provide
+those bounds.
 
 The `bounded2` contract checks three things:
 
@@ -71,8 +73,8 @@ too. Its spending conditions, such as a recipient list, do
 not apply to a rekey. The compiled fee ceiling applies to both
 spending and rekeying; an account made from a preset takes its key type's
 default, 10,000 microAlgos (0.01 ALGO) per protected transaction on Falcon-1024
-and Ed25519 and 50,000 on SLH-DSA-SHA2-128s, and an account can be created with
-any other value. This is a ceiling, not a fixed fee or
+and Ed25519 and 50,000 on SLH-DSA-SHA2-128s and leanSPHINCS, and an account can
+be created with any other value. This is a ceiling, not a fixed fee or
 a guarantee that every path is viable under every network fee schedule. An
 account whose ceiling is below what one of its transactions costs on its own
 can't send that transaction alone: it needs a group that shares the cost, or

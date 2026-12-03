@@ -19,11 +19,12 @@ var declaredValidRekeyTarget = map[string]bool{
 	// An aplane key of each of these may be the signing authority an account
 	// is rekeyed to, its own account included, subject to its own
 	// restrictions.
-	"ed25519":              true,
-	"falcon1024":           true,
-	"aplane.falcon1024.v1": true,
-	"aplane.ed25519.v1":    true,
-	"aplane.slhdsa128s.v1": true,
+	"ed25519":                    true,
+	"falcon1024":                 true,
+	"aplane.falcon1024.v1":       true,
+	"aplane.ed25519.v1":          true,
+	"aplane.slhdsa128s.v1":       true,
+	"aplane.leansphincs-beta.v1": true,
 	// A rotating account's address is its one-time stage 0 program, for
 	// another account and for its own.
 	"aplane.rotating-triple-xmss.v1":   false,

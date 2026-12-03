@@ -329,32 +329,35 @@ func TestGenerationRequirementsGovernPlainHosts(t *testing.T) {
 	assertNoKeys(t, service)
 }
 
-// The SLH-DSA-SHA2-128s key type is a plain host as well, so the boundary
-// requirements refuse its plain program, which is neither contained nor
-// cosigned, before anything is generated.
-func TestGenerationRequirementsGovernTheSLHDSAPlainHost(t *testing.T) {
-	const keyType = "aplane.slhdsa128s.v1"
-	ir := setupProductRuntime(t)
-	if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
-		KeyType: keyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled,
-	}); err != nil {
-		t.Fatal(err)
+// The SLH-DSA-SHA2-128s and leanSPHINCS key types are plain hosts as well, so
+// the boundary requirements refuse their plain programs, which are neither
+// contained nor cosigned, before anything is generated.
+func TestGenerationRequirementsGovernTheHashBasedPlainHosts(t *testing.T) {
+	for _, keyType := range []string{"aplane.slhdsa128s.v1", "aplane.leansphincs-beta.v1"} {
+		t.Run(keyType, func(t *testing.T) {
+			ir := setupProductRuntime(t)
+			if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
+				KeyType: keyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			service := Service{Runtime: ir}
+			t.Cleanup(func() { ir.Config().SetGenerationRequirements(false, false) })
+			for _, requirement := range []struct {
+				contained, cosigner bool
+				setting             string
+			}{{true, false, "require_contained"}, {false, true, "require_cosigner"}} {
+				ir.Config().SetGenerationRequirements(requirement.contained, requirement.cosigner)
+				if _, err := service.PrepareGenerateKey(keyType, nil); err == nil || !strings.Contains(err.Message, requirement.setting) {
+					t.Fatalf("%s: PrepareGenerateKey() error = %#v", requirement.setting, err)
+				}
+				if _, err := service.GenerateKey(context.Background(), keyType, nil); err == nil || !strings.Contains(err.Message, requirement.setting) {
+					t.Fatalf("%s: GenerateKey() error = %#v", requirement.setting, err)
+				}
+			}
+			assertNoKeys(t, service)
+		})
 	}
-	service := Service{Runtime: ir}
-	t.Cleanup(func() { ir.Config().SetGenerationRequirements(false, false) })
-	for _, requirement := range []struct {
-		contained, cosigner bool
-		setting             string
-	}{{true, false, "require_contained"}, {false, true, "require_cosigner"}} {
-		ir.Config().SetGenerationRequirements(requirement.contained, requirement.cosigner)
-		if _, err := service.PrepareGenerateKey(keyType, nil); err == nil || !strings.Contains(err.Message, requirement.setting) {
-			t.Fatalf("%s: PrepareGenerateKey() error = %#v", requirement.setting, err)
-		}
-		if _, err := service.GenerateKey(context.Background(), keyType, nil); err == nil || !strings.Contains(err.Message, requirement.setting) {
-			t.Fatalf("%s: GenerateKey() error = %#v", requirement.setting, err)
-		}
-	}
-	assertNoKeys(t, service)
 }
 
 // Key details name a cosigned account's cosigner by its Witness Key ID, never

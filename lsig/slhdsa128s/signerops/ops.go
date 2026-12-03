@@ -17,9 +17,10 @@ import (
 )
 
 // ErrSelfCheck reports a signature that did not verify under the signing key's
-// own public key. It is never released: a fault during signing can make a
-// one-time key sign a second value, and the faulted signature is what an
-// attacker would need.
+// own public key, as a fault during signing can leave; it is never released.
+// The check catches a fault that leaves the signature inconsistent. A fault
+// that corrupts a tree before its path and root are read from it gives a
+// consistent signature, which the check cannot tell from a good one.
 var ErrSelfCheck = errors.New("SLH-DSA signature failed its verification before release")
 
 // ErrCostCap reports that no signature came within the cost cap in
