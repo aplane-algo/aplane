@@ -66,8 +66,11 @@ func (p *SLHDSA128sV2) CryptoSignatureSize() int {
 func (p *SLHDSA128sV2) MnemonicScheme() string                      { return family.MnemonicScheme }
 func (p *SLHDSA128sV2) MnemonicWordCount() int                      { return family.MnemonicWordCount }
 func (p *SLHDSA128sV2) CreationParams() []lsigprovider.ParameterDef { return nil }
-func (p *SLHDSA128sV2) ValidateCreationParams(map[string]string) error {
-	return nil
+
+// ValidateCreationParams refuses every parameter: the plain program takes
+// none. v1 relies on plainhost for this; v2 is registered raw.
+func (p *SLHDSA128sV2) ValidateCreationParams(params map[string]string) error {
+	return p.inner.ValidateCreationParams(params)
 }
 func (p *SLHDSA128sV2) RuntimeArgs() []lsigprovider.RuntimeArgDef { return nil }
 

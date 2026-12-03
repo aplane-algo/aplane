@@ -109,8 +109,8 @@ type PlanResult struct {
 	approval approvalBinding
 }
 
-// hostItem is the plan's host classification for position i, or nil
-// for a position that is not a host account's (or no plan).
+// groupRole is the plan's group-signing role for position i, none for a
+// position no group-signing key signs (or no plan).
 func (p *PlanResult) groupRole(i int) groupRole {
 	if p == nil {
 		return groupRoleNone
@@ -118,6 +118,8 @@ func (p *PlanResult) groupRole(i int) groupRole {
 	return p.GroupRoles[i]
 }
 
+// hostItem is the plan's host classification for position i, or nil
+// for a position that is not a host account's (or no plan).
 func (p *PlanResult) hostItem(i int) *hostPlanItem {
 	if p == nil || i < 0 || i >= len(p.HostItems) {
 		return nil

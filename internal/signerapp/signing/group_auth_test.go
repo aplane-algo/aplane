@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -260,5 +261,59 @@ func TestExecutorRequiresTheGroupRole(t *testing.T) {
 		if err == nil || !strings.Contains(err.Message, "group signing changed after planning") {
 			t.Errorf("%s: error = %v", name, err)
 		}
+	}
+}
+
+// A cosigned account's group holding three of a v2 account's transactions:
+// /plan sizes the later two as followers, and the frozen-component check
+// sizes the held positions the same way, so it reaches /plan's dummies.
+// Sized as leaders, three signatures would not fit one group.
+func TestFrozenComponentSizesHeldGroupSigningPositions(t *testing.T) {
+	groupSnapshot(t)
+	service, authorizer, txn := frozenBoundedTestServiceWith(t, 4_500, map[string]string{groupKeyAddress.String(): leanfamily.KeyTypeV2})
+	base := service.Planner.Snapshot
+	service.Planner.Snapshot = func() PlannerRuntimeSnapshot {
+		snapshot := base()
+		snapshot.KeyMetadata = maps.Clone(snapshot.KeyMetadata)
+		snapshot.KeyMetadata[groupKeyAddress.String()] = PlannerKeyMetadata{
+			Category: keys.CategoryDSALsig, ValidRekeyTarget: true,
+			LogicSigResources: &lsigresource.Profile{
+				ProgramBytes: 1_014,
+				Default:      &lsigresource.PathProfile{ArgumentBytes: leansphincs.SignatureSize, MaxOpcodeCost: leanv2.MaxOpcodeCost},
+				Follower:     &lsigresource.PathProfile{MaxOpcodeCost: leanv2.FollowerOpcodeCost},
+			},
+		}
+		return snapshot
+	}
+	requests := []signerapi.SignRequest{{AuthAddress: authorizer, TxnBytesHex: txnutil.EncodeWithPrefixHex(txn)}}
+	for i := range 3 {
+		held := types.Transaction{
+			Type:             types.PaymentTx,
+			Header:           types.Header{Sender: groupKeyAddress, Fee: 1_000, FirstValid: 1, LastValid: 10, GenesisHash: txn.GenesisHash, Note: []byte{byte(i)}},
+			PaymentTxnFields: types.PaymentTxnFields{Receiver: types.Address{3}},
+		}
+		requests = append(requests, signerapi.SignRequest{AuthAddress: groupKeyAddress.String(), TxnBytesHex: txnutil.EncodeWithPrefixHex(held)})
+	}
+	planned, planErr := service.Planner.PlanGroup(signerapi.GroupSignRequest{Requests: requests})
+	if planErr != nil {
+		t.Fatalf("PlanGroup() error = %v", planErr)
+	}
+
+	componentRequest := signerapi.ComponentRequest{
+		Targets: []signerapi.ComponentTarget{{TargetIndex: 0, Kind: signerapi.ComponentTargetKindBase, AuthAddress: authorizer}},
+	}
+	for i, plannedTxn := range planned.AllTxns {
+		componentRequest.GroupBytesHex = append(componentRequest.GroupBytesHex, txnutil.EncodeWithPrefixHex(plannedTxn))
+		switch {
+		case i == 0:
+		case i < len(requests):
+			componentRequest.ContextualPositions = append(componentRequest.ContextualPositions,
+				signerapi.ComponentContextPosition{TargetIndex: i, AuthAddress: groupKeyAddress.String()})
+		default:
+			componentRequest.DummyPositions = append(componentRequest.DummyPositions, signerapi.ComponentDummyPosition{TargetIndex: i})
+		}
+	}
+	if _, _, err := service.ValidateFrozenComponentContext(componentRequest); err != nil {
+		t.Fatalf("ValidateFrozenComponentContext() error = %v, after /plan's %d dummies", err, planned.DummiesNeeded)
 	}
 }

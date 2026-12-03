@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"testing"
@@ -179,6 +180,9 @@ type member struct {
 	leader  bool
 	rekeyTo types.Address
 	closeTo types.Address
+	// make builds the transaction when it isn't a zero payment to the
+	// group's receiver; note keeps it apart from the account's others.
+	make func(sp types.SuggestedParams, note []byte) (types.Transaction, error)
 	// signFor overrides what the leader signs: nil signs the group message
 	// for the sender.
 	signFor func(group types.Digest, txid []byte) []byte
@@ -238,7 +242,13 @@ func buildGroup(t *testing.T, testnet *harness.TestnetConfig, key *groupKey, rec
 			continue
 		}
 		// The note keeps the account's transactions apart.
-		txn, err := transaction.MakePaymentTxn(m.sender.String(), receiver.String(), 0, []byte{'g', byte(i)}, "", sp)
+		note := []byte{'g', byte(i)}
+		var txn types.Transaction
+		if m.make != nil {
+			txn, err = m.make(sp, note)
+		} else {
+			txn, err = transaction.MakePaymentTxn(m.sender.String(), receiver.String(), 0, note, "", sp)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -464,6 +474,40 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 				rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{misdirected}, dummies(7)...)))
 			})
 
+			// App calls take the follower path like any other transaction.
+			// The group is shaped like a staking deposit: two calls, a
+			// payment to the app, and a call.
+			t.Run("accept: app calls among the account's transactions", func(t *testing.T) {
+				compiled, err := testnet.Client.TealCompile([]byte("#pragma version 10\npushint 1\n")).Do(context.Background())
+				if err != nil {
+					t.Fatalf("compile app program: %v", err)
+				}
+				program, err := base64.StdEncoding.DecodeString(compiled.Result)
+				if err != nil {
+					t.Fatal(err)
+				}
+				create := member{sender: account, leader: true, make: func(sp types.SuggestedParams, note []byte) (types.Transaction, error) {
+					return transaction.MakeApplicationCreateTx(false, program, program, types.StateSchema{}, types.StateSchema{},
+						nil, nil, nil, nil, sp, account, note, types.Digest{}, [32]byte{}, types.ZeroAddress)
+				}}
+				created := buildGroup(t, testnet, key, funderAddr, append([]member{create}, dummies(7)...))
+				submitGroup(t, testnet, created)
+				pending, _, err := testnet.Client.PendingTransactionInformation(algocrypto.GetTxID(created[0].Txn)).Do(context.Background())
+				if err != nil || pending.ApplicationIndex == 0 {
+					t.Fatalf("created app = %d, %v", pending.ApplicationIndex, err)
+				}
+				app := pending.ApplicationIndex
+				call := func(leader bool) member {
+					return member{sender: account, leader: leader, make: func(sp types.SuggestedParams, note []byte) (types.Transaction, error) {
+						return transaction.MakeApplicationNoOpTx(app, nil, nil, nil, nil, sp, account, note, types.Digest{}, [32]byte{}, types.ZeroAddress)
+					}}
+				}
+				stake := member{sender: account, make: func(sp types.SuggestedParams, note []byte) (types.Transaction, error) {
+					return transaction.MakePaymentTxn(account.String(), algocrypto.GetApplicationAddress(app).String(), 100_000, note, "", sp)
+				}}
+				submitGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{call(true), call(false), stake, call(false)}, dummies(4)...)))
+			})
+
 			// An account rekeyed to the key's program is its own sender: it
 			// needs a leader of its own, and the key's account's signature
 			// doesn't serve it.
@@ -515,6 +559,20 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 					both := append([]member{{sender: account, leader: true}, borrowed}, dummies(14)...)
 					rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, both))
 				})
+			})
+
+			// Last, since it hands the account to another key: a rekey is
+			// accepted on the account's last transaction in the group.
+			t.Run("accept: a rekey as the account's last transaction", func(t *testing.T) {
+				next := algocrypto.GenerateAccount()
+				submitGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{leader, {sender: account, rekeyTo: next.Address}}, dummies(6)...)))
+				info, err := testnet.Client.AccountInformation(account.String()).Do(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.AuthAddr != next.Address.String() {
+					t.Fatalf("account's authorizer = %q, want %s", info.AuthAddr, next.Address)
+				}
 			})
 		})
 	}

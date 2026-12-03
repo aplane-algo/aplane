@@ -414,3 +414,26 @@ func TestGenerationRequirementsGovernGroupSigning(t *testing.T) {
 	ir.Config().SetGenerationRequirements(false, false)
 	assertNoKeys(t, service)
 }
+
+// The group-signing plain programs take no parameters, so a request with
+// any, such as a v1 plain host's overlays, is refused at review and at
+// generation alike.
+func TestGroupSigningRefusesParameters(t *testing.T) {
+	ir := setupProductRuntime(t)
+	service := Service{Runtime: ir}
+	for _, keyType := range []string{"aplane.slhdsa128s.v2", "aplane.leansphincs-beta.v2"} {
+		if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
+			KeyType: keyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		params := map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}
+		if _, err := service.PrepareGenerateKey(keyType, params); err == nil || err.Kind != ErrorInvalidInput {
+			t.Fatalf("%s: PrepareGenerateKey() error = %#v, want invalid input", keyType, err)
+		}
+		if _, err := service.GenerateKey(context.Background(), keyType, params); err == nil || err.Kind != ErrorInvalidInput {
+			t.Fatalf("%s: GenerateKey() error = %#v, want invalid input", keyType, err)
+		}
+	}
+	assertNoKeys(t, service)
+}
