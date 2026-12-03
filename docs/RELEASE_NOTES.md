@@ -7,12 +7,13 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
-## This release is new-install only
+## This release is upgradable from version 0.53.0 and above
 
-- **The installer's minimum supported upgrade version is v0.53.0**, so an
-  install from v0.52.0 or earlier, or a development build before v0.53.0,
-  needs a fresh install root. The release archive's `install_readme.txt`
-  says so before the installer does anything else.
+- **The installer upgrades in place from v0.53.0 or newer.** An install from
+  v0.52.0 or earlier, or a development build before v0.53.0, needs a fresh
+  install root.
+- **Upgrade apshell and the SDKs with the signer:** cosigned accounts now
+  use the `cosigned2` flow, which earlier clients refuse.
 
 ## apadmin: Standard and Standard Cosigned
 
