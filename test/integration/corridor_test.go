@@ -106,8 +106,8 @@ func TestCorridorDeclaredOpcodeCeilings(t *testing.T) {
 
 // requireSLHDSA128sWorstCaseFits separates each measured 128s execution into
 // the verifier's exact cost for its signature's chain steps and the overlays'
-// cost, then requires the overlays beside the verifier's worst case to stay
-// within the declared ceiling: one run proves its own steps only.
+// cost, then requires the overlays beside the verifier at the signer's cost cap
+// to stay within the declared ceiling: one run proves its own steps only.
 func requireSLHDSA128sWorstCaseFits(t *testing.T, account corridorExecutionAccount, report harness.OpcodeCeilingReport, groups map[lsigresource.AuthorizationPath][]types.SignedTxn, declared lsigresource.OpcodeProfile) {
 	t.Helper()
 	pk, err := slhdsa.ParsePublicKey(account.userPrivateKey[2*slhdsa.N:])
@@ -130,10 +130,13 @@ func requireSLHDSA128sWorstCaseFits(t *testing.T, account corridorExecutionAccou
 		observed := report.Paths[path].MaximumObserved
 		// An overlay program ends in return, so its salt never runs.
 		overlay := observed - slhv1.OpcodeCost(stats.Chain, false)
-		if worst := slhv1.VerifierMaxOpcodeCost + overlay; worst > ceilings[path] {
+		if stats.Chain > slhv1.MaxSignedSteps {
+			t.Fatalf("path %d: the signer released a signature of %d chain steps, over its cap of %d", path, stats.Chain, slhv1.MaxSignedSteps)
+		}
+		if worst := slhv1.OpcodeCost(slhv1.MaxSignedSteps, false) + overlay; worst > ceilings[path] {
 			t.Fatalf("path %d: the overlays cost %d, so the worst case is %d, above the declared %d", path, overlay, worst, ceilings[path])
 		}
-		t.Logf("path %d: %d chain steps, overlays %d, worst case %d of %d declared", path, stats.Chain, overlay, slhv1.VerifierMaxOpcodeCost+overlay, ceilings[path])
+		t.Logf("path %d: %d chain steps, overlays %d, worst case %d of %d declared", path, stats.Chain, overlay, slhv1.OpcodeCost(slhv1.MaxSignedSteps, false)+overlay, ceilings[path])
 	}
 }
 

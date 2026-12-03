@@ -22,12 +22,11 @@ import (
 	slhsignerops "github.com/aplane-algo/aplane/lsig/slhdsa128s/signerops"
 )
 
-// Every arrangement and shape over the SLH-DSA-SHA2-128s base takes ten
-// transactions on every path it has, as its plain program does: the declared
-// ceiling with the nine dummies' own runs fits the pool, and the largest
-// arguments a path carries, the signature, a cosigner's signature and a proof,
-// stay under the 10,000 bytes ten transactions give.
-func TestSLHDSA128sProgramsTakeTenTransactions(t *testing.T) {
+// Every arrangement and shape over the SLH-DSA-SHA2-128s base plans each path
+// it has into eight transactions, as its plain program does, unless the path's
+// arguments need more: the signature's 7,856 bytes with a cosigner's signature
+// or a proof. No path needs more than ten.
+func TestSLHDSA128sProgramsPlanByTheirArguments(t *testing.T) {
 	b := bases(t)[2]
 	if b.name != "slhdsa128s" {
 		t.Fatalf("base %s", b.name)
@@ -60,8 +59,9 @@ func TestSLHDSA128sProgramsTakeTenTransactions(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s %s: %v", name, path, err)
 			}
-			if plan.GroupSize != 10 || arguments > 10_000 {
-				t.Fatalf("%s %s: %d argument bytes take %d transactions", name, path, arguments, plan.GroupSize)
+			want := max(uint64(8), uint64((arguments+999)/1_000))
+			if plan.GroupSize != want || want > 10 {
+				t.Fatalf("%s %s: %d argument bytes take %d transactions, want %d", name, path, arguments, plan.GroupSize, want)
 			}
 		}
 	}
@@ -77,6 +77,52 @@ func TestSLHDSA128sProgramsTakeTenTransactions(t *testing.T) {
 	}
 	for _, shape := range plainhost.Shapes() {
 		check(shape.Descriptor(), resolveShape(t, b.provider, shape, testRecipients(plainhost.InlineMax)))
+	}
+}
+
+// The group each kind of path takes, as the documentation states it: the
+// signature alone or with an Ed25519 cosigner signature fits eight
+// transactions, a list proof makes nine, and a Falcon cosigner signature ten.
+func TestSLHDSA128sGroupSizesByPath(t *testing.T) {
+	b := bases(t)[2]
+	consensus, err := lsigresource.CurrentConsensus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	merkle := func(cosigner string) map[string]string {
+		return shapeRequest(plainhost.Shape{Spend: everyTransfer, Encoding: boundary.EncodingMerkle, Rekey: boundary.RekeyOnlyThese, Cosigner: cosigner}, testRecipients(2))
+	}
+	for _, test := range []struct {
+		name   string
+		params map[string]string
+		path   string
+		want   uint64
+	}{
+		{"plain1 spend, no cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused}), hostmeta.PathSpend, 8},
+		{"plain1 spend, Ed25519 cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused, Cosigner: witness.Ed25519V1}), hostmeta.PathSpend, 8},
+		{"plain1 listed rekey", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyOnlyThese}), hostmeta.PathListedRekey, 9},
+		{"plain1 spend, Falcon cosigner", requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused, Cosigner: falconCosigner}), hostmeta.PathSpend, 10},
+		{"Merkle spend, Ed25519 cosigner", merkle(witness.Ed25519V1), hostmeta.PathSpend, 9},
+		{"Merkle spend, Falcon cosigner (Corridor)", merkle(falconCosigner), hostmeta.PathSpend, 10},
+		{"Corridor listed rekey", merkle(falconCosigner), hostmeta.PathListedRekey, 9},
+	} {
+		instance, err := b.provider.ResolveInstance(test.params)
+		if err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+		plan, err := lsigresource.Solve(consensus, lsigresource.PlanInput{
+			TransactionCount: 1,
+			LogicSigs: []lsigresource.Usage{{
+				ProgramBytes: 6_000, ArgumentBytes: uint64(instance.Host.ArgumentBytesForPath(test.path)), MaxOpcodeCost: b.provider.HostLogicSigOpcodeProfile().Spend,
+			}},
+			Dummy: lsigresource.Usage{ProgramBytes: uint64(len(signing.EmbeddedDummyTealTok)), MaxOpcodeCost: signing.DummyOpcodeCost},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan.GroupSize != test.want {
+			t.Errorf("%s: %d transactions, want %d", test.name, plan.GroupSize, test.want)
+		}
 	}
 }
 

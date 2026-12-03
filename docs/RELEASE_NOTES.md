@@ -33,21 +33,24 @@ before it was renamed `enroll`.
   signing is hedged, and every signature is verified under the key's own
   public key before it leaves the signer. For FIPS deployments, run the
   signer with `GODEBUG=fips140=on`.
-- **Cost: ten transactions.** Verifying a signature takes up to 183,172
-  opcodes, and the 7,856-byte signature fills three LogicSig arguments, so
-  every spend and rekey is one 10-transaction group, the account's
-  transaction and 9 dummies, for 10 minimum fees (0.010 ALGO) plus the
-  signer's charge. Signing takes about 0.45 s.
-- **Limits.** One transaction authorized by such a key per group (an opt-in
-  and a transfer from one account take two groups), with room for at most
-  6 other transactions, and other LogicSigs in the group draw on the same
-  pooled budget. The signer never adds dummies to an immutable group, so a
-  pre-grouped request must already carry the budget.
+- **Cost: eight transactions.** The 7,856-byte signature fills three LogicSig
+  arguments, so a plain spend is one 8-transaction group, for 8 minimum fees
+  (0.008 ALGO) plus the signer's charge; paths that also carry a list proof
+  take 9, and those with a Falcon cosigner 10. A valid signature can cost the
+  verifier up to 183,172 opcodes, more than eight transactions pool, so the
+  signer releases only signatures within a cost cap and signs again with fresh
+  randomness otherwise, which in practice never happens. Signing takes about
+  0.45 s.
+- **Limits.** The group's other transactions count toward its pooled budget,
+  so the signer adds dummies only to make up the rest, and other LogicSigs in
+  the group draw on the same budget. Two plain spends from such accounts fit
+  one 16-transaction group. The signer never adds dummies to an immutable
+  group, so a pre-grouped request must already carry the budget.
 - **No mnemonic.** The key has no recovery phrase and no import; back it up
   as an encrypted aplane key file (`apadmin backup create`). It is not a
   base for YAML templates.
-- **Its default fee ceiling is 50,000 microAlgos**, five times its group's
-  10,000 minimum fee, when a bounded request names none.
+- **Its default fee ceiling is 50,000 microAlgos**, five times the 10,000
+  minimum fee of its costliest path's group, when a bounded request names none.
 
 ## Presets no longer set a fee ceiling
 

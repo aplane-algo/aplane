@@ -92,8 +92,8 @@ included as normal user-account operations.
   signer-generated 512-byte proof for a non-self destination; self-send and asset
   opt-in need none.
 - `aplane.slhdsa128s.v1` admits what the other plain hosts admit, shape for shape,
-  but every spend and rekey is one 10-transaction group, and a group holds one such
-  spend and at most 6 other transactions (see
+  but every spend and rekey is one group of 8 to 10 transactions, as its arguments
+  need, and a 16-transaction group holds at most two such plain spends (see
   [USER_KEYTYPES.md](USER_KEYTYPES.md#slh-dsa-sha2-128s-accounts)).
 - `aplane.rotating-triple-wotsc.v1` admits any transaction type, but every transaction must rekey to an address other
   than the sender, must not close out ALGO, and must have a validity window

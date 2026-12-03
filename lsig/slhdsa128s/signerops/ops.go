@@ -13,6 +13,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
+	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
 
 // ErrSelfCheck reports a signature that did not verify under the signing key's
@@ -21,13 +22,24 @@ import (
 // attacker would need.
 var ErrSelfCheck = errors.New("SLH-DSA signature failed its verification before release")
 
+// ErrCostCap reports that no signature came within the cost cap in
+// maxSignAttempts tries. A signature over the cap does not occur in practice;
+// this keeps the loop bounded.
+var ErrCostCap = errors.New("SLH-DSA signing found no signature within the cost cap")
+
+// maxSignAttempts bounds the re-signing for the cost cap.
+const maxSignAttempts = 16
+
 type Ops struct {
 	// sign is slh_sign; a test replaces it to model a fault.
 	sign func(sk *slhdsa.SigningKey, msg, ctx []byte, optRand *[slhdsa.N]byte) ([]byte, error)
+	// maxSteps is the most WOTS+ chain steps a released signature may take,
+	// v1.MaxSignedSteps, which the account's declared opcode ceilings assume.
+	maxSteps int
 }
 
 func New() *Ops {
-	return &Ops{sign: slhdsa.SHA2128s.Sign}
+	return &Ops{sign: slhdsa.SHA2128s.Sign, maxSteps: v1.MaxSignedSteps}
 }
 
 // GenerateKeypair is slh_keygen_internal (FIPS 205 algorithm 18) over a 48-byte
@@ -51,8 +63,11 @@ func (o *Ops) GenerateKeypair(seed []byte) (publicKey, privateKey []byte, err er
 }
 
 // Sign is the hedged slh_sign (FIPS 205 algorithm 22), pure interface, empty
-// context: a fresh 16-byte opt_rand from crypto/rand for every signature. The
-// signature is verified under the key's public key before it is returned.
+// context: a fresh 16-byte opt_rand from crypto/rand for every signature. Each
+// signature is verified under the key's public key before it is returned, and
+// one that would cost the verifier more than the cap is withheld and the
+// message signed again with fresh randomness, so the account's declared
+// ceilings hold for every signature it releases.
 func (o *Ops) Sign(privateKey []byte, message []byte) ([]byte, error) {
 	if len(privateKey) != family.PrivateKeySize {
 		return nil, fmt.Errorf("invalid SLH-DSA-SHA2-128s private key size: expected %d, got %d", family.PrivateKeySize, len(privateKey))
@@ -62,18 +77,37 @@ func (o *Ops) Sign(privateKey []byte, message []byte) ([]byte, error) {
 		return nil, err
 	}
 	defer sk.Zero()
+	for range maxSignAttempts {
+		signature, withinCap, err := o.signOnce(sk, message)
+		if err != nil || withinCap {
+			return signature, err
+		}
+	}
+	return nil, ErrCostCap
+}
+
+// signOnce makes one signature and checks it before release. A signature over
+// the cost cap is zeroed and reported as not within it.
+func (o *Ops) signOnce(sk *slhdsa.SigningKey, message []byte) ([]byte, bool, error) {
 	var optRand [slhdsa.N]byte
 	defer crypto.ZeroBytes(optRand[:])
 	if _, err := rand.Read(optRand[:]); err != nil {
-		return nil, fmt.Errorf("read SLH-DSA randomness: %w", err)
+		return nil, false, fmt.Errorf("read SLH-DSA randomness: %w", err)
 	}
 	signature, err := o.sign(sk, message, nil, &optRand)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if err := slhdsa.SHA2128s.Verify(&sk.Public, message, signature, nil); err != nil {
+	// VerifyStats is slh_verify_internal over M' = 0x00 || 0x00 || M, the pure
+	// interface's empty-context message, as Verify would build it.
+	stats, err := slhdsa.SHA2128s.VerifyStats(&sk.Public, append([]byte{0, 0}, message...), signature)
+	if err != nil {
 		crypto.ZeroBytes(signature)
-		return nil, fmt.Errorf("%w: %v", ErrSelfCheck, err)
+		return nil, false, fmt.Errorf("%w: %v", ErrSelfCheck, err)
 	}
-	return signature, nil
+	if stats.Chain > o.maxSteps {
+		crypto.ZeroBytes(signature)
+		return nil, false, nil
+	}
+	return signature, true, nil
 }

@@ -713,25 +713,33 @@ rescaled shape.
 - **Cost.** The plain program is 1,061 bytes (1,064 when algod salts it). Its
   opcode cost is exactly 36,802 + 41 × WOTS+ chain steps. A layer takes at most
   510 steps, 3,570 over seven, so the verifier's worst case is 183,172; typical
-  signatures cost about 110,000 to 117,000. The plain program ends without
-  `return`, so when algod salts it the appended `intcblock` runs too, one more
-  opcode: it declares 183,173. Overlay and bounded programs end in `return`, so
-  their salt never runs, and declare 187,172 on every path, the verifier's worst
-  case plus a 4,000 overlay allowance. The costliest overlay
-  measured is 2,831 (a spend with a Merkle recipient list and an Ed25519
-  cosigner; 2,631 with a Falcon cosigner), and a listed rekey's overlay is 286.
-- **Group.** Every spend and rekey is one 10-transaction group, the account's
-  transaction and 9 dummies. The opcode pool is 10 × 20,000, less the dummies'
-  own 3 each, and the arguments stay under 10,000 bytes on every path: 7,856,
-  plus a cosigner signature of up to 1,232 and a proof of up to 512. The fee is
-  10 minimum fees (0.010 ALGO) plus the signer's charge, and a bounded account's
-  default fee ceiling is 50,000 microAlgos.
-- **Limits.** A group holds one transaction a 128s key authorizes: two would
-  need about 367,000 opcodes, over the 320,000 a 16-transaction group pools. A
-  group with a 128s spend has room for at most 6 other transactions, and other
-  LogicSigs in it draw on the same pooled budget. The signer never adds dummies
-  to an immutable group, so a pre-grouped request must already carry the
-  budget.
+  signatures take about 1,890 chain steps (spread about 70) and cost 110,000 to
+  117,000. The plain program ends without `return`, so when algod salts it the
+  appended `intcblock` runs too, one more opcode. Overlay and bounded programs
+  end in `return`, so their salt never runs. The costliest overlay measured is
+  2,831 (a spend with a Merkle recipient list and an Ed25519 cosigner; 2,631
+  with a Falcon cosigner), and a listed rekey's overlay is 286.
+- **Cost cap.** The signer releases only signatures of at most 2,906 chain
+  steps: over that, it zeroes the signature and signs again with fresh
+  randomness, which in practice never happens, up to 16 attempts before it
+  refuses with `signerops.ErrCostCap`. Each attempt is an ordinary hedged
+  signature. So the plain program declares 155,949 and overlay and
+  bounded programs 159,948 on every path (the verifier at the cap plus a 4,000
+  overlay allowance), both within the 159,979 that eight transactions pool after
+  their dummies' own 3 opcodes each. The program itself still accepts every
+  valid signature, up to 183,172.
+- **Group.** The arguments set the group: 7,856 bytes for the signature, plus a
+  cosigner signature (64 for Ed25519, up to 1,423 for Falcon) and a list proof
+  (160 for a rekey-to list, 512 for a Merkle recipient list) where the path takes
+  one. A plain spend, or one with an Ed25519 cosigner and no proof, is one
+  8-transaction group, for 8 minimum fees (0.008 ALGO) plus the signer's charge;
+  a path with a proof takes 9, and one with a Falcon cosigner 10. A bounded
+  account's default fee ceiling is 50,000 microAlgos.
+- **Limits.** The group's other transactions count toward its pool, so the
+  signer adds dummies only to make up what they leave short, and other
+  LogicSigs in the group draw on the same budget. Two plain spends authorized by
+  128s keys fit one 16-transaction group. The signer never adds dummies to an
+  immutable group, so a pre-grouped request must already carry the budget.
 - **Evidence.** The TEAL core runs in the test interpreter against the Go
   primitive: valid signatures, a flipped bit in every 16-byte node, wrong
   lengths and swapped layers. It also runs the 14 NIST ACVP sigVer cases whose

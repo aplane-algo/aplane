@@ -40,8 +40,9 @@ review-only, as described above.
 ## Why the hypertree was rescaled
 
 SLH-DSA-SHA2-128s carries a 63-level hypertree so that one key can sign
-2^64 messages while FORS leaves are rarely reused. Its 7,856-byte signature
-needs ten transactions of pooled LogicSig argument space on Algorand. A
+2^64 messages while FORS leaves are rarely reused. Its 7,856-byte signature,
+with the triple's Falcon-1024 and Ed25519 signatures beside it, needs ten
+transactions of pooled LogicSig argument space on Algorand. A
 rotating stage key signs a handful of messages: the open-test message, which
 is never released, and the spends released while the stage is live, normally
 one and occasionally a few when a window ages or a client rebuilds the
