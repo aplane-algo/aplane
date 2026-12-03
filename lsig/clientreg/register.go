@@ -77,6 +77,30 @@ func LeanSPHINCSBetaPlainHostEntry() keytypecatalog.Entry {
 	}
 }
 
+// SLHDSA128sGroupEntry is the catalog entry of aplane.slhdsa128s.v2, the
+// SLH-DSA-SHA2-128s plain program that signs once per group per account.
+func SLHDSA128sGroupEntry() keytypecatalog.Entry {
+	return keytypecatalog.Entry{
+		KeyType:      slhdsa128s.KeyTypeV2,
+		Family:       slhdsa128s.FamilyName,
+		Availability: keytypecatalog.AvailabilityLibrary,
+		// Its message binds the sender, so an account rekeyed to it needs
+		// a signature of its own.
+		ValidRekeyTarget: true,
+	}
+}
+
+// LeanSPHINCSBetaGroupEntry is the catalog entry of
+// aplane.leansphincs-beta.v2; see SLHDSA128sGroupEntry. It is opt-in, as v1 is.
+func LeanSPHINCSBetaGroupEntry() keytypecatalog.Entry {
+	return keytypecatalog.Entry{
+		KeyType:          leansphincsbeta.KeyTypeV2,
+		Family:           leansphincsbeta.FamilyName,
+		Availability:     keytypecatalog.AvailabilityLibrary,
+		ValidRekeyTarget: true,
+	}
+}
+
 // RegisterClient registers client-safe LogicSig metadata, derivation, and catalog entries.
 // This is idempotent and safe to call multiple times.
 //
@@ -92,8 +116,10 @@ func RegisterClient() {
 		keytypecatalog.Register(Ed25519PlainHostEntry())
 		ed25519lsig.RegisterClient()
 		keytypecatalog.Register(SLHDSA128sPlainHostEntry())
+		keytypecatalog.Register(SLHDSA128sGroupEntry())
 		slhdsa128s.RegisterClient()
 		keytypecatalog.Register(LeanSPHINCSBetaPlainHostEntry())
+		keytypecatalog.Register(LeanSPHINCSBetaGroupEntry())
 		leansphincsbeta.RegisterClient()
 		// The rotating accounts have no client-side provider; each entry only
 		// makes the key type opt-in. Signer binaries register its storage,

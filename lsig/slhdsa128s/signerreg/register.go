@@ -24,6 +24,7 @@ func RegisterSigner() {
 			SigningProvider: signing.NewLogicSigProvider(slhdsa128s.FamilyName, map[string]signing.LogicSigSignerOps{
 				slhdsa128s.FamilyName: ops,
 				slhdsa128s.KeyTypeV1:  ops,
+				slhdsa128s.KeyTypeV2:  ops,
 			}),
 			Generators: []dsafamilyreg.GeneratorSpec{{
 				Family: slhdsa128s.FamilyName,

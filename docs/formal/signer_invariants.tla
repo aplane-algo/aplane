@@ -44,6 +44,11 @@ Invariants:
   - SI7 : a group whose cross-slot network parameters are invalid (mismatched
           genesis hashes or non-overlapping validity windows) reaches neither
           policy, external lookups, nor signature release.
+  - SI8 : a group that breaks the same-sender rule of a group-signing key (a
+          transaction from the key's sender that the request does not sign
+          with that key, or a rekey or close-out of the sender before its
+          last transaction) reaches neither policy, external lookups, nor
+          signature release.
 
 `policy_precedence.tla` derives the policy verdict and `sign_boundary.tla`
 the output per slot class; here the policy and the operator are one free
@@ -79,13 +84,15 @@ CONSTANTS
     InvariantsBeforePolicy,     \* the invariants run before the policy verdict
     TargetJudgesEveryPosition,  \* the valid-target invariant reads every position
     ExternalAfterPolicy,        \* external lookups follow a sign verdict only
-    NetworkParamsBeforeGates    \* cross-slot genesis/window check runs first
+    NetworkParamsBeforeGates,   \* cross-slot genesis/window check runs first
+    GroupRuleBeforeGates        \* planning refuses a broken same-sender rule
 
 ASSUME MaxPositions \in Nat /\ MaxPositions >= 1
 ASSUME InvariantsBeforePolicy \in BOOLEAN
 ASSUME TargetJudgesEveryPosition \in BOOLEAN
 ASSUME ExternalAfterPolicy \in BOOLEAN
 ASSUME NetworkParamsBeforeGates \in BOOLEAN
+ASSUME GroupRuleBeforeGates \in BOOLEAN
 
 \* A position of the group as it will go on chain. "sign" is a position this
 \* signer signs; the others are not its signatures.
@@ -108,6 +115,8 @@ ExternalAnswer == {"none", "pass", "refuse"}
 VARIABLES
     group,                  \* the whole group
     valid_network_params,   \* uniform GenesisHash and overlapping validity window
+    same_sender_ok,         \* every group-signing key's sender meets the
+                            \* same-sender rule (sign_boundary.tla's GA1)
     would_sign,             \* what policy and the operator would answer, if asked
     external,               \* what the external checks would answer, if asked
     decided,                \* the gate sequence has run
@@ -117,8 +126,8 @@ VARIABLES
     looked_up,              \* an external lookup was made
     released                \* the signer released its signatures
 
-vars == <<group, valid_network_params, would_sign, external, decided,
-          refused_by, refused_at, asked, looked_up, released>>
+vars == <<group, valid_network_params, same_sender_ok, would_sign, external,
+          decided, refused_by, refused_at, asked, looked_up, released>>
 
 ----------------------------------------------------------------------------
 \* The positions the valid-target invariant reads.
@@ -150,6 +159,7 @@ GatesRefuse == RefusedBy(group) # "none" \/ ~would_sign
 Init ==
     /\ group \in Groups
     /\ valid_network_params \in BOOLEAN
+    /\ same_sender_ok \in BOOLEAN
     /\ would_sign \in BOOLEAN
     /\ external \in ExternalAnswer
     /\ decided = FALSE
@@ -160,13 +170,20 @@ Init ==
     /\ released = FALSE
 
 \* One request's gate decision. validateNetworkParams runs before invariants,
-\* policy and external checks; signs is the answer of the invariants and the
+\* policy and external checks, and planGroupAuthorization, in the group's
+\* finalization, after it; signs is the answer of the invariants and the
 \* policy; the external checks come last and can only refuse.
 Decide ==
     /\ ~decided
     /\ decided' = TRUE
     /\ IF NetworkParamsBeforeGates /\ ~valid_network_params
           THEN /\ refused_by' = "network"
+               /\ refused_at' = 0
+               /\ asked' = FALSE
+               /\ looked_up' = FALSE
+               /\ released' = FALSE
+       ELSE IF GroupRuleBeforeGates /\ ~same_sender_ok
+          THEN /\ refused_by' = "group"
                /\ refused_at' = 0
                /\ asked' = FALSE
                /\ looked_up' = FALSE
@@ -188,7 +205,7 @@ Decide ==
                \* earlier gates say sign. The mutation looks it up whatever they say.
                /\ looked_up' = (external # "none" /\ (signs \/ ~ExternalAfterPolicy))
                /\ released' = (signs /\ external # "refuse")
-    /\ UNCHANGED <<group, valid_network_params, would_sign, external>>
+    /\ UNCHANGED <<group, valid_network_params, same_sender_ok, would_sign, external>>
 
 Next == Decide \/ (decided /\ UNCHANGED vars)
 
@@ -198,10 +215,11 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ group \in Groups
     /\ valid_network_params \in BOOLEAN
+    /\ same_sender_ok \in BOOLEAN
     /\ would_sign \in BOOLEAN
     /\ external \in ExternalAnswer
     /\ decided \in BOOLEAN
-    /\ refused_by \in {"none", "network", "target", "signed"}
+    /\ refused_by \in {"none", "network", "group", "target", "signed"}
     /\ refused_at \in 0..MaxPositions
     /\ asked \in BOOLEAN
     /\ looked_up \in BOOLEAN
@@ -240,6 +258,11 @@ SI6_NoLookupForARefusedRequest ==
 SI7_NoReleaseOrLookupWithInvalidNetworkParams ==
     ~valid_network_params => (~asked /\ ~looked_up /\ ~released)
 
+\* SI8: a group that breaks the same-sender rule never reaches policy,
+\* external checks, or signature release.
+SI8_NoReleaseOrLookupWithBrokenSameSenderRule ==
+    ~same_sender_ok => (~asked /\ ~looked_up /\ ~released)
+
 Safety ==
     /\ TypeOK
     /\ SI1_NoReleaseWithInvalidRekeyTarget
@@ -249,5 +272,6 @@ Safety ==
     /\ SI5_ExternalChecksOnlyRefuse
     /\ SI6_NoLookupForARefusedRequest
     /\ SI7_NoReleaseOrLookupWithInvalidNetworkParams
+    /\ SI8_NoReleaseOrLookupWithBrokenSameSenderRule
 
 =============================================================================

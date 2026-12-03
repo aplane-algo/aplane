@@ -7,7 +7,7 @@ contracts; these models cover narrower security-critical transitions.
 
 | Module | Primary subject |
 |---|---|
-| `sign_boundary.tla` | request modes, planning, and signing output |
+| `sign_boundary.tla` | request modes, planning, signing output, and the reach of a group-signing key's signature |
 | `policy_precedence.tla` | deny/review/approve precedence |
 | `composition.tla` | policy-to-signing composition |
 | `approval_coordinator.tla` | delivery, cancellation, timeout, fail-all, displacement, and progress |
@@ -21,7 +21,7 @@ contracts; these models cover narrower security-critical transitions.
 | `rotating_leaf_release.tla` | one-time leaf choice for a rotating leaf-family stage: release memory, audit restore after unlock, and the status-pass clear |
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
 | `setting_publish.tla` | when a writable setting's change takes effect relative to its durable audit intent and its save: restrictive before without blocking on audit, anything else audited first and published after |
-| `signer_invariants.tla` | the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
+| `signer_invariants.tla` | the network check and the same-sender rule of group signing ahead of the gates, the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
 
 The single-product runtime has no decommission state or operation lease, so the
 formal inventory contains no lifecycle model for those concepts. Runtime
@@ -1062,3 +1062,24 @@ distinct states at depth 4, and three negative controls are added:
 at 4,200,576 states, depth 3). `FORMAL_TRACEABILITY.md` rows A2, A8, A15, and
 PS7, `FORMAL_TLA_BOUNDED_COSIGNER_MODEL.md`, `FORMAL_SIGNING_AUTHORITY_MODEL.md`,
 and `FORMAL_PLUGIN_SIGNING_MODEL.md` follow. `make formal-test` now has 51 runs.
+
+Changed 2026-12-03: group-signing keys (`aplane.slhdsa128s.v2`,
+`aplane.leansphincs-beta.v2`) sign once per group per account, and
+`internal/signerapp/signing/group_auth.go::planGroupAuthorization`, run by
+`planner.go::finalizeGroup` and `frozen_component.go::ValidateFrozenComponentContext`,
+refuses a group in which a transaction from such a key's sender isn't a sign
+slot naming the same key, or the sender rekeys or closes before its last
+transaction. `sign_boundary.tla` gains `senders`, `keys`, `group_out`, the
+guard `SameSenderRule` and `GA1_GroupSignatureReachesOnlyItsOwnSlots` (I11),
+beside the operators `composition.tla` and `approval_composition.tla` copy,
+which are unchanged. Its positive run grows to 31,428 distinct states at depth
+1 and, deep, 511,056; the negative control
+`sign_boundary_negative_same_sender.cfg` violates GA1 in an initial state,
+where TLC prints no state count, so `scripts/run-formal-tests.py` now accepts
+such an entry without one. `signer_invariants.tla` gains `same_sender_ok`, the
+guard `GroupRuleBeforeGates` and `SI8_NoReleaseOrLookupWithBrokenSameSenderRule`:
+positive 404,160 and, deep, 8,084,160, both at depth 2; the new negative control
+`signer_invariants_negative_group.cfg` violates SI8 after 202,093 states, and
+the earlier four now fail after 202,150, 202,246, 202,100 and 202,087.
+`FORMAL_TXN_PLANNING_MODEL.md` (I11), `FORMAL_TRACEABILITY.md` (I11, SI8), both
+companions and `AGENTS.md` follow. `make formal-test` now has 53 runs.

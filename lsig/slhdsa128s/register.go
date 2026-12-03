@@ -13,11 +13,13 @@ import (
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
 	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
+	v2 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v2"
 )
 
 const (
 	FamilyName = family.Name
 	KeyTypeV1  = family.KeyTypeV1
+	KeyTypeV2  = family.KeyTypeV2
 )
 
 type metadata struct{}
@@ -30,15 +32,15 @@ func (metadata) MnemonicScheme() string       { return family.MnemonicScheme }
 func (metadata) AuthorizationKind() algorithm.AuthorizationKind {
 	return algorithm.AuthorizationLogicSig
 }
-func (metadata) CurrentLsigVersion() int      { return 1 }
-func (metadata) SupportedLsigVersions() []int { return []int{1} }
+func (metadata) CurrentLsigVersion() int      { return 2 }
+func (metadata) SupportedLsigVersions() []int { return []int{1, 2} }
 func (metadata) DefaultDerivation() string    { return "algorand-standard" }
 func (metadata) DisplayColor() string         { return family.DisplayColor }
 
 var registerClientOnce sync.Once
 
-// RegisterClient registers the plain host. It is not a composition base for
-// YAML templates.
+// RegisterClient registers the plain host and v2's group-signing plain
+// program. Neither is a composition base for YAML templates.
 func RegisterClient() {
 	registerClientOnce.Do(func() {
 		dsafamily.RegisterClient(dsafamily.ClientRegistration{
@@ -51,6 +53,9 @@ func RegisterClient() {
 					OpcodeCeiling: v1.HostOpcodeCeiling,
 					DefaultMaxFee: v1.DefaultMaxFee,
 				}),
+			}, {
+				KeyType: KeyTypeV2,
+				DSA:     v2.NewProvider(),
 			}},
 		})
 	})

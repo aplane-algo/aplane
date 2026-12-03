@@ -423,6 +423,27 @@ In particular, varying only `genesis_id` while holding `genesis_hash` constant
 must not change the selected network bucket. Unknown genesis hashes reject
 before policy can select the wrong bucket.
 
+### I11: Group Signature Coverage
+
+A group-signing key (`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`)
+signs once per group per account: its leader, the account's first transaction
+in the group, carries the signature of the group message, and its followers
+carry the bare program. LogicSigs sit outside every transaction ID and the group
+ID, so once the group leaves the signer anyone can attach the public program to
+any transaction from that sender. Planning therefore refuses the request unless
+every transaction from the sender is a sign slot naming the same key.
+
+```text
+forall i in sign slots with GroupKey(key(i)), forall j in group:
+  sender(j) = sender(i) =>
+    mode(j) = sign and key(j) = key(i)
+```
+
+A transaction from the sender before its last may not rekey or close the
+account; the program refuses the ones after it, and planning refuses the group
+first. See section 7 of
+[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md).
+
 ## Client-Side Simulation Invariants
 
 Simulation is a client workflow after ordinary signing, not a signer endpoint.

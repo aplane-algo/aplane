@@ -1,8 +1,13 @@
 [
   {
     "spec": "sign_boundary",
-    "distinct_states": 2628,
+    "distinct_states": 31428,
     "depth": 1
+  },
+  {
+    "spec": "sign_boundary",
+    "cfg": "sign_boundary_negative_same_sender",
+    "expected_invariant_violation": "GA1_GroupSignatureReachesOnlyItsOwnSlots"
   },
   {
     "spec": "policy_precedence",
@@ -294,35 +299,42 @@
   },
   {
     "spec": "signer_invariants",
-    "distinct_states": 202080,
+    "distinct_states": 404160,
     "depth": 2
   },
   {
     "spec": "signer_invariants",
     "cfg": "signer_invariants_negative_order",
     "expected_invariant_violation": "SI1_NoReleaseWithInvalidRekeyTarget",
-    "distinct_states": 101074,
+    "distinct_states": 202150,
     "depth": 2
   },
   {
     "spec": "signer_invariants",
     "cfg": "signer_invariants_negative_positions",
     "expected_invariant_violation": "SI1_NoReleaseWithInvalidRekeyTarget",
-    "distinct_states": 101122,
+    "distinct_states": 202246,
     "depth": 2
   },
   {
     "spec": "signer_invariants",
     "cfg": "signer_invariants_negative_external",
     "expected_invariant_violation": "SI6_NoLookupForARefusedRequest",
-    "distinct_states": 101048,
+    "distinct_states": 202100,
     "depth": 2
   },
   {
     "spec": "signer_invariants",
     "cfg": "signer_invariants_negative_network",
     "expected_invariant_violation": "SI7_NoReleaseOrLookupWithInvalidNetworkParams",
-    "distinct_states": 101041,
+    "distinct_states": 202087,
+    "depth": 2
+  },
+  {
+    "spec": "signer_invariants",
+    "cfg": "signer_invariants_negative_group",
+    "expected_invariant_violation": "SI8_NoReleaseOrLookupWithBrokenSameSenderRule",
+    "distinct_states": 202093,
     "depth": 2
   }
 ]

@@ -967,7 +967,7 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 	exec := &Executor{}
 	// 1. Rekey-only spend signs directly with 1 arg (base sig only; cosigner slot trimmed).
 	signedSpend, _, svcErr := exec.signSingleTransaction(spendTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(rekeyOnly)}, makeSession(rekeyOnly, nil), t.Context())
+		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(rekeyOnly)}, groupRoleNone, makeSession(rekeyOnly, nil), t.Context())
 	if svcErr != nil {
 		t.Fatalf("rekey-only spend signSingleTransaction() error = %#v", svcErr)
 	}
@@ -981,14 +981,14 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 
 	// 2. Rekey-only spending_rekey is refused with ErrorCosignerRequired.
 	if _, _, svcErr := exec.signSingleTransaction(rekeyTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathSpendingKeyRekey, Metadata: hostmeta.Clone(rekeyOnly)}, makeSession(rekeyOnly, nil), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
+		&hostPlanItem{Path: hostPathSpendingKeyRekey, Metadata: hostmeta.Clone(rekeyOnly)}, groupRoleNone, makeSession(rekeyOnly, nil), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
 		t.Fatalf("rekey-only spending_rekey error = %#v, want ErrorCosignerRequired", svcErr)
 	}
 
 	// 3. Corridor listed_rekey signs directly with 2 args (base sig + list proof; cosigner slot trimmed).
 	params := map[string]string{hostmeta.RekeyListEntriesParameter: listedTarget.String()}
 	signedRekey, _, svcErr := exec.signSingleTransaction(rekeyTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathListedRekey, Metadata: hostmeta.Clone(corridor)}, makeSession(corridor, params), t.Context())
+		&hostPlanItem{Path: hostPathListedRekey, Metadata: hostmeta.Clone(corridor)}, groupRoleNone, makeSession(corridor, params), t.Context())
 	if svcErr != nil {
 		t.Fatalf("Corridor listed_rekey signSingleTransaction() error = %#v", svcErr)
 	}
@@ -1002,7 +1002,7 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 
 	// 4. Corridor spend is refused with ErrorCosignerRequired.
 	if _, _, svcErr := exec.signSingleTransaction(spendTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(corridor)}, makeSession(corridor, params), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
+		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(corridor)}, groupRoleNone, makeSession(corridor, params), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
 		t.Fatalf("Corridor spend error = %#v, want ErrorCosignerRequired", svcErr)
 	}
 }

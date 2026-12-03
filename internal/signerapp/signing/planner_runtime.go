@@ -96,7 +96,7 @@ func buildFinalGroupWithoutFees(console Console, txns []types.Transaction, dummi
 	return allTxns, dummyTxns, dummiesNeeded > 0 || !isPreGrouped, nil
 }
 
-func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot, requests []signerapi.SignRequest, txns []types.Transaction, hostItems []*hostPlanItem, passthroughIndices, foreignIndices map[int]bool, passthroughSignedTxns map[int][]byte, hasPassthrough, isPreGrouped bool) (lsigresource.Plan, []int, *ServiceError) {
+func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot, requests []signerapi.SignRequest, txns []types.Transaction, hostItems []*hostPlanItem, roles map[int]groupRole, passthroughIndices, foreignIndices map[int]bool, passthroughSignedTxns map[int][]byte, hasPassthrough, isPreGrouped bool) (lsigresource.Plan, []int, *ServiceError) {
 	profile, profileErr := lsigresource.CurrentConsensus()
 	if profileErr != nil {
 		return lsigresource.Plan{}, nil, internal(fmt.Sprintf("load compiled v42 LogicSig contract: %v", profileErr))
@@ -136,7 +136,12 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 			continue
 		}
 
+		// A group-signing key's follower carries the bare program; its leader
+		// is sized as any plain program is.
 		path := lsigresource.PathDefault
+		if roles[i] == groupFollower {
+			path = lsigresource.PathFollower
+		}
 		if i < len(hostItems) && hostItems[i] != nil {
 			var pathErr error
 			path, pathErr = logicSigAuthorizationPath(hostItems[i].Path)

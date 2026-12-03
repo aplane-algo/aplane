@@ -90,6 +90,9 @@ type PlanResult struct {
 	// HostItems[i] records the signer-classified path for a host key after
 	// all group and fee mutations. Other entries are nil.
 	HostItems []*hostPlanItem
+	// GroupRoles marks each slot a group-signing key signs as the account's
+	// leader or a follower (planGroupAuthorization). Other slots are absent.
+	GroupRoles map[int]groupRole
 	// Rotating describes a rotating account's spend; nil on every other path.
 	Rotating *rotatingPlanItem
 	// Frozen is set for a group checked as sent (/sign/component, and
@@ -108,6 +111,13 @@ type PlanResult struct {
 
 // hostItem is the plan's host classification for position i, or nil
 // for a position that is not a host account's (or no plan).
+func (p *PlanResult) groupRole(i int) groupRole {
+	if p == nil {
+		return groupRoleNone
+	}
+	return p.GroupRoles[i]
+}
+
 func (p *PlanResult) hostItem(i int) *hostPlanItem {
 	if p == nil || i < 0 || i >= len(p.HostItems) {
 		return nil
@@ -244,6 +254,7 @@ func (p *Planner) planGroup(req signerapi.GroupSignRequest, kind RequestKind) (*
 		RotatingAddresses:     rotatingAddressesFromSnapshot(snapshot),
 		InvalidRekeyTargets:   invalidRekeyTargetsFromSnapshot(snapshot),
 		HostItems:             final.HostItems,
+		GroupRoles:            final.GroupRoles,
 	}, nil
 }
 
@@ -274,6 +285,7 @@ type finalizedGroup struct {
 	FeeInfo       DummyFeeInfo
 	NeedsRegroup  bool
 	HostItems     []*hostPlanItem
+	GroupRoles    map[int]groupRole
 }
 
 // finalizeGroup solves resource dummies, appends them, allocates the
@@ -290,7 +302,11 @@ func (p *Planner) finalizeGroup(in groupFinalization) (*finalizedGroup, *Service
 		return nil, err
 	}
 
-	resourcePlan, lsigIndices, err := calculateLogicSigResources(p.Console, in.Snapshot, in.Requests, in.Txns, sizingHostItems, in.PassthroughIndices, in.ForeignIndices, in.PassthroughSignedTxns, in.HasPassthrough, in.IsPreGrouped)
+	roles, err := planGroupAuthorization(in.Snapshot, in.Requests, in.Txns, in.PassthroughIndices, in.ForeignIndices)
+	if err != nil {
+		return nil, err
+	}
+	resourcePlan, lsigIndices, err := calculateLogicSigResources(p.Console, in.Snapshot, in.Requests, in.Txns, sizingHostItems, roles, in.PassthroughIndices, in.ForeignIndices, in.PassthroughSignedTxns, in.HasPassthrough, in.IsPreGrouped)
 	if err != nil {
 		return nil, err
 	}
@@ -341,6 +357,7 @@ func (p *Planner) finalizeGroup(in groupFinalization) (*finalizedGroup, *Service
 		FeeInfo:       feeInfo,
 		NeedsRegroup:  needsRegroup,
 		HostItems:     hostItems,
+		GroupRoles:    roles,
 	}, nil
 }
 

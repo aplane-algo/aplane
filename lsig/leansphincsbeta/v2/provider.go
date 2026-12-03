@@ -45,6 +45,9 @@ func newComposed() *composeddsa.ComposedDSA {
 	})
 }
 
+// AuthorizesGroups marks the program as signing once per group per account.
+func (p *LeanSPHINCSBetaV2) AuthorizesGroups() {}
+
 func (p *LeanSPHINCSBetaV2) SetAlgodClient(client *algod.Client) {
 	p.inner.SetAlgodClient(client)
 }
@@ -95,5 +98,6 @@ var (
 	_ lsigprovider.LSigProvider          = (*LeanSPHINCSBetaV2)(nil)
 	_ lsigprovider.SigningProvider       = (*LeanSPHINCSBetaV2)(nil)
 	_ lsigprovider.AlgodConfigurable     = (*LeanSPHINCSBetaV2)(nil)
+	_ lsigprovider.GroupAuthorizer       = (*LeanSPHINCSBetaV2)(nil)
 	_ lsigprovider.OpcodeProfileProvider = (*LeanSPHINCSBetaV2)(nil)
 )

@@ -14,6 +14,10 @@ FORMAL_TXN_PLANNING_MODEL.md:
   - M4  : every signer-produced output belongs to a sign-mode slot, a
           signer-generated dummy slot, an unchanged passthrough slot,
           or is the empty string at a foreign slot.
+  - GA1 : a group-signing key's one signature per group per account
+          reaches only positions the signer itself planned and judged:
+          every other transaction its sender sends in the group is a sign
+          slot naming the same key, which carries the bare program.
 
 This module does NOT prove I9 (Hard Deny Dominance). The `verdict`
 variable is a free oracle, not derived from policy rule tiers, so the
@@ -43,10 +47,13 @@ EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS
     MaxRequestEntries,  \* upper bound on caller request length (TLC bound)
-    MaxDummies          \* upper bound on planner-added dummies (TLC bound)
+    MaxDummies,         \* upper bound on planner-added dummies (TLC bound)
+    SameSenderRule      \* the planner refuses a group-signing key's sender
+                        \* that has a position it does not sign with that key
 
 ASSUME MaxRequestEntries \in Nat /\ MaxRequestEntries >= 1
 ASSUME MaxDummies        \in Nat
+ASSUME SameSenderRule    \in BOOLEAN
 
 ----------------------------------------------------------------------------
 (* Modes and slot classes *)
@@ -111,16 +118,57 @@ SignOutput(r, p) ==
           [] p[i].class = "dummy"       -> "dummy_signed_" \o ToString(i)]
 
 ----------------------------------------------------------------------------
+(* Group signing *)
+
+\* Senders and the keys a sign slot can name, abstractly. Key 1 is a
+\* group-signing key (internal/groupauth): one signature per group per
+\* account. Key 2 signs each transaction ID. They are separate from
+\* RequestEntry, which composition.tla and approval_composition.tla copy.
+Sender == 1..2
+Key    == 1..2
+GroupKey(k) == k = 1
+
+\* A sign slot naming a group-signing key.
+GroupSlot(r, keys, i) == r[i].mode = "sign" /\ GroupKey(keys[i])
+
+\* planGroupAuthorization: every position from a sender a group-signing key
+\* signs for is a sign slot naming that key. The leader's signature
+\* authorizes every transaction its sender sends in the group, because
+\* anyone can attach the public program to one as a follower.
+SameSenderHolds(r, senders, keys) ==
+    \A i, j \in 1..Len(r) :
+        (GroupSlot(r, keys, i) /\ senders[j] = senders[i]) =>
+            (r[j].mode = "sign" /\ keys[j] = keys[i])
+
+\* The account's first group-signed position leads; the rest follow.
+GroupLeader(r, senders, keys, i) ==
+    /\ GroupSlot(r, keys, i)
+    /\ \A j \in 1..(i - 1) : ~(GroupSlot(r, keys, j) /\ senders[j] = senders[i])
+
+\* What a sign slot of a group-signing key carries: the leader the signature
+\* of its sender's group message, a follower the bare program. Caller
+\* positions keep their request index in the finalized group.
+GroupOutput(r, senders, keys, p) ==
+    [i \in 1..Len(p) |->
+        IF p[i].source # 0 /\ GroupSlot(r, keys, p[i].source)
+        THEN IF GroupLeader(r, senders, keys, p[i].source)
+             THEN "group_signature" ELSE "follower_program"
+        ELSE "none"]
+
+----------------------------------------------------------------------------
 (* State *)
 
 VARIABLES
     request,       \* the caller's request
+    senders,       \* each caller position's sender
+    keys,          \* each sign slot's key (1 at other positions)
     dummies,       \* planner-added dummy count
     verdict,       \* "deny" or "approve"
     planned,       \* finalized planned group
-    output         \* /sign output array, or <<>> when verdict = "deny"
+    output,        \* /sign output array, or <<>> when verdict = "deny"
+    group_out      \* what a group-signing key's sign slots carry, or <<>>
 
-vars == <<request, dummies, verdict, planned, output>>
+vars == <<request, senders, keys, dummies, verdict, planned, output, group_out>>
 
 ----------------------------------------------------------------------------
 (* Initial state: every valid (request, dummies, verdict) combination *)
@@ -132,11 +180,18 @@ BoundedRequests ==
 
 Init ==
     /\ request \in {r \in BoundedRequests : ValidRequest(r)}
+    /\ senders \in [1..Len(request) -> Sender]
+    \* A key is read only at a sign slot, so it is 1 elsewhere.
+    /\ keys \in {k \in [1..Len(request) -> Key] :
+                    \A i \in 1..Len(request) : request[i].mode # "sign" => k[i] = 1}
+    /\ SameSenderRule => SameSenderHolds(request, senders, keys)
     /\ dummies \in 0..MaxDummies
     /\ verdict \in {"deny", "approve"}
     /\ planned = Plan(request, dummies)
     /\ output  = IF verdict = "approve" THEN SignOutput(request, planned)
                                         ELSE <<>>
+    /\ group_out = IF verdict = "approve" THEN GroupOutput(request, senders, keys, planned)
+                                           ELSE <<>>
 
 \* No transitions; every initial state describes one accepted
 \* (or denied) sign-request execution.
@@ -159,6 +214,9 @@ TypeOK ==
     /\ planned \in Seq(PlannedSlot)
     /\ Len(planned) = Len(request) + dummies
     /\ output \in Seq(STRING)
+    /\ senders \in [1..Len(request) -> Sender]
+    /\ keys \in [1..Len(request) -> Key]
+    /\ group_out \in Seq({"none", "group_signature", "follower_program"})
 
 \* I7 : Foreign Slots Are Never Signed
 ForeignSlotsEmpty ==
@@ -200,6 +258,17 @@ SignerOutputBelongsToOwnedClass ==
                               /\ output[i] = "preserved_" \o ToString(request[planned[i].source].signed_id))
             \/ (output[i] = "" /\ planned[i].class = "foreign")
 
+\* GA1 : a released group signature reaches every position its sender has
+\* in the group, so each other one is a sign slot of the same key carrying
+\* the bare program: the signer planned it and policy judged it. A foreign,
+\* passthrough or other key's position from that sender would be reachable
+\* without that.
+GA1_GroupSignatureReachesOnlyItsOwnSlots ==
+    group_out # <<>> =>
+        \A i, j \in 1..Len(request) :
+            (group_out[i] = "group_signature" /\ senders[j] = senders[i] /\ j # i) =>
+                (group_out[j] = "follower_program" /\ keys[j] = keys[i])
+
 \* The conjunction the model should preserve.
 Safety ==
     /\ TypeOK
@@ -208,5 +277,6 @@ Safety ==
     /\ DenyOutputSuppression
     /\ OutputAligned
     /\ SignerOutputBelongsToOwnedClass
+    /\ GA1_GroupSignatureReachesOnlyItsOwnSlots
 
 ============================================================================

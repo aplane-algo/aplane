@@ -7,6 +7,19 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
+## Unreleased
+
+- **Group-signing hash accounts.** `aplane.slhdsa128s.v2` and
+  `aplane.leansphincs-beta.v2`, opt-in, have v1's keys and signatures but sign
+  once per group per account: the account's first transaction in the group
+  carries the signature and the rest the bare program. A group can hold up to 16
+  of the account's transactions, where v1 fits two, and a lone spend costs what it
+  does on v1. The signer refuses a group with a transaction from the account it
+  wasn't asked to sign with the same key, and a rekey or close-out before the
+  account's last transaction. Only the plain program is offered so far, so
+  `require_contained` and `require_cosigner` refuse it. See
+  [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts-v2).
+
 ## This release is upgradable from version 0.53.0 and above
 
 - **The installer upgrades in place from v0.53.0 or newer.** An install from
