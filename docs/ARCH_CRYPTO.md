@@ -697,12 +697,18 @@ rescaled shape.
 - **Message.** Every signature covers M' = 0x00 || 0x00 || TxID: the pure
   interface with an empty context, over the raw 32-byte TxID.
 - **Signing.** Hedged, the FIPS 205 default: each signature takes a fresh 16-byte
-  opt_rand from `crypto/rand`. Every signature is verified under the key's own
-  public key before it leaves the signer, and one that fails is never released
-  (`signerops.ErrSelfCheck`). That catches a fault that leaves the signature
-  inconsistent; a fault that corrupts a tree before its path and root are read
-  from it gives a consistent signature, which the check cannot tell from a good
-  one. Signing takes about 0.45 s.
+  opt_rand from `crypto/rand`. Before a signature leaves the signer it must
+  verify under the key's own public key, and a second signing run with the same
+  opt_rand must give the same bytes; one that fails either is never released
+  (`signerops.ErrSelfCheck`). Verification catches a fault that leaves the
+  signature inconsistent. A fault that corrupts a FORS tree, or a hypertree tree
+  below the top one, before its path and root are read from it gives a signature
+  that verifies, in which the one-time key above that tree has signed a wrong
+  root; with a second signature through that key, anyone could forge. Signing
+  is deterministic given opt_rand and a transient fault does not repeat
+  identically, so the second run catches it. Only the signature kept under the
+  cost cap is run twice. Signing takes about 0.7 s; a cosigned spend also signs
+  its assembly receipt with the spending key, so it takes about twice that.
 - **Signature.** 7,856 bytes, carried in three LogicSig arguments: 2,928 (R and
   the FORS signature), 2,816 (hypertree layers 0 to 3) and 2,112 (layers 4 to 6).
 - **Verifier.** The frozen TEAL core `internal/sigconstruction/slhdsa_sha2_128s.teal`
@@ -788,7 +794,8 @@ account to a new key.
 - **Keys.** The public key is 32 bytes, PK.seed || PK.root. The private key is
   SK.seed, 32 bytes, the whole secret key, drawn from Go's `crypto/rand`. It has
   no recovery phrase: its backup is the encrypted aplane key file, as for
-  `aplane.slhdsa128s.v1`. Key generation takes about 0.06 s.
+  `aplane.slhdsa128s.v1`. Key generation, which builds the top tree, takes about
+  0.12 s.
 - **Message.** Every signature covers the raw 32-byte TxID, framed by
   leanSPHINCS's own PRF_msg (context "leanSPHINCS"). The key type makes no
   FIPS 205 claim.
@@ -796,10 +803,21 @@ account to a new key.
   `crypto/rand`, which enters only PRF_msg, the randomizer R. R picks the FORS
   instance, but each one-time key above it signs the same value whatever R is,
   and its counter search is deterministic, so a key never reveals two codewords.
-  Every signature is verified under the key's own public key before it leaves the
-  signer, and one that fails is never released (`signerops.ErrSelfCheck`).
-  Signing takes about 0.16 s, because it rebuilds the top tree; verifying takes
-  well under a millisecond.
+  Before a signature leaves the signer it must verify under the key's own public
+  key, and a second signing run with the same opt_rand must give the same bytes;
+  one that fails either is never released (`signerops.ErrSelfCheck`). The second
+  run is for a fault that corrupts a FORS or lower-layer tree before its path
+  and root are read from it: the signature still verifies, but the one-time key
+  above that tree has signed a wrong root, and with a second signature through
+  that key anyone could forge. It also catches a fault in a counter search that
+  ends on a later admissible counter: a valid signature that reveals a second
+  codeword under one key. A transient fault does not repeat identically.
+  Both runs read the top tree, which the signer rebuilds from SK.seed for each
+  signature; a fault there gives a root no program embeds, and no one-time key
+  signs it. Signing takes about 0.4 s: 0.12 s to rebuild the top tree and 0.12 s
+  for each run. A cosigned spend also signs its assembly receipt with the
+  spending key, so it takes about twice that. Verifying takes well under a
+  millisecond.
 - **Signature.** 7,740 bytes, carried in three LogicSig arguments: 2,128 (R and
   FORS trees 0 to 11), 2,112 (FORS trees 12 to 23) and 3,500 (the three hypertree
   layers).

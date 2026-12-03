@@ -6,6 +6,7 @@
 package signerops
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -16,12 +17,11 @@ import (
 	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
 
-// ErrSelfCheck reports a signature that did not verify under the signing key's
-// own public key, as a fault during signing can leave; it is never released.
-// The check catches a fault that leaves the signature inconsistent. A fault
-// that corrupts a tree before its path and root are read from it gives a
-// consistent signature, which the check cannot tell from a good one.
-var ErrSelfCheck = errors.New("SLH-DSA signature failed its verification before release")
+// ErrSelfCheck reports a signature withheld by the checks before release, as a
+// fault during signing can leave: one that does not verify under the signing
+// key's own public key, or one that a second signing run with the same
+// randomness does not reproduce. It is never released.
+var ErrSelfCheck = errors.New("SLH-DSA signature failed its check before release")
 
 // ErrCostCap reports that no signature came within the cost cap in
 // maxSignAttempts tries. A signature over the cap does not occur in practice;
@@ -65,10 +65,10 @@ func (o *Ops) GenerateKeypair(seed []byte) (publicKey, privateKey []byte, err er
 
 // Sign is the hedged slh_sign (FIPS 205 algorithm 22), pure interface, empty
 // context: a fresh 16-byte opt_rand from crypto/rand for every signature. Each
-// signature is verified under the key's public key before it is returned, and
-// one that would cost the verifier more than the cap is withheld and the
-// message signed again with fresh randomness, so the account's declared
-// ceilings hold for every signature it releases.
+// signature is verified under the key's public key and reproduced by a second
+// signing run before it is returned, and one that would cost the verifier more
+// than the cap is withheld and the message signed again with fresh randomness,
+// so the account's declared ceilings hold for every signature it releases.
 func (o *Ops) Sign(privateKey []byte, message []byte) ([]byte, error) {
 	if len(privateKey) != family.PrivateKeySize {
 		return nil, fmt.Errorf("invalid SLH-DSA-SHA2-128s private key size: expected %d, got %d", family.PrivateKeySize, len(privateKey))
@@ -110,5 +110,31 @@ func (o *Ops) signOnce(sk *slhdsa.SigningKey, message []byte) ([]byte, bool, err
 		crypto.ZeroBytes(signature)
 		return nil, false, nil
 	}
+	// Only the signature kept is reproduced, so a re-sign over the cap costs
+	// one run, not two.
+	if err := o.reproduce(sk, message, &optRand, signature); err != nil {
+		crypto.ZeroBytes(signature)
+		return nil, false, err
+	}
 	return signature, true, nil
+}
+
+// reproduce signs message again with the same randomness and requires the same
+// bytes. A fault that corrupts a FORS tree, or a hypertree tree below the top
+// one, before its path and root are read from it leaves a signature that
+// verifies, in which the one-time key above that tree has signed a wrong root;
+// a second signature through that key would let anyone holding both forge.
+// Signing is deterministic given optRand, and a transient fault does not
+// repeat identically, so the two runs differ. The top tree is not at risk: its
+// root is PK.root, which the verification above checks.
+func (o *Ops) reproduce(sk *slhdsa.SigningKey, message []byte, optRand *[slhdsa.N]byte, signature []byte) error {
+	again, err := o.sign(sk, message, nil, optRand)
+	if err != nil {
+		return err
+	}
+	defer crypto.ZeroBytes(again)
+	if !bytes.Equal(again, signature) {
+		return fmt.Errorf("%w: a second signing run gave different bytes", ErrSelfCheck)
+	}
+	return nil
 }

@@ -39,16 +39,18 @@ before it was renamed `enroll`.
   signatures are byte-compatible with EthLib's leanSPHINCS test vectors
   (commit `c4474ed4`), vendored and pinned by tests, so they are valid
   leanSPHINCS on Ethereum too. The key is a 32-byte SK.seed from
-  `crypto/rand`; signing is hedged, and every signature is verified under the
-  key's own public key before it leaves the signer. A key must not sign more
-  than 2^30 messages; nothing counts them.
+  `crypto/rand`; signing is hedged, and every signature is made twice and
+  verified under the key's own public key before it leaves the signer, so a
+  one-off hardware fault during signing can't release a signature that
+  weakens the key. A key must not sign more than 2^30 messages; nothing counts
+  them.
 - **Cost: eight transactions.** The 7,740-byte signature fills three LogicSig
   arguments, so a plain spend, one with an Ed25519 cosigner, and a listed
   rekey are each one 8-transaction group, for 8 minimum fees (0.008 ALGO)
   plus the signer's charge; a Merkle recipient-list proof makes 9, and a
   Falcon cosigner 10. The verifier costs 91,437 opcodes for every signature,
   so unlike `aplane.slhdsa128s.v1` it needs no cost cap. Signing takes about
-  0.16 s.
+  0.4 s.
 - **Limits.** Two plain spends from such accounts fit one 16-transaction
   group. The signer never adds dummies to an immutable group, so a
   pre-grouped request must already carry the budget.
@@ -79,9 +81,10 @@ before it was renamed `enroll`.
 - **Conformance.** Implements SLH-DSA-SHA2-128s as specified in FIPS 205
   (pure interface, empty context); checked against the NIST ACVP vectors; not
   CMVP-validated. Keys come from 48 bytes of `crypto/rand` with no KDF;
-  signing is hedged, and every signature is verified under the key's own
-  public key before it leaves the signer. For FIPS deployments, run the
-  signer with `GODEBUG=fips140=on`.
+  signing is hedged, and every signature is made twice and verified under the
+  key's own public key before it leaves the signer, so a one-off hardware fault
+  during signing can't release a signature that weakens the key. For FIPS
+  deployments, run the signer with `GODEBUG=fips140=on`.
 - **Cost: eight transactions.** The 7,856-byte signature fills three LogicSig
   arguments, so a plain spend is one 8-transaction group, for 8 minimum fees
   (0.008 ALGO) plus the signer's charge; paths that also carry a list proof
@@ -89,7 +92,7 @@ before it was renamed `enroll`.
   verifier up to 183,172 opcodes, more than eight transactions pool, so the
   signer releases only signatures within a cost cap and signs again with fresh
   randomness otherwise, which in practice never happens. Signing takes about
-  0.45 s.
+  0.7 s.
 - **Limits.** The group's other transactions count toward its pooled budget,
   so the signer adds dummies only to make up the rest, and other LogicSigs in
   the group draw on the same budget. Two plain spends from such accounts fit
