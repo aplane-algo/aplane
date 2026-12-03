@@ -240,3 +240,49 @@ func TestManagerGenerationIgnoresAnEarlierPreset(t *testing.T) {
 		t.Fatalf("cursor names %q after an unchanged list, want %s", got, cosigned)
 	}
 }
+
+// When the signer stops offering the type of a form the cosigner manager opened,
+// the operator lands on the Generate form. A form they open from there is theirs:
+// its Esc goes back to the preset screen, not to the manager.
+func TestDroppedManagerFormLeavesTheNextFlowAlone(t *testing.T) {
+	falcon.RegisterClient()
+	host := protocol.KeyTypeInfo{KeyType: boundedHostKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1}
+	withInventory(t, host,
+		protocol.KeyTypeInfo{KeyType: "cosigned.v1", CosignerComponentKeyTypes: []string{"witness.v1"}, CreationParams: []protocol.TemplateParamInfo{
+			{Name: "cosigner", Label: "Cosigner", Type: "select", Required: true},
+		}},
+	)
+	m := Model{
+		viewState: ViewCosignerReferenceDetails, width: 80, height: 24,
+		cosigner: cosignerState{detailsName: "lab", references: []CosignerReferenceInfo{{
+			Name: "lab", ComponentKey: testWitnessID1, KeyType: "witness.v1",
+		}}},
+	}
+	next, _ := m.handleCosignerReferenceDetailsKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	m = next.(Model)
+	if m.viewState != ViewGenerateParams || !m.cosigner.generateFromManager {
+		t.Fatalf("view = %v, from manager = %v, want the manager's form", m.viewState, m.cosigner.generateFromManager)
+	}
+
+	m = receiveKeyTypes(t, m, host)
+	if m.viewState != ViewGenerateForm || m.cosigner.generateFromManager {
+		t.Fatalf("after the drop: view = %v, from manager = %v", m.viewState, m.cosigner.generateFromManager)
+	}
+
+	// The drop asks for a fresh choice, and a cursor key makes one.
+	m, _ = pressGenerateKey(t, m, tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = pressGenerateKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.viewState != ViewBoundaryPreset {
+		t.Fatalf("view = %v, error = %q, want the preset screen", m.viewState, m.forms.generateError)
+	}
+	m.forms.boundaryPresetIndex = 1 // Standard Cosigned: Standard has no form
+	next, _ = m.handleBoundaryPresetKeys(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+	if m.viewState != ViewGenerateParams {
+		t.Fatalf("view = %v, error = %q, want the preset's form", m.viewState, m.forms.generateError)
+	}
+	next, _ = m.handleGenerateParamsKeys(tea.KeyMsg{Type: tea.KeyEsc})
+	if view := next.(Model).viewState; view != ViewBoundaryPreset {
+		t.Fatalf("Esc from the preset's form goes to %v, want the preset screen", view)
+	}
+}
