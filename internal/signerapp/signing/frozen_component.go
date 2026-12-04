@@ -9,6 +9,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	signingutil "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -80,7 +81,7 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 	if err != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
 	}
-	resourcePlan, sizingLsigIndices, err := calculateLogicSigResources(s.Planner.Console, snapshot, sizing, originals, sizingItems, sizingRoles, map[int]bool{}, sizingForeign, nil, false, false)
+	resourcePlan, sizingLsigIndices, sizingUsages, err := calculateLogicSigResources(s.Planner.Console, snapshot, sizing, originals, sizingItems, sizingRoles, map[int]bool{}, sizingForeign, nil, false, false)
 	if err != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
 	}
@@ -95,6 +96,12 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 	for i, role := range sizingRoles {
 		if !foreign[i] {
 			roles[i] = role
+		}
+	}
+	usages := make(map[int]lsigresource.Usage, len(sizingUsages))
+	for i, usage := range sizingUsages {
+		if !foreign[i] {
+			usages[i] = usage
 		}
 	}
 	lsigIndices := make([]int, 0, len(sizingLsigIndices))
@@ -130,7 +137,7 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 		ForeignIndices: foreign, HasForeign: len(foreign) > 0,
 		HeldForeign: heldForeignPositions(snapshot, originals, foreign, holders),
 		LsigIndices: lsigIndices, DummiesNeeded: expectedDummies,
-		LogicSigResourcePlan: resourcePlan, FeeInfo: feeInfo,
+		LogicSigResourcePlan: resourcePlan, LsigUsages: usages, FeeInfo: feeInfo,
 		NeedsRegroup: false, IsPreGrouped: isPreGrouped, HasPassthrough: false,
 		AuthKeyTypes: authKeyTypes, KnownAddresses: knownAddressesFromSnapshot(snapshot), RotatingAddresses: rotatingAddressesFromSnapshot(snapshot),
 		InvalidRekeyTargets: invalidRekeyTargetsFromSnapshot(snapshot), HostItems: hostItems, GroupRoles: roles, Frozen: true,

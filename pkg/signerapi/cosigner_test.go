@@ -179,6 +179,7 @@ func TestComponentResponseNamesTheHostPath(t *testing.T) {
 	component := Component{
 		TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: "BOUNDED",
 		BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1",
+		LsigResources: &LogicSigResourceUsage{ProgramBytes: 2500, ArgumentBytes: 2655, MaxOpcodeCost: 20000},
 	}
 	for _, tc := range []struct {
 		name       string
@@ -220,5 +221,40 @@ func TestComponentResponseNamesTheHostPath(t *testing.T) {
 	cosigner := Component{TargetIndex: 0, Kind: ComponentTargetKindCosigner, Signature: "aa", SignatureScheme: "aplane.witness-falcon1024.v1", Path: ComponentPathSpend}
 	if err := (ComponentResponse{RequestID: "request-1", Components: []Component{cosigner}}).Validate(); err == nil {
 		t.Fatal("a cosigner component with a path validated")
+	}
+}
+
+// A base component reports what the signer planned for its target, within the
+// LogicSig limits; a cosigner component reports none.
+func TestComponentResponseChecksPlannedResources(t *testing.T) {
+	base := func(resources *LogicSigResourceUsage) Component {
+		return Component{
+			TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: "BOUNDED", Path: ComponentPathSpend,
+			BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1",
+			LsigResources: resources,
+		}
+	}
+	validate := func(component Component) error {
+		return ComponentResponse{RequestID: "request-1", Components: []Component{component}}.Validate()
+	}
+	if err := validate(base(&LogicSigResourceUsage{ProgramBytes: 2500, ArgumentBytes: 2655, MaxOpcodeCost: 20000})); err != nil {
+		t.Fatalf("a planned usage: %v", err)
+	}
+	for name, resources := range map[string]*LogicSigResourceUsage{
+		"none":             nil,
+		"no program":       {ArgumentBytes: 2655, MaxOpcodeCost: 20000},
+		"oversize program": {ProgramBytes: 16_001, MaxOpcodeCost: 20000},
+		"no opcode budget": {ProgramBytes: 2500},
+	} {
+		if err := validate(base(resources)); err == nil || !strings.Contains(err.Error(), "lsig_resources") {
+			t.Errorf("%s: Validate() error = %v", name, err)
+		}
+	}
+	cosigner := Component{
+		TargetIndex: 0, Kind: ComponentTargetKindCosigner, Signature: "aa", SignatureScheme: "aplane.witness-falcon1024.v1",
+		LsigResources: &LogicSigResourceUsage{ProgramBytes: 2500, MaxOpcodeCost: 20000},
+	}
+	if err := validate(cosigner); err == nil {
+		t.Fatal("a cosigner component with lsig_resources validated")
 	}
 }

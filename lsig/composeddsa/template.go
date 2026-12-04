@@ -178,6 +178,8 @@ func newProviderFromBase(spec *TemplateSpec, base BaseRegistration, saltStyle ls
 	if err != nil {
 		return nil, err
 	}
+	opcodeProfile := spec.LogicSigOpcodeProfile(bounded != nil)
+	opcodeProfile.Follower = base.FollowerOpcodeCeiling
 	return NewComposedDSA(Config{
 		KeyType:       spec.KeyType(),
 		BaseKeyType:   base.BaseKeyType,
@@ -195,7 +197,7 @@ func newProviderFromBase(spec *TemplateSpec, base BaseRegistration, saltStyle ls
 		DerivedArgs:   boundedDerivedArgsFromTemplate(spec.Bounded),
 		Host:          bounded,
 		Layer3:        layer3,
-		OpcodeProfile: spec.LogicSigOpcodeProfile(bounded != nil),
+		OpcodeProfile: opcodeProfile,
 		// An installed template declares it (install requires it); a plain
 		// host's bounded shape, built from a spec in code, does not, and
 		// answers its catalog entry.

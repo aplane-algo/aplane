@@ -279,7 +279,7 @@ func (a *cosignedAccount) sign(txns ...types.Transaction) (*cosignedGroup, *Serv
 	if assembleErr != nil {
 		return nil, assembleErr
 	}
-	planned, plannedErr := plannedTargetUsages(a.planner.Snapshot(), req, plan, targets)
+	planned, plannedErr := plannedTargetUsages(plan, targets)
 	if plannedErr != nil {
 		return nil, plannedErr
 	}

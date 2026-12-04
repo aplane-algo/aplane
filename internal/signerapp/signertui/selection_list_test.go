@@ -166,7 +166,7 @@ func TestGenerateFormKeepsDescriptionAtBottomInEveryWindow(t *testing.T) {
 
 // A deprecated key type stays in the generate list, labelled, and its
 // description names the type new accounts should use. The KeyType Library
-// labels its row too, and says in its details that accounts still sign.
+// labels its row too, and its details name the successor.
 func TestDeprecatedKeyTypesAreLabelled(t *testing.T) {
 	setServerKeyTypes([]protocol.KeyTypeInfo{
 		{KeyType: "aplane.slhdsa128s.v1", DisplayName: "SLH-DSA-SHA2-128s", DeprecatedBy: "aplane.slhdsa128s.v2"},

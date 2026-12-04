@@ -97,24 +97,27 @@ func buildFinalGroupWithoutFees(console Console, txns []types.Transaction, dummi
 	return allTxns, dummyTxns, dummiesNeeded > 0 || !isPreGrouped, nil
 }
 
-func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot, requests []signerapi.SignRequest, txns []types.Transaction, hostItems []*hostPlanItem, roles map[int]groupRole, passthroughIndices, foreignIndices map[int]bool, passthroughSignedTxns map[int][]byte, hasPassthrough, isPreGrouped bool) (lsigresource.Plan, []int, *ServiceError) {
+func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot, requests []signerapi.SignRequest, txns []types.Transaction, hostItems []*hostPlanItem, roles map[int]groupRole, passthroughIndices, foreignIndices map[int]bool, passthroughSignedTxns map[int][]byte, hasPassthrough, isPreGrouped bool) (lsigresource.Plan, []int, map[int]lsigresource.Usage, *ServiceError) {
 	profile, profileErr := lsigresource.CurrentConsensus()
 	if profileErr != nil {
-		return lsigresource.Plan{}, nil, internal(fmt.Sprintf("load compiled v42 LogicSig contract: %v", profileErr))
+		return lsigresource.Plan{}, nil, nil, internal(fmt.Sprintf("load compiled v42 LogicSig contract: %v", profileErr))
 	}
 	if uint64(len(txns)) > profile.MaxGroupSize {
-		return lsigresource.Plan{}, nil, badRequest(fmt.Sprintf(
+		return lsigresource.Plan{}, nil, nil, badRequest(fmt.Sprintf(
 			"transaction group has %d members; compiled v42 maximum is %d",
 			len(txns), profile.MaxGroupSize,
 		))
 	}
 	usages := make([]lsigresource.Usage, 0, len(requests))
 	lsigIndices := make([]int, 0, len(requests))
+	// sized is each position's usage sized from the signer's records, which a
+	// base component reports for its target.
+	sized := make(map[int]lsigresource.Usage, len(requests))
 	for i, request := range requests {
 		if passthroughIndices[i] {
 			usage, present, usageErr := passthroughLogicSigUsage(passthroughSignedTxns[i], request.LsigResources, i+1)
 			if usageErr != nil {
-				return lsigresource.Plan{}, nil, usageErr
+				return lsigresource.Plan{}, nil, nil, usageErr
 			}
 			if present {
 				usages = append(usages, usage)
@@ -132,7 +135,7 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 		metadata := snapshot.KeyMetadata[request.AuthAddress]
 		if metadata.LogicSigResources == nil {
 			if metadata.Category == lsigprovider.CategoryDSALsig || metadata.Category == lsigprovider.CategoryGenericLsig {
-				return lsigresource.Plan{}, nil, badRequest(fmt.Sprintf("transaction %d: LogicSig key %s has no structured resource profile; regenerate this unpublished key", i+1, request.AuthAddress))
+				return lsigresource.Plan{}, nil, nil, badRequest(fmt.Sprintf("transaction %d: LogicSig key %s has no structured resource profile; regenerate this unpublished key", i+1, request.AuthAddress))
 			}
 			continue
 		}
@@ -144,28 +147,29 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 			var pathErr error
 			path, pathErr = logicSigAuthorizationPath(hostItems[i].Path)
 			if pathErr != nil {
-				return lsigresource.Plan{}, nil, internal(fmt.Sprintf("transaction %d: %v", i+1, pathErr))
+				return lsigresource.Plan{}, nil, nil, internal(fmt.Sprintf("transaction %d: %v", i+1, pathErr))
 			}
 		}
 		usage, usageErr := logicSigUsage(metadata, path, roles[i], lsigprovider.AuthorizesGroups(snapshot.KeyTypes[request.AuthAddress]))
 		if usageErr != nil {
-			return lsigresource.Plan{}, nil, internal(fmt.Sprintf("transaction %d: invalid stored LogicSig resource profile: %v", i+1, usageErr))
+			return lsigresource.Plan{}, nil, nil, internal(fmt.Sprintf("transaction %d: invalid stored LogicSig resource profile: %v", i+1, usageErr))
 		}
 		// A plan, or a cosigner's release for a held position, must not accept a
 		// request that /sign will refuse for a missing required argument.
 		if metadata.Host == nil {
 			if name, missing := missingRequiredRuntimeArg(metadata.SigningArgs, request.LsigArgs); missing {
-				return lsigresource.Plan{}, nil, badRequest(fmt.Sprintf("transaction %d: missing required arg: %s", i+1, name))
+				return lsigresource.Plan{}, nil, nil, badRequest(fmt.Sprintf("transaction %d: missing required arg: %s", i+1, name))
 			}
 		}
 		usages = append(usages, usage)
 		lsigIndices = append(lsigIndices, i)
+		sized[i] = usage
 	}
 	if len(usages) == 0 {
 		return lsigresource.Plan{
 			TransactionCount: uint64(len(txns)),
 			GroupSize:        uint64(len(txns)),
-		}, nil, nil
+		}, nil, sized, nil
 	}
 	dummy := lsigresource.Usage{
 		ProgramBytes:  uint64(len(txsigning.EmbeddedDummyTealTok)),
@@ -177,10 +181,10 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 		Dummy:            dummy,
 	})
 	if solveErr != nil {
-		return lsigresource.Plan{}, nil, badRequest(fmt.Sprintf("LogicSig resources do not fit the v42 consensus contract: %v", solveErr))
+		return lsigresource.Plan{}, nil, nil, badRequest(fmt.Sprintf("LogicSig resources do not fit the v42 consensus contract: %v", solveErr))
 	}
 	if resourcePlan.DummyCount > 0 && (isPreGrouped || hasPassthrough) {
-		return lsigresource.Plan{}, nil, badRequest(fmt.Sprintf("immutable group requires %d additional dummy transaction(s) for LogicSig arguments/opcode budget; submit an ungrouped unsigned group instead", resourcePlan.DummyCount))
+		return lsigresource.Plan{}, nil, nil, badRequest(fmt.Sprintf("immutable group requires %d additional dummy transaction(s) for LogicSig arguments/opcode budget; submit an ungrouped unsigned group instead", resourcePlan.DummyCount))
 	}
 
 	if resourcePlan.DummyCount > 0 && len(lsigIndices) == 0 {
@@ -204,7 +208,7 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 			resourcePlan.ProgramFeeFactorUsage,
 		)
 	}
-	return resourcePlan, lsigIndices, nil
+	return resourcePlan, lsigIndices, sized, nil
 }
 
 func logicSigAuthorizationPath(path hostPath) (lsigresource.AuthorizationPath, error) {

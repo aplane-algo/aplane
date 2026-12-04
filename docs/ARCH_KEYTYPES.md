@@ -182,10 +182,10 @@ from the presence of a witness key alone.
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | plain DSA program | Falcon-1024, self-owned | none | empty flow; `/sign` |
 | `aplane.slhdsa128s.v1`, no parameters | DSA LogicSig | plain DSA program | SLH-DSA-SHA2-128s (FIPS 205), self-owned | none | empty flow; `/sign`; one 8-transaction group per spend or rekey |
 | `aplane.leansphincs-beta.v1`, no parameters | DSA LogicSig | plain DSA program | leanSPHINCS over Keccak-256 (beta), self-owned | none | empty flow; `/sign`; one 8-transaction group per spend or rekey |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1`, with a cosigner | DSA LogicSig | plain host `plain1`; any rekey setting | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on every spend and cosigned rekey (`cosigner_scope: all`), or on spending-key rekeys only (`cosigner_scope: rekey_only`) | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (paths outside `required_on` may also sign through `/sign`) |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1`, overlays without a cosigner | DSA LogicSig | plain host `plain1`; rekey refused, spending key or only these | the type itself | none | empty flow; `/sign` |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1`, Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; spending-key rekey | the type itself | none | empty flow; spend and rekey through `/sign` |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1`, Guarded Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; cosigned spending-key rekey | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on `spending_rekey` only (`cosigner_scope: rekey_only`) | `cosigned2` (rekeys); spends sign directly through `/sign` |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, with a cosigner | DSA LogicSig | plain host `plain1`; any rekey setting | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on every spend and cosigned rekey (`cosigner_scope: all`), or on spending-key rekeys only (`cosigner_scope: rekey_only`) | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (paths outside `required_on` may also sign through `/sign`) |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, overlays without a cosigner | DSA LogicSig | plain host `plain1`; rekey refused, spending key or only these | the type itself | none | empty flow; `/sign` |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; spending-key rekey | the type itself | none | empty flow; spend and rekey through `/sign` |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Guarded Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; cosigned spending-key rekey | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on `spending_rekey` only (`cosigner_scope: rekey_only`) | `cosigned2` (rekeys); spends sign directly through `/sign` |
 | `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | plain host `bounded2`; framework Merkle recipient allowlist; rekey only to a listed address (*only these*) | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend, never on a listed rekey | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (listed rekeys may also sign through `/sign`) |
 | `aplane.rotating-triple-xmss.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024 and Ed25519 stage keys and an RFC 8391 XMSS tree shared by 1,024 stages, derived from one seed | none | `rotating1`; the signer also chooses the stage's one-time leaf |
 | `aplane.rotating-triple-slhdsa.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024, two-layer SLH-DSA-SHA2-128 and Ed25519 per-stage keys derived from one seed | none | `rotating1`; stateless hash signing, no leaf allocation |
@@ -223,9 +223,10 @@ account runs its own overlay and bounds checks with its own proofs, and carries
 the base signature slots empty. `plainhost.Base.FollowerOpcodeCeiling` marks such
 a base, and the provider reports it through `lsigprovider.GroupAuthorizer`, which
 makes the signer plan the account's transactions as leader and followers and
-refuse a group in which any of them isn't a sign slot naming the same key. A
-cosigner isn't offered on these bases yet. Their design record is sections 7 and
-9 of [PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md).
+refuse a group in which any of them isn't a sign slot naming the same key. They
+take a cosigner as every plain host does, which signs once per group too. Their
+design record is sections 7, 9 and 10 of
+[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md).
 
 `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
 `aplane.leansphincs-beta.v1` are plain hosts (`lsig/plainhost`, which wraps each
@@ -650,8 +651,8 @@ Examples of the composed ontology:
 |---|---|---|---|
 | `ed25519` | Native | n/a | none |
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | Plain DSA | none |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1`, cosigned | DSA LogicSig | Plain host (`plain1`) | signer-custodied witness (Falcon-1024 or Ed25519) enrolled as cosigner |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1`, Allowlist preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework allowlist policy; spending-key rekey | none |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, cosigned | DSA LogicSig | Plain host (`plain1`) | signer-custodied witness (Falcon-1024 or Ed25519) enrolled as cosigner |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Allowlist preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework allowlist policy; spending-key rekey | none |
 | `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework Merkle policy; rekey only to a listed address | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend |
 | `aplane.htlc.v1` | Generic LogicSig | generic TEAL policy | none |
 | `aplane.rotating-triple-xmss.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program (Falcon-1024, RFC 8391 XMSS-SHA2_16_256 and Ed25519, all required), a new program per spend; one XMSS tree per 1,024 stages, 64 leaves per stage | none; the signer reads the chain for the live stage (`rotating1` flow) |
@@ -668,6 +669,8 @@ Examples of the composed ontology:
 | `aplane.ed25519.v1` | `aplane.ed25519` | `dsa_lsig` | true | Library-visible plain host on Ed25519 (classical), with the same grammar as `aplane.falcon1024.v1`; distinct from native `ed25519` |
 | `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | `dsa_lsig` | true | Library-visible plain host on SLH-DSA-SHA2-128s (FIPS 205), with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one group of 8 to 10 transactions; no mnemonic; not a composition base for templates |
 | `aplane.leansphincs-beta.v1` | `aplane.leansphincs-beta` | `dsa_lsig` | true | Library-visible plain host on leanSPHINCS over Keccak-256, an opt-in beta, with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one group of 8 to 10 transactions; no mnemonic; not a composition base for templates |
+| `aplane.slhdsa128s.v2` | `aplane.slhdsa128s` | `dsa_lsig` | true | Library-visible plain host on v1's SLH-DSA-SHA2-128s key and signature that signs once per group per account (`internal/groupauth`), with the same grammar; supersedes v1 for new accounts |
+| `aplane.leansphincs-beta.v2` | `aplane.leansphincs-beta` | `dsa_lsig` | true | Library-visible plain host on v1's leanSPHINCS key and signature (beta) that signs once per group per account, with the same grammar; supersedes v1 for new accounts |
 | `aplane.htlc.v1` | `htlc` | `generic_lsig` | false | Optional template library: hash time-locked ALGO payment |
 | `aplane.rotating-triple-xmss.v1` | `aplane.rotating-triple-xmss` | `rotating_lsig` | false | Library-visible rotating account: Falcon-1024 + RFC 8391 XMSS + Ed25519 stage program, `rotating1` flow; signer-side only (no client provider) |
 | `aplane.rotating-triple-slhdsa.v1` | `aplane.rotating-triple-slhdsa` | `rotating_lsig` | false | Library-visible rotating account: Falcon-1024 + two-layer SLH-DSA-SHA2-128 + Ed25519; `rotating1`, signer-side codec and cryptography |
@@ -1213,6 +1216,12 @@ lsig/clientreg.RegisterClient()
     ├── keytypecatalog.Register(aplane.leansphincs-beta.v1, library)
     │   └── leansphincsbeta.RegisterClient()
     │       └── plainhost.MustWrap(v1.NewProvider()) → the plain host (no composition base)
+    ├── keytypecatalog.Register(aplane.slhdsa128s.v2, library); v1's entry names it in DeprecatedBy
+    │   └── slhdsa128s.RegisterClient(), with v1
+    │       └── plainhost.MustWrap(v2.NewProvider()) → the group-signing plain host
+    ├── keytypecatalog.Register(aplane.leansphincs-beta.v2, library); likewise
+    │   └── leansphincsbeta.RegisterClient(), with v1
+    │       └── plainhost.MustWrap(v2.NewProvider()) → the group-signing plain host
     ├── keytypecatalog.Register(aplane.rotating-triple-xmss.v1, library)
     │   └── (no client provider)
     ├── keytypecatalog.Register(aplane.rotating-triple-slhdsa.v1, library)

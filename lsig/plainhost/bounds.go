@@ -229,10 +229,11 @@ func newShapeComposer(plain Plain, base Base, shape Shape, maxFee uint64) (*comp
 		return nil, err
 	}
 	composer, err := composeddsa.NewHostProviderFromTemplateSpec(spec, composeddsa.BaseRegistration{
-		BaseKeyType: plain.KeyType(),
-		FamilyName:  plain.RoutingFamily(),
-		Version:     plain.Version(),
-		Ops:         base.Ops,
+		BaseKeyType:           plain.KeyType(),
+		FamilyName:            plain.RoutingFamily(),
+		Version:               plain.Version(),
+		Ops:                   base.Ops,
+		FollowerOpcodeCeiling: base.FollowerOpcodeCeiling,
 	}, base.SaltStyle)
 	if err != nil {
 		return nil, err

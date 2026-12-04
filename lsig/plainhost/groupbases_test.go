@@ -77,16 +77,26 @@ func TestFollowerCeilingIsFingerprinted(t *testing.T) {
 		}
 		return provider
 	}
-	request := requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused})
-	fingerprints := map[string]bool{}
-	for _, follower := range []uint64{leanv2.HostFollowerOpcodeCeiling, leanv2.HostFollowerOpcodeCeiling + 1} {
-		instance, err := wrap(follower).ResolveInstance(request)
-		if err != nil {
-			t.Fatal(err)
+	// An arrangement and a bounded shape, which composes through a template
+	// spec: the ceiling moves both fingerprints.
+	for name, request := range map[string]map[string]string{
+		"arrangement": requestFor(plainhost.Arrangement{Rekey: boundary.RekeyRefused}),
+		"bounded shape": {
+			boundary.ParameterSpendEffects: "pay", boundary.ParameterRecipientScope: boundary.RecipientScopeAny,
+			boundary.ParameterRekeyAuthority: boundary.RekeyRefused,
+		},
+	} {
+		fingerprints := map[string]bool{}
+		for _, follower := range []uint64{leanv2.HostFollowerOpcodeCeiling, leanv2.HostFollowerOpcodeCeiling + 1} {
+			provider := wrap(follower)
+			instance, err := provider.ResolveInstance(request)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			fingerprints[instance.Fingerprint] = true
 		}
-		fingerprints[instance.Fingerprint] = true
-	}
-	if len(fingerprints) != 2 {
-		t.Fatal("the follower ceiling does not move the program's fingerprint")
+		if len(fingerprints) != 2 {
+			t.Errorf("%s: the follower ceiling does not move the program's fingerprint", name)
+		}
 	}
 }

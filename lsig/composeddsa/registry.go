@@ -19,6 +19,10 @@ type BaseRegistration struct {
 	FamilyName  string
 	Version     int
 	Ops         DSAOps
+	// FollowerOpcodeCeiling is a group-signing base's ceiling for the
+	// account's later transactions in a group, part of a host program's
+	// opcode profile and so of its fingerprint. Zero for every template base.
+	FollowerOpcodeCeiling uint64
 }
 
 var baseRegistry = struct {

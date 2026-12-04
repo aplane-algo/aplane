@@ -533,8 +533,9 @@ func TestRequestUnifiedBoundedCosignerEndpoints(t *testing.T) {
 				t.Fatal(err)
 			}
 			return mockResponse(http.StatusOK, jsonBody(t, signerapi.ComponentResponse{
-				RequestID:  got.RequestID,
-				Components: []signerapi.Component{{TargetIndex: 0, Kind: signerapi.ComponentTargetKindBase, AuthAddress: "ADDR1", BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1", Path: signerapi.ComponentPathSpend}},
+				RequestID: got.RequestID,
+				Components: []signerapi.Component{{TargetIndex: 0, Kind: signerapi.ComponentTargetKindBase, AuthAddress: "ADDR1", BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1", Path: signerapi.ComponentPathSpend,
+					LsigResources: &signerapi.LogicSigResourceUsage{ProgramBytes: 1500, ArgumentBytes: 1232, MaxOpcodeCost: 20000}}},
 			})), nil
 		case "/sign/assemble":
 			var got signerapi.AssemblyRequest
@@ -573,7 +574,7 @@ func TestRequestComponentsRejectsUnrequestedTargetKind(t *testing.T) {
 			Components: []signerapi.Component{{
 				TargetIndex: 0, Kind: signerapi.ComponentTargetKindBase, AuthAddress: "ADDR",
 				BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1",
-				Path: signerapi.ComponentPathSpend,
+				Path: signerapi.ComponentPathSpend, LsigResources: &signerapi.LogicSigResourceUsage{ProgramBytes: 1500, ArgumentBytes: 1232, MaxOpcodeCost: 20000},
 			}},
 		})), nil
 	})

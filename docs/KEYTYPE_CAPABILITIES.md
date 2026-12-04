@@ -31,9 +31,9 @@ included as normal user-account operations.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `ed25519` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
 | `falcon1024` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`, no parameters | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`, overlays only (`plain1`) | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | C |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`, with bounds (`bounded2`) | C | N | C | C | N | N | N | N | N | N | C |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, no parameters | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, overlays only (`plain1`) | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | C |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, with bounds (`bounded2`) | C | N | C | C | N | N | N | N | N | N | C |
 | `aplane.htlc.v1` | C | C | N | N | N | N | N | N | N | N | N |
 | `aplane.rotating-triple-xmss.v1` | C | N | C | C | C | C | C | C | C | C | C |
 | `aplane.rotating-triple-slhdsa.v1` | C | N | C | C | C | C | C | C | C | C | C |
@@ -58,12 +58,12 @@ included as normal user-account operations.
 ## Condition Notes
 
 - `ed25519`, native `falcon1024`, and the plain programs of `aplane.falcon1024.v1`,
-  `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` (no
+  `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` and `aplane.leansphincs-beta.v1`/`.v2` (no
   parameters) do not restrict transaction type or special
   transaction fields at the key-type layer. Local signer policy remains the safety
   boundary.
 - A plain host account with overlays only (`aplane.falcon1024.v1`,
-  `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` with a
+  `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2` with a
   rekey setting and no bounds, contract `plain1`) admits
   every transaction that doesn't rekey, of any type, closes and clawback included,
   with no fee ceiling. Rekey is the pure self-payment form only, on the paths its
@@ -77,7 +77,7 @@ included as normal user-account operations.
   use the spending key alone through `/sign` and only spending-key rekeys ask
   the cosigner.
 - A plain host account with bounds (`aplane.falcon1024.v1`, `aplane.ed25519.v1`,
-  `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` with any bounds parameter,
+  `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2` with any bounds parameter,
   contract `bounded2`) is a bounded account. Each
   account's shape decides which of `pay`, `axfer`, and `asset_opt_in` it admits,
   whether a recipient list (inline or Merkle) limits non-self destinations, and
@@ -94,11 +94,15 @@ included as normal user-account operations.
   with the cosigner too). A Merkle list needs a
   signer-generated 512-byte proof for a non-self destination; self-send and asset
   opt-in need none.
-- `aplane.slhdsa128s.v1` admits what the other plain hosts admit, shape for shape,
+- `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` admit what their v1
+  admits, shape for shape, and sign once per group per account, so up to 16 of
+  an account's transactions fit one group (see
+  [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts-v2)).
+- `aplane.slhdsa128s.v1` (deprecated for new accounts) admits what the other plain hosts admit, shape for shape,
   but every spend and rekey is one group of 8 to 10 transactions, as its arguments
   need, and a 16-transaction group holds at most two such plain spends (see
   [USER_KEYTYPES.md](USER_KEYTYPES.md#slh-dsa-sha2-128s-accounts)).
-- `aplane.leansphincs-beta.v1` admits what the other plain hosts admit, shape for
+- `aplane.leansphincs-beta.v1` (deprecated for new accounts) admits what the other plain hosts admit, shape for
   shape. Every spend and rekey is one group of 8 to 10 transactions, as its
   arguments need, and a 16-transaction group holds at most two such plain spends
   (see [USER_KEYTYPES.md](USER_KEYTYPES.md#leansphincs-accounts-beta)).

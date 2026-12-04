@@ -1880,9 +1880,12 @@ path the signer classified, and `lsig_resources`, what the signer planned for th
 target in the frozen group. A cosigned account's transaction after its first in
 the group plans less than its path, since the first carries the cosigner's
 signature (`cosigner2`); a client gives each cosigned position its component's
-`lsig_resources` when it signs the group's other positions through `/sign`. A base component with any other `path`, or a
-cosigner component with one, fails validation. A client asks the
-cosigner for every base target except a `listed_rekey` one. Every component
+`lsig_resources` when it signs the group's other positions through `/sign`. A base component with any other `path`, or
+without `lsig_resources` or with one outside the LogicSig limits, fails
+validation, and so does a cosigner component with a `path` or `lsig_resources`.
+The signer reports what it sized for the frozen group, from the same snapshot,
+and refuses a target it sized nothing for. A client asks the cosigner for every
+base target whose `path` is in `host.cosigner.required_on`. Every component
 carries `target_index`, `kind`, and `signature_scheme`.
 
 The bounded assembly receipt, signed by the account's spending key once per
