@@ -148,22 +148,41 @@ func (s *Service) logCosignerComponentApproved(plan *ComponentSignPlan, result *
 	if componentKey == "" {
 		componentKey = plan.ComponentKey
 	}
-	// The cosigner signs each target's TxID, as decoded, in a frozen group;
-	// it signs no dummies. Each record names its own transaction from the
-	// target, the ID the component message was built from, and takes only
-	// the group's ID and transaction IDs from the group.
+	// The cosigner signs once per target sender, over the frozen group's
+	// binding and the sender; it signs no dummies. Each target's record names
+	// its own transaction from the target and takes only the group's ID and
+	// transaction IDs from the group.
 	group := decodedSignedGroup(plan.Group, 0)
-	records := make([]SignedRecord, 0, len(plan.Targets))
+	note := externalChecksNote(plan.ExternalChecks)
+	records := make([]SignedRecord, 0, len(plan.Covered))
+	named := make(map[int]bool, len(plan.Targets))
 	for _, target := range plan.Targets {
-		record := group.inGroup(SignedRecord{
+		named[target.TargetIndex] = true
+		records = append(records, group.inGroup(SignedRecord{
 			AuthAddress: componentKey,
 			TxnSender:   target.Sender,
-			Details:     fmt.Sprintf("cosigner component signature target %d signed", target.TargetIndex) + externalChecksNote(plan.ExternalChecks),
+			Details:     fmt.Sprintf("cosigner component signature target %d signed", target.TargetIndex) + note,
 			TxID:        txIDString(target.TxID),
 			Fee:         target.Fee,
-		})
+		}))
+	}
+	// The signature reaches each of a target sender's transactions in the
+	// group, so one the request did not name gets its own record too.
+	for _, position := range plan.Covered {
+		if named[position] {
+			continue
+		}
+		entry := plan.Group.Entries[position]
+		records = append(records, group.inGroup(SignedRecord{
+			AuthAddress: componentKey,
+			TxnSender:   entry.Txn.Sender.String(),
+			Details:     fmt.Sprintf("cosigner component signature covers transaction %d", position) + note,
+			TxID:        txIDString(entry.TxID),
+			Fee:         uint64(entry.Txn.Fee),
+		}))
+	}
+	for _, record := range records {
 		s.AuditLog.LogSignApproved(record)
-		records = append(records, record)
 	}
 	return records
 }

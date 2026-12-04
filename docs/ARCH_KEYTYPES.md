@@ -1415,7 +1415,7 @@ Schema-v2 composed templates add a composer-owned transaction envelope ahead
 of Layer 3. Authentication remains first; the fee ceiling and the `RekeyTo`
 dispatch are second, so a rekey is accepted or rejected before any Layer 3,
 cosigner, or author code; danger-field and type dispatch follow; Layer 3 runs
-only on admitted spends. The composer owns all `__aplane_bounded1_` labels and
+only on admitted spends. The composer owns all `__aplane_` labels and
 the `bounded_` parameter namespace.
 
 `GenerateTEAL` emits the program in this order: the pragma, any strict-mode

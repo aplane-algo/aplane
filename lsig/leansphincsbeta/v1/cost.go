@@ -25,9 +25,10 @@ const (
 	MaxOpcodeCost = uint64(VerifierOpcodeCost + SaltOpcodeCost)
 
 	// OverlayAllowance is what an overlay or bounded program may spend beside
-	// the verifier, as on the SLH-DSA-SHA2-128s host: the costliest overlay path
-	// measured on a node, a Merkle recipient list with an Ed25519 cosigner, is
-	// 2,831.
+	// the verifier, as on the SLH-DSA-SHA2-128s host: the costliest overlay path,
+	// a Merkle recipient list with an Ed25519 cosigner, is at most 2,979 (2,831
+	// measured on a node, and the cosigner check's scan of up to 15 earlier
+	// transactions).
 	OverlayAllowance = 4_000
 	// HostOpcodeCeiling is every overlay and bounded program's ceiling on every
 	// path.

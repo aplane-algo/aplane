@@ -14,8 +14,10 @@ before it was renamed `enroll`.
   only the account's first transaction in the group carries it. A Falcon-cosigned
   account's group of several transactions now carries one cosigner signature, not
   one each. The cosigner judges every one of the account's transactions in the
-  group, named or not. Every transaction from a cosigned account in a group must
-  be signed in the same request, a rekey or close-out only as its last, and with
+  group, named or not, and audits each. Every transaction from a cosigned account
+  in a group must be signed in the same request, through the cosigned flow when
+  any needs the cosigner (apshell and the SDKs route them so), a rekey or
+  close-out only as its last, and with
   `cosigner_scope=rekey_only` a cosigned rekey alone. The `cosigned2` flow keeps
   its steps. A base component now reports what the signer planned for its target
   (`lsig_resources`), which apshell and the SDKs give the target when they sign

@@ -1003,7 +1003,7 @@ The rules that most often surprise authors:
 - With no `teal`, extra parameters and `runtime_args` are rejected, because nothing
   would read them.
 - The cosigner parameters are injected by the framework and cannot be declared.
-  `bounded_` and `__aplane_bounded1_` are reserved.
+  `bounded_` and `__aplane_` are reserved.
 - With `rekey: only_these` or `plus_cosigned` the framework injects the `rekey_to`
   parameter (1 to 16 addresses) and the `rekey_list_proof` derived argument. A template
   can't declare that derived argument, and a `rekey_to` it declares must match the

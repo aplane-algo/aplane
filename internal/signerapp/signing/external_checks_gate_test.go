@@ -579,3 +579,54 @@ func TestCosignerRefusesNonOverlappingValidityWindows(t *testing.T) {
 }
 
 func boolPtr(v bool) *bool { return &v }
+
+// The cosigner's signature for a sender reaches each of the sender's
+// transactions in the group, so its policy judges them all: a request naming
+// only a transaction the policy would sign is refused for another from the same
+// sender that it would not. Signed, every one gets an approved record.
+func TestCosignerJudgesEveryTransactionItsSignatureReaches(t *testing.T) {
+	g := newExternalGate(t)
+	plan := func(destination string) *ComponentSignPlan {
+		txns := []types.Transaction{
+			testnetPaymentTransaction(t, g.source, g.allowed, 1),
+			testnetPaymentTransaction(t, g.source, destination, 2),
+		}
+		groupID, err := crypto.ComputeGroupID(txns)
+		if err != nil {
+			t.Fatal(err)
+		}
+		groupHex := make([]string, len(txns))
+		for i := range txns {
+			txns[i].Group = groupID
+			groupHex[i] = txnutil.EncodeWithPrefixHex(txns[i])
+		}
+		return mustPrepareComponentSigning(t, componentPlanRequest{
+			RequestID:     "cmp-cosigner-covered",
+			ComponentKey:  testFalconComponentSelector(t, 0xab),
+			Group:         componentTestGroup(t, groupHex),
+			TargetIndices: []int{0},
+		})
+	}
+	err := g.svc.runCosignerGates(context.Background(), plan(types.Address{27}.String()))
+	if err == nil || !strings.Contains(err.Message, policy.TransferRoutingRouteMissRuleID) {
+		t.Fatalf("error = %#v, want the policy's route miss for the unnamed transaction", err)
+	}
+
+	signed := plan(g.allowed)
+	if err := g.svc.runCosignerGates(context.Background(), signed); err != nil {
+		t.Fatalf("runCosignerGates() error = %#v", err)
+	}
+	audit := &testAuditLogger{}
+	(&Service{AuditLog: audit}).logCosignerComponentApproved(signed, &ComponentSignResult{})
+	if len(audit.approved) != 2 {
+		t.Fatalf("%d approved records, want one for each of the sender's transactions", len(audit.approved))
+	}
+	for i, entry := range audit.approved {
+		if want := txIDString(signed.Group.Entries[i].TxID); entry.record.TxID != want || entry.record.TxnSender != g.source {
+			t.Errorf("record %d = %+v, want transaction %d's own ID %s", i, entry.record, i, want)
+		}
+	}
+	if !strings.Contains(audit.approved[1].record.Details, "covers transaction 1") {
+		t.Errorf("the unnamed transaction's record says %q", audit.approved[1].record.Details)
+	}
+}

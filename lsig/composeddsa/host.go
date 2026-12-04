@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	boundedReservedNamePrefix  = "bounded_"
-	boundedReservedLabelPrefix = "__aplane_bounded1_"
+	boundedReservedNamePrefix = "bounded_"
+	// Every label the composer writes starts with it.
+	boundedReservedLabelPrefix = "__aplane_"
 
 	boundedProfileDomain              = "APLANE_BOUNDED_PROFILE_V2"
 	boundedBehaviorParametersDomainV1 = "APLANE_BOUNDED_BEHAVIOR_PARAMETERS_V1"

@@ -443,6 +443,15 @@ func TestBoundedRejectsInvalidProfilesAndCapabilities(t *testing.T) {
 			want: "reserved bounded label",
 		},
 		{
+			name: "reserved cosigner label",
+			make: func() *ComposedDSA {
+				provider := newBoundedTestProvider(valid)
+				provider.tealSuffix = "callsub " + hostCosignerFollowerLabel + "\nint 1\nassert"
+				return provider
+			},
+			want: "reserved bounded label",
+		},
+		{
 			name: "base without static layout",
 			make: func() *ComposedDSA {
 				provider := newBoundedTestProvider(valid)

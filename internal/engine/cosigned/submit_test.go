@@ -286,6 +286,12 @@ func TestCosignedPathAwareRouting(t *testing.T) {
 		{"spend+rekey spend routes to cosigned2", []types.Transaction{spend(spendAndRekeyAddr)}, true, []int{0}},
 		{"spend+rekey rekey routes to cosigned2", []types.Transaction{rekey(spendAndRekeyAddr)}, true, []int{0}},
 		{"mixed Corridor spend + rekey_only spend only targets Corridor", []types.Transaction{spend(corridorAddr), spend(rekeyOnlyAddr)}, true, []int{0}},
+		// The spend's cosigner signature covers the sender's whole group, so the
+		// signer takes its listed rekey as a base target too.
+		{"Corridor spend + rekey both route to cosigned2", []types.Transaction{spend(corridorAddr), rekey(corridorAddr)}, true, []int{0, 1}},
+		{"rekey_only spend + rekey both route to cosigned2", []types.Transaction{spend(rekeyOnlyAddr), rekey(rekeyOnlyAddr)}, true, []int{0, 1}},
+		{"another sender's uncosigned path stays on /sign", []types.Transaction{spend(corridorAddr), spend(rekeyOnlyAddr), rekey(corridorAddr)}, true, []int{0, 2}},
+		{"Corridor rekey + rekey_only spend stay on /sign", []types.Transaction{rekey(corridorAddr), spend(rekeyOnlyAddr)}, false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := s.HasCosignedEffectiveSigner(tc.txns); got != tc.wantCosigned {

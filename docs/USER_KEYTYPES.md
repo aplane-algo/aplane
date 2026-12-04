@@ -376,7 +376,9 @@ whole group and judges every one of the account's transactions in it.
 
 Group rules for a cosigned account:
 
-- Every transaction from the account in the group is signed in the same request.
+- Every transaction from the account in the group is signed in the same request,
+  through the cosigned flow when any of them needs the cosigner, a listed rekey
+  included. apshell and the SDKs route them so.
 - A rekey or close-out must be the account's last transaction in the group.
 - With `cosigner_scope=rekey_only`, a cosigned rekey must be the account's only
   transaction in the group, since its spends carry no cosigner signature.

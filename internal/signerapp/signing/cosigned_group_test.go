@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -205,6 +206,9 @@ type cosignedGroup struct {
 	fields []avmsim.Txn
 	// planned is what each base component reports the signer planned.
 	planned map[int]*signerapi.LogicSigResourceUsage
+	// targets are what assembly took, and session gives it a fresh key.
+	targets []signerapi.AssemblyTarget
+	session func() *keystore.KeySession
 }
 
 // sign runs the cosigned flow's signer side over txns, every one the
@@ -279,7 +283,7 @@ func (a *cosignedAccount) sign(txns ...types.Transaction) (*cosignedGroup, *Serv
 	if plannedErr != nil {
 		return nil, plannedErr
 	}
-	out := &cosignedGroup{plan: plan, group: group, planned: planned}
+	out := &cosignedGroup{plan: plan, group: group, planned: planned, targets: assemblyTargets, session: session}
 	for i := range plan.AllTxns {
 		out.fields = append(out.fields, agFields(plan.AllTxns[i], algocryptoTxID(plan.AllTxns[i])))
 	}
@@ -414,6 +418,14 @@ func TestCosignedGroupsRestOnTheLeader(t *testing.T) {
 				if a.accepts(g, 2, g.signed[2].Lsig.Args, func(f []avmsim.Txn) { f[1]["RekeyTo"] = avmsim.B(target[:]) }) {
 					t.Error("the program accepted a follower after an earlier rekey")
 				}
+				if a.accepts(g, 2, g.signed[2].Lsig.Args, func(f []avmsim.Txn) { f[1]["CloseRemainderTo"] = avmsim.B(target[:]) }) {
+					t.Error("the program accepted a follower after an earlier close-out")
+				}
+				// Assembly takes every one of the sender's transactions or
+				// none: the cosigner judged them together.
+				if _, err := assembleAccountTargets(context.Background(), a.address.String(), g.targets[:2], g.group, g.session()); err == nil || !strings.Contains(err.Message, "assemble every one of them") {
+					t.Errorf("assembling two of the sender's four transactions: error = %v", err)
+				}
 				// A follower whose sender has no earlier transaction is a
 				// leader, and must carry the signature itself.
 				if a.accepts(g, 1, g.signed[1].Lsig.Args, func(f []avmsim.Txn) { f[0]["Sender"] = avmsim.B(bytes.Repeat([]byte{0x66}, 32)) }) {
@@ -444,12 +456,32 @@ func TestRekeysOnlyCosignedRekeyStandsAlone(t *testing.T) {
 				boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
 				boundary.ParameterCosignerScope:  boundary.CosignerScopeRekeyOnly,
 			})
-			if _, err := a.sign(a.pay(0, types.Address{0x31}), a.rekey(1, target)); err == nil || !strings.Contains(err.Message, "must be the account's only transaction") {
-				t.Fatalf("a cosigned rekey after a spend: error = %v", err)
+			req := signerapi.GroupSignRequest{}
+			for _, txn := range []types.Transaction{a.pay(0, types.Address{0x31}), a.rekey(1, target)} {
+				req.Requests = append(req.Requests, signerapi.SignRequest{AuthAddress: a.address.String(), TxnBytesHex: txnutil.EncodeWithPrefixHex(txn)})
+			}
+			if _, err := a.planner.PlanGroup(req); err == nil || !strings.Contains(err.Message, "must be the account's only transaction") {
+				t.Fatalf("planning a cosigned rekey after a spend: error = %v", err)
 			}
 			alone := a.mustSign(a.rekey(1, target))
 			if !a.accepts(alone, 0, alone.signed[0].Lsig.Args, nil) {
 				t.Fatal("the program refuses a lone cosigned rekey")
+			}
+			// Assembly refuses it too, as a follower, whatever the planner
+			// let through.
+			material := a.material()
+			defer zeroLoadedKeyMaterial(material)
+			cosignerPublicKey, err := hex.DecodeString(a.host.Cosigner.PublicKeyHex)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, assembleErr := assembleCosignedTarget(cosignedTarget{
+				target: alone.targets[0], entry: alone.group.Entries[0], path: alone.plan.HostItems[0].Path,
+				follower: true, groupSigning: lsigprovider.AuthorizesGroups(a.keyType), groupID: alone.group.GroupID,
+				cosignerPublicKey: cosignerPublicKey,
+			}, material)
+			if assembleErr == nil || !strings.Contains(assembleErr.Message, "must be the account's only transaction") {
+				t.Fatalf("assembling a cosigned rekey as a follower: error = %v", assembleErr)
 			}
 			// The same rekey after a spend, carrying its own signature, as a
 			// follower: refused.
@@ -503,4 +535,35 @@ func TestCosignerCoversEverySenderTransaction(t *testing.T) {
 
 func cosignerTestMessage(binding types.Digest, sender types.Address) [32]byte {
 	return message.Message(binding, sender)
+}
+
+// A Corridor-style account (the cosigner on spends, rekeys only to listed
+// addresses) spends and rekeys to a listed address in one group, both as
+// targets: the spend leads and carries the cosigner's signature, and the
+// listed rekey after it takes no cosigner and carries none.
+func TestCorridorSpendsAndRekeysInOneGroup(t *testing.T) {
+	first, second, listed := types.Address{0x31}, types.Address{0x32}, types.Address{0x42}
+	for _, base := range cosignedBases {
+		t.Run(base.name, func(t *testing.T) {
+			a := newCosignedAccount(t, base, map[string]string{
+				boundary.ParameterSpendEffects: "pay", boundary.ParameterRecipients: first.String() + "," + second.String(),
+				boundary.ParameterListEncoding: boundary.EncodingMerkle, boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese,
+				boundary.ParameterRekeyTo: listed.String() + "," + types.Address{0x43}.String(),
+			})
+			if !slices.Equal(a.host.Cosigner.RequiredOn, []string{hostmeta.PathSpend}) {
+				t.Fatalf("required_on = %v, want spends only", a.host.Cosigner.RequiredOn)
+			}
+			g := a.mustSign(a.pay(0, first), a.rekey(1, listed))
+			slot := a.cosignerSlot()
+			for i, stxn := range g.signed {
+				args := stxn.Lsig.Args
+				if carries := slot < len(args) && len(args[slot]) > 0; carries != (i == 0) {
+					t.Errorf("transaction %d carries a cosigner signature: %v", i+1, carries)
+				}
+				if !a.accepts(g, i, args, nil) {
+					t.Errorf("the program refuses transaction %d", i+1)
+				}
+			}
+		})
+	}
 }

@@ -93,8 +93,9 @@ type frozenGroup struct {
 // txnUsesCosignedFlow reports whether txn requires the cosigned2 component
 // flow (or an unknown flow that must fail closed in cosignedTargets). Paths
 // outside host.cosigner.required_on (rekey-only spends and Corridor listed
-// rekeys) sign directly through /sign; a missing required_on cache entry fails
-// closed into cosigned2.
+// rekeys) sign directly through /sign unless another transaction from the same
+// sender needs the flow (cosignedTargets); a missing required_on cache entry
+// fails closed into cosigned2.
 func (s *Signer) txnUsesCosignedFlow(account string, txn types.Transaction) bool {
 	switch routeForSigningFlow(s.cache.SigningFlow(account)) {
 	case flowRoutePlain:
@@ -533,14 +534,25 @@ func (s *Signer) requestNonCosignedSignatures(ctx context.Context, plannedTxns [
 	return signed, nil
 }
 
+// cosignedTargets are the positions signed through the component flow: every
+// transaction from a sender with one that needs it. The sender's first
+// transaction carries the cosigner's one signature for all of them, so the
+// signer takes each as a base target, a path without a cosigner (a listed
+// rekey) included, and the cosigner judges them all.
 func (s *Signer) cosignedTargets(txns []types.Transaction) ([]cosignedTarget, error) {
+	cosignedSenders := make(map[types.Address]bool)
+	for _, txn := range txns {
+		if s.txnUsesCosignedFlow(s.authCache.ResolveEffectiveSigner(txn.Sender.String()), txn) {
+			cosignedSenders[txn.Sender] = true
+		}
+	}
 	targets := make([]cosignedTarget, 0, len(txns))
 	for i, txn := range txns {
-		sender := txn.Sender.String()
-		account := s.authCache.ResolveEffectiveSigner(sender)
-		if !s.txnUsesCosignedFlow(account, txn) {
+		if !cosignedSenders[txn.Sender] {
 			continue
 		}
+		sender := txn.Sender.String()
+		account := s.authCache.ResolveEffectiveSigner(sender)
 		flow := s.cache.SigningFlow(account)
 		if routeForSigningFlow(flow) != flowRouteCosigned {
 			return nil, fmt.Errorf("account %s requires signing flow %q, which this client does not support; upgrade the client", account, flow)

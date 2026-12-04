@@ -165,6 +165,14 @@ The checked model passes its standard exhaustive run.
   on chain, and that a follower's program scans for the leader and refuses after
   an earlier rekey or close-out, is checked in Go and the interpreter
   (`TestCosignedGroupsRestOnTheLeader`, `TestRekeysOnlyCosignedRekeyStandsAlone`).
+- BS3's follower conjunct restates assembly's guard rather than deriving that
+  the leader checked a signature, so its negative control shows the guard is
+  present, not why it is needed. The program side of that argument is the
+  interpreter's (`TestRekeysOnlyCosignedRekeyStandsAlone` runs the follower
+  against the program).
+- `coverage` stands for the cosigner judging every transaction from a target's
+  sender. The user signer's same-sender coverage at base components and at
+  assembly is modeled as SI8 in `signer_invariants.tla`, not here.
 - Validation outcomes are group-wide: a false value means at least one target
   failed. Concrete duplicate, missing-index, and per-target signature cases
   remain in Go tests. The model deliberately has no target-count input because

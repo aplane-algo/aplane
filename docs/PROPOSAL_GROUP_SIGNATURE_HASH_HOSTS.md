@@ -742,8 +742,12 @@ on a v1 base, once per group on a v2 base (section 7).
    puts it on the leader only; followers get an empty cosigner slot. A follower on
    a path that needs the cosigner is refused unless spends are in `required_on`.
 
-The SDKs and apshell copy the signatures and receipt without reading them. In a
-mixed group they give each cosigned position the `lsig_resources` its base
+Every transaction from a sender with one that needs the cosigner is a base
+target, a path that takes no cosigner (a Corridor account's listed rekey)
+included: the signer refuses the group otherwise, since the cosigner's one
+signature reaches them all. The SDKs and apshell route that way, and copy the
+signatures and receipt without reading them. In a mixed group they give each
+cosigned position the `lsig_resources` its base
 component reports when they sign the group's other positions through `/sign`,
 where they used to size it from the account's path: a follower sized on its
 path would ask for more than the frozen group holds, and `/sign` refuses an
@@ -756,11 +760,13 @@ immutable group that needs more.
   transactions in a group, where per-transaction cosigning fitted 4 or 5.
 - **Sizing:** a cosigned account's follower is sized on its path less the
   cosigner's signature slot, and on a v2 base less the base signature slots too.
-  The signer's planner and apshell's hint for a cosigned target in a mixed group
-  (`engine/cosigned/submit.go`) both size followers this way.
-- **Opcodes:** the loop over earlier transactions costs at most about 400 on a
-  follower and less on a leader. It must fit in each base's overlay allowance;
-  the node traces settle that.
+  The signer's planner sizes followers this way, and each base component reports
+  the result (`lsig_resources`), which apshell and the SDKs forward for a
+  cosigned target in a mixed group.
+- **Opcodes:** the check costs a leader 13 more than a per-transaction check,
+  and 9 for each earlier transaction in the group. The costliest overlay path
+  on a v1 hash base, 2,831 as measured on a node, is then at most 2,979 as the
+  last of sixteen, inside the 4,000 allowance.
 
 ### 10.8 Formal model
 
@@ -775,7 +781,10 @@ positions with leader and follower roles:
 
 ### 10.9 Evidence
 
-- **Simulator:** every cosigned arrangement and shape on every base.
+- **Simulator:** grouped, cosigned `plain1`, plus-cosigned Merkle and Corridor
+  accounts on the Falcon v1 and leanSPHINCS v2 bases, with an Ed25519 cosigner;
+  ungrouped, as leaders, every cosigned arrangement and shape on every base (the
+  agreement harness).
   - A leader with the group signature is accepted. A follower with no cosigner
     signature is accepted under a cosigner of spends and rekeys, and refused
     under rekeys only.
@@ -785,7 +794,8 @@ positions with leader and follower roles:
 - **On chain:** cosigned groups of several transactions from one account, with
   Falcon and Ed25519 cosigners, on Falcon and v2 bases. Corridor and plain host
   ceilings are checked against node traces.
-- **SDKs:** the existing suites pass unchanged.
+- **SDKs:** the suites pass, updated for the base components'
+  `lsig_resources`.
 
 ### 10.10 Not covered
 

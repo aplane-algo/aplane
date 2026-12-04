@@ -83,7 +83,10 @@ func planGroupAuthorization(snapshot PlannerRuntimeSnapshot, requests []signerap
 			return nil, badRequest(fmt.Sprintf("transaction %d is from %s, whose key %s authorizes the whole group through its first transaction: sign every transaction from it here", i+1, sender, key))
 		case request.AuthAddress != key:
 			return nil, badRequest(fmt.Sprintf("transaction %d is from %s but names authorizer %s; its key %s authorizes every transaction from it in the group", i+1, sender, request.AuthAddress, key))
-		case len(request.LsigArgs) > 0:
+		// A cosigned host's runtime arguments are per transaction, checked
+		// against its declared slots (validateHostRuntimeArgs); a
+		// group-signing key's program takes none.
+		case len(request.LsigArgs) > 0 && lsigprovider.AuthorizesGroups(snapshot.KeyTypes[key]):
 			return nil, badRequest(fmt.Sprintf("transaction %d: lsig_args were given for %s, which authorizes its group through its first transaction and takes no LogicSig arguments", i+1, key))
 		}
 		if _, seen := last[sender]; seen {

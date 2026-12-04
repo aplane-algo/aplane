@@ -728,7 +728,10 @@ rescaled shape.
   appended `intcblock` runs too, one more opcode. Overlay and bounded programs
   end in `return`, so their salt never runs. The costliest overlay measured is
   2,831 (a spend with a Merkle recipient list and an Ed25519 cosigner; 2,631
-  with a Falcon cosigner), and a listed rekey's overlay is 286.
+  with a Falcon cosigner), and a listed rekey's overlay is 286. The cosigner
+  check's scan of the group, added since, costs 13 more and 9 for each earlier
+  transaction, so at most 2,979 as the last of sixteen, inside the 4,000
+  allowance.
 - **Cost cap.** The signer releases only signatures of at most 2,906 chain
   steps: over that, it zeroes the signature and signs again with fresh
   randomness, which in practice never happens, up to 16 attempts before it
