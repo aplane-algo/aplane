@@ -80,3 +80,12 @@ func TestEntriesForTestReturnsEveryAvailability(t *testing.T) {
 		}
 	}
 }
+
+func TestRegisterRefusesAKeyTypeDeprecatedByItself(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("Register() accepted a key type deprecated by itself")
+		}
+	}()
+	Register(Entry{KeyType: "test.self-deprecated.v1", Family: "test", Availability: AvailabilityLibrary, DeprecatedBy: "TEST.self-deprecated.v1"})
+}

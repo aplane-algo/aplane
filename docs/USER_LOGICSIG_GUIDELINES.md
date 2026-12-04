@@ -795,6 +795,7 @@ signer policy.
 
 #### `aplane.slhdsa128s.v1`
 
+- deprecated for new accounts in favour of `aplane.slhdsa128s.v2`; still signs
 - SLH-DSA-SHA2-128s LogicSig DSA (FIPS 205, pure interface, empty context)
 - library-visible and signer-gated
 - with no parameters, best understood as a LogicSig signing primitive rather
@@ -813,6 +814,8 @@ is expected to live primarily in signer approval and local signer policy. See
 
 #### `aplane.leansphincs-beta.v1`
 
+- deprecated for new accounts in favour of `aplane.leansphincs-beta.v2`; still
+  signs
 - leanSPHINCS LogicSig DSA over Ethereum's Keccak-256, an opt-in beta pinned to
   the leanVM specification at commit `daa95928`
 - library-visible and signer-gated
@@ -832,6 +835,27 @@ defaults to 50,000 microAlgos. An account stays on the beta's parameters for
 good, since its address is its program's hash. Transaction policy is expected to
 live primarily in signer approval and local signer policy. See
 [ARCH_CRYPTO.md](ARCH_CRYPTO.md#leansphincs-plain-host-beta).
+
+#### `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2`
+
+- v1's keys, signatures and TEAL verifiers, library-visible and signer-gated
+- one signature per group per account: the account's first transaction in the
+  group verifies a signature over
+  `SHA-512/256("APLANE_GROUP_AUTH_V1" || GroupID || Sender)`, and each later one
+  checks that an earlier transaction from its sender exists and that none of
+  them rekeys or closes out (`internal/groupauth`)
+- plain hosts with v1's overlays, bounds and cosigner, checked on every one of
+  the account's transactions; not bases for YAML templates
+
+A group-signing program is only as safe as the signer's rule that every
+transaction its sender sends in the group is one the signer signed with the same
+key: LogicSig arguments sit outside every transaction ID and the group ID, so
+anyone can attach the public program to such a transaction once the group leaves
+the signer. The signer refuses a group that breaks the rule before signing. A
+v2 account fills a 16-transaction group with its own transactions, where v1 fits
+two. See [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts-v2) and
+the design record,
+[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md).
 
 #### `aplane.rotating-triple-wotsc.v1`
 

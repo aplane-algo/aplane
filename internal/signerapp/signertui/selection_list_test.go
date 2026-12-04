@@ -162,3 +162,32 @@ func TestGenerateFormKeepsDescriptionAtBottomInEveryWindow(t *testing.T) {
 		}
 	}
 }
+
+// A deprecated key type stays in the generate list, labelled, and its
+// description names the type new accounts should use. The KeyType Library
+// labels its row too, and says in its details that accounts still sign.
+func TestDeprecatedKeyTypesAreLabelled(t *testing.T) {
+	setServerKeyTypes([]protocol.KeyTypeInfo{
+		{KeyType: "aplane.slhdsa128s.v1", DisplayName: "SLH-DSA-SHA2-128s", DeprecatedBy: "aplane.slhdsa128s.v2"},
+		{KeyType: "aplane.slhdsa128s.v2", DisplayName: "SLH-DSA-SHA2-128s (group)"},
+	})
+	t.Cleanup(func() { setServerKeyTypes(nil) })
+	m := Model{viewState: ViewGenerateForm, width: 80, height: 24}
+	view := stripANSI(m.renderGenerateForm())
+	if !strings.Contains(view, "aplane.slhdsa128s.v1 (deprecated)") || strings.Contains(view, "aplane.slhdsa128s.v2 (deprecated)") {
+		t.Fatalf("generate list labels:\n%s", view)
+	}
+	// The description wraps inside its box; read it without the borders.
+	unboxed := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "║", " ").Replace(view)), " ")
+	if !strings.Contains(unboxed, "Deprecated: new accounts should use aplane.slhdsa128s.v2") {
+		t.Fatalf("the selected deprecated type's description does not name its successor:\n%s", view)
+	}
+
+	tmpl := LibraryTemplateInfo{KeyType: "aplane.slhdsa128s.v1", TemplateType: libraryTypeCompiledProvider, DeprecatedBy: "aplane.slhdsa128s.v2"}
+	if got := templateLibraryTitle(tmpl); got != "aplane.slhdsa128s.v1 (deprecated)" || len(got) > libraryNameColumnWidth {
+		t.Fatalf("library title = %q", got)
+	}
+	if details := stripANSI(m.renderTemplateDetails(tmpl)); !strings.Contains(details, "new accounts should use aplane.slhdsa128s.v2") || !strings.Contains(details, "still sign") {
+		t.Fatalf("library details:\n%s", details)
+	}
+}

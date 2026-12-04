@@ -9,6 +9,12 @@ before it was renamed `enroll`.
 
 ## Unreleased
 
+- **v1 SLH-DSA and leanSPHINCS are deprecated for new accounts.**
+  `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` name their v2
+  successors, which take the same parameters and sign once per group. apadmin
+  labels them deprecated in its generate list and KeyType Library; generating
+  one by name still works, with a warning; existing accounts keep signing.
+  `/keytypes` and the admin key type lists report `deprecated_by`.
 - **The cosigner signs once per group, for every cosigned account.** Its
   signature covers the group and the account (cosigner contract `cosigner2`), and
   only the account's first transaction in the group carries it. A Falcon-cosigned

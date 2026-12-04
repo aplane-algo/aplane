@@ -944,6 +944,7 @@ func protocolLibraryTemplates(items []adminproto.LibraryTemplateInfo) []protocol
 			Enabled:      item.Enabled,
 			Conflict:     item.Conflict,
 			Invalid:      item.Invalid,
+			DeprecatedBy: item.DeprecatedBy,
 		}
 	}
 	return out
@@ -967,6 +968,7 @@ func protocolKeyTypes(items []signerapi.KeyTypeInfo) []protocol.KeyTypeInfo {
 			CosignerComponentKeyTypes: append([]string(nil), item.CosignerComponentKeyTypes...),
 			PerKeyContract:            item.PerKeyContract,
 			BoundarySchema:            item.BoundarySchema,
+			DeprecatedBy:              item.DeprecatedBy,
 			CreationParams:            protocolCreationParams(item.CreationParams),
 			RuntimeArgs:               protocolRuntimeArgs(item.RuntimeArgs),
 		}

@@ -120,6 +120,9 @@ func (m Model) renderTemplateDetails(tmpl LibraryTemplateInfo) string {
 		sb.WriteString(subtitleStyle.Render(ellipsize(terminalSafe(tmpl.Description), m.templateLibraryRowWidth())))
 		sb.WriteString("\n")
 	}
+	if tmpl.DeprecatedBy != "" {
+		sb.WriteString(fmt.Sprintf("Deprecated: new accounts should use %s. Accounts of this type still sign.\n", displayKeyType(tmpl.DeprecatedBy)))
+	}
 	if publisher := keyTypePublisher(tmpl.KeyType); publisher != "" {
 		sb.WriteString(fmt.Sprintf("Publisher: %s\n", publisher))
 	}
@@ -308,7 +311,7 @@ func (m Model) templateLibraryVisibleHeight() int {
 
 func templateLibraryTitle(tmpl LibraryTemplateInfo) string {
 	if tmpl.KeyType != "" {
-		return displayKeyType(tmpl.KeyType)
+		return displayKeyType(tmpl.KeyType) + deprecatedLabel(tmpl.DeprecatedBy)
 	}
 	if tmpl.FileName != "" {
 		return terminalSafe(tmpl.FileName)

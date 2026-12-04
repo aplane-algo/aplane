@@ -78,6 +78,7 @@ func (s Service) ListLibraryTemplates() adminproto.ListLibraryTemplatesResult {
 			Enabled:      item.Enabled,
 			Conflict:     item.Conflict,
 			Invalid:      item.Invalid,
+			DeprecatedBy: keytypecatalog.DeprecatedBy(item.KeyType),
 		}
 	}
 	return adminproto.ListLibraryTemplatesResult{Templates: out}

@@ -157,6 +157,11 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 			return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 		}
 	}
+	// A deprecated key type is still generated when asked for by name: the
+	// operator is told, not refused.
+	if successor := keytypecatalog.DeprecatedBy(keyType); successor != "" {
+		warnings = append(warnings, fmt.Sprintf("%s is deprecated: new accounts should use %s. Accounts of this type still sign.", keyType, successor))
+	}
 	return &resolvedCreation{keyType: keyType, params: params, provider: provider, instance: instance, warnings: warnings, perKey: perKey}, nil
 }
 

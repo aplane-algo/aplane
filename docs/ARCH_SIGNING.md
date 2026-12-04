@@ -2486,6 +2486,10 @@ reference never turns into a required selector with a default.
 grammar describes. Clients offer boundary presets and boundary files only when it
 names a grammar they know, never from `per_key_contract` alone.
 
+`deprecated_by`, when present, names the key type new accounts should use
+instead (the v1 hash plain hosts name their v2 successors). A deprecated type
+still signs and can still be generated; generation warns.
+
 `/keytypes` is a metadata contract. It describes enabled key types and their
 creation/runtime argument shapes for new key generation. The
 `runtime_args` here come from the live template/provider schema and are

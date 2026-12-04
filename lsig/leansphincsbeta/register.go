@@ -33,8 +33,8 @@ func (metadata) AuthorizationKind() algorithm.AuthorizationKind {
 	return algorithm.AuthorizationLogicSig
 }
 
-// v1 stays current until v2 takes a cosigner too.
-func (metadata) CurrentLsigVersion() int      { return 1 }
+// v2 is current for new keys; v1, deprecated, still signs.
+func (metadata) CurrentLsigVersion() int      { return 2 }
 func (metadata) SupportedLsigVersions() []int { return []int{1, 2} }
 func (metadata) DefaultDerivation() string    { return "algorand-standard" }
 func (metadata) DisplayColor() string         { return family.DisplayColor }

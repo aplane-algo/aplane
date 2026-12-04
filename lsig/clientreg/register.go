@@ -53,7 +53,8 @@ func Ed25519PlainHostEntry() keytypecatalog.Entry {
 }
 
 // SLHDSA128sPlainHostEntry is the SLH-DSA-SHA2-128s plain host's catalog
-// entry; see FalconPlainHostEntry.
+// entry; see FalconPlainHostEntry. v2 does everything it does and signs once
+// per group, so it is deprecated for new accounts; it still signs.
 func SLHDSA128sPlainHostEntry() keytypecatalog.Entry {
 	return keytypecatalog.Entry{
 		KeyType:      slhdsa128s.KeyTypeV1,
@@ -61,12 +62,15 @@ func SLHDSA128sPlainHostEntry() keytypecatalog.Entry {
 		Availability: keytypecatalog.AvailabilityLibrary,
 		// As the Falcon plain host: subject to its own overlays and bounds.
 		ValidRekeyTarget: true,
+		DeprecatedBy:     slhdsa128s.KeyTypeV2,
 	}
 }
 
 // LeanSPHINCSBetaPlainHostEntry is the leanSPHINCS (beta) plain host's catalog
 // entry; see FalconPlainHostEntry. Its parameters are leanVM's at commit
-// daa95928, which its authors call not definitive, so it stays opt-in.
+// daa95928, which its authors call not definitive, so it stays opt-in. v2 does
+// everything it does and signs once per group, so it is deprecated for new
+// accounts; it still signs.
 func LeanSPHINCSBetaPlainHostEntry() keytypecatalog.Entry {
 	return keytypecatalog.Entry{
 		KeyType:      leansphincsbeta.KeyTypeV1,
@@ -74,6 +78,7 @@ func LeanSPHINCSBetaPlainHostEntry() keytypecatalog.Entry {
 		Availability: keytypecatalog.AvailabilityLibrary,
 		// As the Falcon plain host: subject to its own overlays and bounds.
 		ValidRekeyTarget: true,
+		DeprecatedBy:     leansphincsbeta.KeyTypeV2,
 	}
 }
 

@@ -394,6 +394,11 @@ alone can spend or close everything).
 
 ### SLH-DSA-SHA2-128s accounts
 
+> **Deprecated for new accounts:** use `aplane.slhdsa128s.v2` (see
+> [Group-signing accounts (v2)](#group-signing-accounts-v2)), which takes the
+> same parameters and signs once per group. A v1 account still signs. apadmin
+> labels v1 deprecated, and generating one by name works with a warning.
+
 `aplane.slhdsa128s.v1` is a plain host whose spending key is SLH-DSA-SHA2-128s,
 the hash-based signature of FIPS 205. Implements SLH-DSA-SHA2-128s as specified in
 FIPS 205 (pure interface, empty context); checked against the NIST ACVP vectors;
@@ -457,6 +462,11 @@ Back it up as an encrypted aplane key file, with
 (`apadmin backup create`) and restore.
 
 ### leanSPHINCS accounts (beta)
+
+> **Deprecated for new accounts:** use `aplane.leansphincs-beta.v2` (see
+> [Group-signing accounts (v2)](#group-signing-accounts-v2)), which takes the
+> same parameters and signs once per group. A v1 account still signs. apadmin
+> labels v1 deprecated, and generating one by name works with a warning.
 
 `aplane.leansphincs-beta.v1` is a plain host whose spending key is leanSPHINCS, a
 hash-based signature over Ethereum's Keccak-256, offered as an opt-in beta. It is
@@ -559,8 +569,11 @@ What changes:
   Falcon-cosigned leanSPHINCS v2 account fits 13 to 16 of its transactions in a
   group.
 - **New addresses.** A v2 account is a new account with a new key; existing v1
-  accounts keep their programs. To move, send the funds to a v2 account, or rekey
-  the v1 account to one.
+  accounts keep their programs and keep signing. To move, send the funds to a v2
+  account, or rekey the v1 account to one.
+- **v1 is deprecated.** apadmin's generate list and KeyType Library label the v1
+  types deprecated and name v2. Generating a v1 account by name still works, and
+  review and the result warn that new accounts should use v2.
 
 Enable either through apadmin's KeyType Library, or:
 

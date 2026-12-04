@@ -18,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keymgmt"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore"
+	"github.com/aplane-algo/aplane/internal/keytypecatalog"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
@@ -213,6 +214,7 @@ func (s Service) buildKeyTypes(validTypes []string, enabledGeneric []string) []s
 		info := signerapi.KeyTypeInfo{
 			KeyType:          keyType,
 			ValidRekeyTarget: lsigprovider.ValidRekeyTarget(keyType),
+			DeprecatedBy:     keytypecatalog.DeprecatedBy(keyType),
 			CreationParams:   []signerapi.CreationParamInfo{},
 			RuntimeArgs:      []signerapi.RuntimeArgInfo{},
 		}

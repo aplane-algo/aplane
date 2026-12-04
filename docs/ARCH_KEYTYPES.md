@@ -235,7 +235,15 @@ can create its accounts with no setup, and it does not appear in the KeyType
 Library. `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
 `aplane.leansphincs-beta.v1` are library-visible: opt-in per node through
 `apadmin keytype enable` or the KeyType Library, then created like any other key
-type.
+type. So are their group-signing successors, `aplane.slhdsa128s.v2` and
+`aplane.leansphincs-beta.v2`, which take the same parameters.
+
+A catalog entry may name the key type new accounts should use instead
+(`keytypecatalog.Entry.DeprecatedBy`). The v1 hash plain hosts name their v2
+successors. A deprecated key type still signs and can still be generated: the
+signer reports the successor in `/keytypes` and the admin key type and library
+lists (`deprecated_by`), apadmin labels the type deprecated, and generation's
+review and result carry a warning naming the successor.
 
 - **With no parameters** a plain type is the plain program: the bare
   spending-key check. It is the composition base every bounded and composed
