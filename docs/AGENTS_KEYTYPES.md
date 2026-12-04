@@ -42,8 +42,11 @@ See [plain hosts](ARCH_KEYTYPES.md#plain-hosts).
 
 `aplane.leansphincs-beta.v1` is pinned to the leanVM specification at commit
 `daa95928`. A beta account's address is its program's hash, so a change to that
-specification ships as a new key type, `aplane.leansphincs-beta.v2`, and a
-definitive parameter set as its own family; never change v1 in place.
+specification ships as the family's next key type version, and a definitive
+parameter set as its own family; never change an existing version in place.
+`aplane.leansphincs-beta.v2` is taken by group signing (see
+[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md#7-design-record))
+and keeps v1's parameters.
 
 ## Signature Constructions
 

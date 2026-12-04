@@ -773,7 +773,8 @@ rescaled; that type's height-63 build stays review-only
 leanSPHINCS over Ethereum's Keccak-256. The primitive is
 `internal/crypto/leansphincs`. The family name carries "beta" because leanVM calls
 these parameters "not the definitive parameter set". A change to the
-specification during the beta would ship as `aplane.leansphincs-beta.v2`, and a
+specification during the beta would ship as the family's next key type version
+(`aplane.leansphincs-beta.v2` is group signing, on these parameters), and a
 definitive parameter set as its own family, such as `aplane.leansphincs.v1`. A
 beta account stays on its parameters for good, because its address is its
 program's hash: moving to a later version means moving the funds, or rekeying the

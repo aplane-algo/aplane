@@ -445,10 +445,9 @@ and signatures match EthLib's leanSPHINCS test vectors, so they are valid
 leanSPHINCS on Ethereum too.
 
 An account stays on its parameters for good, because its address is the hash of
-its program. A later specification would be a new key type
-(`aplane.leansphincs-beta.v2`, or a family of its own for a definitive parameter
-set), and moving to it means moving the funds, or rekeying the account to a new
-key.
+its program. A later specification would be a new key type (the family's next
+version, or a family of its own for a definitive parameter set), and moving to
+it means moving the funds, or rekeying the account to a new key.
 
 It takes the same grammar as `aplane.falcon1024.v1`: no parameters for the plain
 program, overlays for a `plain1` account, and bounds, presets included, for a

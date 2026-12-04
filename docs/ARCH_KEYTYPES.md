@@ -485,6 +485,13 @@ The WOTS+C profile is a further implementation of `rotating1`. Its design
 record is in [ARCH_CRYPTO.md](ARCH_CRYPTO.md#rotating-wotsc-triple) and its
 specification in [KEYTYPE_ROTATING_TRIPLE_HYBRID.md](KEYTYPE_ROTATING_TRIPLE_HYBRID.md#12-wotsc-variant).
 
+`aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` are a new protocol design
+on v1's signature constructions: one hash signature per group per account,
+over the group ID and the sender, instead of one per transaction ID. Their
+design record is in
+[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md#7-design-record).
+It covers the plain program; overlays and bounds on v2 need their own entry.
+
 Classify the result as an existing supported profile, a new implementation of
 an established contract, or a new protocol design. Name unresolved contract
 decisions explicitly rather than borrowing semantics from two implementations
