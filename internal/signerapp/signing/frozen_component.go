@@ -74,7 +74,13 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 	if err != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
 	}
-	resourcePlan, sizingLsigIndices, err := calculateLogicSigResources(s.Planner.Console, snapshot, sizing, originals, sizingItems, map[int]bool{}, sizingForeign, nil, false, false)
+	// Held positions of a group-signing key are sized as /plan sized them,
+	// leader and followers.
+	sizingRoles, err := planGroupAuthorization(snapshot, sizing, originals, map[int]bool{}, sizingForeign)
+	if err != nil {
+		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
+	}
+	resourcePlan, sizingLsigIndices, err := calculateLogicSigResources(s.Planner.Console, snapshot, sizing, originals, sizingItems, sizingRoles, map[int]bool{}, sizingForeign, nil, false, false)
 	if err != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
 	}

@@ -92,6 +92,7 @@ Three distinct byte representations appear in the signing flow:
 | **Ed25519** | `"TX"` + msgpack(txn) | Variable | Standard Algorand native signature verification |
 | **Native Falcon-1024** (`falcon1024`) | `"TX"` + msgpack(txn) | Variable | Protocol-native `PQsig` verification |
 | **Falcon-1024 DSA** | SHA512/256(`"TX"` + msgpack(txn)) = transaction ID | 32 bytes | `txn TxID` in TEAL |
+| **Group-signing DSA** (`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`) | SHA512/256(`"APLANE_GROUP_AUTH_V1"` + group ID + sender), once per group per account | 32 bytes | `global GroupID` and `txn Sender` in TEAL, on the account's first transaction; the rest carry no signature |
 | **Generic LogicSig** | N/A (no signature) | - | TEAL conditions only |
 
 ### Implementation Details
@@ -780,6 +781,29 @@ The TEAL verifier program:
 2. Computes transaction ID
 3. Verifies signature against embedded public key
 4. Returns 1 (approve) or 0 (reject)
+
+#### Group-signing LogicSig DSA
+
+A key whose provider implements `lsigprovider.GroupAuthorizer`
+(`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`) signs once per group per
+account (`internal/groupauth`). While the group is finalized,
+`group_auth.go::planGroupAuthorization` gives each slot of such a key a role: the
+account's first transaction in the group is the leader, and the later ones are
+followers. The leader's resource path is the key's default one, carrying the
+signature; a follower's is `follower`, with no argument bytes. The executor signs
+`groupauth.Message(group ID, sender)` once on the leader and attaches the bare
+program to each follower.
+
+The leader's signature reaches every transaction its sender sends in the group,
+since LogicSigs sit outside every transaction ID and the group ID, and anyone can
+attach the public program to one after the group leaves the signer. So planning
+refuses, with 400 and before policy, a group in which a transaction from the
+sender is a `foreign` or `passthrough` slot, names another authorizer, or carries
+`lsig_args`. It also refuses a rekey or close-out of the sender before its last
+transaction, which the program would refuse on chain. The frozen-component check
+plans held positions the same way, so `/plan` and `/sign/component` agree on the
+dummies. `sign_boundary.tla` (GA1) and `signer_invariants.tla` (SI8) model the
+rule.
 
 ### 3. Generic LogicSig (e.g., HTLC)
 

@@ -386,3 +386,54 @@ func TestKeyDetailsNameTheCosignerByWitnessKeyID(t *testing.T) {
 		t.Fatal("the projection changed the account's own parameters")
 	}
 }
+
+// The group-signing plain programs have no contract to choose, like a plain
+// host's plain program, so both requirements refuse them.
+func TestGenerationRequirementsGovernGroupSigning(t *testing.T) {
+	ir := setupProductRuntime(t)
+	service := Service{Runtime: ir}
+	for _, keyType := range []string{"aplane.slhdsa128s.v2", "aplane.leansphincs-beta.v2"} {
+		if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
+			KeyType: keyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, setting := range []struct {
+			contained, cosigner bool
+			name                string
+		}{{true, false, "require_contained"}, {false, true, "require_cosigner"}} {
+			ir.Config().SetGenerationRequirements(setting.contained, setting.cosigner)
+			if _, err := service.PrepareGenerateKey(keyType, nil); err == nil || !strings.Contains(err.Message, setting.name) {
+				t.Fatalf("%s under %s: PrepareGenerateKey() error = %#v", keyType, setting.name, err)
+			}
+			if _, err := service.GenerateKey(context.Background(), keyType, nil); err == nil || !strings.Contains(err.Message, setting.name) {
+				t.Fatalf("%s under %s: GenerateKey() error = %#v", keyType, setting.name, err)
+			}
+		}
+	}
+	ir.Config().SetGenerationRequirements(false, false)
+	assertNoKeys(t, service)
+}
+
+// The group-signing plain programs take no parameters, so a request with
+// any, such as a v1 plain host's overlays, is refused at review and at
+// generation alike.
+func TestGroupSigningRefusesParameters(t *testing.T) {
+	ir := setupProductRuntime(t)
+	service := Service{Runtime: ir}
+	for _, keyType := range []string{"aplane.slhdsa128s.v2", "aplane.leansphincs-beta.v2"} {
+		if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
+			KeyType: keyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		params := map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}
+		if _, err := service.PrepareGenerateKey(keyType, params); err == nil || err.Kind != ErrorInvalidInput {
+			t.Fatalf("%s: PrepareGenerateKey() error = %#v, want invalid input", keyType, err)
+		}
+		if _, err := service.GenerateKey(context.Background(), keyType, params); err == nil || err.Kind != ErrorInvalidInput {
+			t.Fatalf("%s: GenerateKey() error = %#v, want invalid input", keyType, err)
+		}
+	}
+	assertNoKeys(t, service)
+}

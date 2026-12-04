@@ -13,6 +13,9 @@ const (
 	// KeyTypeV1 is the leanSPHINCS plain host key type, on the parameters of
 	// leanVM commit daa95928.
 	KeyTypeV1 = "aplane.leansphincs-beta.v1"
+	// KeyTypeV2 is v1's parameters with one signature per group per account
+	// (internal/groupauth) where v1 signs every transaction ID.
+	KeyTypeV2 = "aplane.leansphincs-beta.v2"
 
 	// PublicKeySize is PK.seed || PK.root.
 	PublicKeySize = sigconstruction.LeanSPHINCSPublicKeySize

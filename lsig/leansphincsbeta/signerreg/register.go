@@ -24,6 +24,7 @@ func RegisterSigner() {
 			SigningProvider: signing.NewLogicSigProvider(leansphincsbeta.FamilyName, map[string]signing.LogicSigSignerOps{
 				leansphincsbeta.FamilyName: ops,
 				leansphincsbeta.KeyTypeV1:  ops,
+				leansphincsbeta.KeyTypeV2:  ops,
 			}),
 			Generators: []dsafamilyreg.GeneratorSpec{{
 				Family: leansphincsbeta.FamilyName,

@@ -5,7 +5,9 @@ docs/formal/metrics.json is the authority for WHICH (spec, cfg) pairs run
 and what outcome and state-space shape each check must have. Normal entries
 must complete without an error. An entry with ``expected_invariant_violation``
 is a negative control and must produce that exact counterexample. Every entry
-records the distinct state count and search depth of the last accepted run; a
+records the distinct state count and search depth of the last accepted run,
+except a negative control violated in an initial state, where TLC reports
+neither; a
 mismatch fails the build with instructions, so a spec edit that changes the
 state space must consciously update the recorded metrics (and the roadmap
 table that mirrors them). This also catches accidental state-space explosions.
@@ -92,7 +94,7 @@ def run_entry(jar: Path, entry: dict) -> list[str]:
     output = (proc.stdout + proc.stderr).replace(",", "")
     problems: list[str] = []
     if expected_violation:
-        violation_text = f"Invariant {expected_violation} is violated."
+        violation_text = f"Invariant {expected_violation} is violated"
         if violation_text not in output:
             sys.stdout.write(output)
             problems.append(
@@ -106,6 +108,15 @@ def run_entry(jar: Path, entry: dict) -> list[str]:
                 f"{label}: TLC reported success while an invariant violation "
                 f"was expected"
             )
+            return problems
+        # A spec without transitions can only break in an initial state, and
+        # then TLC reports no state count or depth, so its entry records none.
+        if f"{violation_text} by the initial state" in output:
+            if "distinct_states" in entry or "depth" in entry:
+                problems.append(
+                    f"{label}: the violation is in an initial state, where TLC "
+                    f"reports no state count or depth; record none"
+                )
             return problems
     elif SUCCESS not in output or proc.returncode != 0:
         sys.stdout.write(output)

@@ -213,6 +213,15 @@ require advancing more than one dimension together.
 
 ## Plain hosts
 
+`aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` are v1's plain programs
+with group authorization (`internal/groupauth`): one signature per group per
+account, on the account's first transaction, and the bare program on the rest.
+They are not plain hosts yet: they have no overlays or bounds, and their providers
+implement `lsigprovider.GroupAuthorizer`, which makes the signer plan them as
+leader and followers and refuse a group in which any transaction from the account
+isn't a sign slot naming the same key. Their design record is section 7 of
+[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md).
+
 `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
 `aplane.leansphincs-beta.v1` are plain hosts (`lsig/plainhost`, which wraps each
 family's plain provider). One key type per base offers every overlay and every

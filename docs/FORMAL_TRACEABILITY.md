@@ -46,6 +46,7 @@ Source: [FORMAL_TXN_PLANNING_MODEL.md](FORMAL_TXN_PLANNING_MODEL.md)
 | I8 | implemented | Signing Output Rules; I8 | `internal/signerapp/signing/execution.go` passes through `signed_txn_hex` | `test/integration/passthrough_test.go::TestPassthroughMixedGroup` asserts `groupResp.Signed[1] == stxnBHex` after `/sign`; `::TestPassthroughResign` confirms preservation through resign | Direct byte-equality assertion exists. |
 | I9 | implemented | Hard Deny Dominance | `internal/signerapp/signing/service.go::signGroupWithPlanContext` (auto-rejection before approval) | `internal/signerapp/signing/service_test.go::TestSignGroupWithPlanUserAutoApproveStillRejectsPolicyViolation` | Machine-checked via `policy_precedence.tla::I9_HardDenyDominance` and end-to-end via `composition.tla::HardDenyProducesNoOutput`. |
 | I10 | implemented | Network Hash Authority | `internal/policy/lint.go`, `internal/signerapp/signing/planner.go::validateGroupBeforePolicy` (the planner, `frozen_component.go::ValidateFrozenComponentContext`, and `cosigner_policy.go::runCosignerGates` share it, before any gate), `internal/signerapp/signing/rotating_flow.go::rotatingSpendPreamble` (both rotating paths share it, before any gate), and client network selection use `NetworkForGenesisHashBytes`; `GenesisID` references in approval and planner runtime are consistency/propagation, not network selection | `internal/signerapp/signing/planner_test.go::TestValidateKnownNetwork_*`; `external_checks_gate_test.go::TestCosignerRefusesAnUnknownNetworkBeforePolicy`; `rotating_flow_test.go::TestRotatingRefusesANetworkThisNodeIsNotConfiguredFor` | Verified: no policy code path reads `GenesisID` for selection. |
+| I11 | implemented | I11: Group Signature Coverage | `internal/signerapp/signing/group_auth.go::planGroupAuthorization`, run by `internal/signerapp/signing/planner.go::finalizeGroup` and `internal/signerapp/signing/frozen_component.go::ValidateFrozenComponentContext`; leader and follower output in `internal/signerapp/signing/execution.go::signCryptoKey` and `::assembleGroupFollower` | `internal/signerapp/signing/group_auth_test.go::TestGroupAuthorizationRefusals`; `::TestGroupAuthorizationRoles`; `::TestGroupSigningPlansAndSigns`; `::TestExecutorRequiresTheGroupRole`; on chain `test/integration/group_auth_onchain_test.go::TestGroupAuthorizationOnChain` | Machine-checked as `GA1_GroupSignatureReachesOnlyItsOwnSlots` in `sign_boundary.tla`; negative control `SameSenderRule = FALSE`. |
 | CS1 | implemented | Authorization Equivalence | `internal/clientsign/submit.go` always calls ordinary `/sign`; `internal/engine/cosigned/submit.go` always uses ordinary component signing and assembly | `internal/clientsign/submit_test.go::TestSignAndSubmitViaGroupSimulateSignsThenUsesClientAlgod`; `internal/engine/cosigned/simulate_submit_test.go::TestSignAndSubmitGroupSimulateUsesExecutableCosignedFlow`; ordinary gate tests in `internal/signerapp/signing/service_test.go` | The signer receives no simulation mode. |
 | CS2 | implemented | Exact Signed Group Routing | `internal/clientsign/submit.go`, `internal/engine/cosigned/submit.go`, `internal/engine/plugin_presign.go` | The three client-flow tests above compare algod input to the returned or assembled signed group. | No regroup or mutation occurs after signing. |
 | CS3 | implemented | Signer Routing Ignorance | signer HTTP routes and DTOs expose no simulation request; audit remains in ordinary signing | `internal/signerapp/daemon/http_runtime_test.go::TestHTTPServerDoesNotExposeSignerSimulationRoutes`; ordinary signing audit tests | Audit records authorization and release, not the client route. |
@@ -228,6 +229,7 @@ Source: [ARCH_POLICY.md](ARCH_POLICY.md) (the signer invariants, the gate sequen
 | SI5 | implemented | No signature is released for a request unless the policy would sign it and its external checks, if it has any, pass; the external answer can remove a signature, never add one | `internal/signerapp/signing/cosigner_policy.go::runCosignerGates` (external checks last, after the policy verdict); `internal/signerapp/signing/external_checks.go::runExternalChecks` | `internal/signerapp/signing/external_checks_gate_test.go::TestCosignerSignsWhenExternalChecksPass`; `::TestCosignerExternalCheckRefusalKeepsTheAnswerInTheAuditRecord`; `::TestCosignerRefusesWhenItCannotRunExternalChecks` | Machine-checked as `SI5_ExternalChecksOnlyRefuse`. A signer-role request and a cosigner document without checks are the answer `"none"`. SI5 has no negative-control constant; the companion records the two scratch mutations of the release conjunct that break it. |
 | SI6 | implemented | A request the invariants or the policy refuse makes no external lookup | `internal/signerapp/signing/cosigner_policy.go::runCosignerGates` (a policy refusal returns before `runExternalChecks`); `internal/signerapp/signing/external_checks.go::runExternalChecks` (a document without checks looks nothing up) | `internal/signerapp/signing/external_checks_gate_test.go::TestCosignerMakesNoLookupForARequestThePolicyRefuses`; `::TestCosignerRefusesWhenItCannotRunExternalChecks` | Machine-checked as `SI6_NoLookupForARefusedRequest`; negative control `ExternalAfterPolicy = FALSE`. |
 | SI7 | implemented | A multi-transaction group whose cross-slot network parameters are invalid (different `GenesisHash` values or non-overlapping `[FirstValid, LastValid]` windows) is refused before signer invariants, policy evaluation, external checks, or signing, on both node roles | `internal/signerapp/signing/planner.go::validateNetworkParams`, run by `::validateGroupBeforePolicy` on all three routes; `internal/signerapp/signing/frozen_component.go::ValidateFrozenComponentContext`; `internal/signerapp/signing/cosigner_policy.go::runCosignerGates` | `internal/signerapp/signing/external_checks_gate_test.go::TestCosignerRefusesMixedGenesisGroupBeforePolicyOrExternalChecks`; `::TestCosignerRefusesNonOverlappingValidityWindows`; `::TestCosignerRefusesNetworkParamErrorsBeforeSignerInvariants`; `internal/signerapp/signing/planner_test.go::TestValidateNetworkParamsRefusalsAndWindow`; `internal/signerapp/signing/validity_checks_test.go::TestValidateFrozenComponentContextRefusesMixedGenesisOrDisjointWindow` | Machine-checked as `SI7_NoReleaseOrLookupWithInvalidNetworkParams`; negative control `NetworkParamsBeforeGates = FALSE`. |
+| SI8 | implemented | A group that breaks the same-sender rule of a group-signing key (I11) is refused while it is planned, before signer invariants, policy evaluation, external checks, or signing. It runs on the signer role; a cosigner request can't name a group-signing key, so SI8 holds there without it (`cosigner_policy.go::runCosignerGates` doesn't call it) | `internal/signerapp/signing/group_auth.go::planGroupAuthorization`, run by `internal/signerapp/signing/planner.go::finalizeGroup` and `internal/signerapp/signing/frozen_component.go::ValidateFrozenComponentContext` | `internal/signerapp/signing/group_auth_test.go::TestGroupAuthorizationRefusals` | Machine-checked as `SI8_NoReleaseOrLookupWithBrokenSameSenderRule`; negative control `GroupRuleBeforeGates = FALSE`. |
 
 ## Open Cross-Cutting Gaps
 
@@ -279,10 +281,14 @@ named counterexample or if the positive model admits it.
 
 [formal/sign_boundary.tla](formal/sign_boundary.tla) (see
 [FORMAL_TLA_SIGN_BOUNDARY_MODEL.md](FORMAL_TLA_SIGN_BOUNDARY_MODEL.md))
-has been checked with TLC under `MaxRequestEntries = 3` and
-`MaxDummies = 2`. The recorded bounded run generated 2,628 distinct
-initial states, reached depth 1, and found no counterexamples for
-`Safety`.
+has been checked with TLC under `MaxRequestEntries = 3`,
+`MaxDummies = 2` and `SameSenderRule = TRUE`. The recorded bounded run
+generated 31,428 distinct initial states, reached depth 1, and found no
+counterexamples for `Safety`; the deep run 511,056.
+[formal/sign_boundary_negative_same_sender.cfg](formal/sign_boundary_negative_same_sender.cfg)
+must violate `GA1_GroupSignatureReachesOnlyItsOwnSlots`. The model has no
+transitions, so the violation is in an initial state, where TLC reports no
+state count.
 
 | Invariant | TLA+ predicate |
 |---|---|
@@ -293,6 +299,7 @@ initial states, reached depth 1, and found no counterexamples for
 | I8 (Passthrough Byte Preservation) | `PassthroughPreserved` |
 | Output alignment | `OutputAligned` |
 | M4 target | `SignerOutputBelongsToOwnedClass` |
+| I11 (Group Signature Coverage) | `GA1_GroupSignatureReachesOnlyItsOwnSlots` |
 
 `DenyOutputSuppression` exists in the spec but is true by construction
 (verdict is a free oracle). Real I9 is checked in the policy-precedence
@@ -563,23 +570,27 @@ depth 2,
 [formal/signer_invariants.tla](formal/signer_invariants.tla) (see
 [FORMAL_TLA_SIGNER_INVARIANTS_MODEL.md](FORMAL_TLA_SIGNER_INVARIANTS_MODEL.md))
 models cross-slot network parameter validation (`validateNetworkParams`),
+the same-sender rule of a group-signing key (`planGroupAuthorization`),
 the signer invariants ahead of the policy verdict, the positions each one
 judges, and a cosigner document's external checks after the policy, under
-four guards as constants (network params before gates, invariants before
-policy, the valid-target invariant over every position, external lookups
-only after a sign verdict). TLC checked, 202,080 distinct states, depth 2,
-no counterexamples; the deep run 4,042,080 at depth 2.
+five guards as constants (network params before gates, the same-sender rule
+before gates, invariants before policy, the valid-target invariant over every
+position, external lookups only after a sign verdict). TLC checked, 404,160
+distinct states, depth 2, no counterexamples; the deep run 8,084,160 at
+depth 2.
 [formal/signer_invariants_negative_order.cfg](formal/signer_invariants_negative_order.cfg)
 and
 [formal/signer_invariants_negative_positions.cfg](formal/signer_invariants_negative_positions.cfg)
-must each violate `SI1_NoReleaseWithInvalidRekeyTarget`, after 101,074 and
-101,122 distinct states at depth 2,
+must each violate `SI1_NoReleaseWithInvalidRekeyTarget`, after 202,150 and
+202,246 distinct states at depth 2,
 [formal/signer_invariants_negative_external.cfg](formal/signer_invariants_negative_external.cfg)
-must violate `SI6_NoLookupForARefusedRequest`, after 101,048 at depth 2,
-and
+must violate `SI6_NoLookupForARefusedRequest`, after 202,100 at depth 2,
 [formal/signer_invariants_negative_network.cfg](formal/signer_invariants_negative_network.cfg)
 must violate `SI7_NoReleaseOrLookupWithInvalidNetworkParams`, after
-101,041 at depth 2.
+202,087 at depth 2, and
+[formal/signer_invariants_negative_group.cfg](formal/signer_invariants_negative_group.cfg)
+must violate `SI8_NoReleaseOrLookupWithBrokenSameSenderRule`, after 202,093
+at depth 2.
 
 | Invariant | TLA+ predicate |
 |---|---|
@@ -590,6 +601,7 @@ must violate `SI7_NoReleaseOrLookupWithInvalidNetworkParams`, after
 | SI5 (external checks only refuse) | `SI5_ExternalChecksOnlyRefuse` |
 | SI6 (no lookup for a refused request) | `SI6_NoLookupForARefusedRequest` |
 | SI7 (no release or lookup with invalid network params) | `SI7_NoReleaseOrLookupWithInvalidNetworkParams` |
+| SI8 (no release or lookup with a broken same-sender rule) | `SI8_NoReleaseOrLookupWithBrokenSameSenderRule` |
 
 ### Unmodeled invariants
 

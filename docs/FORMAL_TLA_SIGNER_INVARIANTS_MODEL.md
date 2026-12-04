@@ -1,19 +1,22 @@
 # Signer Invariants Machine-Checkable Model
 
-> Status: TLC checked; the recorded positive run generated 202,080 distinct
+> Status: TLC checked; the recorded positive run generated 404,160 distinct
 > states at depth 2 with no counterexamples (groups of up to three
-> positions), and the deep run 4,042,080 at depth 2 (up to four). Four
+> positions), and the deep run 8,084,160 at depth 2 (up to four). Five
 > expected-failure negative controls must keep producing their
 > counterexamples. Two fail on `SI1_NoReleaseWithInvalidRekeyTarget`:
 > `signer_invariants_negative_order.cfg` (`InvariantsBeforePolicy = FALSE`)
-> after 101,074 distinct states at depth 2, and
+> after 202,150 distinct states at depth 2, and
 > `signer_invariants_negative_positions.cfg`
-> (`TargetJudgesEveryPosition = FALSE`) after 101,122 at depth 2. The third,
+> (`TargetJudgesEveryPosition = FALSE`) after 202,246 at depth 2. The third,
 > `signer_invariants_negative_external.cfg` (`ExternalAfterPolicy = FALSE`),
-> fails on `SI6_NoLookupForARefusedRequest` after 101,048 at depth 2. The
+> fails on `SI6_NoLookupForARefusedRequest` after 202,100 at depth 2. The
 > fourth, `signer_invariants_negative_network.cfg`
 > (`NetworkParamsBeforeGates = FALSE`), fails on
-> `SI7_NoReleaseOrLookupWithInvalidNetworkParams` after 101,041 at depth 2.
+> `SI7_NoReleaseOrLookupWithInvalidNetworkParams` after 202,087 at depth 2.
+> The fifth, `signer_invariants_negative_group.cfg`
+> (`GroupRuleBeforeGates = FALSE`), fails on
+> `SI8_NoReleaseOrLookupWithBrokenSameSenderRule` after 202,093 at depth 2.
 
 The signer invariants are refusals no policy lifts: no rekey to a held
 aplane key that is not a valid rekey target, no rekey to a rotating account,
@@ -36,6 +39,16 @@ The spec lives at [formal/signer_invariants.tla](formal/signer_invariants.tla).
 | SI5 | No signature is released for a request unless the policy would sign it and its external checks, if it has any, pass: the external answer can remove a signature, never add one | `SI5_ExternalChecksOnlyRefuse` |
 | SI6 | A request the invariants or the policy refuse makes no external lookup | `SI6_NoLookupForARefusedRequest` |
 | SI7 | A group whose cross-slot network parameters are invalid (mismatched genesis hashes or non-overlapping validity windows) reaches neither policy, external lookups, nor signature release | `SI7_NoReleaseOrLookupWithInvalidNetworkParams` |
+| SI8 | A group that breaks the same-sender rule of a group-signing key (a transaction from the key's sender that the request doesn't sign with that key, or a rekey or close-out of the sender before its last transaction) reaches neither policy, external lookups, nor signature release | `SI8_NoReleaseOrLookupWithBrokenSameSenderRule` |
+
+SI8's rule is `planGroupAuthorization`, which runs while the group is
+finalized, after the network check and before every gate. It runs on the
+signer role only: a cosigner request can't name a group-signing key, so SI8
+holds there without it.
+`same_sender_ok` stands for its answer over the whole group, as
+`valid_network_params` does for the network check; what the rule protects,
+that a group signature reaches only transactions the signer judged, is
+`sign_boundary.tla`'s GA1.
 
 ## What TLC actually verifies
 
@@ -69,7 +82,7 @@ released only if, in addition, the answer is not `"refuse"`. The answer
 enters the release as a conjunct, so it can refuse a signature the earlier
 gates allowed and cannot release one they refused (SI5).
 
-The four constants are the four guards, each load-bearing, confirmed by
+The five constants are the five guards, each load-bearing, confirmed by
 mutation:
 
 | Mutation | Result |
@@ -78,6 +91,7 @@ mutation:
 | `TargetJudgesEveryPosition = FALSE` (negative control) | SI1 fails: the rekey sits at a passthrough position and the signer signs the rest of the group |
 | `ExternalAfterPolicy = FALSE` (negative control) | SI6 fails: a request the policy refuses is still looked up |
 | `NetworkParamsBeforeGates = FALSE` (negative control) | SI7 fails: a group with mismatched genesis hashes or disjoint validity windows reaches policy, external checks, and signature release |
+| `GroupRuleBeforeGates = FALSE` (negative control) | SI8 fails: a group that breaks the same-sender rule reaches policy, external checks, and signature release |
 
 SI5 has no constant of its own, since its guard is the shape of the release
 rather than an order or a scope. It was checked by hand against two
@@ -158,5 +172,7 @@ java -jar tla2tools.jar -config docs/formal/signer_invariants_negative_positions
 java -jar tla2tools.jar -config docs/formal/signer_invariants_negative_external.cfg \
   docs/formal/signer_invariants.tla
 java -jar tla2tools.jar -config docs/formal/signer_invariants_negative_network.cfg \
+  docs/formal/signer_invariants.tla
+java -jar tla2tools.jar -config docs/formal/signer_invariants_negative_group.cfg \
   docs/formal/signer_invariants.tla
 ```

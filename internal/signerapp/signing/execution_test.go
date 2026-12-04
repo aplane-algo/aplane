@@ -139,7 +139,7 @@ func TestExecutorSignSingleTransactionZeroesKeyAfterPostLoadCancel(t *testing.T)
 	session.InitializeSession()
 
 	exec := &Executor{}
-	_, _, err := exec.signSingleTransaction(types.Transaction{}, "AUTHADDR", "", nil, nil, session, ctx)
+	_, _, err := exec.signSingleTransaction(types.Transaction{}, "AUTHADDR", "", nil, nil, groupRoleNone, session, ctx)
 	if err == nil {
 		t.Fatal("signSingleTransaction() error = nil, want cancellation")
 		return
@@ -168,6 +168,7 @@ func TestExecutorSignCryptoKeyRejectsUnsupportedKeyType(t *testing.T) {
 		"",
 		nil,
 		nil,
+		groupRoleNone,
 		keyMaterial,
 	)
 	if err == nil {
@@ -240,7 +241,7 @@ func TestExecutorSignSingleTransactionRejectsLoadedCosignerKeyTypes(t *testing.T
 			session := keystore.NewKeySession(cancelAfterGetKeyStore{key: keyMaterial})
 			session.InitializeSession()
 
-			_, gotKeyType, err := (&Executor{}).signSingleTransaction(types.Transaction{}, "AUTHADDR", "", nil, nil, session, context.Background())
+			_, gotKeyType, err := (&Executor{}).signSingleTransaction(types.Transaction{}, "AUTHADDR", "", nil, nil, groupRoleNone, session, context.Background())
 			if err == nil {
 				t.Fatal("signSingleTransaction() error = nil, want cosigner key type rejection")
 				return
@@ -275,6 +276,7 @@ func TestExecutorSignCryptoKeyRejectsInvalidAuthAddress(t *testing.T) {
 		types.Address{1}.String(),
 		nil,
 		nil,
+		groupRoleNone,
 		&coresigning.KeyMaterial{
 			Type:  keyType,
 			Value: []byte{1},
@@ -311,6 +313,7 @@ func TestExecutorRejectsUnexpectedTransactionAuthorizerBeforeInvocation(t *testi
 		types.Address{1}.String(),
 		nil,
 		nil,
+		groupRoleNone,
 		session,
 		context.Background(),
 	)
@@ -1074,7 +1077,7 @@ func TestExecutorSignSingleTransactionZeroesTheLoadedKeyOnEveryExit(t *testing.T
 			session := keystore.NewKeySession(cancelAfterGetKeyStore{key: key})
 			session.InitializeSession()
 
-			signed, keyType, err := (&Executor{}).signSingleTransaction(txn, sender, sender, nil, tc.item, session, context.Background())
+			signed, keyType, err := (&Executor{}).signSingleTransaction(txn, sender, sender, nil, tc.item, groupRoleNone, session, context.Background())
 			if keyType != wantType {
 				t.Fatalf("keyType = %q, want the loaded key's %q", keyType, wantType)
 			}

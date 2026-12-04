@@ -2,7 +2,7 @@
   {
     "spec": "sign_boundary",
     "cfg": "sign_boundary_deep",
-    "distinct_states": 22944,
+    "distinct_states": 511056,
     "depth": 1
   },
   {
@@ -62,7 +62,7 @@
   {
     "spec": "signer_invariants",
     "cfg": "signer_invariants_deep",
-    "distinct_states": 4042080,
+    "distinct_states": 8084160,
     "depth": 2
   }
 ]

@@ -1,7 +1,10 @@
 # Sign Boundary TLA+ Model
 
-> Status: TLC checked with `MaxRequestEntries = 3` and `MaxDummies = 2`;
-> the recorded bounded run found no counterexamples.
+> Status: TLC checked with `MaxRequestEntries = 3`, `MaxDummies = 2` and
+> `SameSenderRule = TRUE`; the recorded bounded run found no counterexamples.
+> One expected-failure negative control,
+> `sign_boundary_negative_same_sender.cfg` (`SameSenderRule = FALSE`), must
+> keep violating `GA1_GroupSignatureReachesOnlyItsOwnSlots`.
 
 The roadmap's M4 milestone calls for a "small TLA+ or Alloy model for
 transaction planning and policy precedence." This document tracks the
@@ -23,6 +26,18 @@ The spec lives at [formal/sign_boundary.tla](formal/sign_boundary.tla).
 | I8: Passthrough Byte Preservation | FORMAL_TXN_PLANNING_MODEL.md | `PassthroughPreserved` |
 | Output alignment | Signing Output Rules | `OutputAligned` |
 | M4 target | FORMALIZATION_ROADMAP.md | `SignerOutputBelongsToOwnedClass` |
+| I11: Group Signature Coverage | FORMAL_TXN_PLANNING_MODEL.md | `GA1_GroupSignatureReachesOnlyItsOwnSlots` |
+
+GA1 covers the group-signing keys (`aplane.slhdsa128s.v2`,
+`aplane.leansphincs-beta.v2`): one signature per group per account, on the
+account's first transaction, with the bare program on the rest. A released
+group signature reaches every transaction its sender sends in the group,
+because anyone can attach the public program to one as a follower. GA1 says
+each of those is a sign slot of the same key carrying the bare program, so
+the signer planned it and policy judged it. `SameSenderRule` is the planner's
+refusal (`planGroupAuthorization`) folded into `Init`, as `ValidRequest` folds
+in I2 and I3. With it off, a foreign, passthrough or other key's transaction
+from the sender is reachable without that, and TLC finds one.
 
 The module also defines `DenyOutputSuppression` (verdict = "deny" =>
 output = <<>>), but this is *not* a check of I9 (Hard Deny Dominance).
@@ -79,6 +94,20 @@ does not encode budget calculation; doing so would conflate I7/I8/I9
 with the LogicSig budget invariants, which the planning model treats
 as an assumed-correct primitive.
 
+### Senders and keys sit beside the request
+
+Senders, keys and the group output are their own variables (`senders`,
+`keys`, `group_out`) rather than fields of `RequestEntry`, and `output` stays
+`SignOutput`'s: `composition.tla` and `approval_composition.tla` copy
+`RequestEntry`, `ValidRequest`, `SignOutput` and the other request operators
+verbatim, and those copies and their state spaces stay as they were. Two
+senders and two keys (key 1 group-signing, key 2 not) are enough for every
+shape the rule refuses: a foreign, passthrough or other key's position from
+a group-signed sender, before or after its leader. A key is read only at a
+sign slot, so `Init` fixes it at 1 elsewhere. A second group-signing key for
+the same sender is refused by the same clause in Go as another key, and a Go
+test pins it.
+
 ### Verdict is an oracle
 
 `verdict \in {"deny", "approve"}` is a free input, not derived from
@@ -93,8 +122,9 @@ The spec is written in standard TLA+ syntax. To check it manually:
 1. Install the TLA+ Toolbox or the `tla2tools` jar.
 2. A ready-to-use TLC config lives at
    [formal/sign_boundary.cfg](formal/sign_boundary.cfg). It declares
-   `SPECIFICATION Spec`, sets `MaxRequestEntries = 3` and
-   `MaxDummies = 2`, and asks for `INVARIANT Safety`. `SPECIFICATION
+   `SPECIFICATION Spec`, sets `MaxRequestEntries = 3`,
+   `MaxDummies = 2` and `SameSenderRule = TRUE`, and asks for
+   `INVARIANT Safety`. `SPECIFICATION
    Spec` is required; without it TLC has no temporal formula to
    model-check against.
 
@@ -107,8 +137,12 @@ The spec is written in standard TLA+ syntax. To check it manually:
    With those bounds, the model has a small enough state space to
    enumerate completely.
 
-The recorded TLC run at these bounds generated 2,628 distinct initial
-states, reached depth 1, and found no counterexamples for `Safety`.
+The recorded TLC run at these bounds generated 31,428 distinct initial
+states, reached depth 1, and found no counterexamples for `Safety`; the
+deep run (`MaxRequestEntries = 4`, `MaxDummies = 3`) 511,056.
+`sign_boundary_negative_same_sender.cfg` must violate GA1. With no
+transitions, the violation is in an initial state, where TLC prints no
+state count, so its `metrics.json` entry records none.
 Depth 1 is expected: this is a one-shot model where `Next` only
 stutters. The value is in *re-running* TLC when the spec changes —
 drift in the model that violates I7 or I8 will surface as a

@@ -1,0 +1,622 @@
+#pragma version 13
+
+// === Group authorization ===
+// One signature per group per account. A follower, a later transaction from
+// this sender, needs none: no earlier one from the sender may rekey or close
+// the account, so its first transaction ran this program as the leader.
+// Stack: found, index.
+pushint 0
+pushint 0
+group_auth_loop:
+dup
+txn GroupIndex
+<
+bz group_auth_scanned
+dup
+gtxns Sender
+txn Sender
+==
+bz group_auth_next
+dup
+gtxns RekeyTo
+global ZeroAddress
+==
+assert
+dup
+gtxns CloseRemainderTo
+global ZeroAddress
+==
+assert
+swap
+pop
+pushint 1
+swap
+group_auth_next:
+pushint 1
++
+b group_auth_loop
+group_auth_scanned:
+pop
+bnz group_auth_follower
+// The leader: a group ID of zero bytes means no group.
+global GroupID
+global ZeroAddress
+!=
+assert
+pushbytes 0x41504c414e455f47524f55505f415554485f5631
+global GroupID
+concat
+txn Sender
+concat
+sha512_256
+// SLH-DSA-SHA2-128s (FIPS 205), pure interface, empty context, over the
+// message on the stack: M' = 0x00 || 0x00 || message. The signature is
+// three arguments: R with the FORS signature, hypertree layers 0-3, and
+// layers 4-6. It leaves one boolean; a wrong argument length fails.
+// Scratch: 0 seed, 1 root, 2 seed||zero48, 3 digest, 4 tree, 5 leaf,
+// 6 FORS message, 7 current node, 8 compressed address, 9 FORS tree,
+// 10 node index, 11 path height, 12 FORS offset, 13 FORS roots,
+// 14 sibling, 15 M', 16 HT layer, 17 layer signature, 18 WOTS message,
+// 19 chain, 20 checksum, 22 digit, 23 parity, 24 chain prefix,
+// 25 WOTS endpoints. Every loop has a fixed bound. A WOTS chain is
+// unrolled: switch enters the 15 hash steps at the digit, and the
+// running value stays on the stack. An authentication path sibling is
+// folded inline at both uses, so the core has no subroutine.
+pushbytes 0x0000
+swap
+concat
+store 15
+arg 0
+len
+pushint 2928
+==
+assert
+arg 1
+len
+pushint 2816
+==
+assert
+arg 2
+len
+pushint 2112
+==
+assert
+pushbytes 0x202122232425262728292a2b2c2d2e2f
+store 0
+pushbytes 0x990ce6298792b128846a8e4a3a68954c
+store 1
+load 0
+pushint 48
+bzero
+concat
+store 2
+// H_msg: MGF1-SHA256(R || seed || SHA256(R || seed || root || M')).
+arg 0
+extract 0 16
+load 0
+concat
+load 1
+concat
+load 15
+concat
+sha256
+store 3
+arg 0
+extract 0 16
+load 0
+concat
+load 3
+concat
+pushbytes 0x00000000
+concat
+sha256
+extract 0 30
+store 3
+load 3
+extract 0 21
+store 6
+load 3
+extract 21 7
+btoi
+pushint 18014398509481983
+&
+store 4
+load 3
+extract 28 2
+btoi
+pushint 511
+&
+store 5
+// Compressed address: layer1, tree8, type1, keypair4, height4, index4.
+pushint 22
+bzero
+load 4
+itob
+replace2 1
+pushbytes 0x03
+replace2 9
+load 5
+itob
+extract 4 4
+replace2 10
+store 8
+pushint 0
+store 9
+pushbytes 0x
+store 13
+slhdsa128s_fors_loop:
+load 9
+pushint 14
+<
+bz slhdsa128s_fors_done
+load 6
+load 9
+pushint 12
+*
+pushint 8
+/
+pushint 2
+extract3
+btoi
+pushint 1
+load 9
+pushint 1
+&
+-
+pushint 4
+*
+shr
+pushint 4095
+&
+load 9
+pushint 12
+shl
++
+store 10
+load 9
+pushint 208
+*
+pushint 16
++
+store 12
+load 8
+pushbytes 0x00000000
+replace2 14
+load 10
+itob
+extract 4 4
+replace2 18
+store 8
+load 2
+load 8
+concat
+arg 0
+load 12
+pushint 16
+extract3
+concat
+sha256
+extract 0 16
+store 7
+pushint 0
+store 11
+slhdsa128s_fors_auth:
+load 11
+pushint 12
+<
+bz slhdsa128s_fors_auth_done
+arg 0
+load 12
+pushint 16
++
+load 11
+pushint 16
+*
++
+pushint 16
+extract3
+store 14
+load 10
+pushint 1
+&
+store 23
+load 10
+pushint 1
+shr
+store 10
+load 8
+load 11
+pushint 1
++
+itob
+extract 4 4
+replace2 14
+load 10
+itob
+extract 4 4
+replace2 18
+store 8
+load 2
+load 8
+concat
+load 7
+load 14
+load 23
+select
+concat
+load 14
+load 7
+load 23
+select
+concat
+sha256
+extract 0 16
+store 7
+load 11
+pushint 1
++
+store 11
+b slhdsa128s_fors_auth
+slhdsa128s_fors_auth_done:
+load 13
+load 7
+concat
+store 13
+load 9
+pushint 1
++
+store 9
+b slhdsa128s_fors_loop
+slhdsa128s_fors_done:
+load 8
+pushbytes 0x04
+replace2 9
+pushbytes 0x0000000000000000
+replace2 14
+store 8
+load 2
+load 8
+concat
+load 13
+concat
+sha256
+extract 0 16
+store 18
+pushint 0
+store 16
+slhdsa128s_ht_loop:
+load 16
+pushint 7
+<
+bz slhdsa128s_ht_done
+load 16
+pushint 4
+<
+bz slhdsa128s_second_chunk
+arg 1
+load 16
+b slhdsa128s_have_chunk
+slhdsa128s_second_chunk:
+arg 2
+load 16
+pushint 4
+-
+slhdsa128s_have_chunk:
+pushint 704
+*
+pushint 704
+extract3
+store 17
+pushint 22
+bzero
+pushint 0
+load 16
+setbyte
+load 4
+itob
+replace2 1
+load 5
+itob
+extract 4 4
+replace2 10
+store 8
+pushbytes 0x
+store 25
+pushint 0
+store 20
+pushint 0
+store 19
+slhdsa128s_wots_loop:
+load 19
+pushint 35
+<
+bz slhdsa128s_wots_done
+load 19
+pushint 32
+<
+bz slhdsa128s_checksum_digit
+load 18
+load 19
+pushint 2
+/
+getbyte
+pushint 1
+load 19
+pushint 1
+&
+-
+pushint 4
+*
+shr
+pushint 15
+&
+store 22
+load 20
+pushint 15
+load 22
+-
++
+store 20
+b slhdsa128s_have_digit
+slhdsa128s_checksum_digit:
+load 20
+pushint 34
+load 19
+-
+pushint 4
+*
+shr
+pushint 15
+&
+store 22
+slhdsa128s_have_digit:
+load 2
+load 8
+extract 0 14
+concat
+load 19
+itob
+extract 4 4
+concat
+store 24
+load 17
+load 19
+pushint 16
+*
+pushint 16
+extract3
+load 22
+switch slhdsa128s_st0 slhdsa128s_st1 slhdsa128s_st2 slhdsa128s_st3 slhdsa128s_st4 slhdsa128s_st5 slhdsa128s_st6 slhdsa128s_st7 slhdsa128s_st8 slhdsa128s_st9 slhdsa128s_st10 slhdsa128s_st11 slhdsa128s_st12 slhdsa128s_st13 slhdsa128s_st14 slhdsa128s_st15
+slhdsa128s_st0:
+load 24
+pushbytes 0x00000000
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st1:
+load 24
+pushbytes 0x00000001
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st2:
+load 24
+pushbytes 0x00000002
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st3:
+load 24
+pushbytes 0x00000003
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st4:
+load 24
+pushbytes 0x00000004
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st5:
+load 24
+pushbytes 0x00000005
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st6:
+load 24
+pushbytes 0x00000006
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st7:
+load 24
+pushbytes 0x00000007
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st8:
+load 24
+pushbytes 0x00000008
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st9:
+load 24
+pushbytes 0x00000009
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st10:
+load 24
+pushbytes 0x0000000a
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st11:
+load 24
+pushbytes 0x0000000b
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st12:
+load 24
+pushbytes 0x0000000c
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st13:
+load 24
+pushbytes 0x0000000d
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st14:
+load 24
+pushbytes 0x0000000e
+concat
+swap
+concat
+sha256
+extract 0 16
+slhdsa128s_st15:
+load 25
+swap
+concat
+store 25
+load 19
+pushint 1
++
+store 19
+b slhdsa128s_wots_loop
+slhdsa128s_wots_done:
+load 8
+pushbytes 0x01
+replace2 9
+store 8
+load 2
+load 8
+concat
+load 25
+concat
+sha256
+extract 0 16
+store 7
+load 8
+pushbytes 0x02
+replace2 9
+pushint 12
+bzero
+replace2 10
+store 8
+load 5
+store 10
+pushint 0
+store 11
+slhdsa128s_ht_auth:
+load 11
+pushint 9
+<
+bz slhdsa128s_ht_auth_done
+load 17
+load 11
+pushint 16
+*
+pushint 560
++
+pushint 16
+extract3
+store 14
+load 10
+pushint 1
+&
+store 23
+load 10
+pushint 1
+shr
+store 10
+load 8
+load 11
+pushint 1
++
+itob
+extract 4 4
+replace2 14
+load 10
+itob
+extract 4 4
+replace2 18
+store 8
+load 2
+load 8
+concat
+load 7
+load 14
+load 23
+select
+concat
+load 14
+load 7
+load 23
+select
+concat
+sha256
+extract 0 16
+store 7
+load 11
+pushint 1
++
+store 11
+b slhdsa128s_ht_auth
+slhdsa128s_ht_auth_done:
+load 7
+store 18
+load 4
+pushint 511
+&
+store 5
+load 4
+pushint 9
+shr
+store 4
+load 16
+pushint 1
++
+store 16
+b slhdsa128s_ht_loop
+slhdsa128s_ht_done:
+load 7
+load 1
+==
+b group_auth_done
+group_auth_follower:
+pushint 1
+group_auth_done:

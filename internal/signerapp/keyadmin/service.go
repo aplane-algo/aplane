@@ -108,9 +108,11 @@ type resolvedCreation struct {
 	// warnings are the provider's and the signer's own advice about the request.
 	// They refuse nothing.
 	warnings []string
-	// perKey is set for a type whose contract varies by account (the general
-	// type and the plain hosts), which the boundary requirements govern.
-	perKey bool
+	// governed is set for a type the generation requirements govern: one whose
+	// contract varies by account (the plain hosts), or a group-signing plain
+	// program, which has no contract to choose, like a plain host's plain
+	// program.
+	governed bool
 }
 
 // resolveCreation runs the checks generation and preparation share, so a
@@ -144,6 +146,7 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 		params = resolved
 	}
 	_, perKey := provider.(lsigprovider.InstanceResolver)
+	governed := perKey || lsigprovider.AuthorizesGroups(keyType)
 	// Canonicalize at the admin boundary so persisted params and API responses
 	// are stable; lower layers also normalize defensively.
 	instance, err := lsigprovider.ResolveInstance(provider, params)
@@ -157,7 +160,7 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 			return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 		}
 	}
-	return &resolvedCreation{keyType: keyType, params: params, provider: provider, instance: instance, warnings: warnings, perKey: perKey}, nil
+	return &resolvedCreation{keyType: keyType, params: params, provider: provider, instance: instance, warnings: warnings, governed: governed}, nil
 }
 
 // ReviewedValues are what PrepareGenerateKey returned for the request an operator
@@ -300,13 +303,13 @@ func checkReviewedValues(creation *resolvedCreation, reviewed ReviewedValues) *E
 	return nil
 }
 
-// checkGenerationRequirements applies the signer's generation settings to every
-// per-key type, the plain hosts: an account whose parameters choose its
-// contract. The plain program has no overlay contract, so
-// it is neither contained nor cosigned. Expert templates, whose program the
+// checkGenerationRequirements applies the signer's generation settings to the
+// plain hosts, whose parameters choose an account's contract, and to the
+// group-signing plain programs. A plain program has no overlay contract, so it
+// is neither contained nor cosigned. Expert templates, whose program the
 // operator installed, and every other type pass through.
 func (s Service) checkGenerationRequirements(creation *resolvedCreation) *Error {
-	if !creation.perKey {
+	if !creation.governed {
 		return nil
 	}
 	metadata := creation.instance.Host

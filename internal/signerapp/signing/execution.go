@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	algocrypto "github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/groupauth"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore"
@@ -148,9 +149,10 @@ func (e *Executor) executeGroupSigning(ctx context.Context, plan *PlanResult, re
 				return nil, deferred, err
 			}
 		}
+		role := plan.groupRole(i)
 		signedBytes, keyType, signErr := inner.signSingleTransaction(
 			allTxns[i], req.Requests[i].AuthAddress, txnSender,
-			req.Requests[i].LsigArgs, plan.hostItem(i), session, ctx,
+			req.Requests[i].LsigArgs, plan.hostItem(i), role, session, ctx,
 		)
 		if signErr != nil {
 			deferred.failure = failLog.entry
@@ -162,7 +164,14 @@ func (e *Executor) executeGroupSigning(ctx context.Context, plan *PlanResult, re
 			return nil, deferred, &ServiceError{Kind: signErr.Kind, Message: fmt.Sprintf("transaction %d: %s", i+1, signErr.Message)}
 		}
 		signedTxns[i] = hex.EncodeToString(signedBytes)
-		deferred.lines = append(deferred.lines, fmt.Sprintf("  [%d] signed (%s)\n", i+1, keyType))
+		switch role {
+		case groupLeader:
+			deferred.lines = append(deferred.lines, fmt.Sprintf("  [%d] signed (%s, for every transaction from %s in the group)\n", i+1, keyType, txnSender))
+		case groupFollower:
+			deferred.lines = append(deferred.lines, fmt.Sprintf("  [%d] covered by the group signature (%s)\n", i+1, keyType))
+		default:
+			deferred.lines = append(deferred.lines, fmt.Sprintf("  [%d] signed (%s)\n", i+1, keyType))
+		}
 	}
 
 	if len(plan.DummyTxns) > 0 {
@@ -182,7 +191,7 @@ func (e *Executor) executeGroupSigning(ctx context.Context, plan *PlanResult, re
 	return &ExecuteResult{SignedTxns: signedTxns}, deferred, nil
 }
 
-func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSender string, lsigArgs map[string]string, hostItem *hostPlanItem, session *keystore.KeySession, ctx context.Context) (signedBytes []byte, keyType string, err *ServiceError) {
+func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSender string, lsigArgs map[string]string, hostItem *hostPlanItem, role groupRole, session *keystore.KeySession, ctx context.Context) (signedBytes []byte, keyType string, err *ServiceError) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -220,12 +229,18 @@ func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSen
 	if hostItem != nil && hostPathNeedsCosigner(keyMaterial.Host, hostItem.Path) {
 		return nil, keyMaterial.Type, cosignerRequired()
 	}
+	// Layered on purpose: the planner gave every slot of a group-signing key a
+	// role from the snapshot, and the key loaded here must agree, so a
+	// group-signing key never signs a transaction ID.
+	if lsigprovider.AuthorizesGroups(keyMaterial.Type) != (role != groupRoleNone) {
+		return nil, keyMaterial.Type, internal("the key's group signing changed after planning; retry the request")
+	}
 
 	if isGenericKeyMaterial(keyMaterial) {
 		return e.signGenericLSig(txn, authAddr, txnSender, lsigArgs, keyMaterial)
 	}
 
-	return e.signCryptoKey(txn, authAddr, txnSender, lsigArgs, hostItem, keyMaterial)
+	return e.signCryptoKey(txn, authAddr, txnSender, lsigArgs, hostItem, role, keyMaterial)
 }
 
 // verifyHostPlanIntegrity is the executor's single host-plan recheck. The
@@ -285,7 +300,7 @@ func (e *Executor) signGenericLSig(txn types.Transaction, authAddr, txnSender st
 	return signedTxnBytes, keyType, nil
 }
 
-func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender string, lsigArgs map[string]string, hostItem *hostPlanItem, keyMaterial *coresigning.KeyMaterial) ([]byte, string, *ServiceError) {
+func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender string, lsigArgs map[string]string, hostItem *hostPlanItem, role groupRole, keyMaterial *coresigning.KeyMaterial) ([]byte, string, *ServiceError) {
 	keyType := keyMaterial.Type
 	provider := coresigning.GetProviderForKey(keyType, keyMaterial.BaseKeyType)
 	if provider == nil {
@@ -298,11 +313,21 @@ func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender stri
 		}
 	}
 
+	if role == groupFollower {
+		return e.assembleGroupFollower(txn, authAddr, txnSender, keyMaterial, keyType)
+	}
 	var messageBytes []byte
-	if keyMaterial.Bytecode != nil {
+	switch {
+	case role == groupLeader:
+		message, err := groupauth.Message(txn.Group, txn.Sender)
+		if err != nil {
+			return nil, keyType, badRequest(err.Error())
+		}
+		messageBytes = message[:]
+	case keyMaterial.Bytecode != nil:
 		txnID := crypto.TransactionID(txn)
 		messageBytes = txnID[:]
-	} else {
+	default:
 		messageBytes = txnutil.EncodeWithPrefix(txn)
 	}
 
@@ -435,6 +460,21 @@ func zeroKeyMaterialFallback(key *coresigning.KeyMaterial) {
 	}
 	key.Type = ""
 	key.Value = nil
+}
+
+// assembleGroupFollower gives a later transaction from a group-signing account
+// the bare program, which accepts it on the leader's signature. The planner
+// refused LogicSig arguments for it.
+func (e *Executor) assembleGroupFollower(txn types.Transaction, authAddr, txnSender string, keyMaterial *coresigning.KeyMaterial, keyType string) ([]byte, string, *ServiceError) {
+	lsigAcct := crypto.LogicSigAccount{Lsig: types.LogicSig{Logic: keyMaterial.Bytecode}}
+	_, signedTxnBytes, err := crypto.SignLogicSigAccountTransaction(lsigAcct, txn)
+	if err != nil {
+		if e.AuditLog != nil {
+			e.AuditLog.LogSignFailed(authAddr, txnSender, fmt.Sprintf("group follower assembly failed: %v", err))
+		}
+		return nil, keyType, internal(fmt.Sprintf("failed to assemble group follower: %v", err))
+	}
+	return signedTxnBytes, keyType, nil
 }
 
 // assembleDSALogicSig attaches a DSA LogicSig key's signature to its program,

@@ -11,6 +11,9 @@ const (
 	Name = "aplane.slhdsa128s"
 	// KeyTypeV1 is the SLH-DSA-SHA2-128s plain host key type.
 	KeyTypeV1 = "aplane.slhdsa128s.v1"
+	// KeyTypeV2 is v1's signature with one signature per group per account
+	// (internal/groupauth) where v1 signs every transaction ID.
+	KeyTypeV2 = "aplane.slhdsa128s.v2"
 
 	// PublicKeySize is PK.seed || PK.root; PrivateKeySize is the FIPS 205
 	// private key SK.seed || SK.prf || PK.seed || PK.root.

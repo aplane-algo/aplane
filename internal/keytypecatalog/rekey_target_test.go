@@ -25,6 +25,9 @@ var declaredValidRekeyTarget = map[string]bool{
 	"aplane.ed25519.v1":          true,
 	"aplane.slhdsa128s.v1":       true,
 	"aplane.leansphincs-beta.v1": true,
+	// The group-signing programs bind the sender into their message.
+	"aplane.slhdsa128s.v2":       true,
+	"aplane.leansphincs-beta.v2": true,
 	// A rotating account's address is its one-time stage 0 program, for
 	// another account and for its own.
 	"aplane.rotating-triple-xmss.v1":   false,

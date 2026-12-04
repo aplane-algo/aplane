@@ -39,6 +39,8 @@ var fingerprintBasePrimitives = map[string]string{
 	"aplane.ed25519.v1":          "ed25519-lsig-v1",
 	"aplane.slhdsa128s.v1":       "slhdsa-sha2-128s-lsig-v1",
 	"aplane.leansphincs-beta.v1": "leansphincs-keccak-beta1-lsig-v1",
+	"aplane.slhdsa128s.v2":       "slhdsa-sha2-128s-lsig-group-v2",
+	"aplane.leansphincs-beta.v2": "leansphincs-keccak-beta1-lsig-group-v2",
 }
 
 // FingerprintBasePrimitive maps a raw base key type to its frozen behavior

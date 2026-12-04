@@ -508,6 +508,50 @@ Back it up as an encrypted aplane key file, with
 [managed backups](USER_STORE_MGMT.md#managed-backup-with-apadmin)
 (`apadmin backup create`) and restore.
 
+### Group-signing accounts (v2)
+
+`aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` have v1's spending keys
+and signatures, but one signature covers every transaction the account sends in a
+group. The first of them carries the signature, over the group and the account,
+and the rest carry the bare program. A v1 account signs each transaction on its
+own, so a group holds at most two of its transactions. A v2 account can fill a
+16-transaction group, which a multi-transaction app interaction such as a staking
+deposit needs. A lone spend works as on v1: one 8-transaction group at the same
+fee.
+
+What changes:
+
+- **Every transaction from the account in the group is signed together.** The
+  signer refuses a group that holds a transaction from the account it wasn't asked
+  to sign with the same key: a `foreign` or `passthrough` slot, or another
+  authorizer. Policy and approval judge each transaction, as on v1.
+- **A rekey or close-out must be the account's last transaction in the group.**
+  The program refuses the account's later transactions, and the signer refuses
+  such a group before signing.
+- **Only the plain program, for now.** Overlays and bounds (a cosigner, a
+  rekey-to list, the presets) aren't offered on v2 yet, so `require_contained` and
+  `require_cosigner` refuse it, as they refuse a v1 plain program.
+- **New addresses.** A v2 account is a new account with a new key; existing v1
+  accounts keep their programs. To move, send the funds to a v2 account, or rekey
+  the v1 account to one.
+
+Enable either through apadmin's KeyType Library, or:
+
+```bash
+apadmin -d $APSIGNER_DATA keytype enable aplane.leansphincs-beta.v2
+```
+
+Then generate it. It has no parameters and no preset screen:
+
+```text
+generate aplane.leansphincs-beta.v2
+```
+
+Each transaction carries the program, about 1 KB, so a large group of the account's
+transactions pays a small surcharge for the program bytes beyond one size unit per
+transaction: about 270 microAlgos for 16 SLH-DSA-SHA2-128s transactions. The
+signer plans it with the group's fee.
+
 ## Bounded Accounts
 
 A bounded account is a plain host account with bounds: an `aplane.falcon1024.v1`,

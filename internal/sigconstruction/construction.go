@@ -215,6 +215,10 @@ var (
 		"aplane.ed25519.v1":          ed25519Construction,
 		"aplane.slhdsa128s.v1":       slhdsaSHA2128sConstruction,
 		"aplane.leansphincs-beta.v1": leanSPHINCSConstruction,
+		// The group-signing versions sign v1's construction over another
+		// message (internal/groupauth).
+		"aplane.slhdsa128s.v2":       slhdsaSHA2128sConstruction,
+		"aplane.leansphincs-beta.v2": leanSPHINCSConstruction,
 	}
 	witnessConstructions = map[string]Construction{
 		witness.Falcon1024V1: falcon1024Construction,

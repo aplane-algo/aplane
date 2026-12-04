@@ -1,0 +1,572 @@
+#pragma version 13
+
+// === Group authorization ===
+// One signature per group per account. A follower, a later transaction from
+// this sender, needs none: no earlier one from the sender may rekey or close
+// the account, so its first transaction ran this program as the leader.
+// Stack: found, index.
+pushint 0
+pushint 0
+group_auth_loop:
+dup
+txn GroupIndex
+<
+bz group_auth_scanned
+dup
+gtxns Sender
+txn Sender
+==
+bz group_auth_next
+dup
+gtxns RekeyTo
+global ZeroAddress
+==
+assert
+dup
+gtxns CloseRemainderTo
+global ZeroAddress
+==
+assert
+swap
+pop
+pushint 1
+swap
+group_auth_next:
+pushint 1
++
+b group_auth_loop
+group_auth_scanned:
+pop
+bnz group_auth_follower
+// The leader: a group ID of zero bytes means no group.
+global GroupID
+global ZeroAddress
+!=
+assert
+pushbytes 0x41504c414e455f47524f55505f415554485f5631
+global GroupID
+concat
+txn Sender
+concat
+sha512_256
+// leanSPHINCS over Keccak-256, as leanVM specifies it at commit daa95928,
+// over the 32-byte message on the stack. The signature is three arguments:
+// R with FORS trees 0-11, FORS trees 12-23, and the three hypertree layers.
+// It leaves one boolean; a wrong argument length fails.
+// Scratch: 0 seed, 1 root, 2 message, 3 first digest call, 4 tree,
+// 5 leaf, 6 address, 7 current node, 8 FORS tree, 9 node index,
+// 10 path height, 11 FORS opening, 12 FORS roots, 13 sibling, 14 parity,
+// 15 signed value, 16 layer, 17 layer signature, 18 encoding,
+// 19 chain, 20 digit sum, 21 digit, 22 chain prefix, 23 chain ends,
+// 24 digit sums all equal 128, 25 layer tree, 26 layer leaf,
+// 27 second digest call. Every loop has a fixed bound. A WOTS+C chain is
+// unrolled: switch enters its three hash steps at the digit, and the
+// running value stays on the stack. An authentication path sibling is
+// folded inline at both uses, so the core has no subroutine.
+store 2
+arg 0
+len
+pushint 2128
+==
+assert
+arg 1
+len
+pushint 2112
+==
+assert
+arg 2
+len
+pushint 3500
+==
+assert
+pushbytes 0x7c20477af62b5a87cc1f0b8651a86808
+store 0
+pushbytes 0xedee4434745faef8d700e5e6bc98736f
+store 1
+// H_msg: Keccak(R || seed || root || M || BE32(i)) for i = 0 and 1. The
+// digest is the first call and two bytes of the second: 30 bytes of FORS
+// leaves, 18 bits of tree, then the leaf.
+arg 0
+extract 0 16
+load 0
+concat
+load 1
+concat
+load 2
+concat
+dup
+pushbytes 0x00000000
+concat
+keccak256
+store 3
+pushbytes 0x00000001
+concat
+keccak256
+store 27
+load 3
+extract 30 2
+load 27
+extract 0 1
+concat
+btoi
+pushint 262143
+&
+store 4
+load 27
+extract 1 1
+btoi
+store 5
+// Address: layer 4, zero 4, tree 8, type 4, key pair 4, chain or height 4,
+// hash or index 4. The FORS instance is the bottom key's: its tree and
+// its leaf as the key pair.
+pushint 32
+bzero
+load 4
+itob
+replace2 8
+pushbytes 0x00000003
+replace2 16
+load 5
+itob
+extract 4 4
+replace2 20
+store 6
+pushint 0
+store 8
+pushbytes 0x
+store 12
+leansphincs_fors_loop:
+load 8
+pushint 24
+<
+bz leansphincs_fors_done
+load 8
+pushint 12
+<
+bz leansphincs_fors_second
+arg 0
+load 8
+pushint 176
+*
+pushint 16
++
+b leansphincs_fors_have
+leansphincs_fors_second:
+arg 1
+load 8
+pushint 12
+-
+pushint 176
+*
+leansphincs_fors_have:
+pushint 176
+extract3
+store 11
+// Tree c's leaf is bits 10c..10c+9 of the digest, most significant first;
+// its node index counts across the trees, c * 1024 + leaf.
+load 3
+load 8
+pushint 10
+*
+pushint 8
+/
+pushint 2
+extract3
+btoi
+pushint 6
+load 8
+pushint 3
+&
+pushint 2
+*
+-
+shr
+pushint 1023
+&
+load 8
+pushint 10
+shl
++
+store 9
+load 6
+pushbytes 0x00000000
+replace2 24
+load 9
+itob
+extract 4 4
+replace2 28
+store 6
+load 0
+load 6
+concat
+load 11
+extract 0 16
+concat
+keccak256
+extract 0 16
+store 7
+pushint 0
+store 10
+leansphincs_fors_auth:
+load 10
+pushint 10
+<
+bz leansphincs_fors_auth_done
+load 11
+load 10
+pushint 16
+*
+pushint 16
++
+pushint 16
+extract3
+store 13
+load 9
+pushint 1
+&
+store 14
+load 9
+pushint 1
+shr
+store 9
+load 6
+load 10
+pushint 1
++
+itob
+extract 4 4
+replace2 24
+load 9
+itob
+extract 4 4
+replace2 28
+store 6
+load 0
+load 6
+concat
+load 7
+load 13
+load 14
+select
+concat
+load 13
+load 7
+load 14
+select
+concat
+keccak256
+extract 0 16
+store 7
+load 10
+pushint 1
++
+store 10
+b leansphincs_fors_auth
+leansphincs_fors_auth_done:
+load 12
+load 7
+concat
+store 12
+load 8
+pushint 1
++
+store 8
+b leansphincs_fors_loop
+leansphincs_fors_done:
+// The FORS key: T_k over the roots, type 4, the key pair kept.
+load 6
+pushbytes 0x00000004
+replace2 16
+pushbytes 0x0000000000000000
+replace2 24
+store 6
+load 0
+load 6
+concat
+load 12
+concat
+keccak256
+extract 0 16
+store 15
+pushint 1
+store 24
+load 4
+store 25
+load 5
+store 26
+pushint 0
+store 16
+leansphincs_ht_loop:
+load 16
+pushint 3
+<
+bz leansphincs_ht_done
+// Layers are 1,156 bytes, the top one 1,188: counter 4, chains 1,024,
+// path 16 per level.
+arg 2
+load 16
+pushint 1156
+*
+load 16
+pushint 2
+==
+pushint 32
+*
+pushint 1156
++
+extract3
+store 17
+pushint 32
+bzero
+load 16
+itob
+extract 4 4
+replace2 0
+load 25
+itob
+replace2 8
+pushbytes 0x00000007
+replace2 16
+load 26
+itob
+extract 4 4
+replace2 20
+store 6
+// Enc: Keccak(seed || address type 7 || signed value || counter).
+load 0
+load 6
+concat
+load 15
+concat
+load 17
+extract 0 4
+concat
+keccak256
+extract 0 16
+store 18
+load 6
+pushbytes 0x00000000
+replace2 16
+store 6
+pushbytes 0x
+store 23
+pushint 0
+store 20
+pushint 0
+store 19
+leansphincs_wots_loop:
+load 19
+pushint 64
+<
+bz leansphincs_wots_done
+// Digit i is two bits of the encoding, most significant first.
+load 18
+load 19
+pushint 2
+shr
+getbyte
+pushint 3
+load 19
+pushint 3
+&
+-
+pushint 2
+*
+shr
+pushint 3
+&
+store 21
+load 20
+load 21
++
+store 20
+load 0
+load 6
+extract 0 24
+concat
+load 19
+itob
+extract 4 4
+concat
+store 22
+load 17
+load 19
+pushint 16
+*
+pushint 4
++
+pushint 16
+extract3
+load 21
+switch leansphincs_st0 leansphincs_st1 leansphincs_st2 leansphincs_st3
+leansphincs_st0:
+load 22
+pushbytes 0x00000000
+concat
+swap
+concat
+keccak256
+extract 0 16
+leansphincs_st1:
+load 22
+pushbytes 0x00000001
+concat
+swap
+concat
+keccak256
+extract 0 16
+leansphincs_st2:
+load 22
+pushbytes 0x00000002
+concat
+swap
+concat
+keccak256
+extract 0 16
+leansphincs_st3:
+load 23
+swap
+concat
+store 23
+load 19
+pushint 1
++
+store 19
+b leansphincs_wots_loop
+leansphincs_wots_done:
+// The encoding is a codeword only if its digits sum to 128.
+load 24
+load 20
+pushint 128
+==
+&&
+store 24
+load 6
+pushbytes 0x00000001
+replace2 16
+store 6
+load 0
+load 6
+concat
+load 23
+concat
+keccak256
+extract 0 16
+store 7
+// The layer's tree: type 2, the key pair cleared.
+load 6
+pushbytes 0x00000002
+replace2 16
+pushint 12
+bzero
+replace2 20
+store 6
+load 26
+store 9
+pushint 0
+store 10
+leansphincs_ht_auth:
+load 10
+load 16
+pushint 2
+==
+pushint 2
+*
+pushint 8
++
+<
+bz leansphincs_ht_auth_done
+load 17
+load 10
+pushint 16
+*
+pushint 1028
++
+pushint 16
+extract3
+store 13
+load 9
+pushint 1
+&
+store 14
+load 9
+pushint 1
+shr
+store 9
+load 6
+load 10
+pushint 1
++
+itob
+extract 4 4
+replace2 24
+load 9
+itob
+extract 4 4
+replace2 28
+store 6
+load 0
+load 6
+concat
+load 7
+load 13
+load 14
+select
+concat
+load 13
+load 7
+load 14
+select
+concat
+keccak256
+extract 0 16
+store 7
+load 10
+pushint 1
++
+store 10
+b leansphincs_ht_auth
+leansphincs_ht_auth_done:
+load 7
+store 15
+// The next layer's key: the tree's low bits are its leaf, the rest its
+// tree. The middle layer is 8 high and the top one 10.
+load 25
+pushint 1
+load 16
+pushint 1
+==
+pushint 2
+*
+pushint 8
++
+shl
+pushint 1
+-
+&
+store 26
+load 25
+load 16
+pushint 1
+==
+pushint 2
+*
+pushint 8
++
+shr
+store 25
+load 16
+pushint 1
++
+store 16
+b leansphincs_ht_loop
+leansphincs_ht_done:
+load 7
+load 1
+==
+load 24
+&&
+b group_auth_done
+group_auth_follower:
+pushint 1
+group_auth_done:
