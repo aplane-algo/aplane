@@ -261,20 +261,22 @@ if [[ "$ready" != 1 ]]; then
   exit 1
 fi
 
-# The SDK suites spend from a rotating account of each family, which are
-# library key types an operator enables. Enabling an enabled type is harmless.
-# A failure here is reported and not fatal: a suite skips the family whose
-# type is not listed.
-rotating_key_types=(
+# The SDK suites spend from a rotating account of each family and from the
+# group-signing accounts, which are library key types an operator enables.
+# Enabling an enabled type is harmless. A failure here is reported and not
+# fatal: a suite skips the key type that is not listed.
+library_key_types=(
   "aplane.rotating-triple-wotsc.v1"
   "aplane.rotating-triple-xmss.v1"
   "aplane.rotating-triple-slhdsa.v1"
+  "aplane.slhdsa128s.v2"
+  "aplane.leansphincs-beta.v2"
 )
 admin_log="$(dirname "$APSIGNER_DATA")/sdk-integration-apadmin.log"
 : >"$admin_log"
-for rotating_key_type in "${rotating_key_types[@]}"; do
-  if ! APSIGNER_PASSPHRASE="${TEST_PASSPHRASE:-}" go run ./cmd/apadmin -d "$APSIGNER_DATA" keytype enable "$rotating_key_type" >>"$admin_log" 2>&1; then
-    echo "Warning: could not enable $rotating_key_type; the SDK rotating tests will skip it (see $admin_log)" >&2
+for library_key_type in "${library_key_types[@]}"; do
+  if ! APSIGNER_PASSPHRASE="${TEST_PASSPHRASE:-}" go run ./cmd/apadmin -d "$APSIGNER_DATA" keytype enable "$library_key_type" >>"$admin_log" 2>&1; then
+    echo "Warning: could not enable $library_key_type; the SDK tests will skip it (see $admin_log)" >&2
   fi
 done
 

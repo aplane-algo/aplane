@@ -22,10 +22,11 @@ import (
 )
 
 // TestGroupSigningThroughTheSigner generates both group-signing key types
-// through the signer, signs three of an account's transactions with one /sign
-// request and lands them: the signer signs the first and gives the others the
-// bare program. A request with a foreign transaction from the account is refused
-// before anything is signed.
+// through the signer, signs three and then eight of an account's transactions
+// with one /sign request each and lands them: the signer signs the first and
+// gives the others the bare program, and eight need no dummies. A request with
+// a foreign or passed-through transaction from the account is refused before
+// anything is signed.
 func TestGroupSigningThroughTheSigner(t *testing.T) {
 	lockOnDisconnect := false
 	harness.CloneSharedTestEnv(t, harness.TestEnvCloneOptions{LockOnDisconnect: &lockOnDisconnect})
@@ -70,54 +71,84 @@ func TestGroupSigningThroughTheSigner(t *testing.T) {
 				return txnutil.EncodeWithPrefixHex(txn)
 			}
 
-			requests := []signerapi.SignRequest{
-				{AuthAddress: address, TxnBytesHex: payment(0)},
-				{AuthAddress: address, TxnBytesHex: payment(1)},
-				{AuthAddress: address, TxnBytesHex: payment(2)},
+			// signAndLand signs n of the account's transactions with one
+			// request, checks that only the first carries the signature, and
+			// lands the group.
+			signAndLand := func(first byte, n, want int) {
+				t.Helper()
+				var requests []signerapi.SignRequest
+				for i := range n {
+					requests = append(requests, signerapi.SignRequest{AuthAddress: address, TxnBytesHex: payment(first + byte(i))})
+				}
+				resp, err := signerClient.RequestGroupSignWithContext(context.Background(), requests)
+				if err != nil {
+					t.Fatalf("sign %d: %v", n, err)
+				}
+				if len(resp.Signed) != want {
+					t.Fatalf("signed %d transactions for %d of the account's, want %d", len(resp.Signed), n, want)
+				}
+				var raw bytes.Buffer
+				var lead types.SignedTxn
+				for i, encoded := range resp.Signed {
+					decoded := mustHexDecode(t, encoded)
+					raw.Write(decoded)
+					if i >= n {
+						continue
+					}
+					var stxn types.SignedTxn
+					if err := msgpack.Decode(decoded, &stxn); err != nil {
+						t.Fatal(err)
+					}
+					if leader := i == 0; leader != (len(stxn.Lsig.Args) > 0) {
+						t.Fatalf("transaction %d carries %d arguments; only the first should carry the signature", i+1, len(stxn.Lsig.Args))
+					}
+					if i == 0 {
+						lead = stxn
+					}
+				}
+				if _, err := testnet.Client.SendRawTransaction(raw.Bytes()).Do(context.Background()); err != nil {
+					t.Fatalf("submit %d: %v", n, err)
+				}
+				if _, err := testnet.WaitForConfirmation(algocrypto.GetTxID(lead.Txn), 10); err != nil {
+					t.Fatalf("confirm %d: %v", n, err)
+				}
 			}
-			resp, err := signerClient.RequestGroupSignWithContext(context.Background(), requests)
-			if err != nil {
-				t.Fatalf("sign: %v", err)
+			// Three take five dummies; eight need none.
+			signAndLand(0, 3, 8)
+			signAndLand(10, 8, 8)
+
+			refused := func(name string, requests []signerapi.SignRequest) {
+				t.Helper()
+				_, err := signerClient.RequestGroupSignWithContext(context.Background(), requests)
+				if err == nil || !strings.Contains(err.Error(), "sign every transaction from it here") {
+					t.Fatalf("%s: error = %v", name, err)
+				}
 			}
-			if len(resp.Signed) != 8 {
-				t.Fatalf("signed %d transactions, want 3 of the account's and 5 dummies", len(resp.Signed))
-			}
-			var raw bytes.Buffer
-			for i, encoded := range resp.Signed {
-				decoded, err := hex.DecodeString(encoded)
+			refused("a foreign transaction from the account", []signerapi.SignRequest{
+				{AuthAddress: address, TxnBytesHex: payment(30)},
+				{TxnBytesHex: payment(31)},
+			})
+
+			// A pre-grouped pair whose second transaction is passed through
+			// with a signature made elsewhere.
+			pair := make([]types.Transaction, 2)
+			for i := range pair {
+				pair[i], err = transaction.MakePaymentTxn(address, funder.GetAddress(), 0, []byte{'p', byte(i)}, "", sp)
 				if err != nil {
 					t.Fatal(err)
 				}
-				raw.Write(decoded)
-				if i >= len(requests) {
-					continue
-				}
-				var stxn types.SignedTxn
-				if err := msgpack.Decode(decoded, &stxn); err != nil {
-					t.Fatal(err)
-				}
-				if leader := i == 0; leader != (len(stxn.Lsig.Args) > 0) {
-					t.Fatalf("transaction %d carries %d arguments; only the first should carry the signature", i+1, len(stxn.Lsig.Args))
-				}
 			}
-			var first types.SignedTxn
-			if err := msgpack.Decode(mustHexDecode(t, resp.Signed[0]), &first); err != nil {
+			gid, err := algocrypto.ComputeGroupID(pair)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := testnet.Client.SendRawTransaction(raw.Bytes()).Do(context.Background()); err != nil {
-				t.Fatalf("submit: %v", err)
+			for i := range pair {
+				pair[i].Group = gid
 			}
-			if _, err := testnet.WaitForConfirmation(algocrypto.GetTxID(first.Txn), 10); err != nil {
-				t.Fatalf("confirm: %v", err)
-			}
-
-			_, err = signerClient.RequestGroupSignWithContext(context.Background(), []signerapi.SignRequest{
-				{AuthAddress: address, TxnBytesHex: payment(3)},
-				{TxnBytesHex: payment(4)},
+			refused("a passthrough transaction from the account", []signerapi.SignRequest{
+				{AuthAddress: address, TxnBytesHex: txnutil.EncodeWithPrefixHex(pair[0])},
+				{SignedTxnHex: hex.EncodeToString(msgpack.Encode(types.SignedTxn{Txn: pair[1], Sig: types.Signature{1}}))},
 			})
-			if err == nil || !strings.Contains(err.Error(), "sign every transaction from it here") {
-				t.Fatalf("a foreign transaction from the account: error = %v", err)
-			}
 		})
 	}
 }
