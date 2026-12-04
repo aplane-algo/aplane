@@ -22,8 +22,9 @@ const (
 	// list. Every bounded profile carries it, as it carries the spending-key
 	// rekey, whether or not this account can take it.
 	PathListedRekey
-	// PathFollower is a group-signing program's later transaction from the
-	// same account: it rests on the leader's signature and reads no argument.
+	// PathFollower names a group-signing program's follower ceiling
+	// (OpcodeProfile.Follower) where ceilings are checked against node costs.
+	// A follower's usage is Profile.FollowerUsage's, on its own path.
 	PathFollower
 )
 
@@ -39,8 +40,9 @@ type OpcodeProfile struct {
 	Spend         uint64 `json:"spend,omitempty"`
 	SpendingRekey uint64 `json:"spending_rekey,omitempty"`
 	ListedRekey   uint64 `json:"listed_rekey,omitempty"`
-	// Follower is a group-signing plain program's ceiling for a transaction
-	// that rests on an earlier one's signature. Default is then the leader's.
+	// Follower is a group-signing program's ceiling for a transaction that
+	// rests on an earlier one's signature. The other ceilings are then the
+	// leader's.
 	Follower uint64 `json:"follower,omitempty"`
 }
 
@@ -80,10 +82,8 @@ func (p OpcodeProfile) Validate(bounded bool) error {
 	if err := check("listed_rekey", p.ListedRekey, bounded); err != nil {
 		return err
 	}
-	// Only a plain program signs once per group so far; it may declare a follower.
-	if bounded && p.Follower != 0 {
-		return fmt.Errorf("%w: follower opcode ceiling is not valid for this profile", ErrInvalidUsage)
-	}
+	// A follower ceiling is optional: a program that signs each transaction
+	// has none.
 	if p.Follower > MaximumDeclaredOpcodeCost {
 		return fmt.Errorf("%w: follower opcode ceiling %d exceeds maximum %d", ErrInvalidUsage, p.Follower, MaximumDeclaredOpcodeCost)
 	}
@@ -106,7 +106,8 @@ type Profile struct {
 	Spend         *PathProfile `json:"spend,omitempty"`
 	SpendingRekey *PathProfile `json:"spending_rekey,omitempty"`
 	ListedRekey   *PathProfile `json:"listed_rekey,omitempty"`
-	// Follower carries no argument bytes: the leader holds the signature.
+	// Follower holds only the follower opcode ceiling: a follower's arguments
+	// are its path's less the base signature, which FollowerUsage takes.
 	Follower *PathProfile `json:"follower,omitempty"`
 }
 
@@ -118,11 +119,11 @@ func Materialize(programBytes uint64, defaultArgs *uint64, hostArgs map[Authoriz
 		return Profile{}, err
 	}
 	profile := Profile{ProgramBytes: programBytes}
+	if opcodes.Follower != 0 {
+		profile.Follower = &PathProfile{MaxOpcodeCost: opcodes.Follower}
+	}
 	if !bounded {
 		profile.Default = &PathProfile{ArgumentBytes: *defaultArgs, MaxOpcodeCost: opcodes.Default}
-		if opcodes.Follower != 0 {
-			profile.Follower = &PathProfile{MaxOpcodeCost: opcodes.Follower}
-		}
 		return profile, nil
 	}
 	spend, spendOK := hostArgs[PathSpend]
@@ -152,8 +153,6 @@ func (p Profile) UsageForPath(path AuthorizationPath) (Usage, error) {
 		selected = p.SpendingRekey
 	case PathListedRekey:
 		selected = p.ListedRekey
-	case PathFollower:
-		selected = p.Follower
 	default:
 		return Usage{}, fmt.Errorf("%w: unknown authorization path %d", ErrInvalidUsage, path)
 	}
@@ -168,6 +167,25 @@ func (p Profile) UsageForPath(path AuthorizationPath) (Usage, error) {
 		ArgumentBytes: selected.ArgumentBytes,
 		MaxOpcodeCost: selected.MaxOpcodeCost,
 	}, nil
+}
+
+// FollowerUsage returns a group-signing follower's usage on path: the path's
+// program and argument bytes, less the base signature's, which only the leader
+// carries, under the follower ceiling.
+func (p Profile) FollowerUsage(path AuthorizationPath, baseSignatureBytes uint64) (Usage, error) {
+	usage, err := p.UsageForPath(path)
+	if err != nil {
+		return Usage{}, err
+	}
+	if p.Follower == nil || p.Follower.MaxOpcodeCost == 0 {
+		return Usage{}, fmt.Errorf("%w: profile has no follower ceiling", ErrInvalidUsage)
+	}
+	if usage.ArgumentBytes < baseSignatureBytes {
+		return Usage{}, fmt.Errorf("%w: path %d carries %d argument bytes, fewer than the base signature's %d", ErrInvalidUsage, path, usage.ArgumentBytes, baseSignatureBytes)
+	}
+	usage.ArgumentBytes -= baseSignatureBytes
+	usage.MaxOpcodeCost = p.Follower.MaxOpcodeCost
+	return usage, nil
 }
 
 // Clone returns a deep copy suitable for immutable runtime snapshots.

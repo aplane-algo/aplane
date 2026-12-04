@@ -12,6 +12,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
+	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	txsigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -136,12 +137,9 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 			continue
 		}
 
-		// A group-signing key's follower carries the bare program; its leader
-		// is sized as any plain program is.
+		// A group-signing key's follower carries its path's arguments without
+		// the base signature; its leader is sized as any other program is.
 		path := lsigresource.PathDefault
-		if roles[i] == groupFollower {
-			path = lsigresource.PathFollower
-		}
 		if i < len(hostItems) && hostItems[i] != nil {
 			var pathErr error
 			path, pathErr = logicSigAuthorizationPath(hostItems[i].Path)
@@ -149,7 +147,7 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 				return lsigresource.Plan{}, nil, internal(fmt.Sprintf("transaction %d: %v", i+1, pathErr))
 			}
 		}
-		usage, usageErr := metadata.LogicSigResources.UsageForPath(path)
+		usage, usageErr := logicSigUsage(metadata, path, roles[i])
 		if usageErr != nil {
 			return lsigresource.Plan{}, nil, internal(fmt.Sprintf("transaction %d: invalid stored LogicSig resource profile: %v", i+1, usageErr))
 		}
@@ -278,6 +276,24 @@ func passthroughLogicSigUsage(encoded []byte, declared *signerapi.LogicSigResour
 		ArgumentBytes: argumentBytes,
 		MaxOpcodeCost: declared.MaxOpcodeCost,
 	}, true, nil
+}
+
+// logicSigUsage is a held LogicSig's usage on path. A group-signing follower
+// carries the path's arguments less the base signature, which only the leader
+// carries, under the follower ceiling.
+func logicSigUsage(metadata PlannerKeyMetadata, path lsigresource.AuthorizationPath, role groupRole) (lsigresource.Usage, error) {
+	if role != groupFollower {
+		return metadata.LogicSigResources.UsageForPath(path)
+	}
+	construction, ok := sigconstruction.ForBaseKeyType(metadata.BaseKeyType)
+	if !ok {
+		return lsigresource.Usage{}, fmt.Errorf("base key type %q has no signature construction", metadata.BaseKeyType)
+	}
+	var signatureBytes uint64
+	for _, size := range construction.Layout().MaxSizes() {
+		signatureBytes += uint64(size)
+	}
+	return metadata.LogicSigResources.FollowerUsage(path, signatureBytes)
 }
 
 func verifySignableKeys(console Console, snapshot PlannerRuntimeSnapshot, requests []signerapi.SignRequest, passthroughIndices, foreignIndices map[int]bool) (signableCount int, err *ServiceError) {

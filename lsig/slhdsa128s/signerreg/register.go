@@ -19,12 +19,13 @@ var registerSignerOnce sync.Once
 func RegisterSigner() {
 	registerSignerOnce.Do(func() {
 		ops := signerops.New()
+		opsV2 := signerops.NewV2()
 		dsafamilyreg.RegisterSigner(dsafamilyreg.SignerRegistration{
 			RegisterClient: slhdsa128s.RegisterClient,
 			SigningProvider: signing.NewLogicSigProvider(slhdsa128s.FamilyName, map[string]signing.LogicSigSignerOps{
 				slhdsa128s.FamilyName: ops,
 				slhdsa128s.KeyTypeV1:  ops,
-				slhdsa128s.KeyTypeV2:  ops,
+				slhdsa128s.KeyTypeV2:  opsV2,
 			}),
 			Generators: []dsafamilyreg.GeneratorSpec{{
 				Family: slhdsa128s.FamilyName,

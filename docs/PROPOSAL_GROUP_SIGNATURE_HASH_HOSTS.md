@@ -555,3 +555,75 @@ Checked against go-algorand and aplane on 2026-12-03.
 **Corrected:** `sha512_256` costs 45 opcodes from TEAL v2, not 35. The 52 spare
 opcodes for an SLH-DSA-128s overlay program are counted against 160,000. The pool
 the cost cap uses reserves the dummies' opcodes, which leaves fewer than 41.
+
+## 9. Design record: overlays and bounds on v2
+
+Section 7.9 left overlays and bounds out. This is their record. They are built in
+two steps: E1, bounds, rekey settings and the rekey-to list; then E2, the
+cosigner. Decision D4 is revised (user, 2026-12-03): the cosigner signs each
+transaction, as on v1. Only the spending signature is once per group.
+
+**Classification:** existing contracts (`plain1`, `bounded2`) on new bases. The
+base check is section 7's group authorization in place of the TxID signature.
+Every per-transaction rule runs on each of the account's transactions, leader
+and followers alike.
+
+### 9.1 Identity and scope
+
+`aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` become plain hosts:
+`plainhost.Wrap` over the v2 operations, with v1's parameters, presets and
+boundary files. With no parameters, a v2 key type is section 7's plain program,
+byte for byte.
+
+### 9.2 Operation authority
+
+- Each transaction obeys the account's bounds, rekey setting and rekey-to list,
+  checked by its own program run with its own proofs.
+- Section 7's group rules still hold: a rekey or close-out only on the account's
+  last transaction in the group.
+- **E2:** the cosigner signs every transaction its scope covers, over that
+  transaction's ID, with the v1 cosigner message, exactly as on v1. On a
+  follower, the cosigner check runs as it does on a v1 transaction.
+
+### 9.3 Bindings
+
+- The spending signature binds the group and the sender (7.4).
+- A proof binds its own transaction's recipient or rekey target.
+- **E2:** a cosigner signature binds its transaction's ID.
+
+### 9.4 Durable authority
+
+Host metadata is v1's (`plain1` or `bounded2`), with base key type v2. A host
+opcode profile may carry a follower ceiling beside its path ceilings.
+
+### 9.5 Choreography
+
+- Uncosigned paths sign through `/sign`. The leader carries the signature
+  arguments and its proofs. A follower carries the base signature slots empty,
+  then its own proofs.
+- **E2:** cosigned paths use `cosigned2`. The base component signs the group
+  message on the leader only, and the cosigner signs each covered target as on
+  v1. Assembly puts the cosigner's signature on every covered transaction.
+
+### 9.6 Resources
+
+- **Follower arguments:** on each path, the path's stored argument bytes less
+  the base signature slots.
+- **Follower opcode ceiling:** the group fragment's worst case, plus the overlay
+  allowance (4,000), plus the salt.
+- **SLH-DSA-128s step cap:** a lone v2 spend under overlays must still fit eight
+  transactions, so the v2 step cap is derived from the v2 overhead. Plain and
+  host accounts share one key type and its signer operations, so they share the
+  cap.
+- **Larger groups:** a group of a bounded SLH-DSA-128s v2 account's
+  transactions can need more than eight, because each follower spends opcodes
+  on its own checks. The planner sizes it.
+
+### 9.7 Evidence
+
+- **Simulator:** v2 host programs, leader and follower, with proofs. A follower
+  paying an unlisted recipient is refused, and so is a follower's unlisted rekey.
+- **On chain:** a bounded v2 account's group, leader and followers paying listed
+  recipients; a follower outside the list refused; a listed rekey as the last
+  transaction.
+- **E2:** cosigned v2 groups through `cosigned2`.

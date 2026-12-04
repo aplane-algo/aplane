@@ -41,8 +41,8 @@ func (metadata) DisplayColor() string         { return family.DisplayColor }
 
 var registerClientOnce sync.Once
 
-// RegisterClient registers the plain host and v2's group-signing plain
-// program. Neither is a composition base for YAML templates.
+// RegisterClient registers the plain hosts v1 and v2, which signs once per
+// group per account. Neither is a composition base for YAML templates.
 func RegisterClient() {
 	registerClientOnce.Do(func() {
 		dsafamily.RegisterClient(dsafamily.ClientRegistration{
@@ -57,7 +57,13 @@ func RegisterClient() {
 				}),
 			}, {
 				KeyType: KeyTypeV2,
-				DSA:     v2.NewProvider(),
+				DSA: plainhost.MustWrap(v2.NewProvider(), plainhost.Base{
+					Ops:                   v2.NewOps(),
+					SaltStyle:             lsigsalt.StyleAlgodAutoSalt,
+					OpcodeCeiling:         v2.HostOpcodeCeiling,
+					DefaultMaxFee:         v1.DefaultMaxFee,
+					FollowerOpcodeCeiling: v2.HostFollowerOpcodeCeiling,
+				}),
 			}},
 		})
 	})

@@ -528,9 +528,13 @@ What changes:
 - **A rekey or close-out must be the account's last transaction in the group.**
   The program refuses the account's later transactions, and the signer refuses
   such a group before signing.
-- **Only the plain program, for now.** Overlays and bounds (a cosigner, a
-  rekey-to list, the presets) aren't offered on v2 yet, so `require_contained` and
-  `require_cosigner` refuse it, as they refuse a v1 plain program.
+- **Bounds and overlays, but no cosigner yet.** v2 types are plain hosts and take
+  v1's bounds, rekey settings, rekey-to list and presets. Each of the account's
+  transactions obeys them on its own, and each carries its own proof: the
+  recipient's for a list, the target's for a listed rekey. A cosigner, and so
+  the Standard Cosigned, Guarded Allowlist and Corridor presets, isn't offered on
+  v2 yet. Without one, `require_cosigner` refuses every v2 account, and
+  `require_contained` refuses one with no recipient list.
 - **New addresses.** A v2 account is a new account with a new key; existing v1
   accounts keep their programs. To move, send the funds to a v2 account, or rekey
   the v1 account to one.
@@ -541,11 +545,17 @@ Enable either through apadmin's KeyType Library, or:
 apadmin -d $APSIGNER_DATA keytype enable aplane.leansphincs-beta.v2
 ```
 
-Then generate it. It has no parameters and no preset screen:
+Then generate it as any plain host, with no parameters for the plain program:
 
 ```text
 generate aplane.leansphincs-beta.v2
+generate aplane.leansphincs-beta.v2 --boundary rules.yaml
 ```
+
+A bounded SLH-DSA-SHA2-128s v2 account's group can take more than eight
+transactions when it holds several of the account's transactions: each one runs
+its own checks, and their opcodes come out of the same pool. The signer plans
+the group's size.
 
 Each transaction carries the program, about 1 KB, so a large group of the account's
 transactions pays a small surcharge for the program bytes beyond one size unit per

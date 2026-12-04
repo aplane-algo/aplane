@@ -15,8 +15,12 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/boundary"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/txnutil"
+	leanv2 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v2"
+	slhv2 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v2"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
@@ -149,8 +153,102 @@ func TestGroupSigningThroughTheSigner(t *testing.T) {
 				{AuthAddress: address, TxnBytesHex: txnutil.EncodeWithPrefixHex(pair[0])},
 				{SignedTxnHex: hex.EncodeToString(msgpack.Encode(types.SignedTxn{Txn: pair[1], Sig: types.Signature{1}}))},
 			})
+
+			// A bounded account with a Merkle recipient list: three payments to
+			// listed recipients sign as one group, the first carrying the
+			// signature and each later one only its own proof, and land. A
+			// payment off the list is refused: there is no proof to build.
+			bounded := mustAdminGenerateKey(t, signerClient, signerd, keyType, map[string]string{
+				boundary.ParameterSpendEffects:   "pay",
+				boundary.ParameterRecipients:     funder.GetAddress() + "," + address,
+				boundary.ParameterListEncoding:   boundary.EncodingMerkle,
+				boundary.ParameterRekeyAuthority: boundary.RekeyRefused,
+			})
+			if err := funder.FundMicroAlgosAndWait(bounded, 1_000_000); err != nil {
+				t.Fatalf("fund bounded: %v", err)
+			}
+			boundedPay := func(i byte, to string) string {
+				txn, err := transaction.MakePaymentTxn(bounded, to, 1, []byte{'b', i}, "", sp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return txnutil.EncodeWithPrefixHex(txn)
+			}
+			resp, err := signerClient.RequestGroupSignWithContext(context.Background(), []signerapi.SignRequest{
+				{AuthAddress: bounded, TxnBytesHex: boundedPay(0, funder.GetAddress())},
+				{AuthAddress: bounded, TxnBytesHex: boundedPay(1, address)},
+				{AuthAddress: bounded, TxnBytesHex: boundedPay(2, funder.GetAddress())},
+			})
+			if err != nil {
+				t.Fatalf("sign bounded: %v", err)
+			}
+			var raw bytes.Buffer
+			var lead types.SignedTxn
+			for i, encoded := range resp.Signed {
+				decoded := mustHexDecode(t, encoded)
+				raw.Write(decoded)
+				if i >= 3 {
+					continue
+				}
+				var stxn types.SignedTxn
+				if err := msgpack.Decode(decoded, &stxn); err != nil {
+					t.Fatal(err)
+				}
+				// The base signature fills the first slots on the leader only;
+				// every transaction carries its own recipient's proof after them.
+				signed := len(stxn.Lsig.Args) > 0 && len(stxn.Lsig.Args[0]) > 0
+				proof := len(stxn.Lsig.Args) > 3 && len(stxn.Lsig.Args[len(stxn.Lsig.Args)-1]) > 0
+				if signed != (i == 0) || !proof {
+					t.Fatalf("bounded transaction %d: signature %v, proof %v", i+1, signed, proof)
+				}
+				if i == 0 {
+					lead = stxn
+				}
+			}
+			// The node's costs for the leader and a follower meet the bounded
+			// program's declared ceilings.
+			group := make([]types.SignedTxn, len(resp.Signed))
+			for i, encoded := range resp.Signed {
+				if err := msgpack.Decode(mustHexDecode(t, encoded), &group[i]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ceilings := lsigresource.HostOpcodeProfile(hostCeilings[keyType][0], hostCeilings[keyType][0], hostCeilings[keyType][0])
+			ceilings.Follower = hostCeilings[keyType][1]
+			report, err := harness.ValidateDeclaredOpcodeCeiling(context.Background(), testnet.Client, harness.OpcodeCeilingValidation{
+				Name: keyType + " bounded", FinalProgram: lead.Lsig.Logic, Profile: ceilings, Bounded: true,
+				RequiredPaths: []lsigresource.AuthorizationPath{lsigresource.PathSpend, lsigresource.PathFollower},
+				Vectors: []harness.OpcodeCeilingVector{
+					{Name: "leader", Path: lsigresource.PathSpend, SignedTxns: group, LSigIndex: 0},
+					{Name: "follower", Path: lsigresource.PathFollower, SignedTxns: group, LSigIndex: 2},
+				},
+			})
+			if err != nil {
+				t.Fatalf("bounded opcode ceilings: %v", err)
+			}
+			t.Logf("bounded leader %d of %d, follower %d of %d", report.Paths[lsigresource.PathSpend].MaximumObserved, ceilings.Spend,
+				report.Paths[lsigresource.PathFollower].MaximumObserved, ceilings.Follower)
+			if _, err := testnet.Client.SendRawTransaction(raw.Bytes()).Do(context.Background()); err != nil {
+				t.Fatalf("submit bounded: %v", err)
+			}
+			if _, err := testnet.WaitForConfirmation(algocrypto.GetTxID(lead.Txn), 10); err != nil {
+				t.Fatalf("confirm bounded: %v", err)
+			}
+			_, err = signerClient.RequestGroupSignWithContext(context.Background(), []signerapi.SignRequest{
+				{AuthAddress: bounded, TxnBytesHex: boundedPay(3, algocrypto.GenerateAccount().Address.String())},
+			})
+			if err == nil || !strings.Contains(err.Error(), "Merkle proof") {
+				t.Fatalf("a payment off the list: error = %v", err)
+			}
 		})
 	}
+}
+
+// hostCeilings are each group-signing key type's overlay and bounded program
+// ceilings, leader and follower.
+var hostCeilings = map[string][2]uint64{
+	"aplane.slhdsa128s.v2":       {slhv2.HostOpcodeCeiling, slhv2.HostFollowerOpcodeCeiling},
+	"aplane.leansphincs-beta.v2": {leanv2.HostOpcodeCeiling, leanv2.HostFollowerOpcodeCeiling},
 }
 
 func mustHexDecode(t *testing.T, s string) []byte {

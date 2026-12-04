@@ -158,6 +158,11 @@ type Base struct {
 	// none: a few times what the base's own transactions cost, so a spend
 	// that pays for its group and the signer's charge stays under it.
 	DefaultMaxFee uint64
+	// FollowerOpcodeCeiling is set for a base that signs once per group per
+	// account (internal/groupauth): every overlay and bounded program's
+	// ceiling on a follower, which runs its own checks but no signature
+	// check. Zero for a base that signs each transaction ID.
+	FollowerOpcodeCeiling uint64
 }
 
 // program is one selectable composer, a plain1 arrangement or a bounded2 shape,
@@ -217,6 +222,9 @@ func Wrap(plain Plain, base Base) (*Provider, error) {
 	if base.OpcodeCeiling == 0 || base.OpcodeCeiling > lsigresource.MaximumDeclaredOpcodeCost {
 		return nil, fmt.Errorf("plain host %s: opcode ceiling %d is not in 1..%d", plain.KeyType(), base.OpcodeCeiling, lsigresource.MaximumDeclaredOpcodeCost)
 	}
+	if base.FollowerOpcodeCeiling > lsigresource.MaximumDeclaredOpcodeCost {
+		return nil, fmt.Errorf("plain host %s: follower opcode ceiling %d exceeds %d", plain.KeyType(), base.FollowerOpcodeCeiling, lsigresource.MaximumDeclaredOpcodeCost)
+	}
 	if base.DefaultMaxFee == 0 || base.DefaultMaxFee > hostmeta.MaxFeeLimit {
 		return nil, fmt.Errorf("plain host %s: default fee ceiling %d is not in 1..%d", plain.KeyType(), base.DefaultMaxFee, hostmeta.MaxFeeLimit)
 	}
@@ -264,6 +272,11 @@ func (p *Provider) loadShapes() error {
 		p.grammar = grammarFingerprint(p.KeyType(), ordered)
 	})
 	return p.shapesErr
+}
+
+// AuthorizesGroups reports whether the base signs once per group per account.
+func (p *Provider) AuthorizesGroups() bool {
+	return p.base.FollowerOpcodeCeiling != 0
 }
 
 // MustWrap is Wrap for registration, where a plain host that can't be built is a
@@ -471,6 +484,20 @@ func plainRequest(params map[string]string) (map[string]string, bool, error) {
 // without its empty parameters: a bounded2 shape when it has bounds, otherwise a
 // plain1 arrangement.
 func (p *Provider) resolve(params map[string]string) (*program, map[string]string, error) {
+	selected, values, err := p.selectProgram(params)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The signer can't yet complete a cosigned account on a base that signs
+	// once per group, so neither review nor generation offers one.
+	if p.AuthorizesGroups() && selected.composer.HostMetadata().Cosigner != nil {
+		return nil, nil, fmt.Errorf("%s does not support a cosigner yet", p.KeyType())
+	}
+	return selected, values, nil
+}
+
+// selectProgram picks the shape or arrangement a request names.
+func (p *Provider) selectProgram(params map[string]string) (*program, map[string]string, error) {
 	if hasBounds(params) {
 		selected, err := selectShape(params, p.params, p.base.DefaultMaxFee)
 		if err != nil {
@@ -858,9 +885,12 @@ func (p *Provider) BuildHostMetadata(publicKey []byte, params map[string]string,
 	return metadata, nil
 }
 
-// HostLogicSigOpcodeProfile is every program's path ceilings.
+// HostLogicSigOpcodeProfile is every program's path ceilings and, on a
+// group-signing base, the follower's: what a generated account stores.
 func (p *Provider) HostLogicSigOpcodeProfile() lsigresource.OpcodeProfile {
-	return lsigresource.HostOpcodeProfile(p.base.OpcodeCeiling, p.base.OpcodeCeiling, p.base.OpcodeCeiling)
+	profile := lsigresource.HostOpcodeProfile(p.base.OpcodeCeiling, p.base.OpcodeCeiling, p.base.OpcodeCeiling)
+	profile.Follower = p.base.FollowerOpcodeCeiling
+	return profile
 }
 
 // SetAlgodClient configures TEAL compilation for the plain program and every

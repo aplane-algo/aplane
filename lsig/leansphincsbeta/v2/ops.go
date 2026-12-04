@@ -27,4 +27,4 @@ func (o *Ops) BuildVerifyTEAL(publicKey []byte) (string, error) {
 	return groupauth.VerifyTEAL(sigconstruction.LeanSPHINCSKeccakBeta1(), publicKey)
 }
 
-var _ composeddsa.DSAOps = (*Ops)(nil)
+var _ composeddsa.HostCapableDSAOps = (*Ops)(nil)
