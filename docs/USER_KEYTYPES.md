@@ -365,6 +365,26 @@ bounds or cosigner). One without a cosigner signs through ordinary `/sign`, by t
 spending key alone. The Ed25519 plain host's spending key is classical, not post-quantum,
 with or without bounds; the apadmin review says so.
 
+#### Cosigned accounts in a group
+
+The cosigner signs once per group for each cosigned account, not once per
+transaction: its signature covers the group and the account, and only the
+account's first transaction in the group carries it. A group of several of the
+account's transactions therefore carries one cosigner signature, which matters
+most with a Falcon cosigner, at about 1.2 KB a signature. The cosigner sees the
+whole group and judges every one of the account's transactions in it.
+
+Group rules for a cosigned account:
+
+- Every transaction from the account in the group is signed in the same request.
+- A rekey or close-out must be the account's last transaction in the group.
+- With `cosigner_scope=rekey_only`, a cosigned rekey must be the account's only
+  transaction in the group, since its spends carry no cosigner signature.
+
+Accounts made before this release check the cosigner on each transaction
+(contract `cosigner1`) and are no longer signed: move their funds, or rekey
+them, with the previous release before upgrading.
+
 Which arrangement suits an account is your choice: APlane offers every one,
 including those that protect little, such as an account whose only overlay
 is a rekey-to list (the address is pinned to listed keys, but the spending key
@@ -425,7 +445,7 @@ Its signature is 7,856 bytes, which sets what its transactions cost:
   an Ed25519-cosigned spend's group of 8 or 9 stays under it. The signer presets'
   80,000 is enough.
 - Signing takes about 0.7 s, and a cosigned spend about twice that, since it
-  also signs an assembly receipt. The signer signs each message twice and
+  also signs an assembly receipt, one per account per group. The signer signs each message twice and
   releases the signature only if both runs agree, so a one-off hardware fault
   during signing can't release a signature that weakens the key.
 
@@ -528,13 +548,14 @@ What changes:
 - **A rekey or close-out must be the account's last transaction in the group.**
   The program refuses the account's later transactions, and the signer refuses
   such a group before signing.
-- **Bounds and overlays, but no cosigner yet.** v2 types are plain hosts and take
-  v1's bounds, rekey settings, rekey-to list and presets. Each of the account's
-  transactions obeys them on its own, and each carries its own proof: the
-  recipient's for a list, the target's for a listed rekey. A cosigner, and so
-  the Standard Cosigned, Guarded Allowlist and Corridor presets, isn't offered on
-  v2 yet. Without one, `require_cosigner` refuses every v2 account, and
-  `require_contained` refuses one with no recipient list.
+- **Bounds, overlays and a cosigner.** v2 types are plain hosts and take v1's
+  bounds, rekey settings, rekey-to list, cosigner and presets. Each of the
+  account's transactions obeys them on its own, and each carries its own proof:
+  the recipient's for a list, the target's for a listed rekey. The cosigner
+  signs once per group too, as it does for every cosigned account (see
+  [Cosigned accounts in a group](#cosigned-accounts-in-a-group)), so a
+  Falcon-cosigned leanSPHINCS v2 account fits 13 to 16 of its transactions in a
+  group.
 - **New addresses.** A v2 account is a new account with a new key; existing v1
   accounts keep their programs. To move, send the funds to a v2 account, or rekey
   the v1 account to one.

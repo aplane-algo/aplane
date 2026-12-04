@@ -86,7 +86,8 @@ func TestRequestNonCosignedSignaturesShapesModesAndExtracts(t *testing.T) {
 	if mode, _ := req.Requests[0].Mode(); mode != signerapi.RequestModeForeign {
 		t.Fatalf("cosigned request[0] mode = %q, want foreign", mode)
 	}
-	if got := req.Requests[0].LsigResources; got == nil || got.ProgramBytes != 77 || got.ArgumentBytes != 1_423 || got.MaxOpcodeCost != 1_700 {
+	// As the signer planned it, from the target's base component.
+	if got := req.Requests[0].LsigResources; got == nil || got.ProgramBytes != 1_500 || got.MaxOpcodeCost != 1 {
 		t.Fatalf("cosigned request[0] lsig_resources = %#v", got)
 	}
 	if mode, _ := req.Requests[1].Mode(); mode != signerapi.RequestModeSign {
@@ -196,7 +197,7 @@ func TestRequestNonCosignedSignaturesUsesCosignedAuthorizerResources(t *testing.
 			Account:                  cosignedAuthorizer,
 			CosignerComponentKeyType: witness.Falcon1024V1,
 			CosignerPublicKey:        cosignerHex,
-			HostPath:                 signerapi.ComponentPathSpend,
+			HostResources:            &signerapi.LogicSigResourceUsage{ProgramBytes: 1500, MaxOpcodeCost: 1},
 		}},
 		clientsign.SubmitOptions{},
 	)
@@ -219,33 +220,33 @@ func TestRequestNonCosignedSignaturesUsesCosignedAuthorizerResources(t *testing.
 	}
 }
 
-func TestBuildGroupSignRequestsUsesSelectedBoundedSpendResources(t *testing.T) {
+// A cosigned position in the mixed /sign is budgeted as the signer planned it,
+// as its base component reports: a later transaction from the account plans
+// less than its path, since the account's first carries the cosigner's
+// signature. A target with no report is refused before the request.
+func TestBuildGroupSignRequestsUsesThePlannedResources(t *testing.T) {
 	cosigned := testAddress(1).String()
 	nonCosigned := testAddress(2).String()
 	cosignerHex := testCosignerPublicKeyHex(0xd6)
 
 	s := newMixedTestSigner(t, func(c *cache.SignerCache) {
 		c.AddAddress(cosigned, "test.bounded-cosigner.v1", "logic_sig")
-		c.SetLogicSigResourceProfile(cosigned, lsigresource.Profile{
-			ProgramBytes:  2_500,
-			Spend:         &lsigresource.PathProfile{ArgumentBytes: 1_423, MaxOpcodeCost: 1_700},
-			SpendingRekey: &lsigresource.PathProfile{ArgumentBytes: 2_846, MaxOpcodeCost: 45_000},
-		})
+		setTestCosignedResources(c, cosigned, 2_500)
 		c.AddAddress(nonCosigned, "ed25519", "ed25519")
 	})
 
 	txns := []types.Transaction{
-		testPaymentTxn(t, testAddress(1), testAddress(5), "cosigned"),
+		testPaymentTxn(t, testAddress(1), testAddress(5), "cosigned-first"),
 		testPaymentTxn(t, testAddress(2), testAddress(5), "ordinary"),
+		testPaymentTxn(t, testAddress(1), testAddress(5), "cosigned-later"),
 	}
-	requests, signIndices, err := s.buildGroupSignRequests(
-		txns,
-		encodeGroupHex(txns),
-		len(txns),
-		map[int]cosignedTarget{0: {
-			Index: 0, Sender: cosigned, Account: cosigned,
-			CosignerPublicKey: cosignerHex, HostPath: signerapi.ComponentPathSpend,
-		}},
+	leader := &signerapi.LogicSigResourceUsage{ProgramBytes: 2_500, ArgumentBytes: 2_655, MaxOpcodeCost: 1_700}
+	follower := &signerapi.LogicSigResourceUsage{ProgramBytes: 2_500, ArgumentBytes: 1_232, MaxOpcodeCost: 1_700}
+	requests, signIndices, err := s.buildGroupSignRequests(txns, encodeGroupHex(txns), len(txns),
+		map[int]cosignedTarget{
+			0: {Index: 0, Sender: cosigned, Account: cosigned, CosignerPublicKey: cosignerHex, HostResources: leader},
+			2: {Index: 2, Sender: cosigned, Account: cosigned, CosignerPublicKey: cosignerHex, HostResources: follower},
+		},
 		clientsign.SubmitOptions{},
 	)
 	if err != nil {
@@ -254,27 +255,15 @@ func TestBuildGroupSignRequestsUsesSelectedBoundedSpendResources(t *testing.T) {
 	if len(signIndices) != 1 || signIndices[0] != 1 {
 		t.Fatalf("sign indices = %v, want [1]", signIndices)
 	}
-	got := requests[0].LsigResources
-	if got == nil || got.ProgramBytes != 2_500 || got.ArgumentBytes != 1_423 || got.MaxOpcodeCost != 1_700 {
-		t.Fatalf("bounded spend resources = %#v, want exact spend path", got)
+	for index, want := range map[int]*signerapi.LogicSigResourceUsage{0: leader, 2: follower} {
+		if got := requests[index].LsigResources; got == nil || *got != *want || got == want {
+			t.Fatalf("position %d resources = %#v, want a copy of %#v", index, got, want)
+		}
 	}
-	// A cosigned rekey is budgeted on the path its base component named.
-	requests, _, err = s.buildGroupSignRequests(txns, encodeGroupHex(txns), len(txns),
-		map[int]cosignedTarget{0: {
-			Index: 0, Sender: cosigned, Account: cosigned,
-			CosignerPublicKey: cosignerHex, HostPath: signerapi.ComponentPathSpendingRekey,
-		}}, clientsign.SubmitOptions{})
-	if err != nil {
-		t.Fatalf("buildGroupSignRequests(rekey) error = %v", err)
-	}
-	if got := requests[0].LsigResources; got == nil || got.ArgumentBytes != 2_846 || got.MaxOpcodeCost != 45_000 {
-		t.Fatalf("cosigned rekey resources = %#v, want the spending-rekey path", got)
-	}
-	// Before its component arrives, a cosigned target has no path to budget.
-	if _, _, err := s.buildGroupSignRequests(txns, encodeGroupHex(txns), len(txns),
+	if _, _, err := s.buildGroupSignRequests(txns[:2], encodeGroupHex(txns[:2]), 2,
 		map[int]cosignedTarget{0: {Index: 0, Sender: cosigned, Account: cosigned, CosignerPublicKey: cosignerHex}},
-		clientsign.SubmitOptions{}); err == nil || !strings.Contains(err.Error(), "no base component path") {
-		t.Fatalf("buildGroupSignRequests(no path) error = %v", err)
+		clientsign.SubmitOptions{}); err == nil || !strings.Contains(err.Error(), "reports no lsig_resources") {
+		t.Fatalf("buildGroupSignRequests(no report) error = %v", err)
 	}
 }
 

@@ -113,8 +113,10 @@ func TestMaterializeCombinesOnlyDerivedAndDurableFields(t *testing.T) {
 }
 
 // A group-signing program declares a follower ceiling beside its leader's. A
-// follower's usage is its path's less the base signature, under that ceiling,
-// on a plain profile and a bounded one alike.
+// follower's usage is its path's less what only the leader carries, under that
+// ceiling, on a plain profile and a bounded one alike. A follower that checks
+// its own signature, a cosigned account's over a per-transaction base, keeps the
+// path's ceiling.
 func TestFollowerUsage(t *testing.T) {
 	t.Parallel()
 
@@ -123,7 +125,7 @@ func TestFollowerUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	follower, err := plain.FollowerUsage(PathDefault, 7_740)
+	follower, err := plain.FollowerUsage(PathDefault, 7_740, true)
 	if err != nil || follower != (Usage{ProgramBytes: 1_000, MaxOpcodeCost: 400}) {
 		t.Fatalf("plain follower usage = %#v, %v", follower, err)
 	}
@@ -143,10 +145,10 @@ func TestFollowerUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if follower, err := host.FollowerUsage(PathSpend, 7_740); err != nil || follower != (Usage{ProgramBytes: 1_500, ArgumentBytes: 512, MaxOpcodeCost: 4_400}) {
+	if follower, err := host.FollowerUsage(PathSpend, 7_740, true); err != nil || follower != (Usage{ProgramBytes: 1_500, ArgumentBytes: 512, MaxOpcodeCost: 4_400}) {
 		t.Fatalf("bounded follower usage = %#v, %v", follower, err)
 	}
-	if _, err := host.FollowerUsage(PathSpend, 9_000); !errors.Is(err, ErrInvalidUsage) {
+	if _, err := host.FollowerUsage(PathSpend, 9_000, true); !errors.Is(err, ErrInvalidUsage) {
 		t.Fatalf("a base signature larger than the path: error = %v", err)
 	}
 
@@ -154,8 +156,15 @@ func TestFollowerUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := perTransaction.FollowerUsage(PathDefault, 7_740); !errors.Is(err, ErrInvalidUsage) {
+	if _, err := perTransaction.FollowerUsage(PathDefault, 7_740, true); !errors.Is(err, ErrInvalidUsage) {
 		t.Fatalf("a profile without a follower ceiling: error = %v", err)
+	}
+	cosigned, err := Materialize(1_200, nil, map[AuthorizationPath]uint64{PathSpend: 1_232 + 1_423, PathSpendingRekey: 1_232 + 1_423, PathListedRekey: 1_232 + 704}, HostOpcodeProfile(20_000, 20_000, 20_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if follower, err := cosigned.FollowerUsage(PathSpend, 1_423, false); err != nil || follower != (Usage{ProgramBytes: 1_200, ArgumentBytes: 1_232, MaxOpcodeCost: 20_000}) {
+		t.Fatalf("cosigned follower usage = %#v, %v", follower, err)
 	}
 	if err := (OpcodeProfile{Default: 1, Follower: MaximumDeclaredOpcodeCost + 1}).Validate(false); !errors.Is(err, ErrInvalidUsage) {
 		t.Fatalf("oversized follower: error = %v", err)

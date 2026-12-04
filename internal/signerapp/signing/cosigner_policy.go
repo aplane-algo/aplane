@@ -47,7 +47,8 @@ func (s *Service) runCosignerGates(ctx context.Context, plan *ComponentSignPlan)
 		return badRequest(fmt.Sprintf("Witness Key ID %q not found", componentKey))
 	}
 	group := makeTxnSlice(plan.Group)
-	targets := componentTargetPositions(plan)
+	// The cosigner judges every position its signatures reach.
+	targets := plan.Covered
 	// A group for a network this node doesn't know, or one the network could
 	// never accept, gets no witness signature: a bad request, as on /sign,
 	// and nothing is audited, as for this route's other bad requests. This

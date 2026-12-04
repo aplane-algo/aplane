@@ -483,7 +483,7 @@ canonical_bounded_profile =
   u32(rekey_list_present) ||
     if present: field("rekey_list1") || u32(4) ||
   u32(cosigner_present) ||
-    if present: field("cosigner1") ||
+    if present: field("cosigner2") ||
       field(component_key_type) || u32(signature_max_size) ||
       u32(count(required_on)) || field(path_0) || ... ||
   field(layer3_policy) ||
@@ -553,24 +553,30 @@ new parameter types require a new encoding rule before use by bounded.
 
 ### Bounded-cosigner assembly receipt
 
-For `cosigned2`, the user signer also returns a Falcon-signed assembly
-receipt on every path, listed rekeys included. With `field` as above, `metadata_json` equal to JSON encoding of the
-normalized durable `host` structure, and runtime arguments
-sorted by name, its message is:
+For `cosigned2`, the user signer also returns an assembly receipt, signed by
+the account's spending key, on every path, listed rekeys included. One receipt
+covers all of the account's targets in the group, and each of its base
+components carries it. With `field` as above, `metadata_json` equal to JSON
+encoding of the normalized durable `host` structure, the targets in group order,
+and each target's runtime arguments sorted by name, its message is:
 
 ```text
 SHA512_256(
-  field("APLANE_BOUNDED_COSIGNER_ASSEMBLY_V1") ||
+  field("APLANE_BOUNDED_COSIGNER_ASSEMBLY_V2") ||
   field(bounded_account) ||
-  field(transaction_id) ||
   field(SHA512_256(metadata_json)) ||
-  u32(runtime_arg_count) || field(name) || field(value) || ...
+  u32(target_count) ||
+    u32(position) || field(transaction_id) ||
+    u32(runtime_arg_count) || field(name) || field(value) || ... ||
+  ...
 )
 ```
 
-Assembly verifies this receipt with the bounded spending public key before it
-accepts the base component or cosigner signature. The domain and message layout
-are the ones `bounded-cosigner1` used.
+Assembly verifies this receipt with the bounded spending public key, over every
+target it is given for the account, before it accepts any base component or
+cosigner signature. A target left out, moved, or added changes the message. The
+receipt became one per account per group with `cosigner2`, so a hash base signs
+it once, not once per transaction.
 
 The receipt is opaque outside the signer that issued it. That signer builds it
 and is the only one that checks it, at `/sign/assemble`; apshell and the SDKs
@@ -974,7 +980,7 @@ consulting the installed template.
 `/keys` and `/keytypes` advertise no `signing_flow` for profiles without a
 cosigner, which sign through ordinary `/sign`, and `signing_flow: cosigned2`
 for profiles whose durable
-metadata contains `cosigner.contract: cosigner1`. Both expose the same typed
+metadata contains `cosigner.contract: cosigner2`. Both expose the same typed
 `host` object. `/keytypes` exposes definition-level
 profile and base-layout capabilities. `/keys` additionally exposes the
 structured selected-path LogicSig resource profile, with `spend`,
@@ -1003,12 +1009,14 @@ In `cosigned2`, each base component in the `/sign/component` response
 carries `path`: `spend`, `spending_rekey` or `listed_rekey`, the path the signer
 classified. The client asks the cosigner for every target whose `path` is in
 `host.cosigner.required_on`, sends no cosigner request when no target needs one,
-and budgets a cosigned position in a mixed group on its component's path. The
+and budgets a cosigned position in a mixed group on its component's `lsig_resources`, what the signer planned for it. The
 mark routes the request only. `/sign/assemble` classifies the canonical
 transaction against stored metadata again, through the planner's function, then
 requires a cosigner signature on every path in `required_on` and refuses one on
 every path outside `required_on`, so `cosigner_signature` is optional on an
-assembly target. A wrong mark can stall a request, never weaken it. The cosigner
+assembly target. It puts the cosigner's signature on the account's first
+transaction in the group only (`cosigner2`). A wrong mark can stall a request,
+never weaken it. The cosigner
 node decides a cosigned rekey as it decides any rekey, by its `reject_rekey`,
 `rekey_policy` edge and pure-shape check; an uncosigned path never reaches it.
 

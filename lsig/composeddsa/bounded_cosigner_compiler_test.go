@@ -40,7 +40,7 @@ bounded:
   max_fee: 10000
   rekey: refused
   cosigner:
-    contract: cosigner1
+    contract: cosigner2
     required_on: [spend]
 teal: |
   pushint 1
@@ -85,14 +85,15 @@ teal: |
 	// refuses rekeys instead of carrying an admin-key rekey path. It moved once
 	// more when bounded2 replaced bounded1, which renamed the envelope comment,
 	// and again when the cosigner check became one subroutine every cosigned
-	// path calls.
+	// path calls, and when the cosigner came to sign once per group
+	// (cosigner2), which adds the scan of earlier transactions.
 	hash := sha256.Sum256([]byte(teal))
-	if got, want := hex.EncodeToString(hash[:]), "286a1655aea0ffee8c64dda26398f35e543a32139b7fa02dd8ab9c9766cbc054"; got != want {
+	if got, want := hex.EncodeToString(hash[:]), "f55c52fcf66e67a54b0d7165b8a14bcbc62fbfcc4965e11a2041c3039342f6ed"; got != want {
 		t.Fatalf("TEAL SHA-256 = %s, want %s", got, want)
 	}
 	// Pin the deployed compiler output separately from the source hash so
 	// compiler-toolchain drift remains visible even when the TEAL is unchanged.
-	if got, want := len(bytecode), 3_726; got != want {
+	if got, want := len(bytecode), 3_784; got != want {
 		t.Fatalf("compiled bytecode size = %d, want %d; TEAL SHA-256 %x", got, want, hash)
 	}
 	if got, want := metadata.ArgumentBytesForPath(hostmeta.PathSpend), 2_846; got != want {

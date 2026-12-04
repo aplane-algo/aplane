@@ -18,11 +18,10 @@ import (
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s"
 )
 
-// The group-signing bases as registered: every overlay and bounded program
-// without a cosigner builds and assembles, and every one with a cosigner is
-// refused until the signer completes a cosigned group. Each stores the
+// The group-signing bases as registered: every overlay and bounded program,
+// with a cosigner or without, builds and assembles, and each stores the
 // follower ceiling.
-func TestGroupSigningBasesBuildEveryProgramWithoutACosigner(t *testing.T) {
+func TestGroupSigningBasesBuildEveryProgram(t *testing.T) {
 	leansphincsbeta.RegisterClient()
 	slhdsa128s.RegisterClient()
 	publicKey, privateKey := bytes.Repeat([]byte{0x22}, 32), bytes.Repeat([]byte{0x77}, 64)
@@ -35,23 +34,14 @@ func TestGroupSigningBasesBuildEveryProgramWithoutACosigner(t *testing.T) {
 			t.Fatalf("%s: signs per group %v, follower ceiling %d", keyType, provider.AuthorizesGroups(), provider.HostLogicSigOpcodeProfile().Follower)
 		}
 		requests := map[string]map[string]string{}
-		cosigned := map[string]bool{}
 		for _, arrangement := range plainhost.Arrangements() {
-			name := descriptorForTest(arrangement)
-			requests[name], cosigned[name] = requestFor(arrangement), arrangement.Cosigner != ""
+			requests[descriptorForTest(arrangement)] = requestFor(arrangement)
 		}
 		for _, shape := range plainhost.Shapes() {
-			name := shape.Descriptor()
-			requests[name], cosigned[name] = shapeRequest(shape, testRecipients(3)), shape.Cosigner != ""
+			requests[shape.Descriptor()] = shapeRequest(shape, testRecipients(3))
 		}
 		for name, request := range requests {
 			instance, err := provider.ResolveInstance(request)
-			if cosigned[name] {
-				if err == nil {
-					t.Errorf("%s %s: a cosigner was accepted", keyType, name)
-				}
-				continue
-			}
 			if err != nil {
 				t.Errorf("%s %s: %v", keyType, name, err)
 				continue

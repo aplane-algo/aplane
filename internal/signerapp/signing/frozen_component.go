@@ -74,9 +74,9 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 	if err != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
 	}
-	// Held positions of a group-signing key are sized as /plan sized them,
-	// leader and followers.
-	sizingRoles, err := planGroupAuthorization(snapshot, sizing, originals, map[int]bool{}, sizingForeign)
+	// Held positions of an account that leads its group are sized as /plan
+	// sized them, leader and followers.
+	sizingRoles, err := planGroupAuthorization(snapshot, sizing, originals, sizingItems, map[int]bool{}, sizingForeign)
 	if err != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
 	}
@@ -89,6 +89,12 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 	for i, item := range sizingItems {
 		if !foreign[i] {
 			hostItems[i] = item
+		}
+	}
+	roles := make(map[int]groupRole, len(sizingRoles))
+	for i, role := range sizingRoles {
+		if !foreign[i] {
+			roles[i] = role
 		}
 	}
 	lsigIndices := make([]int, 0, len(sizingLsigIndices))
@@ -127,7 +133,7 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 		LogicSigResourcePlan: resourcePlan, FeeInfo: feeInfo,
 		NeedsRegroup: false, IsPreGrouped: isPreGrouped, HasPassthrough: false,
 		AuthKeyTypes: authKeyTypes, KnownAddresses: knownAddressesFromSnapshot(snapshot), RotatingAddresses: rotatingAddressesFromSnapshot(snapshot),
-		InvalidRekeyTargets: invalidRekeyTargetsFromSnapshot(snapshot), HostItems: hostItems, Frozen: true,
+		InvalidRekeyTargets: invalidRekeyTargetsFromSnapshot(snapshot), HostItems: hostItems, GroupRoles: roles, Frozen: true,
 		presented: group,
 	}, req, nil
 }

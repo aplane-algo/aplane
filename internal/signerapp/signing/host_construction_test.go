@@ -89,7 +89,7 @@ func TestBoundedGenerationAdmitsOnlySignableWorkflows(t *testing.T) {
 		{plainLeanSPHINCSLsigKeyType, "aplane.leansphincs-beta", leanv1.NewOps(), sigconstruction.LeanSPHINCSPublicKeySize},
 	}
 	cosigner := &hostmeta.CosignerAuthorization{
-		Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+		Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 		SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 	}
 	profiles := []struct {

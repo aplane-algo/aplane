@@ -1376,11 +1376,12 @@ any transaction whose path is in `host.cosigner.required_on` (or when using
 1. call `POST /plan` to freeze canonical bytes, dummies, fees, and group ID;
 2. call `POST /sign/component` with `kind:"base"` on the user signer, which validates the
    group and applies signer policy/operator approval before returning base args,
-   the assembly receipt, and each target's `path` (`spend`, `spending_rekey`, or
-   `listed_rekey`);
+   the assembly receipt, each target's `path` (`spend`, `spending_rekey`, or
+   `listed_rekey`) and the resources the signer planned for it
+   (`lsig_resources`);
 3. finish any ordinary signer slots (including uncosigned paths of cosigned
    accounts) through `/sign`, budgeting each cosigned position on its
-   component's path, then request the cosigner-role signature over those exact
+   component's `lsig_resources`, then request the cosigner-role signature over those exact
    finalized bytes with `POST /sign/component` for every target whose `path` is
    in `host.cosigner.required_on`; when no target needs one, send no cosigner
    request;
@@ -1871,19 +1872,26 @@ including resources, fees, runtime arguments, and the canonical dummy suffix.
 The response is `signerapi.ComponentResponse`, with `request_id` and
 kind-tagged `components[]`. Cosigner components carry `signature`; base
 components carry `auth_address`, `base_signatures[]`, canonical `runtime_args`,
-`assembly_receipt`, and `path`: `spend`, `spending_rekey`, or `listed_rekey`, the
-path the signer classified. A base component with any other `path`, or a
+`assembly_receipt`, `path`: `spend`, `spending_rekey`, or `listed_rekey`, the
+path the signer classified, and `lsig_resources`, what the signer planned for the
+target in the frozen group. A cosigned account's transaction after its first in
+the group plans less than its path, since the first carries the cosigner's
+signature (`cosigner2`); a client gives each cosigned position its component's
+`lsig_resources` when it signs the group's other positions through `/sign`. A base component with any other `path`, or a
 cosigner component with one, fails validation. A client asks the
 cosigner for every base target except a `listed_rekey` one. Every component
 carries `target_index`, `kind`, and `signature_scheme`.
 
-The Falcon-signed bounded assembly receipt commits to the account, target TxID,
-normalized durable metadata, and sorted runtime arguments under
-`APLANE_BOUNDED_COSIGNER_ASSEMBLY_V1`. `/sign/assemble` checks it, so the
+The bounded assembly receipt, signed by the account's spending key once per
+account per group, commits to the account, normalized durable metadata, and each
+of the account's targets with its position, TxID and sorted runtime arguments,
+under `APLANE_BOUNDED_COSIGNER_ASSEMBLY_V2`. `/sign/assemble` checks it, so the
 signer will not assemble released base material into another account, another
-metadata instance, or another set of runtime arguments. The chain does not
-check the receipt. The program verifies the base signature over the TxID
-alone, plus the cosigner signature. A client holding both signatures can build
+metadata instance, another set of targets, or another set of runtime
+arguments. The chain does not check the receipt. The program verifies the base
+signature (over the TxID, or the group message on a group-signing base) and,
+on the account's first transaction in the group, the cosigner's signature over
+the group and the sender (`cosigner2`). A client holding both signatures can build
 the LogicSig itself with other runtime arguments. The TxID still fixes the
 transaction's effects; only which branch of the author's Layer 3 accepts it
 can differ from what was approved.

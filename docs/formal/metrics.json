@@ -41,29 +41,43 @@
   },
   {
     "spec": "bounded_cosigner",
-    "distinct_states": 4255744,
+    "distinct_states": 17022976,
     "depth": 4
   },
   {
     "spec": "bounded_cosigner",
     "cfg": "bounded_cosigner_negative_cosigned",
     "expected_invariant_violation": "BS3_CosignedAuthoritiesVerified",
-    "distinct_states": 4208750,
+    "distinct_states": 16822382,
     "depth": 3
   },
   {
     "spec": "bounded_cosigner",
     "cfg": "bounded_cosigner_negative_uncosigned",
     "expected_invariant_violation": "BS2_UncosignedPathWithoutCosigner",
-    "distinct_states": 4245374,
+    "distinct_states": 16977278,
     "depth": 4
   },
   {
     "spec": "bounded_cosigner",
     "cfg": "bounded_cosigner_negative_passthrough",
     "expected_invariant_violation": "A8_PassthroughTxidBound",
-    "distinct_states": 4200576,
+    "distinct_states": 16789632,
     "depth": 3
+  },
+  {
+    "spec": "bounded_cosigner",
+    "cfg": "bounded_cosigner_negative_coverage",
+    "expected_invariant_violation": "BS3_CosignedAuthoritiesVerified",
+    "distinct_states": 16991470,
+    "depth": 4
+  },
+  {
+    "spec": "bounded_cosigner",
+    "cfg": "bounded_cosigner_negative_follower",
+    "expected_invariant_violation": "BS3_CosignedAuthoritiesVerified",
+    "distinct_states": 16989678,
+    "depth": 4
   },
   {
     "spec": "approval_coordinator",

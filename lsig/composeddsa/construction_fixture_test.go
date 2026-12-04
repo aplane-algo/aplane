@@ -127,7 +127,7 @@ const (
 	spendingKeyRekeyYAML = `  rekey: spending_key`
 	cosignerYAML         = `  rekey: refused
   cosigner:
-    contract: cosigner1
+    contract: cosigner2
     required_on: [spend]`
 )
 

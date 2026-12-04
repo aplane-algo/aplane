@@ -138,11 +138,12 @@ func groupPlan(t *testing.T, programBytes, argumentBytes int) (groupSize, fee ui
 	return plan.GroupSize, (consensus.MinTxnFee*usage + scale - 1) / scale
 }
 
-// argsFor builds arguments for a transaction ID. Each signer's position matches the
+// argsFor builds arguments for a transaction. Each signer's position matches the
 // slot it fills, so a test can substitute one component. Placement follows the
 // stored layout, as the signer's assembly does.
-func (a *compositeAccount) argsFor(t *testing.T, txid []byte, signers []compositeKey, cosigned bool) [][]byte {
+func (a *compositeAccount) argsFor(t *testing.T, txn types.Transaction, signers []compositeKey, cosigned bool) [][]byte {
 	t.Helper()
+	txid := algocrypto.TransactionID(txn)
 	parts := make([][]byte, len(signers))
 	for i, signer := range signers {
 		parts[i] = signer.sign(t, txid)
@@ -151,15 +152,15 @@ func (a *compositeAccount) argsFor(t *testing.T, txid []byte, signers []composit
 	if cosigned && a.cosigner != nil {
 		var digest types.Digest
 		copy(digest[:], txid)
-		componentMessage := message.ComponentMessage(message.RoleCosigner, digest)
-		cosignature = a.cosigner.sign(t, componentMessage[:])
+		cosignerMessage := message.Message(message.Binding(txn.Group, digest), txn.Sender)
+		cosignature = a.cosigner.sign(t, cosignerMessage[:])
 	}
 	return layoutArgs(a.metadata, parts, cosignature)
 }
 
 // signedGroup returns a group whose first transaction pays from the account. The
 // plan is sized for the largest signatures, so every case in a test shares it.
-func (a *compositeAccount) signedGroup(t *testing.T, network *harness.TestnetConfig, receiver, note string, build func(txid []byte) [][]byte) ([]byte, string) {
+func (a *compositeAccount) signedGroup(t *testing.T, network *harness.TestnetConfig, receiver, note string, build func(txn types.Transaction) [][]byte) ([]byte, string) {
 	t.Helper()
 	sp, err := network.Client.SuggestedParams().Do(context.Background())
 	if err != nil {
@@ -192,7 +193,7 @@ func (a *compositeAccount) signedGroup(t *testing.T, network *harness.TestnetCon
 	for i := range dummies {
 		dummies[i].Group = groupID
 	}
-	account := algocrypto.LogicSigAccount{Lsig: types.LogicSig{Logic: a.bytecode, Args: build(algocrypto.TransactionID(txn))}}
+	account := algocrypto.LogicSigAccount{Lsig: types.LogicSig{Logic: a.bytecode, Args: build(txn)}}
 	txid, raw, err := algocrypto.SignLogicSigAccountTransaction(account, txn)
 	if err != nil {
 		t.Fatal(err)
@@ -265,8 +266,8 @@ func TestCompositeLogicSigsExecuteLocalnet(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			account := newCompositeAccount(t, network, funder, test.primitives, test.cosigned)
 			submit := func(note string, signers []compositeKey, cosigned bool) ([]byte, string) {
-				return account.signedGroup(t, network, funder.GetAddress(), note, func(txid []byte) [][]byte {
-					return account.argsFor(t, txid, signers, cosigned)
+				return account.signedGroup(t, network, funder.GetAddress(), note, func(txn types.Transaction) [][]byte {
+					return account.argsFor(t, txn, signers, cosigned)
 				})
 			}
 
@@ -290,17 +291,17 @@ func TestCompositeLogicSigsExecuteLocalnet(t *testing.T) {
 						args[i] = account.keys[i].sign(t, other)
 					},
 				} {
-					group, _ := account.signedGroup(t, network, funder.GetAddress(), fmt.Sprintf("%s-%d", label, i), func(txid []byte) [][]byte {
-						args := account.argsFor(t, txid, account.keys, test.cosigned)
-						damage(args, txid)
+					group, _ := account.signedGroup(t, network, funder.GetAddress(), fmt.Sprintf("%s-%d", label, i), func(txn types.Transaction) [][]byte {
+						args := account.argsFor(t, txn, account.keys, test.cosigned)
+						damage(args, algocrypto.TransactionID(txn))
 						return args
 					})
 					expectRejected(t, network, group)
 				}
 			}
 			if len(test.primitives) == 2 {
-				group, _ := account.signedGroup(t, network, funder.GetAddress(), "swapped", func(txid []byte) [][]byte {
-					args := account.argsFor(t, txid, account.keys, test.cosigned)
+				group, _ := account.signedGroup(t, network, funder.GetAddress(), "swapped", func(txn types.Transaction) [][]byte {
+					args := account.argsFor(t, txn, account.keys, test.cosigned)
 					args[0], args[1] = args[1], args[0]
 					return args
 				})
@@ -309,12 +310,12 @@ func TestCompositeLogicSigsExecuteLocalnet(t *testing.T) {
 			if test.cosigned {
 				group, _ := submit("no-cosigner", account.keys, false)
 				expectRejected(t, network, group)
-				group, _ = account.signedGroup(t, network, funder.GetAddress(), "wrong-cosigner", func(txid []byte) [][]byte {
+				group, _ = account.signedGroup(t, network, funder.GetAddress(), "wrong-cosigner", func(txn types.Transaction) [][]byte {
 					original := *account.cosigner
 					other := newFalconKey(t)
 					account.cosigner = &other
 					defer func() { account.cosigner = &original }()
-					return account.argsFor(t, txid, account.keys, true)
+					return account.argsFor(t, txn, account.keys, true)
 				})
 				expectRejected(t, network, group)
 			}

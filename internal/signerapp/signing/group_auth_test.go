@@ -81,7 +81,7 @@ func planSlots(t *testing.T, slots []slot) (map[int]groupRole, *ServiceError) {
 		txns[i].CloseRemainderTo = s.closeTo
 		foreign[i], passthrough[i] = s.foreign, s.passthrough
 	}
-	return planGroupAuthorization(groupSnapshot(t), requests, txns, passthrough, foreign)
+	return planGroupAuthorization(groupSnapshot(t), requests, txns, nil, passthrough, foreign)
 }
 
 // The account's first transaction leads and the rest follow; another account

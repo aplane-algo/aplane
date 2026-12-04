@@ -100,7 +100,7 @@ The word **contract** has three related but distinct uses in APlane:
 - A **wire or storage contract** is a compatibility-bearing DTO, file shape, or
   behavioral guarantee, indexed in `ARCH_CONTRACTS.md`.
 - A **message or transcript contract** is an exact cryptographic encoding and
-  domain, such as `APLANE_COSIGNER_V1` or `APLANE_BOUNDED_COSIGNER_ASSEMBLY_V1`.
+  domain, such as `APLANE_COSIGNER_V1` or `APLANE_BOUNDED_COSIGNER_ASSEMBLY_V2`.
 
 Likewise, account authorization is distinct from principal authorization and
 signer policy. The account key and LogicSig determine what can authorize the
@@ -121,10 +121,13 @@ refuses a cosigned key instead of asking the cosigner for a spend that takes
 none.
 The contract identifier selects canonical on-chain and durable metadata
 semantics; the flow label tells the client how to route a request. Likewise,
-`cosigner1` is the embedded cosigner contract value, while `APLANE_COSIGNER_V1`
-is the cryptographic component-message domain the cosigned flow uses. Neither
-is a key type. (The retired dedicated cosigned account's signing-flow label was
-also `cosigner1`; clients now treat that label as unknown and fail closed.)
+`cosigner2` is the embedded cosigner contract value, whose cosigner signs once
+per group per account, while `APLANE_COSIGNER_V1` is the cryptographic
+component-message domain the cosigned flow uses. Neither is a key type. The
+`cosigned2` flow kept its wire shapes when `cosigner2` replaced `cosigner1`'s
+signature over each transaction ID, so its label did not change. (The retired
+dedicated cosigned account's signing-flow label was also `cosigner1`; clients
+now treat that label as unknown and fail closed.)
 
 ### How the dimensions compose
 
@@ -500,8 +503,10 @@ specification in [KEYTYPE_ROTATING_TRIPLE_HYBRID.md](KEYTYPE_ROTATING_TRIPLE_HYB
 on v1's signature constructions: one hash signature per group per account,
 over the group ID and the sender, instead of one per transaction ID. Their
 design record is in
-[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md#7-design-record).
-It covers the plain program; overlays and bounds on v2 need their own entry.
+[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md#7-design-record):
+section 7 for the plain program, section 9 for overlays and bounds, and
+section 10 for the cosigner, which signs once per group on every cosigned
+account.
 
 Classify the result as an existing supported profile, a new implementation of
 an established contract, or a new protocol design. Name unresolved contract
@@ -536,8 +541,8 @@ Canonical forms:
   `component_key`.
 - a cosigned account records its cosigner in durable `host`
   metadata, never in its key type: a cosigned plain host account without bounds
-  records `plain1` and the `cosigner1` overlay, and an `aplane.falcon1024.v1`
-  Corridor account records `bounded2`, the `cosigner1` overlay, a rekey-to list,
+  records `plain1` and the `cosigner2` overlay, and an `aplane.falcon1024.v1`
+  Corridor account records `bounded2`, the `cosigner2` overlay, a rekey-to list,
   and the framework Merkle allowlist policy. Clients must not infer those
   dimensions from the key-type string.
 

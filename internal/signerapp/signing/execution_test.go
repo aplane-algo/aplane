@@ -784,7 +784,7 @@ func TestAssembleHostArgsPreservesInteriorEmptySlots(t *testing.T) {
 		{Index: 3, Name: "memo", Source: hostmeta.ArgSourceRuntime, MaxSize: 4, Paths: hostmeta.ArgumentPathMask{Spend: hostmeta.ArgOptional}},
 	}}
 	item := &hostPlanItem{Path: hostPathPureSpend, RuntimeArgs: map[string][]byte{"preimage": {0xaa}}}
-	args, err := assembleHostArgs(metadata, item, false, [][]byte{{0x99}}, map[string][]byte{"proof": nil})
+	args, err := assembleHostArgs(metadata, item, leaderOnly{}, [][]byte{{0x99}}, map[string][]byte{"proof": nil})
 	if err != nil {
 		t.Fatalf("assembleHostArgs() error = %v", err)
 	}
@@ -806,7 +806,7 @@ func TestAssembleHostArgsPlacesDerivedArgsByName(t *testing.T) {
 		},
 	}
 	item := &hostPlanItem{Path: hostPathPureSpend}
-	args, err := assembleHostArgs(metadata, item, false, [][]byte{{0x99}}, map[string][]byte{"first": {0x01}, "second": {0x02}})
+	args, err := assembleHostArgs(metadata, item, leaderOnly{}, [][]byte{{0x99}}, map[string][]byte{"first": {0x01}, "second": {0x02}})
 	if err != nil {
 		t.Fatalf("assembleHostArgs() error = %v", err)
 	}
@@ -814,24 +814,24 @@ func TestAssembleHostArgsPlacesDerivedArgsByName(t *testing.T) {
 		t.Fatalf("assembled args = %x, want second's value in slot 1 and first's in slot 2", args)
 	}
 
-	if _, err := assembleHostArgs(metadata, item, false, [][]byte{{0x99}}, map[string][]byte{"first": {0x01}}); err == nil || !strings.Contains(err.Message, `derived slot "second" has no derived argument`) {
+	if _, err := assembleHostArgs(metadata, item, leaderOnly{}, [][]byte{{0x99}}, map[string][]byte{"first": {0x01}}); err == nil || !strings.Contains(err.Message, `derived slot "second" has no derived argument`) {
 		t.Fatalf("slot without a derived value: error = %+v", err)
 	}
-	if _, err := assembleHostArgs(metadata, item, false, [][]byte{{0x99}}, map[string][]byte{"first": {0x01}, "second": {0x02}, "third": nil}); err == nil || !strings.Contains(err.Message, "not fully consumed") {
+	if _, err := assembleHostArgs(metadata, item, leaderOnly{}, [][]byte{{0x99}}, map[string][]byte{"first": {0x01}, "second": {0x02}, "third": nil}); err == nil || !strings.Contains(err.Message, "not fully consumed") {
 		t.Fatalf("derived value without a slot: error = %+v", err)
 	}
 
 	// A group-signing follower's base slots stay empty; only a follower may
 	// go without base arguments, and a follower takes none.
 	derived := map[string][]byte{"first": {0x01}, "second": {0x02}}
-	args, err = assembleHostArgs(metadata, item, true, nil, derived)
+	args, err = assembleHostArgs(metadata, item, leaderOnly{base: true}, nil, derived)
 	if err != nil || len(args) != 3 || len(args[0]) != 0 || !bytes.Equal(args[1], []byte{0x02}) {
 		t.Fatalf("follower: args = %x, error = %+v", args, err)
 	}
-	if _, err := assembleHostArgs(metadata, item, false, nil, derived); err == nil || !strings.Contains(err.Message, "slot count changed") {
+	if _, err := assembleHostArgs(metadata, item, leaderOnly{}, nil, derived); err == nil || !strings.Contains(err.Message, "slot count changed") {
 		t.Fatalf("no base arguments off a follower: error = %+v", err)
 	}
-	if _, err := assembleHostArgs(metadata, item, true, [][]byte{{0x99}}, derived); err == nil || !strings.Contains(err.Message, "not fully consumed") {
+	if _, err := assembleHostArgs(metadata, item, leaderOnly{base: true}, [][]byte{{0x99}}, derived); err == nil || !strings.Contains(err.Message, "not fully consumed") {
 		t.Fatalf("base arguments on a follower: error = %+v", err)
 	}
 }

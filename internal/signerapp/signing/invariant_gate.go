@@ -121,16 +121,3 @@ func signerPositions(slots []policyeval.Slot) []int {
 	}
 	return positions
 }
-
-// componentTargetPositions lists the positions a cosigner component request
-// asks this cosigner to sign.
-func componentTargetPositions(plan *ComponentSignPlan) []int {
-	if plan == nil {
-		return nil
-	}
-	positions := make([]int, len(plan.Targets))
-	for i, target := range plan.Targets {
-		positions[i] = target.TargetIndex
-	}
-	return positions
-}

@@ -44,7 +44,8 @@ Invariants:
   - SI7 : a group whose cross-slot network parameters are invalid (mismatched
           genesis hashes or non-overlapping validity windows) reaches neither
           policy, external lookups, nor signature release.
-  - SI8 : a group that breaks the same-sender rule of a group-signing key (a
+  - SI8 : a group that breaks the same-sender rule of a group-signing key or
+          a cosigned account (a
           transaction from the key's sender that the request does not sign
           with that key, or a rekey or close-out of the sender before its
           last transaction) reaches neither policy, external lookups, nor

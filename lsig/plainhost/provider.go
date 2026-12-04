@@ -124,7 +124,7 @@ func cosignerAuthorization(componentKeyType string, setting hostmeta.RekeySettin
 		return nil, err
 	}
 	return &hostmeta.CosignerAuthorization{
-		Contract:         hostmeta.CosignerContractV1,
+		Contract:         hostmeta.CosignerContractV2,
 		ComponentKeyType: componentKeyType,
 		SignatureMaxSize: signatureMaxSize,
 		RequiredOn:       requiredOn,
@@ -488,11 +488,6 @@ func (p *Provider) resolve(params map[string]string) (*program, map[string]strin
 	selected, values, err := p.selectProgram(params)
 	if err != nil {
 		return nil, nil, err
-	}
-	// The signer can't yet complete a cosigned account on a base that signs
-	// once per group, so neither review nor generation offers one.
-	if p.AuthorizesGroups() && selected.composer.HostMetadata().Cosigner != nil {
-		return nil, nil, fmt.Errorf("%s does not support a cosigner yet", p.KeyType())
 	}
 	return selected, values, nil
 }

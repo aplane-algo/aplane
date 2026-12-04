@@ -744,7 +744,7 @@ func cosignedTargetForTest(account, cosignerHex string) cosignedTarget {
 		Account:                  account,
 		CosignerComponentKeyType: witness.Falcon1024V1,
 		CosignerPublicKey:        cosignerHex,
-		HostPath:                 signerapi.ComponentPathSpend,
+		HostResources:            &signerapi.LogicSigResourceUsage{ProgramBytes: 1500, MaxOpcodeCost: 1},
 	}
 }
 
@@ -822,7 +822,7 @@ func cosignerEndpointHandler(t *testing.T, publicKeyHex string, privateKey []byt
 			Components: make([]signerapi.Component, 0, len(req.Targets)),
 		}
 		for _, target := range req.Targets {
-			msg := message.ComponentMessage(message.RoleCosigner, group.Entries[target.TargetIndex].TxID)
+			msg := message.Message(message.Binding(group.GroupID, group.Entries[target.TargetIndex].TxID), group.Entries[target.TargetIndex].Txn.Sender)
 			signature, err := signerops.New().Sign(privateKey, msg[:])
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)

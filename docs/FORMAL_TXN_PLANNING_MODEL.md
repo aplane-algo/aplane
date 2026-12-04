@@ -431,7 +431,11 @@ in the group, carries the signature of the group message, and its followers
 carry none. LogicSigs sit outside every transaction ID and the group
 ID, so once the group leaves the signer anyone can attach the public program to
 any transaction from that sender. Planning therefore refuses the request unless
-every transaction from the sender is a sign slot naming the same key.
+every transaction from the sender is a sign slot naming the same key. A cosigned
+account takes the same rule: its cosigner signs once per group, and only its
+first transaction carries that signature (`cosigner2`). Under a cosigner of
+rekeys only, planning also refuses a cosigned rekey after another of the
+account's transactions, which its program would refuse.
 
 ```text
 forall i in sign slots with GroupKey(key(i)), forall j in group:

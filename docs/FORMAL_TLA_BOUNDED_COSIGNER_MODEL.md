@@ -1,17 +1,21 @@
 # Bounded Cosigner Machine-Checkable Model
 
 > Status: TLC checked over every abstract input combination; the recorded run
-> generated 4,255,744 distinct reachable states at depth 4 and found no
+> generated 17,022,976 distinct reachable states at depth 4 and found no
 > counterexamples for `Safety`. The normal configuration exhausts the model's
 > full finite state space, so no deep configuration exists for this module.
 > Expected-failure negative controls
 > [formal/bounded_cosigner_negative_cosigned.cfg](formal/bounded_cosigner_negative_cosigned.cfg)
-> (`BS3_CosignedAuthoritiesVerified` violated at 4,208,750 states, depth 3),
+> (`BS3_CosignedAuthoritiesVerified` violated at 16,822,382 states, depth 3),
 > [formal/bounded_cosigner_negative_uncosigned.cfg](formal/bounded_cosigner_negative_uncosigned.cfg)
-> (`BS2_UncosignedPathWithoutCosigner` violated at 4,245,374 states, depth 4),
-> and
+> (`BS2_UncosignedPathWithoutCosigner` violated at 16,977,278 states, depth 4),
 > [formal/bounded_cosigner_negative_passthrough.cfg](formal/bounded_cosigner_negative_passthrough.cfg)
-> (`A8_PassthroughTxidBound` violated at 4,200,576 states, depth 3)
+> (`A8_PassthroughTxidBound` violated at 16,789,632 states, depth 3),
+> [formal/bounded_cosigner_negative_coverage.cfg](formal/bounded_cosigner_negative_coverage.cfg)
+> (`BS3_CosignedAuthoritiesVerified` violated at 16,991,470 states, depth 4),
+> and
+> [formal/bounded_cosigner_negative_follower.cfg](formal/bounded_cosigner_negative_follower.cfg)
+> (`BS3_CosignedAuthoritiesVerified` violated at 16,989,678 states, depth 4)
 > are recorded in `formal/metrics.json`.
 
 This model checks the first-party client's stage order and the security-bearing
@@ -41,6 +45,16 @@ whether a client asked the cosigner about an uncosigned path and dropped the
 answer. That the first-party client never asks is a client property, pinned by
 `TestBoundedCosignerSimulateUsesUserFirstChoreography`.
 
+The cosigner signs once per group per account (contract `cosigner2`): its
+signature binds the group and the sender, and only the account's first
+transaction in the group, the leader, carries it. The modeled target has a role,
+leader or follower. A follower rests on its leader's signature, so assembly
+admits one on a cosigned path only when spends need the cosigner, since its
+leader, a spend, then checked it (`RefuseUnledFollower`). The client names each
+target it asks the cosigner about (`named`); one it leaves out still rides on
+the signature, so the cosigner judges every transaction from a target's sender
+(`CoverSameSender`, `prepareComponentSigning`'s `Covered`).
+
 BS1 is an orchestration property, not a cosigner-endpoint authorization claim.
 The cosigner endpoint does not receive or verify the prior base component, and a
 direct client may request a cosigner component first. Such a component cannot
@@ -55,7 +69,7 @@ The spec lives at [formal/bounded_cosigner.tla](formal/bounded_cosigner.tla).
 |---|---|---|
 | BS1 | In the modeled first-party flow, user policy, approval, and base release precede the cosigner request | `BS1_UserFirst` |
 | BS2 | A path outside `CosignedPath(i)` (a listed rekey, or a spend when `~spendCosigned`) outputs with the receipt, the base signature and its required derived arguments, and with no cosigner signature presented | `BS2_UncosignedPathWithoutCosigner` |
-| BS3 | Output on a path in `CosignedPath(i)` requires a valid assembly receipt plus valid base and cosigner authorities | `BS3_CosignedAuthoritiesVerified` |
+| BS3 | Output on a path in `CosignedPath(i)` requires a valid assembly receipt plus valid base and cosigner authorities, the cosigner's policy judging this transaction whether or not the client named it, and, for a follower, spends needing the cosigner | `BS3_CosignedAuthoritiesVerified` |
 | BS4 | Exact target coverage and path-valid argument sources gate output | `BS4_DeclaredArgumentsOnly` |
 | BS5 | Canonical transaction bytes remain bound | `BS5_CanonicalGroupBound` |
 | A8 | Passthrough bytes are kept only with the canonical entry's txid, a signature, and no locally held cosigned path (or unclassifiable locally held cosigned transaction) | `A8_PassthroughTxidBound` |
@@ -65,14 +79,15 @@ The spec lives at [formal/bounded_cosigner.tla](formal/bounded_cosigner.tla).
 ## What TLC actually verifies
 
 `Init` enumerates every combination of path (spend, cosigned rekey, listed
-rekey or invalid), whether spend is cosigned (`spendCosigned`), finalized-plan and classification outcomes, signer policy
+rekey or invalid), the target's role (leader or follower), whether the client
+named it to the cosigner, whether spend is cosigned (`spendCosigned`), finalized-plan and classification outcomes, signer policy
 and approval decisions, assembly-receipt validity, signature validity, whether
 the client asks the cosigner and presents its signature, the cosigner's policy, metadata stability, exact
 target coverage, argument-source/path-mask validity, derived-argument success
 (the Merkle proof on a spend, the list proof on a listed rekey), the three
 passthrough checks (decoded txid, signature present, and `~ptLocalCosignedPath`
 standing for the fail-closed `rejectLocalCosignedPassthrough` helper), and
-canonical-byte binding. TLC checks 4,255,744 distinct states,
+canonical-byte binding. TLC checks 17,022,976 distinct states,
 depth 4, with no counterexample (`formal/metrics.json`). The paths are the same
 on a bounded host and a plain host: the host decides only which transactions
 classify onto which path, which `classified` abstracts.
@@ -117,6 +132,16 @@ or generated TEAL.
   [formal/bounded_cosigner_negative_cosigned.cfg](formal/bounded_cosigner_negative_cosigned.cfg))
   violates `BS3_CosignedAuthoritiesVerified`. Both negative controls are
   checked on every `make formal-test` run.
+- Letting the cosigner judge only the targets a request names
+  (`CoverSameSender = FALSE`,
+  [formal/bounded_cosigner_negative_coverage.cfg](formal/bounded_cosigner_negative_coverage.cfg))
+  violates `BS3_CosignedAuthoritiesVerified`: a transaction the client left out
+  outputs on a verdict about the others.
+- Admitting a cosigned follower when spends don't need the cosigner
+  (`RefuseUnledFollower = FALSE`,
+  [formal/bounded_cosigner_negative_follower.cfg](formal/bounded_cosigner_negative_follower.cfg))
+  violates `BS3_CosignedAuthoritiesVerified`: a cosigned rekey after a spend
+  rests on a leader that checked no cosigner signature.
 - Removing source-layout, coverage, or byte-binding conjuncts violates BS4 or
   BS5.
 - Removing any one of the three passthrough conjuncts (decoded txid, signature
@@ -134,6 +159,12 @@ The checked model passes its standard exhaustive run.
 
 ## Modeling choices and limits
 
+- The cosigner's signature is one per sender, and assembly verifies that same
+  signature on each of the sender's targets, so `cosignerSig` and `Presented`
+  stand for it on a follower as on its leader. That only the leader carries it
+  on chain, and that a follower's program scans for the leader and refuses after
+  an earlier rekey or close-out, is checked in Go and the interpreter
+  (`TestCosignedGroupsRestOnTheLeader`, `TestRekeysOnlyCosignedRekeyStandsAlone`).
 - Validation outcomes are group-wide: a false value means at least one target
   failed. Concrete duplicate, missing-index, and per-target signature cases
   remain in Go tests. The model deliberately has no target-count input because

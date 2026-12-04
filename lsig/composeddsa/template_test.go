@@ -385,7 +385,7 @@ teal: int 1
 		},
 		{
 			name: "unknown nested cosigner field",
-			yaml: "schema_version: 2\nbounded:\n  cosigner:\n    contract: cosigner1\n    mystery: true\n",
+			yaml: "schema_version: 2\nbounded:\n  cosigner:\n    contract: cosigner2\n    mystery: true\n",
 			want: "field mystery not found",
 		},
 		{
@@ -447,7 +447,7 @@ bounded:
   max_fee: 10000
   rekey: refused
   cosigner:
-    contract: cosigner1
+    contract: cosigner2
     required_on: [spend]
 teal: |
   int 1
@@ -465,7 +465,7 @@ teal: |
 		t.Fatalf("CreationParams() = %#v, want injected cosigner public key", params)
 	}
 	metadata := provider.HostMetadata()
-	if metadata == nil || metadata.Cosigner == nil || metadata.Cosigner.Contract != hostmeta.CosignerContractV1 || metadata.Rekey != hostmeta.RekeyRefused {
+	if metadata == nil || metadata.Cosigner == nil || metadata.Cosigner.Contract != hostmeta.CosignerContractV2 || metadata.Rekey != hostmeta.RekeyRefused {
 		t.Fatalf("HostMetadata() = %#v", metadata)
 	}
 	if got := metadata.ArgumentLayout; len(got) != 2 || got[1].Source != hostmeta.ArgSourceCosigner || got[1].Paths.Spend != hostmeta.ArgRequired {
@@ -506,9 +506,9 @@ teal: |
 	tests := []struct {
 		name, baseKeyType, contract, requiredOn, want string
 	}{
-		{name: "contract", baseKeyType: "aplane.falcon1024.v1", contract: "cosigner2", requiredOn: "spend", want: "unsupported cosigner contract"},
-		{name: "path", baseKeyType: "aplane.falcon1024.v1", contract: "cosigner1", requiredOn: "spending_rekey", want: "exactly [spend]"},
-		{name: "base", baseKeyType: "test.non-falcon-bounded-cosigner.v1", contract: "cosigner1", requiredOn: "spend", want: "is not reviewed for base_key_type"},
+		{name: "contract", baseKeyType: "aplane.falcon1024.v1", contract: "cosigner1", requiredOn: "spend", want: "unsupported cosigner contract"},
+		{name: "path", baseKeyType: "aplane.falcon1024.v1", contract: "cosigner2", requiredOn: "spending_rekey", want: "exactly [spend]"},
+		{name: "base", baseKeyType: "test.non-falcon-bounded-cosigner.v1", contract: "cosigner2", requiredOn: "spend", want: "is not reviewed for base_key_type"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1153,7 +1153,7 @@ func TestComposedSchemaV2NeverYieldsArgumentsTheNetworkRefuses(t *testing.T) {
 		Version:     1,
 		Ops:         boundedTestOps{},
 	})
-	const cosigner = "  cosigner:\n    contract: cosigner1\n    required_on: [spend]\n"
+	const cosigner = "  cosigner:\n    contract: cosigner2\n    required_on: [spend]\n"
 	for _, tt := range []struct {
 		name        string
 		cosigner    string

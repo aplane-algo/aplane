@@ -8,6 +8,7 @@ import (
 	"context"
 	stded25519 "crypto/ed25519"
 	cryptorand "crypto/rand"
+	"crypto/sha512"
 	"fmt"
 	"sort"
 	"strings"
@@ -236,7 +237,7 @@ func TestCorridorLogicSigExecutionMatrixLocalnet(t *testing.T) {
 	cosignerSlot := transferAccount.argumentIndex(t, hostmeta.ArgSourceCosigner)
 	t.Run("empty cosigner slot fails", func(t *testing.T) {
 		txn := corridorPaymentTxn(t, mustSuggestedParams(t, testnet), transferAccount.address, transferAccount.address, 0, "corridor-deny-empty-cosigner")
-		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(_ types.Digest, args [][]byte) [][]byte {
+		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(_ types.Transaction, args [][]byte) [][]byte {
 			args[cosignerSlot] = []byte{}
 			return args
 		})
@@ -244,25 +245,24 @@ func TestCorridorLogicSigExecutionMatrixLocalnet(t *testing.T) {
 	})
 	t.Run("signature from wrong cosigner key fails", func(t *testing.T) {
 		txn := corridorPaymentTxn(t, mustSuggestedParams(t, testnet), transferAccount.address, transferAccount.address, 0, "corridor-deny-wrong-cosigner")
-		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(txid types.Digest, args [][]byte) [][]byte {
-			args[cosignerSlot] = transferAccount.signComponent(t, message.RoleCosigner, txid, wrongCosignerPrivateKey)
+		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(txn types.Transaction, args [][]byte) [][]byte {
+			args[cosignerSlot] = transferAccount.signComponent(t, cosignerMessageFor(txn), wrongCosignerPrivateKey)
 			return args
 		})
 		submitCorridorGroupExpectFailure(t, testnet, rawGroup)
 	})
-	t.Run("a cosigner signature under another role byte fails", func(t *testing.T) {
+	t.Run("a cosigner signature under the retired per-transaction role fails", func(t *testing.T) {
 		txn := corridorPaymentTxn(t, mustSuggestedParams(t, testnet), transferAccount.address, transferAccount.address, 0, "corridor-deny-wrong-role")
-		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(txid types.Digest, args [][]byte) [][]byte {
-			args[cosignerSlot] = transferAccount.signComponent(t, message.Role(0x01), txid, transferAccount.cosignerPrivateKey)
+		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(txn types.Transaction, args [][]byte) [][]byte {
+			args[cosignerSlot] = transferAccount.signComponent(t, retiredCosignerMessage(txn), transferAccount.cosignerPrivateKey)
 			return args
 		})
 		submitCorridorGroupExpectFailure(t, testnet, rawGroup)
 	})
-	t.Run("cosigner signature over wrong transaction ID fails", func(t *testing.T) {
+	t.Run("cosigner signature over another group fails", func(t *testing.T) {
 		txn := corridorPaymentTxn(t, mustSuggestedParams(t, testnet), transferAccount.address, transferAccount.address, 0, "corridor-deny-wrong-txid")
-		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(txid types.Digest, args [][]byte) [][]byte {
-			txid[0] ^= 0xff
-			args[cosignerSlot] = transferAccount.signComponent(t, message.RoleCosigner, txid, transferAccount.cosignerPrivateKey)
+		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(txn types.Transaction, args [][]byte) [][]byte {
+			args[cosignerSlot] = transferAccount.signComponent(t, cosignerMessageForAnotherGroup(txn), transferAccount.cosignerPrivateKey)
 			return args
 		})
 		submitCorridorGroupExpectFailure(t, testnet, rawGroup)
@@ -315,7 +315,7 @@ func TestCorridorLogicSigExecutionMatrixLocalnet(t *testing.T) {
 	t.Run("listed rekey without the cosigner succeeds", func(t *testing.T) {
 		txn := corridorPaymentTxn(t, mustSuggestedParams(t, testnet), rekeyAccount.address, rekeyAccount.address, 0, "corridor-allow-listed-rekey")
 		txn.RekeyTo = rekeyTarget.Address
-		rawGroup, txid := rekeyAccount.signGroup(t, txn, nil, func(_ types.Digest, args [][]byte) [][]byte {
+		rawGroup, txid := rekeyAccount.signGroup(t, txn, nil, func(_ types.Transaction, args [][]byte) [][]byte {
 			return withArg(args, rekeyAccount.argumentIndex(t, hostmeta.ArgSourceCosigner), nil)
 		})
 		submitCorridorGroupExpectSuccess(t, testnet, rawGroup, txid)
@@ -376,17 +376,39 @@ func newTestCosignerKey(t *testing.T, keyType string) (publicKey, privateKey []b
 	return public, private
 }
 
-// signCosignerMessage signs a component message with a cosigner key of
+// cosignerMessageFor is the cosigner's message for txn
+// (internal/cosigner/message): its group, or its own ID when ungrouped, and
+// its sender.
+func cosignerMessageFor(txn types.Transaction) [32]byte {
+	var txid [32]byte
+	copy(txid[:], algocrypto.TransactionID(txn))
+	return message.Message(message.Binding(txn.Group, txid), txn.Sender)
+}
+
+// cosignerMessageForAnotherGroup is the cosigner's message for txn's sender
+// in a group one byte away from txn's.
+func cosignerMessageForAnotherGroup(txn types.Transaction) [32]byte {
+	group := txn.Group
+	group[0] ^= 0xff
+	return message.Message(group, txn.Sender)
+}
+
+// retiredCosignerMessage is the message the retired per-transaction cosigner
+// check verified (role 0x02 over txn's ID), which no program accepts now.
+func retiredCosignerMessage(txn types.Transaction) [32]byte {
+	return sha512.Sum512_256(append(append([]byte(message.DomainTagV1), 0x02), algocrypto.TransactionID(txn)...))
+}
+
+// signCosignerMessage signs a cosigner message with a cosigner key of
 // keyType.
-func signCosignerMessage(t *testing.T, keyType string, role message.Role, txid types.Digest, privateKey []byte) []byte {
+func signCosignerMessage(t *testing.T, keyType string, msg [32]byte, privateKey []byte) []byte {
 	t.Helper()
-	msg := message.ComponentMessage(role, txid)
 	if keyType == witness.Ed25519V1 {
 		return stded25519.Sign(stded25519.PrivateKey(privateKey), msg[:])
 	}
 	signature, err := signerops.New().Sign(privateKey, msg[:])
 	if err != nil {
-		t.Fatalf("failed to sign the role 0x%02x component message: %v", byte(role), err)
+		t.Fatalf("failed to sign the cosigner message: %v", err)
 	}
 	return signature
 }
@@ -428,7 +450,7 @@ func (a corridorExecutionAccount) proofFor(t *testing.T, recipient types.Address
 	return proof
 }
 
-func (a corridorExecutionAccount) signGroup(t *testing.T, targetTxn types.Transaction, proof []byte, mutateArgs func(types.Digest, [][]byte) [][]byte) ([]byte, string) {
+func (a corridorExecutionAccount) signGroup(t *testing.T, targetTxn types.Transaction, proof []byte, mutateArgs func(types.Transaction, [][]byte) [][]byte) ([]byte, string) {
 	t.Helper()
 	signed, txid := a.signedGroup(t, targetTxn, proof, mutateArgs)
 	rawGroup := make([]byte, 0)
@@ -438,7 +460,7 @@ func (a corridorExecutionAccount) signGroup(t *testing.T, targetTxn types.Transa
 	return rawGroup, txid
 }
 
-func (a corridorExecutionAccount) signedGroup(t *testing.T, targetTxn types.Transaction, proof []byte, mutateArgs func(types.Digest, [][]byte) [][]byte) ([]types.SignedTxn, string) {
+func (a corridorExecutionAccount) signedGroup(t *testing.T, targetTxn types.Transaction, proof []byte, mutateArgs func(types.Transaction, [][]byte) [][]byte) ([]types.SignedTxn, string) {
 	t.Helper()
 
 	minFee := uint64(1_000)
@@ -478,10 +500,10 @@ func (a corridorExecutionAccount) signedGroup(t *testing.T, targetTxn types.Tran
 	}
 	copy(txid[:], txidBytes)
 	userSignature := a.signBase(t, txid[:])
-	cosignerSignature := a.signComponent(t, message.RoleCosigner, txid, a.cosignerPrivateKey)
+	cosignerSignature := a.signComponent(t, cosignerMessageFor(targetTxn), a.cosignerPrivateKey)
 	args := a.spendArgs(t, userSignature, proof, a.listProof(targetTxn.RekeyTo), cosignerSignature)
 	if mutateArgs != nil {
-		args = mutateArgs(txid, args)
+		args = mutateArgs(targetTxn, args)
 	}
 
 	lsigAccount := algocrypto.LogicSigAccount{Lsig: types.LogicSig{
@@ -640,10 +662,10 @@ func (a corridorExecutionAccount) spendArgs(t *testing.T, baseSignature, proof, 
 	return args
 }
 
-// signComponent signs as the account's cosigner, in its key type's scheme.
-func (a corridorExecutionAccount) signComponent(t *testing.T, role message.Role, txid types.Digest, privateKey []byte) []byte {
+// signComponent signs msg as the account's cosigner, in its key type's scheme.
+func (a corridorExecutionAccount) signComponent(t *testing.T, msg [32]byte, privateKey []byte) []byte {
 	t.Helper()
-	return signCosignerMessage(t, cmp.Or(a.cosignerKeyType, witness.Falcon1024V1), role, txid, privateKey)
+	return signCosignerMessage(t, cmp.Or(a.cosignerKeyType, witness.Falcon1024V1), msg, privateKey)
 }
 
 func corridorPaymentTxn(t *testing.T, sp types.SuggestedParams, from, to string, amount uint64, note string) types.Transaction {
@@ -827,9 +849,9 @@ func TestCorridorEd25519CosignerLocalnet(t *testing.T) {
 	selfPayment := func(note string) types.Transaction {
 		return corridorPaymentTxn(t, mustSuggestedParams(t, testnet), account.address, account.address, 0, note)
 	}
-	withCosigner := func(sign func(txid types.Digest) []byte) func(types.Digest, [][]byte) [][]byte {
-		return func(txid types.Digest, args [][]byte) [][]byte {
-			args[cosignerSlot] = sign(txid)
+	withCosigner := func(sign func(txn types.Transaction) []byte) func(types.Transaction, [][]byte) [][]byte {
+		return func(txn types.Transaction, args [][]byte) [][]byte {
+			args[cosignerSlot] = sign(txn)
 			return args
 		}
 	}
@@ -842,27 +864,26 @@ func TestCorridorEd25519CosignerLocalnet(t *testing.T) {
 	_, falconKey := newTestCosignerKey(t, witness.Falcon1024V1)
 	for _, tc := range []struct {
 		name string
-		sign func(txid types.Digest) []byte
+		sign func(txn types.Transaction) []byte
 	}{
-		{"an empty cosigner slot", func(types.Digest) []byte { return []byte{} }},
-		{"another Ed25519 key's signature", func(txid types.Digest) []byte {
-			return signCosignerMessage(t, witness.Ed25519V1, message.RoleCosigner, txid, otherEd25519)
+		{"an empty cosigner slot", func(types.Transaction) []byte { return []byte{} }},
+		{"another Ed25519 key's signature", func(txn types.Transaction) []byte {
+			return signCosignerMessage(t, witness.Ed25519V1, cosignerMessageFor(txn), otherEd25519)
 		}},
-		{"a signature under another role byte", func(txid types.Digest) []byte {
-			return account.signComponent(t, message.Role(0x01), txid, account.cosignerPrivateKey)
+		{"a signature under the retired per-transaction role", func(txn types.Transaction) []byte {
+			return account.signComponent(t, retiredCosignerMessage(txn), account.cosignerPrivateKey)
 		}},
-		{"a signature over another transaction ID", func(txid types.Digest) []byte {
-			txid[0] ^= 0xff
-			return account.signComponent(t, message.RoleCosigner, txid, account.cosignerPrivateKey)
+		{"a signature over another group", func(txn types.Transaction) []byte {
+			return account.signComponent(t, cosignerMessageForAnotherGroup(txn), account.cosignerPrivateKey)
 		}},
-		{"a Falcon-1024 signature", func(txid types.Digest) []byte {
-			return signCosignerMessage(t, witness.Falcon1024V1, message.RoleCosigner, txid, falconKey)
+		{"a Falcon-1024 signature", func(txn types.Transaction) []byte {
+			return signCosignerMessage(t, witness.Falcon1024V1, cosignerMessageFor(txn), falconKey)
 		}},
-		{"a signature one byte short", func(txid types.Digest) []byte {
-			return account.signComponent(t, message.RoleCosigner, txid, account.cosignerPrivateKey)[:witness.Ed25519SignatureSize-1]
+		{"a signature one byte short", func(txn types.Transaction) []byte {
+			return account.signComponent(t, cosignerMessageFor(txn), account.cosignerPrivateKey)[:witness.Ed25519SignatureSize-1]
 		}},
-		{"a signature one byte long", func(txid types.Digest) []byte {
-			return append(account.signComponent(t, message.RoleCosigner, txid, account.cosignerPrivateKey), 0)
+		{"a signature one byte long", func(txn types.Transaction) []byte {
+			return append(account.signComponent(t, cosignerMessageFor(txn), account.cosignerPrivateKey), 0)
 		}},
 	} {
 		t.Run(tc.name+" fails", func(t *testing.T) {
@@ -887,7 +908,7 @@ func TestCorridorEd25519CosignerLocalnet(t *testing.T) {
 	// A listed rekey never asks the cosigner: its program path doesn't read the
 	// cosigner's slot, and the signer leaves it out.
 	t.Run("a listed rekey without the cosigner succeeds", func(t *testing.T) {
-		rawGroup, txid := rekeyAccount.signGroup(t, listedRekey("corridor-ed25519-allow-listed-rekey"), nil, func(_ types.Digest, args [][]byte) [][]byte {
+		rawGroup, txid := rekeyAccount.signGroup(t, listedRekey("corridor-ed25519-allow-listed-rekey"), nil, func(_ types.Transaction, args [][]byte) [][]byte {
 			return withArg(args, rekeyAccount.argumentIndex(t, hostmeta.ArgSourceCosigner), nil)
 		})
 		submitCorridorGroupExpectSuccess(t, testnet, rawGroup, txid)

@@ -411,10 +411,10 @@ func TestHostOpcodeProfileIsSeparate(t *testing.T) {
 // existing one changed, as TestArrangementGoldens and TestBoundsFingerprintGoldens show.
 func TestPlainHostGrammarGoldens(t *testing.T) {
 	want := map[string]string{
-		"falcon":      "1:4a3c4ac379b5ef34013081b077e13ad745f511bfcb9ee85d926f06e7a1606def",
-		"ed25519":     "1:779cad46cce84d1ce1044a338e12b3adac9b07e6b7bcf43f92ff04c870fd770e",
-		"slhdsa128s":  "1:92ee0d3f46b9afdf1a7420212a729ffca1650fb5984b94632e92637df4b16977",
-		"leansphincs": "1:f3fda177fb8cc0d789c18c292630857f054383ede41193bfc62066bab2afc7d6",
+		"falcon":      "1:1b79dfbcf7633e62b9e1e4597060c42a9abb0dff5b4e1b39ad6731e258eb0177",
+		"ed25519":     "1:014071d89c9acabe533def45785d31f2c01e8323ad1267a0b5560b12396ace7d",
+		"slhdsa128s":  "1:a0ebd46cdb9736de9fcb7f2a95dc4b5e12286e5ab3e1818bb91588444e7d75be",
+		"leansphincs": "1:7ceefb14d8b184d82ed8835c9bc449b5f5c08ae92aeb754a10fe33966ba57e23",
 	}
 	for _, b := range bases(t) {
 		if got := b.provider.GrammarFingerprint(); got != want[b.name] {
@@ -437,58 +437,58 @@ func TestArrangementGoldens(t *testing.T) {
 	want := map[string]map[string]golden{
 		"falcon": {
 			"": {
-				programs:     "644ffc120e9210f5b20eef7c0e0d2cac450027eb4c7e9025be5cffeba16a1c82",
-				fingerprints: "ad4f02137c8810182d545a18894a94ed3cae2c8ac91cff155b007553db771a03",
+				programs:     "b3fa91719665e8a193accd03b9863e58a6d816f487943863c37aa2449a2665b9",
+				fingerprints: "5bbdfab01dc36e6a3eb2c368691863d212221ab959842f0291c379f42e615c45",
 			},
 			witness.Ed25519V1: {
-				programs:     "3f96db42c2a6ce3389ec653d74b7188dd12297d4f1a63e371d8e5e5338f4ca5e",
-				fingerprints: "b99583f66e0ae23af5cc3f90bc30ff7a09c90132974739302ff2f1b9fed9e0bc",
+				programs:     "d434e540fafa12fab622dd9233ed3a8bf37a9a86cde7c047a67490a8ac5bc7d4",
+				fingerprints: "0b541f4a58f2f507dd16cf758487a0d637e40368b43cf379ca71bae1f497cedf",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "baa7dbb194faa621cdae7468e56f4230c86a1a71ad88cdc5dd4586d3770c6ed0",
-				fingerprints: "20cc57d34abdb6ad910be8e00018eb36995ea67ca3e331d4e73253409d846037",
+				programs:     "7f65bc5c7581e709fcb3b2b7515ca0d4534e7c387da5db4a275ac181c186a9f7",
+				fingerprints: "8dd5d1447faeff10dd1231ddba45a17ff9edbfd006bc80268b0bfec6e978da86",
 			},
 		},
 		"ed25519": {
 			"": {
-				programs:     "8a7dd8014f1e120630d9c2988b7fbdd7caff757b1bda9c4da414073bbc5d15b4",
-				fingerprints: "639c4c3b124117e326b9e4ca336e5eef74ec47fe4eb27d31a7ce4d70ca2bf6ad",
+				programs:     "d1045305f36aa2b4ec96af351394ca1250ac2c44809929dbd74aec7a5fcf58f0",
+				fingerprints: "e900c1526ef8f73dd458f80abb40ae28bf22e2c37b51253334dadada8a34b2e4",
 			},
 			witness.Ed25519V1: {
-				programs:     "d0a89a199b81fd0614c498713fe2eea1a7bebde66fbdc6dea0254c8790344b74",
-				fingerprints: "a901515e486589e7432c6f4c083f4b9b3c5f971a025911748c137d3c3c72528c",
+				programs:     "39318ef1689a20a93311d7a7d7000f2b3a084222a11f99ac4869ac3cd64c917a",
+				fingerprints: "127be784d0c4ca5c45e63be6a45636184367e6887636b842868bbe03731a7c57",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "bf4a7a7b702738338f8d74d8d872334eb4a8ee406b506e224b2a4c1353d21e51",
-				fingerprints: "7c5841a351a3d7b44e47ebebffc16a746360d5e7bf2d025ed28022b8cbe74425",
+				programs:     "9fd753a63c9f166dc231d8c65497d24935001d2798b7b764d055eccee76b4e71",
+				fingerprints: "2677f49223cf534df8a6e8d4448b3e9ddbeca0bc082beeb41a447d498a967437",
 			},
 		},
 		"leansphincs": {
 			"": {
-				programs:     "2d389fb486557f3cc41cdb983023f245b6f823a91137ac96586bb20200c16c43",
-				fingerprints: "f53d5d71b0ab9c7bab6494fbcd5a23e54932e688e40a93a0448721b52abee958",
+				programs:     "f85bcadae9a6325e6afef93f36809886ee3e0be3b8db242c6ff99f004d4b91ed",
+				fingerprints: "2c07c7712950a2a93e85b26bb6bd4f98793c6099cee5850ea5fcef2a8a0de565",
 			},
 			witness.Ed25519V1: {
-				programs:     "a8f426c0163b248ad1217210f26aeec949e8a15d273d0049a8bb7c4574eb3ca3",
-				fingerprints: "bb9d722c710586eff7d6dfdb1db60d89b7fac8123d0d9e8bdb314d1a104361d9",
+				programs:     "75d50ca52806ea852de85c5440cc4fcde755d29d3fb4c59911a6388b95af1b07",
+				fingerprints: "32879ebcb174ff72ce0fc626f1dd567555c2d9a22ba103e73b66c474d0540d9a",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "63e6662db45b8e954f96cf52c7e0e271ebd1552b56403774bc8b4ff5902a5d27",
-				fingerprints: "711169025924c8abaf866dc21023a95d0954e372c1c4f9cefc0be92ab265c020",
+				programs:     "a70baee6da62105c8b1028b2392d1ee81402b0535d3d289c21df17420fb7ffb7",
+				fingerprints: "59df01ad5aa3ebfe7556451edb9f697e629237a4461ee9c9ef09f30137af0145",
 			},
 		},
 		"slhdsa128s": {
 			"": {
-				programs:     "336c3cfc677cf216fd0b73399859eec153e54df834a792c5b0530ec41cf18d55",
-				fingerprints: "177b4a0d9ba530bd8a4a189e55ac9ad967c096c242b06ebad63f34f9f07696b3",
+				programs:     "4ba51573ae38d814885887ff942344a594eeb059b1764864298416853e50acbd",
+				fingerprints: "ca4cfbc1f984b2c6ed3eda1fd7365718b81f17fde6df152e6f0100581989efb7",
 			},
 			witness.Ed25519V1: {
-				programs:     "3bbb8283708c27e011e14b2c4b3c3cd6d21f44a22ea1b141465e5442ffb37613",
-				fingerprints: "c55341b9a950c269e37050a796916a3bdc3ca24755b357555b66aeab5fff877a",
+				programs:     "1738093eaed7a88df1b8f20136ba219df9daa58641e7a036568a03602310525a",
+				fingerprints: "9bf49cf83ba1fb2192c3bae9e30c6de72867c5eafab689c46797a3ed83699944",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "9afb33335a633ce7518cc951a010e00e5c90161b8f5e7c48c2db312650ee561e",
-				fingerprints: "ad14d7fd51e14b5abe72e6a10d6b32d6ebe3ca31b3478c383111f2789ab39cc8",
+				programs:     "42f64e6f35cc328ae2d1e3d09d83621a567693a47311e5ecb040500630e1faa1",
+				fingerprints: "349c164bb2e171f51166ceb1e4a682443f1b72f92ac8a6ee1bbe421c48db3688",
 			},
 		},
 	}

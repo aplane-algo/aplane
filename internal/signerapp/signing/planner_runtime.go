@@ -137,8 +137,8 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 			continue
 		}
 
-		// A group-signing key's follower carries its path's arguments without
-		// the base signature; its leader is sized as any other program is.
+		// A follower leaves part of its arguments to its account's leader,
+		// which is sized as any other program is.
 		path := lsigresource.PathDefault
 		if i < len(hostItems) && hostItems[i] != nil {
 			var pathErr error
@@ -147,7 +147,7 @@ func calculateLogicSigResources(console Console, snapshot PlannerRuntimeSnapshot
 				return lsigresource.Plan{}, nil, internal(fmt.Sprintf("transaction %d: %v", i+1, pathErr))
 			}
 		}
-		usage, usageErr := logicSigUsage(metadata, path, roles[i])
+		usage, usageErr := logicSigUsage(metadata, path, roles[i], lsigprovider.AuthorizesGroups(snapshot.KeyTypes[request.AuthAddress]))
 		if usageErr != nil {
 			return lsigresource.Plan{}, nil, internal(fmt.Sprintf("transaction %d: invalid stored LogicSig resource profile: %v", i+1, usageErr))
 		}
@@ -278,31 +278,50 @@ func passthroughLogicSigUsage(encoded []byte, declared *signerapi.LogicSigResour
 	}, true, nil
 }
 
-// logicSigUsage is a held LogicSig's usage on path. A group-signing follower
-// carries the path's arguments less the base signature, which only the leader
-// carries, under the follower ceiling.
-func logicSigUsage(metadata PlannerKeyMetadata, path lsigresource.AuthorizationPath, role groupRole) (lsigresource.Usage, error) {
+// logicSigUsage is a held LogicSig's usage on path. A follower, an account's
+// later transaction in the group (planGroupAuthorization), carries the path's
+// arguments less those only its first transaction carries: a group-signing
+// key's base signature (groupSigning) and a cosigned account's cosigner
+// signature. A group-signing follower runs under the follower ceiling; any
+// other checks its own base signature, under the path's.
+func logicSigUsage(metadata PlannerKeyMetadata, path lsigresource.AuthorizationPath, role groupRole, groupSigning bool) (lsigresource.Usage, error) {
 	if role != groupFollower {
 		return metadata.LogicSigResources.UsageForPath(path)
 	}
-	// The base signature's slot sizes are the ones the path's arguments were
-	// summed from: an overlay or bounded account's stored layout, or the
-	// plain program's construction.
-	var sizes []int
-	if metadata.Host != nil {
-		sizes = metadata.Host.BaseSignatureArgLayout.MaxSizes
-	} else {
+	var leaderBytes uint64
+	if host := metadata.Host; host != nil {
+		// The slots the path's arguments were summed from: the stored
+		// layout's.
+		sources := []string{hostmeta.ArgSourceCosigner}
+		if groupSigning {
+			sources = append(sources, hostmeta.ArgSourceBaseSignature)
+		}
+		leaderBytes = uint64(host.SourceBytesForPath(hostmetaPath(path), sources...))
+	} else if groupSigning {
+		// The plain program's: its construction's.
 		construction, ok := sigconstruction.ForBaseKeyType(metadata.BaseKeyType)
 		if !ok {
 			return lsigresource.Usage{}, fmt.Errorf("base key type %q has no signature construction", metadata.BaseKeyType)
 		}
-		sizes = construction.Layout().MaxSizes()
+		for _, size := range construction.Layout().MaxSizes() {
+			leaderBytes += uint64(size)
+		}
 	}
-	var signatureBytes uint64
-	for _, size := range sizes {
-		signatureBytes += uint64(size)
+	return metadata.LogicSigResources.FollowerUsage(path, leaderBytes, groupSigning)
+}
+
+// hostmetaPath names a host authorization path as host metadata does.
+func hostmetaPath(path lsigresource.AuthorizationPath) string {
+	switch path {
+	case lsigresource.PathSpend:
+		return hostmeta.PathSpend
+	case lsigresource.PathSpendingRekey:
+		return hostmeta.PathSpendingRekey
+	case lsigresource.PathListedRekey:
+		return hostmeta.PathListedRekey
+	default:
+		return ""
 	}
-	return metadata.LogicSigResources.FollowerUsage(path, signatureBytes)
 }
 
 func verifySignableKeys(console Console, snapshot PlannerRuntimeSnapshot, requests []signerapi.SignRequest, passthroughIndices, foreignIndices map[int]bool) (signableCount int, err *ServiceError) {

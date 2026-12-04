@@ -169,22 +169,26 @@ func (p Profile) UsageForPath(path AuthorizationPath) (Usage, error) {
 	}, nil
 }
 
-// FollowerUsage returns a group-signing follower's usage on path: the path's
-// program and argument bytes, less the base signature's, which only the leader
-// carries, under the follower ceiling.
-func (p Profile) FollowerUsage(path AuthorizationPath, baseSignatureBytes uint64) (Usage, error) {
+// FollowerUsage returns a follower's usage on path: the path's program and
+// argument bytes, less leaderBytes, the arguments only its account's first
+// transaction in the group carries. A follower of a program that signs once per
+// group (groupSigning) checks no signature and runs under the follower
+// ceiling; any other checks its own and keeps the path's.
+func (p Profile) FollowerUsage(path AuthorizationPath, leaderBytes uint64, groupSigning bool) (Usage, error) {
 	usage, err := p.UsageForPath(path)
 	if err != nil {
 		return Usage{}, err
 	}
-	if p.Follower == nil || p.Follower.MaxOpcodeCost == 0 {
-		return Usage{}, fmt.Errorf("%w: profile has no follower ceiling", ErrInvalidUsage)
+	if usage.ArgumentBytes < leaderBytes {
+		return Usage{}, fmt.Errorf("%w: path %d carries %d argument bytes, fewer than the leader's own %d", ErrInvalidUsage, path, usage.ArgumentBytes, leaderBytes)
 	}
-	if usage.ArgumentBytes < baseSignatureBytes {
-		return Usage{}, fmt.Errorf("%w: path %d carries %d argument bytes, fewer than the base signature's %d", ErrInvalidUsage, path, usage.ArgumentBytes, baseSignatureBytes)
+	usage.ArgumentBytes -= leaderBytes
+	if groupSigning {
+		if p.Follower == nil || p.Follower.MaxOpcodeCost == 0 {
+			return Usage{}, fmt.Errorf("%w: profile has no follower ceiling", ErrInvalidUsage)
+		}
+		usage.MaxOpcodeCost = p.Follower.MaxOpcodeCost
 	}
-	usage.ArgumentBytes -= baseSignatureBytes
-	usage.MaxOpcodeCost = p.Follower.MaxOpcodeCost
 	return usage, nil
 }
 

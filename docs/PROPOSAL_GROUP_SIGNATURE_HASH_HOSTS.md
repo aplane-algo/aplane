@@ -656,9 +656,11 @@ transaction adds bytes, not assurance. The release has no backwards
 compatibility: it doesn't sign accounts made with the old cosigner check.
 
 **Classification:** a new cosigner contract, `cosigner2`, on every program with a
-cosigner check. The `cosigned2` flow keeps its wire shapes, so clients and SDKs
-don't change. The spending key's signature is unchanged: once per transaction on
-a v1 base, once per group on a v2 base (section 7).
+cosigner check. The `cosigned2` flow keeps its steps, and its wire shapes but
+one optional field: a base component reports what the signer planned for its
+target (`lsig_resources`), which clients give the target in a mixed group's
+later `/sign`. The spending key's signature is unchanged: once per transaction
+on a v1 base, once per group on a v2 base (section 7).
 
 ### 10.1 Identity and scope
 
@@ -727,18 +729,25 @@ a v1 base, once per group on a v2 base (section 7).
 
 ### 10.6 Choreography
 
-`cosigned2` keeps its steps and wire shapes:
+`cosigned2` keeps its steps:
 
 1. `/plan` and base components: one base component per target, as today. Every
    target of the account carries the account's receipt and, on a v2 base, the
-   group signature.
+   group signature. Each also reports what the signer planned for its target
+   (`lsig_resources`): a follower plans less than its path, since its leader
+   carries the cosigner's signature.
 2. Cosigner components: one per requested target, each carrying the account's
    group signature.
 3. Assembly checks each cosigner signature against the account's message and
    puts it on the leader only; followers get an empty cosigner slot. A follower on
    a path that needs the cosigner is refused unless spends are in `required_on`.
 
-The SDKs copy these values without reading them, so they don't change.
+The SDKs and apshell copy the signatures and receipt without reading them. In a
+mixed group they give each cosigned position the `lsig_resources` its base
+component reports when they sign the group's other positions through `/sign`,
+where they used to size it from the account's path: a follower sized on its
+path would ask for more than the frozen group holds, and `/sign` refuses an
+immutable group that needs more.
 
 ### 10.7 Resources
 

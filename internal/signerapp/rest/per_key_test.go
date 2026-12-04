@@ -124,14 +124,6 @@ func TestEveryBoundaryProviderSupportsTheBoundaryWorkflow(t *testing.T) {
 				values[parameter[0]] = parameter[1]
 			}
 			instance, err := resolver.ResolveInstance(values)
-			// Until the signer can complete one, a group-signing type refuses a
-			// cosigner, and so the presets that name one.
-			if lsigprovider.AuthorizesGroups(provider.KeyType()) && slices.Contains(preset.Fields, boundary.ParameterCosigner) {
-				if err == nil || !strings.Contains(err.Error(), "does not support a cosigner yet") {
-					t.Errorf("%s: preset %s: error = %v, want the cosigner refused", provider.KeyType(), preset.Name, err)
-				}
-				continue
-			}
 			if err != nil {
 				t.Errorf("%s: preset %s: %v", provider.KeyType(), preset.Name, err)
 				continue

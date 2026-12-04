@@ -191,7 +191,7 @@ Code anchors:
       (openKeyUse, keyUseRefused, signGroupWithPlanContext,
       signComponentWithContext, AssembleWithContext), execution.go
       (executeGroupSigning), host_cosigner.go
-      (PrepareHostComponentWithContext, assembleHostTarget),
+      (PrepareHostComponentWithContext, assembleAccountTargets),
       component_sign.go (signPreparedCosignerComponents), and
       component_assemble.go (assembleDecoded, rejectLocalCosignedPassthrough).
       Every route releases its key use before SReturn's final keyUseRefused

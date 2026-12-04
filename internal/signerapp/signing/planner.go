@@ -304,7 +304,7 @@ func (p *Planner) finalizeGroup(in groupFinalization) (*finalizedGroup, *Service
 		return nil, err
 	}
 
-	roles, err := planGroupAuthorization(in.Snapshot, in.Requests, in.Txns, in.PassthroughIndices, in.ForeignIndices)
+	roles, err := planGroupAuthorization(in.Snapshot, in.Requests, in.Txns, sizingHostItems, in.PassthroughIndices, in.ForeignIndices)
 	if err != nil {
 		return nil, err
 	}

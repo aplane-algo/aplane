@@ -288,7 +288,7 @@ spends and Corridor listed rekeys) go directly through `/sign`, while paths in
 signing, and bounded assembly, on a plain or bounded host. Each base component
 names its path; the client asks the cosigner only for targets whose path is in
 `required_on`, sends no cosigner request when no target needs one, and budgets
-each cosigned position in a mixed group on its component's path. It rejects
+each cosigned position in a mixed group on its component's `lsig_resources`, what the signer planned for it. It rejects
 unknown labels, `bounded-cosigner1` and the retired `cosigner1` and `bounded1`
 among them. Accounts with the overlays but no online cosigner advertise no flow
 and continue through ordinary signing. A `plain1` account has no fee ceiling:

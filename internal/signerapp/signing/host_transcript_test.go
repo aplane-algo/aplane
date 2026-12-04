@@ -38,11 +38,11 @@ func TestBoundedTranscriptsAreRoleSeparated(t *testing.T) {
 		txID[i] = byte(i + 1)
 	}
 	metadata := &hostmeta.Metadata{Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: layoutOf(sigconstruction.Falcon1024())}
-	receipt, err := hostAssemblyReceiptMessage("ACCOUNT", txID[:], metadata, nil)
+	receipt, err := hostAssemblyReceiptMessage("ACCOUNT", metadata, []receiptTarget{{txID: txID}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerComponent := message.ComponentMessage(message.RoleCosigner, txID)
+	cosignerComponent := message.Message(message.Binding([32]byte{}, txID), [32]byte{7})
 	transcripts := map[string][]byte{
 		"spend":              txID[:],
 		"assembly receipt":   receipt[:],

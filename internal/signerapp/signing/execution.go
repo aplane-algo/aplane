@@ -23,6 +23,7 @@ import (
 	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	falconsignerops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/internal/txnutil"
+	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 
 	"github.com/algorand/go-algorand-sdk/v2/crypto"
@@ -164,6 +165,9 @@ func (e *Executor) executeGroupSigning(ctx context.Context, plan *PlanResult, re
 			return nil, deferred, &ServiceError{Kind: signErr.Kind, Message: fmt.Sprintf("transaction %d: %s", i+1, signErr.Message)}
 		}
 		signedTxns[i] = hex.EncodeToString(signedBytes)
+		if !lsigprovider.AuthorizesGroups(keyType) {
+			role = groupRoleNone
+		}
 		switch role {
 		case groupLeader:
 			deferred.lines = append(deferred.lines, fmt.Sprintf("  [%d] signed (%s, for every transaction from %s in the group)\n", i+1, keyType, txnSender))
@@ -229,10 +233,10 @@ func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSen
 	if hostItem != nil && hostPathNeedsCosigner(keyMaterial.Host, hostItem.Path) {
 		return nil, keyMaterial.Type, cosignerRequired()
 	}
-	// Layered on purpose: the planner gave every slot of a group-signing key a
-	// role from the snapshot, and the key loaded here must agree, so a
-	// group-signing key never signs a transaction ID.
-	if lsigprovider.AuthorizesGroups(keyMaterial.Type) != (role != groupRoleNone) {
+	// Layered on purpose: the planner gave every slot of an account that leads
+	// its group a role from the snapshot, and the key loaded here must agree, so
+	// a group-signing key never signs a transaction ID.
+	if leadsGroups(keyMaterial.Type, keyMaterial.Host) != (role != groupRoleNone) {
 		return nil, keyMaterial.Type, internal("the key's group signing changed after planning; retry the request")
 	}
 
@@ -313,12 +317,16 @@ func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender stri
 		}
 	}
 
-	if role == groupFollower {
+	// A cosigned account's role matters only in the cosigned flow: through
+	// /sign its paths take no cosigner, and a base that signs each transaction
+	// signs this one.
+	groupSigning := lsigprovider.AuthorizesGroups(keyType)
+	if groupSigning && role == groupFollower {
 		return e.assembleGroupFollower(txn, authAddr, txnSender, hostItem, keyMaterial, keyType)
 	}
 	var messageBytes []byte
 	switch {
-	case role == groupLeader:
+	case groupSigning && role == groupLeader:
 		message, err := groupauth.Message(txn.Group, txn.Sender)
 		if err != nil {
 			return nil, keyType, badRequest(err.Error())
@@ -408,8 +416,10 @@ func zeroLoadedKeyMaterial(key *coresigning.KeyMaterial) {
 	if key == nil {
 		return
 	}
+	// A witness key is no provider's, whatever base it names: its material is
+	// zeroed as it was loaded.
 	provider := coresigning.GetProviderForKey(key.Type, key.BaseKeyType)
-	if provider != nil {
+	if provider != nil && !witness.IsKeyType(key.Type) {
 		provider.ZeroKey(key)
 	} else {
 		zeroKeyMaterialFallback(key)
@@ -476,7 +486,7 @@ func (e *Executor) assembleGroupFollower(txn types.Transaction, authAddr, txnSen
 		}
 		defer zeroDerivedArgs(derivedArgs)
 		var assemblyErr *ServiceError
-		if args, assemblyErr = assembleHostArgs(metadata, hostItem, true, nil, derivedArgs); assemblyErr != nil {
+		if args, assemblyErr = assembleHostArgs(metadata, hostItem, leaderOnly{base: true, cosigner: true}, nil, derivedArgs); assemblyErr != nil {
 			return nil, keyType, assemblyErr
 		}
 	}
@@ -556,7 +566,7 @@ func (e *Executor) assembleHostLogicSig(txn types.Transaction, authAddr, txnSend
 		return nil, keyType, deriveErr
 	}
 	defer zeroDerivedArgs(derivedArgs)
-	args, assemblyErr := assembleHostArgs(metadata, item, false, signatureArgs, derivedArgs)
+	args, assemblyErr := assembleHostArgs(metadata, item, leaderOnly{}, signatureArgs, derivedArgs)
 	if assemblyErr != nil {
 		return nil, keyType, assemblyErr
 	}
@@ -643,21 +653,28 @@ func zeroDerivedArgs(args map[string][]byte) {
 	}
 }
 
-func assembleHostArgs(metadata *hostmeta.Metadata, item *hostPlanItem, follower bool, baseArgs [][]byte, derivedArgs map[string][]byte) ([][]byte, *ServiceError) {
-	return assembleHostArgsWithCosigner(metadata, item, follower, baseArgs, derivedArgs, nil)
+// leaderOnly marks the slots a follower leaves empty because its account's
+// first transaction in the group carries them (planGroupAuthorization): the
+// base signature on a group-signing base, and a cosigned account's cosigner
+// signature. Its program reads them only on that first transaction.
+type leaderOnly struct {
+	base, cosigner bool
 }
 
-// assembleHostArgsWithCosigner places every argument in its layout slot. A
-// group-signing follower's base signature slots stay empty, and it is given no
-// base arguments: its program reads them only on the leader.
-func assembleHostArgsWithCosigner(metadata *hostmeta.Metadata, item *hostPlanItem, follower bool, baseArgs [][]byte, derivedArgs map[string][]byte, cosignerSignature []byte) ([][]byte, *ServiceError) {
+func assembleHostArgs(metadata *hostmeta.Metadata, item *hostPlanItem, omit leaderOnly, baseArgs [][]byte, derivedArgs map[string][]byte) ([][]byte, *ServiceError) {
+	return assembleHostArgsWithCosigner(metadata, item, omit, baseArgs, derivedArgs, nil)
+}
+
+// assembleHostArgsWithCosigner places every argument in its layout slot. The
+// slots omit names stay empty, and their arguments are not given.
+func assembleHostArgsWithCosigner(metadata *hostmeta.Metadata, item *hostPlanItem, omit leaderOnly, baseArgs [][]byte, derivedArgs map[string][]byte, cosignerSignature []byte) ([][]byte, *ServiceError) {
 	args := make([][]byte, len(metadata.ArgumentLayout))
 	baseIndex, derivedUsed := 0, 0
 	for _, slot := range metadata.ArgumentLayout {
 		var value []byte
 		switch slot.Source {
 		case hostmeta.ArgSourceBaseSignature:
-			if follower {
+			if omit.base {
 				args[slot.Index] = []byte{}
 				continue
 			}
@@ -676,6 +693,13 @@ func assembleHostArgsWithCosigner(metadata *hostmeta.Metadata, item *hostPlanIte
 		case hostmeta.ArgSourceRuntime:
 			value = item.RuntimeArgs[slot.Name]
 		case hostmeta.ArgSourceCosigner:
+			if omit.cosigner {
+				if cosignerSignature != nil {
+					return nil, internal("a follower was given a cosigner signature during assembly")
+				}
+				args[slot.Index] = []byte{}
+				continue
+			}
 			value = cosignerSignature
 		default:
 			return nil, internal(fmt.Sprintf("unsupported argument source %q", slot.Source))
@@ -701,10 +725,34 @@ func assembleHostArgsWithCosigner(metadata *hostmeta.Metadata, item *hostPlanIte
 	if derivedUsed != len(derivedArgs) {
 		return nil, internal("derived arguments were not fully consumed during assembly")
 	}
-	for len(args) > 0 && len(args[len(args)-1]) == 0 {
+	// Trailing empty slots are dropped, but a cosigned rekey on an account
+	// with a rekey-to list keeps the list proof's slot: its program reads it to
+	// choose the branch, and an empty proof takes the cosigner. On a follower
+	// the cosigner's slot after it stays empty too.
+	keep := 0
+	if item.Path == hostPathSpendingKeyRekey {
+		keep = rekeyListProofSlotEnd(metadata)
+	}
+	for len(args) > keep && len(args[len(args)-1]) == 0 {
 		args = args[:len(args)-1]
 	}
 	return args, nil
+}
+
+// rekeyListProofSlotEnd is one past the rekey-to list proof's slot, or 0 for
+// an account without the list.
+func rekeyListProofSlotEnd(metadata *hostmeta.Metadata) int {
+	for _, arg := range metadata.DerivedArgs {
+		if arg.Kind != hostmeta.DerivedArgRekeyListProof {
+			continue
+		}
+		for _, slot := range metadata.ArgumentLayout {
+			if slot.Source == hostmeta.ArgSourceDerived && slot.Name == arg.Name {
+				return slot.Index + 1
+			}
+		}
+	}
+	return 0
 }
 
 func isGenericKeyMaterial(keyMaterial *coresigning.KeyMaterial) bool {

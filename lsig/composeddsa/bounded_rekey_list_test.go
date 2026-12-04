@@ -155,7 +155,7 @@ func TestOnlyTheseRules(t *testing.T) {
 		{"plus_cosigned", "[spend]", "[spend, spending_rekey] or [spending_rekey] with rekey spending_key"},
 	} {
 		yaml := strings.Replace(onlyTheseTemplateYAML, "  rekey: only_these\n",
-			"  rekey: "+test.rekey+"\n  cosigner:\n    contract: cosigner1\n    required_on: "+test.requiredOn+"\n", 1)
+			"  rekey: "+test.rekey+"\n  cosigner:\n    contract: cosigner2\n    required_on: "+test.requiredOn+"\n", 1)
 		_, err := noneComposer(yaml)
 		if test.want == "" && err != nil {
 			t.Fatalf("%s with cosigner required_on %s: %v", test.rekey, test.requiredOn, err)
@@ -292,7 +292,7 @@ func TestOnlyTheseProgramAdmitsOnlyListedRekeys(t *testing.T) {
 // to any address. A proof, once sent, never falls through to the cosigner.
 func TestPlusCosignedProgramTakesTheListOrTheCosigner(t *testing.T) {
 	yaml := strings.Replace(onlyTheseTemplateYAML, "  rekey: only_these\n",
-		"  rekey: plus_cosigned\n  cosigner:\n    contract: cosigner1\n    required_on: [spend, spending_rekey]\n", 1)
+		"  rekey: plus_cosigned\n  cosigner:\n    contract: cosigner2\n    required_on: [spend, spending_rekey]\n", 1)
 	provider := authorAllowlistProvider(t, yaml)
 	cosignerKey := bytes.Repeat([]byte{0x42}, hostmeta.DefaultCosignerPublicKeySize)
 	request := map[string]string{
@@ -337,7 +337,7 @@ func TestPlusCosignedProgramTakesTheListOrTheCosigner(t *testing.T) {
 		}
 	}
 	signature := rekeyListTag(rekeyListSpendingKey, txid[:])
-	cosignerMessage := message.ComponentMessage(message.RoleCosigner, txid)
+	cosignerMessage := message.Message(txid, rekeyListAccount)
 	cosigned := rekeyListTag(cosignerKey, cosignerMessage[:])
 	for _, test := range []struct {
 		name   string
@@ -475,7 +475,7 @@ template_variables: []
 // refuses them, plus cosigned takes them with the spending key and the cosigner.
 func TestInjectedRekeyToDescribesTheOtherRekeys(t *testing.T) {
 	plusCosigned := strings.Replace(onlyTheseTemplateYAML, "  rekey: only_these\n",
-		"  rekey: plus_cosigned\n  cosigner:\n    contract: cosigner1\n    required_on: [spend, spending_rekey]\n", 1)
+		"  rekey: plus_cosigned\n  cosigner:\n    contract: cosigner2\n    required_on: [spend, spending_rekey]\n", 1)
 	for yaml, want := range map[string]string{
 		onlyTheseTemplateYAML: "Every other rekey is refused.",
 		plusCosigned:          "Any other rekey needs the spending key and the cosigner.",

@@ -150,7 +150,7 @@ the public key is the cryptographic verifier.
 
 A cosigned account is an account-signing LogicSig key held by a signer node
 whose durable bounded metadata carries the cosigner overlay: the cosigner
-contract `cosigner1`, the component key type, the resolved cosigner public key
+contract `cosigner2`, the component key type, the resolved cosigner public key
 and its Witness Key ID, and the paths it signs (`required_on`). The same public
 key is compiled into the program. Generation may accept a public cosigner
 reference by Witness Key ID, but the durable key stores the resolved public key.
@@ -319,25 +319,40 @@ pre-grouped requests.
 
 ## Component Message
 
-The cosigner component signature signs the transaction identity under a role
-byte:
+The cosigner signs once per group per account (contract `cosigner2`). Its
+signature binds the group and the sender:
 
 ```text
-SHA512_256("APLANE_COSIGNER_V1" || role_byte || txid)
+SHA512_256("APLANE_COSIGNER_V1" || role_byte || binding || sender)
 ```
 
-`role_byte` is `0x02`, the cosigner role, and is compiled into every cosigned
+`role_byte` is `0x03`, the cosigner role, and is compiled into every cosigned
 program. `0x01` was the retired user role of the dedicated cosigned account and
-is never reused. `txid` is the canonical 32-byte transaction ID for the frozen
-group entry. The spending key signs the raw TxID, as every bounded and plain
-host program verifies it, not a component message.
+`0x02` the retired message over one transaction ID (`cosigner1`); neither is
+reused. `binding` is the frozen group's ID, or the transaction ID of an
+ungrouped transaction: a canonical group of one carries no group ID. `sender`
+is the transaction's `Sender`.
 
-The message deliberately does not contain a separate sender or authorizer
-field. Sender and `AuthAddr` consistency are verified from the canonical
-transaction bytes during assembly, which requires the account's LogicSig
-address, and `AuthAddr` when needed, to equal the requested cosigned account.
-The cosigner policy decision is scoped to the transaction facts, not to which
-cosigned account acted as authorizer.
+Only the account's first transaction in the group, its leader, carries and
+checks the signature. A later one, a follower, carries none: its program scans
+the earlier transactions, finds one from its sender, asserts that none of them
+rekeys or closes out, and then accepts on a path that needs the cosigner only
+when spends need it. With no earlier rekey or close-out, the leader runs this
+same program, and an account's leader with followers is a spend, which checked
+the signature. So the cosigner's one signature reaches every transaction its
+sender sends in the group, and the cosigner judges them all ([Cosigner
+Policy](#cosigner-policy)). The decision record is section 10 of
+[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md#10-design-record-the-cosigner-signs-once-per-group).
+
+The spending key signs what its base signs: the raw TxID of each transaction
+on a base that signs each one, or the group message on a group-signing base
+(`internal/groupauth`). It never signs a cosigner message.
+
+The message binds the sender, not the authorizer. Sender and `AuthAddr`
+consistency are verified from the canonical transaction bytes during assembly,
+which requires the account's LogicSig address, and `AuthAddr` when needed, to
+equal the requested cosigned account. The cosigner policy decision is scoped to
+the transaction facts, not to which cosigned account acted as authorizer.
 
 Owned primitives:
 
@@ -372,9 +387,9 @@ Which keys could be shared at all:
 
 What a cosigner key signs:
 
-- The 32-byte SHA-512/256 digest above. Its hash input is the 51 bytes
-  `"APLANE_COSIGNER_V1" || 0x02 || txid`. The signed message is the digest,
-  not those 51 bytes.
+- The 32-byte SHA-512/256 digest above. Its hash input is the 83 bytes
+  `"APLANE_COSIGNER_V1" || 0x03 || binding || sender`. The signed message is
+  the digest, not those 83 bytes.
 - The fixed text `"APLANE_WITNESS_KEY_PAIR_V1"`, when the node checks a loaded
   key pair. That signature is checked and discarded.
 
@@ -384,14 +399,15 @@ What an account key signs:
 |---|---|
 | The 32-byte transaction ID, SHA-512/256 of `"TX" \|\| msgpack(txn)` | The key of a LogicSig account, a bounded account's base component, and a rotating account's stage components |
 | The unhashed `"TX" \|\| msgpack(txn)` | A native account's key, Falcon-1024 or Ed25519 |
-| The SHA-512/256 digest of the [assembly receipt](ARCH_BOUNDED_DSA.md#bounded-cosigner-assembly-receipt) transcript, which begins with a length-prefixed `"APLANE_BOUNDED_COSIGNER_ASSEMBLY_V1"` | A cosigned account's spending key, as well as the transaction ID |
+| The 32-byte group message, SHA-512/256 of `"APLANE_GROUP_AUTH_V1" \|\| group ID \|\| sender` | The key of a group-signing LogicSig account (`internal/groupauth`), once per group per account |
+| The SHA-512/256 digest of the [assembly receipt](ARCH_BOUNDED_DSA.md#bounded-cosigner-assembly-receipt) transcript, which begins with a length-prefixed `"APLANE_BOUNDED_COSIGNER_ASSEMBLY_V2"` | A cosigned account's spending key, once per account per group, as well as what its base signs |
 | A fixed 32-byte open-test message, the SHA-256 of a label | A rotating stage's Ed25519 and Falcon keys, before the stage is live. The signatures are never released |
 
 Why none of these can stand in for another:
 
 - The hashed messages are all 32 bytes, so length does not separate them.
-  Their hash inputs begin differently: `"TX"`, `"APLANE_COSIGNER_V1"`, and the
-  receipt's length prefix. For one to be accepted as another, two different
+  Their hash inputs begin differently: `"TX"`, `"APLANE_COSIGNER_V1"`,
+  `"APLANE_GROUP_AUTH_V1"`, and the receipt's length prefix. For one to be accepted as another, two different
   inputs would need the same SHA-512/256 digest, a collision.
 - The native message is not hashed. It carries a genesis hash, so it is always
   longer than 32 bytes and can't equal a digest.
@@ -734,15 +750,19 @@ listed rekeys (spending key alone):
    The signer independently reconstructs the durable bounded authorization and
    validates grouping, resources, fees, policy, and operator approval without
    changing the bytes. It returns base signature args, runtime args, an
-   assembly receipt bound to those bytes, and `path`: `spend`,
-   `spending_rekey` or `listed_rekey`, the path it classified.
+   assembly receipt bound to those bytes, `path`: `spend`,
+   `spending_rekey` or `listed_rekey`, the path it classified, and
+   `lsig_resources`, what it planned for the target.
 3. Sign any non-cosigned context positions through ordinary `/sign`; the
    cosigner is asked only after the user side is complete. Each cosigned
-   position in that request is budgeted on its component's path.
+   position in that request is budgeted on its component's `lsig_resources`: a
+   later transaction from a cosigned account plans less than its path, since its
+   first carries the cosigner's signature.
 4. Route those exact frozen transactions to the cosigner endpoint and request a
    cosigner-role `/sign/component` signature for every target whose reported
    path is in `host.cosigner.required_on`. When no target needs the cosigner, no
-   cosigner request is sent.
+   cosigner request is sent. The cosigner signs once per sender, and returns
+   that signature for each of the sender's targets.
 5. Return the base component, receipt, cosigner signature (none for any path
    outside `required_on`, such as a listed rekey or a `rekey_only` spend), and
    exact group to the user signer through `/sign/assemble`.
@@ -750,8 +770,19 @@ listed rekeys (spending key alone):
    stored metadata, through the planner's function, and requires a cosigner
    signature on every path in `host.cosigner.required_on` and refuses one on
    every path outside `required_on`. It verifies all sources, derives declared
-   Merkle and list proofs, constructs the metadata-declared argument layout, and
+   Merkle and list proofs, constructs the metadata-declared argument layout,
+   puts the cosigner's signature, and on a group-signing base the base
+   signature, on the account's first transaction in the group only, and
    returns the executable group.
+
+Every transaction a cosigned account sends in the group is a base target of
+one request, signed by the same key: the planner and `/sign/component` refuse a
+group where one is foreign, passed through, another key's, or left to `/sign`,
+and assembly refuses one it is not given. A rekey or close-out may only be the
+account's last transaction in the group. Under `cosigner_scope=rekey_only`, a
+cosigned rekey must be the account's only transaction in the group, since the
+spend before it checked no cosigner signature. One assembly receipt, over all of
+the account's targets, covers them.
 
 The `path` mark is a routing hint. A client that skips the cosigner on a path
 that needs it, or asks it on a listed rekey, gets no group from assembly, so a
@@ -805,10 +836,12 @@ selected-path LogicSig resources, and aggregate fee.
 
 ## Assembly Invariants
 
-Assembly is the main server-side backstop for cosigner signing. It verifies the
-spending-key assembly receipt, the base signature, the cosigner component
-signature for role `cosigner` and the target txid against the cosigner public
-key in the account's durable metadata, equality of planned and loaded durable
+Assembly is the main server-side backstop for cosigner signing. It assembles
+each account's targets together and requires every transaction from a target's
+sender to be one of them. It verifies the spending-key assembly receipt over
+them all, each base signature, the cosigner component signature for role
+`cosigner`, the group binding and the sender against the cosigner public key in
+the account's durable metadata, equality of planned and loaded durable
 metadata, the frozen base argument layout, the cosigner slot and path mask,
 every runtime and derived argument source, and the final LogicSig address; when
 `txn.Sender != account`, the signed transaction must carry
@@ -819,9 +852,11 @@ instead (A8, machine-checked in `bounded_cosigner.tla`). It classifies each
 target's path again from the canonical transaction and stored metadata, through
 the planner's function, and requires a cosigner signature on `spend` and
 `spending_rekey` and refuses one on `listed_rekey`; the component's `path` mark
-does not decide it. It derives Merkle and rekey-list proofs from stored
-parameters; clients cannot supply a derived or cosigner slot through ordinary
-LogicSig arguments.
+does not decide it. It places the cosigner signature on the account's first
+transaction in the group and leaves a follower's cosigner slot empty, and
+refuses a follower on a path that needs the cosigner when spends don't. It
+derives Merkle and rekey-list proofs from stored parameters; clients cannot
+supply a derived or cosigner slot through ordinary LogicSig arguments.
 
 ## Cosigner Policy
 
@@ -880,6 +915,13 @@ false, a non-zero `RekeyTo` is authorized only when the transaction is a pure
 sender-to-target edge; an edge may use `*` on either side, and `self` as a
 target. Missing `rekey_policy` still fails closed.
 
+The cosigner's signature binds the group and the sender, so it reaches every
+transaction that sender sends in the group, named in the request or not. The
+node judges them all: policy, the signer invariants and external checks run
+over every position from a target's sender
+(`ComponentSignPlan.Covered`), with one verdict for the request. A client can't
+get a group signature by naming only an account's harmless transactions.
+
 A cosigned account asks the cosigner for every path in its
 `host.cosigner.required_on` (every spend when `spend` is listed, and every
 cosigned rekey under `rekey: spending_key` or an unlisted target under
@@ -919,8 +961,8 @@ transaction is still `S`'s transaction. Cosigner policy remains scoped to the
 transaction facts. Assembly verifies that the LogicSig address and `AuthAddr`
 both equal `G`.
 
-Current v1 semantics do not expose an authorizer field to cosigner policy and do
-not bind authorizer identity into the cosigner component message. That is
+Cosigner policy sees no authorizer field, and the cosigner message binds the
+sender, not the authorizer. That is
 intentional for the transaction-focused model. If a future policy wants
 per-authorizer delegation controls, the component message and LogicSig program
 must change together so the cosigner's authorizer-conditioned decision is bound
@@ -1039,7 +1081,7 @@ The dimensions are independent:
 | Base signing primitive | `aplane.falcon1024.v1`, the key type itself |
 | Authorization contract | `bounded2` |
 | Layer-3 policy | framework-owned `merkle_allowlist` |
-| Spend auxiliary authority | `cosigner1`, a Falcon-1024 or Ed25519 witness, required on spend, never asked for a listed rekey |
+| Spend auxiliary authority | `cosigner2`, a Falcon-1024 or Ed25519 witness, required on spend, once per group, never asked for a listed rekey |
 | Rekey setting | `refused` plus a rekey-to list (*only these*) |
 | Advertised signing flow | `cosigned2` |
 

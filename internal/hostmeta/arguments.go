@@ -5,6 +5,7 @@ package hostmeta
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
@@ -82,6 +83,22 @@ func (metadata *Metadata) ArgumentBytesForPath(path string) int {
 	size := 0
 	for _, slot := range metadata.ArgumentLayout {
 		if slotRequirement(slot.Paths, path) != ArgForbidden {
+			size += slot.MaxSize
+		}
+	}
+	return size
+}
+
+// SourceBytesForPath returns the most argument bytes path carries in the slots
+// of the given sources: what ArgumentBytesForPath counts, for those sources
+// alone.
+func (metadata *Metadata) SourceBytesForPath(path string, sources ...string) int {
+	if metadata == nil {
+		return 0
+	}
+	size := 0
+	for _, slot := range metadata.ArgumentLayout {
+		if slices.Contains(sources, slot.Source) && slotRequirement(slot.Paths, path) != ArgForbidden {
 			size += slot.MaxSize
 		}
 	}

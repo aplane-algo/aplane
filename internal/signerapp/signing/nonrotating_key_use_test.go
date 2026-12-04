@@ -340,11 +340,11 @@ func (f *nonRotatingFixture) assemblyRequest(t *testing.T, withPassthrough bool)
 		return hex.EncodeToString(sig)
 	}
 	txID := group.Entries[0].TxID
-	receiptMsg, err := hostAssemblyReceiptMessage(f.boundedAddr, txID[:], f.hostMeta, nil)
+	receiptMsg, err := hostAssemblyReceiptMessage(f.boundedAddr, f.hostMeta, []receiptTarget{{txID: txID}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMsg := message.ComponentMessage(message.RoleCosigner, txID)
+	cosignerMsg := message.Message(message.Binding(group.GroupID, txID), group.Entries[0].Txn.Sender)
 	req := signerapi.AssemblyRequest{
 		RequestID:     "req-assemble",
 		GroupBytesHex: rawHex,

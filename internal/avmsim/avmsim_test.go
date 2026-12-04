@@ -191,7 +191,7 @@ func TestAVMSimSignatureHooks(t *testing.T) {
 }
 
 // TestAVMSimGroup checks gtxns, global GroupID and txn GroupIndex inside a
-// group, and that they stay unsupported outside one.
+// group and on an ungrouped transaction.
 func TestAVMSimGroup(t *testing.T) {
 	sender := func(b byte) Value { a := make([]byte, 32); a[0] = b; return B(a) }
 	id := make([]byte, 32)
@@ -226,11 +226,19 @@ func TestAVMSimGroup(t *testing.T) {
 	if ok, err := assemble("pushint 3\ngtxns Sender\nlen\nreturn").RunGroup(group, nil, Hooks{}); ok || err == nil || errors.As(err, &unsupported) {
 		t.Errorf("gtxns past the group: ok %v, err %v, want a fault", ok, err)
 	}
-	// Outside a group these have nothing to read.
-	for _, src := range []string{"pushint 0\ngtxns Sender\nlen\nreturn", "global GroupID\nlen\nreturn"} {
-		if _, err := assemble(src).Run(Txn{"Sender": sender(1)}, nil, Hooks{}); !errors.As(err, &unsupported) {
-			t.Errorf("%q outside a group: error = %v, want unsupported", src, err)
+	// A lone transaction is ungrouped: the only one of its group, whose ID
+	// is zero bytes.
+	for _, src := range []string{
+		"txn GroupIndex\n!\nreturn",
+		"pushint 0\ngtxns Sender\ntxn Sender\n==\nreturn",
+		"global GroupID\nglobal ZeroAddress\n==\nreturn",
+	} {
+		if ok, err := assemble(src).Run(Txn{"Sender": sender(1)}, nil, Hooks{}); !ok || err != nil {
+			t.Errorf("%q ungrouped: ok %v, err %v", src, ok, err)
 		}
+	}
+	if _, err := assemble("pushint 1\ngtxns Sender\nlen\nreturn").Run(Txn{"Sender": sender(1)}, nil, Hooks{}); err == nil || errors.As(err, &unsupported) {
+		t.Errorf("gtxns past an ungrouped transaction: err %v, want a fault", err)
 	}
 	// A field another transaction lacks, a GroupIndex in a map, a position
 	// outside the group, and a group ID that isn't 32 bytes are the test's

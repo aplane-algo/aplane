@@ -80,13 +80,19 @@ const (
 // The renderer's labels, which the layout check and the mutants edit. A renamed
 // label makes every mutant that uses it fail, never pass silently.
 const (
-	agRekeyLabel       = "__aplane_bounded1_rekey"
-	agSpendLabel       = "__aplane_bounded1_spend"
-	agAcceptLabel      = "__aplane_bounded1_accept"
-	agCosignerLabel    = "__aplane_bounded1_cosigner"
-	agCosignedLabel    = "__aplane_bounded1_cosigned_rekey"
-	agListCombineLabel = "__aplane_bounded1_rekey_list_combine"
-	agListOrderedLabel = "__aplane_bounded1_rekey_list_ordered"
+	agRekeyLabel    = "__aplane_bounded1_rekey"
+	agSpendLabel    = "__aplane_bounded1_spend"
+	agAcceptLabel   = "__aplane_bounded1_accept"
+	agCosignerLabel = "__aplane_bounded1_cosigner"
+	// agCosignerFollowerLabel is the cosigner check's outcome for a later
+	// transaction from the sender, its last block.
+	agCosignerFollowerLabel = "__aplane_cosigner_follower"
+	// agCosignerScannedLabel begins the cosigner check's verification, which
+	// the account's first transaction in the group runs.
+	agCosignerScannedLabel = "__aplane_cosigner_scanned"
+	agCosignedLabel        = "__aplane_bounded1_cosigned_rekey"
+	agListCombineLabel     = "__aplane_bounded1_rekey_list_combine"
+	agListOrderedLabel     = "__aplane_bounded1_rekey_list_ordered"
 	// A Merkle shape's listed rekey folds its proof with the allowlist's
 	// combine instead of carrying its own.
 	agMerkleCombineLabel = "__aplane_bounded1_merkle_combine"
@@ -919,7 +925,7 @@ func (a *agAccount) plan(tx *agTxn, derivedMemo map[string]agDerived) (agPlan, e
 			}
 		}
 	}
-	assembled, assembleErr := assembleHostArgsWithCosigner(a.metadata, item, false, base, derived.values, cosignerSignature)
+	assembled, assembleErr := assembleHostArgsWithCosigner(a.metadata, item, leaderOnly{}, base, derived.values, cosignerSignature)
 	if assembleErr != nil {
 		return agPlan{}, fmt.Errorf("the signer's assembly failed: %s", assembleErr.Message)
 	}
@@ -944,9 +950,11 @@ func (a *agAccount) plan(tx *agTxn, derivedMemo map[string]agDerived) (agPlan, e
 // value is what a slot holds in a state, or nil when the state does not exist
 // for this transaction (no valid proof for a recipient or rekey target that is not listed).
 func (a *agAccount) value(slot agSlot, state agState, tx *agTxn) []byte {
-	// The cosigner signs the signer's own cosigner message for the transaction.
+	// The cosigner signs the signer's own cosigner message for the
+	// transaction, which the harness runs ungrouped: it binds the
+	// transaction's ID and its sender.
 	cosignerMessage := func() []byte {
-		digest := message.ComponentMessage(message.RoleCosigner, tx.txid)
+		digest := message.Message(message.Binding([32]byte{}, tx.txid), tx.txn.Sender)
 		return digest[:]
 	}
 	switch {
@@ -1580,9 +1588,12 @@ func agCheckRekeyFirst(a *agAccount) error {
 	return nil
 }
 
-// agCheckCosignerSubroutine checks that the cosigner check a rekey calls reads only
-// the cosigner's slot and the transaction ID, verifies the cosigner's key, and
-// returns: straight-line code with no host rule in it.
+// agCheckCosignerSubroutine checks that the cosigner check a rekey calls reads
+// only the cosigner's slot, the group's identity and the sender, rekey and
+// close-out of earlier transactions, verifies the cosigner's key, and returns:
+// a scan of the earlier transactions, then the first transaction's
+// verification or a later one's outcome, branching only inside itself, with
+// no host rule in it.
 func agCheckCosignerSubroutine(a *agAccount, lines []agLine) error {
 	start := slices.IndexFunc(lines, func(l agLine) bool { return l.label == agCosignerLabel })
 	if start < 0 {
@@ -1595,25 +1606,45 @@ func agCheckCosignerSubroutine(a *agAccount, lines []agLine) error {
 		}
 	}
 	key := "0x" + hex.EncodeToString(a.cosignerKey)
-	verifies := false
+	verifies, follower := false, false
+	inside := map[string]bool{}
+	var targets []string
+	field := func(l agLine, allowed ...string) bool {
+		return len(l.args) == 1 && slices.Contains(allowed, l.args[0])
+	}
 	for _, l := range lines[start+1:] {
 		switch {
+		case l.label == agCosignerFollowerLabel:
+			inside[l.label], follower = true, true
+		case l.label != "" && strings.HasPrefix(l.label, "__aplane_cosigner_"):
+			inside[l.label] = true
 		case l.label != "":
 			return fmt.Errorf("the cosigner check runs into label %s", l.label)
-		case l.op == "retsub":
+		case (l.op == "retsub" || l.op == "err") && follower:
 			if !verifies {
 				return fmt.Errorf("the cosigner check does not verify the cosigner's key")
 			}
+			for _, target := range targets {
+				if !inside[target] {
+					return fmt.Errorf("the cosigner check branches out to %s", target)
+				}
+			}
 			return nil
+		case l.op == "retsub":
+		case (l.op == "b" || l.op == "bz" || l.op == "bnz") && len(l.args) == 1:
+			targets = append(targets, l.args[0])
 		case l.op == "arg" && len(l.args) == 1 && l.args[0] == cosignerArg:
-		case l.op == "txn" && len(l.args) == 1 && l.args[0] == "TxID":
+		case l.op == "txn" && field(l, "TxID", "GroupIndex", "Sender"):
+		case l.op == "gtxns" && field(l, "Sender", "RekeyTo", "CloseRemainderTo"):
+		case l.op == "global" && field(l, "GroupID", "ZeroAddress"):
 		case l.op == "pushbytes" && len(l.args) == 1:
 			verifies = verifies || l.args[0] == key
 		// The verification is its own cosigner type's, and no other.
-		case l.op == agCosignerVerifyOp(a.shape.Cosigner) || l.op == "len" || l.op == "pushint" || l.op == ">" || l.op == "<=" ||
-			l.op == "assert" || l.op == "concat" || l.op == "sha512_256":
+		case l.op == agCosignerVerifyOp(a.shape.Cosigner) || slices.Contains([]string{
+			"len", "pushint", ">", "<=", "==", "-", "assert", "concat", "sha512_256", "dup", "swap", "pop", "select",
+		}, l.op):
 		default:
-			return fmt.Errorf("the cosigner check runs %q, which reads more than the cosigner's signature", l)
+			return fmt.Errorf("the cosigner check runs %q, which reads more than the cosigner's signature and the group", l)
 		}
 	}
 	return fmt.Errorf("the cosigner check does not return")
@@ -1737,6 +1768,12 @@ func TestBoundedRekeyFirstCheckRefusesOtherLayouts(t *testing.T) {
 		}, false},
 		{"the cosigner check reads the spending signature", cosigned, func(teal string) string {
 			return agReplace(t, teal, "", agCosignerLabel+":\n", agCosignerLabel+":\narg 0\npop\n")
+		}, false},
+		{"the cosigner check reads an earlier transaction's receiver", cosigned, func(teal string) string {
+			return agReplace(t, teal, "", agCosignerLabel+":\n", agCosignerLabel+":\npushint 0\ngtxns Receiver\npop\n")
+		}, false},
+		{"the cosigner check branches out", cosigned, func(teal string) string {
+			return agReplace(t, teal, "", agCosignerLabel+":\n", agCosignerLabel+":\npushint 0\nbnz "+agAcceptLabel+"\n")
 		}, false},
 		{"plus cosigned's listed branch asks for the cosigner", plus, func(teal string) string {
 			return agReplace(t, teal, agRekeyLabel, "b "+agAcceptLabel+"\n", "callsub "+agCosignerLabel+"\nb "+agAcceptLabel+"\n")
@@ -2029,7 +2066,7 @@ var agMutants = []agMutant{
 		name:    "the cosigner verification always passes",
 		applies: func(a *agAccount) bool { return a.shape.Cosigner != "" },
 		mutate: func(t *testing.T, a *agAccount) string {
-			return agReplace(t, a.teal, agCosignerLabel, agCosignerVerify(a.shape.Cosigner), "pop\npop\npop\n")
+			return agReplace(t, a.teal, agCosignerScannedLabel, agCosignerVerify(a.shape.Cosigner), "pop\npop\npop\n")
 		},
 	},
 	{

@@ -15,7 +15,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/clientsign"
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
-	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -31,9 +30,12 @@ type cosignedTarget struct {
 	CosignerRequiredOn       []string
 	// HostMaxFee is a bounded host's fee ceiling, nil on a plain host.
 	HostMaxFee *uint64
-	// HostPath is the path the signer's base component named for a cosigned
-	// target, once components are in: what the position is budgeted on.
-	HostPath string
+	// HostResources is what the signer planned for the target in the frozen
+	// group, as its base component reports, once components are in: what the
+	// position is budgeted on in the later /sign of the group's other
+	// positions. A later transaction from the account plans less than its
+	// path, since its first carries the cosigner's signature.
+	HostResources *signerapi.LogicSigResourceUsage
 }
 
 type cosignerRequestKey struct {
@@ -172,7 +174,7 @@ func (s *Signer) signAndSubmitCosignedGroup(txns []types.Transaction, targets []
 		return nil, nil, err
 	}
 	for i, target := range targets {
-		target.HostPath = components[target.Index].Path
+		target.HostResources = components[target.Index].LsigResources
 		targets[i], targetsByIndex[target.Index] = target, target
 	}
 
@@ -477,13 +479,11 @@ func (s *Signer) buildGroupSignRequests(plannedTxns []types.Transaction, groupBy
 			if i < len(opts.AppCallInfo) {
 				signRequests[i].AppCallInfo = opts.AppCallInfo[i]
 			}
-			path, err := cosignedLogicSigResourcePath(target)
-			if err != nil {
-				return nil, nil, fmt.Errorf("cosigned target at index %d: %w", i, err)
+			if target.HostResources == nil {
+				return nil, nil, fmt.Errorf("cosigned target at index %d: the signer's base component reports no lsig_resources", i)
 			}
-			if err := applyForeignLogicSigPathHint(&signRequests[i], s.cache, target.Account, path); err != nil {
-				return nil, nil, fmt.Errorf("cosigned target at index %d: %w", i, err)
-			}
+			resources := *target.HostResources
+			signRequests[i].LsigResources = &resources
 		default:
 			// Non-cosigned original: sign mode over the canonical bytes. Resolve
 			// the effective signer so a rekeyed account is signed by — and
@@ -494,42 +494,6 @@ func (s *Signer) buildGroupSignRequests(plannedTxns []types.Transaction, groupBy
 		}
 	}
 	return signRequests, nonCosigned, nil
-}
-
-// cosignedLogicSigResourcePath carries the exact path the signer's base
-// component named into the later mixed-group /sign call, rather than the
-// maximum across unrelated paths.
-func cosignedLogicSigResourcePath(target cosignedTarget) (lsigresource.AuthorizationPath, error) {
-	switch target.HostPath {
-	case signerapi.ComponentPathSpend:
-		return lsigresource.PathSpend, nil
-	case signerapi.ComponentPathSpendingRekey:
-		return lsigresource.PathSpendingRekey, nil
-	case signerapi.ComponentPathListedRekey:
-		return lsigresource.PathListedRekey, nil
-	default:
-		return 0, fmt.Errorf("cosigned target has no base component path yet")
-	}
-}
-
-func applyForeignLogicSigPathHint(request *signerapi.SignRequest, cache SignerCacheView, address string, path lsigresource.AuthorizationPath) error {
-	if request == nil || cache == nil {
-		return fmt.Errorf("LogicSig resource cache is unavailable")
-	}
-	profile, ok := cache.LogicSigResourceProfile(address)
-	if !ok {
-		return fmt.Errorf("LogicSig resource profile for %s is unavailable", address)
-	}
-	usage, err := profile.UsageForPath(path)
-	if err != nil {
-		return fmt.Errorf("resolve selected LogicSig resource path for %s: %w", address, err)
-	}
-	request.LsigResources = &signerapi.LogicSigResourceUsage{
-		ProgramBytes:  usage.ProgramBytes,
-		ArgumentBytes: usage.ArgumentBytes,
-		MaxOpcodeCost: usage.MaxOpcodeCost,
-	}
-	return nil
 }
 
 // requestNonCosignedSignatures signs the non-cosigned original positions of a

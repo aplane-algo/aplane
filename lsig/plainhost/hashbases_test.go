@@ -236,7 +236,7 @@ func checkOverlayProgramRunsTheRealVerifier(t *testing.T, b hashBase) {
 			hook := func(_, sig, _ []byte) bool { return bytes.Equal(sig, cosignerSignature) }
 			run := func(id [32]byte, args [][]byte) bool {
 				t.Helper()
-				ok, err := program.Run(avmsim.Txn{"TxID": avmsim.B(id[:]), "RekeyTo": avmsim.B(make([]byte, 32))}, args,
+				ok, err := program.Run(avmsim.Txn{"TxID": avmsim.B(id[:]), "Sender": avmsim.B(make([]byte, 32)), "RekeyTo": avmsim.B(make([]byte, 32))}, args,
 					avmsim.Hooks{Falcon: hook, Ed25519: hook})
 				var unsupported *avmsim.UnsupportedError
 				if errors.As(err, &unsupported) {

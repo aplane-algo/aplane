@@ -14,7 +14,7 @@ contracts; these models cover narrower security-critical transitions.
 | `approval_composition.tla` | approval outcome to signer output |
 | `session_ownership.tla` | scalar pending/active admin ownership |
 | `plugin_signing.tla` | plugin signing trust boundary |
-| `bounded_cosigner.tla` | cosigned2 composition: spends, cosigned rekeys and listed rekeys, and passthrough binding (A8), on a bounded or a plain host |
+| `bounded_cosigner.tla` | cosigned2 composition: spends, cosigned rekeys and listed rekeys, the cosigner once per group (leader and follower, and the cosigner judging every same-sender transaction), and passthrough binding (A8), on a bounded or a plain host |
 | `store_root_commit.tla` | atomic generation/key-authority commit, exact-input promotion, crash classification, and quarantine |
 | `enrollment_queue.tla` | client enrollment registry and queue under the applied-vs-durable publication rule |
 | `recovery_binding.tla` | which generation the runtime binds, serves, and maintains after a failed post-commit reload |
@@ -1083,3 +1083,24 @@ positive 404,160 and, deep, 8,084,160, both at depth 2; the new negative control
 the earlier four now fail after 202,150, 202,246, 202,100 and 202,087.
 `FORMAL_TXN_PLANNING_MODEL.md` (I11), `FORMAL_TRACEABILITY.md` (I11, SI8), both
 companions and `AGENTS.md` follow. `make formal-test` now has 53 runs.
+
+Changed 2026-12-04: the cosigner signs once per group per account (contract
+`cosigner2`, docs/PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md section 10). Its
+signature binds the group and the sender and rides on the account's first
+transaction only. `component.go::prepareComponentSigning` gives the cosigner
+every transaction from a target's sender to judge (`Covered`), and
+`host_cosigner.go::assembleAccountTargets` places the signature on the leader
+and refuses a cosigned follower when spends don't need the cosigner.
+`bounded_cosigner.tla` gains the target's `role`, whether the client `named` it,
+the `judged` variable, and the guards `CoverSameSender` and
+`RefuseUnledFollower`, both in BS3. Its positive run grows to 17,022,976
+distinct states at depth 4; the earlier negative controls now fail after
+16,822,382, 16,977,278 and 16,789,632 states, and the new
+`bounded_cosigner_negative_coverage.cfg` and
+`bounded_cosigner_negative_follower.cfg` violate BS3 after 16,991,470 and
+16,989,678 states. The planning models are unchanged: their group-signing key
+now also stands for a cosigned account, whose planning takes the same
+same-sender rule (`group_auth.go::leadsGroups`), as their comments and
+companions say. `FORMAL_TRACEABILITY.md` (BS3, I11, SI8, anchors renamed to
+`assembleAccountTargets`), the companion and `AGENTS.md` follow. `make
+formal-test` now has 55 runs.
