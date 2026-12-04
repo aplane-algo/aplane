@@ -267,7 +267,7 @@ bounded:
   max_fee: 10000
   rekey: refused
   cosigner:
-    contract: cosigner1
+    contract: cosigner2
     required_on: [spend]
 teal: |
   pushint 1

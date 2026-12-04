@@ -96,7 +96,7 @@ func TestCanonicalBoundedCosignerProfileGolden(t *testing.T) {
 		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
 	}
@@ -112,7 +112,7 @@ func TestCanonicalBoundedCosignerProfileGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CanonicalBoundedProfile() error = %v", err)
 	}
-	const want = "0000001941504c414e455f424f554e4445445f50524f46494c455f563200000008626f756e64656432000000010000000370617900000000000003e80000000772656675736564000000000000000100000009636f7369676e6572310000001c61706c616e652e7769746e6573732d66616c636f6e313032342e76310000058f00000001000000057370656e6400000006637573746f6d00000001000000040000000000000000000000020000000000000010626173655f7369676e61747572655f300000000e626173655f7369676e6174757265000000040000000872657175697265640000000872657175697265640000000872657175697265640000000100000012636f7369676e65725f7369676e617475726500000008636f7369676e65720000058f00000008726571756972656400000009666f7262696464656e00000009666f7262696464656e"
+	const want = "0000001941504c414e455f424f554e4445445f50524f46494c455f563200000008626f756e64656432000000010000000370617900000000000003e80000000772656675736564000000000000000100000009636f7369676e6572320000001c61706c616e652e7769746e6573732d66616c636f6e313032342e76310000058f00000001000000057370656e6400000006637573746f6d00000001000000040000000000000000000000020000000000000010626173655f7369676e61747572655f300000000e626173655f7369676e6174757265000000040000000872657175697265640000000872657175697265640000000872657175697265640000000100000012636f7369676e65725f7369676e617475726500000008636f7369676e65720000058f00000008726571756972656400000009666f7262696464656e00000009666f7262696464656e"
 	if got := hex.EncodeToString(encoded); got != want {
 		t.Fatalf("canonical cosigner profile = %s, want %s", got, want)
 	}
@@ -123,7 +123,7 @@ func TestHostMetadataSnapshotsCosignerContract(t *testing.T) {
 		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
 	}
@@ -137,9 +137,15 @@ func TestHostMetadataSnapshotsCosignerContract(t *testing.T) {
 	}
 	assertOrderedMarkers(t, teal,
 		hostCosignerLabel+":",
-		"pushbytes 0x41504c414e455f434f5349474e45525f5631\npushbytes 0x02\nconcat\ntxn TxID\nconcat\nsha512_256",
-		"arg 1\npushbytes 0x"+strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)+"\nfalcon_verify\nassert",
-		"retsub",
+		// Only the account's first transaction in the group checks the
+		// signature, over the group (or its own ID) and the sender.
+		"txn GroupIndex\n"+hostCosignerScanLabel+":",
+		"gtxns RekeyTo\nglobal ZeroAddress\n==\nassert",
+		"gtxns CloseRemainderTo\nglobal ZeroAddress\n==\nassert",
+		"bnz "+hostCosignerFollowerLabel,
+		"pushbytes 0x41504c414e455f434f5349474e45525f5631\npushbytes 0x03\nconcat\nglobal GroupID\ntxn TxID\nglobal GroupID\nglobal ZeroAddress\n==\nselect\nconcat\ntxn Sender\nconcat\nsha512_256",
+		"arg 1\npushbytes 0x"+strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)+"\nfalcon_verify\nassert\nretsub",
+		hostCosignerFollowerLabel+":\nretsub",
 		hostSpendLabel+":",
 		"callsub "+hostCosignerLabel,
 		"b "+boundedLayer3Label,
@@ -271,7 +277,7 @@ func TestBoundedCosignedRekeyCallsTheCosignerCheck(t *testing.T) {
 		Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeySpendingKey,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
 	}
@@ -294,7 +300,7 @@ func TestBoundedCosignedRekeyCallsTheCosignerCheck(t *testing.T) {
 	if branch := teal[rekey:check]; !strings.HasSuffix(branch, "callsub "+hostCosignerLabel+"\nb "+hostAcceptLabel+"\n\n") {
 		t.Fatalf("the cosigned rekey does not call the cosigner check and accept:\n%s", branch)
 	}
-	if !strings.HasSuffix(teal[check:spend], "assert\nretsub\n\n") {
+	if !strings.HasSuffix(teal[check:spend], "assert\nretsub\n"+hostCosignerFollowerLabel+":\nretsub\n\n") {
 		t.Fatalf("the cosigner check is not a subroutine:\n%s", teal[check:spend])
 	}
 	if !strings.HasPrefix(teal[spend:], hostSpendLabel+":\ncallsub "+hostCosignerLabel+"\n") {
@@ -335,7 +341,7 @@ func TestBoundedRekeyOnlyCosignerOmitsSpendCall(t *testing.T) {
 				Rekey:     hostmeta.RekeySpendingKey,
 				RekeyList: tc.rekeyList,
 				Cosigner: &hostmeta.CosignerAuthorization{
-					Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+					Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 					SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpendingRekey},
 				},
 			}
@@ -432,6 +438,15 @@ func TestBoundedRejectsInvalidProfilesAndCapabilities(t *testing.T) {
 			make: func() *ComposedDSA {
 				provider := newBoundedTestProvider(valid)
 				provider.tealSuffix = hostSpendLabel + ":\nint 1\nassert"
+				return provider
+			},
+			want: "reserved bounded label",
+		},
+		{
+			name: "reserved cosigner label",
+			make: func() *ComposedDSA {
+				provider := newBoundedTestProvider(valid)
+				provider.tealSuffix = "callsub " + hostCosignerFollowerLabel + "\nint 1\nassert"
 				return provider
 			},
 			want: "reserved bounded label",
@@ -546,7 +561,7 @@ func TestBoundedBuildArgsRefuses(t *testing.T) {
 			Contract: hostmeta.BoundedContract, Bounds: &ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 			Rekey: hostmeta.RekeyRefused,
 			Cosigner: &hostmeta.CosignerAuthorization{
-				Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+				Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 				SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 			},
 		},

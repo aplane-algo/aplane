@@ -142,7 +142,8 @@ func newCosignedExecutableTestHandler(t *testing.T, publicKeyHex string, capture
 				resp.Components = append(resp.Components, signerapi.Component{
 					TargetIndex: target.TargetIndex, Kind: target.Kind, AuthAddress: target.AuthAddress,
 					BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1",
-					Path: signerapi.ComponentPathSpend,
+					Path:          signerapi.ComponentPathSpend,
+					LsigResources: &signerapi.LogicSigResourceUsage{ProgramBytes: 1_500, ArgumentBytes: 1_232, MaxOpcodeCost: 20_000},
 				})
 			}
 			_ = json.NewEncoder(w).Encode(resp)
@@ -488,7 +489,7 @@ func testBoundedCosignerChoreography(t *testing.T, path string, requiredOn []str
 		}
 		if req.TargetKind() == signerapi.ComponentTargetKindBase {
 			appendEvent("base")
-			_ = json.NewEncoder(w).Encode(signerapi.ComponentResponse{RequestID: req.RequestID, Components: []signerapi.Component{{TargetIndex: 0, Kind: signerapi.ComponentTargetKindBase, AuthAddress: txn.Sender.String(), BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1", Path: path}}})
+			_ = json.NewEncoder(w).Encode(signerapi.ComponentResponse{RequestID: req.RequestID, Components: []signerapi.Component{{TargetIndex: 0, Kind: signerapi.ComponentTargetKindBase, LsigResources: &signerapi.LogicSigResourceUsage{ProgramBytes: 1_500, ArgumentBytes: 1_232, MaxOpcodeCost: 20_000}, AuthAddress: txn.Sender.String(), BaseSignatures: []string{"aa"}, AssemblyReceipt: "bb", SignatureScheme: "aplane.falcon1024.v1", Path: path}}})
 			return
 		}
 		appendEvent("cosigner")

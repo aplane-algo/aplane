@@ -136,7 +136,7 @@ func newNonRotatingDaemonFixture(t *testing.T, role noderole.Role) *nonRotatingD
 		Bounds:                 &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(10_000)), Layer3Policy: hostmeta.Layer3PolicyCustom},
 		Rekey:                  hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract:         hostmeta.CosignerContractV1,
+			Contract:         hostmeta.CosignerContractV2,
 			ComponentKeyType: witness.Falcon1024V1,
 			PublicKeyHex:     hex.EncodeToString(cosignPub),
 			ComponentKeyID:   cosignID,
@@ -372,7 +372,7 @@ func (fx *nonRotatingDaemonFixture) assemblyRequest(t *testing.T, svc *signersig
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMsg := message.ComponentMessage(message.RoleCosigner, group.Entries[0].TxID)
+	cosignerMsg := message.Message(message.Binding(group.GroupID, group.Entries[0].TxID), group.Entries[0].Txn.Sender)
 	cosignerSig, err := signerops.New().Sign(fx.boundedCosignPriv, cosignerMsg[:])
 	if err != nil {
 		t.Fatal(err)

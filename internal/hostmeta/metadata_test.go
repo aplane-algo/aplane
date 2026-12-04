@@ -177,7 +177,7 @@ func TestMetadataValidateCosignerAuthorization(t *testing.T) {
 		Bounds:                 &Bounds{SpendEffects: []string{SpendEffectPay}, MaxFee: new(uint64(1_000)), Layer3Policy: Layer3PolicyCustom},
 		Rekey:                  RekeyRefused,
 		Cosigner: &CosignerAuthorization{
-			Contract: CosignerContractV1, ComponentKeyType: DefaultCosignerComponentKeyType,
+			Contract: CosignerContractV2, ComponentKeyType: DefaultCosignerComponentKeyType,
 			PublicKeyHex: hex.EncodeToString(publicKey), ComponentKeyID: componentKeyID,
 			SignatureMaxSize: DefaultCosignerSignatureMaxSize, RequiredOn: []string{PathSpend},
 		},
@@ -437,7 +437,7 @@ func cosignedListMetadata(t *testing.T, rekey RekeySetting) *Metadata {
 	metadata := listMetadata()
 	metadata.Rekey = rekey
 	metadata.Cosigner = &CosignerAuthorization{
-		Contract: CosignerContractV1, ComponentKeyType: DefaultCosignerComponentKeyType,
+		Contract: CosignerContractV2, ComponentKeyType: DefaultCosignerComponentKeyType,
 		PublicKeyHex: hex.EncodeToString(publicKey), ComponentKeyID: componentKeyID,
 		SignatureMaxSize: DefaultCosignerSignatureMaxSize, RequiredOn: CosignerRequiredOn(rekey),
 	}
@@ -515,7 +515,7 @@ func TestMetadataValidatePlainHost(t *testing.T) {
 			BaseSignatureArgLayout: SignatureArgLayout{Count: 1, MaxSizes: []int{1280}},
 			Rekey:                  RekeyRefused,
 			Cosigner: &CosignerAuthorization{
-				Contract: CosignerContractV1, ComponentKeyType: DefaultCosignerComponentKeyType,
+				Contract: CosignerContractV2, ComponentKeyType: DefaultCosignerComponentKeyType,
 				PublicKeyHex: hex.EncodeToString(publicKey), ComponentKeyID: componentKeyID,
 				SignatureMaxSize: DefaultCosignerSignatureMaxSize, RequiredOn: []string{PathSpend},
 			},

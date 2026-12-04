@@ -288,7 +288,7 @@ func TestBoundsShapeMatrixOnChainLocalnet(t *testing.T) {
 				bestEffortCloseBoundedAsset(t, network, account.address, funder.GetAddress(), assetID, rekeyTarget.PrivateKey)
 				bestEffortCloseRekeyedAccount(t, network, account.address, funder.GetAddress(), rekeyTarget.PrivateKey)
 			})
-			expect := func(accepted bool, txn types.Transaction, proofBytes []byte, mutate func(types.Digest, [][]byte) [][]byte) {
+			expect := func(accepted bool, txn types.Transaction, proofBytes []byte, mutate func(types.Transaction, [][]byte) [][]byte) {
 				t.Helper()
 				raw, txid := account.signGroup(t, txn, proofBytes, mutate)
 				if accepted {
@@ -335,7 +335,7 @@ func TestBoundsShapeMatrixOnChainLocalnet(t *testing.T) {
 				expect(false, txn, proof(allowed), nil)
 			})
 			t.Run("wrong spending signature", func(t *testing.T) {
-				expect(false, payment(account.address, "f"), nil, func(_ types.Digest, args [][]byte) [][]byte {
+				expect(false, payment(account.address, "f"), nil, func(_ types.Transaction, args [][]byte) [][]byte {
 					args[0] = append([]byte(nil), args[0]...)
 					args[0][len(args[0])/2] ^= 0xff
 					return args
@@ -348,7 +348,7 @@ func TestBoundsShapeMatrixOnChainLocalnet(t *testing.T) {
 				if shape.CosignerScope == boundary.CosignerScopeRekeyOnly {
 					t.Run("spend without cosigner signature", func(t *testing.T) {
 						slot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
-						expect(mayPay, payment(account.address, "h"), nil, func(_ types.Digest, args [][]byte) [][]byte {
+						expect(mayPay, payment(account.address, "h"), nil, func(_ types.Transaction, args [][]byte) [][]byte {
 							args[slot] = []byte{}
 							return args
 						})
@@ -356,7 +356,7 @@ func TestBoundsShapeMatrixOnChainLocalnet(t *testing.T) {
 				} else {
 					t.Run("no cosigner signature", func(t *testing.T) {
 						slot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
-						expect(false, payment(account.address, "h"), nil, func(_ types.Digest, args [][]byte) [][]byte {
+						expect(false, payment(account.address, "h"), nil, func(_ types.Transaction, args [][]byte) [][]byte {
 							args[slot] = []byte{}
 							return args
 						})
@@ -419,15 +419,15 @@ func TestBoundsShapeMatrixOnChainLocalnet(t *testing.T) {
 				}
 				return proof
 			}
-			withProof := func(proof []byte) func(types.Digest, [][]byte) [][]byte {
-				return func(_ types.Digest, args [][]byte) [][]byte { return withArg(args, slot, proof) }
+			withProof := func(proof []byte) func(types.Transaction, [][]byte) [][]byte {
+				return func(_ types.Transaction, args [][]byte) [][]byte { return withArg(args, slot, proof) }
 			}
 			// withoutCosigner empties the cosigner's slot, which a listed rekey never
 			// reads and every other cosigned path requires.
-			withoutCosigner := func(more func(types.Digest, [][]byte) [][]byte) func(types.Digest, [][]byte) [][]byte {
-				return func(txid types.Digest, args [][]byte) [][]byte {
+			withoutCosigner := func(more func(types.Transaction, [][]byte) [][]byte) func(types.Transaction, [][]byte) [][]byte {
+				return func(txn types.Transaction, args [][]byte) [][]byte {
 					if more != nil {
-						args = more(txid, args)
+						args = more(txn, args)
 					}
 					if shape.Cosigner != "" {
 						args = withArg(args, account.argumentIndex(t, hostmeta.ArgSourceCosigner), nil)

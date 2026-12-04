@@ -51,21 +51,32 @@ func signPreparedCosignerComponents(ctx context.Context, plan *ComponentSignPlan
 		return nil, canceledSignRequest(err)
 	}
 
+	// One signature per message: every target from a sender carries its
+	// sender's.
+	signed := make(map[[32]byte][]byte)
+	defer func() {
+		for _, signature := range signed {
+			crypto.ZeroBytes(signature)
+		}
+	}()
 	signatures := make([]ComponentSignature, len(plan.Targets))
 	for i, target := range plan.Targets {
 		if err := ctx.Err(); err != nil {
 			return nil, canceledSignRequest(err)
 		}
-		signature, signErr := signCosignerComponentMessage(keyMaterial.Type, componentKey.PrivateKey, target.Message[:])
-		if signErr != nil {
-			return nil, signErr
+		signature, ok := signed[target.Message]
+		if !ok {
+			var signErr *ServiceError
+			if signature, signErr = signCosignerComponentMessage(keyMaterial.Type, componentKey.PrivateKey, target.Message[:]); signErr != nil {
+				return nil, signErr
+			}
+			signed[target.Message] = signature
 		}
 		signatures[i] = ComponentSignature{
 			TargetIndex:     target.TargetIndex,
 			Signature:       hex.EncodeToString(signature),
 			SignatureScheme: keyMaterial.Type,
 		}
-		crypto.ZeroBytes(signature)
 	}
 
 	return &ComponentSignResult{

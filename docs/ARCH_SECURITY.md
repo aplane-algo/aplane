@@ -1523,9 +1523,12 @@ Signing-audit semantics:
 - signing audit over HTTP records `transport:"http"` and the connection's `client:<fingerprint>` principal as requester
 - cosigner-role component signing currently records approvals and policy
   rejections through `SIGN_APPROVED`/`SIGN_REJECTED`; `txn_auth` is the
-  Witness Key ID, `txn_sender` is the decoded target sender, `txid` is the
-  target whose ID the cosigner signed, and
+  Witness Key ID, `txn_sender` is the decoded target sender, and
   `policy_rule_id` carries the rule ID of the first policy violation when present.
+  The cosigner signs once per target sender, and its signature reaches each of
+  that sender's transactions in the group, so each gets a `SIGN_APPROVED` with
+  its own `txid`: a named target's says `target <i> signed`, and one the request
+  did not name says `covers transaction <i>`.
   A bounded account's base component is `SIGN_APPROVED` with the target's
   `txid` the same way. Both sign into a frozen group whose dummies the
   signer never signs: the client signs them itself and sends them as foreign

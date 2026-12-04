@@ -68,7 +68,7 @@ func TestPrepareComponentSigningCanonicalizesTargetsAndMessages(t *testing.T) {
 		if target.Sender != sender {
 			t.Fatalf("Targets[%d].Sender = %q, want %q", i, target.Sender, sender)
 		}
-		wantMsg := message.ComponentMessage(message.RoleCosigner, plan.Group.Entries[i].TxID)
+		wantMsg := message.Message(message.Binding(plan.Group.GroupID, plan.Group.Entries[i].TxID), plan.Group.Entries[i].Txn.Sender)
 		if !bytes.Equal(target.Message[:], wantMsg[:]) {
 			t.Fatalf("Targets[%d].Message = %x, want %x", i, target.Message, wantMsg)
 		}
@@ -667,7 +667,7 @@ func newCosignedAssemblyFixture(t *testing.T, fill byte, entry canonical.Txn, ta
 	if err != nil {
 		t.Fatal(err)
 	}
-	receiptMessage, err := hostAssemblyReceiptMessage(account, entry.TxID[:], metadata, nil)
+	receiptMessage, err := hostAssemblyReceiptMessage(account, metadata, []receiptTarget{{index: targetIndex, txID: entry.TxID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,7 +675,7 @@ func newCosignedAssemblyFixture(t *testing.T, fill byte, entry canonical.Txn, ta
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMessage := message.ComponentMessage(message.RoleCosigner, entry.TxID)
+	cosignerMessage := message.Message(message.Binding(entry.Txn.Group, entry.TxID), entry.Txn.Sender)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -704,7 +704,17 @@ func newCosignedAssemblyFixture(t *testing.T, fill byte, entry canonical.Txn, ta
 func TestAssembleDecodedCosignedVerifiesAndBuildsSignedGroup(t *testing.T) {
 	sender := types.Address{18}.String()
 	receiver := types.Address{19}.String()
-	txns := groupedPaymentTransactions(t, sender, receiver)
+	// The passthrough is another sender's: every transaction from a cosigned
+	// target's sender is assembled with it.
+	txns := []types.Transaction{
+		testnetPaymentTransaction(t, sender, receiver, 1),
+		testnetPaymentTransaction(t, types.Address{20}.String(), receiver, 2),
+	}
+	groupID, groupErr := algocrypto.ComputeGroupID(txns)
+	if groupErr != nil {
+		t.Fatal(groupErr)
+	}
+	txns[0].Group, txns[1].Group = groupID, groupID
 	groupBytesHex := []string{txnutil.EncodeWithPrefixHex(txns[0]), txnutil.EncodeWithPrefixHex(txns[1])}
 	group, decodeErr := canonical.DecodeGroupHex(groupBytesHex)
 	if decodeErr != nil {
@@ -1741,7 +1751,7 @@ func TestSignComponentsCosignerSignsAndAuditsEachTarget(t *testing.T) {
 		t.Fatalf("response = %#v, want two components for cmp-characterize", resp)
 	}
 	for i, component := range resp.Components {
-		msg := message.ComponentMessage(message.RoleCosigner, group.Entries[i].TxID)
+		msg := message.Message(message.Binding(group.GroupID, group.Entries[i].TxID), group.Entries[i].Txn.Sender)
 		want := signerapi.Component{
 			TargetIndex: i, Kind: signerapi.ComponentTargetKindCosigner,
 			Signature:       hex.EncodeToString(ed25519.Sign(privateKey, msg[:])),

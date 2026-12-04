@@ -973,7 +973,7 @@ bounded:
   max_fee: 10000             # required; 0 to 2^53 - 1
   rekey: spending_key        # required: refused (no rekey path) | spending_key | only_these (refused plus a rekey-to list) | plus_cosigned (spending_key plus a rekey-to list; needs a cosigner)
   cosigner:                  # optional; Falcon base only
-    contract: cosigner1
+    contract: cosigner2
     required_on: [spend, spending_rekey]   # [spend] with refused or only_these
   layer3:                    # optional; required without teal, may be used with it
     policy: merkle_allowlist     # see the list below
@@ -1003,7 +1003,7 @@ The rules that most often surprise authors:
 - With no `teal`, extra parameters and `runtime_args` are rejected, because nothing
   would read them.
 - The cosigner parameters are injected by the framework and cannot be declared.
-  `bounded_` and `__aplane_bounded1_` are reserved.
+  `bounded_` and `__aplane_` are reserved.
 - With `rekey: only_these` or `plus_cosigned` the framework injects the `rekey_to`
   parameter (1 to 16 addresses) and the `rekey_list_proof` derived argument. A template
   can't declare that derived argument, and a `rekey_to` it declares must match the

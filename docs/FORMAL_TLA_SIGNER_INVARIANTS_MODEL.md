@@ -39,12 +39,13 @@ The spec lives at [formal/signer_invariants.tla](formal/signer_invariants.tla).
 | SI5 | No signature is released for a request unless the policy would sign it and its external checks, if it has any, pass: the external answer can remove a signature, never add one | `SI5_ExternalChecksOnlyRefuse` |
 | SI6 | A request the invariants or the policy refuse makes no external lookup | `SI6_NoLookupForARefusedRequest` |
 | SI7 | A group whose cross-slot network parameters are invalid (mismatched genesis hashes or non-overlapping validity windows) reaches neither policy, external lookups, nor signature release | `SI7_NoReleaseOrLookupWithInvalidNetworkParams` |
-| SI8 | A group that breaks the same-sender rule of a group-signing key (a transaction from the key's sender that the request doesn't sign with that key, or a rekey or close-out of the sender before its last transaction) reaches neither policy, external lookups, nor signature release | `SI8_NoReleaseOrLookupWithBrokenSameSenderRule` |
+| SI8 | A group that breaks the same-sender rule of a group-signing key or a cosigned account (a transaction from the key's sender that the request doesn't sign with that key, or a rekey or close-out of the sender before its last transaction) reaches neither policy, external lookups, nor signature release | `SI8_NoReleaseOrLookupWithBrokenSameSenderRule` |
 
 SI8's rule is `planGroupAuthorization`, which runs while the group is
 finalized, after the network check and before every gate. It runs on the
-signer role only: a cosigner request can't name a group-signing key, so SI8
-holds there without it.
+signer role only. A cosigner request names no account key; the cosigner
+instead judges every transaction from a target's sender (BS3 in
+[FORMAL_TLA_BOUNDED_COSIGNER_MODEL.md](FORMAL_TLA_BOUNDED_COSIGNER_MODEL.md)).
 `same_sender_ok` stands for its answer over the whole group, as
 `valid_network_params` does for the network check; what the rule protects,
 that a group signature reaches only transactions the signer judged, is

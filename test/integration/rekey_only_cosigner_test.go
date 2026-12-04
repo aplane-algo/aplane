@@ -27,7 +27,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
-	"github.com/aplane-algo/aplane/internal/cosigner/message"
 	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
@@ -64,7 +63,7 @@ func newRekeyOnlyExecutionAccount(
 		Contract: contract,
 		Rekey:    hostmeta.RekeySpendingKey,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract:         hostmeta.CosignerContractV1,
+			Contract:         hostmeta.CosignerContractV2,
 			ComponentKeyType: cosignerKeyType,
 			SignatureMaxSize: sigMaxSize,
 			RequiredOn:       []string{hostmeta.PathSpendingRekey},
@@ -168,10 +167,10 @@ func newRekeyOnlyExecutionAccount(
 	return account
 }
 
-func stripCosignerArg(t *testing.T, account corridorExecutionAccount) func(types.Digest, [][]byte) [][]byte {
+func stripCosignerArg(t *testing.T, account corridorExecutionAccount) func(types.Transaction, [][]byte) [][]byte {
 	t.Helper()
 	slot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
-	return func(_ types.Digest, args [][]byte) [][]byte {
+	return func(_ types.Transaction, args [][]byte) [][]byte {
 		args = withArg(args, slot, nil)
 		for len(args) > 0 && len(args[len(args)-1]) == 0 {
 			args = args[:len(args)-1]
@@ -224,9 +223,9 @@ func TestRekeyOnlyCosignerLogicSigExecutionLocalnet(t *testing.T) {
 			})
 
 			cosignerSlot := account.argumentIndex(t, hostmeta.ArgSourceCosigner)
-			withCosigner := func(sign func(types.Digest) []byte) func(types.Digest, [][]byte) [][]byte {
-				return func(txid types.Digest, args [][]byte) [][]byte {
-					return withArg(args, cosignerSlot, sign(txid))
+			withCosigner := func(sign func(types.Transaction) []byte) func(types.Transaction, [][]byte) [][]byte {
+				return func(txn types.Transaction, args [][]byte) [][]byte {
+					return withArg(args, cosignerSlot, sign(txn))
 				}
 			}
 
@@ -258,20 +257,19 @@ func TestRekeyOnlyCosignerLogicSigExecutionLocalnet(t *testing.T) {
 			_, otherCosignerPriv := newTestCosignerKey(t, cosignerKeyType)
 			for _, tc := range []struct {
 				name string
-				sign func(types.Digest) []byte
+				sign func(types.Transaction) []byte
 			}{
-				{"tampered cosigner signature", func(txid types.Digest) []byte {
-					return flipFirstByte(account.signComponent(t, message.RoleCosigner, txid, account.cosignerPrivateKey))
+				{"tampered cosigner signature", func(txn types.Transaction) []byte {
+					return flipFirstByte(account.signComponent(t, cosignerMessageFor(txn), account.cosignerPrivateKey))
 				}},
-				{"wrong-role cosigner signature", func(txid types.Digest) []byte {
-					return account.signComponent(t, message.Role(0x01), txid, account.cosignerPrivateKey)
+				{"retired-role cosigner signature", func(txn types.Transaction) []byte {
+					return account.signComponent(t, retiredCosignerMessage(txn), account.cosignerPrivateKey)
 				}},
-				{"wrong-txid cosigner signature", func(txid types.Digest) []byte {
-					txid[0] ^= 0xff
-					return account.signComponent(t, message.RoleCosigner, txid, account.cosignerPrivateKey)
+				{"another group's cosigner signature", func(txn types.Transaction) []byte {
+					return account.signComponent(t, cosignerMessageForAnotherGroup(txn), account.cosignerPrivateKey)
 				}},
-				{"cross-account cosigner signature", func(txid types.Digest) []byte {
-					return signCosignerMessage(t, cosignerKeyType, message.RoleCosigner, txid, otherCosignerPriv)
+				{"cross-account cosigner signature", func(txn types.Transaction) []byte {
+					return signCosignerMessage(t, cosignerKeyType, cosignerMessageFor(txn), otherCosignerPriv)
 				}},
 			} {
 				t.Run("pure rekey with "+tc.name+" fails", func(t *testing.T) {

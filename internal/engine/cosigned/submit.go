@@ -15,7 +15,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/clientsign"
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
-	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -31,9 +30,12 @@ type cosignedTarget struct {
 	CosignerRequiredOn       []string
 	// HostMaxFee is a bounded host's fee ceiling, nil on a plain host.
 	HostMaxFee *uint64
-	// HostPath is the path the signer's base component named for a cosigned
-	// target, once components are in: what the position is budgeted on.
-	HostPath string
+	// HostResources is what the signer planned for the target in the frozen
+	// group, as its base component reports, once components are in: what the
+	// position is budgeted on in the later /sign of the group's other
+	// positions. A later transaction from the account plans less than its
+	// path, since its first carries the cosigner's signature.
+	HostResources *signerapi.LogicSigResourceUsage
 }
 
 type cosignerRequestKey struct {
@@ -91,8 +93,9 @@ type frozenGroup struct {
 // txnUsesCosignedFlow reports whether txn requires the cosigned2 component
 // flow (or an unknown flow that must fail closed in cosignedTargets). Paths
 // outside host.cosigner.required_on (rekey-only spends and Corridor listed
-// rekeys) sign directly through /sign; a missing required_on cache entry fails
-// closed into cosigned2.
+// rekeys) sign directly through /sign unless another transaction from the same
+// sender needs the flow (cosignedTargets); a missing required_on cache entry
+// fails closed into cosigned2.
 func (s *Signer) txnUsesCosignedFlow(account string, txn types.Transaction) bool {
 	switch routeForSigningFlow(s.cache.SigningFlow(account)) {
 	case flowRoutePlain:
@@ -172,7 +175,7 @@ func (s *Signer) signAndSubmitCosignedGroup(txns []types.Transaction, targets []
 		return nil, nil, err
 	}
 	for i, target := range targets {
-		target.HostPath = components[target.Index].Path
+		target.HostResources = components[target.Index].LsigResources
 		targets[i], targetsByIndex[target.Index] = target, target
 	}
 
@@ -477,13 +480,11 @@ func (s *Signer) buildGroupSignRequests(plannedTxns []types.Transaction, groupBy
 			if i < len(opts.AppCallInfo) {
 				signRequests[i].AppCallInfo = opts.AppCallInfo[i]
 			}
-			path, err := cosignedLogicSigResourcePath(target)
-			if err != nil {
-				return nil, nil, fmt.Errorf("cosigned target at index %d: %w", i, err)
+			if target.HostResources == nil {
+				return nil, nil, fmt.Errorf("cosigned target at index %d: the signer's base component reports no lsig_resources", i)
 			}
-			if err := applyForeignLogicSigPathHint(&signRequests[i], s.cache, target.Account, path); err != nil {
-				return nil, nil, fmt.Errorf("cosigned target at index %d: %w", i, err)
-			}
+			resources := *target.HostResources
+			signRequests[i].LsigResources = &resources
 		default:
 			// Non-cosigned original: sign mode over the canonical bytes. Resolve
 			// the effective signer so a rekeyed account is signed by — and
@@ -494,42 +495,6 @@ func (s *Signer) buildGroupSignRequests(plannedTxns []types.Transaction, groupBy
 		}
 	}
 	return signRequests, nonCosigned, nil
-}
-
-// cosignedLogicSigResourcePath carries the exact path the signer's base
-// component named into the later mixed-group /sign call, rather than the
-// maximum across unrelated paths.
-func cosignedLogicSigResourcePath(target cosignedTarget) (lsigresource.AuthorizationPath, error) {
-	switch target.HostPath {
-	case signerapi.ComponentPathSpend:
-		return lsigresource.PathSpend, nil
-	case signerapi.ComponentPathSpendingRekey:
-		return lsigresource.PathSpendingRekey, nil
-	case signerapi.ComponentPathListedRekey:
-		return lsigresource.PathListedRekey, nil
-	default:
-		return 0, fmt.Errorf("cosigned target has no base component path yet")
-	}
-}
-
-func applyForeignLogicSigPathHint(request *signerapi.SignRequest, cache SignerCacheView, address string, path lsigresource.AuthorizationPath) error {
-	if request == nil || cache == nil {
-		return fmt.Errorf("LogicSig resource cache is unavailable")
-	}
-	profile, ok := cache.LogicSigResourceProfile(address)
-	if !ok {
-		return fmt.Errorf("LogicSig resource profile for %s is unavailable", address)
-	}
-	usage, err := profile.UsageForPath(path)
-	if err != nil {
-		return fmt.Errorf("resolve selected LogicSig resource path for %s: %w", address, err)
-	}
-	request.LsigResources = &signerapi.LogicSigResourceUsage{
-		ProgramBytes:  usage.ProgramBytes,
-		ArgumentBytes: usage.ArgumentBytes,
-		MaxOpcodeCost: usage.MaxOpcodeCost,
-	}
-	return nil
 }
 
 // requestNonCosignedSignatures signs the non-cosigned original positions of a
@@ -569,14 +534,25 @@ func (s *Signer) requestNonCosignedSignatures(ctx context.Context, plannedTxns [
 	return signed, nil
 }
 
+// cosignedTargets are the positions signed through the component flow: every
+// transaction from a sender with one that needs it. The sender's first
+// transaction carries the cosigner's one signature for all of them, so the
+// signer takes each as a base target, a path without a cosigner (a listed
+// rekey) included, and the cosigner judges them all.
 func (s *Signer) cosignedTargets(txns []types.Transaction) ([]cosignedTarget, error) {
+	cosignedSenders := make(map[types.Address]bool)
+	for _, txn := range txns {
+		if s.txnUsesCosignedFlow(s.authCache.ResolveEffectiveSigner(txn.Sender.String()), txn) {
+			cosignedSenders[txn.Sender] = true
+		}
+	}
 	targets := make([]cosignedTarget, 0, len(txns))
 	for i, txn := range txns {
-		sender := txn.Sender.String()
-		account := s.authCache.ResolveEffectiveSigner(sender)
-		if !s.txnUsesCosignedFlow(account, txn) {
+		if !cosignedSenders[txn.Sender] {
 			continue
 		}
+		sender := txn.Sender.String()
+		account := s.authCache.ResolveEffectiveSigner(sender)
 		flow := s.cache.SigningFlow(account)
 		if routeForSigningFlow(flow) != flowRouteCosigned {
 			return nil, fmt.Errorf("account %s requires signing flow %q, which this client does not support; upgrade the client", account, flow)

@@ -44,7 +44,7 @@ const (
 	SpendEffectPay                    = "pay"
 	SpendEffectAxfer                  = "axfer"
 	SpendEffectAssetOptIn             = "asset_opt_in"
-	CosignerContractV1                = "cosigner1"
+	CosignerContractV2                = "cosigner2"
 	CosignerPublicKeyParameter        = "cosigner_public_key"
 	// CosignerKeyTypeParameter records a plain host account's cosigner key
 	// type when it is not DefaultCosignerComponentKeyType. The signer fills it
@@ -483,7 +483,7 @@ func ValidateCosignerAuthorizationProfile(cosigner *CosignerAuthorization, rekey
 	if cosigner == nil {
 		return nil
 	}
-	if cosigner.Contract != CosignerContractV1 {
+	if cosigner.Contract != CosignerContractV2 {
 		return fmt.Errorf("unsupported cosigner contract %q", cosigner.Contract)
 	}
 	_, signatureMaxSize, ok := CosignerSizes(cosigner.ComponentKeyType)

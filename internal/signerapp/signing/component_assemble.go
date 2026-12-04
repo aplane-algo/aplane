@@ -42,15 +42,25 @@ func assembleDecoded(ctx context.Context, req signerapi.AssemblyRequest, group *
 	}
 
 	signedGroup := make([]string, len(group.Entries))
+	var accounts []string
+	byAccount := make(map[string][]signerapi.AssemblyTarget)
 	for _, target := range req.Targets {
+		if _, seen := byAccount[target.AuthAddress]; !seen {
+			accounts = append(accounts, target.AuthAddress)
+		}
+		byAccount[target.AuthAddress] = append(byAccount[target.AuthAddress], target)
+	}
+	for _, account := range accounts {
 		if err := ctx.Err(); err != nil {
 			return nil, canceledSignRequest(err)
 		}
-		signedTxnHex, err := assembleHostTarget(ctx, target, group.Entries[target.TargetIndex], session)
+		signed, err := assembleAccountTargets(ctx, account, byAccount[account], group, session)
 		if err != nil {
 			return nil, err
 		}
-		signedGroup[target.TargetIndex] = signedTxnHex
+		for index, signedTxnHex := range signed {
+			signedGroup[index] = signedTxnHex
+		}
 	}
 	for _, passthrough := range req.Passthrough {
 		if err := ctx.Err(); err != nil {

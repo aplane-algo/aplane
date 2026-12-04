@@ -278,7 +278,7 @@ func TestBoundedCosignerPayloadMetadataRoundTrip(t *testing.T) {
 		Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{4}},
 		Bounds: &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(1_000)), Layer3Policy: hostmeta.Layer3PolicyCustom}, Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 			PublicKeyHex: hex.EncodeToString(cosignerPublicKey), ComponentKeyID: componentKeyID,
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
@@ -335,7 +335,7 @@ func cosignedTestPayload(t *testing.T, componentKeyType, recordedType string) *P
 		Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{4}},
 		Bounds: &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(1_000)), Layer3Policy: hostmeta.Layer3PolicyCustom}, Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: componentKeyType,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: componentKeyType,
 			PublicKeyHex: hex.EncodeToString(cosignerPublicKey), ComponentKeyID: componentKeyID,
 			SignatureMaxSize: signatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
@@ -1010,5 +1010,26 @@ func TestLogicSigPayloadRequiresTheCurrentSigningMetadataVersion(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A key file whose cosigner checks each transaction ID, the retired contract
+// cosigner1, is an incompatible format: the key scan skips it with a warning,
+// as it does any retired schema.
+func TestRetiredCosignerContractIsAnIncompatibleFormat(t *testing.T) {
+	payload := cosignedTestPayload(t, hostmeta.DefaultCosignerComponentKeyType, "")
+	encoded, err := MarshalPayload(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retired := bytes.Replace(encoded, []byte(`"contract": "cosigner2"`), []byte(`"contract": "cosigner1"`), 1)
+	if bytes.Equal(retired, encoded) {
+		t.Fatal("the encoded payload names no cosigner2 contract")
+	}
+	if _, err := ParsePayload(retired); !errors.Is(err, ErrIncompatibleKeyFormat) {
+		t.Fatalf("ParsePayload(cosigner1) error = %v, want an incompatible key format", err)
+	}
+	if code := keyPayloadScanWarningCode(fmt.Errorf("scan: %w", ErrIncompatibleKeyFormat)); code != KeyScanWarningIncompatibleFormat {
+		t.Fatalf("scan warning = %s", code)
 	}
 }

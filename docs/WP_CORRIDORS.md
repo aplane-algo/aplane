@@ -71,7 +71,8 @@ if the account's Falcon key is stolen.
 Second, an account's corridor may be gated by a separate cosigner. A cosigner is 
 a second signer that maintains its own policy and key material. For those
 transfers, the program requires both the account holder's authorization and
-a per-transaction cosigner approval issued under deterministic policy. The holder 
+a cosigner approval issued under deterministic policy, one per group for the
+account's transactions in it. The holder 
 initiates transfer; the cosigner permits or denies. 
 
 APlane makes cosigner signing invisible to the end user in its transaction handling, but there 

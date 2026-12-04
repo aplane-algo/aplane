@@ -122,7 +122,9 @@ SignOutput(r, p) ==
 
 \* Senders and the keys a sign slot can name, abstractly. Key 1 is a
 \* group-signing key (internal/groupauth): one signature per group per
-\* account. Key 2 signs each transaction ID. They are separate from
+\* account. A cosigned account is one too here: its cosigner signs once per
+\* group, on the first transaction (cosigner2), and the planner gives it the
+\* same rule (group_auth.go::leadsGroups). Key 2 signs each transaction ID. They are separate from
 \* RequestEntry, which composition.tla and approval_composition.tla copy.
 Sender == 1..2
 Key    == 1..2

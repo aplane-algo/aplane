@@ -174,7 +174,7 @@ func shapeSpec(plain Plain, base Base, shape Shape, maxFee uint64) (*composeddsa
 			return nil, err
 		}
 		bounded.Cosigner = &generictemplate.BoundedCosignerSpec{
-			Contract:         hostmeta.CosignerContractV1,
+			Contract:         hostmeta.CosignerContractV2,
 			RequiredOn:       requiredOn,
 			ComponentKeyType: shape.Cosigner,
 		}

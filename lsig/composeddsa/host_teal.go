@@ -33,6 +33,11 @@ const (
 	// hostCosignerLabel is the cosigner check, one subroutine every path the
 	// cosigner signs calls, so its key compiles once.
 	hostCosignerLabel = "__aplane_bounded1_cosigner"
+	// The cosigner check's scan of earlier transactions, its end, and the
+	// follower's outcome.
+	hostCosignerScanLabel     = "__aplane_cosigner_scan"
+	hostCosignerScannedLabel  = "__aplane_cosigner_scanned"
+	hostCosignerFollowerLabel = "__aplane_cosigner_follower"
 	// hostCosignedRekeyLabel is plus cosigned's cosigned branch, taken when
 	// the list proof slot is empty.
 	hostCosignedRekeyLabel = "__aplane_bounded1_cosigned_rekey"
@@ -155,7 +160,7 @@ func (c *ComposedDSA) renderHostPrelude(publicKey []byte, params map[string]stri
 		}
 		b.WriteString(hostCosignerLabel + ":\n")
 		b.WriteString(cosignerTEAL)
-		b.WriteString("retsub\n\n")
+		b.WriteString("\n")
 	}
 
 	b.WriteString(hostSpendLabel + ":\n")
@@ -189,25 +194,72 @@ func (c *ComposedDSA) renderCosignerAuthorization(publicKey []byte, params map[s
 	if !ok {
 		return "", fmt.Errorf("cosigner key type %q has no signature construction", metadata.Cosigner.ComponentKeyType)
 	}
-	message := fmt.Sprintf("pushbytes 0x%s\npushbytes 0x%02x\nconcat\ntxn TxID\nconcat\nsha512_256",
-		hex.EncodeToString([]byte(cosignermessage.DomainTagV1)), byte(cosignermessage.RoleCosigner))
+	// The message binds the group, or an ungrouped transaction's own ID, and
+	// the sender (internal/cosigner/message). select keeps it free of labels,
+	// which a construction would repeat per component.
+	message := fmt.Sprintf("pushbytes 0x%s\npushbytes 0x%02x\nconcat\nglobal GroupID\ntxn TxID\nglobal GroupID\nglobal ZeroAddress\n==\nselect\nconcat\ntxn Sender\nconcat\nsha512_256",
+		hex.EncodeToString([]byte(cosignermessage.DomainTagV1)), cosignermessage.RoleCosigner)
 	verify, err := construction.VerifyTEAL(cosignerPublicKey, message, cosignerArgIndex)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf(`// the cosigner's signature over its message for this transaction
-arg %d
+	// A follower relies on the account's first transaction in the group,
+	// which ran this program on the same authorizer: no earlier transaction
+	// from the sender rekeys or closes. That first transaction is a spend,
+	// since rekeys and close-outs come last, so it checked the signature
+	// only when spends need the cosigner.
+	follower := "err\n"
+	if metadata.Cosigner.RequiresPath(hostmeta.PathSpend) {
+		follower = "retsub\n"
+	}
+	return fmt.Sprintf(`// the cosigner's approval of the sender's transactions in this group: the
+// first checks the signature, and a later one relies on it
+pushint 0
+txn GroupIndex
+%[1]s:
+dup
+bz %[2]s
+pushint 1
+-
+dup
+gtxns Sender
+txn Sender
+==
+bz %[1]s
+dup
+gtxns RekeyTo
+global ZeroAddress
+==
+assert
+dup
+gtxns CloseRemainderTo
+global ZeroAddress
+==
+assert
+swap
+pop
+pushint 1
+swap
+b %[1]s
+%[2]s:
+pop
+bnz %[3]s
+// the first: the cosigner's signature over the message
+arg %[4]d
 len
 pushint 0
 >
 assert
-arg %d
+arg %[4]d
 len
-pushint %d
+pushint %[5]d
 <=
 assert
-%sassert
-`, cosignerArgIndex, cosignerArgIndex, metadata.Cosigner.SignatureMaxSize, verify), nil
+%[6]sassert
+retsub
+%[3]s:
+%[7]s`, hostCosignerScanLabel, hostCosignerScannedLabel, hostCosignerFollowerLabel,
+		cosignerArgIndex, metadata.Cosigner.SignatureMaxSize, verify, follower), nil
 }
 
 func writeSpendEffectDecision(b *strings.Builder, allowed bool) {

@@ -53,8 +53,9 @@ func TestRetiredKeyTypeProductsDoNotReturn(t *testing.T) {
 		"lsig/" + "ecdsak1",
 		"cosigner_" + "ed25519",
 		// The dedicated cosigned account type and its cosigner1 flow, replaced by
-		// the plain host. The string cosigner1 alone stays: it is the cosigner
-		// overlay's contract label.
+		// the plain host. The string cosigner1 alone stays: it names the
+		// overlay's retired per-transaction contract, which a key file is
+		// refused for.
 		"aplane." + "falcon1024-cosigner1024" + ".v1",
 		"SigningFlow" + "Cosigner1",
 		"ComponentTargetKind" + "User",

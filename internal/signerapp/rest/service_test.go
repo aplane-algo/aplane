@@ -510,7 +510,7 @@ func TestBuildKeyTypesServesBoundedCosignerMetadata(t *testing.T) {
 		Contract: hostmeta.BoundedContract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(2_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
 	}
@@ -572,7 +572,7 @@ func TestBoundedInfoFromStoredIncludesInstanceMetadata(t *testing.T) {
 		Bounds:                 &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(1_000)), Layer3Policy: hostmeta.Layer3PolicyCustom},
 		Rekey:                  hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
 			PublicKeyHex: strings.Repeat("ab", 32), ComponentKeyID: "COSIGNER",
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
@@ -722,7 +722,7 @@ func TestServiceKeyTypesForRuntimeUsesCosignerReferenceOptions(t *testing.T) {
 		Contract: hostmeta.BoundedContract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: witness.Falcon1024V1,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: witness.Falcon1024V1,
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
 	}})
@@ -793,7 +793,7 @@ func TestServiceKeyTypesUsesCosignerReferenceForBoundedProvider(t *testing.T) {
 		Contract: hostmeta.BoundedContract, Bounds: &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay}, MaxFee: new(uint64(1_000))},
 		Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: witness.Falcon1024V1,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: witness.Falcon1024V1,
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
 	}})

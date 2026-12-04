@@ -44,19 +44,34 @@ func TestValidateHostComponentPlanAdmitsOnlyCosignedPaths(t *testing.T) {
 		Targets:       []signerapi.ComponentTarget{{TargetIndex: 0, Kind: signerapi.ComponentTargetKindBase, AuthAddress: "ACCOUNT"}},
 	}
 	for _, path := range []hostPath{hostPathPureSpend, hostPathSpendingKeyRekey, hostPathListedRekey} {
-		plan := &PlanResult{HostItems: []*hostPlanItem{{Path: path, Metadata: metadata}}}
+		plan := &PlanResult{AllTxns: []types.Transaction{{}}, HostItems: []*hostPlanItem{{Path: path, Metadata: metadata}}}
 		indices, err := validateHostComponentPlan(request, plan)
 		if err != nil || len(indices) != 1 || indices[0] != 0 {
 			t.Fatalf("validateHostComponentPlan(%s) = %v, %#v", path, err, indices)
 		}
 	}
-	plan := &PlanResult{HostItems: []*hostPlanItem{{Path: "admin_rekey", Metadata: metadata}}}
+	plan := &PlanResult{AllTxns: []types.Transaction{{}}, HostItems: []*hostPlanItem{{Path: "admin_rekey", Metadata: metadata}}}
 	if _, err := validateHostComponentPlan(request, plan); err == nil {
 		t.Fatal("validateHostComponentPlan(unknown path) error = nil")
 	}
 	plan.HostItems[0] = &hostPlanItem{Path: hostPathPureSpend, Metadata: testBoundedMetadata(t, hostmeta.RekeyRefused)}
 	if _, err := validateHostComponentPlan(request, plan); err == nil {
 		t.Fatal("validateHostComponentPlan(non-cosigner) error = nil")
+	}
+	// The cosigner's signature covers every transaction from a target's
+	// sender, so each must be a target too.
+	pair := signerapi.ComponentRequest{GroupBytesHex: []string{"TX00", "TX01"}, Targets: request.Targets,
+		ContextualPositions: []signerapi.ComponentContextPosition{{TargetIndex: 1}}}
+	pairPlan := &PlanResult{
+		AllTxns:   []types.Transaction{{Header: types.Header{Sender: types.Address{5}}}, {Header: types.Header{Sender: types.Address{5}}}},
+		HostItems: []*hostPlanItem{{Path: hostPathPureSpend, Metadata: metadata}, nil},
+	}
+	if _, err := validateHostComponentPlan(pair, pairPlan); err == nil || !strings.Contains(err.Message, "sign them all as targets here") {
+		t.Fatalf("validateHostComponentPlan(a sender's other transaction left out) error = %v", err)
+	}
+	pairPlan.AllTxns[1].Sender = types.Address{6}
+	if _, err := validateHostComponentPlan(pair, pairPlan); err != nil {
+		t.Fatalf("validateHostComponentPlan(another sender's transaction) error = %v", err)
 	}
 	if !hostPathNeedsCosigner(metadata, hostPathPureSpend) || hostPathNeedsCosigner(metadata, hostPathSpendingKeyRekey) || hostPathNeedsCosigner(metadata, hostPathListedRekey) {
 		t.Fatal("spend-only cosigner metadata disagreed with hostPathNeedsCosigner")
@@ -117,20 +132,33 @@ func TestUnifiedAssemblyRejectsCanceledContext(t *testing.T) {
 
 func TestHostAssemblyReceiptBindsRuntimeAndMetadata(t *testing.T) {
 	metadata := boundedCosignerTestMetadata(t, bytes.Repeat([]byte{0x42}, hostmeta.DefaultCosignerPublicKeySize))
-	txID := bytes.Repeat([]byte{0x43}, 32)
-	first, err := hostAssemblyReceiptMessage("ACCOUNT", txID, metadata, map[string][]byte{"preimage": {1}})
+	var txID [32]byte
+	copy(txID[:], bytes.Repeat([]byte{0x43}, 32))
+	targets := func(preimage byte) []receiptTarget {
+		return []receiptTarget{{index: 0, txID: txID, runtimeArgs: map[string][]byte{"preimage": {preimage}}}, {index: 2, txID: [32]byte{9}}}
+	}
+	first, err := hostAssemblyReceiptMessage("ACCOUNT", metadata, targets(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	changedRuntime, _ := hostAssemblyReceiptMessage("ACCOUNT", txID, metadata, map[string][]byte{"preimage": {2}})
+	changedRuntime, _ := hostAssemblyReceiptMessage("ACCOUNT", metadata, targets(2))
 	if first == changedRuntime {
 		t.Fatal("receipt did not bind runtime arguments")
 	}
 	changedMetadata := hostmeta.Clone(metadata)
 	changedMetadata.Bounds.MaxFee = new(*changedMetadata.FeeCeiling() + 1)
-	changedProfile, _ := hostAssemblyReceiptMessage("ACCOUNT", txID, changedMetadata, map[string][]byte{"preimage": {1}})
+	changedProfile, _ := hostAssemblyReceiptMessage("ACCOUNT", changedMetadata, targets(1))
 	if first == changedProfile {
 		t.Fatal("receipt did not bind durable metadata")
+	}
+	// It binds every target the account has, each at its position.
+	moved := targets(1)
+	moved[1].index = 3
+	dropped := targets(1)[:1]
+	for name, changed := range map[string][]receiptTarget{"a moved target": moved, "a dropped target": dropped} {
+		if other, _ := hostAssemblyReceiptMessage("ACCOUNT", metadata, changed); other == first {
+			t.Fatalf("receipt did not bind %s", name)
+		}
 	}
 }
 
@@ -150,7 +178,7 @@ func TestAssembleHostTargetVerifiesBothAuthorities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receiptMessage, err := hostAssemblyReceiptMessage(account, group.Entries[0].TxID[:], metadata, nil)
+	receiptMessage, err := hostAssemblyReceiptMessage(account, metadata, []receiptTarget{{txID: group.Entries[0].TxID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +186,7 @@ func TestAssembleHostTargetVerifiesBothAuthorities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMessage := message.ComponentMessage(message.RoleCosigner, group.Entries[0].TxID)
+	cosignerMessage := message.Message(message.Binding(group.GroupID, group.Entries[0].TxID), group.Entries[0].Txn.Sender)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -177,17 +205,17 @@ func TestAssembleHostTargetVerifiesBothAuthorities(t *testing.T) {
 	}
 	badReceipt := target
 	badReceipt.AssemblyReceipt = hex.EncodeToString(cosignerSignature)
-	if _, svcErr := assembleHostTarget(context.Background(), badReceipt, group.Entries[0], &componentKeyTestSession{key: newKeyMaterial()}); svcErr == nil {
-		t.Fatal("assembleHostTarget(wrong receipt) error = nil")
+	if _, svcErr := assembleOne(context.Background(), badReceipt, group, &componentKeyTestSession{key: newKeyMaterial()}); svcErr == nil {
+		t.Fatal("assembleOne(wrong receipt) error = nil")
 	}
 	badBase := target
 	badBase.BaseSignatures = []string{hex.EncodeToString(cosignerSignature)}
-	if _, svcErr := assembleHostTarget(context.Background(), badBase, group.Entries[0], &componentKeyTestSession{key: newKeyMaterial()}); svcErr == nil {
-		t.Fatal("assembleHostTarget(wrong base signature) error = nil")
+	if _, svcErr := assembleOne(context.Background(), badBase, group, &componentKeyTestSession{key: newKeyMaterial()}); svcErr == nil {
+		t.Fatal("assembleOne(wrong base signature) error = nil")
 	}
-	signedHex, svcErr := assembleHostTarget(context.Background(), target, group.Entries[0], &componentKeyTestSession{key: newKeyMaterial()})
+	signedHex, svcErr := assembleOne(context.Background(), target, group, &componentKeyTestSession{key: newKeyMaterial()})
 	if svcErr != nil {
-		t.Fatalf("assembleHostTarget() error = %v", svcErr)
+		t.Fatalf("assembleOne() error = %v", svcErr)
 	}
 	signedBytes, err := hex.DecodeString(signedHex)
 	if err != nil {
@@ -264,12 +292,12 @@ func checkAssembleThreeSlotBase(t *testing.T, keyType string, construction sigco
 	if err != nil {
 		t.Fatal(err)
 	}
-	receiptMessage, err := hostAssemblyReceiptMessage(account, txID[:], metadata, nil)
+	receiptMessage, err := hostAssemblyReceiptMessage(account, metadata, []receiptTarget{{txID: txID}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	receipt := sign(receiptMessage[:])
-	cosignerMessage := message.ComponentMessage(message.RoleCosigner, txID)
+	cosignerMessage := message.Message(message.Binding(group.GroupID, txID), group.Entries[0].Txn.Sender)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -289,21 +317,21 @@ func checkAssembleThreeSlotBase(t *testing.T, keyType string, construction sigco
 		target.BaseSignatures = append(target.BaseSignatures, hex.EncodeToString(slot))
 	}
 	assemble := func(target signerapi.AssemblyTarget) (string, *ServiceError) {
-		return assembleHostTarget(context.Background(), target, group.Entries[0], &componentKeyTestSession{key: newKeyMaterial()})
+		return assembleOne(context.Background(), target, group, &componentKeyTestSession{key: newKeyMaterial()})
 	}
 	badReceipt := target
 	badReceipt.AssemblyReceipt = hex.EncodeToString(baseSignature)
 	if _, svcErr := assemble(badReceipt); svcErr == nil {
-		t.Fatal("assembleHostTarget(a receipt over another message) error = nil")
+		t.Fatal("assembleOne(a receipt over another message) error = nil")
 	}
 	oneSlot := target
 	oneSlot.BaseSignatures = []string{hex.EncodeToString(baseSignature)}
 	if _, svcErr := assemble(oneSlot); svcErr == nil {
-		t.Fatal("assembleHostTarget(the base signature in one slot) error = nil")
+		t.Fatal("assembleOne(the base signature in one slot) error = nil")
 	}
 	signedHex, svcErr := assemble(target)
 	if svcErr != nil {
-		t.Fatalf("assembleHostTarget() error = %v", svcErr)
+		t.Fatalf("assembleOne() error = %v", svcErr)
 	}
 	signedBytes, err := hex.DecodeString(signedHex)
 	if err != nil {
@@ -421,7 +449,7 @@ func TestAssembleHostTargetFollowsThePathForTheCosigner(t *testing.T) {
 				}
 				return hex.EncodeToString(signature)
 			}
-			receiptMessage, err := hostAssemblyReceiptMessage(account, txID[:], test.metadata, nil)
+			receiptMessage, err := hostAssemblyReceiptMessage(account, test.metadata, []receiptTarget{{txID: txID}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -430,7 +458,7 @@ func TestAssembleHostTargetFollowsThePathForTheCosigner(t *testing.T) {
 				BaseSignatures: []string{sign(spendingPrivateKey, txID[:])}, AssemblyReceipt: sign(spendingPrivateKey, receiptMessage[:]),
 			}
 			if test.cosigner {
-				cosignerMessage := message.ComponentMessage(message.RoleCosigner, txID)
+				cosignerMessage := message.Message(message.Binding(group.GroupID, txID), group.Entries[0].Txn.Sender)
 				target.CosignerSignature = sign(cosignerPrivateKey, cosignerMessage[:])
 			}
 			keyMaterial := &coresigning.KeyMaterial{
@@ -440,15 +468,15 @@ func TestAssembleHostTargetFollowsThePathForTheCosigner(t *testing.T) {
 				Bytecode: append([]byte(nil), bytecode...), Host: hostmeta.Clone(test.metadata),
 				Parameters: map[string]string{hostmeta.RekeyListEntriesParameter: listedTarget.String()},
 			}
-			signedHex, svcErr := assembleHostTarget(context.Background(), target, group.Entries[0], &componentKeyTestSession{key: keyMaterial})
+			signedHex, svcErr := assembleOne(context.Background(), target, group, &componentKeyTestSession{key: keyMaterial})
 			if test.want != "" {
 				if svcErr == nil || !strings.Contains(svcErr.Message, test.want) {
-					t.Fatalf("assembleHostTarget() error = %v, want %q", svcErr, test.want)
+					t.Fatalf("assembleOne() error = %v, want %q", svcErr, test.want)
 				}
 				return
 			}
 			if svcErr != nil {
-				t.Fatalf("assembleHostTarget() error = %v", svcErr)
+				t.Fatalf("assembleOne() error = %v", svcErr)
 			}
 			signedBytes, err := hex.DecodeString(signedHex)
 			if err != nil {
@@ -480,7 +508,7 @@ func boundedCosignerTestMetadata(t *testing.T, cosignerPublicKey []byte) *hostme
 		Bounds:                 &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(10_000)), Layer3Policy: hostmeta.Layer3PolicyCustom},
 		Rekey:                  hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
-			Contract: hostmeta.CosignerContractV1, ComponentKeyType: witness.Falcon1024V1,
+			Contract: hostmeta.CosignerContractV2, ComponentKeyType: witness.Falcon1024V1,
 			PublicKeyHex: hex.EncodeToString(cosignerPublicKey), ComponentKeyID: componentKeyID,
 			SignatureMaxSize: hostmeta.DefaultCosignerSignatureMaxSize, RequiredOn: []string{hostmeta.PathSpend},
 		},
@@ -683,7 +711,7 @@ func TestAssembleHostTargetCarriesPlainHostSpends(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			receiptMessage, err := hostAssemblyReceiptMessage(account, txID[:], metadata, nil)
+			receiptMessage, err := hostAssemblyReceiptMessage(account, metadata, []receiptTarget{{txID: txID}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -691,7 +719,7 @@ func TestAssembleHostTargetCarriesPlainHostSpends(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cosignerMessage := message.ComponentMessage(message.RoleCosigner, txID)
+			cosignerMessage := message.Message(message.Binding(group.GroupID, txID), group.Entries[0].Txn.Sender)
 			cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 			if err != nil {
 				t.Fatal(err)
@@ -708,9 +736,9 @@ func TestAssembleHostTargetCarriesPlainHostSpends(t *testing.T) {
 				BaseSignatures:  []string{hex.EncodeToString(baseSignature)},
 				AssemblyReceipt: hex.EncodeToString(receipt), CosignerSignature: hex.EncodeToString(cosignerSignature),
 			}
-			signedHex, svcErr := assembleHostTarget(context.Background(), target, group.Entries[0], &componentKeyTestSession{key: keyMaterial()})
+			signedHex, svcErr := assembleOne(context.Background(), target, group, &componentKeyTestSession{key: keyMaterial()})
 			if svcErr != nil {
-				t.Fatalf("assembleHostTarget() error = %v", svcErr)
+				t.Fatalf("assembleOne() error = %v", svcErr)
 			}
 			signedBytes, err := hex.DecodeString(signedHex)
 			if err != nil {
@@ -726,8 +754,8 @@ func TestAssembleHostTargetCarriesPlainHostSpends(t *testing.T) {
 			// Without the cosigner's signature the spend is refused.
 			missing := target
 			missing.CosignerSignature = ""
-			if _, svcErr := assembleHostTarget(context.Background(), missing, group.Entries[0], &componentKeyTestSession{key: keyMaterial()}); svcErr == nil {
-				t.Fatal("assembleHostTarget() without the cosigner signature succeeded")
+			if _, svcErr := assembleOne(context.Background(), missing, group, &componentKeyTestSession{key: keyMaterial()}); svcErr == nil {
+				t.Fatal("assembleOne() without the cosigner signature succeeded")
 			}
 		})
 	}
@@ -965,9 +993,11 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 	}
 
 	exec := &Executor{}
+	// The planner gives every slot of a cosigned account a group role; each
+	// below is its account's only transaction, its leader.
 	// 1. Rekey-only spend signs directly with 1 arg (base sig only; cosigner slot trimmed).
 	signedSpend, _, svcErr := exec.signSingleTransaction(spendTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(rekeyOnly)}, groupRoleNone, makeSession(rekeyOnly, nil), t.Context())
+		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(rekeyOnly)}, groupLeader, makeSession(rekeyOnly, nil), t.Context())
 	if svcErr != nil {
 		t.Fatalf("rekey-only spend signSingleTransaction() error = %#v", svcErr)
 	}
@@ -981,14 +1011,14 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 
 	// 2. Rekey-only spending_rekey is refused with ErrorCosignerRequired.
 	if _, _, svcErr := exec.signSingleTransaction(rekeyTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathSpendingKeyRekey, Metadata: hostmeta.Clone(rekeyOnly)}, groupRoleNone, makeSession(rekeyOnly, nil), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
+		&hostPlanItem{Path: hostPathSpendingKeyRekey, Metadata: hostmeta.Clone(rekeyOnly)}, groupLeader, makeSession(rekeyOnly, nil), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
 		t.Fatalf("rekey-only spending_rekey error = %#v, want ErrorCosignerRequired", svcErr)
 	}
 
 	// 3. Corridor listed_rekey signs directly with 2 args (base sig + list proof; cosigner slot trimmed).
 	params := map[string]string{hostmeta.RekeyListEntriesParameter: listedTarget.String()}
 	signedRekey, _, svcErr := exec.signSingleTransaction(rekeyTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathListedRekey, Metadata: hostmeta.Clone(corridor)}, groupRoleNone, makeSession(corridor, params), t.Context())
+		&hostPlanItem{Path: hostPathListedRekey, Metadata: hostmeta.Clone(corridor)}, groupLeader, makeSession(corridor, params), t.Context())
 	if svcErr != nil {
 		t.Fatalf("Corridor listed_rekey signSingleTransaction() error = %#v", svcErr)
 	}
@@ -1002,7 +1032,16 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 
 	// 4. Corridor spend is refused with ErrorCosignerRequired.
 	if _, _, svcErr := exec.signSingleTransaction(spendTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(corridor)}, groupRoleNone, makeSession(corridor, params), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
+		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(corridor)}, groupLeader, makeSession(corridor, params), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
 		t.Fatalf("Corridor spend error = %#v, want ErrorCosignerRequired", svcErr)
 	}
+}
+
+// assembleOne assembles a target that is its account's only one.
+func assembleOne(ctx context.Context, target signerapi.AssemblyTarget, group *canonical.Group, session componentKeyGetter) (string, *ServiceError) {
+	signed, err := assembleAccountTargets(ctx, target.AuthAddress, []signerapi.AssemblyTarget{target}, group, session)
+	if err != nil {
+		return "", err
+	}
+	return signed[target.TargetIndex], nil
 }

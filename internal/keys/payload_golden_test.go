@@ -75,7 +75,7 @@ func TestMarshalPayloadGoldenBytes(t *testing.T) {
 		), false), "ec76dc72225d6b93c027c42443dacf65a4c249060457b6abefdcbd55a786489a"},
 		// A host account's key: its contract under host, a bounded host's
 		// with bounds and a plain host's without.
-		{"dsa_lsig bounded host with a cosigner", cosignedTestPayload(t, hostmeta.DefaultCosignerComponentKeyType, ""), "7683f342130bbe240b04044c814004ee2524402b0ca8ab7814a53b98bf699391"},
+		{"dsa_lsig bounded host with a cosigner", cosignedTestPayload(t, hostmeta.DefaultCosignerComponentKeyType, ""), "0ec95b604fc5a2052f48a289c4c1c1ab1e772c693c1080ac594fe00355e58145"},
 		{"dsa_lsig plain host", goldenPlainHostPayload(t), "4babfadbe42c94fa94e4eff4c61940ef7b5afe1732d9fb3bede5836db5264f55"},
 		{"rotating_lsig", NewRotatingLSigPayload(
 			rotatingkey.RotatingTripleXmssV1,

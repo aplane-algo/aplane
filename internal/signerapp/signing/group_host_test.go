@@ -173,7 +173,7 @@ func (a *groupHostAccount) sign(txns ...types.Transaction) (*signedGroupHost, *S
 		if err != nil {
 			a.t.Fatal(err)
 		}
-		usage, err := logicSigUsage(a.planner.Snapshot().KeyMetadata[a.key], path, plan.GroupRoles[i])
+		usage, err := logicSigUsage(a.planner.Snapshot().KeyMetadata[a.key], path, plan.GroupRoles[i], true)
 		if err != nil {
 			a.t.Fatalf("transaction %d usage: %v", i+1, err)
 		}

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	algocrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
@@ -21,6 +22,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
 	"github.com/aplane-algo/aplane/internal/cosigner/message"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/groupauth"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
@@ -30,7 +32,7 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-const hostAssemblyReceiptDomain = "APLANE_BOUNDED_COSIGNER_ASSEMBLY_V1"
+const hostAssemblyReceiptDomain = "APLANE_BOUNDED_COSIGNER_ASSEMBLY_V2"
 
 // componentPaths names each path the cosigned flow carries, as its component
 // reports it. The planner has already refused every other transaction.
@@ -76,6 +78,21 @@ func validateHostComponentPlan(req signerapi.ComponentRequest, plan *PlanResult)
 	if len(targets) == 0 {
 		return nil, badRequest("base component signing requires at least one cosigned account's target")
 	}
+	// The cosigner signs once for every transaction a target's sender sends
+	// in the group, which the first of them carries (section 10.4): each
+	// must be a target here, where policy and approval see it.
+	isTarget := make(map[int]bool, len(targets))
+	for _, i := range targets {
+		isTarget[i] = true
+	}
+	for _, i := range targets {
+		sender := plan.AllTxns[i].Sender
+		for j := range req.GroupSignRequest().Requests {
+			if !isTarget[j] && plan.AllTxns[j].Sender == sender {
+				return nil, badRequest(fmt.Sprintf("transaction %d is from %s, whose cosigned transaction %d covers every transaction from it in the group: sign them all as targets here", j+1, sender, i+1))
+			}
+		}
+	}
 	return targets, nil
 }
 
@@ -100,6 +117,14 @@ func (s *Service) PrepareHostComponentWithContext(ctx context.Context, req signe
 	if validationErr != nil {
 		return nil, validationErr
 	}
+	var snapshot PlannerRuntimeSnapshot
+	if s.Planner.Snapshot != nil {
+		snapshot = s.Planner.Snapshot()
+	}
+	plannedUsages, usageErr := plannedTargetUsages(snapshot, groupReq, plan, targets)
+	if usageErr != nil {
+		return nil, usageErr
+	}
 	outcome, gateErr := s.approveGroupWithPlanContext(ctx, groupReq, plan)
 	if gateErr != nil {
 		return nil, gateErr
@@ -113,20 +138,28 @@ func (s *Service) PrepareHostComponentWithContext(ctx context.Context, req signe
 		return nil, useErr
 	}
 	defer endKeyUse()
-	components := make([]signerapi.Component, 0, len(targets))
-	for _, targetIndex := range targets {
+	byIndex := make(map[int]signerapi.Component, len(targets))
+	for _, account := range targetAccounts(groupReq, targets) {
 		if refused := s.keyUseRefused(ctx, useCtx); refused != nil {
 			endKeyUse()
 			s.logSessionEndedAfterApproval(groupReq, plan, refused)
 			return nil, refused
 		}
-		component, signErr := signBaseComponent(useCtx, groupReq, plan, targetIndex, session)
+		signed, signErr := signBaseComponents(useCtx, plan, account.address, account.targets, session)
 		if signErr != nil {
 			classified := s.classifyKeyUseError(ctx, useCtx, signErr)
 			endKeyUse()
 			s.logSessionEndedAfterApproval(groupReq, plan, classified)
 			return nil, classified
 		}
+		for _, component := range signed {
+			byIndex[component.TargetIndex] = component
+		}
+	}
+	components := make([]signerapi.Component, 0, len(targets))
+	for _, targetIndex := range targets {
+		component := byIndex[targetIndex]
+		component.LsigResources = plannedUsages[targetIndex]
 		components = append(components, component)
 	}
 	if refused := s.keyUseRefused(ctx, useCtx); refused != nil {
@@ -171,62 +204,175 @@ func (s *Service) logHostComponentsApproved(req signerapi.ComponentRequest, plan
 	return records
 }
 
-func signBaseComponent(ctx context.Context, req signerapi.GroupSignRequest, plan *PlanResult, targetIndex int, session componentKeyGetter) (signerapi.Component, *ServiceError) {
-	item := plan.HostItems[targetIndex]
-	account := req.Requests[targetIndex].AuthAddress
+// plannedTargetUsages is what the planner sized each target for in the frozen
+// group (logicSigUsage), which its base component reports so a client can give
+// the target the same resources when it signs the group's other positions.
+func plannedTargetUsages(snapshot PlannerRuntimeSnapshot, req signerapi.GroupSignRequest, plan *PlanResult, targets []int) (map[int]*signerapi.LogicSigResourceUsage, *ServiceError) {
+	usages := make(map[int]*signerapi.LogicSigResourceUsage, len(targets))
+	for _, i := range targets {
+		account := req.Requests[i].AuthAddress
+		metadata := snapshot.KeyMetadata[account]
+		if metadata.LogicSigResources == nil {
+			// The planner sized none for it either (calculateLogicSigResources),
+			// having refused a LogicSig account without one while planning.
+			continue
+		}
+		path, pathErr := logicSigAuthorizationPath(plan.HostItems[i].Path)
+		if pathErr != nil {
+			return nil, internal(fmt.Sprintf("transaction %d: %v", i+1, pathErr))
+		}
+		usage, err := logicSigUsage(metadata, path, plan.groupRole(i), lsigprovider.AuthorizesGroups(snapshot.KeyTypes[account]))
+		if err != nil {
+			return nil, internal(fmt.Sprintf("transaction %d: invalid stored LogicSig resource profile: %v", i+1, err))
+		}
+		usages[i] = &signerapi.LogicSigResourceUsage{ProgramBytes: usage.ProgramBytes, ArgumentBytes: usage.ArgumentBytes, MaxOpcodeCost: usage.MaxOpcodeCost}
+	}
+	return usages, nil
+}
+
+// accountTargets are one authorizing account's targets, in group order.
+type accountTargets struct {
+	address string
+	targets []int
+}
+
+// targetAccounts groups targets by the account that authorizes them, in the
+// order each account first appears in the group.
+func targetAccounts(req signerapi.GroupSignRequest, targets []int) []accountTargets {
+	sorted := slices.Clone(targets)
+	slices.Sort(sorted)
+	var accounts []accountTargets
+	position := make(map[string]int)
+	for _, i := range sorted {
+		address := req.Requests[i].AuthAddress
+		at, seen := position[address]
+		if !seen {
+			at = len(accounts)
+			position[address] = at
+			accounts = append(accounts, accountTargets{address: address})
+		}
+		accounts[at].targets = append(accounts[at].targets, i)
+	}
+	return accounts
+}
+
+// signBaseComponents signs one cosigned account's base components, one for
+// each of its targets. A base that signs each transaction signs each target's
+// ID; a group-signing base signs each sender's group message once
+// (internal/groupauth), and every target from that sender carries it. One
+// assembly receipt covers all of the account's targets (section 10.4).
+func signBaseComponents(ctx context.Context, plan *PlanResult, account string, targets []int, session componentKeyGetter) ([]signerapi.Component, *ServiceError) {
 	keyMaterial, loadErr := loadHostKeyMaterial(ctx, session, account, "host spending key")
 	if loadErr != nil {
-		return signerapi.Component{}, loadErr
+		return nil, loadErr
 	}
 	defer zeroLoadedKeyMaterial(keyMaterial)
 	if err := ctx.Err(); err != nil {
-		return signerapi.Component{}, canceledSignRequest(err)
+		return nil, canceledSignRequest(err)
 	}
-	if integrityErr := verifyHostPlanIntegrity(item, keyMaterial); integrityErr != nil {
-		return signerapi.Component{}, integrityErr
-	}
-	componentPath, admitted := componentPaths[item.Path]
-	if keyMaterial.Host == nil || keyMaterial.Host.Cosigner == nil || !admitted {
-		return signerapi.Component{}, badRequest("loaded key does not authorize cosigned component signing")
+	if keyMaterial.Host == nil || keyMaterial.Host.Cosigner == nil {
+		return nil, badRequest("loaded key does not authorize cosigned component signing")
 	}
 	provider := coresigning.GetProviderForKey(keyMaterial.Type, keyMaterial.BaseKeyType)
 	baseProvider := lsigprovider.Get(keyMaterial.BaseKeyType)
 	if provider == nil || baseProvider == nil {
-		return signerapi.Component{}, internal("base signing provider is unavailable")
+		return nil, internal("base signing provider is unavailable")
 	}
-	txID := algocrypto.TransactionID(plan.AllTxns[targetIndex])
-	signature, signErr := provider.SignMessage(keyMaterial, txID[:])
-	if signErr != nil {
-		return signerapi.Component{}, internal(fmt.Sprintf("failed to sign base component: %v", signErr))
+	groupSigning := lsigprovider.AuthorizesGroups(keyMaterial.Type)
+	groupArgs := make(map[types.Address][][]byte)
+	defer func() {
+		for _, args := range groupArgs {
+			zeroGeneratedArgs(args)
+		}
+	}()
+	sign := func(messageBytes []byte) ([][]byte, *ServiceError) {
+		signature, signErr := provider.SignMessage(keyMaterial, messageBytes)
+		if signErr != nil {
+			return nil, internal(fmt.Sprintf("failed to sign base component: %v", signErr))
+		}
+		defer crypto.ZeroBytes(signature)
+		packed, packErr := baseProvider.BuildArgs(signature, nil)
+		if packErr != nil {
+			return nil, internal(fmt.Sprintf("pack base component: %v", packErr))
+		}
+		// The slots may share the signature's memory, which is zeroed on
+		// return: the caller gets its own copy.
+		args := make([][]byte, len(packed))
+		for i, slot := range packed {
+			args[i] = bytes.Clone(slot)
+		}
+		if err := validateBaseArgs(keyMaterial, messageBytes, args); err != nil {
+			zeroGeneratedArgs(args)
+			return nil, err
+		}
+		return args, nil
 	}
-	defer crypto.ZeroBytes(signature)
-	baseArgs, packErr := baseProvider.BuildArgs(signature, nil)
-	if packErr != nil {
-		return signerapi.Component{}, internal(fmt.Sprintf("pack base component: %v", packErr))
+
+	components := make([]signerapi.Component, 0, len(targets))
+	receiptTargets := make([]receiptTarget, 0, len(targets))
+	for _, targetIndex := range targets {
+		if err := ctx.Err(); err != nil {
+			return nil, canceledSignRequest(err)
+		}
+		item := plan.HostItems[targetIndex]
+		if integrityErr := verifyHostPlanIntegrity(item, keyMaterial); integrityErr != nil {
+			return nil, integrityErr
+		}
+		componentPath, admitted := componentPaths[item.Path]
+		if !admitted {
+			return nil, badRequest("loaded key does not authorize cosigned component signing")
+		}
+		txn := plan.AllTxns[targetIndex]
+		var txID [32]byte
+		copy(txID[:], algocrypto.TransactionID(txn))
+		var baseArgs [][]byte
+		if groupSigning {
+			args, signed := groupArgs[txn.Sender]
+			if !signed {
+				groupMessage, messageErr := groupauth.Message(txn.Group, txn.Sender)
+				if messageErr != nil {
+					return nil, badRequest(messageErr.Error())
+				}
+				var signErr *ServiceError
+				if args, signErr = sign(groupMessage[:]); signErr != nil {
+					return nil, signErr
+				}
+				groupArgs[txn.Sender] = args
+			}
+			baseArgs = args
+		} else {
+			var signErr *ServiceError
+			if baseArgs, signErr = sign(txID[:]); signErr != nil {
+				return nil, signErr
+			}
+		}
+		component := signerapi.Component{
+			TargetIndex: targetIndex, Kind: signerapi.ComponentTargetKindBase,
+			AuthAddress: account, RuntimeArgs: encodeRuntimeArgs(item.RuntimeArgs),
+			SignatureScheme: keyMaterial.BaseKeyType, Path: componentPath,
+		}
+		for _, arg := range baseArgs {
+			component.BaseSignatures = append(component.BaseSignatures, hex.EncodeToString(arg))
+		}
+		if !groupSigning {
+			zeroGeneratedArgs(baseArgs)
+		}
+		components = append(components, component)
+		receiptTargets = append(receiptTargets, receiptTarget{index: targetIndex, txID: txID, runtimeArgs: item.RuntimeArgs})
 	}
-	defer zeroGeneratedArgs(baseArgs)
-	if err := validateBaseArgs(keyMaterial, txID[:], baseArgs); err != nil {
-		return signerapi.Component{}, err
-	}
-	receiptMessage, receiptErr := hostAssemblyReceiptMessage(account, txID[:], item.Metadata, item.RuntimeArgs)
+	receiptMessage, receiptErr := hostAssemblyReceiptMessage(account, keyMaterial.Host, receiptTargets)
 	if receiptErr != nil {
-		return signerapi.Component{}, internal(fmt.Sprintf("build assembly receipt: %v", receiptErr))
+		return nil, internal(fmt.Sprintf("build assembly receipt: %v", receiptErr))
 	}
 	receipt, receiptSignErr := provider.SignMessage(keyMaterial, receiptMessage[:])
 	if receiptSignErr != nil {
-		return signerapi.Component{}, internal(fmt.Sprintf("sign assembly receipt: %v", receiptSignErr))
+		return nil, internal(fmt.Sprintf("sign assembly receipt: %v", receiptSignErr))
 	}
 	defer crypto.ZeroBytes(receipt)
-	component := signerapi.Component{
-		TargetIndex: targetIndex, Kind: signerapi.ComponentTargetKindBase,
-		AuthAddress: account, RuntimeArgs: encodeRuntimeArgs(item.RuntimeArgs),
-		AssemblyReceipt: hex.EncodeToString(receipt), SignatureScheme: keyMaterial.BaseKeyType,
-		Path: componentPath,
+	for i := range components {
+		components[i].AssemblyReceipt = hex.EncodeToString(receipt)
 	}
-	for _, arg := range baseArgs {
-		component.BaseSignatures = append(component.BaseSignatures, hex.EncodeToString(arg))
-	}
-	return component, nil
+	return components, nil
 }
 
 // hostSpendingProofVerifies checks a spending proof through the construction the
@@ -285,83 +431,184 @@ func loadHostKeyMaterial(ctx context.Context, session componentKeyGetter, accoun
 	return keyMaterial, nil
 }
 
-func assembleHostTarget(ctx context.Context, target signerapi.AssemblyTarget, entry canonical.Txn, session componentKeyGetter) (string, *ServiceError) {
-	keyMaterial, loadErr := loadHostKeyMaterial(ctx, session, target.AuthAddress, "host account key")
+// assembleAccountTargets assembles one cosigned account's targets. Every
+// transaction from a target's sender must be one of them: the account's first
+// transaction in the group carries what its later ones rest on, the cosigner's
+// signature and, on a group-signing base, the base signature (section 10.4).
+// One assembly receipt, which the account's spending key made at base
+// component time, covers them all.
+func assembleAccountTargets(ctx context.Context, account string, targets []signerapi.AssemblyTarget, group *canonical.Group, session componentKeyGetter) (map[int]string, *ServiceError) {
+	keyMaterial, loadErr := loadHostKeyMaterial(ctx, session, account, "host account key")
 	if loadErr != nil {
-		return "", loadErr
+		return nil, loadErr
 	}
 	defer zeroLoadedKeyMaterial(keyMaterial)
 	if err := ctx.Err(); err != nil {
-		return "", canceledSignRequest(err)
+		return nil, canceledSignRequest(err)
 	}
 	metadata := keyMaterial.Host
 	if metadata == nil || metadata.Cosigner == nil {
-		return "", badRequest(fmt.Sprintf("target index %d is not a cosigned account's", target.TargetIndex))
+		return nil, badRequest(fmt.Sprintf("target index %d is not a cosigned account's", targets[0].TargetIndex))
 	}
-	// The path is decided again here, from the canonical transaction and the
-	// stored contract, so a client that skipped the cosigner on a target that
-	// needs it gets no transaction.
-	path, _, classifyErr := hostAccountPath(entry.Txn, metadata, keyMaterial.Parameters)
-	if classifyErr != nil {
-		return "", withTransactionIndex(target.TargetIndex, classifyErr)
+	targets = slices.Clone(targets)
+	slices.SortFunc(targets, func(a, b signerapi.AssemblyTarget) int { return a.TargetIndex - b.TargetIndex })
+	isTarget := make(map[int]bool, len(targets))
+	senders := make(map[types.Address]bool)
+	for _, target := range targets {
+		isTarget[target.TargetIndex] = true
+		senders[group.Entries[target.TargetIndex].Txn.Sender] = true
 	}
-	if _, ok := componentPaths[path]; !ok {
-		return "", badRequest(fmt.Sprintf("target index %d is not an admitted cosigned spend or rekey", target.TargetIndex))
+	leaders := make(map[types.Address]int)
+	for i, entry := range group.Entries {
+		sender := entry.Txn.Sender
+		if !senders[sender] {
+			continue
+		}
+		if !isTarget[i] {
+			return nil, badRequest(fmt.Sprintf("transaction %d is from %s, whose transactions in the group the cosigner approves together: assemble every one of them as this account's target", i+1, sender))
+		}
+		if _, seen := leaders[sender]; !seen {
+			leaders[sender] = i
+		}
 	}
-	runtimeArgs, runtimeErr := validateHostRuntimeArgs(target.RuntimeArgs, metadata, path)
-	if runtimeErr != nil {
-		return "", withTransactionIndex(target.TargetIndex, runtimeErr)
+
+	// The receipt: every target carries the same one, over all of them.
+	receipt, decodeReceiptErr := decodeAssemblySignatureHex(targets[0].AssemblyReceipt, "assembly_receipt")
+	if decodeReceiptErr != nil {
+		return nil, decodeReceiptErr
 	}
+	defer crypto.ZeroBytes(receipt)
+	type classified struct {
+		path        hostPath
+		runtimeArgs map[string][]byte
+	}
+	classifiedTargets := make([]classified, len(targets))
+	receiptTargets := make([]receiptTarget, len(targets))
+	for i, target := range targets {
+		if target.AssemblyReceipt != targets[0].AssemblyReceipt {
+			return nil, badRequest(fmt.Sprintf("target index %d carries another assembly receipt than the account's other targets", target.TargetIndex))
+		}
+		entry := group.Entries[target.TargetIndex]
+		// The path is decided again here, from the canonical transaction and
+		// the stored contract, so a client that skipped the cosigner on a
+		// target that needs it gets no transaction.
+		path, _, classifyErr := hostAccountPath(entry.Txn, metadata, keyMaterial.Parameters)
+		if classifyErr != nil {
+			return nil, withTransactionIndex(target.TargetIndex, classifyErr)
+		}
+		if _, ok := componentPaths[path]; !ok {
+			return nil, badRequest(fmt.Sprintf("target index %d is not an admitted cosigned spend or rekey", target.TargetIndex))
+		}
+		runtimeArgs, runtimeErr := validateHostRuntimeArgs(target.RuntimeArgs, metadata, path)
+		if runtimeErr != nil {
+			return nil, withTransactionIndex(target.TargetIndex, runtimeErr)
+		}
+		classifiedTargets[i] = classified{path: path, runtimeArgs: runtimeArgs}
+		receiptTargets[i] = receiptTarget{index: target.TargetIndex, txID: entry.TxID, runtimeArgs: runtimeArgs}
+	}
+	receiptMessage, receiptErr := hostAssemblyReceiptMessage(account, metadata, receiptTargets)
+	if receiptErr != nil || !hostReceiptVerifies(keyMaterial, receiptMessage[:], receipt) {
+		return nil, badRequest(fmt.Sprintf("account %s's assembly receipt is invalid or stale", account))
+	}
+
+	cosignerPublicKey, publicKeyErr := hex.DecodeString(metadata.Cosigner.PublicKeyHex)
+	if publicKeyErr != nil {
+		return nil, internal("stored cosigner public key is invalid")
+	}
+	groupSigning := lsigprovider.AuthorizesGroups(keyMaterial.Type)
+	signed := make(map[int]string, len(targets))
+	for i, target := range targets {
+		entry := group.Entries[target.TargetIndex]
+		path := classifiedTargets[i].path
+		follower := leaders[entry.Txn.Sender] != target.TargetIndex
+		signedTxnHex, err := assembleCosignedTarget(cosignedTarget{
+			target: target, entry: entry, path: path, runtimeArgs: classifiedTargets[i].runtimeArgs,
+			follower: follower, groupSigning: groupSigning, groupID: group.GroupID,
+			cosignerPublicKey: cosignerPublicKey,
+		}, keyMaterial)
+		if err != nil {
+			return nil, err
+		}
+		signed[target.TargetIndex] = signedTxnHex
+	}
+	return signed, nil
+}
+
+// cosignedTarget is one target of an account's assembly, classified.
+type cosignedTarget struct {
+	target            signerapi.AssemblyTarget
+	entry             canonical.Txn
+	path              hostPath
+	runtimeArgs       map[string][]byte
+	follower          bool
+	groupSigning      bool
+	groupID           types.Digest
+	cosignerPublicKey []byte
+}
+
+func assembleCosignedTarget(t cosignedTarget, keyMaterial *coresigning.KeyMaterial) (string, *ServiceError) {
+	metadata := keyMaterial.Host
+	target, entry := t.target, t.entry
 	baseArgs, decodeErr := decodeBaseArgs(target, metadata)
 	if decodeErr != nil {
 		return "", decodeErr
 	}
 	defer zeroGeneratedArgs(baseArgs)
-	if err := validateBaseArgs(keyMaterial, entry.TxID[:], baseArgs); err != nil {
+	baseMessage := entry.TxID
+	if t.groupSigning {
+		var messageErr error
+		if baseMessage, messageErr = groupauth.Message(entry.Txn.Group, entry.Txn.Sender); messageErr != nil {
+			return "", badRequest(fmt.Sprintf("target index %d: %v", target.TargetIndex, messageErr))
+		}
+	}
+	if err := validateBaseArgs(keyMaterial, baseMessage[:], baseArgs); err != nil {
 		return "", badRequest(fmt.Sprintf("target index %d base signatures are invalid", target.TargetIndex))
 	}
-	receipt, decodeReceiptErr := decodeAssemblySignatureHex(target.AssemblyReceipt, "assembly_receipt")
-	if decodeReceiptErr != nil {
-		return "", decodeReceiptErr
-	}
-	defer crypto.ZeroBytes(receipt)
-	receiptMessage, receiptErr := hostAssemblyReceiptMessage(target.AuthAddress, entry.TxID[:], metadata, runtimeArgs)
-	if receiptErr != nil || !hostReceiptVerifies(keyMaterial, receiptMessage[:], receipt) {
-		return "", badRequest(fmt.Sprintf("target index %d assembly receipt is invalid or stale", target.TargetIndex))
+	needsCosigner := hostPathNeedsCosigner(metadata, t.path)
+	if t.follower && needsCosigner && !metadata.Cosigner.RequiresPath(hostmeta.PathSpend) {
+		// The program refuses it: the sender's first transaction, a spend,
+		// carries no cosigner signature for it to rest on.
+		return "", badRequest(fmt.Sprintf("target index %d needs the cosigner after another of its sender's transactions; its cosigner signs only rekeys, so a cosigned rekey must be the account's only transaction in the group", target.TargetIndex))
 	}
 	var cosignerSignature []byte
 	switch {
-	case !hostPathNeedsCosigner(metadata, path):
+	case !needsCosigner:
 		// Paths outside required_on (a listed rekey, or a spend on a
 		// rekey-only cosigned account) never ask the cosigner and carry no
 		// cosigner signature.
 		if target.CosignerSignature != "" {
-			return "", badRequest(fmt.Sprintf("target index %d takes no cosigner_signature on %s", target.TargetIndex, componentPaths[path]))
+			return "", badRequest(fmt.Sprintf("target index %d takes no cosigner_signature on %s", target.TargetIndex, componentPaths[t.path]))
 		}
 	case target.CosignerSignature == "":
-		return "", badRequest(fmt.Sprintf("target index %d needs a cosigner_signature on %s", target.TargetIndex, componentPaths[path]))
+		return "", badRequest(fmt.Sprintf("target index %d needs a cosigner_signature on %s", target.TargetIndex, componentPaths[t.path]))
 	default:
 		var cosignerErr *ServiceError
 		if cosignerSignature, cosignerErr = decodeAssemblySignatureHex(target.CosignerSignature, "cosigner_signature"); cosignerErr != nil {
 			return "", cosignerErr
 		}
 		defer crypto.ZeroBytes(cosignerSignature)
-		cosignerPublicKey, publicKeyErr := hex.DecodeString(metadata.Cosigner.PublicKeyHex)
-		if publicKeyErr != nil {
-			return "", internal("stored cosigner public key is invalid")
-		}
-		cosignerMessage := message.ComponentMessage(message.RoleCosigner, entry.TxID)
-		if err := verifyCosignerAssemblySignature(metadata.Cosigner.ComponentKeyType, cosignerPublicKey, cosignerMessage[:], cosignerSignature); err != nil {
+		cosignerMessage := message.Message(message.Binding(t.groupID, entry.TxID), entry.Txn.Sender)
+		if err := verifyCosignerAssemblySignature(metadata.Cosigner.ComponentKeyType, t.cosignerPublicKey, cosignerMessage[:], cosignerSignature); err != nil {
 			return "", badRequest(fmt.Sprintf("target index %d cosigner_signature invalid: %v", target.TargetIndex, err))
 		}
 	}
-	item := &hostPlanItem{Path: path, Metadata: metadata, RuntimeArgs: runtimeArgs, SpendingPublicKey: keyMaterial.PublicKey}
-	derivedArgs, deriveErr := hostDerivedArgs(entry.Txn, keyMaterial, metadata, path)
+	item := &hostPlanItem{Path: t.path, Metadata: metadata, RuntimeArgs: t.runtimeArgs, SpendingPublicKey: keyMaterial.PublicKey}
+	derivedArgs, deriveErr := hostDerivedArgs(entry.Txn, keyMaterial, metadata, t.path)
 	if deriveErr != nil {
 		return "", deriveErr
 	}
 	defer zeroDerivedArgs(derivedArgs)
-	args, argsErr := assembleHostArgsWithCosigner(metadata, item, false, baseArgs, derivedArgs, cosignerSignature)
+	// A follower leaves the cosigner's signature, and on a group-signing base
+	// the base signature, to the sender's first transaction.
+	omit := leaderOnly{base: t.follower && t.groupSigning, cosigner: t.follower}
+	if omit.base {
+		zeroGeneratedArgs(baseArgs)
+		baseArgs = nil
+	}
+	if omit.cosigner {
+		cosignerSignature = nil
+	}
+	args, argsErr := assembleHostArgsWithCosigner(metadata, item, omit, baseArgs, derivedArgs, cosignerSignature)
 	if argsErr != nil {
 		return "", argsErr
 	}
@@ -410,7 +657,18 @@ func validateAssembledHostTarget(target signerapi.AssemblyTarget, entry canonica
 	return nil
 }
 
-func hostAssemblyReceiptMessage(account string, txID []byte, metadata *hostmeta.Metadata, runtimeArgs map[string][]byte) ([32]byte, error) {
+// receiptTarget is one target an assembly receipt covers.
+type receiptTarget struct {
+	index       int
+	txID        [32]byte
+	runtimeArgs map[string][]byte
+}
+
+// hostAssemblyReceiptMessage is what an account's spending key signs at base
+// component time and assembly checks: the account, its stored metadata, and
+// each of its targets in group order, with its position, transaction ID and
+// runtime arguments.
+func hostAssemblyReceiptMessage(account string, metadata *hostmeta.Metadata, targets []receiptTarget) ([32]byte, error) {
 	metadataJSON, err := json.Marshal(hostmeta.Clone(metadata))
 	if err != nil {
 		return [32]byte{}, err
@@ -418,18 +676,22 @@ func hostAssemblyReceiptMessage(account string, txID []byte, metadata *hostmeta.
 	var transcript bytes.Buffer
 	writeReceiptField(&transcript, []byte(hostAssemblyReceiptDomain))
 	writeReceiptField(&transcript, []byte(account))
-	writeReceiptField(&transcript, txID)
 	metadataHash := sha512.Sum512_256(metadataJSON)
 	writeReceiptField(&transcript, metadataHash[:])
-	names := make([]string, 0, len(runtimeArgs))
-	for name := range runtimeArgs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	_ = binary.Write(&transcript, binary.BigEndian, uint32(len(names)))
-	for _, name := range names {
-		writeReceiptField(&transcript, []byte(name))
-		writeReceiptField(&transcript, runtimeArgs[name])
+	_ = binary.Write(&transcript, binary.BigEndian, uint32(len(targets)))
+	for _, target := range targets {
+		_ = binary.Write(&transcript, binary.BigEndian, uint32(target.index))
+		writeReceiptField(&transcript, target.txID[:])
+		names := make([]string, 0, len(target.runtimeArgs))
+		for name := range target.runtimeArgs {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		_ = binary.Write(&transcript, binary.BigEndian, uint32(len(names)))
+		for _, name := range names {
+			writeReceiptField(&transcript, []byte(name))
+			writeReceiptField(&transcript, target.runtimeArgs[name])
+		}
 	}
 	return sha512.Sum512_256(transcript.Bytes()), nil
 }

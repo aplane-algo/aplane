@@ -22,7 +22,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
-	"github.com/aplane-algo/aplane/internal/cosigner/message"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -211,7 +210,7 @@ func (a plainHostAccount) signGroup(t *testing.T, target types.Transaction, muta
 	copy(txid[:], algocrypto.TransactionID(target))
 	var cosignerSignature []byte
 	if a.cosignerPrivateKey != nil {
-		cosignerSignature = a.signComponent(t, message.RoleCosigner, txid, a.cosignerPrivateKey)
+		cosignerSignature = a.signComponent(t, cosignerMessageFor(target), a.cosignerPrivateKey)
 	}
 	args := a.spendArgs(t, a.signBase(t, txid[:]), nil, a.listProof(target.RekeyTo), cosignerSignature)
 	if mutateArgs != nil {

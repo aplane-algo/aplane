@@ -30,7 +30,11 @@ The spec lives at [formal/sign_boundary.tla](formal/sign_boundary.tla).
 
 GA1 covers the group-signing keys (`aplane.slhdsa128s.v2`,
 `aplane.leansphincs-beta.v2`): one signature per group per account, on the
-account's first transaction, and none on the rest. A released
+account's first transaction, and none on the rest. Every cosigned account is
+covered the same way, since its cosigner signs once per group on the first
+transaction (`cosigner2`); the planner gives both the same rule
+(`group_auth.go::leadsGroups`), and the model's group-signing key stands for
+either. A released
 group signature reaches every transaction its sender sends in the group,
 because anyone can attach the public program to one as a follower. GA1 says
 each of those is a sign slot of the same key carrying no signature, so

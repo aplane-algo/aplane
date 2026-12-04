@@ -179,13 +179,15 @@ func unsupportedf(format string, a ...any) error {
 // err, or a zero return rejects with a nil error. A runtime fault (type error,
 // overflow, out-of-range slice or argument, oversized value) is an error, as
 // it is on the AVM, and means the transaction is rejected too.
+//
+// The transaction is ungrouped, as the AVM runs a lone one: a group of one
+// whose global GroupID is zero bytes.
 func (p *Program) Run(txn Txn, args [][]byte, hooks Hooks) (bool, error) {
-	return p.run(txn, nil, args, hooks)
+	return p.RunGroup(Group{Txns: []Txn{txn}, ID: make([]byte, 32)}, args, hooks)
 }
 
 // RunGroup executes the program as one transaction of a group, as Run does,
-// and also serves gtxns, global GroupID, and txn GroupIndex from the position.
-// Outside RunGroup those are unsupported.
+// and serves gtxns, global GroupID, and txn GroupIndex from the position.
 func (p *Program) RunGroup(group Group, args [][]byte, hooks Hooks) (bool, error) {
 	if group.Index < 0 || group.Index >= len(group.Txns) {
 		return false, unsupportedf("group index %d of %d transactions", group.Index, len(group.Txns))

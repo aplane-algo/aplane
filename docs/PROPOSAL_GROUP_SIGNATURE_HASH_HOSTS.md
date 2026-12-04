@@ -4,9 +4,13 @@
 `aplane.leansphincs-beta.v2`. The design as accepted is in
 [section 7](#7-design-record), and [section 8](#8-review-resolution) records which
 points of sections 1-6 and the Pass-2 analysis it takes. Where they disagree,
-sections 7 and 8 win.
+sections 7 and 8 win. [Section 9](#9-design-record-overlays-and-bounds-on-v2) adds
+overlays and bounds to v2, and
+[section 10](#10-design-record-the-cosigner-signs-once-per-group) (accepted
+2026-12-04) has every cosigner sign once per group.
 **Applies to:** `aplane.leansphincs-beta.v1` and `aplane.slhdsa128s.v1`, through a
-new key type for each. Existing accounts are unchanged.
+new key type for each. Existing accounts are unchanged, except that section 10
+retires the old cosigner check on every cosigned account.
 
 ## 1. Problem
 
@@ -560,8 +564,9 @@ the cost cap uses reserves the dummies' opcodes, which leaves fewer than 41.
 
 Section 7.9 left overlays and bounds out. This is their record. They are built in
 two steps: E1, bounds, rekey settings and the rekey-to list; then E2, the
-cosigner. Decision D4 is revised (user, 2026-12-03): the cosigner signs each
-transaction, as on v1. Only the spending signature is once per group.
+cosigner. Decision D4 was revised (user, 2026-12-03) so that the cosigner signs
+each transaction, as on v1. Section 10 supersedes that revision: the cosigner
+signs once per group, on every cosigned account.
 
 **Classification:** existing contracts (`plain1`, `bounded2`) on new bases. The
 base check is section 7's group authorization in place of the TxID signature.
@@ -581,15 +586,13 @@ byte for byte.
   checked by its own program run with its own proofs.
 - Section 7's group rules still hold: a rekey or close-out only on the account's
   last transaction in the group.
-- **E2:** the cosigner signs every transaction its scope covers, over that
-  transaction's ID, with the v1 cosigner message, exactly as on v1. On a
-  follower, the cosigner check runs as it does on a v1 transaction.
+- **E2:** the cosigner signs once per group (section 10).
 
 ### 9.3 Bindings
 
 - The spending signature binds the group and the sender (7.4).
 - A proof binds its own transaction's recipient or rekey target.
-- **E2:** a cosigner signature binds its transaction's ID.
+- **E2:** a cosigner signature binds the group and the sender (section 10.4).
 
 ### 9.4 Durable authority
 
@@ -601,9 +604,7 @@ opcode profile may carry a follower ceiling beside its path ceilings.
 - Uncosigned paths sign through `/sign`. The leader carries the signature
   arguments and its proofs. A follower carries the base signature slots empty,
   then its own proofs.
-- **E2:** cosigned paths use `cosigned2`. The base component signs the group
-  message on the leader only, and the cosigner signs each covered target as on
-  v1. Assembly puts the cosigner's signature on every covered transaction.
+- **E2:** cosigned paths use `cosigned2` as section 10.6 describes.
 
 ### 9.6 Resources
 
@@ -643,4 +644,160 @@ opcode profile may carry a follower ceiling beside its path ceilings.
     leader and follower ceilings, and the signer refuses a payment off the list.
   - An overlay account's payment and listed rekey land, with the rekey as a
     follower.
-- **E2:** cosigned v2 groups through `cosigned2`.
+- **E2:** section 10.9.
+
+## 10. Design record: the cosigner signs once per group
+
+Decision (user, 2026-12-04): every cosigned account's cosigner signs once per
+group per account, not each transaction. This supersedes section 9.5's E2 bullet
+and the 2026-12-03 revision of D4. A group is atomic, and the cosigner already
+receives the whole frozen group and gives one verdict per request. A signature per
+transaction adds bytes, not assurance. The release has no backwards
+compatibility: it doesn't sign accounts made with the old cosigner check.
+
+**Classification:** a new cosigner contract, `cosigner2`, on every program with a
+cosigner check. The `cosigned2` flow keeps its steps, and its wire shapes but
+one optional field: a base component reports what the signer planned for its
+target (`lsig_resources`), which clients give the target in a mixed group's
+later `/sign`. The spending key's signature is unchanged: once per transaction
+on a v1 base, once per group on a v2 base (section 7).
+
+### 10.1 Identity and scope
+
+- **Covered:** every program `composeddsa` renders with a cosigner check. That is
+  `plain1` and `bounded2` hosts over every base (Falcon-1024, Ed25519,
+  SLH-DSA-128s and leanSPHINCS, v1 and v2) and bounded templates.
+- **Retired:** `cosigner1`, the check over each transaction ID, and its role byte
+  `0x02`, which is never reused.
+- **Unchanged:** uncosigned accounts, plain programs and rotating keys, which
+  have no cosigner.
+
+### 10.2 Operation authority
+
+- **What the cosigner approves:** the account's transactions in one group. Its
+  signature binds the group and the account, not a transaction.
+- **Cosigner node:** it judges every transaction from each target's sender in the
+  frozen group, not only the targets the request names, before signing. Policy,
+  signer invariants and external checks run over that set, with one verdict for
+  the request, as today. A client can't get a group signature by naming only
+  the account's harmless transactions.
+- **The account's signer:** the same-sender rule of section 7.6 extends to every
+  cosigned account. Every transaction from the account in the group is a base
+  target of the same key. A rekey or close-out may only be the account's last
+  transaction. Under a rekeys-only cosigner, a cosigned rekey is the account's
+  only transaction in the group.
+
+### 10.3 Cryptography and custody
+
+- **Message:** `SHA512/256("APLANE_COSIGNER_V1" || 0x03 || B || Sender)`. `B` is
+  `global GroupID`, or the transaction ID of an ungrouped transaction. A
+  canonical group of one carries no group ID, so a lone Ed25519 cosigned spend is
+  ungrouped. The new role byte separates it from the retired message, whose
+  input is shorter.
+- **Keys and schemes:** unchanged (Falcon-1024 and Ed25519 witness keys).
+
+### 10.4 Bindings
+
+- **Leader:** the account's first transaction in the group. Where its path needs
+  the cosigner, its program checks the cosigner's signature over the message.
+- **Follower:** a later transaction from the same sender. Its program finds an
+  earlier transaction from its sender and asserts that none of them rekeys or
+  closes. Then, on a path that needs the cosigner, it accepts only when spends
+  are in `required_on`; otherwise it refuses.
+- **Why a follower may rely on its leader:**
+  - With no earlier rekey or close-out, the sender's authorizer is the same on the
+    leader as on the follower, so both run this program.
+  - An account's leader with followers is a spend, since rekeys and close-outs
+    come last.
+  - When spends need the cosigner, that spend path checked the signature.
+- **v2 bases:** the group authorization's loop already makes the earlier
+  rekey and close-out checks. The cosigner check keeps its own loop, so one
+  fragment serves every base.
+- **Assembly receipt:** one per account per group, over the group binding, the
+  stored metadata and each target's transaction ID and runtime arguments. It
+  replaces one per transaction, which on a hash base cost a hash signature per
+  transaction.
+
+### 10.5 Durable authority
+
+- New accounts store `cosigner2`.
+- A key file with `cosigner1` is an incompatible key format. The key scan skips
+  it with a warning, as for any retired schema, and the rest of the store loads.
+  No reader of the old form is kept.
+- Moving funds or rekeying an old cosigned account needs the previous release,
+  before the upgrade. The release notes say so.
+
+### 10.6 Choreography
+
+`cosigned2` keeps its steps:
+
+1. `/plan` and base components: one base component per target, as today. Every
+   target of the account carries the account's receipt and, on a v2 base, the
+   group signature. Each also reports what the signer planned for its target
+   (`lsig_resources`): a follower plans less than its path, since its leader
+   carries the cosigner's signature.
+2. Cosigner components: one per requested target, each carrying the account's
+   group signature.
+3. Assembly checks each cosigner signature against the account's message and
+   puts it on the leader only; followers get an empty cosigner slot. A follower on
+   a path that needs the cosigner is refused unless spends are in `required_on`.
+
+Every transaction from a sender with one that needs the cosigner is a base
+target, a path that takes no cosigner (a Corridor account's listed rekey)
+included: the signer refuses the group otherwise, since the cosigner's one
+signature reaches them all. The SDKs and apshell route that way, and copy the
+signatures and receipt without reading them. In a mixed group they give each
+cosigned position the `lsig_resources` its base
+component reports when they sign the group's other positions through `/sign`,
+where they used to size it from the account's path: a follower sized on its
+path would ask for more than the frozen group holds, and `/sign` refuses an
+immutable group that needs more.
+
+### 10.7 Resources
+
+- **Bytes:** one cosigner signature per account per group. With a Falcon
+  cosigner (1,423 bytes budgeted), a leanSPHINCS v2 account fits 13 to 16 of its
+  transactions in a group, where per-transaction cosigning fitted 4 or 5.
+- **Sizing:** a cosigned account's follower is sized on its path less the
+  cosigner's signature slot, and on a v2 base less the base signature slots too.
+  The signer's planner sizes followers this way, and each base component reports
+  the result (`lsig_resources`), which apshell and the SDKs forward for a
+  cosigned target in a mixed group.
+- **Opcodes:** the check costs a leader 13 more than a per-transaction check,
+  and 9 for each earlier transaction in the group. The costliest overlay path
+  on a v1 hash base, 2,831 as measured on a node, is then at most 2,979 as the
+  last of sixteen, inside the 4,000 allowance.
+
+### 10.8 Formal model
+
+`bounded_cosigner.tla` models one target per account. It gains an account's
+positions with leader and follower roles:
+
+- **BS3** becomes: a transaction on a path that needs the cosigner outputs only
+  if its account's leader carries a valid cosigner signature over the account's
+  message, and the cosigner's policy judged every transaction from the sender.
+- **Negative controls:** a follower accepted on a cosigner path when spends
+  aren't in `required_on`, and a node that judges only the named targets.
+
+### 10.9 Evidence
+
+- **Simulator:** grouped, cosigned `plain1`, plus-cosigned Merkle and Corridor
+  accounts on the Falcon v1 and leanSPHINCS v2 bases, with an Ed25519 cosigner;
+  ungrouped, as leaders, every cosigned arrangement and shape on every base (the
+  agreement harness).
+  - A leader with the group signature is accepted. A follower with no cosigner
+    signature is accepted under a cosigner of spends and rekeys, and refused
+    under rekeys only.
+  - A follower after an earlier rekey or close-out is refused.
+  - A signature over another group or sender is refused.
+  - An ungrouped transaction binds its transaction ID.
+- **On chain:** cosigned groups of several transactions from one account, with
+  Falcon and Ed25519 cosigners, on Falcon and v2 bases. Corridor and plain host
+  ceilings are checked against node traces.
+- **SDKs:** the suites pass, updated for the base components'
+  `lsig_resources`.
+
+### 10.10 Not covered
+
+Rotating keys, which have no cosigner, and any change to cosigner policy
+documents.

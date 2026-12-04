@@ -415,10 +415,10 @@ func TestGenerationRequirementsGovernGroupSigning(t *testing.T) {
 	assertNoKeys(t, service)
 }
 
-// The group-signing key types are plain hosts: an overlay account is created
-// and stores the follower ceiling beside its path ceilings. An unknown
-// parameter is refused at review and at generation alike, and so, until the
-// signer can complete one, is a cosigner.
+// The group-signing key types are plain hosts: an overlay account, with or
+// without a cosigner, is created and stores the follower ceiling beside its
+// path ceilings. An unknown parameter is refused at review and at generation
+// alike.
 func TestGroupSigningPlainHosts(t *testing.T) {
 	configureFalconCompileMock(t)
 	ir := setupProductRuntime(t)
@@ -439,11 +439,15 @@ func TestGroupSigningPlainHosts(t *testing.T) {
 		}
 
 		cosigned := map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference, boundary.ParameterRekeyAuthority: boundary.RekeyRefused}
-		if _, err := service.PrepareGenerateKey(keyType, cosigned); err == nil || !strings.Contains(err.Message, "does not support a cosigner yet") {
+		if _, err := service.PrepareGenerateKey(keyType, cosigned); err != nil {
 			t.Fatalf("%s: PrepareGenerateKey(cosigned) error = %#v", keyType, err)
 		}
-		if _, err := service.GenerateKey(context.Background(), keyType, cosigned); err == nil || !strings.Contains(err.Message, "does not support a cosigner yet") {
+		cosignedKey, err := service.GenerateKey(context.Background(), keyType, cosigned)
+		if err != nil {
 			t.Fatalf("%s: GenerateKey(cosigned) error = %#v", keyType, err)
+		}
+		if cosignedKey.KeyType != keyType {
+			t.Fatalf("%s: cosigned account is %s", keyType, cosignedKey.KeyType)
 		}
 
 		created, err := service.GenerateKey(context.Background(), keyType, map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused})

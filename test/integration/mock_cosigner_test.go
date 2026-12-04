@@ -74,7 +74,7 @@ func mockCosignerEndpoint(
 				http.Error(w, "target index out of range", http.StatusBadRequest)
 				return
 			}
-			msg := message.ComponentMessage(message.RoleCosigner, group.Entries[index].TxID)
+			msg := message.Message(message.Binding(group.GroupID, group.Entries[index].TxID), group.Entries[index].Txn.Sender)
 			var signature []byte
 			if keyType == witness.Ed25519V1 {
 				signature = stded25519.Sign(stded25519.PrivateKey(privateKey), msg[:])

@@ -121,7 +121,7 @@ waits for it; KU2 and KU3 cover that case.
   `AssembleWithContext`, `openKeyUse`, `keyUseRefused` in
   `internal/signerapp/signing/service.go`, `executeGroupSigning` in
   `execution.go`, `PrepareHostComponentWithContext` and
-  `assembleHostTarget` in `host_cosigner.go`,
+  `assembleAccountTargets` in `host_cosigner.go`,
   `signPreparedCosignerComponents` in `component_sign.go`, and
   `assembleDecoded` / `rejectLocalCosignedPassthrough` in
   `component_assemble.go`): the session generation captured at request start

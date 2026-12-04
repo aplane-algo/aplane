@@ -9,6 +9,23 @@ before it was renamed `enroll`.
 
 ## Unreleased
 
+- **The cosigner signs once per group, for every cosigned account.** Its
+  signature covers the group and the account (cosigner contract `cosigner2`), and
+  only the account's first transaction in the group carries it. A Falcon-cosigned
+  account's group of several transactions now carries one cosigner signature, not
+  one each. The cosigner judges every one of the account's transactions in the
+  group, named or not, and audits each. Every transaction from a cosigned account
+  in a group must be signed in the same request, through the cosigned flow when
+  any needs the cosigner (apshell and the SDKs route them so), a rekey or
+  close-out only as its last, and with
+  `cosigner_scope=rekey_only` a cosigned rekey alone. The `cosigned2` flow keeps
+  its steps. A base component now reports what the signer planned for its target
+  (`lsig_resources`), which apshell and the SDKs give the target when they sign
+  a mixed group's other positions: upgrade apshell and the SDKs with the signer.
+- **Breaking: cosigned accounts made earlier are not signed.** Their programs
+  check the cosigner on each transaction (`cosigner1`); the signer now skips their
+  key files at scan as an incompatible format and loads the rest of the store.
+  Move their funds, or rekey them, with the previous release before upgrading.
 - **Group-signing hash accounts.** `aplane.slhdsa128s.v2` and
   `aplane.leansphincs-beta.v2`, opt-in, have v1's keys and signatures but sign
   once per group per account: the account's first transaction in the group
