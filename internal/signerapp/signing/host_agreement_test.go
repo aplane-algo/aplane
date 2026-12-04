@@ -919,7 +919,7 @@ func (a *agAccount) plan(tx *agTxn, derivedMemo map[string]agDerived) (agPlan, e
 			}
 		}
 	}
-	assembled, assembleErr := assembleHostArgsWithCosigner(a.metadata, item, base, derived.values, cosignerSignature)
+	assembled, assembleErr := assembleHostArgsWithCosigner(a.metadata, item, false, base, derived.values, cosignerSignature)
 	if assembleErr != nil {
 		return agPlan{}, fmt.Errorf("the signer's assembly failed: %s", assembleErr.Message)
 	}

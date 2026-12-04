@@ -476,7 +476,7 @@ func (e *Executor) assembleGroupFollower(txn types.Transaction, authAddr, txnSen
 		}
 		defer zeroDerivedArgs(derivedArgs)
 		var assemblyErr *ServiceError
-		if args, assemblyErr = assembleHostArgs(metadata, hostItem, nil, derivedArgs); assemblyErr != nil {
+		if args, assemblyErr = assembleHostArgs(metadata, hostItem, true, nil, derivedArgs); assemblyErr != nil {
 			return nil, keyType, assemblyErr
 		}
 	}
@@ -556,7 +556,7 @@ func (e *Executor) assembleHostLogicSig(txn types.Transaction, authAddr, txnSend
 		return nil, keyType, deriveErr
 	}
 	defer zeroDerivedArgs(derivedArgs)
-	args, assemblyErr := assembleHostArgs(metadata, item, signatureArgs, derivedArgs)
+	args, assemblyErr := assembleHostArgs(metadata, item, false, signatureArgs, derivedArgs)
 	if assemblyErr != nil {
 		return nil, keyType, assemblyErr
 	}
@@ -643,21 +643,21 @@ func zeroDerivedArgs(args map[string][]byte) {
 	}
 }
 
-func assembleHostArgs(metadata *hostmeta.Metadata, item *hostPlanItem, baseArgs [][]byte, derivedArgs map[string][]byte) ([][]byte, *ServiceError) {
-	return assembleHostArgsWithCosigner(metadata, item, baseArgs, derivedArgs, nil)
+func assembleHostArgs(metadata *hostmeta.Metadata, item *hostPlanItem, follower bool, baseArgs [][]byte, derivedArgs map[string][]byte) ([][]byte, *ServiceError) {
+	return assembleHostArgsWithCosigner(metadata, item, follower, baseArgs, derivedArgs, nil)
 }
 
-// assembleHostArgsWithCosigner places every argument in its layout slot.
-// baseArgs is nil for a group-signing follower, whose base signature slots
-// stay empty: its program reads them only on the leader.
-func assembleHostArgsWithCosigner(metadata *hostmeta.Metadata, item *hostPlanItem, baseArgs [][]byte, derivedArgs map[string][]byte, cosignerSignature []byte) ([][]byte, *ServiceError) {
+// assembleHostArgsWithCosigner places every argument in its layout slot. A
+// group-signing follower's base signature slots stay empty, and it is given no
+// base arguments: its program reads them only on the leader.
+func assembleHostArgsWithCosigner(metadata *hostmeta.Metadata, item *hostPlanItem, follower bool, baseArgs [][]byte, derivedArgs map[string][]byte, cosignerSignature []byte) ([][]byte, *ServiceError) {
 	args := make([][]byte, len(metadata.ArgumentLayout))
 	baseIndex, derivedUsed := 0, 0
 	for _, slot := range metadata.ArgumentLayout {
 		var value []byte
 		switch slot.Source {
 		case hostmeta.ArgSourceBaseSignature:
-			if baseArgs == nil {
+			if follower {
 				args[slot.Index] = []byte{}
 				continue
 			}

@@ -784,15 +784,18 @@ The TEAL verifier program:
 
 #### Group-signing LogicSig DSA
 
-A key whose provider implements `lsigprovider.GroupAuthorizer`
-(`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`) signs once per group per
-account (`internal/groupauth`). While the group is finalized,
-`group_auth.go::planGroupAuthorization` gives each slot of such a key a role: the
-account's first transaction in the group is the leader, and the later ones are
-followers. The leader's resource path is the key's default one, carrying the
-signature; a follower's is `follower`, with no argument bytes. The executor signs
-`groupauth.Message(group ID, sender)` once on the leader and attaches the bare
-program to each follower.
+A key for which `lsigprovider.AuthorizesGroups` reports true
+(`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`, whose plain host answers
+from its base) signs once per group per account (`internal/groupauth`). While the
+group is finalized, `group_auth.go::planGroupAuthorization` gives each slot of
+such a key a role: the account's first transaction in the group is the leader,
+and the later ones are followers. The leader is sized on its path, carrying the
+signature. A follower is sized on its path less the base signature slots
+(`planner_runtime.go::logicSigUsage`), under the account's follower ceiling. The
+executor signs `groupauth.Message(group ID, sender)` once on the leader. Each
+follower gets the program with its base signature slots empty and the proofs of
+its own per-transaction checks, so an overlay or bounded account's rules hold
+on every transaction.
 
 The leader's signature reaches every transaction its sender sends in the group,
 since LogicSigs sit outside every transaction ID and the group ID, and anyone can

@@ -15,6 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
 	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
+	v2 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v2"
 )
 
 func unhex(t *testing.T, s string) []byte {
@@ -349,5 +350,13 @@ func TestNewCapsAtTheDeclaredSteps(t *testing.T) {
 	}
 	if steps := chainSteps(t, public, msg, sig); steps > v1.MaxSignedSteps {
 		t.Fatalf("released a signature of %d steps", steps)
+	}
+}
+
+// v2 holds signatures to its own step cap, below v1's: its leader pays for the
+// group authorization out of the same eight transactions.
+func TestV2HoldsSignaturesToItsOwnStepCap(t *testing.T) {
+	if New().maxSteps != v1.MaxSignedSteps || NewV2().maxSteps != v2.MaxSignedSteps {
+		t.Fatalf("caps %d and %d, want %d and %d", New().maxSteps, NewV2().maxSteps, v1.MaxSignedSteps, v2.MaxSignedSteps)
 	}
 }

@@ -361,7 +361,7 @@ func assembleHostTarget(ctx context.Context, target signerapi.AssemblyTarget, en
 		return "", deriveErr
 	}
 	defer zeroDerivedArgs(derivedArgs)
-	args, argsErr := assembleHostArgsWithCosigner(metadata, item, baseArgs, derivedArgs, cosignerSignature)
+	args, argsErr := assembleHostArgsWithCosigner(metadata, item, false, baseArgs, derivedArgs, cosignerSignature)
 	if argsErr != nil {
 		return "", argsErr
 	}

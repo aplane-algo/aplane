@@ -9,6 +9,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
+	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
 
 // One signature's argument bytes set the group at eight transactions, and
@@ -46,5 +47,18 @@ func TestCeilingsPlanOneSignaturePerGroup(t *testing.T) {
 	}
 	if got := plan(15); got.GroupSize != 16 {
 		t.Fatalf("sixteen of the account's transactions plan into %d, want 16", got.GroupSize)
+	}
+}
+
+// The step cap is the most a bounded or overlay leader can take and still fit
+// the eight transactions a lone spend plans into beside seven dummies. It sits
+// below v1's by what the group authorization costs over "txn TxID".
+func TestStepCapFillsALoneSpendsEightTransactions(t *testing.T) {
+	pool := eightTransactionPool
+	if HostOpcodeCeiling > pool || HostOpcodeCeiling+v1.StepOpcodeCost <= pool {
+		t.Fatalf("host ceiling %d at %d steps, pool %d: the cap is not the largest that fits", HostOpcodeCeiling, MaxSignedSteps, pool)
+	}
+	if MaxSignedSteps >= v1.MaxSignedSteps {
+		t.Fatalf("v2 cap %d, v1 cap %d: the group authorization costs more than txn TxID", MaxSignedSteps, v1.MaxSignedSteps)
 	}
 }

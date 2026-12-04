@@ -33,7 +33,7 @@ func (metadata) AuthorizationKind() algorithm.AuthorizationKind {
 	return algorithm.AuthorizationLogicSig
 }
 
-// v1 stays current until v2 takes overlays and bounds.
+// v1 stays current until v2 takes a cosigner too.
 func (metadata) CurrentLsigVersion() int      { return 1 }
 func (metadata) SupportedLsigVersions() []int { return []int{1, 2} }
 func (metadata) DefaultDerivation() string    { return "algorand-standard" }

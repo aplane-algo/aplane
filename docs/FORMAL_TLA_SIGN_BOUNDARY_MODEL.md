@@ -30,10 +30,10 @@ The spec lives at [formal/sign_boundary.tla](formal/sign_boundary.tla).
 
 GA1 covers the group-signing keys (`aplane.slhdsa128s.v2`,
 `aplane.leansphincs-beta.v2`): one signature per group per account, on the
-account's first transaction, with the bare program on the rest. A released
+account's first transaction, and none on the rest. A released
 group signature reaches every transaction its sender sends in the group,
 because anyone can attach the public program to one as a follower. GA1 says
-each of those is a sign slot of the same key carrying the bare program, so
+each of those is a sign slot of the same key carrying no signature, so
 the signer planned it and policy judged it. `SameSenderRule` is the planner's
 refusal (`planGroupAuthorization`) folded into `Init`, as `ValidRequest` folds
 in I2 and I3. With it off, a foreign, passthrough or other key's transaction

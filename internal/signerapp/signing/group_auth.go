@@ -21,8 +21,9 @@ const (
 	// groupLeader is the account's first transaction in the group. It carries
 	// the signature of the group message.
 	groupLeader
-	// groupFollower is a later transaction from the account. It carries the
-	// bare program, which accepts it on the leader's signature.
+	// groupFollower is a later transaction from the account. Its program
+	// rests on the leader's signature; its base signature slots stay empty,
+	// and it carries only the proofs of its own checks.
 	groupFollower
 )
 

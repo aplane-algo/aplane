@@ -240,6 +240,56 @@ func TestGroupSigningThroughTheSigner(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "Merkle proof") {
 				t.Fatalf("a payment off the list: error = %v", err)
 			}
+
+			// An overlay account with a rekey-to list pays and then rekeys to a
+			// listed target in one group: the rekey is a follower carrying only
+			// its list proof, and the group lands.
+			target, other := algocrypto.GenerateAccount().Address, algocrypto.GenerateAccount().Address
+			listing := mustAdminGenerateKey(t, signerClient, signerd, keyType, map[string]string{
+				boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese,
+				boundary.ParameterRekeyTo:        target.String() + "," + other.String(),
+			})
+			if err := funder.FundMicroAlgosAndWait(listing, 1_000_000); err != nil {
+				t.Fatalf("fund the listing account: %v", err)
+			}
+			listingPay, err := transaction.MakePaymentTxn(listing, funder.GetAddress(), 1, []byte{'r', 0}, "", sp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listedRekey, err := transaction.MakePaymentTxn(listing, listing, 0, []byte{'r', 1}, "", sp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listedRekey.RekeyTo = target
+			resp, err = signerClient.RequestGroupSignWithContext(context.Background(), []signerapi.SignRequest{
+				{AuthAddress: listing, TxnBytesHex: txnutil.EncodeWithPrefixHex(listingPay)},
+				{AuthAddress: listing, TxnBytesHex: txnutil.EncodeWithPrefixHex(listedRekey)},
+			})
+			if err != nil {
+				t.Fatalf("sign a payment and a listed rekey: %v", err)
+			}
+			raw.Reset()
+			var rekeyed types.SignedTxn
+			for i, encoded := range resp.Signed {
+				decoded := mustHexDecode(t, encoded)
+				raw.Write(decoded)
+				if i != 1 {
+					continue
+				}
+				if err := msgpack.Decode(decoded, &rekeyed); err != nil {
+					t.Fatal(err)
+				}
+				args := rekeyed.Lsig.Args
+				if len(args) == 0 || len(args[0]) != 0 || len(args[len(args)-1]) == 0 {
+					t.Fatalf("the rekey follower carries %d arguments; want empty base slots and a list proof last", len(args))
+				}
+			}
+			if _, err := testnet.Client.SendRawTransaction(raw.Bytes()).Do(context.Background()); err != nil {
+				t.Fatalf("submit the listed rekey: %v", err)
+			}
+			if _, err := testnet.WaitForConfirmation(algocrypto.GetTxID(rekeyed.Txn), 10); err != nil {
+				t.Fatalf("confirm the listed rekey: %v", err)
+			}
 		})
 	}
 }

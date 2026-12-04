@@ -161,7 +161,8 @@ type Base struct {
 	// FollowerOpcodeCeiling is set for a base that signs once per group per
 	// account (internal/groupauth): every overlay and bounded program's
 	// ceiling on a follower, which runs its own checks but no signature
-	// check. Zero for a base that signs each transaction ID.
+	// check. Zero for a base that signs each transaction ID. Like
+	// OpcodeCeiling, it is part of each program's fingerprint.
 	FollowerOpcodeCeiling uint64
 }
 
@@ -315,7 +316,7 @@ func newComposer(plain Plain, base Base, selected Arrangement) (*composeddsa.Com
 		Description:   plain.Description(),
 		Ops:           base.Ops,
 		SaltStyle:     base.SaltStyle,
-		OpcodeProfile: lsigresource.HostOpcodeProfile(base.OpcodeCeiling, base.OpcodeCeiling, base.OpcodeCeiling),
+		OpcodeProfile: base.opcodeProfile(),
 		Host:          profile,
 		Layer3:        &composeddsa.Layer3Policy{Policy: hostmeta.Layer3PolicyNone},
 	})
@@ -885,11 +886,17 @@ func (p *Provider) BuildHostMetadata(publicKey []byte, params map[string]string,
 	return metadata, nil
 }
 
-// HostLogicSigOpcodeProfile is every program's path ceilings and, on a
-// group-signing base, the follower's: what a generated account stores.
+// HostLogicSigOpcodeProfile is what a generated account stores: the profile
+// every overlay and bounded program fingerprints.
 func (p *Provider) HostLogicSigOpcodeProfile() lsigresource.OpcodeProfile {
-	profile := lsigresource.HostOpcodeProfile(p.base.OpcodeCeiling, p.base.OpcodeCeiling, p.base.OpcodeCeiling)
-	profile.Follower = p.base.FollowerOpcodeCeiling
+	return p.base.opcodeProfile()
+}
+
+// opcodeProfile is every overlay and bounded program's path ceilings and, on a
+// group-signing base, the follower's.
+func (b Base) opcodeProfile() lsigresource.OpcodeProfile {
+	profile := lsigresource.HostOpcodeProfile(b.OpcodeCeiling, b.OpcodeCeiling, b.OpcodeCeiling)
+	profile.Follower = b.FollowerOpcodeCeiling
 	return profile
 }
 

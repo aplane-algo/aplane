@@ -428,7 +428,7 @@ before policy can select the wrong bucket.
 A group-signing key (`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`)
 signs once per group per account: its leader, the account's first transaction
 in the group, carries the signature of the group message, and its followers
-carry the bare program. LogicSigs sit outside every transaction ID and the group
+carry none. LogicSigs sit outside every transaction ID and the group
 ID, so once the group leaves the signer anyone can attach the public program to
 any transaction from that sender. Planning therefore refuses the request unless
 every transaction from the sender is a sign slot naming the same key.

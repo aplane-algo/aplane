@@ -285,12 +285,21 @@ func logicSigUsage(metadata PlannerKeyMetadata, path lsigresource.AuthorizationP
 	if role != groupFollower {
 		return metadata.LogicSigResources.UsageForPath(path)
 	}
-	construction, ok := sigconstruction.ForBaseKeyType(metadata.BaseKeyType)
-	if !ok {
-		return lsigresource.Usage{}, fmt.Errorf("base key type %q has no signature construction", metadata.BaseKeyType)
+	// The base signature's slot sizes are the ones the path's arguments were
+	// summed from: an overlay or bounded account's stored layout, or the
+	// plain program's construction.
+	var sizes []int
+	if metadata.Host != nil {
+		sizes = metadata.Host.BaseSignatureArgLayout.MaxSizes
+	} else {
+		construction, ok := sigconstruction.ForBaseKeyType(metadata.BaseKeyType)
+		if !ok {
+			return lsigresource.Usage{}, fmt.Errorf("base key type %q has no signature construction", metadata.BaseKeyType)
+		}
+		sizes = construction.Layout().MaxSizes()
 	}
 	var signatureBytes uint64
-	for _, size := range construction.Layout().MaxSizes() {
+	for _, size := range sizes {
 		signatureBytes += uint64(size)
 	}
 	return metadata.LogicSigResources.FollowerUsage(path, signatureBytes)

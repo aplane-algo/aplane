@@ -513,7 +513,7 @@ Back it up as an encrypted aplane key file, with
 `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` have v1's spending keys
 and signatures, but one signature covers every transaction the account sends in a
 group. The first of them carries the signature, over the group and the account,
-and the rest carry the bare program. A v1 account signs each transaction on its
+and the rest carry none. A v1 account signs each transaction on its
 own, so a group holds at most two of its transactions. A v2 account can fill a
 16-transaction group, which a multi-transaction app interaction such as a staking
 deposit needs. A lone spend works as on v1: one 8-transaction group at the same
