@@ -415,25 +415,44 @@ func TestGenerationRequirementsGovernGroupSigning(t *testing.T) {
 	assertNoKeys(t, service)
 }
 
-// The group-signing plain programs take no parameters, so a request with
-// any, such as a v1 plain host's overlays, is refused at review and at
-// generation alike.
-func TestGroupSigningRefusesParameters(t *testing.T) {
+// The group-signing key types are plain hosts: an overlay account is created
+// and stores the follower ceiling beside its path ceilings. An unknown
+// parameter is refused at review and at generation alike, and so, until the
+// signer can complete one, is a cosigner.
+func TestGroupSigningPlainHosts(t *testing.T) {
+	configureFalconCompileMock(t)
 	ir := setupProductRuntime(t)
 	service := Service{Runtime: ir}
+	importPrepareReference(t, ir, prepareTestReference, 0x63)
 	for _, keyType := range []string{"aplane.slhdsa128s.v2", "aplane.leansphincs-beta.v2"} {
 		if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
 			KeyType: keyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled,
 		}); err != nil {
 			t.Fatal(err)
 		}
-		params := map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}
-		if _, err := service.PrepareGenerateKey(keyType, params); err == nil || err.Kind != ErrorInvalidInput {
-			t.Fatalf("%s: PrepareGenerateKey() error = %#v, want invalid input", keyType, err)
+		unknown := map[string]string{"bogus": "1"}
+		if _, err := service.PrepareGenerateKey(keyType, unknown); err == nil || err.Kind != ErrorInvalidInput {
+			t.Fatalf("%s: PrepareGenerateKey(unknown) error = %#v, want invalid input", keyType, err)
 		}
-		if _, err := service.GenerateKey(context.Background(), keyType, params); err == nil || err.Kind != ErrorInvalidInput {
-			t.Fatalf("%s: GenerateKey() error = %#v, want invalid input", keyType, err)
+		if _, err := service.GenerateKey(context.Background(), keyType, unknown); err == nil || err.Kind != ErrorInvalidInput {
+			t.Fatalf("%s: GenerateKey(unknown) error = %#v, want invalid input", keyType, err)
+		}
+
+		cosigned := map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference, boundary.ParameterRekeyAuthority: boundary.RekeyRefused}
+		if _, err := service.PrepareGenerateKey(keyType, cosigned); err == nil || !strings.Contains(err.Message, "does not support a cosigner yet") {
+			t.Fatalf("%s: PrepareGenerateKey(cosigned) error = %#v", keyType, err)
+		}
+		if _, err := service.GenerateKey(context.Background(), keyType, cosigned); err == nil || !strings.Contains(err.Message, "does not support a cosigner yet") {
+			t.Fatalf("%s: GenerateKey(cosigned) error = %#v", keyType, err)
+		}
+
+		created, err := service.GenerateKey(context.Background(), keyType, map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused})
+		if err != nil {
+			t.Fatalf("%s: GenerateKey(overlays) error = %#v", keyType, err)
+		}
+		summary := ir.KeyStore().GetSigningSummary()[created.Address]
+		if summary.Host == nil || summary.LogicSigResources == nil || summary.LogicSigResources.Follower == nil || summary.LogicSigResources.Spend == nil {
+			t.Fatalf("%s: stored host %v, resources %+v", keyType, summary.Host, summary.LogicSigResources)
 		}
 	}
-	assertNoKeys(t, service)
 }

@@ -5,22 +5,44 @@ package v2
 
 import (
 	"github.com/aplane-algo/aplane/internal/groupauth"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
+	"github.com/aplane-algo/aplane/internal/signing"
 	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
 
-// The verifier is v1's, and the signer holds every signature to v1's step cap
-// (v1.MaxSignedSteps). The group authorization around it costs what
-// internal/groupauth declares, at most 15 earlier transactions. The program,
-// like v1's, ends without return, so a salt's "intcblock" runs on both paths.
-// The leader and seven followers still fit the eight transactions a signature's
-// argument bytes take. The LocalNet test pins the constants to node traces.
+// The verifier is v1's, whose cost grows with the signature's chain steps; the
+// signer holds every v2 signature to MaxSignedSteps (signerops.NewV2). The
+// group authorization around it costs what internal/groupauth declares, at most
+// 15 earlier transactions. The plain program, like v1's, ends without return,
+// so a salt's "intcblock" runs on both its paths; the overlay and bounded
+// programs end in return, so theirs never runs. The LocalNet test pins the
+// constants to node traces.
 const (
-	// baseOpcodeCost is v1's fixed cost without its "txn TxID".
-	baseOpcodeCost = v1.BaseOpcodeCost - 1
+	// baseOpcodeCost is a leader's fixed cost: v1's without its "txn TxID",
+	// and the group authorization.
+	baseOpcodeCost = v1.BaseOpcodeCost - 1 + groupauth.LeaderOpcodeCost
 
-	// MaxOpcodeCost is the leader's ceiling, salted or not.
-	MaxOpcodeCost = uint64(baseOpcodeCost + groupauth.LeaderOpcodeCost + v1.SaltOpcodeCost + v1.StepOpcodeCost*v1.MaxSignedSteps)
+	// eightTransactionPool is the opcode budget of a signature's eight
+	// transactions with seven dummies, as on v1.
+	eightTransactionPool = 8*lsigresource.SingleTransactionOpcodeCeiling - 7*signing.DummyOpcodeCost
 
-	// FollowerOpcodeCost is a follower's ceiling, salted or not.
+	// MaxSignedSteps is the v2 step cap: an overlay or bounded leader, with
+	// v1's overlay allowance, still fits the eight transactions a lone spend
+	// takes. It is a few steps below v1's for the group authorization.
+	MaxSignedSteps = int((eightTransactionPool - baseOpcodeCost - v1.OverlayAllowance) / v1.StepOpcodeCost)
+
+	// MaxOpcodeCost is the plain program's leader ceiling, salted or not.
+	MaxOpcodeCost = uint64(baseOpcodeCost + v1.SaltOpcodeCost + v1.StepOpcodeCost*MaxSignedSteps)
+
+	// FollowerOpcodeCost is the plain program's follower ceiling, salted or
+	// not.
 	FollowerOpcodeCost = uint64(groupauth.FollowerOpcodeCost + v1.SaltOpcodeCost)
+
+	// HostOpcodeCeiling is every overlay and bounded program's leader ceiling
+	// on every path.
+	HostOpcodeCeiling = uint64(baseOpcodeCost + v1.StepOpcodeCost*MaxSignedSteps + v1.OverlayAllowance)
+
+	// HostFollowerOpcodeCeiling is their follower ceiling: the group
+	// authorization and the follower's own checks, without the verifier.
+	HostFollowerOpcodeCeiling = uint64(groupauth.FollowerOpcodeCost + v1.OverlayAllowance)
 )

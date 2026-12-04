@@ -15,6 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
 	v1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
+	v2 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v2"
 )
 
 // ErrSelfCheck reports a signature withheld by the checks before release, as a
@@ -35,12 +36,19 @@ type Ops struct {
 	// sign is slh_sign; a test replaces it to model a fault.
 	sign func(sk *slhdsa.SigningKey, msg, ctx []byte, optRand *[slhdsa.N]byte) ([]byte, error)
 	// maxSteps is the most WOTS+ chain steps a released signature may take,
-	// v1.MaxSignedSteps, which the account's declared opcode ceilings assume.
+	// which the account's declared opcode ceilings assume.
 	maxSteps int
 }
 
+// New signs for aplane.slhdsa128s.v1 under v1.MaxSignedSteps.
 func New() *Ops {
 	return &Ops{sign: slhdsa.SHA2128s.Sign, maxSteps: v1.MaxSignedSteps}
+}
+
+// NewV2 signs for aplane.slhdsa128s.v2 under v2.MaxSignedSteps, a few steps
+// lower to leave room for the group authorization.
+func NewV2() *Ops {
+	return &Ops{sign: slhdsa.SHA2128s.Sign, maxSteps: v2.MaxSignedSteps}
 }
 
 // GenerateKeypair is slh_keygen_internal (FIPS 205 algorithm 18) over a 48-byte

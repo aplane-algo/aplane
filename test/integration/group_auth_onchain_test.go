@@ -58,7 +58,8 @@ type groupFamily struct {
 
 func groupFamilies() []groupFamily {
 	lean := leansignerops.New()
-	slh := slhsignerops.New()
+	// v2's step cap, which its declared ceilings assume.
+	slh := slhsignerops.NewV2()
 	return []groupFamily{
 		{
 			name: "leanSPHINCS", seedSize: leanfamily.SeedSize, ops: lean,

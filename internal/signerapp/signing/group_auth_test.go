@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	algocrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
@@ -184,7 +185,7 @@ func TestGroupSigningPlansAndSigns(t *testing.T) {
 	}
 	planner := NewPlanner(stubPlannerDeps{
 		keyTypes:    snapshot.KeyTypes,
-		keyMetadata: map[string]PlannerKeyMetadata{key: {Category: keys.CategoryDSALsig, LogicSigResources: profile, ValidRekeyTarget: true}},
+		keyMetadata: map[string]PlannerKeyMetadata{key: {Category: keys.CategoryDSALsig, BaseKeyType: leanfamily.KeyTypeV2, LogicSigResources: profile, ValidRekeyTarget: true}},
 	}, PlannerOptions{GenesisHashResolver: resolver})
 
 	req := signerapi.GroupSignRequest{}
@@ -276,7 +277,7 @@ func TestFrozenComponentSizesHeldGroupSigningPositions(t *testing.T) {
 		snapshot := base()
 		snapshot.KeyMetadata = maps.Clone(snapshot.KeyMetadata)
 		snapshot.KeyMetadata[groupKeyAddress.String()] = PlannerKeyMetadata{
-			Category: keys.CategoryDSALsig, ValidRekeyTarget: true,
+			Category: keys.CategoryDSALsig, BaseKeyType: leanfamily.KeyTypeV2, ValidRekeyTarget: true,
 			LogicSigResources: &lsigresource.Profile{
 				ProgramBytes: 1_014,
 				Default:      &lsigresource.PathProfile{ArgumentBytes: leansphincs.SignatureSize, MaxOpcodeCost: leanv2.MaxOpcodeCost},
@@ -316,4 +317,19 @@ func TestFrozenComponentSizesHeldGroupSigningPositions(t *testing.T) {
 	if _, _, err := service.ValidateFrozenComponentContext(componentRequest); err != nil {
 		t.Fatalf("ValidateFrozenComponentContext() error = %v, after /plan's %d dummies", err, planned.DummiesNeeded)
 	}
+}
+
+func algocryptoTxID(txn types.Transaction) [32]byte {
+	var id [32]byte
+	copy(id[:], algocrypto.TransactionID(txn))
+	return id
+}
+
+func mustDecodeHex(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

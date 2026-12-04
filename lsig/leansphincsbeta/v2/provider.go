@@ -45,9 +45,6 @@ func newComposed() *composeddsa.ComposedDSA {
 	})
 }
 
-// AuthorizesGroups marks the program as signing once per group per account.
-func (p *LeanSPHINCSBetaV2) AuthorizesGroups() {}
-
 func (p *LeanSPHINCSBetaV2) SetAlgodClient(client *algod.Client) {
 	p.inner.SetAlgodClient(client)
 }
@@ -68,7 +65,7 @@ func (p *LeanSPHINCSBetaV2) MnemonicWordCount() int                      { retur
 func (p *LeanSPHINCSBetaV2) CreationParams() []lsigprovider.ParameterDef { return nil }
 
 // ValidateCreationParams refuses every parameter: the plain program takes
-// none. v1 relies on plainhost for this; v2 is registered raw.
+// none. The plain host answers for its arrangements and shapes.
 func (p *LeanSPHINCSBetaV2) ValidateCreationParams(params map[string]string) error {
 	return p.inner.ValidateCreationParams(params)
 }
@@ -101,6 +98,5 @@ var (
 	_ lsigprovider.LSigProvider          = (*LeanSPHINCSBetaV2)(nil)
 	_ lsigprovider.SigningProvider       = (*LeanSPHINCSBetaV2)(nil)
 	_ lsigprovider.AlgodConfigurable     = (*LeanSPHINCSBetaV2)(nil)
-	_ lsigprovider.GroupAuthorizer       = (*LeanSPHINCSBetaV2)(nil)
 	_ lsigprovider.OpcodeProfileProvider = (*LeanSPHINCSBetaV2)(nil)
 )

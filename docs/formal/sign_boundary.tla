@@ -17,7 +17,7 @@ FORMAL_TXN_PLANNING_MODEL.md:
   - GA1 : a group-signing key's one signature per group per account
           reaches only positions the signer itself planned and judged:
           every other transaction its sender sends in the group is a sign
-          slot naming the same key, which carries the bare program.
+          slot naming the same key, which carries no signature.
 
 This module does NOT prove I9 (Hard Deny Dominance). The `verdict`
 variable is a free oracle, not derived from policy rule tiers, so the
@@ -146,7 +146,7 @@ GroupLeader(r, senders, keys, i) ==
     /\ \A j \in 1..(i - 1) : ~(GroupSlot(r, keys, j) /\ senders[j] = senders[i])
 
 \* What a sign slot of a group-signing key carries: the leader the signature
-\* of its sender's group message, a follower the bare program. Caller
+\* of its sender's group message, a follower the program and no signature. Caller
 \* positions keep their request index in the finalized group.
 GroupOutput(r, senders, keys, p) ==
     [i \in 1..Len(p) |->
@@ -260,7 +260,7 @@ SignerOutputBelongsToOwnedClass ==
 
 \* GA1 : a released group signature reaches every position its sender has
 \* in the group, so each other one is a sign slot of the same key carrying
-\* the bare program: the signer planned it and policy judged it. A foreign,
+\* no signature: the signer planned it and policy judged it. A foreign,
 \* passthrough or other key's position from that sender would be reachable
 \* without that.
 GA1_GroupSignatureReachesOnlyItsOwnSlots ==

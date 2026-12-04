@@ -78,7 +78,7 @@ func LeanSPHINCSBetaPlainHostEntry() keytypecatalog.Entry {
 }
 
 // SLHDSA128sGroupEntry is the catalog entry of aplane.slhdsa128s.v2, the
-// SLH-DSA-SHA2-128s plain program that signs once per group per account.
+// SLH-DSA-SHA2-128s plain host that signs once per group per account.
 func SLHDSA128sGroupEntry() keytypecatalog.Entry {
 	return keytypecatalog.Entry{
 		KeyType:      slhdsa128s.KeyTypeV2,

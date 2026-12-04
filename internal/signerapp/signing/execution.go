@@ -314,7 +314,7 @@ func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender stri
 	}
 
 	if role == groupFollower {
-		return e.assembleGroupFollower(txn, authAddr, txnSender, keyMaterial, keyType)
+		return e.assembleGroupFollower(txn, authAddr, txnSender, hostItem, keyMaterial, keyType)
 	}
 	var messageBytes []byte
 	switch {
@@ -463,10 +463,24 @@ func zeroKeyMaterialFallback(key *coresigning.KeyMaterial) {
 }
 
 // assembleGroupFollower gives a later transaction from a group-signing account
-// the bare program, which accepts it on the leader's signature. The planner
-// refused LogicSig arguments for it.
-func (e *Executor) assembleGroupFollower(txn types.Transaction, authAddr, txnSender string, keyMaterial *coresigning.KeyMaterial, keyType string) ([]byte, string, *ServiceError) {
-	lsigAcct := crypto.LogicSigAccount{Lsig: types.LogicSig{Logic: keyMaterial.Bytecode}}
+// its program without the signature, which accepts it on the leader's. A host
+// account's follower carries its own path's proofs, with the base signature
+// slots empty; the plain program's carries none. The planner refused caller
+// LogicSig arguments for it.
+func (e *Executor) assembleGroupFollower(txn types.Transaction, authAddr, txnSender string, hostItem *hostPlanItem, keyMaterial *coresigning.KeyMaterial, keyType string) ([]byte, string, *ServiceError) {
+	var args [][]byte
+	if metadata := keyMaterial.Host; metadata != nil {
+		derivedArgs, deriveErr := hostDerivedArgs(txn, keyMaterial, metadata, hostItem.Path)
+		if deriveErr != nil {
+			return nil, keyType, deriveErr
+		}
+		defer zeroDerivedArgs(derivedArgs)
+		var assemblyErr *ServiceError
+		if args, assemblyErr = assembleHostArgs(metadata, hostItem, true, nil, derivedArgs); assemblyErr != nil {
+			return nil, keyType, assemblyErr
+		}
+	}
+	lsigAcct := crypto.LogicSigAccount{Lsig: types.LogicSig{Logic: keyMaterial.Bytecode, Args: args}}
 	_, signedTxnBytes, err := crypto.SignLogicSigAccountTransaction(lsigAcct, txn)
 	if err != nil {
 		if e.AuditLog != nil {
@@ -542,7 +556,7 @@ func (e *Executor) assembleHostLogicSig(txn types.Transaction, authAddr, txnSend
 		return nil, keyType, deriveErr
 	}
 	defer zeroDerivedArgs(derivedArgs)
-	args, assemblyErr := assembleHostArgs(metadata, item, signatureArgs, derivedArgs)
+	args, assemblyErr := assembleHostArgs(metadata, item, false, signatureArgs, derivedArgs)
 	if assemblyErr != nil {
 		return nil, keyType, assemblyErr
 	}
@@ -629,17 +643,24 @@ func zeroDerivedArgs(args map[string][]byte) {
 	}
 }
 
-func assembleHostArgs(metadata *hostmeta.Metadata, item *hostPlanItem, baseArgs [][]byte, derivedArgs map[string][]byte) ([][]byte, *ServiceError) {
-	return assembleHostArgsWithCosigner(metadata, item, baseArgs, derivedArgs, nil)
+func assembleHostArgs(metadata *hostmeta.Metadata, item *hostPlanItem, follower bool, baseArgs [][]byte, derivedArgs map[string][]byte) ([][]byte, *ServiceError) {
+	return assembleHostArgsWithCosigner(metadata, item, follower, baseArgs, derivedArgs, nil)
 }
 
-func assembleHostArgsWithCosigner(metadata *hostmeta.Metadata, item *hostPlanItem, baseArgs [][]byte, derivedArgs map[string][]byte, cosignerSignature []byte) ([][]byte, *ServiceError) {
+// assembleHostArgsWithCosigner places every argument in its layout slot. A
+// group-signing follower's base signature slots stay empty, and it is given no
+// base arguments: its program reads them only on the leader.
+func assembleHostArgsWithCosigner(metadata *hostmeta.Metadata, item *hostPlanItem, follower bool, baseArgs [][]byte, derivedArgs map[string][]byte, cosignerSignature []byte) ([][]byte, *ServiceError) {
 	args := make([][]byte, len(metadata.ArgumentLayout))
 	baseIndex, derivedUsed := 0, 0
 	for _, slot := range metadata.ArgumentLayout {
 		var value []byte
 		switch slot.Source {
 		case hostmeta.ArgSourceBaseSignature:
+			if follower {
+				args[slot.Index] = []byte{}
+				continue
+			}
 			if baseIndex >= len(baseArgs) {
 				return nil, internal("base signature slot count changed during assembly")
 			}

@@ -555,3 +555,92 @@ Checked against go-algorand and aplane on 2026-12-03.
 **Corrected:** `sha512_256` costs 45 opcodes from TEAL v2, not 35. The 52 spare
 opcodes for an SLH-DSA-128s overlay program are counted against 160,000. The pool
 the cost cap uses reserves the dummies' opcodes, which leaves fewer than 41.
+
+## 9. Design record: overlays and bounds on v2
+
+Section 7.9 left overlays and bounds out. This is their record. They are built in
+two steps: E1, bounds, rekey settings and the rekey-to list; then E2, the
+cosigner. Decision D4 is revised (user, 2026-12-03): the cosigner signs each
+transaction, as on v1. Only the spending signature is once per group.
+
+**Classification:** existing contracts (`plain1`, `bounded2`) on new bases. The
+base check is section 7's group authorization in place of the TxID signature.
+Every per-transaction rule runs on each of the account's transactions, leader
+and followers alike.
+
+### 9.1 Identity and scope
+
+`aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` become plain hosts:
+`plainhost.Wrap` over the v2 operations, with v1's parameters, presets and
+boundary files. With no parameters, a v2 key type is section 7's plain program,
+byte for byte.
+
+### 9.2 Operation authority
+
+- Each transaction obeys the account's bounds, rekey setting and rekey-to list,
+  checked by its own program run with its own proofs.
+- Section 7's group rules still hold: a rekey or close-out only on the account's
+  last transaction in the group.
+- **E2:** the cosigner signs every transaction its scope covers, over that
+  transaction's ID, with the v1 cosigner message, exactly as on v1. On a
+  follower, the cosigner check runs as it does on a v1 transaction.
+
+### 9.3 Bindings
+
+- The spending signature binds the group and the sender (7.4).
+- A proof binds its own transaction's recipient or rekey target.
+- **E2:** a cosigner signature binds its transaction's ID.
+
+### 9.4 Durable authority
+
+Host metadata is v1's (`plain1` or `bounded2`), with base key type v2. A host
+opcode profile may carry a follower ceiling beside its path ceilings.
+
+### 9.5 Choreography
+
+- Uncosigned paths sign through `/sign`. The leader carries the signature
+  arguments and its proofs. A follower carries the base signature slots empty,
+  then its own proofs.
+- **E2:** cosigned paths use `cosigned2`. The base component signs the group
+  message on the leader only, and the cosigner signs each covered target as on
+  v1. Assembly puts the cosigner's signature on every covered transaction.
+
+### 9.6 Resources
+
+- **Follower arguments:** on each path, the path's stored argument bytes less
+  the base signature slots, the account's stored layout. Like a v1 transaction, a
+  follower is sized for its path's largest arguments. A Merkle list's proof is
+  512 bytes on each transaction, so an SLH-DSA-128s v2 account with a Merkle
+  recipient list fits 15 of its own transactions in a group, and a leanSPHINCS
+  one 16.
+- **Follower opcode ceiling:** the group fragment's worst case plus the overlay
+  allowance (4,000). Overlay and bounded programs end in `return`, so no salt
+  runs. The ceiling is part of each program's fingerprint, as the leader's is.
+- **SLH-DSA-128s step cap:** a lone v2 spend under overlays must still fit eight
+  transactions, so the v2 step cap is derived from the v2 overhead. Plain and
+  host accounts share one key type and its signer operations, so they share the
+  cap.
+- **Larger groups:** a group of a bounded SLH-DSA-128s v2 account's
+  transactions can need more than eight, because each follower spends opcodes
+  on its own checks. The planner sizes it.
+
+### 9.7 Evidence
+
+- **Simulator** (`internal/signerapp/signing/group_host_test.go`):
+  - A Merkle account's payment, asset transfer, opt-in, self payment and listed
+    rekey, signed as one group, are each accepted.
+  - Twenty changed transactions are refused. Among them: an unlisted recipient
+    or rekey target, a close, a clawback, another transaction's proof, and a
+    follower after an earlier rekey or close.
+  - A limits-only account's sixteen payments stay under its fee ceiling.
+  - On eight programs, the signer and the program agree on every follower:
+    plain1 under each rekey setting, Merkle under each, an inline list, and
+    limits only.
+  - Every program without a cosigner builds on both bases
+    (`lsig/plainhost/groupbases_test.go`).
+- **On chain** (`test/integration/group_auth_signer_test.go`):
+  - A bounded v2 account's group of listed payments lands within the declared
+    leader and follower ceilings, and the signer refuses a payment off the list.
+  - An overlay account's payment and listed rekey land, with the rekey as a
+    follower.
+- **E2:** cosigned v2 groups through `cosigned2`.

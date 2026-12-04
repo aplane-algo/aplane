@@ -33,7 +33,7 @@ func (metadata) AuthorizationKind() algorithm.AuthorizationKind {
 	return algorithm.AuthorizationLogicSig
 }
 
-// v1 stays current until v2 takes overlays and bounds.
+// v1 stays current until v2 takes a cosigner too.
 func (metadata) CurrentLsigVersion() int      { return 1 }
 func (metadata) SupportedLsigVersions() []int { return []int{1, 2} }
 func (metadata) DefaultDerivation() string    { return "algorand-standard" }
@@ -41,8 +41,8 @@ func (metadata) DisplayColor() string         { return family.DisplayColor }
 
 var registerClientOnce sync.Once
 
-// RegisterClient registers the plain host and v2's group-signing plain
-// program. Neither is a composition base for YAML templates.
+// RegisterClient registers the plain hosts v1 and v2, which signs once per
+// group per account. Neither is a composition base for YAML templates.
 func RegisterClient() {
 	registerClientOnce.Do(func() {
 		dsafamily.RegisterClient(dsafamily.ClientRegistration{
@@ -57,7 +57,13 @@ func RegisterClient() {
 				}),
 			}, {
 				KeyType: KeyTypeV2,
-				DSA:     v2.NewProvider(),
+				DSA: plainhost.MustWrap(v2.NewProvider(), plainhost.Base{
+					Ops:                   v2.NewOps(),
+					SaltStyle:             lsigsalt.StyleAlgodAutoSalt,
+					OpcodeCeiling:         v2.HostOpcodeCeiling,
+					DefaultMaxFee:         v1.DefaultMaxFee,
+					FollowerOpcodeCeiling: v2.HostFollowerOpcodeCeiling,
+				}),
 			}},
 		})
 	})
