@@ -132,9 +132,16 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 	if rotatingkey.IsRotatingKeyType(keyType) {
 		params = s.resolveRotatingNetwork(params)
 	}
+	// A deprecated key type is still generated when asked for by name: the
+	// operator is told, not refused. The first sentence stands alone, as a
+	// review screen's one-line summary keeps only that.
+	var warnings []string
+	if successor := keytypecatalog.DeprecatedBy(keyType); successor != "" {
+		warnings = append(warnings, fmt.Sprintf("%s is deprecated. New accounts should use %s.", keyType, successor))
+	}
 	provider := lsigprovider.Get(keyType)
 	if provider == nil {
-		return &resolvedCreation{keyType: keyType, params: params}, nil
+		return &resolvedCreation{keyType: keyType, params: params, warnings: warnings}, nil
 	}
 	if components, ok := lsigprovider.CosignerComponentKeyTypes(provider, params); ok {
 		resolved, err := cosignerrefs.ResolveCreationParamsForComponents(ir.KeyPaths(), keyType, components, params)
@@ -151,11 +158,12 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 		return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 	}
 	params = instance.Values
-	var warnings []string
 	if advisor, ok := provider.(lsigprovider.CreationAdvisor); ok {
-		if warnings, err = advisor.CreationWarnings(params); err != nil {
+		advice, err := advisor.CreationWarnings(params)
+		if err != nil {
 			return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 		}
+		warnings = append(warnings, advice...)
 	}
 	return &resolvedCreation{keyType: keyType, params: params, provider: provider, instance: instance, warnings: warnings, perKey: perKey}, nil
 }
@@ -363,7 +371,8 @@ func (s Service) resolveRotatingNetwork(params map[string]string) map[string]str
 // These are admission checks for a new LogicSig account. Nothing here runs when
 // a stored account loads, and import takes no account of this kind.
 //
-// It returns the warnings to show with the account, the provider's first, and
+// It returns the warnings to show with the account, the creation's own (a
+// deprecation, then the provider's) first, and
 // leaves the creation as it found it, so running it again gives the same answer.
 func (s Service) checkAgainstHeldKeys(creation *resolvedCreation) ([]string, *Error) {
 	warnings := slices.Clone(creation.warnings)

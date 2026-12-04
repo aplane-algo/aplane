@@ -89,7 +89,7 @@ func TestCalculateLogicSigResourcesV42SeparatesProgramArgumentsAndOpcode(t *test
 			"LSIG": {LogicSigResources: &profile},
 		},
 	}
-	plan, indices, err := calculateLogicSigResources(
+	plan, indices, _, err := calculateLogicSigResources(
 		nil,
 		snapshot,
 
@@ -127,7 +127,7 @@ func TestCalculateLogicSigResourcesUsesCompiledConsensus(t *testing.T) {
 	snapshot := PlannerRuntimeSnapshot{
 		KeyMetadata: map[string]PlannerKeyMetadata{"LSIG": {LogicSigResources: &profile}},
 	}
-	plan, _, err := calculateLogicSigResources(
+	plan, _, _, err := calculateLogicSigResources(
 		nil,
 		snapshot,
 
@@ -163,7 +163,7 @@ func TestCalculateLogicSigResourcesCountsTheDummyProgramCost(t *testing.T) {
 	snapshot := PlannerRuntimeSnapshot{
 		KeyMetadata: map[string]PlannerKeyMetadata{"LSIG": {LogicSigResources: &profile}},
 	}
-	plan, _, err := calculateLogicSigResources(
+	plan, _, _, err := calculateLogicSigResources(
 		nil,
 		snapshot,
 
@@ -186,7 +186,7 @@ func TestCalculateLogicSigResourcesCountsTheDummyProgramCost(t *testing.T) {
 }
 
 func TestCalculateLogicSigResourcesAllowsNonLogicSigGroup(t *testing.T) {
-	_, _, err := calculateLogicSigResources(
+	_, _, _, err := calculateLogicSigResources(
 		nil,
 		PlannerRuntimeSnapshot{},
 
@@ -208,7 +208,7 @@ func TestCalculateLogicSigResourcesAllowsNonLogicSigGroup(t *testing.T) {
 func TestCalculateLogicSigResourcesRejectsOversizedNonLogicSigGroup(t *testing.T) {
 	requests := make([]signerapi.SignRequest, 17)
 	txns := make([]types.Transaction, len(requests))
-	_, _, err := calculateLogicSigResources(
+	_, _, _, err := calculateLogicSigResources(
 		nil,
 		PlannerRuntimeSnapshot{},
 
@@ -231,7 +231,7 @@ func TestCalculateLogicSigResourcesRejectsOrphanPassthroughLogicSigFields(t *tes
 	encoded := msgpack.Encode(types.SignedTxn{
 		Lsig: types.LogicSig{Args: [][]byte{{1}}},
 	})
-	_, _, err := calculateLogicSigResources(
+	_, _, _, err := calculateLogicSigResources(
 		nil,
 		PlannerRuntimeSnapshot{},
 
@@ -306,7 +306,7 @@ func TestCalculateLogicSigResourcesRejectsUnderprovisionedImmutablePassthrough(t
 	encoded := msgpack.Encode(types.SignedTxn{
 		Lsig: types.LogicSig{Logic: []byte{1}},
 	})
-	_, _, err := calculateLogicSigResources(
+	_, _, _, err := calculateLogicSigResources(
 		nil,
 		PlannerRuntimeSnapshot{},
 

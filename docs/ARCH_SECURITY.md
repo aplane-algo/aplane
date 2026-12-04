@@ -1528,7 +1528,7 @@ Signing-audit semantics:
   The cosigner signs once per target sender, and its signature reaches each of
   that sender's transactions in the group, so each gets a `SIGN_APPROVED` with
   its own `txid`: a named target's says `target <i> signed`, and one the request
-  did not name says `covers transaction <i>`.
+  did not name says `covers position <i>`, both by group position from 0.
   A bounded account's base component is `SIGN_APPROVED` with the target's
   `txid` the same way. Both sign into a frozen group whose dummies the
   signer never signs: the client signs them itself and sends them as foreign

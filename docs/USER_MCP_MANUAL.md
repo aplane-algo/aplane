@@ -195,8 +195,10 @@ role.
 | `falcon1024` | native_pq | **default-enabled** (protocol-native post-quantum) |
 | `aplane.falcon1024.v1` | dsa_lsig plain host (`plain1` with overlays, `bounded2` with bounds: allowlist and Corridor presets; cosigned ones use `cosigned2`) | default-enabled on signer nodes |
 | `aplane.ed25519.v1` | Ed25519 dsa_lsig plain host, the same grammar | library-visible |
-| `aplane.slhdsa128s.v1` | SLH-DSA-SHA2-128s dsa_lsig plain host, the same grammar; every spend and rekey is a group of 8 to 10 transactions | library-visible |
-| `aplane.leansphincs-beta.v1` | leanSPHINCS (Keccak-256, beta) dsa_lsig plain host, the same grammar; every spend and rekey is a group of 8 to 10 transactions | library-visible |
+| `aplane.slhdsa128s.v2` | SLH-DSA-SHA2-128s dsa_lsig plain host, the same grammar; signs once per group per account, so up to 16 of the account's transactions fit one group | library-visible |
+| `aplane.leansphincs-beta.v2` | leanSPHINCS (Keccak-256, beta) dsa_lsig plain host, the same grammar; signs once per group per account | library-visible |
+| `aplane.slhdsa128s.v1` | **Deprecated** for new accounts (use `aplane.slhdsa128s.v2`); its accounts still sign. Every spend and rekey is a group of 8 to 10 transactions | library-visible |
+| `aplane.leansphincs-beta.v1` | **Deprecated** for new accounts (use `aplane.leansphincs-beta.v2`); its accounts still sign. Every spend and rekey is a group of 8 to 10 transactions | library-visible |
 | `aplane.htlc.v1` | generic_lsig | optional template |
 | `aplane.rotating-triple-xmss.v1` | rotating LogicSig | library-visible |
 | `aplane.rotating-triple-slhdsa.v1` | rotating LogicSig | library-visible |
@@ -209,7 +211,8 @@ availability is product-scoped. Visibility states: `default_enabled` (for the ap
 store). A library-visible or template key type must be activated
 by an operator before it appears; an agent cannot install templates (that needs
 the master passphrase over local IPC) — generate the YAML and hand it to the
-user.
+user. A key type whose `keytypes` entry has `deprecated_by` still works,
+but don't choose it for a new account: use the type it names.
 
 ### Network binding and stored credentials
 
@@ -243,7 +246,7 @@ a supported provider. Compiler-auto-salted records carry
 
 ### Restricted variants (the safety is in the program)
 
-- `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` with bounds — a bounded account.
+- `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v2` or `aplane.leansphincs-beta.v2` with bounds — a bounded account (the deprecated v1 hash types take bounds too).
   Its presets are an allowlist (pay and asset-transfer receivers must be self or listed, with a
   signer-generated Merkle proof for a long list), a locked allowlist that can be
   rekeyed only to an address on its rekey-to list, and Corridor. Close, clawback, and

@@ -209,8 +209,10 @@ Signing endpoints split by key type and host path:
   with no cosigner request;
 - a cosigned account's paths outside `required_on` (a rekey-only account's
   spend, or a Corridor `only_these` listed rekey) may also be signed directly
-  through ordinary `/sign` in one round trip, and may appear as passthrough legs
-  in a mixed cosigned group;
+  through ordinary `/sign` in one round trip, when none of the account's
+  transactions in the group needs the cosigner. When one does, every one of
+  them is a base target: the cosigner's one signature reaches them all, so the
+  signer takes them only together, and none is a passthrough leg;
 - cosigner keys use `/sign/component` with `kind:"cosigner"`;
 - ordinary `/sign` never signs cosigner key types or any plan containing a host
   target whose path is in `host.cosigner.required_on` (`cosigner_required`).
@@ -1182,12 +1184,15 @@ verifies the base signature, receipt, cosigner signature, durable metadata,
 source/path masks, derived Merkle proof, frozen TxID, LogicSig address, and
 authorizer binding.
 
-A Corridor listed rekey (`required_on: [spend]`) routes directly through
-ordinary `/sign` with the spending key alone and the list proof; `cosigned2`
-still accepts a listed rekey as well (the base component names
-`path: listed_rekey`, the client sends no cosigner request, and assembly takes
-no cosigner signature and adds the list proof). In either case the cosigner
-node never sees it, so its `reject_rekey` does not apply. Ordinary `/sign`
+A Corridor listed rekey (`required_on: [spend]`) on its own routes directly
+through ordinary `/sign` with the spending key alone and the list proof, and
+the cosigner node never sees it, so its `reject_rekey` does not apply.
+`cosigned2` accepts a listed rekey as well (the base component names
+`path: listed_rekey`, the client sends no cosigner request for it, and assembly
+takes no cosigner signature and adds the list proof). In a group with one of
+the account's spends it must go that way, as a base target beside the spend:
+the cosigner's signature for the spend reaches it, so the cosigner node judges
+it with the spend, and its `reject_rekey` then applies. Ordinary `/sign`
 rejects Corridor spends (`cosigner_required`).
 
 The cosigner component is transaction-scoped: it binds the cosigner role and TxID,

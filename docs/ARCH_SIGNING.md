@@ -1369,9 +1369,11 @@ They still route on advertised signing flows and resource metadata.
 
 For inventory rows with `signing_flow: cosigned2`, paths outside
 `host.cosigner.required_on` (a rekey-only account's spends and Corridor
-`only_these` listed rekeys) may be signed directly through ordinary `/sign`. For
-any transaction whose path is in `host.cosigner.required_on` (or when using
-`cosigned2` uniformly), the client must:
+`only_these` listed rekeys) may be signed directly through ordinary `/sign`
+when none of the account's transactions in the group needs the cosigner. When
+one does (or when using `cosigned2` uniformly), every transaction from that
+sender in the group is a base target, those outside `required_on` included,
+and the client must:
 
 1. call `POST /plan` to freeze canonical bytes, dummies, fees, and group ID;
 2. call `POST /sign/component` with `kind:"base"` on the user signer, which validates the
@@ -1379,8 +1381,8 @@ any transaction whose path is in `host.cosigner.required_on` (or when using
    the assembly receipt, each target's `path` (`spend`, `spending_rekey`, or
    `listed_rekey`) and the resources the signer planned for it
    (`lsig_resources`);
-3. finish any ordinary signer slots (including uncosigned paths of cosigned
-   accounts) through `/sign`, budgeting each cosigned position on its
+3. finish any ordinary signer slots (other accounts' positions) through `/sign`,
+   budgeting each cosigned position on its
    component's `lsig_resources`, then request the cosigner-role signature over those exact
    finalized bytes with `POST /sign/component` for every target whose `path` is
    in `host.cosigner.required_on`; when no target needs one, send no cosigner
@@ -1418,7 +1420,8 @@ runtime argument slots. On a cosigned account, paths listed in
 `host.cosigner.required_on` add the cosigner slot after the Layer-3 slots and
 use the user-first `cosigned2` component choreography above; paths outside
 `required_on` (`rekey_only` spends and listed rekeys) may also sign directly
-through `/sign` (with the cosigner slot omitted).
+through `/sign` (with the cosigner slot omitted) when none of the account's
+transactions in the group needs the cosigner.
 
 A pure rekey under `only_these` takes the `listed_rekey` path, sized from that
 path's resource profile. Under `plus_cosigned` a pure rekey to a listed target
@@ -1877,9 +1880,12 @@ path the signer classified, and `lsig_resources`, what the signer planned for th
 target in the frozen group. A cosigned account's transaction after its first in
 the group plans less than its path, since the first carries the cosigner's
 signature (`cosigner2`); a client gives each cosigned position its component's
-`lsig_resources` when it signs the group's other positions through `/sign`. A base component with any other `path`, or a
-cosigner component with one, fails validation. A client asks the
-cosigner for every base target except a `listed_rekey` one. Every component
+`lsig_resources` when it signs the group's other positions through `/sign`. A base component with any other `path`, or
+without `lsig_resources` or with one outside the LogicSig limits, fails
+validation, and so does a cosigner component with a `path` or `lsig_resources`.
+The signer reports what it sized for the frozen group, from the same snapshot,
+and refuses a target it sized nothing for. A client asks the cosigner for every
+base target whose `path` is in `host.cosigner.required_on`. Every component
 carries `target_index`, `kind`, and `signature_scheme`.
 
 The bounded assembly receipt, signed by the account's spending key once per
@@ -2485,6 +2491,10 @@ reference never turns into a required selector with a default.
 `aplane.boundary.v1` on every plain host. It is absent on a type whose requests no
 grammar describes. Clients offer boundary presets and boundary files only when it
 names a grammar they know, never from `per_key_contract` alone.
+
+`deprecated_by`, when present, names the key type new accounts should use
+instead (the v1 hash plain hosts name their v2 successors). A deprecated type
+still signs and can still be generated; generation warns.
 
 `/keytypes` is a metadata contract. It describes enabled key types and their
 creation/runtime argument shapes for new key generation. The

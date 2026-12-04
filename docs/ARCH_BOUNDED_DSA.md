@@ -856,7 +856,7 @@ runtime argument named `cosigner` or starting with `cosigner_` rejects. Under
 parameters, variables, runtime args, and references using
 the `bounded_` prefix reject, and so does the generator's own `rekey_to_root`, by name.
 Author labels and executable references using
-`__aplane_bounded1_` reject. Author TEAL cannot use `return` or escape the
+`__aplane_` reject. Author TEAL cannot use `return` or escape the
 composer-owned pure-spend boundary.
 
 ### Rekey-To List Compatibility Contract

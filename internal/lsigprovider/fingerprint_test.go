@@ -88,6 +88,8 @@ func TestFingerprintBasePrimitiveFrozenMap(t *testing.T) {
 		"aplane.ed25519.v1":          "ed25519-lsig-v1",
 		"aplane.slhdsa128s.v1":       "slhdsa-sha2-128s-lsig-v1",
 		"aplane.leansphincs-beta.v1": "leansphincs-keccak-beta1-lsig-v1",
+		"aplane.slhdsa128s.v2":       "slhdsa-sha2-128s-lsig-group-v2",
+		"aplane.leansphincs-beta.v2": "leansphincs-keccak-beta1-lsig-group-v2",
 	}
 	for raw, want := range frozen {
 		if got := FingerprintBasePrimitive(raw); got != want {

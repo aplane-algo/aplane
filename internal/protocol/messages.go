@@ -1015,6 +1015,9 @@ type LibraryTemplateInfo struct {
 	Enabled      bool                `json:"enabled,omitempty"`
 	Conflict     string              `json:"conflict,omitempty"`
 	Invalid      string              `json:"invalid,omitempty"`
+	// DeprecatedBy names the key type new accounts should use instead; the
+	// entry still signs and can still be enabled.
+	DeprecatedBy string `json:"deprecated_by,omitempty"`
 }
 
 type ListLibraryTemplatesMessage struct {
@@ -1157,19 +1160,22 @@ type DeactivateKeyTypeResultMessage struct {
 }
 
 type KeyTypeInfo struct {
-	KeyType                   string              `json:"key_type"`
-	Family                    string              `json:"family"`
-	DisplayName               string              `json:"display_name"`
-	Description               string              `json:"description"`
-	AuthorizationKind         string              `json:"authorization_kind,omitempty"`
-	MnemonicWordCount         int                 `json:"mnemonic_word_count"`
-	MnemonicImport            bool                `json:"mnemonic_import"`
-	MnemonicScheme            string              `json:"mnemonic_scheme"`
-	CosignerComponentKeyTypes []string            `json:"cosigner_component_key_types,omitempty"`
-	PerKeyContract            bool                `json:"per_key_contract,omitempty"`
-	BoundarySchema            string              `json:"boundary_schema,omitempty"`
-	CreationParams            []TemplateParamInfo `json:"creation_params"`
-	RuntimeArgs               []TemplateArgInfo   `json:"runtime_args"`
+	KeyType                   string   `json:"key_type"`
+	Family                    string   `json:"family"`
+	DisplayName               string   `json:"display_name"`
+	Description               string   `json:"description"`
+	AuthorizationKind         string   `json:"authorization_kind,omitempty"`
+	MnemonicWordCount         int      `json:"mnemonic_word_count"`
+	MnemonicImport            bool     `json:"mnemonic_import"`
+	MnemonicScheme            string   `json:"mnemonic_scheme"`
+	CosignerComponentKeyTypes []string `json:"cosigner_component_key_types,omitempty"`
+	PerKeyContract            bool     `json:"per_key_contract,omitempty"`
+	BoundarySchema            string   `json:"boundary_schema,omitempty"`
+	// DeprecatedBy names the key type new accounts should use instead; apadmin
+	// labels the type deprecated.
+	DeprecatedBy   string              `json:"deprecated_by,omitempty"`
+	CreationParams []TemplateParamInfo `json:"creation_params"`
+	RuntimeArgs    []TemplateArgInfo   `json:"runtime_args"`
 }
 
 type ListKeyTypesMessage struct {

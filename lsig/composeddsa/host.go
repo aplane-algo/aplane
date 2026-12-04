@@ -24,7 +24,7 @@ import (
 
 const (
 	boundedReservedNamePrefix = "bounded_"
-	// Every label the composer writes starts with it.
+	// Reserved for the framework's labels, the cosigner check's included.
 	boundedReservedLabelPrefix = "__aplane_"
 
 	boundedProfileDomain              = "APLANE_BOUNDED_PROFILE_V2"

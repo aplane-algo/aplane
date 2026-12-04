@@ -484,9 +484,13 @@ type KeyTypeInfo struct {
 	// target is a held aplane key that recorded false, the account's own
 	// address included (code rekey_target_not_valid). The rekeys setting does
 	// not read it.
-	ValidRekeyTarget bool                `json:"valid_rekey_target"`
-	CreationParams   []CreationParamInfo `json:"creation_params"`
-	RuntimeArgs      []RuntimeArgInfo    `json:"runtime_args"`
+	ValidRekeyTarget bool `json:"valid_rekey_target"`
+	// DeprecatedBy names the key type new accounts should use instead. A
+	// deprecated key type still signs, and generating one is allowed, with a
+	// warning.
+	DeprecatedBy   string              `json:"deprecated_by,omitempty"`
+	CreationParams []CreationParamInfo `json:"creation_params"`
+	RuntimeArgs    []RuntimeArgInfo    `json:"runtime_args"`
 }
 
 // CreationParamInfo describes a parameter required to generate a key of a given type.

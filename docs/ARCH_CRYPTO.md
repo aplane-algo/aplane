@@ -173,8 +173,10 @@ Built-in LogicSig DSA providers live under `lsig/`. The compiled providers are:
 |---|---|---|
 | `aplane.falcon1024.v1` | `aplane.falcon1024` | default-enabled on signer nodes (plain host) |
 | `aplane.ed25519.v1` | `aplane.ed25519` | library-visible (plain host) |
-| `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | library-visible (plain host; see [SLH-DSA-SHA2-128s plain host](#slh-dsa-sha2-128s-plain-host)) |
-| `aplane.leansphincs-beta.v1` | `aplane.leansphincs-beta` | library-visible (plain host, beta; see [leanSPHINCS plain host (beta)](#leansphincs-plain-host-beta)) |
+| `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | library-visible (plain host, deprecated for new accounts by v2; see [SLH-DSA-SHA2-128s plain host](#slh-dsa-sha2-128s-plain-host)) |
+| `aplane.leansphincs-beta.v1` | `aplane.leansphincs-beta` | library-visible (plain host, beta, deprecated for new accounts by v2; see [leanSPHINCS plain host (beta)](#leansphincs-plain-host-beta)) |
+| `aplane.slhdsa128s.v2` | `aplane.slhdsa128s` | library-visible (plain host that signs once per group per account, `internal/groupauth`) |
+| `aplane.leansphincs-beta.v2` | `aplane.leansphincs-beta` | library-visible (plain host, beta, that signs once per group per account) |
 
 These providers implement the unified `internal/lsigprovider.SigningProvider`
 surface. `internal/logicsigdsa` is the DSA-oriented filtered view over

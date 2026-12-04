@@ -280,10 +280,11 @@ the discovery types and error sentinels used by existing engine callers. The
 dependency and exported-surface boundaries are pinned by `test/arch`.
 
 The same isolated package dispatches explicit inventory flow labels. For
-`cosigned2` accounts, clients route by transaction path against cached
-`host.cosigner.required_on`: paths outside `required_on` (such as `rekey_only`
-spends and Corridor listed rekeys) go directly through `/sign`, while paths in
-`required_on` (or any target missing cached `required_on`, failing closed) use
+`cosigned2` accounts, clients route by sender against cached
+`host.cosigner.required_on`: a sender none of whose transactions needs the
+cosigner (such as a `rekey_only` account's spend, or a Corridor listed rekey
+alone) goes directly through `/sign`, while every transaction from a sender with
+one in `required_on` (or missing cached `required_on`, failing closed) uses
 `cosigned2` user-first bounded component release, cosigner-role component
 signing, and bounded assembly, on a plain or bounded host. Each base component
 names its path; the client asks the cosigner only for targets whose path is in

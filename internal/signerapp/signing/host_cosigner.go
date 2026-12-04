@@ -117,11 +117,7 @@ func (s *Service) PrepareHostComponentWithContext(ctx context.Context, req signe
 	if validationErr != nil {
 		return nil, validationErr
 	}
-	var snapshot PlannerRuntimeSnapshot
-	if s.Planner.Snapshot != nil {
-		snapshot = s.Planner.Snapshot()
-	}
-	plannedUsages, usageErr := plannedTargetUsages(snapshot, groupReq, plan, targets)
+	plannedUsages, usageErr := plannedTargetUsages(plan, targets)
 	if usageErr != nil {
 		return nil, usageErr
 	}
@@ -204,26 +200,17 @@ func (s *Service) logHostComponentsApproved(req signerapi.ComponentRequest, plan
 	return records
 }
 
-// plannedTargetUsages is what the planner sized each target for in the frozen
-// group (logicSigUsage), which its base component reports so a client can give
-// the target the same resources when it signs the group's other positions.
-func plannedTargetUsages(snapshot PlannerRuntimeSnapshot, req signerapi.GroupSignRequest, plan *PlanResult, targets []int) (map[int]*signerapi.LogicSigResourceUsage, *ServiceError) {
+// plannedTargetUsages are what the frozen group's plan sized for each target,
+// from the one snapshot it was checked against. Its base component reports it
+// so a client can give the target the same resources when it signs the
+// group's other positions. A cosigned target is a host LogicSig the plan
+// always sizes, so one with none is refused.
+func plannedTargetUsages(plan *PlanResult, targets []int) (map[int]*signerapi.LogicSigResourceUsage, *ServiceError) {
 	usages := make(map[int]*signerapi.LogicSigResourceUsage, len(targets))
 	for _, i := range targets {
-		account := req.Requests[i].AuthAddress
-		metadata := snapshot.KeyMetadata[account]
-		if metadata.LogicSigResources == nil {
-			// The planner sized none for it either (calculateLogicSigResources),
-			// having refused a LogicSig account without one while planning.
-			continue
-		}
-		path, pathErr := logicSigAuthorizationPath(plan.HostItems[i].Path)
-		if pathErr != nil {
-			return nil, internal(fmt.Sprintf("transaction %d: %v", i+1, pathErr))
-		}
-		usage, err := logicSigUsage(metadata, path, plan.groupRole(i), lsigprovider.AuthorizesGroups(snapshot.KeyTypes[account]))
-		if err != nil {
-			return nil, internal(fmt.Sprintf("transaction %d: invalid stored LogicSig resource profile: %v", i+1, err))
+		usage, ok := plan.LsigUsages[i]
+		if !ok {
+			return nil, internal(fmt.Sprintf("transaction %d: the plan sized no LogicSig authorization for it", i+1))
 		}
 		usages[i] = &signerapi.LogicSigResourceUsage{ProgramBytes: usage.ProgramBytes, ArgumentBytes: usage.ArgumentBytes, MaxOpcodeCost: usage.MaxOpcodeCost}
 	}

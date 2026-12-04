@@ -72,3 +72,30 @@ func TestKeysKeepsExistingInternalProviderAccounts(t *testing.T) {
 		}
 	}
 }
+
+// /keytypes names the successor of a deprecated key type, and of no other.
+func TestKeyTypesReportsDeprecation(t *testing.T) {
+	ir := setupProductRuntime(t, false)
+	for _, keyType := range []string{"aplane.slhdsa128s.v1", "aplane.slhdsa128s.v2"} {
+		if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{KeyType: keyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, err := (Service{}).KeyTypes(ir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, info := range resp.KeyTypes {
+		want := ""
+		if info.KeyType == "aplane.slhdsa128s.v1" {
+			want, seen = "aplane.slhdsa128s.v2", seen+1
+		}
+		if info.DeprecatedBy != want {
+			t.Errorf("%s deprecated by %q, want %q", info.KeyType, info.DeprecatedBy, want)
+		}
+	}
+	if seen != 1 {
+		t.Fatal("aplane.slhdsa128s.v1 is not listed once enabled")
+	}
+}

@@ -63,10 +63,14 @@ type PlanResult struct {
 	LsigIndices          []int
 	DummiesNeeded        int
 	LogicSigResourcePlan lsigresource.Plan
-	FeeInfo              DummyFeeInfo
-	NeedsRegroup         bool
-	IsPreGrouped         bool
-	HasPassthrough       bool
+	// LsigUsages is what the plan sized for each position it signs with a
+	// LogicSig from the signer's records, by path and group role: what a base
+	// component reports for its target.
+	LsigUsages     map[int]lsigresource.Usage
+	FeeInfo        DummyFeeInfo
+	NeedsRegroup   bool
+	IsPreGrouped   bool
+	HasPassthrough bool
 	// AuthKeyTypes[i] is the signing key type for req.Requests[i]. Empty when
 	// the slot is passthrough, foreign, or the auth address is unknown.
 	AuthKeyTypes []string
@@ -247,6 +251,7 @@ func (p *Planner) planGroup(req signerapi.GroupSignRequest, kind RequestKind) (*
 		LsigIndices:           final.LsigIndices,
 		DummiesNeeded:         final.DummiesNeeded,
 		LogicSigResourcePlan:  final.ResourcePlan,
+		LsigUsages:            final.LsigUsages,
 		FeeInfo:               final.FeeInfo,
 		NeedsRegroup:          final.NeedsRegroup,
 		IsPreGrouped:          isPreGrouped,
@@ -282,6 +287,7 @@ type finalizedGroup struct {
 	AllTxns       []types.Transaction
 	DummyTxns     []types.Transaction
 	ResourcePlan  lsigresource.Plan
+	LsigUsages    map[int]lsigresource.Usage
 	LsigIndices   []int
 	DummiesNeeded int
 	FeeInfo       DummyFeeInfo
@@ -308,7 +314,7 @@ func (p *Planner) finalizeGroup(in groupFinalization) (*finalizedGroup, *Service
 	if err != nil {
 		return nil, err
 	}
-	resourcePlan, lsigIndices, err := calculateLogicSigResources(p.Console, in.Snapshot, in.Requests, in.Txns, sizingHostItems, roles, in.PassthroughIndices, in.ForeignIndices, in.PassthroughSignedTxns, in.HasPassthrough, in.IsPreGrouped)
+	resourcePlan, lsigIndices, lsigUsages, err := calculateLogicSigResources(p.Console, in.Snapshot, in.Requests, in.Txns, sizingHostItems, roles, in.PassthroughIndices, in.ForeignIndices, in.PassthroughSignedTxns, in.HasPassthrough, in.IsPreGrouped)
 	if err != nil {
 		return nil, err
 	}
@@ -354,6 +360,7 @@ func (p *Planner) finalizeGroup(in groupFinalization) (*finalizedGroup, *Service
 		AllTxns:       allTxns,
 		DummyTxns:     dummyTxns,
 		ResourcePlan:  resourcePlan,
+		LsigUsages:    lsigUsages,
 		LsigIndices:   lsigIndices,
 		DummiesNeeded: dummiesNeeded,
 		FeeInfo:       feeInfo,

@@ -24,6 +24,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
@@ -125,6 +126,7 @@ type nonRotatingFixture struct {
 	edPriv            ed25519.PrivateKey
 	boundedAddr       string
 	hostMeta          *hostmeta.Metadata
+	hostProfile       *lsigresource.Profile
 	boundedBytecode   []byte
 	boundedSpendPub   []byte
 	boundedSpendPriv  []byte
@@ -203,10 +205,13 @@ func newNonRotatingFixture(t *testing.T) *nonRotatingFixture {
 	t.Cleanup(session.Destroy)
 
 	return &nonRotatingFixture{
-		edAddr:            edAddr.String(),
-		edPriv:            edPriv,
-		boundedAddr:       boundedAddr,
-		hostMeta:          metadata,
+		edAddr:      edAddr.String(),
+		edPriv:      edPriv,
+		boundedAddr: boundedAddr,
+		hostMeta:    metadata,
+		// Small enough that the one-transaction groups these tests freeze need
+		// no dummies.
+		hostProfile:       &lsigresource.Profile{ProgramBytes: uint64(len(bytecode)), Spend: &lsigresource.PathProfile{MaxOpcodeCost: 20000}},
 		boundedBytecode:   bytecode,
 		boundedSpendPub:   spendPub,
 		boundedSpendPriv:  spendPriv,
@@ -243,9 +248,11 @@ func (f *nonRotatingFixture) planner() *Planner {
 				},
 				KeyMetadata: map[string]PlannerKeyMetadata{
 					f.boundedAddr: {
-						BaseKeyType:  "aplane.falcon1024.v1",
-						PublicKeyHex: hex.EncodeToString(f.boundedSpendPub),
-						Host:         hostmeta.Clone(f.hostMeta),
+						Category:          keys.CategoryDSALsig,
+						BaseKeyType:       "aplane.falcon1024.v1",
+						PublicKeyHex:      hex.EncodeToString(f.boundedSpendPub),
+						Host:              hostmeta.Clone(f.hostMeta),
+						LogicSigResources: f.hostProfile,
 					},
 				},
 			}
@@ -1043,6 +1050,11 @@ func TestExternalCheckRefusalReleasesKeyUseBeforeAuditLog(t *testing.T) {
 // the key use is released, and as nothing else.
 func TestSessionEndInsideKeyUseIsAuditedOnceAfterRelease(t *testing.T) {
 	twoBounded := func(t *testing.T, f *nonRotatingFixture, svc *Service) *ServiceError {
+		// The follower leaves the cosigner's signature to its leader, so the
+		// spend path's budget covers that slot; the two fit with no dummies.
+		f.hostProfile = &lsigresource.Profile{ProgramBytes: uint64(len(f.boundedBytecode)), Spend: &lsigresource.PathProfile{
+			ArgumentBytes: uint64(f.hostMeta.Cosigner.SignatureMaxSize), MaxOpcodeCost: 20000,
+		}}
 		a := paymentTransaction(t, f.boundedAddr, types.Address{0x61}.String(), 100)
 		b := paymentTransaction(t, f.boundedAddr, types.Address{0x62}.String(), 100)
 		a.Fee, b.Fee = 1_000, 1_000

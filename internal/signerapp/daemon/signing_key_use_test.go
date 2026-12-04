@@ -26,6 +26,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore"
+	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
@@ -262,9 +263,13 @@ func (fx *nonRotatingDaemonFixture) newService(audit signingAudit) *signersignin
 			},
 			KeyMetadata: map[string]signersigning.PlannerKeyMetadata{
 				fx.boundedAddr: {
+					Category:     keys.CategoryDSALsig,
 					BaseKeyType:  "aplane.falcon1024.v1",
 					PublicKeyHex: hex.EncodeToString(fx.boundedSpendPub),
 					Host:         hostmeta.Clone(fx.hostMeta),
+					// Small enough that the one-transaction groups these
+					// tests freeze need no dummies.
+					LogicSigResources: &lsigresource.Profile{ProgramBytes: uint64(len(fx.boundedBytecode)), Spend: &lsigresource.PathProfile{MaxOpcodeCost: 20000}},
 				},
 			},
 		}
