@@ -12,6 +12,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
 	"github.com/aplane-algo/aplane/internal/txnreview"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
@@ -309,5 +310,18 @@ func TestFindingLevelsAreProtocolSeverities(t *testing.T) {
 		default:
 			t.Errorf("finding %+v has level %q, which no client reads", f, f.Level())
 		}
+	}
+}
+
+// The admin protocol carries a deprecated key type's successor in both the key
+// type and the library lists, which apadmin's labels read.
+func TestProtocolKeyTypeListsCarryDeprecation(t *testing.T) {
+	keyTypes := protocolKeyTypes([]signerapi.KeyTypeInfo{{KeyType: "aplane.slhdsa128s.v1", DeprecatedBy: "aplane.slhdsa128s.v2"}})
+	if len(keyTypes) != 1 || keyTypes[0].DeprecatedBy != "aplane.slhdsa128s.v2" {
+		t.Fatalf("key types = %+v", keyTypes)
+	}
+	library := protocolLibraryTemplates([]adminproto.LibraryTemplateInfo{{KeyType: "aplane.slhdsa128s.v1", DeprecatedBy: "aplane.slhdsa128s.v2"}})
+	if len(library) != 1 || library[0].DeprecatedBy != "aplane.slhdsa128s.v2" {
+		t.Fatalf("library = %+v", library)
 	}
 }

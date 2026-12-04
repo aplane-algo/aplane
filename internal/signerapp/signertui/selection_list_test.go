@@ -10,6 +10,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/protocol"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func TestSelectionWindow(t *testing.T) {
@@ -187,7 +188,35 @@ func TestDeprecatedKeyTypesAreLabelled(t *testing.T) {
 	if got := templateLibraryTitle(tmpl); got != "aplane.slhdsa128s.v1 (deprecated)" || len(got) > libraryNameColumnWidth {
 		t.Fatalf("library title = %q", got)
 	}
-	if details := stripANSI(m.renderTemplateDetails(tmpl)); !strings.Contains(details, "new accounts should use aplane.slhdsa128s.v2") || !strings.Contains(details, "still sign") {
+	if details := stripANSI(m.renderTemplateDetails(tmpl)); !strings.Contains(details, "Deprecated for new accounts: use aplane.slhdsa128s.v2") {
 		t.Fatalf("library details:\n%s", details)
+	}
+
+	// A full library at the window floor, the deprecated entry selected: its
+	// details fit the width, and none of their lines is pushed off.
+	entries := []protocol.LibraryTemplateInfo{{KeyType: "aplane.leansphincs-beta.v1", TemplateType: libraryTypeCompiledProvider, DisplayName: "leanSPHINCS (beta)", Description: "leanSPHINCS plain host", DeprecatedBy: "aplane.leansphincs-beta.v2"}}
+	for i := 0; i < 12; i++ {
+		entries = append(entries, protocol.LibraryTemplateInfo{KeyType: fmt.Sprintf("aplane.filler%02d.v1", i), TemplateType: libraryTypeCompiledProvider})
+	}
+	library := sizedForTest(t, Model{viewState: ViewTemplateLibrary, library: libraryState{templates: entries}}, MinWidth, MinHeight)
+	screen := stripANSI(library.View())
+	for _, want := range []string{"Deprecated for new accounts: use aplane.leansphincs-beta.v2", "Source: built-in key type"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the library at %dx%d does not show %q:\n%s", MinWidth, MinHeight, want, screen)
+		}
+	}
+	for _, line := range strings.Split(screen, "\n") {
+		if width := lipgloss.Width(line); width > MinWidth {
+			t.Errorf("line %q is %d wide, window is %d", line, width, MinWidth)
+		}
+	}
+}
+
+// The review's one-line summary of the signer's deprecation warning keeps the
+// word that matters.
+func TestDeprecationWarningSummaryNamesTheDeprecation(t *testing.T) {
+	warning := "aplane.leansphincs-beta.v1 is deprecated. New accounts should use aplane.leansphincs-beta.v2."
+	if line := reviewWarningLine(warning); !strings.Contains(line, "aplane.leansphincs-beta.v1 is deprecated.") {
+		t.Fatalf("review summary = %q", line)
 	}
 }

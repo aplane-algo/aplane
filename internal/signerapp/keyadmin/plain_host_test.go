@@ -474,6 +474,11 @@ func TestDeprecatedKeyTypeGeneratesWithAWarning(t *testing.T) {
 			return strings.Contains(w, "deprecated") && strings.Contains(w, successor)
 		})
 	}
+	// The first sentence says the type is deprecated on its own: a review
+	// screen's summary line keeps only the first sentence.
+	leads := func(warnings []string, keyType string) bool {
+		return slices.ContainsFunc(warnings, func(w string) bool { return strings.HasPrefix(w, keyType+" is deprecated. ") })
+	}
 	for keyType, successor := range map[string]string{
 		"aplane.slhdsa128s.v1":       "aplane.slhdsa128s.v2",
 		"aplane.leansphincs-beta.v1": "aplane.leansphincs-beta.v2",
@@ -486,7 +491,7 @@ func TestDeprecatedKeyTypeGeneratesWithAWarning(t *testing.T) {
 			}
 		}
 		prepared, err := service.PrepareGenerateKey(keyType, params)
-		if err != nil || !warns(prepared.Warnings, successor) {
+		if err != nil || !warns(prepared.Warnings, successor) || !leads(prepared.Warnings, keyType) {
 			t.Fatalf("%s: PrepareGenerateKey() = %+v, %#v; want a deprecation warning", keyType, prepared, err)
 		}
 		created, err := service.GenerateKey(context.Background(), keyType, params)

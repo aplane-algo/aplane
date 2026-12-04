@@ -844,8 +844,9 @@ live primarily in signer approval and local signer policy. See
   `SHA-512/256("APLANE_GROUP_AUTH_V1" || GroupID || Sender)`, and each later one
   checks that an earlier transaction from its sender exists and that none of
   them rekeys or closes out (`internal/groupauth`)
-- plain hosts with v1's overlays, bounds and cosigner, checked on every one of
-  the account's transactions; not bases for YAML templates
+- plain hosts with v1's overlays and bounds, checked on every one of the
+  account's transactions, and v1's cosigner, whose signature the first one
+  checks for the account's whole group; not bases for YAML templates
 
 A group-signing program is only as safe as the signer's rule that every
 transaction its sender sends in the group is one the signer signed with the same

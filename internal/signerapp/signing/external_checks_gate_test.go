@@ -626,7 +626,7 @@ func TestCosignerJudgesEveryTransactionItsSignatureReaches(t *testing.T) {
 			t.Errorf("record %d = %+v, want transaction %d's own ID %s", i, entry.record, i, want)
 		}
 	}
-	if !strings.Contains(audit.approved[1].record.Details, "covers transaction 1") {
+	if !strings.Contains(audit.approved[1].record.Details, "covers position 1") {
 		t.Errorf("the unnamed transaction's record says %q", audit.approved[1].record.Details)
 	}
 }

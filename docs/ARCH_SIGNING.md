@@ -1369,9 +1369,11 @@ They still route on advertised signing flows and resource metadata.
 
 For inventory rows with `signing_flow: cosigned2`, paths outside
 `host.cosigner.required_on` (a rekey-only account's spends and Corridor
-`only_these` listed rekeys) may be signed directly through ordinary `/sign`. For
-any transaction whose path is in `host.cosigner.required_on` (or when using
-`cosigned2` uniformly), the client must:
+`only_these` listed rekeys) may be signed directly through ordinary `/sign`
+when none of the account's transactions in the group needs the cosigner. When
+one does (or when using `cosigned2` uniformly), every transaction from that
+sender in the group is a base target, those outside `required_on` included,
+and the client must:
 
 1. call `POST /plan` to freeze canonical bytes, dummies, fees, and group ID;
 2. call `POST /sign/component` with `kind:"base"` on the user signer, which validates the
@@ -1379,8 +1381,8 @@ any transaction whose path is in `host.cosigner.required_on` (or when using
    the assembly receipt, each target's `path` (`spend`, `spending_rekey`, or
    `listed_rekey`) and the resources the signer planned for it
    (`lsig_resources`);
-3. finish any ordinary signer slots (including uncosigned paths of cosigned
-   accounts) through `/sign`, budgeting each cosigned position on its
+3. finish any ordinary signer slots (other accounts' positions) through `/sign`,
+   budgeting each cosigned position on its
    component's `lsig_resources`, then request the cosigner-role signature over those exact
    finalized bytes with `POST /sign/component` for every target whose `path` is
    in `host.cosigner.required_on`; when no target needs one, send no cosigner
@@ -1418,7 +1420,8 @@ runtime argument slots. On a cosigned account, paths listed in
 `host.cosigner.required_on` add the cosigner slot after the Layer-3 slots and
 use the user-first `cosigned2` component choreography above; paths outside
 `required_on` (`rekey_only` spends and listed rekeys) may also sign directly
-through `/sign` (with the cosigner slot omitted).
+through `/sign` (with the cosigner slot omitted) when none of the account's
+transactions in the group needs the cosigner.
 
 A pure rekey under `only_these` takes the `listed_rekey` path, sized from that
 path's resource profile. Under `plus_cosigned` a pure rekey to a listed target

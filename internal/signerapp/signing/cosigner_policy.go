@@ -176,7 +176,7 @@ func (s *Service) logCosignerComponentApproved(plan *ComponentSignPlan, result *
 		records = append(records, group.inGroup(SignedRecord{
 			AuthAddress: componentKey,
 			TxnSender:   entry.Txn.Sender.String(),
-			Details:     fmt.Sprintf("cosigner component signature covers transaction %d", position) + note,
+			Details:     fmt.Sprintf("cosigner component signature covers position %d", position) + note,
 			TxID:        txIDString(entry.TxID),
 			Fee:         uint64(entry.Txn.Fee),
 		}))

@@ -621,3 +621,26 @@ teal: |
 	}
 	t.Fatalf("ListLibraryTemplates() = %+v, want an entry for block.yaml", listed)
 }
+
+// The library names a deprecated key type's successor, which apadmin shows,
+// and no other entry's.
+func TestLibraryListingNamesADeprecatedKeyTypesSuccessor(t *testing.T) {
+	svc, _, _ := setupServiceWithReloadCounter(t)
+	deprecated := map[string]string{
+		"aplane.slhdsa128s.v1":       "aplane.slhdsa128s.v2",
+		"aplane.leansphincs-beta.v1": "aplane.leansphincs-beta.v2",
+	}
+	seen := 0
+	for _, item := range svc.ListLibraryTemplates().Templates {
+		want, ok := deprecated[item.KeyType]
+		if ok {
+			seen++
+		}
+		if item.DeprecatedBy != want {
+			t.Errorf("%s deprecated by %q, want %q", item.KeyType, item.DeprecatedBy, want)
+		}
+	}
+	if seen != len(deprecated) {
+		t.Fatalf("the library lists %d of the deprecated key types, want %d", seen, len(deprecated))
+	}
+}
