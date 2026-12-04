@@ -7,6 +7,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -186,5 +187,65 @@ func TestAVMSimSignatureHooks(t *testing.T) {
 	}
 	if equal[0].Uint() != 7 || equal[1].Uint() != 7 || equal[0].Bytes() != nil {
 		t.Fatalf("Equal hook saw %+v", equal)
+	}
+}
+
+// TestAVMSimGroup checks gtxns, global GroupID and txn GroupIndex inside a
+// group, and that they stay unsupported outside one.
+func TestAVMSimGroup(t *testing.T) {
+	sender := func(b byte) Value { a := make([]byte, 32); a[0] = b; return B(a) }
+	id := make([]byte, 32)
+	id[31] = 7
+	group := Group{
+		Txns:  []Txn{{"Sender": sender(1)}, {"Sender": sender(2)}, {"Sender": sender(1)}},
+		Index: 2,
+		ID:    id,
+	}
+	assemble := func(src string) *Program {
+		t.Helper()
+		p, err := Assemble(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	pass := []struct{ name, src string }{
+		{"txn GroupIndex is the position", "txn GroupIndex\npushint 2\n==\nreturn"},
+		{"gtxns reads another transaction", "pushint 1\ngtxns Sender\npushbytes 0x02" + strings.Repeat("00", 31) + "\n==\nreturn"},
+		{"gtxns reads the program's own transaction", "txn GroupIndex\ngtxns Sender\ntxn Sender\n==\nreturn"},
+		{"gtxns GroupIndex is that position", "pushint 1\ngtxns GroupIndex\npushint 1\n==\nreturn"},
+		{"global GroupID", "global GroupID\npushbytes 0x" + hex.EncodeToString(id) + "\n==\nreturn"},
+	}
+	for _, tc := range pass {
+		if ok, err := assemble(tc.src).RunGroup(group, nil, Hooks{}); !ok || err != nil {
+			t.Errorf("%s: ok %v, err %v", tc.name, ok, err)
+		}
+	}
+	// An index past the group faults, as on the AVM.
+	var unsupported *UnsupportedError
+	if ok, err := assemble("pushint 3\ngtxns Sender\nlen\nreturn").RunGroup(group, nil, Hooks{}); ok || err == nil || errors.As(err, &unsupported) {
+		t.Errorf("gtxns past the group: ok %v, err %v, want a fault", ok, err)
+	}
+	// Outside a group these have nothing to read.
+	for _, src := range []string{"pushint 0\ngtxns Sender\nlen\nreturn", "global GroupID\nlen\nreturn"} {
+		if _, err := assemble(src).Run(Txn{"Sender": sender(1)}, nil, Hooks{}); !errors.As(err, &unsupported) {
+			t.Errorf("%q outside a group: error = %v, want unsupported", src, err)
+		}
+	}
+	// A field another transaction lacks, a GroupIndex in a map, a position
+	// outside the group, and a group ID that isn't 32 bytes are the test's
+	// mistakes, never a rejection.
+	missing := group
+	missing.Txns = []Txn{{}, {"Sender": sender(2)}, {"Sender": sender(1)}}
+	withIndex := group
+	withIndex.Txns = []Txn{{"Sender": sender(1), "GroupIndex": U(0)}, {"Sender": sender(2)}, {"Sender": sender(1)}}
+	outside := group
+	outside.Index = 3
+	shortID := group
+	shortID.ID = id[:31]
+	for name, bad := range map[string]Group{"missing field": missing, "GroupIndex in a map": withIndex, "position outside": outside, "short group ID": shortID} {
+		if _, err := assemble("pushint 0\ngtxns Sender\nlen\nreturn").RunGroup(bad, nil, Hooks{}); !errors.As(err, &unsupported) {
+			t.Errorf("%s: error = %v, want unsupported", name, err)
+		}
 	}
 }

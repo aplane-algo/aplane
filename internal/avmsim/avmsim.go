@@ -12,9 +12,10 @@
 // program edit that reaches for something new fails the test until the
 // interpreter learns it, which keeps the interpreter honest instead of
 // silently skipping or zero-filling what it cannot run. It is not an AVM:
-// costs, groups and the signature opcodes are out of scope, and a test
-// supplies the transaction fields the program reads and hooks for the
-// signature opcodes.
+// costs and the signature opcodes are out of scope, and a test supplies the
+// transaction fields the program reads and hooks for the signature opcodes.
+// A group is only what RunGroup is given: the transactions gtxns reads and the
+// group ID; nothing checks that they belong together.
 package avmsim
 
 import (
@@ -74,6 +75,17 @@ type avmInstr struct {
 // the program to see, including the zero values the AVM reports for fields of
 // another transaction type.
 type Txn map[string]Value
+
+// Group is the transaction group a program runs in, for RunGroup.
+type Group struct {
+	// Txns are the group's transactions in order, and the program runs as
+	// Txns[Index]. Their maps must not supply GroupIndex: the position does.
+	Txns  []Txn
+	Index int
+	// ID is global GroupID, 32 bytes. The AVM reports zero bytes for a
+	// transaction outside a group, so a test of that case passes them.
+	ID []byte
+}
 
 // Hooks run the signature opcodes the interpreter does not implement. A
 // hook receives the data, signature and key and returns whether it verifies.
@@ -167,7 +179,46 @@ func unsupportedf(format string, a ...any) error {
 // err, or a zero return rejects with a nil error. A runtime fault (type error,
 // overflow, out-of-range slice or argument, oversized value) is an error, as
 // it is on the AVM, and means the transaction is rejected too.
-func (p *Program) Run(txn Txn, args [][]byte, hooks Hooks) (bool, error) { //nolint:gocognit // the AVM interpreter's opcode dispatch loop
+func (p *Program) Run(txn Txn, args [][]byte, hooks Hooks) (bool, error) {
+	return p.run(txn, nil, args, hooks)
+}
+
+// RunGroup executes the program as one transaction of a group, as Run does,
+// and also serves gtxns, global GroupID, and txn GroupIndex from the position.
+// Outside RunGroup those are unsupported.
+func (p *Program) RunGroup(group Group, args [][]byte, hooks Hooks) (bool, error) {
+	if group.Index < 0 || group.Index >= len(group.Txns) {
+		return false, unsupportedf("group index %d of %d transactions", group.Index, len(group.Txns))
+	}
+	if len(group.ID) != 32 {
+		return false, unsupportedf("group ID of %d bytes", len(group.ID))
+	}
+	for i, txn := range group.Txns {
+		if _, ok := txn["GroupIndex"]; ok {
+			return false, unsupportedf("transaction %d supplies GroupIndex; its position does", i)
+		}
+	}
+	return p.run(group.Txns[group.Index], &group, args, hooks)
+}
+
+// field reads a transaction field: GroupIndex from the position inside a
+// group, anything else from the map.
+func field(txn Txn, name string, group *Group, index int) (Value, error) {
+	if group != nil && name == "GroupIndex" {
+		return U(uint64(index)), nil
+	}
+	v, ok := txn[name]
+	if !ok {
+		return Value{}, unsupportedf("txn field %s not supplied", name)
+	}
+	return v, nil
+}
+
+func (p *Program) run(txn Txn, group *Group, args [][]byte, hooks Hooks) (bool, error) { //nolint:gocognit // the AVM interpreter's opcode dispatch loop
+	index := 0
+	if group != nil {
+		index = group.Index
+	}
 	var (
 		stack = make([]Value, 0, 32)
 		// scratch is allocated on first use: most programs never touch it.
@@ -235,7 +286,7 @@ func (p *Program) Run(txn Txn, args [][]byte, hooks Hooks) (bool, error) { //nol
 		in := p.code[pc]
 		var err error
 		switch in.op {
-		case "txn", "global", "callsub", "b", "bz", "bnz":
+		case "txn", "gtxns", "global", "callsub", "b", "bz", "bnz":
 			if len(in.args) != 1 {
 				return fail(unsupportedf("%s with %d immediates", in.op, len(in.args)))
 			}
@@ -272,17 +323,32 @@ func (p *Program) Run(txn Txn, args [][]byte, hooks Hooks) (bool, error) { //nol
 				}
 			}
 		case "txn":
-			v, ok := txn[in.args[0]]
-			if !ok {
-				err = unsupportedf("txn field %s not supplied", in.args[0])
-			} else {
+			var v Value
+			if v, err = field(txn, in.args[0], group, index); err == nil {
 				err = push(v)
 			}
+		case "gtxns":
+			var i uint64
+			if group == nil {
+				err = unsupportedf("gtxns outside a group")
+			} else if i, err = popUint(); err == nil {
+				if i >= uint64(len(group.Txns)) {
+					err = errors.New("gtxns index out of range")
+				} else {
+					var v Value
+					if v, err = field(group.Txns[i], in.args[0], group, int(i)); err == nil {
+						err = push(v)
+					}
+				}
+			}
 		case "global":
-			if in.args[0] != "ZeroAddress" {
-				err = unsupportedf("global %s", in.args[0])
-			} else {
+			switch {
+			case in.args[0] == "ZeroAddress":
 				err = push(B(make([]byte, 32)))
+			case in.args[0] == "GroupID" && group != nil:
+				err = push(B(append([]byte(nil), group.ID...)))
+			default:
+				err = unsupportedf("global %s", in.args[0])
 			}
 		case "arg":
 			var n int
