@@ -62,7 +62,7 @@ func SLHDSA128sPlainHostEntry() keytypecatalog.Entry {
 		Availability: keytypecatalog.AvailabilityLibrary,
 		// As the Falcon plain host: subject to its own overlays and bounds.
 		ValidRekeyTarget: true,
-		DeprecatedBy:     slhdsa128s.KeyTypeV2,
+		Deprecated:       true,
 	}
 }
 
@@ -78,7 +78,7 @@ func LeanSPHINCSBetaPlainHostEntry() keytypecatalog.Entry {
 		Availability: keytypecatalog.AvailabilityLibrary,
 		// As the Falcon plain host: subject to its own overlays and bounds.
 		ValidRekeyTarget: true,
-		DeprecatedBy:     leansphincsbeta.KeyTypeV2,
+		Deprecated:       true,
 	}
 }
 

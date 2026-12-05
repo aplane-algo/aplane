@@ -189,16 +189,13 @@ func (m Model) renderGenerateForm() string {
 	descriptions := make([]string, len(ids))
 	for i, id := range ids {
 		info, _ := findServerKeyType(id)
-		kt := displayKeyType(id) + deprecatedLabel(info.DeprecatedBy)
+		kt := displayKeyType(id) + deprecatedLabel(info.Deprecated)
 		if i == m.forms.generateKeyType {
 			rows[i] = selectedStyle.Render("> " + kt)
 		} else {
 			rows[i] = normalStyle.Render("  " + kt)
 		}
 		descriptions[i] = getKeyTypeSelectionLabel(id)
-		if info.DeprecatedBy != "" {
-			descriptions[i] += ". Deprecated: new accounts should use " + displayKeyType(info.DeprecatedBy)
-		}
 	}
 
 	var errorLine string

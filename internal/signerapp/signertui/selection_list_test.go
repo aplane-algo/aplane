@@ -10,7 +10,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/protocol"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 func TestSelectionWindow(t *testing.T) {
@@ -164,12 +163,11 @@ func TestGenerateFormKeepsDescriptionAtBottomInEveryWindow(t *testing.T) {
 	}
 }
 
-// A deprecated key type stays in the generate list, labelled, and its
-// description names the type new accounts should use. The KeyType Library
-// labels its row too, and its details name the successor.
+// A deprecated key type stays in the generate list, labelled, and the KeyType
+// Library labels its row too.
 func TestDeprecatedKeyTypesAreLabelled(t *testing.T) {
 	setServerKeyTypes([]protocol.KeyTypeInfo{
-		{KeyType: "aplane.slhdsa128s.v1", DisplayName: "SLH-DSA-SHA2-128s", DeprecatedBy: "aplane.slhdsa128s.v2"},
+		{KeyType: "aplane.slhdsa128s.v1", DisplayName: "SLH-DSA-SHA2-128s", Deprecated: true},
 		{KeyType: "aplane.slhdsa128s.v2", DisplayName: "SLH-DSA-SHA2-128s (group)"},
 	})
 	t.Cleanup(func() { setServerKeyTypes(nil) })
@@ -178,45 +176,18 @@ func TestDeprecatedKeyTypesAreLabelled(t *testing.T) {
 	if !strings.Contains(view, "aplane.slhdsa128s.v1 (deprecated)") || strings.Contains(view, "aplane.slhdsa128s.v2 (deprecated)") {
 		t.Fatalf("generate list labels:\n%s", view)
 	}
-	// The description wraps inside its box; read it without the borders.
-	unboxed := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "║", " ").Replace(view)), " ")
-	if !strings.Contains(unboxed, "Deprecated: new accounts should use aplane.slhdsa128s.v2") {
-		t.Fatalf("the selected deprecated type's description does not name its successor:\n%s", view)
-	}
 
-	tmpl := LibraryTemplateInfo{KeyType: "aplane.slhdsa128s.v1", TemplateType: libraryTypeCompiledProvider, DeprecatedBy: "aplane.slhdsa128s.v2"}
+	tmpl := LibraryTemplateInfo{KeyType: "aplane.slhdsa128s.v1", TemplateType: libraryTypeCompiledProvider, Deprecated: true}
 	if got := templateLibraryTitle(tmpl); got != "aplane.slhdsa128s.v1 (deprecated)" || len(got) > libraryNameColumnWidth {
 		t.Fatalf("library title = %q", got)
-	}
-	if details := stripANSI(m.renderTemplateDetails(tmpl)); !strings.Contains(details, "Deprecated for new accounts: use aplane.slhdsa128s.v2") {
-		t.Fatalf("library details:\n%s", details)
-	}
-
-	// A full library at the window floor, the deprecated entry selected: its
-	// details fit the width, and none of their lines is pushed off.
-	entries := []protocol.LibraryTemplateInfo{{KeyType: "aplane.leansphincs-beta.v1", TemplateType: libraryTypeCompiledProvider, DisplayName: "leanSPHINCS (beta)", Description: "leanSPHINCS plain host", DeprecatedBy: "aplane.leansphincs-beta.v2"}}
-	for i := 0; i < 12; i++ {
-		entries = append(entries, protocol.LibraryTemplateInfo{KeyType: fmt.Sprintf("aplane.filler%02d.v1", i), TemplateType: libraryTypeCompiledProvider})
-	}
-	library := sizedForTest(t, Model{viewState: ViewTemplateLibrary, library: libraryState{templates: entries}}, MinWidth, MinHeight)
-	screen := stripANSI(library.View())
-	for _, want := range []string{"Deprecated for new accounts: use aplane.leansphincs-beta.v2", "Source: built-in key type"} {
-		if !strings.Contains(screen, want) {
-			t.Errorf("the library at %dx%d does not show %q:\n%s", MinWidth, MinHeight, want, screen)
-		}
-	}
-	for _, line := range strings.Split(screen, "\n") {
-		if width := lipgloss.Width(line); width > MinWidth {
-			t.Errorf("line %q is %d wide, window is %d", line, width, MinWidth)
-		}
 	}
 }
 
 // The review's one-line summary of the signer's deprecation warning keeps the
 // word that matters.
 func TestDeprecationWarningSummaryNamesTheDeprecation(t *testing.T) {
-	warning := "aplane.leansphincs-beta.v1 is deprecated. New accounts should use aplane.leansphincs-beta.v2."
-	if line := reviewWarningLine(warning); !strings.Contains(line, "aplane.leansphincs-beta.v1 is deprecated.") {
+	warning := "aplane.leansphincs-beta.v1 is deprecated."
+	if line := reviewWarningLine(warning); !strings.Contains(line, warning) {
 		t.Fatalf("review summary = %q", line)
 	}
 }

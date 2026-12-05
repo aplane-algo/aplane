@@ -120,10 +120,6 @@ func (m Model) renderTemplateDetails(tmpl LibraryTemplateInfo) string {
 		sb.WriteString(subtitleStyle.Render(ellipsize(terminalSafe(tmpl.Description), m.templateLibraryRowWidth())))
 		sb.WriteString("\n")
 	}
-	if tmpl.DeprecatedBy != "" {
-		sb.WriteString(ellipsize("Deprecated for new accounts: use "+displayKeyType(tmpl.DeprecatedBy), m.templateLibraryRowWidth()))
-		sb.WriteString("\n")
-	}
 	if publisher := keyTypePublisher(tmpl.KeyType); publisher != "" {
 		sb.WriteString(fmt.Sprintf("Publisher: %s\n", publisher))
 	}
@@ -305,15 +301,14 @@ func (m Model) templateLibraryVisibleHeight() int {
 		return 4
 	}
 	// The title and its margin, the subtitle and its gap, the two "more"
-	// lines, the gap above the entry's details, and their five lines at most
-	// (a deprecated entry's).
-	const chrome = 2 + 2 + 2 + 1 + 5
+	// lines, the gap above the entry's details, and their four lines.
+	const chrome = 2 + 2 + 2 + 1 + 4
 	return min(max(m.windowBodyHeight()-chrome, 1), 12)
 }
 
 func templateLibraryTitle(tmpl LibraryTemplateInfo) string {
 	if tmpl.KeyType != "" {
-		return displayKeyType(tmpl.KeyType) + deprecatedLabel(tmpl.DeprecatedBy)
+		return displayKeyType(tmpl.KeyType) + deprecatedLabel(tmpl.Deprecated)
 	}
 	if tmpl.FileName != "" {
 		return terminalSafe(tmpl.FileName)

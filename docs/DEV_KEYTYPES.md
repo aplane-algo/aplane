@@ -179,12 +179,12 @@ Fingerprint authoring rules:
   `template_variables`, `parameters`, `runtime_args`, and the effective opcode
   profile) and a YAML template's `valid_rekey_target` declaration, which is
   part of its definition. A compiled provider's fingerprint has no
-  declaration; its catalog entry carries it, as it carries `DeprecatedBy`, the
-  key type new accounts should use instead, which is advice outside the
-  fingerprint. Identity, routing, and display fields (`key_type`, `family`,
-  `version`, `publisher`, `display_name`, `description`, `display_color`,
-  labels/examples) are forbidden from the hash, so an identifier or display
-  rename never changes the fingerprint.
+  declaration; its catalog entry carries it, as it carries `Deprecated`, which
+  is advice for new accounts outside the fingerprint. Identity, routing, and
+  display fields (`key_type`, `family`, `version`, `publisher`,
+  `display_name`, `description`, `display_color`, labels/examples) are
+  forbidden from the hash, so an identifier or display rename never changes
+  the fingerprint.
 - Base key types are projected to a frozen `base_primitive` token namespace
   (`FingerprintBasePrimitive`): add rows, never rename tokens. A base-identifier
   rename adds a new raw->token row pointing at the existing token, so the hash

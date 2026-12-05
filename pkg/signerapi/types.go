@@ -485,10 +485,9 @@ type KeyTypeInfo struct {
 	// address included (code rekey_target_not_valid). The rekeys setting does
 	// not read it.
 	ValidRekeyTarget bool `json:"valid_rekey_target"`
-	// DeprecatedBy names the key type new accounts should use instead. A
-	// deprecated key type still signs, and generating one is allowed, with a
-	// warning.
-	DeprecatedBy   string              `json:"deprecated_by,omitempty"`
+	// Deprecated marks a key type new accounts should not use. It still
+	// signs, and generating one is allowed, with a warning.
+	Deprecated     bool                `json:"deprecated,omitempty"`
 	CreationParams []CreationParamInfo `json:"creation_params"`
 	RuntimeArgs    []RuntimeArgInfo    `json:"runtime_args"`
 }

@@ -72,26 +72,23 @@ func TestEveryCompiledKeyTypeDeclaresValidRekeyTarget(t *testing.T) {
 	}
 }
 
-// The v1 hash plain hosts are deprecated for new accounts in favour of v2,
-// which does everything they do and signs once per group. Nothing else is.
-func TestDeprecatedKeyTypesNameTheirSuccessors(t *testing.T) {
+// The v1 hash plain hosts are deprecated for new accounts: v2 does everything
+// they do and signs once per group. Nothing else is.
+func TestDeprecatedKeyTypes(t *testing.T) {
 	lsigsignerreg.RegisterSigner()
 	ed25519signerreg.RegisterSigner()
 	nativefalconsignerreg.RegisterSigner()
 
-	want := map[string]string{
-		"aplane.slhdsa128s.v1":       "aplane.slhdsa128s.v2",
-		"aplane.leansphincs-beta.v1": "aplane.leansphincs-beta.v2",
+	want := map[string]bool{
+		"aplane.slhdsa128s.v1":       true,
+		"aplane.leansphincs-beta.v1": true,
 	}
 	for _, entry := range keytypecatalog.EntriesForTest() {
-		if entry.DeprecatedBy != want[entry.KeyType] {
-			t.Errorf("%s: deprecated by %q, want %q", entry.KeyType, entry.DeprecatedBy, want[entry.KeyType])
+		if entry.Deprecated != want[entry.KeyType] {
+			t.Errorf("%s: deprecated %v, want %v", entry.KeyType, entry.Deprecated, want[entry.KeyType])
 		}
-		if keytypecatalog.DeprecatedBy(entry.KeyType) != entry.DeprecatedBy {
-			t.Errorf("%s: DeprecatedBy() disagrees with its entry", entry.KeyType)
-		}
-		if successor, ok := keytypecatalog.Get(entry.DeprecatedBy); entry.DeprecatedBy != "" && (!ok || successor.DeprecatedBy != "") {
-			t.Errorf("%s: successor %s is not a current catalog entry", entry.KeyType, entry.DeprecatedBy)
+		if keytypecatalog.Deprecated(entry.KeyType) != entry.Deprecated {
+			t.Errorf("%s: Deprecated() disagrees with its entry", entry.KeyType)
 		}
 	}
 }

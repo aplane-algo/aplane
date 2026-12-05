@@ -211,8 +211,9 @@ availability is product-scoped. Visibility states: `default_enabled` (for the ap
 store). A library-visible or template key type must be activated
 by an operator before it appears; an agent cannot install templates (that needs
 the master passphrase over local IPC) — generate the YAML and hand it to the
-user. A key type whose `keytypes` entry has `deprecated_by` still works,
-but don't choose it for a new account: use the type it names.
+user. A key type whose `keytypes` entry has `deprecated: true` still works,
+but don't choose it for a new account: the key type table above names what
+replaces it.
 
 ### Network binding and stored credentials
 

@@ -808,8 +808,8 @@ type LibraryTemplateInfo struct {
 	Enabled      bool
 	Conflict     string
 	Invalid      string
-	// DeprecatedBy names the key type new accounts should use instead.
-	DeprecatedBy string
+	// Deprecated marks a key type new accounts should not use.
+	Deprecated bool
 }
 
 type ListLibraryTemplatesResult struct {
