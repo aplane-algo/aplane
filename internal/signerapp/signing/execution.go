@@ -329,6 +329,12 @@ func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender stri
 	case groupSigning && role == groupLeader:
 		message, err := groupauth.Message(txn.Group, txn.Sender)
 		if err != nil {
+			// Planning refuses an ungrouped group-signing slot
+			// (requireGroupIDs); this is the backstop, audited as a failed
+			// signature is.
+			if e.AuditLog != nil {
+				e.AuditLog.LogSignFailed(authAddr, txnSender, fmt.Sprintf("sign failed: %v", err))
+			}
 			return nil, keyType, badRequest(err.Error())
 		}
 		messageBytes = message[:]

@@ -346,6 +346,9 @@ func (p *Planner) finalizeGroup(in groupFinalization) (*finalizedGroup, *Service
 			allTxns[i].Group = gid
 		}
 	}
+	if err := requireGroupIDs(in.Snapshot, in.Requests, allTxns, roles); err != nil {
+		return nil, err
+	}
 
 	// Re-classify against the finalized transactions: pooled dummy fees mutate
 	// the original LogicSig slots, and the bounded fee ceiling must hold for the

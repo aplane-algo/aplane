@@ -9,6 +9,9 @@ before it was renamed `enroll`.
 
 ## Unreleased
 
+- **The SDKs report key generation warnings.** `GenerateResult` carries the
+  signer's `warnings` from `/admin/generate` in Go, Python and TypeScript, such
+  as a deprecated key type or spends with no bounds or cosigner.
 - **v1 SLH-DSA and leanSPHINCS are deprecated for new accounts.**
   Use `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` instead of
   `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`: they take the same
