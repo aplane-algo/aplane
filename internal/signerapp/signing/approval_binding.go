@@ -6,6 +6,8 @@ package signing
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/aplane-algo/aplane/internal/txnutil"
@@ -24,8 +26,9 @@ type approvalBinding struct {
 // approvalDigest hashes everything an approval decision covers: each
 // transaction of the final group, the bytes of every passthrough slot, which
 // slots are foreign, the key that signs each request and the LogicSig
-// arguments it signs with, and, for a rotating spend, the stages it hands
-// the account between and the target stage's address.
+// arguments it signs with, which slots lead and which follow their account's
+// group, and, for a rotating spend, the stages it hands the account between
+// and the target stage's address.
 func approvalDigest(req signerapi.GroupSignRequest, plan *PlanResult) [32]byte {
 	h := sha256.New()
 	writeField := func(b []byte) {
@@ -55,6 +58,7 @@ func approvalDigest(req signerapi.GroupSignRequest, plan *PlanResult) [32]byte {
 	}
 	writeIndexed("auth", requests, func(i int) []byte { return []byte(req.Requests[i].AuthAddress) })
 	writeIndexed("lsig_args", requests, func(i int) []byte { return encodeLsigArgs(req.Requests[i].LsigArgs) })
+	writeIndexed("group_roles", slices.Sorted(maps.Keys(plan.GroupRoles)), func(i int) []byte { return []byte{byte(plan.GroupRoles[i])} })
 	writeField([]byte("rotating"))
 	if r := plan.Rotating; r != nil {
 		writeField([]byte{1})

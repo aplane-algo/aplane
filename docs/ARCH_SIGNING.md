@@ -803,10 +803,25 @@ attach the public program to one after the group leaves the signer. So planning
 refuses, with 400 and before policy, a group in which a transaction from the
 sender is a `foreign` or `passthrough` slot, names another authorizer, or carries
 `lsig_args`. It also refuses a rekey or close-out of the sender before its last
-transaction, which the program would refuse on chain. The frozen-component check
-plans held positions the same way, so `/plan` and `/sign/component` agree on the
-dummies. `sign_boundary.tla` (GA1) and `signer_invariants.tla` (SI8) model the
-rule.
+transaction, which the program would refuse on chain, and a slot of such a key
+whose transaction has no group ID (`group_auth.go::requireGroupIDs`), since the
+leader signs the group ID. Today's group-signing keys always need dummies, so
+their groups always have one. The frozen-component check plans held positions
+the same way, so `/plan` and `/sign/component` agree on the dummies.
+`sign_boundary.tla` (GA1) and `signer_invariants.tla` (SI8) model the rule. The
+approval binding covers each slot's role, leader or follower
+(`approval_binding.go::approvalDigest`).
+
+`/keys` publishes no follower sizing: `logic_sig_resources` has the path cells
+only. A client that passes another signer's group-signing account to `/plan` or
+`/sign` as `foreign` slots, with `lsig_resources` from that signer's `/keys`,
+sizes every one of the account's transactions as a leader carrying a whole
+signature. A group with more than one of them is then refused as too large: two
+signatures and their programs exceed the 16,000 bytes a group of 16 can carry,
+though the signer holding the account would fit them. Sign such a group on the
+signer that holds the account, which sizes the followers itself. A cosigned
+account's group is not affected: its base components report each target's
+planned `lsig_resources`, which the client forwards.
 
 ### 3. Generic LogicSig (e.g., HTLC)
 
@@ -2378,7 +2393,9 @@ warning does not establish that no leaf was reused.
 - optional `logic_sig_resources`, containing final compiled program bytes and
   path-specific argument-byte and maximum-opcode-cost ceilings; a bounded row
   has `spend`, `spending_rekey`, and `listed_rekey` cells, and a pure rekey to
-  a listed target is sized from `listed_rekey`
+  a listed target is sized from `listed_rekey`. There is no follower cell for
+  a group-signing account's later transactions (see
+  [Group-signing LogicSig DSA](#group-signing-logicsig-dsa))
 - optional `is_generic_lsig`
 - `valid_rekey_target`: the value this aplane key recorded when it was created,
   from its key type's declaration then (always present). When it is false, the

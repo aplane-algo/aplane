@@ -118,19 +118,24 @@ func TestGroupAuthorizationRoles(t *testing.T) {
 func TestGroupAuthorizationRefusals(t *testing.T) {
 	key := groupKeyAddress.String()
 	leader := slot{sender: groupKeyAddress, auth: key}
+	rekeyed := slot{sender: rekeyedToGroup, auth: key}
 	for name, tc := range map[string]struct {
 		slots []slot
 		want  string
 	}{
-		"a foreign transaction from the account":     {[]slot{leader, {sender: groupKeyAddress, foreign: true}}, "sign every transaction from it here"},
-		"a foreign transaction before the leader":    {[]slot{{sender: groupKeyAddress, foreign: true}, leader}, "sign every transaction from it here"},
-		"a passthrough transaction from the account": {[]slot{leader, {sender: groupKeyAddress, passthrough: true}}, "sign every transaction from it here"},
-		"another key for the account":                {[]slot{leader, {sender: groupKeyAddress, auth: ordinaryKey}}, "names authorizer"},
-		"another key before the leader":              {[]slot{{sender: groupKeyAddress, auth: ordinaryKey}, leader}, "names authorizer"},
-		"two group-signing keys for the account":     {[]slot{leader, {sender: groupKeyAddress, auth: secondGroupKey}}, "names authorizer"},
-		"LogicSig arguments":                         {[]slot{{sender: groupKeyAddress, auth: key, lsigArgs: map[string]string{"x": "00"}}}, "takes no LogicSig arguments"},
-		"a rekey before the account's last":          {[]slot{{sender: groupKeyAddress, auth: key, rekeyTo: types.Address{3}}, leader}, "rekeys or closes"},
-		"a close-out before the account's last":      {[]slot{{sender: groupKeyAddress, auth: key, closeTo: types.Address{3}}, leader}, "rekeys or closes"},
+		"a foreign transaction from the account":       {[]slot{leader, {sender: groupKeyAddress, foreign: true}}, "sign every transaction from it here"},
+		"a foreign transaction before the leader":      {[]slot{{sender: groupKeyAddress, foreign: true}, leader}, "sign every transaction from it here"},
+		"a passthrough transaction from the account":   {[]slot{leader, {sender: groupKeyAddress, passthrough: true}}, "sign every transaction from it here"},
+		"a passthrough transaction before the leader":  {[]slot{{sender: groupKeyAddress, passthrough: true}, leader}, "sign every transaction from it here"},
+		"a foreign transaction from a rekeyed account": {[]slot{rekeyed, {sender: rekeyedToGroup, foreign: true}}, "sign every transaction from it here"},
+		"a passthrough from a rekeyed account":         {[]slot{rekeyed, {sender: rekeyedToGroup, passthrough: true}}, "sign every transaction from it here"},
+		"another key for a rekeyed account":            {[]slot{rekeyed, {sender: rekeyedToGroup, auth: ordinaryKey}}, "names authorizer"},
+		"another key for the account":                  {[]slot{leader, {sender: groupKeyAddress, auth: ordinaryKey}}, "names authorizer"},
+		"another key before the leader":                {[]slot{{sender: groupKeyAddress, auth: ordinaryKey}, leader}, "names authorizer"},
+		"two group-signing keys for the account":       {[]slot{leader, {sender: groupKeyAddress, auth: secondGroupKey}}, "names authorizer"},
+		"LogicSig arguments":                           {[]slot{{sender: groupKeyAddress, auth: key, lsigArgs: map[string]string{"x": "00"}}}, "takes no LogicSig arguments"},
+		"a rekey before the account's last":            {[]slot{{sender: groupKeyAddress, auth: key, rekeyTo: types.Address{3}}, leader}, "rekeys or closes"},
+		"a close-out before the account's last":        {[]slot{{sender: groupKeyAddress, auth: key, closeTo: types.Address{3}}, leader}, "rekeys or closes"},
 	} {
 		if _, err := planSlots(t, tc.slots); err == nil || err.Kind != ErrorBadRequest || !strings.Contains(err.Message, tc.want) {
 			t.Errorf("%s: error = %v, want a bad request naming %q", name, err, tc.want)

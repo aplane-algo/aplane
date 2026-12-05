@@ -95,6 +95,35 @@ func TestApprovalBindingCoversTheRotation(t *testing.T) {
 	}
 }
 
+// Which slots lead and which follow their account's group is part of what was
+// approved: a leader signs the group message and its followers carry none.
+func TestApprovalBindingCoversTheGroupRoles(t *testing.T) {
+	roles := func() (signerapi.GroupSignRequest, *PlanResult) {
+		req, plan := bindingFixture()
+		plan.GroupRoles = map[int]groupRole{0: groupLeader, 2: groupFollower}
+		plan.bindApproval(approvalDigest(req, plan))
+		return req, plan
+	}
+	req, plan := roles()
+	if err := checkApprovalBinding(req, plan); err != nil {
+		t.Fatalf("unchanged roles refused: %v", err)
+	}
+	for name, change := range map[string]func(map[int]groupRole){
+		"leader and follower swapped": func(r map[int]groupRole) { r[0], r[2] = groupFollower, groupLeader },
+		"follower made a leader":      func(r map[int]groupRole) { r[2] = groupLeader },
+		"follower removed":            func(r map[int]groupRole) { delete(r, 2) },
+		"role added":                  func(r map[int]groupRole) { r[1] = groupFollower },
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, plan := roles()
+			change(plan.GroupRoles)
+			if err := checkApprovalBinding(req, plan); err == nil || !strings.Contains(err.Message, "changed after it was approved") {
+				t.Fatalf("roles %s after approval: got %v", name, err)
+			}
+		})
+	}
+}
+
 func TestApprovalDigestIgnoresLsigArgumentOrder(t *testing.T) {
 	req, plan := bindingFixture()
 	names := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
