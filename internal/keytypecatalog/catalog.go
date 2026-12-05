@@ -34,10 +34,10 @@ type Entry struct {
 	// subject to that key's own restrictions (its bounds, a cosigner, its
 	// program). Every compiled key type declares it; the zero value is false.
 	ValidRekeyTarget bool
-	// DeprecatedBy names the key type new accounts should use instead. A
-	// deprecated key type still signs, and an account can still be generated
-	// with it, with a warning; apadmin labels it deprecated.
-	DeprecatedBy string
+	// Deprecated marks a key type new accounts should not use. It still
+	// signs, and an account can still be generated with it, with a warning;
+	// apadmin labels it deprecated. What to use instead is for the docs.
+	Deprecated bool
 }
 
 var (
@@ -97,11 +97,10 @@ func IsDefaultEnabled(keyType string) bool {
 	return entry.Availability == AvailabilityDefaultEnabled
 }
 
-// DeprecatedBy returns the key type new accounts should use instead of
-// keyType, or "" when keyType is not deprecated.
-func DeprecatedBy(keyType string) string {
+// Deprecated reports whether keyType is deprecated for new accounts.
+func Deprecated(keyType string) bool {
 	entry, _ := Get(keyType)
-	return entry.DeprecatedBy
+	return entry.Deprecated
 }
 
 func IsLibraryVisible(keyType string) bool {
@@ -131,10 +130,6 @@ func normalizeEntry(entry Entry) (Entry, error) {
 	}
 	if entry.Family == "" {
 		return Entry{}, fmt.Errorf("key type catalog entry %s has empty family", entry.KeyType)
-	}
-	entry.DeprecatedBy = Canonicalize(entry.DeprecatedBy)
-	if entry.DeprecatedBy == entry.KeyType && entry.DeprecatedBy != "" {
-		return Entry{}, fmt.Errorf("key type catalog entry %s is deprecated by itself", entry.KeyType)
 	}
 	switch entry.Availability {
 	case AvailabilityDefaultEnabled, AvailabilityLibrary:

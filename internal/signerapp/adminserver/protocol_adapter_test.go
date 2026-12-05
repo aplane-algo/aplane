@@ -313,15 +313,15 @@ func TestFindingLevelsAreProtocolSeverities(t *testing.T) {
 	}
 }
 
-// The admin protocol carries a deprecated key type's successor in both the key
-// type and the library lists, which apadmin's labels read.
+// The admin protocol carries a key type's deprecation in both the key type and
+// the library lists, which apadmin's labels read.
 func TestProtocolKeyTypeListsCarryDeprecation(t *testing.T) {
-	keyTypes := protocolKeyTypes([]signerapi.KeyTypeInfo{{KeyType: "aplane.slhdsa128s.v1", DeprecatedBy: "aplane.slhdsa128s.v2"}})
-	if len(keyTypes) != 1 || keyTypes[0].DeprecatedBy != "aplane.slhdsa128s.v2" {
+	keyTypes := protocolKeyTypes([]signerapi.KeyTypeInfo{{KeyType: "aplane.slhdsa128s.v1", Deprecated: true}})
+	if len(keyTypes) != 1 || !keyTypes[0].Deprecated {
 		t.Fatalf("key types = %+v", keyTypes)
 	}
-	library := protocolLibraryTemplates([]adminproto.LibraryTemplateInfo{{KeyType: "aplane.slhdsa128s.v1", DeprecatedBy: "aplane.slhdsa128s.v2"}})
-	if len(library) != 1 || library[0].DeprecatedBy != "aplane.slhdsa128s.v2" {
+	library := protocolLibraryTemplates([]adminproto.LibraryTemplateInfo{{KeyType: "aplane.slhdsa128s.v1", Deprecated: true}})
+	if len(library) != 1 || !library[0].Deprecated {
 		t.Fatalf("library = %+v", library)
 	}
 }

@@ -239,12 +239,13 @@ Library. `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
 type. So are their group-signing successors, `aplane.slhdsa128s.v2` and
 `aplane.leansphincs-beta.v2`, which take the same parameters.
 
-A catalog entry may name the key type new accounts should use instead
-(`keytypecatalog.Entry.DeprecatedBy`). The v1 hash plain hosts name their v2
-successors. A deprecated key type still signs and can still be generated: the
-signer reports the successor in `/keytypes` and the admin key type and library
-lists (`deprecated_by`), apadmin labels the type deprecated, and generation's
-review and result carry a warning naming the successor.
+A catalog entry may mark its key type deprecated for new accounts
+(`keytypecatalog.Entry.Deprecated`); the v1 hash plain hosts are. A deprecated
+key type still signs and can still be generated: the signer reports it in
+`/keytypes` and the admin key type and library lists (`deprecated`), apadmin
+labels the type deprecated, and generation's review and result carry a
+warning. The flag names no replacement; what to use instead is in the docs
+(for the v1 hash plain hosts, their v2 successors).
 
 - **With no parameters** a plain type is the plain program: the bare
   spending-key check. It is the composition base every bounded and composed
@@ -1216,7 +1217,7 @@ lsig/clientreg.RegisterClient()
     ├── keytypecatalog.Register(aplane.leansphincs-beta.v1, library)
     │   └── leansphincsbeta.RegisterClient()
     │       └── plainhost.MustWrap(v1.NewProvider()) → the plain host (no composition base)
-    ├── keytypecatalog.Register(aplane.slhdsa128s.v2, library); v1's entry names it in DeprecatedBy
+    ├── keytypecatalog.Register(aplane.slhdsa128s.v2, library); v1's entry is Deprecated
     │   └── slhdsa128s.RegisterClient(), with v1
     │       └── plainhost.MustWrap(v2.NewProvider()) → the group-signing plain host
     ├── keytypecatalog.Register(aplane.leansphincs-beta.v2, library); likewise

@@ -73,7 +73,7 @@ func TestKeysKeepsExistingInternalProviderAccounts(t *testing.T) {
 	}
 }
 
-// /keytypes names the successor of a deprecated key type, and of no other.
+// /keytypes marks a deprecated key type, and no other.
 func TestKeyTypesReportsDeprecation(t *testing.T) {
 	ir := setupProductRuntime(t, false)
 	for _, keyType := range []string{"aplane.slhdsa128s.v1", "aplane.slhdsa128s.v2"} {
@@ -87,12 +87,12 @@ func TestKeyTypesReportsDeprecation(t *testing.T) {
 	}
 	seen := 0
 	for _, info := range resp.KeyTypes {
-		want := ""
-		if info.KeyType == "aplane.slhdsa128s.v1" {
-			want, seen = "aplane.slhdsa128s.v2", seen+1
+		want := info.KeyType == "aplane.slhdsa128s.v1"
+		if want {
+			seen++
 		}
-		if info.DeprecatedBy != want {
-			t.Errorf("%s deprecated by %q, want %q", info.KeyType, info.DeprecatedBy, want)
+		if info.Deprecated != want {
+			t.Errorf("%s deprecated %v, want %v", info.KeyType, info.Deprecated, want)
 		}
 	}
 	if seen != 1 {

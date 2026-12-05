@@ -38,7 +38,7 @@ account names. `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` are not
 template bases. Keep their
 no-parameter program byte-identical: it is the base and the program of restored
 plain keys. Their v2 successors sign once per group; the v1 types are deprecated
-for new accounts (`keytypecatalog.Entry.DeprecatedBy`) but keep signing, so don't
+for new accounts (`keytypecatalog.Entry.Deprecated`) but keep signing, so don't
 remove them.
 See [plain hosts](ARCH_KEYTYPES.md#plain-hosts).
 

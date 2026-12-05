@@ -462,28 +462,30 @@ func TestGroupSigningPlainHosts(t *testing.T) {
 }
 
 // A deprecated key type still generates when asked for by name: review and
-// generation both warn, naming the type new accounts should use. Its
-// successor generates without the warning.
+// generation both warn that it is deprecated. A current type (here v2)
+// generates without the warning.
 func TestDeprecatedKeyTypeGeneratesWithAWarning(t *testing.T) {
 	configureFalconCompileMock(t)
 	ir := setupProductRuntime(t)
 	service := Service{Runtime: ir}
 	params := map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}
-	warns := func(warnings []string, successor string) bool {
-		return slices.ContainsFunc(warnings, func(w string) bool {
-			return strings.Contains(w, "deprecated") && strings.Contains(w, successor)
-		})
+	warns := func(warnings []string, keyType string) bool {
+		return slices.Contains(warnings, keyType+" is deprecated.")
 	}
-	// The first sentence says the type is deprecated on its own: a review
-	// screen's summary line keeps only the first sentence.
-	leads := func(warnings []string, keyType string) bool {
-		return slices.ContainsFunc(warnings, func(w string) bool { return strings.HasPrefix(w, keyType+" is deprecated. ") })
+	// apadmin's review screen summarizes a warning by its first sentence, in
+	// 42 characters (reviewWarningLine); a longer one loses its middle.
+	summaryFits := func(warning string) bool {
+		first := warning
+		if end := strings.Index(warning, ". "); end >= 0 {
+			first = warning[:end+1]
+		}
+		return len(first) <= 42
 	}
-	for keyType, successor := range map[string]string{
+	for keyType, current := range map[string]string{
 		"aplane.slhdsa128s.v1":       "aplane.slhdsa128s.v2",
 		"aplane.leansphincs-beta.v1": "aplane.leansphincs-beta.v2",
 	} {
-		for _, enabled := range []string{keyType, successor} {
+		for _, enabled := range []string{keyType, current} {
 			if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
 				KeyType: enabled, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled,
 			}); err != nil {
@@ -491,16 +493,21 @@ func TestDeprecatedKeyTypeGeneratesWithAWarning(t *testing.T) {
 			}
 		}
 		prepared, err := service.PrepareGenerateKey(keyType, params)
-		if err != nil || !warns(prepared.Warnings, successor) || !leads(prepared.Warnings, keyType) {
+		if err != nil || !warns(prepared.Warnings, keyType) {
 			t.Fatalf("%s: PrepareGenerateKey() = %+v, %#v; want a deprecation warning", keyType, prepared, err)
 		}
+		for _, warning := range prepared.Warnings {
+			if strings.Contains(warning, "deprecated") && !summaryFits(warning) {
+				t.Errorf("%s: %q does not fit the review summary", keyType, warning)
+			}
+		}
 		created, err := service.GenerateKey(context.Background(), keyType, params)
-		if err != nil || created.KeyType != keyType || !warns(created.Warnings, successor) {
+		if err != nil || created.KeyType != keyType || !warns(created.Warnings, keyType) {
 			t.Fatalf("%s: GenerateKey() = %+v, %#v; want the account and a deprecation warning", keyType, created, err)
 		}
-		current, err := service.GenerateKey(context.Background(), successor, params)
-		if err != nil || warns(current.Warnings, successor) {
-			t.Fatalf("%s: GenerateKey() = %+v, %#v; want no deprecation warning", successor, current, err)
+		other, err := service.GenerateKey(context.Background(), current, params)
+		if err != nil || slices.ContainsFunc(other.Warnings, func(w string) bool { return strings.Contains(w, "deprecated") }) {
+			t.Fatalf("%s: GenerateKey() = %+v, %#v; want no deprecation warning", current, other, err)
 		}
 	}
 }

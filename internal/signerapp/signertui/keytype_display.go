@@ -11,10 +11,9 @@ func displayKeyType(keyType string) string {
 	return terminalSafe(keyType)
 }
 
-// deprecatedLabel is what a key type's row adds when new accounts should use
-// deprecatedBy instead.
-func deprecatedLabel(deprecatedBy string) string {
-	if deprecatedBy == "" {
+// deprecatedLabel is what a deprecated key type's row adds.
+func deprecatedLabel(deprecated bool) string {
+	if !deprecated {
 		return ""
 	}
 	return " (deprecated)"

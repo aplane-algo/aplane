@@ -1015,9 +1015,9 @@ type LibraryTemplateInfo struct {
 	Enabled      bool                `json:"enabled,omitempty"`
 	Conflict     string              `json:"conflict,omitempty"`
 	Invalid      string              `json:"invalid,omitempty"`
-	// DeprecatedBy names the key type new accounts should use instead; the
-	// entry still signs and can still be enabled.
-	DeprecatedBy string `json:"deprecated_by,omitempty"`
+	// Deprecated marks a key type new accounts should not use; the entry
+	// still signs and can still be enabled.
+	Deprecated bool `json:"deprecated,omitempty"`
 }
 
 type ListLibraryTemplatesMessage struct {
@@ -1171,9 +1171,9 @@ type KeyTypeInfo struct {
 	CosignerComponentKeyTypes []string `json:"cosigner_component_key_types,omitempty"`
 	PerKeyContract            bool     `json:"per_key_contract,omitempty"`
 	BoundarySchema            string   `json:"boundary_schema,omitempty"`
-	// DeprecatedBy names the key type new accounts should use instead; apadmin
-	// labels the type deprecated.
-	DeprecatedBy   string              `json:"deprecated_by,omitempty"`
+	// Deprecated marks a key type new accounts should not use; apadmin labels
+	// the type deprecated.
+	Deprecated     bool                `json:"deprecated,omitempty"`
 	CreationParams []TemplateParamInfo `json:"creation_params"`
 	RuntimeArgs    []TemplateArgInfo   `json:"runtime_args"`
 }

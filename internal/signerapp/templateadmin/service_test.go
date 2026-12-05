@@ -622,22 +622,22 @@ teal: |
 	t.Fatalf("ListLibraryTemplates() = %+v, want an entry for block.yaml", listed)
 }
 
-// The library names a deprecated key type's successor, which apadmin shows,
-// and no other entry's.
-func TestLibraryListingNamesADeprecatedKeyTypesSuccessor(t *testing.T) {
+// The library marks the deprecated key types, which apadmin labels, and no
+// other entry.
+func TestLibraryListingMarksDeprecatedKeyTypes(t *testing.T) {
 	svc, _, _ := setupServiceWithReloadCounter(t)
-	deprecated := map[string]string{
-		"aplane.slhdsa128s.v1":       "aplane.slhdsa128s.v2",
-		"aplane.leansphincs-beta.v1": "aplane.leansphincs-beta.v2",
+	deprecated := map[string]bool{
+		"aplane.slhdsa128s.v1":       true,
+		"aplane.leansphincs-beta.v1": true,
 	}
 	seen := 0
 	for _, item := range svc.ListLibraryTemplates().Templates {
-		want, ok := deprecated[item.KeyType]
-		if ok {
+		want := deprecated[item.KeyType]
+		if want {
 			seen++
 		}
-		if item.DeprecatedBy != want {
-			t.Errorf("%s deprecated by %q, want %q", item.KeyType, item.DeprecatedBy, want)
+		if item.Deprecated != want {
+			t.Errorf("%s deprecated %v, want %v", item.KeyType, item.Deprecated, want)
 		}
 	}
 	if seen != len(deprecated) {

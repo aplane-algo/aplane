@@ -214,7 +214,7 @@ func (s Service) buildKeyTypes(validTypes []string, enabledGeneric []string) []s
 		info := signerapi.KeyTypeInfo{
 			KeyType:          keyType,
 			ValidRekeyTarget: lsigprovider.ValidRekeyTarget(keyType),
-			DeprecatedBy:     keytypecatalog.DeprecatedBy(keyType),
+			Deprecated:       keytypecatalog.Deprecated(keyType),
 			CreationParams:   []signerapi.CreationParamInfo{},
 			RuntimeArgs:      []signerapi.RuntimeArgInfo{},
 		}

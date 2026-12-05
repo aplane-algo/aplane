@@ -133,11 +133,10 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 		params = s.resolveRotatingNetwork(params)
 	}
 	// A deprecated key type is still generated when asked for by name: the
-	// operator is told, not refused. The first sentence stands alone, as a
-	// review screen's one-line summary keeps only that.
+	// operator is told, not refused.
 	var warnings []string
-	if successor := keytypecatalog.DeprecatedBy(keyType); successor != "" {
-		warnings = append(warnings, fmt.Sprintf("%s is deprecated. New accounts should use %s.", keyType, successor))
+	if keytypecatalog.Deprecated(keyType) {
+		warnings = append(warnings, fmt.Sprintf("%s is deprecated.", keyType))
 	}
 	provider := lsigprovider.Get(keyType)
 	if provider == nil {

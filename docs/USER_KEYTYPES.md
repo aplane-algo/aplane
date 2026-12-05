@@ -573,9 +573,9 @@ What changes:
 - **New addresses.** A v2 account is a new account with a new key; existing v1
   accounts keep their programs and keep signing. To move, send the funds to a v2
   account, or rekey the v1 account to one.
-- **v1 is deprecated.** apadmin's generate list and KeyType Library label the v1
-  types deprecated and name v2. Generating a v1 account by name still works, and
-  review and the result warn that new accounts should use v2.
+- **v1 is deprecated: new accounts should use v2.** apadmin's generate list and
+  KeyType Library label the v1 types deprecated. Generating a v1 account by name
+  still works, and review and the result warn that the type is deprecated.
 
 Enable either through apadmin's KeyType Library, or:
 
