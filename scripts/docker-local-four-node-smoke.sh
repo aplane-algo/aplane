@@ -31,6 +31,13 @@
 # token: the plain host's send passes, is refused by a rule, by a timeout and
 # without the token, and the token appears in no log or export. A release that
 # predates external checks skips this part.
+# The signer then enables the SLH-DSA v2 plain host (aplane.slhdsa128s.v2),
+# which signs once per group, and generates it twice: as the plain program, and
+# with the Falcon cosigner. Each account sends a lone 0 ALGO self-send and a
+# group of three of its own payments through apshell and through each SDK's
+# one-call send, and closes out. Three SLH-DSA signatures would not fit in one
+# group, so the group confirms only if one signature covers all three. A release
+# whose signer can't enable the key type skips this part.
 # Local mode uses the local aplanesdk checkout for all three SDKs: Python
 # installed from source, TypeScript built and packed on the host, and a Go
 # program built statically on the host. Release mode uses PyPI, npm and the
@@ -80,6 +87,9 @@ CORRIDOR_ADDRESS=""
 GENERAL_BOUNDED_ADDRESS=""
 CORRIDOR_ALLOWED_ADDRESS=""
 CORRIDOR_BLOCKED_ADDRESS=""
+SLH_V2_KEY_TYPE="aplane.slhdsa128s.v2"
+SLH_V2_ADDRESS=""
+GROUP_RECEIVER_ADDRESS=""
 SDK_REPO="${APLANE_SDKS_REPO:-${APLANE_SDK_REPO:-}}"
 SDK_SOURCE_DIR=""
 SDK_CONTAINER_DIR="/home/$TEST_USER/src/aplanesdk-python"
@@ -132,7 +142,10 @@ take it over, and a plus cosigned account's unlisted rekey waits on the cosigner
 node's rekey policy. The cosigner node's policy for its key also gains external
 checks against a stub source on the cosigner's loopback, with a token: a
 cosigned send passes them, and is refused by a rule, on a timeout, and once
-the token is removed. By default every SDK comes from the local aplanesdk repo
+the token is removed. The signer then enables aplane.slhdsa128s.v2, which signs
+once per group: a plain and a cosigned SLH-DSA v2 account each send a lone
+self-send and a group of three of their own payments through apshell and each
+SDK's one-call send, then close out. By default every SDK comes from the local aplanesdk repo
 (the host needs go and npm); with --release-install, Python comes from PyPI,
 TypeScript from npm and Go from the published module.
 EOF
@@ -1147,7 +1160,92 @@ func requireEnv(name string) string {
 	return value
 }
 
+// main validates the cosigned plain host, or, given group-signing, a
+// group-signing account's sends.
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "group-signing" {
+		validateGroupSigning()
+		return
+	}
+	validatePlainHost()
+}
+
+// validateGroupSigning sends a group-signing account's lone self-send and then
+// a group of three of its own payments through the one-call send, from a data
+// directory that lists the cosigner by role, and checks each took the flow
+// the account's key calls for and confirmed.
+func validateGroupSigning() {
+	dataDir := requireEnv("APCLIENT_DATA")
+	account := requireEnv("APLANE_GROUP_ACCOUNT")
+	receiver := requireEnv("APLANE_GROUP_RECEIVER")
+	wantFlow := strings.TrimSpace(os.Getenv("APLANE_EXPECT_FLOW"))
+	algodURL := requireEnv("APLANE_ALGOD_URL")
+	algodToken := strings.TrimSpace(os.Getenv("APLANE_ALGOD_TOKEN"))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	fail := func(step string, err error) {
+		fmt.Fprintf(os.Stderr, "Go SDK group-signing validation: %s: %v\n", step, err)
+		os.Exit(1)
+	}
+	check := func(step string, result *aplane.SendResult, minTxns int) {
+		if result.Flow != wantFlow {
+			fail(step, fmt.Errorf("took flow %q, want %q", result.Flow, wantFlow))
+		}
+		if result.Outcome != aplane.SendOutcomeConfirmed || result.ConfirmedRound == 0 {
+			fail(step, fmt.Errorf("not confirmed: %s", result.Outcome))
+		}
+		if len(result.TxIDs) < minTxns {
+			fail(step, fmt.Errorf("group holds %d transactions, want at least %d", len(result.TxIDs), minTxns))
+		}
+		fmt.Printf("Go SDK group-signing %s confirmed: %d transactions, first %s, in round %d\n",
+			step, len(result.TxIDs), result.TxIDs[0], result.ConfirmedRound)
+	}
+
+	algodClient, err := algod.MakeClient(algodURL, algodToken)
+	if err != nil {
+		fail("algod client", err)
+	}
+	client, err := aplane.FromEnvWithContext(ctx, &aplane.FromEnvOptions{DataDir: dataDir, Timeout: 180})
+	if err != nil {
+		fail("connect to the signer", err)
+	}
+	defer client.Close()
+
+	lone, err := client.SendPayment(ctx, algodClient, aplane.PaymentPrepParams{
+		Sender:   account,
+		Receiver: account,
+		Amount:   0,
+		Note:     []byte("aplane go sdk group-signing lone send"),
+		Fee:      1000,
+	}, nil)
+	if err != nil {
+		fail("lone send", err)
+	}
+	check("lone send", lone, 1)
+
+	var payments []aplane.PaymentPrepParams
+	for i, to := range []string{account, receiver, account} {
+		payments = append(payments, aplane.PaymentPrepParams{
+			Sender:   account,
+			Receiver: to,
+			Amount:   0,
+			Note:     []byte(fmt.Sprintf("aplane go sdk group-signing payment %d", i+1)),
+			Fee:      1000,
+		})
+	}
+	group, err := client.PreparePaymentGroup(ctx, algodClient, payments)
+	if err != nil {
+		fail("prepare the group", err)
+	}
+	sent, err := client.SendPrepared(ctx, algodClient, *group, nil)
+	if err != nil {
+		fail("group send", err)
+	}
+	check("group send", sent, 3)
+}
+
+func validatePlainHost() {
 	primaryData := requireEnv("APCLIENT_DATA")
 	cosignerData := requireEnv("APLANE_COSIGNER_DATA")
 	discoveryData := requireEnv("APLANE_DISCOVERY_DATA")
@@ -1660,7 +1758,7 @@ function requireEnv(name) {
 // holds the account's witness key among the data directory's cosigner
 // endpoints.
 async function validateDiscovery(algodClient, discoveryData, account) {
-  const client = await SignerClient.fromEnv({ dataDir: discoveryData, timeout: 180 });
+  const client = await SignerClient.fromEnv({ dataDir: discoveryData, timeout: 180000 });
   try {
     const result = await client.sendPayment(algodClient, {
       sender: account,
@@ -1696,8 +1794,8 @@ async function main() {
   const algodServer = `${algodEndpoint.protocol}//${algodEndpoint.hostname}`;
   const algodPort = algodEndpoint.port || (algodEndpoint.protocol === "https:" ? "443" : "80");
   const algodClient = new algosdk.Algodv2(algodToken, algodServer, algodPort);
-  const userClient = await SignerClient.fromEnv({ dataDir: primaryData, timeout: 180 });
-  const cosignerClient = await SignerClient.fromEnv({ dataDir: cosignerData, timeout: 180 });
+  const userClient = await SignerClient.fromEnv({ dataDir: primaryData, timeout: 180000 });
+  const cosignerClient = await SignerClient.fromEnv({ dataDir: cosignerData, timeout: 180000 });
   try {
     const prepared = await userClient.preparePayment(algodClient, {
       sender: plainHostAddress,
@@ -1762,6 +1860,219 @@ run_go_sdk_plain_host_validate() {
         APLANE_ALGOD_URL='$ALGOD_URL' \
         APLANE_ALGOD_TOKEN='$ALGOD_TOKEN' \
         '$GO_SDK_CONTAINER_BIN'"
+}
+
+# The group-send checks below send the plain host's lone 0 ALGO self-send and
+# then a group of three of its own payments through each SDK's one-call send,
+# from the data directory that lists the cosigner by role. Their argument is
+# the flow the account's key calls for: empty for /sign, or cosigned2.
+
+run_python_sdk_group_send_validate() {
+    local want_flow="$1"
+    [ -n "$PLAIN_HOST_ADDRESS" ] || die "plain host address is not set"
+    [ -n "$GROUP_RECEIVER_ADDRESS" ] || die "group receiver is not set"
+
+    local py_file
+    py_file="$(mktemp)"
+    cat > "$py_file" <<'PY'
+import os
+import sys
+
+from algosdk.v2client import algod
+
+from aplanesdk import SEND_OUTCOME_CONFIRMED, SignerClient
+
+MIN_TXN_FEE = 1000
+
+
+def require_env(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise RuntimeError(f"{name} is required")
+    return value
+
+
+def check(step: str, result, want_flow: str, min_txns: int) -> None:
+    if result.flow != want_flow:
+        raise RuntimeError(f"{step} took flow {result.flow!r}, want {want_flow!r}")
+    if result.outcome != SEND_OUTCOME_CONFIRMED or not result.confirmed_round:
+        raise RuntimeError(f"{step} was not confirmed: {result.outcome!r}")
+    if len(result.tx_ids) < min_txns:
+        raise RuntimeError(f"{step} group holds {len(result.tx_ids)} transactions, want at least {min_txns}")
+    print(
+        f"Python SDK group-signing {step} confirmed: {len(result.tx_ids)} transactions, "
+        f"first {result.tx_ids[0]}, in round {result.confirmed_round}"
+    )
+
+
+def main() -> int:
+    data_dir = require_env("APCLIENT_DATA")
+    account = require_env("APLANE_GROUP_ACCOUNT")
+    receiver = require_env("APLANE_GROUP_RECEIVER")
+    want_flow = os.environ.get("APLANE_EXPECT_FLOW", "").strip()
+    algod_url = require_env("APLANE_ALGOD_URL")
+    algod_token = os.environ.get("APLANE_ALGOD_TOKEN", "").strip()
+
+    algod_client = algod.AlgodClient(algod_token, algod_url)
+
+    with SignerClient.from_env(data_dir=data_dir, timeout=180) as client:
+        lone = client.send_payment(
+            algod_client,
+            sender=account,
+            receiver=account,
+            amount=0,
+            note=b"aplane python sdk group-signing lone send",
+            fee=MIN_TXN_FEE,
+        )
+        check("lone send", lone, want_flow, 1)
+
+        group = client.prepare_payment_group(
+            algod_client,
+            [
+                {
+                    "sender": account,
+                    "receiver": to,
+                    "amount": 0,
+                    "note": f"aplane python sdk group-signing payment {i + 1}".encode(),
+                    "fee": MIN_TXN_FEE,
+                }
+                for i, to in enumerate([account, receiver, account])
+            ],
+        )
+        sent = client.send_prepared(algod_client, group)
+        check("group send", sent, want_flow, 3)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+PY
+    docker cp "$py_file" "$CLIENT_CONTAINER:/tmp/sdk-group-send-validate.py"
+    rm -f "$py_file"
+    docker_exec "$CLIENT_CONTAINER" chown "$TEST_USER:$TEST_USER" /tmp/sdk-group-send-validate.py
+
+    docker_exec_as_tester "$CLIENT_CONTAINER" ". '$SDK_VENV/bin/activate' && \
+        APCLIENT_DATA=/home/$TEST_USER/aplane/apclient-sdk-discovery \
+        APLANE_GROUP_ACCOUNT='$PLAIN_HOST_ADDRESS' \
+        APLANE_GROUP_RECEIVER='$GROUP_RECEIVER_ADDRESS' \
+        APLANE_EXPECT_FLOW='$want_flow' \
+        APLANE_ALGOD_URL='$ALGOD_URL' \
+        APLANE_ALGOD_TOKEN='$ALGOD_TOKEN' \
+        PYTHONUNBUFFERED=1 \
+        python /tmp/sdk-group-send-validate.py"
+}
+
+run_typescript_sdk_group_send_validate() {
+    local want_flow="$1"
+    [ -n "$PLAIN_HOST_ADDRESS" ] || die "plain host address is not set"
+    [ -n "$GROUP_RECEIVER_ADDRESS" ] || die "group receiver is not set"
+
+    local js_file
+    js_file="$(mktemp)"
+    cat > "$js_file" <<'JS'
+import algosdk from "algosdk";
+import { SEND_OUTCOME_CONFIRMED, SignerClient } from "aplanesdk";
+
+const MIN_TXN_FEE = 1000;
+
+function requireEnv(name) {
+  const value = String(process.env[name] || "").trim();
+  if (!value) {
+    throw new Error(`${name} is required`);
+  }
+  return value;
+}
+
+function check(step, result, wantFlow, minTxns) {
+  if (result.flow !== wantFlow) {
+    throw new Error(`${step} took flow ${JSON.stringify(result.flow)}, want ${JSON.stringify(wantFlow)}`);
+  }
+  if (result.outcome !== SEND_OUTCOME_CONFIRMED || !result.confirmedRound) {
+    throw new Error(`${step} was not confirmed: ${result.outcome}`);
+  }
+  if (result.txIds.length < minTxns) {
+    throw new Error(`${step} group holds ${result.txIds.length} transactions, want at least ${minTxns}`);
+  }
+  console.log(
+    `TypeScript SDK group-signing ${step} confirmed: ${result.txIds.length} transactions, ` +
+      `first ${result.txIds[0]}, in round ${result.confirmedRound}`,
+  );
+}
+
+async function main() {
+  const dataDir = requireEnv("APCLIENT_DATA");
+  const account = requireEnv("APLANE_GROUP_ACCOUNT");
+  const receiver = requireEnv("APLANE_GROUP_RECEIVER");
+  const wantFlow = String(process.env.APLANE_EXPECT_FLOW || "").trim();
+  const algodUrl = requireEnv("APLANE_ALGOD_URL");
+  const algodToken = String(process.env.APLANE_ALGOD_TOKEN || "").trim();
+
+  const algodEndpoint = new URL(algodUrl);
+  const algodServer = `${algodEndpoint.protocol}//${algodEndpoint.hostname}`;
+  const algodPort = algodEndpoint.port || (algodEndpoint.protocol === "https:" ? "443" : "80");
+  const algodClient = new algosdk.Algodv2(algodToken, algodServer, algodPort);
+  const client = await SignerClient.fromEnv({ dataDir, timeout: 180000 });
+  try {
+    const lone = await client.sendPayment(algodClient, {
+      sender: account,
+      receiver: account,
+      amount: 0,
+      note: new TextEncoder().encode("aplane typescript sdk group-signing lone send"),
+      fee: MIN_TXN_FEE,
+    });
+    check("lone send", lone, wantFlow, 1);
+
+    const group = await client.preparePaymentGroup(
+      algodClient,
+      [account, receiver, account].map((to, i) => ({
+        sender: account,
+        receiver: to,
+        amount: 0,
+        note: new TextEncoder().encode(`aplane typescript sdk group-signing payment ${i + 1}`),
+        fee: MIN_TXN_FEE,
+      })),
+    );
+    const sent = await client.sendPrepared(algodClient, group);
+    check("group send", sent, wantFlow, 3);
+  } finally {
+    await client.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err && err.stack ? err.stack : err);
+  if (err && err.cause) {
+    console.error("Cause:", err.cause);
+  }
+  process.exit(1);
+});
+JS
+    docker cp "$js_file" "$CLIENT_CONTAINER:$TS_SDK_DIR/sdk-group-send-validate.mjs"
+    rm -f "$js_file"
+    docker_exec "$CLIENT_CONTAINER" chown "$TEST_USER:$TEST_USER" "$TS_SDK_DIR/sdk-group-send-validate.mjs"
+
+    docker_exec_as_tester "$CLIENT_CONTAINER" "cd '$TS_SDK_DIR' && \
+        APCLIENT_DATA=/home/$TEST_USER/aplane/apclient-sdk-discovery \
+        APLANE_GROUP_ACCOUNT='$PLAIN_HOST_ADDRESS' \
+        APLANE_GROUP_RECEIVER='$GROUP_RECEIVER_ADDRESS' \
+        APLANE_EXPECT_FLOW='$want_flow' \
+        APLANE_ALGOD_URL='$ALGOD_URL' \
+        APLANE_ALGOD_TOKEN='$ALGOD_TOKEN' \
+        NODE_OPTIONS='--dns-result-order=ipv4first' \
+        node ./sdk-group-send-validate.mjs"
+}
+
+run_go_sdk_group_send_validate() {
+    local want_flow="$1"
+    [ -n "$PLAIN_HOST_ADDRESS" ] || die "plain host address is not set"
+    [ -n "$GROUP_RECEIVER_ADDRESS" ] || die "group receiver is not set"
+    docker_exec_as_tester "$CLIENT_CONTAINER" "APCLIENT_DATA=/home/$TEST_USER/aplane/apclient-sdk-discovery \
+        APLANE_GROUP_ACCOUNT='$PLAIN_HOST_ADDRESS' \
+        APLANE_GROUP_RECEIVER='$GROUP_RECEIVER_ADDRESS' \
+        APLANE_EXPECT_FLOW='$want_flow' \
+        APLANE_ALGOD_URL='$ALGOD_URL' \
+        APLANE_ALGOD_TOKEN='$ALGOD_TOKEN' \
+        '$GO_SDK_CONTAINER_BIN' group-signing"
 }
 
 # generate_cosigner_component_key generates a cosigner key of the given type,
@@ -1921,6 +2232,102 @@ validate_ed25519_cosigner() {
 
     log "Closing the Ed25519-cosigned plain host out through apshell"
     with_ed25519_cosigner close_plain_host
+}
+
+# enable_signer_key_type enables a key type on the signer through apadmin. It
+# fails, after printing why, when the signer can't enable it. The admin
+# session displaces the signer's approval session either way.
+enable_signer_key_type() {
+    local key_type="$1" out
+    if ! out="$(docker_exec_as_tester "$SIGNER_CONTAINER" ". /home/$TEST_USER/aplane/apenv.sh && \
+        APSIGNER_PASSPHRASE='$TEST_PASSPHRASE' apadmin -d /home/$TEST_USER/aplane/apsigner keytype enable '$key_type' 2>&1")"; then
+        printf '%s\n' "$out" >&2
+        return 1
+    fi
+    printf '%s\n' "$out"
+}
+
+# with_slh_v2_account runs a step against the SLH-DSA v2 account: its address
+# stands in for the plain host's while the step runs, and what the step sets
+# is kept for the next one.
+with_slh_v2_account() {
+    local plain_host="$PLAIN_HOST_ADDRESS"
+    PLAIN_HOST_ADDRESS="$SLH_V2_ADDRESS"
+    "$@"
+    SLH_V2_ADDRESS="$PLAIN_HOST_ADDRESS"
+    PLAIN_HOST_ADDRESS="$plain_host"
+}
+
+# validate_plain_host_group_send sends three of the plain host's payments, to
+# itself and two LocalNet accounts, as one atomic group through apshell.
+validate_plain_host_group_send() {
+    [ -n "$PLAIN_HOST_ADDRESS" ] || die "plain host address is not set"
+    [ -n "$GROUP_RECEIVER_ADDRESS" ] || die "group receiver is not set"
+    [ -n "$CLOSE_DESTINATION_ADDRESS" ] || die "close destination is not set"
+
+    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'connect\nsend 0 algo from %s to [%s %s %s] atomic note=group-send\n' \
+        '$PLAIN_HOST_ADDRESS' '$PLAIN_HOST_ADDRESS' '$CLOSE_DESTINATION_ADDRESS' '$GROUP_RECEIVER_ADDRESS' > /tmp/group-send.script"
+    local out count
+    if ! out="$(docker_exec_as_tester "$CLIENT_CONTAINER" ". /home/$TEST_USER/aplane/apclient/apenv.sh && \
+        apshell -script /tmp/group-send.script 2>&1")"; then
+        printf '%s\n' "$out" >&2
+        die "plain host group send failed"
+    fi
+    printf '%s\n' "$out"
+    if grep -Fq 'Failed:' <<<"$out"; then
+        die "plain host group send reported failure"
+    fi
+    grep -Fq 'Atomic transaction group submitted successfully' <<<"$out" \
+        || die "plain host group send did not submit its group"
+    count="$(sed -n 's/^Group contains \([0-9][0-9]*\) transaction(s)$/\1/p' <<<"$out")"
+    [ -n "$count" ] && [ "$count" -ge 3 ] \
+        || die "plain host group send landed ${count:-no} transactions, want at least 3"
+}
+
+# validate_slh_v2 takes SLH-DSA v2 accounts, which sign once per group, through
+# apshell and the three SDKs: first the plain program, then an account with the
+# Falcon cosigner, which signs once per group as well. Each sends a lone
+# self-send and a group of three of its own payments, and closes out.
+validate_slh_v2() {
+    GROUP_RECEIVER_ADDRESS="$(localnet_account_address 2)"
+    [ -n "$GROUP_RECEIVER_ADDRESS" ] || die "could not resolve a LocalNet account for the group sends"
+    [ "$GROUP_RECEIVER_ADDRESS" != "$CLOSE_DESTINATION_ADDRESS" ] \
+        || die "the group receiver and the close destination resolved to the same account"
+
+    local cosigned flow
+    for cosigned in "" cosigned; do
+        if [ -n "$cosigned" ]; then
+            log "Generating an SLH-DSA v2 plain host ($SLH_V2_KEY_TYPE) with the Falcon cosigner"
+            with_slh_v2_account generate_plain_host_key "$SLH_V2_KEY_TYPE"
+            flow=cosigned2
+        else
+            log "Generating an SLH-DSA v2 plain host ($SLH_V2_KEY_TYPE) with the plain program"
+            with_slh_v2_account generate_plain_host_key "$SLH_V2_KEY_TYPE" uncosigned
+            flow=""
+        fi
+        with_slh_v2_account fund_plain_host_key
+        with_slh_v2_account verify_plain_host_funded
+
+        log "Validating the ${cosigned:-plain} SLH-DSA v2 account with a 0 ALGO self-send through apshell"
+        with_slh_v2_account validate_plain_host_self_send
+
+        log "Sending a group of three of the ${cosigned:-plain} SLH-DSA v2 account's payments through apshell"
+        with_slh_v2_account validate_plain_host_group_send
+
+        log "Sending the ${cosigned:-plain} SLH-DSA v2 account's lone and grouped payments through the Python SDK"
+        with_slh_v2_account run_python_sdk_group_send_validate "$flow"
+
+        log "Sending the ${cosigned:-plain} SLH-DSA v2 account's lone and grouped payments through the TypeScript SDK"
+        with_slh_v2_account run_typescript_sdk_group_send_validate "$flow"
+
+        if [ -n "$GO_SDK_BIN" ]; then
+            log "Sending the ${cosigned:-plain} SLH-DSA v2 account's lone and grouped payments through the Go SDK"
+            with_slh_v2_account run_go_sdk_group_send_validate "$flow"
+        fi
+
+        log "Closing the ${cosigned:-plain} SLH-DSA v2 account out through apshell"
+        with_slh_v2_account close_plain_host
+    done
 }
 
 # cosigner_supports_external_checks reports whether the cosigner node's
@@ -2409,15 +2816,23 @@ verify_guided_cosigner_setup() {
 # generate_plain_host_key creates a cosigned plain host: the plain Falcon
 # LogicSig with the cosigner overlay, rekeyed by the spending key and the
 # cosigner together. It signs through the cosigned flow.
+# generate_plain_host_key generates a plain host of the given key type,
+# aplane.falcon1024.v1 by default, with the current cosigner, and sets
+# PLAIN_HOST_ADDRESS. Given uncosigned after the key type, it generates the
+# plain program: the spending key alone, with no overlays.
 generate_plain_host_key() {
-    [ -n "$COSIGNER_COMPONENT_KEY" ] || die "Witness Key ID is not set"
+    local key_type="${1:-aplane.falcon1024.v1}" params=""
+    if [ "${2:-}" != "uncosigned" ]; then
+        [ -n "$COSIGNER_COMPONENT_KEY" ] || die "Witness Key ID is not set"
+        params=" cosigner=$COSIGNER_REFERENCE_NAME rekey_authority=spending_key"
+    fi
 
-    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'connect\ngenerate aplane.falcon1024.v1 cosigner=%s rekey_authority=spending_key\n' '$COSIGNER_REFERENCE_NAME' > /tmp/generate-plain-host.script"
+    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'connect\ngenerate %s%s\n' '$key_type' '$params' > /tmp/generate-plain-host.script"
     local out
     if ! out="$(docker_exec_as_tester "$CLIENT_CONTAINER" ". /home/$TEST_USER/aplane/apclient/apenv.sh && \
         apshell -script /tmp/generate-plain-host.script 2>&1")"; then
         printf '%s\n' "$out" >&2
-        die "failed to generate a cosigned plain host through client/signer flow"
+        die "failed to generate a $key_type plain host through client/signer flow"
     fi
     printf '%s\n' "$out"
     PLAIN_HOST_ADDRESS="$(printf '%s\n' "$out" | awk '/Generated .* key:/ && !seen { print $NF; seen = 1 }')"
@@ -3072,6 +3487,17 @@ main() {
         log "Skipping the Ed25519 cosigner: this release's cosigner node has no aplane.witness-ed25519.v1"
     else
         die "the locally built cosigner node does not offer aplane.witness-ed25519.v1"
+    fi
+
+    log "Enabling $SLH_V2_KEY_TYPE on the signer through apadmin"
+    if enable_signer_key_type "$SLH_V2_KEY_TYPE"; then
+        start_signer_apapprover
+        validate_slh_v2
+    elif [ "$RELEASE_INSTALL" = "1" ]; then
+        start_signer_apapprover
+        log "Skipping SLH-DSA v2: this release's signer can't enable $SLH_V2_KEY_TYPE"
+    else
+        die "the locally built signer could not enable $SLH_V2_KEY_TYPE"
     fi
 
     log "Generating Falcon key through client/signer flow"
