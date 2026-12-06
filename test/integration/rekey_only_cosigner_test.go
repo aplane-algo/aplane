@@ -265,8 +265,8 @@ func TestRekeyOnlyCosignerLogicSigExecutionLocalnet(t *testing.T) {
 				{"retired-role cosigner signature", func(txn types.Transaction) []byte {
 					return account.signComponent(t, retiredCosignerMessage(txn), account.cosignerPrivateKey)
 				}},
-				{"another group's cosigner signature", func(txn types.Transaction) []byte {
-					return account.signComponent(t, cosignerMessageForAnotherGroup(txn), account.cosignerPrivateKey)
+				{"another transaction's cosigner signature", func(txn types.Transaction) []byte {
+					return account.signComponent(t, cosignerMessageForAnotherTransaction(txn), account.cosignerPrivateKey)
 				}},
 				{"cross-account cosigner signature", func(txn types.Transaction) []byte {
 					return signCosignerMessage(t, cosignerKeyType, cosignerMessageFor(txn), otherCosignerPriv)

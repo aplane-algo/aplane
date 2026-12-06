@@ -370,8 +370,9 @@ with or without bounds; the apadmin review says so.
 #### Cosigned accounts in a group
 
 The cosigner signs once per group for each cosigned account, not once per
-transaction: its signature covers the group and the account, and only the
-account's first transaction in the group carries it. A group of several of the
+transaction: its signature covers the ID of the account's first transaction in
+the group, which commits to the group and the account, and only that transaction
+carries it. A group of several of the
 account's transactions therefore carries one cosigner signature, which matters
 most with a Falcon cosigner, at about 1.2 KB a signature. The cosigner sees the
 whole group and judges every one of the account's transactions in it.

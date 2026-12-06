@@ -1899,7 +1899,9 @@ without `lsig_resources` or with one outside the LogicSig limits, fails
 validation, and so does a cosigner component with a `path` or `lsig_resources`.
 The signer reports what it sized for the frozen group, from the same snapshot,
 and refuses a target it sized nothing for. A client asks the cosigner for every
-base target whose `path` is in `host.cosigner.required_on`. Every component
+base target whose `path` is in `host.cosigner.required_on`, an account's targets
+in one request: the cosigner refuses (400) a request that leaves out a target
+sender's first transaction in the group, which checks its signature. Every component
 carries `target_index`, `kind`, and `signature_scheme`.
 
 The bounded assembly receipt, signed by the account's spending key once per
@@ -1911,7 +1913,7 @@ metadata instance, another set of targets, or another set of runtime
 arguments. The chain does not check the receipt. The program verifies the base
 signature (over the TxID, or the group message on a group-signing base) and,
 on the account's first transaction in the group, the cosigner's signature over
-the group and the sender (`cosigner2`). A client holding both signatures can build
+that transaction's ID (`cosigner2`). A client holding both signatures can build
 the LogicSig itself with other runtime arguments. The TxID still fixes the
 transaction's effects; only which branch of the author's Layer 3 accepts it
 can differ from what was approved.
@@ -1934,7 +1936,7 @@ verifies the receipt over all of the account's targets. It verifies the base
 signature against the TxID, or on a group-signing base against the group
 message over the TxID of the sender's first transaction in the group. On a path
 the cosigner signs (`required_on`), it verifies the cosigner signature against
-the group ID, or the TxID when ungrouped, and the sender (`cosigner2`); a
+the TxID of the sender's first transaction in the group (`cosigner2`); a
 missing one there, or one on another path, such as a listed rekey, is refused.
 When spends don't need the cosigner, a target that needs it after another of
 its sender's transactions is refused, as the program would. Assembly derives

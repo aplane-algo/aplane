@@ -42,7 +42,7 @@ func TestBoundedTranscriptsAreRoleSeparated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerComponent := message.Message(message.Binding([32]byte{}, txID), [32]byte{7})
+	cosignerComponent := message.Message(txID)
 	transcripts := map[string][]byte{
 		"spend":              txID[:],
 		"assembly receipt":   receipt[:],

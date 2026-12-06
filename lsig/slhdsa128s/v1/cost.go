@@ -32,8 +32,8 @@ const (
 // OverlayAllowance is what an overlay or bounded program may spend beside the
 // verifier. The costliest path measured on a node is a spend with a Merkle
 // recipient list and an Ed25519 cosigner, 2,831, before the cosigner check
-// scanned the group; the scan adds 13 and 9 for each earlier transaction, so at
-// most 2,979 as the last of sixteen. A listed rekey is 286.
+// scanned the group; the scan adds 4 and 9 for each earlier transaction, so at
+// most 2,970 as the last of sixteen. A listed rekey is 286.
 const OverlayAllowance = 4_000
 
 // The signer releases only signatures it can plan into eight transactions, the

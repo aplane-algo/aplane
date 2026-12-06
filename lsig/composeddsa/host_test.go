@@ -143,7 +143,7 @@ func TestHostMetadataSnapshotsCosignerContract(t *testing.T) {
 		"gtxns RekeyTo\nglobal ZeroAddress\n==\nassert",
 		"gtxns CloseRemainderTo\nglobal ZeroAddress\n==\nassert",
 		"bnz "+hostCosignerFollowerLabel,
-		"pushbytes 0x41504c414e455f434f5349474e45525f5631\npushbytes 0x03\nconcat\nglobal GroupID\ntxn TxID\nglobal GroupID\nglobal ZeroAddress\n==\nselect\nconcat\ntxn Sender\nconcat\nsha512_256",
+		"pushbytes 0x41504c414e455f434f5349474e45525f563103\ntxn TxID\nconcat\nsha512_256",
 		"arg 1\npushbytes 0x"+strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)+"\nfalcon_verify\nassert\nretsub",
 		hostCosignerFollowerLabel+":\nretsub",
 		hostSpendLabel+":",

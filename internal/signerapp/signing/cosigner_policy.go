@@ -148,8 +148,8 @@ func (s *Service) logCosignerComponentApproved(plan *ComponentSignPlan, result *
 	if componentKey == "" {
 		componentKey = plan.ComponentKey
 	}
-	// The cosigner signs once per target sender, over the frozen group's
-	// binding and the sender; it signs no dummies. Each target's record names
+	// The cosigner signs once per target sender, over the sender's leader's
+	// transaction ID; it signs no dummies. Each target's record names
 	// its own transaction from the target and takes only the group's ID and
 	// transaction IDs from the group.
 	group := decodedSignedGroup(plan.Group, 0)

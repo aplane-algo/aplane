@@ -20,7 +20,7 @@ skip wrongly, and may present or drop a cosigner signature it holds, so both
 choices are inputs here, and assembly decides the path again.
 
 The cosigner signs once per group per account (contract cosigner2): its
-signature binds the group and the sender, and only the account's first
+signature binds the leader's transaction ID, and only the account's first
 transaction in the group, the leader, carries it. The modeled target has a role:
 a leader, or a follower that rests on its leader's signature. A follower on a
 cosigned path is admitted only when spends need the cosigner, since its leader,

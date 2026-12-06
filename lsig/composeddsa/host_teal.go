@@ -194,10 +194,10 @@ func (c *ComposedDSA) renderCosignerAuthorization(publicKey []byte, params map[s
 	if !ok {
 		return "", fmt.Errorf("cosigner key type %q has no signature construction", metadata.Cosigner.ComponentKeyType)
 	}
-	// The message binds the group, or an ungrouped transaction's own ID, and
-	// the sender (internal/cosigner/message). select keeps it free of labels,
-	// which a construction would repeat per component.
-	message := fmt.Sprintf("pushbytes 0x%s\npushbytes 0x%02x\nconcat\nglobal GroupID\ntxn TxID\nglobal GroupID\nglobal ZeroAddress\n==\nselect\nconcat\ntxn Sender\nconcat\nsha512_256",
+	// The message binds the leader's transaction ID (internal/cosigner/message).
+	// Only the sender's first transaction in the group, or an ungrouped one,
+	// reaches the check, so "txn TxID" is the leader's.
+	message := fmt.Sprintf("pushbytes 0x%s%02x\ntxn TxID\nconcat\nsha512_256",
 		hex.EncodeToString([]byte(cosignermessage.DomainTagV1)), cosignermessage.RoleCosigner)
 	verify, err := construction.VerifyTEAL(cosignerPublicKey, message, cosignerArgIndex)
 	if err != nil {

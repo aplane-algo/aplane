@@ -4,6 +4,7 @@
 package signing
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
@@ -21,8 +22,9 @@ type ComponentSignPlan struct {
 	Targets      []ComponentSignTarget
 	// Covered is every position the cosigner's signatures reach, in group
 	// order: each transaction a target's sender sends in the group, targets
-	// included. The signature binds the group and the sender, so the cosigner
-	// judges them all (docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md, 5.2).
+	// included. The signature binds the sender's leader's transaction ID, which
+	// reaches them all, so the cosigner judges them all
+	// (docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md, 5.2).
 	Covered []int
 	// ExternalChecks is what the external check step ran for this request;
 	// nil when the governing document has no checks.
@@ -36,7 +38,8 @@ type ComponentSignTarget struct {
 	// Fee is the target's fee in microAlgos, as the frozen group has it.
 	Fee uint64
 	// Message is the cosigner's message for the target's sender in this
-	// group, the same for every target from that sender.
+	// group: over the sender's first target, the same for every target from
+	// that sender.
 	Message [32]byte
 }
 
@@ -52,7 +55,8 @@ type componentPlanRequest struct {
 
 // prepareComponentSigning lists the request's targets in group order, each
 // with the cosigner's message for its sender, and every position those
-// senders send, which the cosigner judges. The
+// senders send, which the cosigner judges. It refuses a request that leaves
+// out a sender's first transaction in the group. The
 // plan carries the canonical Witness Key ID (witness.NormalizeID: surrounding
 // space trimmed, then exactly 52 uppercase base32 characters), so the key
 // lookup, the policy selection, the external checks' facts and the audit
@@ -66,28 +70,44 @@ func prepareComponentSigning(req componentPlanRequest) (*ComponentSignPlan, *Ser
 	targetIndices := append([]int(nil), req.TargetIndices...)
 	sort.Ints(targetIndices)
 
+	// Each sender's leader is its first named target, never a position taken
+	// from the group's entries or from Covered: if a gate ever judged only
+	// the named targets, a signature over a later target's ID still fails on
+	// chain, where the sender's first transaction checks it.
 	targets := make([]ComponentSignTarget, len(targetIndices))
-	senders := make(map[types.Address]bool, len(targetIndices))
+	leaders := make(map[types.Address]int, len(targetIndices))
 	for i, targetIndex := range targetIndices {
 		// No bounds check here: signerapi.ComponentRequest.Validate, which
 		// SignComponentsWithContext runs first, refuses a target index that
 		// is negative, repeated or outside the group's original prefix
 		// (TestComponentRequestValidateRefusesBadTargetIndices).
 		entry := req.Group.Entries[targetIndex]
-		senders[entry.Txn.Sender] = true
+		leader, seen := leaders[entry.Txn.Sender]
+		if !seen {
+			leader = targetIndex
+			leaders[entry.Txn.Sender] = leader
+		}
 		targets[i] = ComponentSignTarget{
 			TargetIndex: targetIndex,
 			Sender:      entry.Txn.Sender.String(),
 			TxID:        entry.TxID,
 			Fee:         uint64(entry.Txn.Fee),
-			Message:     message.Message(message.Binding(req.Group.GroupID, entry.TxID), entry.Txn.Sender),
+			Message:     message.Message(req.Group.Entries[leader].TxID),
 		}
 	}
 	var covered []int
 	for i, entry := range req.Group.Entries {
-		if senders[entry.Txn.Sender] {
-			covered = append(covered, i)
+		leader, ok := leaders[entry.Txn.Sender]
+		if !ok {
+			continue
 		}
+		// Layered on purpose: such a group can't land, since its sender's
+		// first transaction checks the signature against its own ID. Refusing
+		// it here keeps the gates from judging, approving and auditing it.
+		if i < leader {
+			return nil, badRequest(fmt.Sprintf("transaction %d is from %s and comes before the first target from it, transaction %d: the cosigner's signature is checked by the sender's first transaction in the group, so name that one", i+1, entry.Txn.Sender, leader+1))
+		}
+		covered = append(covered, i)
 	}
 
 	return &ComponentSignPlan{

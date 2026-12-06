@@ -68,7 +68,8 @@ func TestPrepareComponentSigningCanonicalizesTargetsAndMessages(t *testing.T) {
 		if target.Sender != sender {
 			t.Fatalf("Targets[%d].Sender = %q, want %q", i, target.Sender, sender)
 		}
-		wantMsg := message.Message(message.Binding(plan.Group.GroupID, plan.Group.Entries[i].TxID), plan.Group.Entries[i].Txn.Sender)
+		// Both targets are from one sender, whose first named target leads.
+		wantMsg := message.Message(plan.Group.Entries[0].TxID)
 		if !bytes.Equal(target.Message[:], wantMsg[:]) {
 			t.Fatalf("Targets[%d].Message = %x, want %x", i, target.Message, wantMsg)
 		}
@@ -675,7 +676,8 @@ func newCosignedAssemblyFixture(t *testing.T, fill byte, entry canonical.Txn, ta
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMessage := message.Message(message.Binding(entry.Txn.Group, entry.TxID), entry.Txn.Sender)
+	// The fixture's one target is its sender's first transaction: the leader.
+	cosignerMessage := message.Message(entry.TxID)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -1751,7 +1753,7 @@ func TestSignComponentsCosignerSignsAndAuditsEachTarget(t *testing.T) {
 		t.Fatalf("response = %#v, want two components for cmp-characterize", resp)
 	}
 	for i, component := range resp.Components {
-		msg := message.Message(message.Binding(group.GroupID, group.Entries[i].TxID), group.Entries[i].Txn.Sender)
+		msg := message.Message(group.Entries[0].TxID)
 		want := signerapi.Component{
 			TargetIndex: i, Kind: signerapi.ComponentTargetKindCosigner,
 			Signature:       hex.EncodeToString(ed25519.Sign(privateKey, msg[:])),
@@ -1782,6 +1784,49 @@ func TestSignComponentsCosignerSignsAndAuditsEachTarget(t *testing.T) {
 	}
 	if len(audit.rejected)+len(audit.rejectedRecords)+len(audit.failed) != 0 {
 		t.Fatalf("unexpected refusal records: %#v %#v %#v", audit.rejected, audit.rejectedRecords, audit.failed)
+	}
+}
+
+// A cosigner request that names a sender's later transaction but not its first
+// is refused before any gate runs or key loads, and leaves no audit record:
+// the signature over the named target's ID could not land, since the sender's
+// first transaction checks it.
+func TestSignComponentsRefusesALeaderLeftOut(t *testing.T) {
+	edkeygen.RegisterWitnessKeygen()
+	privateKey := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x46}, ed25519.SeedSize))
+	publicKey := []byte(privateKey.Public().(ed25519.PublicKey))
+	componentKey, err := witness.ID(witness.Ed25519V1, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &componentKeyStore{key: &coresigning.KeyMaterial{
+		Type: witness.Ed25519V1, Category: keys.CategoryWitness,
+		Value: &coresigning.WitnessKeyMaterial{
+			WitnessKeyID: componentKey,
+			PublicKey:    append([]byte(nil), publicKey...),
+			PrivateKey:   append([]byte(nil), privateKey...),
+		},
+	}}
+	audit := &testAuditLogger{}
+	svc := cosignerTestServiceFor(componentKey, wildcardCosignerPolicy(t))
+	svc.AuditLog = audit
+	svc.IsUnlocked = func() bool { return true }
+
+	txns := groupedPaymentTransactions(t, types.Address{51}.String(), types.Address{52}.String())
+	_, signErr := svc.SignComponentsWithContext(context.Background(), signerapi.ComponentRequest{
+		RequestID:           "cmp-leader-left-out",
+		GroupBytesHex:       []string{txnutil.EncodeWithPrefixHex(txns[0]), txnutil.EncodeWithPrefixHex(txns[1])},
+		Targets:             []signerapi.ComponentTarget{{TargetIndex: 1, Kind: signerapi.ComponentTargetKindCosigner, ComponentKey: componentKey}},
+		ContextualPositions: []signerapi.ComponentContextPosition{{TargetIndex: 0}},
+	}, newComponentKeySession(store))
+	if signErr == nil || signErr.Kind != ErrorBadRequest || !strings.Contains(signErr.Message, "transaction 1 is from") || !strings.Contains(signErr.Message, "name that one") {
+		t.Fatalf("SignComponentsWithContext() error = %#v, want a bad request naming transaction 1", signErr)
+	}
+	if store.calls != 0 {
+		t.Fatalf("store calls = %d, want 0", store.calls)
+	}
+	if n := len(audit.approved) + len(audit.rejected) + len(audit.rejectedRecords) + len(audit.failed) + len(audit.withheld); n != 0 {
+		t.Fatalf("audit records = %d, want none", n)
 	}
 }
 

@@ -74,7 +74,7 @@ func mockCosignerEndpoint(
 				http.Error(w, "target index out of range", http.StatusBadRequest)
 				return
 			}
-			msg := message.Message(message.Binding(group.GroupID, group.Entries[index].TxID), group.Entries[index].Txn.Sender)
+			msg := message.Message(mockCosignerLeaderTxID(group, req.Targets, index))
 			var signature []byte
 			if keyType == witness.Ed25519V1 {
 				signature = stded25519.Sign(stded25519.PrivateKey(privateKey), msg[:])
@@ -92,4 +92,17 @@ func mockCosignerEndpoint(
 		_ = json.NewEncoder(w).Encode(resp)
 	})
 	return mux
+}
+
+// mockCosignerLeaderTxID is the transaction ID of the first named target from the target's
+// sender, which the cosigner's message binds, as the cosigner node does.
+func mockCosignerLeaderTxID(group *canonical.Group, targets []signerapi.ComponentTarget, index int) [32]byte {
+	sender := group.Entries[index].Txn.Sender
+	first := index
+	for _, target := range targets {
+		if target.TargetIndex >= 0 && target.TargetIndex < first && group.Entries[target.TargetIndex].Txn.Sender == sender {
+			first = target.TargetIndex
+		}
+	}
+	return group.Entries[first].TxID
 }

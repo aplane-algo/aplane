@@ -46,14 +46,17 @@ answer. That the first-party client never asks is a client property, pinned by
 `TestBoundedCosignerSimulateUsesUserFirstChoreography`.
 
 The cosigner signs once per group per account (contract `cosigner2`): its
-signature binds the group and the sender, and only the account's first
+signature binds the leader's transaction ID, and only the account's first
 transaction in the group, the leader, carries it. The modeled target has a role,
 leader or follower. A follower rests on its leader's signature, so assembly
 admits one on a cosigned path only when spends need the cosigner, since its
 leader, a spend, then checked it (`RefuseUnledFollower`). The client names each
 target it asks the cosigner about (`named`); one it leaves out still rides on
 the signature, so the cosigner judges every transaction from a target's sender
-(`CoverSameSender`, `prepareComponentSigning`'s `Covered`).
+(`CoverSameSender`, `prepareComponentSigning`'s `Covered`). Since 2026-12-06
+the node also takes the leader from the first named target and refuses a
+request that leaves out an earlier transaction from the sender; the model's one
+target doesn't carry that refusal, which is a model-extension candidate.
 
 BS1 is an orchestration property, not a cosigner-endpoint authorization claim.
 The cosigner endpoint does not receive or verify the prior base component, and a

@@ -186,7 +186,7 @@ func TestAssembleHostTargetVerifiesBothAuthorities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMessage := message.Message(message.Binding(group.GroupID, group.Entries[0].TxID), group.Entries[0].Txn.Sender)
+	cosignerMessage := message.Message(group.Entries[0].TxID)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +297,7 @@ func checkAssembleThreeSlotBase(t *testing.T, keyType string, construction sigco
 		t.Fatal(err)
 	}
 	receipt := sign(receiptMessage[:])
-	cosignerMessage := message.Message(message.Binding(group.GroupID, txID), group.Entries[0].Txn.Sender)
+	cosignerMessage := message.Message(txID)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -458,7 +458,7 @@ func TestAssembleHostTargetFollowsThePathForTheCosigner(t *testing.T) {
 				BaseSignatures: []string{sign(spendingPrivateKey, txID[:])}, AssemblyReceipt: sign(spendingPrivateKey, receiptMessage[:]),
 			}
 			if test.cosigner {
-				cosignerMessage := message.Message(message.Binding(group.GroupID, txID), group.Entries[0].Txn.Sender)
+				cosignerMessage := message.Message(txID)
 				target.CosignerSignature = sign(cosignerPrivateKey, cosignerMessage[:])
 			}
 			keyMaterial := &coresigning.KeyMaterial{
@@ -719,7 +719,7 @@ func TestAssembleHostTargetCarriesPlainHostSpends(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cosignerMessage := message.Message(message.Binding(group.GroupID, txID), group.Entries[0].Txn.Sender)
+			cosignerMessage := message.Message(txID)
 			cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 			if err != nil {
 				t.Fatal(err)
