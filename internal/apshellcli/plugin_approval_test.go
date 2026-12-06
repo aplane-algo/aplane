@@ -20,6 +20,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/appresult"
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/config"
@@ -791,5 +792,56 @@ func TestReviewNamesTheManagedFeesAsBeforePlanning(t *testing.T) {
 				t.Errorf("review is missing %q:\n%s", c.want, rendered)
 			}
 		})
+	}
+}
+
+// A plugin's presentation is drawn before APlane's review of the group it
+// describes, labelled as the plugin's, and escaped.
+func TestReviewPluginTransactionsShowsThePluginsClaimsFirst(t *testing.T) {
+	var out bytes.Buffer
+	state := &REPLState{Out: &out, LineReader: func() (string, error) { return "n", nil }}
+
+	_, cancelled, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
+		RequiresApproval: true,
+		Transactions:     rawIntents(approvalTestPayment(1, 2, 1)),
+		Presentation: &jsonrpc.Presentation{
+			Title: "Swap\x1b[2J",
+			Sections: []jsonrpc.PresentationSection{{Kind: "key_value", Items: []jsonrpc.PresentationItem{
+				{Label: "You receive at least", Value: "1.219016 USDC"},
+			}}},
+		},
+	}, nil)
+	if err != nil || !cancelled {
+		t.Fatalf("reviewPluginTransactions() = %v, %v; want cancelled", cancelled, err)
+	}
+	got := out.String()
+	claims := strings.Index(got, "PLUGIN — the plugin's description of this group, not checked by APlane")
+	limit := strings.Index(got, "You receive at least:  1.219016 USDC")
+	review := strings.Index(got, wantDraftTitle)
+	if claims < 0 || limit < claims || review < limit {
+		t.Fatalf("want the plugin's claims, then APlane's review:\n%s", got)
+	}
+	if strings.Contains(got, "\x1b") {
+		t.Fatalf("the plugin's escape sequence reached the terminal: %q", got)
+	}
+}
+
+// A presentation already drawn before its group's review is not drawn again
+// when the command ends.
+func TestPluginRenderSkipsAPresentationShownBeforeReview(t *testing.T) {
+	presentation := &jsonrpc.Presentation{Title: "Haystack swap"}
+	for _, shown := range []bool{false, true} {
+		var out bytes.Buffer
+		state := &REPLState{Out: &out}
+		renderPluginResult(state, &PluginResult{
+			Plugin:            appresult.Plugin{Plugin: "haystack", Success: true, Presentation: presentation, TxIDs: []string{"TX1"}},
+			presentationShown: shown,
+		}, false)
+		if got := strings.Contains(out.String(), "Haystack swap"); got == shown {
+			t.Fatalf("shown before review %v: rendered again %v\n%s", shown, got, out.String())
+		}
+		if !strings.Contains(out.String(), "TX1") {
+			t.Fatalf("the transaction IDs are missing:\n%s", out.String())
+		}
 	}
 }

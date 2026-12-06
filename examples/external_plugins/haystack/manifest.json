@@ -1,0 +1,37 @@
+{
+  "name": "haystack",
+  "version": "1.0.0",
+  "description": "Swap mainnet assets through Haystack Router; apsigner signs the swapper's transactions",
+  "author": "APlane Project",
+  "executable": "./haystack",
+  "commands": [
+    {
+      "name": "haystack",
+      "description": "Quote or swap assets through Haystack Router (mainnet)",
+      "usage": "haystack quote <amount> <from> to <to> [for <account>] [exact-out] [max-group <n>] | haystack swap <amount> <from> to <to> for <account> [slippage <pct> [high-slippage]] [exact-out] [max-group <n>]",
+      "examples": [
+        "haystack quote 10 algo to usdc",
+        "haystack quote 25 usdc to algo exact-out",
+        "haystack swap 10 algo to usdc for alice",
+        "haystack swap 50 usdc to goBTC for alice slippage 1",
+        "haystack swap 5 usdc to algo for alice exact-out"
+      ],
+      "arg_specs": [
+        {"type": "keyword", "values": ["quote", "swap"]},
+        {"type": "number"},
+        {"type": "asset"},
+        {"type": "keyword", "values": ["to"]},
+        {"type": "asset"},
+        {"type": "keyword", "values": ["for", "slippage", "high-slippage", "exact-out", "max-group"]},
+        {
+          "branches": [
+            {"when": {"arg": 5, "matches": "(?i)^for$"}, "specs": [{"type": "address"}]}
+          ]
+        }
+      ]
+    }
+  ],
+  "networks": ["mainnet"],
+  "timeout": 60,
+  "manifest_format": "2.0"
+}

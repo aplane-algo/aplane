@@ -1,0 +1,32 @@
+{
+ "quote": 8344833,
+ "userPriceImpact": 0.11272480014796459,
+ "route": [
+  {
+   "percentage": 100,
+   "path": [
+    {
+     "name": "pact: 0.3% fee tier",
+     "in": {
+      "id": 0,
+      "name": "Algorand",
+      "unit_name": "ALGO",
+      "decimals": 6
+     },
+     "out": {
+      "id": 31566704,
+      "name": "USDC",
+      "unit_name": "USDC",
+      "decimals": 6
+     }
+    }
+   ]
+  }
+ ],
+ "fromASAID": 0,
+ "toASAID": 31566704,
+ "type": "fixed-output",
+ "txnPayload": {
+  "trimmed": true
+ }
+}

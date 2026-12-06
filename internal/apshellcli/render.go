@@ -10,6 +10,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/keytypeux"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
 type toggleOutcome struct {
@@ -92,6 +93,9 @@ type PluginResult struct {
 	// its error. Only JS plugin()'s error reads them; they are not rendered.
 	// The machine projection reports that step through Submissions.
 	failedStepTxIDs []string
+	// presentationShown is whether Presentation was already drawn before the
+	// review of its group, so the final rendering does not repeat it.
+	presentationShown bool
 }
 
 type pluginHumanStep struct {
@@ -110,7 +114,9 @@ func renderPluginResult(r *REPLState, pr *PluginResult, simulated bool) {
 		return
 	}
 	if pr.Presentation != nil {
-		renderPluginPresentation(r, pr.Presentation)
+		if !pr.presentationShown {
+			renderPluginPresentation(r, pr.Presentation)
+		}
 	} else if pr.Message != "" {
 		r.println(pr.Message)
 	}
@@ -155,10 +161,11 @@ func projectKeys(keys appresult.Keys) interface{} {
 	return result
 }
 
-func renderPluginPresentation(r *REPLState, presentation *jsonrpc.Presentation) {
-	if presentation == nil {
+func renderPluginPresentation(r *REPLState, plugin *jsonrpc.Presentation) {
+	if plugin == nil {
 		return
 	}
+	presentation := escapedPresentation(plugin)
 
 	needsLeadingBlank := false
 	if presentation.Title != "" {
@@ -197,6 +204,42 @@ func renderPluginPresentation(r *REPLState, presentation *jsonrpc.Presentation) 
 		}
 		needsLeadingBlank = true
 	}
+}
+
+// escapedPresentation copies a plugin's presentation with its text escaped for
+// the terminal, so a plugin cannot move the cursor or clear the screen, which
+// matters most when its presentation is drawn above a review prompt.
+func escapedPresentation(p *jsonrpc.Presentation) *jsonrpc.Presentation {
+	out := &jsonrpc.Presentation{
+		Title:    termsafe.Lines(p.Title),
+		Summary:  termsafe.Lines(p.Summary),
+		Sections: make([]jsonrpc.PresentationSection, len(p.Sections)),
+	}
+	for i, sec := range p.Sections {
+		e := jsonrpc.PresentationSection{
+			Kind:    sec.Kind,
+			Title:   termsafe.Lines(sec.Title),
+			Text:    termsafe.Lines(sec.Text),
+			Items:   make([]jsonrpc.PresentationItem, len(sec.Items)),
+			Columns: make([]string, len(sec.Columns)),
+			Rows:    make([]jsonrpc.PresentationTableRow, len(sec.Rows)),
+		}
+		for j, item := range sec.Items {
+			e.Items[j] = jsonrpc.PresentationItem{Label: termsafe.Line(item.Label), Value: termsafe.Line(item.Value)}
+		}
+		for j, c := range sec.Columns {
+			e.Columns[j] = termsafe.Line(c)
+		}
+		for j, row := range sec.Rows {
+			cells := make([]string, len(row.Cells))
+			for k, c := range row.Cells {
+				cells[k] = termsafe.Line(c)
+			}
+			e.Rows[j] = jsonrpc.PresentationTableRow{Cells: cells}
+		}
+		out.Sections[i] = e
+	}
+	return out
 }
 
 func renderPluginKeyValueSection(r *REPLState, items []jsonrpc.PresentationItem) {
