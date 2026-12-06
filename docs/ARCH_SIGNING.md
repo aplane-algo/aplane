@@ -1920,19 +1920,29 @@ can differ from what was approved.
 the frozen group, `targets[]`, and optional `passthrough[]`. Every target is a
 cosigned account's (bounded-cosigner) position, so a target names no kind, and
 carries base signatures, runtime arguments, an assembly receipt, and a cosigner
-signature, which is optional on the wire: a listed rekey carries none.
+signature, which is optional on the wire: a path the cosigner doesn't sign, such
+as a listed rekey, carries none.
 `cosigner_source_request_id` needs a `cosigner_signature`. Every position is
 covered exactly once. The response is
 `signerapi.AssemblyResponse` with `request_id` and aligned `signed_group[]`.
 
-Assembly verifies each bounded-cosigner target on its own terms. It reloads
-durable metadata, classify the canonical transaction again
-through the planner's function, verify the receipt and the base signature, and
-on `spend` and `spending_rekey` the cosigner signature, against the frozen TxID;
-a missing cosigner signature on those paths, or one on `listed_rekey`, is
-refused. They derive only declared signer-generated arguments, including the
-list proof on a listed rekey, and check the LogicSig address and authorizer. Assembly request IDs are correlation-only and
-are not cancelable through `/sign/cancel`.
+Assembly verifies each cosigned account's targets together. Every transaction
+in the group from a target's sender must be one of that account's targets. For
+each target it reloads durable metadata, classifies the canonical transaction
+again through the planner's function and checks its runtime arguments; then it
+verifies the receipt over all of the account's targets. It verifies the base
+signature against the TxID, or on a group-signing base against the group
+message over the TxID of the sender's first transaction in the group. On a path
+the cosigner signs (`required_on`), it verifies the cosigner signature against
+the group ID, or the TxID when ungrouped, and the sender (`cosigner2`); a
+missing one there, or one on another path, such as a listed rekey, is refused.
+When spends don't need the cosigner, a target that needs it after another of
+its sender's transactions is refused, as the program would. Assembly derives
+only declared signer-generated arguments, including the list proof on a listed
+rekey, and checks the LogicSig address and authorizer. A follower's LogicSig
+leaves out the cosigner signature, and on a group-signing base the base
+signature: the sender's first transaction carries them. Assembly request IDs
+are correlation-only and are not cancelable through `/sign/cancel`.
 
 #### Rotating accounts (`rotating1`)
 
@@ -2493,7 +2503,7 @@ stored provenance was available. These fields do not change `/sign` behavior.
 
 `/keytypes` response:
 
-- `key_types[]` with `key_type`, `family`, `display_name`, `description`, optional `authorization_kind` (`ed25519`, `native_pq`, or `logic_sig`), `mnemonic_word_count`, `mnemonic_import`, `mnemonic_scheme`, optional `signing_flow`, optional `cosigner_component_key_types` (the cosigner key types an account of the type can take, the default first: one for a fixed bounded type, `aplane.witness-falcon1024.v1` and `aplane.witness-ed25519.v1` for a plain host), optional definition-level `host`, `valid_rekey_target` (always present: the key type author's current declaration that an aplane key of this type may be the signing authority an account is rekeyed to, its own account included, subject to that key's own restrictions; each aplane key records it when created; see [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#valid-rekey-target)), `creation_params[]`, `runtime_args[]`
+- `key_types[]` with `key_type`, `family`, `display_name`, `description`, optional `authorization_kind` (`ed25519`, `native_pq`, or `logic_sig`), `mnemonic_word_count`, `mnemonic_import`, `mnemonic_scheme`, optional `signing_flow`, optional `cosigner_component_key_types` (the cosigner key types an account of the type can take, the default first: one for a fixed bounded type, `aplane.witness-falcon1024.v1` and `aplane.witness-ed25519.v1` for a plain host), optional definition-level `host`, optional `per_key_contract`, optional `boundary_schema`, `valid_rekey_target` (always present: the key type author's current declaration that an aplane key of this type may be the signing authority an account is rekeyed to, its own account included, subject to that key's own restrictions; each aplane key records it when created; see [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#valid-rekey-target)), optional `deprecated`, `creation_params[]`, `runtime_args[]`
 - each `creation_params` entry includes `name`, `label`, `description`, `type`, `required`, and optional `max_length`, `input_modes[]`, `options[]`, `min_items`, `max_items`, `min`, `max`, `example`, `placeholder`, `default`
 - each `input_modes` entry includes `name` and optional `label`, `transform`, `byte_length`, and `input_type`
 - each `runtime_args` entry includes `name`, `type`, and optional `label`, `description`, `required`, `byte_length`, and `max_size`

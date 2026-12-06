@@ -375,11 +375,18 @@ on a v1 base, once per group on a v2 base (section 3).
   - An account's leader with followers is a spend, since rekeys and close-outs
     come last.
   - When spends need the cosigner, that spend path checked the signature.
+- **What the binding commits to:** for a grouped transaction, the group ID and
+  the sender commit to what the leader's transaction ID does: the transaction ID
+  includes the group, and the group decides which transaction is the sender's
+  first. Neither lets a signature serve another group or sender, and both
+  authorize every transaction the sender has in the group, so the cosigner node
+  judges all of them (5.2).
 - **v2 bases:** the group authorization's loop already makes the earlier
   rekey and close-out checks. The cosigner check keeps its own loop, so one
   fragment serves every base.
-- **Assembly receipt:** one per account per group, over the group binding, the
-  stored metadata and each target's transaction ID and runtime arguments. It
+- **Assembly receipt:** one per account per group, over the account, a hash of
+  the stored metadata, and each target's position, transaction ID and runtime
+  arguments. It reaches the group through those transaction IDs. It
   replaces one per transaction, which on a hash base cost a hash signature per
   transaction.
 
