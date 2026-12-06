@@ -903,6 +903,19 @@ against a real cosigner node; the LocalNet integration environment has no
 cosigner node. A release whose `apadmin` has no `source token` skips this
 part, and a local build that lacks it fails.
 
+The signer then enables `aplane.slhdsa128s.v2` with `apadmin keytype enable`
+and generates two SLH-DSA v2 accounts, which sign once per group: the plain
+program, and one with the Falcon cosigner, which signs once per group too.
+Each sends a lone 0 ALGO self-send and a group of three of its own payments
+through `apshell` (`send ... atomic`) and through each SDK's one-call send
+(`send_payment`, then `prepare_payment_group` and `send_prepared`) from the
+data directory that lists the cosigner by role, and closes out. Three SLH-DSA
+signatures would not fit in one group, so the group confirms only if one
+signature covers all three payments. This is the only test of group signing
+on installed signer and cosigner nodes; LocalNet integration signs v2 groups
+through a signer but has no cosigner node. A release whose signer can't enable
+the key type skips this part, and a local build that can't fails.
+
 The test image is Ubuntu 24.04 with Node.js 22 copied from the official Node.js
 image, since the TypeScript SDK and `algosdk` require Node.js 22 and Ubuntu
 24.04 packages 18. The script stops if the image's Node.js is older.

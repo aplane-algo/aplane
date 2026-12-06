@@ -2635,7 +2635,8 @@ guards:
   reachability, SSH client enrollment, local IPC `apadmin` cosigner
   public-reference export and authorized import, client signer
   reachability, cosigned signing with a Falcon-1024 and an Ed25519 cosigner key,
-  and corridor allowlist enforcement across the Docker network.
+  SLH-DSA v2 group signing, plain and cosigned, and corridor allowlist
+  enforcement across the Docker network.
 - `make docker-local-release-test` runs the same topology and assertions using
   published GitHub APlane release assets plus the PyPI and npm SDK packages.
 
