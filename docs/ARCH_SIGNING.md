@@ -816,12 +816,13 @@ approval binding covers each slot's role, leader or follower
 only. A client that passes another signer's group-signing account to `/plan` or
 `/sign` as `foreign` slots, with `lsig_resources` from that signer's `/keys`,
 sizes every one of the account's transactions as a leader carrying a whole
-signature. A group with more than one of them is then refused as too large: two
-signatures and their programs exceed the 16,000 bytes a group of 16 can carry,
-though the signer holding the account would fit them. Sign such a group on the
-signer that holds the account, which sizes the followers itself. A cosigned
-account's group is not affected: its base components report each target's
-planned `lsig_resources`, which the client forwards.
+signature. A v2 signature's arguments are pooled at 1,000 bytes per transaction,
+up to 16,000 in a group of 16. Two such transactions take nearly all of it
+(15,480 bytes for leanSPHINCS, 15,712 for SLH-DSA), and a group with three is
+refused as too large, though the signer holding the account would fit them. Sign
+such a group on the signer that holds the account, which sizes the followers
+itself. A cosigned account's group is not affected: its base components report
+each target's planned `lsig_resources`, which the client forwards.
 
 ### 3. Generic LogicSig (e.g., HTLC)
 
