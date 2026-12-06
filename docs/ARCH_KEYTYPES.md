@@ -225,8 +225,8 @@ a base, and the provider reports it through `lsigprovider.GroupAuthorizer`, whic
 makes the signer plan the account's transactions as leader and followers and
 refuse a group in which any of them isn't a sign slot naming the same key. They
 take a cosigner as every plain host does, which signs once per group too. Their
-design record is sections 7, 9 and 10 of
-[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md).
+design record is sections 3, 4 and 5 of
+[DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md).
 
 `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
 `aplane.leansphincs-beta.v1` are plain hosts (`lsig/plainhost`, which wraps each
@@ -514,9 +514,9 @@ on v1's signature constructions: one hash signature per group per account,
 over the account's first transaction ID under a group-auth domain tag, instead
 of one per transaction ID. Their
 design record is in
-[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md#7-design-record):
-section 7 for the plain program, section 9 for overlays and bounds, and
-section 10 for the cosigner, which signs once per group on every cosigned
+[DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md#3-design-record-the-plain-program):
+section 3 for the plain program, section 4 for overlays and bounds, and
+section 5 for the cosigner, which signs once per group on every cosigned
 account.
 
 Classify the result as an existing supported profile, a new implementation of

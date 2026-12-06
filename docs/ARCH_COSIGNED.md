@@ -343,8 +343,8 @@ when spends need it. With no earlier rekey or close-out, the leader runs this
 same program, and an account's leader with followers is a spend, which checked
 the signature. So the cosigner's one signature reaches every transaction its
 sender sends in the group, and the cosigner judges them all ([Cosigner
-Policy](#cosigner-policy)). The decision record is section 10 of
-[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md#10-design-record-the-cosigner-signs-once-per-group).
+Policy](#cosigner-policy)). The decision record is section 5 of
+[DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md#5-design-record-the-cosigner-signs-once-per-group).
 
 The spending key signs what its base signs: the raw TxID of each transaction
 on a base that signs each one, or the group message on a group-signing base

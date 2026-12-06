@@ -10,7 +10,7 @@
 // needs none. It checks that no earlier transaction from the account rekeys it
 // or closes it out, so the account's authorizer is the same across the group,
 // and the first of them ran this program as the leader. The design record is
-// section 7 of docs/PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md.
+// section 3 of docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md.
 package groupauth
 
 import (

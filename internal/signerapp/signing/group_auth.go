@@ -41,7 +41,7 @@ func leadsGroups(keyType string, host *hostmeta.Metadata) bool {
 }
 
 // planGroupAuthorization assigns the group roles and enforces the same-sender
-// rule (docs/PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md, sections 7.6 and 10.2).
+// rule (docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md, sections 3.6 and 5.2).
 //
 // What a leader carries authorizes every transaction its sender sends in the
 // group: LogicSigs sit outside every transaction ID and the group ID, so once

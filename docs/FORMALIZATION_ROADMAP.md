@@ -1085,7 +1085,7 @@ the earlier four now fail after 202,150, 202,246, 202,100 and 202,087.
 companions and `AGENTS.md` follow. `make formal-test` now has 53 runs.
 
 Changed 2026-12-04: the cosigner signs once per group per account (contract
-`cosigner2`, docs/PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md section 10). Its
+`cosigner2`, docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md section 5). Its
 signature binds the group and the sender and rides on the account's first
 transaction only. `component.go::prepareComponentSigning` gives the cosigner
 every transaction from a target's sender to judge (`Covered`), and

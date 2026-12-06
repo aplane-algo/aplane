@@ -858,7 +858,7 @@ the signer. The signer refuses a group that breaks the rule before signing. A
 v2 account fills a 16-transaction group with its own transactions, where v1 fits
 two. See [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts-v2) and
 the design record,
-[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md).
+[DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md).
 
 #### `aplane.rotating-triple-wotsc.v1`
 

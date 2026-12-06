@@ -445,8 +445,8 @@ forall i in sign slots with GroupKey(key(i)), forall j in group:
 
 A transaction from the sender before its last may not rekey or close the
 account; the program refuses the ones after it, and planning refuses the group
-first. See section 7 of
-[PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md).
+first. See section 3 of
+[DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md).
 
 ## Client-Side Simulation Invariants
 

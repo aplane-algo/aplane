@@ -22,7 +22,7 @@ type ComponentSignPlan struct {
 	// Covered is every position the cosigner's signatures reach, in group
 	// order: each transaction a target's sender sends in the group, targets
 	// included. The signature binds the group and the sender, so the cosigner
-	// judges them all (docs/PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md, 10.2).
+	// judges them all (docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md, 5.2).
 	Covered []int
 	// ExternalChecks is what the external check step ran for this request;
 	// nil when the governing document has no checks.

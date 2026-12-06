@@ -26,7 +26,7 @@ func Binding(groupID, txid [32]byte) [32]byte {
 // Message returns SHA512/256("APLANE_COSIGNER_V1" || RoleCosigner || binding ||
 // sender): the cosigner's approval of every transaction sender sends in the
 // group binding names. The account's first transaction in the group checks it
-// (docs/PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md, section 10).
+// (docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md, section 5).
 func Message(binding, sender [32]byte) [32]byte {
 	input := make([]byte, 0, len(DomainTagV1)+1+len(binding)+len(sender))
 	input = append(input, DomainTagV1...)
