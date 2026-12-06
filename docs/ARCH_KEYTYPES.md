@@ -511,7 +511,8 @@ specification in [KEYTYPE_ROTATING_TRIPLE_HYBRID.md](KEYTYPE_ROTATING_TRIPLE_HYB
 
 `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` are a new protocol design
 on v1's signature constructions: one hash signature per group per account,
-over the group ID and the sender, instead of one per transaction ID. Their
+over the account's first transaction ID under a group-auth domain tag, instead
+of one per transaction ID. Their
 design record is in
 [PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md](PROPOSAL_GROUP_SIGNATURE_HASH_HOSTS.md#7-design-record):
 section 7 for the plain program, section 9 for overlays and bounds, and

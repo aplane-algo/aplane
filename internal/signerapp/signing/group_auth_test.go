@@ -158,7 +158,7 @@ func groupKey(t *testing.T) (*coresigning.KeyMaterial, *leansphincs.PublicKey) {
 	return &coresigning.KeyMaterial{
 		Type: leanfamily.KeyTypeV2, BaseKeyType: leanfamily.KeyTypeV2, Category: keys.CategoryDSALsig,
 		PublicKey: public, Value: &coresigning.LsigKeyMaterial{PrivateKey: private},
-		Bytecode: bytes.Repeat([]byte{0x0d}, 1_014),
+		Bytecode: bytes.Repeat([]byte{0x0d}, 1_005),
 	}, pk
 }
 
@@ -179,7 +179,7 @@ func TestGroupSigningPlansAndSigns(t *testing.T) {
 	snapshot := groupSnapshot(t)
 	key := groupKeyAddress.String()
 	profile := &lsigresource.Profile{
-		ProgramBytes: 1_014,
+		ProgramBytes: 1_005,
 		Default:      &lsigresource.PathProfile{ArgumentBytes: leansphincs.SignatureSize, MaxOpcodeCost: leanv2.MaxOpcodeCost},
 		Follower:     &lsigresource.PathProfile{MaxOpcodeCost: leanv2.FollowerOpcodeCost},
 	}
@@ -233,10 +233,7 @@ func TestGroupSigningPlansAndSigns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	message, err := groupauth.Message(plan.AllTxns[0].Group, groupKeyAddress)
-	if err != nil {
-		t.Fatal(err)
-	}
+	message := groupauth.Message(algocryptoTxID(plan.AllTxns[0]))
 	if err := leansphincs.Verify(pk, message[:], bytes.Join(signed[0].Lsig.Args, nil)); err != nil {
 		t.Fatalf("the leader's signature does not verify over the group message: %v", err)
 	}
@@ -247,8 +244,63 @@ func TestGroupSigningPlansAndSigns(t *testing.T) {
 	}
 }
 
+// A lone ungrouped transaction from a group-signing key whose resources fit
+// one transaction plans with no dummies and no group ID, and signs over its
+// own transaction ID under the group-auth domain tag.
+func TestGroupSigningPlansAndSignsLoneUngrouped(t *testing.T) {
+	snapshot := groupSnapshot(t)
+	key := groupKeyAddress.String()
+	small := &lsigresource.Profile{
+		ProgramBytes: 500,
+		Default:      &lsigresource.PathProfile{ArgumentBytes: 64, MaxOpcodeCost: 700},
+		Follower:     &lsigresource.PathProfile{MaxOpcodeCost: 400},
+	}
+	genesisHash := types.Digest{9}
+	resolver, err := apconfig.NewGenesisHashNetworkResolver(map[string]string{base64.StdEncoding.EncodeToString(genesisHash[:]): "group_auth_test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	planner := NewPlanner(stubPlannerDeps{
+		keyTypes:    snapshot.KeyTypes,
+		keyMetadata: map[string]PlannerKeyMetadata{key: {Category: keys.CategoryDSALsig, BaseKeyType: leanfamily.KeyTypeV2, LogicSigResources: small, ValidRekeyTarget: true}},
+	}, PlannerOptions{GenesisHashResolver: resolver})
+
+	txn := types.Transaction{
+		Type:             types.PaymentTx,
+		Header:           types.Header{Sender: groupKeyAddress, Fee: 1_000, FirstValid: 1, LastValid: 10, GenesisHash: genesisHash},
+		PaymentTxnFields: types.PaymentTxnFields{Receiver: types.Address{3}},
+	}
+	req := signerapi.GroupSignRequest{Requests: []signerapi.SignRequest{{AuthAddress: key, TxnBytesHex: txnutil.EncodeWithPrefixHex(txn)}}}
+	plan, planErr := planner.PlanGroup(req)
+	if planErr != nil {
+		t.Fatalf("PlanGroup() error = %v", planErr)
+	}
+	if len(plan.AllTxns) != 1 || plan.AllTxns[0].Group != (types.Digest{}) || plan.GroupRoles[0] != groupLeader {
+		t.Fatalf("plan = %d txns, group %x, roles %v; want one ungrouped leader", len(plan.AllTxns), plan.AllTxns[0].Group, plan.GroupRoles)
+	}
+
+	_, pk := groupKey(t)
+	session := keystore.NewKeySession(freshKeyStore{func() *coresigning.KeyMaterial {
+		km, _ := groupKey(t)
+		return km
+	}})
+	session.InitializeSession()
+	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, session)
+	if signErr != nil {
+		t.Fatalf("executeGroupSigning() error = %v", signErr)
+	}
+	var signed types.SignedTxn
+	if err := msgpack.Decode(mustDecodeHex(t, result.SignedTxns[0]), &signed); err != nil {
+		t.Fatal(err)
+	}
+	message := groupauth.Message(algocryptoTxID(plan.AllTxns[0]))
+	if err := leansphincs.Verify(pk, message[:], bytes.Join(signed.Lsig.Args, nil)); err != nil {
+		t.Fatalf("the lone leader's signature does not verify over its transaction ID's group message: %v", err)
+	}
+}
+
 // The executor refuses a group-signing key without a planned role and an
-// ordinary key with one: a group-signing key never signs a transaction ID.
+// ordinary key with one: a group-signing key never signs a raw transaction ID.
 func TestExecutorRequiresTheGroupRole(t *testing.T) {
 	groupSnapshot(t)
 	txn := types.Transaction{Header: types.Header{Sender: groupKeyAddress, Group: types.Digest{1}}}
@@ -284,7 +336,7 @@ func TestFrozenComponentSizesHeldGroupSigningPositions(t *testing.T) {
 		snapshot.KeyMetadata[groupKeyAddress.String()] = PlannerKeyMetadata{
 			Category: keys.CategoryDSALsig, BaseKeyType: leanfamily.KeyTypeV2, ValidRekeyTarget: true,
 			LogicSigResources: &lsigresource.Profile{
-				ProgramBytes: 1_014,
+				ProgramBytes: 1_005,
 				Default:      &lsigresource.PathProfile{ArgumentBytes: leansphincs.SignatureSize, MaxOpcodeCost: leanv2.MaxOpcodeCost},
 				Follower:     &lsigresource.PathProfile{MaxOpcodeCost: leanv2.FollowerOpcodeCost},
 			},

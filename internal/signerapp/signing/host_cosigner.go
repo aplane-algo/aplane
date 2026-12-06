@@ -316,10 +316,10 @@ func signBaseComponents(ctx context.Context, plan *PlanResult, account string, t
 		if groupSigning {
 			args, signed := groupArgs[txn.Sender]
 			if !signed {
-				groupMessage, messageErr := groupauth.Message(txn.Group, txn.Sender)
-				if messageErr != nil {
-					return nil, badRequest(messageErr.Error())
-				}
+				// targetAccounts hands targets in group order after
+				// validateHostComponentPlan checked every sender slot, so the
+				// first target seen per sender is its leader.
+				groupMessage := groupauth.Message(txID)
 				var signErr *ServiceError
 				if args, signErr = sign(groupMessage[:]); signErr != nil {
 					return nil, signErr
@@ -507,10 +507,12 @@ func assembleAccountTargets(ctx context.Context, account string, targets []signe
 	for i, target := range targets {
 		entry := group.Entries[target.TargetIndex]
 		path := classifiedTargets[i].path
-		follower := leaders[entry.Txn.Sender] != target.TargetIndex
+		leaderIndex := leaders[entry.Txn.Sender]
+		follower := leaderIndex != target.TargetIndex
 		signedTxnHex, err := assembleCosignedTarget(cosignedTarget{
 			target: target, entry: entry, path: path, runtimeArgs: classifiedTargets[i].runtimeArgs,
 			follower: follower, groupSigning: groupSigning, groupID: group.GroupID,
+			leaderTxID:        group.Entries[leaderIndex].TxID,
 			cosignerPublicKey: cosignerPublicKey,
 		}, keyMaterial)
 		if err != nil {
@@ -530,6 +532,7 @@ type cosignedTarget struct {
 	follower          bool
 	groupSigning      bool
 	groupID           types.Digest
+	leaderTxID        [32]byte
 	cosignerPublicKey []byte
 }
 
@@ -543,10 +546,7 @@ func assembleCosignedTarget(t cosignedTarget, keyMaterial *coresigning.KeyMateri
 	defer zeroGeneratedArgs(baseArgs)
 	baseMessage := entry.TxID
 	if t.groupSigning {
-		var messageErr error
-		if baseMessage, messageErr = groupauth.Message(entry.Txn.Group, entry.Txn.Sender); messageErr != nil {
-			return "", badRequest(fmt.Sprintf("target index %d: %v", target.TargetIndex, messageErr))
-		}
+		baseMessage = groupauth.Message(t.leaderTxID)
 	}
 	if err := validateBaseArgs(keyMaterial, baseMessage[:], baseArgs); err != nil {
 		return "", badRequest(fmt.Sprintf("target index %d base signatures are invalid", target.TargetIndex))

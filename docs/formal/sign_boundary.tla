@@ -148,7 +148,7 @@ GroupLeader(r, senders, keys, i) ==
     /\ \A j \in 1..(i - 1) : ~(GroupSlot(r, keys, j) /\ senders[j] = senders[i])
 
 \* What a sign slot of a group-signing key carries: the leader the signature
-\* of its sender's group message, a follower the program and no signature. Caller
+\* of its leader's group message, a follower the program and no signature. Caller
 \* positions keep their request index in the finalized group.
 GroupOutput(r, senders, keys, p) ==
     [i \in 1..Len(p) |->

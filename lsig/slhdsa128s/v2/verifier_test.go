@@ -5,6 +5,7 @@ package v2
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -15,10 +16,10 @@ import (
 )
 
 // The plain program, as the provider renders it for algod, verifies one
-// signature of the group message on the account's first transaction and none
-// on its later ones. internal/groupauth tests every rule of the fragment; this
-// pins that the SLH-DSA-SHA2-128s verifier is what it wraps, fed the group
-// message.
+// signature of the leader's domain-tagged transaction ID on the account's
+// first transaction and none on its later ones. internal/groupauth tests every
+// rule of the fragment; this pins that the SLH-DSA-SHA2-128s verifier is what
+// it wraps, fed the group message.
 func TestPlainProgramSignsTheGroup(t *testing.T) {
 	var skSeed, skPrf, pkSeed [slhdsa.N]byte
 	for i := range skSeed {
@@ -29,9 +30,9 @@ func TestPlainProgramSignsTheGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const groupMessage = "global GroupID\nconcat\ntxn Sender\nconcat\nsha512_256\n"
+	groupMessage := "pushbytes 0x" + hex.EncodeToString([]byte(groupauth.DomainTagV1)) + "\ntxn TxID\nconcat\nsha512_256\n"
 	messageAt, formAt := strings.Index(teal, groupMessage), strings.Index(teal, "pushbytes 0x0000\nswap\nconcat\n")
-	if strings.Contains(teal, "txn TxID") || strings.Count(teal, groupMessage) != 1 || formAt < 0 || messageAt > formAt {
+	if strings.Contains(teal, "global GroupID") || strings.Count(teal, "txn TxID") != 1 || strings.Count(teal, groupMessage) != 1 || formAt < 0 || messageAt > formAt {
 		t.Fatalf("the plain program does not verify the group message once:\n%s", teal)
 	}
 	prog, err := avmsim.Assemble(teal)
@@ -41,10 +42,10 @@ func TestPlainProgramSignsTheGroup(t *testing.T) {
 
 	var account, other, groupID [32]byte
 	account[0], other[0], groupID[0] = 1, 2, 9
-	message, err := groupauth.Message(groupID, account)
-	if err != nil {
-		t.Fatal(err)
-	}
+	leaderTxID := sha256.Sum256([]byte("leader tx"))
+	otherTxID := sha256.Sum256([]byte("other tx"))
+	followerTxID := sha256.Sum256([]byte("follower tx"))
+	message := groupauth.Message(leaderTxID)
 	sign := func(m []byte) [][]byte {
 		t.Helper()
 		optRand := [slhdsa.N]byte{9}
@@ -59,27 +60,33 @@ func TestPlainProgramSignsTheGroup(t *testing.T) {
 		return args
 	}
 	zero := make([]byte, 32)
-	txn := func(sender [32]byte) avmsim.Txn {
-		return avmsim.Txn{"Sender": avmsim.B(sender[:]), "RekeyTo": avmsim.B(zero), "CloseRemainderTo": avmsim.B(zero)}
+	txn := func(sender, txid [32]byte) avmsim.Txn {
+		return avmsim.Txn{"TxID": avmsim.B(txid[:]), "Sender": avmsim.B(sender[:]), "RekeyTo": avmsim.B(zero), "CloseRemainderTo": avmsim.B(zero)}
 	}
-	group := []avmsim.Txn{txn(account), txn(other), txn(account)}
-	run := func(index int, args [][]byte) bool {
+	group := []avmsim.Txn{txn(account, leaderTxID), txn(other, otherTxID), txn(account, followerTxID)}
+	run := func(txns []avmsim.Txn, gid []byte, index int, args [][]byte) bool {
 		t.Helper()
-		ok, err := prog.RunGroup(avmsim.Group{Txns: group, Index: index, ID: groupID[:]}, args, avmsim.Hooks{})
+		ok, err := prog.RunGroup(avmsim.Group{Txns: txns, Index: index, ID: gid}, args, avmsim.Hooks{})
 		var unsupported *avmsim.UnsupportedError
 		if errors.As(err, &unsupported) {
 			t.Fatalf("the program reached something the interpreter cannot run: %v", err)
 		}
 		return ok
 	}
-	if !run(0, sign(message[:])) {
+	if !run(group, groupID[:], 0, sign(message[:])) {
 		t.Fatal("the leader's signature of the group message was refused")
 	}
-	txid := sha256.Sum256([]byte("a transaction ID"))
-	if run(0, sign(txid[:])) {
-		t.Fatal("a signature of a transaction ID was accepted")
+	if run(group, groupID[:], 0, sign(leaderTxID[:])) {
+		t.Fatal("a raw signature of the transaction ID was accepted")
 	}
-	if !run(2, nil) {
+	otherMessage := groupauth.Message(otherTxID)
+	if run(group, groupID[:], 0, sign(otherMessage[:])) {
+		t.Fatal("a signature of another transaction's group message was accepted")
+	}
+	if !run(group, groupID[:], 2, nil) {
 		t.Fatal("the follower was refused")
+	}
+	if !run([]avmsim.Txn{txn(account, leaderTxID)}, zero, 0, sign(message[:])) {
+		t.Fatal("a lone ungrouped transaction was refused")
 	}
 }

@@ -235,7 +235,7 @@ func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSen
 	}
 	// Layered on purpose: the planner gave every slot of an account that leads
 	// its group a role from the snapshot, and the key loaded here must agree, so
-	// a group-signing key never signs a transaction ID.
+	// a group-signing key never signs a raw transaction ID.
 	if leadsGroups(keyMaterial.Type, keyMaterial.Host) != (role != groupRoleNone) {
 		return nil, keyMaterial.Type, internal("the key's group signing changed after planning; retry the request")
 	}
@@ -325,23 +325,16 @@ func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender stri
 		return e.assembleGroupFollower(txn, authAddr, txnSender, hostItem, keyMaterial, keyType)
 	}
 	var messageBytes []byte
-	switch {
-	case groupSigning && role == groupLeader:
-		message, err := groupauth.Message(txn.Group, txn.Sender)
-		if err != nil {
-			// Planning refuses an ungrouped group-signing slot
-			// (requireGroupIDs); this is the backstop, audited as a failed
-			// signature is.
-			if e.AuditLog != nil {
-				e.AuditLog.LogSignFailed(authAddr, txnSender, fmt.Sprintf("sign failed: %v", err))
-			}
-			return nil, keyType, badRequest(err.Error())
+	if keyMaterial.Bytecode != nil {
+		var txnID [32]byte
+		copy(txnID[:], crypto.TransactionID(txn))
+		if groupSigning && role == groupLeader {
+			message := groupauth.Message(txnID)
+			messageBytes = message[:]
+		} else {
+			messageBytes = txnID[:]
 		}
-		messageBytes = message[:]
-	case keyMaterial.Bytecode != nil:
-		txnID := crypto.TransactionID(txn)
-		messageBytes = txnID[:]
-	default:
+	} else {
 		messageBytes = txnutil.EncodeWithPrefix(txn)
 	}
 

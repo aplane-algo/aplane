@@ -81,9 +81,6 @@ func (s *Service) ValidateFrozenComponentContext(request signerapi.ComponentRequ
 	if err != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
 	}
-	if err := requireGroupIDs(snapshot, sizing, allTxns, sizingRoles); err != nil {
-		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)
-	}
 	resourcePlan, sizingLsigIndices, sizingUsages, err := calculateLogicSigResources(s.Planner.Console, snapshot, sizing, originals, sizingItems, sizingRoles, map[int]bool{}, sizingForeign, nil, false, false)
 	if err != nil {
 		return nil, signerapi.GroupSignRequest{}, s.frozenComponentPlannerError(err)

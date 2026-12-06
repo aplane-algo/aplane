@@ -117,8 +117,7 @@ VARIABLES
     group,                  \* the whole group
     valid_network_params,   \* uniform GenesisHash and overlapping validity window
     same_sender_ok,         \* every group-signing key's sender meets the
-                            \* same-sender rule (sign_boundary.tla's GA1),
-                            \* and every group-signing slot has a group ID
+                            \* same-sender rule (sign_boundary.tla's GA1)
     would_sign,             \* what policy and the operator would answer, if asked
     external,               \* what the external checks would answer, if asked
     decided,                \* the gate sequence has run

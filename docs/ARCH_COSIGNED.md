@@ -401,7 +401,7 @@ What an account key signs:
 |---|---|
 | The 32-byte transaction ID, SHA-512/256 of `"TX" \|\| msgpack(txn)` | The key of a LogicSig account, a bounded account's base component, and a rotating account's stage components |
 | The unhashed `"TX" \|\| msgpack(txn)` | A native account's key, Falcon-1024 or Ed25519 |
-| The 32-byte group message, SHA-512/256 of `"APLANE_GROUP_AUTH_V1" \|\| group ID \|\| sender` | The key of a group-signing LogicSig account (`internal/groupauth`), once per group per account |
+| The 32-byte group message, SHA-512/256 of `"APLANE_GROUP_AUTH_V1" \|\| leader TxID` | The key of a group-signing LogicSig account (`internal/groupauth`), once per group per account |
 | The SHA-512/256 digest of the [assembly receipt](ARCH_BOUNDED_DSA.md#bounded-cosigner-assembly-receipt) transcript, which begins with a length-prefixed `"APLANE_BOUNDED_COSIGNER_ASSEMBLY_V2"` | A cosigned account's spending key, once per account per group, as well as what its base signs |
 | A fixed 32-byte open-test message, the SHA-256 of a label | A rotating stage's Ed25519 and Falcon keys, before the stage is live. The signatures are never released |
 
