@@ -14,6 +14,7 @@ and are discovered at runtime.
 |--------|----------|-------------|
 | echo-plugin | Go | Go 1.21+; source-level illustration only |
 | reti | TypeScript / Node.js | Node.js 20+, npm at build time |
+| haystack | Go | Go toolchain of this repo; mainnet only |
 
 ## Building the Example Plugins
 
@@ -29,6 +30,16 @@ is not bundled into production release archives; production `install.sh` does
 not copy it into `plugins.available`. The dev installer
 (`scripts/install-example-plugins.sh`) does install it alongside the other
 examples for protocol exploration.
+
+### haystack (Go)
+
+```bash
+cd haystack
+make build
+```
+
+`haystack` is source-only example code like `reti`; release archives do not
+build or ship it. See [haystack/README.md](haystack/README.md).
 
 ### reti (TypeScript / Node.js)
 
@@ -131,6 +142,20 @@ executable and provides:
 - `reti balance <account>`
 - `reti claim <account>`
 
+### haystack
+
+Haystack Router swap integration example, in Go over Haystack's HTTP API. It
+is the in-repo example of the `presign-plan` group mode: it verifies
+Haystack's group, returns it with the router account in `pluginSigners`, and
+re-signs the router's app calls once apsigner has fixed the final group.
+Mainnet only. Provides:
+
+- `haystack quote <amount> <from> to <to> [for <account>] [exact-out]`
+- `haystack swap <amount> <from> to <to> for <account> [slippage <pct>] [exact-out]`
+
+See [haystack/README.md](haystack/README.md) for the checks it runs, the API
+key, and the policy a swapping account needs.
+
 ## Plugin Discovery
 
 Plugins are discovered from `$APCLIENT_DATA/plugins.available/`, but only when
@@ -230,7 +255,7 @@ reviewed the plugin yourself.
 
 External plugins can be written in any language. Examples:
 
-- **Go**: See echo-plugin/
+- **Go**: See echo-plugin/ and haystack/
 - **Python**: Use json module for JSON-RPC
 - **Node.js**: See reti/; use readline for stdin, process.stdout for output
 - **Shell**: Use jq for JSON processing
@@ -241,6 +266,7 @@ This repo includes:
 
 - `echo-plugin` as the minimal protocol reference
 - `reti` as a source-only Réti protocol example
+- `haystack` as a source-only Go example of `presign-plan` signing
 
 More complex or unofficial integrations can still live in separate
 repositories.

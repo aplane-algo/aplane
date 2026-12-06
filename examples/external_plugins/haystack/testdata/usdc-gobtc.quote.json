@@ -1,0 +1,167 @@
+{
+ "quote": 114884,
+ "userPriceImpact": 0.5753785452364997,
+ "route": [
+  {
+   "percentage": 47,
+   "path": [
+    {
+     "name": "pact-v2-clamm: 0.3% fee tier (80%), pact-v2: 0.36% fee tier (20%)",
+     "in": {
+      "id": 31566704,
+      "name": "USDC",
+      "unit_name": "USDC",
+      "decimals": 6
+     },
+     "out": {
+      "id": 0,
+      "name": "Algorand",
+      "unit_name": "ALGO",
+      "decimals": 6
+     }
+    },
+    {
+     "name": "pact: 0.3% fee tier (15%), pact-v2: 0.36% fee tier (9%), algofi: 0.25% fee tier (1%), tinyman-V2: 0.36% fee tier (13%), pact: 0.3% fee tier (54%), pact: 0.3% fee tier (8%)",
+     "in": {
+      "id": 0,
+      "name": "Algorand",
+      "unit_name": "ALGO",
+      "decimals": 6
+     },
+     "out": {
+      "id": 386192725,
+      "name": "goBTC",
+      "unit_name": "goBTC",
+      "decimals": 8
+     }
+    }
+   ]
+  },
+  {
+   "percentage": 26,
+   "path": [
+    {
+     "name": "pact-v2-clamm: 0.3% fee tier (97%), tinyman-V2: 0.36% fee tier (3%)",
+     "in": {
+      "id": 31566704,
+      "name": "USDC",
+      "unit_name": "USDC",
+      "decimals": 6
+     },
+     "out": {
+      "id": 3203964481,
+      "name": "Folks Finance",
+      "unit_name": "FOLKS",
+      "decimals": 6
+     }
+    },
+    {
+     "name": "tinyman-V2: 0.36% fee tier",
+     "in": {
+      "id": 3203964481,
+      "name": "Folks Finance",
+      "unit_name": "FOLKS",
+      "decimals": 6
+     },
+     "out": {
+      "id": 1134696561,
+      "name": "Governance xAlgo",
+      "unit_name": "xALGO",
+      "decimals": 6
+     }
+    },
+    {
+     "name": "xalgo: 0% fee tier",
+     "in": {
+      "id": 1134696561,
+      "name": "Governance xAlgo",
+      "unit_name": "xALGO",
+      "decimals": 6
+     },
+     "out": {
+      "id": 0,
+      "name": "Algorand",
+      "unit_name": "ALGO",
+      "decimals": 6
+     }
+    },
+    {
+     "name": "pact: 0.3% fee tier (15%), pact-v2: 0.36% fee tier (9%), algofi: 0.25% fee tier (1%), tinyman-V2: 0.36% fee tier (13%), pact: 0.3% fee tier (54%), pact: 0.3% fee tier (8%)",
+     "in": {
+      "id": 0,
+      "name": "Algorand",
+      "unit_name": "ALGO",
+      "decimals": 6
+     },
+     "out": {
+      "id": 386192725,
+      "name": "goBTC",
+      "unit_name": "goBTC",
+      "decimals": 8
+     }
+    }
+   ]
+  },
+  {
+   "percentage": 22,
+   "path": [
+    {
+     "name": "algofi-nano: 0.1% fee tier (92%), algofi: 0.25% fee tier (8%)",
+     "in": {
+      "id": 31566704,
+      "name": "USDC",
+      "unit_name": "USDC",
+      "decimals": 6
+     },
+     "out": {
+      "id": 465865291,
+      "name": "STBL",
+      "unit_name": "STBL",
+      "decimals": 6
+     }
+    },
+    {
+     "name": "algofi: 0.25% fee tier",
+     "in": {
+      "id": 465865291,
+      "name": "STBL",
+      "unit_name": "STBL",
+      "decimals": 6
+     },
+     "out": {
+      "id": 386192725,
+      "name": "goBTC",
+      "unit_name": "goBTC",
+      "decimals": 8
+     }
+    }
+   ]
+  },
+  {
+   "percentage": 5,
+   "path": [
+    {
+     "name": "tinyman-V2: 0.36% fee tier",
+     "in": {
+      "id": 31566704,
+      "name": "USDC",
+      "unit_name": "USDC",
+      "decimals": 6
+     },
+     "out": {
+      "id": 386192725,
+      "name": "goBTC",
+      "unit_name": "goBTC",
+      "decimals": 8
+     }
+    }
+   ]
+  }
+ ],
+ "fromASAID": 31566704,
+ "toASAID": 386192725,
+ "type": "fixed-input",
+ "txnPayload": {
+  "trimmed": true
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "quote": 41640187,
+ "userPriceImpact": 0.08877153664552218,
+ "route": [
+  {
+   "percentage": 100,
+   "path": [
+    {
+     "name": "pact-v2-clamm: 0.3% fee tier",
+     "in": {
+      "id": 31566704,
+      "name": "USDC",
+      "unit_name": "USDC",
+      "decimals": 6
+     },
+     "out": {
+      "id": 3203964481,
+      "name": "Folks Finance",
+      "unit_name": "FOLKS",
+      "decimals": 6
+     }
+    },
+    {
+     "name": "tinyman-V2: 0.36% fee tier",
+     "in": {
+      "id": 3203964481,
+      "name": "Folks Finance",
+      "unit_name": "FOLKS",
+      "decimals": 6
+     },
+     "out": {
+      "id": 1134696561,
+      "name": "Governance xAlgo",
+      "unit_name": "xALGO",
+      "decimals": 6
+     }
+    },
+    {
+     "name": "xalgo: 0% fee tier",
+     "in": {
+      "id": 1134696561,
+      "name": "Governance xAlgo",
+      "unit_name": "xALGO",
+      "decimals": 6
+     },
+     "out": {
+      "id": 0,
+      "name": "Algorand",
+      "unit_name": "ALGO",
+      "decimals": 6
+     }
+    }
+   ]
+  }
+ ],
+ "fromASAID": 31566704,
+ "toASAID": 0,
+ "type": "fixed-input",
+ "txnPayload": {
+  "trimmed": true
+ }
+}

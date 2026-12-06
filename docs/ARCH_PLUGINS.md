@@ -1220,6 +1220,7 @@ Example plugins are available in `examples/external_plugins/`:
 |--------|----------|-------------|
 | **echo-plugin** | Go | Development-only protocol illustration; not bundled into release archives |
 | **reti** | TypeScript / Node.js, built with Node SEA | Réti staking-protocol example; source-only, not bundled into production release archives |
+| **haystack** | Go | Haystack Router swap example over its HTTP API, using `presign-plan` with a plugin-signed router account; mainnet only; source-only, not bundled into production release archives |
 
 The examples expose commands only.
 
@@ -1277,6 +1278,15 @@ Reti's source lives under `examples/external_plugins/reti/`. The release
 workflow does not build or stage it into production archives; build it only
 through the explicit example-plugin workflow when you want to evaluate it
 locally.
+
+Use `haystack` when you want a concrete example of the `presign-plan` group
+mode: a third party returns a group whose other-party transactions it has
+already signed, and the plugin re-signs them over the final group. The plugin
+checks the group against the request before returning it. It names the
+single-use router account in `pluginSigners`, and in `signTransactions` it
+signs only the slots it verified, unchanged but for the group ID. Its source
+and checks are in `examples/external_plugins/haystack/`. Like `reti`, it is
+not built or staged into release archives.
 
 Release archives stage runtime plugin payloads at
 `dist/bundled-plugins/<os>-<arch>/<plugin>` (currently `algokit-localnet`,
