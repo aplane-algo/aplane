@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
@@ -24,7 +25,11 @@ const (
 	groupMode     = "presign-plan"
 )
 
-var algoAsset = assetInfo{id: 0, decimals: 6, unit: "ALGO"}
+// executeTimeout keeps a command inside the manifest's 60-second timeout, so a
+// slow Haystack or algod ends in the plugin's own refusal.
+const executeTimeout = 50 * time.Second
+
+var algoAsset = assetInfo{id: 0, decimals: 6, unit: "ALGO", inSet: true}
 
 type plugin struct {
 	api     *haystackClient
@@ -34,19 +39,22 @@ type plugin struct {
 	apiKey string
 
 	// pending is the one swap waiting for signTransactions. Its router key
-	// lives only here, in memory, and is zeroed once used or dropped.
+	// lives only here, in memory, and is zeroed once used or dropped. It never
+	// outlives the command that offered it: the callback comes within that
+	// command, so the next command drops it.
 	pending *pendingSwap
-	// results maps a continuation handle to what _result reports.
-	results map[string]*swapResult
+	// last is what _result reports for the latest swap, which apshell runs in
+	// the same command as the swap.
+	last *swapResult
 }
 
 type pendingSwap struct {
 	signerRef string
-	handle    string
 	draft     *draft
 }
 
 type swapResult struct {
+	handle    string
 	from, to  assetInfo
 	routeTxID string
 }
@@ -57,11 +65,15 @@ func newPlugin(api *haystackClient) *plugin {
 		connect: func(url, token string) (chain, error) {
 			return newAlgodChain(url, token)
 		},
-		results: map[string]*swapResult{},
 	}
 }
 
 func (p *plugin) initialize(params initializeParams) initializeResult {
+	// apshell starts a plugin only on a network its manifest names, and a
+	// network switch stops it, so algod here is mainnet's; this checks it.
+	if params.Network != "mainnet" {
+		return initializeResult{Success: false, Message: "Haystack Router supports mainnet only", Protocol: pluginProtocol}
+	}
 	c, err := p.connect(params.AlgodURL, params.AlgodToken)
 	if err != nil {
 		return initializeResult{Success: false, Message: err.Error(), Protocol: pluginProtocol}
@@ -75,6 +87,9 @@ func (p *plugin) initialize(params initializeParams) initializeResult {
 }
 
 func (p *plugin) execute(ctx context.Context, params executeParams) executeResult {
+	p.forgetPending()
+	ctx, cancel := context.WithTimeout(ctx, executeTimeout)
+	defer cancel()
 	if params.Context.Network != "mainnet" {
 		return failure(fmt.Sprintf("Haystack Router supports mainnet only, not %q", params.Context.Network))
 	}
@@ -144,28 +159,47 @@ func (p *plugin) resolve(ctx context.Context, c execContext, raw []string) (reso
 	return r, nil
 }
 
+// resolveAsset reads ALGO, an asset ID, or a unit name or name from the node's
+// ASA set. A name two assets of the set share is refused rather than guessed.
+// An ID outside the set is looked up on algod and marked as outside it, since
+// its creator chose its name.
 func (p *plugin) resolveAsset(ctx context.Context, s string, assets []contextAsset) (assetInfo, error) {
 	if strings.EqualFold(s, "algo") {
 		return algoAsset, nil
 	}
-	id, numErr := strconv.ParseUint(s, 10, 64)
-	for _, a := range assets {
-		named := strings.EqualFold(a.UnitName, s) || strings.EqualFold(a.Name, s)
-		if named || (numErr == nil && a.AssetID == id) {
-			unit := a.UnitName
-			if unit == "" {
-				unit = a.Name
-			}
-			return assetInfo{id: a.AssetID, decimals: a.Decimals, unit: unit}, nil
+	if id, err := strconv.ParseUint(s, 10, 64); err == nil {
+		if id == 0 {
+			return algoAsset, nil
 		}
+		for _, a := range assets {
+			if a.AssetID == id {
+				return setAsset(a), nil
+			}
+		}
+		return p.chain.asset(ctx, id)
 	}
-	if numErr != nil {
+	var found *contextAsset
+	for i, a := range assets {
+		if !strings.EqualFold(a.UnitName, s) && !strings.EqualFold(a.Name, s) {
+			continue
+		}
+		if found != nil && found.AssetID != a.AssetID {
+			return assetInfo{}, fmt.Errorf("%q names assets %d and %d in the ASA set; use the asset ID", s, found.AssetID, a.AssetID)
+		}
+		found = &assets[i]
+	}
+	if found == nil {
 		return assetInfo{}, fmt.Errorf("unknown asset %q: use ALGO, a name from the ASA set, or an asset ID", s)
 	}
-	if id == 0 {
-		return algoAsset, nil
+	return setAsset(*found), nil
+}
+
+func setAsset(a contextAsset) assetInfo {
+	unit := a.UnitName
+	if unit == "" {
+		unit = a.Name
 	}
-	return p.chain.asset(ctx, id)
+	return assetInfo{id: a.AssetID, decimals: a.Decimals, unit: unit, inSet: true}
 }
 
 // optInNeeded reports whether account must opt into the output asset in the swap.
@@ -253,26 +287,22 @@ func (p *plugin) swap(ctx context.Context, c execContext, raw []string) (execute
 // offer holds the verified draft for signTransactions and returns it to apshell.
 func (p *plugin) offer(r resolved, q *quoteResponse, slippage string, d *draft) (executeResult, error) {
 	ref, err := randomID()
-	if err != nil {
-		return executeResult{}, err
+	if err == nil {
+		var handle string
+		if handle, err = randomID(); err == nil {
+			p.last = &swapResult{handle: handle, from: r.from, to: r.to}
+		}
 	}
-	handle, err := randomID()
 	if err != nil {
+		zeroBytes(d.routerKey)
 		return executeResult{}, err
 	}
 	intents := make([]transactionIntent, len(d.txns))
 	for i, tx := range d.txns {
 		intents[i] = transactionIntent{Type: "raw", Encoded: base64.StdEncoding.EncodeToString(msgpack.Encode(tx))}
 	}
-	p.forgetPending()
-	for h, r := range p.results {
-		// A swap that was never signed has nothing to report.
-		if r.routeTxID == "" {
-			delete(p.results, h)
-		}
-	}
-	p.pending = &pendingSwap{signerRef: ref, handle: handle, draft: d}
-	p.results[handle] = &swapResult{from: r.from, to: r.to}
+	p.pending = &pendingSwap{signerRef: ref, draft: d}
+	handle := p.last.handle
 
 	result := swapResultView(r, q, slippage, d)
 	result.Transactions = intents
@@ -289,7 +319,9 @@ func (p *plugin) offer(r resolved, q *quoteResponse, slippage string, d *draft) 
 
 // signTransactions re-signs the router's slots over the canonical group
 // apsigner planned. apshell already holds every original slot's fields fixed;
-// the plugin checks again because its key must sign only what it verified.
+// the plugin checks again because its key must sign only what it verified:
+// each router slot once, all under one group ID, each changed in nothing but
+// that group ID.
 func (p *plugin) signTransactions(params signTransactionsParams) (signTransactionsResult, error) {
 	pending := p.pending
 	defer p.forgetPending()
@@ -297,22 +329,36 @@ func (p *plugin) signTransactions(params signTransactionsParams) (signTransactio
 		return signTransactionsResult{}, errors.New("no Haystack swap is waiting to be signed")
 	}
 	d := pending.draft
-	out := signTransactionsResult{Signed: make([]signedEntry, 0, len(params.Requests))}
-	for _, req := range params.Requests {
+	if len(params.Requests) != len(d.routerSlots) {
+		return signTransactionsResult{}, fmt.Errorf("%d requests for the %d router slots", len(params.Requests), len(d.routerSlots))
+	}
+	txns := make([]types.Transaction, len(params.Requests))
+	seen := make(map[int]bool, len(params.Requests))
+	for i, req := range params.Requests {
 		tx, err := pending.verifyRequest(req)
 		if err != nil {
 			return signTransactionsResult{}, err
 		}
+		if seen[req.Index] {
+			return signTransactionsResult{}, fmt.Errorf("slot %d is requested twice", req.Index)
+		}
+		if i > 0 && tx.Group != txns[0].Group {
+			return signTransactionsResult{}, fmt.Errorf("slot %d has a different group ID", req.Index)
+		}
+		seen[req.Index] = true
+		txns[i] = tx
+	}
+	out := signTransactionsResult{Signed: make([]signedEntry, len(txns))}
+	for i, tx := range txns {
 		// The router account signs for itself, so the signed transaction
 		// carries no auth address.
 		stx := types.SignedTxn{Txn: tx}
 		copy(stx.Sig[:], ed25519.Sign(d.routerKey, append([]byte("TX"), msgpack.Encode(tx)...)))
-		if req.Index == d.routeIndex {
-			if r := p.results[pending.handle]; r != nil {
-				r.routeTxID = crypto.TransactionIDString(tx)
-			}
+		index := params.Requests[i].Index
+		if index == d.routeIndex {
+			p.last.routeTxID = crypto.TransactionIDString(tx)
 		}
-		out.Signed = append(out.Signed, signedEntry{Index: req.Index, Encoded: base64.StdEncoding.EncodeToString(msgpack.Encode(stx))})
+		out.Signed[i] = signedEntry{Index: index, Encoded: base64.StdEncoding.EncodeToString(msgpack.Encode(stx))}
 	}
 	return out, nil
 }
@@ -351,10 +397,7 @@ func (p *plugin) forgetPending() {
 	if p.pending == nil {
 		return
 	}
-	key := p.pending.draft.routerKey
-	for i := range key {
-		key[i] = 0
-	}
+	zeroBytes(p.pending.draft.routerKey)
 	p.pending = nil
 }
 
@@ -364,9 +407,9 @@ func (p *plugin) result(ctx context.Context, args []string) (executeResult, erro
 	if len(args) != 1 {
 		return executeResult{}, errors.New("usage: haystack _result <handle>")
 	}
-	r := p.results[args[0]]
-	delete(p.results, args[0])
-	if r == nil || r.routeTxID == "" {
+	r := p.last
+	p.last = nil
+	if r == nil || r.handle != args[0] || r.routeTxID == "" {
 		return executeResult{Success: true, Message: "No swap result to report: this session signed no route call for it."}, nil
 	}
 	logs, round, found, err := p.chain.confirmedLogs(ctx, r.routeTxID)

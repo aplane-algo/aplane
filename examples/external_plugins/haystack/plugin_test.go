@@ -394,3 +394,143 @@ func TestRetryOn503(t *testing.T) {
 		t.Fatalf("calls %d, quote %+v, err %v", calls, q, err)
 	}
 }
+
+func TestSignTransactionsRefusesAnIncompleteOrMixedSet(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(t *testing.T, reqs []signRequest) []signRequest
+		want   string
+	}{
+		{"a slot missing", func(t *testing.T, reqs []signRequest) []signRequest { return reqs[1:] }, "requests for the"},
+		{"a slot twice", func(t *testing.T, reqs []signRequest) []signRequest {
+			return append([]signRequest{reqs[0]}, append([]signRequest{reqs[0]}, reqs[2:]...)...)
+		}, "requested twice"},
+		{"two group IDs", func(t *testing.T, reqs []signRequest) []signRequest {
+			raw, _ := base64.StdEncoding.DecodeString(reqs[1].Encoded)
+			var tx types.Transaction
+			_ = msgpack.Decode(raw, &tx)
+			tx.Group[0] ^= 1
+			reqs[1].Encoded = base64.StdEncoding.EncodeToString(msgpack.Encode(tx))
+			return reqs
+		}, "different group ID"},
+		{"a swapper slot", func(t *testing.T, reqs []signRequest) []signRequest {
+			reqs[0].Index = 0
+			return reqs
+		}, "not a router slot"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, "usdc-gobtc")
+			res := h.execute("swap", "50", "usdc", "to", "386192725", "for", fixtureSwapper)
+			if !res.Success {
+				t.Fatalf("swap: %s", res.Message)
+			}
+			key := h.p.pending.draft.routerKey
+			_, reqs := regroup(t, res)
+			var signed signTransactionsResult
+			rerr := h.call("signTransactions", signTransactionsParams{Requests: c.mutate(t, reqs)}, &signed)
+			if rerr == nil || !strings.Contains(rerr.Message, c.want) {
+				t.Fatalf("got %v, want %q", rerr, c.want)
+			}
+			if !bytes.Equal(key, make([]byte, len(key))) {
+				t.Fatal("a refused request left the router key in memory")
+			}
+		})
+	}
+}
+
+// The callback comes within the command that offered the swap, so the next
+// command drops a swap the operator cancelled, and zeroes its key.
+func TestNextCommandDropsAnUnsignedSwap(t *testing.T) {
+	h := newHarness(t, "algo-usdc")
+	res := h.execute("swap", "10", "algo", "to", "usdc", "for", "sink")
+	if !res.Success {
+		t.Fatalf("swap: %s", res.Message)
+	}
+	key := h.p.pending.draft.routerKey
+	h.execute("quote", "10", "algo", "to", "usdc")
+	if h.p.pending != nil || !bytes.Equal(key, make([]byte, len(key))) {
+		t.Fatal("the cancelled swap's key outlived the next command")
+	}
+}
+
+func TestSwapViewNamesAssetsAndSeparatesQuote(t *testing.T) {
+	h := newHarness(t, "usdc-gobtc")
+	res := h.execute("swap", "50", "usdc", "to", "386192725", "for", fixtureSwapper)
+	if !res.Success {
+		t.Fatalf("swap: %s", res.Message)
+	}
+	b, _ := json.Marshal(res.Presentation)
+	view := string(b)
+	for _, want := range []string{
+		"USDC, ASA 31566704 (in the node's ASA set)",
+		"ASA 386192725 (not in the node's ASA set: its creator chose this name)",
+		"Checked in the group by this plugin", "From Haystack's quote, not checked",
+		"You receive at most", "keeps any output above the quote",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the swap view lacks %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestResolveAssetRefusesAnAmbiguousName(t *testing.T) {
+	p := &plugin{chain: &fakeChain{}}
+	assets := []contextAsset{{AssetID: 1, UnitName: "USD"}, {AssetID: 2, Name: "usd"}}
+	if _, err := p.resolveAsset(context.Background(), "usd", assets); err == nil || !strings.Contains(err.Error(), "use the asset ID") {
+		t.Fatalf("got %v, want an ambiguity refusal", err)
+	}
+	a, err := p.resolveAsset(context.Background(), "2", assets)
+	if err != nil || a.id != 2 || !a.inSet {
+		t.Fatalf("by ID: %+v, %v", a, err)
+	}
+	if a, _ := p.resolveAsset(context.Background(), "3", assets); a.inSet {
+		t.Fatal("an ID outside the set was marked as in it")
+	}
+}
+
+func TestParseSlippageTakesPlainDecimalsOnly(t *testing.T) {
+	for _, s := range []string{"0x4", "0b11", "0o7", "1_0", "+3", "0x1p2", "1e1", "100", "4.999", "-1", "1/2", ""} {
+		if _, err := parseSlippage(s, true); err == nil {
+			t.Errorf("%q was accepted", s)
+		}
+	}
+	for _, s := range []string{"0", "0.5", "5", "99.99"} {
+		if _, err := parseSlippage(s, true); err != nil {
+			t.Errorf("%q: %v", s, err)
+		}
+	}
+	if _, err := parseSlippage("5.01", false); err == nil {
+		t.Error("5.01 without high-slippage was accepted")
+	}
+}
+
+func TestParseUnitsRefusesImpossibleDecimals(t *testing.T) {
+	if _, err := parseUnits("1", 1<<63); err == nil {
+		t.Fatal("accepted 2^63 decimals")
+	}
+	if n, err := parseUnits("1.5", 19); err != nil || n != 15_000_000_000_000_000_000 {
+		t.Fatalf("19 decimals: %d, %v", n, err)
+	}
+}
+
+func TestHaystackClientRefusesRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://example.invalid/steal", http.StatusFound)
+	}))
+	defer srv.Close()
+	c := newHaystackClient(nil)
+	c.baseURL = srv.URL
+	if _, err := c.fetchQuote(context.Background(), freeAPIKey, quoteParams{to: 1, amount: 1, maxGroupSize: 12}); err == nil ||
+		!strings.Contains(err.Error(), "redirected") {
+		t.Fatalf("got %v, want a redirect refusal", err)
+	}
+}
+
+func TestInitializeRefusesAnotherNetwork(t *testing.T) {
+	p := newPlugin(newHaystackClient(nil))
+	p.connect = func(string, string) (chain, error) { return &fakeChain{}, nil }
+	if res := p.initialize(initializeParams{Network: "testnet"}); res.Success {
+		t.Fatal("initialized on testnet")
+	}
+}

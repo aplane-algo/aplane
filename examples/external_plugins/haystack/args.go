@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,9 @@ const (
 	// transactions apsigner appends for a LogicSig key; max-group overrides it.
 	defaultMaxGroup = 12
 	minMaxGroup     = 3
+
+	// maxDecimals is the most decimals an ASA may have.
+	maxDecimals = 19
 )
 
 // swapArgs is a parsed quote or swap command, before assets and the account
@@ -76,12 +80,17 @@ func parseSwapArgs(args []string) (swapArgs, error) {
 	return a, nil
 }
 
-// parseSlippage reads a percentage from 0 to below 100. Above 5% it needs the
+// slippagePattern is a plain decimal percentage below 100 with at most two
+// decimal places, so the value sent to Haystack and shown is exactly the one
+// the plugin enforces.
+var slippagePattern = regexp.MustCompile(`^[0-9]{1,2}(\.[0-9]{1,2})?$`)
+
+// parseSlippage reads a percentage from 0 to 99.99. Above 5% it needs the
 // high-slippage word as well.
 func parseSlippage(s string, high bool) (*big.Rat, error) {
 	r, ok := new(big.Rat).SetString(s)
-	if !ok || strings.ContainsAny(s, "/eE") || r.Sign() < 0 || r.Cmp(big.NewRat(100, 1)) >= 0 {
-		return nil, fmt.Errorf("slippage %q must be a percentage from 0 to below 100", s)
+	if !slippagePattern.MatchString(s) || !ok {
+		return nil, fmt.Errorf("slippage %q must be a percentage from 0 to 99.99, with at most two decimal places", s)
 	}
 	if r.Cmp(big.NewRat(maxPlainSlippage, 1)) > 0 && !high {
 		return nil, fmt.Errorf("slippage %s%% is over %d%%; add high-slippage to accept it", s, maxPlainSlippage)
@@ -91,6 +100,9 @@ func parseSlippage(s string, high bool) (*big.Rat, error) {
 
 // parseUnits converts a decimal amount to base units, exactly.
 func parseUnits(s string, decimals uint64) (uint64, error) {
+	if decimals > maxDecimals {
+		return 0, fmt.Errorf("an asset with %d decimals cannot be swapped here", decimals)
+	}
 	whole, frac, _ := strings.Cut(s, ".")
 	if whole == "" && frac == "" || strings.Trim(whole+frac, "0123456789") != "" {
 		return 0, fmt.Errorf("%q is not an amount", s)

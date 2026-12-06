@@ -22,10 +22,10 @@
         {"type": "asset"},
         {"type": "keyword", "values": ["to"]},
         {"type": "asset"},
-        {"type": "keyword", "values": ["for", "slippage", "exact-out", "max-group"]},
+        {"type": "keyword", "values": ["for", "slippage", "high-slippage", "exact-out", "max-group"]},
         {
           "branches": [
-            {"when": {"arg": 5, "matches": "^for$"}, "specs": [{"type": "address"}]}
+            {"when": {"arg": 5, "matches": "(?i)^for$"}, "specs": [{"type": "address"}]}
           ]
         }
       ]

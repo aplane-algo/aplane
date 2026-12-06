@@ -11,12 +11,12 @@ haystack swap  <amount> <from> to <to> for <account> [slippage <pct> [high-slipp
 ```
 
 - `<from>` and `<to>` are `algo`, a unit name or name from the node's ASA set, or
-  an asset ID.
+  an asset ID. A name two assets of the set share is refused; use the ID.
 - `<amount>` is in whole units of `<from>`, or of `<to>` with `exact-out`.
 - `<account>` is an address or an alias. A swap's account must be one the signer
   holds.
-- `slippage` defaults to 0.5%. Above 5% the plugin refuses unless you add
-  `high-slippage`.
+- `slippage` is a plain percentage below 100 with at most two decimal places,
+  0.5% by default. Above 5% the plugin refuses unless you add `high-slippage`.
 - `max-group` (3 to 16, default 12) bounds Haystack's group. The default leaves
   room for the budget transactions apsigner adds for a LogicSig account.
 
@@ -27,11 +27,28 @@ haystack swap 50 usdc to goBTC for alice slippage 1
 haystack swap 5 usdc to algo for alice exact-out
 ```
 
-`quote` and `swap` both show the route. For `swap`, the approval view shows the
-limits the plugin verified in the group: the minimum you receive, or the most
-you send for `exact-out`. After submission, apshell runs the plugin's follow-up
-step, which reads the route call's `Swap` event from algod and reports what was
-delivered.
+`quote` and `swap` both show the route. For `swap`, apshell draws the plugin's
+view of the group before its own review and prompt, labelled as the plugin's.
+The view keeps apart two kinds of figure:
+
+- **Checked in the group by this plugin:**
+  - both assets, by ID, and whether each is in the node's ASA set;
+  - what you send and the least you receive, or for `exact-out` what you receive
+    and the most you send;
+  - the fees and route costs;
+  - the last round the group is valid.
+- **From Haystack's quote, not checked:** the quoted figure, the price impact and
+  the route.
+
+On a fixed-input swap the quote is also the most you receive. Haystack keeps any
+output above it as fee, up to 3% of the quote.
+
+After submission, apshell runs the plugin's follow-up step. It reads the route
+call's `Swap` event from algod and reports:
+
+- what the route produced;
+- what you received;
+- what Haystack kept.
 
 ## How it works
 
@@ -44,15 +61,29 @@ Haystack returns an atomic group of two kinds of transaction:
   carries the whole group's fee.
 
 The plugin returns the group under the `presign-plan` group mode and names the
-router account in `pluginSigners`. apshell plans the final group, and apsigner
-signs the swapper's transactions under the node's policy and approval. The
-planner may add budget transactions and raise the fees of the swapper's
-transactions. apshell then calls back the plugin's `signTransactions`, and the
-plugin re-signs the router's calls over the final group ID.
+router account in `pluginSigners`. After apshell's review, the steps go in this
+order:
+
+1. apsigner plans the final group. It may add budget transactions and raise the
+   fees of the swapper's transactions.
+2. apshell calls back the plugin's `signTransactions`, and the plugin re-signs
+   the router's calls over the final group ID.
+3. apsigner signs the swapper's transactions under the node's policy and
+   approval.
+
+The router's signatures therefore exist before apsigner's approval. They are
+worth nothing without the swapper's: an atomic group is valid only whole.
 
 The plugin never sees the swapper's key, and it holds the router key only in
-memory. It zeroes that key once it has signed, once signing has failed, when a
-newer swap replaces it, and at shutdown.
+memory, for the command that offered the swap. It zeroes the key:
+
+- once it has signed, or signing has failed;
+- when any refusal comes after the key was read;
+- when the next command starts, as happens after a swap cancelled at the review;
+- at shutdown.
+
+Haystack's response holds the key as JSON while it is decoded. Those copies are
+in buffers the HTTP and JSON libraries own, and are not zeroed.
 
 ### What the plugin checks before offering a group
 
@@ -66,15 +97,16 @@ refuses the swap and names the check that failed.
 | control | any rekey, close-out, asset close or clawback |
 | senders | a sender other than the swapper and one router account; a swapper transaction Haystack signed; a router transaction it did not; a router account the signer holds |
 | router-slots | a router transaction that is anything but a plain NoOp call to the V4 app's `route`, `refs` or `opt_in` methods, or that pays a fee |
-| router-key | a router key that is not a 64-byte Ed25519 key, or not the router account's |
+| router-key | a router key that is not a 64-byte Ed25519 key, not the one its seed derives, or not the router account's |
 | input | an input transfer that is not directly before the route call, or does not send the requested asset and amount to the V4 app |
-| swapper-slots | any other swapper transaction besides one opt-in to the output asset, ALGO payments to the V4 app or Haystack's treasury, and the treasury's escrow opt-in call |
-| settlement | a route call whose settlement swaps other assets, pays a beneficiary other than the swapper, sends the fee share anywhere but Haystack's protocol treasury, charges a fee other than 0.10%, or allows less out than the quote minus slippage (or, for `exact-out`, delivers other than the requested amount) |
-| fees | a group fee above 0.2 ALGO, or more than 1 ALGO of route costs |
+| swapper-slots | any other swapper transaction besides one opt-in to the output asset, ALGO payments to the V4 app, and the protocol escrow's asset opt-in (a payment to the escrow directly followed by the Referrer Treasury app's call that spends it) |
+| settlement | a route call whose arguments are malformed, or whose settlement swaps other assets, pays a beneficiary other than the swapper, sends the fee share anywhere but Haystack's protocol treasury, charges a fee other than 0.10%, or allows less out than the quote minus slippage (or, for `exact-out`, delivers other than the requested amount) |
+| fees | a group fee above 0.2 ALGO, or more than 1 ALGO of route costs and escrow funding |
 | validity | transactions with different validity windows, or fewer than 300 rounds left |
 
-When the callback comes, the plugin signs a router transaction only if it is
-the verified one with nothing changed but its group ID.
+When the callback comes, the plugin signs only if the requests name every
+router slot exactly once, under one group ID. Each transaction must be the
+verified one, with nothing changed but that group ID.
 
 ## API key
 
@@ -88,7 +120,8 @@ variable names ending in `_API_KEY`.
 
 ## What leaves the machine
 
-The plugin sends Haystack these things only:
+The plugin sends Haystack these things only. It does not follow redirects, so
+the key goes nowhere else.
 
 - the API key;
 - the assets, the amount and the swap type;
@@ -111,11 +144,12 @@ document governs it. The relevant fields:
   Recorded groups paid 0.012 to 0.091 ALGO. A cap below the group's fee
   rejects the swap.
 - `transfer_policy`: the input and the route-cost payments go to the V4 app's
-  address, `3IMNKFHT7BIUBIV57Y4VYQJM4BLXXWPKWY3CUN4QOIQ33CYJAVWKUDQF3Q`. The
-  treasury's escrow opt-in pays its app address,
-  `TLSRWHDWDMKYNHFKJNHIMSV6ZFV5PEQ5CFV7XUJ2EMA2ZZU2E5APMUDECY`. Under an
-  allowlist, add a route to these. The opt-in to the output asset is a
-  self-transfer, which the shipped `self-transfer` route covers.
+  address, `3IMNKFHT7BIUBIV57Y4VYQJM4BLXXWPKWY3CUN4QOIQ33CYJAVWKUDQF3Q`. When
+  Haystack's protocol escrow is not yet opted into the output asset, the swap
+  also pays the escrow 0.1 ALGO, at
+  `FJ2DSKGDEH66SDEHABYM35JMMDDVLMJFFYD5K6S2U7IIWKICMCGNIAWJ5Y`. Under an
+  allowlist, add a route to these two addresses. The opt-in to the output asset
+  is a self-transfer, which the shipped `self-transfer` route covers.
 - `transaction_types`: `appl` is needed only when Haystack includes the
   treasury's escrow opt-in call; `pay` and `axfer` always are.
 
@@ -130,7 +164,7 @@ A route for an account swapping ALGO and USDC:
   "assets": ["algo", "asa:31566704"],
   "destinations": [
     "3IMNKFHT7BIUBIV57Y4VYQJM4BLXXWPKWY3CUN4QOIQ33CYJAVWKUDQF3Q",
-    "TLSRWHDWDMKYNHFKJNHIMSV6ZFV5PEQ5CFV7XUJ2EMA2ZZU2E5APMUDECY"
+    "FJ2DSKGDEH66SDEHABYM35JMMDDVLMJFFYD5K6S2U7IIWKICMCGNIAWJ5Y"
   ]
 }
 ```

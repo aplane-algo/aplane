@@ -163,8 +163,9 @@ func TestHaystackKeyEncoding(t *testing.T) {
 			t.Fatalf("slot %d: key %d bytes, %v", i, len(key), err)
 		}
 		sender := decodeSlot(t, e, i).Sender
-		if string(ed25519.PrivateKey(key).Public().(ed25519.PublicKey)) != string(sender[:]) {
-			t.Fatalf("slot %d: the key is not the sender's", i)
+		derived := ed25519.NewKeyFromSeed(key[:ed25519.SeedSize])
+		if string(derived) != string(key) || string(key[ed25519.SeedSize:]) != string(sender[:]) {
+			t.Fatalf("slot %d: the key is not the one the sender's seed derives", i)
 		}
 	}
 }
@@ -274,8 +275,88 @@ func TestCheckGroupRefusals(t *testing.T) {
 		{"swapper pays a stranger", "usdc-gobtc", "swapper-slots", func(t *testing.T, v *checkEnv) {
 			i := swapperPayment(t, v.e)
 			tx := decodeSlot(t, v.e, i)
-			tx.Receiver = mustAddress(fixtureSwapper)
+			tx.Receiver = strangerAddress()
 			encodeSlot(v.e, i, tx)
+		}},
+		{"swapper pays the treasury app", "usdc-gobtc", "swapper-slots", func(t *testing.T, v *checkEnv) {
+			i := swapperPayment(t, v.e)
+			tx := decodeSlot(t, v.e, i)
+			tx.Receiver = mustAddress("TLSRWHDWDMKYNHFKJNHIMSV6ZFV5PEQ5CFV7XUJ2EMA2ZZU2E5APMUDECY")
+			encodeSlot(v.e, i, tx)
+		}},
+		{"escrow payment without its call", "algo-usdc", "swapper-slots", func(t *testing.T, v *checkEnv) {
+			insertSlots(t, v.e, escrowPayment(t, v.e))
+		}},
+		{"escrow call without its payment", "algo-usdc", "swapper-slots", func(t *testing.T, v *checkEnv) {
+			insertSlots(t, v.e, escrowCall(t, v.e))
+		}},
+		{"route costs over the cap", "usdc-gobtc", "fees", func(t *testing.T, v *checkEnv) {
+			i := swapperPayment(t, v.e)
+			tx := decodeSlot(t, v.e, i)
+			tx.Amount = maxExtraAlgo + 1
+			encodeSlot(v.e, i, tx)
+		}},
+		{"asset close", "algo-usdc", "control", func(t *testing.T, v *checkEnv) {
+			tx := decodeSlot(t, v.e, 0)
+			tx.AssetCloseTo = strangerAddress()
+			encodeSlot(v.e, 0, tx)
+		}},
+		{"clawback", "algo-usdc", "control", func(t *testing.T, v *checkEnv) {
+			tx := decodeSlot(t, v.e, 0)
+			tx.AssetSender = strangerAddress()
+			encodeSlot(v.e, 0, tx)
+		}},
+		{"third sender", "usdc-gobtc", "senders", func(t *testing.T, v *checkEnv) {
+			tx := decodeSlot(t, v.e, 1)
+			tx.Sender = strangerAddress()
+			encodeSlot(v.e, 1, tx)
+		}},
+		{"two route calls", "usdc-gobtc", "router-slots", func(t *testing.T, v *checkEnv) {
+			tx := decodeSlot(t, v.e, 1)
+			tx.ApplicationArgs[0] = routeSelector
+			encodeSlot(v.e, 1, tx)
+		}},
+		{"non-canonical encoding", "algo-usdc", "shape", func(t *testing.T, v *checkEnv) {
+			raw, _ := base64.StdEncoding.DecodeString(v.e.Txns[0].Data)
+			var m map[string]interface{}
+			if err := msgpack.Decode(raw, &m); err != nil {
+				t.Fatal(err)
+			}
+			m["zz"] = uint64(1)
+			v.e.Txns[0].Data = base64.StdEncoding.EncodeToString(msgpack.Encode(m))
+		}},
+		{"settlement type flipped", "algo-usdc", "settlement", func(t *testing.T, v *checkEnv) {
+			mutateSettlement(t, v.e, 2, uint8(1))
+		}},
+		{"minimum out above the quote", "algo-usdc", "settlement", func(t *testing.T, v *checkEnv) {
+			mutateSettlement(t, v.e, 3, v.q.amount+1)
+		}},
+		{"truncated settlement", "algo-usdc", "settlement", func(t *testing.T, v *checkEnv) {
+			mutateRouteArg(t, v.e, 4, func(b []byte) []byte { return b[:82] })
+		}},
+		{"truncated asset table", "algo-usdc", "settlement", func(t *testing.T, v *checkEnv) {
+			mutateRouteArg(t, v.e, 1, func(b []byte) []byte { return b[:2] })
+		}},
+		{"ALGO input below the request", "algo-usdc", "input", func(t *testing.T, v *checkEnv) {
+			v.req.amount++
+		}},
+		{"ALGO input over the request and route costs", "algo-usdc", "input", func(t *testing.T, v *checkEnv) {
+			i := inputSlot(t, v.e)
+			tx := decodeSlot(t, v.e, i)
+			tx.Amount = types.MicroAlgos(v.req.amount + maxExtraAlgo + 1)
+			encodeSlot(v.e, i, tx)
+			v.e.GroupMetadata[0].Amount = uint64(tx.Amount)
+		}},
+		{"fees that would wrap", "algo-usdc", "fees", func(t *testing.T, v *checkEnv) {
+			tx := decodeSlot(t, v.e, 0)
+			tx.Fee = types.MicroAlgos(^uint64(0) - 10)
+			encodeSlot(v.e, 0, tx)
+		}},
+		{"router key with a foreign seed", "algo-usdc", "router-key", func(t *testing.T, v *checkEnv) {
+			_, other, _ := ed25519.GenerateKey(nil)
+			router := decodeSlot(t, v.e, routerSlot(t, v.e)).Sender
+			forged := append(append([]byte{}, other.Seed()...), router[:]...)
+			v.e.Txns[routerSlot(t, v.e)].Signature = indexedKeyJSON(forged)
 		}},
 		{"output asset", "usdc-algo", "settlement", func(t *testing.T, v *checkEnv) {
 			v.req.to = gobtc
@@ -338,6 +419,85 @@ type checkEnv struct {
 	e         *executeResponse
 	held      map[types.Address]bool
 	lastRound uint64
+}
+
+func strangerAddress() types.Address {
+	pub, _, _ := ed25519.GenerateKey(nil)
+	var a types.Address
+	copy(a[:], pub)
+	return a
+}
+
+// mutateRouteArg rewrites one argument of the route call.
+func mutateRouteArg(t *testing.T, e *executeResponse, arg int, f func([]byte) []byte) {
+	t.Helper()
+	i := routerSlot(t, e)
+	tx := decodeSlot(t, e, i)
+	tx.ApplicationArgs[arg] = f(tx.ApplicationArgs[arg])
+	encodeSlot(e, i, tx)
+}
+
+// swapperSlot is a transaction from the swapper with the group's header.
+func swapperSlot(t *testing.T, e *executeResponse) types.Transaction {
+	t.Helper()
+	first := decodeSlot(t, e, 0)
+	return types.Transaction{Header: types.Header{
+		Sender: mustAddress(fixtureSwapper), Fee: 1000, FirstValid: first.FirstValid, LastValid: first.LastValid,
+		GenesisID: first.GenesisID, GenesisHash: first.GenesisHash, Group: first.Group,
+	}}
+}
+
+// escrowPayment funds the protocol escrow's opt-in to one asset.
+func escrowPayment(t *testing.T, e *executeResponse) types.Transaction {
+	tx := swapperSlot(t, e)
+	tx.Type = types.PaymentTx
+	tx.Receiver = protocolEscrow
+	tx.Amount = 100_000
+	return tx
+}
+
+// escrowCall is the Referrer Treasury app's opt_escrow_into_assets call.
+func escrowCall(t *testing.T, e *executeResponse) types.Transaction {
+	tx := swapperSlot(t, e)
+	tx.Type = types.ApplicationCallTx
+	tx.ApplicationID = treasuryAppID
+	tx.ApplicationArgs = [][]byte{escrowOptInSelector, {1}}
+	tx.Accounts = []types.Address{protocolEscrow}
+	return tx
+}
+
+// insertSlots puts unsigned swapper transactions at the front of the group.
+func insertSlots(t *testing.T, e *executeResponse, txns ...types.Transaction) {
+	t.Helper()
+	slots := make([]swapTxn, len(txns))
+	for i, tx := range txns {
+		slots[i] = swapTxn{Data: base64.StdEncoding.EncodeToString(msgpack.Encode(tx)), Signature: json.RawMessage("false")}
+	}
+	e.Txns = append(slots, e.Txns...)
+}
+
+func TestCheckGroupAcceptsAnEscrowOptIn(t *testing.T) {
+	f := fixtureByName(t, "algo-usdc")
+	q, e := f.load(t)
+	insertSlots(t, e, escrowPayment(t, e), escrowCall(t, e))
+	d, err := checkGroup(f.request(), q, e, held(), firstValid(t, e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.extraAlgo != 100_000 {
+		t.Fatalf("route costs %d, want the escrow's 100000", d.extraAlgo)
+	}
+}
+
+func TestCheckGroupAcceptsARouterOptIn(t *testing.T) {
+	f := fixtureByName(t, "usdc-gobtc")
+	q, e := f.load(t)
+	tx := decodeSlot(t, e, 1)
+	tx.ApplicationArgs[0] = optInSelector
+	encodeSlot(e, 1, tx)
+	if _, err := checkGroup(f.request(), q, e, held(), firstValid(t, e)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func inputSlot(t *testing.T, e *executeResponse) int {

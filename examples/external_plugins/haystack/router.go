@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha512"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 
 	"github.com/algorand/go-algorand-sdk/v2/abi"
@@ -46,15 +47,19 @@ var (
 	// ARC-28: the first four bytes of SHA-512/256 of the event's signature.
 	swapEventSelector = eventSelector("Swap" + swapEventType)
 
-	v4Address          = crypto.GetApplicationAddress(v4AppID)
-	treasuryAppAddress = crypto.GetApplicationAddress(treasuryAppID)
-	protocolEscrow     = mustAddress(protocolEscrowAddr)
-	mainnetGenesis     = mustDigest(mainnetGenesisHash)
+	v4Address      = crypto.GetApplicationAddress(v4AppID)
+	protocolEscrow = mustAddress(protocolEscrowAddr)
+	mainnetGenesis = mustDigest(mainnetGenesisHash)
 
 	settlementABI = mustABIType(settlementType)
 	assetTableABI = mustABIType("uint64[]")
 	swapEventABI  = mustABIType(swapEventType)
 )
+
+// settlementLength is the Settlement tuple's size: three uint8s, three uint64s,
+// a uint16 and two addresses. The SDK's decoder does not check a static tuple's
+// length, so the plugin does before decoding.
+const settlementLength = 3 + 3*8 + 2 + 2*32
 
 // swapEventLength is the Swap log's size: a 4-byte selector, eleven uint64s,
 // one uint8 and three addresses.
@@ -77,6 +82,12 @@ type settlement struct {
 func decodeSettlement(args [][]byte) (settlement, error) {
 	if len(args) != 7 {
 		return settlement{}, fmt.Errorf("route call has %d arguments, want 7", len(args))
+	}
+	if len(args[1]) < 2 || len(args[1]) != 2+8*int(binary.BigEndian.Uint16(args[1])) {
+		return settlement{}, fmt.Errorf("asset table is %d bytes, not a uint64[]", len(args[1]))
+	}
+	if len(args[4]) != settlementLength {
+		return settlement{}, fmt.Errorf("settlement is %d bytes, want %d", len(args[4]), settlementLength)
 	}
 	tableValue, err := assetTableABI.Decode(args[1])
 	if err != nil {
@@ -117,7 +128,9 @@ func decodeSettlement(args [][]byte) (settlement, error) {
 // swapEvent is the part of the route call's ARC-28 Swap event the plugin reports.
 type swapEvent struct {
 	assetIn, assetOut uint64
+	fixedOutput       bool
 	amountIn          uint64
+	outDelta          uint64
 	delivered         uint64
 	refunded          uint64
 	algoReturned      uint64
@@ -140,7 +153,9 @@ func findSwapEvent(logs [][]byte) (*swapEvent, error) {
 		return &swapEvent{
 			assetIn:      f[0].(uint64),
 			assetOut:     f[1].(uint64),
+			fixedOutput:  f[2].(uint8) == 1,
 			amountIn:     f[4].(uint64),
+			outDelta:     f[5].(uint64),
 			delivered:    f[6].(uint64),
 			refunded:     f[8].(uint64),
 			algoReturned: f[9].(uint64),

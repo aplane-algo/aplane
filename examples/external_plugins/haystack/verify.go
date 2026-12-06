@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"sort"
@@ -49,6 +50,7 @@ type assetInfo struct {
 	id       uint64
 	decimals uint64
 	unit     string
+	inSet    bool // ALGO, or an asset of the node's ASA set
 }
 
 // swapRequest is what the user asked for, resolved.
@@ -95,9 +97,6 @@ func checkGroup(req swapRequest, q *quoteResponse, resp *executeResponse, held m
 	if d.routeIndex, err = checkRouterSlots(txns, d.routerSlots); err != nil {
 		return nil, err
 	}
-	if d.routerKey, err = checkRouterKey(sigs, d.routerSlots, d.router); err != nil {
-		return nil, err
-	}
 	if err := d.checkInput(req, q, resp.GroupMetadata); err != nil {
 		return nil, err
 	}
@@ -107,10 +106,14 @@ func checkGroup(req swapRequest, q *quoteResponse, resp *executeResponse, held m
 	if d.settlement, err = checkSettlement(req, q, txns[d.routeIndex]); err != nil {
 		return nil, err
 	}
-	if d.totalFee, err = checkFees(txns, d.extraAlgo); err != nil {
+	if d.totalFee, err = checkFees(txns); err != nil {
 		return nil, err
 	}
 	if d.lastValid, err = checkValidity(txns, lastRound); err != nil {
+		return nil, err
+	}
+	// Last, so that no later refusal drops the key without zeroing it.
+	if d.routerKey, err = checkRouterKey(sigs, d.routerSlots, d.router); err != nil {
 		return nil, err
 	}
 	for i := range d.txns {
@@ -248,34 +251,61 @@ func checkRouterSlots(txns []types.Transaction, routerSlots []int) (int, error) 
 }
 
 // Check "router-key": Haystack returned the router account's Ed25519 key, so the
-// plugin can re-sign its slots after apsigner regroups.
+// plugin can re-sign its slots after apsigner regroups. The whole 64-byte key
+// must be the one its seed derives, or its signatures would not verify.
 func checkRouterKey(sigs []json.RawMessage, routerSlots []int, router types.Address) (ed25519.PrivateKey, error) {
 	var key ed25519.PrivateKey
 	for _, i := range routerSlots {
-		var sig struct {
-			Type  string          `json:"type"`
-			Value json.RawMessage `json:"value"`
-		}
-		if err := json.Unmarshal(sigs[i], &sig); err != nil {
-			return nil, refuse("router-key", "transaction %d: unreadable signature: %v", i, err)
-		}
-		if sig.Type != "secret_key" {
-			return nil, refuse("router-key", "transaction %d is signed by %q; this plugin re-signs only Ed25519 keys", i, sig.Type)
-		}
-		b, err := indexedBytes(sig.Value)
-		if err != nil || len(b) != ed25519.PrivateKeySize {
-			return nil, refuse("router-key", "transaction %d: the key is not a 64-byte Ed25519 key", i)
+		b, err := slotKey(sigs[i])
+		if err != nil {
+			zeroBytes(key)
+			return nil, refuse("router-key", "transaction %d: %v", i, err)
 		}
 		if key == nil {
 			key = b
-		} else if !bytes.Equal(key, b) {
+			continue
+		}
+		same := bytes.Equal(key, b)
+		zeroBytes(b)
+		if !same {
+			zeroBytes(key)
 			return nil, refuse("router-key", "transaction %d is signed by a different key", i)
 		}
 	}
-	if !bytes.Equal(key.Public().(ed25519.PublicKey), router[:]) {
+	derived := ed25519.NewKeyFromSeed(key.Seed())
+	matches := bytes.Equal(derived, key)
+	zeroBytes(derived)
+	if !matches || !bytes.Equal(key[ed25519.SeedSize:], router[:]) {
+		zeroBytes(key)
 		return nil, refuse("router-key", "the key is not the router account's")
 	}
 	return key, nil
+}
+
+// slotKey reads one router slot's key from Haystack's signature object.
+func slotKey(raw json.RawMessage) ([]byte, error) {
+	var sig struct {
+		Type  string          `json:"type"`
+		Value json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &sig); err != nil {
+		return nil, fmt.Errorf("unreadable signature: %w", err)
+	}
+	if sig.Type != "secret_key" {
+		return nil, fmt.Errorf("signed by %q; this plugin re-signs only Ed25519 keys", sig.Type)
+	}
+	b, err := indexedBytes(sig.Value)
+	if err != nil || len(b) != ed25519.PrivateKeySize {
+		zeroBytes(b)
+		return nil, errors.New("the key is not a 64-byte Ed25519 key")
+	}
+	return b, nil
+}
+
+func zeroBytes(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
 }
 
 // indexedBytes decodes Haystack's byte encoding: an object mapping each index,
@@ -297,9 +327,13 @@ func indexedBytes(raw json.RawMessage) ([]byte, error) {
 	out := make([]byte, len(idx))
 	for j, i := range idx {
 		if i != j {
+			zeroBytes(out)
 			return nil, fmt.Errorf("indices are not contiguous from 0")
 		}
 		out[j] = byte(m[strconv.Itoa(i)])
+	}
+	for k := range m {
+		m[k] = 0
 	}
 	return out, nil
 }
@@ -341,15 +375,18 @@ func (d *draft) checkInput(req swapRequest, q *quoteResponse, meta []groupMetada
 		return refuse("input", "the input sends %d, more than the %d allowed", amount, limit+algoSlack)
 	}
 	if amount > limit {
-		d.extraAlgo += amount - limit
+		if err := d.addExtraAlgo(amount - limit); err != nil {
+			return err
+		}
 	}
 	d.inputIndex, d.inputAmount = i, amount
 	return nil
 }
 
 // Check "swapper-slots": besides the input, the swapper only opts into the
-// output asset, pays the V4 app's route costs and opt-in funding, and opts a
-// fee escrow into the output asset.
+// output asset, pays the V4 app its route costs and opt-in funding, and opts
+// Haystack's protocol escrow into the output asset: a payment to the escrow
+// directly followed by the Referrer Treasury app's call that spends it.
 func (d *draft) checkSwapperSlots(req swapRequest) error {
 	optIns := 0
 	for i, tx := range d.txns {
@@ -360,11 +397,22 @@ func (d *draft) checkSwapperSlots(req swapRequest) error {
 		case tx.Type == types.AssetTransferTx && tx.AssetReceiver == req.swapper &&
 			uint64(tx.XferAsset) == req.to.id && req.to.id != 0 && tx.AssetAmount == 0:
 			optIns++
-		case tx.Type == types.PaymentTx && (tx.Receiver == v4Address || tx.Receiver == treasuryAppAddress || tx.Receiver == protocolEscrow):
-			d.extraAlgo += uint64(tx.Amount)
-		case tx.Type == types.ApplicationCallTx && uint64(tx.ApplicationID) == treasuryAppID &&
-			tx.OnCompletion == types.NoOpOC && bytes.Equal(selectorOf(tx.ApplicationArgs), escrowOptInSelector) &&
-			len(tx.ApprovalProgram) == 0 && len(tx.ClearStateProgram) == 0:
+		case tx.Type == types.PaymentTx && tx.Receiver == v4Address:
+			if err := d.addExtraAlgo(uint64(tx.Amount)); err != nil {
+				return err
+			}
+		case tx.Type == types.PaymentTx && tx.Receiver == protocolEscrow:
+			if i+1 >= len(d.txns) || !isEscrowOptIn(d.txns[i+1], req.swapper) {
+				return refuse("swapper-slots", "transaction %d pays the protocol escrow outside its asset opt-in", i)
+			}
+			if err := d.addExtraAlgo(uint64(tx.Amount)); err != nil {
+				return err
+			}
+		case isEscrowOptIn(tx, req.swapper):
+			if i == 0 || d.txns[i-1].Sender != req.swapper || d.txns[i-1].Type != types.PaymentTx ||
+				d.txns[i-1].Receiver != protocolEscrow {
+				return refuse("swapper-slots", "transaction %d is an escrow opt-in without its payment", i)
+			}
 		default:
 			return refuse("swapper-slots", "transaction %d is not part of a V4 swap", i)
 		}
@@ -372,6 +420,24 @@ func (d *draft) checkSwapperSlots(req swapRequest) error {
 	if optIns > 1 {
 		return refuse("swapper-slots", "%d opt-ins to the output asset", optIns)
 	}
+	return nil
+}
+
+// isEscrowOptIn reports whether tx is the swapper's plain call to the Referrer
+// Treasury app's opt_escrow_into_assets method.
+func isEscrowOptIn(tx types.Transaction, swapper types.Address) bool {
+	return tx.Sender == swapper && tx.Type == types.ApplicationCallTx && uint64(tx.ApplicationID) == treasuryAppID &&
+		tx.OnCompletion == types.NoOpOC && bytes.Equal(selectorOf(tx.ApplicationArgs), escrowOptInSelector) &&
+		len(tx.ApprovalProgram) == 0 && len(tx.ClearStateProgram) == 0
+}
+
+// addExtraAlgo adds to the ALGO the swapper pays beyond its input, refusing
+// past the cap, which also keeps the sum from wrapping.
+func (d *draft) addExtraAlgo(amount uint64) error {
+	if amount > maxExtraAlgo || d.extraAlgo+amount > maxExtraAlgo {
+		return refuse("fees", "route costs exceed the %d microAlgo cap", uint64(maxExtraAlgo))
+	}
+	d.extraAlgo += amount
 	return nil
 }
 
@@ -410,18 +476,16 @@ func checkSettlement(req swapRequest, q *quoteResponse, route types.Transaction)
 	return s, nil
 }
 
-// Check "fees": the group's fee budget is bounded, and so is the ALGO the
-// swapper pays Haystack's apps beyond the input.
-func checkFees(txns []types.Transaction, extraAlgo uint64) (uint64, error) {
+// Check "fees": the group's fee budget is bounded. addExtraAlgo bounds the
+// ALGO the swapper pays Haystack beyond the input.
+func checkFees(txns []types.Transaction) (uint64, error) {
 	var total uint64
-	for _, tx := range txns {
+	for i, tx := range txns {
+		// Each fee is checked before it is added, so the sum cannot wrap.
+		if uint64(tx.Fee) > maxGroupFee || total+uint64(tx.Fee) > maxGroupFee {
+			return 0, refuse("fees", "the group's fees pass the %d microAlgo cap at transaction %d", maxGroupFee, i)
+		}
 		total += uint64(tx.Fee)
-	}
-	if total > maxGroupFee {
-		return 0, refuse("fees", "the group's fees are %d microAlgos, over the %d cap", total, maxGroupFee)
-	}
-	if extraAlgo > maxExtraAlgo {
-		return 0, refuse("fees", "route costs are %d microAlgos, over the %d cap", extraAlgo, maxExtraAlgo)
 	}
 	return total, nil
 }

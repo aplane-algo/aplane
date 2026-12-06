@@ -31,6 +31,7 @@ const (
 
 	maxResponseBytes = 8 << 20
 	maxRetryAfter    = 5 * time.Second
+	requestTimeout   = 15 * time.Second
 )
 
 // haystackClient calls the two documented swap endpoints. It sends the API
@@ -42,7 +43,13 @@ type haystackClient struct {
 
 func newHaystackClient(httpClient *http.Client) *haystackClient {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		httpClient = &http.Client{
+			Timeout: requestTimeout,
+			// A redirect would resend the API key to wherever it points.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return errors.New("haystack redirected the request; refusing to follow")
+			},
+		}
 	}
 	return &haystackClient{baseURL: haystackBaseURL, http: httpClient}
 }
