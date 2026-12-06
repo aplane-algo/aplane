@@ -111,24 +111,6 @@ func planGroupAuthorization(snapshot PlannerRuntimeSnapshot, requests []signerap
 	return roles, nil
 }
 
-// requireGroupIDs refuses, while the group is planned, a slot whose key signs
-// once per group when its transaction has no group ID: the leader signs the
-// group ID (groupauth.Message), and the program refuses an ungrouped
-// transaction. A cosigned account's cosigner binds the transaction ID when it
-// is ungrouped, so only keys that sign once per group are checked. txns is the
-// final group, its IDs assigned.
-func requireGroupIDs(snapshot PlannerRuntimeSnapshot, requests []signerapi.SignRequest, txns []types.Transaction, roles map[int]groupRole) *ServiceError {
-	for i, request := range requests {
-		if roles[i] == groupRoleNone || !lsigprovider.AuthorizesGroups(snapshot.KeyTypes[request.AuthAddress]) {
-			continue
-		}
-		if txns[i].Group == (types.Digest{}) {
-			return badRequest(fmt.Sprintf("transaction %d has no group ID, but its key %s signs once per group, over the group ID", i+1, request.AuthAddress))
-		}
-	}
-	return nil
-}
-
 func hostItemAt(items []*hostPlanItem, i int) *hostPlanItem {
 	if i < len(items) {
 		return items[i]

@@ -119,7 +119,7 @@ func TestBrokenSameSenderGroupIsRefusedBeforeAnyGate(t *testing.T) {
 		"both under the account's key":                       {key, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			svc, gates := groupGateService(t, leanGroupProfile(1_014))
+			svc, gates := groupGateService(t, leanGroupProfile(1_005))
 			req := signerapi.GroupSignRequest{Requests: []signerapi.SignRequest{
 				{AuthAddress: key, TxnBytesHex: groupPaymentHex(t, groupKeyAddress, 0)},
 				{AuthAddress: tc.second, TxnBytesHex: groupPaymentHex(t, groupKeyAddress, 1)},
@@ -155,7 +155,7 @@ func TestFrozenComponentRefusesABrokenSameSenderGroupBeforeAnyGate(t *testing.T)
 				snapshot := base()
 				snapshot.KeyMetadata = maps.Clone(snapshot.KeyMetadata)
 				snapshot.KeyMetadata[groupKeyAddress.String()] = PlannerKeyMetadata{
-					Category: keys.CategoryDSALsig, BaseKeyType: leanfamily.KeyTypeV2, ValidRekeyTarget: true, LogicSigResources: leanGroupProfile(1_014),
+					Category: keys.CategoryDSALsig, BaseKeyType: leanfamily.KeyTypeV2, ValidRekeyTarget: true, LogicSigResources: leanGroupProfile(1_005),
 				}
 				return snapshot
 			}
@@ -212,68 +212,14 @@ func TestFrozenComponentRefusesABrokenSameSenderGroupBeforeAnyGate(t *testing.T)
 	}
 }
 
-// A slot whose key signs once per group but whose group plans to no group ID,
-// here a lone transaction whose signature needs no dummies, is refused while
-// it is planned, before every gate: the leader signs the group ID. A v2 key's
-// signature never fits one transaction, so this guards a future key.
-func TestUngroupedGroupSigningSlotIsRefusedBeforeAnyGate(t *testing.T) {
-	small := &lsigresource.Profile{
-		ProgramBytes: 500,
-		Default:      &lsigresource.PathProfile{ArgumentBytes: 64, MaxOpcodeCost: 700},
-		Follower:     &lsigresource.PathProfile{MaxOpcodeCost: 400},
-	}
-	svc, gates := groupGateService(t, small)
-	key := groupKeyAddress.String()
-	req := signerapi.GroupSignRequest{Requests: []signerapi.SignRequest{{AuthAddress: key, TxnBytesHex: groupPaymentHex(t, groupKeyAddress, 0)}}}
-	_, err := svc.SignGroupWithContext(context.Background(), req, nil)
-	if err == nil || err.Kind != ErrorBadRequest || !strings.Contains(err.Message, "has no group ID") {
-		t.Fatalf("err = %v, want a bad request for the missing group ID", err)
-	}
-	gates.untouched(t)
-}
-
-// The frozen group's check refuses a group-signing target with no group ID,
-// as planning does.
-func TestFrozenComponentRefusesAnUngroupedGroupSigningTarget(t *testing.T) {
-	groupSnapshot(t)
-	service, authorizer, txn := frozenBoundedTestServiceWith(t, 1, map[string]string{types.Address{1}.String(): leanfamily.KeyTypeV2})
-	_, _, err := service.ValidateFrozenComponentContext(signerapi.ComponentRequest{
-		GroupBytesHex: []string{txnutil.EncodeWithPrefixHex(txn)},
-		Targets:       []signerapi.ComponentTarget{{TargetIndex: 0, Kind: signerapi.ComponentTargetKindBase, AuthAddress: authorizer}},
-	})
-	if err == nil || err.Kind != ErrorBadRequest || !strings.Contains(err.Message, "has no group ID") {
-		t.Fatalf("ValidateFrozenComponentContext() error = %v, want a bad request for the missing group ID", err)
-	}
-}
-
-// The executor's backstop behind planning: a leader with no group ID is
-// refused, and the refusal is audited as a failed signature.
-func TestExecutorRefusesAnUngroupedLeader(t *testing.T) {
-	groupSnapshot(t)
-	keyMaterial, _ := groupKey(t)
-	session := keystore.NewKeySession(cancelAfterGetKeyStore{key: keyMaterial})
-	session.InitializeSession()
-	audit := &testAuditLogger{}
-	key := groupKeyAddress.String()
-	txn := types.Transaction{Header: types.Header{Sender: groupKeyAddress}}
-	_, _, err := (&Executor{AuditLog: audit}).signSingleTransaction(txn, key, key, nil, nil, groupLeader, session, context.Background())
-	if err == nil || !strings.Contains(err.Message, groupauth.ErrUngrouped.Error()) {
-		t.Fatalf("error = %v, want %q", err, groupauth.ErrUngrouped)
-	}
-	if len(audit.failed) != 1 || audit.failed[0].authAddress != key {
-		t.Fatalf("failed signatures audited = %+v, want one for %s", audit.failed, key)
-	}
-}
-
 // Two accounts on one group-signing key, the key's own and one rekeyed to it,
 // each lead their own transactions: the executor signs each leader over its
-// own sender's group message, gives each follower the bare program, and names
-// the program's address as the authorizer of every transaction from a sender
-// other than it, leader and follower. The key's address here is a stand-in,
-// not the program's, so that is all four.
+// own transaction ID under the group-auth domain tag, gives each follower the
+// bare program, and names the program's address as the authorizer of every
+// transaction from a sender other than it, leader and follower. The key's
+// address here is a stand-in, not the program's, so that is all four.
 func TestTwoAccountsShareAGroupSigningKey(t *testing.T) {
-	// Two signatures fit one group only beside a short program; the executor
-	// attaches the stored bytecode without reading it.
+	// The executor attaches the stored bytecode without reading it.
 	program := bytes.Repeat([]byte{0x0d}, 64)
 	svc, _ := groupGateService(t, leanGroupProfile(uint64(len(program))))
 	key := groupKeyAddress.String()
@@ -305,7 +251,7 @@ func TestTwoAccountsShareAGroupSigningKey(t *testing.T) {
 	if signErr != nil {
 		t.Fatalf("executeGroupSigning() error = %v", signErr)
 	}
-	for i, sender := range senders {
+	for i := range senders {
 		raw, err := hex.DecodeString(result.SignedTxns[i])
 		if err != nil {
 			t.Fatal(err)
@@ -323,12 +269,9 @@ func TestTwoAccountsShareAGroupSigningKey(t *testing.T) {
 			}
 			continue
 		}
-		message, err := groupauth.Message(plan.AllTxns[i].Group, sender)
-		if err != nil {
-			t.Fatal(err)
-		}
+		message := groupauth.Message(algocryptoTxID(plan.AllTxns[i]))
 		if err := leansphincs.Verify(pk, message[:], bytes.Join(signed.Lsig.Args, nil)); err != nil {
-			t.Fatalf("leader %d's signature does not verify over its sender's group message: %v", i, err)
+			t.Fatalf("leader %d's signature does not verify over its transaction ID's group message: %v", i, err)
 		}
 	}
 }

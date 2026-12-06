@@ -6,6 +6,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	stded25519 "crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/groupauth"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
+	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/internal/signing"
 	leanfamily "github.com/aplane-algo/aplane/lsig/leansphincsbeta/family"
 	leansignerops "github.com/aplane-algo/aplane/lsig/leansphincsbeta/signerops"
@@ -69,11 +71,11 @@ func groupFamilies() []groupFamily {
 				return provider.DeriveLsigWithSalt(context.Background(), publicKey, nil)
 			},
 			args:         leanv2.NewOps().BuildSignatureArgs,
-			unsaltedSize: 1_014,
+			unsaltedSize: 1_005,
 			profile:      leanv2.NewProvider().LogicSigOpcodeProfile(),
 			leaderCost: func(_ *testing.T, earlier int, _, _, _ []byte) uint64 {
 				// v1's verifier less its "txn TxID", the loop, and the
-				// leader's group-ID check and message.
+				// leader's message.
 				return uint64(leanv1.VerifierOpcodeCost-1) + leaderFragment(earlier)
 			},
 		},
@@ -85,7 +87,7 @@ func groupFamilies() []groupFamily {
 				return provider.DeriveLsigWithSalt(context.Background(), publicKey, nil)
 			},
 			args:         slhv2.NewOps().BuildSignatureArgs,
-			unsaltedSize: 1_144,
+			unsaltedSize: 1_135,
 			profile:      slhv2.NewProvider().LogicSigOpcodeProfile(),
 			leaderCost: func(t *testing.T, earlier int, publicKey, message, signature []byte) uint64 {
 				t.Helper()
@@ -106,9 +108,15 @@ func groupFamilies() []groupFamily {
 }
 
 // leaderFragment is the group authorization's cost on a leader after earlier
-// other transactions: the loop, the group-ID check and the message.
+// other transactions: the loop and the message.
 func leaderFragment(earlier int) uint64 {
-	return 2 + 12*uint64(earlier) + 4 + 2 + 4 + 50 + 1
+	return 2 + 12*uint64(earlier) + 4 + 2 + 48 + 1
+}
+
+func txnIDBytes(txn types.Transaction) [32]byte {
+	var id [32]byte
+	copy(id[:], algocrypto.TransactionID(txn))
+	return id
 }
 
 // groupKey is a test-held v2 key and its plain program's account.
@@ -158,10 +166,7 @@ func newGroupKeySalted(t *testing.T, testnet *harness.TestnetConfig, family grou
 func (k *groupKey) leaderCost(t *testing.T, group []types.SignedTxn, index int) uint64 {
 	t.Helper()
 	leader := group[index]
-	message, err := groupauth.Message(leader.Txn.Group, leader.Txn.Sender)
-	if err != nil {
-		t.Fatal(err)
-	}
+	message := groupauth.Message(txnIDBytes(leader.Txn))
 	return k.family.leaderCost(t, index, k.public, message[:], bytes.Join(leader.Lsig.Args, nil)) + k.salt()
 }
 
@@ -184,9 +189,9 @@ type member struct {
 	// make builds the transaction when it isn't a zero payment to the
 	// group's receiver; note keeps it apart from the account's others.
 	make func(sp types.SuggestedParams, note []byte) (types.Transaction, error)
-	// signFor overrides what the leader signs: nil signs the group message
-	// for the sender.
-	signFor func(group types.Digest, txid []byte) []byte
+	// signFor overrides what the leader signs: nil signs the leader's
+	// domain-tagged transaction ID.
+	signFor func(txns []types.Transaction, index int) []byte
 }
 
 // groupFee is what the group owes, as the node computes it: a minimum fee per
@@ -263,9 +268,11 @@ func buildGroup(t *testing.T, testnet *harness.TestnetConfig, key *groupKey, rec
 	if err != nil {
 		t.Fatal(err)
 	}
-	stxns := make([]types.SignedTxn, len(txns))
 	for i := range txns {
 		txns[i].Group = gid
+	}
+	stxns := make([]types.SignedTxn, len(txns))
+	for i := range txns {
 		m := members[i]
 		if m.dummy {
 			if stxns[i], err = signing.SignDummyTransaction(txns[i]); err != nil {
@@ -280,12 +287,9 @@ func buildGroup(t *testing.T, testnet *harness.TestnetConfig, key *groupKey, rec
 		if m.leader {
 			var message []byte
 			if m.signFor != nil {
-				message = m.signFor(gid, algocrypto.TransactionID(txns[i]))
+				message = m.signFor(txns, i)
 			} else {
-				digest, err := groupauth.Message(gid, m.sender)
-				if err != nil {
-					t.Fatal(err)
-				}
+				digest := groupauth.Message(txnIDBytes(txns[i]))
 				message = digest[:]
 			}
 			sig, err := key.family.ops.Sign(key.private, message)
@@ -351,9 +355,10 @@ func measure(t *testing.T, testnet *harness.TestnetConfig, key *groupKey, stxns 
 // TestGroupAuthorizationOnChain runs both v2 plain programs on a real network
 // with test-held keys. One signature covers every transaction an account sends
 // in a group; a follower is refused without a leader and after the account's
-// rekey or close-out; the leader's signature binds the group and the sender,
-// so a transaction ID or another account's message is refused; and the node's
-// opcode costs meet the declared ceilings, which the worst positions reach.
+// rekey or close-out; the leader's signature binds its own transaction ID under
+// the group-auth domain tag, so a raw transaction ID or another transaction's
+// message is refused; and the node's opcode costs meet the declared ceilings,
+// which the worst positions reach.
 func TestGroupAuthorizationOnChain(t *testing.T) {
 	testnet, err := harness.NewTestnetConfig()
 	if err != nil {
@@ -460,16 +465,13 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 			})
 			t.Run("reject: a signature over the transaction ID", func(t *testing.T) {
 				txidSigned := leader
-				txidSigned.signFor = func(_ types.Digest, txid []byte) []byte { return txid }
+				txidSigned.signFor = func(txns []types.Transaction, i int) []byte { return algocrypto.TransactionID(txns[i]) }
 				rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{txidSigned}, dummies(7)...)))
 			})
-			t.Run("reject: another account's message", func(t *testing.T) {
+			t.Run("reject: another transaction's message", func(t *testing.T) {
 				misdirected := leader
-				misdirected.signFor = func(group types.Digest, _ []byte) []byte {
-					digest, err := groupauth.Message(group, funderAddr)
-					if err != nil {
-						t.Fatal(err)
-					}
+				misdirected.signFor = func(txns []types.Transaction, _ int) []byte {
+					digest := groupauth.Message(txnIDBytes(txns[1]))
 					return digest[:]
 				}
 				rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{misdirected}, dummies(7)...)))
@@ -550,11 +552,8 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 				})
 				t.Run("reject: the key's own account's signature", func(t *testing.T) {
 					borrowed := rekeyedLeader
-					borrowed.signFor = func(group types.Digest, _ []byte) []byte {
-						digest, err := groupauth.Message(group, account)
-						if err != nil {
-							t.Fatal(err)
-						}
+					borrowed.signFor = func(txns []types.Transaction, _ int) []byte {
+						digest := groupauth.Message(txnIDBytes(txns[0]))
 						return digest[:]
 					}
 					both := append([]member{{sender: account, leader: true}, borrowed}, dummies(14)...)
@@ -577,4 +576,93 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 			})
 		})
 	}
+
+	// Today's hash v2 spends always need dummies, so LocalNet never reaches
+	// the ungrouped path on them. Compiling groupauth.VerifyTEAL over Ed25519
+	// fits in one transaction and exercises a truly lone spend, a group of
+	// one, and replay refusals on chain.
+	t.Run("Ed25519 lone ungrouped", func(t *testing.T) {
+		pub, priv, err := stded25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { apcrypto.ZeroBytes(priv) })
+		tealBody, err := groupauth.VerifyTEAL(sigconstruction.Ed25519(), pub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compiled, err := testnet.Client.TealCompile([]byte("#pragma version 13\n" + tealBody)).Do(context.Background())
+		if err != nil {
+			t.Fatalf("compile Ed25519 groupauth program: %v", err)
+		}
+		bytecode, err := base64.StdEncoding.DecodeString(compiled.Result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		account, err := types.DecodeAddress(compiled.Hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := funder.FundMicroAlgosAndWait(account.String(), 1_000_000); err != nil {
+			t.Fatalf("fund Ed25519 groupauth account: %v", err)
+		}
+		sp, err := testnet.GetSuggestedParams()
+		if err != nil {
+			t.Fatal(err)
+		}
+		makePay := func(note byte) types.Transaction {
+			t.Helper()
+			txn, err := transaction.MakePaymentTxn(account.String(), funderAddr.String(), 0, []byte{'e', note}, "", sp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return txn
+		}
+		signLone := func(txn types.Transaction, msg []byte) types.SignedTxn {
+			return types.SignedTxn{
+				Txn:  txn,
+				Lsig: types.LogicSig{Logic: bytecode, Args: [][]byte{stded25519.Sign(priv, msg)}},
+			}
+		}
+
+		t.Run("accept: lone ungrouped transaction", func(t *testing.T) {
+			txn := makePay(0)
+			msg := groupauth.Message(txnIDBytes(txn))
+			submitGroup(t, testnet, []types.SignedTxn{signLone(txn, msg[:])})
+		})
+		t.Run("accept: single pre-grouped transaction (group of one)", func(t *testing.T) {
+			txn := makePay(1)
+			gid, err := algocrypto.ComputeGroupID([]types.Transaction{txn})
+			if err != nil {
+				t.Fatal(err)
+			}
+			txn.Group = gid
+			msg := groupauth.Message(txnIDBytes(txn))
+			submitGroup(t, testnet, []types.SignedTxn{signLone(txn, msg[:])})
+		})
+		t.Run("reject: lone signature replayed into a group", func(t *testing.T) {
+			tx0 := makePay(2)
+			loneMsg := groupauth.Message(txnIDBytes(tx0))
+			tx1 := makePay(3)
+			gid, err := algocrypto.ComputeGroupID([]types.Transaction{tx0, tx1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx0.Group, tx1.Group = gid, gid
+			rejectGroup(t, testnet, []types.SignedTxn{
+				signLone(tx0, loneMsg[:]),
+				{Txn: tx1, Lsig: types.LogicSig{Logic: bytecode}},
+			})
+		})
+		t.Run("reject: lone signature replayed onto another lone transaction", func(t *testing.T) {
+			tx0 := makePay(4)
+			loneMsg := groupauth.Message(txnIDBytes(tx0))
+			tx1 := makePay(5)
+			rejectGroup(t, testnet, []types.SignedTxn{signLone(tx1, loneMsg[:])})
+		})
+		t.Run("reject: raw TxID signature on a lone transaction", func(t *testing.T) {
+			txn := makePay(6)
+			rejectGroup(t, testnet, []types.SignedTxn{signLone(txn, algocrypto.TransactionID(txn))})
+		})
+	})
 }
