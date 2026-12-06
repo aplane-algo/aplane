@@ -413,10 +413,15 @@ func TestCosignedGroupsRestOnTheLeader(t *testing.T) {
 					t.Errorf("follower planned %d argument bytes, leader %d", g.planned[1].ArgumentBytes, g.planned[0].ArgumentBytes)
 				}
 				leader := g.signed[0].Lsig.Args
-				otherGroup := message64(t, a, types.Digest{0xee}, a.address)
+				otherGroup := message64(t, a, [32]byte{0xee})
+				// The cosigner's signature over a later transaction's ID, as a
+				// cosigner that judged only that one would sign, fails on the
+				// sender's first transaction, which checks it.
+				laterTarget := message64(t, a, g.group.Entries[1].TxID)
 				for refusal, args := range map[string][][]byte{
-					"the leader without the cosigner's signature":    withSlot(leader, slot, []byte{}),
-					"the leader with a signature over another group": withSlot(leader, slot, otherGroup),
+					"the leader without the cosigner's signature":               withSlot(leader, slot, []byte{}),
+					"the leader with a signature over another group":            withSlot(leader, slot, otherGroup),
+					"the leader with a signature over a later transaction's ID": withSlot(leader, slot, laterTarget),
 				} {
 					if a.accepts(g, 0, args, nil) {
 						t.Errorf("the program accepted %s", refusal)
@@ -512,11 +517,11 @@ func TestCosignedGroupSigningTwoSenders(t *testing.T) {
 	}
 }
 
-// message64 is the cosigner's Ed25519 signature over the message for binding
-// and sender.
-func message64(t *testing.T, a *cosignedAccount, binding types.Digest, sender types.Address) []byte {
+// message64 is the cosigner's Ed25519 signature over the message for a
+// leader's transaction ID.
+func message64(t *testing.T, a *cosignedAccount, leaderTxID [32]byte) []byte {
 	t.Helper()
-	msg := cosignerTestMessage(binding, sender)
+	msg := message.Message(leaderTxID)
 	return stded25519.Sign(a.cosignerPrivate, msg[:])
 }
 
@@ -553,7 +558,7 @@ func TestRekeysOnlyCosignedRekeyStandsAlone(t *testing.T) {
 			}
 			_, assembleErr := assembleCosignedTarget(cosignedTarget{
 				target: alone.targets[0], entry: alone.group.Entries[0], path: alone.plan.HostItems[0].Path,
-				follower: true, groupSigning: lsigprovider.AuthorizesGroups(a.keyType), groupID: alone.group.GroupID,
+				follower: true, groupSigning: lsigprovider.AuthorizesGroups(a.keyType),
 				leaderTxID:        alone.group.Entries[0].TxID,
 				cosignerPublicKey: cosignerPublicKey,
 			}, material)
@@ -605,13 +610,19 @@ func TestCosignerCoversEverySenderTransaction(t *testing.T) {
 	if len(plan.Covered) != 2 || plan.Covered[0] != 0 || plan.Covered[1] != 2 {
 		t.Fatalf("covered positions %v, want the sender's 0 and 2", plan.Covered)
 	}
-	if plan.Targets[0].Message != cosignerTestMessage(groupID, sender) {
-		t.Fatal("the target's message is not its sender's group message")
+	if plan.Targets[0].Message != message.Message(group.Entries[0].TxID) {
+		t.Fatal("the target's message is not over its sender's first transaction")
 	}
-}
-
-func cosignerTestMessage(binding types.Digest, sender types.Address) [32]byte {
-	return message.Message(binding, sender)
+	// Naming only the sender's later transaction leaves out its first, which
+	// checks the signature on chain: refused before any gate.
+	if _, laterErr := prepareComponentSigning(componentPlanRequest{ComponentKey: witnessID, Group: group, TargetIndices: []int{2}}); laterErr == nil || laterErr.Kind != ErrorBadRequest || !strings.Contains(laterErr.Message, "comes before the first target from it, transaction 3") {
+		t.Fatalf("naming only the sender's later transaction: error = %v", laterErr)
+	}
+	// Naming both of the sender's transactions is accepted, with the other
+	// sender's unnamed between them.
+	if _, otherErr := prepareComponentSigning(componentPlanRequest{ComponentKey: witnessID, Group: group, TargetIndices: []int{0, 2}}); otherErr != nil {
+		t.Fatalf("naming both of the sender's transactions: error = %v", otherErr)
+	}
 }
 
 // A Corridor-style account (the cosigner on spends, rekeys only to listed

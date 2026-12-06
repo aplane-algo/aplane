@@ -322,35 +322,51 @@ pre-grouped requests.
 ## Component Message
 
 The cosigner signs once per group per account (contract `cosigner2`). Its
-signature binds the group and the sender:
+signature binds the transaction ID of the account's first transaction in the
+group, its leader:
 
 ```text
-SHA512_256("APLANE_COSIGNER_V1" || role_byte || binding || sender)
+SHA512_256("APLANE_COSIGNER_V1" || role_byte || leader_txid)
 ```
 
 `role_byte` is `0x03`, the cosigner role, and is compiled into every cosigned
 program. `0x01` was the retired user role of the dedicated cosigned account and
 `0x02` the retired message over one transaction ID (`cosigner1`); neither is
-reused. `binding` is the frozen group's ID, or the transaction ID of an
-ungrouped transaction: a canonical group of one carries no group ID. `sender`
-is the transaction's `Sender`.
+reused. `leader_txid` is the ID of the sender's first transaction in the group,
+or of an ungrouped transaction itself. A transaction ID covers the group ID,
+which commits to every transaction in the group, and the sender, so the message
+binds both. The base of a group-signing account binds the same transaction ID
+(`internal/groupauth`).
 
 Only the account's first transaction in the group, its leader, carries and
-checks the signature. A later one, a follower, carries none: its program scans
+checks the signature, against its own ID. A later one, a follower, carries none: its program scans
 the earlier transactions, finds one from its sender, asserts that none of them
 rekeys or closes out, and then accepts on a path that needs the cosigner only
 when spends need it. With no earlier rekey or close-out, the leader runs this
 same program, and an account's leader with followers is a spend, which checked
 the signature. So the cosigner's one signature reaches every transaction its
 sender sends in the group, and the cosigner judges them all ([Cosigner
-Policy](#cosigner-policy)). The decision record is section 5 of
+Policy](#cosigner-policy)).
+
+The cosigner node takes each sender's leader from the request's first named
+target from that sender, never from the group's other positions. It refuses a
+request whose sender has an earlier transaction in the group that the request
+doesn't name. A signature over a later transaction's ID fails on chain, where
+the sender's first transaction checks it, so if a gate ever judged only the
+named targets, an unnamed earlier transaction still couldn't land. The refusal
+keeps the node from judging, approving and auditing a group that can't land.
+Clients name every target whose path is in `required_on`, and whenever a later
+transaction from an account needs the cosigner, its first one is a spend that
+needs it too, so a client following that rule always names the leader. The
+decision record is section 5 of
 [DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md#5-design-record-the-cosigner-signs-once-per-group).
 
 The spending key signs what its base signs: the raw TxID of each transaction
 on a base that signs each one, or the group message on a group-signing base
 (`internal/groupauth`). It never signs a cosigner message.
 
-The message binds the sender, not the authorizer. Sender and `AuthAddr`
+The message binds the sender, through the leader's transaction ID, not the
+authorizer. Sender and `AuthAddr`
 consistency are verified from the canonical transaction bytes during assembly,
 which requires the account's LogicSig address, and `AuthAddr` when needed, to
 equal the requested cosigned account. The cosigner policy decision is scoped to
@@ -389,9 +405,9 @@ Which keys could be shared at all:
 
 What a cosigner key signs:
 
-- The 32-byte SHA-512/256 digest above. Its hash input is the 83 bytes
-  `"APLANE_COSIGNER_V1" || 0x03 || binding || sender`. The signed message is
-  the digest, not those 83 bytes.
+- The 32-byte SHA-512/256 digest above. Its hash input is the 51 bytes
+  `"APLANE_COSIGNER_V1" || 0x03 || leader_txid`. The signed message is the
+  digest, not those 51 bytes.
 - The fixed text `"APLANE_WITNESS_KEY_PAIR_V1"`, when the node checks a loaded
   key pair. That signature is checked and discarded.
 
@@ -842,8 +858,8 @@ Assembly is the main server-side backstop for cosigner signing. It assembles
 each account's targets together and requires every transaction from a target's
 sender to be one of them. It verifies the spending-key assembly receipt over
 them all, each base signature, the cosigner component signature for role
-`cosigner`, the group binding and the sender against the cosigner public key in
-the account's durable metadata, equality of planned and loaded durable
+`cosigner` over the sender's leader's transaction ID against the cosigner public
+key in the account's durable metadata, equality of planned and loaded durable
 metadata, the frozen base argument layout, the cosigner slot and path mask,
 every runtime and derived argument source, and the final LogicSig address; when
 `txn.Sender != account`, the signed transaction must carry
@@ -917,8 +933,10 @@ false, a non-zero `RekeyTo` is authorized only when the transaction is a pure
 sender-to-target edge; an edge may use `*` on either side, and `self` as a
 target. Missing `rekey_policy` still fails closed.
 
-The cosigner's signature binds the group and the sender, so it reaches every
-transaction that sender sends in the group, named in the request or not. The
+The cosigner's signature binds its leader's transaction ID, which covers the
+group and the sender, so it reaches every transaction that sender sends in the
+group. The request must name the sender's first transaction in the group
+([Component Message](#component-message)); a later one may go unnamed. The
 node judges them all: policy, the signer invariants and external checks run
 over every position from a target's sender
 (`ComponentSignPlan.Covered`), with one verdict for the request. A client can't

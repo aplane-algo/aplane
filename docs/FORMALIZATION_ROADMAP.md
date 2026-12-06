@@ -1104,3 +1104,14 @@ same-sender rule (`group_auth.go::leadsGroups`), as their comments and
 companions say. `FORMAL_TRACEABILITY.md` (BS3, I11, SI8, anchors renamed to
 `assembleAccountTargets`), the companion and `AGENTS.md` follow. `make
 formal-test` now has 55 runs.
+
+Changed 2026-12-06, before release: the cosigner's signature binds its leader's
+transaction ID in place of the group and the sender
+(docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md section 5).
+`component.go::prepareComponentSigning` takes each sender's leader from the
+request's first named target and refuses a request that leaves out an earlier
+transaction from the sender, before any gate. No guard the model transcribes
+changed: `CoverSameSender` and `RefuseUnledFollower` stand, and the specs are
+unchanged. The refusal is a model-extension candidate: `bounded_cosigner.tla`
+models one target, so it has no earlier unnamed position to refuse.
+`FORMAL_TRACEABILITY.md` (BS3) and the companion name it.

@@ -6,7 +6,7 @@ account's cosigner signs once per group too (contract `cosigner2`). Built in
 aplane #476-#485 and aplanesdk #97-#101. The proposal was accepted on
 2026-12-03 and the cosigner change on 2026-12-04; on 2026-12-06, before release,
 the leader's binding moved from the group ID and sender to the leader's
-transaction ID (section 6).
+transaction ID (section 6), and the cosigner's binding followed it (section 5).
 
 **Covers:** the plain program of the two v2 key types (section 3), overlays and
 bounds on them (section 4), and the cosigner's once-per-group signature on every
@@ -257,7 +257,8 @@ byte for byte.
 - The spending signature binds the leader's transaction ID under the group-auth
   domain tag, and through it the group and the sender (3.4).
 - A proof binds its own transaction's recipient or rekey target.
-- **E2:** a cosigner signature binds the group and the sender (section 5.4).
+- **E2:** a cosigner signature binds the leader's transaction ID, as the
+  spending signature does, under its own domain tag (section 5.4).
 
 ### 4.4 Durable authority
 
@@ -320,6 +321,15 @@ frozen group and gives one verdict per request. A signature per transaction adds
 bytes, not assurance. The release has no backwards compatibility: it doesn't
 sign accounts made with the old cosigner check.
 
+Decision (user, 2026-12-06), before release: the cosigner's message binds the
+leader's transaction ID, as the base's does since #485, in place of the group ID
+and the sender. Both commit to the same group, but only the transaction ID names
+the leader. If the node ever failed to judge one of the sender's transactions
+that comes before the ones it judged, its signature over the group and the
+sender would verify there; a signature over the named leader's ID fails there
+(5.4). The node takes the leader from the request's first named target and
+refuses a request that leaves out an earlier transaction from the sender (5.2).
+
 **Classification:** a new cosigner contract, `cosigner2`, on every program with a
 cosigner check. The `cosigned2` flow keeps its steps, and its wire shapes but
 one optional field: a base component reports what the signer planned for its
@@ -340,12 +350,22 @@ on a v1 base, once per group on a v2 base (section 3).
 ### 5.2 Operation authority
 
 - **What the cosigner approves:** the account's transactions in one group. Its
-  signature binds the group and the account, not a transaction.
+  signature binds the leader's transaction ID, which covers the group and the
+  account, and reaches every one of the account's transactions in the group.
 - **Cosigner node:** it judges every transaction from each target's sender in the
   frozen group, not only the targets the request names, before signing. Policy,
   signer invariants and external checks run over that set, with one verdict for
   the request, as today. A client can't get a group signature by naming only
   the account's harmless transactions.
+- **The leader is named:** the node takes each sender's leader from the
+  request's first named target from it, never from the group's other
+  positions or from the set it judges. It refuses (400), before any gate, a
+  request whose sender has an earlier transaction in the group that the request
+  doesn't name. Such a group can't land, and refusing it keeps the node from
+  judging, approving and auditing it. The refusal is a layered guard: the
+  binding stays the defence if it breaks. Clients name every target whose path
+  is in `required_on`, which always includes the leader, since a leader with a
+  follower that needs the cosigner is a spend that needs it too.
 - **The account's signer:** the same-sender rule of section 3.6 extends to every
   cosigned account. Every transaction from the account in the group is a base
   target of the same key. A rekey or close-out may only be the account's last
@@ -354,11 +374,11 @@ on a v1 base, once per group on a v2 base (section 3).
 
 ### 5.3 Cryptography and custody
 
-- **Message:** `SHA512/256("APLANE_COSIGNER_V1" || 0x03 || B || Sender)`. `B` is
-  `global GroupID`, or the transaction ID of an ungrouped transaction. A
-  canonical group of one carries no group ID, so a lone Ed25519 cosigned spend is
-  ungrouped. The new role byte separates it from the retired message, whose
-  input is shorter.
+- **Message:** `SHA512/256("APLANE_COSIGNER_V1" || 0x03 || L)`, 51 bytes hashed.
+  `L` is the leader's transaction ID: the sender's first transaction in the
+  group, or an ungrouped transaction itself. Only the leader checks it, so on
+  chain `L` is `txn TxID`. The role byte separates it from the retired message
+  over one transaction ID, role `0x02`.
 - **Keys and schemes:** unchanged (Falcon-1024 and Ed25519 witness keys).
 
 ### 5.4 Bindings
@@ -375,12 +395,15 @@ on a v1 base, once per group on a v2 base (section 3).
   - An account's leader with followers is a spend, since rekeys and close-outs
     come last.
   - When spends need the cosigner, that spend path checked the signature.
-- **What the binding commits to:** for a grouped transaction, the group ID and
-  the sender commit to what the leader's transaction ID does: the transaction ID
-  includes the group, and the group decides which transaction is the sender's
-  first. Neither lets a signature serve another group or sender, and both
-  authorize every transaction the sender has in the group, so the cosigner node
-  judges all of them (5.2).
+- **What the binding commits to:** the leader's transaction ID includes the
+  group ID, which commits to every transaction in the group, and the sender. A
+  signature can't serve another group or sender, and it reaches every
+  transaction the sender has in the group, so the cosigner node judges all of
+  them (5.2).
+- **It names the leader:** a signature over a later transaction's ID fails on
+  the sender's first transaction, which checks it. The first binding, the group
+  ID and the sender, committed to the same group but named no leader (section
+  6).
 - **v2 bases:** the group authorization's loop already makes the earlier
   rekey and close-out checks. The cosigner check keeps its own loop, so one
   fragment serves every base.
@@ -409,7 +432,8 @@ on a v1 base, once per group on a v2 base (section 3).
    (`lsig_resources`): a follower plans less than its path, since its leader
    carries the cosigner's signature.
 2. Cosigner components: one per requested target, each carrying the account's
-   group signature.
+   signature over its leader's transaction ID. The request names the account's
+   first transaction in the group (5.2).
 3. Assembly checks each cosigner signature against the account's message and
    puts it on the leader only; followers get an empty cosigner slot. A follower on
    a path that needs the cosigner is refused unless spends are in `required_on`.
@@ -435,10 +459,11 @@ immutable group that needs more.
   The signer's planner sizes followers this way, and each base component reports
   the result (`lsig_resources`), which apshell and the SDKs forward for a
   cosigned target in a mixed group.
-- **Opcodes:** the check costs a leader 13 more than a per-transaction check,
+- **Opcodes:** the check costs a leader 4 more than a per-transaction check,
   and 9 for each earlier transaction in the group. The costliest overlay path
-  on a v1 hash base, 2,831 as measured on a node, is then at most 2,979 as the
-  last of sixteen, inside the 4,000 allowance.
+  on a v1 hash base, 2,831 as measured on a node, is then at most 2,970 as the
+  last of sixteen, inside the 4,000 allowance. The first binding cost a leader
+  13 more.
 
 ### 5.8 Formal model
 
@@ -450,6 +475,9 @@ positions with leader and follower roles:
   message, and the cosigner's policy judged every transaction from the sender.
 - **Negative controls:** a follower accepted on a cosigner path when spends
   aren't in `required_on`, and a node that judges only the named targets.
+- **Not modeled:** the node's refusal of a request that leaves out the sender's
+  first transaction (5.2). The model's one target has no earlier position, so
+  the refusal is a model-extension candidate.
 
 ### 5.9 Evidence
 
@@ -461,8 +489,11 @@ positions with leader and follower roles:
     signature is accepted under a cosigner of spends and rekeys, and refused
     under rekeys only.
   - A follower after an earlier rekey or close-out is refused.
-  - A signature over another group or sender is refused.
+  - A signature over another group or sender is refused, and so is one over a
+    later transaction's ID on the leader.
   - An ungrouped transaction binds its transaction ID.
+- **Node:** a request that leaves out the sender's first transaction is refused
+  before any gate, key load or audit record.
 - **On chain:** cosigned groups of several transactions from one account, with
   Falcon and Ed25519 cosigners, on Falcon and v2 bases. Corridor and plain host
   ceilings are checked against node traces.
@@ -487,6 +518,17 @@ documents.
 - **A follower argument naming its leader's index:** rejected. Only the named
   transaction would be checked, so an earlier rekey or close-out between it and
   the follower would go unseen (appendix B, tightening 1).
+- **The cosigner signing the group ID and the sender:** the first `cosigner2`
+  build (2026-12-04). It committed to the same group as the leader's transaction
+  ID, but named no leader: if the node failed to judge one of the sender's
+  transactions that came before the ones it judged, the signature verified
+  there. Replaced 2026-12-06, before release, by the leader's transaction ID
+  (section 5).
+- **Binding the set of positions the cosigner judged:** the leader would compute
+  on chain every position its sender has in the group and compare it with a
+  signed set. Rejected: it catches only a bug in computing that set, it adds a
+  full-group scan to an SLH-DSA leader with no spare opcodes, and the set
+  computation is modelled and tested.
 - **A cosigner signature per transaction on v2:** the 2026-12-03 revision of D4,
   replaced by section 5. With a Falcon cosigner it fitted 4 or 5 of a
   leanSPHINCS v2 account's transactions in a group, against 13 to 16.

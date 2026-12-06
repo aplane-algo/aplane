@@ -337,7 +337,7 @@ func TestPlusCosignedProgramTakesTheListOrTheCosigner(t *testing.T) {
 		}
 	}
 	signature := rekeyListTag(rekeyListSpendingKey, txid[:])
-	cosignerMessage := message.Message(txid, rekeyListAccount)
+	cosignerMessage := message.Message(txid)
 	cosigned := rekeyListTag(cosignerKey, cosignerMessage[:])
 	for _, test := range []struct {
 		name   string

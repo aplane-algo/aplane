@@ -951,10 +951,10 @@ func (a *agAccount) plan(tx *agTxn, derivedMemo map[string]agDerived) (agPlan, e
 // for this transaction (no valid proof for a recipient or rekey target that is not listed).
 func (a *agAccount) value(slot agSlot, state agState, tx *agTxn) []byte {
 	// The cosigner signs the signer's own cosigner message for the
-	// transaction, which the harness runs ungrouped: it binds the
-	// transaction's ID and its sender.
+	// transaction, which the harness runs ungrouped: it leads itself, so the
+	// message binds its own ID.
 	cosignerMessage := func() []byte {
-		digest := message.Message(message.Binding([32]byte{}, tx.txid), tx.txn.Sender)
+		digest := message.Message(tx.txid)
 		return digest[:]
 	}
 	switch {

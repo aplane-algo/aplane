@@ -259,10 +259,10 @@ func TestCorridorLogicSigExecutionMatrixLocalnet(t *testing.T) {
 		})
 		submitCorridorGroupExpectFailure(t, testnet, rawGroup)
 	})
-	t.Run("cosigner signature over another group fails", func(t *testing.T) {
+	t.Run("cosigner signature over another transaction fails", func(t *testing.T) {
 		txn := corridorPaymentTxn(t, mustSuggestedParams(t, testnet), transferAccount.address, transferAccount.address, 0, "corridor-deny-wrong-txid")
 		rawGroup, _ := transferAccount.signGroup(t, txn, nil, func(txn types.Transaction, args [][]byte) [][]byte {
-			args[cosignerSlot] = transferAccount.signComponent(t, cosignerMessageForAnotherGroup(txn), transferAccount.cosignerPrivateKey)
+			args[cosignerSlot] = transferAccount.signComponent(t, cosignerMessageForAnotherTransaction(txn), transferAccount.cosignerPrivateKey)
 			return args
 		})
 		submitCorridorGroupExpectFailure(t, testnet, rawGroup)
@@ -377,20 +377,21 @@ func newTestCosignerKey(t *testing.T, keyType string) (publicKey, privateKey []b
 }
 
 // cosignerMessageFor is the cosigner's message for txn
-// (internal/cosigner/message): its group, or its own ID when ungrouped, and
-// its sender.
+// (internal/cosigner/message) when txn is its sender's first transaction in
+// the group, or ungrouped: it binds txn's own ID.
 func cosignerMessageFor(txn types.Transaction) [32]byte {
 	var txid [32]byte
 	copy(txid[:], algocrypto.TransactionID(txn))
-	return message.Message(message.Binding(txn.Group, txid), txn.Sender)
+	return message.Message(txid)
 }
 
-// cosignerMessageForAnotherGroup is the cosigner's message for txn's sender
-// in a group one byte away from txn's.
-func cosignerMessageForAnotherGroup(txn types.Transaction) [32]byte {
-	group := txn.Group
-	group[0] ^= 0xff
-	return message.Message(group, txn.Sender)
+// cosignerMessageForAnotherTransaction is the cosigner's message for a
+// leader whose ID is one byte away from txn's.
+func cosignerMessageForAnotherTransaction(txn types.Transaction) [32]byte {
+	var txid [32]byte
+	copy(txid[:], algocrypto.TransactionID(txn))
+	txid[0] ^= 0xff
+	return message.Message(txid)
 }
 
 // retiredCosignerMessage is the message the retired per-transaction cosigner
@@ -873,8 +874,8 @@ func TestCorridorEd25519CosignerLocalnet(t *testing.T) {
 		{"a signature under the retired per-transaction role", func(txn types.Transaction) []byte {
 			return account.signComponent(t, retiredCosignerMessage(txn), account.cosignerPrivateKey)
 		}},
-		{"a signature over another group", func(txn types.Transaction) []byte {
-			return account.signComponent(t, cosignerMessageForAnotherGroup(txn), account.cosignerPrivateKey)
+		{"a signature over another transaction", func(txn types.Transaction) []byte {
+			return account.signComponent(t, cosignerMessageForAnotherTransaction(txn), account.cosignerPrivateKey)
 		}},
 		{"a Falcon-1024 signature", func(txn types.Transaction) []byte {
 			return signCosignerMessage(t, witness.Falcon1024V1, cosignerMessageFor(txn), falconKey)

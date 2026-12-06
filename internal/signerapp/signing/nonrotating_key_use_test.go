@@ -351,7 +351,7 @@ func (f *nonRotatingFixture) assemblyRequest(t *testing.T, withPassthrough bool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMsg := message.Message(message.Binding(group.GroupID, txID), group.Entries[0].Txn.Sender)
+	cosignerMsg := message.Message(txID)
 	req := signerapi.AssemblyRequest{
 		RequestID:     "req-assemble",
 		GroupBytesHex: rawHex,

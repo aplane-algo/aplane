@@ -377,7 +377,7 @@ func (fx *nonRotatingDaemonFixture) assemblyRequest(t *testing.T, svc *signersig
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMsg := message.Message(message.Binding(group.GroupID, group.Entries[0].TxID), group.Entries[0].Txn.Sender)
+	cosignerMsg := message.Message(group.Entries[0].TxID)
 	cosignerSig, err := signerops.New().Sign(fx.boundedCosignPriv, cosignerMsg[:])
 	if err != nil {
 		t.Fatal(err)

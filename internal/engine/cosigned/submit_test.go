@@ -828,7 +828,7 @@ func cosignerEndpointHandler(t *testing.T, publicKeyHex string, privateKey []byt
 			Components: make([]signerapi.Component, 0, len(req.Targets)),
 		}
 		for _, target := range req.Targets {
-			msg := message.Message(message.Binding(group.GroupID, group.Entries[target.TargetIndex].TxID), group.Entries[target.TargetIndex].Txn.Sender)
+			msg := message.Message(mockLeaderTxID(group, req.Targets, target.TargetIndex))
 			signature, err := signerops.New().Sign(privateKey, msg[:])
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1109,4 +1109,17 @@ func TestBoundedTargetsTakeTheirFeeCeilingFromTheContract(t *testing.T) {
 			t.Fatalf("%s: cosignedTargets() accepted it", name)
 		}
 	}
+}
+
+// mockLeaderTxID is the transaction ID of the first named target from the target's
+// sender, which the cosigner's message binds, as the cosigner node does.
+func mockLeaderTxID(group *canonical.Group, targets []signerapi.ComponentTarget, index int) [32]byte {
+	sender := group.Entries[index].Txn.Sender
+	first := index
+	for _, target := range targets {
+		if target.TargetIndex >= 0 && target.TargetIndex < first && group.Entries[target.TargetIndex].Txn.Sender == sender {
+			first = target.TargetIndex
+		}
+	}
+	return group.Entries[first].TxID
 }

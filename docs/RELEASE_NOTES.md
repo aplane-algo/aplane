@@ -20,11 +20,13 @@ before it was renamed `enroll`.
   with a warning; existing accounts keep signing. `/keytypes` and the admin key
   type lists report `deprecated`.
 - **The cosigner signs once per group, for every cosigned account.** Its
-  signature covers the group and the account (cosigner contract `cosigner2`), and
-  only the account's first transaction in the group carries it. A Falcon-cosigned
+  signature covers the transaction ID of the account's first transaction in the
+  group, which commits to the group and the account (cosigner contract
+  `cosigner2`), and only that transaction carries it. A Falcon-cosigned
   account's group of several transactions now carries one cosigner signature, not
   one each. The cosigner judges every one of the account's transactions in the
-  group, named or not, and audits each. Every transaction from a cosigned account
+  group, named or not, and audits each; a request must name the account's first
+  transaction in the group. Every transaction from a cosigned account
   in a group must be signed in the same request, through the cosigned flow when
   any needs the cosigner (apshell and the SDKs route them so), a rekey or
   close-out only as its last, and with

@@ -13,25 +13,16 @@ const DomainTagV1 = "APLANE_COSIGNER_V1"
 // message over one transaction ID (contract cosigner1); neither is reused.
 const RoleCosigner byte = 0x03
 
-// Binding is what the cosigner's message binds a transaction to: its group's
-// ID, or its own transaction ID when it is ungrouped. A canonical group of
-// one carries no group ID.
-func Binding(groupID, txid [32]byte) [32]byte {
-	if groupID == [32]byte{} {
-		return txid
-	}
-	return groupID
-}
-
-// Message returns SHA512/256("APLANE_COSIGNER_V1" || RoleCosigner || binding ||
-// sender): the cosigner's approval of every transaction sender sends in the
-// group binding names. The account's first transaction in the group checks it
+// Message returns SHA512/256("APLANE_COSIGNER_V1" || RoleCosigner ||
+// leaderTxID): the cosigner's approval of every transaction the leader's
+// sender sends in the leader's group. The leader is the sender's first
+// transaction in the group, or an ungrouped transaction itself, and is the
+// one that checks it; its transaction ID covers the group and the sender
 // (docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md, section 5).
-func Message(binding, sender [32]byte) [32]byte {
-	input := make([]byte, 0, len(DomainTagV1)+1+len(binding)+len(sender))
+func Message(leaderTxID [32]byte) [32]byte {
+	input := make([]byte, 0, len(DomainTagV1)+1+len(leaderTxID))
 	input = append(input, DomainTagV1...)
 	input = append(input, RoleCosigner)
-	input = append(input, binding[:]...)
-	input = append(input, sender[:]...)
+	input = append(input, leaderTxID[:]...)
 	return sha512.Sum512_256(input)
 }

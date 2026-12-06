@@ -437,57 +437,57 @@ func TestArrangementGoldens(t *testing.T) {
 	want := map[string]map[string]golden{
 		"falcon": {
 			"": {
-				programs:     "b3fa91719665e8a193accd03b9863e58a6d816f487943863c37aa2449a2665b9",
+				programs:     "184d98d0579f5c5d1a6db71586e5ca3c8a25e4a38d35ac61daf44d6167f9d0a6",
 				fingerprints: "5bbdfab01dc36e6a3eb2c368691863d212221ab959842f0291c379f42e615c45",
 			},
 			witness.Ed25519V1: {
-				programs:     "d434e540fafa12fab622dd9233ed3a8bf37a9a86cde7c047a67490a8ac5bc7d4",
+				programs:     "45fbccb4a783a5f2cbcb3c74195a7eb76b13c0c1afffc4bc21c62a3df4fe4a4c",
 				fingerprints: "0b541f4a58f2f507dd16cf758487a0d637e40368b43cf379ca71bae1f497cedf",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "7f65bc5c7581e709fcb3b2b7515ca0d4534e7c387da5db4a275ac181c186a9f7",
+				programs:     "b2a31cba826f56313b441aa8f4ea11dd4f68235fdb9ef714ce5fabc2592501d2",
 				fingerprints: "8dd5d1447faeff10dd1231ddba45a17ff9edbfd006bc80268b0bfec6e978da86",
 			},
 		},
 		"ed25519": {
 			"": {
-				programs:     "d1045305f36aa2b4ec96af351394ca1250ac2c44809929dbd74aec7a5fcf58f0",
+				programs:     "56fd55fa4165c09bd9c95a20e89af98a2f69703f5520d43a5b6ff2f91d11ea55",
 				fingerprints: "e900c1526ef8f73dd458f80abb40ae28bf22e2c37b51253334dadada8a34b2e4",
 			},
 			witness.Ed25519V1: {
-				programs:     "39318ef1689a20a93311d7a7d7000f2b3a084222a11f99ac4869ac3cd64c917a",
+				programs:     "8ae301d27e5f1edf0b13f670c1d0aed0f5e7b2b145ee18ed547b1f3cf221edb8",
 				fingerprints: "127be784d0c4ca5c45e63be6a45636184367e6887636b842868bbe03731a7c57",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "9fd753a63c9f166dc231d8c65497d24935001d2798b7b764d055eccee76b4e71",
+				programs:     "1c087aeaee0d76a6539bdec1db11dd1cd5990d14f35e055c7e91f4e5cd42c78e",
 				fingerprints: "2677f49223cf534df8a6e8d4448b3e9ddbeca0bc082beeb41a447d498a967437",
 			},
 		},
 		"leansphincs": {
 			"": {
-				programs:     "f85bcadae9a6325e6afef93f36809886ee3e0be3b8db242c6ff99f004d4b91ed",
+				programs:     "b5bde2cab761ad6b8afb485f472995aa790e024ce1d84e50d1791ed10af356a7",
 				fingerprints: "2c07c7712950a2a93e85b26bb6bd4f98793c6099cee5850ea5fcef2a8a0de565",
 			},
 			witness.Ed25519V1: {
-				programs:     "75d50ca52806ea852de85c5440cc4fcde755d29d3fb4c59911a6388b95af1b07",
+				programs:     "278e9ed0b046123365299c643fe90282c1bd3be3ac8918924706aa06632f1e21",
 				fingerprints: "32879ebcb174ff72ce0fc626f1dd567555c2d9a22ba103e73b66c474d0540d9a",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "a70baee6da62105c8b1028b2392d1ee81402b0535d3d289c21df17420fb7ffb7",
+				programs:     "95388aba43f52135d00cf0f90ff4b1ed9a25388c804750abc3acd00734e6d0d9",
 				fingerprints: "59df01ad5aa3ebfe7556451edb9f697e629237a4461ee9c9ef09f30137af0145",
 			},
 		},
 		"slhdsa128s": {
 			"": {
-				programs:     "4ba51573ae38d814885887ff942344a594eeb059b1764864298416853e50acbd",
+				programs:     "ee1e120824e16e7381926800c60dbadb7a7227e3d6ce70dcc6a31cade163e87e",
 				fingerprints: "ca4cfbc1f984b2c6ed3eda1fd7365718b81f17fde6df152e6f0100581989efb7",
 			},
 			witness.Ed25519V1: {
-				programs:     "1738093eaed7a88df1b8f20136ba219df9daa58641e7a036568a03602310525a",
+				programs:     "f89cb2501593fdb59df07906c5f3601693ef6921f411f91ce7dbc7168cfc5b40",
 				fingerprints: "9bf49cf83ba1fb2192c3bae9e30c6de72867c5eafab689c46797a3ed83699944",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "42f64e6f35cc328ae2d1e3d09d83621a567693a47311e5ecb040500630e1faa1",
+				programs:     "1b8588f23a58ea84c8e2b0ee0cba4a626210a9e7ed78b2fda19ea61fb8b9edbc",
 				fingerprints: "349c164bb2e171f51166ceb1e4a682443f1b72f92ac8a6ee1bbe421c48db3688",
 			},
 		},

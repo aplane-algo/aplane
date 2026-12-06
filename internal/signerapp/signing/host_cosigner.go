@@ -511,7 +511,7 @@ func assembleAccountTargets(ctx context.Context, account string, targets []signe
 		follower := leaderIndex != target.TargetIndex
 		signedTxnHex, err := assembleCosignedTarget(cosignedTarget{
 			target: target, entry: entry, path: path, runtimeArgs: classifiedTargets[i].runtimeArgs,
-			follower: follower, groupSigning: groupSigning, groupID: group.GroupID,
+			follower: follower, groupSigning: groupSigning,
 			leaderTxID:        group.Entries[leaderIndex].TxID,
 			cosignerPublicKey: cosignerPublicKey,
 		}, keyMaterial)
@@ -531,7 +531,6 @@ type cosignedTarget struct {
 	runtimeArgs       map[string][]byte
 	follower          bool
 	groupSigning      bool
-	groupID           types.Digest
 	leaderTxID        [32]byte
 	cosignerPublicKey []byte
 }
@@ -574,7 +573,7 @@ func assembleCosignedTarget(t cosignedTarget, keyMaterial *coresigning.KeyMateri
 			return "", cosignerErr
 		}
 		defer crypto.ZeroBytes(cosignerSignature)
-		cosignerMessage := message.Message(message.Binding(t.groupID, entry.TxID), entry.Txn.Sender)
+		cosignerMessage := message.Message(t.leaderTxID)
 		if err := verifyCosignerAssemblySignature(metadata.Cosigner.ComponentKeyType, t.cosignerPublicKey, cosignerMessage[:], cosignerSignature); err != nil {
 			return "", badRequest(fmt.Sprintf("target index %d cosigner_signature invalid: %v", target.TargetIndex, err))
 		}

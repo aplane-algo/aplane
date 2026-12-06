@@ -150,9 +150,10 @@ func (a *compositeAccount) argsFor(t *testing.T, txn types.Transaction, signers 
 	}
 	var cosignature []byte
 	if cosigned && a.cosigner != nil {
-		var digest types.Digest
-		copy(digest[:], txid)
-		cosignerMessage := message.Message(message.Binding(txn.Group, digest), txn.Sender)
+		// The account's transaction is its group's first from it: the leader.
+		var leaderTxID [32]byte
+		copy(leaderTxID[:], txid)
+		cosignerMessage := message.Message(leaderTxID)
 		cosignature = a.cosigner.sign(t, cosignerMessage[:])
 	}
 	return layoutArgs(a.metadata, parts, cosignature)
