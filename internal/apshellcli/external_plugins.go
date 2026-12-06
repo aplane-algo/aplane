@@ -78,6 +78,7 @@ func processPluginResultStructured(r *REPLState, pr *PluginResult, result *jsonr
 		pr.Message = result.Message
 		pr.Data = result.Data
 		pr.Presentation = result.Presentation
+		pr.presentationShown = false
 
 		if result.Success && len(lsigArgs) > 0 && len(result.Transactions) == 0 {
 			return apshellapp.ErrLsigArgsWithoutTransactions
@@ -87,6 +88,7 @@ func processPluginResultStructured(r *REPLState, pr *PluginResult, result *jsonr
 			if err != nil {
 				return err
 			}
+			pr.presentationShown = result.Presentation != nil
 			if cancelled {
 				return errPluginTransactionCancelled
 			}
@@ -157,6 +159,7 @@ func reviewPluginTransactions(r *REPLState, result *jsonrpc.ExecuteResult, lsigA
 	if err != nil {
 		return nil, false, err
 	}
+	renderPluginClaims(r, result.Presentation)
 	var cancelled bool
 	switch group.Mode() {
 	case "":
@@ -172,6 +175,18 @@ func reviewPluginTransactions(r *REPLState, result *jsonrpc.ExecuteResult, lsigA
 		return nil, cancelled, err
 	}
 	return group, false, nil
+}
+
+// renderPluginClaims shows the plugin's own presentation of a checked group
+// before APlane's review of it, so the reviewer sees what the plugin says the
+// group does (a swap's minimum output, say) next to what the group holds. It
+// is labelled as the plugin's: APlane checks none of it.
+func renderPluginClaims(r *REPLState, presentation *jsonrpc.Presentation) {
+	if presentation == nil {
+		return
+	}
+	r.println("\nPLUGIN — the plugin's description of this group, not checked by APlane")
+	renderPluginPresentation(r, presentation)
 }
 
 // confirmPluginSubmission asks to sign and submit a reviewed plugin group,

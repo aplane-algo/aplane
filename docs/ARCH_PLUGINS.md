@@ -455,6 +455,13 @@ why the plugin failed.
 - `presentation` is optional human-oriented display metadata for apshell text mode.
 - `message` should be a concise summary or fallback, not a second full copy of `data`.
 - If `presentation` is absent, apshell falls back to `message` and transaction status output.
+- When the result carries transactions, apshell draws its `presentation` before
+  its review of the group, under a line that labels it as the plugin's
+  description and not checked by APlane. The reviewer then sees what the plugin
+  says the group does, such as a swap's minimum output, beside the group itself.
+  A presentation drawn there is not drawn again when the command ends.
+- apshell escapes every presentation string for the terminal, so a plugin cannot
+  move the cursor, clear the screen, or set the title.
 - Raw `data` is not part of the default human CLI rendering contract.
 
 #### shutdown
