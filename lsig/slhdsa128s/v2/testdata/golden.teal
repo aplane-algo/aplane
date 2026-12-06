@@ -38,15 +38,9 @@ b group_auth_loop
 group_auth_scanned:
 pop
 bnz group_auth_follower
-// The leader: a group ID of zero bytes means no group.
-global GroupID
-global ZeroAddress
-!=
-assert
+// The leader signs its own transaction ID under the group-auth domain tag.
 pushbytes 0x41504c414e455f47524f55505f415554485f5631
-global GroupID
-concat
-txn Sender
+txn TxID
 concat
 sha512_256
 // SLH-DSA-SHA2-128s (FIPS 205), pure interface, empty context, over the

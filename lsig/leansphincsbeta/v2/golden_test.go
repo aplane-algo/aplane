@@ -27,13 +27,13 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 )
 
-// goldenSize is the golden key's program: the plain program for every key is
-// 1,014 bytes, and algod's salt adds 3 to this one.
-const goldenSize = 1_017
+// goldenSize is the golden key's program: the plain program is 1,005 bytes
+// without algod's salt, and this key's address is already off-curve without it.
+const goldenSize = 1_005
 
 // goldenAddress is the plain program's address for goldenPublicKey. The
 // program is frozen: a different address means every new key's address moved.
-const goldenAddress = "ZDSXYVUSLA6YBJGIJCP76E53DJK4WEPYJJ5MJX3BG54MFEO444R6G2WLZA"
+const goldenAddress = "55FXJI43XVG6AK2NCTBTQLEOGFK6PA5GC2F3YFSFHW4MOLVUK4FLUUNDAI"
 
 // goldenPublicKey is the key of SK.seed = 00..1f.
 func goldenPublicKey() []byte {
@@ -94,10 +94,10 @@ func TestGoldenProgram(t *testing.T) {
 	if lsigsalt.IsOnCurve(addr) {
 		t.Fatal("address decodes as an ed25519 point")
 	}
-	// This key's program took a salt: after the follower's "pushint 1", algod
-	// appended "intcblock 1 <salt>", which both paths run into.
-	if len(bytecode) != goldenSize || !bytes.Equal(bytecode[len(bytecode)-5:len(bytecode)-1], []byte{0x81, 0x01, 0x20, 0x01}) {
-		t.Fatalf("the golden program is not the salted form (%d bytes)", len(bytecode))
+	// This key's program is off-curve without a salt, ending with the
+	// follower's "pushint 1".
+	if len(bytecode) != goldenSize || !bytes.Equal(bytecode[len(bytecode)-2:], []byte{0x81, 0x01}) {
+		t.Fatalf("the golden program is not the unsalted form (%d bytes)", len(bytecode))
 	}
 }
 

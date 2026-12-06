@@ -24,6 +24,7 @@ import (
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
 	"github.com/aplane-algo/aplane/internal/cosigner/message"
+	"github.com/aplane-algo/aplane/internal/groupauth"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore"
@@ -189,6 +190,12 @@ func (a *cosignedAccount) header(note int) types.Header {
 
 func (a *cosignedAccount) pay(note int, to types.Address) types.Transaction {
 	return types.Transaction{Type: types.PaymentTx, Header: a.header(note), PaymentTxnFields: types.PaymentTxnFields{Receiver: to, Amount: 1}}
+}
+
+func (a *cosignedAccount) payFrom(sender types.Address, note int, to types.Address) types.Transaction {
+	h := a.header(note)
+	h.Sender = sender
+	return types.Transaction{Type: types.PaymentTx, Header: h, PaymentTxnFields: types.PaymentTxnFields{Receiver: to, Amount: 1}}
 }
 
 func (a *cosignedAccount) rekey(note int, to types.Address) types.Transaction {
@@ -436,6 +443,75 @@ func TestCosignedGroupsRestOnTheLeader(t *testing.T) {
 	}
 }
 
+// Two senders under one cosigned group-signing account (the account itself and
+// another account rekeyed to it): each sender leads its own transactions, gets
+// its own base signature over its leader's TxID and its own cosigner signature,
+// and assembly verifies each target against its own sender's leader.
+func TestCosignedGroupSigningTwoSenders(t *testing.T) {
+	rekeyed := types.Address{0x77}
+	receiver := types.Address{0x31}
+	a := newCosignedAccount(t, cosignedBases[1], map[string]string{
+		boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
+	})
+	g := a.mustSign(
+		a.pay(0, receiver),
+		a.payFrom(rekeyed, 1, receiver),
+		a.pay(2, receiver),
+		a.payFrom(rekeyed, 3, receiver),
+	)
+	cosignerSlot := a.cosignerSlot()
+	for i, stxn := range g.signed {
+		args := stxn.Lsig.Args
+		isLeader := i < 2
+		hasBase := len(args) > 0 && len(args[0]) > 0
+		hasCosigner := cosignerSlot < len(args) && len(args[cosignerSlot]) > 0
+		if hasBase != isLeader || hasCosigner != isLeader {
+			t.Errorf("transaction %d: base=%v cosigner=%v, want %v", i+1, hasBase, hasCosigner, isLeader)
+		}
+		if stxn.Txn.Sender == rekeyed && stxn.AuthAddr != a.address {
+			t.Errorf("rekeyed transaction %d: AuthAddr=%s, want %s", i+1, stxn.AuthAddr, a.address)
+		}
+		if !a.accepts(g, i, args, nil) {
+			t.Errorf("the program refuses transaction %d", i+1)
+		}
+	}
+	// Each sender's leader verifies over its own leader TxID, not the other's.
+	if bytes.Equal(g.signed[0].Lsig.Args[0], g.signed[1].Lsig.Args[0]) {
+		t.Fatal("both senders' leaders carried the same base signature")
+	}
+	// Swapping sender 0's base signature onto sender 1's leader fails on chain
+	// and at assembly.
+	swappedArgs := slices.Clone(g.signed[1].Lsig.Args)
+	for slot := 0; slot < a.host.BaseSignatureArgLayout.Count; slot++ {
+		swappedArgs[slot] = g.signed[0].Lsig.Args[slot]
+	}
+	if a.accepts(g, 1, swappedArgs, nil) {
+		t.Error("the program accepted sender 0's base signature on sender 1's leader")
+	}
+	swappedTargets := slices.Clone(g.targets)
+	swappedTargets[1].BaseSignatures = g.targets[0].BaseSignatures
+	if _, err := assembleAccountTargets(context.Background(), a.address.String(), swappedTargets, g.group, g.session()); err == nil || !strings.Contains(err.Message, "base signatures are invalid") {
+		t.Errorf("assembling sender 1's leader with sender 0's base signature: error = %v", err)
+	}
+	// Swapping sender 0's base signature onto sender 1's follower also fails
+	// assembly: followers are verified against their own sender's leader TxID.
+	swappedFollower := slices.Clone(g.targets)
+	swappedFollower[3].BaseSignatures = g.targets[0].BaseSignatures
+	if _, err := assembleAccountTargets(context.Background(), a.address.String(), swappedFollower, g.group, g.session()); err == nil || !strings.Contains(err.Message, "base signatures are invalid") {
+		t.Errorf("assembling sender 1's follower with sender 0's base signature: error = %v", err)
+	}
+	// Pin directly that each leader's base signature verifies over groupauth.Message(leaderTxID).
+	material := a.material()
+	defer zeroLoadedKeyMaterial(material)
+	for _, i := range []int{0, 1} {
+		msg := groupauth.Message(g.group.Entries[i].TxID)
+		baseSlots := g.signed[i].Lsig.Args[:a.host.BaseSignatureArgLayout.Count]
+		if err := validateBaseArgs(material, msg[:], baseSlots); err != nil {
+			t.Errorf("leader %d base signature failed verification against its own leader TxID: %v", i+1, err)
+		}
+	}
+}
+
 // message64 is the cosigner's Ed25519 signature over the message for binding
 // and sender.
 func message64(t *testing.T, a *cosignedAccount, binding types.Digest, sender types.Address) []byte {
@@ -478,6 +554,7 @@ func TestRekeysOnlyCosignedRekeyStandsAlone(t *testing.T) {
 			_, assembleErr := assembleCosignedTarget(cosignedTarget{
 				target: alone.targets[0], entry: alone.group.Entries[0], path: alone.plan.HostItems[0].Path,
 				follower: true, groupSigning: lsigprovider.AuthorizesGroups(a.keyType), groupID: alone.group.GroupID,
+				leaderTxID:        alone.group.Entries[0].TxID,
 				cosignerPublicKey: cosignerPublicKey,
 			}, material)
 			if assembleErr == nil || !strings.Contains(assembleErr.Message, "must be the account's only transaction") {

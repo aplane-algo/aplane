@@ -92,7 +92,7 @@ Three distinct byte representations appear in the signing flow:
 | **Ed25519** | `"TX"` + msgpack(txn) | Variable | Standard Algorand native signature verification |
 | **Native Falcon-1024** (`falcon1024`) | `"TX"` + msgpack(txn) | Variable | Protocol-native `PQsig` verification |
 | **Falcon-1024 DSA** | SHA512/256(`"TX"` + msgpack(txn)) = transaction ID | 32 bytes | `txn TxID` in TEAL |
-| **Group-signing DSA** (`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`) | SHA512/256(`"APLANE_GROUP_AUTH_V1"` + group ID + sender), once per group per account | 32 bytes | `global GroupID` and `txn Sender` in TEAL, on the account's first transaction; the rest carry no signature |
+| **Group-signing DSA** (`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`) | SHA512/256(`"APLANE_GROUP_AUTH_V1"` + leader TxID), once per group per account | 32 bytes | `txn TxID` under the domain tag in TEAL, on the account's first transaction; the rest carry no signature |
 | **Generic LogicSig** | N/A (no signature) | - | TEAL conditions only |
 
 ### Implementation Details
@@ -792,10 +792,11 @@ such a key a role: the account's first transaction in the group is the leader,
 and the later ones are followers. The leader is sized on its path, carrying the
 signature. A follower is sized on its path less the base signature slots
 (`planner_runtime.go::logicSigUsage`), under the account's follower ceiling. The
-executor signs `groupauth.Message(group ID, sender)` once on the leader. Each
-follower gets the program with its base signature slots empty and the proofs of
-its own per-transaction checks, so an overlay or bounded account's rules hold
-on every transaction.
+executor signs `groupauth.Message(leader TxID)` once on the leader (its `TxID`
+commits to the group ID and sender when grouped, and to the single transaction
+when ungrouped). Each follower gets the program with its base signature slots
+empty and the proofs of its own per-transaction checks, so an overlay or bounded
+account's rules hold on every transaction.
 
 The leader's signature reaches every transaction its sender sends in the group,
 since LogicSigs sit outside every transaction ID and the group ID, and anyone can
@@ -803,13 +804,10 @@ attach the public program to one after the group leaves the signer. So planning
 refuses, with 400 and before policy, a group in which a transaction from the
 sender is a `foreign` or `passthrough` slot, names another authorizer, or carries
 `lsig_args`. It also refuses a rekey or close-out of the sender before its last
-transaction, which the program would refuse on chain, and a slot of such a key
-whose transaction has no group ID (`group_auth.go::requireGroupIDs`), since the
-leader signs the group ID. Today's group-signing keys always need dummies, so
-their groups always have one. The frozen-component check plans held positions
-the same way, so `/plan` and `/sign/component` agree on the dummies.
-`sign_boundary.tla` (GA1) and `signer_invariants.tla` (SI8) model the rule. The
-approval binding covers each slot's role, leader or follower
+transaction, which the program would refuse on chain. The frozen-component check
+plans held positions the same way, so `/plan` and `/sign/component` agree on the
+dummies. `sign_boundary.tla` (GA1) and `signer_invariants.tla` (SI8) model the
+rule. The approval binding covers each slot's role, leader or follower
 (`approval_binding.go::approvalDigest`).
 
 `/keys` publishes no follower sizing: `logic_sig_resources` has the path cells

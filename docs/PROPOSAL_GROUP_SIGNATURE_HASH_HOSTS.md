@@ -47,8 +47,9 @@ withdrawal from the staking account.
 One signature covers every transaction the account sends in the group:
 
 - **Leader:** the first transaction in the group from the account verifies a hash
-  signature over a message derived from the group ID (section 4.1). The group ID
-  commits to every transaction in the group.
+  signature over its domain-tagged transaction ID (section 4.1). When grouped,
+  its transaction ID covers the group ID, which commits to every transaction in
+  the group.
 - **Followers:** each later transaction from the same account accepts if an earlier
   transaction in the group is from the same account. The group is accepted only if
   every transaction passes. The first transaction from the account has no earlier
@@ -79,26 +80,30 @@ The program changes, so do the addresses. Existing `aplane.leansphincs-beta.v1` 
 `aplane.slhdsa128s.v1` accounts keep their programs. Possible names:
 `aplane.leansphincs-group-beta.v1` and `aplane.slhdsa128s-group.v1`, or a new
 construction in `internal/sigconstruction` shared by both. It needs its own keys and
-must never sign TxIDs.
+must never sign raw TxIDs.
 
 ## 4. Design points
 
-### 4.1 Bind the sender into the message (required)
+### 4.1 Sign the leader's domain-tagged transaction ID (required)
 
-A bare group ID isn't specific to one sender. If two accounts in the group are
+A bare group ID isn't specific to one sender: if two accounts in the group are
 authorized by the same program, say the program's own account and another account
 rekeyed to it, one signature over the group ID would serve as both accounts'
-leader. Sign `sha512_256(domain || GroupID || Sender)` instead. The program computes
-it with one hash opcode, and it's 32 bytes, which is leanSPHINCS's fixed message
-size. The domain string also keeps these messages apart from TxIDs ("TX") and group
-IDs ("TG").
+leader. Sign `sha512_256(domain || txn TxID)` on the leader instead. When the
+leader is in a group, its `TxID` commits to its `Group` field (which commits to
+every transaction in the group, in order) and to its `Sender`, so two accounts
+on one key have different leader IDs and need two signatures. The program
+computes it with one hash opcode, and it's 32 bytes, which is leanSPHINCS's
+fixed message size. The domain string also keeps these messages apart from raw
+v1 TxID signatures ("TX"), group IDs ("TG") and aplane's other signed messages.
 
-### 4.2 Refuse an ungrouped transaction (required)
+### 4.2 Ungrouped single transactions
 
-A transaction that isn't in a group has a group ID of 32 zero bytes. The program
-must reject a zero group ID, and the signer must never sign one. Otherwise one
-signature would authorize every ungrouped transaction from the account. Hash-key
-spends always have dummies, so they are always grouped.
+Signing `sha512_256(domain || txn TxID)` works without a special case for an
+ungrouped transaction (group ID of 32 zero bytes). Its `txn GroupIndex` is 0, so
+the follower loop finishes immediately and runs the leader verification over its
+own `TxID`, which binds that exact single transaction—as v1 and native Ed25519
+do—with no `GroupID != 0` guard needed in TEAL or the signer.
 
 ### 4.3 The signer evaluates every transaction it authorizes (required)
 
@@ -146,8 +151,8 @@ different from signing its TxIDs today.
 
 ### 4.7 Replay
 
-The signature authorizes exactly one group. Duplicate detection and the validity
-window stop replay, as they do for TxID signatures.
+The signature authorizes exactly one group or one lone transaction. Duplicate
+detection and the validity window stop replay, as they do for TxID signatures.
 
 ### 4.8 Existing signer checks
 
@@ -370,14 +375,11 @@ plain-only (no overlays, bounds, or cosigner) is strongly recommended.
    - No mid-group rekeying into or out of the key while spending in both halves
      of the group (`RekeyTo` and `CloseRemainderTo` are valid only on `Sender`'s
      last slot).
-   - Strictly requires `GroupID != 0` (never supports ungrouped single
-     transactions, even if Algorand ever raises per-tx LogicSig limits enough for
-     standalone hash signatures).
 4. **External tooling and verification friction:**
    - Offline verification is no longer per-transaction: auditing a follower
      requires the entire group (to locate the leader and verify `GroupID` and
      earlier `RekeyTo`/`CloseRemainderTo`) plus knowledge of the custom
-     `sha512_256(domain || GroupID || Sender)` message format instead of `TxID`.
+     `sha512_256(domain || leader TxID)` message format instead of raw `TxID`.
    - Any external SDK or dApp constructing an immutable (pre-grouped) transaction
      group must understand leader vs. follower resource budgeting to size dummies
      and fees up front.
@@ -417,8 +419,9 @@ transcript instead of a transaction ID.
 - One signature by the spending key authorizes every transaction the account sends
   in the group. As on v1's plain program, that covers any transaction type,
   rekeys and close-outs included.
-- The leader is the account's first transaction in the group. It requires a
-  non-zero group ID and verifies the signature.
+- The leader is the account's first transaction in the group (or a lone
+  ungrouped transaction). It verifies the signature over its domain-tagged
+  transaction ID.
 - A follower is any later transaction from the account. It loops over every
   earlier transaction in the group and, for each one from the same sender,
   asserts that `RekeyTo` and `CloseRemainderTo` are zero. Having found one, it
@@ -427,30 +430,34 @@ transcript instead of a transaction ID.
 - Policy gates: every transaction from the account in the group is a sign slot
   (7.6), so policy, review and approval run on each one, as for v1.
 - Forbidden: signing when the group holds a transaction from the account that
-  isn't a sign slot under the same key, and signing a zero group ID.
+  isn't a sign slot under the same key.
 - Recovery: as v1. The key file is the only authority; there is no mnemonic.
 
 ### 7.3 Cryptography and custody
 
 The algorithms, key generation from `crypto/rand`, and the second signing run
-are v1's. Each v2 account has a fresh key. A v2 key never signs a transaction
-ID and a v1 key never signs a group message; the domain string separates the
-messages anyway.
+are v1's. Each v2 account has a fresh key. A v2 key never signs a raw
+transaction ID and a v1 key never signs a group message; the domain string
+separates the messages anyway.
 
 ### 7.4 Bindings
 
-The leader signs `sha512_256("APLANE_GROUP_AUTH_V1" || global GroupID || txn Sender)`,
-32 bytes. The program reads the group ID with `global GroupID` (TEAL v5, both
-modes); there is no `txn GroupID` field.
+The leader signs `sha512_256("APLANE_GROUP_AUTH_V1" || txn TxID)`, 32 bytes.
 
-- **Group:** the group ID commits to every transaction in the group, in order,
-  and through them to the network (genesis hash) and the validity window.
-- **Account:** the sender. Two accounts authorized by the same program need two
-  leaders.
+- **Group:** when grouped, the leader's transaction ID covers its `Group` field,
+  which commits to every transaction in the group, in order, and through them to
+  the network (genesis hash) and the validity window. Moving the leader into any
+  other group or running it ungrouped changes its `TxID`.
+- **Lone transaction:** when ungrouped, the signature binds that single
+  transaction alone.
+- **Account:** the leader's transaction ID commits to its `Sender`. Two accounts
+  authorized by the same program have different leader transactions with
+  different IDs, so each needs its own signature.
 - **Not bound, by design:** the authorizing program's address (the follower rule
-  keeps one authorizer per sender across the group), the leader's index (any
-  first same-sender transaction may lead), and LogicSig arguments (outside every
-  ID).
+  keeps one authorizer per sender across the group) and LogicSig arguments
+  (outside every ID). Pinning the leader's transaction ID adds no constraint over
+  `(GroupID, Sender)`, because the group already decides which transaction is
+  the sender's first.
 
 ### 7.5 Durable authority
 
@@ -484,7 +491,7 @@ is persisted as for v1. Nothing is derived.
 ### 7.7 Resources and compatibility
 
 - **Leader:** v1's argument bytes (7,856 for SLH-DSA-128s, 7,740 for leanSPHINCS),
-  and v1's opcodes plus the message and the group-ID check.
+  and v1's opcodes plus the group loop and domain-tagged `txn TxID` hash.
 - **Follower:** the program only, no argument bytes, and the loop's opcodes (at
   most 15 iterations).
 - **Group size:** N of the account's transactions need max(8, N) transactions,
@@ -501,10 +508,12 @@ LocalNet traces when the programs are built.
 
 ### 7.8 Evidence
 
-- **Simulator mutation tests**, each of which must fail: a zero group ID; a
-  follower with no earlier same-sender transaction and no signature; an earlier
-  same-sender `RekeyTo`; an earlier same-sender `CloseRemainderTo`; a signature
-  for another sender; a signature over a TxID; a message without the domain.
+- **Simulator tests:** a lone ungrouped transaction verifies; each mutation
+  fails: a leader signature used on another transaction or group; a follower
+  with no earlier same-sender transaction and no signature; an earlier
+  same-sender `RekeyTo`; an earlier same-sender `CloseRemainderTo`; two accounts
+  on one key reusing one signature; a raw v1-style signature over the TxID; a
+  message without the domain.
 - **Golden programs and cost constants** from node traces.
 - **LocalNet runs:**
   - a lone spend;
@@ -535,7 +544,9 @@ Checked against go-algorand and aplane on 2026-12-03.
 
 **Taken:**
 
-- 4.1 (sender in the message) and 4.2 (refuse a zero group ID).
+- 4.1 (domain-tagged leader transaction ID, which also handles ungrouped single
+  transactions in 4.2 without a zero-group guard; revised 2026-12-06 from
+  `GroupID || Sender` while v2 was unreleased).
 - Pass-2 tightening 1: the full loop over earlier transactions, checking both
   `RekeyTo` and `CloseRemainderTo`. A close-out clears the whole account record,
   `AuthAddr` included (`ledger/apply/payment.go`, `CloseAccount`), and the
@@ -590,7 +601,8 @@ byte for byte.
 
 ### 9.3 Bindings
 
-- The spending signature binds the group and the sender (7.4).
+- The spending signature binds the leader's transaction ID under the group-auth
+  domain tag, and through it the group and the sender (7.4).
 - A proof binds its own transaction's recipient or rekey target.
 - **E2:** a cosigner signature binds the group and the sender (section 10.4).
 
