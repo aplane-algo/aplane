@@ -29,7 +29,7 @@ import (
 
 // goldenAddress is the plain program's address for goldenPublicKey. The
 // program is frozen: a different address means every new key's address moved.
-const goldenAddress = "HBMZTY7YGGADEGWCIVXLTHL5Z2SUCZZYLIX2COM2JBUI3WM7XDMEWU7R3U"
+const goldenAddress = "EK6QREDOLDAKY45OJVMT4UXNJPKQQQB3LMC3B3FX5UDIUMX5BZRWYWTHLY"
 
 // goldenPublicKey is the key of SK.seed = 00..0f, SK.prf = 10..1f,
 // PK.seed = 20..2f.
@@ -90,8 +90,8 @@ func TestGoldenProgram(t *testing.T) {
 	}
 	// This key's program took algod's salt: after the follower's "pushint 1",
 	// "intcblock 1 <salt>", which both paths run into. The plain program is
-	// 1,135 bytes without it.
-	if len(bytecode) != 1_138 || !bytes.Equal(bytecode[len(bytecode)-5:len(bytecode)-1], []byte{0x81, 0x01, 0x20, 0x01}) {
+	// 1,182 bytes without it.
+	if len(bytecode) != 1_185 || !bytes.Equal(bytecode[len(bytecode)-5:len(bytecode)-1], []byte{0x81, 0x01, 0x20, 0x01}) {
 		t.Fatalf("the golden program is not the salted form (%d bytes)", len(bytecode))
 	}
 }

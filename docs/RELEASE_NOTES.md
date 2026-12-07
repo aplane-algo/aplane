@@ -21,7 +21,8 @@ before it was renamed `enroll`.
   type lists report `deprecated`.
 - **The cosigner signs once per group, for every cosigned account.** Its
   signature covers the transaction ID of the account's first transaction in the
-  group, which commits to the group and the account (cosigner contract
+  group, which commits to the group and the account, and the positions of the
+  account's later transactions that the cosigner judged (cosigner contract
   `cosigner2`), and only that transaction carries it. A Falcon-cosigned
   account's group of several transactions now carries one cosigner signature, not
   one each. The cosigner judges every one of the account's transactions in the
@@ -41,7 +42,10 @@ before it was renamed `enroll`.
 - **Group-signing hash accounts.** `aplane.slhdsa128s.v2` and
   `aplane.leansphincs-beta.v2`, opt-in, have v1's keys and signatures but sign
   once per group per account: the account's first transaction in the group
-  carries the signature and the rest none. A group can hold up to 16 of the
+  carries the signature and the rest none. The signature covers that
+  transaction's ID and the positions of the account's later transactions that
+  the signer judged, and the program checks those positions against the group,
+  so a transaction the signer didn't judge can't ride on it. A group can hold up to 16 of the
   account's transactions (15 for an SLH-DSA account with a Merkle recipient list),
   where v1 fits two, and a lone spend costs what it does on v1. The signer refuses a group with a transaction from the account it
   wasn't asked to sign with the same key, and a rekey or close-out before the

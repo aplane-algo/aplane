@@ -26,9 +26,9 @@ const (
 
 	// OverlayAllowance is what an overlay or bounded program may spend beside
 	// the verifier, as on the SLH-DSA-SHA2-128s host: the costliest overlay path,
-	// a Merkle recipient list with an Ed25519 cosigner, is at most 2,970 (2,831
-	// measured on a node, and the cosigner check's scan of up to 15 earlier
-	// transactions).
+	// a Merkle recipient list with an Ed25519 cosigner, is at most 3,152 (2,831
+	// measured on a node, and the cosigner check's scan and follower mask over
+	// the 15 other transactions of a full group).
 	OverlayAllowance = 4_000
 	// HostOpcodeCeiling is every overlay and bounded program's ceiling on every
 	// path.

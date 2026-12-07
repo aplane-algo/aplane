@@ -23,8 +23,8 @@ type componentKeyGetter interface {
 }
 
 // signPreparedCosignerComponents is the narrow private-key operation for
-// cosigner-role component signatures. Callers must run deterministic
-// cosigner policy before invoking it.
+// cosigner-role component signatures. It signs only a plan whose gates all
+// passed (runCosignerGates), which set its messages.
 func signPreparedCosignerComponents(ctx context.Context, plan *ComponentSignPlan, session componentKeyGetter) (*ComponentSignResult, *ServiceError) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -37,6 +37,9 @@ func signPreparedCosignerComponents(ctx context.Context, plan *ComponentSignPlan
 	}
 	if plan.ComponentKey == "" {
 		return nil, badRequest("component_key is required for cosigner component signing")
+	}
+	if !plan.messagesBound {
+		return nil, internal("refusing to sign: the cosigner's gates have not judged this request")
 	}
 	if session == nil {
 		return nil, internal("key session is nil")

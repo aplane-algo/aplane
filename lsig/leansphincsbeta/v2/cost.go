@@ -10,7 +10,8 @@ import (
 
 // The verifier is v1's, which costs the same for every signature it accepts.
 // The group authorization around it costs what internal/groupauth declares, at
-// most 15 earlier transactions. The plain program, like v1's, ends without
+// most a leader's scan and follower mask over the 15 other transactions of a
+// full group. The plain program, like v1's, ends without
 // return, so a salt's "intcblock" runs on both its paths; the overlay and
 // bounded programs end in return, so theirs never runs. The LocalNet test pins
 // the constants to node traces.

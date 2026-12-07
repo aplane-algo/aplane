@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"errors"
+	"fmt"
 	"testing"
 
 	algocrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
@@ -31,17 +32,33 @@ func txIDOf(txn types.Transaction) [32]byte {
 
 func TestMessage(t *testing.T) {
 	txID := [32]byte{7}
-	got := Message(txID)
-	want := sha512.Sum512_256(append([]byte("APLANE_GROUP_AUTH_V1"), txID[:]...))
-	if got != want {
+	got := Message(txID, 0x0104)
+	input := append([]byte("APLANE_GROUP_AUTH_V1"), txID[:]...)
+	input = append(input, 0, 0, 0, 0, 0, 0, 0x01, 0x04)
+	if want := sha512.Sum512_256(input); got != want {
 		t.Fatalf("Message = %x, want %x", got, want)
 	}
-	if other := Message([32]byte{8}); other == got {
+	if other := Message([32]byte{8}, 0x0104); other == got {
 		t.Fatal("the message doesn't bind the transaction ID")
+	}
+	if other := Message(txID, 0x0004); other == got {
+		t.Fatal("the message doesn't bind the follower mask")
 	}
 	if got == txID {
 		t.Fatal("the message is not domain-separated from the raw transaction ID")
 	}
+}
+
+// followerMask is the mask the program computes for the leader at index: bit
+// i for each later position i from its sender.
+func followerMask(txns []types.Transaction, index int) uint64 {
+	var mask uint64
+	for i := index + 1; i < len(txns); i++ {
+		if txns[i].Sender == txns[index].Sender {
+			mask |= 1 << i
+		}
+	}
+	return mask
 }
 
 // member is one transaction of a test group.
@@ -161,7 +178,7 @@ func TestLeaderAndFollowers(t *testing.T) {
 	}
 	for _, tc := range accept {
 		txns, groupID := buildGroup(t, tc.members, tc.grouped)
-		signed := Message(txIDOf(txns[tc.index]))
+		signed := Message(txIDOf(txns[tc.index]), followerMask(txns, tc.index))
 		if !runTxns(t, txns, groupID, tc.index, tc.members[tc.index].unsigned, signed) {
 			t.Errorf("%s: refused", tc.name)
 		}
@@ -171,7 +188,7 @@ func TestLeaderAndFollowers(t *testing.T) {
 	// the same transaction placed into a group.
 	loneA, loneAGID := buildGroup(t, []member{{sender: account, note: 10}}, false)
 	loneB, loneBGID := buildGroup(t, []member{{sender: account, note: 11}}, false)
-	loneMsg := Message(txIDOf(loneA[0]))
+	loneMsg := Message(txIDOf(loneA[0]), 0)
 	if runTxns(t, loneB, loneBGID, 0, false, loneMsg) {
 		t.Error("a lone signature was accepted on another lone transaction")
 	}
@@ -184,7 +201,7 @@ func TestLeaderAndFollowers(t *testing.T) {
 	// or run ungrouped.
 	group1, group1GID := buildGroup(t, []member{{sender: account, note: 10}, {sender: other, note: 20}}, true)
 	group2, group2GID := buildGroup(t, []member{{sender: account, note: 10}, {sender: other, note: 21}}, true)
-	group1Msg := Message(txIDOf(group1[0]))
+	group1Msg := Message(txIDOf(group1[0]), 0)
 	if runTxns(t, group2, group2GID, 0, false, group1Msg) {
 		t.Error("a leader signature was accepted in another group")
 	}
@@ -195,14 +212,14 @@ func TestLeaderAndFollowers(t *testing.T) {
 	// Two accounts authorized by the same key in one group have distinct leader
 	// transaction IDs, so each needs its own signature.
 	twoAccounts, twoAccountsGID := buildGroup(t, []member{{sender: account}, {sender: other}}, true)
-	firstAccountMsg := Message(txIDOf(twoAccounts[0]))
+	firstAccountMsg := Message(txIDOf(twoAccounts[0]), 0)
 	if !runTxns(t, twoAccounts, twoAccountsGID, 0, false, firstAccountMsg) {
 		t.Error("first account's leader was refused")
 	}
 	if runTxns(t, twoAccounts, twoAccountsGID, 1, false, firstAccountMsg) {
 		t.Error("second account's leader accepted first account's signature")
 	}
-	if !runTxns(t, twoAccounts, twoAccountsGID, 1, false, Message(txIDOf(twoAccounts[1]))) {
+	if !runTxns(t, twoAccounts, twoAccountsGID, 1, false, Message(txIDOf(twoAccounts[1]), 0)) {
 		t.Error("second account's leader was refused with its own signature")
 	}
 
@@ -232,6 +249,80 @@ func TestLeaderAndFollowers(t *testing.T) {
 		txns, groupID := buildGroup(t, tc.members, true)
 		if runTxns(t, txns, groupID, tc.index, true, [32]byte{}) {
 			t.Errorf("%s: accepted", tc.name)
+		}
+	}
+}
+
+// TestFollowerMask runs leaders whose account sends later transactions at
+// different positions. The leader's signature passes only over the mask of
+// exactly those positions: a bit left out, an extra bit, a bit at the leader
+// or before it, or the mask shifted by one, each fails.
+func TestFollowerMask(t *testing.T) {
+	const account, other = byte(1), byte(2)
+	members := func(senders ...byte) []member {
+		out := make([]member, len(senders))
+		for i, sender := range senders {
+			out[i] = member{sender: sender}
+		}
+		return out
+	}
+	sixteen := func(sender func(i int) byte) []member {
+		senders := make([]byte, 16)
+		for i := range senders {
+			senders[i] = sender(i)
+		}
+		return members(senders...)
+	}
+	cases := []struct {
+		name    string
+		members []member
+		leader  int
+		want    uint64
+	}{
+		{"no followers", members(account, other, other), 0, 0},
+		{"one follower", members(account, other, account), 0, 0b100},
+		{"a leader in the middle", members(other, account, other, account, account), 1, 0b11000},
+		{"a leader at the last position", sixteen(func(i int) byte {
+			if i == 15 {
+				return account
+			}
+			return other
+		}), 15, 0},
+		{"fifteen followers", sixteen(func(int) byte { return account }), 0, 0xfffe},
+		{"the first of two accounts on one key", members(account, other, account, other), 0, 0b100},
+		{"the second of two accounts on one key", members(account, other, account, other), 1, 0b1000},
+	}
+	for _, tc := range cases {
+		txns, groupID := buildGroup(t, tc.members, true)
+		mask := followerMask(txns, tc.leader)
+		if mask != tc.want {
+			t.Fatalf("%s: the test's mask is %#x, want %#x", tc.name, mask, tc.want)
+		}
+		leaderID := txIDOf(txns[tc.leader])
+		if !runTxns(t, txns, groupID, tc.leader, false, Message(leaderID, mask)) {
+			t.Errorf("%s: refused over the mask %#x", tc.name, mask)
+		}
+		wrong := map[string]uint64{
+			"the leader's own bit":     mask | 1<<tc.leader,
+			"shifted left":             mask << 1,
+			"shifted right":            mask >> 1,
+			"every bit":                0xffff,
+			"the next position's bit":  mask ^ 1<<(tc.leader+1),
+			"the previous position's":  mask | 1<<max(tc.leader-1, 0),
+			"no followers but present": 0,
+		}
+		for i := tc.leader + 1; i < len(txns); i++ {
+			if mask&(1<<i) != 0 {
+				wrong[fmt.Sprintf("without follower %d", i)] = mask &^ (1 << i)
+			}
+		}
+		for name, bad := range wrong {
+			if bad == mask {
+				continue
+			}
+			if runTxns(t, txns, groupID, tc.leader, false, Message(leaderID, bad)) {
+				t.Errorf("%s: accepted the wrong mask %#x (%s), want %#x", tc.name, bad, name, mask)
+			}
 		}
 	}
 }

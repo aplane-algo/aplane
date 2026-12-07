@@ -162,6 +162,27 @@ func groupKey(t *testing.T) (*coresigning.KeyMaterial, *leansphincs.PublicKey) {
 	}, pk
 }
 
+// approveAsGates binds plan as the approval gates do when they judge every
+// slot the request signs, each under its request's authorizer, and returns
+// the follower masks /sign then builds before key use opens.
+func approveAsGates(t *testing.T, req signerapi.GroupSignRequest, plan *PlanResult) map[int]uint64 {
+	t.Helper()
+	judged := make(map[int]string, len(req.Requests))
+	requested := make([]int, len(req.Requests))
+	for i, request := range req.Requests {
+		requested[i] = i
+		if !plan.PassthroughIndices[i] && !plan.ForeignIndices[i] {
+			judged[i] = request.AuthAddress
+		}
+	}
+	plan.bindApproval(approvalDigest(req, plan), judged)
+	masks, err := (&Service{}).approvedFollowerMasks(plan, requested, func(i int) string { return req.Requests[i].AuthAddress })
+	if err != nil {
+		t.Fatalf("approvedFollowerMasks() error = %v", err)
+	}
+	return masks
+}
+
 // freshKeyStore loads a new copy of the key each time, as the keystore does:
 // the executor zeroes every key it loads.
 type freshKeyStore struct {
@@ -172,10 +193,11 @@ func (s freshKeyStore) Get(context.Context, string) (*coresigning.KeyMaterial, e
 	return s.load(), nil
 }
 
-// The planner sizes one signature for three of the account's transactions, and
-// the executor signs the group message on the first and gives the others the
-// bare program.
-func TestGroupSigningPlansAndSigns(t *testing.T) {
+// plannedGroupSpends plans count payments from the group-signing account, each
+// authorized by its v2 key: a leader and count-1 followers. With
+// afterAnotherKey, a payment under an ordinary Ed25519 key comes first.
+func plannedGroupSpends(t *testing.T, count int, afterAnotherKey bool) (signerapi.GroupSignRequest, *PlanResult) {
+	t.Helper()
 	snapshot := groupSnapshot(t)
 	key := groupKeyAddress.String()
 	profile := &lsigresource.Profile{
@@ -189,12 +211,23 @@ func TestGroupSigningPlansAndSigns(t *testing.T) {
 		t.Fatal(err)
 	}
 	planner := NewPlanner(stubPlannerDeps{
-		keyTypes:    snapshot.KeyTypes,
-		keyMetadata: map[string]PlannerKeyMetadata{key: {Category: keys.CategoryDSALsig, BaseKeyType: leanfamily.KeyTypeV2, LogicSigResources: profile, ValidRekeyTarget: true}},
+		keyTypes: snapshot.KeyTypes,
+		keyMetadata: map[string]PlannerKeyMetadata{
+			key:         {Category: keys.CategoryDSALsig, BaseKeyType: leanfamily.KeyTypeV2, LogicSigResources: profile, ValidRekeyTarget: true},
+			ordinaryKey: {Category: keys.CategoryEd25519, ValidRekeyTarget: true},
+		},
 	}, PlannerOptions{GenesisHashResolver: resolver})
 
 	req := signerapi.GroupSignRequest{}
-	for i := range 3 {
+	if afterAnotherKey {
+		txn := types.Transaction{
+			Type:             types.PaymentTx,
+			Header:           types.Header{Sender: types.Address{8}, Fee: 1_000, FirstValid: 1, LastValid: 10, GenesisHash: genesisHash},
+			PaymentTxnFields: types.PaymentTxnFields{Receiver: types.Address{3}},
+		}
+		req.Requests = append(req.Requests, signerapi.SignRequest{AuthAddress: ordinaryKey, TxnBytesHex: txnutil.EncodeWithPrefixHex(txn)})
+	}
+	for i := range count {
 		txn := types.Transaction{
 			Type:             types.PaymentTx,
 			Header:           types.Header{Sender: groupKeyAddress, Fee: 1_000, FirstValid: 1, LastValid: 10, GenesisHash: genesisHash, Note: []byte{byte(i)}},
@@ -206,6 +239,14 @@ func TestGroupSigningPlansAndSigns(t *testing.T) {
 	if planErr != nil {
 		t.Fatalf("PlanGroup() error = %v", planErr)
 	}
+	return req, plan
+}
+
+// The planner sizes one signature for three of the account's transactions, and
+// the executor signs the group message on the first, its mask holding the
+// followers' positions, and gives the others the bare program.
+func TestGroupSigningPlansAndSigns(t *testing.T) {
+	req, plan := plannedGroupSpends(t, 3, false)
 	if plan.GroupRoles[0] != groupLeader || plan.GroupRoles[1] != groupFollower || plan.GroupRoles[2] != groupFollower {
 		t.Fatalf("roles = %v, want a leader and two followers", plan.GroupRoles)
 	}
@@ -219,7 +260,8 @@ func TestGroupSigningPlansAndSigns(t *testing.T) {
 		return key
 	}})
 	session.InitializeSession()
-	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, session)
+	masks := approveAsGates(t, req, plan)
+	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, masks, session)
 	if signErr != nil {
 		t.Fatalf("executeGroupSigning() error = %v", signErr)
 	}
@@ -233,7 +275,8 @@ func TestGroupSigningPlansAndSigns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	message := groupauth.Message(algocryptoTxID(plan.AllTxns[0]))
+	// The leader's followers are at positions 1 and 2.
+	message := groupauth.Message(algocryptoTxID(plan.AllTxns[0]), 0b110)
 	if err := leansphincs.Verify(pk, message[:], bytes.Join(signed[0].Lsig.Args, nil)); err != nil {
 		t.Fatalf("the leader's signature does not verify over the group message: %v", err)
 	}
@@ -285,7 +328,8 @@ func TestGroupSigningPlansAndSignsLoneUngrouped(t *testing.T) {
 		return km
 	}})
 	session.InitializeSession()
-	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, session)
+	masks := approveAsGates(t, req, plan)
+	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, masks, session)
 	if signErr != nil {
 		t.Fatalf("executeGroupSigning() error = %v", signErr)
 	}
@@ -293,7 +337,7 @@ func TestGroupSigningPlansAndSignsLoneUngrouped(t *testing.T) {
 	if err := msgpack.Decode(mustDecodeHex(t, result.SignedTxns[0]), &signed); err != nil {
 		t.Fatal(err)
 	}
-	message := groupauth.Message(algocryptoTxID(plan.AllTxns[0]))
+	message := groupauth.Message(algocryptoTxID(plan.AllTxns[0]), 0)
 	if err := leansphincs.Verify(pk, message[:], bytes.Join(signed.Lsig.Args, nil)); err != nil {
 		t.Fatalf("the lone leader's signature does not verify over its transaction ID's group message: %v", err)
 	}
@@ -315,7 +359,7 @@ func TestExecutorRequiresTheGroupRole(t *testing.T) {
 		keyMaterial.Type, keyMaterial.BaseKeyType = tc.keyType, tc.keyType
 		session := keystore.NewKeySession(cancelAfterGetKeyStore{key: keyMaterial})
 		session.InitializeSession()
-		_, _, err := (&Executor{}).signSingleTransaction(txn, groupKeyAddress.String(), groupKeyAddress.String(), nil, nil, tc.role, session, context.Background())
+		_, _, err := (&Executor{}).signSingleTransaction(txn, groupKeyAddress.String(), groupKeyAddress.String(), nil, nil, tc.role, 0, session, context.Background())
 		if err == nil || !strings.Contains(err.Message, "group signing changed after planning") {
 			t.Errorf("%s: error = %v", name, err)
 		}

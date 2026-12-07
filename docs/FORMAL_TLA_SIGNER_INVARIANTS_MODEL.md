@@ -131,6 +131,15 @@ passing answer release a request the policy refused (SI5 fails on
 - A position outside the group fails closed in the code
   (`positionOutsideGroup`); the model's positions are the group's by
   construction.
+- The follower mask is not modeled. A group-signing leader's signature binds
+  the later positions from its sender that the gates report judging under its
+  key (`follower_mask.go::approvedFollowerMask`; `rejectSignerInvariants`
+  returns the positions it was run over), and the cosigner's binds the ones
+  every gate reports (`cosigner_policy.go::bindCosignerMessages`); the chain
+  refuses a mask that leaves one out. That no group signature is released
+  unless every transaction from its sender was judged under its authorizer is
+  a model-extension candidate beside SI8, with a gate that skips a follower as
+  its negative control.
 - A request without external checks is modeled as the answer `"none"` with
   no lookup, rather than as a passing answer, so that SI6 can say no lookup
   is made at all. A separate "has checks" flag beside a boolean answer would

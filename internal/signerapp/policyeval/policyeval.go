@@ -151,6 +151,12 @@ type Verdict struct {
 	Outcome    Outcome
 	RuleID     string
 	Violations []policy.LintViolation
+	// Judged are the signer slots whose rules ran, in slot order, recorded
+	// where each slot is linted: Always Deny on client signing, every target
+	// rule on a cosigner. The leader's follower mask is built from them
+	// (internal/groupauth, internal/cosigner/message), so a slot no rule ran
+	// on is never one a group signature covers. Nil on Reject.
+	Judged []int
 }
 
 // ErrPolicyNotLoaded is returned, with no verdict, when a judged signer slot
@@ -164,7 +170,7 @@ func Evaluate(in Input) (Verdict, error) {
 	if in.Role == RoleCosigner {
 		return cosignerVerdict(in)
 	}
-	violations, err := Deny(in)
+	violations, judged, err := Deny(in)
 	if err != nil {
 		return Verdict{}, err
 	}
@@ -172,28 +178,28 @@ func Evaluate(in Input) (Verdict, error) {
 		return Verdict{Outcome: Reject, Violations: violations}, nil
 	}
 	if ruleID, review := ReviewRule(in); review {
-		return Verdict{Outcome: Review, RuleID: ruleID}, nil
+		return Verdict{Outcome: Review, RuleID: ruleID, Judged: judged}, nil
 	}
 	if ruleID, approved := ApprovalRule(in); approved {
-		return Verdict{Outcome: Approve, RuleID: ruleID}, nil
+		return Verdict{Outcome: Approve, RuleID: ruleID, Judged: judged}, nil
 	}
-	return Verdict{Outcome: Default}, nil
+	return Verdict{Outcome: Default, Judged: judged}, nil
 }
 
 // Deny returns the Always Deny violations of every signer slot, in slot
 // order and each with its group index: a slot's transaction rules, then its
-// transfer routing. A signer slot with no policy ends the evaluation with
-// ErrPolicyNotLoaded.
-func Deny(in Input) ([]policy.LintViolation, error) {
-	var violations []policy.LintViolation
+// transfer routing. judged lists the signer slots it linted, in slot order.
+// A signer slot with no policy ends the evaluation with ErrPolicyNotLoaded.
+func Deny(in Input) (violations []policy.LintViolation, judged []int, err error) {
 	for _, slot := range in.Slots {
 		if slot.Class != SlotSigner {
 			continue
 		}
 		if slot.Policy == nil {
-			return nil, ErrPolicyNotLoaded
+			return nil, nil, ErrPolicyNotLoaded
 		}
 		txn := in.Group[slot.Index]
+		judged = append(judged, slot.Index)
 		found := policy.CheckTxnPolicyLintsIn(txn, slot.Policy, policy.LintContext{
 			KnownAddresses: in.KnownAddresses, ProtocolRekeyTargets: in.ProtocolRekeyTargets,
 			ListedRekeyTargets: slot.ListedRekeyTargets,
@@ -204,7 +210,7 @@ func Deny(in Input) ([]policy.LintViolation, error) {
 		}
 		violations = append(violations, found...)
 	}
-	return violations, nil
+	return violations, judged, nil
 }
 
 // ReviewRule reports whether Always Review applies and the deciding rule:

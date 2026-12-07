@@ -187,7 +187,8 @@ func (p *Program) Run(txn Txn, args [][]byte, hooks Hooks) (bool, error) {
 }
 
 // RunGroup executes the program as one transaction of a group, as Run does,
-// and serves gtxns, global GroupID, and txn GroupIndex from the position.
+// and serves gtxns, global GroupID, global GroupSize, and txn GroupIndex from
+// the position.
 func (p *Program) RunGroup(group Group, args [][]byte, hooks Hooks) (bool, error) {
 	if group.Index < 0 || group.Index >= len(group.Txns) {
 		return false, unsupportedf("group index %d of %d transactions", group.Index, len(group.Txns))
@@ -349,6 +350,8 @@ func (p *Program) run(txn Txn, group *Group, args [][]byte, hooks Hooks) (bool, 
 				err = push(B(make([]byte, 32)))
 			case in.args[0] == "GroupID" && group != nil:
 				err = push(B(append([]byte(nil), group.ID...)))
+			case in.args[0] == "GroupSize" && group != nil:
+				err = push(U(uint64(len(group.Txns))))
 			default:
 				err = unsupportedf("global %s", in.args[0])
 			}

@@ -841,9 +841,11 @@ live primarily in signer approval and local signer policy. See
 - v1's keys, signatures and TEAL verifiers, library-visible and signer-gated
 - one signature per group per account: the account's first transaction in the
   group verifies a signature over
-  `SHA-512/256("APLANE_GROUP_AUTH_V1" || TxID)` (its own transaction ID, which
-  commits to the group ID and sender when grouped, or that single transaction
-  when ungrouped), and each later one
+  `SHA-512/256("APLANE_GROUP_AUTH_V1" || TxID || uint64_be(mask))` (its own
+  transaction ID, which commits to the group ID and sender when grouped, or that
+  single transaction when ungrouped, and a bit for each later position from the
+  sender, which it computes from the group; the signer builds the mask from the
+  positions its gates judged), and each later one
   checks that an earlier transaction from its sender exists and that none of
   them rekeys or closes out (`internal/groupauth`)
 - plain hosts with v1's overlays and bounds, checked on every one of the

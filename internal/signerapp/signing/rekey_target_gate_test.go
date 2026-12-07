@@ -86,7 +86,7 @@ func TestRejectRekeyToInvalidTarget(t *testing.T) {
 		{"no rekey", types.Transaction{Type: types.PaymentTx, Header: types.Header{Sender: a["plain"]}}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := svc.rejectSignerInvariants([]types.Transaction{tc.txn}, []int{0}, invalid)
+			_, err := svc.rejectSignerInvariants([]types.Transaction{tc.txn}, []int{0}, invalid)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("refused: %v", err)
@@ -104,7 +104,7 @@ func TestRejectRekeyToInvalidTarget(t *testing.T) {
 	// A rekey of another account to a held rotating account at a signed
 	// position gets the same code as at any other: this invariant runs before
 	// the rotating one, and every rotating key records false.
-	err := svc.rejectSignerInvariants([]types.Transaction{rekey("plain", "rotating")}, []int{0}, invalid)
+	_, err := svc.rejectSignerInvariants([]types.Transaction{rekey("plain", "rotating")}, []int{0}, invalid)
 	if want := "transaction 1: " + rekeyTargetNotValid(a["rotating"].String(), rotatingkey.RotatingTripleWotscV1).Message; err == nil ||
 		err.Code() != signerapi.ErrCodeRekeyTargetNotValid || err.Message != want || err.RefusedPosition == nil || *err.RefusedPosition != 0 {
 		t.Fatalf("rekey to a rotating account: err = %+v, want %s %q at position 0", err, signerapi.ErrCodeRekeyTargetNotValid, want)
@@ -129,7 +129,7 @@ func TestRejectRekeyToInvalidTarget(t *testing.T) {
 			validRotating[address] = target
 		}
 	}
-	err = svc.rejectSignerInvariants([]types.Transaction{rekey("plain", "rotating")}, []int{0}, validRotating)
+	_, err = svc.rejectSignerInvariants([]types.Transaction{rekey("plain", "rotating")}, []int{0}, validRotating)
 	if want := "transaction 1: " + rotatingkey.RekeyTargetRefusal(a["rotating"].String()); err == nil ||
 		err.Code() != signerapi.ErrCodeForbidden || err.Message != want || err.RefusedPosition == nil || *err.RefusedPosition != 0 {
 		t.Fatalf("second line: err = %+v, want forbidden %q at position 0", err, want)
@@ -162,7 +162,7 @@ func TestRejectRekeyToInvalidTarget(t *testing.T) {
 		{"a nonparticipating keyreg at a position not signed", []types.Transaction{payment, nonparticipating}, []int{0}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := svc.rejectSignerInvariants(tc.txns, tc.signed, invalid)
+			_, err := svc.rejectSignerInvariants(tc.txns, tc.signed, invalid)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("refused: %v", err)
@@ -178,7 +178,7 @@ func TestRejectRekeyToInvalidTarget(t *testing.T) {
 		})
 	}
 	// A cosigner passes no set: there is nothing to refuse at any position.
-	if err := svc.rejectSignerInvariants([]types.Transaction{rekey("plain", "htlc")}, []int{0}, nil); err != nil {
+	if _, err := svc.rejectSignerInvariants([]types.Transaction{rekey("plain", "htlc")}, []int{0}, nil); err != nil {
 		t.Fatalf("refused with no invalid targets: %v", err)
 	}
 }

@@ -732,8 +732,9 @@ rescaled shape.
   2,831 (a spend with a Merkle recipient list and an Ed25519 cosigner; 2,631
   with a Falcon cosigner), and a listed rekey's overlay is 286. The cosigner
   check's scan of the group, added since, costs 4 more and 9 for each earlier
-  transaction, so at most 2,970 as the last of sixteen, inside the 4,000
-  allowance.
+  transaction, and its follower mask 17 more and 15 for each later transaction,
+  20 when it is the account's: at most 3,152 as the first of sixteen of the
+  account's transactions, inside the 4,000 allowance.
 - **Cost cap.** The signer releases only signatures of at most 2,906 chain
   steps: over that, it zeroes the signature and signs again with fresh
   randomness, which in practice never happens, up to 16 attempts before it

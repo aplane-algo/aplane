@@ -8,7 +8,6 @@ import (
 	"sort"
 
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
-	"github.com/aplane-algo/aplane/internal/cosigner/message"
 	"github.com/aplane-algo/aplane/internal/signerapp/externalcheck"
 	"github.com/aplane-algo/aplane/internal/witness"
 
@@ -29,6 +28,9 @@ type ComponentSignPlan struct {
 	// ExternalChecks is what the external check step ran for this request;
 	// nil when the governing document has no checks.
 	ExternalChecks *externalcheck.Summary
+	// messagesBound is set when every gate passed and bindCosignerMessages
+	// set the targets' messages; signing refuses a plan without it.
+	messagesBound bool
 }
 
 type ComponentSignTarget struct {
@@ -37,9 +39,13 @@ type ComponentSignTarget struct {
 	TxID        [32]byte
 	// Fee is the target's fee in microAlgos, as the frozen group has it.
 	Fee uint64
+	// Leader is the position of the sender's first target, whose program
+	// checks the cosigner's signature for every transaction from the sender.
+	Leader int
 	// Message is the cosigner's message for the target's sender in this
-	// group: over the sender's first target, the same for every target from
-	// that sender.
+	// group, the same for every target from that sender: over the leader's
+	// transaction ID and the follower mask of the positions the gates judged.
+	// Only bindCosignerMessages sets it, once every gate has passed.
 	Message [32]byte
 }
 
@@ -54,9 +60,10 @@ type componentPlanRequest struct {
 }
 
 // prepareComponentSigning lists the request's targets in group order, each
-// with the cosigner's message for its sender, and every position those
-// senders send, which the cosigner judges. It refuses a request that leaves
-// out a sender's first transaction in the group. The
+// with its sender's leader, and every position those senders send, which the
+// cosigner judges. It refuses a request that leaves out a sender's first
+// transaction in the group. The messages wait for the gates
+// (bindCosignerMessages). The
 // plan carries the canonical Witness Key ID (witness.NormalizeID: surrounding
 // space trimmed, then exactly 52 uppercase base32 characters), so the key
 // lookup, the policy selection, the external checks' facts and the audit
@@ -92,7 +99,7 @@ func prepareComponentSigning(req componentPlanRequest) (*ComponentSignPlan, *Ser
 			Sender:      entry.Txn.Sender.String(),
 			TxID:        entry.TxID,
 			Fee:         uint64(entry.Txn.Fee),
-			Message:     message.Message(req.Group.Entries[leader].TxID),
+			Leader:      leader,
 		}
 	}
 	var covered []int

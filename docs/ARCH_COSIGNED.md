@@ -323,10 +323,10 @@ pre-grouped requests.
 
 The cosigner signs once per group per account (contract `cosigner2`). Its
 signature binds the transaction ID of the account's first transaction in the
-group, its leader:
+group, its leader, and the leader's follower mask:
 
 ```text
-SHA512_256("APLANE_COSIGNER_V1" || role_byte || leader_txid)
+SHA512_256("APLANE_COSIGNER_V1" || role_byte || leader_txid || uint64_be(follower_mask))
 ```
 
 `role_byte` is `0x03`, the cosigner role, and is compiled into every cosigned
@@ -335,7 +335,9 @@ program. `0x01` was the retired user role of the dedicated cosigned account and
 reused. `leader_txid` is the ID of the sender's first transaction in the group,
 or of an ungrouped transaction itself. A transaction ID covers the group ID,
 which commits to every transaction in the group, and the sender, so the message
-binds both. The base of a group-signing account binds the same transaction ID
+binds both. `follower_mask` has bit `j` set for each later position `j` from
+the sender, and the leader's program computes it from the group. The base of a
+group-signing account binds the same transaction ID and mask
 (`internal/groupauth`).
 
 Only the account's first transaction in the group, its leader, carries and
@@ -357,8 +359,23 @@ named targets, an unnamed earlier transaction still couldn't land. The refusal
 keeps the node from judging, approving and auditing a group that can't land.
 Clients name every target whose path is in `required_on`, and whenever a later
 transaction from an account needs the cosigner, its first one is a spend that
-needs it too, so a client following that rule always names the leader. The
-decision record is section 5 of
+needs it too, so a client following that rule always names the leader.
+
+The node builds the mask from the positions its gates judged, never from the
+group, and only after every gate has passed. Each gate reports the positions
+it judged: the signer invariants and the external checks those they were run
+over and passed, the policy each slot it evaluated. All three are run over the
+covered positions, so their intersection is a consistency check.
+`bindCosignerMessages` builds every target's message from that intersection
+before it sets any, and signing refuses a plan whose messages it never set. It
+refuses a leader that isn't among them and, layered, a mask that leaves out a
+later transaction from the sender: an internal error, and a `SIGN_FAILED`
+whose reason begins `coverage_fault:`, as on the signer role. Only a fault in
+the node causes one, so it is not among the rate-limited cosigner rejections.
+If a gate were ever run
+over the named targets only, or the set the node judges ever lost a later
+transaction, the signature would leave that position out and fail on the
+leader. The decision record is section 5 of
 [DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md#5-design-record-the-cosigner-signs-once-per-group).
 
 The spending key signs what its base signs: the raw TxID of each transaction
@@ -405,9 +422,9 @@ Which keys could be shared at all:
 
 What a cosigner key signs:
 
-- The 32-byte SHA-512/256 digest above. Its hash input is the 51 bytes
-  `"APLANE_COSIGNER_V1" || 0x03 || leader_txid`. The signed message is the
-  digest, not those 51 bytes.
+- The 32-byte SHA-512/256 digest above. Its hash input is the 59 bytes
+  `"APLANE_COSIGNER_V1" || 0x03 || leader_txid || uint64_be(follower_mask)`.
+  The signed message is the digest, not those 59 bytes.
 - The fixed text `"APLANE_WITNESS_KEY_PAIR_V1"`, when the node checks a loaded
   key pair. That signature is checked and discarded.
 
@@ -417,7 +434,7 @@ What an account key signs:
 |---|---|
 | The 32-byte transaction ID, SHA-512/256 of `"TX" \|\| msgpack(txn)` | The key of a LogicSig account, a bounded account's base component, and a rotating account's stage components |
 | The unhashed `"TX" \|\| msgpack(txn)` | A native account's key, Falcon-1024 or Ed25519 |
-| The 32-byte group message, SHA-512/256 of `"APLANE_GROUP_AUTH_V1" \|\| leader TxID` | The key of a group-signing LogicSig account (`internal/groupauth`), once per group per account |
+| The 32-byte group message, SHA-512/256 of `"APLANE_GROUP_AUTH_V1" \|\| leader TxID \|\| uint64_be(follower mask)` | The key of a group-signing LogicSig account (`internal/groupauth`), once per group per account |
 | The SHA-512/256 digest of the [assembly receipt](ARCH_BOUNDED_DSA.md#bounded-cosigner-assembly-receipt) transcript, which begins with a length-prefixed `"APLANE_BOUNDED_COSIGNER_ASSEMBLY_V2"` | A cosigned account's spending key, once per account per group, as well as what its base signs |
 | A fixed 32-byte open-test message, the SHA-256 of a label | A rotating stage's Ed25519 and Falcon keys, before the stage is live. The signatures are never released |
 
@@ -858,8 +875,9 @@ Assembly is the main server-side backstop for cosigner signing. It assembles
 each account's targets together and requires every transaction from a target's
 sender to be one of them. It verifies the spending-key assembly receipt over
 them all, each base signature, the cosigner component signature for role
-`cosigner` over the sender's leader's transaction ID against the cosigner public
-key in the account's durable metadata, equality of planned and loaded durable
+`cosigner` over the sender's leader's transaction ID and follower mask (from
+the account's targets, which assembly requires to be all of its transactions)
+against the cosigner public key in the account's durable metadata, equality of planned and loaded durable
 metadata, the frozen base argument layout, the cosigner slot and path mask,
 every runtime and derived argument source, and the final LogicSig address; when
 `txn.Sender != account`, the signed transaction must carry
@@ -940,7 +958,9 @@ group. The request must name the sender's first transaction in the group
 node judges them all: policy, the signer invariants and external checks run
 over every position from a target's sender
 (`ComponentSignPlan.Covered`), with one verdict for the request. A client can't
-get a group signature by naming only an account's harmless transactions.
+get a group signature by naming only an account's harmless transactions. The
+signature's follower mask holds the positions all three judged, so a later
+transaction a gate skipped fails on chain.
 
 A cosigned account asks the cosigner for every path in its
 `host.cosigner.required_on` (every spend when `spend` is listed, and every
@@ -1131,7 +1151,7 @@ A non-self `Receiver` or `AssetReceiver` must have a valid 512-byte proof
 against the fixed-depth Merkle root compiled from the durable `recipients`
 parameter. Self receivers bypass proof verification. Every spend also requires
 the enrolled cosigner's Falcon signature over the `APLANE_COSIGNER_V1` cosigner-role
-TxID message.
+message, the leader's TxID and follower mask.
 
 Root construction, recipient canonicalization, duplicate rejection, padding,
 node hashing, and proof order are frozen by the

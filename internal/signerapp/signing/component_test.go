@@ -55,6 +55,16 @@ func TestPrepareComponentSigningCanonicalizesTargetsAndMessages(t *testing.T) {
 	}
 
 	plan := mustPrepareComponentSigning(t, req)
+	for i, target := range plan.Targets {
+		if target.Message != ([32]byte{}) {
+			t.Fatalf("Targets[%d].Message is set before the gates ran", i)
+		}
+	}
+	if _, err := signPreparedCosignerComponents(context.Background(), plan, &componentKeyTestSession{}); err == nil ||
+		err.Kind != ErrorInternal || !strings.Contains(err.Message, "gates have not judged") {
+		t.Fatalf("signing a plan no gate judged: error = %#v, want an internal refusal", err)
+	}
+	judgeComponentPlan(t, plan)
 	if plan.RequestID != req.RequestID || plan.ComponentKey != componentKey {
 		t.Fatalf("plan request metadata = %#v, want request_id %q component_key %q", plan, req.RequestID, componentKey)
 	}
@@ -68,8 +78,12 @@ func TestPrepareComponentSigningCanonicalizesTargetsAndMessages(t *testing.T) {
 		if target.Sender != sender {
 			t.Fatalf("Targets[%d].Sender = %q, want %q", i, target.Sender, sender)
 		}
-		// Both targets are from one sender, whose first named target leads.
-		wantMsg := message.Message(plan.Group.Entries[0].TxID)
+		// Both targets are from one sender, whose first named target leads
+		// with the other as its follower.
+		if target.Leader != 0 {
+			t.Fatalf("Targets[%d].Leader = %d, want 0", i, target.Leader)
+		}
+		wantMsg := message.Message(plan.Group.Entries[0].TxID, 0b10)
 		if !bytes.Equal(target.Message[:], wantMsg[:]) {
 			t.Fatalf("Targets[%d].Message = %x, want %x", i, target.Message, wantMsg)
 		}
@@ -108,7 +122,7 @@ func TestPrepareComponentSigningUsesCosignerRoleDomain(t *testing.T) {
 		TargetIndices: []int{0},
 	}
 
-	plan := mustPrepareComponentSigning(t, req)
+	plan := judgeComponentPlan(t, mustPrepareComponentSigning(t, req))
 	// The cosigner signs a domain-tagged message, never the TxID the spending
 	// key signs.
 	txID := plan.Group.Entries[0].TxID
@@ -596,12 +610,12 @@ func TestSignComponentCosignerPolicyAllowsSigning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeString(signature) error = %v", err)
 	}
-	plan := mustPrepareComponentSigning(t, componentPlanRequest{
+	plan := judgeComponentPlan(t, mustPrepareComponentSigning(t, componentPlanRequest{
 		RequestID:     "cmp-cosigner-policy-pass",
 		ComponentKey:  componentKey,
 		Group:         componentTestGroup(t, []string{txnutil.EncodeWithPrefixHex(txn)}),
 		TargetIndices: []int{0},
-	})
+	}))
 	if err := sigverify.Verify(sigconstruction.Falcon1024(), publicKey, plan.Targets[0].Message[:], sigBytes); err != nil {
 		t.Fatal("cosigner signature does not verify over component message")
 	}
@@ -676,8 +690,9 @@ func newCosignedAssemblyFixture(t *testing.T, fill byte, entry canonical.Txn, ta
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The fixture's one target is its sender's first transaction: the leader.
-	cosignerMessage := message.Message(entry.TxID)
+	// The fixture's one target is its sender's first transaction, the
+	// leader, and its only one: the mask is 0.
+	cosignerMessage := message.Message(entry.TxID, 0)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -1385,6 +1400,16 @@ func mustPrepareComponentSigning(t *testing.T, req componentPlanRequest) *Compon
 	return plan
 }
 
+// judgeComponentPlan sets the plan's messages as runCosignerGates does when
+// every gate judged every covered position.
+func judgeComponentPlan(t *testing.T, plan *ComponentSignPlan) *ComponentSignPlan {
+	t.Helper()
+	if err := (&Service{}).bindCosignerMessages(plan, judgedByAll(plan.Covered)); err != nil {
+		t.Fatalf("bindCosignerMessages() error = %#v", err)
+	}
+	return plan
+}
+
 func preparedCosignerComponentPlan(t *testing.T, componentKey string) *ComponentSignPlan {
 	t.Helper()
 	sender := types.Address{11}.String()
@@ -1396,7 +1421,7 @@ func preparedCosignerComponentPlan(t *testing.T, componentKey string) *Component
 		Group:         componentTestGroup(t, []string{txnutil.EncodeWithPrefixHex(txn)}),
 		TargetIndices: []int{0},
 	})
-	return plan
+	return judgeComponentPlan(t, plan)
 }
 
 func testFalconComponentSelector(t *testing.T, fill byte) string {
@@ -1753,7 +1778,8 @@ func TestSignComponentsCosignerSignsAndAuditsEachTarget(t *testing.T) {
 		t.Fatalf("response = %#v, want two components for cmp-characterize", resp)
 	}
 	for i, component := range resp.Components {
-		msg := message.Message(group.Entries[0].TxID)
+		// Both from one sender: the first leads, the second follows.
+		msg := message.Message(group.Entries[0].TxID, 0b10)
 		want := signerapi.Component{
 			TargetIndex: i, Kind: signerapi.ComponentTargetKindCosigner,
 			Signature:       hex.EncodeToString(ed25519.Sign(privateKey, msg[:])),

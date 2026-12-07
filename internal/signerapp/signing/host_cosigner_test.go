@@ -186,7 +186,7 @@ func TestAssembleHostTargetVerifiesBothAuthorities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerMessage := message.Message(group.Entries[0].TxID)
+	cosignerMessage := message.Message(group.Entries[0].TxID, 0)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +297,7 @@ func checkAssembleThreeSlotBase(t *testing.T, keyType string, construction sigco
 		t.Fatal(err)
 	}
 	receipt := sign(receiptMessage[:])
-	cosignerMessage := message.Message(txID)
+	cosignerMessage := message.Message(txID, 0)
 	cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 	if err != nil {
 		t.Fatal(err)
@@ -458,7 +458,7 @@ func TestAssembleHostTargetFollowsThePathForTheCosigner(t *testing.T) {
 				BaseSignatures: []string{sign(spendingPrivateKey, txID[:])}, AssemblyReceipt: sign(spendingPrivateKey, receiptMessage[:]),
 			}
 			if test.cosigner {
-				cosignerMessage := message.Message(txID)
+				cosignerMessage := message.Message(txID, 0)
 				target.CosignerSignature = sign(cosignerPrivateKey, cosignerMessage[:])
 			}
 			keyMaterial := &coresigning.KeyMaterial{
@@ -719,7 +719,7 @@ func TestAssembleHostTargetCarriesPlainHostSpends(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cosignerMessage := message.Message(txID)
+			cosignerMessage := message.Message(txID, 0)
 			cosignerSignature, err := signerops.New().Sign(cosignerPrivateKey, cosignerMessage[:])
 			if err != nil {
 				t.Fatal(err)
@@ -997,7 +997,7 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 	// below is its account's only transaction, its leader.
 	// 1. Rekey-only spend signs directly with 1 arg (base sig only; cosigner slot trimmed).
 	signedSpend, _, svcErr := exec.signSingleTransaction(spendTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(rekeyOnly)}, groupLeader, makeSession(rekeyOnly, nil), t.Context())
+		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(rekeyOnly)}, groupLeader, 0, makeSession(rekeyOnly, nil), t.Context())
 	if svcErr != nil {
 		t.Fatalf("rekey-only spend signSingleTransaction() error = %#v", svcErr)
 	}
@@ -1011,14 +1011,14 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 
 	// 2. Rekey-only spending_rekey is refused with ErrorCosignerRequired.
 	if _, _, svcErr := exec.signSingleTransaction(rekeyTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathSpendingKeyRekey, Metadata: hostmeta.Clone(rekeyOnly)}, groupLeader, makeSession(rekeyOnly, nil), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
+		&hostPlanItem{Path: hostPathSpendingKeyRekey, Metadata: hostmeta.Clone(rekeyOnly)}, groupLeader, 0, makeSession(rekeyOnly, nil), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
 		t.Fatalf("rekey-only spending_rekey error = %#v, want ErrorCosignerRequired", svcErr)
 	}
 
 	// 3. Corridor listed_rekey signs directly with 2 args (base sig + list proof; cosigner slot trimmed).
 	params := map[string]string{hostmeta.RekeyListEntriesParameter: listedTarget.String()}
 	signedRekey, _, svcErr := exec.signSingleTransaction(rekeyTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathListedRekey, Metadata: hostmeta.Clone(corridor)}, groupLeader, makeSession(corridor, params), t.Context())
+		&hostPlanItem{Path: hostPathListedRekey, Metadata: hostmeta.Clone(corridor)}, groupLeader, 0, makeSession(corridor, params), t.Context())
 	if svcErr != nil {
 		t.Fatalf("Corridor listed_rekey signSingleTransaction() error = %#v", svcErr)
 	}
@@ -1032,7 +1032,7 @@ func TestExecutorSignsUncosignedHostPathsAndRefusesCosignedPaths(t *testing.T) {
 
 	// 4. Corridor spend is refused with ErrorCosignerRequired.
 	if _, _, svcErr := exec.signSingleTransaction(spendTxn, account, account, nil,
-		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(corridor)}, groupLeader, makeSession(corridor, params), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
+		&hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(corridor)}, groupLeader, 0, makeSession(corridor, params), t.Context()); svcErr == nil || svcErr.Kind != ErrorCosignerRequired {
 		t.Fatalf("Corridor spend error = %#v, want ErrorCosignerRequired", svcErr)
 	}
 }

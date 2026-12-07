@@ -30,12 +30,16 @@ type ExternalCheckRunner interface {
 // them. A lock cancels the key use's context, which ends every lookup at
 // once, and waits for the release before it clears the tokens. So no lookup
 // reads a token while it is being cleared, and none is sent after the lock.
-func (s *Service) runExternalChecks(ctx context.Context, plan *ComponentSignPlan, cfg *policy.Config, group []types.Transaction, targets []int) *ServiceError {
+//
+// checked is the positions the checks judged: those handed to them, or, for a
+// document with no checks, every position given.
+func (s *Service) runExternalChecks(ctx context.Context, plan *ComponentSignPlan, cfg *policy.Config, group []types.Transaction, targets []int) (checked []int, refused *ServiceError) {
 	if len(cfg.ExternalChecks) == 0 {
-		return nil
+		// No check applies, so none refuses a position handed to it.
+		return targets, nil
 	}
 	if s.ExternalChecks == nil {
-		return s.refuseExternalCheck(plan, &externalcheck.Refusal{
+		return nil, s.refuseExternalCheck(plan, &externalcheck.Refusal{
 			CheckID: cfg.ExternalChecks[0].ID, Outcome: policy.ExternalCheckUnavailableOutcome,
 			Unit: "the request", Detail: "this node cannot run external checks",
 		})
@@ -58,25 +62,25 @@ func (s *Service) runExternalChecks(ctx context.Context, plan *ComponentSignPlan
 	})
 	if refusal == nil {
 		plan.ExternalChecks = summary
-		return nil
+		return targets, nil
 	}
 	// A step that ended because the request was canceled, the node locked, or
 	// the session ended (for example an entry into recovery clearing the token
 	// index before context cancellation propagates) is reported as that, not as
 	// a refusal by a source.
 	if err := ctx.Err(); err != nil {
-		return canceledSignRequest(err)
+		return nil, canceledSignRequest(err)
 	}
 	if stepCtx.Err() != nil {
-		return lockedError()
+		return nil, lockedError()
 	}
 	if refusal.Outcome == policy.ExternalCheckTokenNotSetOutcome && s.IsUnlocked != nil && !s.IsUnlocked() {
-		return lockedError()
+		return nil, lockedError()
 	}
 	// Release the key use before writing the rejection audit entry so a
 	// stalled audit disk cannot hold a lock's drain.
 	release()
-	return s.refuseExternalCheck(plan, refusal)
+	return nil, s.refuseExternalCheck(plan, refusal)
 }
 
 // refuseExternalCheck records a refusal in full and tells the requester only

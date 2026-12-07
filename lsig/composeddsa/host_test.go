@@ -138,14 +138,17 @@ func TestHostMetadataSnapshotsCosignerContract(t *testing.T) {
 	assertOrderedMarkers(t, teal,
 		hostCosignerLabel+":",
 		// Only the account's first transaction in the group checks the
-		// signature, over the group (or its own ID) and the sender.
+		// signature, over its own ID and the mask of its sender's later
+		// transactions.
 		"txn GroupIndex\n"+hostCosignerScanLabel+":",
 		"gtxns RekeyTo\nglobal ZeroAddress\n==\nassert",
 		"gtxns CloseRemainderTo\nglobal ZeroAddress\n==\nassert",
 		"bnz "+hostCosignerFollowerLabel,
-		"pushbytes 0x41504c414e455f434f5349474e45525f563103\ntxn TxID\nconcat\nsha512_256",
-		"arg 1\npushbytes 0x"+strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)+"\nfalcon_verify\nassert\nretsub",
+		"callsub "+hostCosignerMessageLabel+"\narg 1\npushbytes 0x"+strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)+"\nfalcon_verify\nassert\nretsub",
 		hostCosignerFollowerLabel+":\nretsub",
+		hostCosignerMessageLabel+":\npushbytes 0x41504c414e455f434f5349474e45525f563103\ntxn TxID\nconcat\npushint 0\nglobal GroupSize\n"+hostCosignerMaskLoopLabel+":",
+		"gtxns Sender\ntxn Sender\n==\nbz "+hostCosignerMaskLoopLabel,
+		hostCosignerMaskDoneLabel+":\npop\ntxn GroupIndex\npushint 1\n+\nshl\nitob\nconcat\nsha512_256\nretsub",
 		hostSpendLabel+":",
 		"callsub "+hostCosignerLabel,
 		"b "+boundedLayer3Label,
@@ -300,7 +303,8 @@ func TestBoundedCosignedRekeyCallsTheCosignerCheck(t *testing.T) {
 	if branch := teal[rekey:check]; !strings.HasSuffix(branch, "callsub "+hostCosignerLabel+"\nb "+hostAcceptLabel+"\n\n") {
 		t.Fatalf("the cosigned rekey does not call the cosigner check and accept:\n%s", branch)
 	}
-	if !strings.HasSuffix(teal[check:spend], "assert\nretsub\n"+hostCosignerFollowerLabel+":\nretsub\n\n") {
+	if subroutine := teal[check:spend]; !strings.Contains(subroutine, "assert\nretsub\n"+hostCosignerFollowerLabel+":\nretsub\n// the leader's message") ||
+		!strings.HasSuffix(subroutine, "sha512_256\nretsub\n\n") {
 		t.Fatalf("the cosigner check is not a subroutine:\n%s", teal[check:spend])
 	}
 	if !strings.HasPrefix(teal[spend:], hostSpendLabel+":\ncallsub "+hostCosignerLabel+"\n") {

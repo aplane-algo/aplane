@@ -87,6 +87,9 @@ const (
 	// agCosignerFollowerLabel is the cosigner check's outcome for a later
 	// transaction from the sender, its last block.
 	agCosignerFollowerLabel = "__aplane_cosigner_follower"
+	// agCosignerMessageLabel is the subroutine the cosigner check calls for
+	// the leader's message.
+	agCosignerMessageLabel = "__aplane_cosigner_msg"
 	// agCosignerScannedLabel begins the cosigner check's verification, which
 	// the account's first transaction in the group runs.
 	agCosignerScannedLabel = "__aplane_cosigner_scanned"
@@ -954,7 +957,7 @@ func (a *agAccount) value(slot agSlot, state agState, tx *agTxn) []byte {
 	// transaction, which the harness runs ungrouped: it leads itself, so the
 	// message binds its own ID.
 	cosignerMessage := func() []byte {
-		digest := message.Message(tx.txid)
+		digest := message.Message(tx.txid, 0)
 		return digest[:]
 	}
 	switch {
@@ -1590,10 +1593,10 @@ func agCheckRekeyFirst(a *agAccount) error {
 
 // agCheckCosignerSubroutine checks that the cosigner check a rekey calls reads
 // only the cosigner's slot, the group's identity and the sender, rekey and
-// close-out of earlier transactions, verifies the cosigner's key, and returns:
-// a scan of the earlier transactions, then the first transaction's
-// verification or a later one's outcome, branching only inside itself, with
-// no host rule in it.
+// close-out of earlier transactions, verifies the cosigner's key over the
+// message subroutine's result (agCheckCosignerMessage), and returns: a scan of
+// the earlier transactions, then the first transaction's verification or a
+// later one's outcome, branching only inside itself, with no host rule in it.
 func agCheckCosignerSubroutine(a *agAccount, lines []agLine) error {
 	start := slices.IndexFunc(lines, func(l agLine) bool { return l.label == agCosignerLabel })
 	if start < 0 {
@@ -1606,7 +1609,7 @@ func agCheckCosignerSubroutine(a *agAccount, lines []agLine) error {
 		}
 	}
 	key := "0x" + hex.EncodeToString(a.cosignerKey)
-	verifies, follower := false, false
+	verifies, follower, callsMessage := false, false, false
 	inside := map[string]bool{}
 	var targets []string
 	field := func(l agLine, allowed ...string) bool {
@@ -1624,12 +1627,17 @@ func agCheckCosignerSubroutine(a *agAccount, lines []agLine) error {
 			if !verifies {
 				return fmt.Errorf("the cosigner check does not verify the cosigner's key")
 			}
+			if !callsMessage {
+				return fmt.Errorf("the cosigner check does not compute the leader's message")
+			}
 			for _, target := range targets {
 				if !inside[target] {
 					return fmt.Errorf("the cosigner check branches out to %s", target)
 				}
 			}
-			return nil
+			return agCheckCosignerMessage(lines)
+		case l.op == "callsub" && field(l, agCosignerMessageLabel):
+			callsMessage = true
 		case l.op == "retsub":
 		case (l.op == "b" || l.op == "bz" || l.op == "bnz") && len(l.args) == 1:
 			targets = append(targets, l.args[0])
@@ -1648,6 +1656,49 @@ func agCheckCosignerSubroutine(a *agAccount, lines []agLine) error {
 		}
 	}
 	return fmt.Errorf("the cosigner check does not return")
+}
+
+// agCheckCosignerMessage checks the subroutine that computes the cosigner's
+// message: it reads no argument, only this transaction's ID, position and
+// sender, the group's size and its transactions' senders, pushes only the
+// cosigner's domain tag and role, and branches only inside itself, up to its
+// retsub.
+func agCheckCosignerMessage(lines []agLine) error {
+	start := slices.IndexFunc(lines, func(l agLine) bool { return l.label == agCosignerMessageLabel })
+	if start < 0 {
+		return fmt.Errorf("the cosigner check calls %s, which is not in the program", agCosignerMessageLabel)
+	}
+	tag := fmt.Sprintf("0x%s%02x", hex.EncodeToString([]byte(message.DomainTagV1)), message.RoleCosigner)
+	field := func(l agLine, allowed ...string) bool {
+		return len(l.args) == 1 && slices.Contains(allowed, l.args[0])
+	}
+	inside := map[string]bool{}
+	var targets []string
+	for _, l := range lines[start+1:] {
+		switch {
+		case l.label != "" && strings.HasPrefix(l.label, "__aplane_cosigner_mask_"):
+			inside[l.label] = true
+		case l.label != "":
+			return fmt.Errorf("the cosigner's message runs into label %s", l.label)
+		case l.op == "retsub":
+			for _, target := range targets {
+				if !inside[target] {
+					return fmt.Errorf("the cosigner's message branches out to %s", target)
+				}
+			}
+			return nil
+		case (l.op == "b" || l.op == "bz") && len(l.args) == 1:
+			targets = append(targets, l.args[0])
+		case l.op == "pushbytes" && field(l, tag):
+		case l.op == "txn" && field(l, "TxID", "GroupIndex", "Sender"):
+		case l.op == "global" && field(l, "GroupSize"):
+		case l.op == "gtxns" && field(l, "Sender"):
+		case slices.Contains([]string{"pushint", "-", "+", ">", "==", "dup", "swap", "pop", "shl", "itob", "concat", "sha512_256"}, l.op):
+		default:
+			return fmt.Errorf("the cosigner's message runs %q, which reads more than the group's senders", l)
+		}
+	}
+	return fmt.Errorf("the cosigner's message does not return")
 }
 
 // agCheckListSubroutine checks that a subroutine the listed rekey calls only folds
@@ -1774,6 +1825,21 @@ func TestBoundedRekeyFirstCheckRefusesOtherLayouts(t *testing.T) {
 		}, false},
 		{"the cosigner check branches out", cosigned, func(teal string) string {
 			return agReplace(t, teal, "", agCosignerLabel+":\n", agCosignerLabel+":\npushint 0\nbnz "+agAcceptLabel+"\n")
+		}, false},
+		{"the cosigner check skips the message", cosigned, func(teal string) string {
+			return agReplace(t, teal, agCosignerScannedLabel, "callsub "+agCosignerMessageLabel+"\n", "txn TxID\n")
+		}, false},
+		{"the cosigner's message reads an argument", cosigned, func(teal string) string {
+			return agReplace(t, teal, "", agCosignerMessageLabel+":\n", agCosignerMessageLabel+":\narg 0\npop\n")
+		}, false},
+		{"the cosigner's message reads a later transaction's receiver", cosigned, func(teal string) string {
+			return agReplace(t, teal, "", agCosignerMessageLabel+":\n", agCosignerMessageLabel+":\npushint 0\ngtxns Receiver\npop\n")
+		}, false},
+		{"the cosigner's message pushes another tag", cosigned, func(teal string) string {
+			return agReplace(t, teal, agCosignerMessageLabel, "pushbytes 0x", "pushbytes 0x00")
+		}, false},
+		{"the cosigner's message branches out", cosigned, func(teal string) string {
+			return agReplace(t, teal, "", agCosignerMessageLabel+":\n", agCosignerMessageLabel+":\npushint 0\nbz "+agAcceptLabel+"\n")
 		}, false},
 		{"plus cosigned's listed branch asks for the cosigner", plus, func(teal string) string {
 			return agReplace(t, teal, agRekeyLabel, "b "+agAcceptLabel+"\n", "callsub "+agCosignerLabel+"\nb "+agAcceptLabel+"\n")

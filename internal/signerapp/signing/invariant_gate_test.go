@@ -5,6 +5,7 @@ package signing
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -205,10 +206,10 @@ func TestCosignerChecksTheKeyBeforeTheInvariant(t *testing.T) {
 func TestSignerInvariantsFailClosedOnPositionOutsideGroup(t *testing.T) {
 	svc := &Service{}
 	txns := []types.Transaction{keyregTxn(types.Address{1}, true, false)}
-	if err := svc.rejectSignerInvariants(txns, []int{1}, nil); err == nil || err.HTTPStatus() != 500 {
-		t.Fatalf("err = %v, want an internal error", err)
+	if judged, err := svc.rejectSignerInvariants(txns, []int{1}, nil); err == nil || err.HTTPStatus() != 500 || judged != nil {
+		t.Fatalf("judged %v, err = %v, want an internal error and nothing judged", judged, err)
 	}
-	if err := svc.rejectSignerInvariants(txns, []int{0}, nil); err != nil {
-		t.Fatalf("online keyreg refused: %v", err)
+	if judged, err := svc.rejectSignerInvariants(txns, []int{0}, nil); err != nil || !slices.Equal(judged, []int{0}) {
+		t.Fatalf("online keyreg: judged %v, err %v; want position 0 judged", judged, err)
 	}
 }

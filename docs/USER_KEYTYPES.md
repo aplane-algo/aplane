@@ -371,8 +371,9 @@ with or without bounds; the apadmin review says so.
 
 The cosigner signs once per group for each cosigned account, not once per
 transaction: its signature covers the ID of the account's first transaction in
-the group, which commits to the group and the account, and only that transaction
-carries it. A group of several of the
+the group, which commits to the group and the account, and the positions of the
+account's later transactions that it judged, and only that transaction carries
+it. A group of several of the
 account's transactions therefore carries one cosigner signature, which matters
 most with a Falcon cosigner, at about 1.2 KB a signature. The cosigner sees the
 whole group and judges every one of the account's transactions in it.
@@ -547,8 +548,9 @@ Back it up as an encrypted aplane key file, with
 
 `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` have v1's spending keys
 and signatures, but one signature covers every transaction the account sends in a
-group. The first of them carries the signature, over the group and the account,
-and the rest carry none. A v1 account signs each transaction on its
+group. The first of them carries the signature, over the group, the account and
+the positions of the account's later transactions, which the program checks
+against the group, and the rest carry none. A v1 account signs each transaction on its
 own, so a group holds at most two of its transactions. A v2 account can fill a
 16-transaction group, which a multi-transaction app interaction such as a staking
 deposit needs. A lone spend works as on v1: one 8-transaction group at the same

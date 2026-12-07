@@ -3,10 +3,12 @@
 **Status:** built, not yet released. The v2 key types `aplane.slhdsa128s.v2` and
 `aplane.leansphincs-beta.v2` sign once per group per account, and every cosigned
 account's cosigner signs once per group too (contract `cosigner2`). Built in
-aplane #476-#485 and aplanesdk #97-#101. The proposal was accepted on
-2026-12-03 and the cosigner change on 2026-12-04; on 2026-12-06, before release,
-the leader's binding moved from the group ID and sender to the leader's
+aplane #476-#485 and #488, and aplanesdk #97-#102. The proposal was accepted
+on 2026-12-03 and the cosigner change on 2026-12-04; on 2026-12-06, before
+release, the leader's binding moved from the group ID and sender to the leader's
 transaction ID (section 6), and the cosigner's binding followed it (section 5).
+The same day both leaders' messages gained a follower mask, the positions of
+the account's later transactions that the signer judged (sections 3.4 and 5.3).
 
 **Covers:** the plain program of the two v2 key types (section 3), overlays and
 bounds on them (section 4), and the cosigner's once-per-group signature on every
@@ -86,8 +88,18 @@ and the cosigner section 5.
 
 **Classification:** a new protocol design. The signature constructions are
 unchanged; the authority binding changes: one spending proof, over the leader's
-domain-tagged transaction ID, authorizes every transaction the account sends in
-the group, where v1 has one proof per transaction ID.
+domain-tagged transaction ID and follower mask, authorizes every transaction the
+account sends in the group, where v1 has one proof per transaction ID.
+
+Decision (user, 2026-12-06), before release: the leader's message binds a
+follower mask, a bit for each later position from the account, and the signer
+builds it from the positions its gates judged under the key, never from the
+group. A v2 follower checks no signature, so where v1 needs the signer's
+signature on every transaction, a v2 follower that the signer misclassified
+(foreign, passthrough or under another key) would ride on the leader's. The
+leader's transaction ID already refuses a missed transaction before the leader
+(section 6); the mask refuses one after it. It moves the same-sender rule
+(3.6) onto the chain, and the cosigner's equivalent with it (5.4).
 
 ### 3.1 Identity and scope
 
@@ -107,7 +119,7 @@ the group, where v1 has one proof per transaction ID.
   rekeys and close-outs included.
 - The leader is the account's first transaction in the group (or a lone
   ungrouped transaction). It verifies the signature over its domain-tagged
-  transaction ID.
+  transaction ID and its follower mask, which it computes from the group.
 - A follower is any later transaction from the account. It loops over every
   earlier transaction in the group and, for each one from the same sender,
   asserts that `RekeyTo` and `CloseRemainderTo` are zero. Having found one, it
@@ -128,7 +140,8 @@ separates the messages anyway.
 
 ### 3.4 Bindings
 
-The leader signs `sha512_256("APLANE_GROUP_AUTH_V1" || txn TxID)`, 32 bytes.
+The leader signs `sha512_256("APLANE_GROUP_AUTH_V1" || txn TxID ||
+uint64_be(mask))`, 60 bytes hashed.
 
 - **Group:** when grouped, the leader's transaction ID covers its `Group` field,
   which commits to every transaction in the group, in order, and through them to
@@ -139,6 +152,18 @@ The leader signs `sha512_256("APLANE_GROUP_AUTH_V1" || txn TxID)`, 32 bytes.
 - **Account:** the leader's transaction ID commits to its `Sender`. Two accounts
   authorized by the same program have different leader transactions with
   different IDs, so each needs its own signature.
+- **Followers:** the mask has bit `j` set for each later position `j` from the
+  sender. The leader computes it on chain: a loop from the last position down
+  to the one after the leader, then a shift by the leader's position. Followers
+  never compute it. The signer builds its mask from the positions the approval
+  gates report judging with the leader under its key (`approvedFollowerMask`),
+  and, layered, checks it against the group's own transactions from the
+  sender before key use opens, so a coverage fault is an internal error and a
+  `SIGN_FAILED` whose reason begins `coverage_fault:`. If that check ever
+  broke too, the chain would refuse the signature. A mask built from the group
+  would match whatever the gates judged; an arch test
+  (`test/arch/follower_mask_provenance_test.go`) confines every reference to
+  the message function to reviewed sites. It reads names, not data flow.
 - **Not bound, by design:** the authorizing program's address (the follower rule
   keeps one authorizer per sender across the group) and LogicSig arguments
   (outside every ID).
@@ -177,7 +202,7 @@ is persisted as for v1. Nothing is derived.
 ### 3.7 Resources and compatibility
 
 - **Leader:** v1's argument bytes (7,856 for SLH-DSA-128s, 7,740 for leanSPHINCS),
-  and v1's opcodes plus the group loop and domain-tagged `txn TxID` hash.
+  and v1's opcodes plus the group loop, the mask loop and the message hash.
 - **Follower:** the program only, no argument bytes, and the loop's opcodes (at
   most 15 iterations).
 - **Group size:** N of the account's transactions need max(8, N) transactions,
@@ -189,10 +214,14 @@ is persisted as for v1. Nothing is derived.
   8-transaction pool.
 - **Version boundary:** new key types; v1 is unchanged.
 
-The group check adds at most 237 opcodes to a leader, beside the verifier, and
-costs a follower at most 399 (`internal/groupauth`). Each v2 package's `cost.go`
-holds its ceilings, and golden programs (`testdata/golden.teal`) and node traces
-pin them.
+The group check adds at most 374 opcodes to a leader, beside the verifier, and
+costs a follower at most 399 (`internal/groupauth`). A leader with `k` other
+transactions before it, `m` after it and `f` of those the account's costs
+`74 + 12k + 15(m - f) + 20f`, at most 374 as the first of sixteen of the
+account's transactions; the mask added 137 to the worst case, which was 237 as
+the last of sixteen. The SLH-DSA-128s step cap fell from 2,901 to 2,897 for it.
+Each program grows 47 bytes. Each v2 package's `cost.go` holds its ceilings, and
+golden programs (`testdata/golden.teal`) and node traces pin them.
 
 ### 3.8 Evidence
 
@@ -201,7 +230,8 @@ pin them.
   with no earlier same-sender transaction and no signature; an earlier
   same-sender `RekeyTo`; an earlier same-sender `CloseRemainderTo`; two accounts
   on one key reusing one signature; a raw v1-style signature over the TxID; a
-  message without the domain.
+  message without the domain; a mask that leaves out a follower or names
+  another sender's transaction.
 - **Golden programs and cost constants** from node traces.
 - **LocalNet runs:**
   - a lone spend;
@@ -209,12 +239,46 @@ pin them.
   - a group shaped like a Réti deposit;
   - a rekey as the account's last transaction;
   - an account rekeyed to a v2 key beside the key's own account (two leaders);
+  - two accounts on one key interleaved, each with a follower (masks `0b100`
+    and `0b1000`);
   - on-chain refusal of a follower without a leader, and after an earlier
-    rekey or close-out.
+    rekey or close-out;
+  - on-chain refusal of a mask that leaves out a follower, of a zero mask in a
+    group with one, and of one that names another sender's transaction;
+  - node traces of the leader's cost at the first and last of sixteen, before
+    the account's and others' transactions.
+- **Gate provenance:**
+  - The approval gates record what they judged on each way through them (an
+    operator's review, the operator default, an auto-approval), and keep a
+    position only when the invariants and the policy both report it.
+  - Through the real gates, `/sign` signs the leader over its followers'
+    positions, and so does the base component path for a cosigned v2
+    account.
+  - A follower left unjudged, or judged under another key's policy, a leader
+    left unjudged and a plan without an approval decision are refused by the
+    mask build both paths run before key use opens, with a `coverage_fault:`
+    failure record. The executor and the base component path each refuse a
+    leader their caller gave no mask.
+  - Negative controls, each failing the tests: the cross-check removed; the
+    mask built from the group inside `approvedFollowerMask`; the executor or
+    the base component path signing over a zero mask; a leader without a mask
+    signed; the failure record dropped; the invariants reporting only their
+    first position; and `judgedAuthorizers` ignoring the policy's list.
+  - They cannot tell a gate that reports the request's positions from one
+    that reports what it judged: the gates judge every slot the signer signs,
+    so the two agree on every group the planner accepts, and telling them
+    apart would need a fault seam in production code. The same holds for
+    when the masks are built: no test can reach a refusal through the real
+    gates to show it comes before key use. Both rest on review and the arch
+    test.
 - **Planner refusals:** an unrequested same-sender slot, and a `foreign` or
   `passthrough` slot from the account.
 - **Formal models:** `sign_boundary.tla` and `signer_invariants.tla` gain the
-  same-sender rule, with negative controls.
+  same-sender rule, with negative controls. Not modeled: the follower mask's
+  property, that no group signature is released unless every transaction from
+  its sender in the group was judged under its authorizer. It sits next to SI8
+  in `signer_invariants.tla` and is a model-extension candidate, with a gate
+  that skips a follower as its negative control.
 - **An SDK integration test.**
 
 ### 3.9 Not covered here
@@ -330,6 +394,12 @@ sender would verify there; a signature over the named leader's ID fails there
 (5.4). The node takes the leader from the request's first named target and
 refuses a request that leaves out an earlier transaction from the sender (5.2).
 
+Decision (user, 2026-12-06), before release: the cosigner's message also binds
+the leader's follower mask, as the base's does (3.4). The node builds it from
+the positions every gate judged, after they all pass. If the node ever failed
+to judge one of the sender's transactions after the leader, by leaving it out
+of the set it judges or by a gate that judges the named targets only, its
+signature would leave that position out of the mask and fail on chain.
 **Classification:** a new cosigner contract, `cosigner2`, on every program with a
 cosigner check. The `cosigned2` flow keeps its steps, and its wire shapes but
 one optional field: a base component reports what the signer planned for its
@@ -357,6 +427,15 @@ on a v1 base, once per group on a v2 base (section 3).
   signer invariants and external checks run over that set, with one verdict for
   the request, as today. A client can't get a group signature by naming only
   the account's harmless transactions.
+- **The messages come last:** the node sets each target's messages only once
+  every gate has passed (`bindCosignerMessages`), with the mask built from the
+  positions all of them report judging: the signer invariants and the external
+  checks those they were run over and passed, the policy's verdict each slot
+  it evaluated. It builds every message before it sets any, and refuses when
+  the leader isn't among them and, layered, when the mask leaves out a later
+  transaction from the sender: an internal error, and a `SIGN_FAILED` whose
+  reason begins `coverage_fault:`, as on the signer. Signing refuses a plan
+  whose messages were never bound.
 - **The leader is named:** the node takes each sender's leader from the
   request's first named target from it, never from the group's other
   positions or from the set it judges. It refuses (400), before any gate, a
@@ -374,11 +453,13 @@ on a v1 base, once per group on a v2 base (section 3).
 
 ### 5.3 Cryptography and custody
 
-- **Message:** `SHA512/256("APLANE_COSIGNER_V1" || 0x03 || L)`, 51 bytes hashed.
-  `L` is the leader's transaction ID: the sender's first transaction in the
-  group, or an ungrouped transaction itself. Only the leader checks it, so on
-  chain `L` is `txn TxID`. The role byte separates it from the retired message
-  over one transaction ID, role `0x02`.
+- **Message:** `SHA512/256("APLANE_COSIGNER_V1" || 0x03 || L || uint64_be(M))`,
+  59 bytes hashed. `L` is the leader's transaction ID: the sender's first
+  transaction in the group, or an ungrouped transaction itself. `M` is the
+  leader's follower mask, as on the base (3.4). Only the leader checks the
+  signature, so on chain `L` is `txn TxID` and the leader computes `M` from the
+  group. The role byte separates it from the retired message over one
+  transaction ID, role `0x02`.
 - **Keys and schemes:** unchanged (Falcon-1024 and Ed25519 witness keys).
 
 ### 5.4 Bindings
@@ -404,6 +485,9 @@ on a v1 base, once per group on a v2 base (section 3).
   the sender's first transaction, which checks it. The first binding, the group
   ID and the sender, committed to the same group but named no leader (section
   6).
+- **It names the followers:** the mask holds the positions the node judged
+  after the leader. A signature whose mask leaves out a later transaction from
+  the sender fails on the leader, which computes the mask from the group.
 - **v2 bases:** the group authorization's loop already makes the earlier
   rekey and close-out checks. The cosigner check keeps its own loop, so one
   fragment serves every base.
@@ -460,10 +544,12 @@ immutable group that needs more.
   the result (`lsig_resources`), which apshell and the SDKs forward for a
   cosigned target in a mixed group.
 - **Opcodes:** the check costs a leader 4 more than a per-transaction check,
-  and 9 for each earlier transaction in the group. The costliest overlay path
-  on a v1 hash base, 2,831 as measured on a node, is then at most 2,970 as the
-  last of sixteen, inside the 4,000 allowance. The first binding cost a leader
-  13 more.
+  9 for each earlier transaction in the group, 17 for the mask, and 15 for each
+  later transaction, 20 when it is the account's. The costliest overlay path
+  on a v1 hash base, 2,831 as measured on a node, is then at most 3,152 as the
+  first of sixteen of the account's transactions, inside the 4,000 allowance;
+  it was 2,970 before the mask. The first binding cost a leader 13 more. Every
+  cosigned program grows 46 bytes.
 
 ### 5.8 Formal model
 
@@ -478,6 +564,11 @@ positions with leader and follower roles:
 - **Not modeled:** the node's refusal of a request that leaves out the sender's
   first transaction (5.2). The model's one target has no earlier position, so
   the refusal is a model-extension candidate.
+- **Not modeled:** the follower mask: a cosigner signature is released only
+  when every position after the leader from its sender was judged by every
+  gate, and a leader accepts it only over the group's own mask. It is a
+  model-extension candidate, with a gate that skips a follower as its negative
+  control.
 
 ### 5.9 Evidence
 
@@ -490,13 +581,23 @@ positions with leader and follower roles:
     under rekeys only.
   - A follower after an earlier rekey or close-out is refused.
   - A signature over another group or sender is refused, and so is one over a
-    later transaction's ID on the leader.
+    later transaction's ID on the leader, or over a mask that leaves out a
+    follower.
   - An ungrouped transaction binds its transaction ID.
 - **Node:** a request that leaves out the sender's first transaction is refused
-  before any gate, key load or audit record.
+  before any gate, key load or audit record. A gate stage that skipped a
+  follower, was run over the targets only, or skipped the leader leaves every
+  message unset, records a coverage fault, and the plan cannot sign. Negative
+  controls: the tests fail on a node whose cross-check is gone, on one that
+  builds the mask from the group inside `cosignerMessages`, on one that drops
+  the record, and on invariants that report fewer positions than the policy. As on the signer, they cannot tell a stage that
+  reports the request's positions from one that reports what it judged; that
+  part rests on review and the arch test.
 - **On chain:** cosigned groups of several transactions from one account, with
   Falcon and Ed25519 cosigners, on Falcon and v2 bases. Corridor and plain host
-  ceilings are checked against node traces.
+  ceilings are checked against node traces. A Corridor cosigner signature over
+  a mask that names a follower the group lacks is refused, with either
+  cosigner.
 - **SDKs:** the suites pass, updated for the base components'
   `lsig_resources`.
 
@@ -526,9 +627,23 @@ documents.
   (section 5).
 - **Binding the set of positions the cosigner judged:** the leader would compute
   on chain every position its sender has in the group and compare it with a
-  signed set. Rejected: it catches only a bug in computing that set, it adds a
-  full-group scan to an SLH-DSA leader with no spare opcodes, and the set
-  computation is modelled and tested.
+  signed set. First rejected: it seemed to catch only a bug in computing that
+  set, and to cost an SLH-DSA leader opcodes it lacked. Adopted on 2026-12-06,
+  before release, as the follower mask, on both the base (3.4) and the cosigner
+  (5.3). Built from the positions the gates judged, it catches any coverage
+  fault after the leader: a broken same-sender rule, a position left out of the
+  set, or a gate stage that judges only the named targets. A v2 follower checks
+  no signature, so without it such a fault fails open. The mask loop runs only
+  on the leader, and the step cap gave up 4 steps for it.
+- **A follower count in place of the mask:** off chain the mask holds only
+  positions from the sender after the leader, so equal counts mean equal sets,
+  and a count saves 4 opcodes per transaction scanned and the final shift. Not
+  adopted: the mask is clearer and records the positions, and the cost is
+  affordable.
+- **A cross-check off chain only:** comparing the mask with the group before
+  signing catches the same faults at no on-chain cost, unless the check itself
+  is lost. Kept as a layered guard in both roles; the on-chain mask is what
+  survives its loss.
 - **A cosigner signature per transaction on v2:** the 2026-12-03 revision of D4,
   replaced by section 5. With a Falcon cosigner it fitted 4 or 5 of a
   leanSPHINCS v2 account's transactions in a group, against 13 to 16.

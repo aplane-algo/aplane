@@ -47,14 +47,22 @@ func rekeyTargetNotValid(target, keyType string) *ServiceError {
 // cosigner, which holds no rotating accounts and no account aplane keys, the
 // rotating check finds nothing to refuse, and the rekey target check only the
 // addresses of its own Ed25519 witness keys (cosignerKeyAddresses).
-func (s *Service) rejectSignerInvariants(txns []types.Transaction, signed []int, invalidRekeyTargets map[string]txnreview.InvalidRekeyTarget) *ServiceError {
+//
+// judged is the positions the per-position invariants were run over, all of
+// which passed. The follower masks are built from what each gate reports it
+// judged, so a caller that ran this stage over fewer positions than the
+// policy leaves the rest out of them.
+func (s *Service) rejectSignerInvariants(txns []types.Transaction, signed []int, invalidRekeyTargets map[string]txnreview.InvalidRekeyTarget) (judged []int, refused *ServiceError) {
 	if err := rejectRekeyToInvalidTarget(txns, invalidRekeyTargets); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.rejectRekeyToRotating(txns, signed); err != nil {
-		return err
+		return nil, err
 	}
-	return rejectNonparticipation(txns, signed)
+	if err := rejectNonparticipation(txns, signed); err != nil {
+		return nil, err
+	}
+	return signed, nil
 }
 
 // rejectRekeyToInvalidTarget refuses a group in which any transaction, at any
