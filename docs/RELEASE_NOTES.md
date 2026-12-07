@@ -50,7 +50,9 @@ before it was renamed `enroll`.
   where v1 fits two, and a lone spend costs what it does on v1. The signer refuses a group with a transaction from the account it
   wasn't asked to sign with the same key, and a rekey or close-out before the
   account's last transaction. They take v1's bounds, rekey settings, rekey-to
-  list and presets, checked on each transaction; a cosigner isn't offered yet.
+  list, cosigner and presets. The bounds and overlays are checked on each
+  transaction, and the cosigner signs once per group, as for every cosigned
+  account.
   See [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts-v2).
 
 ## This release is upgradable from version 0.53.0 and above
