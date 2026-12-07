@@ -212,7 +212,7 @@ func TestLogicSigGeneratorKeyType(t *testing.T) {
 	generator := newTestGenerator()
 
 	if generator.RoutingFamily() != "aplane.falcon1024" {
-		t.Errorf("Expected key type 'falcon1024', got '%s'", generator.RoutingFamily())
+		t.Errorf("Expected key type 'aplane.falcon1024', got '%s'", generator.RoutingFamily())
 	}
 }
 

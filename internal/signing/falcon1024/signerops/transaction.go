@@ -18,8 +18,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/txnutil"
 )
 
-// scheme is the envelope scheme of the falcon1024 key type: nativefalcon's
-// Scheme, the constant keys.NativePQScheme maps falcon1024 to.
+// scheme is the envelope scheme of the native.falcon1024 key type:
+// nativefalcon's Scheme, the constant keys.NativePQScheme maps it to.
 var scheme = types.PQScheme{nativefalcon.Scheme[0], nativefalcon.Scheme[1]}
 
 // AuthorizeTransaction constructs a native Falcon authorization envelope.

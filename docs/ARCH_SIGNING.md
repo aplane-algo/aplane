@@ -703,7 +703,8 @@ Server receives: { auth_address, txn_bytes_hex }
                           ▼
               ┌───────────────────────┐
               │ 1. Load private key   │
-              │ 2. Key type: ed25519  │
+              │ 2. Key type:          │
+              │    native.ed25519     │
               │ 3. Sign full txn bytes│
               │    (TX + msgpack)     │
               │ 4. Build SignedTxn {  │

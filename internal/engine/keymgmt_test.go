@@ -56,7 +56,7 @@ func TestEngineListKeyTypesWrapsSignerResponse(t *testing.T) {
 		t.Fatalf("ListKeyTypes() error = %v", err)
 	}
 	if len(got) != 1 || got[0].KeyType != "native.ed25519" {
-		t.Fatalf("ListKeyTypes() = %#v, want one ed25519 key type", got)
+		t.Fatalf("ListKeyTypes() = %#v, want one native.ed25519 key type", got)
 	}
 }
 
@@ -76,7 +76,7 @@ func TestEngineGenerateKeyRefreshesSignerCache(t *testing.T) {
 				t.Fatalf("Decode(generate request) error = %v", err)
 			}
 			if body.KeyType != "native.ed25519" {
-				t.Fatalf("generate request key type = %q, want ed25519", body.KeyType)
+				t.Fatalf("generate request key type = %q, want native.ed25519", body.KeyType)
 			}
 			if body.Parameters["label"] != "alice" {
 				t.Fatalf("generate request parameters = %#v, want label=alice", body.Parameters)
@@ -104,14 +104,14 @@ func TestEngineGenerateKeyRefreshesSignerCache(t *testing.T) {
 		t.Fatalf("GenerateKey() error = %v", err)
 	}
 	if got.Address != addr || got.KeyType != "native.ed25519" {
-		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=ed25519", got, addr)
+		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=native.ed25519", got, addr)
 	}
 	// The signer's resolved parameters and its advice reach the caller as sent.
 	if got.Parameters["max_fee"] != "0" || len(got.Warnings) != 2 || got.Warnings[0] != "Fee limit 0 is too low to pay alone." || got.Warnings[1] != "a second note" {
 		t.Fatalf("GenerateKey() parameters = %v, warnings = %q", got.Parameters, got.Warnings)
 	}
 	if eng.SignerCacheKeyType(addr) != "native.ed25519" {
-		t.Fatalf("SignerCache key type = %q, want ed25519", eng.SignerCacheKeyType(addr))
+		t.Fatalf("SignerCache key type = %q, want native.ed25519", eng.SignerCacheKeyType(addr))
 	}
 }
 
@@ -185,7 +185,7 @@ func TestEngineGenerateKeyIgnoresRefreshFailure(t *testing.T) {
 		t.Fatalf("GenerateKey() error = %v, want nil despite refresh failure", err)
 	}
 	if got.Address != addr || got.KeyType != "native.ed25519" {
-		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=ed25519", got, addr)
+		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=native.ed25519", got, addr)
 	}
 	if len(got.Warnings) != 0 {
 		t.Fatalf("GenerateKey() warnings = %q for a response with none", got.Warnings)

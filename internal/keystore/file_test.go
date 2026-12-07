@@ -147,7 +147,7 @@ func TestFileKeyStore_GetKeyTypes(t *testing.T) {
 
 	// Verify it returns key types
 	if keyTypes["addr1"] != "native.ed25519" {
-		t.Errorf("Expected ed25519, got %s", keyTypes["addr1"])
+		t.Errorf("Expected native.ed25519, got %s", keyTypes["addr1"])
 	}
 	if keyTypes["addr2"] != "aplane.falcon1024.v1" {
 		t.Errorf("Expected aplane.falcon1024.v1, got %s", keyTypes["addr2"])

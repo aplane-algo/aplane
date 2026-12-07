@@ -45,7 +45,7 @@ func TestSyncSignerStatusRefreshesCacheOnFirstReadyMismatch(t *testing.T) {
 		t.Fatalf("/keys calls = %d, want 1", keysCalls)
 	}
 	if got := eng.SignerCacheKeyType(addr); got != "native.ed25519" {
-		t.Fatalf("SignerCache key type = %q, want ed25519", got)
+		t.Fatalf("SignerCache key type = %q, want native.ed25519", got)
 	}
 }
 

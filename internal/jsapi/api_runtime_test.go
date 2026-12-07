@@ -387,7 +387,7 @@ func TestJSAliasAndAccountHelpersMatchMCPProjectionSemantics(t *testing.T) {
 		t.Fatalf("accounts()[0].alias = %#v, want alice", jsAccount["alias"])
 	}
 	if jsAccount["keyType"] != "native.ed25519" {
-		t.Fatalf("accounts()[0].keyType = %#v, want ed25519", jsAccount["keyType"])
+		t.Fatalf("accounts()[0].keyType = %#v, want native.ed25519", jsAccount["keyType"])
 	}
 	if jsAccount["isSignable"] != true {
 		t.Fatalf("accounts()[0].isSignable = %#v, want true", jsAccount["isSignable"])
@@ -417,7 +417,7 @@ func TestJSAliasAndAccountHelpersMatchMCPProjectionSemantics(t *testing.T) {
 		t.Fatalf("mcpAccounts[0].alias = %q, want alice", mcpAccounts[0].Alias)
 	}
 	if mcpAccounts[0].KeyType != "native.ed25519" {
-		t.Fatalf("mcpAccounts[0].key_type = %q, want ed25519", mcpAccounts[0].KeyType)
+		t.Fatalf("mcpAccounts[0].key_type = %q, want native.ed25519", mcpAccounts[0].KeyType)
 	}
 	if !mcpAccounts[0].IsSignable {
 		t.Fatal("mcpAccounts[0].is_signable = false, want true")

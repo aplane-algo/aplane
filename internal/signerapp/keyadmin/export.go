@@ -109,7 +109,7 @@ func (s Service) ExportKey(ctx context.Context, req adminproto.ExportKeyRequest,
 	})
 	switch {
 	case errors.Is(err, errExportNotEligible):
-		return fail(svcerr.KindForbidden, "mnemonic export is available only for native ed25519 and falcon1024 keys")
+		return fail(svcerr.KindForbidden, "mnemonic export is available only for native.ed25519 and native.falcon1024 keys")
 	case err != nil:
 		return fail(svcerr.KindInternal, "failed to read native recovery material")
 	}

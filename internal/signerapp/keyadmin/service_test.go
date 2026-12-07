@@ -185,7 +185,7 @@ func TestServiceGenerateKeyEd25519(t *testing.T) {
 		t.Fatal("GenerateKey() returned empty address")
 	}
 	if result.KeyType != "native.ed25519" {
-		t.Fatalf("GenerateKey() keyType = %q, want ed25519", result.KeyType)
+		t.Fatalf("GenerateKey() keyType = %q, want native.ed25519", result.KeyType)
 	}
 	if _, err := ir.FindKeyFile(result.Address); err != nil {
 		t.Fatalf("FindKeyFile(%q) error = %v", result.Address, err)

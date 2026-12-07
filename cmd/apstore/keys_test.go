@@ -45,7 +45,7 @@ func TestCmdKeysListShowsIdentityKeyInventory(t *testing.T) {
 			t.Fatalf("list output = %q, want Witness Key ID %q", out, attResult.Address)
 		}
 		if !strings.Contains(out, "native.ed25519") {
-			t.Fatalf("list output = %q, want ed25519 key type", out)
+			t.Fatalf("list output = %q, want native.ed25519 key type", out)
 		}
 		if !strings.Contains(out, "aplane.witness-falcon1024.v1") {
 			t.Fatalf("list output = %q, want cosigner key type display", out)

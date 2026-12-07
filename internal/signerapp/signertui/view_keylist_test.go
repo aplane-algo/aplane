@@ -352,7 +352,7 @@ func TestHandleKeyDetailsKeysDeletesFromDetailsScreen(t *testing.T) {
 		t.Fatalf("deleteAddress = %q, want ADDR", next.del.address)
 	}
 	if next.del.keyType != "native.ed25519" {
-		t.Fatalf("deleteKeyType = %q, want ed25519", next.del.keyType)
+		t.Fatalf("deleteKeyType = %q, want native.ed25519", next.del.keyType)
 	}
 	if next.del.focus != 0 {
 		t.Fatalf("deleteConfirmFocus = %d, want 0", next.del.focus)

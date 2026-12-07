@@ -380,7 +380,7 @@ func TestAdminGenerateEd25519(t *testing.T) {
 		t.Fatal("Expected non-empty address")
 	}
 	if resp.KeyType != "native.ed25519" {
-		t.Errorf("Expected key_type ed25519, got %s", resp.KeyType)
+		t.Errorf("Expected key_type native.ed25519, got %s", resp.KeyType)
 	}
 	// Verify address is a valid 58-char Algorand address
 	if len(resp.Address) != 58 {

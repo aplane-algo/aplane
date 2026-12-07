@@ -259,7 +259,7 @@ func TestAddAliasResultMatchesSubsequentCacheBackedViews(t *testing.T) {
 		t.Fatal("result.IsSignable = false, want true")
 	}
 	if result.KeyType != "native.ed25519" {
-		t.Fatalf("result.KeyType = %q, want ed25519", result.KeyType)
+		t.Fatalf("result.KeyType = %q, want native.ed25519", result.KeyType)
 	}
 
 	aliases := eng.ListAliases()
@@ -759,7 +759,7 @@ func TestReconnectReplacesStaleSignerCacheWithFreshInventory(t *testing.T) {
 
 	persistedBefore := cache.LoadSignerCacheFromStore(cacheStore)
 	if got := persistedBefore.Keys[staleAddr]; got != "native.ed25519" {
-		t.Fatalf("persisted stale signer key = %q, want ed25519", got)
+		t.Fatalf("persisted stale signer key = %q, want native.ed25519", got)
 	}
 
 	eng.handleConnectionClosed(nil)()

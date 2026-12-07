@@ -254,7 +254,7 @@ func TestBaseTemplateSpec_ValidateBase(t *testing.T) {
 			spec: BaseTemplateSpec{
 				SchemaVersion: 1,
 				Publisher:     "Native",
-				Family:        "native.falcon1024",
+				Family:        "falcon1024",
 				Version:       1,
 				DisplayName:   "Test",
 			},

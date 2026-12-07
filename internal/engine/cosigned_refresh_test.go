@@ -71,7 +71,7 @@ func TestRefreshSubmitSigningStateDiscoversCosignedAuthorizer(t *testing.T) {
 
 	txn := testPreparedTxn(t, testAddress(1), testAddress(2), "cosigned-authorizer").Transaction
 	if got := eng.SignerCacheKeyType(cosigned); got != "native.ed25519" {
-		t.Fatalf("precondition signer cache key type for cosigned authorizer = %q, want stale ed25519", got)
+		t.Fatalf("precondition signer cache key type for cosigned authorizer = %q, want stale native.ed25519", got)
 	}
 	if eng.cosignedSigner().HasCosignedEffectiveSigner([]types.Transaction{txn}) {
 		t.Fatal("hasCosignedEffectiveSigner() before refresh = true, want false with stale caches")

@@ -156,7 +156,7 @@ func TestJavaScriptSignerQueries(t *testing.T) {
 		t.Fatal("expected connected() to be true")
 	}
 	if !containsString(result.Types, "native.ed25519") {
-		t.Fatalf("keyTypes() = %#v, want ed25519", result.Types)
+		t.Fatalf("keyTypes() = %#v, want native.ed25519", result.Types)
 	}
 	if !containsString(result.Keys, env.fundingAddr) || !containsString(result.Keys, addr) {
 		t.Fatalf("keys() = %#v, want funding and generated addresses", result.Keys)

@@ -267,7 +267,7 @@ func (v *ApAdminHarness) GenerateKeyWithType(keyType string) (string, error) {
 	}
 
 	// Parse the address from output
-	// Looking for lines like: "Generated falcon1024 key: <address>"
+	// Looking for lines like: "Generated native.falcon1024 key: <address>"
 	lines := strings.Split(output, "\n")
 	for _, line := range lines {
 		if strings.Contains(line, "Generated") && strings.Contains(line, "key:") {
@@ -339,7 +339,7 @@ func (v *ApAdminHarness) ImportKeyWithType(keyType, mnemonic string) (string, er
 	}
 
 	// Parse the address from output
-	// Looking for lines like: "Imported ed25519 key: <address>"
+	// Looking for lines like: "Imported native.ed25519 key: <address>"
 	lines := strings.Split(output, "\n")
 	for _, line := range lines {
 		if strings.Contains(line, "Imported") && strings.Contains(line, "key:") {

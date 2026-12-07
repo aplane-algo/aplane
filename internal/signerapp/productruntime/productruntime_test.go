@@ -191,7 +191,7 @@ func TestKeyIndexSnapshotMaterializesConsistentCopy(t *testing.T) {
 		t.Fatalf("snapshot key file = %q, want keys/ADDR1.key", got)
 	}
 	if got := snapshot.KeyTypes["ADDR1"]; got != "native.ed25519" {
-		t.Fatalf("snapshot key type = %q, want ed25519", got)
+		t.Fatalf("snapshot key type = %q, want native.ed25519", got)
 	}
 	if got := snapshot.KeyMetadata["ADDR1"].Parameters["purpose"]; got != "rekey" {
 		t.Fatalf("snapshot key metadata purpose = %q, want rekey", got)

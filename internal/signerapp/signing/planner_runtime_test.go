@@ -496,7 +496,7 @@ func TestPlannerUsesSingleRuntimeSnapshot(t *testing.T) {
 		t.Fatalf("Snapshot() calls = %d, want 1", deps.calls)
 	}
 	if got := plan.AuthKeyTypes[0]; got != "native.ed25519" {
-		t.Fatalf("AuthKeyTypes[0] = %q, want ed25519", got)
+		t.Fatalf("AuthKeyTypes[0] = %q, want native.ed25519", got)
 	}
 	if !plan.KnownAddresses[authAddr] {
 		t.Fatalf("KnownAddresses[%q] = false, want true from planning snapshot", authAddr)

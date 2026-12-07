@@ -94,7 +94,7 @@ func newRekeyOnlyExecutionAccount(
 	composer := composeddsa.NewComposedDSA(composeddsa.Config{
 		KeyType:       plainFalconKeyType,
 		BaseKeyType:   plainFalconKeyType,
-		FamilyName:    "falcon1024",
+		FamilyName:    "aplane.falcon1024",
 		Version:       1,
 		DisplayName:   "Rekey-Only Cosigner Integration Test",
 		Ops:           falcon1024v1.NewFalconOps(),

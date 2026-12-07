@@ -24,7 +24,7 @@ func init() {
 func TestEd25519Provider_Family(t *testing.T) {
 	provider := &Ed25519Provider{}
 	if provider.RoutingFamily() != "native.ed25519" {
-		t.Errorf("Expected family 'ed25519', got '%s'", provider.RoutingFamily())
+		t.Errorf("Expected family 'native.ed25519', got '%s'", provider.RoutingFamily())
 	}
 }
 
@@ -74,7 +74,7 @@ func TestEd25519Provider_LoadKeyMaterial_Valid(t *testing.T) {
 
 	// Verify key material
 	if keyMaterial.Type != "native.ed25519" {
-		t.Errorf("Expected type 'ed25519', got '%s'", keyMaterial.Type)
+		t.Errorf("Expected type 'native.ed25519', got '%s'", keyMaterial.Type)
 	}
 
 	account, ok := keyMaterial.Value.(algocrypto.Account)

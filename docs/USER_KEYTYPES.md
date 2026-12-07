@@ -1575,11 +1575,13 @@ publisher.family.vN
 For example:
 
 ```text
-falcon1024
 aplane.falcon1024.v1
 aplane.ed25519.v1
 aplane.htlc.v1
 ```
+
+The protocol-native key types are `native.<scheme>` instead, with no version:
+`native.ed25519` and `native.falcon1024`.
 
 Use the full canonical key type in command input. On disk, in backups, in
 policy files, in IPC/HTTP JSON, in SDK-facing fields, and in UI display, the key

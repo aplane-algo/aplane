@@ -22,7 +22,7 @@ func TestHandlerRegistry(t *testing.T) {
 	}
 
 	if handler.RoutingFamily() != "native.ed25519" {
-		t.Errorf("Expected key type 'ed25519', got '%s'", handler.RoutingFamily())
+		t.Errorf("Expected key type 'native.ed25519', got '%s'", handler.RoutingFamily())
 	}
 }
 

@@ -262,7 +262,7 @@ func TestSigningContext_Creation(t *testing.T) {
 	}
 
 	if ctx.KeyType != "native.ed25519" {
-		t.Errorf("KeyType = %s, want ed25519", ctx.KeyType)
+		t.Errorf("KeyType = %s, want native.ed25519", ctx.KeyType)
 	}
 }
 

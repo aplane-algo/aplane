@@ -214,7 +214,7 @@ func TestListAccounts(t *testing.T) {
 	case !aliceAccount.IsSignable:
 		t.Error("ListAccounts() alice should be signable")
 	case aliceAccount.KeyType != "native.ed25519":
-		t.Errorf("ListAccounts() alice keyType = %v, want 'ed25519'", aliceAccount.KeyType)
+		t.Errorf("ListAccounts() alice keyType = %v, want 'native.ed25519'", aliceAccount.KeyType)
 	}
 }
 
@@ -354,10 +354,10 @@ func TestGetAlgorithm(t *testing.T) {
 	})
 
 	if eng.SignerCacheAlgorithm("ADDR1") != "native.ed25519" {
-		t.Errorf("SignerCacheAlgorithm(ADDR1) = %v, want 'ed25519'", eng.SignerCacheAlgorithm("ADDR1"))
+		t.Errorf("SignerCacheAlgorithm(ADDR1) = %v, want 'native.ed25519'", eng.SignerCacheAlgorithm("ADDR1"))
 	}
 	if eng.SignerCacheAlgorithm("ADDR2") != "native.falcon1024" {
-		t.Errorf("SignerCacheAlgorithm(ADDR2) = %v, want 'falcon1024'", eng.SignerCacheAlgorithm("ADDR2"))
+		t.Errorf("SignerCacheAlgorithm(ADDR2) = %v, want 'native.falcon1024'", eng.SignerCacheAlgorithm("ADDR2"))
 	}
 
 	// Rekeyed account
@@ -366,7 +366,7 @@ func TestGetAlgorithm(t *testing.T) {
 	}
 
 	if eng.SignerCacheAlgorithm("REKEYED") != "native.falcon1024" {
-		t.Errorf("SignerCacheAlgorithm(REKEYED) = %v, want 'falcon1024' (from auth addr)", eng.SignerCacheAlgorithm("REKEYED"))
+		t.Errorf("SignerCacheAlgorithm(REKEYED) = %v, want 'native.falcon1024' (from auth addr)", eng.SignerCacheAlgorithm("REKEYED"))
 	}
 }
 

@@ -108,7 +108,7 @@ func TestKeySession_GetKey_ActiveSession(t *testing.T) {
 	case key == nil:
 		t.Fatal("key should not be nil")
 	case key.Type != "native.ed25519":
-		t.Errorf("key.Type = %s, want ed25519", key.Type)
+		t.Errorf("key.Type = %s, want native.ed25519", key.Type)
 	}
 }
 
@@ -269,7 +269,7 @@ func TestKeySession_IntegrationWithFileKeyStore(t *testing.T) {
 	case key == nil:
 		t.Fatal("key should not be nil")
 	case key.Type != "native.ed25519":
-		t.Errorf("key.Type = %s, want ed25519", key.Type)
+		t.Errorf("key.Type = %s, want native.ed25519", key.Type)
 	case key.Value == nil:
 		t.Error("key.Value should not be nil")
 	}

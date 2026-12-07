@@ -155,7 +155,7 @@ func TestGenerateFromSeed(t *testing.T) {
         t.Fatal("Address is empty")
     }
     if result.KeyType != "native.ed25519" {
-        t.Fatalf("KeyType = %q, want ed25519", result.KeyType)
+        t.Fatalf("KeyType = %q, want native.ed25519", result.KeyType)
     }
 }
 ```
