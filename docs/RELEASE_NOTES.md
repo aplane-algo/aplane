@@ -7,7 +7,7 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
-## Unreleased
+## Hash accounts and cosigners sign once per group
 
 - **The SDKs report key generation warnings.** `GenerateResult` carries the
   signer's `warnings` from `/admin/generate` in Go, Python and TypeScript, such
