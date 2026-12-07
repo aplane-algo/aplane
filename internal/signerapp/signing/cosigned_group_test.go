@@ -250,7 +250,8 @@ func (a *cosignedAccount) sign(txns ...types.Transaction) (*cosignedGroup, *Serv
 		s.InitializeSession()
 		return s
 	}
-	components, baseErr := signBaseComponents(context.Background(), plan, a.address.String(), targets, session())
+	masks := approveAsGates(a.t, req, plan)
+	components, baseErr := signBaseComponents(context.Background(), plan, a.address.String(), targets, masks, session())
 	if baseErr != nil {
 		return nil, baseErr
 	}
@@ -265,6 +266,9 @@ func (a *cosignedAccount) sign(txns ...types.Transaction) (*cosignedGroup, *Serv
 		componentPlan, prepareErr := prepareComponentSigning(componentPlanRequest{ComponentKey: a.witnessID, Group: group, TargetIndices: cosigned})
 		if prepareErr != nil {
 			return nil, prepareErr
+		}
+		if bindErr := (&Service{}).bindCosignerMessages(componentPlan, judgedByAll(componentPlan.Covered)); bindErr != nil {
+			return nil, bindErr
 		}
 		result, cosignErr := signPreparedCosignerComponents(context.Background(), componentPlan, &componentKeyTestSession{key: a.cosigner()})
 		if cosignErr != nil {
@@ -413,15 +417,21 @@ func TestCosignedGroupsRestOnTheLeader(t *testing.T) {
 					t.Errorf("follower planned %d argument bytes, leader %d", g.planned[1].ArgumentBytes, g.planned[0].ArgumentBytes)
 				}
 				leader := g.signed[0].Lsig.Args
-				otherGroup := message64(t, a, [32]byte{0xee})
+				// The leader's followers are the sender's three later
+				// transactions.
+				otherGroup := message64(t, a, [32]byte{0xee}, 0b1110)
 				// The cosigner's signature over a later transaction's ID, as a
 				// cosigner that judged only that one would sign, fails on the
 				// sender's first transaction, which checks it.
-				laterTarget := message64(t, a, g.group.Entries[1].TxID)
+				laterTarget := message64(t, a, g.group.Entries[1].TxID, 0b1100)
+				// So does one whose mask leaves out the rekey, as a cosigner
+				// whose gates never judged it would sign.
+				skippedFollower := message64(t, a, g.group.Entries[0].TxID, 0b0110)
 				for refusal, args := range map[string][][]byte{
 					"the leader without the cosigner's signature":               withSlot(leader, slot, []byte{}),
 					"the leader with a signature over another group":            withSlot(leader, slot, otherGroup),
 					"the leader with a signature over a later transaction's ID": withSlot(leader, slot, laterTarget),
+					"the leader with a signature that leaves out a follower":    withSlot(leader, slot, skippedFollower),
 				} {
 					if a.accepts(g, 0, args, nil) {
 						t.Errorf("the program accepted %s", refusal)
@@ -505,11 +515,13 @@ func TestCosignedGroupSigningTwoSenders(t *testing.T) {
 	if _, err := assembleAccountTargets(context.Background(), a.address.String(), swappedFollower, g.group, g.session()); err == nil || !strings.Contains(err.Message, "base signatures are invalid") {
 		t.Errorf("assembling sender 1's follower with sender 0's base signature: error = %v", err)
 	}
-	// Pin directly that each leader's base signature verifies over groupauth.Message(leaderTxID).
+	// Pin directly that each leader's base signature verifies over
+	// groupauth.Message(leaderTxID, mask): each sender's follower comes two
+	// positions after its leader.
 	material := a.material()
 	defer zeroLoadedKeyMaterial(material)
 	for _, i := range []int{0, 1} {
-		msg := groupauth.Message(g.group.Entries[i].TxID)
+		msg := groupauth.Message(g.group.Entries[i].TxID, 1<<(i+2))
 		baseSlots := g.signed[i].Lsig.Args[:a.host.BaseSignatureArgLayout.Count]
 		if err := validateBaseArgs(material, msg[:], baseSlots); err != nil {
 			t.Errorf("leader %d base signature failed verification against its own leader TxID: %v", i+1, err)
@@ -518,10 +530,10 @@ func TestCosignedGroupSigningTwoSenders(t *testing.T) {
 }
 
 // message64 is the cosigner's Ed25519 signature over the message for a
-// leader's transaction ID.
-func message64(t *testing.T, a *cosignedAccount, leaderTxID [32]byte) []byte {
+// leader's transaction ID and follower mask.
+func message64(t *testing.T, a *cosignedAccount, leaderTxID [32]byte, followerMask uint64) []byte {
 	t.Helper()
-	msg := message.Message(leaderTxID)
+	msg := message.Message(leaderTxID, followerMask)
 	return stded25519.Sign(a.cosignerPrivate, msg[:])
 }
 
@@ -610,8 +622,9 @@ func TestCosignerCoversEverySenderTransaction(t *testing.T) {
 	if len(plan.Covered) != 2 || plan.Covered[0] != 0 || plan.Covered[1] != 2 {
 		t.Fatalf("covered positions %v, want the sender's 0 and 2", plan.Covered)
 	}
-	if plan.Targets[0].Message != message.Message(group.Entries[0].TxID) {
-		t.Fatal("the target's message is not over its sender's first transaction")
+	judgeComponentPlan(t, plan)
+	if plan.Targets[0].Leader != 0 || plan.Targets[0].Message != message.Message(group.Entries[0].TxID, 0b100) {
+		t.Fatal("the target's message is not over its sender's first transaction and its follower at position 2")
 	}
 	// Naming only the sender's later transaction leaves out its first, which
 	// checks the signature on chain: refused before any gate.

@@ -38,11 +38,9 @@ b group_auth_loop
 group_auth_scanned:
 pop
 bnz group_auth_follower
-// The leader signs its own transaction ID under the group-auth domain tag.
-pushbytes 0x41504c414e455f47524f55505f415554485f5631
-txn TxID
-concat
-sha512_256
+// The leader signs Message: its own transaction ID and its follower mask
+// under the group-auth domain tag.
+callsub group_auth_msg
 // leanSPHINCS over Keccak-256, as leanVM specifies it at commit daa95928,
 // over the 32-byte message on the stack. The signature is three arguments:
 // R with FORS trees 0-11, FORS trees 12-23, and the three hypertree layers.
@@ -561,6 +559,47 @@ load 1
 load 24
 &&
 b group_auth_done
+// Message on chain. The mask loop walks down from the last position to the
+// one after the leader, shifting the mask left and adding a bit for each
+// transaction from the sender, then shifts it to the positions.
+// Stack: prefix, mask, index.
+group_auth_msg:
+pushbytes 0x41504c414e455f47524f55505f415554485f5631
+txn TxID
+concat
+pushint 0
+global GroupSize
+group_auth_mask_loop:
+pushint 1
+-
+dup
+txn GroupIndex
+>
+bz group_auth_mask_done
+swap
+pushint 1
+shl
+swap
+dup
+gtxns Sender
+txn Sender
+==
+bz group_auth_mask_loop
+swap
+pushint 1
++
+swap
+b group_auth_mask_loop
+group_auth_mask_done:
+pop
+txn GroupIndex
+pushint 1
++
+shl
+itob
+concat
+sha512_256
+retsub
 group_auth_follower:
 pushint 1
 group_auth_done:

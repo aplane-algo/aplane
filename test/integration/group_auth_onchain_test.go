@@ -53,9 +53,9 @@ type groupFamily struct {
 	// unsaltedSize is the plain program's size without algod's salt.
 	unsaltedSize int
 	profile      lsigresource.OpcodeProfile
-	// leaderCost is the leader's cost, salt excluded, after earlier other
-	// transactions, for its signature of message.
-	leaderCost func(t *testing.T, earlier int, publicKey, message, signature []byte) uint64
+	// leaderCost is the leader's cost, salt excluded, with fragment the group
+	// authorization's share (leaderFragment), for its signature of message.
+	leaderCost func(t *testing.T, fragment uint64, publicKey, message, signature []byte) uint64
 }
 
 func groupFamilies() []groupFamily {
@@ -71,12 +71,11 @@ func groupFamilies() []groupFamily {
 				return provider.DeriveLsigWithSalt(context.Background(), publicKey, nil)
 			},
 			args:         leanv2.NewOps().BuildSignatureArgs,
-			unsaltedSize: 1_005,
+			unsaltedSize: 1_052,
 			profile:      leanv2.NewProvider().LogicSigOpcodeProfile(),
-			leaderCost: func(_ *testing.T, earlier int, _, _, _ []byte) uint64 {
-				// v1's verifier less its "txn TxID", the loop, and the
-				// leader's message.
-				return uint64(leanv1.VerifierOpcodeCost-1) + leaderFragment(earlier)
+			leaderCost: func(_ *testing.T, fragment uint64, _, _, _ []byte) uint64 {
+				// v1's verifier less its "txn TxID", and the fragment.
+				return uint64(leanv1.VerifierOpcodeCost-1) + fragment
 			},
 		},
 		{
@@ -87,9 +86,9 @@ func groupFamilies() []groupFamily {
 				return provider.DeriveLsigWithSalt(context.Background(), publicKey, nil)
 			},
 			args:         slhv2.NewOps().BuildSignatureArgs,
-			unsaltedSize: 1_135,
+			unsaltedSize: 1_182,
 			profile:      slhv2.NewProvider().LogicSigOpcodeProfile(),
-			leaderCost: func(t *testing.T, earlier int, publicKey, message, signature []byte) uint64 {
+			leaderCost: func(t *testing.T, fragment uint64, publicKey, message, signature []byte) uint64 {
 				t.Helper()
 				// v1's fixed cost less its "txn TxID", the fragment, and the
 				// signature's chain steps, as the signer counts them.
@@ -101,16 +100,39 @@ func groupFamilies() []groupFamily {
 				if err != nil {
 					t.Fatal(err)
 				}
-				return uint64(slhv1.BaseOpcodeCost-1) + leaderFragment(earlier) + uint64(slhv1.StepOpcodeCost*stats.Chain)
+				return uint64(slhv1.BaseOpcodeCost-1) + fragment + uint64(slhv1.StepOpcodeCost*stats.Chain)
 			},
 		},
 	}
 }
 
-// leaderFragment is the group authorization's cost on a leader after earlier
-// other transactions: the loop and the message.
-func leaderFragment(earlier int) uint64 {
-	return 2 + 12*uint64(earlier) + 4 + 2 + 48 + 1
+// leaderFragment is the group authorization's cost on a leader with earlier
+// other transactions before it, and laterOther other and laterOwn of the
+// account's after it: the scan, the message, and its mask loop.
+func leaderFragment(earlier, laterOther, laterOwn int) uint64 {
+	scan := 2 + 12*uint64(earlier) + 4 + 2
+	message := 1 + 5 + 15*uint64(laterOther) + 20*uint64(laterOwn) + 6 + 8 + 45
+	return scan + message + 1
+}
+
+// groupFollowerMask is the mask the leader at index computes on chain: a bit
+// for each later transaction from its sender. The test builds what the chain
+// expects from the group; the signer builds it from its gates.
+func groupFollowerMask(txns []types.Transaction, index int) uint64 {
+	var mask uint64
+	for j := index + 1; j < len(txns); j++ {
+		if txns[j].Sender == txns[index].Sender {
+			mask |= 1 << j
+		}
+	}
+	return mask
+}
+
+// groupMessage is the leader at index's message with the mask the chain
+// computes.
+func groupMessage(txns []types.Transaction, index int) []byte {
+	digest := groupauth.Message(txnIDBytes(txns[index]), groupFollowerMask(txns, index))
+	return digest[:]
 }
 
 func txnIDBytes(txn types.Transaction) [32]byte {
@@ -165,9 +187,20 @@ func newGroupKeySalted(t *testing.T, testnet *harness.TestnetConfig, family grou
 // salt included.
 func (k *groupKey) leaderCost(t *testing.T, group []types.SignedTxn, index int) uint64 {
 	t.Helper()
-	leader := group[index]
-	message := groupauth.Message(txnIDBytes(leader.Txn))
-	return k.family.leaderCost(t, index, k.public, message[:], bytes.Join(leader.Lsig.Args, nil)) + k.salt()
+	txns := make([]types.Transaction, len(group))
+	for i := range group {
+		txns[i] = group[i].Txn
+	}
+	laterOther, laterOwn := 0, 0
+	for _, txn := range txns[index+1:] {
+		if txn.Sender == txns[index].Sender {
+			laterOwn++
+		} else {
+			laterOther++
+		}
+	}
+	fragment := leaderFragment(index, laterOther, laterOwn)
+	return k.family.leaderCost(t, fragment, k.public, groupMessage(txns, index), bytes.Join(group[index].Lsig.Args, nil)) + k.salt()
 }
 
 func (k *groupKey) salt() uint64 {
@@ -190,7 +223,7 @@ type member struct {
 	// group's receiver; note keeps it apart from the account's others.
 	make func(sp types.SuggestedParams, note []byte) (types.Transaction, error)
 	// signFor overrides what the leader signs: nil signs the leader's
-	// domain-tagged transaction ID.
+	// message, its domain-tagged transaction ID and follower mask.
 	signFor func(txns []types.Transaction, index int) []byte
 }
 
@@ -289,8 +322,7 @@ func buildGroup(t *testing.T, testnet *harness.TestnetConfig, key *groupKey, rec
 			if m.signFor != nil {
 				message = m.signFor(txns, i)
 			} else {
-				digest := groupauth.Message(txnIDBytes(txns[i]))
-				message = digest[:]
+				message = groupMessage(txns, i)
 			}
 			sig, err := key.family.ops.Sign(key.private, message)
 			if err != nil {
@@ -358,7 +390,9 @@ func measure(t *testing.T, testnet *harness.TestnetConfig, key *groupKey, stxns 
 // rekey or close-out; the leader's signature binds its own transaction ID under
 // the group-auth domain tag, so a raw transaction ID or another transaction's
 // message is refused; and the node's opcode costs meet the declared ceilings,
-// which the worst positions reach.
+// which the worst positions reach. The leader's signature also binds the
+// positions of the account's later transactions, so a mask that disagrees
+// with the group is refused.
 func TestGroupAuthorizationOnChain(t *testing.T) {
 	testnet, err := harness.NewTestnetConfig()
 	if err != nil {
@@ -425,26 +459,36 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 					}
 
 					// The worst positions reach the ceilings: a follower after
-					// fifteen of the account's transactions, and a leader after
-					// fifteen others.
+					// fifteen of the account's transactions, and a leader before
+					// fifteen of them, whose mask loop counts each.
 					sixteen := []member{{sender: account, leader: true}}
 					for range 15 {
 						sixteen = append(sixteen, follower)
 					}
-					if observed, want := measure(t, testnet, key, buildGroup(t, testnet, key, funderAddr, sixteen), 15, lsigresource.PathFollower), family.profile.Follower-1+key.salt(); observed != want {
+					full := buildGroup(t, testnet, key, funderAddr, sixteen)
+					if observed, want := measure(t, testnet, key, full, 15, lsigresource.PathFollower), family.profile.Follower-1+key.salt(); observed != want {
 						t.Fatalf("follower at index 15: observed %d, cost model %d", observed, want)
 					}
-					last := buildGroup(t, testnet, key, funderAddr, append(dummies(15), member{sender: account, leader: true}))
-					observed = measure(t, testnet, key, last, 15, lsigresource.PathDefault)
-					if want := key.leaderCost(t, last, 15); observed != want {
-						t.Fatalf("leader at index 15: observed %d, cost model %d", observed, want)
+					observed = measure(t, testnet, key, full, 0, lsigresource.PathDefault)
+					if want := key.leaderCost(t, full, 0); observed != want {
+						t.Fatalf("leader before fifteen followers: observed %d, cost model %d", observed, want)
 					}
 					// The measured model at the worst position is the declared
 					// fragment cost the ceilings are built from.
-					if leaderFragment(15) != groupauth.LeaderOpcodeCost {
-						t.Fatalf("leader fragment at index 15 costs %d, groupauth declares %d", leaderFragment(15), groupauth.LeaderOpcodeCost)
+					if leaderFragment(0, 0, 15) != groupauth.LeaderOpcodeCost {
+						t.Fatalf("leader fragment before fifteen followers costs %d, groupauth declares %d", leaderFragment(0, 0, 15), groupauth.LeaderOpcodeCost)
 					}
-					t.Logf("leader at index 15: %d opcodes of %d declared", observed, family.profile.Default)
+					t.Logf("leader before fifteen followers: %d opcodes of %d declared", observed, family.profile.Default)
+					// The scan's and the mask loop's other iterations: a leader
+					// after fifteen others, and one before fifteen others.
+					last := buildGroup(t, testnet, key, funderAddr, append(dummies(15), member{sender: account, leader: true}))
+					if observed, want := measure(t, testnet, key, last, 15, lsigresource.PathDefault), key.leaderCost(t, last, 15); observed != want {
+						t.Fatalf("leader at index 15: observed %d, cost model %d", observed, want)
+					}
+					first := buildGroup(t, testnet, key, funderAddr, append([]member{{sender: account, leader: true}}, dummies(15)...))
+					if observed, want := measure(t, testnet, key, first, 0, lsigresource.PathDefault), key.leaderCost(t, first, 0); observed != want {
+						t.Fatalf("leader before fifteen others: observed %d, cost model %d", observed, want)
+					}
 				})
 			}
 
@@ -471,10 +515,29 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 			t.Run("reject: another transaction's message", func(t *testing.T) {
 				misdirected := leader
 				misdirected.signFor = func(txns []types.Transaction, _ int) []byte {
-					digest := groupauth.Message(txnIDBytes(txns[1]))
+					digest := groupauth.Message(txnIDBytes(txns[1]), groupFollowerMask(txns, 0))
 					return digest[:]
 				}
 				rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{misdirected}, dummies(7)...)))
+			})
+			// The signer builds the mask from the positions its gates judged;
+			// a signature whose mask disagrees with the group fails here.
+			withMask := func(mask uint64) member {
+				m := leader
+				m.signFor = func(txns []types.Transaction, i int) []byte {
+					digest := groupauth.Message(txnIDBytes(txns[i]), mask)
+					return digest[:]
+				}
+				return m
+			}
+			t.Run("reject: a mask that leaves out a follower", func(t *testing.T) {
+				rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{withMask(0b10), follower, follower}, dummies(5)...)))
+			})
+			t.Run("reject: a mask with no followers in a group that has one", func(t *testing.T) {
+				rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{withMask(0), follower}, dummies(6)...)))
+			})
+			t.Run("reject: a mask that names another sender's transaction", func(t *testing.T) {
+				rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, append([]member{withMask(0b10)}, dummies(7)...)))
 			})
 
 			// App calls take the follower path like any other transaction.
@@ -550,12 +613,14 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 					both := append([]member{{sender: account, leader: true}, rekeyedLeader}, dummies(14)...)
 					submitGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, both))
 				})
+				t.Run("accept: two accounts interleaved, each with a follower", func(t *testing.T) {
+					// Masks 0b100 and 0b1000: each covers its own sender only.
+					interleaved := append([]member{{sender: account, leader: true}, rekeyedLeader, {sender: account}, {sender: native.Address}}, dummies(12)...)
+					submitGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, interleaved))
+				})
 				t.Run("reject: the key's own account's signature", func(t *testing.T) {
 					borrowed := rekeyedLeader
-					borrowed.signFor = func(txns []types.Transaction, _ int) []byte {
-						digest := groupauth.Message(txnIDBytes(txns[0]))
-						return digest[:]
-					}
+					borrowed.signFor = func(txns []types.Transaction, _ int) []byte { return groupMessage(txns, 0) }
 					both := append([]member{{sender: account, leader: true}, borrowed}, dummies(14)...)
 					rejectGroup(t, testnet, buildGroup(t, testnet, key, funderAddr, both))
 				})
@@ -627,7 +692,7 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 
 		t.Run("accept: lone ungrouped transaction", func(t *testing.T) {
 			txn := makePay(0)
-			msg := groupauth.Message(txnIDBytes(txn))
+			msg := groupauth.Message(txnIDBytes(txn), 0)
 			submitGroup(t, testnet, []types.SignedTxn{signLone(txn, msg[:])})
 		})
 		t.Run("accept: single pre-grouped transaction (group of one)", func(t *testing.T) {
@@ -637,12 +702,12 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 				t.Fatal(err)
 			}
 			txn.Group = gid
-			msg := groupauth.Message(txnIDBytes(txn))
+			msg := groupauth.Message(txnIDBytes(txn), 0)
 			submitGroup(t, testnet, []types.SignedTxn{signLone(txn, msg[:])})
 		})
 		t.Run("reject: lone signature replayed into a group", func(t *testing.T) {
 			tx0 := makePay(2)
-			loneMsg := groupauth.Message(txnIDBytes(tx0))
+			loneMsg := groupauth.Message(txnIDBytes(tx0), 0)
 			tx1 := makePay(3)
 			gid, err := algocrypto.ComputeGroupID([]types.Transaction{tx0, tx1})
 			if err != nil {
@@ -656,7 +721,7 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 		})
 		t.Run("reject: lone signature replayed onto another lone transaction", func(t *testing.T) {
 			tx0 := makePay(4)
-			loneMsg := groupauth.Message(txnIDBytes(tx0))
+			loneMsg := groupauth.Message(txnIDBytes(tx0), 0)
 			tx1 := makePay(5)
 			rejectGroup(t, testnet, []types.SignedTxn{signLone(tx1, loneMsg[:])})
 		})

@@ -1115,3 +1115,36 @@ changed: `CoverSameSender` and `RefuseUnledFollower` stand, and the specs are
 unchanged. The refusal is a model-extension candidate: `bounded_cosigner.tla`
 models one target, so it has no earlier unnamed position to refuse.
 `FORMAL_TRACEABILITY.md` (BS3) and the companion name it.
+
+Changed 2026-12-06, before release: both leaders' messages bind a follower
+mask, the later positions from the sender, which the leader computes on chain
+(docs/DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md sections 3.4 and 5.3). The signer
+builds it from the positions its gates report judging:
+`invariant_gate.go::rejectSignerInvariants` returns the positions it was run
+over, `policyeval.Deny` records the slots it evaluated,
+`gate.go::runApprovalGates` maps the positions both report to their keys
+(`judgedAuthorizers`), and the approval binding keeps them.
+`follower_mask.go::approvedFollowerMasks` builds every leader's mask,
+refusing a leader not judged under its key and, layered, a mask that leaves
+out a later transaction from the sender, with a `coverage_fault:`
+`SIGN_FAILED`. `service.go::signGroupWithPlanContext` and
+`host_cosigner.go::PrepareHostComponentWithContext` call it after
+`checkApprovalBinding` and before `openKeyUse`: a refusal there opens no key
+use, like the binding check's, so the key-use guards `key_use_lock.tla`
+transcribes are unchanged. `execution.go::executeGroupSigning` and
+`host_cosigner.go::signBaseComponents` take the masks and refuse a leader
+without one (`leaderFollowerMask`). The cosigner sets its messages
+only once every gate passes (`cosigner_policy.go::bindCosignerMessages`, from
+the positions the invariants, the policy verdict and
+`external_checks.go::runExternalChecks` all report, building every message
+before it sets any), and `component_sign.go::signPreparedCosignerComponents`
+refuses a plan whose messages were never set. Every guard the models
+transcribe stands: the invariants run the same checks in the same order, the
+new checks run after the gates and before key use, and they only add
+refusals. The specs are unchanged.
+Two model-extension candidates: in `signer_invariants.tla`, beside SI8, no
+group signature is released unless every transaction from its sender in the
+group was judged under its authorizer; in `bounded_cosigner.tla`, no cosigner
+signature unless every position after the leader from its sender was judged
+by every gate. Each takes a gate that skips a follower as its negative control.
+`FORMAL_TRACEABILITY.md` (I11, BS3) and both companions name them.

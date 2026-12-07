@@ -128,6 +128,12 @@ func (s *Service) PrepareHostComponentWithContext(ctx context.Context, req signe
 	if bindErr := checkApprovalBinding(groupReq, plan); bindErr != nil {
 		return nil, bindErr
 	}
+	// A group-signing leader's signature binds the later positions the gates
+	// judged with it; the approval recorded them.
+	followerMasks, maskErr := s.approvedFollowerMasks(plan, targets, func(i int) string { return groupReq.Requests[i].AuthAddress })
+	if maskErr != nil {
+		return nil, maskErr
+	}
 	useCtx, endKeyUse, useErr := s.openKeyUse(ctx)
 	if useErr != nil {
 		s.logSessionEndedAfterApproval(groupReq, plan, useErr)
@@ -141,7 +147,7 @@ func (s *Service) PrepareHostComponentWithContext(ctx context.Context, req signe
 			s.logSessionEndedAfterApproval(groupReq, plan, refused)
 			return nil, refused
 		}
-		signed, signErr := signBaseComponents(useCtx, plan, account.address, account.targets, session)
+		signed, signErr := signBaseComponents(useCtx, plan, account.address, account.targets, followerMasks, session)
 		if signErr != nil {
 			classified := s.classifyKeyUseError(ctx, useCtx, signErr)
 			endKeyUse()
@@ -246,9 +252,10 @@ func targetAccounts(req signerapi.GroupSignRequest, targets []int) []accountTarg
 // signBaseComponents signs one cosigned account's base components, one for
 // each of its targets. A base that signs each transaction signs each target's
 // ID; a group-signing base signs each sender's group message once
-// (internal/groupauth), and every target from that sender carries it. One
+// (internal/groupauth), and every target from that sender carries it, over
+// the leader's follower mask from followerMasks (approvedFollowerMasks). One
 // assembly receipt covers all of the account's targets (section 10.4).
-func signBaseComponents(ctx context.Context, plan *PlanResult, account string, targets []int, session componentKeyGetter) ([]signerapi.Component, *ServiceError) {
+func signBaseComponents(ctx context.Context, plan *PlanResult, account string, targets []int, followerMasks map[int]uint64, session componentKeyGetter) ([]signerapi.Component, *ServiceError) {
 	keyMaterial, loadErr := loadHostKeyMaterial(ctx, session, account, "host spending key")
 	if loadErr != nil {
 		return nil, loadErr
@@ -318,8 +325,13 @@ func signBaseComponents(ctx context.Context, plan *PlanResult, account string, t
 			if !signed {
 				// targetAccounts hands targets in group order after
 				// validateHostComponentPlan checked every sender slot, so the
-				// first target seen per sender is its leader.
-				groupMessage := groupauth.Message(txID)
+				// first target seen per sender is its leader, whose follower
+				// mask the caller built from the gates.
+				followerMask, maskErr := leaderFollowerMask(followerMasks, targetIndex)
+				if maskErr != nil {
+					return nil, maskErr
+				}
+				groupMessage := groupauth.Message(txID, followerMask)
 				var signErr *ServiceError
 				if args, signErr = sign(groupMessage[:]); signErr != nil {
 					return nil, signErr
@@ -458,6 +470,18 @@ func assembleAccountTargets(ctx context.Context, account string, targets []signe
 			leaders[sender] = i
 		}
 	}
+	// Each sender's follower mask is its targets after its leader, which the
+	// loop above made every one of its later transactions. Assembly only
+	// checks signatures, which the signer and the cosigner made over the
+	// masks their gates built, so a target set that disagrees with them fails
+	// here and on chain.
+	followerMasks := make(map[types.Address]uint64)
+	for _, target := range targets {
+		sender := group.Entries[target.TargetIndex].Txn.Sender
+		if target.TargetIndex > leaders[sender] {
+			followerMasks[sender] |= 1 << target.TargetIndex
+		}
+	}
 
 	// The receipt: every target carries the same one, over all of them.
 	receipt, decodeReceiptErr := decodeAssemblySignatureHex(targets[0].AssemblyReceipt, "assembly_receipt")
@@ -513,6 +537,7 @@ func assembleAccountTargets(ctx context.Context, account string, targets []signe
 			target: target, entry: entry, path: path, runtimeArgs: classifiedTargets[i].runtimeArgs,
 			follower: follower, groupSigning: groupSigning,
 			leaderTxID:        group.Entries[leaderIndex].TxID,
+			followerMask:      followerMasks[entry.Txn.Sender],
 			cosignerPublicKey: cosignerPublicKey,
 		}, keyMaterial)
 		if err != nil {
@@ -532,6 +557,7 @@ type cosignedTarget struct {
 	follower          bool
 	groupSigning      bool
 	leaderTxID        [32]byte
+	followerMask      uint64
 	cosignerPublicKey []byte
 }
 
@@ -545,7 +571,7 @@ func assembleCosignedTarget(t cosignedTarget, keyMaterial *coresigning.KeyMateri
 	defer zeroGeneratedArgs(baseArgs)
 	baseMessage := entry.TxID
 	if t.groupSigning {
-		baseMessage = groupauth.Message(t.leaderTxID)
+		baseMessage = groupauth.Message(t.leaderTxID, t.followerMask)
 	}
 	if err := validateBaseArgs(keyMaterial, baseMessage[:], baseArgs); err != nil {
 		return "", badRequest(fmt.Sprintf("target index %d base signatures are invalid", target.TargetIndex))
@@ -573,7 +599,7 @@ func assembleCosignedTarget(t cosignedTarget, keyMaterial *coresigning.KeyMateri
 			return "", cosignerErr
 		}
 		defer crypto.ZeroBytes(cosignerSignature)
-		cosignerMessage := message.Message(t.leaderTxID)
+		cosignerMessage := message.Message(t.leaderTxID, t.followerMask)
 		if err := verifyCosignerAssemblySignature(metadata.Cosigner.ComponentKeyType, t.cosignerPublicKey, cosignerMessage[:], cosignerSignature); err != nil {
 			return "", badRequest(fmt.Sprintf("target index %d cosigner_signature invalid: %v", target.TargetIndex, err))
 		}

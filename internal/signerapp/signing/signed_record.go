@@ -25,10 +25,14 @@ const (
 )
 
 // approvalOutcome describes how a client-signing request was approved for
-// SIGN_APPROVED audit records.
+// SIGN_APPROVED audit records, and which positions the gates judged.
 type approvalOutcome struct {
 	PolicyRuleID   string
 	ApprovalSource string
+	// JudgedAuth maps each position both the signer invariants and the
+	// policy judged to the key selector whose policy judged it. The approval
+	// binding keeps it for the leaders' follower masks (approvedFollowerMask).
+	JudgedAuth map[int]string
 }
 
 // SignedRecord is the audit record of one transaction this signer signed: the

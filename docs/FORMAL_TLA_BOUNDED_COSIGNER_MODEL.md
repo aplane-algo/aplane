@@ -56,7 +56,15 @@ the signature, so the cosigner judges every transaction from a target's sender
 (`CoverSameSender`, `prepareComponentSigning`'s `Covered`). Since 2026-12-06
 the node also takes the leader from the first named target and refuses a
 request that leaves out an earlier transaction from the sender; the model's one
-target doesn't carry that refusal, which is a model-extension candidate.
+target doesn't carry that refusal, which is a model-extension candidate. Since
+the same day the signature also binds the leader's follower mask, built from
+the positions every gate reports judging (`bindCosignerMessages`), so a later
+transaction from the sender that a gate skipped fails on chain, and the node
+refuses before signing when the mask leaves one out. The model's one target has
+no later position from its sender either, so that binding is a model-extension
+candidate too: a signature is released only when every position after the
+leader from its sender was judged, with a gate that skips a follower as its
+negative control.
 
 BS1 is an orchestration property, not a cosigner-endpoint authorization claim.
 The cosigner endpoint does not receive or verify the prior base component, and a

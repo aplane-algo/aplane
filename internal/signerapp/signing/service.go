@@ -221,6 +221,16 @@ func (s *Service) signGroupWithPlanContext(ctx context.Context, req signerapi.Gr
 	if bindErr := checkApprovalBinding(req, plan); bindErr != nil {
 		return nil, bindErr
 	}
+	// A leader's group signature binds the later positions the gates judged
+	// with it; the approval recorded them.
+	requested := make([]int, len(req.Requests))
+	for i := range requested {
+		requested[i] = i
+	}
+	followerMasks, maskErr := s.approvedFollowerMasks(plan, requested, func(i int) string { return req.Requests[i].AuthAddress })
+	if maskErr != nil {
+		return nil, maskErr
+	}
 
 	useCtx, endKeyUse, useErr := s.openKeyUse(ctx)
 	if useErr != nil {
@@ -229,7 +239,7 @@ func (s *Service) signGroupWithPlanContext(ctx context.Context, req signerapi.Gr
 	}
 	defer endKeyUse()
 
-	execResult, deferred, err := s.Executor.executeGroupSigning(useCtx, plan, req, session)
+	execResult, deferred, err := s.Executor.executeGroupSigning(useCtx, plan, req, followerMasks, session)
 	if err != nil {
 		classified := s.classifyKeyUseError(ctx, useCtx, err)
 		endKeyUse()
@@ -351,7 +361,7 @@ func (s *Service) approveGroupWithPlanContext(ctx context.Context, req signerapi
 		s.logSignRejections(req, plan, txns, "session_ended_after_approval", err)
 		return approvalOutcome{}, err
 	}
-	plan.bindApproval(approvedDigest)
+	plan.bindApproval(approvedDigest, outcome.JudgedAuth)
 	return outcome, nil
 }
 

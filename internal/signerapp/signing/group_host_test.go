@@ -155,7 +155,8 @@ func (a *groupHostAccount) sign(txns ...types.Transaction) (*signedGroupHost, *S
 		return key
 	}})
 	session.InitializeSession()
-	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, session)
+	masks := approveAsGates(a.t, req, plan)
+	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, masks, session)
 	if signErr != nil {
 		return nil, signErr
 	}

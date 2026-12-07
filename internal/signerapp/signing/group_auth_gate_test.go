@@ -247,7 +247,8 @@ func TestTwoAccountsShareAGroupSigningKey(t *testing.T) {
 		return keyMaterial
 	}})
 	session.InitializeSession()
-	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, session)
+	masks := approveAsGates(t, req, plan)
+	result, _, signErr := (&Executor{}).executeGroupSigning(context.Background(), plan, req, masks, session)
 	if signErr != nil {
 		t.Fatalf("executeGroupSigning() error = %v", signErr)
 	}
@@ -269,7 +270,8 @@ func TestTwoAccountsShareAGroupSigningKey(t *testing.T) {
 			}
 			continue
 		}
-		message := groupauth.Message(algocryptoTxID(plan.AllTxns[i]))
+		// Each sender's follower comes two positions after its leader.
+		message := groupauth.Message(algocryptoTxID(plan.AllTxns[i]), 1<<(i+2))
 		if err := leansphincs.Verify(pk, message[:], bytes.Join(signed.Lsig.Args, nil)); err != nil {
 			t.Fatalf("leader %d's signature does not verify over its transaction ID's group message: %v", i, err)
 		}

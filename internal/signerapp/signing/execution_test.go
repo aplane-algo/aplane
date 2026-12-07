@@ -112,7 +112,7 @@ func TestExecutorExecuteGroupSigningHonorsCanceledContext(t *testing.T) {
 		ForeignIndices:     map[int]bool{},
 	}, signerapi.GroupSignRequest{
 		Requests: []signerapi.SignRequest{{AuthAddress: "AUTHADDR"}},
-	}, nil)
+	}, nil, nil)
 	if err == nil {
 		t.Fatal("executeGroupSigning() error = nil, want cancellation")
 		return
@@ -139,7 +139,7 @@ func TestExecutorSignSingleTransactionZeroesKeyAfterPostLoadCancel(t *testing.T)
 	session.InitializeSession()
 
 	exec := &Executor{}
-	_, _, err := exec.signSingleTransaction(types.Transaction{}, "AUTHADDR", "", nil, nil, groupRoleNone, session, ctx)
+	_, _, err := exec.signSingleTransaction(types.Transaction{}, "AUTHADDR", "", nil, nil, groupRoleNone, 0, session, ctx)
 	if err == nil {
 		t.Fatal("signSingleTransaction() error = nil, want cancellation")
 		return
@@ -169,6 +169,7 @@ func TestExecutorSignCryptoKeyRejectsUnsupportedKeyType(t *testing.T) {
 		nil,
 		nil,
 		groupRoleNone,
+		0,
 		keyMaterial,
 	)
 	if err == nil {
@@ -212,7 +213,7 @@ func TestExecutorRejectsCosignerKeyTypesBeforeSessionLoad(t *testing.T) {
 				}},
 			}
 
-			_, _, err := exec.executeGroupSigning(context.Background(), plan, req, nil)
+			_, _, err := exec.executeGroupSigning(context.Background(), plan, req, nil, nil)
 			if err == nil {
 				t.Fatal("executeGroupSigning() error = nil, want cosigner key type rejection")
 				return
@@ -241,7 +242,7 @@ func TestExecutorSignSingleTransactionRejectsLoadedCosignerKeyTypes(t *testing.T
 			session := keystore.NewKeySession(cancelAfterGetKeyStore{key: keyMaterial})
 			session.InitializeSession()
 
-			_, gotKeyType, err := (&Executor{}).signSingleTransaction(types.Transaction{}, "AUTHADDR", "", nil, nil, groupRoleNone, session, context.Background())
+			_, gotKeyType, err := (&Executor{}).signSingleTransaction(types.Transaction{}, "AUTHADDR", "", nil, nil, groupRoleNone, 0, session, context.Background())
 			if err == nil {
 				t.Fatal("signSingleTransaction() error = nil, want cosigner key type rejection")
 				return
@@ -277,6 +278,7 @@ func TestExecutorSignCryptoKeyRejectsInvalidAuthAddress(t *testing.T) {
 		nil,
 		nil,
 		groupRoleNone,
+		0,
 		&coresigning.KeyMaterial{
 			Type:  keyType,
 			Value: []byte{1},
@@ -314,6 +316,7 @@ func TestExecutorRejectsUnexpectedTransactionAuthorizerBeforeInvocation(t *testi
 		nil,
 		nil,
 		groupRoleNone,
+		0,
 		session,
 		context.Background(),
 	)
@@ -1091,7 +1094,7 @@ func TestExecutorSignSingleTransactionZeroesTheLoadedKeyOnEveryExit(t *testing.T
 			session := keystore.NewKeySession(cancelAfterGetKeyStore{key: key})
 			session.InitializeSession()
 
-			signed, keyType, err := (&Executor{}).signSingleTransaction(txn, sender, sender, nil, tc.item, groupRoleNone, session, context.Background())
+			signed, keyType, err := (&Executor{}).signSingleTransaction(txn, sender, sender, nil, tc.item, groupRoleNone, 0, session, context.Background())
 			if keyType != wantType {
 				t.Fatalf("keyType = %q, want the loaded key's %q", keyType, wantType)
 			}

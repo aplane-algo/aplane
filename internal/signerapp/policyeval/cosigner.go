@@ -22,13 +22,15 @@ func cosignerVerdict(in Input) (Verdict, error) {
 		}
 	}
 	var violations []policy.LintViolation
+	var judged []int
 	for _, slot := range in.Slots {
+		judged = append(judged, slot.Index)
 		violations = append(violations, cosignerTargetLints(in.Group[slot.Index], slot.Index, slot.Policy)...)
 	}
 	if len(violations) > 0 {
 		return Verdict{Outcome: Reject, Violations: violations}, nil
 	}
-	return Verdict{Outcome: Approve}, nil
+	return Verdict{Outcome: Approve, Judged: judged}, nil
 }
 
 // cosignerTargetLints is one target's violations. A transaction-rule

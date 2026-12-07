@@ -190,8 +190,8 @@ func TestAVMSimSignatureHooks(t *testing.T) {
 	}
 }
 
-// TestAVMSimGroup checks gtxns, global GroupID and txn GroupIndex inside a
-// group and on an ungrouped transaction.
+// TestAVMSimGroup checks gtxns, global GroupID, global GroupSize and txn
+// GroupIndex inside a group and on an ungrouped transaction.
 func TestAVMSimGroup(t *testing.T) {
 	sender := func(b byte) Value { a := make([]byte, 32); a[0] = b; return B(a) }
 	id := make([]byte, 32)
@@ -215,6 +215,7 @@ func TestAVMSimGroup(t *testing.T) {
 		{"gtxns reads the program's own transaction", "txn GroupIndex\ngtxns Sender\ntxn Sender\n==\nreturn"},
 		{"gtxns GroupIndex is that position", "pushint 1\ngtxns GroupIndex\npushint 1\n==\nreturn"},
 		{"global GroupID", "global GroupID\npushbytes 0x" + hex.EncodeToString(id) + "\n==\nreturn"},
+		{"global GroupSize", "global GroupSize\npushint 3\n==\nreturn"},
 	}
 	for _, tc := range pass {
 		if ok, err := assemble(tc.src).RunGroup(group, nil, Hooks{}); !ok || err != nil {
@@ -232,6 +233,7 @@ func TestAVMSimGroup(t *testing.T) {
 		"txn GroupIndex\n!\nreturn",
 		"pushint 0\ngtxns Sender\ntxn Sender\n==\nreturn",
 		"global GroupID\nglobal ZeroAddress\n==\nreturn",
+		"global GroupSize\npushint 1\n==\nreturn",
 	} {
 		if ok, err := assemble(src).Run(Txn{"Sender": sender(1)}, nil, Hooks{}); !ok || err != nil {
 			t.Errorf("%q ungrouped: ok %v, err %v", src, ok, err)

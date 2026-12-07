@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"slices"
 
 	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/cosigner/message"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyeval"
 	"github.com/aplane-algo/aplane/internal/txnreview"
@@ -28,7 +30,9 @@ import (
 // every verdict is sign or reject: a review verdict, which the document
 // format cannot express on a cosigner node, is treated as a rejection. Last
 // come the document's external checks, which run only for a request the
-// policy would sign and can only refuse it.
+// policy would sign and can only refuse it. When every gate passed, it sets
+// the targets' messages from the positions they judged
+// (bindCosignerMessages).
 func (s *Service) runCosignerGates(ctx context.Context, plan *ComponentSignPlan) *ServiceError {
 	if plan == nil {
 		return internal("component sign plan is nil")
@@ -73,9 +77,10 @@ func (s *Service) runCosignerGates(ctx context.Context, plan *ComponentSignPlan)
 			return internal(addressErr.Error())
 		}
 	}
-	if err := s.rejectSignerInvariants(group, targets, invalidTargets); err != nil {
-		s.logCosignerRejections(plan, auditSignerInvariant+err.Message, "")
-		return err
+	invariantJudged, invariantErr := s.rejectSignerInvariants(group, targets, invalidTargets)
+	if invariantErr != nil {
+		s.logCosignerRejections(plan, auditSignerInvariant+invariantErr.Message, "")
+		return invariantErr
 	}
 	cfg := s.policyFor(componentKey)
 	if cfg == nil {
@@ -98,7 +103,85 @@ func (s *Service) runCosignerGates(ctx context.Context, plan *ComponentSignPlan)
 	if len(violations) > 0 {
 		return s.rejectCosignerComponentPolicy(plan, violations)
 	}
-	return s.runExternalChecks(ctx, plan, cfg, group, targets)
+	checked, checkErr := s.runExternalChecks(ctx, plan, cfg, group, targets)
+	if checkErr != nil {
+		return checkErr
+	}
+	// Each stage reports the positions it judged: the invariants and the
+	// external checks those they were run over, the policy each slot it
+	// linted. All three are run over plan.Covered, so they agree: the
+	// intersection is a consistency check, and a stage ever run over fewer
+	// positions (the named targets only, say) leaves the rest out of the masks.
+	return s.bindCosignerMessages(plan, judgedByAll(invariantJudged, verdict.Judged, checked))
+}
+
+// judgedByAll is the set of positions every list holds.
+func judgedByAll(lists ...[]int) map[int]bool {
+	counts := make(map[int]int)
+	for _, list := range lists {
+		for _, i := range slices.Compact(slices.Sorted(slices.Values(list))) {
+			counts[i]++
+		}
+	}
+	judged := make(map[int]bool, len(counts))
+	for i, n := range counts {
+		if n == len(lists) {
+			judged[i] = true
+		}
+	}
+	return judged
+}
+
+// bindCosignerMessages sets each target's message once every gate has passed:
+// over its leader's transaction ID and the follower mask of the later
+// positions from its sender that every gate judged (judged).
+//
+// The mask is built from what the gates judged, never from the group alone.
+// The leader's program computes it from the group on chain, so a mask built
+// from the group would match there whatever the gates judged; built from the
+// gates, it makes the chain refuse a group with a later transaction from the
+// sender that a gate never judged. Layered on purpose: checkFollowerMask also
+// holds it to the group's own transactions from the sender, so such a
+// coverage fault is an internal error here, before any signature, and the
+// chain is the backstop. A leader the gates did not judge refuses the
+// request. A refusal sets no message and is recorded as a coverage fault.
+func (s *Service) bindCosignerMessages(plan *ComponentSignPlan, judged map[int]bool) *ServiceError {
+	messages, refused, err := cosignerMessages(plan, judged)
+	if err != nil {
+		s.logCoverageFault(plan.ComponentKey, plan.Targets[refused].Sender, err)
+		return err
+	}
+	for i := range plan.Targets {
+		plan.Targets[i].Message = messages[i]
+	}
+	plan.messagesBound = true
+	return nil
+}
+
+// cosignerMessages is each target's message, in plan.Targets order, with
+// its leader's follower mask built from judged. A refusal names the target
+// it refused, by its index in plan.Targets.
+func cosignerMessages(plan *ComponentSignPlan, judged map[int]bool) (messages [][32]byte, refused int, err *ServiceError) {
+	entries := plan.Group.Entries
+	messages = make([][32]byte, len(plan.Targets))
+	for i, target := range plan.Targets {
+		leader := target.Leader
+		if !judged[leader] {
+			return nil, i, internal(fmt.Sprintf("refusing to sign: transaction %d leads its sender's transactions, but the gates did not judge it", leader+1))
+		}
+		sender := entries[leader].Txn.Sender
+		var mask uint64
+		for j := range judged {
+			if j > leader && entries[j].Txn.Sender == sender {
+				mask |= 1 << j
+			}
+		}
+		if err := checkFollowerMask(mask, leader, len(entries), func(j int) bool { return entries[j].Txn.Sender == sender }); err != nil {
+			return nil, i, err
+		}
+		messages[i] = message.Message(entries[leader].TxID, mask)
+	}
+	return messages, 0, nil
 }
 
 func (s *Service) rejectCosignerComponentPolicy(plan *ComponentSignPlan, violations []policy.LintViolation) *ServiceError {

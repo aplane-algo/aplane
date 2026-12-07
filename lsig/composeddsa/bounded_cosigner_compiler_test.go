@@ -86,14 +86,15 @@ teal: |
 	// more when bounded2 replaced bounded1, which renamed the envelope comment,
 	// and again when the cosigner check became one subroutine every cosigned
 	// path calls, and when the cosigner came to sign once per group
-	// (cosigner2), which adds the scan of earlier transactions.
+	// (cosigner2), which adds the scan of earlier transactions, and again when
+	// its message came to bind the leader's follower mask.
 	hash := sha256.Sum256([]byte(teal))
-	if got, want := hex.EncodeToString(hash[:]), "6f7c4004a588a6ff6f12a213ed74bc9a6c22da514c3f711bcf43a9200bce5d44"; got != want {
+	if got, want := hex.EncodeToString(hash[:]), "1febf4ae63df7a077cbf6097569edbe449c0577454626fdcfb7c228932b8c972"; got != want {
 		t.Fatalf("TEAL SHA-256 = %s, want %s", got, want)
 	}
 	// Pin the deployed compiler output separately from the source hash so
 	// compiler-toolchain drift remains visible even when the TEAL is unchanged.
-	if got, want := len(bytecode), 3_770; got != want {
+	if got, want := len(bytecode), 3_816; got != want {
 		t.Fatalf("compiled bytecode size = %d, want %d; TEAL SHA-256 %x", got, want, hash)
 	}
 	if got, want := metadata.ArgumentBytesForPath(hostmeta.PathSpend), 2_846; got != want {

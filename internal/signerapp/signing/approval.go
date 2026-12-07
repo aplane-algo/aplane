@@ -549,7 +549,7 @@ func policyRejection(violations []policy.LintViolation, console Console) *Servic
 // rekey reads as foreign here; the signer's own gates (runApprovalGates) give
 // each position its account's list.
 func EvaluateAutoRejectionRules(allTxns []types.Transaction, requestCount int, passthroughIndices, foreignIndices map[int]bool, policyFor PolicyResolver, authKeys []string, knownAddresses map[string]bool, console Console) *ServiceError {
-	violations, err := policyeval.Deny(policyeval.Input{
+	violations, _, err := policyeval.Deny(policyeval.Input{
 		Group:          allTxns,
 		Slots:          clientSlots(allTxns, requestCount, passthroughIndices, foreignIndices, policyFor, authKeys, nil),
 		KnownAddresses: knownAddresses,

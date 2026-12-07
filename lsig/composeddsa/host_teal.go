@@ -38,6 +38,10 @@ const (
 	hostCosignerScanLabel     = "__aplane_cosigner_scan"
 	hostCosignerScannedLabel  = "__aplane_cosigner_scanned"
 	hostCosignerFollowerLabel = "__aplane_cosigner_follower"
+	// The leader's message subroutine, and its follower mask loop and end.
+	hostCosignerMessageLabel  = "__aplane_cosigner_msg"
+	hostCosignerMaskLoopLabel = "__aplane_cosigner_mask_loop"
+	hostCosignerMaskDoneLabel = "__aplane_cosigner_mask_done"
 	// hostCosignedRekeyLabel is plus cosigned's cosigned branch, taken when
 	// the list proof slot is empty.
 	hostCosignedRekeyLabel = "__aplane_bounded1_cosigned_rekey"
@@ -194,12 +198,7 @@ func (c *ComposedDSA) renderCosignerAuthorization(publicKey []byte, params map[s
 	if !ok {
 		return "", fmt.Errorf("cosigner key type %q has no signature construction", metadata.Cosigner.ComponentKeyType)
 	}
-	// The message binds the leader's transaction ID (internal/cosigner/message).
-	// Only the sender's first transaction in the group, or an ungrouped one,
-	// reaches the check, so "txn TxID" is the leader's.
-	message := fmt.Sprintf("pushbytes 0x%s%02x\ntxn TxID\nconcat\nsha512_256",
-		hex.EncodeToString([]byte(cosignermessage.DomainTagV1)), cosignermessage.RoleCosigner)
-	verify, err := construction.VerifyTEAL(cosignerPublicKey, message, cosignerArgIndex)
+	verify, err := construction.VerifyTEAL(cosignerPublicKey, "callsub "+hostCosignerMessageLabel, cosignerArgIndex)
 	if err != nil {
 		return "", err
 	}
@@ -212,6 +211,53 @@ func (c *ComposedDSA) renderCosignerAuthorization(publicKey []byte, params map[s
 	if metadata.Cosigner.RequiresPath(hostmeta.PathSpend) {
 		follower = "retsub\n"
 	}
+	// The message binds the leader's transaction ID and its follower mask
+	// (internal/cosigner/message). Only the sender's first transaction in the
+	// group, or an ungrouped one, reaches it, so "txn TxID" is the leader's.
+	// The mask loop walks down from the last position to the one after the
+	// leader, shifting the mask left and adding a bit for each transaction
+	// from the sender, then shifts it to the positions. Every outcome of the
+	// follower above ends in retsub or err, so nothing falls into it.
+	messageTEAL := fmt.Sprintf(`// the leader's message: stack prefix, mask, index
+%[1]s:
+pushbytes 0x%[4]s%02[5]x
+txn TxID
+concat
+pushint 0
+global GroupSize
+%[2]s:
+pushint 1
+-
+dup
+txn GroupIndex
+>
+bz %[3]s
+swap
+pushint 1
+shl
+swap
+dup
+gtxns Sender
+txn Sender
+==
+bz %[2]s
+swap
+pushint 1
++
+swap
+b %[2]s
+%[3]s:
+pop
+txn GroupIndex
+pushint 1
++
+shl
+itob
+concat
+sha512_256
+retsub
+`, hostCosignerMessageLabel, hostCosignerMaskLoopLabel, hostCosignerMaskDoneLabel,
+		hex.EncodeToString([]byte(cosignermessage.DomainTagV1)), cosignermessage.RoleCosigner)
 	return fmt.Sprintf(`// the cosigner's approval of the sender's transactions in this group: the
 // first checks the signature, and a later one relies on it
 pushint 0
@@ -258,8 +304,8 @@ assert
 %[6]sassert
 retsub
 %[3]s:
-%[7]s`, hostCosignerScanLabel, hostCosignerScannedLabel, hostCosignerFollowerLabel,
-		cosignerArgIndex, metadata.Cosigner.SignatureMaxSize, verify, follower), nil
+%[7]s%[8]s`, hostCosignerScanLabel, hostCosignerScannedLabel, hostCosignerFollowerLabel,
+		cosignerArgIndex, metadata.Cosigner.SignatureMaxSize, verify, follower, messageTEAL), nil
 }
 
 func writeSpendEffectDecision(b *strings.Builder, allowed bool) {

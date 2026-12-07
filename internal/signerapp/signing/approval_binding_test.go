@@ -33,7 +33,7 @@ func TestApprovalBindingRefusesUnapprovedAndChangedGroups(t *testing.T) {
 	if err := checkApprovalBinding(req, plan); err == nil || !strings.Contains(err.Message, "no approval decision") {
 		t.Fatalf("unbound plan: %v", err)
 	}
-	plan.bindApproval(approvalDigest(req, plan))
+	plan.bindApproval(approvalDigest(req, plan), nil)
 	if err := checkApprovalBinding(req, plan); err != nil {
 		t.Fatalf("unchanged plan refused: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestApprovalBindingRefusesUnapprovedAndChangedGroups(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			req, plan := bindingFixture()
-			plan.bindApproval(approvalDigest(req, plan))
+			plan.bindApproval(approvalDigest(req, plan), nil)
 			change(&req, plan)
 			if err := checkApprovalBinding(req, plan); err == nil || !strings.Contains(err.Message, "changed after it was approved") {
 				t.Fatalf("%s changed after approval: got %v", name, err)
@@ -72,7 +72,7 @@ func TestApprovalBindingCoversTheRotation(t *testing.T) {
 	rotating := func() (signerapi.GroupSignRequest, *PlanResult) {
 		req, plan := bindingFixture()
 		plan.Rotating = &rotatingPlanItem{Stage: 4, Target: 5, TargetAddress: types.Address{7}}
-		plan.bindApproval(approvalDigest(req, plan))
+		plan.bindApproval(approvalDigest(req, plan), nil)
 		return req, plan
 	}
 	req, plan := rotating()
@@ -101,7 +101,7 @@ func TestApprovalBindingCoversTheGroupRoles(t *testing.T) {
 	roles := func() (signerapi.GroupSignRequest, *PlanResult) {
 		req, plan := bindingFixture()
 		plan.GroupRoles = map[int]groupRole{0: groupLeader, 2: groupFollower}
-		plan.bindApproval(approvalDigest(req, plan))
+		plan.bindApproval(approvalDigest(req, plan), nil)
 		return req, plan
 	}
 	req, plan := roles()

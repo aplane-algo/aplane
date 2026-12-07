@@ -92,7 +92,7 @@ Three distinct byte representations appear in the signing flow:
 | **Ed25519** | `"TX"` + msgpack(txn) | Variable | Standard Algorand native signature verification |
 | **Native Falcon-1024** (`falcon1024`) | `"TX"` + msgpack(txn) | Variable | Protocol-native `PQsig` verification |
 | **Falcon-1024 DSA** | SHA512/256(`"TX"` + msgpack(txn)) = transaction ID | 32 bytes | `txn TxID` in TEAL |
-| **Group-signing DSA** (`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`) | SHA512/256(`"APLANE_GROUP_AUTH_V1"` + leader TxID), once per group per account | 32 bytes | `txn TxID` under the domain tag in TEAL, on the account's first transaction; the rest carry no signature |
+| **Group-signing DSA** (`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`) | SHA512/256(`"APLANE_GROUP_AUTH_V1"` + leader TxID + uint64_be(follower mask)), once per group per account | 32 bytes | `txn TxID` and the mask computed from the group, under the domain tag in TEAL, on the account's first transaction; the rest carry no signature |
 | **Generic LogicSig** | N/A (no signature) | - | TEAL conditions only |
 
 ### Implementation Details
@@ -792,11 +792,37 @@ such a key a role: the account's first transaction in the group is the leader,
 and the later ones are followers. The leader is sized on its path, carrying the
 signature. A follower is sized on its path less the base signature slots
 (`planner_runtime.go::logicSigUsage`), under the account's follower ceiling. The
-executor signs `groupauth.Message(leader TxID)` once on the leader (its `TxID`
-commits to the group ID and sender when grouped, and to the single transaction
-when ungrouped). Each follower gets the program with its base signature slots
-empty and the proofs of its own per-transaction checks, so an overlay or bounded
-account's rules hold on every transaction.
+executor signs `groupauth.Message(leader TxID, follower mask)` once on the
+leader (its `TxID` commits to the group ID and sender when grouped, and to the
+single transaction when ungrouped). Each follower gets the program with its base
+signature slots empty and the proofs of its own per-transaction checks, so an
+overlay or bounded account's rules hold on every transaction.
+
+The follower mask has a bit for each later position from the sender, and the
+leader's program computes it from the group. The signer builds it from the
+positions the approval gates judged instead (`follower_mask.go::approvedFollowerMask`).
+Each gate reports the positions it judged: the signer invariants those they
+were run over and passed (`invariant_gate.go::rejectSignerInvariants`), and the
+policy each slot it evaluated (`policyeval.Verdict.Judged`). `runApprovalGates`
+keeps the positions both report, each with the key whose policy judged it
+(`gate.go::judgedAuthorizers`), and the approval binding keeps them. Both
+gates are run over the same slots, so the intersection is a consistency
+check; a gate ever run over fewer leaves the rest out of the masks. The mask
+holds the judged positions after the leader, under the leader's key, from its
+sender. `/sign` and the base component path build every leader's mask after
+the approval binding check and before key use opens
+(`Service.approvedFollowerMasks`). They refuse a leader the gates didn't judge
+under its key, a plan with no approval decision, and, layered, a mask that
+leaves out a later transaction from the sender (`checkFollowerMask`). The
+refusal is an internal error and a `SIGN_FAILED` whose reason begins
+`coverage_fault:`, written whatever happens to the session afterwards. The
+executor and `signBaseComponents` take the masks, and refuse a leader without
+one rather than sign over an empty mask (`leaderFollowerMask`). If the same-sender rule below ever broke and that check
+with it, the chain would refuse the signature.
+`test/arch/follower_mask_provenance_test.go` confines every reference to
+`groupauth.Message` and the cosigner's `message.Message` to reviewed sites. It
+reads names, not data flow: it makes a new signing path a reviewed change, and
+does not prove what a listed site passes.
 
 The leader's signature reaches every transaction its sender sends in the group,
 since LogicSigs sit outside every transaction ID and the group ID, and anyone can
@@ -1913,7 +1939,7 @@ metadata instance, another set of targets, or another set of runtime
 arguments. The chain does not check the receipt. The program verifies the base
 signature (over the TxID, or the group message on a group-signing base) and,
 on the account's first transaction in the group, the cosigner's signature over
-that transaction's ID (`cosigner2`). A client holding both signatures can build
+that transaction's ID and its follower mask (`cosigner2`). A client holding both signatures can build
 the LogicSig itself with other runtime arguments. The TxID still fixes the
 transaction's effects; only which branch of the author's Layer 3 accepts it
 can differ from what was approved.

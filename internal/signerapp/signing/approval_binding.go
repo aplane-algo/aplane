@@ -21,6 +21,10 @@ import (
 type approvalBinding struct {
 	bound  bool
 	digest [32]byte
+	// judged are the positions the approval gates judged, each with the key
+	// selector whose policy judged it (runApprovalGates). The leaders'
+	// follower masks are built from them (approvedFollowerMask).
+	judged map[int]string
 }
 
 // approvalDigest hashes everything an approval decision covers: each
@@ -104,9 +108,9 @@ func sortedKeys(set map[int]bool) []int {
 }
 
 // bindApproval records digest, computed before the approval gate ran, as
-// what the approval covered.
-func (p *PlanResult) bindApproval(digest [32]byte) {
-	p.approval = approvalBinding{bound: true, digest: digest}
+// what the approval covered, and the positions the gates judged.
+func (p *PlanResult) bindApproval(digest [32]byte, judged map[int]string) {
+	p.approval = approvalBinding{bound: true, digest: digest, judged: maps.Clone(judged)}
 }
 
 // checkApprovalBinding refuses to sign unless the plan was approved and is

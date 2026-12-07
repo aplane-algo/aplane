@@ -31,9 +31,10 @@ func TestPlainProgramSignsTheGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groupMessage := "pushbytes 0x" + hex.EncodeToString([]byte(groupauth.DomainTagV1)) + "\ntxn TxID\nconcat\nsha512_256\n"
+	groupMessage := "callsub group_auth_msg\n"
+	messageBody := "\ngroup_auth_msg:\npushbytes 0x" + hex.EncodeToString([]byte(groupauth.DomainTagV1)) + "\ntxn TxID\nconcat\n"
 	messageAt, storeAt := strings.Index(teal, groupMessage), strings.Index(teal, "\nstore 2\n")
-	if strings.Contains(teal, "global GroupID") || strings.Count(teal, "txn TxID") != 1 || strings.Count(teal, groupMessage) != 1 || storeAt < 0 || messageAt > storeAt {
+	if strings.Contains(teal, "global GroupID") || strings.Count(teal, "txn TxID") != 1 || strings.Count(teal, groupMessage) != 1 || strings.Count(teal, messageBody) != 1 || storeAt < 0 || messageAt > storeAt {
 		t.Fatalf("the plain program does not verify the group message once:\n%s", teal)
 	}
 	prog, err := avmsim.Assemble(teal)
@@ -46,7 +47,8 @@ func TestPlainProgramSignsTheGroup(t *testing.T) {
 	leaderTxID := sha256.Sum256([]byte("leader tx"))
 	otherTxID := sha256.Sum256([]byte("other tx"))
 	followerTxID := sha256.Sum256([]byte("follower tx"))
-	message := groupauth.Message(leaderTxID)
+	// The leader's follower is at position 2.
+	message := groupauth.Message(leaderTxID, 0b100)
 	sign := func(m []byte) [][]byte {
 		t.Helper()
 		optRand := [leansphincs.N]byte{9}
@@ -80,14 +82,18 @@ func TestPlainProgramSignsTheGroup(t *testing.T) {
 	if run(group, groupID[:], 0, sign(leaderTxID[:])) {
 		t.Fatal("a raw signature of the transaction ID was accepted")
 	}
-	otherMessage := groupauth.Message(otherTxID)
+	otherMessage := groupauth.Message(otherTxID, 0b100)
 	if run(group, groupID[:], 0, sign(otherMessage[:])) {
 		t.Fatal("a signature of another transaction's group message was accepted")
+	}
+	noFollower := groupauth.Message(leaderTxID, 0)
+	if run(group, groupID[:], 0, sign(noFollower[:])) {
+		t.Fatal("a signature whose mask leaves out the follower was accepted")
 	}
 	if !run(group, groupID[:], 2, nil) {
 		t.Fatal("the follower was refused")
 	}
-	if !run([]avmsim.Txn{txn(account, leaderTxID)}, zero, 0, sign(message[:])) {
+	if !run([]avmsim.Txn{txn(account, leaderTxID)}, zero, 0, sign(noFollower[:])) {
 		t.Fatal("a lone ungrouped transaction was refused")
 	}
 }

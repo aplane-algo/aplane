@@ -337,8 +337,10 @@ func TestPlusCosignedProgramTakesTheListOrTheCosigner(t *testing.T) {
 		}
 	}
 	signature := rekeyListTag(rekeyListSpendingKey, txid[:])
-	cosignerMessage := message.Message(txid)
+	// An ungrouped transaction has no followers: its mask is 0.
+	cosignerMessage := message.Message(txid, 0)
 	cosigned := rekeyListTag(cosignerKey, cosignerMessage[:])
+	withFollower := message.Message(txid, 0b10)
 	for _, test := range []struct {
 		name   string
 		target types.Address
@@ -352,6 +354,7 @@ func TestPlusCosignedProgramTakesTheListOrTheCosigner(t *testing.T) {
 		{"unlisted address, a proof and the cosigner", rekeyListUnlisted, [][]byte{signature, proofA, cosigned}, false},
 		{"a bad proof beside the cosigner", rekeyListListedA, [][]byte{signature, proofA[:rekeylist.ProofSize-1], cosigned}, false},
 		{"the cosigner's signature over the transaction ID", rekeyListUnlisted, [][]byte{signature, {}, rekeyListTag(cosignerKey, txid[:])}, false},
+		{"the cosigner's signature over a follower it doesn't have", rekeyListUnlisted, [][]byte{signature, {}, rekeyListTag(cosignerKey, withFollower[:])}, false},
 		// The proof slot precedes the cosigner's; a call without it can't reach
 		// either branch.
 		{"no proof slot", rekeyListUnlisted, [][]byte{signature}, false},

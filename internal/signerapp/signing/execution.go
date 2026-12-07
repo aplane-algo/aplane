@@ -108,8 +108,10 @@ type ExecuteResult struct {
 // executeGroupSigning runs group signing without writing to e.AuditLog or
 // e.Console while loaded key material or a caller's key-use window is active;
 // callers flush the returned console lines and failure entry only after
-// releasing their key use.
-func (e *Executor) executeGroupSigning(ctx context.Context, plan *PlanResult, req signerapi.GroupSignRequest, session *keystore.KeySession) (*ExecuteResult, *execDeferred, *ServiceError) {
+// releasing their key use. followerMasks holds each group leader's follower
+// mask, which the caller built from the gates before key use opened
+// (Service.approvedFollowerMasks).
+func (e *Executor) executeGroupSigning(ctx context.Context, plan *PlanResult, req signerapi.GroupSignRequest, followerMasks map[int]uint64, session *keystore.KeySession) (*ExecuteResult, *execDeferred, *ServiceError) {
 	failLog := &singleFailLogger{}
 	deferred := &execDeferred{}
 	if ctx == nil {
@@ -151,9 +153,16 @@ func (e *Executor) executeGroupSigning(ctx context.Context, plan *PlanResult, re
 			}
 		}
 		role := plan.groupRole(i)
+		var followerMask uint64
+		if role == groupLeader {
+			var maskErr *ServiceError
+			if followerMask, maskErr = leaderFollowerMask(followerMasks, i); maskErr != nil {
+				return nil, deferred, maskErr
+			}
+		}
 		signedBytes, keyType, signErr := inner.signSingleTransaction(
 			allTxns[i], req.Requests[i].AuthAddress, txnSender,
-			req.Requests[i].LsigArgs, plan.hostItem(i), role, session, ctx,
+			req.Requests[i].LsigArgs, plan.hostItem(i), role, followerMask, session, ctx,
 		)
 		if signErr != nil {
 			deferred.failure = failLog.entry
@@ -195,7 +204,9 @@ func (e *Executor) executeGroupSigning(ctx context.Context, plan *PlanResult, re
 	return &ExecuteResult{SignedTxns: signedTxns}, deferred, nil
 }
 
-func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSender string, lsigArgs map[string]string, hostItem *hostPlanItem, role groupRole, session *keystore.KeySession, ctx context.Context) (signedBytes []byte, keyType string, err *ServiceError) {
+// signSingleTransaction signs one slot. followerMask is the follower mask a
+// group leader's signature binds (approvedFollowerMask); other roles ignore it.
+func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSender string, lsigArgs map[string]string, hostItem *hostPlanItem, role groupRole, followerMask uint64, session *keystore.KeySession, ctx context.Context) (signedBytes []byte, keyType string, err *ServiceError) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -244,7 +255,7 @@ func (e *Executor) signSingleTransaction(txn types.Transaction, authAddr, txnSen
 		return e.signGenericLSig(txn, authAddr, txnSender, lsigArgs, keyMaterial)
 	}
 
-	return e.signCryptoKey(txn, authAddr, txnSender, lsigArgs, hostItem, role, keyMaterial)
+	return e.signCryptoKey(txn, authAddr, txnSender, lsigArgs, hostItem, role, followerMask, keyMaterial)
 }
 
 // verifyHostPlanIntegrity is the executor's single host-plan recheck. The
@@ -304,7 +315,7 @@ func (e *Executor) signGenericLSig(txn types.Transaction, authAddr, txnSender st
 	return signedTxnBytes, keyType, nil
 }
 
-func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender string, lsigArgs map[string]string, hostItem *hostPlanItem, role groupRole, keyMaterial *coresigning.KeyMaterial) ([]byte, string, *ServiceError) {
+func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender string, lsigArgs map[string]string, hostItem *hostPlanItem, role groupRole, followerMask uint64, keyMaterial *coresigning.KeyMaterial) ([]byte, string, *ServiceError) {
 	keyType := keyMaterial.Type
 	provider := coresigning.GetProviderForKey(keyType, keyMaterial.BaseKeyType)
 	if provider == nil {
@@ -329,7 +340,7 @@ func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender stri
 		var txnID [32]byte
 		copy(txnID[:], crypto.TransactionID(txn))
 		if groupSigning && role == groupLeader {
-			message := groupauth.Message(txnID)
+			message := groupauth.Message(txnID, followerMask)
 			messageBytes = message[:]
 		} else {
 			messageBytes = txnID[:]

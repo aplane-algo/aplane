@@ -18,6 +18,10 @@ const (
 	auditSignerInvariant        = "signer_invariant: "
 	auditPolicyRejected         = "policy_engine_rejected: "
 	auditCosignerPolicyRejected = "cosigner_policy_rejected: "
+	// auditCoverageFault begins the SIGN_FAILED of a group signature whose
+	// gates judged fewer of the sender's transactions than it would reach
+	// (logCoverageFault): an internal fault, never a decision.
+	auditCoverageFault = "coverage_fault: "
 )
 
 // gateInput carries the facts the shared approval gate sequence needs. It is
@@ -77,11 +81,13 @@ type gateInput struct {
 // rejection, always-review rules, auto-approval rules), then the operator
 // approval fallback. It returns the approval audit outcome (matched Always
 // Approve or Always Review rule ID, and whether approval came from Always
-// Approve, User Auto-Approve, or a human operator).
+// Approve, User Auto-Approve, or a human operator), and the positions the
+// gates judged, each with the key selector whose policy judged it.
 func (s *Service) runApprovalGates(ctx context.Context, in gateInput, console Console) (approvalOutcome, *ServiceError) {
 	console = consoleOf(console)
 	slots := clientSlots(in.AllTxns, in.EvalCount, in.PassthroughIndices, in.ForeignIndices, s.policyFor, in.AuthKeys, in.ListedRekeyTargets)
-	if err := s.rejectSignerInvariants(in.AllTxns, signerPositions(slots), in.InvalidRekeyTargets); err != nil {
+	invariantJudged, err := s.rejectSignerInvariants(in.AllTxns, signerPositions(slots), in.InvalidRekeyTargets)
+	if err != nil {
 		console.Printf("[SIGNER] Rejected: %s\n", err.Message)
 		console.Sync()
 		if in.LogRejection != nil {
@@ -111,6 +117,7 @@ func (s *Service) runApprovalGates(ctx context.Context, in gateInput, console Co
 		}
 		return approvalOutcome{}, err
 	}
+	judged := judgedAuthorizers(invariantJudged, verdict.Judged, in.AuthKeys)
 
 	switch verdict.Outcome {
 	case policyeval.Review:
@@ -118,18 +125,42 @@ func (s *Service) runApprovalGates(ctx context.Context, in gateInput, console Co
 			return approvalOutcome{PolicyRuleID: verdict.RuleID}, err
 		}
 		console.Sync()
-		return approvalOutcome{PolicyRuleID: verdict.RuleID, ApprovalSource: s.operatorApprovalSource()}, nil
+		return approvalOutcome{PolicyRuleID: verdict.RuleID, ApprovalSource: s.operatorApprovalSource(), JudgedAuth: judged}, nil
 	case policyeval.Approve:
 		console.Printf("[POLICY] Txn auto-approved (%s)\n", verdict.RuleID)
 		console.Sync()
-		return approvalOutcome{PolicyRuleID: verdict.RuleID, ApprovalSource: ApprovalSourceAlwaysApprove}, nil
+		return approvalOutcome{PolicyRuleID: verdict.RuleID, ApprovalSource: ApprovalSourceAlwaysApprove, JudgedAuth: judged}, nil
 	default:
 		if err := in.RequestOperatorApproval(ctx, ""); err != nil {
 			return approvalOutcome{}, err
 		}
 	}
 	console.Sync()
-	return approvalOutcome{ApprovalSource: s.operatorApprovalSource()}, nil
+	return approvalOutcome{ApprovalSource: s.operatorApprovalSource(), JudgedAuth: judged}, nil
+}
+
+// judgedAuthorizers maps each position the signer invariants and the policy
+// both report judging to the key selector whose policy judged it. Both are
+// run over the same slots (signerPositions), so they agree: the intersection
+// is a consistency check, not two independent judgments, and a stage ever
+// run over fewer positions leaves them out of the follower masks.
+func judgedAuthorizers(invariantPositions, policyPositions []int, authKeys []string) map[int]string {
+	byPolicy := make(map[int]bool, len(policyPositions))
+	for _, i := range policyPositions {
+		byPolicy[i] = true
+	}
+	judged := make(map[int]string, len(invariantPositions))
+	for _, i := range invariantPositions {
+		if !byPolicy[i] {
+			continue
+		}
+		selector := ""
+		if i < len(authKeys) {
+			selector = authKeys[i]
+		}
+		judged[i] = selector
+	}
+	return judged
 }
 
 func (s *Service) operatorApprovalSource() string {
