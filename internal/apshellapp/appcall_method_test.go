@@ -34,7 +34,7 @@ func TestAppCallMethodResolvesSender(t *testing.T) {
 func TestDecorateAppCallMethodResult(t *testing.T) {
 	result := &AppCallMethodResult{
 		Method:         "foo(uint64)void",
-		SigningKeyType: "ed25519",
+		SigningKeyType: "native.ed25519",
 		ArgsCount:      1,
 		AccountsCount:  1,
 		AppsCount:      2,
@@ -54,7 +54,7 @@ func TestDecorateAppCallMethodResult(t *testing.T) {
 	if len(result.PreSubmitLines) == 0 {
 		t.Fatal("PreSubmitLines should not be empty")
 	}
-	if got := result.PreSubmitLines[0]; got != "Calling app 55 method foo(uint64)void from {from} using ed25519..." {
+	if got := result.PreSubmitLines[0]; got != "Calling app 55 method foo(uint64)void from {from} using native.ed25519..." {
 		t.Fatalf("first pre-submit line = %q", got)
 	}
 	if len(result.ConfirmedLines) != 0 {

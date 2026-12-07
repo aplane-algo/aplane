@@ -249,6 +249,18 @@ func TestBaseTemplateSpec_ValidateBase(t *testing.T) {
 			wantErr: true,
 			errMsg:  "publisher contains unsafe characters",
 		},
+		{
+			name: "native publisher reserved",
+			spec: BaseTemplateSpec{
+				SchemaVersion: 1,
+				Publisher:     "Native",
+				Family:        "native.falcon1024",
+				Version:       1,
+				DisplayName:   "Test",
+			},
+			wantErr: true,
+			errMsg:  `publisher "native" is reserved`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -257,6 +269,8 @@ func TestBaseTemplateSpec_ValidateBase(t *testing.T) {
 			if tt.wantErr {
 				if err == nil {
 					t.Error("Expected error, got nil")
+				} else if !strings.Contains(err.Error(), tt.errMsg) {
+					t.Errorf("error = %q, want it to contain %q", err, tt.errMsg)
 				}
 			} else {
 				if err != nil {

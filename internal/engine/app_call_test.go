@@ -413,7 +413,7 @@ func newAppCallTestEngine(t *testing.T, client *algod.Client, address string) *E
 	t.Helper()
 
 	sc := cache.NewSignerCache()
-	sc.AddAddress(address, "ed25519", "ed25519")
+	sc.AddAddress(address, "native.ed25519", "ed25519")
 	eng := NewEngine("testnet",
 		WithAlgodClient(client),
 		WithAliasCache(cache.AliasCache{Aliases: map[string]string{}}),

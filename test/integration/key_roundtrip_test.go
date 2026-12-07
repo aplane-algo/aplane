@@ -48,7 +48,7 @@ func TestNativeMnemonicExportRecoversDeletedKey(t *testing.T) {
 	}
 	fundingAddress := funder.GetAddress()
 
-	for _, keyType := range []string{"ed25519", nativefalcon.KeyType} {
+	for _, keyType := range []string{"native.ed25519", nativefalcon.KeyType} {
 		t.Run(keyType, func(t *testing.T) {
 			address, err := apadmin.GenerateKeyWithType(keyType)
 			if err != nil {

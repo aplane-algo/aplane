@@ -27,7 +27,7 @@ import (
 // KeyMaterial wraps provider-specific key data with type information
 // This provides type safety and better debugging capabilities
 type KeyMaterial struct {
-	Type        string                       // Key type identifier (e.g., "aplane.falcon1024.v1", "ed25519")
+	Type        string                       // Key type identifier (e.g., "aplane.falcon1024.v1", "native.ed25519")
 	Value       interface{}                  // The actual key data (provider-specific)
 	PublicKey   []byte                       // Public key bytes, when available from the key file
 	Bytecode    []byte                       // LogicSig bytecode (nil for native ed25519)
@@ -65,7 +65,7 @@ type ProviderKey struct {
 // Provider defines the interface for cryptographic signature providers
 // Each provider handles loading keys and signing messages for a specific algorithm
 type Provider interface {
-	// RoutingFamily returns the algorithm family name (e.g., "falcon1024", "ed25519")
+	// RoutingFamily returns the algorithm family name (e.g., "native.ed25519", "aplane.falcon1024")
 	// This is distinct from LogicSigDSA.KeyType() which returns versioned types like "aplane.falcon1024.v1"
 	RoutingFamily() string
 

@@ -130,7 +130,7 @@ func TestDispatcherRequestKeepsNotificationsWhileWaiting(t *testing.T) {
 			Type: protocol.MsgTypeGenerateKey,
 			ID:   "gen-123",
 		},
-		KeyType: "ed25519",
+		KeyType: "native.ed25519",
 	}
 	keysChanged := mustMarshalProtocolMessage(t, protocol.KeysChangedMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeKeysChanged},
@@ -197,7 +197,7 @@ func TestDispatcherRequestKeepsMultipleNotificationsWhileWaiting(t *testing.T) {
 			Type: protocol.MsgTypeGenerateKey,
 			ID:   "gen-456",
 		},
-		KeyType: "ed25519",
+		KeyType: "native.ed25519",
 	}
 	keysChanged := mustMarshalProtocolMessage(t, protocol.KeysChangedMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeKeysChanged},
@@ -430,7 +430,7 @@ func TestDispatcherRequestRejectsDuplicatePendingID(t *testing.T) {
 					Type: protocol.MsgTypeKeysList,
 					ID:   "keys-dup",
 				},
-				Keys: []protocol.AdminKeyInfo{{Address: "ADDR1", KeyType: "ed25519"}},
+				Keys: []protocol.AdminKeyInfo{{Address: "ADDR1", KeyType: "native.ed25519"}},
 			}), nil
 		},
 	}

@@ -37,7 +37,7 @@ func TestFormatAddressMarksSignableWithoutColorFormatter(t *testing.T) {
 	SetColorSupported(false)
 	defer ResetColorSupport()
 
-	got := FormatAddress("ADDR1", nil, "ed25519", true, nil)
+	got := FormatAddress("ADDR1", nil, "native.ed25519", true, nil)
 	if got != "ADDR1 @" {
 		t.Fatalf("FormatAddress() = %q, want signable marker", got)
 	}
@@ -49,7 +49,7 @@ func TestFormatAddressMarksSignableWhenColorUnsupported(t *testing.T) {
 
 	// Formatter present (the normal production wiring) but terminal has no
 	// color support: the plain-text marker must still appear.
-	got := FormatAddress("ADDR1", nil, "ed25519", true,
+	got := FormatAddress("ADDR1", nil, "native.ed25519", true,
 		func(string) string { return "33" })
 	if got != "ADDR1 @" {
 		t.Fatalf("FormatAddress() = %q, want signable marker", got)

@@ -36,7 +36,7 @@ func TestIPCImportKeyBecomesVisibleAfterReload(t *testing.T) {
 			Type: protocol.MsgTypeImportKey,
 			ID:   "import-1",
 		},
-		KeyType:  "ed25519",
+		KeyType:  "native.ed25519",
 		Mnemonic: protocol.NewSensitiveBytes(testImportMnemonic),
 	}
 
@@ -68,8 +68,8 @@ func TestIPCImportKeyBecomesVisibleAfterReload(t *testing.T) {
 
 	_, keyTypes := ir.KeySnapshot()
 	keyType := keyTypes[result.Address]
-	if keyType != "ed25519" {
-		t.Fatalf("key type = %q, want %q", keyType, "ed25519")
+	if keyType != "native.ed25519" {
+		t.Fatalf("key type = %q, want %q", keyType, "native.ed25519")
 	}
 }
 
@@ -97,7 +97,7 @@ func TestIPCGenerateKeyBecomesVisibleImmediatelyAndAdminMutationsAreAudited(t *t
 			Type: protocol.MsgTypeGenerateKey,
 			ID:   "generate-1",
 		},
-		KeyType: "ed25519",
+		KeyType: "native.ed25519",
 	}
 	session.HandleGenerateKey(genMsg)
 
@@ -145,7 +145,7 @@ func TestIPCGenerateKeyBecomesVisibleImmediatelyAndAdminMutationsAreAudited(t *t
 			Type: protocol.MsgTypeImportKey,
 			ID:   "import-1",
 		},
-		KeyType:  "ed25519",
+		KeyType:  "native.ed25519",
 		Mnemonic: protocol.NewSensitiveBytes(testImportMnemonic),
 	}
 	session.HandleImportKey(importMsg)
@@ -244,7 +244,7 @@ func TestServeAdminMessagesZeroesHandledFrames(t *testing.T) {
 
 	importFrame, err := protocol.MarshalAdminMessage(protocol.ImportKeyMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeImportKey, ID: "import-frame"},
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 		Mnemonic:    protocol.NewSensitiveBytes(testImportMnemonic),
 	})
 	if err != nil {

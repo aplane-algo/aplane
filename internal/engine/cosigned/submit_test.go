@@ -630,10 +630,10 @@ func (v testCacheView) AuthorizationKind(address string) (string, bool) {
 		return authorizationLogicSig, true
 	}
 	keyType := v.c.GetKeyType(address)
-	if keyType == "ed25519" {
+	if keyType == "native.ed25519" {
 		return "ed25519", true
 	}
-	if keyType == "falcon1024" {
+	if keyType == "native.falcon1024" {
 		return authorizationNativePQ, true
 	}
 	return "", true

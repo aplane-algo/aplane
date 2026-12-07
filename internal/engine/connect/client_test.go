@@ -36,7 +36,7 @@ func TestConnectionStateSignerClientErrorsWhenDisconnected(t *testing.T) {
 	if _, err := state.GetSignerStatusWithContext(t.Context()); err == nil || !strings.Contains(err.Error(), "not connected to Signer") {
 		t.Fatalf("GetSignerStatusWithContext() error = %v, want not connected", err)
 	}
-	if _, err := state.AdminGenerateWithContext(t.Context(), "ed25519", nil); err == nil || !strings.Contains(err.Error(), "not connected to Signer") {
+	if _, err := state.AdminGenerateWithContext(t.Context(), "native.ed25519", nil); err == nil || !strings.Contains(err.Error(), "not connected to Signer") {
 		t.Fatalf("AdminGenerateWithContext() error = %v, want not connected", err)
 	}
 	if _, err := state.RequestComponentsWithContext(t.Context(), signerapi.ComponentRequest{}); err == nil || !strings.Contains(err.Error(), "not connected to Signer") {
@@ -53,11 +53,11 @@ func TestConnectionStateClientWrappersCallSignerEndpoints(t *testing.T) {
 		switch {
 		case req.Method == http.MethodGet && req.URL.Path == "/keys":
 			return connectJSONResponse(t, http.StatusOK, signerapi.KeysResponse{
-				Keys: []signerapi.KeyInfo{{Address: "ADDR1", KeyType: "ed25519"}},
+				Keys: []signerapi.KeyInfo{{Address: "ADDR1", KeyType: "native.ed25519"}},
 			}, req), nil
 		case req.Method == http.MethodGet && req.URL.Path == "/keytypes":
 			return connectJSONResponse(t, http.StatusOK, signerapi.KeyTypesResponse{
-				KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "ed25519"}},
+				KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "native.ed25519"}},
 			}, req), nil
 		case req.Method == http.MethodGet && req.URL.Path == "/status":
 			return connectJSONResponse(t, http.StatusOK, signerapi.StatusResponse{
@@ -67,7 +67,7 @@ func TestConnectionStateClientWrappersCallSignerEndpoints(t *testing.T) {
 		case req.Method == http.MethodPost && req.URL.Path == "/admin/generate":
 			return connectJSONResponse(t, http.StatusOK, signerapi.AdminGenerateResponse{
 				Address: "ADDR2",
-				KeyType: "ed25519",
+				KeyType: "native.ed25519",
 			}, req), nil
 		case req.Method == http.MethodDelete && req.URL.Path == "/admin/keys":
 			return connectJSONResponse(t, http.StatusOK, signerapi.AdminDeleteResponse{}, req), nil
@@ -123,7 +123,7 @@ func TestConnectionStateClientWrappersCallSignerEndpoints(t *testing.T) {
 	if err != nil || identity.KeysetRevision != 2 {
 		t.Fatalf("GetSignerStatusWithContext() = (%+v, %v), want revision=2 nil", identity, err)
 	}
-	gen, err := state.AdminGenerateWithContext(t.Context(), "ed25519", nil)
+	gen, err := state.AdminGenerateWithContext(t.Context(), "native.ed25519", nil)
 	if err != nil || gen.Address != "ADDR2" {
 		t.Fatalf("AdminGenerateWithContext() = (%+v, %v), want ADDR2 nil", gen, err)
 	}

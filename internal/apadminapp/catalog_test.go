@@ -356,7 +356,7 @@ func TestCatalogTemplateAndKeyTypeMutationsPreserveStructuredFailures(t *testing
 			},
 		},
 		{
-			name: "key type deactivation", command: "keytype", args: []string{"disable", "ed25519"}, code: protocol.ResultCodeDeactivationFailed,
+			name: "key type deactivation", command: "keytype", args: []string{"disable", "native.ed25519"}, code: protocol.ResultCodeDeactivationFailed,
 			result: func(out any) error {
 				*out.(*protocol.DeactivateKeyTypeResultMessage) = protocol.DeactivateKeyTypeResultMessage{Success: false, Code: protocol.ResultCodeDeactivationFailed, Error: "cannot disable"}
 				return nil

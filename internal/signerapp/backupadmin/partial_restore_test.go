@@ -46,7 +46,7 @@ func TestMixedArchivePreviewAndRestoreResults(t *testing.T) {
 	if preview.Code != "" || preview.Error != "" || len(preview.Keys) != 1 || len(preview.Skipped) != 1 {
 		t.Fatalf("PreviewRestore() = %+v", preview)
 	}
-	if key := preview.Keys[0]; key.Address != good || key.KeyType != "ed25519" || key.AlreadyExists {
+	if key := preview.Keys[0]; key.Address != good || key.KeyType != "native.ed25519" || key.AlreadyExists {
 		t.Fatalf("good preview key = %+v", key)
 	}
 	skipped := preview.Skipped[0]
@@ -581,10 +581,10 @@ func TestReplacingRestoreAtTheEntryCapFitsTheFrame(t *testing.T) {
 	for i := range keys {
 		selector := fmt.Sprintf("%058d", i)
 		conflicts[i] = backup.RestoreConflict{
-			Selector: selector, Category: "ed25519", KeyType: "ed25519",
+			Selector: selector, Category: "ed25519", KeyType: "native.ed25519",
 			ExistingSHA256: strings.Repeat("ab", 32), Reason: "existing credential is unreadable: " + strings.Repeat("x", 4096),
 		}
-		restored[i] = adminproto.RestoreCredential{Selector: selector, Category: "ed25519", KeyType: "ed25519"}
+		restored[i] = adminproto.RestoreCredential{Selector: selector, Category: "ed25519", KeyType: "native.ed25519"}
 	}
 	result := adminproto.RestoreBackupResult{Success: true}
 	result.Conflicts, result.ConflictsOmitted = projectRestoreConflicts(conflicts)

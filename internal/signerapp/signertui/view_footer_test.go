@@ -20,7 +20,7 @@ func TestWindowFooterAndStatusArePinnedAcrossScreens(t *testing.T) {
 			name: "key list",
 			model: Model{
 				viewState: ViewKeyList,
-				keylist:   keyListState{keys: []KeyInfo{{Address: "ADDR", KeyType: "ed25519"}}},
+				keylist:   keyListState{keys: []KeyInfo{{Address: "ADDR", KeyType: "native.ed25519"}}},
 			},
 			footerWant: "g: Generate",
 		},
@@ -76,7 +76,7 @@ func TestWindowFooterWrapsAbovePinnedStatus(t *testing.T) {
 		height:            MinHeight,
 		connectionState:   ConnectionConnected,
 		signerStatusKnown: true,
-		keylist:           keyListState{keys: []KeyInfo{{Address: "ADDR", KeyType: "ed25519"}}},
+		keylist:           keyListState{keys: []KeyInfo{{Address: "ADDR", KeyType: "native.ed25519"}}},
 	}
 
 	lines := renderedViewLines(m.View())

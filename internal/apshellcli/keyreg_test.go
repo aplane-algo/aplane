@@ -104,7 +104,7 @@ func keyregShell(t *testing.T, out *bytes.Buffer, refuse bool) (*REPLState, *key
 		case r.Method == http.MethodGet && r.URL.Path == "/keys":
 			var infos []signerapi.KeyInfo
 			for address := range keys {
-				infos = append(infos, signerapi.KeyInfo{Address: address, KeyType: "ed25519", AuthorizationKind: "ed25519"})
+				infos = append(infos, signerapi.KeyInfo{Address: address, KeyType: "native.ed25519", AuthorizationKind: "ed25519"})
 			}
 			_ = json.NewEncoder(w).Encode(signerapi.KeysResponse{Keys: infos})
 		case r.Method == http.MethodPost && r.URL.Path == "/sign":
@@ -148,7 +148,7 @@ func keyregShell(t *testing.T, out *bytes.Buffer, refuse bool) (*REPLState, *key
 	eng.Connection.SignerClient = signerclient.NewSignerClient(signer.URL)
 	cachedKeys := make([]signerapi.KeyInfo, 0, len(keys))
 	for address := range keys {
-		cachedKeys = append(cachedKeys, signerapi.KeyInfo{Address: address, KeyType: "ed25519", AuthorizationKind: "ed25519"})
+		cachedKeys = append(cachedKeys, signerapi.KeyInfo{Address: address, KeyType: "native.ed25519", AuthorizationKind: "ed25519"})
 	}
 	if err := eng.PopulateSignerCache(cachedKeys); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)

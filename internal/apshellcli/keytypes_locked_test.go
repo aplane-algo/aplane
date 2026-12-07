@@ -24,7 +24,7 @@ func TestKeytypesNotesALockedSignersPartialList(t *testing.T) {
 		var body any
 		switch r.URL.Path {
 		case "/keytypes":
-			body = signerapi.KeyTypesResponse{KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "ed25519", Description: "Native Algorand signing key"}}}
+			body = signerapi.KeyTypesResponse{KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "native.ed25519", Description: "Native Algorand signing key"}}}
 		case "/status":
 			body = signerapi.StatusResponse{SignerLocked: true}
 		default:
@@ -49,7 +49,7 @@ func TestKeytypesNotesALockedSignersPartialList(t *testing.T) {
 		t.Fatalf("RenderText() error = %v", err)
 	}
 	if !strings.HasPrefix(out.String(), "The signer is locked: only its built-in key types are listed.") ||
-		!strings.Contains(out.String(), "ed25519") {
+		!strings.Contains(out.String(), "native.ed25519") {
 		t.Fatalf("keytypes output:\n%s", out.String())
 	}
 	machine, err := result.MarshalMachine()

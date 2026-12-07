@@ -305,7 +305,7 @@ func TestListKeyTypesOnlyRequiresBoundRuntime(t *testing.T) {
 
 	svc := &stubServices{
 		keyTypesResult: adminproto.ListKeyTypesResult{
-			KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "ed25519"}},
+			KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "native.ed25519"}},
 		},
 	}
 	conn := &queueConn{}

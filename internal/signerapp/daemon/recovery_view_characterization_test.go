@@ -144,7 +144,7 @@ func TestAKeyTypeWithAKeyCannotBeDeactivated(t *testing.T) {
 	ir := server.productRuntime()
 	loads := countReloads(server)
 
-	result := server.adminServices().templateServices().DeactivateKeyType(adminproto.DeactivateKeyTypeRequest{KeyType: "ed25519"})
+	result := server.adminServices().templateServices().DeactivateKeyType(adminproto.DeactivateKeyTypeRequest{KeyType: "native.ed25519"})
 	if result.Success || result.Code != protocol.ResultCodeKeyTypeInUse {
 		t.Fatalf("DeactivateKeyType(ed25519) = %+v with a key of the type held, want it refused as in use", result)
 	}
@@ -154,7 +154,7 @@ func TestAKeyTypeWithAKeyCannotBeDeactivated(t *testing.T) {
 	if !ir.IsUnlocked() || ir.KeyCount() != 1 {
 		t.Fatalf("state = %v with %d key(s) after the refusal, want unlocked with the key", ir.GetState(), ir.KeyCount())
 	}
-	if _, listed := findKeyTypeInfo(fetchKeyTypesForTest(t, server), "ed25519"); !listed {
+	if _, listed := findKeyTypeInfo(fetchKeyTypesForTest(t, server), "native.ed25519"); !listed {
 		t.Fatal("ed25519 is not offered after the refused deactivation")
 	}
 }
@@ -203,7 +203,7 @@ func TestALockDuringAReloadPublishesAndTellsTheSessionNothing(t *testing.T) {
 		waitForState(t, ir, signerruntime.SignerStateLocked)
 		stateInReload = ir.GetState()
 	}})
-	result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "ed25519"})
+	result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519"})
 	<-lockDone
 
 	if stateInReload != signerruntime.SignerStateLocked {

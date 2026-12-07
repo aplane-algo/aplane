@@ -66,12 +66,12 @@ func TestEngineWithOptions(t *testing.T) {
 
 	// Test with signer cache
 	signerCache := cache.SignerCache{
-		Keys: map[string]string{"ABC123": "ed25519"},
+		Keys: map[string]string{"ABC123": "native.ed25519"},
 	}
 
 	eng = NewEngine("testnet", WithSignerCache(signerCache))
 
-	if eng.SignerCacheKeyType("ABC123") != "ed25519" {
+	if eng.SignerCacheKeyType("ABC123") != "native.ed25519" {
 		t.Error("SignerCache not set correctly")
 	}
 
@@ -234,7 +234,7 @@ func (n *authRebuildNode) serve(t *testing.T) *algod.Client {
 func authRebuildEngine(t *testing.T, dataDir, address string, client *algod.Client) *Engine {
 	t.Helper()
 	signerCache := cache.NewSignerCache()
-	signerCache.AddAddress(address, "ed25519", "ed25519")
+	signerCache.AddAddress(address, "native.ed25519", "ed25519")
 	eng := NewEngine("testnet",
 		WithDataDir(dataDir),
 		WithCacheStore(cache.NewStore(dataDir)),

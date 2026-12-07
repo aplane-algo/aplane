@@ -20,8 +20,8 @@ func init() {
 	logicsigdsa.Register(&v1.Falcon1024V1{})
 	signerreg.RegisterProvider()
 	falconOps := signerops.New()
-	signing.Register(signing.NewLogicSigProvider("falcon1024", map[string]signing.LogicSigSignerOps{
-		"falcon1024":           falconOps,
+	signing.Register(signing.NewLogicSigProvider("aplane.falcon1024", map[string]signing.LogicSigSignerOps{
+		"aplane.falcon1024":    falconOps,
 		"aplane.falcon1024.v1": falconOps,
 	}))
 }
@@ -84,13 +84,13 @@ func TestRegistry(t *testing.T) {
 
 func TestProviderAutoRegistration(t *testing.T) {
 	// Test that Falcon provider is auto-registered
-	falconProvider := signing.GetProvider("falcon1024")
+	falconProvider := signing.GetProvider("aplane.falcon1024")
 	if falconProvider == nil {
 		t.Error("Falcon provider not auto-registered")
 	}
 
 	// Test that Ed25519 provider is auto-registered
-	ed25519Provider := signing.GetProvider("ed25519")
+	ed25519Provider := signing.GetProvider("native.ed25519")
 	if ed25519Provider == nil {
 		t.Error("Ed25519 provider not auto-registered")
 	}

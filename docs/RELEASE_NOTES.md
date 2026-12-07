@@ -7,6 +7,26 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
+## Unreleased
+
+- **Breaking: native key types are named `native.ed25519` and
+  `native.falcon1024`.** They were `ed25519` and `falcon1024`. Every place that
+  names a key type takes the new names: apshell and apadmin `generate` and
+  `import`, `/keytypes`, `/keys`, key files, backups, and the SDKs. The bare
+  names are unknown key types. A native key type is `native.<scheme>`, and
+  `native` is a reserved publisher that no template may use. The wire
+  `authorization_kind` values (`ed25519`, `native_pq`) and the key file
+  categories are unchanged.
+- **Install fresh: a store from an earlier release does not open.** Its native
+  key files hold the bare names, which this release refuses as an
+  incompatible key file, and a store with an unreadable key file enters
+  recovery with signing blocked. Install fresh and restore a backup: the
+  restore brings every other key and skips the native ones with their reason.
+  Then import each native key's 25-word phrase, exported from the old install,
+  under its new name. Native addresses and signing are unchanged. A native
+  Falcon key from before v0.48.0 has no phrase; move its funds from the old
+  install first.
+
 ## Hash accounts and cosigners sign once per group
 
 - **The SDKs report key generation warnings.** `GenerateResult` carries the

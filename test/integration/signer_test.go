@@ -188,7 +188,7 @@ func TestSignerRejectsWhenLocked(t *testing.T) {
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -260,7 +260,7 @@ func TestLockOnDisconnectControlsPostDisconnectSigningState(t *testing.T) {
 			apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 			t.Cleanup(apadmin.Cleanup)
 
-			address, err := apadmin.GenerateKeyWithType("ed25519")
+			address, err := apadmin.GenerateKeyWithType("native.ed25519")
 			if err != nil {
 				t.Fatalf("failed to generate key: %v", err)
 			}
@@ -353,7 +353,7 @@ func TestPolicyApprovalRejection(t *testing.T) {
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestOperatorApprovalRejectionReturnsForbiddenWithNoSignedOutput(t *testing.
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -476,7 +476,7 @@ func TestPolicyHardRejectSkipsApprovalAndReturnsForbidden(t *testing.T) {
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -550,7 +550,7 @@ func TestPolicyHardRejectCloseRemainderSkipsApprovalAndReturnsForbidden(t *testi
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -928,7 +928,7 @@ func TestAssetCloseTransferIsCriticalAndSignsAfterApproval(t *testing.T) {
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -1040,7 +1040,7 @@ func TestClawbackTransferEmitsWarningAndSignsAfterApproval(t *testing.T) {
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -1151,7 +1151,7 @@ func TestPolicyHardRejectAssetCloseSkipsApprovalAndReturnsForbidden(t *testing.T
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -1226,7 +1226,7 @@ func TestPolicyHardRejectClawbackSkipsApprovalAndReturnsForbidden(t *testing.T) 
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -1312,7 +1312,7 @@ func TestRekeyedAccountSignsViaAuthAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to import funding account into signer: %v", err)
 	}
-	rekeyedAddr, err := apadmin.GenerateKeyWithType("ed25519")
+	rekeyedAddr, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate rekeyed account: %v", err)
 	}
@@ -1388,7 +1388,7 @@ func TestRekeyedAccountRejectsMissingAuthAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to import auth account into signer: %v", err)
 	}
-	rekeyedAddr, err := apadmin.GenerateKeyWithType("ed25519")
+	rekeyedAddr, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate rekeyed account: %v", err)
 	}
@@ -1678,7 +1678,7 @@ func TestSignerRejectsUnknownSigningAddress(t *testing.T) {
 	t.Cleanup(apadmin.Cleanup)
 
 	// Generate one key so the signer has something — but we'll sign for a different address
-	_, err = apadmin.GenerateKeyWithType("ed25519")
+	_, err = apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -1737,7 +1737,7 @@ func TestSignerRestartPreservesUsableKeys(t *testing.T) {
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	addr, err := apadmin.GenerateKeyWithType("ed25519")
+	addr, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -1807,7 +1807,7 @@ func TestPolicyValidationRejectsInvalidTxn(t *testing.T) {
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
 
-	addr, err := apadmin.GenerateKeyWithType("ed25519")
+	addr, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
@@ -2108,7 +2108,7 @@ func TestApprovalTimeoutOrClientDisconnect(t *testing.T) {
 
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}

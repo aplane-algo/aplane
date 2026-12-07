@@ -43,8 +43,8 @@ func TestRefreshSubmitSigningStateDiscoversCosignedAuthorizer(t *testing.T) {
 	transport.addAccount(cosigned, 1_000_000)
 
 	staleSignerCache := cache.NewSignerCache()
-	staleSignerCache.AddAddress(sender, "ed25519", "ed25519")
-	staleSignerCache.AddAddress(cosigned, "ed25519", "ed25519")
+	staleSignerCache.AddAddress(sender, "native.ed25519", "ed25519")
+	staleSignerCache.AddAddress(cosigned, "native.ed25519", "ed25519")
 	eng := newConnectedEngineForKeyMgmtTestWithSignerCache(t, staleSignerCache, func(req *http.Request) (*http.Response, error) {
 		if req.Method != http.MethodGet || req.URL.Path != "/keys" {
 			t.Fatalf("unexpected request: %s %s", req.Method, req.URL.Path)
@@ -52,7 +52,7 @@ func TestRefreshSubmitSigningStateDiscoversCosignedAuthorizer(t *testing.T) {
 		return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeysResponse{
 			Keys: []signerapi.KeyInfo{{
 				Address: sender,
-				KeyType: "ed25519",
+				KeyType: "native.ed25519",
 			}, {
 				Address:                  cosigned,
 				KeyType:                  "aplane.falcon1024.v1",
@@ -70,7 +70,7 @@ func TestRefreshSubmitSigningStateDiscoversCosignedAuthorizer(t *testing.T) {
 	eng.AuthCache = cache.NewAuthAddressCacheForStore(eng.CacheStore)
 
 	txn := testPreparedTxn(t, testAddress(1), testAddress(2), "cosigned-authorizer").Transaction
-	if got := eng.SignerCacheKeyType(cosigned); got != "ed25519" {
+	if got := eng.SignerCacheKeyType(cosigned); got != "native.ed25519" {
 		t.Fatalf("precondition signer cache key type for cosigned authorizer = %q, want stale ed25519", got)
 	}
 	if eng.cosignedSigner().HasCosignedEffectiveSigner([]types.Transaction{txn}) {
@@ -120,7 +120,7 @@ func TestRefreshSubmitSigningStateDoesNotRefreshCachedAuthAddress(t *testing.T) 
 		return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeysResponse{
 			Keys: []signerapi.KeyInfo{{
 				Address: sender,
-				KeyType: "ed25519",
+				KeyType: "native.ed25519",
 			}, {
 				Address:                  cosigned,
 				KeyType:                  "aplane.falcon1024.v1",

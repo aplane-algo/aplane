@@ -170,7 +170,7 @@ func TestGeneratedKeyProjectionCarriesWarnings(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("projection = %s, want %s", data, want)
 	}
-	quiet, err := json.Marshal(projectGeneratedKey(&apshellapp.GenerateKeyCommandResult{KeyType: "ed25519", Address: "ADDRESS"}))
+	quiet, err := json.Marshal(projectGeneratedKey(&apshellapp.GenerateKeyCommandResult{KeyType: "native.ed25519", Address: "ADDRESS"}))
 	if err != nil {
 		t.Fatal(err)
 	}

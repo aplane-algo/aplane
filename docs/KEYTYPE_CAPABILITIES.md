@@ -29,8 +29,8 @@ included as normal user-account operations.
 
 | Key type | Pay | ALGO close | ASA transfer | ASA opt-in | ASA close | ASA clawback | ASA config | ASA freeze | App ops | Keyreg | Rekey |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `ed25519` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
-| `falcon1024` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `native.ed25519` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `native.falcon1024` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, no parameters | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, overlays only (`plain1`) | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | C |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, with bounds (`bounded2`) | C | N | C | C | N | N | N | N | N | N | C |
@@ -57,7 +57,7 @@ included as normal user-account operations.
 
 ## Condition Notes
 
-- `ed25519`, native `falcon1024`, and the plain programs of `aplane.falcon1024.v1`,
+- `native.ed25519`, `native.falcon1024`, and the plain programs of `aplane.falcon1024.v1`,
   `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` and `aplane.leansphincs-beta.v1`/`.v2` (no
   parameters) do not restrict transaction type or special
   transaction fields at the key-type layer. Local signer policy remains the safety

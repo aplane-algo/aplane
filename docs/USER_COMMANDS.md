@@ -1499,8 +1499,8 @@ generate <key_type> [param=value ...]
 
 **Examples:**
 ```
-generate ed25519
-generate falcon1024
+generate native.ed25519
+generate native.falcon1024
 generate aplane.htlc.v1 hash=SHA256_HEX recipient=ADDR1 refund_address=ADDR2 timeout_round=50000000
 generate aplane.falcon1024.v1 spend_effects=pay rekey_authority=spending_key recipients="@validators"   # address[] params resolve aliases and sets
 generate aplane.falcon1024.v1 --boundary rules.yaml --result account.json

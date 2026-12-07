@@ -420,8 +420,8 @@ func TestPlanningRefusesLsigArgsForANativeKey(t *testing.T) {
 	nativefalcon.RegisterClient()
 	falcon, ed25519Key, lsig, unrecorded := types.Address{7}, types.Address{8}, types.Address{9}, types.Address{10}
 	service, authorizer, txn := frozenBoundedTestServiceWith(t, 4_500, map[string]string{
-		falcon.String(): nativefalcon.KeyType, ed25519Key.String(): "ed25519",
-		lsig.String(): "aplane.test-generic.v1", unrecorded.String(): "ed25519",
+		falcon.String(): nativefalcon.KeyType, ed25519Key.String(): "native.ed25519",
+		lsig.String(): "aplane.test-generic.v1", unrecorded.String(): "native.ed25519",
 	})
 	if _, recorded := service.Planner.Snapshot().KeyMetadata[unrecorded.String()]; recorded {
 		t.Fatal("the unrecorded native key has a metadata entry; the test needs one without")

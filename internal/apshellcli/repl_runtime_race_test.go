@@ -33,7 +33,7 @@ func TestAutocompleteAndAliasLookupsRaceSafeWithSignerCacheUpdates(t *testing.T)
 	addr1 := types.Address{11}.String()
 	addr2 := types.Address{12}.String()
 	keys := []signerapi.KeyInfo{
-		{Address: addr1, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: addr1, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 		{Address: addr2, KeyType: "aplane.falcon1024.v1", AuthorizationKind: "logic_sig"},
 	}
 

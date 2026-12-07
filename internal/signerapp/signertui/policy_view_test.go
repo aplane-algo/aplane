@@ -106,7 +106,7 @@ func TestPolicySummaryAndContextPairOnOneState(t *testing.T) {
 }
 
 func TestKeyListPolicyShortcutOpensPolicies(t *testing.T) {
-	m := Model{viewState: ViewKeyList, keylist: keyListState{keys: []KeyInfo{{Address: "ADDR", KeyType: "ed25519"}}}}
+	m := Model{viewState: ViewKeyList, keylist: keyListState{keys: []KeyInfo{{Address: "ADDR", KeyType: "native.ed25519"}}}}
 	next, cmd := m.handleKeyListKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
 	got := next.(Model)
 	if got.viewState != ViewPolicies || !got.policies.loading || got.policies.returnView != ViewKeyList || cmd == nil {

@@ -93,7 +93,7 @@ it access to your encrypted keystore.
 
 ## 6. Generate a signing key
 
-In the signer pane, press `g` and select `falcon1024` to generate a native
+In the signer pane, press `g` and select `native.falcon1024` to generate a native
 Falcon-1024 post-quantum key.
 
 ## 7. Enroll the client
@@ -125,7 +125,7 @@ In apshell, list your signer-managed addresses:
 keys
 ```
 
-Copy the address for the new `falcon1024` key you generated in step 6.
+Copy the address for the new `native.falcon1024` key you generated in step 6.
 
 The prompt should show `localnet`, as configured by `aplocalnet`. If needed,
 select it explicitly (`connect` connects to the signer, not a network):
@@ -177,7 +177,7 @@ transaction, and the signer checks policy and signs it with your new key.
 
 ## Further Exploration
 
-On signer nodes, APlane exposes the native `ed25519` and `falcon1024` key
+On signer nodes, APlane exposes the `native.ed25519` and `native.falcon1024` key
 types and the Falcon LogicSig plain host `aplane.falcon1024.v1`, with its
 overlays and bounds (allowlist and Corridor presets). To try other
 LogicSig key types, such as `aplane.ed25519.v1` or the bundled templates, open

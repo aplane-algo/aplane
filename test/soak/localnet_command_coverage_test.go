@@ -172,8 +172,8 @@ func generateFundedCommandCoverageKey(
 	t.Helper()
 
 	output := runCoverageSession(t, apshell, "generate "+label+" command coverage key", []string{
-		"generate ed25519",
-	}, "Generated ed25519 key:")
+		"generate native.ed25519",
+	}, "Generated native.ed25519 key:")
 	address := firstAlgorandAddress(output)
 	if address == "" {
 		t.Fatalf("could not find generated %s command coverage address in output:\n%s", label, output)

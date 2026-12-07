@@ -64,7 +64,7 @@ func TestIsEncrypted(t *testing.T) {
 // TestStandaloneEncryptionRoundTrip verifies encrypt/decrypt cycle for standalone format
 func TestStandaloneEncryptionRoundTrip(t *testing.T) {
 	passphrase := []byte("test-standalone-passphrase")
-	plaintext := []byte(`{"key_type":"ed25519","public_key":"abc123","private_key":"def456"}`)
+	plaintext := []byte(`{"key_type":"native.ed25519","public_key":"abc123","private_key":"def456"}`)
 
 	encrypted, err := EncryptStandalone(plaintext, passphrase)
 	if err != nil {
@@ -324,7 +324,7 @@ func sealStandaloneWithKDFForTest(t *testing.T, plaintext, passphrase []byte, kd
 
 func TestDecryptStandaloneDerivesFromStoredInRangeKDFParams(t *testing.T) {
 	passphrase := []byte("stored-params-passphrase")
-	plaintext := []byte(`{"key_type":"ed25519","secret":"preserved"}`)
+	plaintext := []byte(`{"key_type":"native.ed25519","secret":"preserved"}`)
 
 	// Exact ceiling bounds are covered without heavy allocations in
 	// TestCheckKDFParamsBounds; here we exercise real derivation at the

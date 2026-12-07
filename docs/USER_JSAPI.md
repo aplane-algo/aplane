@@ -295,9 +295,9 @@ redirect it.
 
 ```javascript
 {
-  keyType: "falcon1024",
-  family: "falcon1024",
-  displayName: "falcon1024",
+  keyType: "native.falcon1024",
+  family: "native.falcon1024",
+  displayName: "Native Falcon-1024",
   description: "...",
   authorizationKind: "native_pq",
   mnemonicWordCount: 25,

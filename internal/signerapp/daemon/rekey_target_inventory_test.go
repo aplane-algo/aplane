@@ -22,7 +22,7 @@ import (
 func TestInventoryReportsRecordedAndDeclaredValidRekeyTarget(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
-	generated := generateTestKey(t, server, "ed25519")
+	generated := generateTestKey(t, server, "native.ed25519")
 
 	recorded := algocrypto.GenerateAccount()
 	if err := server.productRuntime().WithKeyring(func(kr *crypto.Keyring) error {
@@ -57,7 +57,7 @@ func TestInventoryReportsRecordedAndDeclaredValidRekeyTarget(t *testing.T) {
 	var typesResp signerapi.KeyTypesResponse
 	decodeResponse(t, w, &typesResp)
 	for _, info := range typesResp.KeyTypes {
-		if info.KeyType == "ed25519" {
+		if info.KeyType == "native.ed25519" {
 			if !info.ValidRekeyTarget {
 				t.Fatal("/keytypes ed25519 valid_rekey_target = false, want its declaration true")
 			}

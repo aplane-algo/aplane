@@ -10,7 +10,7 @@ import "github.com/aplane-algo/aplane/internal/falconparams"
 
 // Family identity. This is the qualified registry family ("publisher.family"),
 // used as the key in the keygen/mnemonic/metadata/signing registries. It is
-// intentionally distinct from any future native "falcon1024" key type.
+// distinct from the native "native.falcon1024" key type.
 const Name = "aplane.falcon1024"
 
 // KeyTypeV1 is the Falcon-1024 LogicSig base key type, the Falcon plain host.

@@ -487,7 +487,7 @@ func TestAStalledKeyReadUnderAWatcherStartDoesNotHoldShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := ir.keyStore.WithKeyring(func(kr *crypto.Keyring) error {
-		ir.keyStore.Install(kr, keystore.Contents{Selection: &bound, Keys: map[string]apkeys.KeyScanInfo{address: {KeyFile: fifo, KeyType: "ed25519"}}})
+		ir.keyStore.Install(kr, keystore.Contents{Selection: &bound, Keys: map[string]apkeys.KeyScanInfo{address: {KeyFile: fifo, KeyType: "native.ed25519"}}})
 		return nil
 	}); err != nil {
 		t.Fatal(err)

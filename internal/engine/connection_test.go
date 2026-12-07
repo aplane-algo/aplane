@@ -28,7 +28,7 @@ func TestEngineConnectWithTunnelMapsAlreadyConnectedError(t *testing.T) {
 	eng.Connection.SignerClient = signerclient.NewSignerClient("http://localhost:1")
 	eng.Connection.ConnectionTarget = "remote-a"
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: testAddr(1), KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: testAddr(1), KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -75,7 +75,7 @@ func TestEngineConnectWithTunnelResetsCacheWhenConnectFailsAfterKeys(t *testing.
 	node := sshtest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		eng.Connection.Mu.Lock()
 		_ = json.NewEncoder(w).Encode(signerapi.KeysResponse{Keys: []signerapi.KeyInfo{
-			{Address: testAddr(1), KeyType: "ed25519", AuthorizationKind: "ed25519"},
+			{Address: testAddr(1), KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 		}})
 	}))
 	eng.signerStatusRevisionSeen = true
@@ -129,7 +129,7 @@ func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 func TestHandleConnectionClosedResetsSignerCacheAndInvokesCallback(t *testing.T) {
 	eng := NewEngine("testnet")
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: testAddr(1), KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: testAddr(1), KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -150,7 +150,7 @@ func TestEngineDisconnectDelegatesToConnectionState(t *testing.T) {
 	eng.Connection.SignerClient = signerclient.NewSignerClient("http://localhost:1")
 	eng.Connection.ConnectionTarget = "remote-a"
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: testAddr(1), KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: testAddr(1), KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -173,7 +173,7 @@ func TestEngineRequestEnrollmentLeavesTunnelConnected(t *testing.T) {
 	eng.Connection.SSHTunnelClient = sshtunnel.NewClient("host", 22, "", "")
 	eng.Connection.ConnectionTarget = "remote-a"
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: testAddr(1), KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: testAddr(1), KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -194,7 +194,7 @@ func TestEngineRequestEnrollmentLeavesTunnelConnected(t *testing.T) {
 func TestHandleConnectionClosedWithoutCallbackStillResetsCache(t *testing.T) {
 	eng := NewEngine("testnet")
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: testAddr(2), KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: testAddr(2), KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -209,7 +209,7 @@ func TestHandleConnectionClosedWithoutCallbackStillResetsCache(t *testing.T) {
 func TestSignerCacheConcurrentRefreshAndReadIsRaceSafe(t *testing.T) {
 	eng := NewEngine("testnet")
 	addr := testAddr(41)
-	keys := []signerapi.KeyInfo{{Address: addr, KeyType: "ed25519"}}
+	keys := []signerapi.KeyInfo{{Address: addr, KeyType: "native.ed25519"}}
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {

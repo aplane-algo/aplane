@@ -253,7 +253,7 @@ func TestCreateAllKeysArchiveFailsIfAnyCredentialIsInvalid(t *testing.T) {
 
 	// Decryptable but non-canonical payload (pre-cutover shape with alias field).
 	encryptedBad, err := cryptotest.Keyring(t, testExportMasterKey).Seal(
-		[]byte(`{"key_type":"ed25519","params":{"a":"b"}}`),
+		[]byte(`{"key_type":"native.ed25519","params":{"a":"b"}}`),
 		crypto.AccountKeyContext(badAddress),
 	)
 	if err != nil {
@@ -301,7 +301,7 @@ func TestCreateAllKeysArchiveFailsForInvalidOnlyCredential(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
 	paths = mintFirstGenerationForBackupTest(t, paths)
 	const badAddress = "ONLYINVALIDKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	encryptedBad, err := cryptotest.Keyring(t, testExportMasterKey).Seal([]byte(`{"key_type":"ed25519"}`), crypto.AccountKeyContext(badAddress))
+	encryptedBad, err := cryptotest.Keyring(t, testExportMasterKey).Seal([]byte(`{"key_type":"native.ed25519"}`), crypto.AccountKeyContext(badAddress))
 	if err != nil {
 		t.Fatalf("Seal(bad) error = %v", err)
 	}

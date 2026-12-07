@@ -30,11 +30,11 @@ var errNoCacheStore = errors.New("cache has no client data directory")
 const (
 	signedCacheEnvelopeVersion = 1
 	cachePayloadSchemaVersion  = 1
-	// signerCachePayloadSchemaVersion 6 adds cosigner_required_on and moves
-	// cosigned accounts to the cosigned2 flow. A cache of another version is
+	// signerCachePayloadSchemaVersion 7 names native key types
+	// "native.ed25519" and "native.falcon1024". A cache of another version is
 	// discarded and refilled from the signer, so an upgraded client never
-	// fails on an older cache.
-	signerCachePayloadSchemaVersion = 6
+	// reads an older cache.
+	signerCachePayloadSchemaVersion = 7
 )
 
 type cachePayloadVersioner interface {

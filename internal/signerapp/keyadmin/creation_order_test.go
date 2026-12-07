@@ -44,7 +44,7 @@ func TestCreationOnALockedSignerIsRefusedFirst(t *testing.T) {
 		keyType string
 	}{
 		{name: "no key type", role: noderole.RoleSigner},
-		{name: "key type the node role refuses", role: noderole.RoleCosigner, keyType: "ed25519"},
+		{name: "key type the node role refuses", role: noderole.RoleCosigner, keyType: "native.ed25519"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ir := setupProductRuntimeWithRole(t, test.role)

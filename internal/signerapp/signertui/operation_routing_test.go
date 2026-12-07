@@ -154,7 +154,7 @@ func decodeSignerReply(t *testing.T, msg any) tea.Msg {
 func TestRestoreFailuresNameTheirOwnRequest(t *testing.T) {
 	m := Model{viewState: ViewRestorePreview, connectionState: ConnectionConnected, signerState: signerRuntimeUnlocked, restore: restoreState{
 		archivePath: "aplane-backup.tar.gz", passphrase: []byte("export passphrase"),
-		previewKeys: []RestoreKeyInfo{{Address: "ADDR", KeyType: "ed25519"}}, selected: map[string]bool{"ADDR": true},
+		previewKeys: []RestoreKeyInfo{{Address: "ADDR", KeyType: "native.ed25519"}}, selected: map[string]bool{"ADDR": true},
 		previewFocus: restoreFocusAction,
 	}}
 	unrelated := []ErrorMsg{{Error: errors.New("list failed")}, {ID: "list-keys-1", Error: errors.New("list failed")}}
@@ -187,7 +187,7 @@ func TestRestoreFailuresNameTheirOwnRequest(t *testing.T) {
 // screen like every other operation: Enter cannot send it a second time, and
 // its failure, untyped or typed, returns to the import form it came from.
 func TestPlainImportRunsAsAnOperation(t *testing.T) {
-	setServerKeyTypes([]protocol.KeyTypeInfo{{KeyType: "ed25519", DisplayName: "Ed25519", MnemonicImport: true, MnemonicWordCount: 25}})
+	setServerKeyTypes([]protocol.KeyTypeInfo{{KeyType: "native.ed25519", DisplayName: "Ed25519", MnemonicImport: true, MnemonicWordCount: 25}})
 	t.Cleanup(func() { setServerKeyTypes(nil) })
 	words := make([]string, 25)
 	for i := range words {
@@ -231,11 +231,11 @@ func TestOperationResultsApplyOnlyToTheirOwnProgressScreen(t *testing.T) {
 	}{
 		{"generate", ViewGenerateForm, ViewGenerating, ViewGenerateDisplay, func(base protocol.BaseMessage) any {
 			base.Type = protocol.MsgTypeGenerateResult
-			return protocol.GenerateResultMessage{BaseMessage: base, Success: true, Address: "ADDR", KeyType: "ed25519"}
+			return protocol.GenerateResultMessage{BaseMessage: base, Success: true, Address: "ADDR", KeyType: "native.ed25519"}
 		}},
 		{"import", ViewImportForm, ViewImporting, ViewImportDisplay, func(base protocol.BaseMessage) any {
 			base.Type = protocol.MsgTypeImportResult
-			return protocol.ImportResultMessage{BaseMessage: base, Success: true, Address: "ADDR", KeyType: "ed25519"}
+			return protocol.ImportResultMessage{BaseMessage: base, Success: true, Address: "ADDR", KeyType: "native.ed25519"}
 		}},
 		{"delete", ViewDeleteConfirm, ViewDeleting, ViewKeyList, func(base protocol.BaseMessage) any {
 			base.Type = protocol.MsgTypeDeleteResult
@@ -299,7 +299,7 @@ func TestRestorePreviewReplyAppliesOnlyToItsOwnRequest(t *testing.T) {
 	reply := func(id string) tea.Msg {
 		return decodeSignerReply(t, protocol.RestorePreviewMessage{
 			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRestorePreview, ID: id}, ArchivePath: "aplane-backup.tar.gz",
-			Keys: []protocol.RestoreKeyInfo{{Address: "ADDR", KeyType: "ed25519"}},
+			Keys: []protocol.RestoreKeyInfo{{Address: "ADDR", KeyType: "native.ed25519"}},
 		})
 	}
 

@@ -189,8 +189,9 @@ func TestIsLogicSigType(t *testing.T) {
 		want    bool
 	}{
 		{"aplane.falcon1024.v1", true}, // Directly registered
-		{"falcon1024", false},          // Family name (not registered, only versioned types are)
-		{"ed25519", false},             // Not a LogicSig type
+		{"aplane.falcon1024", false},   // Family name (not registered, only versioned types are)
+		{"native.falcon1024", false},   // Native key type
+		{"native.ed25519", false},      // Native key type
 		{"nonexistent", false},         // Unknown type
 	}
 

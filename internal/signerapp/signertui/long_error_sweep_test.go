@@ -87,7 +87,7 @@ func populatedLongErrorScreens() []longErrorScreen {
 			selected := map[string]bool{}
 			for i := range 30 {
 				address := fmt.Sprintf("R%02d%055d", i, 0)
-				keys = append(keys, RestoreKeyInfo{Address: address, KeyType: "ed25519"})
+				keys = append(keys, RestoreKeyInfo{Address: address, KeyType: "native.ed25519"})
 				selected[address] = true
 			}
 			m := sizedForTest(t, Model{viewState: ViewRestorePreview, standalone: standalone, restore: restoreState{
@@ -100,7 +100,7 @@ func populatedLongErrorScreens() []longErrorScreen {
 		{"restore result", func(t *testing.T, standalone bool) Model {
 			var keys []RestoreKeyInfo
 			for i := range 30 {
-				keys = append(keys, RestoreKeyInfo{Address: fmt.Sprintf("RESTOREDADDR%02d", i), KeyType: "ed25519"})
+				keys = append(keys, RestoreKeyInfo{Address: fmt.Sprintf("RESTOREDADDR%02d", i), KeyType: "native.ed25519"})
 			}
 			m := sizedForTest(t, Model{viewState: ViewRestoreDisplay, standalone: standalone, restore: restoreState{result: RestoreDisplayResult{
 				ArchivePath: "/backups/backup.tar.gz", Activated: keys, Success: true}}}, MinWidth, MinHeight)

@@ -143,7 +143,7 @@ func TestKeyDetailsAsksForSourcesOnlyForCosignerKeys(t *testing.T) {
 		name, role, keyType, address string
 	}{
 		{"signer node", "signer", witness.Falcon1024V1, sourceTokensTestKey},
-		{"account key", "cosigner", "ed25519", "SGCU7MLRXQ4H227YCRTTT6MHL2N64WGJPHH3OTPID2CK4JNGJU6DITLIUQ"},
+		{"account key", "cosigner", "native.ed25519", "SGCU7MLRXQ4H227YCRTTT6MHL2N64WGJPHH3OTPID2CK4JNGJU6DITLIUQ"},
 	} {
 		m := activityReadyModel()
 		m.initialNodeRole = tt.role

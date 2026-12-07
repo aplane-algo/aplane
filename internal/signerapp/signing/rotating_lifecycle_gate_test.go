@@ -466,7 +466,7 @@ type invalidMaterialStore struct {
 func (s *invalidMaterialStore) Get(ctx context.Context, account string) (*coresigning.KeyMaterial, error) {
 	key, err := s.base.Get(ctx, account)
 	if key != nil {
-		key.Type = "ed25519"
+		key.Type = "native.ed25519"
 	}
 	s.after()
 	return key, err

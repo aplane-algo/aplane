@@ -106,7 +106,7 @@ func TestIncludedKeyTypesSignInBatchedGroups(t *testing.T) {
 
 	cases := []includedKeyTypeCase{
 		{
-			keyType: "ed25519",
+			keyType: "native.ed25519",
 		},
 		{
 			keyType: "aplane.ed25519.v1",

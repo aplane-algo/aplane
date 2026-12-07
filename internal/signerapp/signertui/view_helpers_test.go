@@ -56,7 +56,7 @@ func TestServerKeyTypesDriveGenerateAndImportOptions(t *testing.T) {
 
 	setServerKeyTypes([]protocol.KeyTypeInfo{
 		{
-			KeyType:           "ed25519",
+			KeyType:           "native.ed25519",
 			DisplayName:       "Ed25519",
 			MnemonicWordCount: 25,
 			MnemonicImport:    true,
@@ -100,7 +100,7 @@ func TestServerKeyTypesDriveGenerateAndImportOptions(t *testing.T) {
 		t.Fatalf("len(importKeyTypeIDs()) = %d, want %d", got, want)
 	}
 	// Native key types come first, then published ones, each alphabetical.
-	wantGenerate := []string{"ed25519", "aplane.ed25519.v1", "aplane." + "falcon1024-allowlist.v1", "aplane.falcon1024.v1", "test.timed-policy.v1"}
+	wantGenerate := []string{"native.ed25519", "aplane.ed25519.v1", "aplane." + "falcon1024-allowlist.v1", "aplane.falcon1024.v1", "test.timed-policy.v1"}
 	for i, want := range wantGenerate {
 		if got := getKeyTypeByIndex(i); got != want {
 			t.Fatalf("generate key type index %d = %q, want %q", i, got, want)
@@ -125,11 +125,11 @@ func TestServerKeyTypesDriveGenerateAndImportOptions(t *testing.T) {
 
 func TestKeyTypeSelectionOrderClustersNativeFirst(t *testing.T) {
 	got := sortKeyTypesForSelection([]string{
-		"zeta.custom.v1", "falcon1024", "aplane.rotating-triple-xmss.v1",
-		"ed25519", "aplane.falcon1024.v1", "acme.allowlist.v2",
+		"zeta.custom.v1", "native.falcon1024", "aplane.rotating-triple-xmss.v1",
+		"native.ed25519", "aplane.falcon1024.v1", "acme.allowlist.v2",
 	})
 	want := []string{
-		"ed25519", "falcon1024",
+		"native.ed25519", "native.falcon1024",
 		"acme.allowlist.v2", "aplane.falcon1024.v1", "aplane.rotating-triple-xmss.v1", "zeta.custom.v1",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
@@ -147,9 +147,9 @@ func TestKeyTypeSelectionOrderClustersNativeFirst(t *testing.T) {
 }
 
 func TestSeparateKeyTypeClustersInsertsOneBlankRow(t *testing.T) {
-	rows := []string{"ed25519", "falcon1024", "aplane.a.v1", "aplane.b.v1"}
+	rows := []string{"native.ed25519", "native.falcon1024", "aplane.a.v1", "aplane.b.v1"}
 	got, selected := separateKeyTypeClusters(rows, 2, 2)
-	if strings.Join(got, "|") != "ed25519|falcon1024||aplane.a.v1|aplane.b.v1" || selected != 3 {
+	if strings.Join(got, "|") != "native.ed25519|native.falcon1024||aplane.a.v1|aplane.b.v1" || selected != 3 {
 		t.Fatalf("rows = %q selected %d", got, selected)
 	}
 	if _, selected := separateKeyTypeClusters(rows, 2, 1); selected != 1 {
@@ -165,7 +165,7 @@ func TestSeparateKeyTypeClustersInsertsOneBlankRow(t *testing.T) {
 func TestGenerateFormShowsClustersWithSeparator(t *testing.T) {
 	defer setServerKeyTypes(nil)
 	setServerKeyTypes([]protocol.KeyTypeInfo{
-		{KeyType: "aplane.falcon1024.v1"}, {KeyType: "falcon1024"}, {KeyType: "acme.custom.v1"}, {KeyType: "ed25519"},
+		{KeyType: "aplane.falcon1024.v1"}, {KeyType: "native.falcon1024"}, {KeyType: "acme.custom.v1"}, {KeyType: "native.ed25519"},
 	})
 	m := Model{width: 100, height: 40, viewState: ViewGenerateForm}
 	m.forms.generateKeyType = 2 // acme.custom.v1, the first published key type
@@ -176,13 +176,13 @@ func TestGenerateFormShowsClustersWithSeparator(t *testing.T) {
 			listed = append(listed, "")
 			continue
 		}
-		for _, name := range []string{"ed25519", "falcon1024", "> acme.custom.v1", "aplane.falcon1024.v1"} {
+		for _, name := range []string{"native.ed25519", "native.falcon1024", "> acme.custom.v1", "aplane.falcon1024.v1"} {
 			if line == name {
 				listed = append(listed, line)
 			}
 		}
 	}
-	want := "ed25519|falcon1024||> acme.custom.v1|aplane.falcon1024.v1"
+	want := "native.ed25519|native.falcon1024||> acme.custom.v1|aplane.falcon1024.v1"
 	if got := strings.Join(listed, "|"); got != want {
 		t.Fatalf("listed = %q, want %q\n%s", got, want, stripANSI(m.renderGenerateForm()))
 	}

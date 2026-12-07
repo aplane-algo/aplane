@@ -113,7 +113,7 @@ func TestWitnessEd25519GenerateFromSeed(t *testing.T) {
 	if _, err := g.GenerateFromSeed(context.Background(), paths, seed, kr, witness.Falcon1024V1, nil); err == nil {
 		t.Fatal("GenerateFromSeed() accepted another key type")
 	}
-	if _, err := g.GenerateRandom(context.Background(), paths, kr, "ed25519", nil); err == nil {
+	if _, err := g.GenerateRandom(context.Background(), paths, kr, "native.ed25519", nil); err == nil {
 		t.Fatal("GenerateRandom() accepted another key type")
 	}
 }

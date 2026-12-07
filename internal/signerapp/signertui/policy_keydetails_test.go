@@ -143,9 +143,9 @@ func TestKeyDetailsPNeedsAKeyWithAPolicy(t *testing.T) {
 		name, role, keyType string
 		want                bool
 	}{
-		{"account key on a signer", "signer", "ed25519", true},
+		{"account key on a signer", "signer", "native.ed25519", true},
 		{"cosigner key on a signer", "signer", witness.Falcon1024V1, false},
-		{"account key on a cosigner", "cosigner", "ed25519", false},
+		{"account key on a cosigner", "cosigner", "native.ed25519", false},
 		{"cosigner key on a cosigner", "cosigner", witness.Falcon1024V1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

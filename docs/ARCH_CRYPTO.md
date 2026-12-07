@@ -9,8 +9,8 @@ contracts, see [`ARCH_CONTRACTS.md`](ARCH_CONTRACTS.md).
 
 APlane supports three authorization categories:
 
-1. `ed25519` native signing keys
-2. `falcon1024` protocol-native post-quantum signing keys
+1. `native.ed25519` native signing keys
+2. `native.falcon1024` protocol-native post-quantum signing keys
 3. LogicSig authorization, including DSA-backed providers such as
    `aplane.falcon1024.v1` and generic templates such as `aplane.htlc.v1`
 
@@ -99,7 +99,7 @@ of the same template definition is idempotent; conflicting same-`key_type`
 definitions are reported/rejected.
 
 Key type strings are canonical compatibility identifiers, not display labels.
-Except for the native `ed25519` and `falcon1024` key types, APlane-defined LogicSig/template and
+Except for the `native.ed25519` and `native.falcon1024` key types, APlane-defined LogicSig/template and
 compiled-provider key types use `publisher.family.vN`, such as
 `aplane.falcon1024.v1`, `aplane.htlc.v1`, or
 `aplane.witness-falcon1024.v1`. Human CLI/TUI surfaces, storage, protocol,
@@ -116,8 +116,8 @@ their canonical `key_type`.
 
 Built-in and bundled key types include:
 
-- native `ed25519`
-- native `falcon1024` (top-level protocol `PQsig`, 25-word recovery)
+- `native.ed25519`
+- `native.falcon1024` (top-level protocol `PQsig`, 25-word recovery)
 - plain DSA LogicSigs `aplane.falcon1024.v1`, `aplane.ed25519.v1`,
   `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`, which are also plain
   hosts: with a rekey setting and optional cosigner and rekey-to list they render
@@ -146,13 +146,13 @@ they may be called outside the admin service path.
 
 ### Native Ed25519
 
-`ed25519` is the native Algorand signing path. Its provider and mnemonic/keygen
+`native.ed25519` is the native Algorand signing path. Its provider and mnemonic/keygen
 components live under `internal/signing/ed25519`, and registration is wired
 from binary entrypoints rather than hidden `init()` side effects.
 
 ### Native Falcon-1024
 
-`falcon1024` is Algorand protocol-native post-quantum authorization. Its
+`native.falcon1024` is Algorand protocol-native post-quantum authorization. Its
 client-safe metadata and address derivation live in
 `internal/signing/falcon1024`; signer-only generation, payload validation, and
 transaction signing live below that package and link `github.com/algorand/falcon`.
@@ -205,7 +205,7 @@ provides the template-oriented filtered view over the same unified registry.
 Template YAML files under top-level `library/templates/` are install sources,
 not active key types by presence alone. New stores install none of them; a
 template becomes active only after installation and reload/unlock by the
-signer. Only the protocol-native `ed25519` and `falcon1024` key types and the
+signer. Only the protocol-native `native.ed25519` and `native.falcon1024` key types and the
 Falcon plain host `aplane.falcon1024.v1` are enabled by default.
 
 ### Off-curve LogicSig salting

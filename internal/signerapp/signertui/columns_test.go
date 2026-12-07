@@ -95,7 +95,7 @@ func TestRowsPadUserTextInColumns(t *testing.T) {
 
 	manager := sizedForTest(t, Model{viewState: ViewCosignerReferences, cosigner: cosignerState{loaded: true, references: []CosignerReferenceInfo{
 		{Name: "田中の署名者", ComponentKey: witnessKey, KeyType: "aplane.falcon1024.v1"},
-		{Name: "ops", ComponentKey: witnessKey, KeyType: "ed25519"},
+		{Name: "ops", ComponentKey: witnessKey, KeyType: "native.ed25519"},
 	}}}, MinWidth, MinHeight)
 	checkColumnAligned(t, "cosigner manager", stripANSI(manager.View()), "abcdef0123...", 2, MinWidth)
 

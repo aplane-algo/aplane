@@ -99,7 +99,7 @@ func paymentReview(own, other types.Address, group bool) (signerapi.GroupSignReq
 	plan := &PlanResult{AllTxns: txns, PassthroughIndices: map[int]bool{}, ForeignIndices: map[int]bool{}}
 	for range txns {
 		req.Requests = append(req.Requests, signerapi.SignRequest{AuthAddress: own.String()})
-		plan.AuthKeyTypes = append(plan.AuthKeyTypes, "ed25519")
+		plan.AuthKeyTypes = append(plan.AuthKeyTypes, "native.ed25519")
 	}
 	return req, plan
 }
@@ -311,7 +311,7 @@ func TestACloseOutIsCriticalUnlessItsTargetIsSignable(t *testing.T) {
 			plan := &PlanResult{AllTxns: txns, PassthroughIndices: map[int]bool{}, ForeignIndices: map[int]bool{}}
 			for range txns {
 				req.Requests = append(req.Requests, signerapi.SignRequest{AuthAddress: own.String()})
-				plan.AuthKeyTypes = append(plan.AuthKeyTypes, "ed25519")
+				plan.AuthKeyTypes = append(plan.AuthKeyTypes, "native.ed25519")
 			}
 			known := map[string]bool{own.String(): true, auth.String(): true}
 			if tc.targetHeld {
@@ -390,7 +390,7 @@ func TestCloseOutsInAGroupReadByTheirOwnTargets(t *testing.T) {
 	plan := &PlanResult{AllTxns: txns, PassthroughIndices: map[int]bool{}, ForeignIndices: map[int]bool{}}
 	for range txns {
 		req.Requests = append(req.Requests, signerapi.SignRequest{AuthAddress: own.String()})
-		plan.AuthKeyTypes = append(plan.AuthKeyTypes, "ed25519")
+		plan.AuthKeyTypes = append(plan.AuthKeyTypes, "native.ed25519")
 	}
 	known := map[string]bool{own.String(): true, mine.String(): true}
 	plan.KnownAddresses = known

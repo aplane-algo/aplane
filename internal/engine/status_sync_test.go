@@ -26,7 +26,7 @@ func TestSyncSignerStatusRefreshesCacheOnFirstReadyMismatch(t *testing.T) {
 		case "/keys":
 			keysCalls++
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeysResponse{
-				Keys: []signerapi.KeyInfo{{Address: addr, KeyType: "ed25519"}},
+				Keys: []signerapi.KeyInfo{{Address: addr, KeyType: "native.ed25519"}},
 			}, req), nil
 		default:
 			t.Fatalf("unexpected request: %s %s", req.Method, req.URL.Path)
@@ -44,7 +44,7 @@ func TestSyncSignerStatusRefreshesCacheOnFirstReadyMismatch(t *testing.T) {
 	if keysCalls != 1 {
 		t.Fatalf("/keys calls = %d, want 1", keysCalls)
 	}
-	if got := eng.SignerCacheKeyType(addr); got != "ed25519" {
+	if got := eng.SignerCacheKeyType(addr); got != "native.ed25519" {
 		t.Fatalf("SignerCache key type = %q, want ed25519", got)
 	}
 }
@@ -52,7 +52,7 @@ func TestSyncSignerStatusRefreshesCacheOnFirstReadyMismatch(t *testing.T) {
 func TestSyncSignerStatusSkipsRefreshWhenRevisionAndCountMatch(t *testing.T) {
 	addr := testAddr(32)
 	signerCache := cache.NewSignerCache()
-	signerCache.AddAddress(addr, "ed25519", "ed25519")
+	signerCache.AddAddress(addr, "native.ed25519", "ed25519")
 
 	eng := newConnectedEngineForKeyMgmtTestWithSignerCache(t, signerCache, func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
@@ -87,7 +87,7 @@ func TestSyncSignerStatusSkipsRefreshWhenRevisionAndCountMatch(t *testing.T) {
 func TestSyncSignerStatusReadsAMissingSignerLockedAsLocked(t *testing.T) {
 	addr := testAddr(34)
 	signerCache := cache.NewSignerCache()
-	signerCache.AddAddress(addr, "ed25519", "ed25519")
+	signerCache.AddAddress(addr, "native.ed25519", "ed25519")
 
 	eng := newConnectedEngineForKeyMgmtTestWithSignerCache(t, signerCache, func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/status" {
@@ -110,7 +110,7 @@ func TestSyncSignerStatusReadsAMissingSignerLockedAsLocked(t *testing.T) {
 func TestSyncSignerStatusClearsCacheWhenSignerLocks(t *testing.T) {
 	addr := testAddr(33)
 	signerCache := cache.NewSignerCache()
-	signerCache.AddAddress(addr, "ed25519", "ed25519")
+	signerCache.AddAddress(addr, "native.ed25519", "ed25519")
 
 	eng := newConnectedEngineForKeyMgmtTestWithSignerCache(t, signerCache, func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/status" {

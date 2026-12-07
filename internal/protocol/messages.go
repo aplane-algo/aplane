@@ -792,7 +792,7 @@ type ListKeysMessage struct {
 // fields here; extend the HTTP KeyInfo instead. See docs/ARCH_ADMIN.md.
 type AdminKeyInfo struct {
 	Address                  string `json:"address"`
-	KeyType                  string `json:"key_type"` // Full versioned type: "ed25519", "aplane.falcon1024.v1", etc.
+	KeyType                  string `json:"key_type"` // Full versioned type: "native.ed25519", "aplane.falcon1024.v1", etc.
 	Name                     string `json:"name,omitempty"`
 	TemplateProvenanceStatus string `json:"template_provenance_status,omitempty"`
 	TemplateProvenanceNote   string `json:"template_provenance_note,omitempty"`
@@ -865,7 +865,7 @@ type PrepareGenerateResultMessage struct {
 // GenerateKeyMessage requests generation of a new key
 type GenerateKeyMessage struct {
 	BaseMessage
-	KeyType string `json:"key_type"` // Versioned key type: "ed25519", "aplane.falcon1024.v1", "aplane.htlc.v1", etc.
+	KeyType string `json:"key_type"` // Versioned key type: "native.ed25519", "aplane.falcon1024.v1", "aplane.htlc.v1", etc.
 	Name    string `json:"name,omitempty"`
 	// The Expected fields come from prepare_generate_result. Generation rejects
 	// the request if the definition has changed since it was reviewed.
@@ -879,7 +879,7 @@ type GenerateResultMessage struct {
 	BaseMessage
 	Success    bool              `json:"success"`
 	Address    string            `json:"address,omitempty"`
-	KeyType    string            `json:"key_type,omitempty"`   // Full versioned type: "ed25519", "aplane.falcon1024.v1", etc.
+	KeyType    string            `json:"key_type,omitempty"`   // Full versioned type: "native.ed25519", "aplane.falcon1024.v1", etc.
 	Parameters map[string]string `json:"parameters,omitempty"` // Creation parameters needed for address re-derivation
 	// Warnings are the signer's notes about the account it created. They are
 	// the review's unless the signer's keys changed in between.
@@ -914,7 +914,7 @@ type ExportResultMessage struct {
 	BaseMessage
 	Success    bool              `json:"success"`
 	Address    string            `json:"address,omitempty"`
-	KeyType    string            `json:"key_type,omitempty"` // Full versioned type: "ed25519", "aplane.falcon1024.v1", etc.
+	KeyType    string            `json:"key_type,omitempty"` // Full versioned type: "native.ed25519", "aplane.falcon1024.v1", etc.
 	Mnemonic   SensitiveBytes    `json:"mnemonic,omitempty"`
 	WordCount  int               `json:"word_count,omitempty"`
 	Parameters map[string]string `json:"parameters,omitempty"` // Creation parameters needed for address re-derivation
@@ -926,7 +926,7 @@ type ExportResultMessage struct {
 // use.
 type ImportKeyMessage struct {
 	BaseMessage
-	KeyType    string            `json:"key_type"` // Versioned key type: "ed25519", "aplane.falcon1024.v1", etc.
+	KeyType    string            `json:"key_type"` // Versioned key type: "native.ed25519", "aplane.falcon1024.v1", etc.
 	Mnemonic   SensitiveBytes    `json:"mnemonic"` // The recovery phrase
 	Parameters map[string]string `json:"parameters,omitempty"`
 }

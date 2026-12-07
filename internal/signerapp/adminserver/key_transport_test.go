@@ -21,28 +21,28 @@ func TestSessionGeneratesAndImports(t *testing.T) {
 	svc.generateKeyResult = adminproto.GenerateKeyResult{
 		Success: true,
 		Address: "ADDR",
-		KeyType: "ed25519",
+		KeyType: "native.ed25519",
 	}
 	svc.importKeyResult = adminproto.ImportKeyResult{
 		Success: true,
 		Address: "ADDR",
-		KeyType: "ed25519",
+		KeyType: "native.ed25519",
 	}
 
 	session.HandleGenerateKey(&protocol.GenerateKeyMessage{
 		BaseMessage: protocol.BaseMessage{ID: "generate-ipc", Type: protocol.MsgTypeGenerateKey},
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 	})
 	session.HandleImportKey(&protocol.ImportKeyMessage{
 		BaseMessage: protocol.BaseMessage{ID: "import-ipc", Type: protocol.MsgTypeImportKey},
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 		Mnemonic:    protocol.NewSensitiveBytes("mnemonic words"),
 	})
 
 	if svc.generateKeyCalls != 1 || svc.importKeyCalls != 1 {
 		t.Fatalf("key service calls = generate %d import %d, want 1 each", svc.generateKeyCalls, svc.importKeyCalls)
 	}
-	if svc.lastGenerateKey.KeyType != "ed25519" {
+	if svc.lastGenerateKey.KeyType != "native.ed25519" {
 		t.Fatalf("generate request = %+v, want key type", svc.lastGenerateKey)
 	}
 	if svc.lastGenerateKeyContext == nil {
@@ -53,7 +53,7 @@ func TestSessionGeneratesAndImports(t *testing.T) {
 		t.Fatal("generate key context canceled before session close")
 	default:
 	}
-	if svc.lastImportKey.KeyType != "ed25519" || string(svc.lastImportMnemonic) != "mnemonic words" {
+	if svc.lastImportKey.KeyType != "native.ed25519" || string(svc.lastImportMnemonic) != "mnemonic words" {
 		t.Fatalf("import request = %+v, want key type and mnemonic", svc.lastImportKey)
 	}
 	if len(conn.writes) != 2 {
@@ -63,7 +63,7 @@ func TestSessionGeneratesAndImports(t *testing.T) {
 	if err := json.Unmarshal(conn.writes[0], &generateMsg); err != nil {
 		t.Fatalf("decode generate response: %v", err)
 	}
-	if !generateMsg.Success || generateMsg.Address != "ADDR" || generateMsg.KeyType != "ed25519" {
+	if !generateMsg.Success || generateMsg.Address != "ADDR" || generateMsg.KeyType != "native.ed25519" {
 		t.Fatalf("generate response = %+v, want success with address and key type", generateMsg)
 	}
 	var importMsg protocol.ImportResultMessage
@@ -121,7 +121,7 @@ func TestSessionExportClearsBuffers(t *testing.T) {
 	session, conn, svc := newKeyTransportTestSession()
 	words := protocol.NewSensitiveBytes("test recovery material")
 	pass := protocol.NewSensitiveBytes("passphrase")
-	svc.exportResult = adminproto.ExportKeyResult{Success: true, Address: "ADDR", KeyType: "ed25519", Mnemonic: words, WordCount: 25}
+	svc.exportResult = adminproto.ExportKeyResult{Success: true, Address: "ADDR", KeyType: "native.ed25519", Mnemonic: words, WordCount: 25}
 	session.HandleExportKey(&protocol.ExportKeyMessage{BaseMessage: protocol.BaseMessage{ID: "export"}, Address: "ADDR", Passphrase: pass})
 	var reply protocol.ExportResultMessage
 	decodeOnlyMessage(t, conn, &reply)
@@ -176,10 +176,10 @@ func TestPrepareGenerateKeyOverIPC(t *testing.T) {
 
 func TestGenerateKeyPassesTheExpectedFingerprint(t *testing.T) {
 	session, conn, svc := newKeyTransportTestSession()
-	svc.generateKeyResult = adminproto.GenerateKeyResult{Success: true, Address: "ADDR", KeyType: "ed25519"}
+	svc.generateKeyResult = adminproto.GenerateKeyResult{Success: true, Address: "ADDR", KeyType: "native.ed25519"}
 	session.HandleGenerateKey(&protocol.GenerateKeyMessage{
 		BaseMessage:         protocol.BaseMessage{ID: "generate-reviewed", Type: protocol.MsgTypeGenerateKey},
-		KeyType:             "ed25519",
+		KeyType:             "native.ed25519",
 		ExpectedFingerprint: "1:abc",
 	})
 	if svc.lastGenerateKey.ExpectedFingerprint != "1:abc" {
@@ -201,13 +201,13 @@ func TestNonLocalSessionRefusesRecoveryMaterialOperations(t *testing.T) {
 				calls func(*stubServices) int
 			}{
 				{"import", func(s *Session) {
-					s.HandleImportKey(&protocol.ImportKeyMessage{BaseMessage: protocol.BaseMessage{ID: "import"}, KeyType: "ed25519", Mnemonic: protocol.NewSensitiveBytes("mnemonic words")})
+					s.HandleImportKey(&protocol.ImportKeyMessage{BaseMessage: protocol.BaseMessage{ID: "import"}, KeyType: "native.ed25519", Mnemonic: protocol.NewSensitiveBytes("mnemonic words")})
 				}, func(s *stubServices) int { return s.importKeyCalls }},
 				{"export", func(s *Session) {
 					s.HandleExportKey(&protocol.ExportKeyMessage{BaseMessage: protocol.BaseMessage{ID: "export"}, Address: "ADDR", Passphrase: protocol.NewSensitiveBytes("passphrase")})
 				}, func(s *stubServices) int { return s.exportCalls }},
 				{"prepare_generate", func(s *Session) {
-					s.HandlePrepareGenerateKey(&protocol.PrepareGenerateKeyMessage{BaseMessage: protocol.BaseMessage{ID: "prepare"}, KeyType: "ed25519"})
+					s.HandlePrepareGenerateKey(&protocol.PrepareGenerateKeyMessage{BaseMessage: protocol.BaseMessage{ID: "prepare"}, KeyType: "native.ed25519"})
 				}, func(s *stubServices) int { return s.prepareGenerateCalls }},
 			}
 			for _, op := range ops {
@@ -228,10 +228,10 @@ func TestNonLocalSessionRefusesRecoveryMaterialOperations(t *testing.T) {
 // returns, and also when it refuses the request before calling the service.
 func TestSessionImportZeroesMnemonicAfterUse(t *testing.T) {
 	session, _, svc := newKeyTransportTestSession()
-	svc.importKeyResult = adminproto.ImportKeyResult{Success: true, Address: "ADDR", KeyType: "ed25519"}
+	svc.importKeyResult = adminproto.ImportKeyResult{Success: true, Address: "ADDR", KeyType: "native.ed25519"}
 	msg := &protocol.ImportKeyMessage{
 		BaseMessage: protocol.BaseMessage{ID: "import-zero", Type: protocol.MsgTypeImportKey},
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 		Mnemonic:    protocol.NewSensitiveBytes("mnemonic words"),
 	}
 	session.HandleImportKey(msg)
@@ -245,7 +245,7 @@ func TestSessionImportZeroesMnemonicAfterUse(t *testing.T) {
 	refusing, _, refusingSvc := newKeyTransportTestSessionAt(OriginRemote)
 	refused := &protocol.ImportKeyMessage{
 		BaseMessage: protocol.BaseMessage{ID: "import-refused", Type: protocol.MsgTypeImportKey},
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 		Mnemonic:    protocol.NewSensitiveBytes("mnemonic words"),
 	}
 	refusing.HandleImportKey(refused)

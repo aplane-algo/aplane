@@ -21,7 +21,7 @@ func lockedSignerForKeyTypesTest(t *testing.T, locked bool) *Engine {
 		switch {
 		case req.Method == http.MethodGet && req.URL.Path == "/keytypes":
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeyTypesResponse{
-				KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "ed25519", Family: "ed25519"}},
+				KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "native.ed25519", Family: "native.ed25519"}},
 			}, req), nil
 		case req.Method == http.MethodGet && req.URL.Path == "/status":
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.StatusResponse{SignerLocked: locked}, req), nil
@@ -56,10 +56,10 @@ func TestKeyTypesForGenerationListedTypeNeedsNoStatus(t *testing.T) {
 			t.Fatalf("unexpected request: %s %s", req.Method, req.URL.Path)
 		}
 		return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeyTypesResponse{
-			KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "ed25519", Family: "ed25519"}},
+			KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "native.ed25519", Family: "native.ed25519"}},
 		}, req), nil
 	})
-	got, err := eng.KeyTypesForGeneration(context.Background(), "ed25519")
+	got, err := eng.KeyTypesForGeneration(context.Background(), "native.ed25519")
 	if err != nil || len(got) != 1 {
 		t.Fatalf("KeyTypesForGeneration() = %v, %v", got, err)
 	}

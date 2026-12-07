@@ -133,7 +133,7 @@ func TestBoundedOnlyTheseHandoverThroughSigner(t *testing.T) {
 	n.setRekeys(t, policy.RekeysRejectForeign)
 
 	falcon := n.key(t, nativefalcon.KeyType, nil, 0)
-	onward := n.key(t, "ed25519", nil, 0)
+	onward := n.key(t, "native.ed25519", nil, 0)
 	unheld := algocrypto.GenerateAccount()
 	account := n.onlyThese(t, falcon, unheld.Address.String())
 
@@ -186,8 +186,8 @@ func TestRekeysSettingOnChain(t *testing.T) {
 		networkName = n.network.GenesisHash
 	}
 	rotating := n.key(t, rotatingkey.RotatingTripleXmssV1, map[string]string{"network": networkName}, 500_000)
-	held := n.key(t, "ed25519", nil, 300_000)
-	heldTarget := n.key(t, "ed25519", nil, 0)
+	held := n.key(t, "native.ed25519", nil, 300_000)
+	heldTarget := n.key(t, "native.ed25519", nil, 0)
 	unheld := algocrypto.GenerateAccount()
 	listed := n.onlyThese(t, unheld.Address.String())
 

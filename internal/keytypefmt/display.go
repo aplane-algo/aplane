@@ -8,6 +8,18 @@ import (
 	"unicode"
 )
 
+// NativePublisher is the first segment of every protocol-native key type
+// ("native.ed25519", "native.falcon1024"). It is reserved: no published key
+// type may use it as its publisher.
+const NativePublisher = "native"
+
+// IsNative reports whether keyType names a protocol-native scheme: "native."
+// followed by one valid segment.
+func IsNative(keyType string) bool {
+	scheme, ok := strings.CutPrefix(keyType, NativePublisher+".")
+	return ok && ValidSegment(scheme)
+}
+
 // Publisher returns the publisher segment of a canonical key type.
 func Publisher(keyType string) string {
 	publisher, _, ok := splitCanonical(keyType)

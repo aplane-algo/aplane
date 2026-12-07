@@ -79,7 +79,7 @@ func TestLateImportAndBackupSuccessesAreShownAfterUnlock(t *testing.T) {
 		reply    func(id string, success bool) tea.Msg
 	}{
 		{"import", ViewImportForm, ViewImporting, ViewImportDisplay, func(id string, success bool) tea.Msg {
-			return ImportResultMsg{ID: id, Success: success, Address: "ADDR", KeyType: "ed25519", Error: errorIf(!success)}
+			return ImportResultMsg{ID: id, Success: success, Address: "ADDR", KeyType: "native.ed25519", Error: errorIf(!success)}
 		}},
 		{"backup", ViewBackupConfirm, ViewBackingUp, ViewBackupDisplay, func(id string, success bool) tea.Msg {
 			return BackupResultMsg{ID: id, Success: success, ArchivePath: "aplane-backup.tar.gz", Error: errorIf(!success)}
@@ -133,7 +133,7 @@ func TestHeldResultIsDiscardedWhenTheSessionEnds(t *testing.T) {
 				forms: formsState{importMnemonicInput: input}}
 			id := m.beginOperation(ViewImporting)
 			m = lockedDuring(t, m)
-			m = updateModel(t, m, fromListener(ImportResultMsg{ID: id, Success: true, Address: "ADDR", KeyType: "ed25519"}))
+			m = updateModel(t, m, fromListener(ImportResultMsg{ID: id, Success: true, Address: "ADDR", KeyType: "native.ed25519"}))
 			if m.heldResult == nil {
 				t.Fatal("the late import was not held")
 			}

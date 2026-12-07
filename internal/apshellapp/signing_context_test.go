@@ -16,8 +16,8 @@ func TestDisplaySigningKeyType(t *testing.T) {
 		kind    algorithm.AuthorizationKind
 		want    string
 	}{
-		{"ed25519", "ed25519", algorithm.AuthorizationEd25519, "Ed25519 key"},
-		{"native falcon", "falcon1024", algorithm.AuthorizationNativePQ, "falcon1024"},
+		{"native.ed25519", "native.ed25519", algorithm.AuthorizationEd25519, "Ed25519 key"},
+		{"native falcon", "native.falcon1024", algorithm.AuthorizationNativePQ, "native.falcon1024"},
 		{"falcon lsig", "aplane.falcon1024.v1", algorithm.AuthorizationLogicSig, "aplane.falcon1024.v1 lsig"},
 	}
 	for _, tc := range tests {

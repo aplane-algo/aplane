@@ -24,19 +24,19 @@ import (
 // implicitly chooses a key type for the user.
 // kr is the derived encryption key from the keystore (not raw passphrase).
 type Generator interface {
-	// RoutingFamily returns the algorithm family this generator supports (e.g., "falcon1024", "ed25519")
+	// RoutingFamily returns the algorithm family this generator supports (e.g., "native.ed25519", "aplane.falcon1024")
 	RoutingFamily() string
 
 	// GenerateFromSeed generates a key from a deterministic seed.
-	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "ed25519").
+	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "native.ed25519").
 	GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *crypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error)
 
 	// GenerateFromMnemonic generates a key from mnemonic words.
-	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "ed25519").
+	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "native.ed25519").
 	GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, mnemonic string, kr *crypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error)
 
 	// GenerateRandom generates a new random key.
-	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "ed25519").
+	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "native.ed25519").
 	GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *crypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error)
 }
 
@@ -47,7 +47,7 @@ var ErrInvalidParams = errors.New("invalid key generation parameters")
 // GenerationResult contains the result of key generation
 type GenerationResult struct {
 	Address      string
-	KeyType      string // Full versioned type: "aplane.falcon1024.v1" or "ed25519"
+	KeyType      string // Full versioned type: "aplane.falcon1024.v1" or "native.ed25519"
 	PublicKeyHex string
 	KeyFiles     *keys.ImportKeyResult
 }
@@ -99,7 +99,7 @@ func GetGenerator(keyType string) (Generator, error) {
 		return nil, fmt.Errorf("no key generator registered for key type: %s", keyType)
 	}
 
-	// Try family name (e.g., "aplane.falcon1024.v1" -> "falcon1024")
+	// Try family name (e.g., "aplane.falcon1024.v1" -> "aplane.falcon1024")
 	family := lsigprovider.RoutingFamily(keyType)
 	if family != keyType {
 		if generator, exists := registry.generators[family]; exists {
@@ -111,7 +111,7 @@ func GetGenerator(keyType string) (Generator, error) {
 }
 
 // GetRegisteredFamilies returns a sorted list of all registered key generator families.
-// These are family names like "ed25519", "falcon1024", not versioned key types.
+// These are family names like "native.ed25519", "aplane.falcon1024", not versioned key types.
 func GetRegisteredFamilies() []string {
 	registry.mu.RLock()
 	defer registry.mu.RUnlock()

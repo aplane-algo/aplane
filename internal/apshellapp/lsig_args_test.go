@@ -66,9 +66,9 @@ func argsTestKeys() []signerapi.KeyInfo {
 			SigningArgs: []signerapi.RuntimeArgInfo{{Name: "preimage", Type: "bytes", MaxSize: 64}}}
 	}
 	return []signerapi.KeyInfo{
-		{Address: argsNative, KeyType: "ed25519", AuthorizationKind: "ed25519"},
-		{Address: argsFalcon, KeyType: "falcon1024", AuthorizationKind: "native_pq"},
-		{Address: argsRekeyed, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: argsNative, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
+		{Address: argsFalcon, KeyType: "native.falcon1024", AuthorizationKind: "native_pq"},
+		{Address: argsRekeyed, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 		{Address: argsRotating, KeyType: rotatingkey.RotatingTripleXmssV1, AuthorizationKind: "logic_sig", SigningFlow: signerapi.SigningFlowRotating1,
 			LogicSigResources: &signerapi.LogicSigResourceProfile{Default: &signerapi.LogicSigResourceUsage{
 				ProgramBytes: 4_500, ArgumentBytes: 1_423, MaxOpcodeCost: 20_000}}},

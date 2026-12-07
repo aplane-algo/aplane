@@ -23,7 +23,7 @@ func TestKeyTypesAnswerWhileLocked(t *testing.T) {
 		t.Fatalf("/keytypes while locked = %d: %s", w.Code, w.Body.String())
 	}
 	keyTypes := fetchKeyTypesForTest(t, server)
-	if _, ok := findKeyTypeInfo(keyTypes, "ed25519"); !ok {
+	if _, ok := findKeyTypeInfo(keyTypes, "native.ed25519"); !ok {
 		t.Fatalf("/keytypes while locked lacks the built-in ed25519: %+v", keyTypes)
 	}
 

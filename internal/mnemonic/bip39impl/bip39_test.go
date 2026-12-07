@@ -11,13 +11,13 @@ import (
 )
 
 func newTestBIP39Handler() *BIP39Handler {
-	return NewHandler("falcon1024")
+	return NewHandler("aplane.falcon1024")
 }
 
 func TestBIP39Handler_Family(t *testing.T) {
 	h := newTestBIP39Handler()
-	if h.RoutingFamily() != "falcon1024" {
-		t.Errorf("RoutingFamily() = %v, want falcon1024", h.RoutingFamily())
+	if h.RoutingFamily() != "aplane.falcon1024" {
+		t.Errorf("RoutingFamily() = %v, want aplane.falcon1024", h.RoutingFamily())
 	}
 }
 

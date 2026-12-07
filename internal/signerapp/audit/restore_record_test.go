@@ -227,13 +227,13 @@ func TestTypedFieldRecordShapes(t *testing.T) {
 		},
 		{
 			name: "key generated",
-			log:  func(a *AuditLogger) { a.LogKeyGenerated(context.Background(), "ADDR", "ed25519") },
-			want: map[string]any{"event": string(AuditKeyGenerated), "outcome": "generated", "txn_auth": "ADDR", "key_type": "ed25519"},
+			log:  func(a *AuditLogger) { a.LogKeyGenerated(context.Background(), "ADDR", "native.ed25519") },
+			want: map[string]any{"event": string(AuditKeyGenerated), "outcome": "generated", "txn_auth": "ADDR", "key_type": "native.ed25519"},
 		},
 		{
 			name: "key imported",
-			log:  func(a *AuditLogger) { a.LogKeyImported(context.Background(), "ADDR", "falcon1024") },
-			want: map[string]any{"event": string(AuditKeyImported), "outcome": "imported", "txn_auth": "ADDR", "key_type": "falcon1024"},
+			log:  func(a *AuditLogger) { a.LogKeyImported(context.Background(), "ADDR", "native.falcon1024") },
+			want: map[string]any{"event": string(AuditKeyImported), "outcome": "imported", "txn_auth": "ADDR", "key_type": "native.falcon1024"},
 		},
 		{
 			name: "key deleted",

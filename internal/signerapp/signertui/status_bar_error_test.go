@@ -162,7 +162,7 @@ func scrolledKeyListModel(t *testing.T, count int, standalone bool) (Model, stri
 	t.Helper()
 	var keys []KeyInfo
 	for i := range count {
-		keys = append(keys, KeyInfo{Address: fmt.Sprintf("K%02dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", i), KeyType: "ed25519"})
+		keys = append(keys, KeyInfo{Address: fmt.Sprintf("K%02dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", i), KeyType: "native.ed25519"})
 	}
 	m := sizedForTest(t, Model{viewState: ViewKeyList, standalone: standalone, connectionState: ConnectionConnected,
 		signerState: signerRuntimeUnlocked, signerStatusKnown: true, keylist: keyListState{keys: keys}}, MinWidth, MinHeight)

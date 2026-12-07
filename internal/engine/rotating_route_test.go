@@ -24,7 +24,7 @@ func TestRotatingSenderRoutesOnSendersOwnFlow(t *testing.T) {
 	signerCache := cache.NewSignerCache()
 	signerCache.AddAddress(rotating.String(), rotatingkey.RotatingTripleWotscV1, "logic_sig")
 	signerCache.SetSigningFlowForAddress(rotating.String(), signerapi.SigningFlowRotating1)
-	signerCache.AddAddress(plain.String(), "ed25519", "ed25519")
+	signerCache.AddAddress(plain.String(), "native.ed25519", "ed25519")
 	eng := newConnectedEngineForKeyMgmtTestWithSignerCache(t, signerCache, func(req *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected request: %s %s", req.Method, req.URL.Path)
 		return nil, nil

@@ -27,7 +27,7 @@ func TestNativeFalconBackupPreservesRecoveryEntropy(t *testing.T) {
 	for i := range entropy {
 		entropy[i] = byte(i)
 	}
-	generated, err := (&keygen.NativeFalconGenerator{}).GenerateFromSeed(context.Background(), source, entropy, kr, "falcon1024", nil)
+	generated, err := (&keygen.NativeFalconGenerator{}).GenerateFromSeed(context.Background(), source, entropy, kr, "native.falcon1024", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

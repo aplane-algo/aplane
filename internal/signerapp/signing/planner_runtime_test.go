@@ -364,7 +364,7 @@ func TestVerifySignableKeysRequiresKeyFileInSnapshot(t *testing.T) {
 		TxnBytesHex: "deadbeef",
 	}}
 	snapshot := PlannerRuntimeSnapshot{
-		KeyTypes: map[string]string{addr: "ed25519"},
+		KeyTypes: map[string]string{addr: "native.ed25519"},
 	}
 
 	count, err := verifySignableKeys(nil, snapshot, requests, map[int]bool{}, map[int]bool{})
@@ -478,7 +478,7 @@ func TestPlannerUsesSingleRuntimeSnapshot(t *testing.T) {
 
 	deps := &countingSnapshotPlannerDeps{
 		stubPlannerDeps: stubPlannerDeps{
-			keyTypes: map[string]string{authAddr: "ed25519"},
+			keyTypes: map[string]string{authAddr: "native.ed25519"},
 		},
 	}
 	planner := NewPlanner(deps, PlannerOptions{GenesisHashResolver: resolver})
@@ -495,7 +495,7 @@ func TestPlannerUsesSingleRuntimeSnapshot(t *testing.T) {
 	if deps.calls != 1 {
 		t.Fatalf("Snapshot() calls = %d, want 1", deps.calls)
 	}
-	if got := plan.AuthKeyTypes[0]; got != "ed25519" {
+	if got := plan.AuthKeyTypes[0]; got != "native.ed25519" {
 		t.Fatalf("AuthKeyTypes[0] = %q, want ed25519", got)
 	}
 	if !plan.KnownAddresses[authAddr] {
@@ -535,7 +535,7 @@ func TestPlannerAuditsDecodedTxnSender(t *testing.T) {
 	}
 	audit := &captureAuditLog{}
 	deps := stubPlannerDeps{
-		keyTypes: map[string]string{authAddr: "ed25519"},
+		keyTypes: map[string]string{authAddr: "native.ed25519"},
 	}
 	planner := NewPlanner(deps, PlannerOptions{
 		AuditLog:               audit,

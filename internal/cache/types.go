@@ -31,7 +31,7 @@ type AliasCache struct {
 
 // SignerCache stores the aplane keys the signer lists in /keys, by address,
 // with what each key's record reports. Keys maps address -> key type
-// ("aplane.falcon1024.v1", "ed25519", ...).
+// ("aplane.falcon1024.v1", "native.ed25519", ...).
 type SignerCache struct {
 	SchemaVersion             int                             `json:"schema_version,omitempty"`
 	Keys                      map[string]string               `json:"keys"`                          // address -> key type

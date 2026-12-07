@@ -263,11 +263,11 @@ func TestGenerateKeyRefusesMisspelledReviewFields(t *testing.T) {
 	}{
 		{
 			name:  "misspelled expected_fingerprint",
-			frame: `{"kind":"request","type":"generate_key","id":"g1","key_type":"ed25519","expected_fingerprnt":"abc"}`,
+			frame: `{"kind":"request","type":"generate_key","id":"g1","key_type":"native.ed25519","expected_fingerprnt":"abc"}`,
 		},
 		{
 			name:  "misspelled expected_boundary_digest",
-			frame: `{"kind":"request","type":"generate_key","id":"g2","key_type":"ed25519","expected_boundary_digst":"def"}`,
+			frame: `{"kind":"request","type":"generate_key","id":"g2","key_type":"native.ed25519","expected_boundary_digst":"def"}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -92,7 +92,7 @@ func TestPrepareAppDeployBuildsFromSuggestedParams(t *testing.T) {
 		client, _, _ := networkTestAlgod(t, testnet, "testnet-v1.0")
 		eng := NewEngine("testnet", WithAlgodClient(client))
 		if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-			{Address: sender.String(), KeyType: "ed25519", AuthorizationKind: "ed25519"},
+			{Address: sender.String(), KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 		}); err != nil {
 			t.Fatalf("PopulateSignerCache() error = %v", err)
 		}
@@ -128,7 +128,7 @@ func TestPrepareAppDeployRemembersTheConsensusRead(t *testing.T) {
 	client, paramsCalls, _ := networkTestAlgod(t, testnet, "testnet-v1.0")
 	eng := NewEngine("testnet", WithAlgodClient(client))
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: sender, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: sender, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}

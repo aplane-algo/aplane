@@ -70,7 +70,7 @@ installation. This unlocks the signer, giving it access to your encrypted keysto
 
 ## 4. Generate a signing key
 
-In the signer pane, press `g` and select `falcon1024` to generate a native
+In the signer pane, press `g` and select `native.falcon1024` to generate a native
 Falcon-1024 post-quantum key.
 
 In APlane terminology, a "key" is a file managed by the signer that contains all information
@@ -115,7 +115,7 @@ In apshell, list your signer-managed addresses:
 keys
 ```
 
-Copy the address for the new `falcon1024` key you generated in step 4.
+Copy the address for the new `native.falcon1024` key you generated in step 4.
 
 ## 8. Fund it on testnet
 
@@ -168,8 +168,8 @@ key with the fields explained.
 
 ## Further Exploration
 
-On a signer node, the default key types are native `ed25519` and
-`falcon1024` and the Falcon LogicSig plain host `aplane.falcon1024.v1`, whose
+On a signer node, the default key types are `native.ed25519` and
+`native.falcon1024` and the Falcon LogicSig plain host `aplane.falcon1024.v1`, whose
 bounds give allowlist and Corridor accounts. To try other LogicSig key
 types, such as `aplane.ed25519.v1` or the bundled templates, open the signer
 admin pane, press `s` for settings, then press `k` for key types. The KeyType

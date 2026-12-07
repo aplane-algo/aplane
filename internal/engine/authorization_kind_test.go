@@ -24,14 +24,14 @@ func TestAuthorizationKindIsTheSignersReport(t *testing.T) {
 		want    algorithm.AuthorizationKind // "" means refused
 		canSign bool
 	}{
-		{"ed25519", signerapi.KeyInfo{KeyType: "ed25519", AuthorizationKind: "ed25519"}, algorithm.AuthorizationEd25519, true},
-		{"native Falcon", signerapi.KeyInfo{KeyType: "falcon1024", AuthorizationKind: "native_pq"}, algorithm.AuthorizationNativePQ, true},
+		{"native.ed25519", signerapi.KeyInfo{KeyType: "native.ed25519", AuthorizationKind: "ed25519"}, algorithm.AuthorizationEd25519, true},
+		{"native Falcon", signerapi.KeyInfo{KeyType: "native.falcon1024", AuthorizationKind: "native_pq"}, algorithm.AuthorizationNativePQ, true},
 		{"Falcon LogicSig", signerapi.KeyInfo{KeyType: "aplane.falcon1024.v1", AuthorizationKind: "logic_sig"}, algorithm.AuthorizationLogicSig, true},
 		{"generic LogicSig", signerapi.KeyInfo{KeyType: "aplane.htlc.v1", AuthorizationKind: "logic_sig", IsGenericLsig: true}, algorithm.AuthorizationLogicSig, true},
 		{"an unregistered type the signer reports", signerapi.KeyInfo{KeyType: "example.unregistered.v1", AuthorizationKind: "logic_sig"}, algorithm.AuthorizationLogicSig, true},
 		{"a witness key", signerapi.KeyInfo{KeyType: "aplane.witness-falcon1024.v1", IsWitnessKey: true}, "", false},
 		{"an unregistered type with no kind", signerapi.KeyInfo{KeyType: "example.unregistered.v1"}, "", false},
-		{"a kind this client does not know", signerapi.KeyInfo{KeyType: "ed25519", AuthorizationKind: "quantum_magic"}, "", false},
+		{"a kind this client does not know", signerapi.KeyInfo{KeyType: "native.ed25519", AuthorizationKind: "quantum_magic"}, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := testAddr(1)
@@ -71,9 +71,9 @@ func TestSignableAddressesLeaveOutAKeyWithoutAKnownKind(t *testing.T) {
 	}
 	eng := setupEngineWithMockAlgod(t, transport)
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: known, KeyType: "ed25519", AuthorizationKind: "ed25519"},
-		{Address: noKind, KeyType: "ed25519"},
-		{Address: unknownKind, KeyType: "ed25519", AuthorizationKind: "quantum_magic"},
+		{Address: known, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
+		{Address: noKind, KeyType: "native.ed25519"},
+		{Address: unknownKind, KeyType: "native.ed25519", AuthorizationKind: "quantum_magic"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}

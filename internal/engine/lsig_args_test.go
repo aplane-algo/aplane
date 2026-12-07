@@ -219,7 +219,7 @@ func TestSubmitChecksLsigArgsAgainstTheEffectiveSigner(t *testing.T) {
 			SigningArgs: []signerapi.RuntimeArgInfo{{Name: "preimage", Type: "bytes", Required: true, MaxSize: 64}}},
 		{Address: lsigRekeyedAway.String(), KeyType: "aplane.htlc.v1", IsGenericLsig: true,
 			SigningArgs: []signerapi.RuntimeArgInfo{{Name: "secret", Type: "bytes", Required: true, ByteLength: 4}}},
-		{Address: native.String(), KeyType: "ed25519"},
+		{Address: native.String(), KeyType: "native.ed25519"},
 	}
 	authAddrs := map[string]string{rekeyedToLsig.String(): hashlock.String(), lsigRekeyedAway.String(): native.String()}
 

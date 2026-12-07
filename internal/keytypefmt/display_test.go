@@ -11,7 +11,7 @@ func TestPublisher(t *testing.T) {
 		keyType string
 		want    string
 	}{
-		{name: "ed25519", keyType: "ed25519", want: ""},
+		{name: "native ed25519", keyType: "native.ed25519", want: ""},
 		{name: "aplane falcon", keyType: "aplane.falcon1024.v1", want: "aplane"},
 		{name: "other publisher", keyType: "custom.allowlist.v2", want: "custom"},
 		{name: "filename unchanged", keyType: "test.generic-policy.v1.yaml", want: ""},
@@ -43,6 +43,28 @@ func TestValidSegment(t *testing.T) {
 	for _, tt := range tests {
 		if got := ValidSegment(tt.segment); got != tt.want {
 			t.Fatalf("ValidSegment(%q) = %v, want %v", tt.segment, got, tt.want)
+		}
+	}
+}
+
+func TestIsNative(t *testing.T) {
+	tests := []struct {
+		keyType string
+		want    bool
+	}{
+		{keyType: "native.ed25519", want: true},
+		{keyType: "native.falcon1024", want: true},
+		{keyType: "ed25519", want: false},
+		{keyType: "falcon1024", want: false},
+		{keyType: "aplane.falcon1024.v1", want: false},
+		{keyType: "native.falcon1024.v1", want: false},
+		{keyType: "native.", want: false},
+		{keyType: "native.Falcon1024", want: false},
+		{keyType: "", want: false},
+	}
+	for _, tt := range tests {
+		if got := IsNative(tt.keyType); got != tt.want {
+			t.Fatalf("IsNative(%q) = %v, want %v", tt.keyType, got, tt.want)
 		}
 	}
 }

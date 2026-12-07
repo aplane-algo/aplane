@@ -54,7 +54,7 @@ func TestAliasAndSetMCPJSONShape(t *testing.T) {
 		Name:       "treasury",
 		Address:    "ADDR1",
 		IsSignable: true,
-		KeyType:    "ed25519",
+		KeyType:    "native.ed25519",
 	}}
 	sets := []MCPSet{{
 		Name:      "ops",
@@ -84,7 +84,7 @@ func TestAliasAndSetMCPJSONShape(t *testing.T) {
 		"name":        "treasury",
 		"address":     "ADDR1",
 		"is_signable": true,
-		"key_type":    "ed25519",
+		"key_type":    "native.ed25519",
 	}}
 	wantSets := []map[string]any{{
 		"name":      "ops",
@@ -123,9 +123,9 @@ func TestRemainingMCPProjectionJSONShapes(t *testing.T) {
 		{
 			name: "accounts",
 			got: []MCPAccount{{
-				Address: "ADDR1", Alias: "alice", Source: "signer", IsSignable: true, KeyType: "ed25519",
+				Address: "ADDR1", Alias: "alice", Source: "signer", IsSignable: true, KeyType: "native.ed25519",
 			}},
-			want: `[{"address":"ADDR1","alias":"alice","source":"signer","is_signable":true,"key_type":"ed25519"}]`,
+			want: `[{"address":"ADDR1","alias":"alice","source":"signer","is_signable":true,"key_type":"native.ed25519"}]`,
 		},
 		{
 			name: "participation",

@@ -592,7 +592,7 @@ func TestAppUpdateAndDeleteCommands(t *testing.T) {
 	updateOutput := runApshellScript(t, apshell, updateCommand)
 	requireOutputContainsAll(t, updateOutput,
 		"✓ Confirmed in round ",
-		fmt.Sprintf("Calling app %d from %s using falcon1024...", app.AppID, signableAddressText(creatorAddr)),
+		fmt.Sprintf("Calling app %d from %s using native.falcon1024...", app.AppID, signableAddressText(creatorAddr)),
 	)
 
 	appInfo, err := testnet.Client.GetApplicationByID(app.AppID).Do(context.Background())
@@ -629,7 +629,7 @@ func TestAppUpdateAndDeleteCommands(t *testing.T) {
 	deleteOutput := runApshellScript(t, apshell, deleteCommand)
 	requireOutputContainsAll(t, deleteOutput,
 		"✓ Confirmed in round ",
-		fmt.Sprintf("Calling app %d from %s using falcon1024...", app.AppID, signableAddressText(creatorAddr)),
+		fmt.Sprintf("Calling app %d from %s using native.falcon1024...", app.AppID, signableAddressText(creatorAddr)),
 	)
 
 	if _, err := testnet.Client.GetApplicationByID(app.AppID).Do(context.Background()); err == nil {
@@ -693,7 +693,7 @@ func TestAppCallRawCommand(t *testing.T) {
 		output := runApshellScript(t, apshell, command)
 		requireOutputContainsAll(t, output,
 			"✓ Confirmed in round ",
-			fmt.Sprintf("Calling app %d from %s using falcon1024...", app.AppID, signableAddressText(creatorAddr)),
+			fmt.Sprintf("Calling app %d from %s using native.falcon1024...", app.AppID, signableAddressText(creatorAddr)),
 		)
 
 		state, err := app.ReadGlobalState()
@@ -730,7 +730,7 @@ func TestAppCallRawCommand(t *testing.T) {
 		output := runApshellScript(t, apshell, command)
 		requireOutputContainsAll(t, output,
 			"✓ Confirmed in round ",
-			fmt.Sprintf("Calling app %d from %s using falcon1024...", app.AppID, signableAddressText(creatorAddr)),
+			fmt.Sprintf("Calling app %d from %s using native.falcon1024...", app.AppID, signableAddressText(creatorAddr)),
 		)
 
 		// Verify box via algod direct read
@@ -754,7 +754,7 @@ func TestAppCallRawCommand(t *testing.T) {
 		output := runApshellScript(t, apshell, command)
 		requireOutputContainsAll(t, output,
 			"✓ Confirmed in round ",
-			fmt.Sprintf("Calling app %d from %s using falcon1024...", app.AppID, signableAddressText(creatorAddr)),
+			fmt.Sprintf("Calling app %d from %s using native.falcon1024...", app.AppID, signableAddressText(creatorAddr)),
 		)
 
 		// Verify local state exists via harness direct read
@@ -858,7 +858,7 @@ func TestAppCallRawPayCommand(t *testing.T) {
 		output := runApshellScript(t, apshell, command)
 		requireOutputContainsAll(t, output,
 			"✓ Confirmed in round ",
-			fmt.Sprintf("Calling app %d raw from %s with companion payment of %d microAlgos using falcon1024...", app.AppID, signableAddressText(creatorAddr), depositAmount),
+			fmt.Sprintf("Calling app %d raw from %s with companion payment of %d microAlgos using native.falcon1024...", app.AppID, signableAddressText(creatorAddr), depositAmount),
 		)
 
 		localState, err := app.ReadLocalState(creatorAddr)
@@ -925,7 +925,7 @@ func TestAppCallMethodCommand(t *testing.T) {
 		output := runApshellScript(t, apshell, command)
 		requireOutputContainsAll(t, output,
 			"✓ Confirmed in round ",
-			fmt.Sprintf("Calling app %d method increment(uint64)void from %s using falcon1024...", app.AppID, signableAddressText(creatorAddr)),
+			fmt.Sprintf("Calling app %d method increment(uint64)void from %s using native.falcon1024...", app.AppID, signableAddressText(creatorAddr)),
 		)
 
 		state, err := app.ReadGlobalState()
@@ -952,7 +952,7 @@ func TestAppCallMethodCommand(t *testing.T) {
 		output := runApshellScript(t, apshell, command)
 		requireOutputContainsAll(t, output,
 			"✓ Confirmed in round ",
-			fmt.Sprintf("Calling app %d method set_box(byte[],byte[])void from %s using falcon1024...", app.AppID, signableAddressText(creatorAddr)),
+			fmt.Sprintf("Calling app %d method set_box(byte[],byte[])void from %s using native.falcon1024...", app.AppID, signableAddressText(creatorAddr)),
 		)
 
 		box, err := testnet.Client.GetApplicationBoxByName(app.AppID, []byte("cfg")).Do(context.Background())
@@ -974,7 +974,7 @@ func TestAppCallMethodCommand(t *testing.T) {
 		output := runApshellScript(t, apshell, command)
 		requireOutputContainsAll(t, output,
 			"✓ Confirmed in round ",
-			fmt.Sprintf("Calling app %d method optin()void from %s using falcon1024...", app.AppID, signableAddressText(creatorAddr)),
+			fmt.Sprintf("Calling app %d method optin()void from %s using native.falcon1024...", app.AppID, signableAddressText(creatorAddr)),
 		)
 
 		localState, err := app.ReadLocalState(creatorAddr)

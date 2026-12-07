@@ -85,7 +85,7 @@ type AliasInfo struct {
 	Name       string
 	Address    string
 	IsSignable bool
-	KeyType    string // "aplane.falcon1024.v1", "ed25519", or "" if not signable
+	KeyType    string // "aplane.falcon1024.v1", "native.ed25519", or "" if not signable
 }
 
 // AliasListResult contains the result of listing aliases.

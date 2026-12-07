@@ -31,7 +31,7 @@ func signRequest(id string) PendingSignRequest {
 	return PendingSignRequest{ID: id, Address: reviewOwn, Review: &protocol.Review{
 		Version: protocol.ReviewVersion,
 		Items:   []protocol.ReviewItem{reviewPayment(reviewOther)},
-		Parties: []protocol.ReviewParty{{Address: reviewOwn, Held: true, Signs: true, KeyType: "falcon1024", Signable: true}, {Address: reviewOther}},
+		Parties: []protocol.ReviewParty{{Address: reviewOwn, Held: true, Signs: true, KeyType: "native.falcon1024", Signable: true}, {Address: reviewOther}},
 	}}
 }
 
@@ -48,7 +48,7 @@ func TestSigningPopupStaysOnTopOfBackgroundResults(t *testing.T) {
 	if m.viewState != ViewSigningPopup {
 		t.Fatalf("view after sign request = %v, want the signing popup", m.viewState)
 	}
-	m = updateModel(t, m, GenerateResultMsg{ID: id, Success: true, Address: "ADDR", KeyType: "ed25519"})
+	m = updateModel(t, m, GenerateResultMsg{ID: id, Success: true, Address: "ADDR", KeyType: "native.ed25519"})
 	if m.viewState != ViewSigningPopup || m.signing.request == nil {
 		t.Fatalf("generate result replaced the signing popup: view %v", m.viewState)
 	}
@@ -209,7 +209,7 @@ func TestUnrelatedErrorKeepsOperationInProgress(t *testing.T) {
 			t.Fatalf("error for request %q left the generate progress screen: view %v", id, m.viewState)
 		}
 	}
-	m = updateModel(t, m, GenerateResultMsg{ID: operationID, Success: true, Address: "ADDR", KeyType: "ed25519"})
+	m = updateModel(t, m, GenerateResultMsg{ID: operationID, Success: true, Address: "ADDR", KeyType: "native.ed25519"})
 	if m.viewState != ViewGenerateDisplay {
 		t.Fatalf("view after the generate result = %v, want the result", m.viewState)
 	}

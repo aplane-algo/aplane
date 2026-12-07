@@ -124,7 +124,7 @@ func filledSecrets(view ViewState) (Model, map[string][]byte) {
 			buffers[path] = field.buffer(m)
 		}
 	}
-	m.heldResult = ImportResultMsg{Success: true, Address: "ADDR", KeyType: "ed25519"}
+	m.heldResult = ImportResultMsg{Success: true, Address: "ADDR", KeyType: "native.ed25519"}
 	return m, buffers
 }
 

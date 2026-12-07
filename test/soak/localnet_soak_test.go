@@ -25,8 +25,8 @@ const (
 	soakFalconEveryEnv      = "APLANE_SOAK_FALCON_EVERY"
 	commandCoverageOptInEnv = "APLANE_COMMAND_COVERAGE"
 	integrationBurnAddress  = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
-	ed25519KeyType          = "ed25519"
-	falcon1024KeyType       = "falcon1024"
+	ed25519KeyType          = "native.ed25519"
+	falcon1024KeyType       = "native.falcon1024"
 	defaultPaymentAlgos     = 0.01
 	defaultFundMicroAlgos   = 300_000
 	defaultConfirmMaxRounds = 20
@@ -103,10 +103,10 @@ func TestLocalNetSignerTransactionSoak(t *testing.T) {
 		}
 
 		iterations++
-		runAccountCycle(t, network, funder, apadmin, apshell, signerd.GetURL(), ed25519KeyType, "ed25519")
+		runAccountCycle(t, network, funder, apadmin, apshell, signerd.GetURL(), ed25519KeyType, "native.ed25519")
 		if falconEvery > 0 && iterations%falconEvery == 0 {
 			falconCycles++
-			runAccountCycle(t, network, funder, apadmin, apshell, signerd.GetURL(), falcon1024KeyType, "falcon1024")
+			runAccountCycle(t, network, funder, apadmin, apshell, signerd.GetURL(), falcon1024KeyType, "native.falcon1024")
 		}
 
 		if restartEvery > 0 && iterations%restartEvery == 0 {

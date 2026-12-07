@@ -18,7 +18,7 @@
 //
 // Registrations:
 //   - Falcon1024V1 registers with internal/logicsigdsa (unified DSA, versioned key type)
-//   - Supporting registries use "falcon1024" (keygen, mnemonic, signing, algorithm)
+//   - Supporting registries use "aplane.falcon1024" (keygen, mnemonic, signing, algorithm)
 package falcon
 
 import (

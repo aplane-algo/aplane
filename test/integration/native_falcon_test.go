@@ -65,7 +65,7 @@ func TestNativeFalconPayment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate disposable native Falcon account: %v", err)
 	}
-	edAddress, err := apadmin.GenerateKeyWithType("ed25519")
+	edAddress, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("generate disposable Ed25519 account: %v", err)
 	}

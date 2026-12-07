@@ -88,8 +88,8 @@ on key type:
 
 | Key type | Message to sign | Inspection source |
 |----------|-----------------|-------------------|
-| `ed25519` | Full transaction bytes (`TX` + msgpack) | `TxnBytesHex` |
-| Native `falcon1024` | Full transaction bytes (`TX` + msgpack), emitted as top-level `PQsig` | `TxnBytesHex` |
+| `native.ed25519` | Full transaction bytes (`TX` + msgpack) | `TxnBytesHex` |
+| `native.falcon1024` | Full transaction bytes (`TX` + msgpack), emitted as top-level `PQsig` | `TxnBytesHex` |
 | LogicSig DSA (Falcon, etc.) | 32-byte transaction ID hash | `TxnBytesHex` |
 | Generic LogicSig | N/A (no signature) | `TxnBytesHex` |
 

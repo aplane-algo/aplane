@@ -169,7 +169,7 @@ func newNonRotatingFixture(t *testing.T) *nonRotatingFixture {
 					panic(err)
 				}
 				return &coresigning.KeyMaterial{
-					Type:      "ed25519",
+					Type:      "native.ed25519",
 					Category:  keys.CategoryEd25519,
 					PublicKey: append([]byte(nil), edPub...),
 					Value:     account,
@@ -243,7 +243,7 @@ func (f *nonRotatingFixture) planner() *Planner {
 					f.boundedAddr: f.boundedAddr + ".key",
 				},
 				KeyTypes: map[string]string{
-					f.edAddr:      "ed25519",
+					f.edAddr:      "native.ed25519",
 					f.boundedAddr: "test.bounded-cosigner.v1",
 				},
 				KeyMetadata: map[string]PlannerKeyMetadata{

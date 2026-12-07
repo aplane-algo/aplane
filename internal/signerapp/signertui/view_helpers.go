@@ -18,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/genericlsig"
 	"github.com/aplane-algo/aplane/internal/keymgmt"
+	"github.com/aplane-algo/aplane/internal/keytypefmt"
 	"github.com/aplane-algo/aplane/internal/logicsigdsa"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -40,12 +41,6 @@ func setServerKeyTypes(items []protocol.KeyTypeInfo) {
 	})
 }
 
-// isNativeKeyType reports whether keyType is a protocol-native scheme, named
-// bare (ed25519, falcon1024) rather than publisher.family.vN.
-func isNativeKeyType(keyType string) bool {
-	return !strings.Contains(keyType, ".")
-}
-
 // compareKeyTypesForSelection orders key type pickers in clusters: the
 // protocol-native key types first, then every published key type, each
 // alphabetical, then the cosigner key types in their own order, the
@@ -65,7 +60,7 @@ func compareKeyTypesForSelection(a, b string) int {
 // cosigner.
 func keyTypeCluster(keyType string) int {
 	switch {
-	case isNativeKeyType(keyType):
+	case keytypefmt.IsNative(keyType):
 		return 0
 	case witness.IsKeyType(keyType):
 		return 2
@@ -84,7 +79,7 @@ func sortKeyTypesForSelection(keyTypes []string) []string {
 func nativeKeyTypeCount(keyTypes []string) int {
 	count := 0
 	for _, keyType := range keyTypes {
-		if isNativeKeyType(keyType) {
+		if keytypefmt.IsNative(keyType) {
 			count++
 		}
 	}

@@ -14,7 +14,7 @@ import (
 // a label sends none.
 func TestSignAndSubmitSendsThePreparedBatchLabel(t *testing.T) {
 	native := testAddress(21)
-	keys := []signerapi.KeyInfo{{Address: native.String(), KeyType: "ed25519"}}
+	keys := []signerapi.KeyInfo{{Address: native.String(), KeyType: "native.ed25519"}}
 	for _, batch := range []*signerapi.SignBatch{{Position: 2, Count: 3}, nil} {
 		f := newLsigArgsEngine(t, keys, nil)
 		prep := &TransactionPrepResult{Transaction: f.payment(t, native), Batch: batch}

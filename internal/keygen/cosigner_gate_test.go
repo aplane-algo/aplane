@@ -37,7 +37,7 @@ func TestGetGeneratorRequiresExactCosignerKeyTypeRegistration(t *testing.T) {
 	registry = &GeneratorRegistry{generators: make(map[string]Generator)}
 	defer func() { registry = original }()
 
-	Register(&registryTestGenerator{family: "falcon1024"})
+	Register(&registryTestGenerator{family: "aplane.falcon1024"})
 
 	tests := []string{
 		witness.Falcon1024V1,

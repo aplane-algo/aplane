@@ -58,7 +58,7 @@ func presignManagedCaches(managed string) []EngineOption {
 	authCache := cache.NewAuthAddressCacheForStore(nil)
 	authCache.AuthAddresses[managed] = ""
 	signerCache := cache.NewSignerCache()
-	signerCache.AddAddress(managed, "ed25519", "ed25519")
+	signerCache.AddAddress(managed, "native.ed25519", "ed25519")
 	return []EngineOption{WithAuthCache(authCache), WithSignerCache(signerCache)}
 }
 
@@ -983,7 +983,7 @@ func TestPresignManagedSlotsMeetTheDefaultFlowsPreconditions(t *testing.T) {
 	rotating, cosigned := testAddress(36), testAddress(37)
 	rekeyOnly, corridor, unknownFlow := testAddress(38), testAddress(39), testAddress(40)
 	keys := []signerapi.KeyInfo{
-		{Address: native.String(), KeyType: "ed25519"},
+		{Address: native.String(), KeyType: "native.ed25519"},
 		{Address: hashlock.String(), KeyType: "aplane.htlc.v1", IsGenericLsig: true,
 			SigningArgs: []signerapi.RuntimeArgInfo{{Name: "preimage", Type: "bytes", Required: true, MaxSize: 64}}},
 		{Address: rotating.String(), KeyType: "aplane.rotating-triple-xmss.v1", SigningFlow: signerapi.SigningFlowRotating1},

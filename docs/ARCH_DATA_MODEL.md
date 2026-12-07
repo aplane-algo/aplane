@@ -84,7 +84,7 @@ Important vocabulary:
 - **genesis hash** is the cryptographic transaction chain identity used by
   signer policy and group validation.
 - **key type** is the canonical identifier stored and sent on the wire, such as
-  `ed25519` or `aplane.falcon1024.v1`.
+  `native.ed25519` or `aplane.falcon1024.v1`.
 - **Witness Key ID** means the 52-character uppercase base32 SHA-512/256 digest
   over canonical length-prefixed domain, key type, and public-key fields. It
   identifies a cosigner witness key; it is not an Algorand account address.
@@ -333,7 +333,7 @@ payload families are:
 | Category | Meaning |
 |----------|---------|
 | `ed25519` | Native Algorand signing key. |
-| `native_pq` | Protocol-native post-quantum account key (key type `falcon1024`). |
+| `native_pq` | Protocol-native post-quantum account key (key type `native.falcon1024`). |
 | `dsa_lsig` | DSA-backed LogicSig key with private signing key plus stored LogicSig metadata. |
 | `generic_lsig` | TEAL-only LogicSig instance with bytecode and signing args. |
 | `witness` | Signer-custodied witness key (`.cos`) used only through cosigner-role `/sign/component`. |
@@ -464,7 +464,7 @@ inventory layer (`internal/signerapp/rest`). `internal/keytypecatalog` holds
 visibility metadata, not the assembled list.
 
 Default-enabled compiled providers are the protocol-native signer account
-providers (`ed25519` and `falcon1024`), the Falcon plain host
+providers (`native.ed25519` and `native.falcon1024`), the Falcon plain host
 (`aplane.falcon1024.v1`) on signer nodes, and the witness providers
 (`aplane.witness-falcon1024.v1` and `aplane.witness-ed25519.v1`). The Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS plain hosts (`aplane.ed25519.v1`, `aplane.slhdsa128s.v1`, `aplane.leansphincs-beta.v1`)
 and the other selectable compiled LogicSig providers are library-visible. Node role gates determine which default-enabled key classes may be generated or served by a
@@ -1343,7 +1343,7 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 |---|---|---|---|---|---|
 | Managed credential envelope | authoritative secret storage | selected generation `keys/*.key` or `keys/*.cos` encrypted JSON | decrypted canonical payload | `internal/keys`, `internal/keystore` | Category selects the sole filename class; envelope and payload versions checked before use; the term envelope's AAD binds the account address or Witness Key ID, so a credential filed under another name does not decrypt. |
 | Native Ed25519 key | signing authority | `.key` category `ed25519` | address to private key material | `internal/signing`, `internal/keygen`, `internal/keys` | Address derives from key material; explicit local mnemonic export is available. |
-| Native PQ key | signing authority | `.key` category `native_pq`, key type `falcon1024` | address to protocol-native Falcon-1024 key material | `internal/signing/falcon1024`, `internal/keys` | Protocol-native post-quantum account; every key keeps encrypted recovery entropy, so every one can export its phrase locally. Scheme and address salt derive from the key type and public key, not the file. |
+| Native PQ key | signing authority | `.key` category `native_pq`, key type `native.falcon1024` | address to protocol-native Falcon-1024 key material | `internal/signing/falcon1024`, `internal/keys` | Protocol-native post-quantum account; every key keeps encrypted recovery entropy, so every one can export its phrase locally. Scheme and address salt derive from the key type and public key, not the file. |
 | Rotating account key | signing authority | `.key` category `rotating_lsig` | address, rotating stage material, stage table | `internal/keys`, `internal/signerapp/signing`, `lsig/*` | Inventory uses `signing_flow: rotating1`; served only by `/sign/rotating/prepare` and `/sign/rotating/sign`; ordinary signing endpoints refuse with `rotating_signing_required`. |
 | DSA LogicSig key | signing authority | `.key` category `dsa_lsig` | address, bytecode, private signing key, signing args | `internal/keys`, `internal/signerapp/signing`, `lsig/*` | Stored bytecode and `signing_args` are sign-time authority. |
 | Generic LogicSig key | signing authority | `.key` category `generic_lsig` | address, bytecode, runtime arg schema | `internal/keys`, `lsig/generictemplate` | TEAL-only key stores no private signing key; address derives from bytecode. |

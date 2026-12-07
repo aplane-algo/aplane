@@ -214,7 +214,7 @@ func (fx *nonRotatingDaemonFixture) newStore(holdAddr string) *holdingNonRotatin
 					panic(err)
 				}
 				return &coresigning.KeyMaterial{
-					Type:      "ed25519",
+					Type:      "native.ed25519",
 					Category:  keys.CategoryEd25519,
 					PublicKey: append([]byte(nil), fx.edPub...),
 					Value:     account,
@@ -258,7 +258,7 @@ func (fx *nonRotatingDaemonFixture) newService(audit signingAudit) *signersignin
 				fx.boundedAddr: fx.boundedAddr + ".key",
 			},
 			KeyTypes: map[string]string{
-				fx.edAddr:      "ed25519",
+				fx.edAddr:      "native.ed25519",
 				fx.boundedAddr: "test.bounded-cosigner.v1",
 			},
 			KeyMetadata: map[string]signersigning.PlannerKeyMetadata{

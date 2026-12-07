@@ -18,7 +18,7 @@ func TestAccountsTextFollowsTheChainRead(t *testing.T) {
 	review := Review{
 		Items: []Item{{Details: Details{Title: "Payment"}}},
 		Parties: []Party{
-			{Address: "OWN", Held: true, Signs: true, KeyType: "ed25519", MicroAlgos: balance(1_234_567_890), Signable: true},
+			{Address: "OWN", Held: true, Signs: true, KeyType: "native.ed25519", MicroAlgos: balance(1_234_567_890), Signable: true},
 			{Address: "OTHER", MicroAlgos: balance(100_000)},
 			{Address: "HELD", Held: true, Signable: true},
 		},

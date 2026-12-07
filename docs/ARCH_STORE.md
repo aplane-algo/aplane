@@ -1036,7 +1036,7 @@ subject to the node role gate above.
 |---|---|---|---|---|
 | Unsupported by binary | No provider is registered in the current process. | No. | No, if signing needs that provider; native/DSA key types need registered support. | Install/run a binary that supports the key type. |
 | Role-forbidden key type | The node role does not allow this key class. | No, even if the provider is default-enabled or enabled. | No for active inventory; reload rejects role-conflicting active keys. | Use a data root initialized for the correct node role. |
-| Default-enabled account-signing provider | Provider/generator is registered and cataloged as default-enabled; no identity record required. These are the protocol-native `ed25519` and `falcon1024` and the Falcon plain host `aplane.falcon1024.v1`; the Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS plain hosts `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` and other selectable compiled LogicSig providers are library-visible. | Yes on signer nodes. | Yes on signer nodes, if the key file is valid and the transaction network supports its authorization kind. | None. |
+| Default-enabled account-signing provider | Provider/generator is registered and cataloged as default-enabled; no identity record required. These are the protocol-native `native.ed25519` and `native.falcon1024` and the Falcon plain host `aplane.falcon1024.v1`; the Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS plain hosts `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` and other selectable compiled LogicSig providers are library-visible. | Yes on signer nodes. | Yes on signer nodes, if the key file is valid and the transaction network supports its authorization kind. | None. |
 | Default-enabled cosigner key type | Raw cosigner-key generator/signing support is registered and cataloged as default-enabled. The current types are `aplane.witness-falcon1024.v1` and `aplane.witness-ed25519.v1`. | Yes on cosigner nodes. | Component-signing only on cosigner nodes; never normal spending `/sign`. | None. |
 | Library-visible compiled provider, inactive | Provider is registered and cataloged as library-visible; no identity `keytypes/<key_type>.json` record exists. | No. | Existing key may sign if the provider is registered, the key file is valid, and the node role allows it. | Enable from KeyType Library or `apadmin keytype enable`. |
 | Library-visible compiled provider, enabled and fingerprint consistent | `keytypes/<key_type>.json` has `source:"compiled"`, `state:"enabled"`, and matching fingerprint. | Yes when allowed by node role. | Yes, if the key file is valid and allowed by node role. | Disable, if no stored key uses it. |
@@ -1447,19 +1447,19 @@ refuse a release (see `ARCH_SIGNING.md`, rotating accounts).
   beyond that; no secret is cached. Only accounts created at stage 0 are
   supported.
 
-Native Falcon-1024 uses `category: "native_pq"`, `key_type: "falcon1024"`
+Native Falcon-1024 uses `category: "native_pq"`, `key_type: "native.falcon1024"`
 and `format_version: 1`, the one format every category uses. The public key
 is exactly 1793 bytes and the private key exactly 2305 bytes. The key file
 stores neither the protocol scheme nor the address salt. The key type fixes
 the scheme: `keys.NativePQScheme` maps it, and the payload validator and the
 fee planner read it there. The Falcon-only signed envelope (`signerops`) uses
-`nativefalcon.Scheme`, the constant that mapping returns for `falcon1024`. The salt
+`nativefalcon.Scheme`, the constant that mapping returns for `native.falcon1024`. The salt
 and address follow from the public key: `keys.NativePQAddress` derives them
-for validation, `Selector`, generation and signing. For `falcon1024` the
+for validation, `Selector`, generation and signing. For `native.falcon1024` the
 scheme is `f1` and the salt is the lowest byte whose `SHA512/256("PQA" || "f1" || salt || public_key)` address is not an
 Ed25519 curve point. `internal/keys/native_pq_test.go` freezes that derivation
 with literal vectors: a different scheme or address rule is a new key type,
-not a change to `falcon1024`. Its 25-word Algorand mnemonic encodes 32 bytes
+not a change to `native.falcon1024`. Its 25-word Algorand mnemonic encodes 32 bytes
 of recovery entropy; the Falcon working seed is
 `SHA512/256("PQK" || "f1" || entropy)`. Every native Falcon credential keeps
 the 32-byte entropy as canonical hex `recovery_entropy` inside the encrypted
@@ -1476,16 +1476,18 @@ changes preserve it, and secret cleanup wipes it.
 
 A native Falcon key file written before key files dropped `pq_scheme` and
 `pq_address_salt`, or one from before native Falcon kept recovery entropy, is
-refused by both parses. A store that holds such a file cannot be upgraded in
-place: the scan reports the file as an incompatible key file, and a reload
+refused by both parses, and so is any native key file, Ed25519 or Falcon,
+whose `key_type` is the bare name (`ed25519`, `falcon1024`) from before native
+key types took the `native.` prefix. A store that holds such a file cannot be
+upgraded in place: the scan reports the file as an incompatible key file, and a reload
 fails closed on any scan warning
 ([Runtime reload behavior](#runtime-reload-behavior)), so the signer publishes
 no keys at all and enters recovery with signing blocked. A restore of a backup
 that holds such a key admits every other credential and skips that key with
 its reason. To move such a store, install fresh, restore its backup, which
-brings the LogicSig, rotating, witness and other keys and skips the native
-Falcon ones, and then move each native Falcon key by exporting its 25-word
-phrase from the old install and importing the phrase into the new one. A native
+brings the LogicSig, rotating, witness and other keys and skips the refused
+native ones, and then move each native key by exporting its 25-word phrase
+from the old install and importing the phrase into the new one. A native
 Falcon key from before v0.48.0 has no recovery entropy and so no phrase; move
 its funds to a new account from the old install. Native addresses and signing
 are unchanged.
@@ -1498,7 +1500,7 @@ verification. Other credential classes continue using encrypted backups.
 `aplane.falcon1024.v1` remains a LogicSig DSA with BIP-39 seed derivation and
 TEAL authorization, but its pre-release derivation moved in place to TEAL v13
 compiler auto-salting. Its seed derivation and stored key material are not
-interchangeable with native `falcon1024`.
+interchangeable with `native.falcon1024`.
 
 Plain `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
 `aplane.leansphincs-beta.v1` are [plain hosts](ARCH_KEYTYPES.md#plain-hosts)

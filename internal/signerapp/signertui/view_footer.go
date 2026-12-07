@@ -6,6 +6,7 @@ package tui
 import (
 	"strings"
 
+	"github.com/aplane-algo/aplane/internal/keytypefmt"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
@@ -26,7 +27,7 @@ func (m Model) viewFooterText() string {
 		return m.keyListFooterText()
 	case ViewKeyDetails:
 		parts := []string{"d=delete"}
-		if isNativeKeyType(m.details.keyType) {
+		if keytypefmt.IsNative(m.details.keyType) {
 			parts = append(parts, "m=recovery phrase")
 		}
 		if m.isCosignerNode() && witness.IsKeyType(m.details.keyType) {

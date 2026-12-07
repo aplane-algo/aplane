@@ -10,6 +10,7 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	algomnemonic "github.com/algorand/go-algorand-sdk/v2/mnemonic"
+	"github.com/aplane-algo/aplane/internal/algorithm"
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
 )
 
@@ -85,6 +86,6 @@ var registerEd25519HandlerOnce sync.Once
 // This is idempotent and safe to call multiple times.
 func RegisterEd25519Handler() {
 	registerEd25519HandlerOnce.Do(func() {
-		Register(NewEd25519Handler("ed25519"))
+		Register(NewEd25519Handler(algorithm.Ed25519KeyType))
 	})
 }

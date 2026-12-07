@@ -53,7 +53,7 @@ func TestPagersReachTheirLastLine(t *testing.T) {
 			m.viewState = ViewKeyDetails
 			m.details.address = strings.Repeat("A", 58)
 			// A native key type, so the recovery phrase line is drawn too.
-			m.details.keyType = "falcon1024"
+			m.details.keyType = "native.falcon1024"
 			m.details.publicKeyHex = strings.Repeat("cd", 32)
 			m.details.policyLabel = "per-key policy"
 			m.details.templateProvenanceNote = "the installed template differs from the one this key was made with"

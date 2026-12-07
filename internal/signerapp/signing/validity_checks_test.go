@@ -122,7 +122,7 @@ func TestPlanGroupRefusesATransactionTheNetworkNeverAccepts(t *testing.T) {
 		{name: "a foreign member", requests: []signerapi.SignRequest{sign(payment(10, 20, 0)), foreign(payment(10, 11+life, 0))}, want: "transaction 2: validity window"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			planner := NewPlanner(stubPlannerDeps{keyTypes: map[string]string{authorizer.String(): "ed25519"}}, PlannerOptions{GenesisHashResolver: resolver})
+			planner := NewPlanner(stubPlannerDeps{keyTypes: map[string]string{authorizer.String(): "native.ed25519"}}, PlannerOptions{GenesisHashResolver: resolver})
 			_, planErr := planner.PlanGroup(signerapi.GroupSignRequest{Requests: test.requests})
 			if planErr == nil || planErr.Kind != ErrorBadRequest || !strings.Contains(planErr.Message, test.want) {
 				t.Fatalf("PlanGroup error = %+v, want a bad request containing %q", planErr, test.want)
@@ -131,7 +131,7 @@ func TestPlanGroupRefusesATransactionTheNetworkNeverAccepts(t *testing.T) {
 	}
 
 	// The longest window the network allows still plans.
-	planner := NewPlanner(stubPlannerDeps{keyTypes: map[string]string{authorizer.String(): "ed25519"}}, PlannerOptions{GenesisHashResolver: resolver})
+	planner := NewPlanner(stubPlannerDeps{keyTypes: map[string]string{authorizer.String(): "native.ed25519"}}, PlannerOptions{GenesisHashResolver: resolver})
 	if _, planErr := planner.PlanGroup(signerapi.GroupSignRequest{Requests: []signerapi.SignRequest{sign(payment(10, 10+life, 0))}}); planErr != nil {
 		t.Fatalf("the longest window was refused: %+v", planErr)
 	}

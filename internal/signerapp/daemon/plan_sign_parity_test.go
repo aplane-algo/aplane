@@ -30,7 +30,7 @@ func TestPlanAndSignProduceMatchingCanonicalTransactionForEd25519(t *testing.T) 
 	server.config.UserAutoApprove = true
 	server.productRuntime().Config().SetUserAutoApprove(true)
 
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	server.handleAdminGenerate(genW, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
 	if genW.Code != http.StatusOK {
@@ -123,7 +123,7 @@ func TestPlanAndSignPreserveCanonicalTransactionsForMixedSignAndPassthroughGroup
 	server.config.UserAutoApprove = true
 	server.productRuntime().Config().SetUserAutoApprove(true)
 
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	server.handleAdminGenerate(genW, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
 	if genW.Code != http.StatusOK {
@@ -262,7 +262,7 @@ func TestPlanAllowsMixedSignAndForeignGroupAndPreservesCanonicalTransactions(t *
 	server.config.UserAutoApprove = true
 	server.productRuntime().Config().SetUserAutoApprove(true)
 
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	server.handleAdminGenerate(genW, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
 	if genW.Code != http.StatusOK {
@@ -542,7 +542,7 @@ func TestSignReplansAgainstCurrentSnapshotAfterKeyRemoval(t *testing.T) {
 	server.config.UserAutoApprove = true
 	server.productRuntime().Config().SetUserAutoApprove(true)
 
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	server.handleAdminGenerate(genW, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
 	if genW.Code != http.StatusOK {

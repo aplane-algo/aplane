@@ -117,7 +117,7 @@ func setPolicyEditText(m Model, text string) Model {
 // summary m holds is the node's: the starting-text picker, or the editor.
 func editKeyA(t *testing.T, m Model) (Model, tea.Cmd) {
 	t.Helper()
-	keyType := "ed25519"
+	keyType := "native.ed25519"
 	if m.isCosignerNode() {
 		keyType = witness.Falcon1024V1
 	}

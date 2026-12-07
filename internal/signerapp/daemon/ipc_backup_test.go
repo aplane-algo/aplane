@@ -26,7 +26,7 @@ func TestIPCBackupCreatesManagedArchive(t *testing.T) {
 	}
 
 	svc := server.adminServices()
-	gen := svc.keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "ed25519"})
+	gen := svc.keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519"})
 	if !gen.Success {
 		t.Fatalf("GenerateKey() failed: %s", gen.Error)
 	}
@@ -92,7 +92,7 @@ func TestIPCManagedBackupPreviewAndDirectRestore(t *testing.T) {
 		t.Fatal("expected default product runtime")
 	}
 	svc := server.adminServices()
-	generated := svc.keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "ed25519"})
+	generated := svc.keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519"})
 	if !generated.Success {
 		t.Fatalf("GenerateKey() = %+v", generated)
 	}
@@ -148,7 +148,7 @@ func TestIPCRestorePreviewRateLimitsFailures(t *testing.T) {
 	}
 
 	svc := server.adminServices()
-	gen := svc.keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "ed25519"})
+	gen := svc.keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519"})
 	if !gen.Success {
 		t.Fatalf("GenerateKey() failed: %s", gen.Error)
 	}

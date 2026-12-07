@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/aplane-algo/aplane/internal/keytypefmt"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
 	tea "github.com/charmbracelet/bubbletea"
@@ -42,7 +43,7 @@ func (m *Model) clearMnemonicExport() {
 func (m Model) openMnemonicExport() (tea.Model, tea.Cmd) {
 	// Every native key exports its recovery phrase; the signer refuses any
 	// other key class.
-	if !isNativeKeyType(m.details.keyType) || m.signerState != signerRuntimeUnlocked {
+	if !keytypefmt.IsNative(m.details.keyType) || m.signerState != signerRuntimeUnlocked {
 		return m, nil
 	}
 	m.clearMnemonicExport()

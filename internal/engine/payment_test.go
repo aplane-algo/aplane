@@ -173,7 +173,7 @@ func TestTransactionPrepResult_Fields(t *testing.T) {
 	ctx := &SigningContext{
 		Address:     testAddress(1).String(),
 		SigningAddr: testAddress(1).String(),
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 	}
 
 	result := &TransactionPrepResult{
@@ -250,7 +250,7 @@ func TestSigningContext_Creation(t *testing.T) {
 	ctx := &SigningContext{
 		Address:     sender,
 		SigningAddr: authAddr,
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 	}
 
 	if ctx.Address != sender {
@@ -261,7 +261,7 @@ func TestSigningContext_Creation(t *testing.T) {
 		t.Errorf("SigningAddr = %s, want %s", ctx.SigningAddr, authAddr)
 	}
 
-	if ctx.KeyType != "ed25519" {
+	if ctx.KeyType != "native.ed25519" {
 		t.Errorf("KeyType = %s, want ed25519", ctx.KeyType)
 	}
 }
@@ -273,7 +273,7 @@ func TestSigningContext_SameSigningAddr(t *testing.T) {
 	ctx := &SigningContext{
 		Address:     sender,
 		SigningAddr: sender, // Same as sender (not rekeyed)
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 	}
 
 	if ctx.Address != ctx.SigningAddr {

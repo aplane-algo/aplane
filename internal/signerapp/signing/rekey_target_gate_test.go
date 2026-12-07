@@ -48,10 +48,10 @@ func rekeyTargetTestSnapshot() (PlannerRuntimeSnapshot, map[string]types.Address
 			snapshot.KeyMetadata[address] = *metadata
 		}
 	}
-	add("plain", "ed25519", &PlannerKeyMetadata{Category: keys.CategoryEd25519, ValidRekeyTarget: true})
-	add("valid", "ed25519", &PlannerKeyMetadata{Category: keys.CategoryEd25519, ValidRekeyTarget: true})
+	add("plain", "native.ed25519", &PlannerKeyMetadata{Category: keys.CategoryEd25519, ValidRekeyTarget: true})
+	add("valid", "native.ed25519", &PlannerKeyMetadata{Category: keys.CategoryEd25519, ValidRekeyTarget: true})
 	add("htlc", "aplane.htlc.v1", &PlannerKeyMetadata{Category: keys.CategoryGenericLsig})
-	add("bare", "ed25519", nil)
+	add("bare", "native.ed25519", nil)
 	add("rotating", rotatingkey.RotatingTripleWotscV1, &PlannerKeyMetadata{Category: keys.CategoryRotatingLsig})
 	return snapshot, addrs
 }
@@ -78,7 +78,7 @@ func TestRejectRekeyToInvalidTarget(t *testing.T) {
 	}{
 		{"held valid rekey target", rekey("plain", "valid"), ""},
 		{"held HTLC account", rekey("plain", "htlc"), "transaction 1: " + rekeyTargetNotValid(a["htlc"].String(), "aplane.htlc.v1").Message},
-		{"held key with no metadata", rekey("plain", "bare"), "transaction 1: " + rekeyTargetNotValid(a["bare"].String(), "ed25519").Message},
+		{"held key with no metadata", rekey("plain", "bare"), "transaction 1: " + rekeyTargetNotValid(a["bare"].String(), "native.ed25519").Message},
 		{"foreign target", rekey("plain", "foreign"), ""},
 		{"an HTLC account back to its own address", rekey("htlc", "htlc"), "transaction 1: " + rekeyTargetNotValid(a["htlc"].String(), "aplane.htlc.v1").Message},
 		{"a rotating account back to its own address", rekey("rotating", "rotating"), "transaction 1: " + rekeyTargetNotValid(a["rotating"].String(), rotatingkey.RotatingTripleWotscV1).Message},
@@ -198,7 +198,7 @@ func TestValidTargetInvariantJudgesThePlansKeySet(t *testing.T) {
 	txn := types.Transaction{Type: types.PaymentTx, Header: types.Header{Sender: a["plain"], Fee: 1_000, RekeyTo: a["htlc"]}}
 	plan := &PlanResult{
 		AllTxns: []types.Transaction{txn}, PassthroughIndices: map[int]bool{}, ForeignIndices: map[int]bool{},
-		AuthKeyTypes:        []string{"ed25519"},
+		AuthKeyTypes:        []string{"native.ed25519"},
 		KnownAddresses:      knownAddressesFromSnapshot(planned),
 		InvalidRekeyTargets: invalidRekeyTargetsFromSnapshot(planned),
 	}

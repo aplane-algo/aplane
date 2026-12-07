@@ -30,7 +30,7 @@ func TestDynamicSetsAreSorted(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		address := crypto.GenerateAccount().Address.String()
 		eng.AliasCache.Aliases[fmt.Sprintf("a%02d", i)] = address
-		keys = append(keys, signerapi.KeyInfo{Address: address, KeyType: "ed25519", AuthorizationKind: "ed25519"})
+		keys = append(keys, signerapi.KeyInfo{Address: address, KeyType: "native.ed25519", AuthorizationKind: "ed25519"})
 		want = append(want, address)
 	}
 	if err := eng.PopulateSignerCache(keys); err != nil {

@@ -30,7 +30,7 @@ func TestNativeKeysRecordValidRekeyTarget(t *testing.T) {
 		keyType string
 		gen     Generator
 	}{
-		{"ed25519", &Ed25519Generator{}},
+		{"native.ed25519", &Ed25519Generator{}},
 		{nativefalcon.KeyType, &NativeFalconGenerator{}},
 	} {
 		result, err := tc.gen.GenerateRandom(context.Background(), paths, kr, tc.keyType, nil)

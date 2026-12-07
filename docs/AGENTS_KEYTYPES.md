@@ -460,8 +460,8 @@ template requires an authenticated import or KeyType Library install, and
 every creatable LogicSig key type (compiled or template) except the Falcon
 plain host `aplane.falcon1024.v1` is opt-in, the Ed25519, SLH-DSA-SHA2-128s and
 leanSPHINCS plain hosts `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
-`aplane.leansphincs-beta.v1` included. Only the protocol-native `ed25519` and
-`falcon1024` and the Falcon plain host `aplane.falcon1024.v1` are enabled by
+`aplane.leansphincs-beta.v1` included. Only the protocol-native `native.ed25519` and
+`native.falcon1024` and the Falcon plain host `aplane.falcon1024.v1` are enabled by
 default.
 
 For the full disable/remove mechanics (state record transitions, archive

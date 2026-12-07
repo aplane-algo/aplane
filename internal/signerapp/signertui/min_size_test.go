@@ -109,7 +109,7 @@ func TestEveryViewFitsAtMinSize(t *testing.T) {
 	// The signer's inventory takes precedence over the process-wide registries,
 	// which hold whatever providers an earlier test registered. This type has no
 	// parameters, so the parameter form has no fields to scroll.
-	setServerKeyTypes([]protocol.KeyTypeInfo{{KeyType: "ed25519", DisplayName: "Ed25519", MnemonicImport: true, MnemonicWordCount: 25}})
+	setServerKeyTypes([]protocol.KeyTypeInfo{{KeyType: "native.ed25519", DisplayName: "Ed25519", MnemonicImport: true, MnemonicWordCount: 25}})
 	t.Cleanup(func() { setServerKeyTypes(nil) })
 	for _, standalone := range []bool{false, true} {
 		for v := ViewAuth; v <= ViewStoreRecovery; v++ {
@@ -187,11 +187,11 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 			"> " + fingerprint, "  connected", "a-very-long-label-on-ops", "ssh-rsa",
 		}},
 		{"restore flags", Model{viewState: ViewRestorePreview, restore: restoreState{previewKeys: []RestoreKeyInfo{
-			{Address: address, KeyType: "ed25519"},
+			{Address: address, KeyType: "native.ed25519"},
 			{Address: address, KeyType: longType, AlreadyExists: true, HasPolicy: true},
 			{Address: address, KeyType: "aplane.rotating-triple-slhdsa.v1", StageHint: &hint, AlreadyExists: true, HasPolicy: true},
 		}}}, []string{
-			"wide.v1]  exists  +policy", "slhdsa.v1]  exists  +policy", "[ed25519]",
+			"wide.v1]  exists  +policy", "slhdsa.v1]  exists  +policy", "[native.ed25519]",
 		}},
 		{"restore row skipped", Model{viewState: ViewRestorePreview, restore: restoreState{
 			previewKeys:    []RestoreKeyInfo{{Address: address, KeyType: longType, AlreadyExists: true}},
@@ -199,8 +199,8 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 		}}, []string{"wide.v1]  exists", "skipped: failed to parse"}},
 		{"cosigner references", Model{viewState: ViewCosignerReferences, cosigner: cosignerState{loaded: true, references: []CosignerReferenceInfo{
 			{Name: "a-reference-name-that-is-longer-than-any-window-has-room-for", ComponentKey: witnessKey, KeyType: "aplane.falcon1024.v1"},
-			{Name: "ops", ComponentKey: witnessKey, KeyType: "ed25519"},
-		}}}, []string{"abcdef0123...0123456789  aplane.falcon1024.v1", "abcdef0123...0123456789  ed25519"}},
+			{Name: "ops", ComponentKey: witnessKey, KeyType: "native.ed25519"},
+		}}}, []string{"abcdef0123...0123456789  aplane.falcon1024.v1", "abcdef0123...0123456789  native.ed25519"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -352,8 +352,8 @@ func TestCosignerReferenceColumnsAlign(t *testing.T) {
 	const witnessKey = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 	m := sizedForTest(t, Model{viewState: ViewCosignerReferences, cosigner: cosignerState{loaded: true, references: []CosignerReferenceInfo{
 		{Name: "a-reference-name-that-is-longer-than-any-window-has-room-for", ComponentKey: witnessKey, KeyType: "aplane.falcon1024.v1"},
-		{Name: "backup-site", ComponentKey: witnessKey, KeyType: "ed25519"},
-		{Name: "ops", ComponentKey: witnessKey, KeyType: "ed25519"},
+		{Name: "backup-site", ComponentKey: witnessKey, KeyType: "native.ed25519"},
+		{Name: "ops", ComponentKey: witnessKey, KeyType: "native.ed25519"},
 	}}}, MinWidth, MinHeight)
 
 	column := -1
@@ -470,7 +470,7 @@ func TestStatusBarWrapsALongErrorAtMinSize(t *testing.T) {
 	for _, standalone := range []bool{false, true} {
 		m := sizedForTest(t, Model{viewState: ViewKeyList, standalone: standalone, connectionState: ConnectionConnected,
 			signerState: signerRuntimeUnlocked, signerStatusKnown: true, lastError: longDaemonError,
-			keylist: keyListState{keys: []KeyInfo{{Address: address, KeyType: "ed25519"}}}}, MinWidth, MinHeight)
+			keylist: keyListState{keys: []KeyInfo{{Address: address, KeyType: "native.ed25519"}}}}, MinWidth, MinHeight)
 		view := stripANSI(m.View())
 		checkFitsMinSize(t, view)
 		flat := strings.Join(strings.Fields(view), "")

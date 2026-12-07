@@ -108,8 +108,8 @@ func TestRestorePreviewPreselectsOnlyNewKeysAndKeepsPassphrase(t *testing.T) {
 		ID:          "preview-restore-1",
 		ArchivePath: archivePath,
 		Keys: []RestoreKeyInfo{
-			{Address: "NEWADDR", KeyType: "ed25519"},
-			{Address: "EXISTINGADDR", KeyType: "ed25519", AlreadyExists: true},
+			{Address: "NEWADDR", KeyType: "native.ed25519"},
+			{Address: "EXISTINGADDR", KeyType: "native.ed25519", AlreadyExists: true},
 		},
 	})
 	got := next.(Model)
@@ -169,7 +169,7 @@ func TestRestorePreviewSelectsExistingKeysFreely(t *testing.T) {
 	m := Model{
 		viewState: ViewRestorePreview,
 		restore: restoreState{previewKeys: []RestoreKeyInfo{
-			{Address: "EXISTINGADDR", KeyType: "ed25519", AlreadyExists: true},
+			{Address: "EXISTINGADDR", KeyType: "native.ed25519", AlreadyExists: true},
 		}, selected: make(map[string]bool)},
 	}
 
@@ -197,7 +197,7 @@ func TestRestorePreviewRendersScrollableKeyWindowLikeKeyList(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		keys = append(keys, RestoreKeyInfo{
 			Address: fmt.Sprintf("RESTOREADDR%02d", i),
-			KeyType: "ed25519",
+			KeyType: "native.ed25519",
 		})
 	}
 	m := Model{
@@ -244,7 +244,7 @@ func TestRestorePreviewPopupFitsTerminalHeight(t *testing.T) {
 		address := fmt.Sprintf("RESTOREADDR%02d", i)
 		keys = append(keys, RestoreKeyInfo{
 			Address: address,
-			KeyType: "ed25519",
+			KeyType: "native.ed25519",
 		})
 		selected[address] = true
 	}
@@ -270,8 +270,8 @@ func TestRestorePreviewReservesContinuationRows(t *testing.T) {
 		width:     90,
 		height:    18,
 		restore: restoreState{previewKeys: []RestoreKeyInfo{
-			{Address: "RESTOREADDR00", KeyType: "ed25519"},
-			{Address: "RESTOREADDR01", KeyType: "ed25519"},
+			{Address: "RESTOREADDR00", KeyType: "native.ed25519"},
+			{Address: "RESTOREADDR01", KeyType: "native.ed25519"},
 		}, selected: map[string]bool{"RESTOREADDR00": true}},
 	}
 
@@ -281,7 +281,7 @@ func TestRestorePreviewReservesContinuationRows(t *testing.T) {
 		address := fmt.Sprintf("RESTOREADDR%02d", i)
 		keys = append(keys, RestoreKeyInfo{
 			Address: address,
-			KeyType: "ed25519",
+			KeyType: "native.ed25519",
 		})
 		selected[address] = true
 	}
@@ -309,7 +309,7 @@ func TestRestoreDisplayPopupFitsTerminalHeightAndScrollsRestoredKeys(t *testing.
 	for i := 0; i < 16; i++ {
 		restored = append(restored, RestoreKeyInfo{
 			Address: fmt.Sprintf("RESTOREDADDR%02d", i),
-			KeyType: "ed25519",
+			KeyType: "native.ed25519",
 		})
 	}
 	m := Model{
@@ -334,7 +334,7 @@ func TestRestoreDisplayPopupFitsTerminalHeightAndScrollsRestoredKeys(t *testing.
 	if strings.Contains(clean, "RESTOREDADDR15") {
 		t.Fatalf("restore display shows key outside initial window:\n%s", clean)
 	}
-	if !strings.Contains(clean, "> RESTOREDADDR00  [ed25519]") {
+	if !strings.Contains(clean, "> RESTOREDADDR00  [native.ed25519]") {
 		t.Fatalf("restore display missing selected cursor on first row:\n%s", clean)
 	}
 
@@ -353,7 +353,7 @@ func TestRestoreDisplayPopupFitsTerminalHeightAndScrollsRestoredKeys(t *testing.
 	if !strings.Contains(clean, "RESTOREDADDR12") {
 		t.Fatalf("scrolled restore display missing later restored key:\n%s", clean)
 	}
-	if !strings.Contains(clean, "> RESTOREDADDR12  [ed25519]") {
+	if !strings.Contains(clean, "> RESTOREDADDR12  [native.ed25519]") {
 		t.Fatalf("scrolled restore display did not move cursor to later key:\n%s", clean)
 	}
 }
@@ -364,7 +364,7 @@ func TestRestoreSubmitClearsPassphrase(t *testing.T) {
 	m := Model{
 		viewState: ViewRestorePreview,
 		restore: restoreState{archivePath: archivePath, passphrase: passphrase, previewKeys: []RestoreKeyInfo{
-			{Address: "NEWADDR", KeyType: "ed25519"},
+			{Address: "NEWADDR", KeyType: "native.ed25519"},
 		}, selected: map[string]bool{"NEWADDR": true}, previewFocus: restoreFocusAction},
 	}
 
@@ -397,7 +397,7 @@ func TestRestoreConflictConfirmationKeepsSelectorsVisibleWhileTyping(t *testing.
 	got, _ := updateForTest(t, m, RestoreBackupResultMsg{Result: RestoreBackupResultMessage{
 		Code: protocol.ResultCodeRestoreConflict,
 		Conflicts: []RestoreConflict{
-			{Selector: "CONFLICT1", KeyType: "ed25519"},
+			{Selector: "CONFLICT1", KeyType: "native.ed25519"},
 			{Selector: "CONFLICT2", KeyType: "example.lsig.v1"},
 		},
 	}})

@@ -256,7 +256,7 @@ func TestMCPStructuredConcurrentReadOnlyCommandsReturnIndependentPayloads(t *tes
 		t.Fatalf("AddAlias() error = %v", err)
 	}
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: addr, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: addr, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}

@@ -41,7 +41,7 @@ func TestCanonicalPayloadFieldGoldens(t *testing.T) {
 		fields  []string
 	}{
 		{
-			name:    "ed25519",
+			name:    "native.ed25519",
 			payload: NewEd25519Payload(publicKey, privateKey),
 			fields:  []string{"category", "created_at", "format_version", "key_type", "private_key", "public_key"},
 		},
@@ -1031,5 +1031,42 @@ func TestRetiredCosignerContractIsAnIncompatibleFormat(t *testing.T) {
 	}
 	if code := keyPayloadScanWarningCode(fmt.Errorf("scan: %w", ErrIncompatibleKeyFormat)); code != KeyScanWarningIncompatibleFormat {
 		t.Fatalf("scan warning = %s", code)
+	}
+}
+
+// TestParsePayloadRefusesBareNativeKeyTypes pins that a native key file from
+// before native key types took the "native." prefix is an incompatible format:
+// a restore skips it, and a generation that holds it fails validation.
+func TestParsePayloadRefusesBareNativeKeyTypes(t *testing.T) {
+	registerGoldenTestCodecs()
+	edPublic, edPrivate := canonicalEd25519Pair(t, 0x11)
+	for name, tc := range map[string]struct {
+		payload *Payload
+		current string
+		bare    string
+	}{
+		"ed25519":    {NewEd25519Payload(edPublic, edPrivate), `"key_type": "native.ed25519"`, `"key_type": "ed25519"`},
+		"falcon1024": {goldenNativeFalconPayload(t), `"key_type": "native.falcon1024"`, `"key_type": "falcon1024"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer tc.payload.ZeroSecrets()
+			encoded, err := MarshalPayload(tc.payload)
+			if err != nil {
+				t.Fatalf("MarshalPayload() error = %v", err)
+			}
+			defer zeroTestBytes(encoded)
+			if !bytes.Contains(encoded, []byte(tc.current)) {
+				t.Fatalf("encoded payload has no %s", tc.current)
+			}
+			bare := bytes.Replace(encoded, []byte(tc.current), []byte(tc.bare), 1)
+			defer zeroTestBytes(bare)
+			payload, err := ParsePayload(bare)
+			if payload != nil {
+				payload.ZeroSecrets()
+			}
+			if !errors.Is(err, ErrIncompatibleKeyFormat) {
+				t.Fatalf("ParsePayload(bare native key type) error = %v, want an incompatible key file format", err)
+			}
+		})
 	}
 }

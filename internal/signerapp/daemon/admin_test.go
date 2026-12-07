@@ -362,7 +362,7 @@ func TestAdminGenerateEd25519(t *testing.T) {
 	defer cleanup()
 
 	reqBody, _ := json.Marshal(AdminGenerateRequest{
-		KeyType: "ed25519",
+		KeyType: "native.ed25519",
 	})
 
 	w := httptest.NewRecorder()
@@ -379,7 +379,7 @@ func TestAdminGenerateEd25519(t *testing.T) {
 	if resp.Address == "" {
 		t.Fatal("Expected non-empty address")
 	}
-	if resp.KeyType != "ed25519" {
+	if resp.KeyType != "native.ed25519" {
 		t.Errorf("Expected key_type ed25519, got %s", resp.KeyType)
 	}
 	// Verify address is a valid 58-char Algorand address
@@ -521,7 +521,7 @@ func TestAdminGenerateEd25519IsImmediatelyVisibleInKeyCache(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
 
-	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	w := httptest.NewRecorder()
 	r := requestWithIdentity(http.MethodPost, "/admin/generate", reqBody)
 	server.handleAdminGenerate(w, r)
@@ -630,7 +630,7 @@ func TestAdminDeleteEd25519(t *testing.T) {
 	defer cleanup()
 
 	// First generate a key
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	genR := requestWithIdentity(http.MethodPost, "/admin/generate", genBody)
 	server.handleAdminGenerate(genW, genR)
@@ -763,7 +763,7 @@ func TestAdminGenerateLockedSigner(t *testing.T) {
 	// Lock the signer
 	server.lock()
 
-	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	w := httptest.NewRecorder()
 	r := requestWithIdentity(http.MethodPost, "/admin/generate", reqBody)
 	server.handleAdminGenerate(w, r)
@@ -783,7 +783,7 @@ func TestAdminGenerateNoIdentity(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
 
-	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	w := httptest.NewRecorder()
 	// No identity in context
 	r := httptest.NewRequest(http.MethodPost, "/admin/generate", bytes.NewReader(reqBody))
@@ -856,7 +856,7 @@ func TestAdminGenerateDoesNotUsePrincipalAsRuntimeSelector(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
 
-	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	w := httptest.NewRecorder()
 	r := requestWithIdentityID(http.MethodPost, "/admin/generate", reqBody, "other-identity")
 	server.handleAdminGenerate(w, r)
@@ -1065,7 +1065,7 @@ func TestAdminGenerateThenDeleteEd25519(t *testing.T) {
 	defer cleanup()
 
 	// Generate
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	server.handleAdminGenerate(genW, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
 
@@ -1110,7 +1110,7 @@ func TestAdminGenerateMultipleEd25519(t *testing.T) {
 
 	addresses := make(map[string]bool)
 	for i := 0; i < 3; i++ {
-		genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+		genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 		w := httptest.NewRecorder()
 		server.handleAdminGenerate(w, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
 
@@ -1154,7 +1154,7 @@ func TestAdminKeyMutationsAttributedToRequestingClient(t *testing.T) {
 	defer cleanup()
 	const client = "client:SHA256:attributiontest"
 
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	server.handleAdminGenerate(genW, requestWithIdentityID(http.MethodPost, "/admin/generate", genBody, client))
 	if genW.Code != http.StatusOK {

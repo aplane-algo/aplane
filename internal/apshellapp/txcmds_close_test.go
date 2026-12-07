@@ -10,7 +10,7 @@ func TestDecorateCloseResult(t *testing.T) {
 		From:           "FROM",
 		CloseTo:        "TO",
 		Balance:        2500000,
-		SigningKeyType: "ed25519",
+		SigningKeyType: "native.ed25519",
 	}
 
 	decorateCloseResult(result)
@@ -18,7 +18,7 @@ func TestDecorateCloseResult(t *testing.T) {
 	if len(result.PreSubmitLines) != 1 {
 		t.Fatalf("len(PreSubmitLines) = %d, want 1", len(result.PreSubmitLines))
 	}
-	if got, want := result.PreSubmitLines[0], "Closing account {from} (2.500000 ALGO) to {to} using ed25519..."; got != want {
+	if got, want := result.PreSubmitLines[0], "Closing account {from} (2.500000 ALGO) to {to} using native.ed25519..."; got != want {
 		t.Fatalf("PreSubmitLines[0] = %q, want %q", got, want)
 	}
 	if got, want := result.ConfirmedLines[0], "Account {from} closed to {to}"; got != want {

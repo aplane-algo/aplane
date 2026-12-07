@@ -177,8 +177,8 @@ Box names also accept `<app-id>:<name>`.
 
 | Category | What signs | Signature lands in |
 |----------|-----------|--------------------|
-| **Native Ed25519** (`ed25519`) | the key signs the full transaction | `SignedTxn.Sig` (64 bytes) |
-| **Native Falcon-1024** (`falcon1024`) | the key signs the full transaction | top-level `SignedTxn.PQsig` (scheme `f1`) |
+| **Native Ed25519** (`native.ed25519`) | the key signs the full transaction | `SignedTxn.Sig` (64 bytes) |
+| **Native Falcon-1024** (`native.falcon1024`) | the key signs the full transaction | top-level `SignedTxn.PQsig` (scheme `f1`) |
 | **DSA-backed LogicSig** (`dsa_lsig`) | a crypto key signs, wrapped in a LogicSig | `LogicSig.Args[0]` (Falcon variable, at most 1,423 bytes) |
 | **Generic LogicSig** (`generic_lsig`) | TEAL logic only — **no key, no signature** | args filled from the key file's stored schema |
 | **Rotating LogicSig** | Falcon-1024, Ed25519, and XMSS, SLH-DSA, or WOTS+C authorize each stage | stage LogicSig arguments; each spend rekeys to the next stage |
@@ -187,12 +187,12 @@ The two native account key types are not LogicSig-backed. Witness keys are
 auxiliary non-account keys that a cosigner holds for the cosigner component
 role.
 
-### Key types (identifiers are `publisher.family.vN`)
+### Key types (identifiers are `native.<scheme>` or `publisher.family.vN`)
 
 | keyType | Category | Typical availability |
 |---------|----------|----------------------|
-| `ed25519` | native | default-enabled |
-| `falcon1024` | native_pq | **default-enabled** (protocol-native post-quantum) |
+| `native.ed25519` | native | default-enabled |
+| `native.falcon1024` | native_pq | **default-enabled** (protocol-native post-quantum) |
 | `aplane.falcon1024.v1` | dsa_lsig plain host (`plain1` with overlays, `bounded2` with bounds: allowlist and Corridor presets; cosigned ones use `cosigned2`) | default-enabled on signer nodes |
 | `aplane.ed25519.v1` | Ed25519 dsa_lsig plain host, the same grammar | library-visible |
 | `aplane.slhdsa128s.v2` | SLH-DSA-SHA2-128s dsa_lsig plain host, the same grammar; signs once per group per account, so up to 16 of the account's transactions fit one group | library-visible |
@@ -561,7 +561,7 @@ generated key on LocalNet.
 ```text
 status                         # confirm signer_connected + network=localnet
 keytypes                       # see what you can generate
-generate falcon1024            # create a native post-quantum key (returns an address)
+generate native.falcon1024            # create a native post-quantum key (returns an address)
 keys                           # read the new address
 localnet fund <address>        # fund it from the LocalNet KMD wallet
 balance <address> algo         # confirm funds

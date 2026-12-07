@@ -229,7 +229,7 @@ func newRotatingFixtureFor(t testing.TB, kind rotatingTestType) *rotatingFixture
 			}
 			for _, h := range f.held {
 				snap.KeyFiles[h] = "keys/" + h + ".key"
-				snap.KeyTypes[h] = "ed25519"
+				snap.KeyTypes[h] = "native.ed25519"
 				snap.KeyMetadata[h] = PlannerKeyMetadata{Category: keys.CategoryEd25519}
 			}
 			return snap

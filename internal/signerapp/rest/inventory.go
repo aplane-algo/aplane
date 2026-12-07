@@ -246,7 +246,7 @@ func (s Service) buildKeyTypes(validTypes []string, enabledGeneric []string) []s
 			switch keyType {
 			case nativefalcon.KeyType:
 				info.DisplayName = "Native Falcon-1024"
-			case keys.CategoryEd25519:
+			case algorithm.Ed25519KeyType:
 				info.DisplayName = "Native Ed25519"
 			default:
 				info.DisplayName = strings.ToUpper(keyType[:1]) + keyType[1:]

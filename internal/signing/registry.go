@@ -43,7 +43,7 @@ func GetProviderForKey(keyType, baseKeyType string) Provider {
 }
 
 // GetRegisteredFamilies returns a sorted list of all registered provider families.
-// These are family names like "ed25519", "falcon1024", not versioned key types.
+// These are family names like "native.ed25519", "aplane.falcon1024", not versioned key types.
 // This is useful for startup logging and debugging.
 func GetRegisteredFamilies() []string {
 	return providers.Keys()

@@ -65,7 +65,7 @@ func TestSavePayloadEncrypted(t *testing.T) {
 		t.Fatalf("ParsePayload(round trip) error = %v", err)
 	}
 	defer roundTripped.ZeroSecrets()
-	if roundTripped.KeyType != "ed25519" || roundTripped.Category != CategoryEd25519 {
+	if roundTripped.KeyType != "native.ed25519" || roundTripped.Category != CategoryEd25519 {
 		t.Fatalf("round trip payload = (%q, %q), want ed25519 native", roundTripped.KeyType, roundTripped.Category)
 	}
 	if _, err := os.Stat(WitnessPublicMetadataPathActive(mustResolveActiveForTest(t, paths), selector)); !os.IsNotExist(err) {

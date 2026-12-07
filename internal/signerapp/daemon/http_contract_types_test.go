@@ -14,14 +14,14 @@ type ErrorResponse = signerapi.ErrorResponse
 
 func TestSignerAPIAdminGenerateRequestJSONShape(t *testing.T) {
 	body, err := json.Marshal(signerapi.AdminGenerateRequest{
-		KeyType:    "ed25519",
+		KeyType:    "native.ed25519",
 		Parameters: map[string]string{"foo": "bar"},
 	})
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
 
-	want := `{"key_type":"ed25519","parameters":{"foo":"bar"}}`
+	want := `{"key_type":"native.ed25519","parameters":{"foo":"bar"}}`
 	if string(body) != want {
 		t.Fatalf("Marshal = %s, want %s", body, want)
 	}
@@ -30,15 +30,15 @@ func TestSignerAPIAdminGenerateRequestJSONShape(t *testing.T) {
 // Warnings are an optional field of the generate response: absent when the
 // signer has none, a list of text otherwise.
 func TestSignerAPIAdminGenerateResponseWarningsJSONShape(t *testing.T) {
-	quiet, err := json.Marshal(signerapi.AdminGenerateResponse{Address: "ADDR", KeyType: "ed25519"})
+	quiet, err := json.Marshal(signerapi.AdminGenerateResponse{Address: "ADDR", KeyType: "native.ed25519"})
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if want := `{"address":"ADDR","key_type":"ed25519"}`; string(quiet) != want {
+	if want := `{"address":"ADDR","key_type":"native.ed25519"}`; string(quiet) != want {
 		t.Fatalf("Marshal = %s, want %s", quiet, want)
 	}
 	for _, empty := range [][]string{nil, {}} {
-		if body, _ := json.Marshal(signerapi.AdminGenerateResponse{Address: "ADDR", KeyType: "ed25519", Warnings: empty}); string(body) != string(quiet) {
+		if body, _ := json.Marshal(signerapi.AdminGenerateResponse{Address: "ADDR", KeyType: "native.ed25519", Warnings: empty}); string(body) != string(quiet) {
 			t.Fatalf("Marshal(no warnings) = %s, want %s", body, quiet)
 		}
 	}

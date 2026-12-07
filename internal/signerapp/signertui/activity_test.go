@@ -95,8 +95,8 @@ func TestUpdateCountsRestorePreviewNavigationAsActivity(t *testing.T) {
 	m.viewState = ViewRestorePreview
 	m.activity.sessionTimeout = time.Minute
 	m.restore.previewKeys = []RestoreKeyInfo{
-		{Address: "ADDR1", KeyType: "ed25519"},
-		{Address: "ADDR2", KeyType: "ed25519"},
+		{Address: "ADDR1", KeyType: "native.ed25519"},
+		{Address: "ADDR2", KeyType: "native.ed25519"},
 	}
 	m.restore.selected = map[string]bool{"ADDR1": true}
 

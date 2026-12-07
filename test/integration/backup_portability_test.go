@@ -61,9 +61,9 @@ func TestBackupPortabilityFirstMilestone(t *testing.T) {
 		buildSignRequest func(t *testing.T, address string) signerapi.SignRequest
 	}{
 		{
-			name: "ed25519",
+			name: "native.ed25519",
 			prepareSource: func(_ *testing.T, _ string, _ *harness.ApAdminHarness) (string, map[string]string) {
-				return "ed25519", nil
+				return "native.ed25519", nil
 			},
 			buildSignRequest: func(t *testing.T, address string) signerapi.SignRequest {
 				return signerapi.SignRequest{
@@ -368,7 +368,7 @@ teal: |
 
 			sourceClient := signerclient.NewSignerClient(sourceSigner.GetURL())
 			address := mustAdminGenerateKeyNoCleanup(t, sourceClient, sourceSigner, keyType, generateParams)
-			if keyType == "ed25519" && harness.IntegrationNetwork() == harness.IntegrationNetworkLocalnet {
+			if keyType == "native.ed25519" && harness.IntegrationNetwork() == harness.IntegrationNetworkLocalnet {
 				funder, err := harness.NewFundTestAccount(testnet.Client)
 				if err != nil {
 					t.Fatalf("create LocalNet store acceptance funder: %v", err)
@@ -465,7 +465,7 @@ teal: |
 			if len(resp.Signed) < 1 {
 				t.Fatalf("expected at least one signed transaction for %s, got %d", keyType, len(resp.Signed))
 			}
-			if keyType == "ed25519" && harness.IntegrationNetwork() == harness.IntegrationNetworkLocalnet {
+			if keyType == "native.ed25519" && harness.IntegrationNetwork() == harness.IntegrationNetworkLocalnet {
 				txids := submitSignedTxnGroup(t, testnet, resp.Signed)
 				if len(txids) != 1 {
 					t.Fatalf("restored-key submission returned %d txids, want 1", len(txids))
@@ -494,7 +494,7 @@ func TestBackupRestoreRunsThroughSignerIPC(t *testing.T) {
 	if err := sourceApSigner.UnlockSigner(); err != nil {
 		t.Fatalf("failed to unlock source signer: %v", err)
 	}
-	address, err := sourceApSigner.GenerateKeyWithType("ed25519")
+	address, err := sourceApSigner.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate source key: %v", err)
 	}
@@ -543,7 +543,7 @@ func TestSignerManagedBackupRoundTripViaApadminRestore(t *testing.T) {
 		t.Fatalf("failed to unlock source signer: %v", err)
 	}
 
-	address, err := sourceApadmin.GenerateKeyWithType("ed25519")
+	address, err := sourceApadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate source key: %v", err)
 	}
@@ -687,7 +687,7 @@ func TestBackupAllArchiveContainsOnlyActiveKeys(t *testing.T) {
 		t.Fatalf("failed to unlock source signer: %v", err)
 	}
 
-	activeAddress, err := sourceApadmin.GenerateKeyWithType("ed25519")
+	activeAddress, err := sourceApadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate active key: %v", err)
 	}
@@ -697,7 +697,7 @@ func TestBackupAllArchiveContainsOnlyActiveKeys(t *testing.T) {
 	if err := os.MkdirAll(deletedDir, 0o755); err != nil {
 		t.Fatalf("failed to create deleted keys dir: %v", err)
 	}
-	deletedAddress, err := sourceApadmin.GenerateKeyWithType("ed25519")
+	deletedAddress, err := sourceApadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate second key: %v", err)
 	}

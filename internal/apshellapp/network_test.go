@@ -116,7 +116,7 @@ func TestSwitchNetworkRefusesAReservedNameForAnotherChain(t *testing.T) {
 	dataDir := t.TempDir()
 	eng := engine.NewInitializedEngine("testnet", &cfg, dataDir)
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: crypto.GenerateAccount().Address.String(), KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: crypto.GenerateAccount().Address.String(), KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}

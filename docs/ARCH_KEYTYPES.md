@@ -38,7 +38,7 @@ another merely because two dimensions currently use the same string.
 
 | Dimension | Question it answers | Examples | Source of truth |
 |---|---|---|---|
-| **Key type** | What durable kind of account or witness key is this? | `ed25519`, `aplane.falcon1024.v1`, `aplane.witness-falcon1024.v1` | Stored `key_type`; provider/template definition |
+| **Key type** | What durable kind of account or witness key is this? | `native.ed25519`, `aplane.falcon1024.v1`, `aplane.witness-falcon1024.v1` | Stored `key_type`; provider/template definition |
 | **Account authorization type** | What protocol-level mechanism authorizes the account? | native signature, DSA LogicSig, generic LogicSig | Key category and stored key material |
 | **Authority lifecycle** | How does the account's authorizer evolve over time? | no mandatory rotation; mandatory per-spend rotation to the next stage (`rotating_lsig`) | Key category; for rotating types the `internal/rotatingkey` profile |
 | **Authorization contract** | Which reusable, versioned on-chain envelope and metadata vocabulary constrain this LogicSig? | `bounded2` (bounded host), `plain1` (plain host) | Template `bounded.contract` and durable `host.contract` |
@@ -177,8 +177,8 @@ from the presence of a witness key alone.
 
 | Key type | Account authorization | Contract/profile | Base primitive | Auxiliary authority | Advertised flow and choreography |
 |---|---|---|---|---|---|
-| `ed25519` | Native | none | Ed25519, self-owned | none | empty flow; `/sign` |
-| `falcon1024` | Native PQ | none | protocol Falcon-1024 scheme `f1`, self-owned | none | empty flow; `/sign`; supported consensus v42 or v43; top-level `PQsig` |
+| `native.ed25519` | Native | none | Ed25519, self-owned | none | empty flow; `/sign` |
+| `native.falcon1024` | Native PQ | none | protocol Falcon-1024 scheme `f1`, self-owned | none | empty flow; `/sign`; supported consensus v42 or v43; top-level `PQsig` |
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | plain DSA program | Falcon-1024, self-owned | none | empty flow; `/sign` |
 | `aplane.slhdsa128s.v1`, no parameters | DSA LogicSig | plain DSA program | SLH-DSA-SHA2-128s (FIPS 205), self-owned | none | empty flow; `/sign`; one 8-transaction group per spend or rekey |
 | `aplane.leansphincs-beta.v1`, no parameters | DSA LogicSig | plain DSA program | leanSPHINCS over Keccak-256 (beta), self-owned | none | empty flow; `/sign`; one 8-transaction group per spend or rekey |
@@ -297,7 +297,7 @@ cosigner. Its cryptography is in
 
 **Native-only mnemonic policy:** user-facing mnemonic
 import, export, and recovery apply only to native account types, currently
-`ed25519` and `falcon1024`. No LogicSig type offers mnemonic recovery under this
+`native.ed25519` and `native.falcon1024`. No LogicSig type offers mnemonic recovery under this
 policy, including plain DSA, plain hosts, composed/bounded, rotating, and
 generic LogicSigs. Witness credentials continue to use encrypted backups too.
 
@@ -319,7 +319,7 @@ recovery entropy the phrase encodes; see
 A native key type is immutable. Its key file stores neither the protocol scheme
 nor the address salt, so the rules that give them, the scheme from the key
 type (`keys.NativePQScheme`) and the salt and address from the public key
-(`keys.NativePQAddress`), are frozen for `falcon1024` by literal vectors; a
+(`keys.NativePQAddress`), are frozen for `native.falcon1024` by literal vectors; a
 new scheme or address rule is a new native key type.
 
 ## Designing a new combination
@@ -536,10 +536,13 @@ Every protocol, config, key file, template, and key type state field named
 
 Canonical forms:
 
-- native Ed25519 is the single-segment built-in `ed25519`
-- native Falcon-1024 is the single-segment built-in `falcon1024`. It is a
-  protocol-native post-quantum account and is distinct from every
-  `aplane.falcon1024.*` LogicSig key type
+- a protocol-native scheme is `native.<scheme>`, with no version: native
+  Ed25519 is `native.ed25519`, and native Falcon-1024 is `native.falcon1024`, a
+  protocol-native post-quantum account distinct from every
+  `aplane.falcon1024.*` LogicSig key type. A native key type never changes; a
+  new scheme or address rule gets a new name. `native` is a reserved
+  publisher: template validation refuses it (`templatespec.ValidateBase`,
+  `keytypefmt.NativePublisher`), and no compiled provider uses it
 - APlane-defined LogicSig, template, and compiled-provider key types use
   `publisher.family.vN`, where `vN` is a literal `v` followed by a positive
   decimal version, for example `aplane.falcon1024.v1`,
@@ -599,7 +602,7 @@ collapsed into one flat key-type hierarchy.
 
 | Type | Account authority | Signer representation |
 |---|---|---|
-| **Native** | A protocol-native account signature: Algorand Ed25519 (`ed25519`) or native Falcon-1024 (`falcon1024`, supported consensus v42 or v43). | Encrypted signer `.key` with native private material. |
+| **Native** | A protocol-native account signature: Algorand Ed25519 (`native.ed25519`) or native Falcon-1024 (`native.falcon1024`, supported consensus v42 or v43). | Encrypted signer `.key` with native private material. |
 | **DSA LogicSig** | A LogicSig verifies one or more digital signatures and may enforce additional transaction policy. | Encrypted signer `.key` with DSA private material, compiled bytecode, and signing metadata. |
 | **Generic LogicSig** | TEAL predicates alone authorize the account; there is no DSA private key. | Encrypted signer `.key` containing final bytecode, parameters, derivation metadata, and signing metadata but no private signing material. |
 
@@ -652,7 +655,7 @@ Examples of the composed ontology:
 
 | Key type | Account authorization | Policy form | Additional authority |
 |---|---|---|---|
-| `ed25519` | Native | n/a | none |
+| `native.ed25519` | Native | n/a | none |
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | Plain DSA | none |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, cosigned | DSA LogicSig | Plain host (`plain1`) | signer-custodied witness (Falcon-1024 or Ed25519) enrolled as cosigner |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Allowlist preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework allowlist policy; spending-key rekey | none |
@@ -666,10 +669,10 @@ Examples of the composed ontology:
 
 | Key Type | Key-type family | Category | `valid_rekey_target` | Description |
 |----------|--------|----------|----------|-------------|
-| `ed25519` | n/a | `ed25519` | true | Native Algorand Ed25519 account; not a LogicSig |
-| `falcon1024` | n/a | `native_pq` | true | Native protocol Falcon-1024 account (scheme `f1`, supported consensus v42 or v43); not a LogicSig |
+| `native.ed25519` | n/a | `ed25519` | true | Native Algorand Ed25519 account; not a LogicSig |
+| `native.falcon1024` | n/a | `native_pq` | true | Native protocol Falcon-1024 account (scheme `f1`, supported consensus v42 or v43); not a LogicSig |
 | `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 15 `plain1` arrangements (a rekey setting, an optional cosigner of either type, optional `cosigner_scope`, and an optional rekey-to list), or one of 315 `bounded2` shapes (the bounds beside those overlays); the composition base of composed accounts |
-| `aplane.ed25519.v1` | `aplane.ed25519` | `dsa_lsig` | true | Library-visible plain host on Ed25519 (classical), with the same grammar as `aplane.falcon1024.v1`; distinct from native `ed25519` |
+| `aplane.ed25519.v1` | `aplane.ed25519` | `dsa_lsig` | true | Library-visible plain host on Ed25519 (classical), with the same grammar as `aplane.falcon1024.v1`; distinct from `native.ed25519` |
 | `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | `dsa_lsig` | true | Library-visible plain host on SLH-DSA-SHA2-128s (FIPS 205), with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one group of 8 to 10 transactions; no mnemonic; not a composition base for templates |
 | `aplane.leansphincs-beta.v1` | `aplane.leansphincs-beta` | `dsa_lsig` | true | Library-visible plain host on leanSPHINCS over Keccak-256, an opt-in beta, with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one group of 8 to 10 transactions; no mnemonic; not a composition base for templates |
 | `aplane.slhdsa128s.v2` | `aplane.slhdsa128s` | `dsa_lsig` | true | Library-visible plain host on v1's SLH-DSA-SHA2-128s key and signature that signs once per group per account (`internal/groupauth`), with the same grammar; supersedes v1 for new accounts |
@@ -695,7 +698,7 @@ account is rekeyed to, its own account included, subject to that key's own
 restrictions (its bounds, a cosigner, its program). It is a declaration, not a
 guarantee: the signer does not check that an account rekeyed to such a key can
 do everything an ordinary account does. A key type whose accounts are
-controlled by a DSA private key (`ed25519`, `falcon1024`, and the plain hosts
+controlled by a DSA private key (`native.ed25519`, `native.falcon1024`, and the plain hosts
 `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and
 `aplane.leansphincs-beta.v1` with their overlays and bounds)
 declares true. A rotating key type declares false, so the valid rekey target
@@ -833,8 +836,8 @@ registry names:
 
 | String | What it is | Meaning |
 |---|---|---|
-| `ed25519` | Native key type and native routing family | Standard Algorand Ed25519 account signing. It does not use a LogicSig, is default-enabled, and the key type and family are the same string. |
-| `aplane.ed25519` | Qualified LogicSig DSA routing family | APlane's Ed25519-inside-LogicSig registry family. It is not a creatable key type; it is the family-keyed registry bucket for LogicSig metadata, keygen, signing, and mnemonic ops. The `aplane.` qualifier prevents collision with native `ed25519`. |
+| `native.ed25519` | Native key type and native routing family | Standard Algorand Ed25519 account signing. It does not use a LogicSig, is default-enabled, and the key type and family are the same string. |
+| `aplane.ed25519` | Qualified LogicSig DSA routing family | APlane's Ed25519-inside-LogicSig registry family. It is not a creatable key type; it is the family-keyed registry bucket for LogicSig metadata, keygen, signing, and mnemonic ops. The `aplane.` qualifier prevents collision with `native.ed25519`. |
 | `aplane.ed25519.v1` | Versioned concrete LogicSig DSA key type | Version 1 of the APlane Ed25519 LogicSig DSA provider. It remains available for composition and existing credentials, but not standalone creation; it signs with Ed25519, but verification happens inside TEAL via `ed25519verify_bare`. |
 
 For composed templates, the key type's own label and its routing key can differ
@@ -1005,7 +1008,7 @@ signer template reload coordinator.
 **Scoping invariant:** compiled providers are shared product capabilities, while
 runtime-added `.template` files belong to the one durable `default` activation set. In practice:
 
-- default-enabled built-in key types are available wherever their providers are registered; only the protocol-native `ed25519` and `falcon1024` and the Falcon plain host `aplane.falcon1024.v1` (signer nodes) and the witness key types `aplane.witness-falcon1024.v1` and `aplane.witness-ed25519.v1` (cosigner nodes) are default-enabled
+- default-enabled built-in key types are available wherever their providers are registered; only the protocol-native `native.ed25519` and `native.falcon1024` and the Falcon plain host `aplane.falcon1024.v1` (signer nodes) and the witness key types `aplane.witness-falcon1024.v1` and `aplane.witness-ed25519.v1` (cosigner nodes) are default-enabled
 - library-visible built-in key types require an enabled product-store state record before generation surfaces expose them
 - runtime-added `.template` files live in the selected generation's `keytypes/` with adjacent state records and affect the product runtime when enabled; disabled installed templates remain stored but are skipped during reload
 

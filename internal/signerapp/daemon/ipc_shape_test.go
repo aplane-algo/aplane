@@ -146,7 +146,7 @@ func TestSendStatusEmitsCurrentStateAndKeyCount(t *testing.T) {
 	ir := server.productRuntime()
 	ir.PublishSnapshot(
 		map[string]string{"ADDR": "identities/default/keys/ADDR.key"},
-		map[string]string{"ADDR": "ed25519"},
+		map[string]string{"ADDR": "native.ed25519"},
 	)
 
 	recorder := &ipcJSONRecorderConn{}
