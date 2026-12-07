@@ -21,7 +21,7 @@ import (
 func TestCmdKeysListShowsIdentityKeyInventory(t *testing.T) {
 	withPolicyCommandStore(t, func(_ string, passphrase []byte) {
 		activePaths, kr := deriveTestStore(t, passphrase)
-		edResult, err := keymgmt.GenerateKeyWithActivatedContext(context.Background(), activePaths, "ed25519", kr, nil, nil)
+		edResult, err := keymgmt.GenerateKeyWithActivatedContext(context.Background(), activePaths, "native.ed25519", kr, nil, nil)
 		if err != nil {
 			t.Fatalf("GenerateKey(ed25519) error = %v", err)
 		}
@@ -44,8 +44,8 @@ func TestCmdKeysListShowsIdentityKeyInventory(t *testing.T) {
 		if !strings.Contains(out, attResult.Address) {
 			t.Fatalf("list output = %q, want Witness Key ID %q", out, attResult.Address)
 		}
-		if !strings.Contains(out, "ed25519") {
-			t.Fatalf("list output = %q, want ed25519 key type", out)
+		if !strings.Contains(out, "native.ed25519") {
+			t.Fatalf("list output = %q, want native.ed25519 key type", out)
 		}
 		if !strings.Contains(out, "aplane.witness-falcon1024.v1") {
 			t.Fatalf("list output = %q, want cosigner key type display", out)

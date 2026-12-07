@@ -299,7 +299,7 @@ teal: |
 func TestComposedSchemaV2RejectsAuthorDeclaredReservedBoundedParameter(t *testing.T) {
 	registerBaseForTest(t, BaseRegistration{
 		BaseKeyType: "aplane.falcon1024.v1",
-		FamilyName:  "falcon1024",
+		FamilyName:  "aplane.falcon1024",
 		Version:     1,
 		Ops:         boundedTestOps{},
 	})
@@ -426,7 +426,7 @@ teal: int 1
 func TestComposedSchemaV2BuildsBoundedCosignerProfile(t *testing.T) {
 	registerBaseForTest(t, BaseRegistration{
 		BaseKeyType: "aplane.falcon1024.v1",
-		FamilyName:  "falcon1024",
+		FamilyName:  "aplane.falcon1024",
 		Version:     1,
 		Ops:         boundedTestOps{},
 	})
@@ -476,7 +476,7 @@ teal: |
 func TestComposedSchemaV2RejectsInvalidBoundedCosigner(t *testing.T) {
 	registerBaseForTest(t, BaseRegistration{
 		BaseKeyType: "aplane.falcon1024.v1",
-		FamilyName:  "falcon1024",
+		FamilyName:  "aplane.falcon1024",
 		Version:     1,
 		Ops:         boundedTestOps{},
 	})
@@ -900,7 +900,7 @@ teal: |
 // moves neither the fingerprint nor the program.
 func TestTemplateCommentDoesNotMoveTheFingerprint(t *testing.T) {
 	registerBaseForTest(t, BaseRegistration{
-		BaseKeyType: "aplane.falcon1024.v1", FamilyName: "falcon1024", Version: 1,
+		BaseKeyType: "aplane.falcon1024.v1", FamilyName: "aplane.falcon1024", Version: 1,
 		Ops: falconBoundaryTestOps{},
 	})
 	plain := []byte(FixedAllowlistFixtureYAML)
@@ -1149,7 +1149,7 @@ bounded:
 func TestComposedSchemaV2NeverYieldsArgumentsTheNetworkRefuses(t *testing.T) {
 	registerBaseForTest(t, BaseRegistration{
 		BaseKeyType: "aplane.falcon1024.v1",
-		FamilyName:  "falcon1024",
+		FamilyName:  "aplane.falcon1024",
 		Version:     1,
 		Ops:         boundedTestOps{},
 	})

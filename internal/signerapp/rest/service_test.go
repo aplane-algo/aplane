@@ -348,7 +348,7 @@ func TestServiceKeysAndAdminMutations(t *testing.T) {
 	ir := setupProductRuntime(t, true)
 	svc := Service{Deps: Dependencies{KeyAdmin: keyadmin.Service{Runtime: ir}}}
 
-	genResp, genErr := svc.AdminGenerate(context.Background(), ir, signerapi.AdminGenerateRequest{KeyType: "ed25519"})
+	genResp, genErr := svc.AdminGenerate(context.Background(), ir, signerapi.AdminGenerateRequest{KeyType: "native.ed25519"})
 	if genErr != nil {
 		t.Fatalf("AdminGenerate error = %v, want nil", genErr)
 	}
@@ -456,14 +456,14 @@ func TestServiceComponentKeyGenerateAndInventoryProjection(t *testing.T) {
 
 func TestBuildKeyTypesServesSigningFlowMetadata(t *testing.T) {
 	infos := Service{}.buildKeyTypes([]string{
-		"ed25519",
+		"native.ed25519",
 		witness.Falcon1024V1,
 	}, nil)
 	byType := make(map[string]signerapi.KeyTypeInfo, len(infos))
 	for _, info := range infos {
 		byType[info.KeyType] = info
 	}
-	for _, keyType := range []string{"ed25519", witness.Falcon1024V1} {
+	for _, keyType := range []string{"native.ed25519", witness.Falcon1024V1} {
 		info := byType[keyType]
 		if info.SigningFlow != "" || len(info.CosignerComponentKeyTypes) != 0 {
 			t.Fatalf("%s signing flow metadata = %q/%v, want empty", keyType, info.SigningFlow, info.CosignerComponentKeyTypes)
@@ -612,7 +612,7 @@ func TestServiceKeyTypesIncludesNativeAndFalconCosigner(t *testing.T) {
 	foundNativeFalcon := false
 	foundFalconComponent := false
 	for _, keyType := range keyTypes {
-		if keyType.KeyType == "ed25519" {
+		if keyType.KeyType == "native.ed25519" {
 			foundEd25519 = true
 			if keyType.AuthorizationKind != "ed25519" {
 				t.Fatalf("Ed25519 authorization kind = %q", keyType.AuthorizationKind)
@@ -663,7 +663,7 @@ func TestServiceKeyTypesForRuntimeFiltersByNodeRole(t *testing.T) {
 	if svcErr != nil {
 		t.Fatalf("KeyTypes(signing) error = %v", svcErr)
 	}
-	if !keyTypesResponseContains(resp.KeyTypes, "ed25519") {
+	if !keyTypesResponseContains(resp.KeyTypes, "native.ed25519") {
 		t.Fatal("signer node key types missing ed25519")
 	}
 	if keyTypesResponseContains(resp.KeyTypes, witness.Falcon1024V1) {
@@ -678,7 +678,7 @@ func TestServiceKeyTypesForRuntimeFiltersByNodeRole(t *testing.T) {
 	if svcErr != nil {
 		t.Fatalf("KeyTypes(cosigner) error = %v", svcErr)
 	}
-	if keyTypesResponseContains(resp.KeyTypes, "ed25519") {
+	if keyTypesResponseContains(resp.KeyTypes, "native.ed25519") {
 		t.Fatal("cosigner node key types included ed25519")
 	}
 	if !keyTypesResponseContains(resp.KeyTypes, witness.Falcon1024V1) {

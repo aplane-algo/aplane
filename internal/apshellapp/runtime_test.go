@@ -89,9 +89,9 @@ func TestSignableMarkerAgreesWithSignableAddresses(t *testing.T) {
 	toKnown, toNoKind, toUnknownKind := types.Address{4}.String(), types.Address{5}.String(), types.Address{6}.String()
 	eng := engine.NewEngine("testnet")
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: known, KeyType: "ed25519", AuthorizationKind: "ed25519"},
-		{Address: noKind, KeyType: "ed25519"},
-		{Address: unknownKind, KeyType: "ed25519", AuthorizationKind: "quantum_magic"},
+		{Address: known, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
+		{Address: noKind, KeyType: "native.ed25519"},
+		{Address: unknownKind, KeyType: "native.ed25519", AuthorizationKind: "quantum_magic"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -125,7 +125,7 @@ func TestFormatAddressMarksRotatingAccountAtAnyStage(t *testing.T) {
 	eng := engine.NewEngine("testnet")
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
 		{Address: rot, KeyType: "aplane.rotating-triple-wotsc.v1", AuthorizationKind: "logic_sig", SigningFlow: signerapi.SigningFlowRotating1},
-		{Address: ordinary, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: ordinary, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -149,7 +149,7 @@ func TestDisplayAndCompleterDepsRaceSafeWithConcurrentSignerCacheUpdates(t *test
 	app := New(eng, config.DefaultConfig(), t.TempDir())
 	deps := app.CompleterDeps()
 	keys := []signerapi.KeyInfo{
-		{Address: addr, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: addr, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}
 
 	var wg sync.WaitGroup
@@ -168,7 +168,7 @@ func TestDisplayAndCompleterDepsRaceSafeWithConcurrentSignerCacheUpdates(t *test
 		defer wg.Done()
 		for i := 0; i < 200; i++ {
 			_ = app.FormatAddress(addr)
-			_ = app.FormatKeyTypeForDisplay(addr, "ed25519")
+			_ = app.FormatKeyTypeForDisplay(addr, "native.ed25519")
 			_ = deps.SignerAddresses()
 		}
 	}()

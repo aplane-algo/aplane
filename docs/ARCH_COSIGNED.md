@@ -412,10 +412,10 @@ signer holds, and only warns about it.
 Which keys could be shared at all:
 
 - A Falcon-1024 cosigner key (`aplane.witness-falcon1024.v1`) could share a
-  keypair with a Falcon-1024 account key: a native `falcon1024` account, or
+  keypair with a Falcon-1024 account key: a `native.falcon1024` account, or
   the spending key of a Falcon LogicSig account.
 - An Ed25519 cosigner key (`aplane.witness-ed25519.v1`) could share one with
-  an Ed25519 account key: a native `ed25519` account, or the spending key of
+  an Ed25519 account key: a `native.ed25519` account, or the spending key of
   an Ed25519 LogicSig account.
 - A rotating stage key can't: stage keys are derived per stage from the
   rotating secret, and are never imported keys.

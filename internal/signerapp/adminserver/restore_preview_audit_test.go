@@ -60,7 +60,7 @@ func previewAuditForTest(t *testing.T, result adminproto.RestorePreviewResult) (
 func TestPreviewWithSkippedKeysIsAuditedAsPreviewed(t *testing.T) {
 	result := adminproto.RestorePreviewResult{
 		ArchivePath: "backup.tar.gz",
-		Keys:        []adminproto.RestoreKeyInfo{{Address: "GOOD", KeyType: "ed25519"}},
+		Keys:        []adminproto.RestoreKeyInfo{{Address: "GOOD", KeyType: "native.ed25519"}},
 		Skipped:     []adminproto.RestoreSkipped{{Selector: "BAD", Reason: "refused"}},
 	}
 	audit, written := previewAuditForTest(t, result)

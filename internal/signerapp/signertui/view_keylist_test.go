@@ -71,7 +71,7 @@ func TestRenderKeyListMiddleEllipsizesLongAddresses(t *testing.T) {
 		height: 20,
 		keylist: keyListState{keys: []KeyInfo{{
 			Address: address,
-			KeyType: "ed25519",
+			KeyType: "native.ed25519",
 		}}},
 	}
 
@@ -88,7 +88,7 @@ func TestRenderKeyListMiddleEllipsizesLongAddresses(t *testing.T) {
 	}
 
 	for _, line := range strings.Split(rendered, "\n") {
-		if !strings.Contains(stripANSI(line), "[ed25519]") {
+		if !strings.Contains(stripANSI(line), "[native.ed25519]") {
 			continue
 		}
 		if width := visibleWidth(line); width > m.width {
@@ -120,7 +120,7 @@ func TestRenderKeyListViewUsesSignerNodeWithoutTabs(t *testing.T) {
 		height: 24,
 		admin:  adminPanelState{settings: &AdminSettings{NodeRole: "signer"}},
 		keylist: keyListState{keys: []KeyInfo{
-			{Address: "SIGNINGADDR", KeyType: "ed25519"},
+			{Address: "SIGNINGADDR", KeyType: "native.ed25519"},
 			{Address: "COSIGNERKEY", KeyType: witness.Falcon1024V1},
 		}},
 	}
@@ -144,7 +144,7 @@ func TestRenderKeyListViewDefaultsToSignerNodeWithoutTabs(t *testing.T) {
 		height:    24,
 		admin:     adminPanelState{settings: &AdminSettings{}},
 		keylist: keyListState{keys: []KeyInfo{
-			{Address: "SIGNINGADDR", KeyType: "ed25519"},
+			{Address: "SIGNINGADDR", KeyType: "native.ed25519"},
 			{Address: "COSIGNERKEY", KeyType: witness.Falcon1024V1},
 		}},
 	}
@@ -171,7 +171,7 @@ func TestRenderKeyListViewUsesCosignerNodeWithoutTabs(t *testing.T) {
 		height:    24,
 		admin:     adminPanelState{settings: &AdminSettings{NodeRole: "cosigner"}},
 		keylist: keyListState{keys: []KeyInfo{
-			{Address: "SIGNINGADDR", KeyType: "ed25519"},
+			{Address: "SIGNINGADDR", KeyType: "native.ed25519"},
 			{Address: "COSIGNERKEY", KeyType: witness.Falcon1024V1},
 		}},
 	}
@@ -196,7 +196,7 @@ func TestHandleKeyListKeysIgnoresTabOnCosignerNode(t *testing.T) {
 		viewState: ViewKeyList,
 		admin:     adminPanelState{settings: &AdminSettings{NodeRole: "cosigner"}},
 		keylist: keyListState{keys: []KeyInfo{
-			{Address: "SIGNINGADDR", KeyType: "ed25519"},
+			{Address: "SIGNINGADDR", KeyType: "native.ed25519"},
 			{Address: "COSIGNERKEY", KeyType: witness.Falcon1024V1},
 		}},
 	}
@@ -214,7 +214,7 @@ func TestHandleKeyListKeysIgnoresTabsOnSignerNode(t *testing.T) {
 		viewState: ViewKeyList,
 		admin:     adminPanelState{settings: &AdminSettings{NodeRole: "signer"}},
 		keylist: keyListState{keys: []KeyInfo{
-			{Address: "SIGNINGADDR", KeyType: "ed25519"},
+			{Address: "SIGNINGADDR", KeyType: "native.ed25519"},
 			{Address: "COSIGNERKEY", KeyType: witness.Falcon1024V1},
 		}},
 	}
@@ -230,7 +230,7 @@ func TestHandleKeyListKeysIgnoresTabsOnSignerNode(t *testing.T) {
 func TestSelectKeyByAddressSelectsInTheCosignerList(t *testing.T) {
 	m := Model{admin: adminPanelState{settings: &AdminSettings{NodeRole: "cosigner"}},
 		keylist: keyListState{keys: []KeyInfo{
-			{Address: "SIGNINGADDR", KeyType: "ed25519"},
+			{Address: "SIGNINGADDR", KeyType: "native.ed25519"},
 			{Address: "COSIGNERKEY", KeyType: witness.Falcon1024V1},
 		}},
 	}
@@ -294,7 +294,7 @@ func TestHandleKeyListKeysDoesNotDeleteFromMainScreen(t *testing.T) {
 		viewState: ViewKeyList,
 		keylist: keyListState{keys: []KeyInfo{{
 			Address: "ADDR",
-			KeyType: "ed25519",
+			KeyType: "native.ed25519",
 		}}},
 	}
 
@@ -311,7 +311,7 @@ func TestHandleKeyListKeysDoesNotDeleteFromMainScreen(t *testing.T) {
 func TestHandleKeyDetailsKeysDoesNotExportFromDetailsScreen(t *testing.T) {
 	m := Model{
 		viewState: ViewKeyDetails,
-		details:   keyDetailsState{address: "ADDR", keyType: "ed25519", teal: "int 1", status: "saved"},
+		details:   keyDetailsState{address: "ADDR", keyType: "native.ed25519", teal: "int 1", status: "saved"},
 	}
 
 	nextModel, _ := m.handleKeyDetailsKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
@@ -340,7 +340,7 @@ func TestHandleKeyDetailsSaveValidatesAddress(t *testing.T) {
 func TestHandleKeyDetailsKeysDeletesFromDetailsScreen(t *testing.T) {
 	m := Model{
 		viewState: ViewKeyDetails,
-		details:   keyDetailsState{address: "ADDR", keyType: "ed25519"},
+		details:   keyDetailsState{address: "ADDR", keyType: "native.ed25519"},
 	}
 
 	nextModel, _ := m.handleKeyDetailsKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
@@ -351,8 +351,8 @@ func TestHandleKeyDetailsKeysDeletesFromDetailsScreen(t *testing.T) {
 	if next.del.address != "ADDR" {
 		t.Fatalf("deleteAddress = %q, want ADDR", next.del.address)
 	}
-	if next.del.keyType != "ed25519" {
-		t.Fatalf("deleteKeyType = %q, want ed25519", next.del.keyType)
+	if next.del.keyType != "native.ed25519" {
+		t.Fatalf("deleteKeyType = %q, want native.ed25519", next.del.keyType)
 	}
 	if next.del.focus != 0 {
 		t.Fatalf("deleteConfirmFocus = %d, want 0", next.del.focus)
@@ -463,8 +463,8 @@ func TestBuildDetailsParameterLinesShowsTheCosigner(t *testing.T) {
 // leave it. The list's noun follows the role.
 func TestKeyListSelectionResetsWhenTheShownRoleChanges(t *testing.T) {
 	keys := []KeyInfo{
-		{Address: "SIGNINGADDR1", KeyType: "ed25519"},
-		{Address: "SIGNINGADDR2", KeyType: "ed25519"},
+		{Address: "SIGNINGADDR1", KeyType: "native.ed25519"},
+		{Address: "SIGNINGADDR2", KeyType: "native.ed25519"},
 		{Address: "COSIGNERKEY1", KeyType: witness.Falcon1024V1},
 		{Address: "COSIGNERKEY2", KeyType: witness.Falcon1024V1},
 	}
@@ -520,7 +520,7 @@ func TestKeyListSelectionResetsWhenTheShownRoleChanges(t *testing.T) {
 func TestKeyListMarksKeysWithTheirOwnPolicy(t *testing.T) {
 	const own, onDefault = "OWNPOLICYADDR", "DEFAULTADDR"
 	for _, role := range []string{"signer", "cosigner"} {
-		keyType, ownKey := "ed25519", own
+		keyType, ownKey := "native.ed25519", own
 		if role == "cosigner" {
 			keyType, ownKey = witness.Falcon1024V1, policyViewKeyA
 		}

@@ -94,7 +94,7 @@ func TestChangeStorePassphraseRepublishWakesStageWorkNotifiesAndAuditsReload(t *
 		defer cleanup()
 		convertTestSignerToGenerational(t, server)
 		ir := server.productRuntime()
-		generateTestKey(t, server, "ed25519")
+		generateTestKey(t, server, "native.ed25519")
 
 		audit := &recordingReloadAudit{}
 		var notifiedMu sync.Mutex
@@ -215,7 +215,7 @@ func setupGenerationalBackupFixture(t *testing.T, deleteAfterBackup bool) (*Sign
 	t.Helper()
 	server, cleanup := setupTestSigner(t)
 	convertTestSignerToGenerational(t, server)
-	addr := generateTestKey(t, server, "ed25519")
+	addr := generateTestKey(t, server, "native.ed25519")
 	archivePath := backupForTokenTest(t, server)
 	if deleteAfterBackup {
 		del := server.adminServices().keyApp().DeleteKey(context.Background(), adminproto.DeleteKeyRequest{Address: addr})
@@ -545,7 +545,7 @@ func TestExitRecoveryRescanSkipsWhenAlreadyUnlocked(t *testing.T) {
 	defer cleanup()
 	convertTestSignerToGenerational(t, server)
 	ir := server.productRuntime()
-	generateTestKey(t, server, "ed25519")
+	generateTestKey(t, server, "native.ed25519")
 
 	var builds atomic.Int32
 	wireBuildWith(server, func(bool) error {

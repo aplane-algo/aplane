@@ -33,7 +33,7 @@ func testPreparedTxn(t *testing.T, from, to types.Address, note string) *Transac
 		SigningContext: &SigningContext{
 			Address:     from.String(),
 			SigningAddr: from.String(),
-			KeyType:     "ed25519",
+			KeyType:     "native.ed25519",
 		},
 	}
 }

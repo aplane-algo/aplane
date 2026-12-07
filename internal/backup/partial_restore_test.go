@@ -122,7 +122,7 @@ func checkMixedArchiveSkipsTheInadmissibleCredential(t *testing.T, paths storepa
 	if err != nil {
 		t.Fatalf("DeepVerifyBackupBytes() error = %v", err)
 	}
-	wantVerified := []VerifiedCredential{{Address: archive.good, KeyType: "ed25519", HasPolicy: true}}
+	wantVerified := []VerifiedCredential{{Address: archive.good, KeyType: "native.ed25519", HasPolicy: true}}
 	if !reflect.DeepEqual(report.Verified, wantVerified) || !slices.Equal(report.Skipped, wantSkipped) {
 		t.Fatalf("verify = %+v skipped %+v, want %+v skipped %+v", report.Verified, report.Skipped, wantVerified, wantSkipped)
 	}
@@ -153,7 +153,7 @@ func checkMixedArchiveSkipsTheInadmissibleCredential(t *testing.T, paths storepa
 	if err != nil {
 		t.Fatalf("PreviewRestoreWithNodeRole() error = %v", err)
 	}
-	wantKeys := []RestoreKeyInfo{{Address: archive.good, KeyType: "ed25519", HasPolicy: true}}
+	wantKeys := []RestoreKeyInfo{{Address: archive.good, KeyType: "native.ed25519", HasPolicy: true}}
 	if !reflect.DeepEqual(preview.Keys, wantKeys) || !slices.Equal(preview.Skipped, wantSkipped) {
 		t.Fatalf("preview = %+v skipped %+v", preview.Keys, preview.Skipped)
 	}

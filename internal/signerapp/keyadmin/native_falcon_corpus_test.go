@@ -90,9 +90,9 @@ func TestNativeFalconCorpusKeepsItsSaltAndAddressAndExports(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The literal, not keys.NativePQScheme: the envelope's scheme is
-		// frozen for falcon1024, whatever produces it.
+		// frozen for native.falcon1024, whatever produces it.
 		if stxn.PQsig.Scheme != (types.PQScheme{'f', '1'}) {
-			t.Fatalf("%s signed with scheme %q, falcon1024 signs with f1", entry.Address, stxn.PQsig.Scheme[:])
+			t.Fatalf("%s signed with scheme %q, native.falcon1024 signs with f1", entry.Address, stxn.PQsig.Scheme[:])
 		}
 		if byte(stxn.PQsig.Salt) != entry.Salt {
 			t.Fatalf("%s signed with salt %d, the stored salt was %d", entry.Address, stxn.PQsig.Salt, entry.Salt)

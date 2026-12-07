@@ -67,7 +67,7 @@ func TestASecondUnlockKeepsTheSessionInService(t *testing.T) {
 	ir := server.productRuntime()
 	server.config.UserAutoApprove = true
 	ir.Config().SetUserAutoApprove(true)
-	address := generateTestKey(t, server, "ed25519")
+	address := generateTestKey(t, server, "native.ed25519")
 	if code := signPaymentForTest(t, server, address); code != http.StatusOK {
 		t.Fatalf("/sign before the second unlock = %d, want 200", code)
 	}

@@ -53,7 +53,7 @@ func testEd25519Key(t *testing.T) (keyJSON []byte, address string) {
 	data := map[string]interface{}{
 		"format_version": CurrentKeyFormatVersion,
 		"category":       CategoryEd25519,
-		"key_type":       "ed25519",
+		"key_type":       "native.ed25519",
 		"public_key":     hex.EncodeToString(pub),
 		"private_key":    hex.EncodeToString(priv),
 		"created_at":     "2026-07-10T12:34:56Z",
@@ -116,7 +116,7 @@ func TestReadAndDecryptFile(t *testing.T) {
 	masterKey := testMasterKey(t)
 
 	t.Run("plaintext file rejected", func(t *testing.T) {
-		content := []byte(`{"key_type":"ed25519","public_key":"abc"}`)
+		content := []byte(`{"key_type":"native.ed25519","public_key":"abc"}`)
 		path := filepath.Join(t.TempDir(), "test.key")
 		if err := os.WriteFile(path, content, 0600); err != nil {
 			t.Fatal(err)
@@ -132,7 +132,7 @@ func TestReadAndDecryptFile(t *testing.T) {
 	})
 
 	t.Run("encrypted file", func(t *testing.T) {
-		plaintext := []byte(`{"key_type":"ed25519","public_key":"abc"}`)
+		plaintext := []byte(`{"key_type":"native.ed25519","public_key":"abc"}`)
 		encrypted, err := cryptotest.Keyring(t, masterKey).Seal(plaintext, readTestContext)
 		if err != nil {
 			t.Fatal(err)
@@ -152,7 +152,7 @@ func TestReadAndDecryptFile(t *testing.T) {
 	})
 
 	t.Run("encrypted file with no keyring", func(t *testing.T) {
-		plaintext := []byte(`{"key_type":"ed25519"}`)
+		plaintext := []byte(`{"key_type":"native.ed25519"}`)
 		encrypted, err := cryptotest.Keyring(t, masterKey).Seal(plaintext, readTestContext)
 		if err != nil {
 			t.Fatal(err)
@@ -182,7 +182,7 @@ func TestReadAndDecryptFile(t *testing.T) {
 	})
 
 	t.Run("wrong master key", func(t *testing.T) {
-		plaintext := []byte(`{"key_type":"ed25519"}`)
+		plaintext := []byte(`{"key_type":"native.ed25519"}`)
 		encrypted, err := cryptotest.Keyring(t, masterKey).Seal(plaintext, readTestContext)
 		if err != nil {
 			t.Fatal(err)
@@ -236,8 +236,8 @@ func TestScanKeysDirectoryWithKeyring(t *testing.T) {
 		if !ok {
 			t.Fatalf("address %s not found in results", address)
 		}
-		if info.KeyType != "ed25519" {
-			t.Errorf("key type = %q, want %q", info.KeyType, "ed25519")
+		if info.KeyType != "native.ed25519" {
+			t.Errorf("key type = %q, want %q", info.KeyType, "native.ed25519")
 		}
 		if info.PublicKeyHex == "" {
 			t.Error("public key hex should not be empty")
@@ -752,7 +752,7 @@ func TestScanKeysDirectoryWithKeyringRejectsDSALSigWithoutBytecode(t *testing.T)
 		t.Fatal(err)
 	}
 	fields["category"] = CategoryDSALsig
-	fields["base_key_type"] = "ed25519"
+	fields["base_key_type"] = "native.ed25519"
 	fields["signing_metadata_version"] = float64(CurrentSigningMetadataVersion)
 	keyJSON, err := json.MarshalIndent(fields, "", "  ")
 	if err != nil {
@@ -786,7 +786,7 @@ func TestScanKeysDirectoryWithKeyringRejectsDSALSigInvalidBytecode(t *testing.T)
 		t.Fatal(err)
 	}
 	fields["category"] = CategoryDSALsig
-	fields["base_key_type"] = "ed25519"
+	fields["base_key_type"] = "native.ed25519"
 	fields["lsig_bytecode"] = "not-hex"
 	fields["signing_metadata_version"] = float64(CurrentSigningMetadataVersion)
 	keyJSON, err := json.MarshalIndent(fields, "", "  ")
@@ -830,7 +830,7 @@ func TestScanKeysDirectoryWithKeyringReportRecordsIncompatibleFormatWarnings(t *
 
 	keyFile := filepath.Join(keysDir, "OLD.key")
 	keyJSON := []byte(`{
-		"key_type": "ed25519",
+		"key_type": "native.ed25519",
 		"public_key": "abc",
 		"private_key": "def"
 	}`)
@@ -878,7 +878,7 @@ func TestScanKeysDirectoryWithKeyringRejectsEd25519WithoutPublicKey(t *testing.T
 	keyData := map[string]interface{}{
 		"format_version": CurrentKeyFormatVersion,
 		"category":       CategoryEd25519,
-		"key_type":       "ed25519",
+		"key_type":       "native.ed25519",
 		"private_key":    hex.EncodeToString(priv),
 		"created_at":     "2026-07-10T12:34:56Z",
 		// deliberately no "public_key"
@@ -931,7 +931,7 @@ func TestScanKeysDirectoryWithKeyring_KeyWithCreatedAt(t *testing.T) {
 
 func TestReadDecryptedKeyJSONWithKeyring(t *testing.T) {
 	masterKey := testMasterKey(t)
-	plaintext := []byte(`{"key_type":"ed25519","public_key":"abc"}`)
+	plaintext := []byte(`{"key_type":"native.ed25519","public_key":"abc"}`)
 	path := filepath.Join(t.TempDir(), "test.key")
 	encrypted, err := cryptotest.Keyring(t, masterKey).Seal(plaintext, mustCredentialContext(t, path))
 	if err != nil {

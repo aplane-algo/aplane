@@ -22,7 +22,7 @@ import (
 
 // SignatureMetadata provides metadata about a signature algorithm
 type SignatureMetadata interface {
-	// RoutingFamily returns the algorithm family name (e.g., "falcon1024", "ed25519")
+	// RoutingFamily returns the algorithm family name (e.g., "native.ed25519", "aplane.falcon1024")
 	// This is distinct from LogicSigDSA.KeyType() which returns versioned types like "aplane.falcon1024.v1"
 	RoutingFamily() string
 
@@ -69,6 +69,11 @@ const (
 	AuthorizationNativePQ AuthorizationKind = "native_pq"
 	AuthorizationLogicSig AuthorizationKind = "logic_sig"
 )
+
+// Ed25519KeyType is the native Ed25519 key type, which is also its routing
+// family. It lives here rather than in internal/signing/ed25519 because that
+// package imports this one.
+const Ed25519KeyType = "native.ed25519"
 
 // basicMetadata is a simple implementation of SignatureMetadata
 type basicMetadata struct {
@@ -145,7 +150,7 @@ func GetDisplayColor(keyType string) string {
 }
 
 // GetRegisteredFamilies returns a sorted list of all registered algorithm families.
-// These are family names like "ed25519", "falcon1024", not versioned key types.
+// These are family names like "native.ed25519", "aplane.falcon1024", not versioned key types.
 func GetRegisteredFamilies() []string {
 	return metadataRegistry.Keys()
 }
@@ -154,7 +159,7 @@ func GetRegisteredFamilies() []string {
 // registry. A repeated call is ignored: the registry keeps the first entry.
 func RegisterEd25519Metadata() {
 	RegisterMetadata(&basicMetadata{
-		family:                 "ed25519",
+		family:                 Ed25519KeyType,
 		signatureSize:          64,
 		mnemonicWordCount:      25,
 		supportsMnemonicImport: true,

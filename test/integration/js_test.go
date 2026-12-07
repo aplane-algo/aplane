@@ -124,7 +124,7 @@ func decodeJSONLine[T any](t *testing.T, output string) T {
 func TestJavaScriptSignerQueries(t *testing.T) {
 	env := setupJavaScriptHarness(t)
 
-	addr, err := env.apadmin.GenerateKeyWithType("ed25519")
+	addr, err := env.apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate JS test key: %v", err)
 	}
@@ -155,8 +155,8 @@ func TestJavaScriptSignerQueries(t *testing.T) {
 	if !result.Connected {
 		t.Fatal("expected connected() to be true")
 	}
-	if !containsString(result.Types, "ed25519") {
-		t.Fatalf("keyTypes() = %#v, want ed25519", result.Types)
+	if !containsString(result.Types, "native.ed25519") {
+		t.Fatalf("keyTypes() = %#v, want native.ed25519", result.Types)
 	}
 	if !containsString(result.Keys, env.fundingAddr) || !containsString(result.Keys, addr) {
 		t.Fatalf("keys() = %#v, want funding and generated addresses", result.Keys)
@@ -175,11 +175,11 @@ func TestJavaScriptSignerQueries(t *testing.T) {
 func TestJavaScriptTransactionFlows(t *testing.T) {
 	env := setupJavaScriptHarness(t)
 
-	sourceAddr, err := env.apadmin.GenerateKeyWithType("ed25519")
+	sourceAddr, err := env.apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate source key: %v", err)
 	}
-	recipientAddr, err := env.apadmin.GenerateKeyWithType("ed25519")
+	recipientAddr, err := env.apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate recipient key: %v", err)
 	}
@@ -238,7 +238,7 @@ print("close=" + closeout.txid);
 func TestJavaScriptSignAndRekeyFlows(t *testing.T) {
 	env := setupJavaScriptHarness(t)
 
-	rekeyedAddr, err := env.apadmin.GenerateKeyWithType("ed25519")
+	rekeyedAddr, err := env.apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate rekey target account: %v", err)
 	}

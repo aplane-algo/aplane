@@ -229,7 +229,7 @@ func characterizedSigner(t *testing.T) *Signer {
 	server, cleanup := setupTestSigner(t)
 	t.Cleanup(cleanup)
 	t.Cleanup(server.productRuntime().StopKeyWatcher)
-	generateTestKey(t, server, "ed25519")
+	generateTestKey(t, server, "native.ed25519")
 	return server
 }
 
@@ -243,7 +243,7 @@ func backupThenDeleteTheKey(t *testing.T, server *Signer) {
 	if result := server.adminServices().keyApp().DeleteKey(context.Background(), adminproto.DeleteKeyRequest{Address: heldAddress(t, server)}); !result.Success {
 		t.Fatalf("DeleteKey() = %+v", result)
 	}
-	generateTestKey(t, server, "ed25519")
+	generateTestKey(t, server, "native.ed25519")
 }
 
 // heldAddress returns the address of the one key the signer holds.
@@ -359,7 +359,7 @@ var reloadCallers = []reloadCaller{
 	{
 		name: "key generation",
 		run: func(_ *testing.T, server *Signer) string {
-			result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "ed25519"})
+			result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519"})
 			return fmt.Sprintf("success=%v code=%s", result.Success, result.Code)
 		},
 	},
@@ -367,7 +367,7 @@ var reloadCallers = []reloadCaller{
 		name: "key import",
 		run: func(_ *testing.T, server *Signer) string {
 			result := server.adminServices().keyApp().ImportKey(context.Background(), adminproto.ImportKeyRequest{
-				KeyType: "ed25519", Mnemonic: []byte(testImportMnemonic),
+				KeyType: "native.ed25519", Mnemonic: []byte(testImportMnemonic),
 			})
 			return fmt.Sprintf("success=%v code=%s", result.Success, result.Code)
 		},

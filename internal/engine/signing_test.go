@@ -51,8 +51,8 @@ func TestBuildSigningContext_SimpleEd25519(t *testing.T) {
 	if ctx.SigningAddr != addr {
 		t.Errorf("SigningAddr = %q, want %q (no rekey)", ctx.SigningAddr, addr)
 	}
-	if ctx.KeyType != "ed25519" {
-		t.Errorf("KeyType = %q, want %q", ctx.KeyType, "ed25519")
+	if ctx.KeyType != "native.ed25519" {
+		t.Errorf("KeyType = %q, want %q", ctx.KeyType, "native.ed25519")
 	}
 	if ctx.AuthorizationKind != algorithm.AuthorizationEd25519 {
 		t.Errorf("AuthorizationKind = %q, want %q", ctx.AuthorizationKind, algorithm.AuthorizationEd25519)
@@ -74,7 +74,7 @@ func TestBuildSigningContext_RekeyedAccount_CacheHit(t *testing.T) {
 	transport.addAccount(authAddr, 1_000_000)
 
 	eng := setupEngineWithMockAlgod(t, transport, func(sc *cache.SignerCache) {
-		sc.AddAddress(authAddr, "ed25519", "ed25519")
+		sc.AddAddress(authAddr, "native.ed25519", "ed25519")
 	})
 
 	ctx, err := eng.BuildSigningContext(context.Background(), sender)
@@ -227,7 +227,7 @@ func TestBuildSigningContext_StaleAuthCacheRefreshed(t *testing.T) {
 			})
 			eng := setupEngineWithMockAlgod(t, transport)
 			sc := cache.NewSignerCache()
-			sc.AddAddress(tc.held, "ed25519", "ed25519")
+			sc.AddAddress(tc.held, "native.ed25519", "ed25519")
 			eng.SetSignerCache(sc)
 			eng.AuthCache.AuthAddresses[sender] = tc.cached
 

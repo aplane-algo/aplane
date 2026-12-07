@@ -36,8 +36,8 @@ func TestAppDeployResolvesSender(t *testing.T) {
 func TestAppDeployResultCarriesRenderLines(t *testing.T) {
 	result := &AppDeployResult{
 		FromAddress:    "ADDR",
-		SigningKeyType: "ed25519",
-		PreSubmitLines: []string{"Deploying app from {from} using ed25519..."},
+		SigningKeyType: "native.ed25519",
+		PreSubmitLines: []string{"Deploying app from {from} using native.ed25519..."},
 		ConfirmedLines: []string{"Created app 88 at APPADDR"},
 		Structured: appresult.AppDeploy{
 			AppID:      88,
@@ -46,7 +46,7 @@ func TestAppDeployResultCarriesRenderLines(t *testing.T) {
 		},
 	}
 
-	if got := result.PreSubmitLines[0]; got != "Deploying app from {from} using ed25519..." {
+	if got := result.PreSubmitLines[0]; got != "Deploying app from {from} using native.ed25519..." {
 		t.Fatalf("pre-submit line = %q", got)
 	}
 	if got := result.ConfirmedLines[0]; got != "Created app 88 at APPADDR" {

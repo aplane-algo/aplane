@@ -70,7 +70,7 @@ func TestSupportsMnemonicImport(t *testing.T) {
 		keyType string
 		want    bool
 	}{
-		{keyType: "ed25519", want: true},
+		{keyType: "native.ed25519", want: true},
 		{keyType: "aplane.falcon1024.v1", want: false},
 		{keyType: "aplane.ed25519.v1", want: false},
 		{keyType: witness.Falcon1024V1, want: false},
@@ -110,7 +110,7 @@ func TestImportKeyRestoresCanonicalPathWhenExistingKeyIsNonCanonical(t *testing.
 	if err != nil {
 		t.Fatalf("FromPrivateKey() error = %v", err)
 	}
-	first, err := ImportKeyWithActivatedContext(context.Background(), paths, "ed25519", words, cryptotest.Keyring(t, masterKey), nil, nil)
+	first, err := ImportKeyWithActivatedContext(context.Background(), paths, "native.ed25519", words, cryptotest.Keyring(t, masterKey), nil, nil)
 	if err != nil {
 		t.Fatalf("ImportKey(first) error = %v", err)
 	}
@@ -119,7 +119,7 @@ func TestImportKeyRestoresCanonicalPathWhenExistingKeyIsNonCanonical(t *testing.
 		t.Fatalf("Rename(%q, %q) error = %v", first.KeyFile, duplicatePath, err)
 	}
 
-	second, err := ImportKeyWithActivatedContext(context.Background(), paths, "ed25519", words, cryptotest.Keyring(t, masterKey), nil, nil)
+	second, err := ImportKeyWithActivatedContext(context.Background(), paths, "native.ed25519", words, cryptotest.Keyring(t, masterKey), nil, nil)
 	if err != nil {
 		t.Fatalf("ImportKey(second) error = %v", err)
 	}
@@ -433,7 +433,7 @@ func TestDeleteKey(t *testing.T) {
 	}
 
 	keyFile := filepath.Join(keysDir, "TESTADDR.key")
-	if err := os.WriteFile(keyFile, []byte(`{"key_type":"ed25519"}`), 0600); err != nil {
+	if err := os.WriteFile(keyFile, []byte(`{"key_type":"native.ed25519"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -508,7 +508,7 @@ func TestDeleteKey_RenameFailure(t *testing.T) {
 	}
 
 	keyFile := filepath.Join(keysDir, "TESTADDR.key")
-	if err := os.WriteFile(keyFile, []byte(`{"key_type":"ed25519"}`), 0o600); err != nil {
+	if err := os.WriteFile(keyFile, []byte(`{"key_type":"native.ed25519"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

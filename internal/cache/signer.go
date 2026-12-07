@@ -54,7 +54,7 @@ func (cache *SignerCache) HasAddress(address string) bool {
 	return exists
 }
 
-// GetKeyType returns the key type for an address ("aplane.falcon1024.v1" or "ed25519")
+// GetKeyType returns the key type for an address ("aplane.falcon1024.v1" or "native.ed25519")
 // Returns empty string if address is not in cache
 func (cache *SignerCache) GetKeyType(address string) string {
 	return cache.Keys[address]

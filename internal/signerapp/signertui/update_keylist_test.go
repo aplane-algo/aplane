@@ -80,7 +80,7 @@ func TestKeyDetailsOpenOnlyOnTheirOwnReply(t *testing.T) {
 	const addressB = "LPB4KVPDCWWU6RHQARBAVVFCZRQKV7BXTKDGRZAPRS7STX6DQMPQKMWALQ"
 	model := func(t *testing.T) (Model, <-chan string) {
 		m := sizedForTest(t, Model{viewState: ViewKeyList, connectionState: ConnectionConnected, signerState: signerRuntimeUnlocked,
-			keylist: keyListState{keys: []KeyInfo{{Address: addressA, KeyType: "ed25519"}, {Address: addressB, KeyType: "ed25519"}}}}, MinWidth, MinHeight)
+			keylist: keyListState{keys: []KeyInfo{{Address: addressA, KeyType: "native.ed25519"}, {Address: addressB, KeyType: "native.ed25519"}}}}, MinWidth, MinHeight)
 		reads := sentKeyDetailsReads(t, &m)
 		return m, reads
 	}
@@ -104,7 +104,7 @@ func TestKeyDetailsOpenOnlyOnTheirOwnReply(t *testing.T) {
 	reply := func(t *testing.T, id, address string) tea.Msg {
 		return decodeSignerReply(t, protocol.KeyDetailsMessage{
 			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeKeyDetails, ID: id},
-			Success:     true, Address: address, KeyType: "ed25519",
+			Success:     true, Address: address, KeyType: "native.ed25519",
 		})
 	}
 
@@ -141,7 +141,7 @@ func TestKeyDetailsOpenOnlyOnTheirOwnReply(t *testing.T) {
 func TestFailedKeyDetailsReadEndsTheWait(t *testing.T) {
 	const address = "SGCU7MLRXQ4H227YCRTTT6MHL2N64WGJPHH3OTPID2CK4JNGJU6DITLIUQ"
 	m := sizedForTest(t, Model{viewState: ViewKeyList, connectionState: ConnectionConnected, signerState: signerRuntimeUnlocked,
-		keylist: keyListState{keys: []KeyInfo{{Address: address, KeyType: "ed25519"}}}}, MinWidth, MinHeight)
+		keylist: keyListState{keys: []KeyInfo{{Address: address, KeyType: "native.ed25519"}}}}, MinWidth, MinHeight)
 	for _, tc := range []struct {
 		name    string
 		failure func(id string, cmd tea.Cmd) tea.Msg

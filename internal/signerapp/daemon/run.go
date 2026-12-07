@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminipc"
+	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/authz"
 	bootstrap "github.com/aplane-algo/aplane/internal/bootstrap/signer"
 	"github.com/aplane-algo/aplane/internal/crypto"
@@ -428,7 +429,7 @@ func ensureProviders() error {
 
 	// Verify ed25519 is registered (required for standard Algorand transactions)
 	for _, kt := range registered {
-		if kt == "ed25519" {
+		if kt == algorithm.Ed25519KeyType {
 			return nil
 		}
 	}

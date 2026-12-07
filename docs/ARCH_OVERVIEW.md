@@ -2201,7 +2201,7 @@ signing flow. Ownership:
 
 See [ARCH_CRYPTO.md](ARCH_CRYPTO.md) for the provider and algorithm model.
 
-Key type identifiers use the canonical form `publisher.family.vN` for APlane-defined LogicSig, template, and compiled-provider key types, and the single-segment built-ins `ed25519` and `falcon1024` for native signing keys. Native Falcon uses the `native_pq` authorization kind and top-level `SignedTxn.PQsig`; it is not part of the `aplane.falcon1024.*` LogicSig family. The full contract lives in [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md).
+Key type identifiers use the canonical form `publisher.family.vN` for APlane-defined LogicSig, template, and compiled-provider key types, and `native.<scheme>` for the protocol-native signing keys, `native.ed25519` and `native.falcon1024`. Native Falcon uses the `native_pq` authorization kind and top-level `SignedTxn.PQsig`; it is not part of the `aplane.falcon1024.*` LogicSig family. The full contract lives in [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md).
 
 ## Keystore and Key Lifecycle
 

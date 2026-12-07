@@ -53,8 +53,8 @@ func TestSignerPlannerDepsSnapshotIncludesKeyIndex(t *testing.T) {
 			"BOB":   "identities/default/keys/BOB.key",
 		},
 		map[string]string{
-			"ALICE": "ed25519",
-			"BOB":   "ed25519",
+			"ALICE": "native.ed25519",
+			"BOB":   "native.ed25519",
 		},
 	)
 
@@ -67,8 +67,8 @@ func TestSignerPlannerDepsSnapshotIncludesKeyIndex(t *testing.T) {
 	if got := snapshot.KeyFiles["ALICE"]; got != "identities/default/keys/ALICE.key" {
 		t.Fatalf("Snapshot KeyFiles[ALICE] = %q, want identities/default/keys/ALICE.key", got)
 	}
-	if got := snapshot.KeyTypes["BOB"]; got != "ed25519" {
-		t.Fatalf("Snapshot KeyTypes[BOB] = %q, want ed25519", got)
+	if got := snapshot.KeyTypes["BOB"]; got != "native.ed25519" {
+		t.Fatalf("Snapshot KeyTypes[BOB] = %q, want native.ed25519", got)
 	}
 	if _, ok := snapshot.KeyFiles["CHARLIE"]; ok {
 		t.Fatal("Snapshot unexpectedly contains CHARLIE")

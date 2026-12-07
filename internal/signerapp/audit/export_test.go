@@ -17,7 +17,7 @@ func TestKeyExportAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logger.LogKeyExported(context.Background(), "ACCOUNT", "falcon1024", "released")
+	logger.LogKeyExported(context.Background(), "ACCOUNT", "native.falcon1024", "released")
 	if err := logger.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestKeyExportAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if entry.Event != AuditKeyExported || entry.Outcome != "released" || entry.TxnAuth != "ACCOUNT" ||
-		entry.KeyType != "falcon1024" || entry.Reason != "" {
+		entry.KeyType != "native.falcon1024" || entry.Reason != "" {
 		t.Fatal("export audit fields missing")
 	}
 	var fields map[string]any

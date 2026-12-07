@@ -46,7 +46,7 @@ APlane supports four fundamentally different authorization mechanisms:
 | Type | Example | Where Signature Goes | Server Handles |
 |------|---------|---------------------|----------------|
 | **Ed25519** | Native Algorand keys | `SignedTxn.Sig` | Derive standard signing bytes and produce native Ed25519 signature |
-| **Native Falcon-1024** | `falcon1024` (`authorization_kind:"native_pq"`) | `SignedTxn.PQsig` | Authorize the structured transaction with Falcon over the standard signing bytes; no LogicSig |
+| **Native Falcon-1024** | `native.falcon1024` (`authorization_kind:"native_pq"`) | `SignedTxn.PQsig` | Authorize the structured transaction with Falcon over the standard signing bytes; no LogicSig |
 | **LogicSig DSA** | Falcon-1024 | `LogicSig.Args[0]` | Derive DSA message (transaction ID), sign it, assemble LogicSig |
 | **Generic LogicSig** | HTLC | No signature | Assemble LogicSig bytecode and canonical runtime args |
 
@@ -90,7 +90,7 @@ Three distinct byte representations appear in the signing flow:
 | Key Type | Message Derivation | Size | On-Chain Verification |
 |----------|-------------------|------|----------------------|
 | **Ed25519** | `"TX"` + msgpack(txn) | Variable | Standard Algorand native signature verification |
-| **Native Falcon-1024** (`falcon1024`) | `"TX"` + msgpack(txn) | Variable | Protocol-native `PQsig` verification |
+| **Native Falcon-1024** (`native.falcon1024`) | `"TX"` + msgpack(txn) | Variable | Protocol-native `PQsig` verification |
 | **Falcon-1024 DSA** | SHA512/256(`"TX"` + msgpack(txn)) = transaction ID | 32 bytes | `txn TxID` in TEAL |
 | **Group-signing DSA** (`aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2`) | SHA512/256(`"APLANE_GROUP_AUTH_V1"` + leader TxID + uint64_be(follower mask)), once per group per account | 32 bytes | `txn TxID` and the mask computed from the group, under the domain tag in TEAL, on the account's first transaction; the rest carry no signature |
 | **Generic LogicSig** | N/A (no signature) | - | TEAL conditions only |
@@ -703,7 +703,8 @@ Server receives: { auth_address, txn_bytes_hex }
                           ▼
               ┌───────────────────────┐
               │ 1. Load private key   │
-              │ 2. Key type: ed25519  │
+              │ 2. Key type:          │
+              │    native.ed25519     │
               │ 3. Sign full txn bytes│
               │    (TX + msgpack)     │
               │ 4. Build SignedTxn {  │
@@ -725,7 +726,7 @@ Server receives: { auth_address, txn_bytes_hex }
 
 #### Native Falcon-1024 Authorization
 
-A `falcon1024` key (`authorization_kind:"native_pq"`) has no LogicSig
+A `native.falcon1024` key (`authorization_kind:"native_pq"`) has no LogicSig
 bytecode. The signer calls the provider's structured transaction authorizer,
 which signs the `TX`-prefixed msgpack with Falcon-1024 and returns a
 `SignedTxn` whose top-level `PQsig` carries the scheme (`f1`), address salt,
@@ -918,7 +919,7 @@ receives with it. An optional argument left out counts as 0 bytes. Signing
 still refuses any argument over the network's 4096-byte limit.
 
 `lsig_args` is for a key that runs a program. A sign-mode position whose key
-type is native (`ed25519` or native PQ `falcon1024`, a key that signs the
+type is native (`native.ed25519` or `native.falcon1024`, a key that signs the
 transaction itself; the authorization kind its registered metadata declares,
 as `/keytypes` reports it) and that carries `lsig_args` is refused with 400
 (`transaction N: lsig_args were given for <address>, whose <key type> key is
@@ -1395,8 +1396,8 @@ The server looks up the key type for `auth_address` and derives the message to s
 
 | Key Type | Message to Sign | Rationale |
 |----------|-----------------|-----------|
-| `ed25519` | Full transaction bytes (`TX` + msgpack) | Standard Algorand Ed25519 signing |
-| `falcon1024` | Full transaction bytes (`TX` + msgpack) | Native Falcon-1024 authorization into `SignedTxn.PQsig` |
+| `native.ed25519` | Full transaction bytes (`TX` + msgpack) | Standard Algorand Ed25519 signing |
+| `native.falcon1024` | Full transaction bytes (`TX` + msgpack) | Native Falcon-1024 authorization into `SignedTxn.PQsig` |
 | `aplane.falcon1024.v1` (or other DSA) | 32-byte transaction ID | LogicSig DSA schemes sign the transaction ID |
 | `aplane.htlc.v1` (or other generic) | N/A (no signing) | Generic LogicSigs don't need signatures |
 
@@ -2564,7 +2565,7 @@ meaning.
 `/keytypes` answers while the signer is locked, in the same shape. A locked
 store's key type activation records cannot be read, so the locked answer lists
 the built-in key types only: those enabled by default for the node's role
-(`ed25519`, `falcon1024` and `aplane.falcon1024.v1` on a signer node; the two
+(`native.ed25519`, `native.falcon1024` and `aplane.falcon1024.v1` on a signer node; the two
 witness key types on a cosigner node). A library key type the store enables
 (`aplane.ed25519.v1`, a rotating type) and every template-backed type appear
 only after unlock. Cosigner reference options apply as when unlocked: they

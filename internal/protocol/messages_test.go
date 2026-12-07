@@ -326,7 +326,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 						Effects:  []ReviewEffect{{Kind: "rekey", From: "ADDR2", To: "ADDR3", Text: "REKEY: control moves", Severity: ReviewSeverityDanger}},
 						Findings: []PolicyViolation{{Field: "RekeyTo", Value: "ADDR3", Severity: "critical", Message: "rekey detected"}},
 					}},
-					Parties: []ReviewParty{{Address: "ADDR2", Held: true, Signs: true, KeyType: "falcon1024"}, {Address: "ADDR3", Lookalike: true}},
+					Parties: []ReviewParty{{Address: "ADDR2", Held: true, Signs: true, KeyType: "native.falcon1024"}, {Address: "ADDR3", Lookalike: true}},
 				},
 			},
 			wantMap: map[string]any{
@@ -356,7 +356,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 						}},
 					}},
 					"parties": []any{
-						map[string]any{"address": "ADDR2", "held": true, "signs": true, "key_type": "falcon1024"},
+						map[string]any{"address": "ADDR2", "held": true, "signs": true, "key_type": "native.falcon1024"},
 						map[string]any{"address": "ADDR3", "lookalike": true},
 					},
 				},
@@ -657,7 +657,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				ArchivePath: "/data/backups/default/backup.tar.gz",
 				Keys: []RestoreKeyInfo{{
 					Address:       "ADDR1",
-					KeyType:       "ed25519",
+					KeyType:       "native.ed25519",
 					AlreadyExists: true,
 				}},
 				Skipped: []RestoreSkipped{{
@@ -672,7 +672,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				"keys": []any{
 					map[string]any{
 						"address":        "ADDR1",
-						"key_type":       "ed25519",
+						"key_type":       "native.ed25519",
 						"already_exists": true,
 					},
 				},
@@ -692,12 +692,12 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				OperationID:      "restore-1",
 				ArchiveSHA256:    "abc",
 				GenerationID:     "gen-2",
-				Restored:         []RestoreCredential{{Selector: "ADDR1", Category: "ed25519", KeyType: "ed25519"}},
+				Restored:         []RestoreCredential{{Selector: "ADDR1", Category: "ed25519", KeyType: "native.ed25519"}},
 				RestoredOmitted:  3,
-				Identical:        []RestoreCredential{{Selector: "ADDR2", Category: "ed25519", KeyType: "ed25519"}},
+				Identical:        []RestoreCredential{{Selector: "ADDR2", Category: "ed25519", KeyType: "native.ed25519"}},
 				IdenticalOmitted: 4,
 				ConflictsOmitted: 5,
-				Conflicts:        []RestoreConflict{{Selector: "ADDR3", Category: "ed25519", KeyType: "ed25519", Reason: "existing credential differs from backup"}},
+				Conflicts:        []RestoreConflict{{Selector: "ADDR3", Category: "ed25519", KeyType: "native.ed25519", Reason: "existing credential differs from backup"}},
 				Skipped:          []RestoreSkipped{{Selector: "ADDR4", Reason: "failed to parse backup credential"}},
 				SkippedOmitted:   2,
 				PoliciesRestored: []string{"ADDR1"},
@@ -711,13 +711,13 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				"archive_sha256": "abc",
 				"generation_id":  "gen-2",
 				"restored": []any{
-					map[string]any{"selector": "ADDR1", "category": "ed25519", "key_type": "ed25519"},
+					map[string]any{"selector": "ADDR1", "category": "ed25519", "key_type": "native.ed25519"},
 				},
 				"identical": []any{
-					map[string]any{"selector": "ADDR2", "category": "ed25519", "key_type": "ed25519"},
+					map[string]any{"selector": "ADDR2", "category": "ed25519", "key_type": "native.ed25519"},
 				},
 				"conflicts": []any{
-					map[string]any{"selector": "ADDR3", "category": "ed25519", "key_type": "ed25519", "reason": "existing credential differs from backup"},
+					map[string]any{"selector": "ADDR3", "category": "ed25519", "key_type": "native.ed25519", "reason": "existing credential differs from backup"},
 				},
 				"skipped": []any{
 					map[string]any{"selector": "ADDR4", "reason": "failed to parse backup credential"},
@@ -983,7 +983,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				BaseMessage: BaseMessage{Type: MsgTypeKeysList, ID: "keys-1"},
 				Keys: []AdminKeyInfo{{
 					Address:                  "ADDR1",
-					KeyType:                  "ed25519",
+					KeyType:                  "native.ed25519",
 					Name:                     "treasury",
 					TemplateProvenanceStatus: "conflict",
 					TemplateProvenanceNote:   "changed",
@@ -995,7 +995,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				"keys": []any{
 					map[string]any{
 						"address":                    "ADDR1",
-						"key_type":                   "ed25519",
+						"key_type":                   "native.ed25519",
 						"name":                       "treasury",
 						"template_provenance_status": "conflict",
 						"template_provenance_note":   "changed",
@@ -1108,7 +1108,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				BaseMessage: BaseMessage{Type: MsgTypeGenerateResult, ID: "generate-2"},
 				Success:     true,
 				Address:     "ADDR",
-				KeyType:     "ed25519",
+				KeyType:     "native.ed25519",
 				Warnings:    []string{},
 			},
 			wantMap: map[string]any{
@@ -1116,7 +1116,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				"id":       "generate-2",
 				"success":  true,
 				"address":  "ADDR",
-				"key_type": "ed25519",
+				"key_type": "native.ed25519",
 			},
 		},
 		{
@@ -1482,7 +1482,7 @@ func TestAdminPassphraseMessagesKeepStringJSONShape(t *testing.T) {
 		},
 		{
 			name:       "import_key",
-			raw:        []byte(`{"kind":"request","type":"import_key","id":"import-1","key_type":"ed25519","mnemonic":"recovery words"}`),
+			raw:        []byte(`{"kind":"request","type":"import_key","id":"import-1","key_type":"native.ed25519","mnemonic":"recovery words"}`),
 			msg:        &ImportKeyMessage{},
 			fieldNames: []string{"mnemonic"},
 			values:     []string{"recovery words"},

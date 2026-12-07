@@ -3026,7 +3026,7 @@ verify_plus_cosigned_rekey_along_edge() {
 
 generate_ed25519_key() {
     local out
-    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'connect\ngenerate ed25519\n' > /tmp/generate-ed25519.script"
+    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'connect\ngenerate native.ed25519\n' > /tmp/generate-ed25519.script"
     if ! out="$(docker_exec_as_tester "$CLIENT_CONTAINER" ". /home/$TEST_USER/aplane/apclient/apenv.sh && \
         apshell -script /tmp/generate-ed25519.script 2>&1")"; then
         printf '%s\n' "$out" >&2
@@ -3047,7 +3047,7 @@ with_general_bounded_account() {
 
 generate_falcon_key() {
     local out
-    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'connect\ngenerate falcon1024\n' > /tmp/generate-falcon.script"
+    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'connect\ngenerate native.falcon1024\n' > /tmp/generate-falcon.script"
     if ! out="$(docker_exec_as_tester "$CLIENT_CONTAINER" ". /home/$TEST_USER/aplane/apclient/apenv.sh && \
         apshell -script /tmp/generate-falcon.script 2>&1")"; then
         printf '%s\n' "$out" >&2

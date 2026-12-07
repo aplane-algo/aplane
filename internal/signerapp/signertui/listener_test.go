@@ -159,7 +159,7 @@ func TestExactlyOneListenerWaitIsInFlight(t *testing.T) {
 		{"submit it", key("enter"), false},
 		{"auth result", AuthResultMsg{Success: true}, true},
 		{"unlocked", SignerStatusMsg{State: "unlocked", KeyCount: 1}, true},
-		{"key list", KeysListMsg{Keys: []KeyInfo{{Address: "ADDR", KeyType: "ed25519"}}}, true},
+		{"key list", KeysListMsg{Keys: []KeyInfo{{Address: "ADDR", KeyType: "native.ed25519"}}}, true},
 		{"open the clients screen", key("c"), false},
 		{"its lists", EnrolledKeysListMsg{}, true},
 		{"leave it", key("esc"), false},

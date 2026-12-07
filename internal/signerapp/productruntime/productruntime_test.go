@@ -127,7 +127,7 @@ func TestKeysetRevisionIncrementsOnSnapshotPublish(t *testing.T) {
 
 	ir.PublishSnapshot(
 		map[string]string{"ADDR1": "keys/ADDR1.key"},
-		map[string]string{"ADDR1": "ed25519"},
+		map[string]string{"ADDR1": "native.ed25519"},
 	)
 	if got := ir.KeysetRevision(); got != start+1 {
 		t.Fatalf("KeysetRevision() after first publish = %d, want %d", got, start+1)
@@ -135,7 +135,7 @@ func TestKeysetRevisionIncrementsOnSnapshotPublish(t *testing.T) {
 
 	ir.PublishSnapshot(
 		map[string]string{"ADDR1": "keys/ADDR1.key"},
-		map[string]string{"ADDR1": "ed25519"},
+		map[string]string{"ADDR1": "native.ed25519"},
 	)
 	if got := ir.KeysetRevision(); got != start+2 {
 		t.Fatalf("KeysetRevision() after second publish = %d, want %d", got, start+2)
@@ -169,7 +169,7 @@ func TestKeyIndexSnapshotMaterializesConsistentCopy(t *testing.T) {
 	ir := New(Config{})
 	ir.PublishSnapshot(
 		map[string]string{"ADDR1": "keys/ADDR1.key"},
-		map[string]string{"ADDR1": "ed25519"},
+		map[string]string{"ADDR1": "native.ed25519"},
 	)
 	ir.keysLock.Lock()
 	ir.keyMetadata["ADDR1"] = KeyPublicMetadata{
@@ -190,8 +190,8 @@ func TestKeyIndexSnapshotMaterializesConsistentCopy(t *testing.T) {
 	if got := snapshot.KeyFiles["ADDR1"]; got != "keys/ADDR1.key" {
 		t.Fatalf("snapshot key file = %q, want keys/ADDR1.key", got)
 	}
-	if got := snapshot.KeyTypes["ADDR1"]; got != "ed25519" {
-		t.Fatalf("snapshot key type = %q, want ed25519", got)
+	if got := snapshot.KeyTypes["ADDR1"]; got != "native.ed25519" {
+		t.Fatalf("snapshot key type = %q, want native.ed25519", got)
 	}
 	if got := snapshot.KeyMetadata["ADDR1"].Parameters["purpose"]; got != "rekey" {
 		t.Fatalf("snapshot key metadata purpose = %q, want rekey", got)
@@ -240,7 +240,7 @@ func TestKeyIndexSnapshotCarriesValidRekeyTarget(t *testing.T) {
 	ir := New(Config{})
 	ir.PublishSnapshot(
 		map[string]string{"KEY": "keys/KEY.key", "HTLC": "keys/HTLC.key"},
-		map[string]string{"KEY": "ed25519", "HTLC": "aplane.htlc.v1"},
+		map[string]string{"KEY": "native.ed25519", "HTLC": "aplane.htlc.v1"},
 	)
 	ir.keysLock.Lock()
 	ir.keyMetadata["KEY"] = KeyPublicMetadata{Category: "ed25519", ValidRekeyTarget: true}

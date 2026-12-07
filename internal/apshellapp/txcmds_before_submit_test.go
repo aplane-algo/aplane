@@ -63,8 +63,8 @@ func beforeSubmitApp(t *testing.T) *App {
 	eng := engine.NewEngine("testnet", engine.WithAlgodClient(client))
 	// The source accounts' keys are listed, but no signer is connected.
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: beforeSubmitFrom, KeyType: "ed25519", AuthorizationKind: "ed25519"},
-		{Address: beforeSubmitAuth, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: beforeSubmitFrom, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
+		{Address: beforeSubmitAuth, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}

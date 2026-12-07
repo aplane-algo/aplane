@@ -114,7 +114,7 @@ func incompatibleKeyFormatErr(detail error) error {
 // avoiding the need to re-decrypt keys for /keys API or signing budget calculation.
 type KeyScanInfo struct {
 	KeyFile             string // Path to the key file
-	KeyType             string // Key type (ed25519, aplane.falcon1024.v1, aplane.htlc.v1, etc.)
+	KeyType             string // Key type (native.ed25519, aplane.falcon1024.v1, aplane.htlc.v1, etc.)
 	Category            string // Key category from the key file, if present
 	LogicSigResources   *lsigresource.Profile
 	PublicKeyHex        string // Hex-encoded public key (for /keys API)

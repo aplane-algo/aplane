@@ -36,14 +36,14 @@ func previewStoreForTest(preview protocol.RestorePreviewMessage) (Store, *bytes.
 func TestStoreRestorePreviewListsSkippedKeys(t *testing.T) {
 	store, stdout, stderr := previewStoreForTest(protocol.RestorePreviewMessage{
 		ArchivePath:    "backup.tar.gz",
-		Keys:           []protocol.RestoreKeyInfo{{Address: "GOODADDR", KeyType: "ed25519"}},
+		Keys:           []protocol.RestoreKeyInfo{{Address: "GOODADDR", KeyType: "native.ed25519"}},
 		Skipped:        []protocol.RestoreSkipped{{Selector: "BADADDR", Reason: "failed to parse backup credential"}},
 		SkippedOmitted: 3,
 	})
 	if err := store.RunRestore([]string{"preview", "backup.tar.gz"}); err != nil {
 		t.Fatalf("RunRestore(preview) error = %v", err)
 	}
-	for _, want := range []string{"GOODADDR  ed25519  new", "BADADDR  skipped: failed to parse backup credential", "and 3 more skipped key(s) not listed"} {
+	for _, want := range []string{"GOODADDR  native.ed25519  new", "BADADDR  skipped: failed to parse backup credential", "and 3 more skipped key(s) not listed"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("%q missing from stdout %q", want, stdout.String())
 		}
@@ -161,7 +161,7 @@ func TestStoreEscapesDaemonText(t *testing.T) {
 	hostile := "BAD\x1b[2J\nfake line"
 	store, stdout, stderr := previewStoreForTest(protocol.RestorePreviewMessage{
 		ArchivePath: "backup.tar.gz",
-		Keys:        []protocol.RestoreKeyInfo{{Address: "GOODADDR", KeyType: "ed25519"}},
+		Keys:        []protocol.RestoreKeyInfo{{Address: "GOODADDR", KeyType: "native.ed25519"}},
 		Skipped:     []protocol.RestoreSkipped{{Selector: hostile, Reason: "refused " + hostile}},
 	})
 	if err := store.RunRestore([]string{"preview", "backup.tar.gz"}); err != nil {

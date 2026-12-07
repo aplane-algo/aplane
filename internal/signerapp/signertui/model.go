@@ -124,7 +124,7 @@ func signerRuntimeStateFromWire(state string) signerRuntimeState {
 // KeyInfo holds information about a key
 type KeyInfo struct {
 	Address                  string
-	KeyType                  string // Full versioned type: "ed25519", "aplane.falcon1024.v1", etc.
+	KeyType                  string // Full versioned type: "native.ed25519", "aplane.falcon1024.v1", etc.
 	TemplateProvenanceStatus string
 	TemplateProvenanceNote   string
 }
@@ -754,7 +754,7 @@ type GenerateResultMsg struct {
 	ID      string
 	Success bool
 	Address string
-	KeyType string // Full versioned type: "ed25519", "aplane.falcon1024.v1", etc.
+	KeyType string // Full versioned type: "native.ed25519", "aplane.falcon1024.v1", etc.
 	// Warnings are the signer's notes about the account it created.
 	Warnings []string
 	Code     string

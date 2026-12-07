@@ -32,7 +32,7 @@ func TestRenderGenerateDisplayLabelsCosignerKey(t *testing.T) {
 }
 
 func TestRenderGenerateDisplayLabelsSignerAddress(t *testing.T) {
-	rendered := stripANSI(Model{forms: formsState{generatedAddress: "ADDR", generatedKeyType: "ed25519"}}.renderGenerateDisplay())
+	rendered := stripANSI(Model{forms: formsState{generatedAddress: "ADDR", generatedKeyType: "native.ed25519"}}.renderGenerateDisplay())
 	if !strings.Contains(rendered, "Address: ADDR") {
 		t.Fatalf("renderGenerateDisplay() missing address label:\n%s", rendered)
 	}
@@ -124,12 +124,12 @@ func TestGenerateResultDecoderCopiesWarnings(t *testing.T) {
 	if got.ID != "gen-1" || !got.Success || got.Address != "ADDR" || got.KeyType != boundedHostKeyType || !slices.Equal(got.Warnings, warnings) {
 		t.Fatalf("decoded = %+v, want warnings %q", got, warnings)
 	}
-	if quiet := decode(t, GenerateResultMessage{BaseMessage: base, Success: true, Address: "ADDR", KeyType: "ed25519"}); len(quiet.Warnings) != 0 {
+	if quiet := decode(t, GenerateResultMessage{BaseMessage: base, Success: true, Address: "ADDR", KeyType: "native.ed25519"}); len(quiet.Warnings) != 0 {
 		t.Fatalf("a result without warnings decodes %q", quiet.Warnings)
 	}
 	// From the wire as a signer writes it, field name and all.
 	decoded, err := signerMessageDecoders[MsgTypeGenerateResult]([]byte(
-		`{"type":"generate_result","id":"gen-2","success":true,"address":"ADDR","key_type":"ed25519","warnings":["one","two"]}`))
+		`{"type":"generate_result","id":"gen-2","success":true,"address":"ADDR","key_type":"native.ed25519","warnings":["one","two"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestGeneratedWarningsFollowTheGenerationResult(t *testing.T) {
 		t.Fatalf("a failed generation shows a warning: view %v", got.viewState)
 	}
 
-	next, _ = awaitingGeneration(m, "gen-3").Update(GenerateResultMsg{ID: "gen-3", Success: true, Address: "NATIVE", KeyType: "ed25519"})
+	next, _ = awaitingGeneration(m, "gen-3").Update(GenerateResultMsg{ID: "gen-3", Success: true, Address: "NATIVE", KeyType: "native.ed25519"})
 	m = next.(Model)
 	if len(m.forms.generatedWarnings) != 0 {
 		t.Fatalf("a later account kept the earlier one's warnings: %q", m.forms.generatedWarnings)

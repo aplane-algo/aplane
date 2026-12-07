@@ -65,8 +65,8 @@ func TestMarshalPayloadGoldenBytes(t *testing.T) {
 		payload *Payload
 		digest  string
 	}{
-		{"ed25519", NewEd25519Payload(edPublic, edPrivate), "e8a4354115b677b16da4cf36b69b7bcb24d99b4f61494e13fdf56826810c03ea"},
-		{"native_pq", goldenNativeFalconPayload(t), "57f9278481410d698d37dfceb80561bfbb39bef1791dface858c55b17b989362"},
+		{"ed25519", NewEd25519Payload(edPublic, edPrivate), "dfe26933e31766049a81244f06d9c0d169d2731405237c27de6aa5c8ee371962"},
+		{"native_pq", goldenNativeFalconPayload(t), "5cc5db000ecf2e9c97efad7924e4ef7fe0ba943d5ab46aedf94c6263d2866443"},
 		{"witness", NewWitnessPayload(witness.Falcon1024V1, componentPublic, componentPrivate), "d6e494aa574e43ba93dc1be7994fee193d6d57277bfaa5d0f7cf1e711a43d70f"},
 		{"dsa_lsig", payloadWithOpcodeProfile(t, NewDSALSigPayload(
 			"test.dsa.v1", "test.base.v1", []byte{0x01, 0x02}, []byte{0x03, 0x04},

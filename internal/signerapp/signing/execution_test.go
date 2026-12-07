@@ -236,7 +236,7 @@ func TestExecutorSignSingleTransactionRejectsLoadedCosignerKeyTypes(t *testing.T
 			privateKey := []byte{1, 2, 3}
 			keyMaterial := &coresigning.KeyMaterial{
 				Type:        keyType,
-				BaseKeyType: "ed25519",
+				BaseKeyType: "native.ed25519",
 				Value:       privateKey,
 			}
 			session := keystore.NewKeySession(cancelAfterGetKeyStore{key: keyMaterial})

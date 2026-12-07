@@ -146,7 +146,7 @@ func TestGenerateFromSeed(t *testing.T) {
     generator := &keygen.Ed25519Generator{}
     seed := make([]byte, ed25519.SeedSize)
 
-    result, err := generator.GenerateFromSeed(context.Background(), paths, seed, kr, "ed25519", nil)
+    result, err := generator.GenerateFromSeed(context.Background(), paths, seed, kr, "native.ed25519", nil)
     if err != nil {
         t.Fatalf("GenerateFromSeed() error = %v", err)
     }
@@ -154,8 +154,8 @@ func TestGenerateFromSeed(t *testing.T) {
     if result.Address == "" {
         t.Fatal("Address is empty")
     }
-    if result.KeyType != "ed25519" {
-        t.Fatalf("KeyType = %q, want ed25519", result.KeyType)
+    if result.KeyType != "native.ed25519" {
+        t.Fatalf("KeyType = %q, want native.ed25519", result.KeyType)
     }
 }
 ```
@@ -486,7 +486,7 @@ repo, and stops the signer afterward. If `APLANE_SDKS_REPO` is unset, SDK
 integration is skipped and the ordinary APlane integration flow is unchanged.
 
 On LocalNet, the Python and TypeScript SDK suites also have the node verify a
-real native Falcon signature: each funds a fresh `falcon1024` account from the
+real native Falcon signature: each funds a fresh `native.falcon1024` account from the
 LocalNet KMD wallet, simulates a payment with empty signatures disallowed,
 requires a tampered signature to be rejected, and submits the transaction.
 That test is skipped when `ALGOD_URL` or `APLANE_LOCALNET_KMD_URL` is unset, as
@@ -655,7 +655,7 @@ defer apadmin.Cleanup()  // Deletes all generated keys
 
 // Key management
 addr, err := apadmin.GenerateKey("seed")                    // Restore a legacy Falcon LogicSig fixture; seed is ignored
-addr, err := apadmin.GenerateKeyWithType("ed25519")         // Specific native type
+addr, err := apadmin.GenerateKeyWithType("native.ed25519")         // Specific native type
 addr, err := apadmin.RestoreLegacyLogicSig("aplane.ed25519.v1", nil) // Existing plain-program account, restored without enabling the type
 addr, err := apadmin.ImportKey(mnemonic)               // From mnemonic
 res, err := apadmin.ExportKey(addr)                    // Native recovery phrase over IPC; zero res.Mnemonic
@@ -954,8 +954,8 @@ apshell> connect
 apshell> network <testnet|localnet>
 
 # Test native account generation
-apshell> generate falcon1024
-apshell> generate ed25519
+apshell> generate native.falcon1024
+apshell> generate native.ed25519
 
 # Test transaction commands
 apshell> send 0.1 algo from <from> to <to>

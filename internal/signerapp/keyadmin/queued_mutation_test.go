@@ -31,7 +31,7 @@ func TestQueuedKeyWriteRefusesAfterRecovery(t *testing.T) {
 	done := make(chan outcome, 1)
 	mu.Lock() // a generation commit holds the lock
 	go func() {
-		result, err := svc.GenerateKey(context.Background(), "ed25519", nil)
+		result, err := svc.GenerateKey(context.Background(), "native.ed25519", nil)
 		done <- outcome{result, err}
 	}()
 	time.Sleep(50 * time.Millisecond) // let the request queue on the lock

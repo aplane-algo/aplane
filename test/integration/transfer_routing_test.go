@@ -298,15 +298,15 @@ func confirmIntegrationASA(t *testing.T, signerDataDir string, network *harness.
 func generateTransferRoutingTestAddresses(t *testing.T, apadmin *harness.ApAdminHarness) transferRoutingTestAddresses {
 	t.Helper()
 
-	source, err := apadmin.GenerateKeyWithType("ed25519")
+	source, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate routing source key: %v", err)
 	}
-	other, err := apadmin.GenerateKeyWithType("ed25519")
+	other, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate routing passthrough key: %v", err)
 	}
-	authority, err := apadmin.GenerateKeyWithType("ed25519")
+	authority, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate routing clawback authority key: %v", err)
 	}

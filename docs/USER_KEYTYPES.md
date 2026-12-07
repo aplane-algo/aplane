@@ -17,7 +17,7 @@ authorities:
 
 | Account authorization type | Meaning | Examples |
 |---|---|---|
-| **Native** | Protocol account signature without a LogicSig. | `ed25519`, `falcon1024` |
+| **Native** | Protocol account signature without a LogicSig. | `native.ed25519`, `native.falcon1024` |
 | **DSA LogicSig** | A LogicSig verifies digital signatures and may add transaction policy. | `aplane.falcon1024.v1`, bounded allowlists, cosigned accounts |
 | **Generic LogicSig** | TEAL-only account with no DSA private key. | `aplane.htlc.v1` |
 
@@ -49,7 +49,7 @@ APlane has two optional key type paths:
 | Compiled provider | `aplane.ed25519.v1` (plain host) | Go code in the current binary | `apadmin keytype enable` or apadmin KeyType Library |
 | YAML template | `aplane.htlc.v1` | Plaintext library YAML, then encrypted product-local `.template` after import | `apadmin template import` or apadmin KeyType Library |
 
-The protocol-native key types, `ed25519` and `falcon1024`, and the Falcon plain
+The protocol-native key types, `native.ed25519` and `native.falcon1024`, and the Falcon plain
 host `aplane.falcon1024.v1` are default-enabled on signer nodes; they are available
 without extra steps and cannot be turned off.
 The plain LogicSig types `aplane.falcon1024.v1`, `aplane.ed25519.v1`,
@@ -163,7 +163,7 @@ generate <key_type> [param=value ...]
 
 `keytypes` lists only key types currently exposed by the connected signer.
 While the signer is locked that is the built-in key types only (on a signer
-node `ed25519`, `falcon1024` and `aplane.falcon1024.v1`), and `keytypes` says
+node `native.ed25519`, `native.falcon1024` and `aplane.falcon1024.v1`), and `keytypes` says
 so; key types enabled in the store, and template-backed ones, are listed once
 it is unlocked. Generating one of those with parameters, or from a boundary
 file, while the signer is locked says the signer is locked rather than that
@@ -179,7 +179,7 @@ The names intentionally describe different account types:
 
 | Key type | Authorization | Recovery | Network requirement |
 |---|---|---|---|
-| `falcon1024` | Protocol-native top-level `PQsig` | 25-word Algorand mnemonic | this release supports exactly consensus v42 and v43 |
+| `native.falcon1024` | Protocol-native top-level `PQsig` | 25-word Algorand mnemonic | this release supports exactly consensus v42 and v43 |
 | `aplane.falcon1024.v1` | TEAL v13 LogicSig containing a Falcon signature | Encrypted key file or managed backup | recognized network using supported consensus v42 or v43 |
 
 There is no conversion between them. A mnemonic or backup entry for one type
@@ -202,7 +202,7 @@ LogicSig keys rather than expecting their old addresses to remain stable.
 ## Compiled Providers
 
 Compiled providers are registered from Go code when `apsigner` starts. The
-protocol-native `ed25519` and `falcon1024` and the Falcon plain host
+protocol-native `native.ed25519` and `native.falcon1024` and the Falcon plain host
 `aplane.falcon1024.v1` are default-enabled on signer nodes;
 other selectable compiled account providers are library-visible
 and require product-local enablement. On cosigner nodes,
@@ -268,7 +268,7 @@ For scripting, batch import/export, and separate endpoint/enrollment operations,
 see [the cosigner command reference](USER_COMMANDS.md#apadmin-cosigner) and
 [advanced manual endpoint configuration](USER_COMMANDS.md#advanced-manual-endpoint-configuration-and-discovery).
 
-`aplane.ed25519.v1` is also a LogicSig base. Native `ed25519` remains
+`aplane.ed25519.v1` is also a LogicSig base. `native.ed25519` remains
 available for ordinary account creation and mnemonic import. A base needs no
 enablement when used by an enabled composed template.
 
@@ -832,7 +832,7 @@ both can rekey it anywhere, out of its recipient list.
   apart from this signer.
 - **The listed key decides the account's algorithm after a handover.** A native Ed25519
   key puts the account on a classical key. For a post-quantum account, list a native
-  `falcon1024` account, for example one on a separate apsigner kept offline. The signer
+  `native.falcon1024` account, for example one on a separate apsigner kept offline. The signer
   can tell an address's key type only for keys it holds.
 - **The list stays private.** The program commits only to a salted root that reveals
   nothing about the entries, `/keys` never shows them, and a listed rekey reveals only the
@@ -1575,11 +1575,13 @@ publisher.family.vN
 For example:
 
 ```text
-falcon1024
 aplane.falcon1024.v1
 aplane.ed25519.v1
 aplane.htlc.v1
 ```
+
+The protocol-native key types are `native.<scheme>` instead, with no version:
+`native.ed25519` and `native.falcon1024`.
 
 Use the full canonical key type in command input. On disk, in backups, in
 policy files, in IPC/HTTP JSON, in SDK-facing fields, and in UI display, the key

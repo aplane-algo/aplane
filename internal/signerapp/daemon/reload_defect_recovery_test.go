@@ -47,7 +47,7 @@ func defectSigner(t *testing.T) (server *Signer, address, stray string, session 
 	t.Cleanup(ir.StopKeyWatcher)
 	server.config.UserAutoApprove = true
 	ir.Config().SetUserAutoApprove(true)
-	address = generateTestKey(t, server, "ed25519")
+	address = generateTestKey(t, server, "native.ed25519")
 	if code := signPaymentForTest(t, server, address); code != http.StatusOK {
 		t.Fatalf("/sign before the defect = %d, want 200", code)
 	}
@@ -177,12 +177,12 @@ func TestAKeyWriteWhoseReloadFindsADefectEntersRecovery(t *testing.T) {
 	appLogger.SetOutput(logs)
 	t.Cleanup(func() { appLogger.SetOutput(os.Stderr) })
 
-	result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "ed25519"})
+	result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519"})
 	const wantPrefix = "the change was written, but the reload after it entered recovery: generation validation failed: "
 	if result.Success || result.Code != protocol.ResultCodeRecoveryBlocked || !strings.HasPrefix(result.Error, wantPrefix) || !strings.Contains(result.Error, "junk.txt") {
 		t.Fatalf("GenerateKey() = %+v, want recovery_blocked naming the stray file", result)
 	}
-	if result.Address == "" || result.KeyType != "ed25519" {
+	if result.Address == "" || result.KeyType != "native.ed25519" {
 		t.Fatalf("GenerateKey() = %+v, want it to name the key it wrote", result)
 	}
 	requireAuditEvent(t, server, "KEY_GENERATED", result.Address)

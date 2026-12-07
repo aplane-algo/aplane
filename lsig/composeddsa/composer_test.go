@@ -446,7 +446,7 @@ func (o markerVerifierOps) BuildVerifyTEAL([]byte) (string, error)    { return o
 
 func TestFalconAllowlistTemplateUsesBoundedFixedAllowlist(t *testing.T) {
 	registerBaseForTest(t, BaseRegistration{
-		BaseKeyType: "aplane.falcon1024.v1", FamilyName: "falcon1024", Version: 1,
+		BaseKeyType: "aplane.falcon1024.v1", FamilyName: "aplane.falcon1024", Version: 1,
 		Ops: falconBoundaryTestOps{},
 	})
 	spec, err := ParseTemplateSpec([]byte(FixedAllowlistFixtureYAML))
@@ -492,7 +492,7 @@ func TestFalconAllowlistTemplateUsesBoundedFixedAllowlist(t *testing.T) {
 func TestFalconMerkleAllowlistTemplateRootProofContract(t *testing.T) {
 	registerBaseForTest(t, BaseRegistration{
 		BaseKeyType: "aplane.falcon1024.v1",
-		FamilyName:  "falcon1024",
+		FamilyName:  "aplane.falcon1024",
 		Version:     1,
 		Ops:         falconBoundaryTestOps{},
 	})
@@ -585,7 +585,7 @@ func TestFalconMerkleAllowlistTemplateRootProofContract(t *testing.T) {
 func TestFalconAllowlistTemplateRendersMaxRecipientsWithinComposerBoundary(t *testing.T) {
 	registerBaseForTest(t, BaseRegistration{
 		BaseKeyType: "aplane.falcon1024.v1",
-		FamilyName:  "falcon1024",
+		FamilyName:  "aplane.falcon1024",
 		Version:     1,
 		Ops:         falconBoundaryTestOps{},
 	})

@@ -9,7 +9,7 @@ package keymgmt
 type GenerateResult struct {
 	Address      string
 	PublicKeyHex string
-	KeyType      string // Full versioned type: "aplane.falcon1024.v1" or "ed25519"
+	KeyType      string // Full versioned type: "aplane.falcon1024.v1" or "native.ed25519"
 	IsWitnessKey bool
 	KeyFile      string // Path to saved key
 }

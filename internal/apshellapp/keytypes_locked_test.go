@@ -25,7 +25,7 @@ func newKeyTypesTestApp(t *testing.T, locked bool) *App {
 		switch r.URL.Path {
 		case "/keytypes":
 			body = signerapi.KeyTypesResponse{KeyTypes: []signerapi.KeyTypeInfo{
-				{KeyType: "ed25519", Family: "ed25519"},
+				{KeyType: "native.ed25519", Family: "native.ed25519"},
 				{KeyType: "aplane.falcon1024.v1", PerKeyContract: true, BoundarySchema: "aplane.boundary.v1"},
 			}}
 		case "/status":

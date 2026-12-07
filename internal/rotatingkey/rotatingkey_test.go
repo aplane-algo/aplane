@@ -20,7 +20,7 @@ func TestClassifiers(t *testing.T) {
 	}
 	// The retired Falcon and WOTS hybrids, the removed WOTS triple, and the
 	// pre-rename identifiers are ordinary unknown key types.
-	for _, keyType := range []string{"", "ed25519", "falcon1024", "aplane.falcon1024.v1", "aplane.rotating-triple-wots.v1", "aplane.rotating-triple-wots.v2", " aplane.rotating-triple-wots.v1", "aplane.rotating-triple-hybrid.v1", "aplane.rotating-xmss-triple.v1", "aplane.rotating-hybrid.v1", "aplane.rotating-wots-hybrid.v1"} {
+	for _, keyType := range []string{"", "native.ed25519", "native.falcon1024", "aplane.falcon1024.v1", "aplane.rotating-triple-wots.v1", "aplane.rotating-triple-wots.v2", " aplane.rotating-triple-wots.v1", "aplane.rotating-triple-hybrid.v1", "aplane.rotating-xmss-triple.v1", "aplane.rotating-hybrid.v1", "aplane.rotating-wots-hybrid.v1"} {
 		if IsRotatingKeyType(keyType) {
 			t.Fatalf("%q classified as rotating", keyType)
 		}

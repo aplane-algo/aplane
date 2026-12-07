@@ -116,7 +116,7 @@ func setupEngineWithMockAlgod(t *testing.T, transport *accountMockTransport, sig
 
 	signerCache := cache.NewSignerCache()
 	for addr := range transport.accounts {
-		signerCache.AddAddress(addr, "ed25519", "ed25519")
+		signerCache.AddAddress(addr, "native.ed25519", "ed25519")
 	}
 	for _, tweak := range signerCacheTweaks {
 		tweak(&signerCache)

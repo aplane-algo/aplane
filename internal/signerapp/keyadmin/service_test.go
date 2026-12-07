@@ -177,15 +177,15 @@ func TestServiceGenerateKeyEd25519(t *testing.T) {
 	audit := &auditRecorder{}
 	svc := Service{AuditLog: audit, Runtime: ir}
 
-	result, err := svc.GenerateKey(context.Background(), "ed25519", nil)
+	result, err := svc.GenerateKey(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %#v", err)
 	}
 	if result.Address == "" {
 		t.Fatal("GenerateKey() returned empty address")
 	}
-	if result.KeyType != "ed25519" {
-		t.Fatalf("GenerateKey() keyType = %q, want ed25519", result.KeyType)
+	if result.KeyType != "native.ed25519" {
+		t.Fatalf("GenerateKey() keyType = %q, want native.ed25519", result.KeyType)
 	}
 	if _, err := ir.FindKeyFile(result.Address); err != nil {
 		t.Fatalf("FindKeyFile(%q) error = %v", result.Address, err)
@@ -348,7 +348,7 @@ func TestServiceGenerateKeyRejectsKeyTypeDisallowedByNodeRole(t *testing.T) {
 
 	ir = setupProductRuntimeWithRole(t, noderole.RoleCosigner)
 	svc.Runtime = ir
-	result, err = svc.GenerateKey(context.Background(), "ed25519", nil)
+	result, err = svc.GenerateKey(context.Background(), "native.ed25519", nil)
 	if result != nil {
 		t.Fatalf("GenerateKey(ed25519 in cosigner node) result = %#v, want nil", result)
 	}
@@ -365,7 +365,7 @@ func TestServiceGenerateKeyUsesMutationLock(t *testing.T) {
 		MutationLock: lock,
 	}
 
-	if _, err := svc.GenerateKey(context.Background(), "ed25519", nil); err != nil {
+	if _, err := svc.GenerateKey(context.Background(), "native.ed25519", nil); err != nil {
 		t.Fatalf("GenerateKey() error = %#v", err)
 	}
 	if lock.locks != 1 || lock.unlocks != 1 || lock.held {
@@ -477,7 +477,7 @@ func TestServiceDeleteKeyRemovesKeyAndAudits(t *testing.T) {
 	audit := &auditRecorder{}
 	svc := Service{AuditLog: audit, Runtime: ir}
 
-	genResult, genErr := svc.GenerateKey(context.Background(), "ed25519", nil)
+	genResult, genErr := svc.GenerateKey(context.Background(), "native.ed25519", nil)
 	if genErr != nil {
 		t.Fatalf("GenerateKey() error = %#v", genErr)
 	}
@@ -1025,7 +1025,7 @@ func TestServiceDeleteKeyRemovesStageTable(t *testing.T) {
 	ir := setupProductRuntime(t)
 	svc := Service{AuditLog: &auditRecorder{}, Runtime: ir}
 
-	genResult, genErr := svc.GenerateKey(context.Background(), "ed25519", nil)
+	genResult, genErr := svc.GenerateKey(context.Background(), "native.ed25519", nil)
 	if genErr != nil {
 		t.Fatalf("GenerateKey() error = %#v", genErr)
 	}
@@ -1090,7 +1090,7 @@ func TestServiceRefusesTheDisabledPlainHostAndKeepsNativeDefaults(t *testing.T) 
 	if _, err := svc.GenerateKey(context.Background(), "example.unknown.v1", nil); err == nil || err.Message != "invalid key type: example.unknown.v1" {
 		t.Fatalf("GenerateKey(unknown) = %#v, want the invalid key type refusal", err)
 	}
-	for _, native := range []string{"ed25519", "falcon1024"} {
+	for _, native := range []string{"native.ed25519", "native.falcon1024"} {
 		if result, err := svc.GenerateKey(context.Background(), native, nil); err != nil || result.Address == "" {
 			t.Fatalf("GenerateKey(%s) on a new runtime = %+v, %#v; want the native key type enabled by default", native, result, err)
 		}

@@ -57,7 +57,7 @@ func TestAuthorizationFeeReserveCountsTheDummyProgramCost(t *testing.T) {
 func TestAuthorizationFeeReserveUsesNativeFalconContribution(t *testing.T) {
 	const address = "ADDR"
 	sc := cache.NewSignerCache()
-	sc.AddAddress(address, "falcon1024", "native_pq")
+	sc.AddAddress(address, "native.falcon1024", "native_pq")
 	engine := NewEngine("test", WithSignerCache(sc))
 
 	got, err := engine.AuthorizationFeeReserve(address)

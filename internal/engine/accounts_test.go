@@ -114,7 +114,7 @@ func TestGetStatusWithCaches(t *testing.T) {
 	}
 	eng.SetSignerCache(cache.SignerCache{
 		Keys: map[string]string{
-			"ADDR1": "ed25519",
+			"ADDR1": "native.ed25519",
 		},
 	})
 
@@ -140,7 +140,7 @@ func TestDisconnectClearsSignerCacheAndConnectedStatus(t *testing.T) {
 	eng.Connection.ConnectionTarget = "ssh://signer"
 	eng.SetSignerCache(cache.SignerCache{
 		Keys: map[string]string{
-			"ADDR1": "ed25519",
+			"ADDR1": "native.ed25519",
 			"ADDR2": "aplane.falcon1024.v1",
 		},
 	})
@@ -181,8 +181,8 @@ func TestListAccounts(t *testing.T) {
 	eng.AliasCache.Aliases["alice"] = "ADDR_ALICE"
 	eng.AliasCache.Aliases["bob"] = "ADDR_BOB"
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: "ADDR_ALICE", KeyType: "ed25519", AuthorizationKind: "ed25519"},
-		{Address: "ADDR_SIGNER", KeyType: "falcon1024", AuthorizationKind: "native_pq"},
+		{Address: "ADDR_ALICE", KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
+		{Address: "ADDR_SIGNER", KeyType: "native.falcon1024", AuthorizationKind: "native_pq"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -213,8 +213,8 @@ func TestListAccounts(t *testing.T) {
 		t.Errorf("ListAccounts() alice alias = %v, want 'alice'", aliceAccount.Alias)
 	case !aliceAccount.IsSignable:
 		t.Error("ListAccounts() alice should be signable")
-	case aliceAccount.KeyType != "ed25519":
-		t.Errorf("ListAccounts() alice keyType = %v, want 'ed25519'", aliceAccount.KeyType)
+	case aliceAccount.KeyType != "native.ed25519":
+		t.Errorf("ListAccounts() alice keyType = %v, want 'native.ed25519'", aliceAccount.KeyType)
 	}
 }
 
@@ -229,8 +229,8 @@ func TestGetSignableAddresses(t *testing.T) {
 
 	// Add signer keys
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: "ADDR1", KeyType: "ed25519", AuthorizationKind: "ed25519"},
-		{Address: "ADDR2", KeyType: "falcon1024", AuthorizationKind: "native_pq"},
+		{Address: "ADDR1", KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
+		{Address: "ADDR2", KeyType: "native.falcon1024", AuthorizationKind: "native_pq"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -317,7 +317,7 @@ func TestIsSignable(t *testing.T) {
 
 	// Add to signer cache
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: "ADDR1", KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: "ADDR1", KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -348,16 +348,16 @@ func TestGetAlgorithm(t *testing.T) {
 	// Direct signer
 	eng.SetSignerCache(cache.SignerCache{
 		Keys: map[string]string{
-			"ADDR1": "ed25519",
-			"ADDR2": "falcon1024",
+			"ADDR1": "native.ed25519",
+			"ADDR2": "native.falcon1024",
 		},
 	})
 
-	if eng.SignerCacheAlgorithm("ADDR1") != "ed25519" {
-		t.Errorf("SignerCacheAlgorithm(ADDR1) = %v, want 'ed25519'", eng.SignerCacheAlgorithm("ADDR1"))
+	if eng.SignerCacheAlgorithm("ADDR1") != "native.ed25519" {
+		t.Errorf("SignerCacheAlgorithm(ADDR1) = %v, want 'native.ed25519'", eng.SignerCacheAlgorithm("ADDR1"))
 	}
-	if eng.SignerCacheAlgorithm("ADDR2") != "falcon1024" {
-		t.Errorf("SignerCacheAlgorithm(ADDR2) = %v, want 'falcon1024'", eng.SignerCacheAlgorithm("ADDR2"))
+	if eng.SignerCacheAlgorithm("ADDR2") != "native.falcon1024" {
+		t.Errorf("SignerCacheAlgorithm(ADDR2) = %v, want 'native.falcon1024'", eng.SignerCacheAlgorithm("ADDR2"))
 	}
 
 	// Rekeyed account
@@ -365,8 +365,8 @@ func TestGetAlgorithm(t *testing.T) {
 		"REKEYED": "ADDR2",
 	}
 
-	if eng.SignerCacheAlgorithm("REKEYED") != "falcon1024" {
-		t.Errorf("SignerCacheAlgorithm(REKEYED) = %v, want 'falcon1024' (from auth addr)", eng.SignerCacheAlgorithm("REKEYED"))
+	if eng.SignerCacheAlgorithm("REKEYED") != "native.falcon1024" {
+		t.Errorf("SignerCacheAlgorithm(REKEYED) = %v, want 'native.falcon1024' (from auth addr)", eng.SignerCacheAlgorithm("REKEYED"))
 	}
 }
 
@@ -381,14 +381,14 @@ func TestCurrentKeysReturnsTheSignersListWithoutTouchingTheCache(t *testing.T) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(signerapi.KeysResponse{Keys: []signerapi.KeyInfo{
-			{Address: "NATIVE", KeyType: "ed25519", ValidRekeyTarget: true},
+			{Address: "NATIVE", KeyType: "native.ed25519", ValidRekeyTarget: true},
 			{Address: "HTLC", KeyType: "aplane.htlc.v1", IsGenericLsig: true},
 		}})
 	}))
 	defer server.Close()
 	eng := setupTestEngine(t)
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: "CACHED", KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: "CACHED", KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -403,13 +403,13 @@ func TestCurrentKeysReturnsTheSignersListWithoutTouchingTheCache(t *testing.T) {
 		t.Fatalf("CurrentKeys() error = %v", err)
 	}
 	want := []KeyInfo{
-		{Address: "NATIVE", KeyType: "ed25519", ValidRekeyTarget: true},
+		{Address: "NATIVE", KeyType: "native.ed25519", ValidRekeyTarget: true},
 		{Address: "HTLC", KeyType: "aplane.htlc.v1", IsGenericLsig: true},
 	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Fatalf("CurrentKeys() = %+v, want %+v", keys, want)
 	}
-	if got := eng.SignerCacheKeysSnapshot(); !reflect.DeepEqual(got, map[string]string{"CACHED": "ed25519"}) {
+	if got := eng.SignerCacheKeysSnapshot(); !reflect.DeepEqual(got, map[string]string{"CACHED": "native.ed25519"}) {
 		t.Fatalf("CurrentKeys() changed the signer cache: %v", got)
 	}
 
@@ -424,7 +424,7 @@ func TestCurrentKeysReturnsTheSignersListWithoutTouchingTheCache(t *testing.T) {
 // valid rekey target. It knows no rekey-to lists or protocol targets.
 func TestRekeyTargetsFromKeys(t *testing.T) {
 	got := RekeyTargetsFromKeys([]KeyInfo{
-		{Address: "NATIVE", KeyType: "ed25519", ValidRekeyTarget: true},
+		{Address: "NATIVE", KeyType: "native.ed25519", ValidRekeyTarget: true},
 		{Address: "ROTATING", KeyType: "aplane.rotating-triple-wotsc.v1"},
 		// A rotating account is never a valid rekey target, whatever its
 		// record says.
@@ -473,9 +473,9 @@ func TestCurrentKeysRefusesAnInconsistentList(t *testing.T) {
 		answer signerapi.KeysResponse
 		want   string
 	}{
-		"a record with no address": {answer: signerapi.KeysResponse{Keys: []signerapi.KeyInfo{{KeyType: "ed25519"}}},
+		"a record with no address": {answer: signerapi.KeysResponse{Keys: []signerapi.KeyInfo{{KeyType: "native.ed25519"}}},
 			want: "signer's key list is inconsistent: record 0 has no address"},
-		"an address listed twice": {answer: signerapi.KeysResponse{Keys: []signerapi.KeyInfo{{Address: "A", KeyType: "ed25519"}, {Address: "A", KeyType: "aplane.htlc.v1"}}},
+		"an address listed twice": {answer: signerapi.KeysResponse{Keys: []signerapi.KeyInfo{{Address: "A", KeyType: "native.ed25519"}, {Address: "A", KeyType: "aplane.htlc.v1"}}},
 			want: "signer's key list is inconsistent: A is listed twice"},
 	} {
 		setAnswer(tc.answer)

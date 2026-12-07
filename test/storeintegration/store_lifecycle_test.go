@@ -297,7 +297,7 @@ func storeClient(t *testing.T, env *storeEnv) *signerclient.Client {
 
 func mustGenerateEd25519(t *testing.T, env *storeEnv) string {
 	t.Helper()
-	result, err := storeClient(t, env).AdminGenerateWithContext(context.Background(), "ed25519", nil)
+	result, err := storeClient(t, env).AdminGenerateWithContext(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatalf("generate ed25519 key: %v", err)
 	}
@@ -314,7 +314,7 @@ func mustImportEd25519(t *testing.T, env *storeEnv) string {
 	if err != nil {
 		t.Fatalf("derive import mnemonic: %v", err)
 	}
-	args := append([]string{"--test", "import", "ed25519"}, strings.Fields(words)...)
+	args := append([]string{"--test", "import", "native.ed25519"}, strings.Fields(words)...)
 	output, err := env.runApadmin(args...)
 	if err != nil {
 		t.Fatalf("import ed25519 key: %v\n%s", err, output)

@@ -259,7 +259,7 @@ func TestProtocolSignRequestMessageCarriesTheReview(t *testing.T) {
 			},
 			Findings: []txnreview.Finding{{Field: "F", Value: "V", Critical: true, Message: "M"}, {Field: "G"}},
 		}},
-		Parties: []txnreview.Party{{Address: "S", Held: true, Signs: true, KeyType: "ed25519", Lookalike: true, MicroAlgos: &balance, Signable: true}},
+		Parties: []txnreview.Party{{Address: "S", Held: true, Signs: true, KeyType: "native.ed25519", Lookalike: true, MicroAlgos: &balance, Signable: true}},
 		Chain:   &txnreview.ChainRead{Round: 77, Unavailable: "why"},
 		Batch:   &txnreview.Batch{Position: 2, Count: 3},
 	}
@@ -280,7 +280,7 @@ func TestProtocolSignRequestMessageCarriesTheReview(t *testing.T) {
 			Effects:  []protocol.ReviewEffect{{Kind: "clawback", From: "A", To: "B", Authority: "S", App: 7, NewApp: true, Text: "text", Severity: protocol.ReviewSeverityCaution}},
 			Findings: []protocol.PolicyViolation{{Field: "F", Value: "V", Severity: "critical", Message: "M"}, {Field: "G", Severity: "warning"}},
 		}},
-		Parties: []protocol.ReviewParty{{Address: "S", Held: true, Signs: true, KeyType: "ed25519", Lookalike: true, MicroAlgos: &wantBalance, Signable: true}},
+		Parties: []protocol.ReviewParty{{Address: "S", Held: true, Signs: true, KeyType: "native.ed25519", Lookalike: true, MicroAlgos: &wantBalance, Signable: true}},
 		Chain:   &protocol.ReviewChain{Round: 77, Unavailable: "why"},
 		Batch:   &protocol.ReviewBatch{Position: 2, Count: 3},
 	}

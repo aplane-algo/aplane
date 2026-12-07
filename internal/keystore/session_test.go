@@ -89,7 +89,7 @@ func TestKeySession_GetKey_ActiveSession(t *testing.T) {
 	// Add a test key
 	testAddr := "TESTADDR123"
 	testKey := &signing.KeyMaterial{
-		Type:  "ed25519",
+		Type:  "native.ed25519",
 		Value: []byte("test-key-data"),
 	}
 	store.keys[testAddr] = testKey
@@ -107,8 +107,8 @@ func TestKeySession_GetKey_ActiveSession(t *testing.T) {
 	switch {
 	case key == nil:
 		t.Fatal("key should not be nil")
-	case key.Type != "ed25519":
-		t.Errorf("key.Type = %s, want ed25519", key.Type)
+	case key.Type != "native.ed25519":
+		t.Errorf("key.Type = %s, want native.ed25519", key.Type)
 	}
 }
 
@@ -117,7 +117,7 @@ func TestKeySession_GetKey_InactiveSession(t *testing.T) {
 	store := newMockKeyStore()
 
 	store.keys["TESTADDR"] = &signing.KeyMaterial{
-		Type:  "ed25519",
+		Type:  "native.ed25519",
 		Value: []byte("test-key-data"),
 	}
 
@@ -164,8 +164,8 @@ func TestKeySession_Destroy(t *testing.T) {
 // TestKeySession_Concurrency tests thread-safe operations
 func TestKeySession_Concurrency(t *testing.T) {
 	store := newMockKeyStore()
-	store.keys["ADDR1"] = &signing.KeyMaterial{Type: "ed25519", Value: []byte("key1")}
-	store.keys["ADDR2"] = &signing.KeyMaterial{Type: "ed25519", Value: []byte("key2")}
+	store.keys["ADDR1"] = &signing.KeyMaterial{Type: "native.ed25519", Value: []byte("key1")}
+	store.keys["ADDR2"] = &signing.KeyMaterial{Type: "native.ed25519", Value: []byte("key2")}
 
 	session := NewKeySession(store)
 	session.InitializeSession()
@@ -250,7 +250,7 @@ func TestKeySession_IntegrationWithFileKeyStore(t *testing.T) {
 
 	// Create FileKeyStore and set up cache and master key
 	fileStore := NewFileKeyStore()
-	fileStore.cache[testAddr] = keys.KeyScanInfo{KeyFile: keyFile, KeyType: "ed25519", Category: keys.CategoryEd25519}
+	fileStore.cache[testAddr] = keys.KeyScanInfo{KeyFile: keyFile, KeyType: "native.ed25519", Category: keys.CategoryEd25519}
 	fileStore.setKeyringDirectlyForTest(masterKeyRing)
 
 	// Create KeySession with FileKeyStore
@@ -268,8 +268,8 @@ func TestKeySession_IntegrationWithFileKeyStore(t *testing.T) {
 	switch {
 	case key == nil:
 		t.Fatal("key should not be nil")
-	case key.Type != "ed25519":
-		t.Errorf("key.Type = %s, want ed25519", key.Type)
+	case key.Type != "native.ed25519":
+		t.Errorf("key.Type = %s, want native.ed25519", key.Type)
 	case key.Value == nil:
 		t.Error("key.Value should not be nil")
 	}

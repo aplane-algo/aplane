@@ -274,7 +274,7 @@ func TestPassthroughResign(t *testing.T) {
 
 	// Generate a second ed25519 account (account 2)
 	t.Log("Generating second account (account 2)...")
-	addr2, err := apadmin.GenerateKeyWithType("ed25519")
+	addr2, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("Failed to generate account 2: %v", err)
 	}

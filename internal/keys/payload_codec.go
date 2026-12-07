@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
@@ -99,7 +100,7 @@ func NewEd25519Payload(publicKey, privateKey []byte) *Payload {
 	return &Payload{
 		FormatVersion: CurrentKeyFormatVersion,
 		Category:      CategoryEd25519,
-		KeyType:       "ed25519",
+		KeyType:       algorithm.Ed25519KeyType,
 		PublicKey:     bytes.Clone(publicKey),
 		PrivateKey:    bytes.Clone(privateKey),
 		CreatedAt:     time.Now().UTC().Truncate(time.Second),
@@ -390,8 +391,8 @@ func (p *Payload) validate(verifyRecovery bool) error {
 
 	switch p.Category {
 	case CategoryEd25519:
-		if p.KeyType != "ed25519" {
-			return incompatibleKeyFormat("ed25519 category requires key_type %q", "ed25519")
+		if p.KeyType != algorithm.Ed25519KeyType {
+			return incompatibleKeyFormat("ed25519 category requires key_type %q", algorithm.Ed25519KeyType)
 		}
 		if err := validateEd25519Payload(p); err != nil {
 			return err

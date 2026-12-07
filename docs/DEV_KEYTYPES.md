@@ -222,8 +222,8 @@ Go-defined key types:
 
 | Key type | Behavior category | Definition source | Catalog visibility | Primary definition |
 |---|---|---|---|---|
-| `ed25519` | Native signing key | Go-defined | default-enabled | `internal/signing/ed25519`, `internal/keygen/ed25519.go` |
-| `falcon1024` | Protocol-native PQ signing key | Go-defined | default-enabled on signer nodes | `internal/signing/falcon1024` |
+| `native.ed25519` | Native signing key | Go-defined | default-enabled | `internal/signing/ed25519`, `internal/keygen/ed25519.go` |
+| `native.falcon1024` | Protocol-native PQ signing key | Go-defined | default-enabled on signer nodes | `internal/signing/falcon1024` |
 | `aplane.falcon1024.v1` | Plain host: the plain Falcon program, 15 `plain1` arrangements with overlays, or one of 315 `bounded2` shapes with bounds, selected per key | Go-defined | default-enabled on signer nodes | `lsig/falcon1024/v1/standard.go`, `lsig/plainhost`, `internal/boundary` |
 | `aplane.witness-falcon1024.v1` | Witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/falcon1024/keygen/witness.go` |
 | `aplane.witness-ed25519.v1` | Ed25519 witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/ed25519lsig/keygen/witness.go` |
@@ -234,7 +234,7 @@ Go-defined key types:
 
 Compiled key types can be registered as binary capabilities without being
 default-visible for generation. Visibility is recorded in
-`internal/keytypecatalog`: only the protocol-native `ed25519` and `falcon1024`
+`internal/keytypecatalog`: only the protocol-native `native.ed25519` and `native.falcon1024`
 and the Falcon plain host `aplane.falcon1024.v1` (signer nodes) and the witness key types `aplane.witness-falcon1024.v1` and
 `aplane.witness-ed25519.v1` (cosigner nodes) are default-enabled. The plain `aplane.falcon1024.v1`,
 `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` providers
@@ -246,12 +246,12 @@ bounds parameter a `bounded2` shape. No LogicSig type takes mnemonic
 import. See [plain hosts](ARCH_KEYTYPES.md#plain-hosts).
 
 Product-store enablement records affect creation, not existing-key signing. The current
-public mnemonic-import types are native `ed25519` and `falcon1024`; internal
+public mnemonic-import types are `native.ed25519` and `native.falcon1024`; internal
 seed handlers are separate from user-facing eligibility. Restore neither
 creates nor changes enablement records and does not need the creation template
 when the key carries complete signing metadata and its base provider is present.
 
-Native `falcon1024` is not a LogicSig provider. It uses the explicit
+`native.falcon1024` is not a LogicSig provider. It uses the explicit
 `native_pq` authorization kind, a 25-word Algorand mnemonic, top-level
 `SignedTxn.PQsig`, and the `internal/signing/falcon1024` signer-only provider.
 Do not route it through `lsig/falcon1024` or reuse the BIP-39 seed derivation
@@ -371,8 +371,8 @@ Choose exactly one primary category.
 ### A. Native Signing Key
 
 Examples:
-- `ed25519`
-- `falcon1024` (native PQ)
+- `native.ed25519`
+- `native.falcon1024` (native PQ)
 
 Characteristics:
 - native Algorand authorization
@@ -756,7 +756,7 @@ change to what a program renders needs a revision in `lsig/plainhost/fingerprint
 ## Provider Interfaces
 
 LogicSig key types register with the unified `internal/lsigprovider` registry.
-Native signing keys such as `ed25519` use the native signing, keygen, mnemonic,
+Native signing keys such as `native.ed25519` use the native signing, keygen, mnemonic,
 and algorithm registries instead. The LogicSig interface hierarchy is
 documented in [`ARCH_KEYTYPES.md`](ARCH_KEYTYPES.md#logicsig-providers).
 

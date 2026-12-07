@@ -670,7 +670,7 @@ func TestSignGroupWithPlanEvaluatesFinalizedTxnsNotCallerDrafts(t *testing.T) {
 				PassthroughIndices:    map[int]bool{},
 				PassthroughSignedTxns: map[int][]byte{},
 				ForeignIndices:        map[int]bool{},
-				AuthKeyTypes:          []string{"ed25519"},
+				AuthKeyTypes:          []string{"native.ed25519"},
 			}
 
 			result, err := service.signGroupWithPlanContext(context.Background(), req, nil, plan)
@@ -1854,7 +1854,7 @@ func TestRequestRefusedAfterApprovalIsAudited(t *testing.T) {
 	req := signerapi.GroupSignRequest{Requests: []signerapi.SignRequest{{AuthAddress: "AUTHADDR", TxnBytesHex: txnutil.EncodeWithPrefixHex(txn)}}}
 	plan := &PlanResult{
 		AllTxns: []types.Transaction{txn}, PassthroughIndices: map[int]bool{}, PassthroughSignedTxns: map[int][]byte{},
-		ForeignIndices: map[int]bool{}, AuthKeyTypes: []string{"ed25519"},
+		ForeignIndices: map[int]bool{}, AuthKeyTypes: []string{"native.ed25519"},
 	}
 	if _, err := service.signGroupWithPlanContext(context.Background(), req, nil, plan); err == nil || err.Kind != ErrorLocked {
 		t.Fatalf("error = %+v, want locked", err)

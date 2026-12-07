@@ -78,7 +78,7 @@ func TestCosignerFalcon1024GenerateRandomScansAndLoads(t *testing.T) {
 
 func TestWitnessFalcon1024GeneratorRejectsWrongKeyType(t *testing.T) {
 	g := &WitnessFalcon1024Generator{}
-	_, err := g.GenerateRandom(context.Background(), storepaths.NewPaths(t.TempDir()), nil, "ed25519", nil)
+	_, err := g.GenerateRandom(context.Background(), storepaths.NewPaths(t.TempDir()), nil, "native.ed25519", nil)
 	if err == nil {
 		t.Fatal("GenerateRandom() error = nil, want wrong key type rejection")
 	}

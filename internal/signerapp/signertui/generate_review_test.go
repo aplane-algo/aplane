@@ -578,7 +578,7 @@ func TestReceiptNeverCrossesAccounts(t *testing.T) {
 	}{
 		{"failed generation", func(r *GenerateResultMsg) { r.Success = false }},
 		{"another request", func(r *GenerateResultMsg) { r.ID = "other" }},
-		{"another key type", func(r *GenerateResultMsg) { r.KeyType = "ed25519" }},
+		{"another key type", func(r *GenerateResultMsg) { r.KeyType = "native.ed25519" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m, result := reviewedResult("ADDRESS", prepared)
@@ -603,7 +603,7 @@ func TestFailedReviewCannotLabelALaterNativeAccount(t *testing.T) {
 	failed.Success, failed.Error = false, "signer refused"
 	next, _ := m.Update(failed)
 	m = next.(Model)
-	next, _ = awaitingGeneration(m, "gen-2").Update(GenerateResultMsg{ID: "gen-2", Success: true, Address: "NATIVE", KeyType: "ed25519"})
+	next, _ = awaitingGeneration(m, "gen-2").Update(GenerateResultMsg{ID: "gen-2", Success: true, Address: "NATIVE", KeyType: "native.ed25519"})
 	m = next.(Model)
 	if m.forms.generatedAddress != "NATIVE" {
 		t.Fatalf("address = %q", m.forms.generatedAddress)
@@ -961,7 +961,7 @@ func TestPlainHostReviewFitsAndStatesWhatDecides(t *testing.T) {
 				m := Model{viewState: ViewGenerateReview, width: 80, height: 23, standalone: true, forms: formsState{review: &prepared}}
 				view := m.renderGenerateReview()
 				wants := []string{"GENERATE", "Any transaction, no fee limit", decides, arrangement.want}
-				if strings.Contains(keyType, "ed25519") {
+				if keyType == "aplane.ed25519.v1" {
 					wants = append(wants, "classical")
 				}
 				for _, want := range wants {
@@ -983,7 +983,7 @@ func TestPlainHostReviewFitsAndStatesWhatDecides(t *testing.T) {
 // only. Statements, never refusals.
 func TestReviewDetailsNameClassicalTargetsAndTheProtection(t *testing.T) {
 	held := []KeyInfo{
-		{Address: "HELDED25519", KeyType: "ed25519"},
+		{Address: "HELDED25519", KeyType: "native.ed25519"},
 		{Address: "HELDFALCON", KeyType: "aplane.falcon1024.v1"},
 		{Address: "HELDTEMPLATE", KeyType: "aplane.htlc.v1"},
 	}

@@ -281,7 +281,7 @@ func TestSignerCache_BasicCRUD(t *testing.T) {
 	}
 
 	// Add
-	cache.AddAddress("ADDR1", "ed25519", "ed25519")
+	cache.AddAddress("ADDR1", "native.ed25519", "ed25519")
 	cache.AddAddress("ADDR2", "aplane.falcon1024.v1", "logic_sig")
 
 	if cache.Count() != 2 {
@@ -293,8 +293,8 @@ func TestSignerCache_BasicCRUD(t *testing.T) {
 	if cache.HasAddress("ADDR3") {
 		t.Error("HasAddress(ADDR3) = true, want false")
 	}
-	if got := cache.GetKeyType("ADDR1"); got != "ed25519" {
-		t.Errorf("GetKeyType(ADDR1) = %q, want %q", got, "ed25519")
+	if got := cache.GetKeyType("ADDR1"); got != "native.ed25519" {
+		t.Errorf("GetKeyType(ADDR1) = %q, want %q", got, "native.ed25519")
 	}
 	if got := cache.GetKeyType("ADDR2"); got != "aplane.falcon1024.v1" {
 		t.Errorf("GetKeyType(ADDR2) = %q, want %q", got, "aplane.falcon1024.v1")
@@ -362,7 +362,7 @@ func TestSignerCache_SaveAndLoadRoundTrip(t *testing.T) {
 	// Create and populate cache
 	original := NewSignerCache()
 	original.BindStore(store)
-	original.AddAddress("ADDR1", "ed25519", "ed25519")
+	original.AddAddress("ADDR1", "native.ed25519", "ed25519")
 	original.AddAddress("ADDR2", "aplane.falcon1024.v1", "logic_sig")
 	original.SetGenericLsig("ADDR3", true)
 	original.SetLogicSigResourceProfile("ADDR2", lsigresource.Profile{
@@ -388,8 +388,8 @@ func TestSignerCache_SaveAndLoadRoundTrip(t *testing.T) {
 	if loaded.Count() != 2 {
 		t.Errorf("Count() = %d, want 2", loaded.Count())
 	}
-	if loaded.GetKeyType("ADDR1") != "ed25519" {
-		t.Errorf("ADDR1 key type = %q, want %q", loaded.GetKeyType("ADDR1"), "ed25519")
+	if loaded.GetKeyType("ADDR1") != "native.ed25519" {
+		t.Errorf("ADDR1 key type = %q, want %q", loaded.GetKeyType("ADDR1"), "native.ed25519")
 	}
 	if loaded.GetKeyType("ADDR2") != "aplane.falcon1024.v1" {
 		t.Errorf("ADDR2 key type = %q, want %q", loaded.GetKeyType("ADDR2"), "aplane.falcon1024.v1")
@@ -502,7 +502,7 @@ func TestSignerCache_LoadTamperedCacheReturnsEmpty(t *testing.T) {
 
 	original := NewSignerCache()
 	original.BindStore(store)
-	original.AddAddress("ADDR1", "ed25519", "ed25519")
+	original.AddAddress("ADDR1", "native.ed25519", "ed25519")
 	if err := original.SaveCacheLocked(); err != nil {
 		t.Fatalf("SaveCacheLocked() error = %v", err)
 	}
@@ -580,7 +580,7 @@ func searchString(s, substr string) bool {
 // The rotating account itself is, and so is one rekeyed to an ordinary key.
 func TestIsAccountSignableRefusesARotatingAuthorizer(t *testing.T) {
 	signers := &SignerCache{
-		Keys:               map[string]string{"ROTATING": "aplane.rotating.v1", "PLAIN": "ed25519"},
+		Keys:               map[string]string{"ROTATING": "aplane.rotating.v1", "PLAIN": "native.ed25519"},
 		AuthorizationKinds: map[string]string{"ROTATING": string(algorithm.AuthorizationLogicSig), "PLAIN": string(algorithm.AuthorizationEd25519)},
 	}
 	signers.SetSigningFlowForAddress("ROTATING", signerapi.SigningFlowRotating1)

@@ -145,9 +145,9 @@ func PreReshapeHostKeyJSON(t testing.TB, keyJSON []byte) []byte {
 
 // PreChangeNativeFalconKeyJSON returns keyJSON, a canonical native Falcon
 // payload, as writers wrote it before key files dropped pq_scheme and
-// pq_address_salt: format_version 2 and both fields after the key material.
-// With recovery false it is a format 1 file from before native Falcon kept
-// recovery entropy.
+// pq_address_salt: format_version 2, both fields after the key material, and
+// the key type's earlier bare name "falcon1024". With recovery false it is a
+// format 1 file from before native Falcon kept recovery entropy.
 func PreChangeNativeFalconKeyJSON(t testing.TB, keyJSON []byte, recovery bool) []byte {
 	t.Helper()
 	var fields struct {
@@ -177,6 +177,9 @@ func PreChangeNativeFalconKeyJSON(t testing.TB, keyJSON []byte, recovery bool) [
 		}
 		if recovery && line == `  "format_version": 1,` {
 			line = `  "format_version": 2,`
+		}
+		if line == `  "key_type": "`+nativefalcon.KeyType+`",` {
+			line = `  "key_type": "falcon1024",`
 		}
 		out = append(out, line)
 	}

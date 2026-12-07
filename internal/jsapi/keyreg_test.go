@@ -74,7 +74,7 @@ func newKeyregFixture(t *testing.T) *keyregFixture {
 		if r.Method == http.MethodGet && r.URL.Path == "/keys" {
 			keys := []signerapi.KeyInfo{}
 			for _, address := range []string{keyregEligible, keyregIneligible, keyregUnknown} {
-				keys = append(keys, signerapi.KeyInfo{Address: address, KeyType: "ed25519", AuthorizationKind: "ed25519"})
+				keys = append(keys, signerapi.KeyInfo{Address: address, KeyType: "native.ed25519", AuthorizationKind: "ed25519"})
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(signerapi.KeysResponse{Keys: keys})
@@ -108,7 +108,7 @@ func newKeyregFixture(t *testing.T) *keyregFixture {
 	addresses := []string{keyregEligible, keyregIneligible, keyregUnknown}
 	cachedKeys := make([]signerapi.KeyInfo, 0, len(addresses))
 	for _, address := range addresses {
-		cachedKeys = append(cachedKeys, signerapi.KeyInfo{Address: address, KeyType: "ed25519", AuthorizationKind: "ed25519"})
+		cachedKeys = append(cachedKeys, signerapi.KeyInfo{Address: address, KeyType: "native.ed25519", AuthorizationKind: "ed25519"})
 	}
 	if err := eng.PopulateSignerCache(cachedKeys); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)

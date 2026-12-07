@@ -787,7 +787,7 @@ with bounds a bounded account (see [Plain Host With Bounds](#plain-host-with-bou
   a classical spending key
 
 This provider verifies an Ed25519 signature over the transaction inside a
-LogicSig. It is distinct from the native `ed25519` key type: native `ed25519`
+LogicSig. It is distinct from the `native.ed25519` key type: `native.ed25519`
 signs as a normal Algorand account, while `aplane.ed25519.v1` derives an
 off-curve LogicSig account whose program performs Ed25519 verification.
 Transaction policy is expected to live primarily in signer approval and local

@@ -60,7 +60,7 @@ func TestReloadedListKeepsTheChosenType(t *testing.T) {
 	// Other tests register types too, so the compiled position isn't fixed.
 	signerList := []protocol.KeyTypeInfo{{KeyType: boundedHostKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1}}
 	if chosen == 0 {
-		signerList = append(signerList, protocol.KeyTypeInfo{KeyType: "ed25519"})
+		signerList = append(signerList, protocol.KeyTypeInfo{KeyType: "native.ed25519"})
 	}
 	for i := 1; i <= chosen; i++ {
 		signerList = append(signerList, protocol.KeyTypeInfo{KeyType: fmt.Sprintf("zz.filler-%02d.v1", i)})
@@ -88,13 +88,13 @@ func TestReloadedListKeepsTheChosenType(t *testing.T) {
 func TestDroppedTypeNeedsAFreshChoice(t *testing.T) {
 	const dropped = "example.dropped.v1"
 	withInventory(t,
-		protocol.KeyTypeInfo{KeyType: "ed25519"},
-		protocol.KeyTypeInfo{KeyType: "falcon1024"},
+		protocol.KeyTypeInfo{KeyType: "native.ed25519"},
+		protocol.KeyTypeInfo{KeyType: "native.falcon1024"},
 		protocol.KeyTypeInfo{KeyType: dropped},
 	)
 	m := Model{viewState: ViewGenerateForm, width: 80, height: 24, forms: formsState{generateKeyType: generateIndexOf(t, dropped)}}
 
-	m = receiveKeyTypes(t, m, protocol.KeyTypeInfo{KeyType: "ed25519"}, protocol.KeyTypeInfo{KeyType: "falcon1024"})
+	m = receiveKeyTypes(t, m, protocol.KeyTypeInfo{KeyType: "native.ed25519"}, protocol.KeyTypeInfo{KeyType: "native.falcon1024"})
 	if !m.forms.generateNeedsChoice || !strings.Contains(m.forms.generateError, "not offered by the signer") {
 		t.Fatalf("needs choice = %v, error = %q", m.forms.generateNeedsChoice, m.forms.generateError)
 	}
@@ -115,7 +115,7 @@ func TestDroppedTypeNeedsAFreshChoice(t *testing.T) {
 // A parameter form is built on the selected type. If the signer stops offering it,
 // the form is abandoned rather than switched to another type's parameters.
 func TestDroppedTypeAbandonsItsParameterForm(t *testing.T) {
-	withInventory(t, protocol.KeyTypeInfo{KeyType: "ed25519"})
+	withInventory(t, protocol.KeyTypeInfo{KeyType: "native.ed25519"})
 	m := Model{viewState: ViewGenerateParams, forms: formsState{genericLSigParams: map[string]string{"limit": "5"}}}
 
 	m = m.reselectKeyTypes("example.gone.v1", "")
@@ -129,7 +129,7 @@ func TestDroppedTypeAbandonsItsParameterForm(t *testing.T) {
 func TestPresetFlowSurvivesAReorderedList(t *testing.T) {
 	falcon.RegisterClient()
 	withInventory(t,
-		protocol.KeyTypeInfo{KeyType: "ed25519"},
+		protocol.KeyTypeInfo{KeyType: "native.ed25519"},
 		protocol.KeyTypeInfo{KeyType: boundedHostKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1},
 	)
 	start := generateIndexOf(t, boundedHostKeyType)
@@ -137,14 +137,14 @@ func TestPresetFlowSurvivesAReorderedList(t *testing.T) {
 	// The cursor is left on another type: the flow's recorded type decides, so a
 	// cursor index that drifted (or was set by another view) can't redirect it.
 	m := Model{viewState: ViewGenerateParams, forms: formsState{
-		generateKeyType: generateIndexOf(t, "ed25519"), boundaryKeyType: boundedHostKeyType, boundaryPreset: &preset,
+		generateKeyType: generateIndexOf(t, "native.ed25519"), boundaryKeyType: boundedHostKeyType, boundaryPreset: &preset,
 	}}
 	m = m.initGenericLSigParamsForKeyType(boundedHostKeyType)
 	fields := slices.Clone(m.forms.genericLSigParamOrder)
 
 	m = receiveKeyTypes(t, m,
 		protocol.KeyTypeInfo{KeyType: "aplane.aaa-earlier.v1"},
-		protocol.KeyTypeInfo{KeyType: "ed25519"},
+		protocol.KeyTypeInfo{KeyType: "native.ed25519"},
 		protocol.KeyTypeInfo{KeyType: boundedHostKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1},
 	)
 	if at := getKeyTypeByIndex(start); at == boundedHostKeyType {

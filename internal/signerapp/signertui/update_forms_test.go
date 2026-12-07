@@ -394,7 +394,7 @@ func TestGenerateFormTemplateShortcutSynthesizesDefaultCompiledProviderDetails(t
 func TestGenerateFormTemplateShortcutReportsMissingTemplate(t *testing.T) {
 	defer setServerKeyTypes(nil)
 	setServerKeyTypes([]protocol.KeyTypeInfo{{
-		KeyType:     "ed25519",
+		KeyType:     "native.ed25519",
 		DisplayName: "Ed25519",
 	}})
 

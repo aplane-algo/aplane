@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	KeyType             = "falcon1024"
+	KeyType             = "native.falcon1024"
 	Scheme              = "f1"
 	PublicKeySize       = 1793
 	PrivateKeySize      = 2305

@@ -81,7 +81,7 @@ func TestGroupPromptCarriesTheReviewItsTextWasPrintedFrom(t *testing.T) {
 	plan := &PlanResult{
 		AllTxns:            []types.Transaction{pay, closing},
 		PassthroughIndices: map[int]bool{}, ForeignIndices: map[int]bool{},
-		AuthKeyTypes: []string{"falcon1024", "falcon1024"},
+		AuthKeyTypes: []string{"native.falcon1024", "native.falcon1024"},
 	}
 	prompt := promptForReviewTest(t, req, plan, map[string]bool{own.String(): true})
 
@@ -118,7 +118,7 @@ func TestGroupPromptCarriesTheReviewItsTextWasPrintedFrom(t *testing.T) {
 	}
 
 	want := []txnreview.Party{
-		{Address: own.String(), Held: true, Signs: true, KeyType: "falcon1024", Signable: true},
+		{Address: own.String(), Held: true, Signs: true, KeyType: "native.falcon1024", Signable: true},
 		{Address: other.String()},
 		{Address: third.String()},
 	}

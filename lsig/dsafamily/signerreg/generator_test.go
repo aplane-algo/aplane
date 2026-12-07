@@ -53,8 +53,8 @@ func init() {
 	// entry declares.
 	keytypecatalog.Register(clientreg.FalconPlainHostEntry())
 	// Also register the generator now that it's needed
-	keygenreg.Register(NewLogicSigGenerator("falcon1024", map[string]LogicSigKeygenOps{
-		"falcon1024":           signerops.New(),
+	keygenreg.Register(NewLogicSigGenerator("aplane.falcon1024", map[string]LogicSigKeygenOps{
+		"aplane.falcon1024":    signerops.New(),
 		"aplane.falcon1024.v1": signerops.New(),
 	}))
 }
@@ -73,7 +73,7 @@ type testFalcon1024V1 struct{}
 
 // LogicSigDSA interface
 func (f *testFalcon1024V1) KeyType() string          { return "aplane.falcon1024.v1" }
-func (f *testFalcon1024V1) RoutingFamily() string    { return "falcon1024" }
+func (f *testFalcon1024V1) RoutingFamily() string    { return "aplane.falcon1024" }
 func (f *testFalcon1024V1) Version() int             { return 1 }
 func (f *testFalcon1024V1) CryptoSignatureSize() int { return family.MaxSignatureSize }
 func (f *testFalcon1024V1) MnemonicScheme() string   { return "bip39" }
@@ -189,8 +189,8 @@ var testMasterKey = []byte("test-master-key-32-bytes-long!!!")
 
 func newTestGenerator() *LogicSigGenerator {
 	ops := &testFalcon1024V1{}
-	return NewLogicSigGenerator("falcon1024", map[string]LogicSigKeygenOps{
-		"falcon1024":           ops,
+	return NewLogicSigGenerator("aplane.falcon1024", map[string]LogicSigKeygenOps{
+		"aplane.falcon1024":    ops,
 		"aplane.falcon1024.v1": ops,
 	})
 }
@@ -211,8 +211,8 @@ func setupTestKeystore(t *testing.T) (utilkeys.Paths, func()) {
 func TestLogicSigGeneratorKeyType(t *testing.T) {
 	generator := newTestGenerator()
 
-	if generator.RoutingFamily() != "falcon1024" {
-		t.Errorf("Expected key type 'falcon1024', got '%s'", generator.RoutingFamily())
+	if generator.RoutingFamily() != "aplane.falcon1024" {
+		t.Errorf("Expected key type 'aplane.falcon1024', got '%s'", generator.RoutingFamily())
 	}
 }
 
@@ -514,7 +514,7 @@ func TestGenerateFromSeedDifferentSizes(t *testing.T) {
 
 // TestGenerateFromMnemonic verifies Falcon key generation from BIP-39 mnemonic
 func registerTestMnemonicHandler() {
-	mnemonicreg.Register(bip39impl.NewHandler("falcon1024"))
+	mnemonicreg.Register(bip39impl.NewHandler("aplane.falcon1024"))
 }
 
 func TestGenerateFromMnemonic(t *testing.T) {

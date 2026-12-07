@@ -42,7 +42,7 @@ func TestRequestNonCosignedSignaturesShapesModesAndExtracts(t *testing.T) {
 			Spend:        &lsigresource.PathProfile{ArgumentBytes: 1_423, MaxOpcodeCost: 1_700},
 		})
 		c.SetCosignerPublicKeyForAddress(cosigned, cosignerHex)
-		c.AddAddress(nonCosigned, "ed25519", "ed25519")
+		c.AddAddress(nonCosigned, "native.ed25519", "ed25519")
 	})
 
 	plannedTxns := []types.Transaction{
@@ -116,7 +116,7 @@ func TestBuildBaseComponentRequestsSendsHeldPositionsAsTheSignersOwn(t *testing.
 		c.AddAddress(cosigned, "aplane.falcon1024.v1", "logic_sig")
 		setTestCosignedResources(c, cosigned, 1_500)
 		c.SetCosignerPublicKeyForAddress(cosigned, cosignerHex)
-		c.AddAddress(nativeFalcon, "falcon1024", "native_pq")
+		c.AddAddress(nativeFalcon, "native.falcon1024", "native_pq")
 	})
 
 	txns := []types.Transaction{
@@ -175,7 +175,7 @@ func TestRequestNonCosignedSignaturesUsesCosignedAuthorizerResources(t *testing.
 		c.AddAddress(cosignedAuthorizer, "aplane.falcon1024.v1", "logic_sig")
 		setTestCosignedResources(c, cosignedAuthorizer, 1500)
 		c.SetCosignerPublicKeyForAddress(cosignedAuthorizer, cosignerHex)
-		c.AddAddress(nonCosigned, "ed25519", "ed25519")
+		c.AddAddress(nonCosigned, "native.ed25519", "ed25519")
 	})
 
 	plannedTxns := []types.Transaction{
@@ -232,7 +232,7 @@ func TestBuildGroupSignRequestsUsesThePlannedResources(t *testing.T) {
 	s := newMixedTestSigner(t, func(c *cache.SignerCache) {
 		c.AddAddress(cosigned, "test.bounded-cosigner.v1", "logic_sig")
 		setTestCosignedResources(c, cosigned, 2_500)
-		c.AddAddress(nonCosigned, "ed25519", "ed25519")
+		c.AddAddress(nonCosigned, "native.ed25519", "ed25519")
 	})
 
 	txns := []types.Transaction{
@@ -278,7 +278,7 @@ func TestBuildGroupSignRequestsCarriesCosignedTargetAppCallInfo(t *testing.T) {
 		c.AddAddress(cosigned, "aplane.falcon1024.v1", "logic_sig")
 		setTestCosignedResources(c, cosigned, 1500)
 		c.SetCosignerPublicKeyForAddress(cosigned, cosignerHex)
-		c.AddAddress(nonCosigned, "ed25519", "ed25519")
+		c.AddAddress(nonCosigned, "native.ed25519", "ed25519")
 	})
 	txns := []types.Transaction{
 		testPaymentTxn(t, testAddress(1), testAddress(5), "cosigned"),
@@ -430,7 +430,7 @@ func TestRequestNonCosignedSignaturesRejectsMissingSignature(t *testing.T) {
 		c.AddAddress(cosigned, "aplane.falcon1024.v1", "logic_sig")
 		setTestCosignedResources(c, cosigned, 1500)
 		c.SetCosignerPublicKeyForAddress(cosigned, cosignerHex)
-		c.AddAddress(nonCosigned, "ed25519", "ed25519")
+		c.AddAddress(nonCosigned, "native.ed25519", "ed25519")
 	})
 
 	plannedTxns := []types.Transaction{

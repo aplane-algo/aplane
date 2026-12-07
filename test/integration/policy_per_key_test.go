@@ -54,7 +54,7 @@ func newPerKeyPolicyNode(t *testing.T, userAutoApprove bool) *perKeyPolicyNode {
 
 	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(apadmin.Cleanup)
-	address, err := apadmin.GenerateKeyWithType("ed25519")
+	address, err := apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}

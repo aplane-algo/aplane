@@ -331,7 +331,7 @@ func TestCheckBoundaryKeyType(t *testing.T) {
 	}
 	for name, inventory := range map[string]func() ([]signerapi.KeyTypeInfo, error){
 		"lookup failed":        func() ([]signerapi.KeyTypeInfo, error) { return nil, errors.New("signer unavailable") },
-		"type not in the list": inventoryOf(signerapi.KeyTypeInfo{KeyType: "falcon1024"}),
+		"type not in the list": inventoryOf(signerapi.KeyTypeInfo{KeyType: "native.falcon1024"}),
 		"plain host":           inventoryOf(signerapi.KeyTypeInfo{KeyType: "example.second-bounded.v1", PerKeyContract: true}),
 	} {
 		if err := checkBoundaryKeyType(bounded.KeyType, inventory); err == nil {

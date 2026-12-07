@@ -20,11 +20,11 @@ func init() {
 	RegisterProvider()
 }
 
-// TestEd25519Provider_Family verifies it returns "ed25519"
+// TestEd25519Provider_Family verifies it returns "native.ed25519"
 func TestEd25519Provider_Family(t *testing.T) {
 	provider := &Ed25519Provider{}
-	if provider.RoutingFamily() != "ed25519" {
-		t.Errorf("Expected family 'ed25519', got '%s'", provider.RoutingFamily())
+	if provider.RoutingFamily() != "native.ed25519" {
+		t.Errorf("Expected family 'native.ed25519', got '%s'", provider.RoutingFamily())
 	}
 }
 
@@ -73,8 +73,8 @@ func TestEd25519Provider_LoadKeyMaterial_Valid(t *testing.T) {
 	defer provider.ZeroKey(keyMaterial)
 
 	// Verify key material
-	if keyMaterial.Type != "ed25519" {
-		t.Errorf("Expected type 'ed25519', got '%s'", keyMaterial.Type)
+	if keyMaterial.Type != "native.ed25519" {
+		t.Errorf("Expected type 'native.ed25519', got '%s'", keyMaterial.Type)
 	}
 
 	account, ok := keyMaterial.Value.(algocrypto.Account)
@@ -139,7 +139,7 @@ func TestEd25519Provider_LoadKeyMaterial_InvalidLength(t *testing.T) {
 			_, _ = rand.Read(wrongKey)
 
 			key := signing.ProviderKey{
-				Type:       "ed25519",
+				Type:       "native.ed25519",
 				PrivateKey: wrongKey,
 			}
 
@@ -251,7 +251,7 @@ func TestEd25519Provider_SignMessage_WrongKeyType(t *testing.T) {
 
 	// Create key material with wrong type
 	keyMaterial := &signing.KeyMaterial{
-		Type:  "falcon1024", // Wrong type
+		Type:  "native.falcon1024", // Wrong type
 		Value: algocrypto.Account{},
 	}
 
@@ -270,7 +270,7 @@ func TestEd25519Provider_SignMessage_WrongValueType(t *testing.T) {
 
 	// Create key material with correct type but wrong value type
 	keyMaterial := &signing.KeyMaterial{
-		Type:  "ed25519",
+		Type:  "native.ed25519",
 		Value: "not-an-account", // Wrong value type
 	}
 
@@ -330,7 +330,7 @@ func TestEd25519Provider_ZeroKey_WrongValueType(t *testing.T) {
 	provider := &Ed25519Provider{}
 
 	keyMaterial := &signing.KeyMaterial{
-		Type:  "ed25519",
+		Type:  "native.ed25519",
 		Value: "not-an-account",
 	}
 
@@ -352,12 +352,12 @@ func TestEd25519Provider_ZeroKey_WrongValueType(t *testing.T) {
 // TestEd25519Provider_Registration verifies provider is registered
 func TestEd25519Provider_Registration(t *testing.T) {
 	// The provider should be auto-registered via init()
-	provider := signing.GetProvider("ed25519")
+	provider := signing.GetProvider("native.ed25519")
 	if provider == nil {
 		t.Fatal("Ed25519 provider should be registered")
 	}
 
-	if provider.RoutingFamily() != "ed25519" {
+	if provider.RoutingFamily() != "native.ed25519" {
 		t.Errorf("Registered provider has wrong family: %s", provider.RoutingFamily())
 	}
 }

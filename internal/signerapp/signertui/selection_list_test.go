@@ -103,7 +103,7 @@ func TestImportFormKeepsButtonVisible(t *testing.T) {
 // follows the selection.
 func TestGenerateFormBoxesTheSelectedName(t *testing.T) {
 	setServerKeyTypes([]protocol.KeyTypeInfo{
-		{KeyType: "ed25519", DisplayName: "Ed25519"},
+		{KeyType: "native.ed25519", DisplayName: "Ed25519"},
 		{KeyType: "aplane.falcon1024.v1", DisplayName: "Falcon-1024"},
 	})
 	t.Cleanup(func() { setServerKeyTypes(nil) })

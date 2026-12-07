@@ -17,12 +17,12 @@ import (
 func mnemonicTestModel() Model {
 	m := activityReadyModel()
 	m.viewState = ViewMnemonicExport
-	m.mnemonicExport = mnemonicExportState{address: "ACCOUNT", keyType: "ed25519", requestID: "export-1", pending: true, serial: 1}
+	m.mnemonicExport = mnemonicExportState{address: "ACCOUNT", keyType: "native.ed25519", requestID: "export-1", pending: true, serial: 1}
 	return m
 }
 
 func mnemonicTestReply(id string) nativeMnemonicResultMsg {
-	return nativeMnemonicResultMsg{BaseMessage: protocol.BaseMessage{ID: id}, Success: true, Address: "ACCOUNT", KeyType: "ed25519", WordCount: 25, Mnemonic: protocol.NewSensitiveBytes(strings.TrimSpace(strings.Repeat("word ", 25)))}
+	return nativeMnemonicResultMsg{BaseMessage: protocol.BaseMessage{ID: id}, Success: true, Address: "ACCOUNT", KeyType: "native.ed25519", WordCount: 25, Mnemonic: protocol.NewSensitiveBytes(strings.TrimSpace(strings.Repeat("word ", 25)))}
 }
 
 func TestMnemonicDisplayAndDismissal(t *testing.T) {
@@ -72,7 +72,7 @@ func TestMnemonicRejectsStaleAndMismatchedResponses(t *testing.T) {
 		case "address":
 			msg.Address = "OTHER"
 		case "type":
-			msg.KeyType = "falcon1024"
+			msg.KeyType = "native.falcon1024"
 		case "words":
 			msg.WordCount = 24
 		}
@@ -122,8 +122,8 @@ func TestMnemonicPassphraseGrowthClearsPreviousBuffer(t *testing.T) {
 // Every native key exports its recovery phrase, and no other key class does.
 func TestMnemonicExportOpensOnlyForNativeKeys(t *testing.T) {
 	for keyType, exportable := range map[string]bool{
-		"falcon1024":                   true,
-		"ed25519":                      true,
+		"native.falcon1024":            true,
+		"native.ed25519":               true,
 		"aplane.falcon1024.v1":         false,
 		"aplane.witness-falcon1024.v1": false,
 	} {

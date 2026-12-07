@@ -52,7 +52,7 @@ func exportWith(svc Service, ctx context.Context, address string, pass []byte) (
 
 func TestNativeMnemonicExportRoundTrip(t *testing.T) {
 	nativereg.RegisterSigner()
-	for _, keyType := range []string{"ed25519", "falcon1024"} {
+	for _, keyType := range []string{"native.ed25519", "native.falcon1024"} {
 		t.Run(keyType, func(t *testing.T) {
 			ir := setupProductRuntime(t)
 			audit := &auditRecorder{}
@@ -114,8 +114,8 @@ func TestNativeMnemonicExportRoundTrip(t *testing.T) {
 
 // wantKeyFileFields is each native key type's decrypted key file fields.
 var wantKeyFileFields = map[string]string{
-	"ed25519":    "category,created_at,format_version,key_type,private_key,public_key,valid_rekey_target",
-	"falcon1024": "category,created_at,format_version,key_type,private_key,public_key,recovery_entropy,valid_rekey_target",
+	"native.ed25519":    "category,created_at,format_version,key_type,private_key,public_key,valid_rekey_target",
+	"native.falcon1024": "category,created_at,format_version,key_type,private_key,public_key,recovery_entropy,valid_rekey_target",
 }
 
 // maskedKeyFileForTest returns the decrypted key file of address with its
@@ -171,7 +171,7 @@ func keyFileFieldsForTest(t *testing.T, data []byte) string {
 func TestNativeMnemonicExportDenials(t *testing.T) {
 	ir := setupProductRuntime(t)
 	svc := Service{Runtime: ir}
-	generated, err := svc.GenerateKey(context.Background(), "ed25519", nil)
+	generated, err := svc.GenerateKey(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestNativeMnemonicExportDenials(t *testing.T) {
 func TestNativeMnemonicExportReportsADamagedStoreRootApartFromAPassphrase(t *testing.T) {
 	ir := setupProductRuntime(t)
 	svc := Service{Runtime: ir}
-	generated, err := svc.GenerateKey(context.Background(), "ed25519", nil)
+	generated, err := svc.GenerateKey(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestNativeMnemonicExportAuditsDeliveryFailure(t *testing.T) {
 	ir := setupProductRuntime(t)
 	audit := &auditRecorder{}
 	svc := Service{Runtime: ir, AuditLog: audit}
-	generated, err := svc.GenerateKey(context.Background(), "ed25519", nil)
+	generated, err := svc.GenerateKey(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func (g *exportTestGate) Unlock() {}
 func TestNativeMnemonicExportRechecksLockAfterWaiting(t *testing.T) {
 	ir := setupProductRuntime(t)
 	svc := Service{Runtime: ir}
-	key, err := svc.GenerateKey(context.Background(), "ed25519", nil)
+	key, err := svc.GenerateKey(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,7 +29,7 @@ func TestNodeRoleAllowsKeyType(t *testing.T) {
 	if !NodeRoleAllowsKeyType(noderole.RoleCosigner, witness.Falcon1024V1) {
 		t.Fatal("cosigner node rejected Falcon cosigner key")
 	}
-	if NodeRoleAllowsKeyType(noderole.RoleCosigner, "ed25519") {
+	if NodeRoleAllowsKeyType(noderole.RoleCosigner, "native.ed25519") {
 		t.Fatal("cosigner node allowed Ed25519 account key")
 	}
 	if NodeRoleAllowsKeyType(noderole.RoleCosigner, nativefalcon.KeyType) {
@@ -41,7 +41,7 @@ func TestNodeRoleAllowsKeyType(t *testing.T) {
 	if NodeRoleAllowsKeyType(noderole.RoleCosigner, "aplane.falcon1024.v1") {
 		t.Fatal("cosigner node allowed plain host account key")
 	}
-	if NodeRoleAllowsKeyType(noderole.Role("unknown"), "ed25519") {
+	if NodeRoleAllowsKeyType(noderole.Role("unknown"), "native.ed25519") {
 		t.Fatal("unknown node role allowed Ed25519 account key")
 	}
 	if NodeRoleAllowsKeyType(noderole.Role("unknown"), witness.Falcon1024V1) {
@@ -51,7 +51,7 @@ func TestNodeRoleAllowsKeyType(t *testing.T) {
 
 func TestValidateKeyTypesAllowedForNodeRoleReportsConflicts(t *testing.T) {
 	err := ValidateKeyTypesAllowedForNodeRole(noderole.RoleCosigner, map[string]string{
-		"ADDR": "ed25519",
+		"ADDR": "native.ed25519",
 		"ATT":  witness.Falcon1024V1,
 	})
 	if err == nil {
@@ -60,7 +60,7 @@ func TestValidateKeyTypesAllowedForNodeRoleReportsConflicts(t *testing.T) {
 	if !errors.Is(err, ErrNodeRoleConflict) {
 		t.Fatalf("error = %v, want ErrNodeRoleConflict", err)
 	}
-	if !strings.Contains(err.Error(), `node role "cosigner"`) || !strings.Contains(err.Error(), "ADDR:ed25519") {
+	if !strings.Contains(err.Error(), `node role "cosigner"`) || !strings.Contains(err.Error(), "ADDR:native.ed25519") {
 		t.Fatalf("error = %v, want cosigner role conflict for ADDR", err)
 	}
 }

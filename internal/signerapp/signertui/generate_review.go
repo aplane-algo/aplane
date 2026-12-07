@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/aplane-algo/aplane/internal/algorithm"
+	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/witness"
 
 	"github.com/aplane-algo/aplane/internal/boundary"
@@ -555,9 +557,9 @@ func keyTypePostQuantum(keyType string) (postQuantum, known bool) {
 		return construction.PostQuantum(), true
 	}
 	switch strings.ToLower(strings.TrimSpace(keyType)) {
-	case "ed25519":
+	case algorithm.Ed25519KeyType:
 		return false, true
-	case "falcon1024":
+	case nativefalcon.KeyType:
 		return true, true
 	}
 	return false, false

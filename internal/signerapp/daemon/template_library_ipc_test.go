@@ -688,7 +688,7 @@ func TestATemplateTheReloadWouldNotLoadLeavesTheSignerAsItWas(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
 	ir := server.productRuntime()
-	generateTestKey(t, server, "ed25519")
+	generateTestKey(t, server, "native.ed25519")
 	parsed, err := templatelibrary.ParseYAML("prepare.yaml", renderGenericTemplateYAML("ipc-prepare-refusal", 1, "Prepare Refusal", "stored under another key type"))
 	if err != nil {
 		t.Fatal(err)
@@ -737,7 +737,7 @@ func TestEnablingATemplateWhoseRecordDriftedIsRefusedAndChangesNothing(t *testin
 	defer cleanup()
 	ir := server.productRuntime()
 	defer ir.StopKeyWatcher()
-	generateTestKey(t, server, "ed25519")
+	generateTestKey(t, server, "native.ed25519")
 	svc := server.adminServices().templateServices()
 	family := fmt.Sprintf("ipc-enable-drift-%d", time.Now().UnixNano())
 	keyType := testTemplateKeyType(family)

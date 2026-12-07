@@ -329,7 +329,7 @@ func TestAccountAliasSetAndSignerHelpers(t *testing.T) {
 	}
 
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: addr1, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: addr1, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -348,7 +348,7 @@ func TestJSAliasAndAccountHelpersMatchMCPProjectionSemantics(t *testing.T) {
 		api.runtime.ToValue(addr),
 	}})
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: addr, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: addr, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -386,8 +386,8 @@ func TestJSAliasAndAccountHelpersMatchMCPProjectionSemantics(t *testing.T) {
 	if jsAccount["alias"] != "alice" {
 		t.Fatalf("accounts()[0].alias = %#v, want alice", jsAccount["alias"])
 	}
-	if jsAccount["keyType"] != "ed25519" {
-		t.Fatalf("accounts()[0].keyType = %#v, want ed25519", jsAccount["keyType"])
+	if jsAccount["keyType"] != "native.ed25519" {
+		t.Fatalf("accounts()[0].keyType = %#v, want native.ed25519", jsAccount["keyType"])
 	}
 	if jsAccount["isSignable"] != true {
 		t.Fatalf("accounts()[0].isSignable = %#v, want true", jsAccount["isSignable"])
@@ -416,8 +416,8 @@ func TestJSAliasAndAccountHelpersMatchMCPProjectionSemantics(t *testing.T) {
 	if mcpAccounts[0].Alias != "alice" {
 		t.Fatalf("mcpAccounts[0].alias = %q, want alice", mcpAccounts[0].Alias)
 	}
-	if mcpAccounts[0].KeyType != "ed25519" {
-		t.Fatalf("mcpAccounts[0].key_type = %q, want ed25519", mcpAccounts[0].KeyType)
+	if mcpAccounts[0].KeyType != "native.ed25519" {
+		t.Fatalf("mcpAccounts[0].key_type = %q, want native.ed25519", mcpAccounts[0].KeyType)
 	}
 	if !mcpAccounts[0].IsSignable {
 		t.Fatal("mcpAccounts[0].is_signable = false, want true")
@@ -837,7 +837,7 @@ func TestAssetAndKeyManagementHelpers(t *testing.T) {
 			}
 		}()
 		api.jsGenerateKey(goja.FunctionCall{Arguments: []goja.Value{
-			api.runtime.ToValue("ed25519"),
+			api.runtime.ToValue("native.ed25519"),
 			api.runtime.ToValue(map[string]interface{}{"name": "alice"}),
 		}})
 	})
@@ -845,7 +845,7 @@ func TestAssetAndKeyManagementHelpers(t *testing.T) {
 	t.Run("generateKey invalid options type", func(t *testing.T) {
 		defer expectJSPanicContaining(t, "generateKey() options must be an object")()
 		api.jsGenerateKey(goja.FunctionCall{Arguments: []goja.Value{
-			api.runtime.ToValue("ed25519"),
+			api.runtime.ToValue("native.ed25519"),
 			api.runtime.ToValue("oops"),
 		}})
 	})
@@ -1088,7 +1088,7 @@ func TestAdditionalErrorPaths(t *testing.T) {
 		}
 		eng.AliasCache.Aliases["alice"] = addr1
 		if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-			{Address: addr1, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+			{Address: addr1, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 		}); err != nil {
 			t.Fatalf("PopulateSignerCache() error = %v", err)
 		}

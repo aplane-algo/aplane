@@ -11,7 +11,7 @@ func TestCanonicalize(t *testing.T) {
 		keyType string
 		want    string
 	}{
-		{name: "ed25519 unchanged", keyType: "ed25519", want: "ed25519"},
+		{name: "ed25519 unchanged", keyType: "native.ed25519", want: "native.ed25519"},
 		{name: "unqualified falcon unchanged", keyType: "falcon1024.v1", want: "falcon1024.v1"},
 		{name: "unqualified template unchanged", keyType: "falcon1024-allowlist.v1", want: "falcon1024-allowlist.v1"},
 		{name: "bare unqualified unchanged", keyType: "allowlist.v1", want: "allowlist.v1"},

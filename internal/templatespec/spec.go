@@ -84,8 +84,12 @@ func (s *BaseTemplateSpec) ValidateBase(maxSchemaVersion int) error {
 	if s.Publisher == "" {
 		return fmt.Errorf("publisher is required")
 	}
-	if !keytypefmt.ValidSegment(strings.ToLower(strings.TrimSpace(s.Publisher))) {
+	publisher := strings.ToLower(strings.TrimSpace(s.Publisher))
+	if !keytypefmt.ValidSegment(publisher) {
 		return fmt.Errorf("publisher contains unsafe characters")
+	}
+	if publisher == keytypefmt.NativePublisher {
+		return fmt.Errorf("publisher %q is reserved for protocol-native key types", keytypefmt.NativePublisher)
 	}
 	if !keytypefmt.ValidSegment(strings.ToLower(strings.TrimSpace(s.Family))) {
 		return fmt.Errorf("family contains unsafe characters")

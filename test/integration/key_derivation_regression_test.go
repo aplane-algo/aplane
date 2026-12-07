@@ -77,8 +77,8 @@ func TestKeyDerivationRegression(t *testing.T) {
 		wantAddress string
 	}{
 		{
-			name:        "ed25519",
-			keyType:     "ed25519",
+			name:        "native.ed25519",
+			keyType:     "native.ed25519",
 			mnemonic:    ed25519TestMnemonic,
 			wantAddress: "HNVCPPGOW2SC2YVDVDICU3YNONSTEFLXDXREHJR2YBEKDC2Z3IUZSC6YGI",
 		},

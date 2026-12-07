@@ -201,7 +201,7 @@ func TestNewInitializedLoadsPersistedAuthCacheWithoutAlgodRefresh(t *testing.T) 
 	state.CacheStore = store
 	if err := state.WithExclusiveLock(func() error {
 		return state.PopulateAndSaveSignerCacheLocked([]signerapi.KeyInfo{
-			{Address: address, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+			{Address: address, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 		})
 	}); err != nil {
 		t.Fatalf("PopulateAndSaveSignerCacheLocked() error = %v", err)
@@ -332,7 +332,7 @@ func TestPopulateSignerCacheReadsBoundedCosignerMetadata(t *testing.T) {
 
 func TestPopulateSignerCacheRejectsMalformedLogicSigResourcesWithoutMutation(t *testing.T) {
 	state := New("testnet")
-	if err := state.PopulateSignerCache([]signerapi.KeyInfo{{Address: "GOOD", KeyType: "ed25519"}}); err != nil {
+	if err := state.PopulateSignerCache([]signerapi.KeyInfo{{Address: "GOOD", KeyType: "native.ed25519"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -576,7 +576,7 @@ func TestSignerCacheAcceptsTheKeysContractFixtures(t *testing.T) {
 func TestPopulateAndSaveSignerCacheLockedReplacesEveryEntry(t *testing.T) {
 	state := newTestState(t)
 	seed := cache.NewSignerCache()
-	seed.Keys = map[string]string{"OLD": "ed25519"}
+	seed.Keys = map[string]string{"OLD": "native.ed25519"}
 	seed.AuthorizationKinds = map[string]string{"OLD": "ed25519"}
 	seed.GenericLsigs = map[string]bool{"OLD": true}
 	seed.LogicSigResources = map[string]lsigresource.Profile{"OLD": {ProgramBytes: 1}}
@@ -615,7 +615,7 @@ func TestPopulateAndSaveSignerCacheLockedReplacesEveryEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"schema_version":6,"keys":{"NEW":"aplane.falcon1024.v1"},"authorization_kinds":{"NEW":"logic_sig"},"generic_lsigs":{"NEW":true},"signing_args":{"NEW":[{"name":"secret","type":"bytes","required":true}]},"signing_flows":{"NEW":"cosigned2"},"cosigner_required_on":{"NEW":["spend"]},"host_max_fees":{"NEW":5000},"host_contracts":{"NEW":"bounded2"}}`
+	want := `{"schema_version":7,"keys":{"NEW":"aplane.falcon1024.v1"},"authorization_kinds":{"NEW":"logic_sig"},"generic_lsigs":{"NEW":true},"signing_args":{"NEW":[{"name":"secret","type":"bytes","required":true}]},"signing_flows":{"NEW":"cosigned2"},"cosigner_required_on":{"NEW":["spend"]},"host_max_fees":{"NEW":5000},"host_contracts":{"NEW":"bounded2"}}`
 	if string(got) != want {
 		t.Fatalf("signer cache after populate\n got: %s\nwant: %s", got, want)
 	}
@@ -713,7 +713,7 @@ func TestAliasMutationsRaceSafeWithConcurrentSignerCacheUpdates(t *testing.T) {
 	addr1 := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
 	addr2 := "7777777777777777777777777777777777777777777777777774MSJUVU"
 	keys := []signerapi.KeyInfo{
-		{Address: addr1, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: addr1, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 		{Address: addr2, KeyType: "aplane.falcon1024.v1", AuthorizationKind: "logic_sig"},
 	}
 
@@ -769,10 +769,10 @@ func TestSigningKeyTypeResolvesDirectRekeyedAndRotatingAccounts(t *testing.T) {
 		"ROT_ORDINARY": "STAGE7",
 	}
 	if err := state.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: "AUTH", KeyType: "falcon1024", AuthorizationKind: "native_pq"},
+		{Address: "AUTH", KeyType: "native.falcon1024", AuthorizationKind: "native_pq"},
 		{Address: "ROT", KeyType: "rotating", AuthorizationKind: "logic_sig", SigningFlow: signerapi.SigningFlowRotating1},
 		{Address: "ROT_ORDINARY", KeyType: "rotating", AuthorizationKind: "logic_sig"},
-		{Address: "WITNESS", KeyType: "ed25519"},
+		{Address: "WITNESS", KeyType: "native.ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -782,8 +782,8 @@ func TestSigningKeyTypeResolvesDirectRekeyedAndRotatingAccounts(t *testing.T) {
 		wantKeyType  string
 		wantSignable bool
 	}{
-		{"AUTH", "falcon1024", true},
-		{"REKEYED", "falcon1024", true},
+		{"AUTH", "native.falcon1024", true},
+		{"REKEYED", "native.falcon1024", true},
 		{"ROT", "rotating", true},
 		{"ROT_ORDINARY", "", false},
 		{"WITNESS", "", false},
@@ -908,7 +908,7 @@ func TestEverySignerCacheMethodIsRaceSafe(t *testing.T) {
 		{"SetSignerCache", 500, func(s *State, i int) {
 			next := cache.NewSignerCache()
 			if i%2 == 0 {
-				next.AddAddress(addr, "ed25519", "ed25519")
+				next.AddAddress(addr, "native.ed25519", "ed25519")
 			}
 			s.SetSignerCache(next)
 		}},

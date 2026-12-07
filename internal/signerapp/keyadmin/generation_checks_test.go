@@ -204,7 +204,7 @@ func TestAHeldCosignerKeyAndALowFeeLimitBothWarn(t *testing.T) {
 func generateHeldFalconKey(t *testing.T, ir *productruntime.Runtime, service Service) (selector, publicKeyHex string) {
 	t.Helper()
 	nativefalconreg.RegisterSigner()
-	held, err := service.GenerateKey(context.Background(), "falcon1024", nil)
+	held, err := service.GenerateKey(context.Background(), "native.falcon1024", nil)
 	if err != nil {
 		t.Fatalf("GenerateKey(falcon1024) error = %#v", err)
 	}
@@ -278,7 +278,7 @@ func TestRekeyListRefusesARotatingAccountThisSignerHolds(t *testing.T) {
 	}
 	// A native account: the compile mock gives every Falcon LogicSig account one
 	// address, and this one must stay held while those come and go.
-	plain, err := service.GenerateKey(context.Background(), "ed25519", nil)
+	plain, err := service.GenerateKey(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatalf("GenerateKey(ed25519) error = %#v", err)
 	}

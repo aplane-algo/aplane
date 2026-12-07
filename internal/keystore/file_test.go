@@ -88,7 +88,7 @@ func TestFileKeyStore_GetDecryptFailureIsNotInvalidPassphrase(t *testing.T) {
 	ctx := context.Background()
 
 	addr := "CORRUPTEDKEY123"
-	encrypted, err := cryptotest.Keyring(t, testMasterKey).Seal([]byte(`{"key_type":"ed25519"}`), crypto.AccountKeyContext(addr))
+	encrypted, err := cryptotest.Keyring(t, testMasterKey).Seal([]byte(`{"key_type":"native.ed25519"}`), crypto.AccountKeyContext(addr))
 	if err != nil {
 		t.Fatalf("encryptWithTermKey failed: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestFileKeyStore_GetDecryptFailureIsNotInvalidPassphrase(t *testing.T) {
 	if err := os.WriteFile(filePath, corrupted, 0600); err != nil {
 		t.Fatalf("WriteFile corrupted key failed: %v", err)
 	}
-	store.cache[addr] = keys.KeyScanInfo{KeyFile: filePath, KeyType: "ed25519"}
+	store.cache[addr] = keys.KeyScanInfo{KeyFile: filePath, KeyType: "native.ed25519"}
 
 	_, err = store.Get(ctx, addr)
 	if err == nil {
@@ -135,7 +135,7 @@ func TestFileKeyStore_GetKeyTypes(t *testing.T) {
 	store := NewFileKeyStore()
 
 	// Add some entries to cache
-	store.cache["addr1"] = keys.KeyScanInfo{KeyFile: "/path/to/key1", KeyType: "ed25519"}
+	store.cache["addr1"] = keys.KeyScanInfo{KeyFile: "/path/to/key1", KeyType: "native.ed25519"}
 	store.cache["addr2"] = keys.KeyScanInfo{KeyFile: "/path/to/key2", KeyType: "aplane.falcon1024.v1"}
 
 	keyTypes := store.GetKeyTypes()
@@ -146,8 +146,8 @@ func TestFileKeyStore_GetKeyTypes(t *testing.T) {
 	}
 
 	// Verify it returns key types
-	if keyTypes["addr1"] != "ed25519" {
-		t.Errorf("Expected ed25519, got %s", keyTypes["addr1"])
+	if keyTypes["addr1"] != "native.ed25519" {
+		t.Errorf("Expected native.ed25519, got %s", keyTypes["addr1"])
 	}
 	if keyTypes["addr2"] != "aplane.falcon1024.v1" {
 		t.Errorf("Expected aplane.falcon1024.v1, got %s", keyTypes["addr2"])
@@ -283,7 +283,7 @@ func TestFileKeyStore_CacheConcurrency(t *testing.T) {
 			for j := 0; j < numIterations; j++ {
 				store.cacheLock.Lock()
 				store.cache = map[string]keys.KeyScanInfo{
-					"key": {KeyFile: "/path", KeyType: "ed25519"},
+					"key": {KeyFile: "/path", KeyType: "native.ed25519"},
 				}
 				store.cacheLock.Unlock()
 			}

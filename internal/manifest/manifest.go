@@ -44,7 +44,7 @@ type LogicSigDSAInfo struct {
 
 // SigningProviderInfo contains information about a signing provider
 type SigningProviderInfo struct {
-	Family string `json:"family"` // e.g., "ed25519", "falcon1024"
+	Family string `json:"family"` // e.g., "native.ed25519", "aplane.falcon1024"
 }
 
 // GenericLSigTemplateInfo contains information about a generic LogicSig template
@@ -59,7 +59,7 @@ type GenericLSigTemplateInfo struct {
 
 // AlgorithmMetadataInfo contains metadata about a signature algorithm
 type AlgorithmMetadataInfo struct {
-	Family                string `json:"family"` // e.g., "ed25519", "falcon1024"
+	Family                string `json:"family"` // e.g., "native.ed25519", "aplane.falcon1024"
 	SignatureSize         int    `json:"signature_size"`
 	MnemonicWordCount     int    `json:"mnemonic_word_count"`
 	MnemonicScheme        string `json:"mnemonic_scheme"`

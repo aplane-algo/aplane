@@ -16,13 +16,13 @@ func init() {
 // TestHandlerRegistry verifies the registry basics
 func TestHandlerRegistry(t *testing.T) {
 	// Ed25519 handler should be registered at init()
-	handler, err := GetHandler("ed25519")
+	handler, err := GetHandler("native.ed25519")
 	if err != nil {
 		t.Fatalf("Ed25519 handler should be registered: %v", err)
 	}
 
-	if handler.RoutingFamily() != "ed25519" {
-		t.Errorf("Expected key type 'ed25519', got '%s'", handler.RoutingFamily())
+	if handler.RoutingFamily() != "native.ed25519" {
+		t.Errorf("Expected key type 'native.ed25519', got '%s'", handler.RoutingFamily())
 	}
 }
 
@@ -38,7 +38,7 @@ func TestGetRegisteredFamilies(t *testing.T) {
 	// Verify Ed25519 is in the list
 	found := false
 	for _, keyType := range types {
-		if keyType == "ed25519" {
+		if keyType == "native.ed25519" {
 			found = true
 			break
 		}
@@ -77,7 +77,7 @@ func TestGetHandlerUnknownType(t *testing.T) {
 // TestRegisterIdempotency verifies duplicate registrations are ignored
 func TestRegisterIdempotency(t *testing.T) {
 	// Create a mock handler
-	mockHandler := NewEd25519Handler("ed25519")
+	mockHandler := NewEd25519Handler("native.ed25519")
 
 	// Get initial count
 	initialTypes := GetRegisteredFamilies()
@@ -127,7 +127,7 @@ func TestMultipleHandlerTypes(t *testing.T) {
 	Register(mockHandler)
 
 	// Verify both handlers are accessible
-	ed25519Handler, err := GetHandler("ed25519")
+	ed25519Handler, err := GetHandler("native.ed25519")
 	if err != nil {
 		t.Fatalf("Ed25519 handler should still be registered: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestMultipleHandlerTypes(t *testing.T) {
 
 // TestHandlerInterface verifies the Handler interface contract
 func TestHandlerInterface(t *testing.T) {
-	handler, err := GetHandler("ed25519")
+	handler, err := GetHandler("native.ed25519")
 	if err != nil {
 		t.Fatalf("Failed to get handler: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestConcurrentAccess(t *testing.T) {
 	for i := 0; i < concurrency; i++ {
 		go func() {
 			// Read operations
-			handler, err := GetHandler("ed25519")
+			handler, err := GetHandler("native.ed25519")
 			if err != nil {
 				t.Errorf("GetHandler failed: %v", err)
 			}
@@ -208,7 +208,7 @@ func TestConcurrentAccess(t *testing.T) {
 			}
 
 			// Register operations (idempotent, should be safe)
-			mockHandler := NewEd25519Handler("ed25519")
+			mockHandler := NewEd25519Handler("native.ed25519")
 			Register(mockHandler)
 
 			done <- true

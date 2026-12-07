@@ -150,7 +150,7 @@ func TestRekeyRuleTruthTable(t *testing.T) {
 			rotating.String(): "rotating.key", genericValid.String(): "generic.key",
 		},
 		KeyTypes: map[string]string{
-			key.String(): "ed25519", valid.String(): "ed25519", htlc.String(): "aplane.htlc.v1",
+			key.String(): "native.ed25519", valid.String(): "native.ed25519", htlc.String(): "aplane.htlc.v1",
 			rotating.String(): rotatingkey.RotatingTripleWotscV1, genericValid.String(): "test.self-valid.v1",
 		},
 		KeyMetadata: map[string]PlannerKeyMetadata{

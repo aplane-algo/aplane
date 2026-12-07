@@ -239,7 +239,7 @@ func TestAddAliasResultMatchesSubsequentCacheBackedViews(t *testing.T) {
 
 	addr := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
 	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{
-		{Address: addr, KeyType: "ed25519", AuthorizationKind: "ed25519"},
+		{Address: addr, KeyType: "native.ed25519", AuthorizationKind: "ed25519"},
 	}); err != nil {
 		t.Fatalf("PopulateSignerCache() error = %v", err)
 	}
@@ -258,8 +258,8 @@ func TestAddAliasResultMatchesSubsequentCacheBackedViews(t *testing.T) {
 	if !result.IsSignable {
 		t.Fatal("result.IsSignable = false, want true")
 	}
-	if result.KeyType != "ed25519" {
-		t.Fatalf("result.KeyType = %q, want ed25519", result.KeyType)
+	if result.KeyType != "native.ed25519" {
+		t.Fatalf("result.KeyType = %q, want native.ed25519", result.KeyType)
 	}
 
 	aliases := eng.ListAliases()
@@ -751,15 +751,15 @@ func TestReconnectReplacesStaleSignerCacheWithFreshInventory(t *testing.T) {
 	eng := newEngine()
 	if err := eng.WithExclusiveLock(func() error {
 		return eng.PopulateAndSaveSignerCacheLocked([]signerapi.KeyInfo{
-			{Address: staleAddr, KeyType: "ed25519"},
+			{Address: staleAddr, KeyType: "native.ed25519"},
 		})
 	}); err != nil {
 		t.Fatalf("PopulateAndSaveSignerCacheLocked(stale) error = %v", err)
 	}
 
 	persistedBefore := cache.LoadSignerCacheFromStore(cacheStore)
-	if got := persistedBefore.Keys[staleAddr]; got != "ed25519" {
-		t.Fatalf("persisted stale signer key = %q, want ed25519", got)
+	if got := persistedBefore.Keys[staleAddr]; got != "native.ed25519" {
+		t.Fatalf("persisted stale signer key = %q, want native.ed25519", got)
 	}
 
 	eng.handleConnectionClosed(nil)()

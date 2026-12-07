@@ -43,7 +43,7 @@ func viewTokens(t *testing.T, token string) *sourcetokens.Index {
 // viewKeys is a key scan of selection holding one key.
 func viewKeys(selection storepaths.GenPaths) keystore.Contents {
 	return keystore.Contents{Selection: &selection, Keys: map[string]apkeys.KeyScanInfo{
-		"ADDR": {KeyFile: "keys/ADDR.key", KeyType: "ed25519"},
+		"ADDR": {KeyFile: "keys/ADDR.key", KeyType: "native.ed25519"},
 	}}
 }
 

@@ -24,8 +24,8 @@ var registerClientOnce sync.Once
 func RegisterClient() {
 	registerClientOnce.Do(func() {
 		keytypecatalog.Register(keytypecatalog.Entry{
-			KeyType:      "ed25519",
-			Family:       "ed25519",
+			KeyType:      algorithm.Ed25519KeyType,
+			Family:       algorithm.Ed25519KeyType,
 			Availability: keytypecatalog.AvailabilityDefaultEnabled,
 			// An Ed25519 aplane key may be the signing authority another
 			// account is rekeyed to.

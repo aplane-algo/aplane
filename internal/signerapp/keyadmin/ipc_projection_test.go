@@ -17,13 +17,13 @@ import (
 func TestProjectGenerateIPC(t *testing.T) {
 	result := ProjectGenerateIPC(&GenerateResult{
 		Address:    "ADDR",
-		KeyType:    "ed25519",
+		KeyType:    "native.ed25519",
 		Parameters: map[string]string{"owner": "alice"},
 	}, nil)
 	if !result.Success {
 		t.Fatal("Success = false, want true")
 	}
-	if result.Address != "ADDR" || result.KeyType != "ed25519" {
+	if result.Address != "ADDR" || result.KeyType != "native.ed25519" {
 		t.Fatalf("result = %#v", result)
 	}
 	if got, want := result.Parameters["owner"], "alice"; got != want {
@@ -87,7 +87,7 @@ func TestProjectDeleteIPC(t *testing.T) {
 
 func TestProjectListKeys(t *testing.T) {
 	keys, err := ProjectListKeys([]adminproto.KeyInfo{
-		{Address: "A", KeyType: "ed25519"},
+		{Address: "A", KeyType: "native.ed25519"},
 		{Address: "B", KeyType: "test.timed-policy.v1", TemplateProvenanceStatus: "conflict", TemplateProvenanceNote: "changed"},
 	}, nil)
 	if err != nil {
@@ -136,8 +136,8 @@ func TestProjectKeyDetailsIPC(t *testing.T) {
 }
 
 func TestProjectImportIPC(t *testing.T) {
-	ok := ProjectImportIPC(&keymgmt.ImportResult{Address: "ADDR", KeyType: "ed25519"}, nil)
-	if !ok.Success || ok.Address != "ADDR" || ok.KeyType != "ed25519" {
+	ok := ProjectImportIPC(&keymgmt.ImportResult{Address: "ADDR", KeyType: "native.ed25519"}, nil)
+	if !ok.Success || ok.Address != "ADDR" || ok.KeyType != "native.ed25519" {
 		t.Fatalf("result = %#v", ok)
 	}
 

@@ -91,7 +91,7 @@ random bytes, not words. See
 In the TUI:
 
 1. Press `i` to import a key
-2. Select the native key type `ed25519` or `falcon1024` that the phrase belongs to
+2. Select the native key type `native.ed25519` or `native.falcon1024` that the phrase belongs to
 3. Enter its 25-word Algorand phrase
 4. Confirm the import
 
@@ -107,7 +107,7 @@ after it appears (an unanswered passphrase prompt also closes after two minutes)
 and lock or disconnect clears it. There is no automatic clipboard or plaintext
 file output. Generation itself does not display recovery phrases.
 
-This supports every native key: `ed25519` and `falcon1024`. LogicSig,
+This supports every native key: `native.ed25519` and `native.falcon1024`. LogicSig,
 rotating, and witness credentials do not support mnemonic export, and key
 details show the `m` option only for a native key.
 
@@ -469,7 +469,7 @@ have originated from Lute or Pera:
 ```
 
 1. Press `i` to import a key
-2. Select the original native key type: `ed25519` or `falcon1024`
+2. Select the original native key type: `native.ed25519` or `native.falcon1024`
 3. Enter its 25-word Algorand phrase
 4. The key will be restored with the same address
 

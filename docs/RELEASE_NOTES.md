@@ -7,6 +7,48 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
+## Unreleased
+
+- **Breaking: native key types are named `native.ed25519` and
+  `native.falcon1024`.** They were `ed25519` and `falcon1024`. Every place that
+  names a key type takes the new names: apshell and apadmin `generate` and
+  `import`, `/keytypes`, `/keys`, key files, backups, and the SDKs. The bare
+  names are unknown key types. A native key type is `native.<scheme>`, and
+  `native` is a reserved publisher that no template may use. The wire
+  `authorization_kind` values (`ed25519`, `native_pq`) and the key file
+  categories are unchanged.
+- **Install fresh: a store from an earlier release does not open.** Its native
+  key files hold the bare names, which this release refuses as an
+  incompatible key file, and a store with an unreadable key file enters
+  recovery with signing blocked. Move the keys as
+  [Moving a signer to v0.56.0](#moving-a-signer-to-v0560) describes.
+
+### Moving a signer to v0.56.0
+
+Install this release fresh and move the keys to it. Steps 1 to 3 run on the old
+install, so do them before removing it.
+
+1. For each rotating XMSS or WOTS+C account, run `rotate <account>` in apshell,
+   wait for it to confirm, and sign nothing more from the account on the old
+   install. A spend that is signed and never lands has used its one-time leaf,
+   and only the old install's audit log records that; a confirmed rotation
+   moves the account to a stage that has signed nothing, so the new install
+   needs no history. The rotating SLH-DSA triple keeps no leaf state and needs
+   no rotation.
+2. Make a backup with apadmin.
+3. Export the 25-word phrase of each native key. A native Falcon key from
+   before v0.48.0 has no phrase: move its funds with the old install instead.
+4. On the new install, restore the backup. Every other key (LogicSig, plain
+   host, template, rotating and cosigner keys) comes back with its address and
+   its own policy; the native keys are skipped with their reason.
+5. Import each phrase as `native.ed25519` or `native.falcon1024`. Addresses
+   and signing do not change.
+6. Set up again what a backup does not carry: templates and enabled key types,
+   the node default policy and its source tokens, cosigner references,
+   settings, network configuration, and enrolled clients. Restored template
+   keys sign without their template; new keys of a template type need it
+   imported again.
+
 ## Hash accounts and cosigners sign once per group
 
 - **The SDKs report key generation warnings.** `GenerateResult` carries the

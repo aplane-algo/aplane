@@ -67,7 +67,7 @@ func groupReviewRequest() *PendingSignRequest {
 			Changes: protocol.ReviewChanges{Heading: "[MODIFIED BY SERVER]", Lines: []string{"Added 1 dummy transaction(s) for LogicSig arguments/opcode budget", "Group ID recomputed"}, Dummies: 1},
 			Items:   []protocol.ReviewItem{reviewPayment(reviewOther), second, foreign},
 			Parties: []protocol.ReviewParty{
-				{Address: reviewOwn, Held: true, Signs: true, KeyType: "falcon1024", Signable: true},
+				{Address: reviewOwn, Held: true, Signs: true, KeyType: "native.falcon1024", Signable: true},
 				{Address: reviewOther, Lookalike: true}, {Address: reviewThird, Lookalike: true},
 			},
 			Findings: []protocol.PolicyViolation{lookalike},
@@ -89,7 +89,7 @@ func singleReviewRequest() *PendingSignRequest {
 		Review: &protocol.Review{
 			Version: protocol.ReviewVersion,
 			Items:   []protocol.ReviewItem{item},
-			Parties: []protocol.ReviewParty{{Address: reviewOwn, Held: true, Signs: true, KeyType: "falcon1024", Signable: true}, {Address: reviewOther}},
+			Parties: []protocol.ReviewParty{{Address: reviewOwn, Held: true, Signs: true, KeyType: "native.falcon1024", Signable: true}, {Address: reviewOther}},
 		},
 	}
 }
@@ -766,7 +766,7 @@ func heldRekeyRequest() *PendingSignRequest {
 	request.Violations = []protocol.PolicyViolation{groupNotice}
 	request.Review.Findings = nil
 	request.Review.Parties = []protocol.ReviewParty{
-		{Address: reviewOwn, Held: true, Signs: true, KeyType: "falcon1024", Signable: true},
+		{Address: reviewOwn, Held: true, Signs: true, KeyType: "native.falcon1024", Signable: true},
 		{Address: reviewOther}, {Address: reviewThird, Held: true, Signable: true},
 	}
 	return request
@@ -886,7 +886,7 @@ func TestReviewAccountsShowWhatTheNodeSaid(t *testing.T) {
 func TestReviewLanesSayWhichAccountsAreSignable(t *testing.T) {
 	request := groupReviewRequest()
 	request.Review.Parties = []protocol.ReviewParty{
-		{Address: reviewOwn, Held: true, Signs: true, KeyType: "falcon1024", Signable: true},
+		{Address: reviewOwn, Held: true, Signs: true, KeyType: "native.falcon1024", Signable: true},
 		{Address: reviewThird, Held: true},
 		{Address: reviewOther, Signable: true},
 	}

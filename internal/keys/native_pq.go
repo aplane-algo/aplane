@@ -15,7 +15,7 @@ import (
 // key. These two functions are the one place that maps a key type to either,
 // for the payload validator and the fee planner alike, so a second native PQ
 // key type adds one case to each. The Falcon-only signed envelope reads
-// nativefalcon.Scheme, the constant the falcon1024 case returns.
+// nativefalcon.Scheme, the constant the native.falcon1024 case returns.
 
 // NativePQScheme is the protocol PQ scheme a native PQ key type signs with,
 // and false for a key type that is not native PQ.

@@ -99,7 +99,7 @@ func TestCmdVerifyReportsAnInadmissibleKey(t *testing.T) {
 			if !errors.As(err, &coded) || coded.code != "verification_failed" || coded.message != wantMessage {
 				t.Fatalf("cmdVerify() error = %v, want verification_failed: %s", err, wantMessage)
 			}
-			for _, want := range []string{good + ".apb (ed25519, decrypts OK)", bad.selector + ".apb - restore would skip it: " + bad.reason} {
+			for _, want := range []string{good + ".apb (native.ed25519, decrypts OK)", bad.selector + ".apb - restore would skip it: " + bad.reason} {
 				if !strings.Contains(log.String(), want) {
 					t.Fatalf("%q missing from:\n%s", want, log.String())
 				}
@@ -130,7 +130,7 @@ func TestCmdRebuildSkipsAnInadmissibleKey(t *testing.T) {
 			if err := rebuildForApstoreTest(t, "export-passphrase\nnew-store-passphrase\nnew-store-passphrase\n", archivePath); err != nil {
 				t.Fatalf("cmdRebuild() error = %v", err)
 			}
-			for _, want := range []string{"skipping " + bad.selector + ": " + bad.reason, "rebuilt: " + good + " (ed25519)", "1 key(s) rebuilt, 1 skipped"} {
+			for _, want := range []string{"skipping " + bad.selector + ": " + bad.reason, "rebuilt: " + good + " (native.ed25519)", "1 key(s) rebuilt, 1 skipped"} {
 				if !strings.Contains(log.String(), want) {
 					t.Fatalf("%q missing from:\n%s", want, log.String())
 				}

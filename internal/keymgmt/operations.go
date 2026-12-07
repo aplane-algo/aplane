@@ -40,7 +40,7 @@ func GetValidKeyTypesWithActivated(activated []string) []string {
 	seen := make(map[string]bool)
 	var types []string
 
-	// Add non-LogicSig types from algorithm registry (e.g., "ed25519")
+	// Add non-LogicSig types from algorithm registry (e.g., "native.ed25519")
 	// For these types, family name == key type (no versioning)
 	for _, family := range algorithm.GetRegisteredFamilies() {
 		meta, err := algorithm.GetMetadata(family)
@@ -155,7 +155,7 @@ func keyTypeEnabledForGeneration(keyType string, activated map[string]bool) bool
 }
 
 // GenerateKeyWithActivatedContext creates a new random key of keyType, which
-// must be explicitly specified (e.g., "ed25519", "aplane.falcon1024.v1"). kr
+// must be explicitly specified (e.g., "native.ed25519", "aplane.falcon1024.v1"). kr
 // is the derived encryption key from the keystore (not raw passphrase).
 func GenerateKeyWithActivatedContext(ctx context.Context, paths storepaths.Paths, keyType string, kr *crypto.Keyring, params map[string]string, activated []string) (*GenerateResult, error) {
 	if ctx == nil {
@@ -277,7 +277,7 @@ func deleteKey(address, keyFile, deletedKeysDir string) (*DeleteResult, error) {
 
 // KeyFileInfo contains info extracted from a key file
 type KeyFileInfo struct {
-	Type                string            // Full versioned type: "aplane.falcon1024.v1", "ed25519", "aplane.htlc.v1"
+	Type                string            // Full versioned type: "aplane.falcon1024.v1", "native.ed25519", "aplane.htlc.v1"
 	PublicKeyHex        string            // Hex-encoded public key stored in the key payload.
 	Parameters          map[string]string // Parameters for LogicSig keys (nil for DSA keys)
 	TemplateFingerprint string

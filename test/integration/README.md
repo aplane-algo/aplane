@@ -26,7 +26,7 @@ KMD, then exports that account under the same `TEST_FUNDING_MNEMONIC` contract:
 APLANE_INTEGRATION_NETWORK=localnet ./test/setup-test-env.sh
 ```
 
-`TEST_FUNDING_MNEMONIC` always identifies a protocol-native `falcon1024`
+`TEST_FUNDING_MNEMONIC` always identifies a protocol-native `native.falcon1024`
 account. It is never interpreted as Ed25519. Public-network runs therefore
 require a network that has activated native Falcon authorization (v42).
 

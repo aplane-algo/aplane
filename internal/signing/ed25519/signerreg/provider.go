@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/signing"
 
@@ -19,7 +20,7 @@ type Ed25519Provider struct{}
 
 // RoutingFamily returns the algorithm family for Ed25519
 func (p *Ed25519Provider) RoutingFamily() string {
-	return "ed25519"
+	return algorithm.Ed25519KeyType
 }
 
 // LoadKeyMaterial loads Ed25519 key material from typed provider input.

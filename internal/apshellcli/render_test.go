@@ -25,7 +25,7 @@ func TestKeysResultRenderTextOmitsCounterAndIndent(t *testing.T) {
 	}
 	keys := appresult.Keys{Keys: []appresult.KeyInfo{
 		{Address: "ADDRONE", KeyType: "aplane.falcon1024.v1"},
-		{Address: "ADDRTWO", KeyType: "ed25519"},
+		{Address: "ADDRTWO", KeyType: "native.ed25519"},
 		{Address: "ADDRTHREE", KeyType: "mytemplate-v1", TemplateProvenanceStatus: "conflict"},
 	}}
 
@@ -44,7 +44,7 @@ func TestKeysResultRenderTextOmitsCounterAndIndent(t *testing.T) {
 		}
 	}
 	if !strings.Contains(got, "ADDRONE [aplane.falcon1024.v1]\n") ||
-		!strings.Contains(got, "ADDRTWO [ed25519]\n") ||
+		!strings.Contains(got, "ADDRTWO [native.ed25519]\n") ||
 		!strings.Contains(got, "ADDRTHREE [mytemplate-v1] [template mismatch]\n") {
 		t.Fatalf("RenderText() missing key rows:\n%s", got)
 	}

@@ -327,7 +327,7 @@ func requireDeadlineAtMost(t *testing.T, ctx context.Context, max time.Duration)
 func TestGetKeys_Success(t *testing.T) {
 	resp := signerapi.KeysResponse{
 		Keys: []signerapi.KeyInfo{
-			{Address: "ADDR1", KeyType: "ed25519"},
+			{Address: "ADDR1", KeyType: "native.ed25519"},
 			{Address: "ADDR2", KeyType: "aplane.falcon1024.v1"},
 		},
 	}
@@ -416,7 +416,7 @@ func TestGetKeys_InvalidJSONIsTyped(t *testing.T) {
 func TestGetKeyTypes_Success(t *testing.T) {
 	resp := signerapi.KeyTypesResponse{
 		KeyTypes: []signerapi.KeyTypeInfo{
-			{KeyType: "ed25519", DisplayName: "Ed25519"},
+			{KeyType: "native.ed25519", DisplayName: "Ed25519"},
 		},
 	}
 	c := newTestClient(t, func(req *http.Request) (*http.Response, error) {
@@ -451,7 +451,7 @@ func TestGetKeyTypes_ServerError(t *testing.T) {
 func TestAdminGenerate_Success(t *testing.T) {
 	resp := signerapi.AdminGenerateResponse{
 		Address: "NEWADDR123",
-		KeyType: "ed25519",
+		KeyType: "native.ed25519",
 	}
 	c := newTestClient(t, func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/admin/generate" || req.Method != "POST" {
@@ -460,7 +460,7 @@ func TestAdminGenerate_Success(t *testing.T) {
 		return mockResponse(200, jsonBody(t, resp)), nil
 	})
 
-	got, err := c.AdminGenerateWithContext(context.Background(), "ed25519", nil)
+	got, err := c.AdminGenerateWithContext(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatalf("AdminGenerate() error = %v", err)
 	}
@@ -474,7 +474,7 @@ func TestAdminGenerate_ServerError(t *testing.T) {
 		return mockResponse(500, `server error`), nil
 	})
 
-	_, err := c.AdminGenerateWithContext(context.Background(), "ed25519", nil)
+	_, err := c.AdminGenerateWithContext(context.Background(), "native.ed25519", nil)
 	if err == nil {
 		t.Fatal("expected error for 500")
 	}

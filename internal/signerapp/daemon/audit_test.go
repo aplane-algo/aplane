@@ -326,7 +326,7 @@ func TestHandleSignWritesHTTPAttributedAuditEntries(t *testing.T) {
 	server.config.UserAutoApprove = true
 	server.productRuntime().Config().SetUserAutoApprove(true)
 
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	server.handleAdminGenerate(genW, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
 	if genW.Code != http.StatusOK {
@@ -486,9 +486,9 @@ func TestAuditKeyMutationEventsCarryAddressAndReason(t *testing.T) {
 	}
 	defer func() { _ = logger.Close() }()
 
-	logger.LogKeyGenerated(context.Background(), "ADDR1", "ed25519")
+	logger.LogKeyGenerated(context.Background(), "ADDR1", "native.ed25519")
 	logger.LogKeyDeleted(context.Background(), "ADDR2", "/tmp/deleted/ADDR2.key")
-	logger.LogKeyImported(context.Background(), "ADDR4", "ed25519")
+	logger.LogKeyImported(context.Background(), "ADDR4", "native.ed25519")
 
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -505,7 +505,7 @@ func TestAuditKeyMutationEventsCarryAddressAndReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	if generated.Event != signeraudit.AuditKeyGenerated || generated.TxnAuth != "ADDR1" ||
-		generated.KeyType != "ed25519" || generated.Reason != "" {
+		generated.KeyType != "native.ed25519" || generated.Reason != "" {
 		t.Fatalf("unexpected generated entry: %#v", generated)
 	}
 
@@ -523,7 +523,7 @@ func TestAuditKeyMutationEventsCarryAddressAndReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	if imported.Event != signeraudit.AuditKeyImported || imported.TxnAuth != "ADDR4" ||
-		imported.KeyType != "ed25519" || imported.Reason != "" {
+		imported.KeyType != "native.ed25519" || imported.Reason != "" {
 		t.Fatalf("unexpected imported entry: %#v", imported)
 	}
 }
@@ -561,10 +561,10 @@ func TestAuditKeyMutationAttributionFromContext(t *testing.T) {
 		Origin:         adminserver.OriginLocal,
 		AdminPrincipal: adminserver.SessionPrincipal{ID: "system:product-admin"},
 	}
-	logger.LogKeyGenerated(context.Background(), "ADDR1", "ed25519")
+	logger.LogKeyGenerated(context.Background(), "ADDR1", "native.ed25519")
 	logger.LogKeyGenerated(signeraudit.WithAttribution(context.Background(), auditAttribution{
 		RequesterPrincipal: "client:SHA256:abc", Transport: auditTransportHTTP, RemoteAddr: "127.0.0.1:5",
-	}), "ADDR2", "ed25519")
+	}), "ADDR2", "native.ed25519")
 	logger.LogPassphraseChanged(adminserver.WithSessionContext(context.Background(), session), 1, 0, 2, 3)
 
 	entries := readAuditEntries(t, path)

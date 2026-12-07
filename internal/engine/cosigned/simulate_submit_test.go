@@ -586,10 +586,10 @@ func TestMixedGroupsFinishUserSideBeforeCosigner(t *testing.T) {
 			// position through /sign.
 			ordinary := txns[1].Sender.String()
 			s, signerCache := newCosignedTestSigner(t, cosigned, 1500, cosignerHex)
-			signerCache.AddAddress(ordinary, "ed25519", "ed25519")
+			signerCache.AddAddress(ordinary, "native.ed25519", "ed25519")
 			if tc.bounded {
 				s, _ = newTestSigner(t, func(c *cache.SignerCache) {
-					c.AddAddress(ordinary, "ed25519", "ed25519")
+					c.AddAddress(ordinary, "native.ed25519", "ed25519")
 					c.AddAddress(cosigned, "test.bounded-cosigner.v1", "logic_sig")
 					c.SetSigningFlowForAddress(cosigned, signerapi.SigningFlowCosigned2)
 					c.SetCosignerComponentKeyTypeForAddress(cosigned, witness.Falcon1024V1)

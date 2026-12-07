@@ -155,7 +155,7 @@ func TestAuditRecordsARefusedSignAsRejected(t *testing.T) {
 	server.config.UserAutoApprove = true
 	server.productRuntime().Config().SetUserAutoApprove(true)
 
-	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "ed25519"})
+	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
 	server.handleAdminGenerate(genW, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
 	if genW.Code != http.StatusOK {
@@ -217,7 +217,7 @@ func TestAuditRecordsAValidTargetRefusalAtThePositionItNames(t *testing.T) {
 	defer cleanup()
 	server.config.UserAutoApprove = true
 	server.productRuntime().Config().SetUserAutoApprove(true)
-	signer := generateTestKey(t, server, "ed25519")
+	signer := generateTestKey(t, server, "native.ed25519")
 	// A held aplane key whose record says it is not a valid rekey target.
 	held := algocrypto.GenerateAccount()
 	if err := server.productRuntime().WithKeyring(func(kr *crypto.Keyring) error {
@@ -245,7 +245,7 @@ func TestAuditRecordsAValidTargetRefusalAtThePositionItNames(t *testing.T) {
 	}
 	reason := func(position int) string {
 		return "signer_invariant: transaction " + strconv.Itoa(position+1) + ": rekey_target_not_valid: cannot rekey to " + held.Address.String() +
-			": this signer holds its aplane key (ed25519), which is not a valid rekey target (valid_rekey_target: false)"
+			": this signer holds its aplane key (native.ed25519), which is not a valid rekey target (valid_rekey_target: false)"
 	}
 	post := func(t *testing.T, handler func(http.ResponseWriter, *http.Request), path string, req signerapi.GroupSignRequest) *httptest.ResponseRecorder {
 		t.Helper()
@@ -450,7 +450,7 @@ func TestAnIDLessSignIsLoggedUnderTheIDItsPromptHas(t *testing.T) {
 	defer cleanup()
 	hub := &promptHub{prompts: make(chan *signerapproval.SignRequest, 1)}
 	server.hub = hub
-	address := generateTestKey(t, server, "ed25519")
+	address := generateTestKey(t, server, "native.ed25519")
 	path := useTestAuditLog(t, server)
 	ir := server.productRuntime()
 
@@ -522,7 +522,7 @@ func TestAnIDLessSignIsLoggedUnderTheIDItsPromptHas(t *testing.T) {
 func TestAnIDLessPlanIsLoggedUnderOneID(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
-	address := generateTestKey(t, server, "ed25519")
+	address := generateTestKey(t, server, "native.ed25519")
 	path := useTestAuditLog(t, server)
 
 	txns := testnetPayments(t, address, 2)

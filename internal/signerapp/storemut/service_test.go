@@ -89,7 +89,7 @@ func TestGenerateKeyCreatesPersistedKey(t *testing.T) {
 	defer cleanup()
 
 	svc := New(paths)
-	result, err := svc.GenerateKeyWithActivatedContext(context.Background(), "ed25519", masterKey, nil, nil)
+	result, err := svc.GenerateKeyWithActivatedContext(context.Background(), "native.ed25519", masterKey, nil, nil)
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %v", err)
 	}
@@ -112,7 +112,7 @@ func TestImportKeyFromMnemonicCreatesPersistedKey(t *testing.T) {
 	defer cleanup()
 
 	svc := New(paths)
-	result, err := svc.ImportKeyFromMnemonicWithActivatedContext(context.Background(), "ed25519", testMnemonic, masterKey, nil, nil)
+	result, err := svc.ImportKeyFromMnemonicWithActivatedContext(context.Background(), "native.ed25519", testMnemonic, masterKey, nil, nil)
 	if err != nil {
 		t.Fatalf("ImportKeyFromMnemonic() error = %v", err)
 	}

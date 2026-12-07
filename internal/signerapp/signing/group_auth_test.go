@@ -54,7 +54,7 @@ func groupSnapshot(t *testing.T) PlannerRuntimeSnapshot {
 	return PlannerRuntimeSnapshot{KeyTypes: map[string]string{
 		groupKeyAddress.String(): leanfamily.KeyTypeV2,
 		secondGroupKey:           leanfamily.KeyTypeV2,
-		ordinaryKey:              "ed25519",
+		ordinaryKey:              "native.ed25519",
 	}}
 }
 

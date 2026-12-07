@@ -49,7 +49,7 @@ func TestRestorePreviewShowsSkippedKeysBeforeConfirming(t *testing.T) {
 	}
 	m = updateModel(t, m, RestorePreviewMsg{
 		ID: "preview-1", ArchivePath: "aplane-backup.tar.gz",
-		Keys:    []RestoreKeyInfo{{Address: "GOODADDR", KeyType: "ed25519"}},
+		Keys:    []RestoreKeyInfo{{Address: "GOODADDR", KeyType: "native.ed25519"}},
 		Skipped: []RestoreSkipped{{Selector: "BADADDR", Reason: longSkipReason}},
 	})
 	if m.viewState != ViewRestorePreview {
@@ -135,7 +135,7 @@ func TestRestoreResultListsActivatedAndSkippedKeys(t *testing.T) {
 	}}
 	m = updateModel(t, m, RestoreBackupResultMsg{Result: protocol.RestoreBackupResultMessage{
 		Success:          true,
-		Restored:         []protocol.RestoreCredential{{Selector: "GOODADDR", KeyType: "ed25519"}},
+		Restored:         []protocol.RestoreCredential{{Selector: "GOODADDR", KeyType: "native.ed25519"}},
 		PoliciesRestored: []string{"GOODADDR"},
 		Skipped:          []protocol.RestoreSkipped{{Selector: "BADADDR", Reason: "failed to parse backup credential"}, {Selector: "LATEADDR", Reason: "role-forbidden"}},
 	}})
@@ -145,7 +145,7 @@ func TestRestoreResultListsActivatedAndSkippedKeys(t *testing.T) {
 	view := squeezeForTest(fitsMinSizeForTest(t, m))
 	for _, want := range []string{
 		"Restore Complete", "Archive: aplane-backup.tar.gz", "Activated: 1", "Skipped: 2 (cannot be restored on this node)",
-		"Restored keys:", "GOODADDR [ed25519] policy", "BADADDR skipped: failed to parse backup credential",
+		"Restored keys:", "GOODADDR [native.ed25519] policy", "BADADDR skipped: failed to parse backup credential",
 		"LATEADDR skipped: role-forbidden", "Total: 1 activated keys, 2 skipped",
 	} {
 		if !strings.Contains(view, want) {
@@ -197,7 +197,7 @@ func TestRestorePreviewCountsSkippedKeysItDoesNotList(t *testing.T) {
 	}
 	m = updateModel(t, m, RestorePreviewMsg{
 		ID: "preview-1", ArchivePath: "aplane-backup.tar.gz",
-		Keys:           []RestoreKeyInfo{{Address: "GOODADDR", KeyType: "ed25519"}},
+		Keys:           []RestoreKeyInfo{{Address: "GOODADDR", KeyType: "native.ed25519"}},
 		Skipped:        []RestoreSkipped{{Selector: "BADADDR", Reason: "failed to parse backup credential"}},
 		SkippedOmitted: 69,
 	})
@@ -206,7 +206,7 @@ func TestRestorePreviewCountsSkippedKeysItDoesNotList(t *testing.T) {
 	}
 	m.viewState = ViewRestoring
 	m = updateModel(t, m, RestoreBackupResultMsg{Result: protocol.RestoreBackupResultMessage{
-		Success: true, Restored: []protocol.RestoreCredential{{Selector: "GOODADDR", KeyType: "ed25519"}},
+		Success: true, Restored: []protocol.RestoreCredential{{Selector: "GOODADDR", KeyType: "native.ed25519"}},
 	}})
 	view := squeezeForTest(fitsMinSizeForTest(t, m))
 	for _, want := range []string{"Skipped: 70 (1 listed) (cannot be restored on this node)", "Total: 1 activated keys, 70 skipped"} {
@@ -250,7 +250,7 @@ func TestRestoreResultWithAWideWordInTheErrorFitsAtMinSize(t *testing.T) {
 		ArchivePath: "aplane-backup.tar.gz",
 		Error: "recovery restore refused because destination authority outside the authenticated credential selection is damaged: " +
 			"unselected credentials: Failed to read key file " + path + ": key file must be encrypted",
-		Activated: []RestoreKeyInfo{{Address: "GOODADDR1", KeyType: "ed25519"}, {Address: "GOODADDR2", KeyType: "ed25519"}},
+		Activated: []RestoreKeyInfo{{Address: "GOODADDR1", KeyType: "native.ed25519"}, {Address: "GOODADDR2", KeyType: "native.ed25519"}},
 	}
 	for i := range 12 {
 		result.Skipped = append(result.Skipped, RestoreSkipped{Selector: fmt.Sprintf("SKIPPED%051d", i), Reason: longSkipReason})
@@ -272,16 +272,16 @@ func TestRestoreResultWithAWideWordInTheErrorFitsAtMinSize(t *testing.T) {
 func TestRestoreScreensCountWhatTheyDoNotList(t *testing.T) {
 	m := Model{viewState: ViewRestoring, restore: restoreState{archivePath: "aplane-backup.tar.gz"}}
 	refused := updateModel(t, m, RestoreBackupResultMsg{Result: protocol.RestoreBackupResultMessage{
-		Code: protocol.ResultCodeRestoreConflict, Conflicts: []protocol.RestoreConflict{{Selector: "CONFLICTADDR", KeyType: "ed25519"}}, ConflictsOmitted: 9,
+		Code: protocol.ResultCodeRestoreConflict, Conflicts: []protocol.RestoreConflict{{Selector: "CONFLICTADDR", KeyType: "native.ed25519"}}, ConflictsOmitted: 9,
 	}})
 	if !strings.Contains(refused.restore.passphraseError, "10 credential conflict(s)") {
 		t.Fatalf("conflict prompt = %q", refused.restore.passphraseError)
 	}
-	if view := squeezeForTest(stripANSI(refused.renderRestorePassphrase())); !strings.Contains(view, "CONFLICTADDR [ed25519] and 9 more") {
+	if view := squeezeForTest(stripANSI(refused.renderRestorePassphrase())); !strings.Contains(view, "CONFLICTADDR [native.ed25519] and 9 more") {
 		t.Fatalf("the replacement confirmation does not count every conflict:\n%s", view)
 	}
 	done := updateModel(t, m, RestoreBackupResultMsg{Result: protocol.RestoreBackupResultMessage{
-		Success: true, Restored: []protocol.RestoreCredential{{Selector: "GOODADDR", KeyType: "ed25519"}}, RestoredOmitted: 70,
+		Success: true, Restored: []protocol.RestoreCredential{{Selector: "GOODADDR", KeyType: "native.ed25519"}}, RestoredOmitted: 70,
 	}})
 	view := squeezeForTest(fitsMinSizeForTest(t, done))
 	for _, want := range []string{"Activated: 71 (1 listed)", "Total: 71 activated keys"} {

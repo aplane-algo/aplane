@@ -171,7 +171,7 @@ func (env *lsigArgTargetEnv) newHashlock(t *testing.T, argName, secret string, f
 // newNative generates and funds an ed25519 account.
 func (env *lsigArgTargetEnv) newNative(t *testing.T, funding uint64) string {
 	t.Helper()
-	address, err := env.apadmin.GenerateKeyWithType("ed25519")
+	address, err := env.apadmin.GenerateKeyWithType("native.ed25519")
 	if err != nil {
 		t.Fatalf("failed to generate ed25519 key: %v", err)
 	}

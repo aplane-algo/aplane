@@ -16,7 +16,7 @@ var ErrEntropyUnsupported = errors.New("mnemonic: entropy round-trip not support
 
 // Handler defines the interface for mnemonic operations
 type Handler interface {
-	// RoutingFamily returns the algorithm family this handler supports (e.g., "falcon1024", "ed25519")
+	// RoutingFamily returns the algorithm family this handler supports (e.g., "native.ed25519", "aplane.falcon1024")
 	// This is distinct from LogicSigDSA.KeyType() which returns versioned types like "aplane.falcon1024.v1"
 	RoutingFamily() string
 
@@ -78,7 +78,7 @@ func GetHandler(keyType string) (Handler, error) {
 }
 
 // GetRegisteredFamilies returns a sorted list of all registered mnemonic handler families.
-// These are family names like "ed25519", "falcon1024", not versioned key types.
+// These are family names like "native.ed25519", "aplane.falcon1024", not versioned key types.
 func GetRegisteredFamilies() []string {
 	registry.mu.RLock()
 	defer registry.mu.RUnlock()

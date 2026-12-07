@@ -223,7 +223,7 @@ func (e *Engine) RefreshKeys(ctx context.Context) ([]KeyInfo, error) {
 // This includes:
 // - Signer addresses that are NOT rekeyed away
 // - Alias addresses that ARE rekeyed TO a signer we control
-// Returns a map of address -> key type (e.g., "ed25519", "aplane.falcon1024.v1").
+// Returns a map of address -> key type (e.g., "native.ed25519", "aplane.falcon1024.v1").
 func (e *Core) listSignersCached() map[string]string {
 	result := make(map[string]string)
 

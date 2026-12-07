@@ -39,7 +39,7 @@ func TestVerifySignableKeysRefusesRotatingAccount(t *testing.T) {
 	}
 	snapshot := PlannerRuntimeSnapshot{
 		KeyFiles: map[string]string{plain: "a.key", rotating: "b.key"},
-		KeyTypes: map[string]string{plain: "ed25519", rotating: rotatingkey.RotatingTripleWotscV1},
+		KeyTypes: map[string]string{plain: "native.ed25519", rotating: rotatingkey.RotatingTripleWotscV1},
 	}
 	count, err := verifySignableKeys(nil, snapshot, requests, map[int]bool{}, map[int]bool{})
 	if count != 0 {
@@ -89,7 +89,7 @@ func TestRejectRekeyToRotatingAccount(t *testing.T) {
 	other := types.Address{4}
 	svc := &Service{Planner: &Planner{Snapshot: func() PlannerRuntimeSnapshot {
 		return PlannerRuntimeSnapshot{KeyTypes: map[string]string{
-			plain.String():    "ed25519",
+			plain.String():    "native.ed25519",
 			rotating.String(): rotatingkey.RotatingTripleWotscV1,
 		}}
 	}}}

@@ -33,7 +33,7 @@ func TestAppCallRawResolvesSender(t *testing.T) {
 func TestDecorateAppCallRawResult(t *testing.T) {
 	result := &AppCallRawResult{
 		FromAddress:    "ADDR",
-		SigningKeyType: "ed25519",
+		SigningKeyType: "native.ed25519",
 		AppArgsCount:   2,
 		AccountsCount:  1,
 		AppsCount:      2,
@@ -54,7 +54,7 @@ func TestDecorateAppCallRawResult(t *testing.T) {
 	if len(result.PreSubmitLines) == 0 {
 		t.Fatal("PreSubmitLines should not be empty")
 	}
-	if got := result.PreSubmitLines[0]; got != "Calling app 77 raw from {from} with companion payment of 1000 microAlgos using ed25519..." {
+	if got := result.PreSubmitLines[0]; got != "Calling app 77 raw from {from} with companion payment of 1000 microAlgos using native.ed25519..." {
 		t.Fatalf("first pre-submit line = %q", got)
 	}
 	if len(result.ConfirmedLines) != 0 {

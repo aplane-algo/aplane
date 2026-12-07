@@ -1269,7 +1269,7 @@ func TestSignPreparedCosignerComponentsSignsFalcon1024Messages(t *testing.T) {
 
 func TestSignPreparedCosignerComponentsRejectsWrongKeyType(t *testing.T) {
 	plan := preparedCosignerComponentPlan(t, testFalconComponentSelector(t, 0x11))
-	session := &componentKeyTestSession{key: &coresigning.KeyMaterial{Type: "ed25519"}}
+	session := &componentKeyTestSession{key: &coresigning.KeyMaterial{Type: "native.ed25519"}}
 
 	_, err := signPreparedCosignerComponents(context.Background(), plan, session)
 	if err == nil || err.Kind != ErrorBadRequest {

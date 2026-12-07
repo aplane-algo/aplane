@@ -33,7 +33,7 @@ func TestEngineKeyMgmtRequiresConnection(t *testing.T) {
 	if _, err := eng.ListKeyTypes(context.Background()); err != ErrNotConnected {
 		t.Fatalf("ListKeyTypes() error = %v, want ErrNotConnected", err)
 	}
-	if _, err := eng.GenerateKey(context.Background(), "ed25519", nil); err != ErrNotConnected {
+	if _, err := eng.GenerateKey(context.Background(), "native.ed25519", nil); err != ErrNotConnected {
 		t.Fatalf("GenerateKey() error = %v, want ErrNotConnected", err)
 	}
 	if err := eng.DeleteKey(context.Background(), "ADDR"); err != ErrNotConnected {
@@ -47,7 +47,7 @@ func TestEngineListKeyTypesWrapsSignerResponse(t *testing.T) {
 			t.Fatalf("unexpected request: %s %s", req.Method, req.URL.Path)
 		}
 		return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeyTypesResponse{
-			KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "ed25519", Family: "ed25519"}},
+			KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "native.ed25519", Family: "native.ed25519"}},
 		}, req), nil
 	})
 
@@ -55,8 +55,8 @@ func TestEngineListKeyTypesWrapsSignerResponse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListKeyTypes() error = %v", err)
 	}
-	if len(got) != 1 || got[0].KeyType != "ed25519" {
-		t.Fatalf("ListKeyTypes() = %#v, want one ed25519 key type", got)
+	if len(got) != 1 || got[0].KeyType != "native.ed25519" {
+		t.Fatalf("ListKeyTypes() = %#v, want one native.ed25519 key type", got)
 	}
 }
 
@@ -68,29 +68,29 @@ func TestEngineGenerateKeyRefreshesSignerCache(t *testing.T) {
 			// GenerateKey now fetches key types to resolve any address[] creation
 			// params; ed25519 has none, so params pass through unchanged.
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeyTypesResponse{
-				KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "ed25519", Family: "ed25519"}},
+				KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "native.ed25519", Family: "native.ed25519"}},
 			}, req), nil
 		case req.Method == http.MethodPost && req.URL.Path == "/admin/generate":
 			var body signerapi.AdminGenerateRequest
 			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
 				t.Fatalf("Decode(generate request) error = %v", err)
 			}
-			if body.KeyType != "ed25519" {
-				t.Fatalf("generate request key type = %q, want ed25519", body.KeyType)
+			if body.KeyType != "native.ed25519" {
+				t.Fatalf("generate request key type = %q, want native.ed25519", body.KeyType)
 			}
 			if body.Parameters["label"] != "alice" {
 				t.Fatalf("generate request parameters = %#v, want label=alice", body.Parameters)
 			}
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.AdminGenerateResponse{
 				Address:    addr,
-				KeyType:    "ed25519",
+				KeyType:    "native.ed25519",
 				Parameters: map[string]string{"label": "alice", "max_fee": "0"},
 				Warnings:   []string{"Fee limit 0 is too low to pay alone.", "a second note"},
 			}, req), nil
 		case req.Method == http.MethodGet && req.URL.Path == "/keys":
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeysResponse{
 				Keys: []signerapi.KeyInfo{
-					{Address: addr, KeyType: "ed25519", PublicKeyHex: "PUB"},
+					{Address: addr, KeyType: "native.ed25519", PublicKeyHex: "PUB"},
 				},
 			}, req), nil
 		default:
@@ -99,26 +99,26 @@ func TestEngineGenerateKeyRefreshesSignerCache(t *testing.T) {
 		}
 	})
 
-	got, err := eng.GenerateKey(context.Background(), "ed25519", map[string]string{"label": "alice"})
+	got, err := eng.GenerateKey(context.Background(), "native.ed25519", map[string]string{"label": "alice"})
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %v", err)
 	}
-	if got.Address != addr || got.KeyType != "ed25519" {
-		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=ed25519", got, addr)
+	if got.Address != addr || got.KeyType != "native.ed25519" {
+		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=native.ed25519", got, addr)
 	}
 	// The signer's resolved parameters and its advice reach the caller as sent.
 	if got.Parameters["max_fee"] != "0" || len(got.Warnings) != 2 || got.Warnings[0] != "Fee limit 0 is too low to pay alone." || got.Warnings[1] != "a second note" {
 		t.Fatalf("GenerateKey() parameters = %v, warnings = %q", got.Parameters, got.Warnings)
 	}
-	if eng.SignerCacheKeyType(addr) != "ed25519" {
-		t.Fatalf("SignerCache key type = %q, want ed25519", eng.SignerCacheKeyType(addr))
+	if eng.SignerCacheKeyType(addr) != "native.ed25519" {
+		t.Fatalf("SignerCache key type = %q, want native.ed25519", eng.SignerCacheKeyType(addr))
 	}
 }
 
 func TestEngineDeleteKeyRefreshesSignerCache(t *testing.T) {
 	addr := testAddr(12)
 	signerCache := cache.NewSignerCache()
-	signerCache.AddAddress(addr, "ed25519", "ed25519")
+	signerCache.AddAddress(addr, "native.ed25519", "ed25519")
 
 	eng := newConnectedEngineForKeyMgmtTestWithSignerCache(t, signerCache, func(req *http.Request) (*http.Response, error) {
 		switch {
@@ -154,7 +154,7 @@ func TestEngineGenerateKeyWrapsSignerErrors(t *testing.T) {
 		return nil, nil
 	})
 
-	_, err := eng.GenerateKey(context.Background(), "ed25519", nil)
+	_, err := eng.GenerateKey(context.Background(), "native.ed25519", nil)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -170,7 +170,7 @@ func TestEngineGenerateKeyIgnoresRefreshFailure(t *testing.T) {
 		case req.Method == http.MethodPost && req.URL.Path == "/admin/generate":
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.AdminGenerateResponse{
 				Address: addr,
-				KeyType: "ed25519",
+				KeyType: "native.ed25519",
 			}, req), nil
 		case req.Method == http.MethodGet && req.URL.Path == "/keys":
 			return keyMgmtTextResponse(http.StatusInternalServerError, "refresh failed", req), nil
@@ -180,12 +180,12 @@ func TestEngineGenerateKeyIgnoresRefreshFailure(t *testing.T) {
 		}
 	})
 
-	got, err := eng.GenerateKey(context.Background(), "ed25519", nil)
+	got, err := eng.GenerateKey(context.Background(), "native.ed25519", nil)
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %v, want nil despite refresh failure", err)
 	}
-	if got.Address != addr || got.KeyType != "ed25519" {
-		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=ed25519", got, addr)
+	if got.Address != addr || got.KeyType != "native.ed25519" {
+		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=native.ed25519", got, addr)
 	}
 	if len(got.Warnings) != 0 {
 		t.Fatalf("GenerateKey() warnings = %q for a response with none", got.Warnings)
@@ -198,7 +198,7 @@ func TestEngineGenerateKeyIgnoresRefreshFailure(t *testing.T) {
 func TestEngineDeleteKeyIgnoresRefreshFailure(t *testing.T) {
 	addr := testAddr(22)
 	signerCache := cache.NewSignerCache()
-	signerCache.AddAddress(addr, "ed25519", "ed25519")
+	signerCache.AddAddress(addr, "native.ed25519", "ed25519")
 
 	eng := newConnectedEngineForKeyMgmtTestWithSignerCache(t, signerCache, func(req *http.Request) (*http.Response, error) {
 		switch {
@@ -215,7 +215,7 @@ func TestEngineDeleteKeyIgnoresRefreshFailure(t *testing.T) {
 	if err := eng.DeleteKey(context.Background(), addr); err != nil {
 		t.Fatalf("DeleteKey() error = %v, want nil despite refresh failure", err)
 	}
-	if eng.SignerCacheKeyType(addr) != "ed25519" {
+	if eng.SignerCacheKeyType(addr) != "native.ed25519" {
 		t.Fatalf("SignerCache key type = %q, want original cache preserved", eng.SignerCacheKeyType(addr))
 	}
 }

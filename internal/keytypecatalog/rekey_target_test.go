@@ -19,8 +19,8 @@ var declaredValidRekeyTarget = map[string]bool{
 	// An aplane key of each of these may be the signing authority an account
 	// is rekeyed to, its own account included, subject to its own
 	// restrictions.
-	"ed25519":                    true,
-	"falcon1024":                 true,
+	"native.ed25519":             true,
+	"native.falcon1024":          true,
 	"aplane.falcon1024.v1":       true,
 	"aplane.ed25519.v1":          true,
 	"aplane.slhdsa128s.v1":       true,
