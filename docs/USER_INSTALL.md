@@ -1278,9 +1278,11 @@ sudo /var/lib/apsigner/install/uninstall.sh
 sudo /var/lib/apsigner/install/uninstall.sh --systemd /srv/operator/aplane
 ```
 
-On Linux, when no mode flag is provided, `uninstall.sh` prompts for `local` or
-`systemd`. Systemd data discovery still selects the signer data directory
-after you choose `systemd`; it does not select the mode for you.
+On Linux, when no mode flag is provided, `uninstall.sh` prompts for a
+production (`--systemd`) or a local uninstall. When it finds a production
+install, the prompt names it and defaults to production; it still asks rather
+than choosing for you. Systemd data discovery selects the signer data directory
+after you choose production.
 `--systemd` remains available as an explicit mode flag on Linux. On non-Linux
 platforms, local uninstall is the default and `--systemd` is rejected.
 Systemd uninstall stops and disables `apsigner`, removes the systemd unit,

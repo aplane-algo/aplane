@@ -19,6 +19,7 @@ before it was renamed `enroll`.
   `--systemd` mode. With no production install it asks for a production or a
   local install. `--systemd`, `--client`, a path or `APLANE_INSTALL_ROOT`
   still skips the prompt, and the sudo re-run now keeps `--force`.
+  `uninstall.sh` names its modes the same way: production or local.
 
 ## This release is new-install only
 

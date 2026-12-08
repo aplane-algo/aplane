@@ -175,21 +175,22 @@ prompt_uninstall_mode() {
     fi
 
     if [ -n "$PROD_DATA_DIR_INPUT" ]; then
-        echo "Systemd install detected at $PROD_DATA_DIR_INPUT."
+        echo "A production install is in place at $PROD_DATA_DIR_INPUT."
     fi
 
     echo "APlane uninstall modes:"
+    echo "  [P]roduction  — remove the systemd apsigner service (requires sudo)"
     echo "  [L]ocal       — remove local binaries/helpers, preserve local state"
-    echo "  [S]ystemd     — remove systemd-managed apsigner service (requires sudo)"
     echo ""
+    echo "To skip this prompt, pass --systemd for production, or --local or --client."
 
     local answer default prompt
     if [ -n "$PROD_DATA_DIR_INPUT" ]; then
-        default="S"
-        prompt="Choose mode [l/S]: "
+        default="P"
+        prompt="Choose mode [l/P]: "
     else
         default="L"
-        prompt="Choose mode [L/s]: "
+        prompt="Choose mode [L/p]: "
     fi
 
     if ! read -rp "$prompt" answer </dev/tty; then
@@ -204,13 +205,13 @@ prompt_uninstall_mode() {
             EXPLICIT_LOCAL_MODE=1
             return 0
             ;;
-        systemd|Systemd|SYSTEMD|s|S)
+        production|Production|PRODUCTION|p|P|systemd|Systemd|SYSTEMD|s|S)
             PROD_MODE=1
             return 0
             ;;
         *)
             echo "Unrecognized choice: $answer" >&2
-            echo "Expected L (local) or S (systemd)." >&2
+            echo "Expected L (local) or P (production)." >&2
             exit 2
             ;;
     esac

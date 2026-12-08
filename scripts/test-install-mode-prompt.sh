@@ -24,12 +24,13 @@ prompt_install_mode
 echo "PROMPT-RETURNED"
 EOF
 
-# run_prompt types answer at the prompt and prints what the terminal showed.
+# run_prompt types answer at the prompt and prints what the terminal showed;
+# a refused answer ends the child with an error, which the checks then read.
 run_prompt() {
     local unit="$1" answer="$2"
     printf '%s\n' "$answer" |
         script -qec "bash $(printf '%q' "$test_root/child.sh") $(printf '%q' "$unit")" /dev/null |
-        tr -d '\r'
+        tr -d '\r' || true
 }
 
 fail() {
