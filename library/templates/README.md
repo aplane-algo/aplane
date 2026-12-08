@@ -24,7 +24,7 @@ apadmin template import library/templates/aplane.htlc.v1.yaml
 
 | Key type | File | Purpose | Creation params | Runtime args | `valid_rekey_target` |
 |---|---|---|---|---|---|
-| `aplane.htlc.v1` | `aplane.htlc.v1.yaml` | Hash time-locked ALGO contract: recipient can claim the whole balance before timeout with a preimage; refund address can reclaim the whole balance after timeout. | `hash` (default input mode: preimage), `recipient`, `refund_address`, `timeout_round` | `preimage` | `false` |
+| `aplane.htlc.v1` | `aplane.htlc.v1.yaml` | Hash time-locked ALGO contract: recipient can claim the whole balance before timeout with a 32-byte preimage; refund address can reclaim the whole balance after timeout. | `hash`, `recipient`, `refund_address`, `timeout_round` | `preimage` (32 bytes) | `false` |
 
 ## Notes
 

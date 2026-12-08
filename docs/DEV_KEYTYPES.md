@@ -617,6 +617,10 @@ Rules:
 - duplicates are rejected
 - item order is canonicalized; `address[]` and `uint64[]` are unordered by definition
 - `uint64[]` is canonicalized numerically
+- a scalar `uint64` value or default is plain decimal: generation and
+  template install refuse a leading zero, because a generated template puts
+  the value into the TEAL as written, and TEAL reads such a number as octal;
+  `uint64[]` items are canonicalized instead
 - strict templates use `$variable` constant references declared in
   `template_variables`
 - generated templates use bounded list expansion before scalar `@variable`

@@ -15,7 +15,7 @@ func TestBundledGenericTemplateCompatibilityFingerprints(t *testing.T) {
 		file string
 		want string
 	}{
-		{name: "htlc", file: "aplane.htlc.v1.yaml", want: "1:8105477b7f2e634ed7c9e3bd7db140701913924dc63fa0150916127951a8db31"},
+		{name: "htlc", file: "aplane.htlc.v1.yaml", want: "1:5ee231f2a1c3dbfbc0bfadaf823a3cc47eb145c587895f400552e3082e8bd804"},
 	}
 
 	for _, tc := range tests {

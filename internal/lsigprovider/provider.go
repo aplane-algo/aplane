@@ -4,7 +4,7 @@
 // Package lsigprovider defines unified interfaces for all LogicSig providers.
 //
 // This package provides a single registry for both generic LogicSigs
-// (timed-allowlist, htlc) and DSA-based LogicSigs (aplane.falcon1024).
+// (aplane.htlc.v1) and DSA-based LogicSigs (aplane.falcon1024.v1).
 //
 // Interface hierarchy:
 //   - LSigProvider: Base interface for all providers (identity, display, parameters)

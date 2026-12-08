@@ -895,6 +895,15 @@ func TestYAMLTemplateGenerateTEAL(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for missing required parameter")
 	}
+
+	// TEAL would compile "int 012345" as octal 5349, not the 12345 the key shows.
+	_, err = tmpl.GenerateTEAL(map[string]string{
+		"recipient":    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
+		"unlock_round": "012345",
+	})
+	if err == nil || !strings.Contains(err.Error(), "octal") {
+		t.Errorf("GenerateTEAL(unlock_round=012345) error = %v, want a leading-zero refusal", err)
+	}
 }
 
 func TestYAMLTemplateGenerateTEALOmittedDerivationIsUnsalted(t *testing.T) {
@@ -989,7 +998,7 @@ assert`,
 
 	tmpl := NewYAMLTemplate(spec)
 	teal, err := tmpl.GenerateTEAL(map[string]string{
-		"unlock_round": "00042",
+		"unlock_round": "42",
 		"hash":         "0XABCD",
 	})
 	if err != nil {
@@ -1305,9 +1314,62 @@ func TestNonZeroConstraintOnlyAppliesToAddresses(t *testing.T) {
 	}
 }
 
-// A variable-length runtime argument needs max_size: it is the only source of
-// the LogicSig argument budget when byte_length is 0.
-func TestHTLCPreimageIsVariableLengthAndBounded(t *testing.T) {
+// A generated template puts a uint64 into its TEAL as written, and TEAL reads a
+// leading 0 as octal, so generation and template install refuse one. Load does
+// not: a store never refuses a template it installed.
+func TestUint64LeadingZeroIsRefusedOnAdmissionOnly(t *testing.T) {
+	defs := []lsigprovider.ParameterDef{{Name: "unlock_round", Type: "uint64", Required: true}}
+	for _, value := range []string{"050000000", "00", "09"} {
+		err := ValidateParameterValues(map[string]string{"unlock_round": value}, defs)
+		if err == nil || !strings.Contains(err.Error(), "must not start with 0") {
+			t.Errorf("ValidateParameterValues(unlock_round=%s) error = %v, want a leading-zero refusal", value, err)
+		}
+	}
+	for _, value := range []string{"0", "50000000"} {
+		if err := ValidateParameterValues(map[string]string{"unlock_round": value}, defs); err != nil {
+			t.Errorf("ValidateParameterValues(unlock_round=%s) error = %v", value, err)
+		}
+	}
+
+	data := []byte(`schema_version: 1
+derivation_version: 3
+template_mode: generated
+publisher: test
+family: leading-zero-default
+version: 1
+display_name: "Leading Zero Default"
+valid_rekey_target: false
+max_opcode_cost: 20000
+parameters:
+  - name: unlock_round
+    type: uint64
+    default: "010"
+teal: |
+  txn FirstValid
+  int @unlock_round
+  >=
+`)
+	spec, err := ParseTemplateSpec(data)
+	if err != nil {
+		t.Fatalf("ParseTemplateSpec() error = %v", err)
+	}
+	if err := ValidateSpec(spec); err != nil {
+		t.Fatalf("ValidateSpec() error = %v, want none: the default is an admission check", err)
+	}
+	if _, err := PrepareKeystoreTemplateRegistration("test.leading-zero-default.v1", data); err != nil {
+		t.Fatalf("PrepareKeystoreTemplateRegistration() error = %v, want none: a stored template still loads", err)
+	}
+	if err := ValidateSpecAdmission(spec); err == nil || !strings.Contains(err.Error(), "parameter unlock_round: invalid default") {
+		t.Fatalf("ValidateSpecAdmission() error = %v, want the default refused", err)
+	}
+	if _, err := NewYAMLTemplate(spec).GenerateTEAL(map[string]string{}); err == nil || !strings.Contains(err.Error(), "must not start with 0") {
+		t.Fatalf("GenerateTEAL() with the default error = %v, want a leading-zero refusal", err)
+	}
+}
+
+// The HTLC's program takes only a 32-byte preimage, and its runtime argument
+// says so, so the signer refuses another length before building anything.
+func TestHTLCPreimageIsExactly32Bytes(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "library", "templates", "aplane.htlc.v1.yaml"))
 	if err != nil {
 		t.Fatalf("failed to read template: %v", err)
@@ -1316,20 +1378,23 @@ func TestHTLCPreimageIsVariableLengthAndBounded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseTemplateSpec() error = %v", err)
 	}
+	if !strings.Contains(spec.TEAL, "arg 0\ndup\nlen\nint 32\n==\nassert\n") {
+		t.Fatalf("HTLC program does not check the preimage length:\n%s", spec.TEAL)
+	}
 	tmpl := NewYAMLTemplate(spec)
 
 	args := tmpl.RuntimeArgs()
-	if len(args) != 1 || args[0].ByteLength != 0 || args[0].MaxSize != 64 {
-		t.Fatalf("RuntimeArgs() = %+v, want one variable-length arg capped at 64 bytes", args)
+	if len(args) != 1 || args[0].ByteLength != 32 || args[0].MaxSize != 0 {
+		t.Fatalf("RuntimeArgs() = %+v, want one 32-byte arg", args)
 	}
-	for _, size := range []int{1, 11, 32, 64} {
-		if _, err := lsigprovider.ValidateAndOrderArgs(args, map[string][]byte{"preimage": make([]byte, size)}); err != nil {
-			t.Errorf("%d-byte preimage rejected: %v", size, err)
+	if _, err := lsigprovider.ValidateAndOrderArgs(args, map[string][]byte{"preimage": make([]byte, 32)}); err != nil {
+		t.Errorf("32-byte preimage rejected: %v", err)
+	}
+	for _, size := range []int{1, 31, 33, 64} {
+		_, err := lsigprovider.ValidateAndOrderArgs(args, map[string][]byte{"preimage": make([]byte, size)})
+		if want := fmt.Sprintf("expected 32 bytes, got %d", size); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%d-byte preimage error = %v, want %q", size, err, want)
 		}
-	}
-	_, err = lsigprovider.ValidateAndOrderArgs(args, map[string][]byte{"preimage": make([]byte, 65)})
-	if err == nil || !strings.Contains(err.Error(), "maximum 64 bytes") {
-		t.Fatalf("65-byte preimage error = %v, want maximum 64 bytes", err)
 	}
 }
 

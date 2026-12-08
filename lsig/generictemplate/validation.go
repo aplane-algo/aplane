@@ -75,6 +75,33 @@ func validateUint64(value string) error {
 	return nil
 }
 
+// refuseLeadingZero refuses a uint64 written with a leading zero. A generated
+// template puts the value into its TEAL as written, and TEAL reads a leading 0
+// as octal: "050000000" would be shown as 50000000 but compiled as 10485760.
+// It is an admission check, made at generation and template install, never on
+// load.
+func refuseLeadingZero(value string) error {
+	if len(value) > 1 && value[0] == '0' {
+		return fmt.Errorf("uint64 %q must not start with 0, which TEAL reads as octal", value)
+	}
+	return nil
+}
+
+// ValidateParameterDefaultsAdmission refuses a uint64 default with a leading
+// zero when a template is installed, as generation would refuse the default
+// once used.
+func ValidateParameterDefaultsAdmission(params []ParameterSpec) error {
+	for _, p := range params {
+		if p.Type != "uint64" || p.Default == "" {
+			continue
+		}
+		if err := refuseLeadingZero(p.Default); err != nil {
+			return fmt.Errorf("parameter %s: invalid default: %w", p.Name, err)
+		}
+	}
+	return nil
+}
+
 // validateUint64Constraints checks min/max constraints on a uint64 value.
 // Assumes the value has already been validated as a valid uint64.
 func validateUint64Constraints(value string, min, max *uint64) error {
@@ -275,6 +302,9 @@ func ValidateSpecAdmission(spec *TemplateSpec) error {
 	if err := spec.ValidateRekeyTargetDeclaration(); err != nil {
 		return err
 	}
+	if err := ValidateParameterDefaultsAdmission(spec.Parameters); err != nil {
+		return err
+	}
 	return ValidateRuntimeArgLimits(spec.RuntimeArgs)
 }
 
@@ -330,6 +360,11 @@ func ValidateParameterValues(params map[string]string, defs []lsigprovider.Param
 		// Validate the value
 		if err := ValidateParameterValue(value, def.Type, byteLength); err != nil {
 			return fmt.Errorf("invalid %s: %w", def.Name, err)
+		}
+		if def.Type == "uint64" {
+			if err := refuseLeadingZero(value); err != nil {
+				return fmt.Errorf("invalid %s: %w", def.Name, err)
+			}
 		}
 
 		// Check min/max constraints for uint64

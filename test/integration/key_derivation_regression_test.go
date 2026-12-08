@@ -98,7 +98,7 @@ func TestKeyDerivationRegression(t *testing.T) {
 				"refund_address": integrationHTLCDestination,
 				"timeout_round":  fixedTimeoutRound,
 			},
-			wantAddress: "A7WDSDEAJGOIC36353R5NI7KALZAE75NA44GDVIJEHCJYNXGDZMUUELFRM",
+			wantAddress: "3M72M6YBCBFKBWYOVV5BCOCFU2TLBHSUVGGOYC2M6IBQNDJXEEQT2J6D4I",
 		},
 	}
 

@@ -5,7 +5,7 @@ publisher: aplane
 family: htlc
 version: 1
 display_name: "HTLC"
-description: "Hash time-locked ALGO contract: recipient claims all with the preimage before timeout, refund address reclaims all after"
+description: "Hash time-locked ALGO contract: recipient claims all with the 32-byte preimage before timeout, refund address reclaims all after"
 display_color: "36"
 max_opcode_cost: 20000
 # Not a valid rekey target: the program never checks Sender, forbids every
@@ -18,19 +18,12 @@ valid_rekey_target: false
 parameters:
   - name: hash
     label: "Hash (SHA256)"
-    description: "SHA256 hash of the secret preimage (64 hex characters)"
+    description: "SHA256 hash of the 32-byte secret preimage (64 hex characters)"
     type: bytes
     required: true
     max_length: 64
-    input_modes:
-      - name: preimage
-        label: "Preimage"
-        transform: sha256
-        input_type: string
-      - name: hash
-        label: "Hash (SHA256)"
-    example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    placeholder: "Enter secret preimage"
+    example: "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
+    placeholder: "SHA256 of the secret, in hex"
   - name: recipient
     label: "Recipient Address"
     description: "Address that can claim funds by providing the preimage"
@@ -56,17 +49,16 @@ parameters:
 runtime_args:
   - name: preimage
     label: "Preimage"
-    description: "The secret that hashes to the stored hash, up to 64 bytes"
+    description: "The 32-byte secret that hashes to the stored hash"
     type: bytes
     required: false
-    byte_length: 0
-    max_size: 64
+    byte_length: 32
 
 teal: |
   #pragma version 13
 
   // HTLC LogicSig - ALGO only, with two all-or-nothing paths:
-  // 1. Claim: before timeout, arg 0 is the preimage and the balance closes to recipient.
+  // 1. Claim: before timeout, arg 0 is the 32-byte preimage and the balance closes to recipient.
   // 2. Refund: after timeout, with no arg, the balance closes to refund_address.
   // Both paths need no signature, so anyone may submit them. Requiring the close-out
   // makes each path single-use: a repeatable partial payment would let anyone burn
@@ -112,9 +104,19 @@ teal: |
   <
   assert
 
-  // Verify SHA256(preimage) == stored hash
+  // The preimage must be exactly 32 bytes, the size Bitcoin HTLCs require. The
+  // program is public, so whoever holds the secret may submit any length: one
+  // the swap's other chain refuses would claim this balance while the
+  // counterparty could not use the revealed secret there.
   // Note: If no arg is provided, this fails because arg 0 does not exist.
   arg 0
+  dup
+  len
+  int 32
+  ==
+  assert
+
+  // Verify SHA256(preimage) == stored hash
   sha256
   byte @hash
   ==

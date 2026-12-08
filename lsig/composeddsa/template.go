@@ -222,6 +222,9 @@ func ValidateTemplateAdmission(spec *TemplateSpec) error {
 	if err := spec.ValidateRekeyTargetDeclaration(); err != nil {
 		return err
 	}
+	if err := generictemplate.ValidateParameterDefaultsAdmission(spec.Parameters); err != nil {
+		return err
+	}
 	if err := generictemplate.ValidateRuntimeArgLimits(spec.RuntimeArgs); err != nil {
 		return err
 	}

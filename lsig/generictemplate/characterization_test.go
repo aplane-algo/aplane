@@ -22,7 +22,7 @@ import (
 // provider produce for the bundled library templates, templates of both modes,
 // and a set of refused templates: parse and validation errors, fingerprints,
 // parameter definitions and programs.
-const genericOutputDigest = "e1fbd2717a41ac7a2b59deb2e8aa1fd6eaeae422647547294ba7e010e105721e"
+const genericOutputDigest = "e3fec06b2ac721a85ef3d967bb704e428291ba9e81d7666f8166f6835541ad58"
 
 const genericCharacterizationDumpEnv = "APLANE_GENERIC_CHARACTERIZATION_DUMP"
 

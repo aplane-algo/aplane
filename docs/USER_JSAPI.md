@@ -407,7 +407,7 @@ sweep(["a", "b"], "treasury", { asset: 31566704 })           // an ASA, all of i
 
 close("htlc-lsig", "treasury", {
   lsigArgs: {
-    preimage: "text:secret"
+    preimage: "hex:" + secretHex    // the HTLC's 32-byte secret
   }
 })
 ```

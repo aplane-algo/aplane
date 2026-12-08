@@ -257,7 +257,7 @@ a supported provider. Compiler-auto-salted records carry
   rekeys, a rekey to an address not on the list fails with
   `rekey_target_not_listed`.
 - `aplane.htlc.v1` — ALGO only and all-or-nothing: `close` to the recipient with the
-  preimage before timeout, or to the refund address after.
+  32-byte preimage before timeout, or to the refund address after.
 
 ### Corridors
 
