@@ -895,6 +895,15 @@ func TestYAMLTemplateGenerateTEAL(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for missing required parameter")
 	}
+
+	// TEAL would compile "int 012345" as octal 5349, not the 12345 the key shows.
+	_, err = tmpl.GenerateTEAL(map[string]string{
+		"recipient":    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
+		"unlock_round": "012345",
+	})
+	if err == nil || !strings.Contains(err.Error(), "octal") {
+		t.Errorf("GenerateTEAL(unlock_round=012345) error = %v, want a leading-zero refusal", err)
+	}
 }
 
 func TestYAMLTemplateGenerateTEALOmittedDerivationIsUnsalted(t *testing.T) {
@@ -989,7 +998,7 @@ assert`,
 
 	tmpl := NewYAMLTemplate(spec)
 	teal, err := tmpl.GenerateTEAL(map[string]string{
-		"unlock_round": "00042",
+		"unlock_round": "42",
 		"hash":         "0XABCD",
 	})
 	if err != nil {
@@ -1302,6 +1311,59 @@ func TestNonZeroConstraintOnlyAppliesToAddresses(t *testing.T) {
 	err = ValidateSpec(spec)
 	if err == nil || !strings.Contains(err.Error(), "nonzero is only valid for address type") {
 		t.Fatalf("ValidateSpec() error = %v, want a nonzero type rejection", err)
+	}
+}
+
+// A generated template puts a uint64 into its TEAL as written, and TEAL reads a
+// leading 0 as octal, so generation and template install refuse one. Load does
+// not: a store never refuses a template it installed.
+func TestUint64LeadingZeroIsRefusedOnAdmissionOnly(t *testing.T) {
+	defs := []lsigprovider.ParameterDef{{Name: "unlock_round", Type: "uint64", Required: true}}
+	for _, value := range []string{"050000000", "00", "09"} {
+		err := ValidateParameterValues(map[string]string{"unlock_round": value}, defs)
+		if err == nil || !strings.Contains(err.Error(), "must not start with 0") {
+			t.Errorf("ValidateParameterValues(unlock_round=%s) error = %v, want a leading-zero refusal", value, err)
+		}
+	}
+	for _, value := range []string{"0", "50000000"} {
+		if err := ValidateParameterValues(map[string]string{"unlock_round": value}, defs); err != nil {
+			t.Errorf("ValidateParameterValues(unlock_round=%s) error = %v", value, err)
+		}
+	}
+
+	data := []byte(`schema_version: 1
+derivation_version: 3
+template_mode: generated
+publisher: test
+family: leading-zero-default
+version: 1
+display_name: "Leading Zero Default"
+valid_rekey_target: false
+max_opcode_cost: 20000
+parameters:
+  - name: unlock_round
+    type: uint64
+    default: "010"
+teal: |
+  txn FirstValid
+  int @unlock_round
+  >=
+`)
+	spec, err := ParseTemplateSpec(data)
+	if err != nil {
+		t.Fatalf("ParseTemplateSpec() error = %v", err)
+	}
+	if err := ValidateSpec(spec); err != nil {
+		t.Fatalf("ValidateSpec() error = %v, want none: the default is an admission check", err)
+	}
+	if _, err := PrepareKeystoreTemplateRegistration("test.leading-zero-default.v1", data); err != nil {
+		t.Fatalf("PrepareKeystoreTemplateRegistration() error = %v, want none: a stored template still loads", err)
+	}
+	if err := ValidateSpecAdmission(spec); err == nil || !strings.Contains(err.Error(), "parameter unlock_round: invalid default") {
+		t.Fatalf("ValidateSpecAdmission() error = %v, want the default refused", err)
+	}
+	if _, err := NewYAMLTemplate(spec).GenerateTEAL(map[string]string{}); err == nil || !strings.Contains(err.Error(), "must not start with 0") {
+		t.Fatalf("GenerateTEAL() with the default error = %v, want a leading-zero refusal", err)
 	}
 }
 

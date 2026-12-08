@@ -1052,6 +1052,39 @@ runtime_args:
 	}
 }
 
+// A uint64 default with a leading zero would compile as octal once used, so a
+// composed template's install refuses it as a generic template's does; load
+// does not.
+func TestComposedTemplateAdmissionRefusesALeadingZeroDefault(t *testing.T) {
+	const baseKeyType = "test.template-leading-zero-base.v1"
+	registerBaseForTest(t, BaseRegistration{
+		BaseKeyType: baseKeyType,
+		FamilyName:  "template-leading-zero-base",
+		Version:     1,
+		Ops:         argLimitTestOps{layout: SignatureArgLayout{Count: 1, MaxSizes: []int{4}}},
+	})
+	requireRefusedAtAdmissionOnly(t, []byte(`schema_version: 1
+template_type: composed
+base_key_type: `+baseKeyType+`
+template_mode: generated
+publisher: test
+family: template-leading-zero
+version: 1
+display_name: "Template Leading Zero"
+valid_rekey_target: true
+max_opcode_cost: 20000
+parameters:
+  - name: unlock_round
+    type: uint64
+    default: "010"
+teal: |
+  txn FirstValid
+  int @unlock_round
+  >=
+  assert
+`), "parameter unlock_round: invalid default")
+}
+
 // A base that doesn't describe its signature arguments still carries at least
 // one, so the count allows for it.
 func TestComposedTemplateCountsASignatureForAnUndescribedBase(t *testing.T) {

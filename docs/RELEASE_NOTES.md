@@ -22,6 +22,11 @@ before it was renamed `enroll`.
   incompatible key file, and a store with an unreadable key file enters
   recovery with signing blocked. Move the keys as
   [Moving a signer to v0.56.0](#moving-a-signer-to-v0560) describes.
+- **A template number with a leading zero is refused.** A generated template
+  puts a `uint64` creation parameter into its TEAL as written, and TEAL reads
+  `050000000` as octal 10,485,760 while the key would show 50,000,000.
+  Generation now refuses such a value in either template mode, and installing
+  a template refuses a `uint64` default written that way.
 
 ### Moving a signer to v0.56.0
 
