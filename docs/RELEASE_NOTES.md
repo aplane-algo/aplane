@@ -7,7 +7,7 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
-## Unreleased
+## This release is upgradable from version 0.56.0 and above
 
 - **`help` lists plugin commands.** It listed plugins by name and said to
   type `help <plugin>`, which `help` cannot look up. It now lists each plugin
