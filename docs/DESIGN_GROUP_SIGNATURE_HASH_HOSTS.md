@@ -1,24 +1,12 @@
 # Design: One Signature per Group for the Hash-Based Plain Hosts
 
-**Status:** built, not yet released. The v2 key types `aplane.slhdsa128s.v2` and
-`aplane.leansphincs-beta.v2` sign once per group per account, and every cosigned
-account's cosigner signs once per group too (contract `cosigner2`). Built in
-aplane #476-#485 and #488, and aplanesdk #97-#102. The proposal was accepted
-on 2026-12-03 and the cosigner change on 2026-12-04; on 2026-12-06, before
-release, the leader's binding moved from the group ID and sender to the leader's
-transaction ID (section 6), and the cosigner's binding followed it (section 5).
-The same day both leaders' messages gained a follower mask, the positions of
-the account's later transactions that the signer judged (sections 3.4 and 5.3).
-
 **Covers:** the plain program of the two v2 key types (section 3), overlays and
 bounds on them (section 4), and the cosigner's once-per-group signature on every
-cosigned account (section 5). v1 accounts keep their programs, and the
-per-transaction cosigner check, `cosigner1`, is retired (section 5.1).
+cosigned account (section 5). v1 accounts keep their programs. The cosigner
+signs once per group on every base, v1 included (section 5.1).
 
-Sections 1 to 6 describe the design as built. The appendices keep the proposal's
-notes (appendix A), its independent review (appendix B) and how that review was
-resolved (appendix C). Where they differ from sections 1 to 6, sections 1 to 6
-win.
+Appendix A walks through the attack the same-sender rule and the follower mask
+stop.
 
 ## 1. Problem
 
@@ -80,6 +68,22 @@ Program bytes: each transaction still carries the whole program, about 1 KB for
 leanSPHINCS. Program bytes never add dummies. Beyond the group's free
 `group size x 1,000` bytes they only add a per-byte fee surcharge (section 3.7).
 
+What it costs against v1:
+
+- **Per-transaction isolation leaves consensus.** On v1, a signature over one
+  transaction's ID can never authorize another transaction from the account,
+  whatever the signer gets wrong. On v2 the leader's signature reaches every transaction from the
+  account in the group, and a follower's program is public and takes no
+  argument. The signer's same-sender rule (3.6) becomes the boundary; the
+  follower mask (3.4) puts the part after the leader back on chain.
+- **The program reasons across the group.** A follower rests on an induction
+  over the group's earlier transactions (3.2), not on a check of its own
+  transaction alone.
+- **No partial signing** for the account (3.6), and a rekey or close-out only
+  as its last transaction in the group (3.2).
+- **Checking a follower offline needs the whole group:** its leader, the earlier
+  transactions' `RekeyTo` and `CloseRemainderTo`, and the group-auth message.
+
 ## 3. Design record: the plain program
 
 The record [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#design-record) asks for, for the
@@ -91,15 +95,15 @@ unchanged; the authority binding changes: one spending proof, over the leader's
 domain-tagged transaction ID and follower mask, authorizes every transaction the
 account sends in the group, where v1 has one proof per transaction ID.
 
-Decision (user, 2026-12-06), before release: the leader's message binds a
-follower mask, a bit for each later position from the account, and the signer
-builds it from the positions its gates judged under the key, never from the
-group. A v2 follower checks no signature, so where v1 needs the signer's
-signature on every transaction, a v2 follower that the signer misclassified
-(foreign, passthrough or under another key) would ride on the leader's. The
-leader's transaction ID already refuses a missed transaction before the leader
-(section 6); the mask refuses one after it. It moves the same-sender rule
-(3.6) onto the chain, and the cosigner's equivalent with it (5.4).
+**Follower mask:** the leader's message binds a follower mask, a bit for each
+later position from the account, and the signer builds it from the positions
+its gates judged under the key, never from the group. A v2 follower checks no
+signature, so where v1 needs the signer's signature on every transaction, a v2
+follower that the signer misclassified (foreign, passthrough or under another
+key) would ride on the leader's. The leader's transaction ID refuses a missed
+transaction before the leader (3.4); the mask refuses one after it. Together
+they put the same-sender rule (3.6) on the chain, and the cosigner's
+equivalent with it (5.4).
 
 ### 3.1 Identity and scope
 
@@ -125,6 +129,14 @@ leader's transaction ID already refuses a missed transaction before the leader
   asserts that `RekeyTo` and `CloseRemainderTo` are zero. Having found one, it
   needs no signature. So a rekey or close-out is possible only on the account's
   last transaction in the group under this program.
+- Why a follower may rely on its leader: no transaction field exposes another
+  transaction's authorizer, so a follower can't check that its leader ran this
+  program. Algorand checks each authorizer against the state the group's
+  earlier transactions leave, and only a rekey or a close-out from the account
+  can change it: a close-out deletes the account record, `AuthAddr` included,
+  and an application can rekey the account only while the account is already
+  rekeyed to it. With neither on an earlier transaction from the account, its
+  first transaction in the group ran this program, as the leader.
 - Policy gates: every transaction from the account in the group is a sign slot
   (3.6), so policy, review and approval run on each one, as for v1.
 - Forbidden: signing when the group holds a transaction from the account that
@@ -149,6 +161,9 @@ uint64_be(mask))`, 60 bytes hashed.
   other group or running it ungrouped changes its `TxID`.
 - **Lone transaction:** when ungrouped, the signature binds that single
   transaction alone.
+- **Leader:** the signature verifies only on the transaction whose ID it signs.
+  An unjudged transaction from the account before that one would be the
+  account's first in the group, so it would take the leader path and fail.
 - **Account:** the leader's transaction ID commits to its `Sender`. Two accounts
   authorized by the same program have different leader transactions with
   different IDs, so each needs its own signature.
@@ -164,6 +179,9 @@ uint64_be(mask))`, 60 bytes hashed.
   would match whatever the gates judged; an arch test
   (`test/arch/follower_mask_provenance_test.go`) confines every reference to
   the message function to reviewed sites. It reads names, not data flow.
+- **Replay:** the signature authorizes exactly one group or one lone
+  transaction. Duplicate detection and the validity window stop replay, as for
+  a signature over a transaction ID.
 - **Not bound, by design:** the authorizing program's address (the follower rule
   keeps one authorizer per sender across the group) and LogicSig arguments
   (outside every ID).
@@ -187,7 +205,7 @@ is persisted as for v1. Nothing is derived.
   before signing. The reason is that LogicSigs sit outside every transaction ID
   and the group ID. After the signer returns, anyone can attach P's public
   program as a follower to any transaction from S in the group, so the leader's
-  signature authorizes all of them.
+  signature authorizes all of them. Appendix A walks through the attack.
 - The planner also refuses a non-final transaction from S with `RekeyTo` or
   `CloseRemainderTo` set. The program refuses it too. This is a layered guard,
   so a slow hash signature isn't made for a group that would fail.
@@ -218,10 +236,9 @@ The group check adds at most 374 opcodes to a leader, beside the verifier, and
 costs a follower at most 399 (`internal/groupauth`). A leader with `k` other
 transactions before it, `m` after it and `f` of those the account's costs
 `74 + 12k + 15(m - f) + 20f`, at most 374 as the first of sixteen of the
-account's transactions; the mask added 137 to the worst case, which was 237 as
-the last of sixteen. The SLH-DSA-128s step cap fell from 2,901 to 2,897 for it.
-Each program grows 47 bytes. Each v2 package's `cost.go` holds its ceilings, and
-golden programs (`testdata/golden.teal`) and node traces pin them.
+account's transactions. The SLH-DSA-128s v2 step cap is 2,897. Each v2
+package's `cost.go` holds its ceilings, and golden programs
+(`testdata/golden.teal`) and node traces pin them.
 
 ### 3.8 Evidence
 
@@ -273,7 +290,7 @@ golden programs (`testdata/golden.teal`) and node traces pin them.
     test.
 - **Planner refusals:** an unrequested same-sender slot, and a `foreign` or
   `passthrough` slot from the account.
-- **Formal models:** `sign_boundary.tla` and `signer_invariants.tla` gain the
+- **Formal models:** `sign_boundary.tla` and `signer_invariants.tla` carry the
   same-sender rule, with negative controls. Not modeled: the follower mask's
   property, that no group signature is released unless every transaction from
   its sender in the group was judged under its authorizer. It sits next to SI8
@@ -286,15 +303,13 @@ golden programs (`testdata/golden.teal`) and node traces pin them.
 - **Overlays, bounds and the cosigner:** sections 4 and 5.
 - **v1 is not retired.** v1 accounts keep signing, and v1 can still be generated
   by name. apadmin labels it deprecated, the key type list reports it, and
-  generating one warns that it is deprecated (#483).
+  generating one warns that it is deprecated.
 
 ## 4. Design record: overlays and bounds on v2
 
 Section 3 is the plain program. This is the record for overlays and bounds on
-v2, built in two steps: E1, bounds, rekey settings and the rekey-to list; then
-E2, the cosigner. A revision of decision D4 (2026-12-03) had the cosigner sign
-each transaction, as on v1. Section 5 supersedes it: the cosigner signs once per
-group, on every cosigned account.
+v2: bounds, rekey settings and the rekey-to list here, and the cosigner, which
+signs once per group on every cosigned account, in section 5.
 
 **Classification:** existing contracts (`plain1`, `bounded2`) on new bases. The
 base check is section 3's group authorization in place of the TxID signature.
@@ -303,7 +318,7 @@ and followers alike.
 
 ### 4.1 Identity and scope
 
-`aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` become plain hosts:
+`aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` are plain hosts:
 `plainhost.Wrap` over the v2 operations, with v1's parameters, presets and
 boundary files. With no parameters, a v2 key type is section 3's plain program,
 byte for byte.
@@ -314,14 +329,14 @@ byte for byte.
   checked by its own program run with its own proofs.
 - Section 3's group rules still hold: a rekey or close-out only on the account's
   last transaction in the group.
-- **E2:** the cosigner signs once per group (section 5).
+- **Cosigner:** the cosigner signs once per group (section 5).
 
 ### 4.3 Bindings
 
 - The spending signature binds the leader's transaction ID under the group-auth
   domain tag, and through it the group and the sender (3.4).
 - A proof binds its own transaction's recipient or rekey target.
-- **E2:** a cosigner signature binds the leader's transaction ID, as the
+- **Cosigner:** a cosigner signature binds the leader's transaction ID, as the
   spending signature does, under its own domain tag (section 5.4).
 
 ### 4.4 Durable authority
@@ -334,7 +349,7 @@ opcode profile may carry a follower ceiling beside its path ceilings.
 - Uncosigned paths sign through `/sign`. The leader carries the signature
   arguments and its proofs. A follower carries the base signature slots empty,
   then its own proofs.
-- **E2:** cosigned paths use `cosigned2` as section 5.6 describes.
+- **Cosigner:** cosigned paths use `cosigned2` as section 5.6 describes.
 
 ### 4.6 Resources
 
@@ -374,47 +389,44 @@ opcode profile may carry a follower ceiling beside its path ceilings.
     leader and follower ceilings, and the signer refuses a payment off the list.
   - An overlay account's payment and listed rekey land, with the rekey as a
     follower.
-- **E2:** section 5.9.
+- **Cosigner:** section 5.9.
 
 ## 5. Design record: the cosigner signs once per group
 
-Decision (user, 2026-12-04): every cosigned account's cosigner signs once per
-group per account, not each transaction. This supersedes the 2026-12-03
-revision of D4. A group is atomic, and the cosigner already receives the whole
-frozen group and gives one verdict per request. A signature per transaction adds
-bytes, not assurance. The release has no backwards compatibility: it doesn't
-sign accounts made with the old cosigner check.
+Every cosigned account's cosigner signs once per group per account, not each
+transaction. A group is atomic, and the cosigner receives the whole frozen
+group and gives one verdict per request, so a signature per transaction would
+add bytes, not assurance.
 
-Decision (user, 2026-12-06), before release: the cosigner's message binds the
-leader's transaction ID, as the base's does since #485, in place of the group ID
-and the sender. Both commit to the same group, but only the transaction ID names
-the leader. If the node ever failed to judge one of the sender's transactions
-that comes before the ones it judged, its signature over the group and the
-sender would verify there; a signature over the named leader's ID fails there
+The cosigner's message binds the leader's transaction ID, as the base's does.
+A binding over the group ID and the sender would commit to the same group but
+name no leader: if the node failed to judge one of the sender's transactions
+that comes before the ones it judged, a signature over the group and the
+sender would verify there, while one over the named leader's ID fails there
 (5.4). The node takes the leader from the request's first named target and
 refuses a request that leaves out an earlier transaction from the sender (5.2).
 
-Decision (user, 2026-12-06), before release: the cosigner's message also binds
-the leader's follower mask, as the base's does (3.4). The node builds it from
-the positions every gate judged, after they all pass. If the node ever failed
-to judge one of the sender's transactions after the leader, by leaving it out
-of the set it judges or by a gate that judges the named targets only, its
-signature would leave that position out of the mask and fail on chain.
+The message also binds the leader's follower mask, as the base's does (3.4).
+The node builds it from the positions every gate judged, after they all pass.
+If the node ever failed to judge one of the sender's transactions after the
+leader, by leaving it out of the set it judges or by a gate that judges the
+named targets only, its signature would leave that position out of the mask
+and fail on chain.
+
 **Classification:** a new cosigner contract, `cosigner2`, on every program with a
-cosigner check. The `cosigned2` flow keeps its steps, and its wire shapes but
-one optional field: a base component reports what the signer planned for its
-target (`lsig_resources`), which clients give the target in a mixed group's
-later `/sign`. The spending key's signature is unchanged: once per transaction
-on a v1 base, once per group on a v2 base (section 3).
+cosigner check, signed through the `cosigned2` flow. A base component reports
+what the signer planned for its target (`lsig_resources`), which clients give
+the target in a mixed group's later `/sign`. The spending key signs once per
+transaction on a v1 base and once per group on a v2 base (section 3).
 
 ### 5.1 Identity and scope
 
 - **Covered:** every program `composeddsa` renders with a cosigner check. That is
   `plain1` and `bounded2` hosts over every base (Falcon-1024, Ed25519,
   SLH-DSA-128s and leanSPHINCS, v1 and v2) and bounded templates.
-- **Retired:** `cosigner1`, the check over each transaction ID, and its role byte
-  `0x02`, which is never reused.
-- **Unchanged:** uncosigned accounts, plain programs and rotating keys, which
+- **Not supported:** `cosigner1`, a cosigner check over each transaction ID.
+  Its role byte `0x02` is never reused.
+- **Not affected:** uncosigned accounts, plain programs and rotating keys, which
   have no cosigner.
 
 ### 5.2 Operation authority
@@ -425,7 +437,7 @@ on a v1 base, once per group on a v2 base (section 3).
 - **Cosigner node:** it judges every transaction from each target's sender in the
   frozen group, not only the targets the request names, before signing. Policy,
   signer invariants and external checks run over that set, with one verdict for
-  the request, as today. A client can't get a group signature by naming only
+  the request. A client can't get a group signature by naming only
   the account's harmless transactions.
 - **The messages come last:** the node sets each target's messages only once
   every gate has passed (`bindCosignerMessages`), with the mask built from the
@@ -458,7 +470,7 @@ on a v1 base, once per group on a v2 base (section 3).
   transaction in the group, or an ungrouped transaction itself. `M` is the
   leader's follower mask, as on the base (3.4). Only the leader checks the
   signature, so on chain `L` is `txn TxID` and the leader computes `M` from the
-  group. The role byte separates it from the retired message over one
+  group. The role byte separates it from `cosigner1`'s message over one
   transaction ID, role `0x02`.
 - **Keys and schemes:** unchanged (Falcon-1024 and Ed25519 witness keys).
 
@@ -482,9 +494,8 @@ on a v1 base, once per group on a v2 base (section 3).
   transaction the sender has in the group, so the cosigner node judges all of
   them (5.2).
 - **It names the leader:** a signature over a later transaction's ID fails on
-  the sender's first transaction, which checks it. The first binding, the group
-  ID and the sender, committed to the same group but named no leader (section
-  6).
+  the sender's first transaction, which checks it. A binding over the group ID
+  and the sender would commit to the same group but name no leader (section 6).
 - **It names the followers:** the mask holds the positions the node judged
   after the leader. A signature whose mask leaves out a later transaction from
   the sender fails on the leader, which computes the mask from the group.
@@ -493,24 +504,20 @@ on a v1 base, once per group on a v2 base (section 3).
   fragment serves every base.
 - **Assembly receipt:** one per account per group, over the account, a hash of
   the stored metadata, and each target's position, transaction ID and runtime
-  arguments. It reaches the group through those transaction IDs. It
-  replaces one per transaction, which on a hash base cost a hash signature per
-  transaction.
+  arguments. It reaches the group through those transaction IDs. One receipt
+  per transaction would cost a hash signature per transaction on a hash base.
 
 ### 5.5 Durable authority
 
-- New accounts store `cosigner2`.
+- Cosigned accounts store `cosigner2`.
 - A key file with `cosigner1` is an incompatible key format. The key scan skips
-  it with a warning, as for any retired schema, and the rest of the store loads.
-  No reader of the old form is kept.
-- Moving funds or rekeying an old cosigned account needs the previous release,
-  before the upgrade. The release notes say so.
+  it with a warning, and the rest of the store loads.
 
 ### 5.6 Choreography
 
-`cosigned2` keeps its steps:
+`cosigned2` has three steps:
 
-1. `/plan` and base components: one base component per target, as today. Every
+1. `/plan` and base components: one base component per target. Every
    target of the account carries the account's receipt and, on a v2 base, the
    group signature. Each also reports what the signer planned for its target
    (`lsig_resources`): a follower plans less than its path, since its leader
@@ -526,18 +533,18 @@ Every transaction from a sender with one that needs the cosigner is a base
 target, a path that takes no cosigner (a Corridor account's listed rekey)
 included: the signer refuses the group otherwise, since the cosigner's one
 signature reaches them all. The SDKs and apshell route that way, and copy the
-signatures and receipt without reading them. In a mixed group they give each
-cosigned position the `lsig_resources` its base
-component reports when they sign the group's other positions through `/sign`,
-where they used to size it from the account's path: a follower sized on its
-path would ask for more than the frozen group holds, and `/sign` refuses an
-immutable group that needs more.
+signatures and receipt without reading them. In a mixed group, when they sign
+the group's other positions through `/sign`, they give each cosigned position
+the `lsig_resources` its base component reports, not a size from the account's
+path: a follower sized on its path would ask for more than the frozen group
+holds, and `/sign` refuses an immutable group that needs more.
 
 ### 5.7 Resources
 
 - **Bytes:** one cosigner signature per account per group. With a Falcon
   cosigner (1,423 bytes budgeted), a leanSPHINCS v2 account fits 13 to 16 of its
-  transactions in a group, where per-transaction cosigning fitted 4 or 5.
+  transactions in a group, where a cosigner signature per transaction would fit
+  4 or 5.
 - **Sizing:** a cosigned account's follower is sized on its path less the
   cosigner's signature slot, and on a v2 base less the base signature slots too.
   The signer's planner sizes followers this way, and each base component reports
@@ -547,16 +554,14 @@ immutable group that needs more.
   9 for each earlier transaction in the group, 17 for the mask, and 15 for each
   later transaction, 20 when it is the account's. The costliest overlay path
   on a v1 hash base, 2,831 as measured on a node, is then at most 3,152 as the
-  first of sixteen of the account's transactions, inside the 4,000 allowance;
-  it was 2,970 before the mask. The first binding cost a leader 13 more. Every
-  cosigned program grows 46 bytes.
+  first of sixteen of the account's transactions, inside the 4,000 allowance.
 
 ### 5.8 Formal model
 
-`bounded_cosigner.tla` models one target per account. It gains an account's
-positions with leader and follower roles:
+`bounded_cosigner.tla` models one target per account, with the account's
+positions in leader and follower roles:
 
-- **BS3** becomes: a transaction on a path that needs the cosigner outputs only
+- **BS3:** a transaction on a path that needs the cosigner outputs only
   if its account's leader carries a valid cosigner signature over the account's
   message, and the cosigner's policy judged every transaction from the sender.
 - **Negative controls:** a follower accepted on a cosigner path when spends
@@ -590,16 +595,16 @@ positions with leader and follower roles:
   message unset, records a coverage fault, and the plan cannot sign. Negative
   controls: the tests fail on a node whose cross-check is gone, on one that
   builds the mask from the group inside `cosignerMessages`, on one that drops
-  the record, and on invariants that report fewer positions than the policy. As on the signer, they cannot tell a stage that
-  reports the request's positions from one that reports what it judged; that
-  part rests on review and the arch test.
+  the record, and on invariants that report fewer positions than the policy.
+  As on the signer, they cannot tell a stage that reports the request's
+  positions from one that reports what it judged; that part rests on review
+  and the arch test.
 - **On chain:** cosigned groups of several transactions from one account, with
   Falcon and Ed25519 cosigners, on Falcon and v2 bases. Corridor and plain host
   ceilings are checked against node traces. A Corridor cosigner signature over
   a mask that names a follower the group lacks is refused, with either
   cosigner.
-- **SDKs:** the suites pass, updated for the base components'
-  `lsig_resources`.
+- **SDKs:** the suites cover the base components' `lsig_resources`.
 
 ### 5.10 Not covered
 
@@ -608,33 +613,33 @@ documents.
 
 ## 6. Alternatives considered
 
-- **Signing the group ID and the sender:** the first build signed
-  `sha512_256(domain || global GroupID || txn Sender)` and refused a zero group
-  ID, in the program and in the signer. A lone transaction then had no binding
-  of its own, so every spend had to be grouped: a hash signature's dummies always
-  made it so, but a smaller signature would not. The leader's transaction ID
-  binds a lone transaction to itself and a grouped one to its group and sender,
-  for any signature scheme and size, with no guard. Changed 2026-12-06, before
-  release.
-- **A follower argument naming its leader's index:** rejected. Only the named
-  transaction would be checked, so an earlier rekey or close-out between it and
-  the follower would go unseen (appendix B, tightening 1).
-- **The cosigner signing the group ID and the sender:** the first `cosigner2`
-  build (2026-12-04). It committed to the same group as the leader's transaction
-  ID, but named no leader: if the node failed to judge one of the sender's
-  transactions that came before the ones it judged, the signature verified
-  there. Replaced 2026-12-06, before release, by the leader's transaction ID
-  (section 5).
-- **Binding the set of positions the cosigner judged:** the leader would compute
-  on chain every position its sender has in the group and compare it with a
-  signed set. First rejected: it seemed to catch only a bug in computing that
-  set, and to cost an SLH-DSA leader opcodes it lacked. Adopted on 2026-12-06,
-  before release, as the follower mask, on both the base (3.4) and the cosigner
-  (5.3). Built from the positions the gates judged, it catches any coverage
-  fault after the leader: a broken same-sender rule, a position left out of the
-  set, or a gate stage that judges only the named targets. A v2 follower checks
-  no signature, so without it such a fault fails open. The mask loop runs only
-  on the leader, and the step cap gave up 4 steps for it.
+- **Signing the bare group ID:** two accounts authorized by one program, such
+  as the program's own account and one rekeyed to it, would share one
+  signature.
+- **Signing the group ID and the sender,**
+  `sha512_256(domain || global GroupID || txn Sender)`, with a zero group ID
+  refused in the program and in the signer. A lone transaction would have no
+  binding of its own, so every spend would have to be grouped: a hash
+  signature's dummies always make it so, but a smaller signature would not. It
+  also names no leader (5.4). The leader's transaction ID binds a lone
+  transaction to itself and a grouped one to its group and sender, for any
+  signature scheme and size, with no guard.
+- **A follower argument naming its leader's index:** only the named transaction
+  would be checked, so an earlier rekey or close-out between it and the
+  follower would go unseen. If S's first transaction is signed by its old key,
+  its second rekeys it to P, and its third runs P's program naming position 0,
+  the third spends under P with no signature from P.
+- **The cosigner signing the group ID and the sender:** it commits to the same
+  group as the leader's transaction ID but names no leader. If the node failed
+  to judge one of the sender's transactions that comes before the ones it
+  judged, the signature would verify there (section 5).
+- **No follower mask:** the same-sender rule alone keeps the leader's signature
+  from reaching an unjudged follower, but only while every signing path
+  applies it. A v2 follower checks no signature, so a coverage fault after the
+  leader, whether a broken same-sender rule, a position left out of the judged
+  set or a gate stage that judges only the named targets, would fail open. The
+  mask, built from the positions the gates judged, makes the chain refuse it,
+  on the base (3.4) and the cosigner (5.3). Its loop runs only on the leader.
 - **A follower count in place of the mask:** off chain the mask holds only
   positions from the sender after the leader, so equal counts mean equal sets,
   and a count saves 4 opcodes per transaction scanned and the final shift. Not
@@ -644,9 +649,9 @@ documents.
   signing catches the same faults at no on-chain cost, unless the check itself
   is lost. Kept as a layered guard in both roles; the on-chain mask is what
   survives its loss.
-- **A cosigner signature per transaction on v2:** the 2026-12-03 revision of D4,
-  replaced by section 5. With a Falcon cosigner it fitted 4 or 5 of a
-  leanSPHINCS v2 account's transactions in a group, against 13 to 16.
+- **A cosigner signature per transaction on v2:** with a Falcon cosigner it
+  fits 4 or 5 of a leanSPHINCS v2 account's transactions in a group, against 13
+  to 16 (5.7).
 - **Rekey to a stand-in key in one atomic group:** rekey to the stand-in, then the
   operation, then the rekey back. Algorand checks each authorizer against the state
   left by the earlier transactions in the group. With a native Ed25519 stand-in a
@@ -660,359 +665,94 @@ documents.
   a plugin-only change; the opt-in goes first, in its own 8-transaction group. It
   needs a testnet check that Réti still works with the padding calls from another
   sender.
-- **Rekey, operation, rekey back as three separate groups:** works today from a JS
+- **Rekey, operation, rekey back as three separate groups:** works from a JS
   script (`rekey()`, `plugin()` and `unrekey()` in a `try`/`finally`). It isn't
   atomic, and the stand-in holds the account until the rekey back.
 
-## Appendix A. The proposal's notes
+## Appendix A. A malicious client, step by step
 
-Sections 3, 4 and 6 of the proposal as accepted on 2026-12-03; its sections 1, 2
-and 5 became sections 1, 2 and 6 above. Points A.2.1, A.2.2 and A.2.7 were
-revised for the transaction ID binding on 2026-12-06. They are kept for their
-reasoning: sections 3 to 5 are authoritative.
+This appendix shows why a v2 account needs the same-sender rule (3.6) and the
+follower mask (3.4). It walks through the attack they stop, first with both
+guards removed and then with each one put back. The attacker controls the
+client that sends the sign request: a compromised apshell, a malicious plugin
+or a dApp's front end. Containing such a client is what the signer's policy is
+for.
 
-### A.1 It is a new key type
+### A.1 Setup
 
-The program changes, so do the addresses. Existing `aplane.leansphincs-beta.v1` and
-`aplane.slhdsa128s.v1` accounts keep their programs. Possible names:
-`aplane.leansphincs-group-beta.v1` and `aplane.slhdsa128s-group.v1`, or a new
-construction in `internal/sigconstruction` shared by both. It needs its own keys and
-must never sign raw TxIDs.
+- Account S is authorized by a v2 SLH-DSA-128s key K, held on the signer.
+- K's policy approves a Réti deposit, automatically or after an operator's
+  review. It would refuse or escalate a 50,000 ALGO payment to an unknown
+  address.
 
-### A.2 Design points
+### A.2 The attack, with both guards removed
 
-#### A.2.1 Sign the leader's domain-tagged transaction ID (required)
+1. **The client builds the group.** Positions count from 0, as the mask's bits
+   do.
 
-A bare group ID isn't specific to one sender: if two accounts in the group are
-authorized by the same program, say the program's own account and another account
-rekeyed to it, one signature over the group ID would serve as both accounts'
-leader. Sign `sha512_256(domain || txn TxID)` on the leader instead. When the
-leader is in a group, its `TxID` commits to its `Group` field (which commits to
-every transaction in the group, in order) and to its `Sender`, so two accounts
-on one key have different leader IDs and need two signatures. The program
-computes it with one hash opcode, and it's 32 bytes, which is leanSPHINCS's
-fixed message size. The domain string also keeps these messages apart from raw
-v1 TxID signatures ("TX"), group IDs ("TG") and aplane's other signed messages.
+   | Position | Transaction |
+   |---|---|
+   | 0 | S calls the `gas` app (padding) |
+   | 1 | S calls the `gas` app |
+   | 2 | S pays the Réti pool 1,000 ALGO |
+   | 3 | S calls `addStake` |
+   | 4 | **S pays the attacker 50,000 ALGO** |
+   | 5–7 | padding from another account, for the 8 transactions' worth of argument bytes the signature needs |
 
-#### A.2.2 Ungrouped single transactions
+   It computes the group ID over all eight. Position 4's contents are fixed
+   from here on.
+2. **The client sends the request.** Positions 0–3 name `auth_address` K.
+   Position 4 is a `foreign` slot, another party's transaction to be signed
+   elsewhere, with no `auth_address`. The signer recomputes the group ID over
+   all eight, and it matches.
+3. **The signer plans and judges.** Positions 0–3 are K's slots. Position 4 is
+   foreign, so no key's policy judges it. Policy, review and approval see a Réti
+   deposit and approve it.
+4. **The signer signs.** Position 0, S's first transaction, is the leader. The
+   signer signs `SHA512/256("APLANE_GROUP_AUTH_V1" || TxID_0)` with K, puts the
+   signature on position 0, and attaches K's bare program to positions 1–3.
+   Position 4 comes back unsigned.
+5. **The client attaches the program.** It copies K's program from position 1
+   onto position 4, with no argument. LogicSigs sit outside every transaction
+   ID, so the group ID and `TxID_0` are unchanged.
+6. **The client submits, and the chain accepts.**
+   - Position 0 finds no earlier transaction from S, so it is the leader. Its
+     signature over `TxID_0` verifies.
+   - Positions 1–3 each find an earlier transaction from S that neither rekeys
+     nor closes the account, so each passes as a follower.
+   - Position 4 finds positions 0–3 from S, none rekeying or closing, so it
+     passes as a follower. No signature is checked.
 
-Signing `sha512_256(domain || txn TxID)` works without a special case for an
-ungrouped transaction (group ID of 32 zero bytes). Its `txn GroupIndex` is 0, so
-the follower loop finishes immediately and runs the leader verification over its
-own `TxID`, which binds that exact single transaction—as v1 and native Ed25519
-do—with no `GroupID != 0` guard needed in TEAL or the signer.
+   The group is accepted, and 50,000 ALGO leaves S on a signature the signer
+   gave to a deposit.
 
-#### A.2.3 The signer evaluates every transaction it authorizes (required)
+**Variant, another key:** in step 2 the request names K2, another key on the
+signer with a looser policy, for position 4. Policy is chosen by the key a slot
+names, not by the sender, so position 4 passes K2's policy and is signed with
+K2. In step 5 the client throws that signature away, since S isn't rekeyed to
+K2 and the chain would refuse it, and attaches K's program instead. The outcome
+is the same.
 
-Today the signer signs only the indices it is asked to sign, and any other
-transaction from the account in the group stays unauthorized. With one signature
-per group, the leader's signature authorizes every transaction from the account in
-the group. The signer must therefore treat all of them as signed by it: run policy,
-review and approval on each, and refuse when the group holds a transaction from the
-account that it wasn't asked to sign.
+**On v1 the attack fails at step 6.** Position 4 needs its own signature over
+`TxID_4`, which only the signer can make.
 
-This is the largest change. It touches signer guards that the formal models
-transcribe (`sign_boundary.tla`, `signer_invariants.tla`; see
-[FORMAL_TRACEABILITY.md](FORMAL_TRACEABILITY.md)), so the models change with it.
+### A.3 What stops it
 
-#### A.2.4 Rekeys inside the group
-
-The program can't see another transaction's authorizer: as far as this note's
-author knows, TEAL has no field for it (verify this). A follower trusts an earlier
-same-sender transaction without knowing that it ran this program. If an earlier
-transaction in the group rekeyed the account, an earlier transaction from it may
-have been signed by another key. That key legitimately held the account at the
-time, so this isn't an escalation, but it is subtle.
-
-Simplest first rule: a transaction from the account accepts only if no earlier
-transaction from the account in the group has a non-zero `RekeyTo`. A rekey is then
-possible only on the account's last transaction in the group, which is what listed
-rekeys and Corridor need. Check inner transactions too: an application can rekey an
-account only if the account is rekeyed to that application.
-
-#### A.2.5 Overlays and bounds
-
-The `plain1` cosigner and rekey-to list and the `bounded2` shapes check each
-transaction separately. Followers must still run every per-transaction rule; only
-the signature check is shared. The cosigner signs TxIDs and an assembly receipt
-today (`internal/signerapp/signing/host_cosigner.go`), so a cosigned version needs
-its own design. Alternatively, the first version is the plain program only, with no
-overlays or bounds.
-
-#### A.2.6 When the signer signs
-
-The signer already finalizes the group, dummies included, before it signs TxIDs,
-because a TxID includes the group ID. So the group ID is available at the same
-point. A pre-grouped (immutable) group arrives with a fixed ID, and signing it is no
-different from signing its TxIDs today.
-
-#### A.2.7 Replay
-
-The signature authorizes exactly one group or one lone transaction. Duplicate
-detection and the validity window stop replay, as they do for TxID signatures.
-
-#### A.2.8 Existing signer checks
-
-The second signing run that guards against faults (see
-[ARCH_CRYPTO.md](ARCH_CRYPTO.md)) is per signature, so it applies unchanged. So does
-the SLH-DSA-128s cost cap, since the leader carries the only verification.
-
-### A.3 Before building
-
-- Confirm against the AVM documentation that LogicSig mode has `global GroupID`,
-  `gtxns` with a stack index and `txn GroupIndex`, and that no transaction field
-  exposes the authorizer.
-- Prototype the leader and follower TEAL in `internal/avmsim`, with mutation tests
-  for each rule: a zero group ID, a missing leader, a follower pointing forward,
-  another sender, an earlier rekey, and the sender left out of the message.
-- The usual gates: a high-depth review, a LocalNet run that includes a Réti-shaped
-  group, and model updates for the signer changes in A.2.3.
-
-## Appendix B. Pass-2 analysis
-
-The independent review of the proposal, kept as written. It reviewed the first
-binding, `sha512_256(domain || GroupID || Sender)` with a zero-group guard, which
-section 6 explains was replaced. Its section numbers are the proposal's: its
-sections 2 and 5 are sections 2 and 6 here, and its sections 3, 4 and 6 are
-appendix A.1, A.2 and A.3. Its "v1" is the first release of the group-signing
-key types.
-
-Independent review of sections 1–6 against the codebase (2026-12-03). Preserves
-findings and trade-offs as a second pass rather than rewriting the original note.
-
-### Verdict
-
-The core cryptographic and AVM induction idea is sound and strictly cleaner than
-the section 5 alternatives if multi-transaction app interactions from hash-based
-accounts are a product goal. Beyond unlocking Réti and general 3+ tx app groups,
-it halves 2-tx batches (16 → 8 txns) and cuts signing latency by N× for N-tx
-groups (one sign-twice run instead of N).
-
-Before building, the design needs two security tightenings, one AVM correction,
-and explicit coverage of planner, executor, and simulator scope. Shipping v1
-plain-only (no overlays, bounds, or cosigner) is strongly recommended.
-
-### Security tightenings required
-
-1. **Drop the 1-byte follower `index` argument; enforce a full `0 .. GroupIndex - 1`
-   loop checking both `RekeyTo` and `CloseRemainderTo` (sections 2 and 4.4).**
-   - Section 2's 1-byte `index` option breaks section 4.4: in
-     `[tx0: S (old key, RekeyTo=0), tx1: S (old key, RekeyTo=P), tx2: S (P follower pointing to tx0)]`,
-     checking only the pointed-to `index` skips `tx1`'s rekey and executes `tx2`
-     under `P` without `P`'s signature.
-   - Checking only `RekeyTo == ZeroAddress` also leaves a `CloseRemainderTo`
-     loophole: in Algorand consensus, a payment with `CloseRemainderTo != ZeroAddress`
-     that empties an account (with no assets/apps) deletes the account record and
-     resets `AuthAddr` back to the account's own address. If `S == P` was rekeyed
-     away to another key or restricted LogicSig `K`, `K` could close `P` in `tx0`
-     (`RekeyTo=0`, `CloseRemainderTo=X`), have `tx1` re-fund `P` (resetting
-     `AuthAddr` back to `P`), and execute `tx2` as a `P` follower without `P`'s
-     signature.
-   - **Fix:** No follower arguments. Run one deterministic loop over
-     `i = 0 .. txn GroupIndex - 1` (at most 15 iterations): whenever
-     `gtxns i Sender == txn Sender`, assert both `gtxns i RekeyTo == ZeroAddress`
-     and `gtxns i CloseRemainderTo == ZeroAddress`, and record `hasEarlier = 1`.
-     If `hasEarlier == 1`, accept (`pushint 1; return`); otherwise assert
-     `txn GroupID != bzero(32)` and verify the signature over
-     `sha512_256(domain || txn GroupID || txn Sender)`. With both fields zero on
-     all earlier same-sender txns, `S.AuthAddr` cannot change via outer txns,
-     account deletion, or inner txns (an app can only inner-rekey `S` if
-     `S.AuthAddr` is already that app's address, which cannot sign an earlier
-     outer tx).
-
-2. **Tighten section 4.3: key the signer invariant on `txn.Sender` and forbid
-   `foreign`, `passthrough`, and other `AuthAddress` slots.**
-   - Checking only `AuthAddress` or relying on `HeldForeign` misses three bypasses:
-     - *External account rekeyed to `P` + `foreign`:* If external `S` (`S != P`,
-       not in the keystore) is rekeyed on-chain to `P`, a client submits
-       `tx0 (Sender=S, AuthAddress=P, sign)` and `tx1 (Sender=S, foreign)`. Once
-       `P` signs `tx0`, the attacker attaches `P`'s public bytecode (no args) to
-       `tx1` as a follower.
-     - *`passthrough` signature swap:* The signer does not cryptographically
-       verify `passthrough` bytes in `internal/signerapp/signing/planner.go`. A
-       client submitting `tx0 (Sender=S, AuthAddress=P, sign)` and
-       `tx1 (Sender=S, passthrough)` with arbitrary signed bytes can replace
-       `tx1`'s signature with `P`'s follower bytecode without changing `GroupID`,
-       bypassing policy and approval for `tx1`.
-     - *Unapproved slot before the leader:* If `tx0 (Sender=S, foreign/passthrough)`
-       precedes `tx1 (Sender=S, AuthAddress=P, sign)`, the attacker moves `P`'s
-       leader signature to `tx0` and makes `tx1` the follower.
-   - **Required planner invariant:** For every `Sender` that has at least one
-     `sign`-mode slot under a group-signing key `P`, *every* transaction in the
-     group with that `Sender` must be a `sign`-mode slot with `AuthAddress == P`
-     (no `foreign`, no `passthrough`, no other `AuthAddress`). Also fail fast at
-     plan time if any non-final transaction for that `Sender` sets non-zero
-     `RekeyTo` or `CloseRemainderTo`, and reject group-signing keys from
-     cosigner/component/frozen-component paths in v1.
-   - Both `docs/formal/sign_boundary.tla` (currently independent per-slot modes)
-     and `docs/formal/signer_invariants.tla` need this cross-slot same-sender
-     coupling invariant.
-
-### AVM and simulator verification (section 6 answers)
-
-- **`global GroupID` does not exist:** Use **`txn GroupID`** (TEAL v1, 32 bytes;
-  all zero when ungrouped). `global` only exposes `GroupSize`.
-- **Confirmed in LogicSig mode:** `txn GroupIndex` (TEAL v1) and stack-indexed
-  `gtxns Sender`, `gtxns RekeyTo`, and `gtxns CloseRemainderTo` (TEAL v3) are
-  valid in LogicSig mode.
-- **Confirmed no authorizer field:** No `txn`/`gtxns` field exposes `AuthAddr` or
-  `Lsig` (`acct_params_get AcctAuthAddr` is Application mode only).
-- **`internal/avmsim` gap:** `internal/avmsim/avmsim.go` executes a single `Txn`
-  map and does not currently implement `gtxns` or group context (`txn GroupID`
-  and `txn GroupIndex` work via the map, but prototyping the follower loop needs
-  a small `Group []Txn` + `gtxns` extension to `avmsim` first).
-
-### Planner, resource, fee, and execution scope (codebase check)
-
-- **Program bytes and fee surcharges (section 2 checked against `solver.go` and
-  `native_pq_fee.go`):**
-  - Current compiled plain programs are 931 B (934 B salted) for
-    `lsig/leansphincsbeta/v1` and 1,064 B (salted) for `lsig/slhdsa128s/v1`.
-    Leader/follower logic plus `sha512_256(domain || GroupID || Sender)` adds
-    roughly 80–110 B (~1,010–1,040 B and ~1,140–1,170 B).
-  - `MaxProgramBytes = 16,000` is per transaction, not per group.
-    `freeProgramBytes = GroupSize * 1,000`; excess bytes are not rejected and
-    cost 0.1 microAlgo/byte (`PerByteTxnSurcharge=100`, `feeFactorScale=1_000_000`,
-    `MinTxnFee=1_000`).
-  - Réti groups (4–5 real + 3–4 dummies = 8 txns, 8,000 B free) total ~4.1–5.9 KB
-    and incur **zero program surcharge** for both families. Even 16 same-sender
-    SLH-DSA-128s txns (~18.7 KB) add only ~270 microAlgos total, already handled
-    by `applyGroupFees`.
-- **SLH-DSA-128s opcode headroom:**
-  - `lsig/slhdsa128s/v1/cost.go` caps plain `MaxOpcodeCost = 155,949`
-    (`HostOpcodeCeiling = 159,948`) against an 8-tx budget of 160,000.
-  - Plain mode has 4,051 opcodes of headroom — enough for `sha512_256` (35) plus
-    leader/follower loops across 8 txns (~800–1,000 opcodes worst-case), provided
-    followers declare their small follower opcode cost instead of `MaxOpcodeCost`.
-  - If overlays are ever added, `HostOpcodeCeiling` leaves only 52 opcodes, so
-    `MaxSignedSteps` would need to drop slightly to keep 8-tx overlay groups from
-    spilling to 9 txns.
-- **Plumbing seams not detailed in sections 1–6:**
-  - `internal/signerapp/signing/planner_runtime.go` (`calculateLogicSigResources`)
-    currently assigns full `ArgumentBytes` and `MaxOpcodeCost` to every LogicSig
-    slot. It must group slots by `(Sender, AuthAddress)` for group-signing keys
-    and assign leader `Usage` to the lowest index and follower `Usage` (full
-    `ProgramBytes`, `0` `ArgumentBytes`, small loop `MaxOpcodeCost`) to the rest.
-    External/client pre-grouped fee estimation (`pkg/signerapi`, `internal/engine`)
-    would also need leader/follower awareness if immutable groups are supported.
-  - `internal/signerapp/signing/execution.go` (`executeGroupSigning`) currently
-    signs slot-by-slot over `txn.ID()`. It must derive
-    `sha512_256(domain || GroupID || Sender)` once per `(Sender, AuthAddress)`
-    (enforcing `GroupID != 0`), run sign-twice + verify once for the leader, and
-    attach bare `LogicSig{Logic: bytecode}` (no args) to followers.
-  - **Réti compatibility confirmed:** `examples/external_plugins/reti/src/reti-plugin.ts`
-    returns raw unsigned transactions and `internal/engine/plugin_transactions.go`
-    strips `txn.Group`, so Réti groups reach the signer as mutable ungrouped
-    requests and receive dummies and fee pooling automatically.
-
-### Scope, alternatives, and key-type notes
-
-- **Plain-only v1 (section 4.5):** `bounded2` forbids `appl` transactions anyway,
-  so Réti and DeFi flows only need plain (or later `plain1`). Shipping v1
-  plain-only solves the motivating use cases with minimal blast radius. (If
-  cosigning is ever added, a per-tx Ed25519 cosigner adds only 64 B/tx — 4 txns
-  is `7,740 + 256 = 7,996 B`, still 8 txns — whereas a Falcon cosigner would need
-  group-level cosigner signing too.)
-- **Section 5 alternatives:**
-  - *Atomic rekey-to-stand-in:* Strictly worse. Even though the hash key's
-    signature on `tx0` commits to `GroupID`, it requires minting/managing
-    ephemeral stand-in keys, tracking intra-group `AuthAddr` shifts through
-    `plugin_signing.tla` and review UI, and fails under policies or allowlists
-    that restrict rekeys.
-  - *Helper account for Réti's two `gas` calls:* Only a cheap throwaway stopgap
-    if Réti is the sole immediate need; reward-token opt-in still needs a
-    separate group, and any other 3+ tx app flow remains unsupported.
-- **Key-type proliferation (section 3):** Keeping existing `aplane.slhdsa128s.v1`
-  and `aplane.leansphincs-beta.v1` accounts unchanged is right. Longer term, when
-  `leansphincs` graduates out of beta to `aplane.leansphincs.v1`, consider
-  whether group-signing should be the only plain mode rather than carrying two
-  permanent plain variants.
-
-### Downsides vs. current per-TxID v1
-
-1. **Security and trust-boundary shift (largest downside):**
-   - *Loss of on-chain 1:1 per-transaction isolation:* Today, Algorand consensus
-     guarantees signing `tx0`'s `TxID` can never authorize `tx1` from the same
-     `Sender`, even if the signer had a bug in `foreign` or `passthrough`
-     handling. Under group-signing, one signature authorizes every transaction
-     from `Sender` in the group and the follower bytecode is public (no args).
-     That shifts a critical safety boundary from on-chain cryptography into the
-     signer's group-validation guard (section 4.3); a bug or future bypass in
-     that check turns a partial-group sign into unauthorized blind-signing of
-     other same-sender slots.
-   - *Consensus-coupled TEAL invariant:* Current v1 TEAL verifies only
-     `Sig(txn TxID)` with zero cross-transaction logic. Group-sig TEAL relies on
-     an inductive invariant over Algorand's intra-group state transitions
-     (`RekeyTo`, `CloseRemainderTo`, inner-tx rekey rules), making it harder to
-     audit and slightly more sensitive to future AVM changes that could alter
-     `AuthAddr` mid-group.
-2. **Permanent architectural complexity:**
-   - Adds a second signing paradigm alongside the uniform per-`TxID` model used
-     by every other key type, spanning `planner.go`, `planner_runtime.go`,
-     `execution.go`, `sign_boundary.tla`, and `signer_invariants.tla`.
-   - Doubles hash-based plain key types in `sigconstruction`, docs, tests, and
-     user choice; existing v1 addresses cannot upgrade in place.
-3. **Features and semantics lost vs. current v1:**
-   - No `plain1` (cosigner / rekey-to list) or `bounded2` (transfer bounds) out
-     of the box.
-   - No partial-group / mixed-authorizer signing for the same `Sender` (cannot
-     mix a signed slot with a `foreign` or `passthrough` slot from `Sender`).
-   - No mid-group rekeying into or out of the key while spending in both halves
-     of the group (`RekeyTo` and `CloseRemainderTo` are valid only on `Sender`'s
-     last slot).
-   - Strictly requires `GroupID != 0` (never supports ungrouped single
-     transactions, even if Algorand ever raises per-tx LogicSig limits enough for
-     standalone hash signatures).
-4. **External tooling and verification friction:**
-   - Offline verification is no longer per-transaction: auditing a follower
-     requires the entire group (to locate the leader and verify `GroupID` and
-     earlier `RekeyTo`/`CloseRemainderTo`) plus knowledge of the custom
-     `sha512_256(domain || GroupID || Sender)` message format instead of `TxID`.
-   - Any external SDK or dApp constructing an immutable (pre-grouped) transaction
-     group must understand leader vs. follower resource budgeting to size dummies
-     and fees up front.
-5. **Minor on-chain overhead:**
-   - +~80–110 program bytes per transaction and a small loop cost per follower
-     (negligible for fees, but consumes ~800–1,000 of SLH-DSA-128s's 4,051-opcode
-     plain headroom in an 8-tx group).
-
-**Trade-off summary:** Current v1 is strictly simpler and safer for cold storage,
-simple 1–2 tx transfers, and `plain1`/`bounded2` vaults. Group-sig pays a real
-complexity and trust-boundary cost in exchange for multi-tx app/DeFi usability
-(like Réti), half-size 2-tx groups, and N× faster multi-tx signing.
-
-## Appendix C. Review resolution
-
-Checked against go-algorand and aplane on 2026-12-03.
-
-**Taken:**
-
-- A.2.1 (the leader's domain-tagged transaction ID, which also handles
-  ungrouped single transactions, A.2.2, without a zero-group guard; revised
-  2026-12-06 from `GroupID || Sender` while v2 was unreleased, section 6).
-- Pass-2 tightening 1: the full loop over earlier transactions, checking both
-  `RekeyTo` and `CloseRemainderTo`. A close-out clears the whole account record,
-  `AuthAddr` included (`ledger/apply/payment.go`, `CloseAccount`), and the
-  authorizer check runs against the state left by earlier transactions in the
-  group (`ledger/eval/eval.go`).
-- Pass-2 tightening 2: the same-sender rule keyed on `Sender` (3.6), with the
-  sharper reason given there.
-- The resource, execution, simulator and Réti findings in the Pass-2 codebase
-  check.
-- The downside that per-transaction isolation moves from consensus into the
-  signer's same-sender rule. That rule is now the security boundary, which is why
-  the formal models carry it.
-
-**Not taken:**
-
-- The proposal's 1-byte follower index (section 6). It is broken, as Pass-2
-  shows.
-- Pass-2's "`global GroupID` does not exist; use `txn GroupID`". `global GroupID`
-  exists from TEAL v5 in both modes (`data/transactions/logic/fields.go`), and no
-  `txn GroupID` field exists. The proposal's wording was right. The cosigner
-  message uses `global GroupID` (section 5.3); the leader's binding no longer
-  does.
-
-**Corrected:** `sha512_256` costs 45 opcodes from TEAL v2, not 35. The 52 spare
-opcodes for an SLH-DSA-128s overlay program are counted against 160,000. The pool
-the cost cap uses reserves the dummies' opcodes, which leaves fewer than 41.
+1. **The same-sender rule, at step 3.** The planner refuses the request before
+   any gate runs: "transaction 5 is from S, whose key K authorizes the whole
+   group through its first transaction: sign every transaction from it here"
+   (`planGroupAuthorization`; the message counts from 1). The variant is
+   refused at the same point, since position 4 names K2 where S's key is K.
+   This guard alone stops the attack, provided every path that signs for S
+   applies it: `/sign`, and the base component path when S is cosigned (5.6).
+   A cosigner node applies its own equivalent (5.2).
+2. **The mask's cross-check, at step 4, before key use opens.** Suppose a path
+   misclassified position 4. The signer builds the mask from the positions the
+   gates judged under K (`approvedFollowerMask`): bits 1–3, `0x0E`.
+   `checkFollowerMask` finds position 4 from S without its bit and refuses with
+   a `coverage_fault:` failure record. In the variant, position 4 was judged,
+   but under K2, so its bit is still missing.
+3. **The chain, at step 6.** Suppose the cross-check failed too. The signature
+   is over `(TxID_0, 0x0E)`, but the leader computes the mask from the group
+   itself: bits 1–4, `0x1E`. The messages differ, the signature fails, and the
+   whole group is refused.
