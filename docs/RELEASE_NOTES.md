@@ -7,7 +7,7 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
-## Unreleased
+## This release is new-install only
 
 - **Breaking: native key types are named `native.ed25519` and
   `native.falcon1024`.** They were `ed25519` and `falcon1024`. Every place that
@@ -22,6 +22,10 @@ before it was renamed `enroll`.
   incompatible key file, and a store with an unreadable key file enters
   recovery with signing blocked. Move the keys as
   [Moving a signer to v0.56.0](#moving-a-signer-to-v0560) describes.
+- **The installer's minimum supported upgrade version is v0.56.0**, so an
+  install from v0.55.0 or earlier, or a development build before v0.56.0,
+  needs a fresh install root. The release archive's `install_readme.txt`
+  says so before the installer does anything else.
 - **`aplane.htlc.v1` takes only a 32-byte preimage.** Its program refuses a
   claim whose preimage is not exactly 32 bytes, the size Bitcoin HTLCs
   require. The program is public, so whoever held a swap's secret could
