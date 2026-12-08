@@ -1935,15 +1935,15 @@ func TestLSigSigningFlow(t *testing.T) {
 		}
 	}
 
-	// Claim with a typed phrase, the way apadmin's text input mode hashes it.
-	const phrase = "open-sesame"
-	phraseHash := sha256.Sum256([]byte(phrase))
+	// The program takes only a 32-byte secret.
+	secret := bytes.Repeat([]byte("s"), 32)
+	secretHash := sha256.Sum256(secret)
 	claimRecipient := crypto.GenerateAccount().Address.String()
 
 	// A zero destination would let a path repeat, so generation refuses it.
 	for _, name := range []string{"recipient", "refund_address"} {
 		params := map[string]string{
-			"hash":           hex.EncodeToString(phraseHash[:]),
+			"hash":           hex.EncodeToString(secretHash[:]),
 			"recipient":      claimRecipient,
 			"refund_address": funder.GetAddress(),
 			"timeout_round":  fmt.Sprintf("%d", status.LastRound+2_000),
@@ -1959,7 +1959,7 @@ func TestLSigSigningFlow(t *testing.T) {
 	}
 
 	claimAddr := mustAdminGenerateKey(t, signerClient, signerd, "aplane.htlc.v1", map[string]string{
-		"hash":           hex.EncodeToString(phraseHash[:]),
+		"hash":           hex.EncodeToString(secretHash[:]),
 		"recipient":      claimRecipient,
 		"refund_address": funder.GetAddress(),
 		"timeout_round":  fmt.Sprintf("%d", status.LastRound+2_000),
@@ -1967,13 +1967,27 @@ func TestLSigSigningFlow(t *testing.T) {
 	if err := funder.FundMicroAlgosAndWait(claimAddr, funding); err != nil {
 		t.Fatalf("failed to fund HTLC for claim: %v", err)
 	}
+
+	// apshell refuses a preimage of another length before sending anything;
+	// TestLSigRuntimeArgValidation covers the signer's own refusal.
+	shortClaim := fmt.Sprintf("close %s to %s arg:preimage=text:open-sesame", claimAddr, claimRecipient)
+	output, err := apshell.RunWithInput(shortClaim + "\nquit\n")
+	if !strings.Contains(output, "expected 32 bytes, got 11") {
+		t.Fatalf("%q was not refused for its length (err %v)\noutput:\n%s", shortClaim, err, output)
+	}
+	if held, err := testnet.Client.AccountInformation(claimAddr).Do(context.Background()); err != nil {
+		t.Fatalf("failed to read HTLC balance: %v", err)
+	} else if held.Amount != funding {
+		t.Fatalf("HTLC holds %d after a refused claim, want %d", held.Amount, funding)
+	}
+
 	assertClosedTo(t, claimAddr, claimRecipient,
-		fmt.Sprintf("close %s to %s arg:preimage=text:%s", claimAddr, claimRecipient, phrase))
+		fmt.Sprintf("close %s to %s arg:preimage=0x%s", claimAddr, claimRecipient, hex.EncodeToString(secret)))
 
 	// Refund once the timeout has passed, with no preimage.
 	refundDestination := crypto.GenerateAccount().Address.String()
 	refundAddr := mustAdminGenerateKey(t, signerClient, signerd, "aplane.htlc.v1", map[string]string{
-		"hash":           hex.EncodeToString(phraseHash[:]),
+		"hash":           hex.EncodeToString(secretHash[:]),
 		"recipient":      funder.GetAddress(),
 		"refund_address": refundDestination,
 		"timeout_round":  fmt.Sprintf("%d", status.LastRound),
@@ -2023,40 +2037,28 @@ func TestLSigRuntimeArgValidation(t *testing.T) {
 		t.Fatalf("failed to get suggested params: %v", err)
 	}
 
-	t.Run("short arg accepted", func(t *testing.T) {
-		req := signerapi.GroupSignRequest{
-			Requests: []signerapi.SignRequest{{
-				AuthAddress: genericAddr,
-				TxnBytesHex: mustUnsignedPaymentTxnHex(t, sp, genericAddr, integrationBurnAddress, 0, "lsig-short-arg"),
-				LsigArgs: map[string]string{
-					"preimage": hex.EncodeToString([]byte("short")),
-				},
-			}},
-		}
-		status, body := postSignRequest(t, signerd.GetURL(), req)
-		if status != http.StatusOK {
-			t.Fatalf("expected a typed-phrase preimage to sign, got %d: %s", status, string(body))
-		}
-	})
-
-	t.Run("invalid arg length", func(t *testing.T) {
-		req := signerapi.GroupSignRequest{
-			Requests: []signerapi.SignRequest{{
-				AuthAddress: genericAddr,
-				TxnBytesHex: mustUnsignedPaymentTxnHex(t, sp, genericAddr, integrationBurnAddress, 0, "lsig-invalid-len"),
-				LsigArgs: map[string]string{
-					"preimage": hex.EncodeToString(bytes.Repeat([]byte("x"), 65)),
-				},
-			}},
-		}
-		status, body := postSignRequest(t, signerd.GetURL(), req)
-		if status != http.StatusBadRequest {
-			t.Fatalf("expected 400 for invalid preimage length, got %d: %s", status, string(body))
-		}
-		if !strings.Contains(string(body), "maximum 64 bytes") {
-			t.Fatalf("expected byte-length validation error, got %s", string(body))
-		}
-	})
+	// The HTLC takes only a 32-byte preimage, so the signer refuses a shorter or
+	// longer one before building anything.
+	for _, length := range []int{5, 65} {
+		t.Run(fmt.Sprintf("%d-byte arg refused", length), func(t *testing.T) {
+			req := signerapi.GroupSignRequest{
+				Requests: []signerapi.SignRequest{{
+					AuthAddress: genericAddr,
+					TxnBytesHex: mustUnsignedPaymentTxnHex(t, sp, genericAddr, integrationBurnAddress, 0, "lsig-invalid-len"),
+					LsigArgs: map[string]string{
+						"preimage": hex.EncodeToString(bytes.Repeat([]byte("x"), length)),
+					},
+				}},
+			}
+			status, body := postSignRequest(t, signerd.GetURL(), req)
+			if status != http.StatusBadRequest {
+				t.Fatalf("expected 400 for a %d-byte preimage, got %d: %s", length, status, string(body))
+			}
+			if want := fmt.Sprintf("expected 32 bytes, got %d", length); !strings.Contains(string(body), want) {
+				t.Fatalf("expected %q, got %s", want, string(body))
+			}
+		})
+	}
 
 	t.Run("valid arg set", func(t *testing.T) {
 		req := signerapi.GroupSignRequest{

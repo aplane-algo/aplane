@@ -1326,13 +1326,15 @@ func TestParseRefusesTemplateTextThatDoesNotPrint(t *testing.T) {
 			`parameter hash label holds a character that does not print, shown escaped: Hash\x1b]0;x\a`},
 		{"parameter description with a zero-width space", `description: "SHA256 hash`, `description: "SHA256\u200b hash`,
 			`parameter hash description holds a character that does not print`},
-		{"input mode label with a newline", `label: "Preimage"`, `label: "Pre\nimage"`,
-			`parameter hash input mode preimage label must be one line of text but holds a line break, shown escaped: Pre\nimage`},
-		{"description block scalar with two lines", `description: "Hash time-locked ALGO contract: recipient claims all with the preimage before timeout, refund address reclaims all after"`,
+		{"input mode label with a newline", "    max_length: 64\n    example:", "    max_length: 64\n    input_modes:\n      - name: hash\n        label: \"Has\\nh\"\n    example:",
+			`parameter hash input mode hash label must be one line of text but holds a line break, shown escaped: Has\nh`},
+		{"runtime argument label with a newline", `label: "Preimage"`, `label: "Pre\nimage"`,
+			`runtime_arg preimage label must be one line of text but holds a line break, shown escaped: Pre\nimage`},
+		{"description block scalar with two lines", `description: "Hash time-locked ALGO contract: recipient claims all with the 32-byte preimage before timeout, refund address reclaims all after"`,
 			"description: |\n  Hash time-locked ALGO contract\n  for one payment",
 			`description must be one line of text but holds a line break, shown escaped: Hash time-locked ALGO contract\nfor one payment`},
-		{"runtime argument description with DEL", `description: "The secret that hashes`, `description: "The secret\x7f that hashes`,
-			`runtime_arg preimage description holds a character that does not print, shown escaped: The secret\x7f that hashes`},
+		{"runtime argument description with DEL", `description: "The 32-byte secret that hashes`, `description: "The 32-byte secret\x7f that hashes`,
+			`runtime_arg preimage description holds a character that does not print, shown escaped: The 32-byte secret\x7f that hashes`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := strings.Replace(string(data), tc.old, tc.new, 1)
@@ -1356,9 +1358,9 @@ func TestParseAcceptsABlockScalarDescription(t *testing.T) {
 	}
 	changed := string(data)
 	for from, to := range map[string]string{
-		`description: "Hash time-locked ALGO contract: recipient claims all with the preimage before timeout, refund address reclaims all after"`: "description: |\n  Hash time-locked ALGO contract",
-		`    description: "SHA256 hash of the secret preimage (64 hex characters)"`:                                                               "    description: >\n      SHA256 hash of the\n      secret preimage",
-		`    description: "The secret that hashes to the stored hash, up to 64 bytes"`:                                                            "    description: |+\n      The secret\n\n",
+		`description: "Hash time-locked ALGO contract: recipient claims all with the 32-byte preimage before timeout, refund address reclaims all after"`: "description: |\n  Hash time-locked ALGO contract",
+		`    description: "SHA256 hash of the 32-byte secret preimage (64 hex characters)"`:                                                               "    description: >\n      SHA256 hash of the\n      secret preimage",
+		`    description: "The 32-byte secret that hashes to the stored hash"`:                                                                            "    description: |+\n      The secret\n\n",
 	} {
 		if !strings.Contains(changed, from) {
 			t.Fatalf("the template has no %q", from)

@@ -1367,9 +1367,9 @@ teal: |
 	}
 }
 
-// A variable-length runtime argument needs max_size: it is the only source of
-// the LogicSig argument budget when byte_length is 0.
-func TestHTLCPreimageIsVariableLengthAndBounded(t *testing.T) {
+// The HTLC's program takes only a 32-byte preimage, and its runtime argument
+// says so, so the signer refuses another length before building anything.
+func TestHTLCPreimageIsExactly32Bytes(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "library", "templates", "aplane.htlc.v1.yaml"))
 	if err != nil {
 		t.Fatalf("failed to read template: %v", err)
@@ -1378,20 +1378,23 @@ func TestHTLCPreimageIsVariableLengthAndBounded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseTemplateSpec() error = %v", err)
 	}
+	if !strings.Contains(spec.TEAL, "arg 0\ndup\nlen\nint 32\n==\nassert\n") {
+		t.Fatalf("HTLC program does not check the preimage length:\n%s", spec.TEAL)
+	}
 	tmpl := NewYAMLTemplate(spec)
 
 	args := tmpl.RuntimeArgs()
-	if len(args) != 1 || args[0].ByteLength != 0 || args[0].MaxSize != 64 {
-		t.Fatalf("RuntimeArgs() = %+v, want one variable-length arg capped at 64 bytes", args)
+	if len(args) != 1 || args[0].ByteLength != 32 || args[0].MaxSize != 0 {
+		t.Fatalf("RuntimeArgs() = %+v, want one 32-byte arg", args)
 	}
-	for _, size := range []int{1, 11, 32, 64} {
-		if _, err := lsigprovider.ValidateAndOrderArgs(args, map[string][]byte{"preimage": make([]byte, size)}); err != nil {
-			t.Errorf("%d-byte preimage rejected: %v", size, err)
+	if _, err := lsigprovider.ValidateAndOrderArgs(args, map[string][]byte{"preimage": make([]byte, 32)}); err != nil {
+		t.Errorf("32-byte preimage rejected: %v", err)
+	}
+	for _, size := range []int{1, 31, 33, 64} {
+		_, err := lsigprovider.ValidateAndOrderArgs(args, map[string][]byte{"preimage": make([]byte, size)})
+		if want := fmt.Sprintf("expected 32 bytes, got %d", size); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%d-byte preimage error = %v, want %q", size, err, want)
 		}
-	}
-	_, err = lsigprovider.ValidateAndOrderArgs(args, map[string][]byte{"preimage": make([]byte, 65)})
-	if err == nil || !strings.Contains(err.Error(), "maximum 64 bytes") {
-		t.Fatalf("65-byte preimage error = %v, want maximum 64 bytes", err)
 	}
 }
 

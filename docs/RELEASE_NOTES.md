@@ -22,6 +22,13 @@ before it was renamed `enroll`.
   incompatible key file, and a store with an unreadable key file enters
   recovery with signing blocked. Move the keys as
   [Moving a signer to v0.56.0](#moving-a-signer-to-v0560) describes.
+- **`aplane.htlc.v1` takes only a 32-byte preimage.** Its program refuses a
+  claim whose preimage is not exactly 32 bytes, the size Bitcoin HTLCs
+  require. The program is public, so whoever held a swap's secret could
+  otherwise claim with a length the swap's other chain refuses, and the
+  counterparty could not use the revealed secret there. apshell and the signer
+  refuse a preimage of another length, and apadmin no longer offers a typed
+  phrase for the hash.
 - **A template number with a leading zero is refused.** A generated template
   puts a `uint64` creation parameter into its TEAL as written, and TEAL reads
   `050000000` as octal 10,485,760 while the key would show 50,000,000.

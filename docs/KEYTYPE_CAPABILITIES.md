@@ -118,8 +118,9 @@ included as normal user-account operations.
   [KEYTYPE_ROTATING_TRIPLE_HYBRID.md](KEYTYPE_ROTATING_TRIPLE_HYBRID.md) for the
   full specification of the rotating key types.
 - `aplane.htlc.v1` admits only an ALGO payment that closes the account: to the
-  configured recipient with the configured preimage, in a transaction that expires
-  before timeout, or to the configured refund address after timeout.
+  configured recipient with the 32-byte preimage of the configured hash, in a
+  transaction that expires before timeout, or to the configured refund address
+  after timeout.
 
 The SLH-DSA rotating triple admits the same transactions and rotation guards as
 XMSS. Its stateless hash scheme has no leaf range or leaf-reuse restriction.

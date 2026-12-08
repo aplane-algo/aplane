@@ -1028,6 +1028,7 @@ participant may be able to exercise it.
 - ALGO only; it accepts no asset transfer or opt-in
 - every path closes the account, so each runs once; a zero close target is
   rejected, both at creation and by the program, because it means no close-out
+- a claim's preimage must be exactly 32 bytes
 - fee ceiling of 10,000 microAlgos
 - no key registration path
 - `valid_rekey_target: false`: the program never checks `Sender` and forbids
@@ -1059,12 +1060,16 @@ is public or the timeout has passed.
 The program is not bound to a network, and `timeout_round` means a different time
 on each one. Fund the address on one network only.
 
-The preimage can be a typed phrase of up to 64 bytes, which is enough for a
-demonstration. A phrase can be guessed, though, and whoever guesses it can claim.
+A claim's preimage must be exactly 32 bytes, the size Bitcoin HTLCs require. The
+program is public, so whoever holds the secret can submit a preimage of any
+length, not only what aplane sends. Without the check, a secret the swap's other
+chain refuses would still claim this account, and the counterparty could not use
+it there. Generate the secret at random: whoever guesses it can claim.
 
 For a swap, use an atomic group on one chain; an HTLC is for swaps across chains.
-Use a random 32-byte secret for those: Bitcoin HTLCs normally require exactly 32
-bytes, and nothing here enforces that for you.
+Use a new secret for every swap. Once a claim is broadcast, the secret is public
+whether or not the claim lands, and anyone can claim whatever else is locked
+under its hash.
 
 ## How To Use Bundled LogicSigs Safely
 

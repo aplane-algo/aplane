@@ -1322,11 +1322,13 @@ balance with a secret before a timeout, or the refund address reclaims it after.
 It has no private key, so anyone may submit either transaction, but the destination
 is fixed.
 
-Install the template and generate an account. Take the SHA-256 of your secret:
+Install the template and generate an account. Make a random 32-byte secret and take
+its SHA-256:
 
 ```bash
 apadmin -d $APSIGNER_DATA template import library/templates/aplane.htlc.v1.yaml
-printf %s 'open-sesame' | sha256sum
+SECRET_HEX=$(openssl rand -hex 32)
+printf %s "$SECRET_HEX" | xxd -r -p | sha256sum
 ```
 
 ```text
@@ -1334,19 +1336,19 @@ generate aplane.htlc.v1 hash=SHA256_HEX recipient=ADDR1 refund_address=ADDR2 tim
 ```
 
 `hash`, `recipient`, `refund_address` and `timeout_round` are creation parameters.
-In `apadmin` you can type the phrase instead, and it is hashed for you. Fund the
-account like any other, on one network only, because a round number means a
-different time on each network:
+Write `timeout_round` without a leading zero: TEAL reads such a number as octal, so
+generation refuses it. Fund the account like any other, on one network only, because
+a round number means a different time on each network:
 
 ```text
 send 1 algo from alice to HTLC_ADDRESS
 ```
 
-To claim, pass the secret as the `preimage` runtime argument, which can be up to 64
+To claim, pass the secret as the `preimage` runtime argument. It must be exactly 32
 bytes:
 
 ```text
-close HTLC_ADDRESS to ADDR1 arg:preimage=text:open-sesame
+close HTLC_ADDRESS to ADDR1 arg:preimage=0xSECRET_HEX
 ```
 
 To refund once `timeout_round` has passed, no argument is needed:
@@ -1363,17 +1365,12 @@ and `apshell` uses a validity window of about 1,000 rounds, so start a claim at 
 that long before the timeout, and set timeouts well beyond it. An SDK client can set
 a shorter window.
 
-A typed phrase is fine for a demonstration, but it can be guessed, and whoever guesses
-it can claim. For real use, generate a random 32-byte secret, and use its hash:
-
-```text
-close HTLC_ADDRESS to ADDR1 arg:preimage=0xSECRET_HEX
-```
-
 For a swap on one chain, use an atomic group instead. An HTLC is for swaps across
-chains, where each side locks funds under the same hash, the side holding the secret
-sets the longer timeout, and a Bitcoin HTLC normally requires exactly 32 bytes. See
-[USER_LOGICSIG_GUIDELINES.md](USER_LOGICSIG_GUIDELINES.md) for the security review.
+chains, where each side locks funds under the same hash and the side holding the
+secret sets the longer timeout. The program takes only a 32-byte secret, the size a
+Bitcoin HTLC requires. Use a new secret for every swap: once a claim is broadcast, the
+secret is public. See [USER_LOGICSIG_GUIDELINES.md](USER_LOGICSIG_GUIDELINES.md) for
+the security review.
 
 ## Reload Behavior
 
