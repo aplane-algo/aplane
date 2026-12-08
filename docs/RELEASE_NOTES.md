@@ -7,6 +7,13 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
+## Unreleased
+
+- **`help` lists plugin commands.** It listed plugins by name and said to
+  type `help <plugin>`, which `help` cannot look up. It now lists each plugin
+  command by its usage, as it lists the built-in commands, and the MCP
+  `mcp_reference` tool does the same.
+
 ## This release is new-install only
 
 - **Breaking: native key types are named `native.ed25519` and

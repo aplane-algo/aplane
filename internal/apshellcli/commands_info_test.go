@@ -15,7 +15,10 @@ import (
 	"github.com/aplane-algo/aplane/internal/plugin/integrity"
 )
 
-func TestCmdHelpIncludesDiscoveredPluginCommands(t *testing.T) {
+// The summary lists what the user types: each plugin command by its usage, or
+// by its name when it declares none, never the plugin's own name, which help
+// cannot look up. The MCP reference lists the same.
+func TestCmdHelpListsPluginCommandsNotPluginNames(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("APCLIENT_DATA", dataDir)
 	createHelpPlugin(t, dataDir, `{
@@ -28,6 +31,9 @@ func TestCmdHelpIncludesDiscoveredPluginCommands(t *testing.T) {
     "description": "Interact with Reti staking pools",
     "usage": "reti validator <validator_id>",
     "examples": ["reti validator 1"]
+  }, {
+    "name": "pools",
+    "description": "List Reti staking pools"
   }],
   "networks": ["testnet", "mainnet"],
   "manifest_format": "2.0"
@@ -41,15 +47,18 @@ func TestCmdHelpIncludesDiscoveredPluginCommands(t *testing.T) {
 		t.Fatalf("cmdHelp() error = %v", err)
 	}
 
-	got := out.String()
-	if !strings.Contains(got, "Plugins:") {
-		t.Fatalf("help output missing plugin section:\n%s", got)
+	for name, got := range map[string]string{"help": out.String(), "mcp_reference": mcpReferenceText(state)} {
+		want := "Plugin Commands:\n  pools\n  reti validator <validator_id>\n\nFor help on a plugin command, type: help <command>"
+		if !strings.Contains(got, want) {
+			t.Errorf("%s output missing the plugin command list %q:\n%s", name, want, got)
+		}
+		if strings.Contains(got, "reti-plugin") {
+			t.Errorf("%s output names the plugin, which help cannot look up:\n%s", name, got)
+		}
 	}
-	if !strings.Contains(got, "reti-plugin") {
-		t.Fatalf("help output missing plugin name:\n%s", got)
-	}
-	if !strings.Contains(got, "help <plugin>") {
-		t.Fatalf("help output missing plugin help hint:\n%s", got)
+
+	if err := state.runHelp([]string{"pools"}); err != nil {
+		t.Fatalf("cmdHelp(pools) error = %v, want the listed command to have help", err)
 	}
 }
 

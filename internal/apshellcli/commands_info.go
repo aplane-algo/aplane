@@ -46,27 +46,34 @@ func (r *REPLState) runHelp(args []string) error {
 
 func showPluginHelpSummary(r *REPLState) {
 	plugins, err := discoverExternalPlugins(r)
-	if err != nil || len(plugins) == 0 {
+	if err != nil {
 		return
 	}
+	writePluginCommandSummary(r.Out, plugins)
+}
 
-	names := make([]string, 0, len(plugins))
+// writePluginCommandSummary lists plugin commands by usage, as ShowHelp lists
+// the built-in ones. A command name is what the user types and what help takes;
+// a plugin's own name is neither.
+func writePluginCommandSummary(w io.Writer, plugins []*discovery.Plugin) {
+	var commands []manifest.Command
 	for _, plugin := range plugins {
-		if len(plugin.Manifest.Commands) == 0 {
-			continue
-		}
-		names = append(names, plugin.Manifest.Name)
+		commands = append(commands, plugin.Manifest.Commands...)
 	}
-	if len(names) == 0 {
+	if len(commands) == 0 {
 		return
 	}
-	sort.Strings(names)
+	sort.SliceStable(commands, func(i, j int) bool { return commands[i].Name < commands[j].Name })
 
-	r.println("\nPlugins:")
-	for _, name := range names {
-		r.printf("  %s\n", name)
+	_, _ = fmt.Fprintf(w, "\n%s:\n", command.CategoryPlugin)
+	for _, cmd := range commands {
+		usage := cmd.Usage
+		if usage == "" {
+			usage = cmd.Name
+		}
+		_, _ = fmt.Fprintf(w, "  %s\n", usage)
 	}
-	r.println("\nFor plugin help, type: help <plugin>")
+	_, _ = fmt.Fprintln(w, "\nFor help on a plugin command, type: help <command>")
 }
 
 func findPluginHelpCommand(r *REPLState, name string) (*command.Command, error) {
@@ -115,7 +122,7 @@ func pluginHelpCommand(plugin *discovery.Plugin, pluginCmd manifest.Command) *co
 		Usage:       pluginCmd.Usage,
 		Description: pluginCmd.Description,
 		LongHelp:    strings.Join(longHelpParts, "\n\n"),
-		Category:    "Plugin Commands",
+		Category:    command.CategoryPlugin,
 		IsPlugin:    true,
 	}
 }

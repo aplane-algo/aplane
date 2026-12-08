@@ -1810,8 +1810,8 @@ script setup.txt
 Show help for commands.
 
 ```
-help              # List all commands
-help <command>    # Show command details
+help              # List all commands, plugin commands included
+help <command>    # Show command details, for a plugin command too
 ```
 
 **Aliases:** `h`

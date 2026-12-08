@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 
@@ -345,22 +344,8 @@ func mcpErrorResult(text string, err error, submissions []appresult.Submission) 
 func mcpReferenceText(state *REPLState) string {
 	var builder strings.Builder
 	command.ShowHelp(&builder, state.CommandRegistry)
-	plugins, err := discoverExternalPlugins(state)
-	if err == nil {
-		names := make([]string, 0, len(plugins))
-		for _, plugin := range plugins {
-			if len(plugin.Manifest.Commands) > 0 {
-				names = append(names, plugin.Manifest.Name)
-			}
-		}
-		if len(names) > 0 {
-			sort.Strings(names)
-			_, _ = fmt.Fprintln(&builder, "\nPlugins:")
-			for _, name := range names {
-				_, _ = fmt.Fprintf(&builder, "  %s\n", name)
-			}
-			_, _ = fmt.Fprintln(&builder, "\nFor plugin help, type: help <plugin>")
-		}
+	if plugins, err := discoverExternalPlugins(state); err == nil {
+		writePluginCommandSummary(&builder, plugins)
 	}
 	return strings.TrimSpace(builder.String())
 }

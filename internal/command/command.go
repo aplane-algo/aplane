@@ -79,4 +79,5 @@ const (
 	CategoryConfig      = "Configuration"
 	CategoryAutomation  = "Automation"
 	CategoryRemote      = "Remote Signing"
+	CategoryPlugin      = "Plugin Commands"
 )
