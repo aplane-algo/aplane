@@ -13,6 +13,12 @@ before it was renamed `enroll`.
   type `help <plugin>`, which `help` cannot look up. It now lists each plugin
   command by its usage, as it lists the built-in commands, and the MCP
   `mcp_reference` tool does the same.
+- **`install.sh` offers to upgrade a production install.** Run without a mode
+  flag or path, it finds an `apsigner.service` unit already in place, shows the
+  install, and asks whether to upgrade it, re-running with `sudo` in
+  `--systemd` mode. With no production install it asks for a production or a
+  local install. `--systemd`, `--client`, a path or `APLANE_INSTALL_ROOT`
+  still skips the prompt, and the sudo re-run now keeps `--force`.
 
 ## This release is new-install only
 

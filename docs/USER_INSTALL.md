@@ -14,6 +14,15 @@ APlane supports three install modes:
 
 **Requirements:** Linux with systemd for `--systemd` mode. Auto-unlock requires systemd 250+ (Ubuntu 24.04+, Debian 12+, RHEL/Rocky 9+, Fedora 36+). Local and bootstrap `--client` modes work on both Linux and macOS. Windows is client-only via the `aplane-client_<version>_windows_amd64.zip` release archive.
 
+**Mode prompt:** on Linux, an `install.sh` run on a terminal with no
+`--systemd`, `--client`, path or `APLANE_INSTALL_ROOT` asks which install to
+make; any of those skips the prompt. When a production install is in place (an
+`apsigner.service` unit in `/etc/systemd/system`), the prompt shows its data
+directory, and its version when you can read it, and asks whether to upgrade
+it: yes re-runs the installer with `sudo` in `--systemd` mode, and no stops
+without changing anything. Otherwise it asks for a production (`--systemd`) or
+a local install, local by default.
+
 **Optional `--systemd` flags:**
 
 | Flag | Description |
@@ -560,8 +569,8 @@ lines, between two rules of `=` characters. When a terminal is attached, it then
 Enter (`Press Enter to continue, or Ctrl+C to stop...`), so the note can't
 scroll past unread; an unattended install, with no terminal, carries on
 without waiting, and the note is the first thing install.sh writes to the
-log. When you choose systemd at the mode prompt and the installer re-runs
-itself under sudo, the re-run does not show the note again. An empty note
+log. When the mode prompt re-runs the installer under sudo for a production
+install, the re-run does not show the note again. An empty note
 prints nothing. If the note is there but cannot be read, the
 installer stops with `Error: cannot read install_readme.txt at <path>`.
 

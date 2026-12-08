@@ -536,86 +536,140 @@ require_local_signer_stopped() {
     exit 1
 }
 
-# prompt_install_mode offers an interactive choice between local and
-# systemd install when no mode flag was passed. Only fires on Linux
-# with a usable TTY so that curl|bash and CI paths still take the
-# flag-driven defaults.
+PROD_SERVICE_UNIT="/etc/systemd/system/apsigner.service"
+
+# prompt_install_mode asks which install to make when neither a mode flag nor a
+# path was given; --systemd, --client, a path or APLANE_INSTALL_ROOT skips it.
+# It runs only on Linux with a usable TTY, so curl|bash and CI keep the
+# flag-driven default. A production install already in place is offered for
+# upgrade; otherwise the choice is production or local.
 prompt_install_mode() {
     [ "$PROD_MODE" = "0" ] || return 0
     [ "$CLIENT_MODE" = "0" ] || return 0
     is_linux || return 0
     [ -r /dev/tty ] || return 0
 
-    echo "APlane install modes:"
-    echo "  [L]ocal       — rootless user-directory install, no systemd (default)"
-    echo "  [S]ystemd     — systemd-managed apsigner service (requires sudo)"
+    if [ -f "$PROD_SERVICE_UNIT" ]; then
+        prompt_prod_upgrade
+    else
+        prompt_new_install_mode
+    fi
+}
+
+# prompt_prod_upgrade describes the production install from its unit file,
+# which anyone can read, and the version from its release metadata when this
+# user can read it; the upgrade gate itself runs after sudo.
+prompt_prod_upgrade() {
+    local data_dir version answer
+    data_dir="$(sed -n 's/^Environment=APSIGNER_DATA=//p' "$PROD_SERVICE_UNIT" | head -n 1)"
+
+    echo "A production install is in place:"
+    echo "  Service:   apsigner.service (systemd)"
+    if [ -n "$data_dir" ]; then
+        echo "  Data dir:  $data_dir"
+        if [ -r "$data_dir/install/release.json" ]; then
+            version="$(release_metadata_version "$data_dir/install/release.json")"
+            [ -z "$version" ] || echo "  Version:   $version"
+        fi
+    fi
     echo ""
+    read -rp "Upgrade the production install? [Y/n]: " answer </dev/tty
+    case "${answer:-Y}" in
+        y|Y|yes|Yes|YES)
+            rerun_in_prod_mode
+            ;;
+        n|N|no|No|NO)
+            echo "Nothing was changed."
+            echo "For a local install instead, rerun the installer with a path for it."
+            exit 0
+            ;;
+        *)
+            echo "Unrecognized answer: $answer" >&2
+            echo "Expected Y (upgrade) or N (stop)." >&2
+            exit 2
+            ;;
+    esac
+}
+
+prompt_new_install_mode() {
     local answer
-    read -rp "Choose mode [L/s]: " answer </dev/tty
+    echo "APlane install modes:"
+    echo "  [P]roduction  — apsigner as a system-wide systemd service (requires sudo)"
+    echo "  [L]ocal       — rootless install under a user directory, no systemd (default)"
+    echo ""
+    echo "To skip this prompt, pass --systemd for production, or a path for local."
+    read -rp "Choose mode [L/p]: " answer </dev/tty
     case "${answer:-L}" in
         l|L|local|Local|LOCAL)
             return 0
             ;;
-        s|S|systemd|Systemd|SYSTEMD)
-            echo ""
-            echo "Systemd mode selected."
-            local -a reexec_args=(--systemd)
-            if [ "$NODE_ROLE" != "signer" ]; then
-                reexec_args+=(--role "$NODE_ROLE")
-            fi
-            if [ "$BINDIR" != "/usr/local/bin" ]; then
-                reexec_args+=(--bindir "$BINDIR")
-            fi
-            [ "$ENABLE_SERVICE" = "0" ] && reexec_args+=(--no-enable)
-            [ "$START_SERVICE" = "0" ] && reexec_args+=(--no-start)
-
-            # Update the rerun hint so Ctrl+C from this point on points
-            # at the systemd invocation.
-            local reexec_str="$0"
-            for a in "${reexec_args[@]}"; do
-                reexec_str="$reexec_str $(printf '%q' "$a")"
-            done
-            if [ -n "${APLANE_BOOTSTRAP_RERUN:-}" ]; then
-                RERUN_CMD="$(bootstrap_rerun_with_args "${reexec_args[@]}")"
-                export APLANE_BOOTSTRAP_RERUN="$RERUN_CMD"
-            else
-                RERUN_CMD="sudo $reexec_str"
-            fi
-
-            if [ "$(id -u)" -eq 0 ]; then
-                PROD_MODE=1
-                LOCAL_MODE=0
-                return 0
-            fi
-            if ! command -v sudo >/dev/null 2>&1; then
-                echo "Error: systemd install requires sudo, but sudo was not found on PATH." >&2
-                echo "Install sudo (e.g. 'apt-get install sudo') and re-run, or start a root shell" >&2
-                echo "and run:  $0 --systemd" >&2
-                exit 1
-            fi
-            if [ -n "${APLANE_BOOTSTRAP_RERUN:-}" ]; then
-                echo "Re-running extracted systemd installer with sudo."
-                echo "For retries after this command exits, use:"
-                echo "  $RERUN_CMD"
-            else
-                echo "Re-running with sudo:"
-                echo "  $RERUN_CMD"
-            fi
-            echo ""
-            if [ "$INSTALL_README_SHOWN" = "1" ]; then
-                reexec_args+=(--install-readme-shown)
-            fi
-            if [ -n "${APLANE_BOOTSTRAP_RERUN:-}" ]; then
-                exec sudo APLANE_BOOTSTRAP_RERUN="$APLANE_BOOTSTRAP_RERUN" "$0" "${reexec_args[@]}" </dev/tty
-            fi
-            exec sudo "$0" "${reexec_args[@]}" </dev/tty
+        p|P|production|Production|PRODUCTION|s|S|systemd|Systemd|SYSTEMD)
+            rerun_in_prod_mode
             ;;
         *)
             echo "Unrecognized choice: $answer" >&2
-            echo "Expected L (local) or S (systemd)." >&2
+            echo "Expected L (local) or P (production)." >&2
             exit 2
             ;;
     esac
+}
+
+# rerun_in_prod_mode switches to systemd mode: in place when already root,
+# otherwise by re-running this installer under sudo with the same options.
+rerun_in_prod_mode() {
+    echo ""
+    echo "Production (systemd) mode selected."
+    local -a reexec_args=(--systemd)
+    if [ "$NODE_ROLE" != "signer" ]; then
+        reexec_args+=(--role "$NODE_ROLE")
+    fi
+    if [ "$BINDIR" != "/usr/local/bin" ]; then
+        reexec_args+=(--bindir "$BINDIR")
+    fi
+    [ "$FORCE_UPGRADE" = "0" ] || reexec_args+=(--force)
+    [ "$ENABLE_SERVICE" = "1" ] || reexec_args+=(--no-enable)
+    [ "$START_SERVICE" = "1" ] || reexec_args+=(--no-start)
+
+    # Update the rerun hint so Ctrl+C from this point on points
+    # at the systemd invocation.
+    local reexec_str="$0"
+    for a in "${reexec_args[@]}"; do
+        reexec_str="$reexec_str $(printf '%q' "$a")"
+    done
+    if [ -n "${APLANE_BOOTSTRAP_RERUN:-}" ]; then
+        RERUN_CMD="$(bootstrap_rerun_with_args "${reexec_args[@]}")"
+        export APLANE_BOOTSTRAP_RERUN="$RERUN_CMD"
+    else
+        RERUN_CMD="sudo $reexec_str"
+    fi
+
+    if [ "$(id -u)" -eq 0 ]; then
+        PROD_MODE=1
+        LOCAL_MODE=0
+        return 0
+    fi
+    if ! command -v sudo >/dev/null 2>&1; then
+        echo "Error: systemd install requires sudo, but sudo was not found on PATH." >&2
+        echo "Install sudo (e.g. 'apt-get install sudo') and re-run, or start a root shell" >&2
+        echo "and run:  $0 --systemd" >&2
+        exit 1
+    fi
+    if [ -n "${APLANE_BOOTSTRAP_RERUN:-}" ]; then
+        echo "Re-running extracted systemd installer with sudo."
+        echo "For retries after this command exits, use:"
+        echo "  $RERUN_CMD"
+    else
+        echo "Re-running with sudo:"
+        echo "  $RERUN_CMD"
+    fi
+    echo ""
+    if [ "$INSTALL_README_SHOWN" = "1" ]; then
+        reexec_args+=(--install-readme-shown)
+    fi
+    if [ -n "${APLANE_BOOTSTRAP_RERUN:-}" ]; then
+        exec sudo APLANE_BOOTSTRAP_RERUN="$APLANE_BOOTSTRAP_RERUN" "$0" "${reexec_args[@]}" </dev/tty
+    fi
+    exec sudo "$0" "${reexec_args[@]}" </dev/tty
 }
 
 # Default to local mode unless --systemd or --client. On Linux, with a
