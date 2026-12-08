@@ -871,7 +871,7 @@ type GenerateKeyMessage struct {
 	// the request if the definition has changed since it was reviewed.
 	ExpectedFingerprint    string            `json:"expected_fingerprint,omitempty"`
 	ExpectedBoundaryDigest string            `json:"expected_boundary_digest,omitempty"`
-	Parameters             map[string]string `json:"parameters,omitempty"` // Template parameters (for generic lsigs like timed-allowlist)
+	Parameters             map[string]string `json:"parameters,omitempty"` // Template parameters (for generic LogicSigs such as aplane.htlc.v1)
 }
 
 // GenerateResultMessage contains the result of key generation
