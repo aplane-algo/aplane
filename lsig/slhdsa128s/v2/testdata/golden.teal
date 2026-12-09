@@ -609,8 +609,9 @@ load 7
 load 1
 ==
 b group_auth_done
-// Message on chain. The mask loop walks down from the last position to the
-// one after the leader, shifting the mask left and adding a bit for each
+// Message on chain. A group of more than 16 is refused, so the mask
+// fits a uint64. The mask loop walks down from the last position to the one
+// after the leader, shifting the mask left and adding a bit for each
 // transaction from the sender, then shifts it to the positions.
 // Stack: prefix, mask, index.
 group_auth_msg:
@@ -619,6 +620,10 @@ txn TxID
 concat
 pushint 0
 global GroupSize
+dup
+pushint 16
+<=
+assert
 group_auth_mask_loop:
 pushint 1
 -

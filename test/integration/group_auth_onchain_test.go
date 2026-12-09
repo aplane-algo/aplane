@@ -71,7 +71,7 @@ func groupFamilies() []groupFamily {
 				return provider.DeriveLsigWithSalt(context.Background(), publicKey, nil)
 			},
 			args:         leanv2.NewOps().BuildSignatureArgs,
-			unsaltedSize: 1_052,
+			unsaltedSize: 1_057,
 			profile:      leanv2.NewProvider().LogicSigOpcodeProfile(),
 			leaderCost: func(_ *testing.T, fragment uint64, _, _, _ []byte) uint64 {
 				// v1's verifier less its "txn TxID", and the fragment.
@@ -86,7 +86,7 @@ func groupFamilies() []groupFamily {
 				return provider.DeriveLsigWithSalt(context.Background(), publicKey, nil)
 			},
 			args:         slhv2.NewOps().BuildSignatureArgs,
-			unsaltedSize: 1_182,
+			unsaltedSize: 1_187,
 			profile:      slhv2.NewProvider().LogicSigOpcodeProfile(),
 			leaderCost: func(t *testing.T, fragment uint64, publicKey, message, signature []byte) uint64 {
 				t.Helper()
@@ -108,10 +108,11 @@ func groupFamilies() []groupFamily {
 
 // leaderFragment is the group authorization's cost on a leader with earlier
 // other transactions before it, and laterOther other and laterOwn of the
-// account's after it: the scan, the message, and its mask loop.
+// account's after it: the scan, the message with its group-size check, and its
+// mask loop.
 func leaderFragment(earlier, laterOther, laterOwn int) uint64 {
 	scan := 2 + 12*uint64(earlier) + 4 + 2
-	message := 1 + 5 + 15*uint64(laterOther) + 20*uint64(laterOwn) + 6 + 8 + 45
+	message := 1 + 5 + 4 + 15*uint64(laterOther) + 20*uint64(laterOwn) + 6 + 8 + 45
 	return scan + message + 1
 }
 

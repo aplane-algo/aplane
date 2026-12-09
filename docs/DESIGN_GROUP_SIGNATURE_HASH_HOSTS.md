@@ -179,6 +179,13 @@ uint64_be(mask))`, 60 bytes hashed.
   would match whatever the gates judged; an arch test
   (`test/arch/follower_mask_provenance_test.go`) confines every reference to
   the message function to reviewed sites. It reads names, not data flow.
+- **Group size:** the leader refuses a group of more than 16 transactions
+  (`groupauth.MaxGroupSize`) before its mask loop. The mask has one bit a
+  position in a uint64, and the loop shifts it by one at each step, which wraps:
+  a follower at position 64 or later would drop out of the mask without
+  failing, under a leader at position 62 or earlier. The program bounds the
+  group itself, so the binding depends neither on the signer's own refusal
+  (`checkFollowerMask`) nor on consensus keeping groups to 16.
 - **Replay:** the signature authorizes exactly one group or one lone
   transaction. Duplicate detection and the validity window stop replay, as for
   a signature over a transaction ID.
@@ -227,16 +234,16 @@ is persisted as for v1. Nothing is derived.
   one signature in all. v1 needs 8 per transaction.
 - **Fees:** each transaction carries the program, so a large group pays the
   solver-priced surcharge beyond `group size x 1,000` program bytes (about
-  270 microAlgos for 16 SLH-DSA-128s transactions).
+  300 microAlgos for 16 SLH-DSA-128s transactions).
 - **SLH-DSA-128s cost cap:** the leader and up to 7 followers still fit the
   8-transaction pool.
 - **Version boundary:** new key types; v1 is unchanged.
 
-The group check adds at most 374 opcodes to a leader, beside the verifier, and
+The group check adds at most 378 opcodes to a leader, beside the verifier, and
 costs a follower at most 399 (`internal/groupauth`). A leader with `k` other
 transactions before it, `m` after it and `f` of those the account's costs
-`74 + 12k + 15(m - f) + 20f`, at most 374 as the first of sixteen of the
-account's transactions. The SLH-DSA-128s v2 step cap is 2,897. Each v2
+`78 + 12k + 15(m - f) + 20f`, at most 378 as the first of sixteen of the
+account's transactions; 4 of it is the group-size check. The SLH-DSA-128s v2 step cap is 2,897. Each v2
 package's `cost.go` holds its ceilings, and golden programs
 (`testdata/golden.teal`) and node traces pin them.
 
@@ -248,7 +255,9 @@ package's `cost.go` holds its ceilings, and golden programs
   same-sender `RekeyTo`; an earlier same-sender `CloseRemainderTo`; two accounts
   on one key reusing one signature; a raw v1-style signature over the TxID; a
   message without the domain; a mask that leaves out a follower or names
-  another sender's transaction.
+  another sender's transaction; a group of 17, and one of 65 with a follower
+  at position 64, each signed over the mask the chain would compute without
+  the size check, which accepts both.
 - **Golden programs and cost constants** from node traces.
 - **LocalNet runs:**
   - a lone spend;
