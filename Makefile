@@ -1,4 +1,4 @@
-.PHONY: logging-reach-check testmode-check staticcheck race-cover-test build-check all clean apshell apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe appolicy applugin-checksum applugin-checksums help compile-teal compile-docassets curated-docs test check formal-test formal-test-deep formal-copy-sync-check race-test unit-test contract-test integration-test integration-test-testnet integration-test-localnet integration-test-reuse integration-test-cleanup store-lifecycle-test store-capacity-test store-crash-test store-release-drill soak-test-localnet apshell-command-coverage-localnet bundled-plugins bundled-plugins-linux bundled-plugins-darwin example-plugins examples-plugins install-example-plugins check-example-plugins build-bundled-plugins build-example-plugins docker-systemd-test docker-local-test docker-local-release-test apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-arm64 apapprover-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 appolicy-arm64 applugin-checksum-arm64 bin-arm64 bin-amd64 bin-darwin-amd64 bin-darwin-arm64 security-analysis analyze-keyzero analyze-keylog analyze-seedphrase analyze-keyfiles config-docs release-local fmt-check vet mod-tidy-check deadcode-check print-deadcode-version smoke-test integrity-check lint
+.PHONY: logging-reach-check testmode-check staticcheck race-cover-test build-check all clean apshell apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe appolicy applugin-checksum applugin-checksums help compile-teal compile-docassets curated-docs test check formal-test formal-test-deep formal-lean formal-copy-sync-check race-test unit-test contract-test integration-test integration-test-testnet integration-test-localnet integration-test-reuse integration-test-cleanup store-lifecycle-test store-capacity-test store-crash-test store-release-drill soak-test-localnet apshell-command-coverage-localnet bundled-plugins bundled-plugins-linux bundled-plugins-darwin example-plugins examples-plugins install-example-plugins check-example-plugins build-bundled-plugins build-example-plugins docker-systemd-test docker-local-test docker-local-release-test apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-arm64 apapprover-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 appolicy-arm64 applugin-checksum-arm64 bin-arm64 bin-amd64 bin-darwin-amd64 bin-darwin-arm64 security-analysis analyze-keyzero analyze-keylog analyze-seedphrase analyze-keyfiles config-docs release-local fmt-check vet mod-tidy-check deadcode-check print-deadcode-version smoke-test integrity-check lint
 
 # Default target when running just "make"
 .DEFAULT_GOAL := all
@@ -409,6 +409,13 @@ formal-test: formal-copy-sync-check
 # Larger bounds for pre-release / scheduled runs; not part of CI push.
 formal-test-deep: formal-copy-sync-check
 	@TLA2TOOLS_JAR="$(TLA2TOOLS_JAR)" scripts/run-formal-tests.py --deep
+
+# The Lean proof in docs/formal/lean (see its README): lake from elan, with the
+# toolchain lean-toolchain pins. Not part of CI; the build fails on a sorry or
+# a new axiom.
+formal-lean:
+	@command -v lake >/dev/null || { echo "formal-lean: lake not found; install elan and put ~/.elan/bin on PATH"; exit 2; }
+	@cd docs/formal/lean && lake build
 
 # ---- Integrity check building blocks ----
 
@@ -1059,6 +1066,7 @@ help:
 	@echo "  make check           - Run Go unit tests plus signer API contract tests"
 	@echo "  make formal-test     - Run TLC and verify recorded outcomes and metrics"
 	@echo "  make formal-test-deep - Run TLC with larger bounds (pre-release; not in CI push)"
+	@echo "  make formal-lean     - Build the Lean group-authorization proof (needs elan; not in CI)"
 	@echo "  make formal-copy-sync-check - Verify copied TLA operators are in sync"
 	@echo "  make race-test       - Run tests with race detector (slower, catches data races)"
 	@echo "  make unit-test       - Run unit tests only (excludes integration tests)"

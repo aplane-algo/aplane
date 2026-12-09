@@ -211,16 +211,32 @@ is one aplane key's DSA key pair, generated fresh.
 ## Building
 
 The toolchain is pinned in `lean-toolchain`. The proof needs only core Lean,
-no Mathlib.
+no Mathlib. From the repository root:
 
 ```
-cd docs/formal/lean
-lake build
+make formal-lean
 ```
 
-A clean build means every proof checks and every axiom pin holds. To list the
-axioms a theorem rests on:
+or, in this directory, `lake build`. A clean build means every proof checks
+and every axiom pin holds. To list the axioms a theorem rests on:
 
 ```
 printf 'import GroupAuth\n#print axioms GroupAuth.v2_sound\n' | lake env lean --stdin
 ```
+
+CI doesn't build the proof. A PR that changes the code it transcribes or
+assumes keeps it in step (`AGENTS.md`, "Formal Models"):
+
+- `internal/groupauth/groupauth.go`, the v2 program and `MaxGroupSize`;
+- `lsig/composeddsa/composer.go`, `GenerateTEAL`: the signature check before
+  the host's rules;
+- `internal/signerapp/signing/follower_mask.go`, the mask;
+- the group ID on every larger group: `planner.go` (`finalizeGroup`,
+  `verifyClaimedGroupID`) and `internal/cosigner/canonical/canonical.go`
+  (`ValidateGroupConsistency`);
+- what a spending key signs: `execution.go` (`signCryptoKey`) and
+  `host_cosigner.go` (`signBaseComponents`, `hostAssemblyReceiptMessage`).
+  A new message signed with the key must be told apart from a TxID and a
+  group-auth message, or `V1Signer` and `V2Signer` no longer hold.
+
+The traceability rows are GL1 to GL5 in `docs/FORMAL_TRACEABILITY.md`.
