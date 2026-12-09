@@ -22,6 +22,7 @@ contracts; these models cover narrower security-critical transitions.
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
 | `setting_publish.tla` | when a writable setting's change takes effect relative to its durable audit intent and its save: restrictive before without blocking on audit, anything else audited first and published after |
 | `signer_invariants.tla` | the network check and the same-sender rule of group signing ahead of the gates, the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
+| `group_coverage.tla` | the follower mask on both node roles, whatever the gates report: a group signature binds only positions every gate judged under its key, and none is released unless every later transaction from its sender was judged |
 | `lean/` (Lean 4, `make formal-lean`, not in CI) | a transaction the chain accepts under a key's v1 or v2 program, plain or composed, is one the signer judged under that key: the uint64 follower mask, the leader's size check, the authorizer rules v2 needs beyond v1, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups, distinct transactions and the size check |
 
 The single-product runtime has no decommission state or operation lease, so the
@@ -1149,3 +1150,24 @@ group was judged under its authorizer; in `bounded_cosigner.tla`, no cosigner
 signature unless every position after the leader from its sender was judged
 by every gate. Each takes a gate that skips a follower as its negative control.
 `FORMAL_TRACEABILITY.md` (I11, BS3) and both companions name them.
+
+Changed 2026-12-09: the two candidates above are one model,
+`group_coverage.tla`, on both node roles. No code changed. It transcribes
+`gate.go::judgedAuthorizers` and `follower_mask.go::approvedFollowerMask`
+(run by `approvedFollowerMasks`) on the signer role, and
+`cosigner_policy.go::judgedByAll`, `cosignerMessages` and
+`bindCosignerMessages` on the cosigner role. Each position's gate reports are
+free, so the claim holds whatever the gates report. It states
+`GC1_SignedOnlyWhatTheGatesJudged`, the mask clause the Lean proof assumes
+(`V2Signer.signs_judged`), and `GC2_EveryFollowerJudged`, the layered check.
+It is a separate module because a sender, a key and the gates' reports give
+each position 24 times the choices, which would multiply
+`signer_invariants.tla`'s states over ten-thousandfold at three positions.
+Positive 96,496 distinct states and, deep, 2,857,200, both at depth 2; five
+negative controls, one per guard:
+`group_coverage_negative_leader.cfg`, `_mask.cfg`, `_key.cfg` and `_gates.cfg`
+violate GC1 after 48,249, 48,705, 48,817 and 48,255 states, and
+`group_coverage_negative_coverage.cfg` violates GC2 after 48,705.
+`FORMAL_TRACEABILITY.md` (GC1, GC2, and the notes of I11, BS3 and GL3), the
+signer-invariants and bounded-cosigner companions, the Lean README, the
+design doc and `AGENTS.md` follow. `make formal-test` now has 61 runs.

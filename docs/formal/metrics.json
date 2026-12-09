@@ -350,5 +350,45 @@
     "expected_invariant_violation": "SI8_NoReleaseOrLookupWithBrokenSameSenderRule",
     "distinct_states": 202093,
     "depth": 2
+  },
+  {
+    "spec": "group_coverage",
+    "distinct_states": 96496,
+    "depth": 2
+  },
+  {
+    "spec": "group_coverage",
+    "cfg": "group_coverage_negative_leader",
+    "expected_invariant_violation": "GC1_SignedOnlyWhatTheGatesJudged",
+    "distinct_states": 48249,
+    "depth": 2
+  },
+  {
+    "spec": "group_coverage",
+    "cfg": "group_coverage_negative_mask",
+    "expected_invariant_violation": "GC1_SignedOnlyWhatTheGatesJudged",
+    "distinct_states": 48705,
+    "depth": 2
+  },
+  {
+    "spec": "group_coverage",
+    "cfg": "group_coverage_negative_key",
+    "expected_invariant_violation": "GC1_SignedOnlyWhatTheGatesJudged",
+    "distinct_states": 48817,
+    "depth": 2
+  },
+  {
+    "spec": "group_coverage",
+    "cfg": "group_coverage_negative_gates",
+    "expected_invariant_violation": "GC1_SignedOnlyWhatTheGatesJudged",
+    "distinct_states": 48255,
+    "depth": 2
+  },
+  {
+    "spec": "group_coverage",
+    "cfg": "group_coverage_negative_coverage",
+    "expected_invariant_violation": "GC2_EveryFollowerJudged",
+    "distinct_states": 48705,
+    "depth": 2
   }
 ]

@@ -300,11 +300,11 @@ package's `cost.go` holds its ceilings, and golden programs
 - **Planner refusals:** an unrequested same-sender slot, and a `foreign` or
   `passthrough` slot from the account.
 - **Formal models:** `sign_boundary.tla` and `signer_invariants.tla` carry the
-  same-sender rule, with negative controls. Not modeled: the follower mask's
-  property, that no group signature is released unless every transaction from
-  its sender in the group was judged under its authorizer. It sits next to SI8
-  in `signer_invariants.tla` and is a model-extension candidate, with a gate
-  that skips a follower as its negative control.
+  same-sender rule, with negative controls. `group_coverage.tla` carries the
+  follower mask on both node roles: a released signature binds only positions
+  every gate judged under its key (GC1), and none is released unless every
+  later transaction from its sender was judged (GC2). Its negative controls
+  include a gate that skips a follower and a mask built from the group.
 - **Lean proof** ([formal/lean](formal/lean/README.md)): an accepted transaction
   under a key's v2 program, plain or composed, is one the signer judged under
   that key, from the same assumptions per-transaction signing needs plus
@@ -592,11 +592,10 @@ positions in leader and follower roles:
 - **Not modeled:** the node's refusal of a request that leaves out the sender's
   first transaction (5.2). The model's one target has no earlier position, so
   the refusal is a model-extension candidate.
-- **Not modeled:** the follower mask: a cosigner signature is released only
-  when every position after the leader from its sender was judged by every
-  gate, and a leader accepts it only over the group's own mask. It is a
-  model-extension candidate, with a gate that skips a follower as its negative
-  control.
+- **The follower mask** is modeled in `group_coverage.tla`, on the cosigner role
+  as on the signer's: a cosigner signature is released only when every
+  position after the leader from its sender was judged by every gate (GC2),
+  over a mask of positions they all judged (GC1).
 
 ### 5.9 Evidence
 

@@ -182,13 +182,17 @@ The test also holds `MaxGroupSize` to `maxGroupV2`, 16.
 
 That the signer meets `V1Signer` and `V2Signer` is not proved here.
 
-- The TLA+ models (`sign_boundary.tla`, `signer_invariants.tla`) carry the
-  same-sender rule and the order of the gates, not the mask.
-- The mask clause rests on `internal/signerapp/signing/follower_mask.go`, the
-  arch test `test/arch/follower_mask_provenance_test.go`, unit tests and
-  review. Both signing paths build their masks with `approvedFollowerMasks`
-  (`service.go` and `host_cosigner.go`), from the positions the gates judged,
-  never from the group alone.
+- The TLA+ models `sign_boundary.tla` and `signer_invariants.tla` carry the
+  same-sender rule and the order of the gates.
+- `group_coverage.tla` carries the mask clause as GC1: whatever the gates
+  report, a released signature is over a leader they all judged under its key
+  and a mask of positions they all judged under it. That model transcribes
+  the code and doesn't check it. The transcription rests on
+  `internal/signerapp/signing/follower_mask.go`, the arch test
+  `test/arch/follower_mask_provenance_test.go`, unit tests and review. Both
+  signing paths build their masks with `approvedFollowerMasks` (`service.go`
+  and `host_cosigner.go`), from the positions the gates judged, never from the
+  group alone.
 
 ## Not covered
 
