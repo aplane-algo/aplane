@@ -154,6 +154,14 @@ leaves room. The signer has its own backstop: `checkFollowerMask` refuses a
 mask that leaves out a later position from the leader's sender, before any
 signature.
 
+`internal/groupauth/mask_lean_test.go` ties the transcription to the TEAL: it
+runs the rendered program against a Go copy of `chainMaskU64` for every sender
+pattern up to seven positions and a sample of sixteen, and refuses each mask
+with one bit flipped. Those groups are within 16, where the uint64 and natural
+masks agree. Past 64 the model rests on how the AVM shifts: `shl 1` drops the
+top bit, and `opShiftLeft` faults on the final shift when it is 64 or more.
+The test also holds `MaxGroupSize` to `maxGroupV2`, 16.
+
 ## The model
 
 - **`Basic.lean`:** transactions (sender, `RekeyTo` set, `CloseRemainderTo`

@@ -20,6 +20,9 @@ in a group of at most 64, so the program's mask is the specification's. Past
 64 they do not: the doubling shifts a follower at position 64 or later out of
 the mask. The leader's group-size check (`groupauth.MaxGroupSize`, 16, in
 `GroupAuth.Chain`) keeps every group it signs inside the bound.
+
+`internal/groupauth/mask_lean_test.go` runs the rendered program against a Go
+copy of `chainMaskU64`.
 -/
 
 namespace GroupAuth
