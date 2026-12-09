@@ -33,10 +33,11 @@ The spec lives at [formal/group_coverage.tla](formal/group_coverage.tla).
 | GC1 | Every group signature released is over a leader that every gate judged under its key and a mask each of whose positions every gate judged under that key | `GC1_SignedOnlyWhatTheGatesJudged` |
 | GC2 | No group signature is released unless every later transaction from its leader's sender was judged by every gate under its key | `GC2_EveryFollowerJudged` |
 
-GC1 is the mask clause the Lean proof assumes:
-[lean/GroupAuth/Soundness.lean](formal/lean/GroupAuth/Soundness.lean)'s
-`V2Signer.signs_judged` says the signer signs a group-auth message only over
-a leader it judged and a mask of positions it judged. With the chain holding
+GC1 is the mask clause the Lean proof assumes: in the
+[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/v1.0.0) specification,
+`proof/GroupAuth/Soundness.lean`'s `V2Signer.signs_approved` (its S1) says the
+signer signs a group-auth message only over a leader it approved and a mask of
+positions it approved. With the chain holding
 the group to the mask, GC1 alone gives I11 on chain. GC2 is the signer's
 own, layered, statement of I11: it refuses such a group before any
 signature is made, where GC1 leaves the refusal to the chain.
@@ -117,7 +118,7 @@ signatures for one signer-role request.
   position from another sender in the mask breaks neither property, and the
   chain refuses the signature.
 - The mask's encoding as a uint64 and the leader's group-size check are the
-  Lean proof's (GL2).
+  spec's Lean proof's (GL2).
 - The masks are built before key use opens, and a refusal opens none; key
   uses are `key_use_lock.tla`'s subject. The messages' cryptography is not
   modeled.

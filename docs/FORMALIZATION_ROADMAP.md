@@ -23,7 +23,7 @@ contracts; these models cover narrower security-critical transitions.
 | `setting_publish.tla` | when a writable setting's change takes effect relative to its durable audit intent and its save: restrictive before without blocking on audit, anything else audited first and published after |
 | `signer_invariants.tla` | the network check and the same-sender rule of group signing ahead of the gates, the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
 | `group_coverage.tla` | the follower mask on both node roles, whatever the gates report: a group signature binds only positions every gate judged under its key, and none is released unless every later transaction from its sender was judged |
-| `lean/` (Lean 4, `make formal-lean`, not in CI) | a transaction the chain accepts under a key's v1 or v2 program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL and tested against it, the leader's size check, the authorizer rules v2 needs beyond v1, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups, distinct transactions and the size check |
+| [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/v1.0.0) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's v1 or v2 program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules v2 needs beyond v1, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups, distinct transactions and the size check |
 
 The single-product runtime has no decommission state or operation lease, so the
 formal inventory contains no lifecycle model for those concepts. Runtime
@@ -1171,3 +1171,18 @@ violate GC1 after 48,249, 48,705, 48,817 and 48,255 states, and
 `FORMAL_TRACEABILITY.md` (GC1, GC2, and the notes of I11, BS3 and GL3), the
 signer-invariants and bounded-cosigner companions, the Lean README, the
 design doc and `AGENTS.md` follow. `make formal-test` now has 61 runs.
+
+Changed 2026-12-09: the group program's Lean proof moved out of aplane, to the
+[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/v1.0.0)
+specification at `v1.0.0`, whose CI builds it and checks its axiom pins; its
+`V2Signer.signs_approved` is the clause cited above as `signs_judged`.
+`docs/formal/lean/` and `make formal-lean` are gone. The Go copies of the scan
+and mask transcriptions (`scan_lean_test.go`, `mask_lean_test.go`) gave way to
+`internal/groupauth/spec_vectors_test.go::TestProgramMatchesSpecVectors`,
+which CI runs: the rendered program against the spec's vectors, the proof's
+decision at every position of 5,393 groups, with the vectors pinned by tag and
+sha256. It catches four TEAL mutants: no close-out check, the scan reaching
+the current position, no follower flag, and no size check. The traceability
+rows GL1 to GL6 now cite the spec, and GL5 cites go-algorand's
+`ledger/eval/eval.go::TransactionGroup` for the group ID, in place of a
+function that doesn't exist.
