@@ -291,14 +291,14 @@ theorem follows (X : Env) (G : Group) (i j : Nat) (hj : j < i) (hs : G.sender j 
     (hscan : ∀ j, j < i → G.sender j = G.sender i →
       (G.txn j).rekeys = false ∧ (G.txn j).closes = false) (K arg : Nat) :
     X.v2Accepts K G i arg :=
-  ⟨hscan, Or.inl ⟨j, hj, hs⟩⟩
+  (X.v2Accepts_iff K G i arg).2 ⟨hscan, Or.inl ⟨j, hj, hs⟩⟩
 
 /-- A leader: no earlier transaction from its sender, and its arguments verify
 over its mask. -/
 theorem leads (X : Env) (G : Group) (i : Nat) (hfirst : ∀ j, j < i → G.sender j ≠ G.sender i)
     (hsize : G.size ≤ maxGroupV2) (m : UInt64) (hm : chainMaskU64 G i = some m) (K arg : Nat)
     (hv : X.verify K (X.groupMsg (X.txid G i) m) arg = true) : X.v2Accepts K G i arg :=
-  ⟨fun j hj hs => absurd hs (hfirst j hj), Or.inr ⟨hsize, m, hm, hv⟩⟩
+  (X.v2Accepts_iff K G i arg).2 ⟨fun j hj hs => absurd hs (hfirst j hj), Or.inr ⟨hsize, m, hm, hv⟩⟩
 
 /-- The model verifies what `sig` holds. -/
 theorem env_verify (st : (Addr → Addr) → Group → Nat → Addr → Addr)

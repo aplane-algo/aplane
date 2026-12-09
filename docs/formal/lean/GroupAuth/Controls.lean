@@ -203,11 +203,9 @@ theorem distinct_needed :
 
 /-- `v2Accepts` with the leader's size bound a parameter. -/
 def v2AcceptsUpTo (X : Env) (B : Nat) (K : Key) (G : Group) (i : Nat) (arg : Nat) : Prop :=
-  (∀ j, j < i → G.sender j = G.sender i →
-      (G.txn j).rekeys = false ∧ (G.txn j).closes = false) ∧
-  ((∃ j, j < i ∧ G.sender j = G.sender i) ∨
-    (G.size ≤ B ∧
-      ∃ m, chainMaskU64 G i = some m ∧ X.verify K (X.groupMsg (X.txid G i) m) arg = true))
+  scan G i = some true ∨
+    (scan G i = some false ∧ G.size ≤ B ∧
+      ∃ m, chainMaskU64 G i = some m ∧ X.verify K (X.groupMsg (X.txid G i) m) arg = true)
 
 /-- At `maxGroupV2` it is the program's check. -/
 theorem v2AcceptsUpTo_max (X : Env) (K : Key) (G : Group) (i arg : Nat) :
@@ -274,7 +272,7 @@ theorem size_guard_needed :
   · intro i hi
     have hi : i < 65 := hi
     have hs := senders65 i hi
-    refine ⟨⟨⟨fun j hj _ => (senders65 j (by omega)).2, ?_⟩, Or.inl rfl⟩, ?_⟩
+    refine ⟨⟨(scan_branch G65 i _).2 ⟨fun j hj _ => (senders65 j (by omega)).2, ?_⟩, Or.inl rfl⟩, ?_⟩
     · rcases i with _ | i
       · exact Or.inr ⟨by decide, M65, mask65, env_verify _ _ _ _ _ ⟨rfl, rfl⟩⟩
       · exact Or.inl ⟨0, by omega, by rw [hs.1]; rfl⟩

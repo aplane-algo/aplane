@@ -311,7 +311,11 @@ package's `cost.go` holds its ceilings, and golden programs
   Algorand's authorizer rules and the signer's mask. The mask loop is
   transcribed from the TEAL in uint64 and proved to name exactly the sender's
   later positions in a group of at most 64; the bound comes from the leader's
-  own size check, not an assumption about the chain. A witness shows the
+  own size check, not an assumption about the chain. The scan loop over the
+  earlier transactions is transcribed too, and proved to fault on an earlier
+  rekey or close-out from the sender and otherwise to tell a follower from the
+  leader. Go tests run the
+  rendered program against both transcriptions. A witness shows the
   assumptions hold together, and negative controls show the mask clause, the
   authorizer rules, the group ID on every larger group, distinct transactions
   and the size check are each needed.

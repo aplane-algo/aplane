@@ -21,6 +21,8 @@ the signature check, so the property holds for each.
 | `testBit_chainMask` | `GroupAuth/Mask.lean` | none |
 | `chainMask_lt` | `GroupAuth/Mask.lean` | none |
 | `chainMaskU64_toNat` | `GroupAuth/Mask.lean` | none |
+| `scan_eq_some` | `GroupAuth/Scan.lean` | none |
+| `scan_branch` | `GroupAuth/Scan.lean` | none |
 | `v2_assumptions_consistent` | `GroupAuth/Witness.lean` | none |
 | `dyn_moves` | `GroupAuth/Witness.lean` | none |
 | `mask_clause_needed` | `GroupAuth/Controls.lean` | none |
@@ -41,6 +43,12 @@ soundness, part of `Common.unforgeable`, cancels out.
 - **`chainMaskU64_toNat`:** the program's uint64 mask, transcribed from the
   TEAL in `internal/groupauth/groupauth.go`, equals that mask in a group of at
   most 64. See [the mask's width](#the-masks-width).
+- **`scan_eq_some`:** the program's scan loop, transcribed from the same TEAL,
+  finishes exactly when no earlier transaction from the sender rekeys or
+  closes, and leaves its flag set exactly when there is an earlier one.
+- **`scan_branch`:** the program's branch on that flag, with the loop replaced
+  by what it computes. `v2Accepts_iff` applies it to `v2Accepts`, the form
+  `v2_sound` reads. See [the scan loop](#the-scan-loop).
 - **`v2_assumptions_consistent`:** a concrete model meets every assumption
   `v2_sound` uses, with an accepted group in which a v2 follower runs. So the
   theorem isn't vacuous. Its TxIDs cover the group only when it carries its
@@ -162,6 +170,25 @@ masks agree. Past 64 the model rests on how the AVM shifts: `shl 1` drops the
 top bit, and `opShiftLeft` faults on the final shift when it is 64 or more.
 The test also holds `MaxGroupSize` to `maxGroupV2`, 16.
 
+## The scan loop
+
+A v2 program opens with a loop over the positions before its own
+(`group_auth_loop`). At each one from its sender it asserts no `RekeyTo`, then
+no `CloseRemainderTo`, and sets a flag. With the flag set the program takes the
+follower path and accepts; with it clear the transaction is the leader and the
+program checks its signature. `scanLoop` and `scan` in `GroupAuth/Scan.lean`
+transcribe the loop, and `v2Accepts` is defined through `scan`, as it is
+through `chainMaskU64` for the mask. `scan_eq_some` proves what the loop
+computes, and `v2Accepts_iff` restates `v2Accepts` with the loop replaced by
+it, which is what `v2_sound` reads.
+
+`internal/groupauth/scan_lean_test.go` ties the transcription to the TEAL. It
+runs the rendered program against a Go copy of `scan` at every position of
+every sender pattern up to four positions, with every combination of rekeys
+and close-outs, and of a sample of sixteen. Each position runs twice, with a
+signature over its leader's message and with a wrong one, which tells a fault,
+a follower and a leader apart.
+
 ## The model
 
 - **`Basic.lean`:** transactions (sender, `RekeyTo` set, `CloseRemainderTo`
@@ -169,6 +196,7 @@ The test also holds `MaxGroupSize` to `maxGroupV2`, 16.
   a group ID.
 - **`Mask.lean`:** the leader's mask loop over the natural numbers and in
   uint64, and its theorems.
+- **`Scan.lean`:** the scan loop and what it computes.
 - **`Chain.lean`:** Algorand's acceptance of a group, and the v1 and v2
   programs, plain or composed. A position's program is `Prog.v1 K host` or
   `Prog.v2 K host`: the signature check, then the host's rules, `Env.hostOk`.
@@ -199,8 +227,12 @@ That the signer meets `V1Signer` and `V2Signer` is not proved here.
 - **Cryptography is symbolic.** Hashes are injective and signatures
   unforgeable by assumption, not by a computational reduction to EUF-CMA and
   collision resistance. On paper that reduction is direct.
-- **The scan loop.** The v2 program's loop over earlier transactions is modelled
-  as the predicate it computes. Only the mask loop is transcribed from the TEAL.
+- **The program's straight-line code.** Both of the v2 program's loops are
+  transcribed from the TEAL and run against it. The rest, the branch on the
+  scan's flag, the leader's size check and its message, is written into
+  `v2Accepts` from the TEAL by hand. The package's tests exercise it
+  (`TestScanMatchesLean` each branch, `TestGroupSizeLimit` the size check,
+  `TestMessage` the message), but no transcription of it is checked.
 - **go-algorand.** `auth_stable` and the acceptance rules are assumptions about
   the node, cited, not proved.
 - **The cosigner's once-per-group signature** (`cosigner2`) is not modelled.
@@ -231,7 +263,9 @@ printf 'import GroupAuth\n#print axioms GroupAuth.v2_sound\n' | lake env lean --
 CI doesn't build the proof. A PR that changes the code it transcribes or
 assumes keeps it in step (`AGENTS.md`, "Formal Models"):
 
-- `internal/groupauth/groupauth.go`, the v2 program and `MaxGroupSize`;
+- `internal/groupauth/groupauth.go`, the v2 program and `MaxGroupSize`: its
+  two loops have Go copies of their transcriptions in `mask_lean_test.go` and
+  `scan_lean_test.go`, which change with them;
 - `lsig/composeddsa/composer.go`, `GenerateTEAL`: the signature check before
   the host's rules;
 - `internal/signerapp/signing/follower_mask.go`, the mask;
@@ -243,4 +277,4 @@ assumes keeps it in step (`AGENTS.md`, "Formal Models"):
   A new message signed with the key must be told apart from a TxID and a
   group-auth message, or `V1Signer` and `V2Signer` no longer hold.
 
-The traceability rows are GL1 to GL5 in `docs/FORMAL_TRACEABILITY.md`.
+The traceability rows are GL1 to GL6 in `docs/FORMAL_TRACEABILITY.md`.

@@ -1,4 +1,5 @@
 import GroupAuth.Mask
+import GroupAuth.Scan
 
 /-!
 # The chain and the programs
@@ -101,18 +102,29 @@ def stateAt (s0 : E.State) (G : Group) : Nat → E.State
 def v1Accepts (K : Key) (G : Group) (i : Nat) (arg : Nat) : Prop :=
   E.verify K (E.txid G i) arg = true
 
-/-- v2's check, as `internal/groupauth`'s `VerifyTEAL` renders it. Every
-earlier transaction from the sender has neither `RekeyTo` nor
-`CloseRemainderTo` set. A follower, with such an earlier transaction, accepts.
-The leader refuses a group of more than `maxGroupV2`, then verifies its
-arguments over its TxID and the mask it computes, which faults (`none`) for a
-leader at position 63 or later. -/
+/-- v2's check, as `internal/groupauth`'s `VerifyTEAL` renders it: the scan
+loop (`scan`), which faults (`none`) on an earlier transaction from the sender
+that rekeys or closes. A follower, whose loop found an earlier transaction from
+the sender, accepts. The leader refuses a group of more than `maxGroupV2`, then
+verifies its arguments over its TxID and the mask it computes, which faults
+(`none`) for a leader at position 63 or later. -/
 def v2Accepts (K : Key) (G : Group) (i : Nat) (arg : Nat) : Prop :=
-  (∀ j, j < i → G.sender j = G.sender i →
-      (G.txn j).rekeys = false ∧ (G.txn j).closes = false) ∧
-  ((∃ j, j < i ∧ G.sender j = G.sender i) ∨
-    (G.size ≤ maxGroupV2 ∧
-      ∃ m, chainMaskU64 G i = some m ∧ E.verify K (E.groupMsg (E.txid G i) m) arg = true))
+  scan G i = some true ∨
+    (scan G i = some false ∧ G.size ≤ maxGroupV2 ∧
+      ∃ m, chainMaskU64 G i = some m ∧ E.verify K (E.groupMsg (E.txid G i) m) arg = true)
+
+/-- v2's check, with the scan loop replaced by what it computes
+(`scan_branch`): every earlier transaction from the sender has neither
+`RekeyTo` nor `CloseRemainderTo` set, and either there is one, or the leader's
+check passes. -/
+theorem v2Accepts_iff (K : Key) (G : Group) (i arg : Nat) :
+    E.v2Accepts K G i arg ↔
+      (∀ j, j < i → G.sender j = G.sender i →
+          (G.txn j).rekeys = false ∧ (G.txn j).closes = false) ∧
+        ((∃ j, j < i ∧ G.sender j = G.sender i) ∨
+          (G.size ≤ maxGroupV2 ∧
+            ∃ m, chainMaskU64 G i = some m ∧ E.verify K (E.groupMsg (E.txid G i) m) arg = true)) :=
+  scan_branch G i _
 
 /-- Position `i`'s authorization passes. A key's program runs its signature
 check, then its host's rules (`ComposedDSA.GenerateTEAL`). Other programs are
