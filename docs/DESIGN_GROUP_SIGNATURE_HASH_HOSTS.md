@@ -491,6 +491,9 @@ transaction on a v1 base and once per group on a v2 base (section 3).
   earlier transaction from its sender and asserts that none of them rekeys or
   closes. Then, on a path that needs the cosigner, it accepts only when spends
   are in `required_on`; otherwise it refuses.
+- **Group size:** the leader refuses a group of more than 16 transactions
+  before it computes the mask, as the v2 base does (3.4), so the mask fits a
+  uint64 whatever consensus allows.
 - **Why a follower may rely on its leader:**
   - With no earlier rekey or close-out, the sender's authorizer is the same on the
     leader as on the follower, so both run this program.
@@ -560,10 +563,11 @@ holds, and `/sign` refuses an immutable group that needs more.
   the result (`lsig_resources`), which apshell and the SDKs forward for a
   cosigned target in a mixed group.
 - **Opcodes:** the check costs a leader 4 more than a per-transaction check,
-  9 for each earlier transaction in the group, 17 for the mask, and 15 for each
-  later transaction, 20 when it is the account's. The costliest overlay path
-  on a v1 hash base, 2,831 as measured on a node, is then at most 3,152 as the
-  first of sixteen of the account's transactions, inside the 4,000 allowance.
+  9 for each earlier transaction in the group, 21 for the mask with its
+  group-size check, and 15 for each later transaction, 20 when it is the
+  account's. The costliest overlay path on a v1 hash base, 2,831 as measured on
+  a node, is then at most 3,156 as the first of sixteen of the account's
+  transactions, inside the 4,000 allowance.
 
 ### 5.8 Formal model
 
@@ -598,6 +602,8 @@ positions in leader and follower roles:
     later transaction's ID on the leader, or over a mask that leaves out a
     follower.
   - An ungrouped transaction binds its transaction ID.
+  - A leader whose signatures verify is refused in a group of 17, on a Falcon
+    and a v2 base, and accepted in one of 16.
 - **Node:** a request that leaves out the sender's first transaction is refused
   before any gate, key load or audit record. A gate stage that skipped a
   follower, was run over the targets only, or skipped the leader leaves every

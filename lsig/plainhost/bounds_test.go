@@ -2323,7 +2323,8 @@ func TestMerkleListShapesShareOneCombine(t *testing.T) {
 //
 //   - a programs golden changed: a renderer or the envelope changed behavior.
 //     Raise allowlistRendererRevision or
-//     limitsRendererRevision (listRendererRevision for the listed-rekey path, or
+//     limitsRendererRevision (listRendererRevision for the listed-rekey path,
+//     cosignerRendererRevision for the cosigner check, or
 //     shapeResolverRevision for a request-handling change), for the affected
 //     shapes only.
 //   - a shape fingerprint changed with no intended behavior change: existing
@@ -2336,7 +2337,13 @@ func TestMerkleListShapesShareOneCombine(t *testing.T) {
 // now name the plain key type and its salt style, and the resolver revision is 2.
 // The spending-key value moved again when the framework timelock left the
 // grammar: it had covered the three uncosigned spending-key timelock families,
-// which are gone. The allowlist entries it still covers are unchanged.
+// which are gone. The allowlist entries it still covers are unchanged. The full
+// shape and its boundary digest, every programs value and the limits-only
+// shapes, each of which covers cosigned shapes, moved when the cosigner check
+// came to refuse a group of more than groupauth.MaxGroupSize
+// (cosignerRendererRevision 1). The first shape and the spending-key shapes,
+// uncosigned, did not, and no other uncosigned shape's values did, as
+// TestPlainHostOutputIsUnchanged's records showed.
 func TestBoundsFingerprintGoldens(t *testing.T) {
 	type goldens struct {
 		firstShape, fullShape, boundaryDigest string
@@ -2347,51 +2354,51 @@ func TestBoundsFingerprintGoldens(t *testing.T) {
 	want := map[string]goldens{
 		"falcon": {
 			firstShape:          "1:b5266cee501e3b9a20164484fa2e4334b420bd5a47f7e45e5d9020f7d1896590",
-			fullShape:           "1:6a63d50f2a2df9690545279eb2e06c595ff76684882571b3cd24303b1c19b798",
-			boundaryDigest:      "efb4a6ace4d79cc7a71525026fdb4d16bde07c0b731409fd7d189bf66dde5f5e",
-			allowlists:          "8329c0f1d835d29672de9a4d49df365e5f17e5a5ad99a66376ea490b4c40928d",
-			edAllowlists:        "afa506ca9243f0e629990f1c9a76c23ce3cd6100d8589afdcbc94bca7a875353",
-			edLimits:            "7369b2d09bbcbc281daf0f9b6bf0dca37004caf6a0b8e23f94a0b3f1ef609b84",
-			rekeyOnlyAllowlists: "038421f561c8e726944b7fce3cfb0a9ee3015756361dd1662f4912b4e46ed6fe",
-			rekeyOnlyLimits:     "f87747004ee3d5e326270ff59dc7403af0e97b0f6a17b944468de46b8d34545d",
+			fullShape:           "1:4c7a608fc3a9e4b3daa5732ac6ce13bef894c834d63afccfc0b39c58a9a2e1a0",
+			boundaryDigest:      "59a6a17f1f8276894f57e6c64f6ffd74aaedebf9bbaed0a1fdb7936e4721cdbe",
+			allowlists:          "d11f374c25004950c682fbfd1b780c8ce63c11c4bf510cb23e10f5c1ebb27315",
+			edAllowlists:        "9e47c5d66f04d4c9102b5ef9daf113e579878692234b28507e8498bbfede03a9",
+			edLimits:            "bbadf7188597692017de079d734404d40e21eb4255e799255f0ba08170028f37",
+			rekeyOnlyAllowlists: "68ac88bb735554aa22735543f0135913b7078bdb1c60b9a3658c0275534b9fb7",
+			rekeyOnlyLimits:     "c5ba8e946417bd5caea617fb97a9105cb523f241d039fdd442dfad2b904f7999",
 			spendingKeyShapes:   "04b005aad4c708001aa709a4445d329d68c9cdf385b0c0ff101b2525afdf1fcb",
-			limits:              "78e3abc7e610af8c5e2cde7a9cb3672d5770616cba79b4b974afac1457179889",
+			limits:              "33f1a67f737fbfe350eec243b0732cf28cbdebfb076f889925f60bf8c8d2ce2e",
 		},
 		"ed25519": {
 			firstShape:          "1:602f2e2819cc80b7cd3d52553d665a27d154223aef57fb7cd7d9ae33de724bc5",
-			fullShape:           "1:675d3b7b6cec59f4cb04de3d6fd2f24e94b3dfabbce63924cd2fa09d8d4cb2fc",
-			boundaryDigest:      "98c213a4fc8459911e978a4f6bf166aee1055a8f25abf36b18e9fec2a9ebe6c2",
-			allowlists:          "19e2c970ca7148cb35891626a1a66eb6a69b7e0b0f6844a617d7c9e818deb3dc",
-			edAllowlists:        "6b7e850ff4dc08ea711d47e855747fe83e7cb4cf69e5a3fb2b64c2065887bbc4",
-			edLimits:            "cb6173c1012d50163f3556f08234e1a3501cf3b0996b74d09ed552ae38f5d746",
-			rekeyOnlyAllowlists: "51aebda1f8524318c6220f66edb3865616fc2be823be670712c5a5e0e39d2de4",
-			rekeyOnlyLimits:     "5448372a3d680eab5cf9822c1ac83b1f8263ba02312503328bb4a83e740811c5",
+			fullShape:           "1:44f7e4067e6ab7205522de7cde2138bc822c34237b248c0eacbc7aeb4487e7ee",
+			boundaryDigest:      "4580662368bc473aff97e63b364600f12ef14ccde649de6db1d1248e1b698ac2",
+			allowlists:          "08f5f1495dc7a6876e801003125c54be87df2d2826d64276ab7f4b471be30159",
+			edAllowlists:        "ede3defaaf59022f83a37022106552271ff5092b31391428e944495cc5bd8245",
+			edLimits:            "64b836dc381b2e19e0741cc1fb43da7b7f814cbc8d063619f0feae6f86288905",
+			rekeyOnlyAllowlists: "a1f43d82fa1663541c8eb0ae5983524bf4b72869072d755dd64ace6b0d2dd66a",
+			rekeyOnlyLimits:     "07e3cd1aa9a5b43a5c38c8becf1ef12f3c6eb05c09174443288ff8ba3c29700f",
 			spendingKeyShapes:   "5096e3e3cbc549e54f153df445d884b6cbb156de09f00f1ecf8741fad176ac32",
-			limits:              "4acb9eb4e92c08e858285b668f20e3d30f654661b18022e668afcb63372d8c60",
+			limits:              "21a397de705443f06f39c9cf40d71c1a3add50be4a0fbc237f70c2592febf224",
 		},
 		"leansphincs": {
 			firstShape:          "1:924d1181d781f2659ab7ebbc0e138c80312bfb6ed83bc4ea18864a98976c3327",
-			fullShape:           "1:cd055bc078581b5ef270c71cee3efb967e3e97bf972812b2ce6f38db705d2340",
-			boundaryDigest:      "3750e4653b7e4215f14007f8d8132d5a009d5104798cee44813f1292a632bee8",
-			allowlists:          "7d7b87bef7b7b97f6b9fef633422c6ed2f0d05f9356127ebe8cf4f8bd3ffee0d",
-			edAllowlists:        "5279c6566a16e0fa83eff03a576f29ce6f56342725a85d8b45733c13ed982219",
-			edLimits:            "b8c8f93ee295c744f4f3e014dd27c6396180186499b2e1695b9006aff5c49f0e",
-			rekeyOnlyAllowlists: "93c5ad961adeeef50aa664c2235c470ea71695db8023c4fd191e6f1102e97b02",
-			rekeyOnlyLimits:     "f5fbe63cf0b285922f68c0ea94168c0d2140a7b7f400fa629fa95c9e7c6a9c6e",
+			fullShape:           "1:2f3dfd8cfc32f1591ecb7a42c49d213ad3397afa08d3dfaee1f9ee6b7d709ac7",
+			boundaryDigest:      "e4fd7313f4f64c462a060a9e1b669aa0bf8c393fac599454e9e1dc1ce8ac5ba1",
+			allowlists:          "4a3ef52435c73f4401ad67a8dc02fb0f3ff2bac00b5078400170846ed0db347e",
+			edAllowlists:        "aa1a562517570cc91d236a7bcca1456c929cb949a3d4b15edc0c3f1c459d700d",
+			edLimits:            "2bea4ba863fc949d775c8be3e3b849e48712f4d9f6c78f34a1b63bb727bfd3be",
+			rekeyOnlyAllowlists: "f097a729d8f87d733dd41bc68fea774963963b35d24324ee381352be0f4101f4",
+			rekeyOnlyLimits:     "25379842ae6216a784ba7d5337061f63e33c3d7d4856cc8305c8db5508a5a880",
 			spendingKeyShapes:   "59350224d033de02d46f69b2b2595668d458f9b0a9bc90e8b60f42db6167bb1f",
-			limits:              "2a7a9ba003773d3054d8d2ba5865fa4e3b6c4ac7afdf8bd9dec1c825cfa49816",
+			limits:              "ac10ab09b678c61749faf45aadf6d9967cb6bce4db6094f596a97825192057b7",
 		},
 		"slhdsa128s": {
 			firstShape:          "1:c97baffb5fa473816e56a32c0244a125c497b4316e25812fe153392a7bca10cc",
-			fullShape:           "1:fecbec96f1430057189f54a35bb3e9ca04eb6d3d29b8f78f6c41ac03da9fa5c1",
-			boundaryDigest:      "bec0c1438a211235db023fef5ddc2a3d3e1aa14a1d4d0794bdaf6515194b7d01",
-			allowlists:          "dcc6067a985642ce91c426790f903b31330ae90e7e506c0bde51be9330693dee",
-			edAllowlists:        "db2428dc91bf73064077ccc54db88ab5affbf402f5a811bba6a2d0383aade06b",
-			edLimits:            "a8e60b0f7f9a8b7d75cfb49a849df509defdc02d1bc825093d09c83163cf1984",
-			rekeyOnlyAllowlists: "a18556ff20acfca59d307915aeac6b4f7c8ceb97ae24ddf360f9e194a9adfe27",
-			rekeyOnlyLimits:     "58d762f4a1366468409b5f0e3281de3e6a68accf33ea8dfa032ee9857b8622a8",
+			fullShape:           "1:496dfdb7ff8c71da8b679014a1136c1393b94094ccc4e37f02530922b6271257",
+			boundaryDigest:      "3bcfc90a6de1abb55a98ca2770f8ed3938783bbb25aff6433b00dba0da26540c",
+			allowlists:          "227e857149af1e8ada38c6221ccd366441c03e165cdd502c45540250b4d8b982",
+			edAllowlists:        "6d4b0e7bbc10f7238869d020dd77a731eed93cf5e0bed7018bdfbc42abc96dc0",
+			edLimits:            "005c37d6dc72857e1ec0b770d1f8d9dce2184bc42b9e945daac26d29ac3b0c60",
+			rekeyOnlyAllowlists: "dbc2cc71d0367a1ce704e51750331775ae05c892c373bd328d397bafa83d3ccc",
+			rekeyOnlyLimits:     "f9f4c268cc0d4df1dffc7895f572212469ad0d5311fc879f8893875840cb7eb1",
 			spendingKeyShapes:   "884fc92bef3b073925ddaacbfa868926b3396a43f54a741367028dbf37678606",
-			limits:              "74e1fe840aadddbf9ae3d62aff92c0afb1ffcc364daa3dbe0d9c551990c8bd65",
+			limits:              "495587445b1128a6ac9698b8cbd2fcdd088f9081f46e878d3c87714083e46b9b",
 		},
 	}
 	shapes := plainhost.Shapes()

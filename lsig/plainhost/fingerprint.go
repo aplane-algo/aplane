@@ -44,6 +44,12 @@ const (
 	// arrangements with a rekey-to list. Only those hash it, so a change to it
 	// leaves every account without a list alone.
 	listRendererRevision = 1
+	// cosignerRendererRevision covers the cosigner check, for shapes and
+	// arrangements with a cosigner. Only those hash it, so a change to it leaves
+	// every account without a cosigner alone. 1 is the check whose leader
+	// refuses a group of more than groupauth.MaxGroupSize; a cosigned account
+	// made before it hashes none, and reports a conflict.
+	cosignerRendererRevision = 1
 
 	boundaryDigestDomainV1 = "APLANE_HOST_BOUNDARY_V1"
 )
@@ -65,29 +71,40 @@ func descriptor(selected Arrangement) string {
 	return name
 }
 
+// optionalRevisions are the list and cosigner renderer revisions an
+// arrangement hashes: zero, and so omitted, for one without a list or a
+// cosigner, so their fingerprints don't carry them.
+func optionalRevisions(selected Arrangement) (list, cosigner int) {
+	if selected.HasRekeyList() {
+		list = listRendererRevision
+	}
+	if selected.Cosigner != "" {
+		cosigner = cosignerRendererRevision
+	}
+	return list, cosigner
+}
+
 // arrangementFingerprint is one arrangement's provenance, binding it alone.
 func arrangementFingerprint(selected Arrangement, composer *composeddsa.ComposedDSA) string {
-	// Omitted for an arrangement without a list, as for shapes.
-	listRevision := 0
-	if selected.HasRekeyList() {
-		listRevision = listRendererRevision
-	}
+	listRevision, cosignerRevision := optionalRevisions(selected)
 	return lsigprovider.HashCompatibilitySpec(struct {
-		Schema               string `json:"schema"`
-		Arrangement          string `json:"arrangement"`
-		Composed             string `json:"composed_fingerprint"`
-		ResolverRevision     int    `json:"resolver_revision"`
-		RendererRevision     int    `json:"renderer_revision"`
-		ListRendererRevision int    `json:"list_renderer_revision,omitempty"`
-		Definition           string `json:"definition"`
+		Schema                   string `json:"schema"`
+		Arrangement              string `json:"arrangement"`
+		Composed                 string `json:"composed_fingerprint"`
+		ResolverRevision         int    `json:"resolver_revision"`
+		RendererRevision         int    `json:"renderer_revision"`
+		ListRendererRevision     int    `json:"list_renderer_revision,omitempty"`
+		CosignerRendererRevision int    `json:"cosigner_renderer_revision,omitempty"`
+		Definition               string `json:"definition"`
 	}{
-		Schema:               boundary.SchemaV1,
-		Arrangement:          descriptor(selected),
-		Composed:             composer.CompatibilityFingerprint(),
-		ResolverRevision:     arrangementResolverRevision,
-		RendererRevision:     arrangementRendererRevision,
-		ListRendererRevision: listRevision,
-		Definition:           composer.KeyType(),
+		Schema:                   boundary.SchemaV1,
+		Arrangement:              descriptor(selected),
+		Composed:                 composer.CompatibilityFingerprint(),
+		ResolverRevision:         arrangementResolverRevision,
+		RendererRevision:         arrangementRendererRevision,
+		ListRendererRevision:     listRevision,
+		CosignerRendererRevision: cosignerRevision,
+		Definition:               composer.KeyType(),
 	})
 }
 
@@ -98,27 +115,25 @@ func shapeFingerprint(shape Shape, composer *composeddsa.ComposedDSA) string {
 	if shape.AnyRecipient {
 		rendererRevision = limitsRendererRevision
 	}
-	// Omitted for a shape without a list, so their fingerprints don't carry it.
-	listRevision := 0
-	if shape.HasRekeyList() {
-		listRevision = listRendererRevision
-	}
+	listRevision, cosignerRevision := optionalRevisions(shape.Arrangement)
 	return lsigprovider.HashCompatibilitySpec(struct {
-		Schema               string `json:"schema"`
-		Descriptor           string `json:"descriptor"`
-		Composed             string `json:"composed_fingerprint"`
-		ResolverRevision     int    `json:"resolver_revision"`
-		RendererRevision     int    `json:"renderer_revision"`
-		ListRendererRevision int    `json:"list_renderer_revision,omitempty"`
-		Definition           string `json:"definition"`
+		Schema                   string `json:"schema"`
+		Descriptor               string `json:"descriptor"`
+		Composed                 string `json:"composed_fingerprint"`
+		ResolverRevision         int    `json:"resolver_revision"`
+		RendererRevision         int    `json:"renderer_revision"`
+		ListRendererRevision     int    `json:"list_renderer_revision,omitempty"`
+		CosignerRendererRevision int    `json:"cosigner_renderer_revision,omitempty"`
+		Definition               string `json:"definition"`
 	}{
-		Schema:               boundary.SchemaV1,
-		Descriptor:           shape.Descriptor(),
-		Composed:             composer.CompatibilityFingerprint(),
-		ResolverRevision:     shapeResolverRevision,
-		RendererRevision:     rendererRevision,
-		ListRendererRevision: listRevision,
-		Definition:           composer.KeyType(),
+		Schema:                   boundary.SchemaV1,
+		Descriptor:               shape.Descriptor(),
+		Composed:                 composer.CompatibilityFingerprint(),
+		ResolverRevision:         shapeResolverRevision,
+		RendererRevision:         rendererRevision,
+		ListRendererRevision:     listRevision,
+		CosignerRendererRevision: cosignerRevision,
+		Definition:               composer.KeyType(),
 	})
 }
 

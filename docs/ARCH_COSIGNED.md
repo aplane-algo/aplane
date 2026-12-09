@@ -336,9 +336,10 @@ reused. `leader_txid` is the ID of the sender's first transaction in the group,
 or of an ungrouped transaction itself. A transaction ID covers the group ID,
 which commits to every transaction in the group, and the sender, so the message
 binds both. `follower_mask` has bit `j` set for each later position `j` from
-the sender, and the leader's program computes it from the group. The base of a
-group-signing account binds the same transaction ID and mask
-(`internal/groupauth`).
+the sender, and the leader's program computes it from the group, refusing a
+group of more than 16 transactions so that the mask fits a uint64. The base of
+a group-signing account binds the same transaction ID and mask and refuses the
+same groups (`internal/groupauth`).
 
 Only the account's first transaction in the group, its leader, carries and
 checks the signature, against its own ID. A later one, a follower, carries none: its program scans

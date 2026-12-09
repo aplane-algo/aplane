@@ -7,6 +7,26 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
+## Unreleased
+
+- **Group-signing and cosigned leaders refuse a group of more than 16
+  transactions.** The leader of an `aplane.slhdsa128s.v2` or
+  `aplane.leansphincs-beta.v2` account, and of every cosigned account, computes
+  its follower mask, one bit a position, in a uint64, where a follower at
+  position 64 or later would drop out. Consensus allows 16 today; the program
+  now enforces it too.
+  - An existing account keeps the program in its key file and signs as
+    before.
+  - A new account gets the new program, and so a new address for the same key
+    and settings. So does a cosigned Falcon or Ed25519 account made before this
+    release and imported again from its mnemonic: only its key file or a
+    backup holds the old program and address.
+  - apadmin shows a template mismatch (provenance `conflict` in `/keys`) for
+    a plain host account made before this release that has a cosigner, or
+    has overlays or bounds on a v2 base, as its program lacks the check. A
+    plain v2 account and an account from an installed composed template show
+    none.
+
 ## This release is upgradable from version 0.56.0 and above
 
 - **`help` lists plugin commands.** It listed plugins by name and said to

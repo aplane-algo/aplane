@@ -409,12 +409,15 @@ func TestHostOpcodeProfileIsSeparate(t *testing.T) {
 // one changed. They moved a third time (grammarRevision 3) when rekey-only
 // cosigning joined: 88 more programs (4 arrangements, 84 shapes), and no
 // existing one changed, as TestArrangementGoldens and TestBoundsFingerprintGoldens show.
+// They moved a fourth time when the cosigner check came to refuse a group of
+// more than groupauth.MaxGroupSize: every cosigned program changed, and with it
+// its fingerprint (cosignerRendererRevision 1). No uncosigned one changed.
 func TestPlainHostGrammarGoldens(t *testing.T) {
 	want := map[string]string{
-		"falcon":      "1:1b79dfbcf7633e62b9e1e4597060c42a9abb0dff5b4e1b39ad6731e258eb0177",
-		"ed25519":     "1:014071d89c9acabe533def45785d31f2c01e8323ad1267a0b5560b12396ace7d",
-		"slhdsa128s":  "1:a0ebd46cdb9736de9fcb7f2a95dc4b5e12286e5ab3e1818bb91588444e7d75be",
-		"leansphincs": "1:7ceefb14d8b184d82ed8835c9bc449b5f5c08ae92aeb754a10fe33966ba57e23",
+		"falcon":      "1:681b48cfdbbcc590aafc4b4ae556612e949d4c0ff466a277de7dddc489ad85a1",
+		"ed25519":     "1:746bdc9c2f2fde211330627e63d6b265e177d8e168258f1523d527f4657df3eb",
+		"slhdsa128s":  "1:aed606f7acfc0710952b0b03d4c2b25ee6645c594059ea97479eb27eb819b518",
+		"leansphincs": "1:2e02c439d75f8b56ffbe95abe80fc37323bbe68a48484c841cfa443ff31e37ce",
 	}
 	for _, b := range bases(t) {
 		if got := b.provider.GrammarFingerprint(); got != want[b.name] {
@@ -426,69 +429,74 @@ func TestPlainHostGrammarGoldens(t *testing.T) {
 // These values freeze what each plain1 arrangement renders and the provenance it
 // reports. A failure is a review obligation, not a fixture to refresh: a changed
 // program means arrangementRendererRevision (listRendererRevision for the
-// listed-rekey path, arrangementResolverRevision for request handling) must be
-// raised for the arrangements it touches; a changed fingerprint with no intended
-// behavior change would give existing accounts a provenance conflict.
+// listed-rekey path, cosignerRendererRevision for the cosigner check,
+// arrangementResolverRevision for request handling) must be raised for the
+// arrangements it touches; a changed fingerprint with no intended behavior
+// change would give existing accounts a provenance conflict.
 func TestArrangementGoldens(t *testing.T) {
-	// The default cosigner's arrangements, and those without one, hash as they
-	// did before accounts could take another cosigner type: their programs and
-	// fingerprints must not have moved. Each other type has its own values.
+	// The default cosigner's arrangements share values with those without one,
+	// as they did before accounts could take another cosigner type; each other
+	// type has its own. Every cosigned arrangement's program and fingerprint
+	// moved when the cosigner check came to refuse a group of more than
+	// groupauth.MaxGroupSize (cosignerRendererRevision 1), so the shared values
+	// moved too; no uncosigned arrangement's did, as TestPlainHostOutputIsUnchanged's
+	// records showed.
 	type golden struct{ programs, fingerprints string }
 	want := map[string]map[string]golden{
 		"falcon": {
 			"": {
-				programs:     "6f9b16eed94b0f3be204ef779a91f134b4f9f0a298fd9686a22bfaf2d3edc11c",
-				fingerprints: "5bbdfab01dc36e6a3eb2c368691863d212221ab959842f0291c379f42e615c45",
+				programs:     "a600bf55eafe078984ccd53837f480c70265bc6775525303b3a6ae136f4ebb91",
+				fingerprints: "bdeba2b15619ca8642d88976b586d4882a6af6dfd8dda5d2b9cd27853274d96b",
 			},
 			witness.Ed25519V1: {
-				programs:     "248529d76be2bb6fd26ee2dbaf26c7bf2c3ff458e88996e5576d1dcf5a464c21",
-				fingerprints: "0b541f4a58f2f507dd16cf758487a0d637e40368b43cf379ca71bae1f497cedf",
+				programs:     "995d0882a11aff0de4b6ce2b9e628578aa2afcded7c457c3e29f0a730b0049c7",
+				fingerprints: "83b233a2a954b4b095ef3dbb36869a8857ef3383ac9e40be2768a15bf0b246ef",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "d01d90a6bd805812c955647fc08b4e993887e16c24f2f491f024724ef7a65667",
-				fingerprints: "8dd5d1447faeff10dd1231ddba45a17ff9edbfd006bc80268b0bfec6e978da86",
+				programs:     "9d0a1160a88fbc6206d29a9c2f1a5a711e2b0b964f35a0ea6c3dff4d819354bd",
+				fingerprints: "3b0f4c75dd3ae7e5eea0096b7b89ea3d5cc531b36c9a1cf4089cc977201fa3db",
 			},
 		},
 		"ed25519": {
 			"": {
-				programs:     "c7744a9030dd8612c430c89c9c29695dd87cb908a93bf925c4c5977d4a717511",
-				fingerprints: "e900c1526ef8f73dd458f80abb40ae28bf22e2c37b51253334dadada8a34b2e4",
+				programs:     "59b00b2c0cdb5da099131ee42c6f5afbf4a50f3d4ba7be65b871591b4ddc49d8",
+				fingerprints: "1f044a07def08250d2489f8e8717d181d6e7d6c26bee4f03a329ad04a2248bdc",
 			},
 			witness.Ed25519V1: {
-				programs:     "55275f3f659307207eb40b6bd5adde76b56a68ee91a9c0dd4cd58fb66ae27339",
-				fingerprints: "127be784d0c4ca5c45e63be6a45636184367e6887636b842868bbe03731a7c57",
+				programs:     "aab8949f62a15798efde3a69765a050723423205e4149e1d2410b379c3ef74be",
+				fingerprints: "f17db6281a9d9701f0caefadf60c90248aa06b29b923563fb7143a1c7c8d173d",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "4ff69d793f1e904da9ea3db9ef269e1ad430cef87206ceac30bd2615afac2644",
-				fingerprints: "2677f49223cf534df8a6e8d4448b3e9ddbeca0bc082beeb41a447d498a967437",
+				programs:     "14a8d6fe2cf1ea496bc1c0f92b95730d238ab9f309855c90697b35b566e708ba",
+				fingerprints: "19200b0fd09f3c38d581391f4d9943e7002552a98217317382888542ddac7da7",
 			},
 		},
 		"leansphincs": {
 			"": {
-				programs:     "f86c91768567445f4c3d8c96bfe333e18dad3e2a2dbe146358951aebc7d24e8a",
-				fingerprints: "2c07c7712950a2a93e85b26bb6bd4f98793c6099cee5850ea5fcef2a8a0de565",
+				programs:     "3da221d39f0873aa9e62a6735c05095bc0a2d73b3a6f54fad0d63ea1021a2c00",
+				fingerprints: "fd13e508592aa66ad7a9eb49c4887a67004fa2ca220382e5b37dc41246a99b53",
 			},
 			witness.Ed25519V1: {
-				programs:     "3332aaf79c8688308e9f19037a8251e1e89b37558132d7c7cd737f7e5fce29f3",
-				fingerprints: "32879ebcb174ff72ce0fc626f1dd567555c2d9a22ba103e73b66c474d0540d9a",
+				programs:     "2d85c36f0a04c4e8067a880f2ad95935d9534c69c9ffd5e73390a4bf4045f863",
+				fingerprints: "1874c8707215f3bbe678f979b453e76e0545e412de2759474a97c69695b2142b",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "0b2acbf6d59493923a463940bece44ac9e8a1b602c4465e00f312d5c3df4d5aa",
-				fingerprints: "59df01ad5aa3ebfe7556451edb9f697e629237a4461ee9c9ef09f30137af0145",
+				programs:     "465bd8b76bb494f672fc74a4644bf9d8e4c8a7bb74e339cdca415d493ba21f02",
+				fingerprints: "fe45e09146ca74828ebf24ce88fa5f3e643549b258b19b8eb00fcf5281e4e5ef",
 			},
 		},
 		"slhdsa128s": {
 			"": {
-				programs:     "a78d01d2bb83464d10a8e30705bbb46607cd460abd1568288a3cec96345e018c",
-				fingerprints: "ca4cfbc1f984b2c6ed3eda1fd7365718b81f17fde6df152e6f0100581989efb7",
+				programs:     "147f707252d134951d50be3d45feaacb6bff9d0c8141d10f18000a109e6740f8",
+				fingerprints: "2aee726a42a7a5034ca8de385f2a50d49ad06985506ac967d9b6c1e4ebecf71a",
 			},
 			witness.Ed25519V1: {
-				programs:     "7cc2a8c5d461f5a86aa711dfac34e573e4c55463492ccdb8a2acb30d4b51352e",
-				fingerprints: "9bf49cf83ba1fb2192c3bae9e30c6de72867c5eafab689c46797a3ed83699944",
+				programs:     "f69496db5a43cb255a2e35c3855f8842c35e4f663456665a1450146ccc52db0c",
+				fingerprints: "71c1038d14d4df3ef16e36c865bf49318542e068b2da958f75de95de4208e0df",
 			},
 			boundary.CosignerScopeRekeyOnly: {
-				programs:     "994d69d6d273859795aa7354ab4c427af610712ed94daa4e8a3ad24d4e8a7207",
-				fingerprints: "349c164bb2e171f51166ceb1e4a682443f1b72f92ac8a6ee1bbe421c48db3688",
+				programs:     "e3375336862f2943cbaa2dabcc5c4c1ad9bf9ba0457514e61c7cce7cdc307c72",
+				fingerprints: "72ac4ab129979eacd0159fb035c8c1ad236e9d6073ccabc4c0f01246e370b242",
 			},
 		},
 	}

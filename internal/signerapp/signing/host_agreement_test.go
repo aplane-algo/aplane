@@ -1662,7 +1662,7 @@ func agCheckCosignerSubroutine(a *agAccount, lines []agLine) error {
 // message: it reads no argument, only this transaction's ID, position and
 // sender, the group's size and its transactions' senders, pushes only the
 // cosigner's domain tag and role, and branches only inside itself, up to its
-// retsub.
+// retsub. It may assert, as it does on the group's size.
 func agCheckCosignerMessage(lines []agLine) error {
 	start := slices.IndexFunc(lines, func(l agLine) bool { return l.label == agCosignerMessageLabel })
 	if start < 0 {
@@ -1693,7 +1693,7 @@ func agCheckCosignerMessage(lines []agLine) error {
 		case l.op == "txn" && field(l, "TxID", "GroupIndex", "Sender"):
 		case l.op == "global" && field(l, "GroupSize"):
 		case l.op == "gtxns" && field(l, "Sender"):
-		case slices.Contains([]string{"pushint", "-", "+", ">", "==", "dup", "swap", "pop", "shl", "itob", "concat", "sha512_256"}, l.op):
+		case slices.Contains([]string{"pushint", "-", "+", ">", "<=", "==", "assert", "dup", "swap", "pop", "shl", "itob", "concat", "sha512_256"}, l.op):
 		default:
 			return fmt.Errorf("the cosigner's message runs %q, which reads more than the group's senders", l)
 		}

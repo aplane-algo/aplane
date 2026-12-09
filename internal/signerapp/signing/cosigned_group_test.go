@@ -458,6 +458,49 @@ func TestCosignedGroupsRestOnTheLeader(t *testing.T) {
 	}
 }
 
+// A cosigned leader refuses a group of more than groupauth.MaxGroupSize: the
+// cosigner's mask is a uint64, so the program bounds the group rather than
+// leaving it to consensus. The group is padded with another sender's
+// transactions, which leave the leader's TxID and the sender's mask as they
+// were, so its signatures still verify and only the size can refuse it. On
+// the Falcon base only the cosigner check can refuse it; a v2 base's own
+// group authorization refuses it too, and TestGroupSizeLimit tests that one
+// alone.
+func TestCosignedLeaderRefusesALargerGroup(t *testing.T) {
+	receiver := types.Address{0x31}
+	for _, base := range cosignedBases {
+		t.Run(base.name, func(t *testing.T) {
+			a := newCosignedAccount(t, base, map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey})
+			g := a.mustSign(a.pay(0, receiver), a.pay(1, receiver))
+			leaderRuns := func(size int) bool {
+				t.Helper()
+				fields := make([]avmsim.Txn, 0, size)
+				for _, f := range g.fields {
+					fields = append(fields, maps.Clone(f))
+				}
+				for len(fields) < size {
+					other := maps.Clone(g.fields[len(g.fields)-1])
+					other["Sender"] = avmsim.B(bytes.Repeat([]byte{0x66}, 32))
+					other["TxID"] = avmsim.B(bytes.Repeat([]byte{byte(len(fields))}, 32))
+					fields = append(fields, other)
+				}
+				ok, err := a.program.RunGroup(avmsim.Group{Txns: fields, Index: 0, ID: g.plan.AllTxns[0].Group[:]}, g.signed[0].Lsig.Args, verifyingHooks)
+				var unsupported *avmsim.UnsupportedError
+				if errors.As(err, &unsupported) {
+					t.Fatalf("the program reached something the interpreter cannot run: %v", err)
+				}
+				return ok
+			}
+			if !leaderRuns(groupauth.MaxGroupSize) {
+				t.Fatalf("the leader was refused in a group of %d", groupauth.MaxGroupSize)
+			}
+			if leaderRuns(groupauth.MaxGroupSize + 1) {
+				t.Errorf("the leader was accepted in a group of %d", groupauth.MaxGroupSize+1)
+			}
+		})
+	}
+}
+
 // Two senders under one cosigned group-signing account (the account itself and
 // another account rekeyed to it): each sender leads its own transactions, gets
 // its own base signature over its leader's TxID and its own cosigner signature,
