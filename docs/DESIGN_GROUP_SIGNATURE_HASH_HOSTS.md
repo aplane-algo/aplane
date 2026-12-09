@@ -314,11 +314,10 @@ package's `cost.go` holds its ceilings, and golden programs
   own size check, not an assumption about the chain. The scan loop over the
   earlier transactions is transcribed too, and proved to fault on an earlier
   rekey or close-out from the sender and otherwise to tell a follower from the
-  leader. Go tests run the
-  rendered program against both transcriptions. A witness shows the
-  assumptions hold together, and negative controls show the mask clause, the
-  authorizer rules, the group ID on every larger group, distinct transactions
-  and the size check are each needed.
+  leader. Go tests run the rendered program against both transcriptions. A
+  witness shows the assumptions hold together, and negative controls show the
+  mask clause, the authorizer rules, the group ID on every larger group,
+  distinct transactions and the size check are each needed.
 - **An SDK integration test.**
 
 ### 3.9 Not covered here
@@ -600,6 +599,10 @@ positions in leader and follower roles:
   as on the signer's: a cosigner signature is released only when every
   position after the leader from its sender was judged by every gate (GC2),
   over a mask of positions they all judged (GC1).
+- **The Lean proof** covers a cosigned account's own signature, on a v1 or v2
+  base: the cosigner's check is among the host's rules (`Env.hostOk`), which
+  the proof never needs. It doesn't model the cosigner's once-per-group
+  signature; `group_coverage.tla` carries its mask (GC1, GC2).
 
 ### 5.9 Evidence
 
