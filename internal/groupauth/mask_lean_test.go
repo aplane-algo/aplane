@@ -65,6 +65,13 @@ func (r *maskRunner) load(senders []byte) {
 	for i, sender := range senders {
 		members[i] = member{sender: sender}
 	}
+	r.loadMembers(members)
+}
+
+// loadMembers sets the group the runner runs at, each member with its own
+// RekeyTo and CloseRemainderTo.
+func (r *maskRunner) loadMembers(members []member) {
+	r.t.Helper()
 	r.txns, r.groupID = buildGroup(r.t, members, true)
 	r.simTxns = make([]avmsim.Txn, len(r.txns))
 	for i, txn := range r.txns {
@@ -81,12 +88,17 @@ func (r *maskRunner) load(senders []byte) {
 // leads reports whether the leader at l is accepted over mask.
 func (r *maskRunner) leads(l int, mask uint64) bool {
 	r.t.Helper()
+	message := Message(txIDOf(r.txns[l]), mask)
+	return r.run(l, [][]byte{stubSignature(message[:])})
+}
+
+// run reports whether the program accepts position i with args.
+func (r *maskRunner) run(i int, args [][]byte) bool {
+	r.t.Helper()
 	hooks := avmsim.Hooks{Ed25519: func(data, sig, key []byte) bool {
 		return bytes.Equal(key, testKey) && bytes.Equal(sig, stubSignature(data))
 	}}
-	message := Message(txIDOf(r.txns[l]), mask)
-	args := [][]byte{stubSignature(message[:])}
-	ok, err := r.prog.RunGroup(avmsim.Group{Txns: r.simTxns, Index: l, ID: r.groupID[:]}, args, hooks)
+	ok, err := r.prog.RunGroup(avmsim.Group{Txns: r.simTxns, Index: i, ID: r.groupID[:]}, args, hooks)
 	var unsupported *avmsim.UnsupportedError
 	if errors.As(err, &unsupported) {
 		r.t.Fatalf("the program reached something the interpreter cannot run: %v", err)

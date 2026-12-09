@@ -150,10 +150,10 @@ theorem v2_sound (E : Env) (S : Signer E) (K : Key)
     (i : Nat) (hi : i < G.size) (h arg : Nat) (hL : L i = .lsig (.v2 K h) arg) :
     S.judged K G i := by
   -- Position i's program accepted it, and its authorizer is the sender's.
-  have hvi : E.v2Accepts K G i arg := by
+  have hvi := (E.v2Accepts_iff K G i arg).1 (by
     have := (hacc.positions i hi).1
     rw [hL] at this
-    exact this.1
+    exact this.1)
   have hauthi : E.progAddr (.v2 K h) = E.auth (E.stateAt s0 G i) (G.sender i) := by
     have := (hacc.positions i hi).2
     rw [hL] at this
@@ -172,10 +172,10 @@ theorem v2_sound (E : Env) (S : Signer E) (K : Key)
   -- So position l runs the same program: K's v2 check under the same host.
   obtain ⟨argl, hLl⟩ := authorizer_prog E hch G l (L l) (.v2 K h) (hacc.positions l hl).1
     (by rw [hauthl, ← hconst, ← hauthi])
-  have hvl : E.v2Accepts K G l argl := by
+  have hvl := (E.v2Accepts_iff K G l argl).1 (by
     have := (hacc.positions l hl).1
     rw [hLl] at this
-    exact this.1
+    exact this.1)
   -- With no earlier transaction from the sender, it took the leader path: the
   -- group holds at most 16, and its arguments verify over its mask.
   obtain ⟨hsize, m, hm, hverify⟩ : G.size ≤ maxGroupV2 ∧ ∃ m, chainMaskU64 G l = some m ∧

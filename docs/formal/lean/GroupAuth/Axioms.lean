@@ -31,6 +31,14 @@ namespace GroupAuth
 #guard_msgs in
 #print axioms chainMaskU64_toNat
 
+/-- info: 'GroupAuth.scan_eq_some' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms scan_eq_some
+
+/-- info: 'GroupAuth.scan_branch' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms scan_branch
+
 /-- info: 'GroupAuth.Witness.v2_assumptions_consistent' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Witness.v2_assumptions_consistent
