@@ -18,6 +18,7 @@ import (
 	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
+	"strconv"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
@@ -48,20 +49,29 @@ func Message(txID [32]byte, followerMask uint64) [32]byte {
 	return sha512.Sum512_256(input)
 }
 
+// MaxGroupSize is the largest group a leader accepts. The program enforces it
+// rather than leaving it to consensus: the mask has one bit a position in a
+// uint64, which shifts out a follower at position 64 or later without failing,
+// and the costs below are for at most 15 other transactions. A larger group is
+// refused even if consensus allows it, so neither depends on the signer's own
+// refusal (checkFollowerMask) or on MaxTxGroupSize staying 16.
+const MaxGroupSize = 16
+
 // The fragment's own opcode costs, the verifier's excluded. The scan of the
 // transactions before this one costs 12 an iteration, 26 when the earlier
 // transaction is the account's. The leader's mask loop over the transactions
 // after it costs 15 an iteration, 20 when the later transaction is the
-// account's. A group holds 16 transactions, so a leader with k before it and m
-// after it, k + m <= 15, costs 74 + 12k + 20m.
+// account's. A leader refuses a group of more than MaxGroupSize, so a leader
+// with k before it and m after it, k + m <= 15, costs 78 + 12k + 20m.
 const (
 	// LeaderOpcodeCost is the leader's worst case, m = 15: the scan's set-up,
 	// exit and branch (2 + 4 + 2), the callsub, the message's start (pushbytes,
-	// txn TxID, concat, pushint 0, global GroupSize = 5), 15 later
-	// transactions all the account's, the loop's exit (6), the mask's end and
-	// the hash (pop, txn GroupIndex, pushint 1, +, shl, itob, concat, retsub =
-	// 8, and sha512_256 = 45), and the jump past the follower.
-	LeaderOpcodeCost = 2 + 4 + 2 + 1 + 5 + 20*15 + 6 + 53 + 1
+	// txn TxID, concat, pushint 0, global GroupSize = 5), the group-size check
+	// (dup, pushint, <=, assert = 4), 15 later transactions all the account's,
+	// the loop's exit (6), the mask's end and the hash (pop, txn GroupIndex,
+	// pushint 1, +, shl, itob, concat, retsub = 8, and sha512_256 = 45), and
+	// the jump past the follower.
+	LeaderOpcodeCost = 2 + 4 + 2 + 1 + 5 + 4 + 20*15 + 6 + 53 + 1
 	// FollowerOpcodeCost is a follower's worst case: 15 earlier transactions,
 	// all the account's. A follower never computes the mask.
 	FollowerOpcodeCost = 2 + 26*15 + 4 + 2 + 1
@@ -123,8 +133,9 @@ bnz group_auth_follower
 // The leader signs Message: its own transaction ID and its follower mask
 // under the group-auth domain tag.
 ` + verify + `b group_auth_done
-// Message on chain. The mask loop walks down from the last position to the
-// one after the leader, shifting the mask left and adding a bit for each
+// Message on chain. A group of more than ` + strconv.Itoa(MaxGroupSize) + ` is refused, so the mask
+// fits a uint64. The mask loop walks down from the last position to the one
+// after the leader, shifting the mask left and adding a bit for each
 // transaction from the sender, then shifts it to the positions.
 // Stack: prefix, mask, index.
 group_auth_msg:
@@ -133,6 +144,10 @@ txn TxID
 concat
 pushint 0
 global GroupSize
+dup
+pushint ` + strconv.Itoa(MaxGroupSize) + `
+<=
+assert
 group_auth_mask_loop:
 pushint 1
 -

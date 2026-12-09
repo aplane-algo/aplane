@@ -1084,16 +1084,16 @@ provider's own configuration hash, which this document does not define byte for 
 
 ```text
 selected_fingerprint:
-  1:b4efb8a343077eb838ca3646354fc98e02a6bc2cc6e455048afc484ed0b9b263
+  1:4c7a608fc3a9e4b3daa5732ac6ce13bef894c834d63afccfc0b39c58a9a2e1a0
 base_primitive: falcon1024-v1
 canonical_bounded_profile_length: 675
 canonical_bounded_profile_sha512_256:
-  da645191069b2b95194e56f1a36d64565858cab9b61b8316f5d0de95c78ccff6
+  f2e634da09da9c1e62120c83a29d5fad09d69772884d2097c607a7e6abcbf1e3
 canonical_behavior_parameters_length: 2086
 canonical_behavior_parameters_sha512_256:
   992e720dfd177c63c9e46df2c45fe06f87dd1bfd55173337950d08de4ebc6d74
 boundary_digest:
-  fc7c7b20998e33024636c11e56653a24320c16028330fab2b2c6e7dc8e95ff38
+  59a6a17f1f8276894f57e6c64f6ffd74aaedebf9bbaed0a1fdb7936e4721cdbe
 ```
 
 ## Versioning

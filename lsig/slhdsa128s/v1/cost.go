@@ -33,9 +33,9 @@ const (
 // verifier. The costliest path measured on a node is a spend with a Merkle
 // recipient list and an Ed25519 cosigner, 2,831, before the cosigner check
 // scanned the group or bound its follower mask. The scan adds 4 and 9 for each
-// earlier transaction; the mask adds 17 and 15 for each later one, 20 when it
-// is the account's. So at most 3,152, as the first of sixteen of the account's
-// transactions. A listed rekey is 286.
+// earlier transaction; the mask adds 21, its group-size check included, and 15
+// for each later one, 20 when it is the account's. So at most 3,156, as the
+// first of sixteen of the account's transactions. A listed rekey is 286.
 const OverlayAllowance = 4_000
 
 // The signer releases only signatures it can plan into eight transactions, the

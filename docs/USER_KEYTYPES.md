@@ -600,7 +600,7 @@ the group's size.
 
 Each transaction carries the program, about 1 KB, so a large group of the account's
 transactions pays a small surcharge for the program bytes beyond one size unit per
-transaction: about 270 microAlgos for 16 SLH-DSA-SHA2-128s transactions. The
+transaction: about 300 microAlgos for 16 SLH-DSA-SHA2-128s transactions. The
 signer plans it with the group's fee.
 
 ## Bounded Accounts

@@ -146,7 +146,7 @@ func TestHostMetadataSnapshotsCosignerContract(t *testing.T) {
 		"bnz "+hostCosignerFollowerLabel,
 		"callsub "+hostCosignerMessageLabel+"\narg 1\npushbytes 0x"+strings.Repeat("42", hostmeta.DefaultCosignerPublicKeySize)+"\nfalcon_verify\nassert\nretsub",
 		hostCosignerFollowerLabel+":\nretsub",
-		hostCosignerMessageLabel+":\npushbytes 0x41504c414e455f434f5349474e45525f563103\ntxn TxID\nconcat\npushint 0\nglobal GroupSize\n"+hostCosignerMaskLoopLabel+":",
+		hostCosignerMessageLabel+":\npushbytes 0x41504c414e455f434f5349474e45525f563103\ntxn TxID\nconcat\npushint 0\nglobal GroupSize\ndup\npushint 16\n<=\nassert\n"+hostCosignerMaskLoopLabel+":",
 		"gtxns Sender\ntxn Sender\n==\nbz "+hostCosignerMaskLoopLabel,
 		hostCosignerMaskDoneLabel+":\npop\ntxn GroupIndex\npushint 1\n+\nshl\nitob\nconcat\nsha512_256\nretsub",
 		hostSpendLabel+":",

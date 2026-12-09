@@ -326,3 +326,44 @@ func TestFollowerMask(t *testing.T) {
 		}
 	}
 }
+
+// TestGroupSizeLimit runs leaders in groups past MaxGroupSize, which today's
+// consensus refuses but a later one might not. Each leader is signed over the
+// mask the program would compute without its group-size check, and each is
+// refused, so the check, not consensus, bounds the mask. The SDK computes no
+// group ID past 16, so these groups carry a stand-in one: the program reads
+// only the group's size and transactions.
+func TestGroupSizeLimit(t *testing.T) {
+	const account, other = byte(1), byte(2)
+	sized := func(size int, sender func(i int) byte) []member {
+		members := make([]member, size)
+		for i := range members {
+			members[i] = member{sender: sender(i)}
+		}
+		return members
+	}
+	full, fullID := buildGroup(t, sized(MaxGroupSize, func(int) byte { return account }), true)
+	if !runTxns(t, full, fullID, 0, false, Message(txIDOf(full[0]), followerMask(full, 0))) {
+		t.Fatalf("a leader in a group of %d was refused", MaxGroupSize)
+	}
+	cases := []struct {
+		name    string
+		members []member
+	}{
+		{"one past the limit, every transaction the account's", sized(MaxGroupSize+1, func(int) byte { return account })},
+		// Without the check, the follower at 64 shifts out of the uint64 mask,
+		// so the leader's mask would be 0 and leave it out.
+		{"a follower at position 64", sized(65, func(i int) byte {
+			if i == 0 || i == 64 {
+				return account
+			}
+			return other
+		})},
+	}
+	for _, tc := range cases {
+		txns, _ := buildGroup(t, tc.members, false)
+		if runTxns(t, txns, types.Digest{1}, 0, false, Message(txIDOf(txns[0]), followerMask(txns, 0))) {
+			t.Errorf("%s: a leader in a group of %d was accepted", tc.name, len(txns))
+		}
+	}
+}

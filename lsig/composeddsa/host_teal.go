@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	cosignermessage "github.com/aplane-algo/aplane/internal/cosigner/message"
+	"github.com/aplane-algo/aplane/internal/groupauth"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/internal/txeffects"
@@ -214,7 +215,9 @@ func (c *ComposedDSA) renderCosignerAuthorization(publicKey []byte, params map[s
 	// The message binds the leader's transaction ID and its follower mask
 	// (internal/cosigner/message). Only the sender's first transaction in the
 	// group, or an ungrouped one, reaches it, so "txn TxID" is the leader's.
-	// The mask loop walks down from the last position to the one after the
+	// A group of more than groupauth.MaxGroupSize is refused, as by the v2
+	// base's leader, so the mask fits a uint64 whatever consensus allows. The
+	// mask loop walks down from the last position to the one after the
 	// leader, shifting the mask left and adding a bit for each transaction
 	// from the sender, then shifts it to the positions. Every outcome of the
 	// follower above ends in retsub or err, so nothing falls into it.
@@ -225,6 +228,10 @@ txn TxID
 concat
 pushint 0
 global GroupSize
+dup
+pushint %[6]d
+<=
+assert
 %[2]s:
 pushint 1
 -
@@ -257,7 +264,7 @@ concat
 sha512_256
 retsub
 `, hostCosignerMessageLabel, hostCosignerMaskLoopLabel, hostCosignerMaskDoneLabel,
-		hex.EncodeToString([]byte(cosignermessage.DomainTagV1)), cosignermessage.RoleCosigner)
+		hex.EncodeToString([]byte(cosignermessage.DomainTagV1)), cosignermessage.RoleCosigner, groupauth.MaxGroupSize)
 	return fmt.Sprintf(`// the cosigner's approval of the sender's transactions in this group: the
 // first checks the signature, and a later one relies on it
 pushint 0

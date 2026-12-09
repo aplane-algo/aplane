@@ -38,7 +38,7 @@ import (
 // a set of refused templates: admission, registration, fingerprints, parameter
 // definitions, metadata, programs, derived bytecode and addresses, and the
 // error text of each refusal.
-const composedOutputDigest = "383c18331b413a92fe77ab9f877e32e28d5655d97891d658f1cc6ae86b9cc240"
+const composedOutputDigest = "f4d25b0714b423d699a7a2456cacf83d8cb9ebded9320944ab755e2b08211ea4"
 
 const composedCharacterizationDumpEnv = "APLANE_COMPOSED_CHARACTERIZATION_DUMP"
 
