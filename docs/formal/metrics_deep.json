@@ -64,5 +64,11 @@
     "cfg": "signer_invariants_deep",
     "distinct_states": 8084160,
     "depth": 2
+  },
+  {
+    "spec": "group_coverage",
+    "cfg": "group_coverage_deep",
+    "distinct_states": 2857200,
+    "depth": 2
   }
 ]
