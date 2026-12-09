@@ -2,16 +2,14 @@
 # Transactions and groups
 
 A transaction carries the fields the programs read from other positions, and
-an opaque `body` for everything else. A group is a finite list of them.
+an opaque `body` for everything else. A group is a finite list of them, and
+whether they carry a group ID.
 -/
 
 namespace GroupAuth
 
 /-- An address: an account, a program's address, or a signing key's. -/
 abbrev Addr := Nat
-
-/-- A 32-byte digest: a TxID or a signed message. -/
-abbrev Digest := Nat
 
 /-- A signing key, standing for its public key. -/
 abbrev Key := Nat
@@ -30,6 +28,10 @@ structure Txn where
 /-- An atomic group: its transactions in order. -/
 structure Group where
   txns : List Txn
+  /-- The transactions carry the group's ID in their `Group` field. A lone
+  transaction can be sent ungrouped (`Group` zero) or as a group of one, and the
+  two have different TxIDs; a larger group is always grouped. -/
+  grouped : Bool
   deriving DecidableEq
 
 /-- `global GroupSize`. -/

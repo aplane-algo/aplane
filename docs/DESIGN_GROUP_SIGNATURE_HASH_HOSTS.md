@@ -306,12 +306,15 @@ package's `cost.go` holds its ceilings, and golden programs
   in `signer_invariants.tla` and is a model-extension candidate, with a gate
   that skips a follower as its negative control.
 - **Lean proof** ([formal/lean](formal/lean/README.md)): an accepted transaction
-  under a key's v2 program is one the signer judged under that key, from the
-  same assumptions per-transaction signing needs plus Algorand's authorizer
-  rules and the signer's mask. The mask loop is transcribed from the TEAL and
-  proved to name exactly the sender's later positions. A witness shows the
-  assumptions hold together, and a negative control shows the mask clause is
-  needed.
+  under a key's v2 program, plain or composed, is one the signer judged under
+  that key, from the same assumptions per-transaction signing needs plus
+  Algorand's authorizer rules and the signer's mask. The mask loop is
+  transcribed from the TEAL in uint64 and proved to name exactly the sender's
+  later positions in a group of at most 64; the bound comes from the leader's
+  own size check, not an assumption about the chain. A witness shows the
+  assumptions hold together, and negative controls show the mask clause, the
+  authorizer rules, the group ID on every larger group, distinct transactions
+  and the size check are each needed.
 - **An SDK integration test.**
 
 ### 3.9 Not covered here
