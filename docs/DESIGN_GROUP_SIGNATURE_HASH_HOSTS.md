@@ -305,6 +305,13 @@ package's `cost.go` holds its ceilings, and golden programs
   its sender in the group was judged under its authorizer. It sits next to SI8
   in `signer_invariants.tla` and is a model-extension candidate, with a gate
   that skips a follower as its negative control.
+- **Lean proof** ([formal/lean](formal/lean/README.md)): an accepted transaction
+  under a key's v2 program is one the signer judged under that key, from the
+  same assumptions per-transaction signing needs plus Algorand's authorizer
+  rules and the signer's mask. The mask loop is transcribed from the TEAL and
+  proved to name exactly the sender's later positions. A witness shows the
+  assumptions hold together, and a negative control shows the mask clause is
+  needed.
 - **An SDK integration test.**
 
 ### 3.9 Not covered here
