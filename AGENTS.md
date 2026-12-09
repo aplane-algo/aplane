@@ -279,14 +279,20 @@ make applugin-checksums         # Generate checksums.sha256 for all example plug
 - Example: `Authenticator` interface allows mock auth in tests
 
 ### Formal Models
-TLA+ models in `docs/formal/`, and a Lean proof in `docs/formal/lean/`,
-transcribe security-critical guards from the code.
-`docs/FORMAL_TRACEABILITY.md` maps each property to its code and test
+TLA+ models in `docs/formal/` transcribe security-critical guards from the
+code. `docs/FORMAL_TRACEABILITY.md` maps each property to its code and test
 anchors; `docs/FORMALIZATION_ROADMAP.md` holds the inventory and the working
 rules for changing a model. CI's `make formal-test` checks only the specs
 against their recorded metrics and cannot see the code drift away from them,
-so a PR that changes modeled code keeps the correspondence itself. CI doesn't
-build the Lean proof: a PR that changes its code runs `make formal-lean`.
+so a PR that changes modeled code keeps the correspondence itself.
+
+The v2 key types' group program is specified, with a Lean proof of its
+soundness, in [algorand-group-auth](https://github.com/makman568/algorand-group-auth),
+at the tag `internal/groupauth/spec_vectors_test.go` pins. CI runs the
+rendered program against the spec's conformance vectors. A change to the
+program goes to the spec first; then copy in its new vectors and update the
+test's tag and hash. The spec's *approved* is aplane's *judged by every gate
+under the key*.
 
 | Code | Model |
 |---|---|
@@ -303,7 +309,7 @@ build the Lean proof: a PR that changes its code runs `make formal-lean`.
 | `internal/signerapp/admin/service.go` (`updateAdminSettingLocked`, `parseAdminSetting`, `restricts`, `recordSettingIntentDurable`), `internal/signerapp/productruntime/config.go` (`SetUnsaved`, `IsUnsaved`) | `setting_publish.tla` |
 | `internal/signerapp/signing/planner.go` (`validateGroupBeforePolicy`, `validateNetworkParams`, `finalizeGroup`), `group_auth.go` (`planGroupAuthorization`), `frozen_component.go` (`ValidateFrozenComponentContext`), `invariant_gate.go`, `rotating_gate.go`, `cosigner_policy.go` (`runCosignerGates`), `external_checks.go` (`runExternalChecks`), `gate.go` (`runApprovalGates`) | `signer_invariants.tla` |
 | `internal/signerapp/signing/gate.go` (`judgedAuthorizers`), `follower_mask.go` (`approvedFollowerMask`, `approvedFollowerMasks`, `checkFollowerMask`), `cosigner_policy.go` (`judgedByAll`, `cosignerMessages`, `bindCosignerMessages`), `external_checks.go` (`runExternalChecks`: the positions it reports judging) | `group_coverage.tla` |
-| `internal/groupauth/groupauth.go` (`VerifyTEAL`, `MaxGroupSize`), `lsig/composeddsa/composer.go` (`GenerateTEAL`: the signature check before the host's rules), `internal/signerapp/signing/follower_mask.go`, the group ID on every larger group: `planner.go` (`finalizeGroup`, `verifyClaimedGroupID`), `internal/cosigner/canonical/canonical.go` (`ValidateGroupConsistency`), and what a spending key signs: `execution.go` (`signCryptoKey`), `host_cosigner.go` (`signBaseComponents`, `hostAssemblyReceiptMessage`) | `lean/` (Lean: `GroupAuth/Chain.lean`, `Mask.lean`, `Scan.lean`, `Soundness.lean`) |
+| `internal/groupauth/groupauth.go` (`VerifyTEAL`, `MaxGroupSize`), `lsig/composeddsa/composer.go` (`GenerateTEAL`: the signature check before the host's rules), `internal/signerapp/signing/follower_mask.go`, the group ID on every larger group: `planner.go` (`finalizeGroup`, `verifyClaimedGroupID`), `internal/cosigner/canonical/canonical.go` (`ValidateGroupConsistency`), and what a spending key signs: `execution.go` (`signCryptoKey`), `host_cosigner.go` (`signBaseComponents`, `hostAssemblyReceiptMessage`) | the `algorand-group-auth` spec and its Lean proof, through `internal/groupauth/spec_vectors_test.go` |
 
 When a PR touches these paths:
 - Renaming, moving, or deleting a function or test: grep

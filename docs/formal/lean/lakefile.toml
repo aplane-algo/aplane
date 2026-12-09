@@ -1,5 +1,0 @@
-name = "groupauth"
-defaultTargets = ["GroupAuth"]
-
-[[lean_lib]]
-name = "GroupAuth"

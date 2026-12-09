@@ -49,6 +49,9 @@ var exemptFiles = map[string]string{
 	"internal/signerapp/daemon/ipc_import_cache_test.go": "tests IPC import caching with test mnemonic",
 	"internal/signerapp/storemut/service_test.go":        "tests store mutation with test mnemonic",
 	"internal/signerapp/keyadmin/service_test.go":        "tests admin service flows with test mnemonic",
+	// The spec's vectors, copied unchanged; their outcome words, such as
+	// "leader" and "fault", are BIP-39 words.
+	"internal/groupauth/testdata/group_auth_vectors.json": "group-auth spec conformance vectors",
 }
 
 type finding struct {
