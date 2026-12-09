@@ -67,8 +67,11 @@ soundness, part of `Common.unforgeable`, cancels out.
     accepts it. The control's check differs from the program's only in its
     bound (`v2AcceptsUpTo_max`).
 
-No proof uses `sorry` or adds an axiom. `#print axioms` lists only Lean's
-standard `propext`, `Classical.choice` and `Quot.sound`.
+No proof uses `sorry` or adds an axiom. `GroupAuth/Axioms.lean` pins the
+`#print axioms` output of each theorem in the table with `#guard_msgs`, so
+`lake build` fails if one, or anything it rests on, comes to rest on `sorryAx`
+or any axiom beyond Lean's standard `propext`, `Classical.choice` and
+`Quot.sound`.
 
 ## The assumptions
 
@@ -165,6 +168,7 @@ signature.
 - **`Soundness.lean`:** the assumptions and the two theorems.
 - **`Witness.lean`:** the consistency witness.
 - **`Controls.lean`:** the negative controls.
+- **`Axioms.lean`:** the pinned axioms.
 
 ## The Go signer
 
@@ -206,8 +210,8 @@ cd docs/formal/lean
 lake build
 ```
 
-A clean build means every proof checks. To list the axioms a theorem rests
-on:
+A clean build means every proof checks and every axiom pin holds. To list the
+axioms a theorem rests on:
 
 ```
 printf 'import GroupAuth\n#print axioms GroupAuth.v2_sound\n' | lake env lean --stdin
