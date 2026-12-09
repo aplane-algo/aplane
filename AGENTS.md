@@ -279,12 +279,14 @@ make applugin-checksums         # Generate checksums.sha256 for all example plug
 - Example: `Authenticator` interface allows mock auth in tests
 
 ### Formal Models
-TLA+ models in `docs/formal/` transcribe security-critical guards from the
-code. `docs/FORMAL_TRACEABILITY.md` maps each property to its code and test
+TLA+ models in `docs/formal/`, and a Lean proof in `docs/formal/lean/`,
+transcribe security-critical guards from the code.
+`docs/FORMAL_TRACEABILITY.md` maps each property to its code and test
 anchors; `docs/FORMALIZATION_ROADMAP.md` holds the inventory and the working
 rules for changing a model. CI's `make formal-test` checks only the specs
 against their recorded metrics and cannot see the code drift away from them,
-so a PR that changes modeled code keeps the correspondence itself.
+so a PR that changes modeled code keeps the correspondence itself. CI doesn't
+build the Lean proof: a PR that changes its code runs `make formal-lean`.
 
 | Code | Model |
 |---|---|
@@ -300,6 +302,7 @@ so a PR that changes modeled code keeps the correspondence itself.
 | `internal/signerapp/productruntime/runtime.go` (`KeyUseContext`, `drainKeyUsers`, `performLockCleanup`, `Unlock`, `unlockHeld`, `answerFromSession`), `internal/signerapp/productruntime/view.go` (`buildOpened`, `publishUnlock`, `unlockBuildFailed`, `unlockIntoRecovery`), `internal/signerapp/runtime/runtime.go` (`Lock`, `BeginMaintenance`, `SetRecovery`, `BeginAttempt`, `PublishUnlocked`, `EnterRecovery`), `internal/signerapp/signing/rotating_flow.go` (key use, `releaseRefused`), `rotating_session.go`, `internal/signerapp/signing/service.go` (`openKeyUse`, `keyUseRefused`, `signGroupWithPlanContext`, `signComponentWithContext`, `AssembleWithContext`), `execution.go` (`executeGroupSigning`), `host_cosigner.go`, `component_sign.go`, `component_assemble.go`, `external_checks.go` (key use around the lookups), `internal/signerapp/daemon/signing_service.go`, `internal/signerapp/keyadmin/export.go`, `internal/signerapp/productruntime/view.go` (`EnterRecovery`, `reloadViewLocked`, `enterRecoveryViewLocked`: the entry into recovery and the end of key uses; `afterReload`: the recovery hook's `IsRecovery()` gate), `internal/signerapp/daemon/admin_services.go` (`UnlockIdentity`, `reconcileReloadAndPromote`), `run.go` (`unlockAtStartup` before `startIPCServer`), `internal/signerapp/storeadmin/service.go` (maintenance republish under the store lock) | `key_use_lock.tla` |
 | `internal/signerapp/admin/service.go` (`updateAdminSettingLocked`, `parseAdminSetting`, `restricts`, `recordSettingIntentDurable`), `internal/signerapp/productruntime/config.go` (`SetUnsaved`, `IsUnsaved`) | `setting_publish.tla` |
 | `internal/signerapp/signing/planner.go` (`validateGroupBeforePolicy`, `validateNetworkParams`, `finalizeGroup`), `group_auth.go` (`planGroupAuthorization`), `frozen_component.go` (`ValidateFrozenComponentContext`), `invariant_gate.go`, `rotating_gate.go`, `cosigner_policy.go` (`runCosignerGates`), `external_checks.go` (`runExternalChecks`), `gate.go` (`runApprovalGates`) | `signer_invariants.tla` |
+| `internal/groupauth/groupauth.go` (`VerifyTEAL`, `MaxGroupSize`), `lsig/composeddsa/composer.go` (`GenerateTEAL`: the signature check before the host's rules), `internal/signerapp/signing/follower_mask.go`, the group ID on every larger group: `planner.go` (`finalizeGroup`, `verifyClaimedGroupID`), `internal/cosigner/canonical/canonical.go` (`ValidateGroupConsistency`), and what a spending key signs: `execution.go` (`signCryptoKey`), `host_cosigner.go` (`signBaseComponents`, `hostAssemblyReceiptMessage`) | `lean/` (Lean: `GroupAuth/Chain.lean`, `Mask.lean`, `Soundness.lean`) |
 
 When a PR touches these paths:
 - Renaming, moving, or deleting a function or test: grep

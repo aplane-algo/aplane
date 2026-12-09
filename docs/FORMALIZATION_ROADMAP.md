@@ -22,6 +22,7 @@ contracts; these models cover narrower security-critical transitions.
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
 | `setting_publish.tla` | when a writable setting's change takes effect relative to its durable audit intent and its save: restrictive before without blocking on audit, anything else audited first and published after |
 | `signer_invariants.tla` | the network check and the same-sender rule of group signing ahead of the gates, the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
+| `lean/` (Lean 4, `make formal-lean`, not in CI) | a transaction the chain accepts under a key's v1 or v2 program, plain or composed, is one the signer judged under that key: the uint64 follower mask, the leader's size check, the authorizer rules v2 needs beyond v1, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups, distinct transactions and the size check |
 
 The single-product runtime has no decommission state or operation lease, so the
 formal inventory contains no lifecycle model for those concepts. Runtime
