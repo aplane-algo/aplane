@@ -12,6 +12,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/apadminapp"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policyexport"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -103,8 +104,8 @@ func (m Model) handlePolicyExportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		export.err = ""
 		return m, nil
 	}
-	if text := typedRunes(msg); text != nil {
-		export.path += string(text)
+	if text, ok := keyinput.Text(msg); ok {
+		export.path += text
 		export.err = ""
 	}
 	return m, nil

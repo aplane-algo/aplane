@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -35,12 +36,10 @@ func (m Model) handleAdminPanelKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.admin.editingRow = -1
 		case "backspace":
-			if len(m.admin.editValue) > 0 {
-				m.admin.editValue = m.admin.editValue[:len(m.admin.editValue)-1]
-			}
+			m.admin.editValue = trimLastRune(m.admin.editValue)
 		default:
-			if len(msg.String()) == 1 {
-				m.admin.editValue += msg.String()
+			if text, ok := keyinput.Text(msg); ok {
+				m.admin.editValue += text
 			}
 		}
 		return m, nil

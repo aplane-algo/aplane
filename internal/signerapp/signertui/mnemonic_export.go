@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/keytypefmt"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
@@ -84,12 +85,8 @@ func (m Model) handleMnemonicExportKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, send
 	case tea.KeyBackspace, tea.KeyCtrlH:
 		e.passphrase = secretbuf.TrimRune(e.passphrase)
-	case tea.KeyRunes:
-		for _, r := range msg.Runes {
-			e.passphrase = secretbuf.AppendRune(e.passphrase, r)
-		}
-	case tea.KeySpace:
-		e.passphrase = secretbuf.AppendRune(e.passphrase, ' ')
+	default:
+		keyinput.EachRune(msg, func(r rune) { e.passphrase = secretbuf.AppendRune(e.passphrase, r) })
 	}
 	return m, nil
 }
@@ -129,7 +126,7 @@ func (m Model) renderMnemonicExport() string {
 	case e.pending:
 		b.WriteString("Verifying passphrase…\n\nEsc: cancel")
 	default:
-		b.WriteString("Signer passphrase: " + strings.Repeat("*", utf8.RuneCount(e.passphrase)))
+		b.WriteString("Signer passphrase: " + keyinput.Masked(e.passphrase))
 		b.WriteString("\n\nEnter: reveal phrase | Esc: cancel")
 	}
 	if e.error != "" {

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/apadminapp"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/witness"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -103,8 +104,8 @@ func (m Model) handleCosignerExportPathKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 		id := m.beginOperation(ViewCosignerExporting)
 		return m, m.sendExportCosignerPublicCmd(m.cosigner.exportWitnessID, id)
 	}
-	if text := typedRunes(msg); text != nil && m.cosigner.exportFocus == 0 {
-		m.cosigner.exportPath += string(text)
+	if text, ok := keyinput.Text(msg); ok && m.cosigner.exportFocus == 0 {
+		m.cosigner.exportPath += text
 		m.cosigner.exportError = ""
 	}
 	return m, nil

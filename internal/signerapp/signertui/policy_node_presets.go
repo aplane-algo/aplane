@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policypresets"
@@ -515,8 +516,8 @@ func (m Model) handleNodePresetNameKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		prompt.err = ""
 		return m, nil
 	}
-	if text := typedRunes(msg); text != nil {
-		prompt.name += string(text)
+	if text, ok := keyinput.Text(msg); ok {
+		prompt.name += text
 		prompt.err = ""
 	}
 	return m, nil

@@ -9,6 +9,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/backup"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -84,8 +85,8 @@ func (m Model) handleBackupExportKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		export.err = ""
 		return m, nil
 	}
-	if text := typedRunes(msg); text != nil {
-		export.dir += string(text)
+	if text, ok := keyinput.Text(msg); ok {
+		export.dir += text
 		export.err = ""
 	}
 	return m, nil

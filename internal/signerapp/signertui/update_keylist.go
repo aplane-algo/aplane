@@ -12,6 +12,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/fsutil"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -55,13 +56,13 @@ func (m Model) handleKeyListKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.keylist.filterActive = false
 			m.resetKeyListSelection()
 		case "backspace":
-			if len(m.keylist.filterInput) > 0 {
-				m.keylist.filterInput = m.keylist.filterInput[:len(m.keylist.filterInput)-1]
+			if m.keylist.filterInput != "" {
+				m.keylist.filterInput = trimLastRune(m.keylist.filterInput)
 				m.resetKeyListSelection()
 			}
 		default:
-			if len(msg.String()) == 1 {
-				m.keylist.filterInput += msg.String()
+			if text, ok := keyinput.Text(msg); ok {
+				m.keylist.filterInput += text
 				m.resetKeyListSelection()
 			}
 		}

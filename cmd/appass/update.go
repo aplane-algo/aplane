@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
 )
 
@@ -185,8 +186,7 @@ func (m Model) editPassphrase(msg tea.KeyMsg) Model {
 		m.passphraseMasked = !m.passphraseMasked
 
 	default:
-		if len(msg.String()) == 1 {
-			m.passphraseInput = secretbuf.AppendText(m.passphraseInput, msg.String())
+		if keyinput.EachRune(msg, func(r rune) { m.passphraseInput = secretbuf.AppendRune(m.passphraseInput, r) }) {
 			m.passphraseError = ""
 		}
 	}

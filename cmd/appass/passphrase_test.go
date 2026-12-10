@@ -187,3 +187,36 @@ func TestSetActionsRefuseAnEmptyPassphrase(t *testing.T) {
 		t.Fatalf("executeSetSystemcreds(empty) error = %v, want the empty passphrase refusal", err)
 	}
 }
+
+// The entry takes what apadmin's fields take: a space, any script's
+// characters and a paste, without a paste's control characters, with
+// backspace removing a whole character. Masked, it shows a star for each
+// character; unmasked, it shows a format character escaped.
+func TestPassphraseTakesWhatIsTyped(t *testing.T) {
+	m := NewModel(t.TempDir(), nil, true)
+	m.viewState = ViewPassphraseInput
+	for _, key := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune("a")},
+		{Type: tea.KeySpace, Runes: []rune{' '}},
+		{Type: tea.KeyRunes, Runes: []rune("é")},
+		{Type: tea.KeyBackspace},
+		{Type: tea.KeyRunes, Runes: []rune("ü")},
+		{Type: tea.KeyRunes, Runes: []rune("\tж\x1b[2J\n"), Paste: true},
+	} {
+		next, _ := m.Update(key)
+		m = next.(Model)
+	}
+	if got := string(m.passphraseInput); got != "a üж[2J" {
+		t.Fatalf("entry holds %q, want %q", got, "a üж[2J")
+	}
+	if view := m.renderPassphraseView("Passphrase", false); !strings.Contains(view, "[ *******_ ") {
+		t.Fatalf("seven characters do not show as seven stars:\n%s", view)
+	}
+
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\u202e"), Paste: true})
+	m = next.(Model)
+	m.passphraseMasked = false
+	if view := m.renderPassphraseView("Passphrase", false); strings.ContainsRune(view, '\u202e') || !strings.Contains(view, `\u202e`) {
+		t.Fatalf("unmasked entry does not show U+202E escaped:\n%s", view)
+	}
+}

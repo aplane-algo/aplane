@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 )
 
@@ -44,7 +45,7 @@ func (m Model) renderBackupConfirm() string {
 	}
 
 	sb.WriteString("Export passphrase:\n")
-	exportMasked := strings.Repeat("*", len(m.backup.exportPassphrase))
+	exportMasked := keyinput.Masked(m.backup.exportPassphrase)
 	if exportMasked == "" {
 		exportMasked = " "
 	}
@@ -52,7 +53,7 @@ func (m Model) renderBackupConfirm() string {
 	sb.WriteString("\n\n")
 
 	sb.WriteString("Confirm export passphrase:\n")
-	confirmMasked := strings.Repeat("*", len(m.backup.confirmPassphrase))
+	confirmMasked := keyinput.Masked(m.backup.confirmPassphrase)
 	if confirmMasked == "" {
 		confirmMasked = " "
 	}

@@ -15,9 +15,12 @@ func allZero(b []byte) bool {
 }
 
 func TestGrowZeroesOutgrownBuffer(t *testing.T) {
-	buf := AppendText(make([]byte, 0, 4), "abcd")
+	buf := make([]byte, 0, 4)
+	for _, r := range "abcd" {
+		buf = AppendRune(buf, r)
+	}
 	old := buf[:cap(buf)]
-	buf = AppendText(buf, "e")
+	buf = AppendRune(buf, 'e')
 	if string(buf) != "abcde" || !allZero(old) {
 		t.Fatalf("grew to %q and left %q behind", buf, old)
 	}

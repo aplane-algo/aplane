@@ -7,6 +7,7 @@ package tui
 
 import (
 	"fmt"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"strings"
 )
@@ -65,16 +66,13 @@ func (m Model) renderPassphrasePrompt(subtitle string, showTimeout bool) string 
 	// Passphrase input
 	// Shown in clear only when the operator unmasks it; that render copy
 	// cannot be zeroed.
-	displayPass := strings.Repeat("*", len(m.auth.passphraseInput))
+	displayPass := keyinput.Masked(m.auth.passphraseInput)
 	if !m.auth.passphraseMasked {
-		displayPass = string(m.auth.passphraseInput)
+		displayPass = terminalSafe(string(m.auth.passphraseInput))
 	}
 
 	sb.WriteString("Passphrase:\n")
-	inputContent := displayPass + "_"
-	if len(inputContent) < 30 {
-		inputContent += strings.Repeat(" ", 30-len(inputContent))
-	}
+	inputContent := padRight(displayPass+"_", 30)
 	sb.WriteString("  [ " + inputContent + " ]\n\n")
 
 	// Error message

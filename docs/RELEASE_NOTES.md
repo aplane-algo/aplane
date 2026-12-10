@@ -25,6 +25,19 @@ before it was renamed `enroll`.
   node preset name dropped it. A preset name still may not contain one: its
   check now says so on enter, where the space used to vanish.
 
+- **apadmin's and appass's text fields take any characters and pasted
+  text.** The login and unlock passphrase, the backup
+  passphrase and its confirmation, the restore passphrase, appass's
+  passphrase, the admin setting being edited, and the key filter took one
+  ASCII character a key: they dropped an accented or other non-ASCII
+  character, and a paste, so a store passphrase holding one could not be
+  typed at apadmin's login. Every text field now drops control characters,
+  so a newline or tab a password manager adds to a paste no longer ends up
+  in a passphrase, as it could in the backup import, recovery phrase export
+  and source token fields. A masked field shows a star for each character,
+  where an accented letter showed two, and backspace removes a whole
+  character.
+
 - **Group-signing and cosigned leaders refuse a group of more than 16
   transactions.** The leader of an `aplane.slhdsa128s.v2` or
   `aplane.leansphincs-beta.v2` account, and of every cosigned account, computes
