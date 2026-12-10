@@ -515,8 +515,8 @@ func (m Model) handleNodePresetNameKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		prompt.err = ""
 		return m, nil
 	}
-	if msg.Type == tea.KeyRunes {
-		prompt.name += string(msg.Runes)
+	if text := typedRunes(msg); text != nil {
+		prompt.name += string(text)
 		prompt.err = ""
 	}
 	return m, nil

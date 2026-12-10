@@ -131,8 +131,8 @@ func (m Model) handlePolicyApplyFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.policies.apply.problems = nil
 		return m, nil
 	}
-	if msg.Type == tea.KeyRunes {
-		m.policies.apply.path += string(msg.Runes)
+	if text := typedRunes(msg); text != nil {
+		m.policies.apply.path += string(text)
 		m.policies.apply.err = ""
 		m.policies.apply.problems = nil
 	}

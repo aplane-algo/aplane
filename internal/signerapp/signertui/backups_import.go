@@ -191,18 +191,6 @@ func (m Model) handleBackupImportPassphraseKeys(msg tea.KeyMsg) (tea.Model, tea.
 	return m, nil
 }
 
-// typedRunes returns the text a key types into a field: its runes, or a
-// space, which arrives as a key of its own.
-func typedRunes(msg tea.KeyMsg) []rune {
-	switch msg.Type {
-	case tea.KeyRunes:
-		return msg.Runes
-	case tea.KeySpace:
-		return []rune{' '}
-	}
-	return nil
-}
-
 // closeBackupImportForm forgets the form's input, zeroing the passphrase.
 func (m Model) closeBackupImportForm() Model {
 	imp := &m.backups.imp
