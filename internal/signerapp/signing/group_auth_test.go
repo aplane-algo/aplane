@@ -143,14 +143,27 @@ func TestGroupAuthorizationRefusals(t *testing.T) {
 	}
 }
 
+// groupKeyPair is generated once: its seed is fixed, so every groupKey would
+// derive the same key, and leanSPHINCS key generation takes seconds under the
+// race detector, which instruments its Keccak.
+var groupKeyPair struct {
+	once            sync.Once
+	public, private []byte
+	err             error
+}
+
 // groupKey is a real leanSPHINCS v2 key with a stand-in program: the
-// executor attaches the stored bytecode without reading it.
+// executor attaches the stored bytecode without reading it. Each call gets
+// its own copies, since signing zeroes the key material it is given.
 func groupKey(t *testing.T) (*coresigning.KeyMaterial, *leansphincs.PublicKey) {
 	t.Helper()
-	public, private, err := leansignerops.New().GenerateKeypair(bytes.Repeat([]byte{0x3c}, leanfamily.SeedSize))
-	if err != nil {
-		t.Fatal(err)
+	groupKeyPair.once.Do(func() {
+		groupKeyPair.public, groupKeyPair.private, groupKeyPair.err = leansignerops.New().GenerateKeypair(bytes.Repeat([]byte{0x3c}, leanfamily.SeedSize))
+	})
+	if groupKeyPair.err != nil {
+		t.Fatal(groupKeyPair.err)
 	}
+	public, private := bytes.Clone(groupKeyPair.public), bytes.Clone(groupKeyPair.private)
 	pk, err := leansphincs.ParsePublicKey(public)
 	if err != nil {
 		t.Fatal(err)

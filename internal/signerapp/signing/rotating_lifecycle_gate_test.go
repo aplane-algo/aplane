@@ -67,9 +67,10 @@ func signWithHook(t *testing.T, f *rotatingFixture, ctx context.Context, txns []
 }
 
 // A transition after the seed loads must stop the signature for every family,
-// not only the one whose signing is slow.
+// not only the one whose signing is slow: the stateful families make no chain
+// re-read before release (TestSLHReleaseRechecksAfterSigning covers SLH-DSA).
 func TestRotatingSignStopsAtALifecycleChange(t *testing.T) {
-	for _, kind := range rotatingTestTypes {
+	for _, kind := range releaseCheckTestTypes {
 		for _, mode := range []string{"locked", "cancelled", "lock generation"} {
 			t.Run(kind.keyType+"/"+mode, func(t *testing.T) {
 				f, audit := newSigningFixtureFor(t, kind)
@@ -893,7 +894,7 @@ func (a *lockAfterSuccessAudit) LogSignApproved(record SignedRecord) {
 // Audit writes block, so a lock can land during the very last one. Nothing that
 // blocks may come after the final check.
 func TestRotatingSignStopsAtALockDuringTheLastAuditWrite(t *testing.T) {
-	for _, kind := range rotatingTestTypes {
+	for _, kind := range releaseCheckTestTypes {
 		t.Run(kind.keyType, func(t *testing.T) {
 			f, audit := newSigningFixtureFor(t, kind)
 			prep := mustPrepare(t, f, f.spend(1000, 1100))
@@ -932,7 +933,7 @@ func TestRotatingSignStopsAtALockDuringTheLastAuditWrite(t *testing.T) {
 // over all the same, so it is withheld, as after a lock. The real lock runtime
 // decides here: its recovery moves the generation.
 func TestRotatingSignStopsAtARecoveryRoundTripDuringTheLastAuditWrite(t *testing.T) {
-	for _, kind := range rotatingTestTypes {
+	for _, kind := range releaseCheckTestTypes {
 		t.Run(kind.keyType, func(t *testing.T) {
 			f, audit := newSigningFixtureFor(t, kind)
 			rt := signerruntime.New()
