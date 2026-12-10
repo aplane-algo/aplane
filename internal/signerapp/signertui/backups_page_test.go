@@ -329,7 +329,7 @@ func assertNoExportStaging(t *testing.T, dir string) {
 
 // --- import ---
 
-// importFixture opens the import form with a real archive file and a
+// importFixture opens the import form with a real archive file chosen and a
 // passphrase entered.
 func importFixture(t *testing.T) (Model, string, int64) {
 	t.Helper()
@@ -345,11 +345,26 @@ func importFixture(t *testing.T) (Model, string, int64) {
 	}
 	m := backupsModel()
 	m, _ = pressKey(t, m, "i")
-	m.backups.imp.path = path
+	m = chooseImportFile(t, m, path)
 	m.backups.imp.passphrase = []byte("secret")
-	m.backups.imp.focus = importFocusButton
 	sum := sha256.Sum256(data)
 	return m, hex.EncodeToString(sum[:]), int64(len(data))
+}
+
+// chooseImportFile enters path on the import's file page and delivers the
+// off-loop check, leaving the form on its passphrase page.
+func chooseImportFile(t *testing.T, m Model, path string) Model {
+	t.Helper()
+	m.backups.imp.path = path
+	m, cmd := pressKey(t, m, "enter")
+	if m.backups.imp.phase != importChecking || sentRequestIDs(cmd) != nil {
+		t.Fatalf("enter on the file page: phase %v, sent %v; want only the check", m.backups.imp.phase, sentRequestIDs(cmd))
+	}
+	m, _ = update(t, m, findMsg(cmd, isMsg[backupImportPreparedMsg]))
+	if !m.backups.imp.onPassphrasePage() || m.backups.imp.phase != importIdle {
+		t.Fatalf("the checked file did not open the passphrase page: phase %v, error %q", m.backups.imp.phase, m.backups.imp.err)
+	}
+	return m
 }
 
 // startImport presses enter on the import form and delivers the off-loop
@@ -628,7 +643,8 @@ func TestBackupImportKeepsEveryUnresolvedImport(t *testing.T) {
 	if err := os.WriteFile(other, []byte("other archive"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m.backups.imp.path, m.backups.imp.passphrase, m.backups.imp.focus = other, []byte("secret"), importFocusButton
+	m = chooseImportFile(t, m, other)
+	m.backups.imp.passphrase = []byte("secret")
 	m, begin := startImport(t, m)
 	m, cmd := update(t, m, beginReply(begin, "upload-2"))
 	m, cmd = update(t, m, appendReply(sentRequest(cmd, "backup-import-append"), int64(len("other archive"))))
