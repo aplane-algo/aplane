@@ -329,8 +329,8 @@ func (m Model) handleCosignerImportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 		}
 		return m.prepareCosignerImportReview(), nil
 	}
-	if msg.Type == tea.KeyRunes {
-		value := string(msg.Runes)
+	if text := typedRunes(msg); text != nil {
+		value := string(text)
 		switch m.cosigner.importFocus {
 		case 0:
 			if !m.cosigner.importPaste {
@@ -424,14 +424,6 @@ func sanitizeCosignerReferenceNameSuggestion(value string) string {
 		return normalized
 	}
 	return ""
-}
-
-func trimLastRune(value string) string {
-	runes := []rune(value)
-	if len(runes) == 0 {
-		return value
-	}
-	return string(runes[:len(runes)-1])
 }
 
 func (m Model) handleCosignerImportReviewKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

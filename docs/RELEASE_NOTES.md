@@ -19,6 +19,12 @@ before it was renamed `enroll`.
   can be entered. A refusal now shows in full at 80x24, where it was cut
   below the page before.
 
+- **apadmin's other path and name fields take a typed space too.** The
+  backup export directory, the policy file and export paths, the cosigner
+  key file, export path and name, the client key file and label, and the
+  node preset name dropped it. A preset name still may not contain one: its
+  check now says so on enter, where the space used to vanish.
+
 - **Group-signing and cosigned leaders refuse a group of more than 16
   transactions.** The leader of an `aplane.slhdsa128s.v2` or
   `aplane.leansphincs-beta.v2` account, and of every cosigned account, computes

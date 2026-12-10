@@ -103,8 +103,8 @@ func (m Model) handleCosignerExportPathKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 		id := m.beginOperation(ViewCosignerExporting)
 		return m, m.sendExportCosignerPublicCmd(m.cosigner.exportWitnessID, id)
 	}
-	if msg.Type == tea.KeyRunes && m.cosigner.exportFocus == 0 {
-		m.cosigner.exportPath += string(msg.Runes)
+	if text := typedRunes(msg); text != nil && m.cosigner.exportFocus == 0 {
+		m.cosigner.exportPath += string(text)
 		m.cosigner.exportError = ""
 	}
 	return m, nil

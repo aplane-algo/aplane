@@ -103,8 +103,8 @@ func (m Model) handlePolicyExportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		export.err = ""
 		return m, nil
 	}
-	if msg.Type == tea.KeyRunes {
-		export.path += string(msg.Runes)
+	if text := typedRunes(msg); text != nil {
+		export.path += string(text)
 		export.err = ""
 	}
 	return m, nil

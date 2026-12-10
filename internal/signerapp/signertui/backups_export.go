@@ -84,8 +84,8 @@ func (m Model) handleBackupExportKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		export.err = ""
 		return m, nil
 	}
-	if msg.Type == tea.KeyRunes {
-		export.dir += string(msg.Runes)
+	if text := typedRunes(msg); text != nil {
+		export.dir += string(text)
 		export.err = ""
 	}
 	return m, nil

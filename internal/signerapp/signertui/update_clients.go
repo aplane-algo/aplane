@@ -360,12 +360,12 @@ func (m Model) handleImportClientKeyKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.submitImportClientKey()
 	}
-	if msg.Type == tea.KeyRunes {
+	if text := typedRunes(msg); text != nil {
 		switch m.clients.importFocus {
 		case importClientKeyFocusPath:
-			m.clients.importPath += string(msg.Runes)
+			m.clients.importPath += string(text)
 		case importClientKeyFocusLabel:
-			m.clients.importLabel += string(msg.Runes)
+			m.clients.importLabel += string(text)
 		}
 		m.clients.importError = ""
 	}
