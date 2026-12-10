@@ -3,8 +3,8 @@
 What a group signature binds, on either node role. An account whose first
 transaction in a group authorizes its later ones (group_auth.go::leadsGroups:
 a group-signing key, or a cosigned account) gets one signature per group,
-on that first transaction, the leader. A v2 key signs a group-auth message
-(internal/groupauth) and a cosigner signs a message of the same shape
+on that first transaction, the leader. A group-signing key signs a group-auth
+message (internal/groupauth) and a cosigner signs a message of the same shape
 (internal/cosigner/message), each over the leader's transaction ID and a
 follower mask: the later positions from the leader's sender. The leader's
 program computes the mask from the group on chain and refuses a signature
@@ -35,8 +35,8 @@ Invariants:
   - GC1 : every group signature released is over a leader that every gate
           judged under its key and a mask each of whose positions every
           gate judged under that key. This is the mask clause the Lean
-          proof assumes (lean/GroupAuth/Soundness.lean,
-          V2Signer.signs_judged).
+          proof assumes (algorand-group-auth's proof/GroupAuth/Soundness.lean,
+          PerSenderGroupSigner.signs_approved).
   - GC2 : no group signature is released unless every later transaction
           from its leader's sender was judged by every gate under its key.
           The chain, which holds the group to the mask, is its backstop.
