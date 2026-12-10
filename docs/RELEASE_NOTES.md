@@ -7,7 +7,7 @@ instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
-## Unreleased
+## This release is upgradable from version 0.56.0 and above
 
 - **apadmin's backup import chooses the file first.** The first page takes
   the archive's path, typed or chosen with ctrl+o, and checks the file; the
