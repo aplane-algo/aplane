@@ -286,13 +286,14 @@ rules for changing a model. CI's `make formal-test` checks only the specs
 against their recorded metrics and cannot see the code drift away from them,
 so a PR that changes modeled code keeps the correspondence itself.
 
-The v2 key types' group program is specified, with a Lean proof of its
-soundness, in [algorand-group-auth](https://github.com/makman568/algorand-group-auth),
-at the tag `internal/groupauth/spec_vectors_test.go` pins. CI runs the
-rendered program against the spec's conformance vectors. A change to the
-program goes to the spec first; then copy in its new vectors and update the
-test's tag and hash. The spec's *approved* is aplane's *judged by every gate
-under the key*.
+The group program (the spec's `perSenderGroup` scheme; `perTxn` is
+per-transaction signing) is specified, with a Lean proof of its soundness, in
+[algorand-group-auth](https://github.com/makman568/algorand-group-auth), at
+the protocol version and commit `internal/groupauth/spec_vectors_test.go`
+pins. CI runs the rendered program against the spec's conformance vectors. A
+change to the program goes to the spec first, as a new protocol version; then
+copy in its new vectors and update the test's version, commit and hash. The
+spec's *approved* is aplane's *judged by every gate under the key*.
 
 | Code | Model |
 |---|---|

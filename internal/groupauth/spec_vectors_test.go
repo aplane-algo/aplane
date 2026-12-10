@@ -21,12 +21,15 @@ import (
 
 // The conformance vectors of the group program's specification,
 // github.com/makman568/algorand-group-auth, copied unchanged from
-// vectors/v2.json at its tag specVectorsTag. The Lean proof there generates
-// them from the definitions its soundness theorem reasons about. A new spec
-// release is copied in whole, with both constants updated.
+// vectors/perSenderGroup.json at commit specCommit, which specifies protocol
+// version specVersion. The Lean proof there generates them from the
+// definitions its soundness theorem reasons about. A new protocol version is
+// copied in whole, with the constants updated; a change to the document alone
+// needs no copy.
 const (
-	specVectorsTag    = "v1.0.0"
-	specVectorsSHA256 = "b04340bdf4085cc7ae5bc74bd5d60eeb8c1be01b435a32136f8544287f996a1c"
+	specVersion       = "1.0.0"
+	specCommit        = "05a877acccf4903f43e0619c139001d515b57dcf"
+	specVectorsSHA256 = "6e3a3c2345d71a8595724705196b31d9143a9866e86cc6adb06175a86c8f4db3"
 	specVectorsFile   = "testdata/group_auth_vectors.json"
 )
 
@@ -49,13 +52,13 @@ func loadSpecVectors(t *testing.T) specVectors {
 		t.Fatal(err)
 	}
 	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != specVectorsSHA256 {
-		t.Fatalf("%s is not the spec's %s vectors: sha256 %x", specVectorsFile, specVectorsTag, sum)
+		t.Fatalf("%s is not the vectors of spec commit %s: sha256 %x", specVectorsFile, specCommit, sum)
 	}
 	var v specVectors
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Format != "group-auth-v2-vectors/1" {
+	if v.Format != "group-auth-perSenderGroup-vectors/1" {
 		t.Fatalf("vector format %q", v.Format)
 	}
 	return v
@@ -140,7 +143,7 @@ func (r *programRunner) run(i int, args [][]byte) bool {
 func TestProgramMatchesSpecVectors(t *testing.T) {
 	v := loadSpecVectors(t)
 	if v.MaxGroupSize != MaxGroupSize {
-		t.Fatalf("MaxGroupSize is %d; the spec's %s vectors are for %d", MaxGroupSize, specVectorsTag, v.MaxGroupSize)
+		t.Fatalf("MaxGroupSize is %d; the vectors of spec version %s are for %d", MaxGroupSize, specVersion, v.MaxGroupSize)
 	}
 	r := newProgramRunner(t)
 	wrong := [][]byte{stubSignature([]byte("not the message"))}

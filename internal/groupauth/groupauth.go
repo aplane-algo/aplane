@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package groupauth is the group authorization binding of the hash-based plain
-// hosts' v2 key types: one spending signature per group per account, where v1
+// Package groupauth is the group authorization binding, the specification's
+// perSenderGroup scheme, used by the hash-based plain hosts' v2 key types: one
+// spending signature per group per account, where per-transaction signing
 // signs every transaction ID.
 //
 // The leader, the account's first transaction in the group, verifies a

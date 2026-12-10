@@ -23,7 +23,7 @@ contracts; these models cover narrower security-critical transitions.
 | `setting_publish.tla` | when a writable setting's change takes effect relative to its durable audit intent and its save: restrictive before without blocking on audit, anything else audited first and published after |
 | `signer_invariants.tla` | the network check and the same-sender rule of group signing ahead of the gates, the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
 | `group_coverage.tla` | the follower mask on both node roles, whatever the gates report: a group signature binds only positions every gate judged under its key, and none is released unless every later transaction from its sender was judged |
-| [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/v1.0.0) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's v1 or v2 program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules v2 needs beyond v1, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups, distinct transactions and the size check |
+| [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/05a877acccf4903f43e0619c139001d515b57dcf) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's per-transaction or group program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules group signing needs beyond per-transaction signing, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups, distinct transactions and the size check |
 
 The single-product runtime has no decommission state or operation lease, so the
 formal inventory contains no lifecycle model for those concepts. Runtime
@@ -1186,3 +1186,18 @@ the current position, no follower flag, and no size check. The traceability
 rows GL1 to GL6 now cite the spec, and GL5 cites go-algorand's
 `ledger/eval/eval.go::TransactionGroup` for the group ID, in place of a
 function that doesn't exist.
+
+Changed 2026-12-10: the spec named its two schemes `perTxn` and
+`perSenderGroup` in place of v1 and v2, which read as versions; a key type that
+signs once per sender per group may itself be a `.v1`. Its proof's names
+follow (`perSenderGroup_sound`, `PerSenderGroupSigner`,
+`PerSenderGroupChain`), and its vectors are `vectors/perSenderGroup.json`, with
+format `group-auth-perSenderGroup-vectors/1`. The protocol is unchanged, still
+version 1.0.0, and a spec tag now marks only a protocol version, so
+`internal/groupauth/spec_vectors_test.go` pins the version and the commit,
+[05a877a](https://github.com/makman568/algorand-group-auth/tree/05a877acccf4903f43e0619c139001d515b57dcf),
+in place of a tag. Its vectors were copied again from that commit; only their
+format line changed. The anchors above follow, and aplane's prose says
+group-signing and per-transaction where it meant the scheme; it keeps v2 where
+it names the `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` key types.
+The entries before this one keep the names of their day.

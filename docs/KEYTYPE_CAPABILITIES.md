@@ -97,7 +97,7 @@ included as normal user-account operations.
 - `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` admit what their v1
   admits, shape for shape, and sign once per group per account, so up to 16 of
   an account's transactions fit one group (see
-  [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts-v2)).
+  [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts)).
 - `aplane.slhdsa128s.v1` (deprecated for new accounts) admits what the other plain hosts admit, shape for shape,
   but every spend and rekey is one group of 8 to 10 transactions, as its arguments
   need, and a 16-transaction group holds at most two such plain spends (see

@@ -463,8 +463,8 @@ func TestCosignedGroupsRestOnTheLeader(t *testing.T) {
 // leaving it to consensus. The group is padded with another sender's
 // transactions, which leave the leader's TxID and the sender's mask as they
 // were, so its signatures still verify and only the size can refuse it. On
-// the Falcon base only the cosigner check can refuse it; a v2 base's own
-// group authorization refuses it too, and TestGroupSizeLimit tests that one
+// the Falcon base only the cosigner check can refuse it; a group-signing
+// base's own group authorization refuses it too, and TestGroupSizeLimit tests that one
 // alone.
 func TestCosignedLeaderRefusesALargerGroup(t *testing.T) {
 	receiver := types.Address{0x31}

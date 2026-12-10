@@ -859,7 +859,7 @@ key: LogicSig arguments sit outside every transaction ID and the group ID, so
 anyone can attach the public program to such a transaction once the group leaves
 the signer. The signer refuses a group that breaks the rule before signing. A
 v2 account fills a 16-transaction group with its own transactions, where v1 fits
-two. See [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts-v2) and
+two. See [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts) and
 the design record,
 [DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md).
 

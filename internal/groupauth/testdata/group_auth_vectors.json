@@ -1,5 +1,5 @@
 {
-"format":"group-auth-v2-vectors/1",
+"format":"group-auth-perSenderGroup-vectors/1",
 "maxGroupSize":16,
 "groups":[
 {"senders":[1],"rekeys":[0],"closes":[0],"outcomes":["leader"],"masks":["0x0000000000000000"]},

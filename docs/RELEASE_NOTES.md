@@ -174,7 +174,7 @@ install, so do them before removing it.
   list, cosigner and presets. The bounds and overlays are checked on each
   transaction, and the cosigner signs once per group, as for every cosigned
   account.
-  See [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts-v2).
+  See [USER_KEYTYPES.md](USER_KEYTYPES.md#group-signing-accounts).
 
 ## This release is upgradable from version 0.53.0 and above
 

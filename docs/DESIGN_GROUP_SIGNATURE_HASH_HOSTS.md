@@ -3,13 +3,16 @@
 **Covers:** the plain program of the two v2 key types (section 3), overlays and
 bounds on them (section 4), and the cosigner's once-per-group signature on every
 cosigned account (section 5). v1 accounts keep their programs. The cosigner
-signs once per group on every base, v1 included (section 5.1).
+signs once per group on every base, per-transaction bases included (section
+5.1).
 
-The v2 group program itself, its messages and the signer requirements it rests
-on are specified, with a Lean proof of its soundness and conformance vectors, in
-[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/v1.0.0) at `v1.0.0`. This document is aplane's record of
-it: the key types, the gates, overlays, the cosigner and costs. The spec's
-*approved* is aplane's *judged by every gate under the key*.
+The group program itself (the spec's `perSenderGroup` scheme), its messages and
+the signer requirements it rests on are specified, with a Lean proof of its
+soundness and conformance vectors, in
+[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/05a877acccf4903f43e0619c139001d515b57dcf),
+protocol version 1.0.0. This document is aplane's record of it: the key types,
+the gates, overlays, the cosigner and costs. The spec's *approved* is aplane's
+*judged by every gate under the key*.
 
 Appendix A walks through the attack the same-sender rule and the follower mask
 stop.
@@ -76,12 +79,13 @@ leanSPHINCS. Program bytes never add dummies. Beyond the group's free
 
 What it costs against v1:
 
-- **Per-transaction isolation leaves consensus.** On v1, a signature over one
-  transaction's ID can never authorize another transaction from the account,
-  whatever the signer gets wrong. On v2 the leader's signature reaches every transaction from the
-  account in the group, and a follower's program is public and takes no
-  argument. The signer's same-sender rule (3.6) becomes the boundary; the
-  follower mask (3.4) puts the part after the leader back on chain.
+- **Per-transaction isolation leaves consensus.** With per-transaction signing,
+  a signature over one transaction's ID can never authorize another transaction
+  from the account, whatever the signer gets wrong. With group signing the
+  leader's signature reaches every transaction from the account in the group,
+  and a follower's program is public and takes no argument. The signer's
+  same-sender rule (3.6) becomes the boundary; the follower mask (3.4) puts the
+  part after the leader back on chain.
 - **The program reasons across the group.** A follower rests on an induction
   over the group's earlier transactions (3.2), not on a check of its own
   transaction alone.
@@ -99,17 +103,18 @@ and the cosigner section 5.
 **Classification:** a new protocol design. The signature constructions are
 unchanged; the authority binding changes: one spending proof, over the leader's
 domain-tagged transaction ID and follower mask, authorizes every transaction the
-account sends in the group, where v1 has one proof per transaction ID.
+account sends in the group, where per-transaction signing has one proof per
+transaction ID.
 
 **Follower mask:** the leader's message binds a follower mask, a bit for each
-later position from the account, and the signer builds it from the positions
-its gates judged under the key, never from the group. A v2 follower checks no
-signature, so where v1 needs the signer's signature on every transaction, a v2
-follower that the signer misclassified (foreign, passthrough or under another
-key) would ride on the leader's. The leader's transaction ID refuses a missed
-transaction before the leader (3.4); the mask refuses one after it. Together
-they put the same-sender rule (3.6) on the chain, and the cosigner's
-equivalent with it (5.4).
+later position from the account, and the signer builds it from the positions its
+gates judged under the key, never from the group. A follower checks no
+signature, so where per-transaction signing needs the signer's signature on
+every transaction, a follower that the signer misclassified (foreign,
+passthrough or under another key) would ride on the leader's. The leader's
+transaction ID refuses a missed transaction before the leader (3.4); the mask
+refuses one after it. Together they put the same-sender rule (3.6) on the chain,
+and the cosigner's equivalent with it (5.4).
 
 ### 3.1 Identity and scope
 
@@ -152,9 +157,9 @@ equivalent with it (5.4).
 ### 3.3 Cryptography and custody
 
 The algorithms, key generation from `crypto/rand`, and the second signing run
-are v1's. Each v2 account has a fresh key. A v2 key never signs a raw
-transaction ID and a v1 key never signs a group message; the domain string
-separates the messages anyway.
+are v1's. Each v2 account has a fresh key. A group-signing key never signs a raw
+transaction ID and a per-transaction key never signs a group message; the domain
+string separates the messages anyway.
 
 ### 3.4 Bindings
 
@@ -208,24 +213,26 @@ is persisted as for v1. Nothing is derived.
 ### 3.6 Choreography
 
 - Clients use plain `/sign` with no new label.
-- The signer finalizes the group, dummies included, then works per
-  (sender, authorizer) under a v2 key. It builds the message once, signs once
+- The signer finalizes the group, dummies included, then works per (sender,
+  authorizer) under a group-signing key. It builds the message once, signs once
   with the second run, puts the signature arguments on the lowest-index
   transaction, and attaches the bare program to the rest.
-- **Same-sender rule:** if any slot signs for sender S under v2 key P, every
-  transaction in the group from S must be a sign slot with authorizer P. A
-  `foreign` slot, a `passthrough` slot or another authorizer for S is refused
-  before signing. The reason is that LogicSigs sit outside every transaction ID
-  and the group ID. After the signer returns, anyone can attach P's public
-  program as a follower to any transaction from S in the group, so the leader's
-  signature authorizes all of them. Appendix A walks through the attack.
+- **Same-sender rule:** if any slot signs for sender S under group-signing key
+  P, every transaction in the group from S must be a sign slot with authorizer
+  P. A `foreign` slot, a `passthrough` slot or another authorizer for S is
+  refused before signing. The reason is that LogicSigs sit outside every
+  transaction ID and the group ID. After the signer returns, anyone can attach
+  P's public program as a follower to any transaction from S in the group, so
+  the leader's signature authorizes all of them. Appendix A walks through the
+  attack.
 - The planner also refuses a non-final transaction from S with `RekeyTo` or
   `CloseRemainderTo` set. The program refuses it too. This is a layered guard,
   so a slow hash signature isn't made for a group that would fail.
-- A cosigned v2 account signs through `cosigned2` (section 5.6). A frozen
-  component applies the same-sender rule and sizes the account's leader and
-  followers as `/plan` did.
-- **Partial signing:** not possible for a v2 account, by the same-sender rule.
+- A cosigned group-signing account signs through `cosigned2` (section 5.6). A
+  frozen component applies the same-sender rule and sizes the account's leader
+  and followers as `/plan` did.
+- **Partial signing:** not possible for a group-signing account, by the
+  same-sender rule.
 - **Retry:** a new group is a new message; nothing is persisted.
 - **Immutable groups:** as for v1. They must meet the resources without dummies.
 - **Restore:** unchanged.
@@ -312,21 +319,21 @@ package's `cost.go` holds its ceilings, and golden programs
   later transaction from its sender was judged (GC2). Its negative controls
   include a gate that skips a follower and a mask built from the group.
 - **Lean proof**, in the
-  [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/v1.0.0)
-  spec: an accepted transaction under a key's v2 program, plain or composed, is
-  one the signer judged under that key, from the same assumptions
+  [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/05a877acccf4903f43e0619c139001d515b57dcf)
+  spec: an accepted transaction under a key's group program, plain or composed,
+  is one the signer judged under that key, from the same assumptions
   per-transaction signing needs plus Algorand's authorizer rules and the
-  signer's mask. The mask loop is transcribed from the TEAL in uint64 and
-  proved to name exactly the sender's later positions in a group of at most 64;
-  the bound comes from the leader's own size check, not an assumption about the
+  signer's mask. The mask loop is transcribed from the TEAL in uint64 and proved
+  to name exactly the sender's later positions in a group of at most 64; the
+  bound comes from the leader's own size check, not an assumption about the
   chain. The scan loop over the earlier transactions is transcribed too, and
-  proved to fault on an earlier rekey or close-out from the sender and
-  otherwise to tell a follower from the leader. The spec's conformance vectors,
-  generated by the proof, give the program's decision at every position of
-  5,393 groups; `TestProgramMatchesSpecVectors` runs the rendered program
-  against them in CI. A witness shows the assumptions hold together, and
-  negative controls show the mask clause, the authorizer rules, the group ID on
-  every larger group, distinct transactions and the size check are each needed.
+  proved to fault on an earlier rekey or close-out from the sender and otherwise
+  to tell a follower from the leader. The spec's conformance vectors, generated
+  by the proof, give the program's decision at every position of 5,393 groups;
+  `TestProgramMatchesSpecVectors` runs the rendered program against them in CI.
+  A witness shows the assumptions hold together, and negative controls show the
+  mask clause, the authorizer rules, the group ID on every larger group,
+  distinct transactions and the size check are each needed.
 - **An SDK integration test.**
 
 ### 3.9 Not covered here
@@ -444,11 +451,12 @@ leader, by leaving it out of the set it judges or by a gate that judges the
 named targets only, its signature would leave that position out of the mask
 and fail on chain.
 
-**Classification:** a new cosigner contract, `cosigner2`, on every program with a
-cosigner check, signed through the `cosigned2` flow. A base component reports
+**Classification:** a new cosigner contract, `cosigner2`, on every program with
+a cosigner check, signed through the `cosigned2` flow. A base component reports
 what the signer planned for its target (`lsig_resources`), which clients give
 the target in a mixed group's later `/sign`. The spending key signs once per
-transaction on a v1 base and once per group on a v2 base (section 3).
+transaction on a per-transaction base and once per group on a group-signing base
+(section 3).
 
 ### 5.1 Identity and scope
 
@@ -513,8 +521,8 @@ transaction on a v1 base and once per group on a v2 base (section 3).
   earlier transaction from its sender and asserts that none of them rekeys or
   closes. Then, on a path that needs the cosigner, it accepts only when spends
   are in `required_on`; otherwise it refuses.
-- **Group size:** the leader refuses a group of more than 16 transactions
-  before it computes the mask, as the v2 base does (3.4), so the mask fits a
+- **Group size:** the leader refuses a group of more than 16 transactions before
+  it computes the mask, as a group-signing base does (3.4), so the mask fits a
   uint64 whatever consensus allows.
 - **Why a follower may rely on its leader:**
   - With no earlier rekey or close-out, the sender's authorizer is the same on the
@@ -533,9 +541,9 @@ transaction on a v1 base and once per group on a v2 base (section 3).
 - **It names the followers:** the mask holds the positions the node judged
   after the leader. A signature whose mask leaves out a later transaction from
   the sender fails on the leader, which computes the mask from the group.
-- **v2 bases:** the group authorization's loop already makes the earlier
-  rekey and close-out checks. The cosigner check keeps its own loop, so one
-  fragment serves every base.
+- **Group-signing bases:** the group authorization's loop already makes the
+  earlier rekey and close-out checks. The cosigner check keeps its own loop, so
+  one fragment serves every base.
 - **Assembly receipt:** one per account per group, over the account, a hash of
   the stored metadata, and each target's position, transaction ID and runtime
   arguments. It reaches the group through those transaction IDs. One receipt
@@ -551,8 +559,8 @@ transaction on a v1 base and once per group on a v2 base (section 3).
 
 `cosigned2` has three steps:
 
-1. `/plan` and base components: one base component per target. Every
-   target of the account carries the account's receipt and, on a v2 base, the
+1. `/plan` and base components: one base component per target. Every target of
+   the account carries the account's receipt and, on a group-signing base, the
    group signature. Each also reports what the signer planned for its target
    (`lsig_resources`): a follower plans less than its path, since its leader
    carries the cosigner's signature.
@@ -580,10 +588,10 @@ holds, and `/sign` refuses an immutable group that needs more.
   transactions in a group, where a cosigner signature per transaction would fit
   4 or 5.
 - **Sizing:** a cosigned account's follower is sized on its path less the
-  cosigner's signature slot, and on a v2 base less the base signature slots too.
-  The signer's planner sizes followers this way, and each base component reports
-  the result (`lsig_resources`), which apshell and the SDKs forward for a
-  cosigned target in a mixed group.
+  cosigner's signature slot, and on a group-signing base less the base signature
+  slots too. The signer's planner sizes followers this way, and each base
+  component reports the result (`lsig_resources`), which apshell and the SDKs
+  forward for a cosigned target in a mixed group.
 - **Opcodes:** the check costs a leader 4 more than a per-transaction check,
   9 for each earlier transaction in the group, 21 for the mask with its
   group-size check, and 15 for each later transaction, 20 when it is the
@@ -608,10 +616,11 @@ positions in leader and follower roles:
   as on the signer's: a cosigner signature is released only when every
   position after the leader from its sender was judged by every gate (GC2),
   over a mask of positions they all judged (GC1).
-- **The Lean proof** covers a cosigned account's own signature, on a v1 or v2
-  base: the cosigner's check is among the host's rules (`Env.hostOk`), which
-  the proof never needs. It doesn't model the cosigner's once-per-group
-  signature; `group_coverage.tla` carries its mask (GC1, GC2).
+- **The Lean proof** covers a cosigned account's own signature, on a
+  per-transaction or group-signing base: the cosigner's check is among the
+  host's rules (`Env.hostOk`), which the proof never needs. It doesn't model the
+  cosigner's once-per-group signature; `group_coverage.tla` carries its mask
+  (GC1, GC2).
 
 ### 5.9 Evidence
 
@@ -674,12 +683,13 @@ documents.
   to judge one of the sender's transactions that comes before the ones it
   judged, the signature would verify there (section 5).
 - **No follower mask:** the same-sender rule alone keeps the leader's signature
-  from reaching an unjudged follower, but only while every signing path
-  applies it. A v2 follower checks no signature, so a coverage fault after the
-  leader, whether a broken same-sender rule, a position left out of the judged
-  set or a gate stage that judges only the named targets, would fail open. The
-  mask, built from the positions the gates judged, makes the chain refuse it,
-  on the base (3.4) and the cosigner (5.3). Its loop runs only on the leader.
+  from reaching an unjudged follower, but only while every signing path applies
+  it. A group-signing follower checks no signature, so a coverage fault after
+  the leader, whether a broken same-sender rule, a position left out of the
+  judged set or a gate stage that judges only the named targets, would fail
+  open. The mask, built from the positions the gates judged, makes the chain
+  refuse it, on the base (3.4) and the cosigner (5.3). Its loop runs only on the
+  leader.
 - **A follower count in place of the mask:** off chain the mask holds only
   positions from the sender after the leader, so equal counts mean equal sets,
   and a count saves 4 opcodes per transaction scanned and the final shift. Not
@@ -711,12 +721,11 @@ documents.
 
 ## Appendix A. A malicious client, step by step
 
-This appendix shows why a v2 account needs the same-sender rule (3.6) and the
-follower mask (3.4). It walks through the attack they stop, first with both
-guards removed and then with each one put back. The attacker controls the
-client that sends the sign request: a compromised apshell, a malicious plugin
-or a dApp's front end. Containing such a client is what the signer's policy is
-for.
+This appendix shows why a group-signing account needs the same-sender rule (3.6)
+and the follower mask (3.4). It walks through the attack they stop, first with
+both guards removed and then with each one put back. The attacker controls the
+client that sends the sign request: a compromised apshell, a malicious plugin or
+a dApp's front end. Containing such a client is what the signer's policy is for.
 
 ### A.1 Setup
 

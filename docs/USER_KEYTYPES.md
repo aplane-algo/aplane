@@ -399,7 +399,7 @@ alone can spend or close everything).
 ### SLH-DSA-SHA2-128s accounts
 
 > **Deprecated for new accounts:** use `aplane.slhdsa128s.v2` (see
-> [Group-signing accounts (v2)](#group-signing-accounts-v2)), which takes the
+> [Group-signing accounts](#group-signing-accounts)), which takes the
 > same parameters and signs once per group. A v1 account still signs. apadmin
 > labels v1 deprecated, and generating one by name works with a warning.
 
@@ -468,7 +468,7 @@ Back it up as an encrypted aplane key file, with
 ### leanSPHINCS accounts (beta)
 
 > **Deprecated for new accounts:** use `aplane.leansphincs-beta.v2` (see
-> [Group-signing accounts (v2)](#group-signing-accounts-v2)), which takes the
+> [Group-signing accounts](#group-signing-accounts)), which takes the
 > same parameters and signs once per group. A v1 account still signs. apadmin
 > labels v1 deprecated, and generating one by name works with a warning.
 
@@ -544,7 +544,7 @@ Back it up as an encrypted aplane key file, with
 [managed backups](USER_STORE_MGMT.md#managed-backup-with-apadmin)
 (`apadmin backup create`) and restore.
 
-### Group-signing accounts (v2)
+### Group-signing accounts
 
 `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` have v1's spending keys
 and signatures, but one signature covers every transaction the account sends in a

@@ -215,8 +215,9 @@ func (c *ComposedDSA) renderCosignerAuthorization(publicKey []byte, params map[s
 	// The message binds the leader's transaction ID and its follower mask
 	// (internal/cosigner/message). Only the sender's first transaction in the
 	// group, or an ungrouped one, reaches it, so "txn TxID" is the leader's.
-	// A group of more than groupauth.MaxGroupSize is refused, as by the v2
-	// base's leader, so the mask fits a uint64 whatever consensus allows. The
+	// A group of more than groupauth.MaxGroupSize is refused, as by a
+	// group-signing base's leader, so the mask fits a uint64 whatever consensus
+	// allows. The
 	// mask loop walks down from the last position to the one after the
 	// leader, shifting the mask left and adding a bit for each transaction
 	// from the sender, then shifts it to the positions. Every outcome of the
