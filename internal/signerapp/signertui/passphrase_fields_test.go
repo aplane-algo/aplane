@@ -70,7 +70,7 @@ func TestSecretCmdZeroesItsCopyAfterRunning(t *testing.T) {
 // TU12: the backup import passphrase grows without leaving copies behind.
 func TestBackupImportPassphraseGrowthZeroesOutgrownBuffers(t *testing.T) {
 	m := Model{viewState: ViewBackupImport}
-	m.backups.imp.focus = importFocusPassphrase
+	m.backups.imp.source.Path = "lab.tar.gz"
 	m, outgrown := typeSecret(t, m, typedSecret, func(m Model, k tea.KeyMsg) Model {
 		next, _ := m.handleBackupImportKeys(k)
 		return next.(Model)

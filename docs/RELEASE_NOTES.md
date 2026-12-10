@@ -9,6 +9,16 @@ before it was renamed `enroll`.
 
 ## Unreleased
 
+- **apadmin's backup import chooses the file first.** The first page takes
+  the archive's path, typed or chosen with ctrl+o, and checks the file; the
+  second shows that file, which can no longer be changed, and takes the
+  passphrase. Before, choosing a file in the browser left the cursor on the
+  path field, so a passphrase typed next appeared there in plain text. The
+  import refuses a file that changed after it was chosen. Both fields now
+  take a typed space, which they used to drop, so a passphrase with a space
+  can be entered. A refusal now shows in full at 80x24, where it was cut
+  below the page before.
+
 - **Group-signing and cosigned leaders refuse a group of more than 16
   transactions.** The leader of an `aplane.slhdsa128s.v2` or
   `aplane.leansphincs-beta.v2` account, and of every cosigned account, computes

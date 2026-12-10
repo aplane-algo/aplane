@@ -1650,9 +1650,14 @@ identifies the current screen. The enum has families for:
   - `x` export (`ViewBackupExport`) and `i` import (`ViewBackupImport`),
     driving the same file-side helpers as `apadmin backup export|import`
     (`internal/apadminapp/backup_transfer.go`) from response-driven state
-    machines, one request outstanding, matched by ID; an import gives on the
-    page the count of keys in the archive a restore would skip and the first
-    three, each on one line, and says how many more there are;
+    machines, one request outstanding, matched by ID. The import form has two
+    pages: the file page takes the path, typed or chosen with ctrl+o, and
+    checks the file off the event loop; the passphrase page shows that file
+    as text, not a field, and takes the passphrase. IMPORT checks the file
+    again and refuses it if its size or checksum changed since it was chosen.
+    An import gives on the page the count of keys in the archive a restore
+    would skip and the first three, each on one line, and says how many more
+    there are;
   - `d` delete (`ViewBackupDeleteConfirm`), focus on CANCEL, with a warning
     for the newest or the only backup;
   - `u` undo the latest restore (`ViewBackupUndoConfirm`), always offered:

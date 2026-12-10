@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,12 +19,18 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Importing adds an archive from this machine to the signer's repository, as
 // apadmin backup import does: begin an upload, append it in chunks, then
 // commit with the backup passphrase, which the signer uses to check every
 // key before publishing the archive. Import never changes keys.
+//
+// The form has two pages. The file page takes the archive's path, typed or
+// chosen with ctrl+o, and checks the file. The passphrase page shows that
+// file, which it cannot change, and takes the passphrase; esc goes back to
+// the file page.
 //
 // Two replies may arrive after the page has stopped waiting, and both are
 // kept by request ID rather than ignored:
@@ -40,28 +47,33 @@ type backupImportPhase int
 
 const (
 	importIdle backupImportPhase = iota
-	// importPreparing checks and hashes the local archive off the event
-	// loop; a large file on slow storage must not freeze the TUI.
+	// importChecking and importPreparing check and hash the local archive
+	// off the event loop; a large file on slow storage must not freeze the
+	// TUI. importChecking checks the file the file page chose;
+	// importPreparing checks it again when the import starts.
+	importChecking
 	importPreparing
 	importBeginning
 	importUploading
 	importCommitting
 )
 
-// Focus positions on the import form.
+// Focus positions on the passphrase page.
 const (
-	importFocusPath = iota
-	importFocusPassphrase
+	importFocusPassphrase = iota
 	importFocusButton
 )
 
 type backupImportState struct {
+	// path is the file page's field.
 	path       string
 	passphrase []byte
 	focus      int
 	err        string
 
-	phase     backupImportPhase
+	phase backupImportPhase
+	// source is the checked archive the passphrase page shows and imports;
+	// the form is on that page while it is set.
 	source    apadminapp.BackupImportSource
 	file      *os.File
 	uploadID  string
@@ -79,6 +91,11 @@ type backupImportState struct {
 // backupCommitWait is how long the page waits on a commit before leaving its
 // outcome unresolved; the signer's validation has no such limit.
 var backupCommitWait = apadminapp.BackupCommitTimeout
+
+// onPassphrasePage reports whether the form is on its passphrase page.
+func (imp *backupImportState) onPassphrasePage() bool {
+	return imp.source.Path != ""
+}
 
 // backupImportPreparedMsg carries the local archive check, run off the event
 // loop. token names the attempt; a stale result is ignored.
@@ -120,48 +137,70 @@ func (m Model) handleBackupImportKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if imp.onPassphrasePage() {
+		return m.handleBackupImportPassphraseKeys(msg)
+	}
 	switch msg.String() {
 	case "esc":
 		m = m.closeBackupImportForm()
 		m.viewState = ViewBackups
 		return m, nil
 	case fileBrowserKey:
-		imp.focus = importFocusPath
 		return m.openFileBrowser(browseBackupImportFile, imp.path, ""), nil
-	case "tab", "down":
-		imp.focus = (imp.focus + 1) % 3
+	case "enter":
+		next, cmd := m.checkBackupImportFile()
+		return next, cmd
+	case "backspace", "delete":
+		imp.path = trimLastRune(imp.path)
+		imp.err = ""
 		return m, nil
-	case "shift+tab", "up":
-		imp.focus = (imp.focus + 2) % 3
+	}
+	if text := typedRunes(msg); text != nil {
+		imp.path += string(text)
+		imp.err = ""
+	}
+	return m, nil
+}
+
+func (m Model) handleBackupImportPassphraseKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	imp := &m.backups.imp
+	switch msg.String() {
+	case "esc":
+		m = m.closeBackupImportForm()
+		imp.source = apadminapp.BackupImportSource{}
+		imp.focus = importFocusPassphrase
+		return m, nil
+	case "tab", "down", "shift+tab", "up":
+		imp.focus = (imp.focus + 1) % 2
 		return m, nil
 	case "enter":
-		if imp.focus < importFocusButton {
-			imp.focus++
-			return m, nil
-		}
 		return m.startBackupImport()
 	case "backspace", "delete":
-		switch imp.focus {
-		case importFocusPath:
-			imp.path = trimLastRune(imp.path)
-		case importFocusPassphrase:
+		if imp.focus == importFocusPassphrase {
 			imp.passphrase = secretbuf.TrimRune(imp.passphrase)
 		}
 		imp.err = ""
 		return m, nil
 	}
-	if msg.Type == tea.KeyRunes {
-		switch imp.focus {
-		case importFocusPath:
-			imp.path += string(msg.Runes)
-		case importFocusPassphrase:
-			for _, r := range msg.Runes {
-				imp.passphrase = secretbuf.AppendRune(imp.passphrase, r)
-			}
+	if text := typedRunes(msg); text != nil && imp.focus == importFocusPassphrase {
+		for _, r := range text {
+			imp.passphrase = secretbuf.AppendRune(imp.passphrase, r)
 		}
 		imp.err = ""
 	}
 	return m, nil
+}
+
+// typedRunes returns the text a key types into a field: its runes, or a
+// space, which arrives as a key of its own.
+func typedRunes(msg tea.KeyMsg) []rune {
+	switch msg.Type {
+	case tea.KeyRunes:
+		return msg.Runes
+	case tea.KeySpace:
+		return []rune{' '}
+	}
+	return nil
 }
 
 // closeBackupImportForm forgets the form's input, zeroing the passphrase.
@@ -173,17 +212,13 @@ func (m Model) closeBackupImportForm() Model {
 	return m
 }
 
-func (m Model) startBackupImport() (tea.Model, tea.Cmd) {
+// checkBackupImportFile checks the file page's path, off the event loop; the
+// passphrase page shows the file once it passes.
+func (m Model) checkBackupImportFile() (Model, tea.Cmd) {
 	imp := &m.backups.imp
 	path := strings.TrimSpace(imp.path)
 	if path == "" {
 		imp.err = "An archive file is required"
-		imp.focus = importFocusPath
-		return m, nil
-	}
-	if len(imp.passphrase) == 0 {
-		imp.err = "The backup passphrase is required"
-		imp.focus = importFocusPassphrase
 		return m, nil
 	}
 	expanded, err := expandHomePath(path)
@@ -191,38 +226,87 @@ func (m Model) startBackupImport() (tea.Model, tea.Cmd) {
 		imp.err = err.Error()
 		return m, nil
 	}
+	return m.prepareBackupImport(importChecking, expanded)
+}
+
+func (m Model) startBackupImport() (tea.Model, tea.Cmd) {
+	imp := &m.backups.imp
+	if len(imp.passphrase) == 0 {
+		imp.err = "The backup passphrase is required"
+		imp.focus = importFocusPassphrase
+		return m, nil
+	}
+	// Checked again: the passphrase page may stay open for any time, and the
+	// file opened for the upload must be checked just before, as it was when
+	// it was chosen.
+	next, cmd := m.prepareBackupImport(importPreparing, imp.source.Path)
+	return next, cmd
+}
+
+// prepareBackupImport checks and hashes the archive at path off the event
+// loop, in phase.
+func (m Model) prepareBackupImport(phase backupImportPhase, path string) (Model, tea.Cmd) {
+	imp := &m.backups.imp
 	imp.err = ""
-	imp.phase = importPreparing
+	imp.phase = phase
 	imp.pendingID = newRequestID("backup-import-prepare")
 	token := imp.pendingID
 	return m, func() tea.Msg {
-		source, err := apadminapp.PrepareBackupImportSource(expanded)
+		source, err := apadminapp.PrepareBackupImportSource(path)
 		return backupImportPreparedMsg{token: token, source: source, err: err}
 	}
 }
 
 func (m Model) handleBackupImportPrepared(msg backupImportPreparedMsg) (tea.Model, tea.Cmd) {
 	imp := &m.backups.imp
-	if msg.token == "" || msg.token != imp.pendingID || imp.phase != importPreparing {
+	if msg.token == "" || msg.token != imp.pendingID {
 		return m, nil
 	}
+	switch imp.phase {
+	case importChecking:
+		return m.showCheckedBackupImport(msg), nil
+	case importPreparing:
+		next, cmd := m.beginBackupImport(msg)
+		return next, cmd
+	}
+	return m, nil
+}
+
+// showCheckedBackupImport moves to the passphrase page with the checked file,
+// or reports why it was refused on the file page.
+func (m Model) showCheckedBackupImport(msg backupImportPreparedMsg) Model {
+	m = m.resetBackupImportTransfer()
+	imp := &m.backups.imp
+	if msg.err != nil {
+		imp.err = msg.err.Error()
+		return m
+	}
+	imp.source = msg.source
+	imp.focus = importFocusPassphrase
+	return m
+}
+
+// beginBackupImport starts the upload of the file the passphrase page shows,
+// as long as it is still what that page showed.
+func (m Model) beginBackupImport(msg backupImportPreparedMsg) (Model, tea.Cmd) {
+	imp := &m.backups.imp
 	imp.pendingID = ""
 	if msg.err != nil {
-		m = m.failBackupImport(msg.err)
-		return m, nil
+		return m.failBackupImport(msg.err), nil
+	}
+	if msg.source.Checksum != imp.source.Checksum || msg.source.Size != imp.source.Size {
+		return m.failBackupImport(errors.New("the archive changed after it was chosen; choose it again")), nil
 	}
 	file, err := os.Open(msg.source.Path)
 	if err != nil {
-		m = m.failBackupImport(err)
-		return m, nil
+		return m.failBackupImport(err), nil
 	}
-	imp.source = msg.source
 	imp.file = file
 	imp.offset = 0
 	imp.uploadID = ""
 	imp.phase = importBeginning
 	imp.pendingID = newRequestID("backup-import-begin")
-	return m, m.sendBeginBackupImportCmd(imp.pendingID, msg.source.Name)
+	return m, m.sendBeginBackupImportCmd(imp.pendingID, imp.source.Name)
 }
 
 func (m Model) handleBeginBackupImportResult(msg BeginBackupImportResultMsg) (tea.Model, tea.Cmd) {
@@ -599,27 +683,16 @@ func (m Model) renderBackupImport() string {
 	body.WriteString("\n")
 	body.WriteString(subtitleStyle.Render(wrapPlainText("Adds an archive to the signer's backups; keys change only on restore.", width)))
 	body.WriteString("\n\n")
-
-	pathStyle, passStyle := inputInactiveStyle, inputInactiveStyle
-	switch imp.focus {
-	case importFocusPath:
-		pathStyle = inputActiveStyle
-	case importFocusPassphrase:
-		passStyle = inputActiveStyle
+	if imp.onPassphrasePage() {
+		body.WriteString(m.renderBackupImportPassphrasePage(width))
+	} else {
+		body.WriteString("Archive file (.tar.gz or .tgz)  " + helpStyle.Render("ctrl+o browses") + "\n")
+		body.WriteString(inputActiveStyle.Width(m.constrainParameterFieldWidth(60)).Render(terminalSafe(imp.path)))
+		body.WriteString("\n")
 	}
-	body.WriteString("Archive file (.tar.gz or .tgz)  " + helpStyle.Render("ctrl+o browses") + "\n")
-	body.WriteString(pathStyle.Width(m.constrainParameterFieldWidth(60)).Render(terminalSafe(imp.path)))
-	body.WriteString("\nBackup passphrase\n")
-	body.WriteString(passStyle.Width(m.constrainParameterFieldWidth(44)).Render(strings.Repeat("*", len(imp.passphrase))))
-	body.WriteString("\n\n")
-	button := buttonInactiveStyle.Render("IMPORT")
-	if imp.focus == importFocusButton {
-		button = buttonActiveStyle.Render("IMPORT")
-	}
-	body.WriteString(button + "\n")
 
 	switch imp.phase {
-	case importPreparing:
+	case importChecking, importPreparing:
 		body.WriteString("\n" + subtitleStyle.Render("Checking the file...") + "\n")
 	case importBeginning:
 		body.WriteString("\n" + subtitleStyle.Render("Starting the upload...") + "\n")
@@ -635,10 +708,52 @@ func (m Model) renderBackupImport() string {
 	return m.renderPopup(90, body.String())
 }
 
+// renderBackupImportPassphrasePage shows the chosen file as text, not a
+// field: this page imports that file or none.
+func (m Model) renderBackupImportPassphrasePage(width int) string {
+	imp := m.backups.imp
+	var body strings.Builder
+	// One line for the file keeps the page, with a two-line refusal, within
+	// the minimum window.
+	const label = "Archive file  "
+	size := backup.FormatFileSize(imp.source.Size)
+	path := archivePathWithin(terminalSafe(imp.source.Path), width-len(label)-len(size)-2)
+	body.WriteString(label + path + "  " + helpStyle.Render(size) + "\n")
+	passStyle := inputInactiveStyle
+	if imp.focus == importFocusPassphrase {
+		passStyle = inputActiveStyle
+	}
+	body.WriteString("Backup passphrase\n")
+	body.WriteString(passStyle.Width(m.constrainParameterFieldWidth(44)).Render(strings.Repeat("*", len(imp.passphrase))))
+	body.WriteString("\n\n")
+	button := buttonInactiveStyle.Render("IMPORT")
+	if imp.focus == importFocusButton {
+		button = buttonActiveStyle.Render("IMPORT")
+	}
+	body.WriteString(button + "\n")
+	return body.String()
+}
+
+// archivePathWithin cuts path to width columns in its directory, keeping the
+// file's name whole while there is room for it.
+func archivePathWithin(path string, width int) string {
+	if ansi.StringWidth(path) <= width {
+		return path
+	}
+	dir, name := filepath.Split(path)
+	if room := width - ansi.StringWidth(name); dir != "" && room > 3 {
+		return ellipsizeMiddle(dir, room) + name
+	}
+	return ellipsizeMiddle(path, width)
+}
+
 func (m Model) backupImportFooterText() string {
 	switch m.backups.imp.phase {
 	case importIdle:
-		return "Tab: Next | ctrl+o: Browse | Enter: Import | Esc: Back"
+		if m.backups.imp.onPassphrasePage() {
+			return "Tab: Next | Enter: Import | Esc: Back"
+		}
+		return "ctrl+o: Browse | Enter: Next | Esc: Back"
 	case importCommitting:
 		return "esc: Leave (the result is reported later)"
 	default:

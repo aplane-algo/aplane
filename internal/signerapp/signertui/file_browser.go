@@ -462,9 +462,9 @@ func (m Model) activateFileBrowserEntry() (tea.Model, tea.Cmd) {
 	switch {
 	case entry.here:
 		if b.spec().fillDir {
-			return m.chooseFileBrowserPath(b.dir), nil
+			return m.chooseFileBrowserPath(b.dir)
 		}
-		return m.chooseFileBrowserPath(filepath.Join(b.dir, b.name)), nil
+		return m.chooseFileBrowserPath(filepath.Join(b.dir, b.name))
 	case entry.parent:
 		b.up()
 	case entry.isDir:
@@ -474,15 +474,16 @@ func (m Model) activateFileBrowserEntry() (tea.Model, tea.Cmd) {
 	case entry.symlink:
 		b.err = entry.name + " is a symbolic link; choose the file it points to"
 	default:
-		return m.chooseFileBrowserPath(filepath.Join(b.dir, entry.name)), nil
+		return m.chooseFileBrowserPath(filepath.Join(b.dir, entry.name))
 	}
 	b.keepSelectionVisible(m.fileBrowserVisibleRows())
 	return m, nil
 }
 
 // chooseFileBrowserPath puts path into the field the browser was opened for
-// and closes the browser.
-func (m Model) chooseFileBrowserPath(path string) Model {
+// and closes the browser. A backup archive is checked at once, as enter on
+// its field does.
+func (m Model) chooseFileBrowserPath(path string) (tea.Model, tea.Cmd) {
 	b := m.browser
 	m = m.closeFileBrowser()
 	switch b.target {
@@ -508,13 +509,14 @@ func (m Model) chooseFileBrowserPath(path string) Model {
 		m.backups.export.err = ""
 	case browseBackupImportFile:
 		m.backups.imp.path = path
-		m.backups.imp.err = ""
+		next, cmd := m.checkBackupImportFile()
+		return next, cmd
 	case browseBoundaryFile:
 		m.forms.boundaryFile = path
 		m.forms.boundaryPresetIndex = len(boundaryPresetChoices())
 		m.forms.generateError = ""
 	}
-	return m
+	return m, nil
 }
 
 // fileBrowserFixedLines are the browser's rows other than the listing: the
