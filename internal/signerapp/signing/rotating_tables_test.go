@@ -116,6 +116,12 @@ var (
 		newKeyPayload: rotatingwotscsignerreg.NewKeyPayload, dummies: 2,
 	}
 	rotatingTestTypes = []rotatingTestType{xmssTestType, slhTestType, wotscTestType}
+	// releaseCheckTestTypes are the families the tests of the checks before
+	// release run on. Those checks (releaseRefused, and nothing blocking after
+	// it) don't branch on family. SLH-DSA, the one stateless family, adds the
+	// chain re-read after signing, and rotating_slhdsa_test.go makes the same
+	// transitions land there, so these tests skip its slow signing.
+	releaseCheckTestTypes = []rotatingTestType{xmssTestType, wotscTestType}
 )
 
 type rotatingKeyStore struct {
