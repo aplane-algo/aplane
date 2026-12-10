@@ -10,6 +10,8 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/aplane-algo/aplane/internal/keyinput"
 )
 
 func (m Model) renderRestorePassphrase() string {
@@ -47,7 +49,7 @@ func (m Model) renderRestorePassphrase() string {
 		sb.WriteString("Backup passphrase\n")
 	}
 
-	masked := strings.Repeat("*", len(m.restore.passphrase))
+	masked := keyinput.Masked(m.restore.passphrase)
 	if masked == "" {
 		masked = " "
 	}

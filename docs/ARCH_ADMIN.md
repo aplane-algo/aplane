@@ -1495,6 +1495,15 @@ arrow keys always navigate. Only typed or pasted text enters a field; a key
 with no text, such as ctrl+a or f1, is ignored there. Parameter fields accept
 ASCII only and refuse other input with an error rather than rewriting it.
 
+Every other text field, in apadmin and in appass, reads keys through
+`internal/keyinput`: a typed space, any script's characters, and a paste all
+enter it, and control characters are dropped, so a newline or tab that a
+password manager adds to a paste never reaches a passphrase. Backspace removes
+a whole character. A masked field shows a star for each character, and a
+visible one shows a format character, such as a bidirectional override,
+escaped. What a field may hold is still its own check's to decide. The
+cosigner manager's JSON paste field, below, captures a paste whole instead.
+
 The key type lists of the generate, import, and cosigned-account forms fit the
 window: when a list is too long, it shows the rows around the selection between
 "more above" and "more below" lines (`fitSelectionList` in

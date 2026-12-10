@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/backup"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
 	tea "github.com/charmbracelet/bubbletea"
@@ -155,8 +156,8 @@ func (m Model) handleBackupImportKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		imp.err = ""
 		return m, nil
 	}
-	if text := typedRunes(msg); text != nil {
-		imp.path += string(text)
+	if text, ok := keyinput.Text(msg); ok {
+		imp.path += text
 		imp.err = ""
 	}
 	return m, nil
@@ -182,10 +183,9 @@ func (m Model) handleBackupImportPassphraseKeys(msg tea.KeyMsg) (tea.Model, tea.
 		imp.err = ""
 		return m, nil
 	}
-	if text := typedRunes(msg); text != nil && imp.focus == importFocusPassphrase {
-		for _, r := range text {
-			imp.passphrase = secretbuf.AppendRune(imp.passphrase, r)
-		}
+	if imp.focus == importFocusPassphrase && keyinput.EachRune(msg, func(r rune) {
+		imp.passphrase = secretbuf.AppendRune(imp.passphrase, r)
+	}) {
 		imp.err = ""
 	}
 	return m, nil
@@ -712,7 +712,7 @@ func (m Model) renderBackupImportPassphrasePage(width int) string {
 		passStyle = inputActiveStyle
 	}
 	body.WriteString("Backup passphrase\n")
-	body.WriteString(passStyle.Width(m.constrainParameterFieldWidth(44)).Render(strings.Repeat("*", len(imp.passphrase))))
+	body.WriteString(passStyle.Width(m.constrainParameterFieldWidth(44)).Render(keyinput.Masked(imp.passphrase)))
 	body.WriteString("\n\n")
 	button := buttonInactiveStyle.Render("IMPORT")
 	if imp.focus == importFocusButton {

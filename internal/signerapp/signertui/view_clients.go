@@ -201,7 +201,7 @@ func (m Model) renderImportClientKey() string {
 	if m.clients.importFocus == importClientKeyFocusLabel {
 		labelStyle = inputActiveStyle
 	}
-	body.WriteString(labelStyle.Width(m.constrainParameterFieldWidth(60)).Render(m.clients.importLabel))
+	body.WriteString(labelStyle.Width(m.constrainParameterFieldWidth(60)).Render(terminalSafe(m.clients.importLabel)))
 	body.WriteString("\n\n")
 	button := buttonInactiveStyle.Render("ENROLL KEY")
 	if m.clients.importFocus == importClientKeyFocusButton {

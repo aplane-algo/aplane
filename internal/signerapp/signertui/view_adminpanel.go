@@ -205,7 +205,7 @@ func (m Model) settingLines(rows []adminRow) (lines []string, selected int) {
 		// Format value display
 		var valueStr string
 		if m.admin.editingRow == i {
-			valueStr = fmt.Sprintf("[%s_]", m.admin.editValue)
+			valueStr = fmt.Sprintf("[%s_]", terminalSafe(m.admin.editValue))
 		} else if r.action != "" {
 			valueStr = r.value
 		} else if r.choices != nil {

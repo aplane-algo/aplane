@@ -6,6 +6,7 @@ package tui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
 )
 
@@ -57,11 +58,12 @@ func (m Model) handlePassphraseKeys(msg tea.KeyMsg, onSubmit func([]byte) tea.Cm
 		m.auth.passphraseMasked = !m.auth.passphraseMasked
 
 	default:
-		// Add character to passphrase input (only when connected; while
-		// disconnected, handleKeyPress takes "c" as reconnect first).
-		if m.connectionState != ConnectionDisconnected && len(msg.String()) == 1 {
-			m.auth.passphraseInput = secretbuf.AppendText(m.auth.passphraseInput, msg.String())
-			m.auth.passphraseError = "" // Clear error on input
+		// Typed text goes into the passphrase only when connected; while
+		// disconnected, handleKeyPress takes "c" as reconnect first.
+		if m.connectionState != ConnectionDisconnected && keyinput.EachRune(msg, func(r rune) {
+			m.auth.passphraseInput = secretbuf.AppendRune(m.auth.passphraseInput, r)
+		}) {
+			m.auth.passphraseError = ""
 		}
 	}
 

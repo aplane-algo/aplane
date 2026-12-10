@@ -10,6 +10,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/apadminapp"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policycontext"
@@ -131,8 +132,8 @@ func (m Model) handlePolicyApplyFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.policies.apply.problems = nil
 		return m, nil
 	}
-	if text := typedRunes(msg); text != nil {
-		m.policies.apply.path += string(text)
+	if text, ok := keyinput.Text(msg); ok {
+		m.policies.apply.path += text
 		m.policies.apply.err = ""
 		m.policies.apply.problems = nil
 	}

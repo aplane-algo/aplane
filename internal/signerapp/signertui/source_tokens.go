@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -317,12 +318,8 @@ func (m Model) handleSourceTokensKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.removeSourceToken()
 	case tea.KeyBackspace, tea.KeyCtrlH:
 		st.token = secretbuf.TrimRune(st.token)
-	case tea.KeyRunes:
-		for _, r := range msg.Runes {
-			st.token = secretbuf.AppendRune(st.token, r)
-		}
-	case tea.KeySpace:
-		st.token = secretbuf.AppendRune(st.token, ' ')
+	default:
+		keyinput.EachRune(msg, func(r rune) { st.token = secretbuf.AppendRune(st.token, r) })
 	}
 	return m, nil
 }
@@ -447,7 +444,7 @@ func (m Model) renderSourceTokens() string {
 	if st.pendingAction != "" {
 		footer.WriteString("Saving…\n")
 	} else {
-		footer.WriteString("Token: " + strings.Repeat("*", utf8.RuneCount(st.token)) + "\n")
+		footer.WriteString("Token: " + keyinput.Masked(st.token) + "\n")
 	}
 	switch {
 	case st.error != "":

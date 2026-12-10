@@ -34,11 +34,6 @@ func AppendRune[S ~[]byte](buf S, r rune) S {
 	return utf8.AppendRune(Grow(buf, utf8.RuneLen(r)), r)
 }
 
-// AppendText appends the bytes of s, such as one typed key, to buf.
-func AppendText[S ~[]byte](buf S, s string) S {
-	return append(Grow(buf, len(s)), s...)
-}
-
 // TrimRune removes the last rune of buf and zeroes its bytes.
 func TrimRune[S ~[]byte](buf S) S {
 	if len(buf) == 0 {

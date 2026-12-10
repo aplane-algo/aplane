@@ -19,6 +19,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
 )
@@ -76,12 +77,11 @@ func (m Model) handleBackupConfirmKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.backup.confirmError = ""
 		return m, nil
 	default:
-		if len(msg.String()) == 1 {
-			if m.backup.confirmFocus == 0 {
-				m.backup.exportPassphrase = secretbuf.AppendText(m.backup.exportPassphrase, msg.String())
-			} else {
-				m.backup.confirmPassphrase = secretbuf.AppendText(m.backup.confirmPassphrase, msg.String())
-			}
+		field := &m.backup.exportPassphrase
+		if m.backup.confirmFocus != 0 {
+			field = &m.backup.confirmPassphrase
+		}
+		if keyinput.EachRune(msg, func(r rune) { *field = secretbuf.AppendRune(*field, r) }) {
 			m.backup.confirmError = ""
 		}
 	}

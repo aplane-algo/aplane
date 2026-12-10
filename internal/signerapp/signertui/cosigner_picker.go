@@ -13,6 +13,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/cosigner/keytypes"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/witness"
 	tea "github.com/charmbracelet/bubbletea"
@@ -329,15 +330,14 @@ func (m Model) handleCosignerImportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 		}
 		return m.prepareCosignerImportReview(), nil
 	}
-	if text := typedRunes(msg); text != nil {
-		value := string(text)
+	if text, ok := keyinput.Text(msg); ok {
 		switch m.cosigner.importFocus {
 		case 0:
 			if !m.cosigner.importPaste {
-				m.cosigner.importPath += value
+				m.cosigner.importPath += text
 			}
 		case 1:
-			m.cosigner.importName += value
+			m.cosigner.importName += text
 		}
 		m.cosigner.importError = ""
 	}
@@ -632,7 +632,7 @@ func (m Model) renderCosignerImportForm() string {
 		body.WriteString("\n" + helpStyle.Render("ctrl+o browses"))
 	}
 	body.WriteString("\n\nReference name:\n")
-	body.WriteString(nameStyle.Width(m.constrainParameterFieldWidth(40)).Render(m.cosigner.importName))
+	body.WriteString(nameStyle.Width(m.constrainParameterFieldWidth(40)).Render(terminalSafe(m.cosigner.importName)))
 	body.WriteString("\n\n")
 	button := buttonInactiveStyle.Render("REVIEW COSIGNER KEY")
 	if m.cosigner.importFocus == 2 {
@@ -655,7 +655,7 @@ func (m Model) renderCosignerImportReview() string {
 	var body strings.Builder
 	body.WriteString(titleStyle.Render("Review Cosigner Key"))
 	body.WriteString("\n\n")
-	body.WriteString("Store this public cosigner key as " + m.cosigner.importName + "\n")
+	body.WriteString("Store this public cosigner key as " + terminalSafe(m.cosigner.importName) + "\n")
 	body.WriteString("Key type: " + m.cosigner.previewKeyType + "\n\n")
 	body.WriteString("Witness Key ID (compare the complete value):\n")
 	body.WriteString(wrapPlainText(groupedWitnessKeyID(m.cosigner.previewWitnessID), m.popupBodyWidth(90)))

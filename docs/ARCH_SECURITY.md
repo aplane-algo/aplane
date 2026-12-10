@@ -2263,9 +2263,10 @@ when memory protection is enabled, until the runtime reuses or frees it.
   (including partial decodes on error); avoiding the decoder copy would mean a
   hand-written strict parser, which was declined for the same reason as for the
   store root.
-- **Typed keys.** bubbletea delivers every key press as a string, and a
-  login or appass passphrase, when the operator unmasks it, is rendered as a
-  string. appass also hands the passphrase to `appass-systemd-creds` through a
+- **Typed keys.** bubbletea reads every key press, and a paste whole, into
+  buffers aplane does not own, and the key handlers name each key as a
+  string. A login or appass passphrase, when the operator unmasks it, is
+  rendered as a string. appass also hands the passphrase to `appass-systemd-creds` through a
   pipe, so that child process holds its own copy.
 - **Other admin messages.** encoding/json's pooled buffers likewise keep
   copies of passphrases and exported phrases that admin messages carry, and

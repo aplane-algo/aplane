@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/aplane-algo/aplane/internal/apadminapp"
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
@@ -360,12 +361,12 @@ func (m Model) handleImportClientKeyKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.submitImportClientKey()
 	}
-	if text := typedRunes(msg); text != nil {
+	if text, ok := keyinput.Text(msg); ok {
 		switch m.clients.importFocus {
 		case importClientKeyFocusPath:
-			m.clients.importPath += string(text)
+			m.clients.importPath += text
 		case importClientKeyFocusLabel:
-			m.clients.importLabel += string(text)
+			m.clients.importLabel += text
 		}
 		m.clients.importError = ""
 	}

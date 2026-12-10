@@ -6,6 +6,7 @@ package tui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
 )
 
@@ -67,8 +68,7 @@ func (m Model) handleRestorePassphraseKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) 
 		}
 		return m, nil
 	default:
-		if len(msg.String()) == 1 {
-			m.restore.passphrase = secretbuf.AppendText(m.restore.passphrase, msg.String())
+		if keyinput.EachRune(msg, func(r rune) { m.restore.passphrase = secretbuf.AppendRune(m.restore.passphrase, r) }) {
 			m.restore.passphraseError = ""
 		}
 	}

@@ -203,9 +203,9 @@ func (m Model) renderKeyListView() string {
 
 	// Filter input
 	if m.keylist.filterActive {
-		sb.WriteString(fmt.Sprintf("Filter: %s_\n", m.keylist.filterInput))
+		sb.WriteString(fmt.Sprintf("Filter: %s_\n", terminalSafe(m.keylist.filterInput)))
 	} else if m.keylist.filterInput != "" {
-		sb.WriteString(fmt.Sprintf("Filter: %s (/ to edit, Esc to clear)\n", m.keylist.filterInput))
+		sb.WriteString(fmt.Sprintf("Filter: %s (/ to edit, Esc to clear)\n", terminalSafe(m.keylist.filterInput)))
 	}
 	sb.WriteString("\n")
 

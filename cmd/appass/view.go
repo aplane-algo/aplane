@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/signerapp/unlockconfig"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/aplane-algo/aplane/internal/theme"
 )
@@ -211,14 +214,14 @@ func (m Model) renderPassphraseView(prompt string, isConfirm bool) string {
 	// Masked/visible passphrase input
 	// Shown in clear only when the operator unmasks it; that render copy
 	// cannot be zeroed.
-	displayPass := strings.Repeat("*", len(m.passphraseInput))
+	displayPass := keyinput.Masked(m.passphraseInput)
 	if !m.passphraseMasked {
-		displayPass = string(m.passphraseInput)
+		displayPass = termsafe.Line(string(m.passphraseInput))
 	}
 
 	inputContent := displayPass + "_"
-	if len(inputContent) < 30 {
-		inputContent += strings.Repeat(" ", 30-len(inputContent))
+	if width := ansi.StringWidth(inputContent); width < 30 {
+		inputContent += strings.Repeat(" ", 30-width)
 	}
 	sb.WriteString("  [ " + inputContent + " ]\n\n")
 
