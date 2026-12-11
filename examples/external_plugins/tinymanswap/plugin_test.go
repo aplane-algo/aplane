@@ -80,7 +80,7 @@ func TestDirectSwapGroup(t *testing.T) {
 	res := p.execute(context.Background(), executeParams{
 		Command: commandName,
 		Args:    strings.Fields("1 algo to usdc for alice"),
-		Context: execContext{Network: "testnet", Assets: []contextAsset{{AssetID: testUSDC.id, UnitName: "USDC", Decimals: 6}}, AddressMap: map[string]string{"alice": testAccount}},
+		Context: execContext{Network: "testnet", Assets: []contextAsset{{AssetID: testUSDC.id, UnitName: "USDC"}}, AddressMap: map[string]string{"alice": testAccount}},
 	})
 	if !res.Success {
 		t.Fatal(res.Message)
@@ -104,6 +104,7 @@ func TestDirectSwapGroup(t *testing.T) {
 		if txn.Group != gid || txn.Sender != account {
 			t.Errorf("txn %d: group %x sender %s", i, txn.Group, txn.Sender)
 		}
+		checkNoAuthority(t, i, txn)
 	}
 	if optIn.Type != types.AssetTransferTx || optIn.AssetReceiver != account || optIn.AssetAmount != 0 || uint64(optIn.XferAsset) != testUSDC.id {
 		t.Errorf("opt-in = %+v", optIn.AssetTransferTxnFields)
@@ -130,7 +131,7 @@ func TestDirectSwapGroup(t *testing.T) {
 func formatUint(v uint64) string { return formatUnits(v, 0) }
 
 func TestSwapRefuses(t *testing.T) {
-	ec := execContext{Network: "testnet", Assets: []contextAsset{{AssetID: testUSDC.id, UnitName: "USDC", Decimals: 6}}}
+	ec := execContext{Network: "testnet", Assets: []contextAsset{{AssetID: testUSDC.id, UnitName: "USDC"}}}
 	cases := []struct {
 		name     string
 		args     string
@@ -165,7 +166,7 @@ func TestRouterSwapProgramPin(t *testing.T) {
 	pinned := []byte("pinned program")
 	sum := sha256.Sum256(pinned)
 	saved := routerPrograms[2614712672]
-	routerPrograms[2614712672] = hex.EncodeToString(sum[:])
+	routerPrograms[2614712672] = routerProgram{sha256: hex.EncodeToString(sum[:]), layout: singleSwap}
 	defer func() { routerPrograms[2614712672] = saved }()
 
 	run := func(program []byte) executeResult {

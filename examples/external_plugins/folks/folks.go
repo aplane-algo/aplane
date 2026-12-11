@@ -182,9 +182,19 @@ func depositTxns(account types.Address, p poolSpec, poolManager, amount uint64, 
 	return []types.Transaction{send, call}, nil
 }
 
+// withdrawCallFee is the withdraw call's fee: itself and its inner
+// transactions.
+func withdrawCallFee(received, minFee uint64) uint64 {
+	if received == 0 {
+		return 3 * minFee
+	}
+	return 4 * minFee
+}
+
 // withdrawTxns sends fAssets to the pool and calls withdraw for the amount to
-// receive, zero for what they are worth; the pool returns the fAssets it does
-// not use. The call pays for its three inner transactions.
+// receive, zero for what they are worth. For an amount the pool also returns
+// the fAssets it does not use, so the call pays for three inner transactions
+// rather than two.
 func withdrawTxns(account types.Address, p poolSpec, poolManager, fAssets, received uint64, sp types.SuggestedParams) ([]types.Transaction, error) {
 	send, err := transferTxn(account, crypto.GetApplicationAddress(p.appID), p.fAssetID, fAssets, withFee(sp, sp.MinFee))
 	if err != nil {
@@ -192,7 +202,7 @@ func withdrawTxns(account types.Address, p poolSpec, poolManager, fAssets, recei
 	}
 	call, err := poolCall(account, p, poolManager,
 		[][]byte{methodWithdraw, binary.BigEndian.AppendUint64(nil, received), {refSender}, {refAsset}, {refFAsset}, {refPoolManager}},
-		true, withFee(sp, 4*sp.MinFee))
+		true, withFee(sp, withdrawCallFee(received, sp.MinFee)))
 	if err != nil {
 		return nil, err
 	}

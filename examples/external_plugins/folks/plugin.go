@@ -58,7 +58,7 @@ func (p *plugin) execute(ctx context.Context, params executeParams) executeResul
 	case "balance":
 		result, err = p.balance(ctx, params.Args[1:], params.Context)
 	default:
-		err = fmt.Errorf("%s", usage)
+		err = errors.New(usage)
 	}
 	if err != nil {
 		return executeResult{Success: false, Message: err.Error()}
@@ -353,7 +353,7 @@ func (p *plugin) balance(ctx context.Context, args []string, ec execContext) (ex
 		return executeResult{}, err
 	}
 	if len(args) != 1 {
-		return executeResult{}, fmt.Errorf("usage: folks balance <account>")
+		return executeResult{}, errors.New("usage: folks balance <account>")
 	}
 	account, err := resolveAccount(args[0], ec.AddressMap)
 	if err != nil {

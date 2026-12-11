@@ -160,6 +160,9 @@ func TestPoolCalls(t *testing.T) {
 			t.Errorf("%s: app %d args %v assets %v apps %v accounts %v fee %d", c.name, call.ApplicationID, args, assets, call.ForeignApps, call.Accounts, c.txn.Fee)
 		}
 	}
+	for i, txn := range []types.Transaction{dep[0], dep[1], wd[0], wd[1], upd} {
+		checkNoAuthority(t, i, txn)
+	}
 	pool := crypto.GetApplicationAddress(spec.appID)
 	if dep[0].AssetReceiver != pool || dep[0].AssetAmount != 5000000 || uint64(dep[0].XferAsset) != spec.assetID {
 		t.Errorf("deposit transfer = %+v", dep[0].AssetTransferTxnFields)

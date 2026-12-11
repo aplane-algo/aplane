@@ -14,8 +14,8 @@ unsigned group and apsigner signs it under its policy and approval.
 - `folks balance <account>`
 
 **Naming a pool.** A pool is named by its Folks name, in any case (`algo`,
-`usdc`, `gobtc`, `isolated_algo`). It can also be named by an asset, from
-apshell's asset list or by ID, that exactly one pool holds. ALGO and USDC each
+`usdc`, `gobtc`, `isolated_algo`). It can also be named by an asset that
+exactly one pool holds: by ID, which means itself, or by apshell's name for it. ALGO and USDC each
 have a main and an isolated pool, so an asset that fits both is refused with
 the pool names to choose from.
 
@@ -70,7 +70,8 @@ causes:
 | deposit transfer | 0 | 1 |
 | deposit call | 2 | 3 |
 | withdrawal transfer | 0 | 1 |
-| withdrawal call | 3 | 4 |
+| withdrawal call, for an amount | 3 | 4 |
+| withdrawal call, `all` | 2 | 3 |
 | opt-in | 0 | 1 |
 
 Folks' SDK adds a flat 2,000 µALGO to every user transaction, which it labels

@@ -83,7 +83,8 @@ func resolveAccount(value string, addressMap map[string]string) (types.Address, 
 }
 
 // resolvePool reads a Folks pool name first (algo, usdc, isolated_algo), then
-// an asset, by apshell's name for it or by ID, that exactly one pool holds.
+// an asset that exactly one pool holds: by ID, which means itself so no
+// asset's name can redirect it, or by apshell's name for it.
 func resolvePool(value, networkName string, assets []contextAsset) (poolSpec, error) {
 	pools := networks[networkName].pools
 	for _, p := range pools {
@@ -92,13 +93,14 @@ func resolvePool(value, networkName string, assets []contextAsset) (poolSpec, er
 		}
 	}
 	ids := map[uint64]bool{}
-	for _, a := range assets {
-		if strings.EqualFold(a.UnitName, value) || strings.EqualFold(a.Name, value) {
-			ids[a.AssetID] = true
-		}
-	}
 	if id, err := strconv.ParseUint(value, 10, 64); err == nil {
 		ids[id] = true
+	} else {
+		for _, a := range assets {
+			if strings.EqualFold(a.UnitName, value) || strings.EqualFold(a.Name, value) {
+				ids[a.AssetID] = true
+			}
+		}
 	}
 	var matches []poolSpec
 	for _, p := range pools {

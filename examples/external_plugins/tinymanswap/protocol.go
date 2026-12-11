@@ -34,7 +34,6 @@ type contextAsset struct {
 	AssetID  uint64 `json:"assetId"`
 	Name     string `json:"name,omitempty"`
 	UnitName string `json:"unitName,omitempty"`
-	Decimals uint64 `json:"decimals"`
 }
 
 type executeResult struct {

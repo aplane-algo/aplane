@@ -200,6 +200,14 @@ func TestWithdrawGroup(t *testing.T) {
 	if string(call.ApplicationArgs[0]) != string(methodWithdraw) || binary.BigEndian.Uint64(call.ApplicationArgs[1]) != 0 {
 		t.Errorf("withdraw call args = %x", call.ApplicationArgs)
 	}
+	// Withdrawing everything returns no fAssets, so the call pays for two
+	// inner transactions, not three.
+	if call.Fee != 3000 {
+		t.Errorf("withdraw call fee = %d, want 3000", call.Fee)
+	}
+	for i, txn := range txns {
+		checkNoAuthority(t, i, txn)
+	}
 }
 
 func TestRefusals(t *testing.T) {
@@ -236,6 +244,12 @@ func TestResolvePool(t *testing.T) {
 			t.Errorf("resolvePool(%q) = %s, %v; want %s", input, p.key, err, want)
 		}
 	}
+	// An ID means itself: an asset whose unit name is the same digits cannot
+	// stand in for it.
+	lookalike := []contextAsset{{AssetID: 67396528, UnitName: "99999"}}
+	if p, err := resolvePool("99999", "testnet", lookalike); err == nil {
+		t.Errorf("resolvePool(99999) = %s through an asset name", p.key)
+	}
 }
 
 func TestBalance(t *testing.T) {
@@ -248,5 +262,14 @@ func TestBalance(t *testing.T) {
 	rows := res.Presentation.Sections[0].Rows
 	if len(rows) != 1 || strings.Join(rows[0].Cells, "|") != "ALGO|5.000000 fALGO|6.000000 ALGO|1.51%" {
 		t.Errorf("rows = %v", rows)
+	}
+}
+
+// checkNoAuthority fails when a transaction rekeys, closes out or leases:
+// the plugin sets none of these.
+func checkNoAuthority(t *testing.T, i int, txn types.Transaction) {
+	t.Helper()
+	if !txn.RekeyTo.IsZero() || !txn.CloseRemainderTo.IsZero() || !txn.AssetCloseTo.IsZero() || txn.Lease != ([32]byte{}) {
+		t.Errorf("txn %d: rekey %s, close %s, asset close %s, lease %x", i, txn.RekeyTo, txn.CloseRemainderTo, txn.AssetCloseTo, txn.Lease)
 	}
 }

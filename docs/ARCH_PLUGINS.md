@@ -1304,7 +1304,8 @@ whole group. Each README records the on-chain interface the plugin uses (app
 IDs, state layout, call arguments and arithmetic), read from the protocol's own
 SDK. `tinymanswap` also shows a plugin checking a group shaped by a third
 party's API before returning it. A Tinyman router route must call a router app
-still running its pinned program, use known methods, send exactly the
+still running its pinned program, be read in that program's own call layout
+with every argument the plugin reads exactly eight bytes, send exactly the
 requested input, and keep the minimum output within the slippage. Their
 sources are in `examples/external_plugins/tinymanswap/` and
 `examples/external_plugins/folks/`; neither is built or staged into release

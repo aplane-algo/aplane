@@ -30,7 +30,13 @@ type plugin struct {
 func newPlugin() *plugin {
 	return &plugin{
 		connect: newAlgodChain,
-		router:  &routerClient{url: routerQuoteURL, http: &http.Client{Timeout: 30 * time.Second}},
+		router: &routerClient{url: routerQuoteURL, http: &http.Client{
+			Timeout: 30 * time.Second,
+			// The route comes from the API's own host or not at all.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return errors.New("the router API redirected the request; refusing to follow")
+			},
+		}},
 	}
 }
 
@@ -186,7 +192,7 @@ func (p *plugin) routerSwap(ctx context.Context, r resolved, sp types.SuggestedP
 	if err != nil {
 		return swapPlan{}, err
 	}
-	if sum := sha256.Sum256(program); hex.EncodeToString(sum[:]) != routerPrograms[route.app] {
+	if sum := sha256.Sum256(program); hex.EncodeToString(sum[:]) != routerPrograms[route.app].sha256 {
 		return swapPlan{}, fmt.Errorf("router app %d runs a program other than the one this plugin checked; its route is refused", route.app)
 	}
 	txns, err := routeTxns(route, r.account, sp)

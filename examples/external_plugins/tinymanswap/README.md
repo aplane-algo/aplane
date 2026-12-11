@@ -44,18 +44,22 @@ the account, with no rekey or close fields, after checking the answer:
 
 - every call goes to one router app from `routerPrograms` in `router.go`, and
   that app still runs the program pinned for it there;
-- every call uses a method the plugin reads: `swap`, `start_swap_group`,
-  `end_swap_group`, `asset_opt_in` or `noop`;
+- the calls are read in that program's own layout, and use only its swap
+  methods, `asset_opt_in` or `noop`;
+- every argument the plugin reads is exactly eight bytes. The programs read
+  them with `btoi`, which also takes shorter ones and reads an empty one as 0,
+  so a minimum output in any other form would be one the plugin never checked;
 - the only transfer sends exactly the requested input to that app's address;
 - the swap calls carry the requested input, each path runs from the input
   asset to the output asset, and split paths add up to the input;
-- the minimum output in the calls is at least the quote less the slippage;
+- the minimum output in the calls is at least the quote less the slippage,
+  and no more than the quote;
 - the fees are at most 64 minimum fees.
 
 A route through an app not in `routerPrograms`, or through an app whose manager
 has updated its program, is refused. When Tinyman deploys or updates a router,
-check that its call layout is the one `readRoute` reads, then add its ID and
-program hash.
+read its program's call layout, then add its ID, program hash and layout to
+`routerPrograms`.
 
 ## What the review shows
 
@@ -125,23 +129,28 @@ The first transaction pays the route's whole fee, and the rest pay none.
 **Router apps.** Tinyman's API routes through three mainnet apps, on two
 programs:
 
-| App | Creator | Approval program SHA-256 |
-|---|---|---|
-| 2614712672 | `RIKLQ5…` | `985a99ac58b6faeeb14841f9636d567cf64c7f6cb14ed455a652028237bc4511` |
-| 3119560942 | `6YE7R3…` (the SDK's constant) | `ae3f71d74ed1bf965473b4cdc6f4601ce4e6fc018625cf5e8aec91a91cbcd3df` |
-| 3422861405 | `RIKLQ5…` | `ae3f71d74ed1bf965473b4cdc6f4601ce4e6fc018625cf5e8aec91a91cbcd3df` |
+| App | Creator | Layout | Approval program SHA-256 |
+|---|---|---|---|
+| 2614712672 | `RIKLQ5…` | single swap | `985a99ac58b6faeeb14841f9636d567cf64c7f6cb14ed455a652028237bc4511` |
+| 3119560942 | `6YE7R3…` (the SDK's constant) | swap group | `ae3f71d74ed1bf965473b4cdc6f4601ce4e6fc018625cf5e8aec91a91cbcd3df` |
+| 3422861405 | `RIKLQ5…` | swap group | `ae3f71d74ed1bf965473b4cdc6f4601ce4e6fc018625cf5e8aec91a91cbcd3df` |
 
-**Older program.** It makes one swap call: `swap`, the input amount, the minimum
-output, the path as up to eight uint64 asset IDs, the pools, and the hop count.
+**Single swap (the older program).** It makes one swap call: `swap`, the input
+amount, the minimum output, the path as up to eight uint64 asset IDs, the
+pools, and the hop count.
 
-**Newer program.** It brackets one `swap` call per path between
-`start_swap_group` and `end_swap_group`:
+**Swap group (the newer program).** It brackets one `swap` call per path
+between `start_swap_group` and `end_swap_group`:
 
 - each `swap` call carries `swap`, that path's share of the input, the path,
-  the pools and the hop count;
+  the pools and the hop count. It swaps into the router and pays nothing
+  out, so a single-swap call sent to this program would keep the input;
 - `start_swap_group` carries the input asset, the output asset, the total
-  input and the path count;
-- `end_swap_group` carries the same and the minimum output.
+  input, and the offset from it to `end_swap_group` (the swap and noop calls
+  between them, plus one);
+- `end_swap_group` carries the input asset, the output asset, the total
+  input, the minimum output, and the same offset. It pays the output to the
+  caller after asserting the minimum.
 
 **Other calls.** Either program may also take an `asset_opt_in` call, for the
 router's own opt-ins, and a `noop` call that carries only references.

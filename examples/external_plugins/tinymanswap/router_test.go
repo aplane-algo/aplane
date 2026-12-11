@@ -117,7 +117,7 @@ func TestCheckRouteRefuses(t *testing.T) {
 			q.Transactions = append(q.Transactions, *transfer(q))
 		}, "2 transfers"},
 		{"unknown transaction type", "algo-usdc", func(q *routerQuote) { q.Transactions[0].Type = "keyreg" }, "of type"},
-		{"swap of another amount", "algo-usdc", func(q *routerQuote) { calls(q, "swap")[0].Args[1] = arg(9000000) }, "amount requested"},
+		{"swap of another amount", "algo-usdc", func(q *routerQuote) { calls(q, "swap")[0].Args[1] = arg(9000000) }, "another amount"},
 		{"minimum output too low", "algo-usdc", func(q *routerQuote) { calls(q, "swap")[0].Args[2] = arg(993550) }, "slippage allows"},
 		{"path to another asset", "algo-usdc", func(q *routerQuote) { calls(q, "swap")[0].Args[5] = arg(2) }, "does not go from"},
 		{"path past its end", "algo-usdc", func(q *routerQuote) { calls(q, "swap")[0].Args[5] = arg(9) }, "does not go from"},
@@ -145,8 +145,40 @@ func TestCheckRouteRefuses(t *testing.T) {
 			extra := *calls(q, "noop")[0]
 			extra.Args = []string{base64.StdEncoding.EncodeToString([]byte("claim_extra"))}
 			q.Transactions = append(q.Transactions, extra)
-		}, "does not read"},
-		{"call without a method", "algo-usdc", func(q *routerQuote) { calls(q, "noop")[0].Args = nil }, "does not read"},
+		}, "does not take"},
+		{"call without a method", "algo-usdc", func(q *routerQuote) { calls(q, "noop")[0].Args = nil }, "no method"},
+		// The router programs read these arguments with btoi, which reads an
+		// empty one as 0: a minimum the plugin could not read is no minimum.
+		{"empty minimum", "algo-usdc", func(q *routerQuote) { calls(q, "swap")[0].Args[2] = "" }, "no eight-byte argument 2"},
+		{"short minimum", "algo-usdc", func(q *routerQuote) {
+			calls(q, "swap")[0].Args[2] = base64.StdEncoding.EncodeToString([]byte{0xff, 0xff, 0xff, 0xff})
+		}, "no eight-byte argument 2"},
+		{"empty hop count", "algo-usdc", func(q *routerQuote) { calls(q, "swap")[0].Args[5] = "" }, "no eight-byte argument 5"},
+		{"empty group minimum", "gobtc-xalgo-split", func(q *routerQuote) { calls(q, "end_swap_group")[0].Args[4] = "" }, "no eight-byte argument 4"},
+		{"no group minimum", "gobtc-xalgo-split", func(q *routerQuote) {
+			e := calls(q, "end_swap_group")[0]
+			e.Args = e.Args[:4]
+		}, "no eight-byte argument 4"},
+		{"empty share", "gobtc-xalgo-split", func(q *routerQuote) { calls(q, "swap")[0].Args[1] = "" }, "no eight-byte argument 1"},
+		{"minimum above the quote", "algo-usdc", func(q *routerQuote) { calls(q, "swap")[0].Args[2] = arg(998545) }, "above its quoted output"},
+		// Each router app is read in its own program's layout. The newer
+		// program's swap call reads the path elsewhere and pays nothing out,
+		// so a single swap call to it would keep the input.
+		{"single swap to a swap-group router", "algo-usdc", func(q *routerQuote) {
+			for i := range q.Transactions {
+				q.Transactions[i].AppID = 3119560942
+			}
+			transfer(q).AppID = 0
+			transfer(q).Receiver = crypto.GetApplicationAddress(3119560942).String()
+		}, "one swap group"},
+		{"swap group to a single-swap router", "gobtc-xalgo-split", func(q *routerQuote) {
+			for i := range q.Transactions {
+				if q.Transactions[i].Type == "appl" {
+					q.Transactions[i].AppID = 2614712672
+				}
+			}
+			transfer(q).Receiver = crypto.GetApplicationAddress(2614712672).String()
+		}, "single swap layout"},
 	}
 	for _, c := range cases {
 		q := loadQuote(t, c.quote)
@@ -182,9 +214,10 @@ func TestRouteTxns(t *testing.T) {
 		if i == 0 {
 			wantFee = 21000
 		}
-		if txn.Sender != r.account || uint64(txn.Fee) != wantFee || !txn.RekeyTo.IsZero() {
-			t.Errorf("txn %d: sender %s fee %d rekey %s", i, txn.Sender, txn.Fee, txn.RekeyTo)
+		if txn.Sender != r.account || uint64(txn.Fee) != wantFee {
+			t.Errorf("txn %d: sender %s fee %d", i, txn.Sender, txn.Fee)
 		}
+		checkNoAuthority(t, i, txn)
 		switch txn.Type {
 		case types.AssetTransferTx:
 			if txn.AssetReceiver != router || txn.AssetAmount != 100000 || uint64(txn.XferAsset) != goBTC.id || !txn.AssetCloseTo.IsZero() {
@@ -235,5 +268,14 @@ func TestRouterClientQuote(t *testing.T) {
 	}
 	if _, err := c.quote(context.Background(), 0, 31566704, 2, 50); err == nil || !strings.Contains(err.Error(), "1 MiB") {
 		t.Errorf("oversized answer: %v", err)
+	}
+}
+
+// checkNoAuthority fails when a transaction rekeys, closes out or leases:
+// the plugin sets none of these.
+func checkNoAuthority(t *testing.T, i int, txn types.Transaction) {
+	t.Helper()
+	if !txn.RekeyTo.IsZero() || !txn.CloseRemainderTo.IsZero() || !txn.AssetCloseTo.IsZero() || txn.Lease != ([32]byte{}) {
+		t.Errorf("txn %d: rekey %s, close %s, asset close %s, lease %x", i, txn.RekeyTo, txn.CloseRemainderTo, txn.AssetCloseTo, txn.Lease)
 	}
 }
