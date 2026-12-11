@@ -23,13 +23,13 @@ import (
 // github.com/makman568/algorand-group-auth, copied unchanged from
 // vectors/perSenderGroup.json at commit specCommit, which specifies protocol
 // version specVersion. The Lean proof there generates them from the
-// definitions its soundness theorem reasons about. A new protocol version is
-// copied in whole, with the constants updated; a change to the document alone
-// needs no copy.
+// definitions its soundness theorem reasons about. A new protocol version, or
+// new vectors for the same one, is copied in whole with the constants updated;
+// a change to the document alone needs no copy.
 const (
 	specVersion       = "1.0.0"
-	specCommit        = "05a877acccf4903f43e0619c139001d515b57dcf"
-	specVectorsSHA256 = "6e3a3c2345d71a8595724705196b31d9143a9866e86cc6adb06175a86c8f4db3"
+	specCommit        = "b726438a4689883650425d193374e5dd75d7275c"
+	specVectorsSHA256 = "508e56713f59e800e92b31fe876e4cc180f768dbe51ef45331f0398efc7e8e6e"
 	specVectorsFile   = "testdata/group_auth_vectors.json"
 )
 
@@ -135,10 +135,11 @@ func (r *programRunner) run(i int, args [][]byte) bool {
 
 // TestProgramMatchesSpecVectors runs the program VerifyTEAL renders at every
 // position of every group in the specification's conformance vectors, as its
-// section 8.1 describes. Each position runs with a signature over some other
-// message and, where the vector gives a mask, with a signature over the
-// group-auth message for it: a fault refuses both, a follower accepts both,
-// and a leader accepts only the second. A leader's mask in a group of at most
+// section 8.1 describes. Each position runs with no arguments, with a
+// signature over some other message and, where the vector gives a mask, with a
+// signature over the group-auth message for it: a fault refuses every run, a
+// follower accepts every run, and a leader accepts only the last. A follower
+// is attached on chain with no arguments. A leader's mask in a group of at most
 // MaxGroupSize must also be the follower mask taken from the group.
 func TestProgramMatchesSpecVectors(t *testing.T) {
 	v := loadSpecVectors(t)
@@ -172,19 +173,21 @@ func TestProgramMatchesSpecVectors(t *testing.T) {
 				signed = r.leads(i, mask)
 			}
 			unsigned := r.run(i, wrong)
+			bare := r.run(i, nil)
 			var ok bool
 			switch outcome {
 			case "fault":
-				ok = !signed && !unsigned
+				ok = !signed && !unsigned && !bare
 			case "follower":
-				ok = unsigned && (g.Masks[i] == nil || signed)
+				ok = unsigned && bare && (g.Masks[i] == nil || signed)
 			case "leader":
-				ok = signed && !unsigned
+				ok = signed && !unsigned && !bare
 			default:
 				t.Fatalf("unknown outcome %q", outcome)
 			}
 			if !ok {
-				t.Errorf("senders %v rekeys %v closes %v position %d: the spec says %s; the program accepted %v with the signature, %v without", g.Senders, g.Rekeys, g.Closes, i, outcome, signed, unsigned)
+				t.Errorf("senders %v rekeys %v closes %v position %d: the spec says %s; the program accepted %v with the signature, %v with another, %v with none",
+					g.Senders, g.Rekeys, g.Closes, i, outcome, signed, unsigned, bare)
 			}
 		}
 	}

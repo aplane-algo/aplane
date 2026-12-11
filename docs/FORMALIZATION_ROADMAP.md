@@ -23,7 +23,7 @@ contracts; these models cover narrower security-critical transitions.
 | `setting_publish.tla` | when a writable setting's change takes effect relative to its durable audit intent and its save: restrictive before without blocking on audit, anything else audited first and published after |
 | `signer_invariants.tla` | the network check and the same-sender rule of group signing ahead of the gates, the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
 | `group_coverage.tla` | the follower mask on both node roles, whatever the gates report: a group signature binds only positions every gate judged under its key, and none is released unless every later transaction from its sender was judged |
-| [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/05a877acccf4903f43e0619c139001d515b57dcf) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's per-transaction or group program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules group signing needs beyond per-transaction signing, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups, distinct transactions and the size check |
+| [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's per-transaction or group program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules group signing needs beyond per-transaction signing, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups (the chain's rule and the signer's clause apart), distinct transactions and the size check |
 
 The single-product runtime has no decommission state or operation lease, so the
 formal inventory contains no lifecycle model for those concepts. Runtime
@@ -1201,3 +1201,16 @@ format line changed. The anchors above follow, and aplane's prose says
 group-signing and per-transaction where it meant the scheme; it keeps v2 where
 it names the `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` key types.
 The entries before this one keep the names of their day.
+
+Changed 2026-12-11: a review of the spec found its signer prose weaker than
+the Lean hypotheses in places, and its conformance procedure short of one
+case. The spec now says a lone transaction carrying a group ID is checked like
+any other (S2), and its proof gains `group_id_clause_needed`, the control that
+drops the signer's group-ID clause alone. Section 8.1 runs every position with
+no arguments as well, since a follower is attached on chain with none, and the
+vectors gain 190 groups (5,583 in all) covering every size up to 17, leaders
+up to position 15 and up to 17 senders. The protocol is unchanged, still
+version 1.0.0; `internal/groupauth/spec_vectors_test.go` pins
+[b726438](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c),
+its vectors were copied from there, and `TestProgramMatchesSpecVectors` adds
+the run with no arguments.

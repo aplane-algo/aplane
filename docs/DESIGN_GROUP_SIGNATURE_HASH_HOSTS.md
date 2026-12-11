@@ -9,7 +9,7 @@ signs once per group on every base, per-transaction bases included (section
 The group program itself (the spec's `perSenderGroup` scheme), its messages and
 the signer requirements it rests on are specified, with a Lean proof of its
 soundness and conformance vectors, in
-[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/05a877acccf4903f43e0619c139001d515b57dcf),
+[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c),
 protocol version 1.0.0. This document is aplane's record of it: the key types,
 the gates, overlays, the cosigner and costs. The spec's *approved* is aplane's
 *judged by every gate under the key*.
@@ -319,7 +319,7 @@ package's `cost.go` holds its ceilings, and golden programs
   later transaction from its sender was judged (GC2). Its negative controls
   include a gate that skips a follower and a mask built from the group.
 - **Lean proof**, in the
-  [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/05a877acccf4903f43e0619c139001d515b57dcf)
+  [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c)
   spec: an accepted transaction under a key's group program, plain or composed,
   is one the signer judged under that key, from the same assumptions
   per-transaction signing needs plus Algorand's authorizer rules and the
@@ -329,11 +329,12 @@ package's `cost.go` holds its ceilings, and golden programs
   chain. The scan loop over the earlier transactions is transcribed too, and
   proved to fault on an earlier rekey or close-out from the sender and otherwise
   to tell a follower from the leader. The spec's conformance vectors, generated
-  by the proof, give the program's decision at every position of 5,393 groups;
+  by the proof, give the program's decision at every position of 5,583 groups;
   `TestProgramMatchesSpecVectors` runs the rendered program against them in CI.
   A witness shows the assumptions hold together, and negative controls show the
-  mask clause, the authorizer rules, the group ID on every larger group,
-  distinct transactions and the size check are each needed.
+  mask clause, the authorizer rules, the group ID on every larger group (the
+  chain's rule and the signer's clause apart), distinct transactions and the
+  size check are each needed.
 - **An SDK integration test.**
 
 ### 3.9 Not covered here
