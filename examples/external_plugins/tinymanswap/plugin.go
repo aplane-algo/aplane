@@ -19,6 +19,8 @@ import (
 
 const commandName = "tinymanswap"
 
+var errNotInitialized = errors.New("plugin not initialized")
+
 type plugin struct {
 	connect func(url, token string) (chain, error)
 	router  *routerClient
@@ -72,7 +74,7 @@ type resolved struct {
 
 func (p *plugin) resolve(ctx context.Context, args swapArgs, ec execContext) (resolved, error) {
 	if p.chain == nil {
-		return resolved{}, errors.New("plugin not initialized")
+		return resolved{}, errNotInitialized
 	}
 	if ec.Network != "" && ec.Network != p.network {
 		return resolved{}, fmt.Errorf("the plugin started on %s, but the command is for %s", p.network, ec.Network)

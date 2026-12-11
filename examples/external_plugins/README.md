@@ -13,7 +13,7 @@ and are discovered at runtime.
 | Plugin | Language | Requirements |
 |--------|----------|-------------|
 | echo-plugin | Go | Go 1.21+; source-level illustration only |
-| reti | TypeScript / Node.js | Node.js 20+, npm at build time |
+| reti | TypeScript / Node.js | Node.js 22.22.0 (pinned in `package.json`), npm at build time |
 | haystack | Go | Go toolchain of this repo; mainnet only |
 | tinymanswap | Go | Go toolchain of this repo; router swaps mainnet only |
 | folks | Go | Go toolchain of this repo |
