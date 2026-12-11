@@ -70,6 +70,8 @@ coreplugins/*
 examples/external_plugins/folksgo/
 examples/external_plugins/echo-plugin/echo-plugin
 examples/external_plugins/haystack/haystack
+examples/external_plugins/tinymanswap/tinymanswap
+examples/external_plugins/folks/folks
 examples/external_plugins/reti/reti
 examples/external_plugins/reti/.sea/
 plugins/algokit-localnet/algokit-localnet

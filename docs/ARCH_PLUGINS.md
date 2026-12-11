@@ -1228,6 +1228,8 @@ Example plugins are available in `examples/external_plugins/`:
 | **echo-plugin** | Go | Development-only protocol illustration; not bundled into release archives |
 | **reti** | TypeScript / Node.js, built with Node SEA | Réti staking-protocol example; source-only, not bundled into production release archives |
 | **haystack** | Go | Haystack Router swap example over its HTTP API, using `presign-plan` with a plugin-signed router account; mainnet only; source-only, not bundled into production release archives |
+| **tinymanswap** | Go | Tinyman v2 swap example speaking to Tinyman's contracts directly, through one pool or, on mainnet, Tinyman's router; checks a route from Tinyman's API against pinned router programs before making its transactions; source-only, not bundled into production release archives |
+| **folks** | Go | Folks Finance lending example speaking to the pool apps directly: deposits, withdrawals and balances, with the fAssets held in the account; source-only, not bundled into production release archives |
 
 The examples expose commands only.
 
@@ -1294,6 +1296,19 @@ single-use router account in `pluginSigners`, and in `signTransactions` it
 signs only the slots it verified, unchanged but for the group ID. Its source
 and checks are in `examples/external_plugins/haystack/`. Like `reti`, it is
 not built or staged into release archives.
+
+Use `tinymanswap` or `folks` when you want an example that speaks to a
+protocol's contracts directly in Go, with no SDK of the protocol's, in the
+default flow: every transaction is the account's own, so apsigner signs the
+whole group. Each README records the on-chain interface the plugin uses (app
+IDs, state layout, call arguments and arithmetic), read from the protocol's own
+SDK. `tinymanswap` also shows a plugin checking a group shaped by a third
+party's API before returning it. A Tinyman router route must call a router app
+still running its pinned program, use known methods, send exactly the
+requested input, and keep the minimum output within the slippage. Their
+sources are in `examples/external_plugins/tinymanswap/` and
+`examples/external_plugins/folks/`; neither is built or staged into release
+archives.
 
 Release archives stage runtime plugin payloads at
 `dist/bundled-plugins/<os>-<arch>/<plugin>` (currently `algokit-localnet`,

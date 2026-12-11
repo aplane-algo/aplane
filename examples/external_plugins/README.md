@@ -15,6 +15,8 @@ and are discovered at runtime.
 | echo-plugin | Go | Go 1.21+; source-level illustration only |
 | reti | TypeScript / Node.js | Node.js 20+, npm at build time |
 | haystack | Go | Go toolchain of this repo; mainnet only |
+| tinymanswap | Go | Go toolchain of this repo; router swaps mainnet only |
+| folks | Go | Go toolchain of this repo |
 
 ## Building the Example Plugins
 
@@ -156,6 +158,32 @@ Mainnet only. Provides:
 See [haystack/README.md](haystack/README.md) for the checks it runs, the API
 key, and the policy a swapping account needs.
 
+### tinymanswap
+
+Tinyman v2 swap example in Go, for testnet and mainnet, speaking to Tinyman's
+contracts directly from the interface its README records. It swaps through
+one pool, quoted from the pool's state on chain. On mainnet it can also swap
+through Tinyman's router, whose route comes from Tinyman's API and is checked
+call by call, against pinned router programs, before the plugin makes its
+transactions. Provides:
+
+- `tinymanswap <amount> <from> to <to> for <account> [via direct|router] [slippage <pct> [high-slippage]]`
+
+See [tinymanswap/README.md](tinymanswap/README.md) for the checks and the
+on-chain interface.
+
+### folks
+
+Folks Finance lending example in Go, for testnet and mainnet, speaking to the
+pool apps directly from the interface its README records. Deposits mint
+fAssets to the account itself, with no deposit escrow. Provides:
+
+- `folks deposit <amount> <pool> for <account>`
+- `folks withdraw <amount|all> <pool> for <account>`
+- `folks balance <account>`
+
+See [folks/README.md](folks/README.md).
+
 ## Plugin Discovery
 
 Plugins are discovered from `$APCLIENT_DATA/plugins.available/`, but only when
@@ -255,7 +283,7 @@ reviewed the plugin yourself.
 
 External plugins can be written in any language. Examples:
 
-- **Go**: See echo-plugin/ and haystack/
+- **Go**: See echo-plugin/, haystack/, tinymanswap/ and folks/
 - **Python**: Use json module for JSON-RPC
 - **Node.js**: See reti/; use readline for stdin, process.stdout for output
 - **Shell**: Use jq for JSON processing
@@ -267,6 +295,8 @@ This repo includes:
 - `echo-plugin` as the minimal protocol reference
 - `reti` as a source-only Réti protocol example
 - `haystack` as a source-only Go example of `presign-plan` signing
+- `tinymanswap` and `folks` as source-only Go examples that speak to a
+  protocol's contracts directly
 
 More complex or unofficial integrations can still live in separate
 repositories.
