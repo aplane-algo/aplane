@@ -1,0 +1,56 @@
+{
+  "name": "folks",
+  "version": "1.0.0",
+  "description": "Folks Finance lending plugin",
+  "author": "APlane Shell Team",
+  "executable": "./folks",
+  "args": [],
+  "commands": [
+    {
+      "name": "folks",
+      "description": "Deposit into and withdraw from Folks Finance lending pools, holding the fAssets in the account",
+      "usage": "folks deposit <amount> <pool> for <account> | folks withdraw <amount|all> <pool> for <account> | folks balance <account>",
+      "examples": [
+        "folks deposit 10 algo for alice",
+        "folks deposit 25 usdc for alice",
+        "folks withdraw 5 algo for alice",
+        "folks withdraw all usdc for alice",
+        "folks balance alice"
+      ],
+      "arg_specs": [
+        {"type": "keyword", "values": ["deposit", "withdraw", "balance"]},
+        {
+          "branches": [
+            {
+              "when": {"arg": 0, "matches": "^(?i)deposit$"},
+              "specs": [
+                {"type": "number"},
+                {"type": "asset"},
+                {"type": "keyword", "values": ["for"]},
+                {"type": "address"}
+              ]
+            },
+            {
+              "when": {"arg": 0, "matches": "^(?i)withdraw$"},
+              "specs": [
+                {"type": "keyword", "values": ["all"]},
+                {"type": "asset"},
+                {"type": "keyword", "values": ["for"]},
+                {"type": "address"}
+              ]
+            },
+            {
+              "when": {"arg": 0, "matches": "^(?i)balance$"},
+              "specs": [
+                {"type": "address"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "networks": ["testnet", "mainnet"],
+  "timeout": 60,
+  "manifest_format": "2.0"
+}

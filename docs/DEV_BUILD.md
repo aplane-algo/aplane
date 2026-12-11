@@ -401,6 +401,10 @@ Included example plugins:
   standalone executable with Node SEA. Source lives under
   `examples/external_plugins/reti/`; it is source-only and not included in
   production release archives
+- `tinymanswap` and `folks`: Go examples that speak to Tinyman v2 and Folks
+  Finance contracts directly, each README recording the on-chain interface it
+  uses. Sources live under `examples/external_plugins/`; they are source-only
+  and not included in production release archives
 
 Production bundled plugins live under `plugins/`:
 

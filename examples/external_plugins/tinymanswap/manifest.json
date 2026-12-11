@@ -1,0 +1,111 @@
+{
+  "name": "tinymanswap",
+  "version": "1.0.0",
+  "description": "Tinyman swap plugin",
+  "author": "APlane Shell Team",
+  "executable": "./tinymanswap",
+  "args": [],
+  "commands": [
+    {
+      "name": "tinymanswap",
+      "description": "Swap assets on Tinyman v2, through one pool or Tinyman's router",
+      "usage": "tinymanswap <amount> <from> to <to> for <account> [via direct|router] [slippage <pct> [high-slippage]]",
+      "examples": [
+        "tinymanswap 10 algo to usdc for alice",
+        "tinymanswap 25 usdc to algo for alice slippage 1",
+        "tinymanswap 100 algo to usdc for alice via router"
+      ],
+      "arg_specs": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "asset"
+        },
+        {
+          "type": "keyword",
+          "values": [
+            "to"
+          ]
+        },
+        {
+          "type": "asset"
+        },
+        {
+          "type": "keyword",
+          "values": [
+            "for"
+          ]
+        },
+        {
+          "type": "address"
+        },
+        {
+          "type": "keyword",
+          "values": [
+            "via",
+            "slippage"
+          ]
+        },
+        {
+          "branches": [
+            {
+              "when": {
+                "arg": 6,
+                "matches": "^(?i)via$"
+              },
+              "specs": [
+                {
+                  "type": "keyword",
+                  "values": [
+                    "direct",
+                    "router"
+                  ]
+                },
+                {
+                  "type": "keyword",
+                  "values": [
+                    "slippage"
+                  ]
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "keyword",
+                  "values": [
+                    "high-slippage"
+                  ]
+                }
+              ]
+            },
+            {
+              "when": {
+                "arg": 6,
+                "matches": "^(?i)slippage$"
+              },
+              "specs": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "keyword",
+                  "values": [
+                    "high-slippage",
+                    "via"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "networks": [
+    "testnet",
+    "mainnet"
+  ],
+  "timeout": 60,
+  "manifest_format": "2.0"
+}
