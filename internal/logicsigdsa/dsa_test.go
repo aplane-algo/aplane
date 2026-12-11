@@ -125,6 +125,7 @@ func TestFalcon1024V1GenerateAndDerive(t *testing.T) {
 	// Derive LogicSig
 	bytecode, addr, err := dsa.DeriveLsig(context.Background(), pub, nil)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig failed: %v", err)
 	}
 
@@ -240,6 +241,7 @@ func TestConfigureAlgodClient(t *testing.T) {
 	// This should use the composed mode since algod client is now set
 	bytecode, addr, err := dsa.DeriveLsig(context.Background(), pub, nil)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig() error: %v", err)
 	}
 

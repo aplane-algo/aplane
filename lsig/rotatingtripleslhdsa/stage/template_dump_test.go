@@ -61,6 +61,7 @@ func TestDumpTemplate(t *testing.T) {
 		src, _ := tealSource(h, keys)
 		result, err := client.TealCompile([]byte(src)).Do(ctx)
 		if err != nil {
+			algotest.SkipIfRefused(t, err)
 			t.Fatalf("height %d: TealCompile: %v", h, err)
 		}
 		got, err := base64.StdEncoding.DecodeString(result.Result)

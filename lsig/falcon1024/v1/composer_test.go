@@ -317,6 +317,7 @@ func TestComposedFalconHashlockDeriveLsig(t *testing.T) {
 
 	bytecode, address, err := p.DeriveLsig(context.Background(), pubKey, map[string]string{"hash": hashHex})
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig() error: %v", err)
 	}
 
@@ -329,6 +330,7 @@ func TestComposedFalconHashlockDeriveLsig(t *testing.T) {
 	}
 	salted, err := p.DeriveLsigWithSalt(context.Background(), pubKey, map[string]string{"hash": hashHex})
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsigWithSalt() error: %v", err)
 	}
 	if address != salted.Address.String() {
@@ -376,11 +378,13 @@ func TestComposedFalconHashlockAddressDeterminism(t *testing.T) {
 	// Derive twice with same params
 	_, addr1, err := p.DeriveLsig(context.Background(), pubKey, map[string]string{"hash": hashHex})
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig() first call error: %v", err)
 	}
 
 	_, addr2, err := p.DeriveLsig(context.Background(), pubKey, map[string]string{"hash": hashHex})
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig() second call error: %v", err)
 	}
 
@@ -415,11 +419,13 @@ func TestComposedFalconHashlockDifferentHashDifferentAddress(t *testing.T) {
 
 	_, addr1, err := p.DeriveLsig(context.Background(), pubKey, map[string]string{"hash": hash1})
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig() with hash1 error: %v", err)
 	}
 
 	_, addr2, err := p.DeriveLsig(context.Background(), pubKey, map[string]string{"hash": hash2})
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig() with hash2 error: %v", err)
 	}
 

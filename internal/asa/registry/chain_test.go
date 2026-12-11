@@ -14,6 +14,8 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
+
+	"github.com/aplane-algo/aplane/internal/algo/algotest"
 )
 
 // builtinCheckNodes are the public nodes the table is checked against.
@@ -50,8 +52,9 @@ func TestBuiltinMetadataMatchesChain(t *testing.T) {
 				var netErr net.Error
 				var other common.HTTPError
 				var internal common.InternalError
+				algotest.SkipIfRefused(t, err)
 				if errors.As(err, &netErr) || errors.As(err, &internal) ||
-					(errors.As(err, &other) && (other.StatusCode == 429 || other.StatusCode >= 500)) {
+					(errors.As(err, &other) && other.StatusCode >= 500) {
 					t.Skipf("%s node unavailable: %v", network, err)
 				}
 				t.Errorf("%s asset %d: %v", network, id, err)

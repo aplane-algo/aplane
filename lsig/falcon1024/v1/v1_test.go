@@ -139,7 +139,7 @@ func checkLiveCompilerGolden(t *testing.T, endpoints []liveCompilerEndpoint) err
 		derived, err := f.DeriveLsigWithSalt(context.Background(), pubKey, nil)
 		if err != nil {
 			var netErr net.Error
-			if errors.As(err, &netErr) {
+			if errors.As(err, &netErr) || algotest.Refused(err) {
 				passedOver = append(passedOver, fmt.Sprintf("%s: %v", ep.name, err))
 				continue
 			}
@@ -217,6 +217,8 @@ func TestLiveCompilerFallback(t *testing.T) {
 	}{
 		{"compile request rejected", node(http.StatusBadRequest, "", nil), false},
 		{"unreachable", liveCompilerEndpoint{name: "closed", url: "http://127.0.0.1:1", lenient: true}, false},
+		{"quota spent", node(http.StatusForbidden, "", nil), false},
+		{"rate limited", node(http.StatusTooManyRequests, "", nil), false},
 		{"hash disagrees with the bytecode", node(http.StatusOK, other.String(), bytecode), true},
 		{"empty bytecode", node(http.StatusOK, good.String(), nil), true},
 		{"server error", node(http.StatusInternalServerError, "", nil), true},
@@ -291,6 +293,7 @@ func TestFalcon1024V1_DeriveLsig(t *testing.T) {
 	// Derive LogicSig
 	bytecode, addr, err := f.DeriveLsig(context.Background(), pubKey, nil)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig() error: %v", err)
 	}
 
@@ -303,6 +306,7 @@ func TestFalcon1024V1_DeriveLsig(t *testing.T) {
 	}
 	salted, err := f.DeriveLsigWithSalt(context.Background(), pubKey, nil)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsigWithSalt() error: %v", err)
 	}
 	if !bytes.Equal(bytecode, salted.Bytecode) || addr != salted.Address.String() {
@@ -318,6 +322,7 @@ func TestFalcon1024V1_DeriveLsig(t *testing.T) {
 	// Verify determinism
 	bytecode2, addr2, err := f.DeriveLsig(context.Background(), pubKey, nil)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsig() second call error: %v", err)
 	}
 
@@ -359,12 +364,14 @@ func TestZeroSuffixMatchesStandardFalcon(t *testing.T) {
 	standard.SetAlgodClient(client)
 	standardBytecode, standardAddr, err := standard.DeriveLsig(context.Background(), pubKey, nil)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("standard DeriveLsig() error: %v", err)
 	}
 
 	// Derive using composed with no TEAL suffix
 	composedBytecode, composedAddr, err := pureComposed.DeriveLsig(context.Background(), pubKey, nil)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("Composed DeriveLsig() error: %v", err)
 	}
 

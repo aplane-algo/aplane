@@ -126,6 +126,7 @@ func TestProductionDerivationOffline(t *testing.T) {
 	provider.SetAlgodClient(client)
 	derived, err := provider.DeriveLsigWithSalt(context.Background(), goldenPublicKey(), nil)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("DeriveLsigWithSalt() error = %v", err)
 	}
 	if derived.Address.String() != goldenAddress || !bytes.Equal(derived.Bytecode, bytecode) {
@@ -156,6 +157,7 @@ func TestLiveCompilerMatchesGolden(t *testing.T) {
 	}
 	result, err := client.TealCompile([]byte(teal)).Do(ctx)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("TealCompile() error = %v", err)
 	}
 	got, err := base64.StdEncoding.DecodeString(result.Result)
