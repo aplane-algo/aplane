@@ -68,6 +68,7 @@ teal: |
 	}
 	compiled, err := client.TealCompile([]byte(teal)).Do(context.Background())
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("TealCompile() error = %v", err)
 	}
 	bytecode, err := base64.StdEncoding.DecodeString(compiled.Result)

@@ -118,6 +118,7 @@ func TestBuildMatchesStockAssembler(t *testing.T) {
 		keys, want := keysWithSalt(t, salted)
 		result, err := client.TealCompile([]byte(TEALSource(keys))).Do(ctx)
 		if err != nil {
+			algotest.SkipIfRefused(t, err)
 			t.Fatalf("TealCompile() error = %v", err)
 		}
 		got, err := base64.StdEncoding.DecodeString(result.Result)

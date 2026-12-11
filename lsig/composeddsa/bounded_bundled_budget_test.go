@@ -69,6 +69,7 @@ func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
 			}
 			compiled, err := client.TealCompile([]byte(teal)).Do(context.Background())
 			if err != nil {
+				algotest.SkipIfRefused(t, err)
 				t.Fatal(err)
 			}
 			bytecode, err := base64.StdEncoding.DecodeString(compiled.Result)

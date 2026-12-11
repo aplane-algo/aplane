@@ -49,6 +49,7 @@ func TestDumpTemplate(t *testing.T) {
 	keys.Hi = binary.BigEndian.Uint64(bytes.Repeat([]byte{fillHi}, 8))
 	result, err := client.TealCompile([]byte(TEALSource(keys))).Do(ctx)
 	if err != nil {
+		algotest.SkipIfRefused(t, err)
 		t.Fatalf("TealCompile: %v", err)
 	}
 	got, err := base64.StdEncoding.DecodeString(result.Result)
