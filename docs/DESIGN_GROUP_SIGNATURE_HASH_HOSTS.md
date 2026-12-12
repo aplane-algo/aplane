@@ -9,7 +9,7 @@ signs once per group on every base, per-transaction bases included (section
 The group program itself (the spec's `perSenderGroup` scheme), its messages and
 the signer requirements it rests on are specified, with a Lean proof of its
 soundness and conformance vectors, in
-[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4),
+[sender-group-sig](https://github.com/makman568/sender-group-sig/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4),
 protocol version 1.0.0. This document is aplane's record of it: the key types,
 the gates, overlays, the cosigner and costs. The spec's *approved* is aplane's
 *judged by every gate under the key*.
@@ -319,7 +319,7 @@ package's `cost.go` holds its ceilings, and golden programs
   later transaction from its sender was judged (GC2). Its negative controls
   include a gate that skips a follower and a mask built from the group.
 - **Lean proof**, in the
-  [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4)
+  [sender-group-sig](https://github.com/makman568/sender-group-sig/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4)
   spec: an accepted transaction under a key's group program, plain or composed,
   is one the signer judged under that key, from the assumptions
   per-transaction signing needs plus Algorand's authorizer rules and the

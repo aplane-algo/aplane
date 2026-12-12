@@ -242,7 +242,7 @@ Source: [DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS
 
 ## Group Authorization Specification
 
-Source: the [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4) specification, protocol version 1.0.0 at the commit `internal/groupauth/spec_vectors_test.go` pins, whose Lean proof (`proof/`) its own CI builds with every theorem pinned to Lean's standard axioms; [DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md) §3 is aplane's record of it. The spec's *approved* is aplane's *judged by every gate under the key*.
+Source: the [sender-group-sig](https://github.com/makman568/sender-group-sig/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4) specification, protocol version 1.0.0 at the commit `internal/groupauth/spec_vectors_test.go` pins, whose Lean proof (`proof/`) its own CI builds with every theorem pinned to Lean's standard axioms; [DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md](DESIGN_GROUP_SIGNATURE_HASH_HOSTS.md) §3 is aplane's record of it. The spec's *approved* is aplane's *judged by every gate under the key*.
 
 | ID | Status | Property | Code anchor | Test anchor | Notes |
 |---|---|---|---|---|---|

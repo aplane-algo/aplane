@@ -20,7 +20,7 @@ import (
 )
 
 // The conformance vectors of the group program's specification,
-// github.com/makman568/algorand-group-auth, copied unchanged from
+// github.com/makman568/sender-group-sig, copied unchanged from
 // vectors/perSenderGroup.json at commit specCommit, which specifies protocol
 // version specVersion. The Lean proof there generates them from the
 // definitions its soundness theorem reasons about. A new protocol version, or

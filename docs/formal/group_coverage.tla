@@ -35,7 +35,7 @@ Invariants:
   - GC1 : every group signature released is over a leader that every gate
           judged under its key and a mask each of whose positions every
           gate judged under that key. This is the mask clause the Lean
-          proof assumes (algorand-group-auth's proof/GroupAuth/Soundness.lean,
+          proof assumes (sender-group-sig's proof/GroupAuth/Soundness.lean,
           PerSenderGroupSigner.signs_approved).
   - GC2 : no group signature is released unless every later transaction
           from its leader's sender was judged by every gate under its key.
