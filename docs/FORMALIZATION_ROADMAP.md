@@ -1241,5 +1241,10 @@ group check before any host rule, and its AVM test now runs all 65,535
 placements of one sender in a group of 16. The protocol and vectors are
 unchanged. `internal/groupauth/spec_vectors_test.go` pins
 [55851e0](https://github.com/makman568/sender-group-sig/tree/55851e01c437bf4eedbd2b2e949093eff0d43b8e).
-A LocalNet test of the ledger premises is agreed as a medium-priority follow-up,
-starting with an application's authority over an account it doesn't hold.
+A LocalNet test of the ledger premises was agreed as a medium-priority
+follow-up and is `test/integration/group_auth_ledger_test.go`: an application
+without authority over an account under the program, one that holds an
+account moving it onto the program by an inner transaction, an intermediate
+rekey to another authority, and a close-and-recreate. Each refusal names its
+position and the stage that refuses it: the program, the application or the
+ledger's authorizer check.

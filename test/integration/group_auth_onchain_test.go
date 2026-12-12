@@ -368,6 +368,34 @@ func rejectGroup(t *testing.T, testnet *harness.TestnetConfig, stxns []types.Sig
 	}
 }
 
+// newEd25519GroupProgram compiles the group program over a fresh Ed25519 key,
+// at TEAL v13 so algod salts it off the curve. It fits in one transaction.
+func newEd25519GroupProgram(t *testing.T, testnet *harness.TestnetConfig) (stded25519.PrivateKey, []byte, types.Address) {
+	t.Helper()
+	pub, priv, err := stded25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { apcrypto.ZeroBytes(priv) })
+	tealBody, err := groupauth.VerifyTEAL(sigconstruction.Ed25519(), pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := testnet.Client.TealCompile([]byte("#pragma version 13\n" + tealBody)).Do(context.Background())
+	if err != nil {
+		t.Fatalf("compile Ed25519 groupauth program: %v", err)
+	}
+	bytecode, err := base64.StdEncoding.DecodeString(compiled.Result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := types.DecodeAddress(compiled.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return priv, bytecode, account
+}
+
 // measure simulates the group and returns the opcodes the program at index
 // used, checking it against the declared ceiling for path.
 func measure(t *testing.T, testnet *harness.TestnetConfig, key *groupKey, stxns []types.SignedTxn, index int, path lsigresource.AuthorizationPath) uint64 {
@@ -648,27 +676,7 @@ func TestGroupAuthorizationOnChain(t *testing.T) {
 	// fits in one transaction and exercises a truly lone spend, a group of
 	// one, and replay refusals on chain.
 	t.Run("Ed25519 lone ungrouped", func(t *testing.T) {
-		pub, priv, err := stded25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { apcrypto.ZeroBytes(priv) })
-		tealBody, err := groupauth.VerifyTEAL(sigconstruction.Ed25519(), pub)
-		if err != nil {
-			t.Fatal(err)
-		}
-		compiled, err := testnet.Client.TealCompile([]byte("#pragma version 13\n" + tealBody)).Do(context.Background())
-		if err != nil {
-			t.Fatalf("compile Ed25519 groupauth program: %v", err)
-		}
-		bytecode, err := base64.StdEncoding.DecodeString(compiled.Result)
-		if err != nil {
-			t.Fatal(err)
-		}
-		account, err := types.DecodeAddress(compiled.Hash)
-		if err != nil {
-			t.Fatal(err)
-		}
+		priv, bytecode, account := newEd25519GroupProgram(t, testnet)
 		if err := funder.FundMicroAlgosAndWait(account.String(), 1_000_000); err != nil {
 			t.Fatalf("fund Ed25519 groupauth account: %v", err)
 		}
