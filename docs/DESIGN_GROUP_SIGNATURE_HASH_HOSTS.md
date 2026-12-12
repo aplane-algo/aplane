@@ -9,7 +9,7 @@ signs once per group on every base, per-transaction bases included (section
 The group program itself (the spec's `perSenderGroup` scheme), its messages and
 the signer requirements it rests on are specified, with a Lean proof of its
 soundness and conformance vectors, in
-[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c),
+[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4),
 protocol version 1.0.0. This document is aplane's record of it: the key types,
 the gates, overlays, the cosigner and costs. The spec's *approved* is aplane's
 *judged by every gate under the key*.
@@ -319,11 +319,16 @@ package's `cost.go` holds its ceilings, and golden programs
   later transaction from its sender was judged (GC2). Its negative controls
   include a gate that skips a follower and a mask built from the group.
 - **Lean proof**, in the
-  [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c)
+  [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4)
   spec: an accepted transaction under a key's group program, plain or composed,
-  is one the signer judged under that key, from the same assumptions
+  is one the signer judged under that key, from the assumptions
   per-transaction signing needs plus Algorand's authorizer rules and the
-  signer's mask. The mask loop is transcribed from the TEAL in uint64 and proved
+  signer's mask, less the chain's rule against a transaction twice: the mask
+  leaves the leader's own bit clear, which does its work. For an account
+  already under the program when the group starts, a second theorem,
+  `protected_at_entry`, needs the address assumptions only of the program's
+  own address, which aplane keeps off the Ed25519 curve (`internal/lsigsalt`),
+  and covers every transaction from the account in the group. The mask loop is transcribed from the TEAL in uint64 and proved
   to name exactly the sender's later positions in a group of at most 64; the
   bound comes from the leader's own size check, not an assumption about the
   chain. The scan loop over the earlier transactions is transcribed too, and
@@ -331,10 +336,11 @@ package's `cost.go` holds its ceilings, and golden programs
   to tell a follower from the leader. The spec's conformance vectors, generated
   by the proof, give the program's decision at every position of 5,583 groups;
   `TestProgramMatchesSpecVectors` runs the rendered program against them in CI.
-  A witness shows the assumptions hold together, and negative controls show the
-  mask clause, the authorizer rules, the group ID on every larger group (the
-  chain's rule and the signer's clause apart), distinct transactions and the
-  size check are each needed.
+  Witnesses show the assumptions of each theorem hold together, and negative
+  controls show the mask clause, the authorizer rules, the group ID on every
+  larger group (the chain's rule and the signer's clause apart), the leader's
+  clear bit where a transaction may appear twice, and the size check are each
+  needed.
 - **An SDK integration test.**
 
 ### 3.9 Not covered here

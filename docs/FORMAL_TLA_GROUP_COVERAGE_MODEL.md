@@ -34,7 +34,7 @@ The spec lives at [formal/group_coverage.tla](formal/group_coverage.tla).
 | GC2 | No group signature is released unless every later transaction from its leader's sender was judged by every gate under its key | `GC2_EveryFollowerJudged` |
 
 GC1 is the mask clause the Lean proof assumes: in the
-[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c)
+[algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4)
 specification, `proof/GroupAuth/Soundness.lean`'s
 `PerSenderGroupSigner.signs_approved` (its S1) says the signer signs a
 group-auth message only over a leader it approved and a mask of positions it

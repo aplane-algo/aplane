@@ -23,7 +23,7 @@ contracts; these models cover narrower security-critical transitions.
 | `setting_publish.tla` | when a writable setting's change takes effect relative to its durable audit intent and its save: restrictive before without blocking on audit, anything else audited first and published after |
 | `signer_invariants.tla` | the network check and the same-sender rule of group signing ahead of the gates, the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
 | `group_coverage.tla` | the follower mask on both node roles, whatever the gates report: a group signature binds only positions every gate judged under its key, and none is released unless every later transaction from its sender was judged |
-| [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's per-transaction or group program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules group signing needs beyond per-transaction signing, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups (the chain's rule and the signer's clause apart), distinct transactions and the size check |
+| [algorand-group-auth](https://github.com/makman568/algorand-group-auth/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's per-transaction or group program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules group signing needs beyond per-transaction signing, and, for an account under the program when the group starts, every transaction from it from the program's own address assumptions alone, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups (the chain's rule and the signer's clause apart), the leader's clear bit where a transaction may appear twice, and the size check |
 
 The single-product runtime has no decommission state or operation lease, so the
 formal inventory contains no lifecycle model for those concepts. Runtime
@@ -1214,3 +1214,16 @@ version 1.0.0; `internal/groupauth/spec_vectors_test.go` pins
 [b726438](https://github.com/makman568/algorand-group-auth/tree/b726438a4689883650425d193374e5dd75d7275c),
 its vectors were copied from there, and `TestProgramMatchesSpecVectors` adds
 the run with no arguments.
+
+Changed 2026-12-12: an outside review of the spec led to two stronger
+results, the protocol and vectors unchanged. The proof's signer premise now
+carries S1's clear leader bit, which S1 always required, and with it the
+group theorem no longer needs the chain's rule against a transaction twice;
+`distinct_needed` gave way to `clear_bit_needed_without_distinct`. A second
+theorem, `protected_at_entry`, covers an account the program authorizes when
+the group starts, every transaction from it included, from the address
+assumptions of the program's own address alone. The spec also gained
+`test/avm_test.go`, the reference program against the vectors on
+go-algorand's AVM. `internal/groupauth/spec_vectors_test.go` pins
+[f23b13a](https://github.com/makman568/algorand-group-auth/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4);
+the vectors are byte-identical, so its sha256 is unchanged.

@@ -28,7 +28,7 @@ import (
 // a change to the document alone needs no copy.
 const (
 	specVersion       = "1.0.0"
-	specCommit        = "b726438a4689883650425d193374e5dd75d7275c"
+	specCommit        = "f23b13abfe76696f78478ef54c8807553c0bc9f4"
 	specVectorsSHA256 = "508e56713f59e800e92b31fe876e4cc180f768dbe51ef45331f0398efc7e8e6e"
 	specVectorsFile   = "testdata/group_auth_vectors.json"
 )
