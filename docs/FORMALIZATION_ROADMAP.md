@@ -23,7 +23,7 @@ contracts; these models cover narrower security-critical transitions.
 | `setting_publish.tla` | when a writable setting's change takes effect relative to its durable audit intent and its save: restrictive before without blocking on audit, anything else audited first and published after |
 | `signer_invariants.tla` | the network check and the same-sender rule of group signing ahead of the gates, the signer invariants ahead of the policy verdict, the positions each one judges, and a cosigner document's external checks after the verdict |
 | `group_coverage.tla` | the follower mask on both node roles, whatever the gates report: a group signature binds only positions every gate judged under its key, and none is released unless every later transaction from its sender was judged |
-| [sender-group-sig](https://github.com/makman568/sender-group-sig/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's per-transaction or group program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules group signing needs beyond per-transaction signing, and, for an account under the program when the group starts, every transaction from it from the program's own address assumptions alone, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups (the chain's rule and the signer's clause apart), the leader's clear bit where a transaction may appear twice, and the size check |
+| [sender-group-sig](https://github.com/makman568/sender-group-sig/tree/55851e01c437bf4eedbd2b2e949093eff0d43b8e) (Lean 4, built by its own CI; aplane tests against its vectors in `internal/groupauth/spec_vectors_test.go`) | a transaction the chain accepts under a key's per-transaction or group program, plain or composed, is one the signer judged under that key: the program's scan loop and uint64 follower mask, each transcribed from the TEAL, and its whole decision at a position, which the vectors record, the leader's size check, the authorizer rules group signing needs beyond per-transaction signing, and, for an account under the program when the group starts, every top-level transaction from it from the program's own address assumptions alone, and that one signing approved them all from premises about one execution, with negative controls for the mask clause, `auth_stable`, the group ID on larger groups (the chain's rule and the signer's clause apart), the leader's clear bit where a transaction may appear twice, and the size check |
 
 The single-product runtime has no decommission state or operation lease, so the
 formal inventory contains no lifecycle model for those concepts. Runtime
@@ -1227,3 +1227,19 @@ assumptions of the program's own address alone. The spec also gained
 go-algorand's AVM. `internal/groupauth/spec_vectors_test.go` pins
 [f23b13a](https://github.com/makman568/sender-group-sig/tree/f23b13abfe76696f78478ef54c8807553c0bc9f4);
 the vectors are byte-identical, so its sha256 is unchanged.
+
+Changed 2026-12-12, later: a second round of that review, agreed over three
+exchanges, added `one_signing_at_entry`. For an account under the program
+when the group starts, it concludes that one signing approved every
+transaction from the account, from premises about one execution instead of
+the idealized ones: the digests its leaders compare, the signings actually
+made with the key, each meeting S1 and S2's consequences, and the ledger
+before the account's first transaction. The spec also defines a group's
+transactions as its top-level ones, requires a composed program to accept
+only where its check accepts, which `GenerateTEAL` meets by asserting the
+group check before any host rule, and its AVM test now runs all 65,535
+placements of one sender in a group of 16. The protocol and vectors are
+unchanged. `internal/groupauth/spec_vectors_test.go` pins
+[55851e0](https://github.com/makman568/sender-group-sig/tree/55851e01c437bf4eedbd2b2e949093eff0d43b8e).
+A LocalNet test of the ledger premises is agreed as a medium-priority follow-up,
+starting with an application's authority over an account it doesn't hold.
