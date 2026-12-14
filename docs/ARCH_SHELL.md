@@ -2033,15 +2033,23 @@ executor over the shared table and rendering. No MCP library type crosses
 into `apshellapp`.
 
 **Who may ask.** Only a line a person typed at the top level of the
-readline REPL starts an ask. The prompt loop alone sets `Command.Interactive`
-(through `parseTypedLine`), and it reaches the handler as
-`command.Context.Interactive`. Every nested dispatch builds its `Command`
+readline REPL or the apconsole shell pane starts an ask. The REPL's prompt
+loop and the pane's `Session.ExecuteLineCaptured` alone set
+`Command.Interactive` (through `parseTypedLine`), and it reaches the handler
+as `command.Context.Interactive`. Every nested dispatch builds its `Command`
 without it, so `script`, one-shot `simulate`, MCP, the agent's own `execute`
 and the basic fallback REPL cannot start one. `ask`'s automation policy is
-blocked as well, which refuses it to `execute`. An ask line is taken whole, not tokenized: a question's
-apostrophes and `#`s are not shell syntax. The apconsole shell pane does not
-start asks yet, because it shows a command's output only when the command
-ends.
+blocked as well, which refuses it to `execute`. An ask line is taken whole,
+not tokenized: a question's apostrophes and `#`s are not shell syntax.
+
+**In apconsole.** The pane receives a command's output when the command
+ends, except what the command flushes (`REPLState.flushOutput`), which
+`Session.captureOutput` delivers at once on the pane's progress lines, in
+order. Every prompt flushes first, a line prompt and a host-key prompt
+alike, so the person sees what they are asked about, such as the consent
+text or a plugin's review; the ask also flushes before its first model turn
+and before and after each tool call, so its progress shows as it goes. The
+REPL's output is live, and flushing there does nothing.
 
 **Provider and consent.** An ask needs exactly one enabled model provider;
 with none or several it names the problem and sends nothing. Each ask
@@ -2136,7 +2144,9 @@ unchanged.
 
 **History.** The REPL turns readline's automatic history off and saves each
 line itself, leaving out ask lines, failed and cancelled ones included. A
-command's prompt answers are saved as before.
+command's prompt answers are saved as before. The apconsole pane leaves ask
+lines (`apshellcli.AskLine`) out of its own history and the history file,
+and saves no prompt answers.
 
 ## Client Output and Logging
 

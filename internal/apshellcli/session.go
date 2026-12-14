@@ -83,16 +83,58 @@ func (s *Session) StartupConnect() (string, error) {
 	}
 	defer s.state.bindCommandContext(ctx)()
 
-	var buf bytes.Buffer
-	previous := s.state.Out
-	s.state.SetOutput(&buf)
-	defer s.state.SetOutput(previous)
-	err = attemptStartupConnection(s.state)
-	if err != nil {
-		s.state.printf("Warning: Signer verification failed: %v\n", err)
-		s.state.println("Signer not available (run 'connect' to retry)")
+	output := s.captureOutput(func() {
+		err = attemptStartupConnection(s.state)
+		if err != nil {
+			s.state.printf("Warning: Signer verification failed: %v\n", err)
+			s.state.println("Signer not available (run 'connect' to retry)")
+		}
+	})
+	return output, err
+}
+
+// capturedOutput holds what a command writes until its host takes it.
+type capturedOutput struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (c *capturedOutput) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.Write(p)
+}
+
+// take empties the buffer and returns what it held, without its final
+// newlines.
+func (c *capturedOutput) take() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	text := strings.TrimRight(c.buf.String(), "\n")
+	c.buf.Reset()
+	return text
+}
+
+// captureOutput runs fn with the shell's output captured and returns what
+// is left of it. The host receives the rest earlier, on its progress lines,
+// wherever the command flushes its output (flushOutput): before each prompt,
+// so a person sees what they are asked about, and as an ask goes.
+func (s *Session) captureOutput(fn func()) string {
+	state := s.state
+	captured := &capturedOutput{}
+	previous := state.Out
+	state.SetOutput(captured)
+	defer state.SetOutput(previous)
+	if progress := state.ProgressLine; progress != nil {
+		state.flushCaptured = func() {
+			if text := captured.take(); text != "" {
+				progress(text)
+			}
+		}
+		defer func() { state.flushCaptured = nil }()
 	}
-	return strings.TrimRight(buf.String(), "\n"), err
+	fn()
+	return captured.take()
 }
 
 func (s *Session) executeLineContext(ctx context.Context, raw string) (exit bool, err error) {
@@ -104,7 +146,8 @@ func (s *Session) executeLineContext(ctx context.Context, raw string) (exit bool
 	if handled, err := s.state.handleShellInput(raw); handled {
 		return false, err
 	}
-	cmd, err := s.state.parseInputCommand(raw)
+	// The host's shell pane runs the lines a person types there.
+	cmd, err := parseTypedLine(raw)
 	if err != nil {
 		return false, err
 	}
@@ -123,7 +166,10 @@ func (s *Session) executeLineContext(ctx context.Context, raw string) (exit bool
 	return false, nil
 }
 
-// ExecuteLineCaptured executes one line and returns text emitted by apshell.
+// ExecuteLineCaptured executes one line a person typed in the host's shell
+// pane and returns the text apshell emitted that the host has not received
+// on its progress lines. The line is typed, as at the REPL's prompt, so it
+// can start an ask.
 func (s *Session) ExecuteLineCaptured(raw string) (output string, exit bool, err error) {
 	if s == nil {
 		return "", false, errSessionNotInitialized
@@ -139,14 +185,10 @@ func (s *Session) ExecuteLineCaptured(raw string) (output string, exit bool, err
 	if err := s.startable(ctx); err != nil {
 		return "", false, err
 	}
-	state := s.state
-	previous := state.Out
-	var buf bytes.Buffer
-	state.SetOutput(&buf)
-	defer state.SetOutput(previous)
-
-	exit, err = s.executeLineContext(ctx, raw)
-	return strings.TrimRight(buf.String(), "\n"), exit, err
+	output = s.captureOutput(func() {
+		exit, err = s.executeLineContext(ctx, raw)
+	})
+	return output, exit, err
 }
 
 // Complete returns tab-completion suggestions for line[:pos] using the same
@@ -201,7 +243,10 @@ func (s *Session) SetHostKeyApprovalContext(fn func(context.Context, string, str
 	if s == nil || s.state == nil {
 		return
 	}
-	s.state.HostKeyApprovalContext = fn
+	s.state.HostKeyApprovalContext = func(ctx context.Context, host, fingerprint string) (bool, error) {
+		s.state.flushOutput()
+		return fn(ctx, host, fingerprint)
+	}
 }
 
 // SetProgressLine installs a callback that receives live status lines emitted
@@ -233,6 +278,7 @@ func (s *Session) SetInteractiveLinePromptContext(fn func(context.Context, strin
 		mu.Lock()
 		p := prompt
 		mu.Unlock()
+		s.state.flushOutput()
 		return fn(ctx, p)
 	}
 }

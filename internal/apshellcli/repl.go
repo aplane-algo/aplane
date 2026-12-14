@@ -36,7 +36,7 @@ func startBasicREPL(state *REPLState) {
 			continue
 		}
 
-		cmd, err := state.parseInputCommand(input)
+		cmd, err := parseShellCommand(input)
 		if err != nil {
 			fmt.Printf("Error: %v\n", err)
 			continue
@@ -112,7 +112,7 @@ func StartREPL(network string, config config.Config, dataDir string) {
 		if err == nil {
 			// History holds what a person typed, but never a question
 			// for a model.
-			if _, ask := askLine(line); !ask {
+			if _, ask := AskLine(line); !ask {
 				_ = rl.SaveHistory(line)
 			}
 		}

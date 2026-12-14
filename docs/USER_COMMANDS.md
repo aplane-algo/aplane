@@ -1843,9 +1843,11 @@ Limits: 20 model turns, 32 tool calls, and 4 calls per turn. Each `js` call
 has 30 seconds of script time; waiting for the signer, the network, a plugin
 or you does not count, and a script that runs out is stopped. `jssave` from an
 ask takes only a single filename in `scripts/` and never writes through a
-link. `ask` runs only from a line typed at the interactive REPL prompt: not in
-a script, through MCP, or from the model itself. Ask lines are not saved in
-the command history.
+link. `ask` runs only from a line typed at the interactive `apshell` prompt or
+in apconsole's shell pane: not in a script, through MCP, or from the model
+itself. In the pane, each tool call shows as it runs, and what a command
+printed shows before its prompt. Ask lines are not saved in the command
+history.
 
 **Examples:**
 ```
