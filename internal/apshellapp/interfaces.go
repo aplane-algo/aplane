@@ -18,9 +18,11 @@ type PluginRuntime interface {
 	DiscoverPluginsCached() ([]*discovery.Plugin, error)
 	FindByCommand(command string) (*discovery.Plugin, error)
 	FindByName(name string) (*discovery.Plugin, error)
-	// ExecuteCommand, SignTransactions and Complete end when ctx does.
+	// ExecuteCommand, SignTransactions, ProviderStatus and Complete end when
+	// ctx does.
 	ExecuteCommand(ctx context.Context, pluginName, command string, args []string, pluginContext jsonrpc.Context) (*jsonrpc.ExecuteResult, error)
 	SignTransactions(ctx context.Context, pluginName string, params jsonrpc.SignTransactionsParams) (*jsonrpc.SignTransactionsResult, error)
+	ProviderStatus(ctx context.Context, pluginName string) (*jsonrpc.ProviderStatus, error)
 	Complete(ctx context.Context, pluginName string, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
 	StopAll()
 }

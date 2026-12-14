@@ -569,6 +569,7 @@ method:
 
 A [model provider](#model-providers) also handles:
 
+- `providerStatus`
 - `complete`
 
 There is intentionally no plugin→host signing callback. In particular,
@@ -588,6 +589,47 @@ than `"2.0"` or an `id` that is neither a number nor a string, and otherwise
 no `id`, gets no reply. At most 16 replies wait for the plugin to read them;
 while that many are waiting, its further requests get no reply.
 
+#### providerStatus
+
+A host→plugin call to a [model provider](#model-providers), with empty
+params, before each ask: the settings the provider would answer under. The
+person allows asks only for the settings shown; any change asks them again.
+It receives no conversation, and is bounded by the manifest's `timeout`.
+
+**Response:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "result": {
+    "model": "qwen-tools",
+    "settings_revision": "4",
+    "relay_required": false,
+    "tee_required": true,
+    "payer": {
+      "network": "mainnet",
+      "address": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
+      "asset": "USDC",
+      "decimals": 6,
+      "per_ask_limit": "500000",
+      "daily_limit": "5000000"
+    }
+  }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `model` | The model the provider answers with; required |
+| `settings_revision` | Changes whenever any setting does; required, and sent back on every `complete` |
+| `relay_required`, `tee_required` | The provider's routing and attestation requirements |
+| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` with `decimals` places, and the provider's spending limits in base units |
+
+Money amounts here and in `complete` are unsigned base-10 integer strings in
+base units that fit in 64 bits. The host refuses an ask on a status it cannot
+check: no model or revision, or a payer with a bad address, asset, decimals
+(at most 19) or limit.
+
 #### complete
 
 A host→plugin call to a [model provider](#model-providers): one model turn of
@@ -605,6 +647,7 @@ setting.
   "params": {
     "ask_id": "89354d71279b469fa52e51f271df68f2",
     "round": 1,
+    "settings_revision": "4",
     "request": {
       "messages": [
         {"role": "system", "content": "You are the assistant inside apshell..."},
@@ -648,6 +691,15 @@ setting.
         }
       }],
       "usage": {"prompt_tokens": 84, "completion_tokens": 7}
+    },
+    "billing": {
+      "asset": "USDC",
+      "decimals": 6,
+      "reserved": "12000",
+      "operator_charge": "2310",
+      "receipt": "verified",
+      "settlement": "pending",
+      "network_fee": {"asset": "ALGO", "decimals": 6, "amount": "2000"}
     }
   }
 }
@@ -657,24 +709,37 @@ setting.
 |-------|-------------|
 | `ask_id` | The ask's 128-bit random ID, as hex; the same for every round of one ask |
 | `round` | The turn within the ask, from 1, increasing by one |
+| `settings_revision` | The revision from `providerStatus` the person agreed to; the provider refuses a turn under any other |
 | `request.messages` | `system`, `user`, `assistant` and `tool` messages; a `tool` message carries `tool_call_id` |
 | `request.tools` | The functions offered; absent in the round where the model must answer |
 | `result.response` | One choice: an answer (`finish_reason` `stop`, text content) or calls (`finish_reason` `tool_calls`) |
-| `result.failure` | In place of `response`: `{kind, message}` for an expected failure |
+| `result.billing` | What the turn cost, as far as the provider knows: `reserved`, `operator_charge`, `total_debit` (the whole debit, protocol fee included), `receipt`, `settlement` and `network_fee`; an amount not yet known is omitted |
+| `result.failure` | In place of `response`: `{kind, code, message, billing}` for an expected failure |
 
 A result carries exactly one of `response` or `failure`. Failure kinds are
 `unfunded`, `unavailable`, `refused`, `cancelled`, `unverified`,
-`recovery_required` and `failed`; `message` is shown to the user, escaped. An
-expected failure is a result, not a JSON-RPC error, because an error stops
-the plugin. The host checks the reply as [ARCH_SHELL.md](ARCH_SHELL.md#embedded-agent-ask)
+`recovery_required` and `failed`; `code` tells failures of one kind apart,
+such as a cap refusal from a model's, and `message` is shown to the user,
+escaped. An expected failure is a result, not a JSON-RPC error, because an
+error stops the plugin. The host checks the reply as [ARCH_SHELL.md](ARCH_SHELL.md#embedded-agent-ask)
 describes and never retries a turn. The call is bounded by ten minutes, not
 the manifest's `timeout`, and ends when the user cancels the ask.
+
+`billing` is optional for an unmetered provider, one whose status has no
+`payer`, and checked when given. A metered provider's response is used only
+with billing in the payer's asset, `receipt` `verified` and `settlement`
+`pending` or `confirmed`; otherwise no tool runs and no answer counts. The
+host records every billing it accepts, from responses and failures alike,
+and shows their sum when the ask ends. The encoded params of a request and
+the encoded result of a reply are each bounded by 512 KiB
+(`jsonrpc.MaxCompleteBytes`); the host does not read a larger reply
+(`manager.ErrCompleteTooLarge`).
 
 ### Model Providers
 
 A plugin whose manifest sets `model_provider` supplies the model for `ask`.
 apshell uses one only when it is the sole enabled provider. Beyond the core
-methods it answers [`complete`](#complete).
+methods it answers [`providerStatus`](#providerstatus) and [`complete`](#complete).
 
 A provider's commands administer the provider, so neither an agent nor a
 script may run them. They run only from a line a person typed at the top of

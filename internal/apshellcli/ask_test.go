@@ -28,8 +28,21 @@ import (
 type askTestPlugins struct {
 	*manager.Manager
 	t        *testing.T
+	status   jsonrpc.ProviderStatus
 	replies  []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult
 	requests []jsonrpc.CompleteParams
+}
+
+func (p *askTestPlugins) ProviderStatus(_ context.Context, name string) (*jsonrpc.ProviderStatus, error) {
+	if name != "zs" {
+		p.t.Fatalf("ProviderStatus() sent to %q, want the provider zs", name)
+	}
+	status := p.status
+	if status.Payer != nil {
+		payer := *status.Payer
+		status.Payer = &payer
+	}
+	return &status, nil
 }
 
 func (p *askTestPlugins) Complete(_ context.Context, name string, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
@@ -108,6 +121,7 @@ func newAskTestState(t *testing.T, replies ...func(jsonrpc.CompleteParams) *json
 	plugins := &askTestPlugins{
 		Manager: newMCPDocTestManager(askProviderPlugin(providerDir), askWeatherPlugin(t.TempDir())),
 		t:       t,
+		status:  jsonrpc.ProviderStatus{Model: "test-model", SettingsRevision: "1"},
 		replies: replies,
 	}
 	state.App.Plugins = plugins
@@ -222,7 +236,7 @@ func TestAskDrivesEveryTool(t *testing.T) {
 
 	got := out.String()
 	for _, want := range []string{
-		"[ask] zs · network testnet",
+		"[ask] zs · model test-model · network testnet",
 		"ask sends your question to the model provider zs",
 		"[ask] execute: status",
 		"[ask] js:\n    1 + 2",
@@ -276,6 +290,109 @@ func TestAskConsent(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "plugins  lend, weather") || len(plugins.requests) != 1 {
 		t.Fatalf("ask after a scope change: %d requests, output %q, want the consent screen again and nothing sent", len(plugins.requests), out.String())
+	}
+}
+
+// A metered provider's consent shows its model, payer, limits and routing,
+// and that inference is paid on the payer's network; each ask shows both
+// networks and ends with the charges. Any change in the provider's settings
+// asks again.
+func TestAskShowsTheProviderSettingsAndCharges(t *testing.T) {
+	billing := func(settlement, total string) *jsonrpc.ProviderBilling {
+		return &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement,
+			Reserved: "300000", OperatorCharge: "2310", TotalDebit: total,
+			NetworkFee: &jsonrpc.ProviderAmount{Asset: "ALGO", Decimals: 6, Amount: "2000"}}
+	}
+	turn := askCalls(executeCall("status"))
+	state, plugins, out := newAskTestState(t,
+		func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+			result := turn(params)
+			result.Billing = billing("confirmed", "2541")
+			return result
+		},
+		func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+			result := askAnswer("Done.")(params)
+			result.Billing = billing("pending", "")
+			return result
+		},
+	)
+	plugins.status = jsonrpc.ProviderStatus{Model: "qwen-tools", SettingsRevision: "4", TEERequired: true,
+		Payer: &jsonrpc.ProviderPayer{Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
+			Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000"}}
+	state.LineReader = askAnswers(t, "y")
+	if err := typed(t, state, "ask go"); err != nil {
+		t.Fatalf("ask = %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"[ask] zs · model qwen-tools · network testnet · signer none (not connected) · inference paid on mainnet",
+		"  model    qwen-tools\n",
+		"  payer    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ on mainnet, which the provider lets spend 0.5 USDC an ask and 5 USDC a day\n",
+		"  routing  relay not required, TEE attestation required\n",
+		"Each model turn is paid from the payer on mainnet, whatever network apshell is on.",
+		"[ask] provider charges: 0.002541 USDC debited over 1 turn\n",
+		"[ask] 1 turn not yet settled: operator charges 0.00231 USDC so far, up to 0.3 USDC reserved\n",
+		"[ask] network fees: 0.004 ALGO\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+	for _, request := range plugins.requests {
+		if request.SettingsRevision != "4" {
+			t.Fatalf("round %d's settings revision = %q, want the consented 4", request.Round, request.SettingsRevision)
+		}
+	}
+
+	// The same settings ask nothing; a new revision asks again.
+	plugins.replies = append(plugins.replies, askAnswer("Again."))
+	plugins.status.SettingsRevision = "5"
+	state.LineReader = askAnswers(t, "")
+	out.Reset()
+	if err := typed(t, state, "ask again"); err != nil {
+		t.Fatalf("ask after a settings change = %v", err)
+	}
+	if !strings.Contains(out.String(), "ask sends your question") || len(plugins.requests) != 2 {
+		t.Fatalf("ask after a settings change: %d requests, output %q, want the consent screen again and nothing sent", len(plugins.requests), out.String())
+	}
+}
+
+// A paid turn that brings no billing is not used, and the ask says the
+// provider reported no charges.
+func TestAskReportsAMeteredProviderWithoutBilling(t *testing.T) {
+	state, plugins, out := newAskTestState(t, askAnswer("Free?"))
+	plugins.status.Payer = &jsonrpc.ProviderPayer{Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
+		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000"}
+	state.LineReader = askAnswers(t, "y")
+	if err := typed(t, state, "ask go"); err != nil {
+		t.Fatalf("ask = %v", err)
+	}
+	if got := out.String(); strings.Contains(got, "Free?") || !strings.Contains(got, "no billing for a paid turn") ||
+		!strings.Contains(got, "[ask] the provider reported no charges") {
+		t.Fatalf("output = %q, want the turn refused and no charges reported", got)
+	}
+}
+
+// A document too large for the conversation is replaced by an error the
+// model reads, and the person is told; other results are never replaced.
+func TestAskToolsReplaceOnlyDocuments(t *testing.T) {
+	state, _, out := newAskTestState(t)
+	watch, _ := apshellapp.NewAskWatch(context.Background())
+	defer watch.End()
+	tools, err := newAskTools(state, state.app().AskScope("zs"), watch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tools.Unsent("execute", 600<<10, 10<<10); ok {
+		t.Fatal("an execute result was replaced")
+	}
+	note, ok := tools.Unsent("doc", 600<<10, 10<<10)
+	text, isError := toolResultText(t, note)
+	if !ok || !isError || !strings.Contains(text, "600 KiB, more than the 10 KiB left") || !strings.Contains(text, "doc with no arguments") {
+		t.Fatalf("Unsent(doc) = %q, %v, want an error naming the sizes and the list", note, ok)
+	}
+	if !strings.Contains(out.String(), "(not sent: 600 KiB, and the conversation has 10 KiB left; the model was told)") {
+		t.Fatalf("output = %q, want the person told", out.String())
 	}
 }
 

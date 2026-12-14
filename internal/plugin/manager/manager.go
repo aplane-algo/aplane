@@ -7,6 +7,7 @@ package manager
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -631,6 +632,25 @@ func (m *Manager) SignTransactions(ctx context.Context, pluginName string, param
 // not apply.
 const completeTimeout = 10 * time.Minute
 
+// ProviderStatus asks a model provider plugin for its current settings,
+// within the manifest's timeout. It ends when ctx does, as ExecuteCommand
+// does, and a ctx already ended starts no plugin.
+func (m *Manager) ProviderStatus(ctx context.Context, pluginName string) (*jsonrpc.ProviderStatus, error) {
+	instance, err := m.StartPlugin(ctx, pluginName)
+	if err != nil {
+		return nil, err
+	}
+	var result jsonrpc.ProviderStatus
+	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodProviderStatus, struct{}{}, &result, callTimeout(instance)); err != nil {
+		return nil, fmt.Errorf("plugin providerStatus failed: %w", err)
+	}
+	return &result, nil
+}
+
+// ErrCompleteTooLarge is a model provider's reply larger than
+// jsonrpc.MaxCompleteBytes. The host does not read it.
+var ErrCompleteTooLarge = fmt.Errorf("the provider's reply is over the %d KiB a reply may carry", jsonrpc.MaxCompleteBytes>>10)
+
 // Complete asks a model provider plugin for one model turn. It ends when ctx
 // does, as ExecuteCommand does, and a ctx already ended starts no plugin.
 func (m *Manager) Complete(ctx context.Context, pluginName string, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
@@ -638,8 +658,15 @@ func (m *Manager) Complete(ctx context.Context, pluginName string, params jsonrp
 	if err != nil {
 		return nil, err
 	}
+	var raw json.RawMessage
+	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodComplete, params, &raw, completeTimeout); err != nil {
+		return nil, fmt.Errorf("plugin complete failed: %w", err)
+	}
+	if len(raw) > jsonrpc.MaxCompleteBytes {
+		return nil, ErrCompleteTooLarge
+	}
 	var result jsonrpc.CompleteResult
-	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodComplete, params, &result, completeTimeout); err != nil {
+	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, fmt.Errorf("plugin complete failed: %w", err)
 	}
 	return &result, nil

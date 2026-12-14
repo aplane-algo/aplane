@@ -10,12 +10,48 @@ import "encoding/json"
 // request and response bodies follow the OpenAI chat-completions shape.
 const MethodComplete = "complete"
 
+// MaxCompleteBytes bounds the encoded params of each complete request and
+// the encoded result of each response, which leaves their frames far below
+// the transport's line limit.
+const MaxCompleteBytes = 512 << 10
+
 // CompleteParams asks a model provider for one model turn: round Round of
 // the ask AskID, a 128-bit random hex string. Rounds count from one.
+// SettingsRevision is the revision of the provider's settings the person
+// agreed to; the provider refuses a turn under any other.
 type CompleteParams struct {
-	AskID   string      `json:"ask_id"`
-	Round   int         `json:"round"`
-	Request ChatRequest `json:"request"`
+	AskID            string      `json:"ask_id"`
+	Round            int         `json:"round"`
+	SettingsRevision string      `json:"settings_revision"`
+	Request          ChatRequest `json:"request"`
+}
+
+// MethodProviderStatus is a host->plugin call, with empty params, for the
+// settings a model provider would answer under. The host shows them before
+// a person allows asks.
+const MethodProviderStatus = "providerStatus"
+
+// ProviderStatus is a model provider's current settings. SettingsRevision
+// changes whenever any of them does.
+type ProviderStatus struct {
+	Model            string `json:"model"`
+	SettingsRevision string `json:"settings_revision"`
+	RelayRequired    bool   `json:"relay_required"`
+	TEERequired      bool   `json:"tee_required"`
+	// Payer is the account that pays for inference, for a metered provider.
+	Payer *ProviderPayer `json:"payer,omitempty"`
+}
+
+// ProviderPayer is the account a metered provider pays from, on its own
+// network, and the provider's limits on spending. Amounts are unsigned
+// base-10 integer strings in base units of Asset.
+type ProviderPayer struct {
+	Network     string `json:"network"`
+	Address     string `json:"address"`
+	Asset       string `json:"asset"`
+	Decimals    uint64 `json:"decimals"`
+	PerAskLimit string `json:"per_ask_limit"`
+	DailyLimit  string `json:"daily_limit"`
 }
 
 // ChatRequest is the conversation so far and the tools the model may call.
@@ -64,9 +100,11 @@ type ChatFunctionCall struct {
 
 // CompleteResult carries exactly one of Response or Failure. An expected
 // failure is a result, not a JSON-RPC error: an error discards the plugin
-// instance.
+// instance. Billing is what a response cost; a metered provider reports it
+// with every response.
 type CompleteResult struct {
 	Response *ChatResponse    `json:"response,omitempty"`
+	Billing  *ProviderBilling `json:"billing,omitempty"`
 	Failure  *ProviderFailure `json:"failure,omitempty"`
 }
 
@@ -90,11 +128,45 @@ type ChatUsage struct {
 }
 
 // ProviderFailure is an expected failure of a model turn: its kind, one of
-// the ProviderFailure* constants, and a message for the user.
+// the ProviderFailure* constants, the provider's code distinguishing
+// failures of a kind, such as a cap refusal from a model's, a message for
+// the user and what the turn cost, as far as the provider knows.
 type ProviderFailure struct {
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
+	Kind    string           `json:"kind"`
+	Code    string           `json:"code,omitempty"`
+	Message string           `json:"message"`
+	Billing *ProviderBilling `json:"billing,omitempty"`
 }
+
+// ProviderBilling is what a turn cost, as far as the provider knows.
+// Amounts are unsigned base-10 integer strings in base units of Asset; an
+// amount not yet known is omitted. TotalDebit is the whole debit, protocol
+// fee included.
+type ProviderBilling struct {
+	Asset          string          `json:"asset"`
+	Decimals       uint64          `json:"decimals"`
+	Reserved       string          `json:"reserved,omitempty"`
+	OperatorCharge string          `json:"operator_charge,omitempty"`
+	TotalDebit     string          `json:"total_debit,omitempty"`
+	Receipt        string          `json:"receipt,omitempty"`
+	Settlement     string          `json:"settlement,omitempty"`
+	NetworkFee     *ProviderAmount `json:"network_fee,omitempty"`
+}
+
+// ProviderAmount is an amount in base units of Asset.
+type ProviderAmount struct {
+	Asset    string `json:"asset"`
+	Decimals uint64 `json:"decimals"`
+	Amount   string `json:"amount"`
+}
+
+// ProviderBilling's receipt and settlement states that can accompany a
+// usable response from a metered provider.
+const (
+	ReceiptVerified     = "verified"
+	SettlementPending   = "pending"
+	SettlementConfirmed = "confirmed"
+)
 
 // The kinds of ProviderFailure.
 const (

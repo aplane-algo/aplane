@@ -1820,10 +1820,17 @@ after, and commands keep their usual prompts, which only you can answer.
 The ask ends with the model's answer, or with why it stopped, and a count
 of model turns and tool calls. Ctrl-C cancels it.
 
-The first ask in a session shows the provider, network, signer and plugins,
-what is sent to the provider, and what the model can do, then asks you to
-allow it. A change of network, signer connection or plugins asks again, and
-a tool call that makes such a change ends the ask.
+The first ask in a session shows the provider and its model, network, signer
+and plugins, what is sent to the provider, and what the model can do, then
+asks you to allow it. A provider that charges for inference also shows the
+account it pays from, the network it pays on (whatever network apshell is
+on), and its per-ask and daily limits. A change of network, signer
+connection, plugins or the provider's settings asks again, and a tool call
+that changes the network, signer connection or plugins ends the ask. A
+provider that charges is used only when it reports a verified receipt for
+each turn, and the ask ends with what the provider reported it cost: what
+was debited, what is not yet settled and the most that could still cost,
+and network fees.
 
 **The model acts with your authority.** A transfer your signer's policy
 allows needs no further approval, and text the model reads, such as chain
