@@ -2125,6 +2125,7 @@ outcomes report to whatever watch they find there:
 | `signing.SubmitTransactionsWithContext`, the submission boundary | `Accepted` when algod takes the group, `Confirmed` after the wait, `Failed` with the `*signing.SubmissionError` of every failure at or after the submit call (`not_sent` included) |
 | `signerclient`'s sign-family requests (`/sign`, `/sign/rotating/sign`, `/sign/component`) | `Refused` with the `*signerclient.HTTPStatusError` of a non-200 answer |
 | The item loops of non-atomic `send`, `sweep` and `validate` | `Unsubmitted` when an item fails before its submit call |
+| The plugin step loop, `processPluginResultStructured`, for the REPL, MCP and JS `plugin()` | `Unfinished` when a run fails after a step it submitted, before its result reaches MCP or the script: neither reports a plugin's own failure as an error |
 | `confirm` in the REPL | `Declined` when the person declines, or the prompt cannot be read |
 
 Under a watch, every path that takes a wait option waits: the shell's
@@ -2142,7 +2143,7 @@ from JavaScript that catches the error:
 | `HaltSubmission` | Any failed submission: `submitted` (accepted, confirmation failed), `unknown`, `rejected` or `not_sent` |
 | `HaltDenied` | A signer denial: `forbidden` (operator, policy or cosigner policy), `rekey_target_not_listed`, `rekey_target_not_valid`. Other refusals, `locked` among them, decided nothing and reach the model as errors |
 | `HaltDeclined` | A declined confirmation, or one that could not be asked. Plain questions (`yesNo`), such as the incentive-eligibility question, do not halt |
-| `HaltPartial` | A tool call with an accepted submission that ended in an error, or in which an item failed before its submit call |
+| `HaltPartial` | A tool call with an accepted submission that ended in an error, or in which an item failed before its submit call; at once, mid-call, for an `Unfinished` plugin run beside an accepted submission |
 | `HaltUnconfirmed` | A tool call that leaves an acceptance whose confirmation the watch never saw: the backstop for a path that did not wait |
 
 `askTools.Call` brackets each call with `BeginCall` and `EndCall`; the halt

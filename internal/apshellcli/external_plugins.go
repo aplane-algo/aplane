@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	pluginmanager "github.com/aplane-algo/aplane/internal/plugin/manager"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // execPlugin runs an external plugin command, for the REPL, scripts and MCP,
@@ -81,6 +82,20 @@ const (
 // about, and on yes the command is sent again with the confirmed operation;
 // the provider's answer is the next result.
 func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *apshellapp.PluginCommandExecution, lsigArgs cmdspec.LsigArgs) error {
+	err := runPluginSteps(r, pr, execution, lsigArgs)
+	// A run that failed after a step it submitted is partly done. A watch
+	// hears of it here, before an MCP result or JS plugin() returns, since
+	// neither reports a plugin's failure as an error.
+	if (err != nil || !pr.Success) && (len(pr.Steps) > 0 || len(pr.TxIDs) > 0) {
+		if watch := submitwatch.From(r.commandContext()); watch != nil {
+			watch.Unfinished()
+		}
+	}
+	return err
+}
+
+// runPluginSteps is processPluginResultStructured's loop over the steps.
+func runPluginSteps(r *REPLState, pr *PluginResult, execution *apshellapp.PluginCommandExecution, lsigArgs cmdspec.LsigArgs) error {
 	result, plugin := execution.Result, execution.Plugin
 	continuations, emptySteps, confirmations := 0, 0, 0
 	for {

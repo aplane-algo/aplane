@@ -4,7 +4,8 @@
 // Package submitwatch carries a watch over the submission pipeline in a
 // context. A run under a watched context reports to the watch what the
 // signer refused, what algod accepted, confirmed or failed, and which items
-// of a multi-item command failed before their submit call. Every submission
+// of a multi-item command failed before their submit call, and a command
+// that failed after a step it submitted. Every submission
 // in a watched run waits for its confirmation, so the watch sees each one
 // settle.
 package submitwatch
@@ -28,6 +29,9 @@ type Watch interface {
 	// Unsubmitted is an item of a multi-item command that failed before
 	// its submit call.
 	Unsubmitted()
+	// Unfinished is a command that failed after a step of its own was
+	// submitted: a plugin whose later step or continuation failed.
+	Unfinished()
 }
 
 type watchKey struct{}

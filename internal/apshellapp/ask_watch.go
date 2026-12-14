@@ -158,6 +158,18 @@ func (w *AskWatch) Unsubmitted() {
 	w.callUnsubmitted = true
 }
 
+// Unfinished halts the ask at once on a command that failed after a step
+// it submitted, when the running call has an accepted submission: its work
+// is partly done, and nothing more may run under the ask, even in the same
+// script.
+func (w *AskWatch) Unfinished() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.callAcceptedLocked() {
+		w.haltLocked(HaltPartial, nil)
+	}
+}
+
 // Declined halts the ask on a confirmation the person declined, or, with
 // err, one that could not be asked.
 func (w *AskWatch) Declined(err error) {
@@ -183,19 +195,26 @@ func (w *AskWatch) BeginCall() {
 func (w *AskWatch) EndCall(failed bool) *AskHalt {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	accepted := false
 	for _, s := range w.submissions[w.callFirst:] {
-		if s.Failure == nil {
-			accepted = true
-			if !s.Confirmed {
-				w.haltLocked(HaltUnconfirmed, nil)
-			}
+		if s.Failure == nil && !s.Confirmed {
+			w.haltLocked(HaltUnconfirmed, nil)
 		}
 	}
-	if accepted && (failed || w.callUnsubmitted) {
+	if w.callAcceptedLocked() && (failed || w.callUnsubmitted) {
 		w.haltLocked(HaltPartial, nil)
 	}
 	return w.halt
+}
+
+// callAcceptedLocked says whether the running call has a submission algod
+// accepted.
+func (w *AskWatch) callAcceptedLocked() bool {
+	for _, s := range w.submissions[w.callFirst:] {
+		if s.Failure == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Submissions returns the ask's submissions, in order.
