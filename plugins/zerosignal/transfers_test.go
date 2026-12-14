@@ -32,6 +32,9 @@ func composedCall(t *testing.T, name string, args []any, onComplete types.OnComp
 	return capture.txn
 }
 
+// receivable finds the payer can receive a refund.
+func receivable() error { return nil }
+
 // testCallFee is the fee bound confirmed for an escrow call at the stub's
 // minimum fee: the call pays for its inner transfer.
 var testCallFee = 2 * mainnetParams.MinFee
@@ -55,10 +58,10 @@ func TestTheRefundSignerSignsOnlyItsTicketsRefund(t *testing.T) {
 	raw, _ := ticketID(1)
 	other, _ := ticketID(2)
 	refund := composedCall(t, "refundInactive", []any{raw}, types.NoOpOC)
-	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{refund}, []int{0}); err != nil {
+	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, receivable, nil), []types.Transaction{refund}, []int{0}); err != nil {
 		t.Fatalf("the SDK's refund: %v", err)
 	}
-	signer := refundSigner(payer, raw, testCallFee, nil)
+	signer := refundSigner(payer, raw, testCallFee, receivable, nil)
 	_ = signedOnce(t, signer, []types.Transaction{refund}, []int{0})
 	if err := signedOnce(t, signer, []types.Transaction{refund}, []int{0}); !errors.Is(err, errRefusedSignature) {
 		t.Fatalf("a second refund = %v", err)
@@ -83,19 +86,19 @@ func TestTheRefundSignerSignsOnlyItsTicketsRefund(t *testing.T) {
 		txn := refund
 		txn.ApplicationArgs = append([][]byte(nil), refund.ApplicationArgs...)
 		edit(&txn)
-		if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{txn}, []int{0}); !errors.Is(err, errRefusedSignature) {
+		if err := signedOnce(t, refundSigner(payer, raw, testCallFee, receivable, nil), []types.Transaction{txn}, []int{0}); !errors.Is(err, errRefusedSignature) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{refund, refund}, []int{0}); !errors.Is(err, errRefusedSignature) {
+	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, receivable, nil), []types.Transaction{refund, refund}, []int{0}); !errors.Is(err, errRefusedSignature) {
 		t.Errorf("two transactions: %v", err)
 	}
-	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{refund}, []int{1}); !errors.Is(err, errRefusedSignature) {
+	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, receivable, nil), []types.Transaction{refund}, []int{1}); !errors.Is(err, errRefusedSignature) {
 		t.Errorf("another index: %v", err)
 	}
 	fee := refund
 	fee.Fee = types.MicroAlgos(testCallFee)
-	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{fee}, []int{0}); err != nil {
+	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, receivable, nil), []types.Transaction{fee}, []int{0}); err != nil {
 		t.Errorf("the highest fee: %v", err)
 	}
 }

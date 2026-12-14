@@ -62,6 +62,33 @@ type payerSigner struct {
 	payer      string
 	deployment payerDeployment
 	guard      *spendGuard
+	// holdings reads the payer's USDC holding before a refund is signed;
+	// without it no refund is.
+	holdings holdingReader
+}
+
+// holdingReader reads whether an account can receive USDC now.
+type holdingReader interface {
+	holdsUSDC(ctx context.Context, address string) (bool, error)
+}
+
+// payerReceivesRefund refuses a refund the payer could not receive now: the
+// escrow sends refundInactive's USDC to its treasury when the payer's
+// holding is missing or frozen. A holding that cannot be read refuses it
+// too. Both routes that sign a refund, the SDK's and zs recover, ask it
+// just before signing.
+func payerReceivesRefund(ctx context.Context, holdings holdingReader, payer string) error {
+	if holdings == nil {
+		return errors.New("a refund with no way to read the payer's USDC holding")
+	}
+	ok, err := holdings.holdsUSDC(ctx, payer)
+	switch {
+	case err != nil:
+		return fmt.Errorf("a refund the payer may not receive: could not read its USDC holding: %w", err)
+	case !ok:
+		return errors.New("a refund the escrow would send to its treasury: the payer's USDC holding is missing or frozen")
+	}
+	return nil
 }
 
 var _ zs.Signer = (*payerSigner)(nil)
@@ -107,8 +134,8 @@ func (s *payerSigner) SignBytes(_ context.Context, address string, msg []byte) (
 
 // SignWithAccount signs one of the SDK's transactions, if the policy
 // allows it.
-func (s *payerSigner) SignWithAccount(_ context.Context, txn types.Transaction, address string) (string, []byte, error) {
-	if err := s.check(txn, address); err != nil {
+func (s *payerSigner) SignWithAccount(ctx context.Context, txn types.Transaction, address string) (string, []byte, error) {
+	if err := s.check(ctx, txn, address); err != nil {
 		return "", nil, fmt.Errorf("%w: %w", errRefusedSignature, err)
 	}
 	return s.sign(txn)
@@ -143,7 +170,7 @@ func (s *payerSigner) key() (ed25519.PrivateKey, error) {
 }
 
 // check is the payer's signing policy for one transaction.
-func (s *payerSigner) check(txn types.Transaction, address string) error {
+func (s *payerSigner) check(ctx context.Context, txn types.Transaction, address string) error {
 	var zero types.Address
 	switch {
 	case address != s.payer || txn.Sender.String() != s.payer:
@@ -165,7 +192,7 @@ func (s *payerSigner) check(txn types.Transaction, address string) error {
 	case types.AssetTransferTx:
 		return s.checkEscrowFunding(txn)
 	case types.ApplicationCallTx:
-		return s.checkEscrowCall(txn)
+		return s.checkEscrowCall(ctx, txn)
 	default:
 		return fmt.Errorf("a %s transaction", txn.Type)
 	}
@@ -217,7 +244,7 @@ var escrowMethods = func() map[string]abi.Method {
 
 // checkEscrowCall allows the escrow calls of the payer's tickets, decoding
 // every argument: one that does not decode is refused.
-func (s *payerSigner) checkEscrowCall(txn types.Transaction) error {
+func (s *payerSigner) checkEscrowCall(ctx context.Context, txn types.Transaction) error {
 	switch {
 	case uint64(txn.ApplicationID) != s.deployment.EscrowAppID:
 		return fmt.Errorf("a call to application %d", txn.ApplicationID)
@@ -254,6 +281,11 @@ func (s *payerSigner) checkEscrowCall(txn types.Transaction) error {
 		if excerpt, ok := args[4].([]byte); !ok || len(excerpt) != 0 {
 			return errors.New("an escrow protest that would publish part of the response")
 		}
+	case "refundInactive":
+		if err := s.guard.recorded(ticketID); err != nil {
+			return err
+		}
+		return payerReceivesRefund(ctx, s.holdings, s.payer)
 	}
 	return s.guard.recorded(ticketID)
 }

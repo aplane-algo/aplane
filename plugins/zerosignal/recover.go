@@ -294,7 +294,9 @@ func (s *server) refundOne(ctx context.Context, chain payerChain, payer types.Ad
 	if err != nil {
 		return "", err
 	}
-	txid, paid, err := chain.refund(ctx, idRaw, *c.box, refundSigner(payer, idRaw, maxFee, s.state.payerSigner().sign))
+	txid, paid, err := chain.refund(ctx, idRaw, *c.box, refundSigner(payer, idRaw, maxFee, func() error {
+		return payerReceivesRefund(ctx, chain, payer.String())
+	}, s.state.payerSigner().sign))
 	if err != nil {
 		return "", fmt.Errorf("the refund failed: %w", err)
 	}

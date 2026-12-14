@@ -120,17 +120,20 @@ type escrowCallSigner struct {
 	args [][]byte
 	// maxFee is the most fee the person confirmed for the call.
 	maxFee uint64
-	sign   func(types.Transaction) (string, []byte, error)
-	used   bool
+	// receives, for a refund, checks just before signing that the payer
+	// can receive it (payerReceivesRefund).
+	receives func() error
+	sign     func(types.Transaction) (string, []byte, error)
+	used     bool
 }
 
 var _ transaction.TransactionSigner = (*escrowCallSigner)(nil)
 
 // refundSigner signs refundInactive of the ticket idRaw, at a fee of at
-// most maxFee.
-func refundSigner(payer types.Address, idRaw []byte, maxFee uint64, sign func(types.Transaction) (string, []byte, error)) *escrowCallSigner {
+// most maxFee, once receives finds the payer can receive the refund.
+func refundSigner(payer types.Address, idRaw []byte, maxFee uint64, receives func() error, sign func(types.Transaction) (string, []byte, error)) *escrowCallSigner {
 	arg := binary.BigEndian.AppendUint16(nil, uint16(len(idRaw)))
-	return &escrowCallSigner{payer: payer, method: "refundInactive", onComplete: types.NoOpOC, args: [][]byte{append(arg, idRaw...)}, maxFee: maxFee, sign: sign}
+	return &escrowCallSigner{payer: payer, method: "refundInactive", onComplete: types.NoOpOC, args: [][]byte{append(arg, idRaw...)}, maxFee: maxFee, receives: receives, sign: sign}
 }
 
 // closeSigner signs closeDeposit, which closes the payer's ticket pool, at
@@ -149,6 +152,11 @@ func (c *escrowCallSigner) SignTransactions(group []types.Transaction, indexes [
 	}
 	if err := c.check(group[0]); err != nil {
 		return nil, fmt.Errorf("%w: %w", errRefusedSignature, err)
+	}
+	if c.receives != nil {
+		if err := c.receives(); err != nil {
+			return nil, fmt.Errorf("%w: %w", errRefusedSignature, err)
+		}
 	}
 	_, signed, err := c.sign(group[0])
 	if err != nil {

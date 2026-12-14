@@ -559,3 +559,52 @@ func TestARecoveryDepositIsMadeAtTheFeeConfirmed(t *testing.T) {
 		t.Fatalf("a deposit above the confirmed fee = %+v, deposits %+v", done, chain.deposits)
 	}
 }
+
+// A refund is signed only while the payer can receive it, read just before
+// each one: in a batch, a holding frozen after the first refund leaves the
+// rest unsigned, and a holding frozen, or an account that cannot be read,
+// by the confirmation refunds nothing.
+func TestRecoverRefundsOnlyWhileThePayerCanReceive(t *testing.T) {
+	twoExpired := func(t *testing.T) (*server, *stubChain, []string) {
+		srv, chain := recoverServer(t, readyPayer())
+		var ids []string
+		for n := byte(1); n <= 2; n++ {
+			_, id := ticketID(n)
+			addTicket(t, srv, fundedTicket(id, 300_000))
+			chain.boxes[id] = ticketBox(srv, 300_000, escrow.StatusOpen, expired)
+			ids = append(ids, id)
+		}
+		return srv, chain, ids
+	}
+
+	srv, chain, ids := twoExpired(t)
+	first := srv.execute(mainnetCmd("recover"))
+	chain.afterRefund = func(v *payerView) { v.Account.USDCFrozen = true }
+	result := srv.execute(confirmed(t, first, "recover"))
+	if result.Success || len(chain.refunds) != 1 || !strings.Contains(result.Message, "treasury") {
+		t.Fatalf("a holding frozen mid-batch = %+v, %d refunds", result, len(chain.refunds))
+	}
+	resolved := 0
+	for _, id := range ids {
+		if ledgerEntry(t, srv, id).Resolution != nil {
+			resolved++
+		}
+	}
+	if resolved != 1 {
+		t.Fatalf("%d tickets resolved, want the refunded one", resolved)
+	}
+
+	for name, edit := range map[string]func(*stubChain){
+		"frozen by the confirmation":     func(c *stubChain) { c.view.Account.USDCFrozen = true },
+		"unreadable by the confirmation": func(c *stubChain) { c.view.AccountErr = errors.New("algod down") },
+		"unreadable at signing":          func(c *stubChain) { c.holdErr = errors.New("algod down") },
+	} {
+		srv, chain, _ := twoExpired(t)
+		first := srv.execute(mainnetCmd("recover"))
+		edit(chain)
+		srv.execute(confirmed(t, first, "recover"))
+		if len(chain.refunds) != 0 {
+			t.Errorf("%s: %d refunds, want none", name, len(chain.refunds))
+		}
+	}
+}

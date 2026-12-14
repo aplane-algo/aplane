@@ -162,6 +162,11 @@ signature and wipes it after. It signs:
   SDK reported for it, or at zero before one (accepting an operator's zero
   claim, or freezing an over-claim), which debits nothing; `settleLapsed`,
   `refundInactive`, and a `protest` that publishes no part of the response.
+  A `refundInactive` is signed only once a read of the payer's USDC holding,
+  just before signing, finds it present and not frozen: the escrow sends a
+  refund the payer cannot receive to its treasury. A holding that cannot be
+  read refuses it. `zs recover`'s refunds are checked the same way, each
+  one just before it is signed.
 
 Every transaction must be from the payer on mainnet, to the pinned escrow
 app (3628061142) or of USDC (31566704), with no rekey or close-out; with no
@@ -199,7 +204,7 @@ payer to the person's IP.
 | Found | What happens |
 |---|---|
 | A box within its settlement window | Shown with its deadline; it keeps its ceiling. |
-| A box past its deadline with no operator claim | Refunded with `refundInactive` once the person confirms, if the payer can receive USDC (otherwise the escrow pays its treasury, and no refund is offered). The confirmed call's inner transfers show what came back; the ticket resolves to what did not. |
+| A box past its deadline with no operator claim | Refunded with `refundInactive` once the person confirms, if the payer can receive USDC (otherwise the escrow pays its treasury, and no refund is offered). The holding is read again just before each refund is signed; one that became unable to receive, or cannot be read, stops the refunds left. The confirmed call's inner transfers show what came back; the ticket resolves to what did not. |
 | A box past its deadline with an operator claim | Shown with the claim, which the operator may take with `settleLapsed`; it keeps its ceiling. |
 | A frozen box | Shown as held for the escrow's admin, with its pool slot, which keeps the pool from closing. |
 | No box, never funded | Resolved at nothing: each open moves exactly its `MaxPrice` by a transfer the payer signs, and the signer records each one it signs on a ticket of the turn at that ceiling, so the funded tickets' ceilings cover every open. |

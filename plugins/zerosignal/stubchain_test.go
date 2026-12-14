@@ -70,8 +70,9 @@ type stubChain struct {
 	// mainnetParams'. callFee, when set, is the fee the SDK composes an
 	// escrow call at, in place of twice the minimum.
 	minFee, callFee uint64
-	// afterClose, when set, changes the payer once its pool closes.
-	afterClose func(*payerView)
+	// afterClose, when set, changes the payer once its pool closes, and
+	// afterRefund once a refund is made.
+	afterClose, afterRefund func(*payerView)
 }
 
 func (c *stubChain) composedCallFee() uint64 {
@@ -140,6 +141,10 @@ func (c *stubChain) liveTickets(context.Context) ([]escrow.TicketBox, int, error
 }
 
 func (c *stubChain) holdsUSDC(_ context.Context, address string) (bool, error) {
+	if address == c.payer {
+		acct := c.view.Account
+		return c.view.AccountErr == nil && acct.USDC != nil && !acct.USDCFrozen, c.holdErr
+	}
 	return c.holders[address], c.holdErr
 }
 
@@ -153,6 +158,9 @@ func (c *stubChain) refund(_ context.Context, idRaw []byte, box escrow.TicketRec
 		return "", 0, err
 	}
 	c.refunds = append(c.refunds, call)
+	if c.afterRefund != nil {
+		c.afterRefund(&c.view)
+	}
 	delete(c.boxes, base64.StdEncoding.EncodeToString(idRaw))
 	paid := box.MaxPrice
 	if c.refundPaid != nil {

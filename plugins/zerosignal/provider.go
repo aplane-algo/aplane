@@ -53,7 +53,15 @@ func openProvider(ctx context.Context, state *pluginState) (*provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the ticket journal: %w", err)
 	}
+	// The SDK may refund at once, as its client starts: the signer reads
+	// the payer's holding before each refund from the start.
+	holdings, err := openChain(ctx, state.settings.Payer)
+	if err != nil {
+		_ = journal.Close()
+		return nil, fmt.Errorf("reach mainnet: %w", err)
+	}
 	signer := state.payerSigner()
+	signer.holdings = holdings
 	client, err := zs.New(ctx, zs.Config{
 		Signer:          signer,
 		Network:         zs.Network{Algod: algod.Config{Network: string(algod.NetworkMainnet)}, EscrowAppID: mainnetDeployment.EscrowAppID},
