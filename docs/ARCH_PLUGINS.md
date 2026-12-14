@@ -761,8 +761,10 @@ charged, or `already_finished` for a turn it had finished or never started; a
 duplicate or late cancel is harmless. The turn's own late answer is dropped.
 A provider that confirms keeps running. One that does not answer in time,
 answers anything else, or cannot be written to is stopped, and the ask says
-the turn may have been charged (`manager.CompleteCancelledError`,
-`Unconfirmed`). Other plugins' calls keep the one-second abandonment.
+so (`manager.CompleteCancelledError`, `Unconfirmed`). Either way the
+cancelled turn's billing is lost, so a metered ask marks its charges
+incomplete: a confirmed cancel says the provider stopped the turn, not what
+it had cost by then. Other plugins' calls keep the one-second abandonment.
 
 ### Model Providers
 

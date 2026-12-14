@@ -396,9 +396,9 @@ func TestAskToolsReplaceOnlyDocuments(t *testing.T) {
 	}
 }
 
-// A cancelled ask whose turn the provider did not confirm cancelled says
-// the turn may have been charged; a confirmed cancel says nothing more.
-func TestAskCancelledReportsAnUnconfirmedTurn(t *testing.T) {
+// A cancelled ask says when the provider did not confirm its turn's
+// cancel; a confirmed cancel says nothing more.
+func TestAskCancelledReportsAnUnconfirmedCancel(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
 		want bool
@@ -412,9 +412,38 @@ func TestAskCancelledReportsAnUnconfirmedTurn(t *testing.T) {
 		if err := renderAskResult(&out, "zs", result, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Contains(out.String(), "may have been charged"); got != tc.want || !strings.HasPrefix(out.String(), "Ask cancelled.") {
-			t.Errorf("render of %v = %q, want the charge warning %t", tc.err, out.String(), tc.want)
+		if got := strings.Contains(out.String(), "did not confirm"); got != tc.want || !strings.HasPrefix(out.String(), "Ask cancelled.") {
+			t.Errorf("render of %v = %q, want the unconfirmed cancel named %t", tc.err, out.String(), tc.want)
 		}
+	}
+}
+
+// A metered ask's charges: none reported is said only when no paid turn
+// was lost. A lost paid turn, cancelled with or without confirmation or
+// failed, keeps the charges known and says they may be incomplete.
+func TestAskChargesSayWhenAPaidTurnWasLost(t *testing.T) {
+	debit := jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified,
+		Settlement: jsonrpc.SettlementConfirmed, TotalDebit: "250000"}
+	for _, tc := range []struct {
+		name               string
+		result             apshellapp.AskResult
+		metered            bool
+		debited, none, may bool
+	}{
+		{"unmetered", apshellapp.AskResult{}, false, false, false, false},
+		{"metered, every turn billed", apshellapp.AskResult{Billing: []jsonrpc.ProviderBilling{debit}}, true, true, false, false},
+		{"metered, nothing reported", apshellapp.AskResult{}, true, false, true, false},
+		{"lost first turn", apshellapp.AskResult{Unbilled: true}, true, false, false, true},
+		{"lost later turn", apshellapp.AskResult{Billing: []jsonrpc.ProviderBilling{debit}, Unbilled: true}, true, true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := askChargesText("zerosignal", "zs", &tc.result, tc.metered)
+			if strings.Contains(got, "0.25 USDC debited") != tc.debited ||
+				strings.Contains(got, "reported no charges") != tc.none ||
+				strings.Contains(got, "zerosignal reporting its cost, so it may have been charged and the charges shown may be incomplete; check its account with zs") != tc.may {
+				t.Fatalf("charges = %q, want debited %t, none %t, incomplete %t", got, tc.debited, tc.none, tc.may)
+			}
+		})
 	}
 }
 

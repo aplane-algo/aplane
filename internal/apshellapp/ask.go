@@ -256,6 +256,10 @@ type AskResult struct {
 	Calls  int
 	// Billing is every charge the provider reported, in order.
 	Billing []jsonrpc.ProviderBilling
+	// Unbilled is a paid turn that ended without the provider's answer, and
+	// so without its billing: a cancel, confirmed or not, or a failed
+	// exchange. It may have been charged, so Billing may be incomplete.
+	Unbilled bool
 }
 
 // RunAsk asks provider question under the settings of status, which the
@@ -294,6 +298,9 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 		result.Rounds = round
 		reply, err := provider.Complete(ctx, params)
 		if err != nil {
+			// A provider's confirmed cancel says it stopped the turn, not
+			// what the turn had cost by then.
+			result.Unbilled = status.Payer != nil
 			// err says whether the provider confirmed the turn's cancel.
 			if ctx.Err() != nil {
 				return result.end(AskInterrupted, err)

@@ -2093,7 +2093,7 @@ under any other. Declining sends nothing.
    after. Before each call and each round, a cancel (Ctrl-C) ends the ask;
    during a model turn it cancels the turn with `cancelComplete`
    ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#cancelcomplete)), and the ask says
-   when the provider did not confirm, so the turn may have been charged.
+   when the provider did not confirm and was stopped.
    Each result goes back to the model as a `tool` message with its call's
    ID: the MCP `CallToolResult` JSON, with its error flag and ordered
    content. Prompt answers never go to the model.
@@ -2108,8 +2108,12 @@ transaction IDs and state, from the watch's record rather than the model's
 words, then what the provider reported the ask cost (`SumAskBilling`): per
 asset, the total debited over the turns whose whole debit is known, and for
 the others the operator's charges so far and the most they could cost, their
-reservations; network fees apart. A metered provider that reported nothing
-is said to have reported no charges. The answer and every error that can carry model or plugin text are
+reservations; network fees apart. A metered provider's turn that ended
+without its answer, cancelled (confirmed or not) or failed, may have been
+charged with nothing reported (`AskResult.Unbilled`): the charges known are
+kept, and the ask says they may be incomplete and names the provider's
+commands to check its account. Only a metered ask with no such turn and
+nothing reported is said to have reported no charges. The answer and every error that can carry model or plugin text are
 escaped (`termsafe`).
 
 **Waiting and stopping.** An ask goes on only while every submission it

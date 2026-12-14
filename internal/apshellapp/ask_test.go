@@ -384,6 +384,47 @@ func TestAskKeepsTheCancelledTurnsOutcome(t *testing.T) {
 	}
 }
 
+// A paid turn that ends without the provider's answer, cancelled with or
+// without the provider's confirmation or failed, may have been charged: the
+// ask marks its billing incomplete and keeps what earlier turns reported.
+// An unmetered provider's lost turn charges nothing.
+func TestAskMarksALostPaidTurnUnbilled(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		metered  bool
+		cancel   bool
+		wantEnd  AskEnd
+		unbilled bool
+	}{
+		{"confirmed cancel", true, true, AskInterrupted, true},
+		{"failed exchange", true, false, AskProviderError, true},
+		{"unmetered", false, true, AskInterrupted, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			first := callTools(toolCallOf("1", "execute", `{"command":"accounts"}`))
+			lost := func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+				if tc.cancel {
+					cancel()
+				}
+				return nil, errors.New("the turn was lost")
+			}
+			provider := provide(t, reply(first), lost)
+			if tc.metered {
+				provider = meteredProvider(t, reply(billed(first, verified(jsonrpc.SettlementConfirmed, "", "", "250000"))), lost)
+			}
+			result := runTestAsk(t, ctx, provider, &recordingTools{})
+			if result.End != tc.wantEnd || result.Unbilled != tc.unbilled {
+				t.Fatalf("end %v, unbilled %t, want %v, %t", result.End, result.Unbilled, tc.wantEnd, tc.unbilled)
+			}
+			if tc.metered && (len(result.Billing) != 1 || result.Billing[0].TotalDebit != "250000") {
+				t.Fatalf("billing = %+v, want the first turn's kept", result.Billing)
+			}
+		})
+	}
+}
+
 // A conversation that grows past the request bound with operational data
 // is not sent: the ask stops, and nothing is dropped to make it fit.
 func TestAskStopsWhenTheConversationIsTooLarge(t *testing.T) {
