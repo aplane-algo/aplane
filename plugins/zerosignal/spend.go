@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/TxnLab/zerosignal/go/settle"
 	"github.com/TxnLab/zerosignal/go/zs"
 )
@@ -89,6 +91,13 @@ type ticketEntry struct {
 	// another of the turn's tickets: what the field counts is that one
 	// transfer was signed per ticket.
 	FundingTxID string `json:"funding_txid,omitempty"`
+	// FundingLastValid is the transfer's last valid round: after it, the
+	// transfer, and so the open it was signed for, can no longer land.
+	FundingLastValid uint64 `json:"funding_last_valid,omitempty"`
+	// Adopted is a ticket found open on chain that the ledger did not hold
+	// (a ledger restored from an older copy): its funding is unknown, its
+	// ceiling is its box's MaxPrice, and its open has landed.
+	Adopted bool `json:"adopted,omitempty"`
 	// From the journal's open row.
 	OpenTxID  string     `json:"open_txid,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
@@ -198,6 +207,8 @@ func (l *spendLedger) check(payer string) (map[string]*ticketEntry, error) {
 			return nil, fmt.Errorf("ticket %s has day %q", e.TicketID, e.Day)
 		case e.Resolution != nil && e.Resolution.Debit > e.Ceiling:
 			return nil, fmt.Errorf("ticket %s debited more than its ceiling", e.TicketID)
+		case e.FundingTxID != "" && e.FundingLastValid == 0:
+			return nil, fmt.Errorf("ticket %s is funded with no last valid round", e.TicketID)
 		}
 		index[e.TicketID] = e
 	}
@@ -253,9 +264,10 @@ func (g *spendGuard) inTurn() bool {
 
 // fund allows the USDC transfer txid of an open group: one already funded
 // again, or else the latest ticket reserved in the running turn at exactly
-// amount and not yet funded, which it records as funded before the
-// signature exists. Each transfer thus uses up its own reserved ceiling.
-func (g *spendGuard) fund(txid string, amount uint64) error {
+// amount and not yet funded, which it records as funded, with the
+// transfer's last valid round, before the signature exists. Each transfer
+// thus uses up its own reserved ceiling.
+func (g *spendGuard) fund(txid string, amount, lastValid uint64) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err := g.admissibleLocked(); err != nil {
@@ -273,7 +285,7 @@ func (g *spendGuard) fund(txid string, amount uint64) error {
 	if free == nil {
 		return fmt.Errorf("a USDC transfer of %d to the escrow, which no unfunded ticket of this turn reserved", amount)
 	}
-	free.FundingTxID = txid
+	free.FundingTxID, free.FundingLastValid = txid, lastValid
 	return g.saveLocked()
 }
 
@@ -333,20 +345,72 @@ func (g *spendGuard) resolveSettled(ticketID string, feeBps, discountBps uint64,
 	if e == nil || e.Charged == nil {
 		return 0, fmt.Errorf("ticket %s has no verified charge", ticketID)
 	}
-	if e.Resolution != nil {
-		return 0, fmt.Errorf("ticket %s is already resolved", ticketID)
-	}
 	debit, err := settledDebit(*e.Charged, feeBps, discountBps)
 	if err != nil {
 		return 0, fmt.Errorf("ticket %s: %w", ticketID, err)
 	}
+	return debit, g.resolveLocked(e, debit, evidence)
+}
+
+// resolve lowers a ticket to the debit chain evidence other than its settle
+// shows: a refund seen confirmed, or a ticket whose outcome is final.
+func (g *spendGuard) resolve(ticketID string, debit uint64, evidence string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.index[ticketID]
+	if e == nil {
+		return fmt.Errorf("ticket %s is not in the ledger", ticketID)
+	}
+	return g.resolveLocked(e, debit, evidence)
+}
+
+func (g *spendGuard) resolveLocked(e *ticketEntry, debit uint64, evidence string) error {
+	if e.Resolution != nil {
+		return fmt.Errorf("ticket %s is already resolved", e.TicketID)
+	}
 	if debit > e.Ceiling {
-		err := fmt.Errorf("ticket %s debited %d, above its ceiling of %d", ticketID, debit, e.Ceiling)
+		err := fmt.Errorf("ticket %s debited %d, above its ceiling of %d", e.TicketID, debit, e.Ceiling)
 		g.latchLocked(err)
-		return 0, err
+		return err
 	}
 	e.Resolution = &resolution{Debit: debit, Evidence: evidence}
-	return debit, g.saveLocked()
+	return g.saveLocked()
+}
+
+// unresolved is a copy of every ticket still counted at its ceiling.
+func (g *spendGuard) unresolved() []ticketEntry {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var entries []ticketEntry
+	for _, e := range g.ledger.Tickets {
+		if e.Resolution == nil {
+			entries = append(entries, *e)
+		}
+	}
+	return entries
+}
+
+// adopt records a ticket open on chain at its box's MaxPrice from today, as
+// Reserve would have, unless the ledger holds it already; it reports
+// whether it did.
+func (g *spendGuard) adopt(box escrow.TicketBox) (ticketEntry, bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	id := base64.StdEncoding.EncodeToString(box.IDRaw)
+	if g.index[id] != nil {
+		return ticketEntry{}, false, nil
+	}
+	now := g.now().UTC()
+	entry := &ticketEntry{
+		TicketID:   id,
+		Day:        now.Format(dayLayout),
+		ReservedAt: now,
+		Ceiling:    box.Record.MaxPrice,
+		Adopted:    true,
+	}
+	g.ledger.Tickets = append(g.ledger.Tickets, entry)
+	g.index[id] = entry
+	return *entry, true, g.saveLocked()
 }
 
 // maxFeeBps is the most protocol fee the contract allows.

@@ -21,9 +21,16 @@ import (
 type PluginCommandExecution struct {
 	Plugin *discovery.Plugin
 	Result *jsonrpc.ExecuteResult
+	// Command and Args are what the plugin was sent, operands resolved,
+	// which a confirmed change is sent again with.
+	Command string
+	Args    []string
 }
 
-func validatePluginResult(result *jsonrpc.ExecuteResult) error {
+// validatePluginResult checks a plugin's execute result before anything in
+// it is shown or acted on. provider says the plugin is a model provider,
+// whose commands alone may ask for a confirmation.
+func validatePluginResult(result *jsonrpc.ExecuteResult, provider bool) error {
 	if result == nil {
 		return fmt.Errorf("plugin returned nil result")
 	}
@@ -35,6 +42,9 @@ func validatePluginResult(result *jsonrpc.ExecuteResult) error {
 	}
 	if result.Continuation != nil && result.Continuation.Command == "" {
 		return fmt.Errorf("plugin continuation command is required")
+	}
+	if result.Confirm != nil {
+		return checkConfirm(result, provider)
 	}
 	return nil
 }
@@ -49,9 +59,10 @@ func failedResultRefusal(what string, result *jsonrpc.ExecuteResult) error {
 	return fmt.Errorf("plugin returned %s with success=false; it reported: %s", what, result.Message)
 }
 
-// ValidatePluginExecuteResult validates a plugin execute result using the app-owned rules.
+// ValidatePluginExecuteResult validates the execute result of a plugin that
+// is not a model provider, using the app-owned rules.
 func ValidatePluginExecuteResult(result *jsonrpc.ExecuteResult) error {
-	return validatePluginResult(result)
+	return validatePluginResult(result, false)
 }
 
 func normalizePluginCommandArgs(plugin *discovery.Plugin, commandName string, args []string) []string {
@@ -146,13 +157,15 @@ func (a *App) ExecutePluginCommand(ctx context.Context, commandName string, args
 	if err != nil {
 		return nil, err
 	}
-	if err := validatePluginResult(result); err != nil {
+	if err := validatePluginResult(result, plugin.Manifest.ModelProvider); err != nil {
 		return nil, err
 	}
 
 	return &PluginCommandExecution{
-		Plugin: plugin,
-		Result: result,
+		Plugin:  plugin,
+		Result:  result,
+		Command: commandName,
+		Args:    normalizedArgs,
 	}, nil
 }
 
@@ -225,7 +238,7 @@ func (a *App) ContinuePluginCommand(ctx context.Context, plugin *discovery.Plugi
 	if err != nil {
 		return nil, err
 	}
-	if err := validatePluginResult(result); err != nil {
+	if err := validatePluginResult(result, false); err != nil {
 		return nil, err
 	}
 	return result, nil

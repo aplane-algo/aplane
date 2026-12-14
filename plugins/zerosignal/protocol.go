@@ -13,17 +13,18 @@ const pluginProtocol = "aplane-plugin/2"
 
 // The host->plugin methods the plugin answers.
 const (
-	methodInitialize      = "initialize"
-	methodExecute         = "execute"
-	methodShutdown        = "shutdown"
-	methodProviderStatus  = "providerStatus"
-	methodComplete        = "complete"
-	methodCancelComplete  = "cancelComplete"
-	jsonrpcVersion        = "2.0"
-	errCodeParse          = -32700
-	errCodeInvalidRequest = -32600
-	errCodeMethodNotFound = -32601
-	errCodeInvalidParams  = -32602
+	methodInitialize       = "initialize"
+	methodExecute          = "execute"
+	methodShutdown         = "shutdown"
+	methodProviderStatus   = "providerStatus"
+	methodComplete         = "complete"
+	methodCancelComplete   = "cancelComplete"
+	methodSignTransactions = "signTransactions"
+	jsonrpcVersion         = "2.0"
+	errCodeParse           = -32700
+	errCodeInvalidRequest  = -32600
+	errCodeMethodNotFound  = -32601
+	errCodeInvalidParams   = -32602
 )
 
 type request struct {
@@ -60,12 +61,107 @@ type executeParams struct {
 	Args    []string `json:"args"`
 	Context struct {
 		Network string `json:"network"`
+		// Confirmed is the operation the person confirmed, on the host's
+		// follow-up of a confirm.
+		Confirmed *confirmedOperation `json:"confirmed"`
+		// Continuation is the context of the step that asked for this one,
+		// on a continuation.
+		Continuation map[string]any `json:"continuation"`
 	} `json:"context"`
+}
+
+type confirmedOperation struct {
+	OperationID string `json:"operationId"`
 }
 
 type executeResult struct {
 	Success bool   `json:"success"`
 	Message string `json:"message,omitempty"`
+	// Confirm asks the host to show a settings change or a payer transfer
+	// and, on yes, send the command again with the operation.
+	Confirm *confirmRequest `json:"confirm,omitempty"`
+	// Transactions are a group for the host to review and submit, in
+	// GroupMode, with the slots PluginSigners names signed by the plugin.
+	Transactions     []transactionIntent `json:"transactions,omitempty"`
+	GroupMode        string              `json:"groupMode,omitempty"`
+	PluginSigners    []pluginSigner      `json:"pluginSigners,omitempty"`
+	RequiresApproval bool                `json:"requiresApproval,omitempty"`
+	// Presentation is shown above the group's review, or a confirm's, as
+	// the plugin's description of it.
+	Presentation *presentation `json:"presentation,omitempty"`
+	// Continuation is the step the host runs after the group is confirmed.
+	Continuation *continuation `json:"continuation,omitempty"`
+}
+
+const (
+	intentRaw            = "raw"
+	groupModePresignPlan = "presign-plan"
+	signerKindCallback   = "plugin-callback"
+)
+
+type presentation struct {
+	Title   string `json:"title,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
+type transactionIntent struct {
+	Type    string `json:"type"`
+	Encoded string `json:"encoded"`
+}
+
+type pluginSigner struct {
+	Address   string `json:"address"`
+	Kind      string `json:"kind"`
+	SignerRef string `json:"signerRef"`
+}
+
+type continuation struct {
+	Command string         `json:"command"`
+	Args    []string       `json:"args"`
+	Context map[string]any `json:"context"`
+	Message string         `json:"message,omitempty"`
+}
+
+// signTransactionsParams asks for the plugin's slots of a planned group,
+// each over its canonical bytes.
+type signTransactionsParams struct {
+	Requests []signTransactionRequest `json:"requests"`
+}
+
+type signTransactionRequest struct {
+	Index     int    `json:"index"`
+	Address   string `json:"address"`
+	SignerRef string `json:"signerRef"`
+	Encoded   string `json:"encoded"`
+}
+
+type signTransactionsResult struct {
+	Signed []signedTransaction `json:"signed"`
+}
+
+type signedTransaction struct {
+	Index   int    `json:"index"`
+	Encoded string `json:"encoded"`
+}
+
+// confirmRequest is a change for the host to confirm: a settings change
+// or a transfer from the payer.
+type confirmRequest struct {
+	OperationID string          `json:"operationId"`
+	Settings    *providerStatus `json:"settings,omitempty"`
+	Transfer    *payerTransfer  `json:"transfer,omitempty"`
+}
+
+// payerTransfer is a transfer from the payer, in base units: microAlgos and
+// microUSDC.
+type payerTransfer struct {
+	Kind     string `json:"kind"`
+	To       string `json:"to,omitempty"`
+	Algo     string `json:"algo,omitempty"`
+	Asset    string `json:"asset,omitempty"`
+	Fees     string `json:"fees"`
+	CloseAll bool   `json:"closeAll,omitempty"`
+	Tickets  int    `json:"tickets,omitempty"`
 }
 
 type shutdownResult struct {

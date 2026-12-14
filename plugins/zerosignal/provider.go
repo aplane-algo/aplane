@@ -53,7 +53,7 @@ func openProvider(ctx context.Context, state *pluginState) (*provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the ticket journal: %w", err)
 	}
-	signer := &payerSigner{dir: state.dir, payer: state.settings.Payer, deployment: mainnetDeployment, guard: state.spend}
+	signer := state.payerSigner()
 	client, err := zs.New(ctx, zs.Config{
 		Signer:          signer,
 		Network:         zs.Network{Algod: algod.Config{Network: string(algod.NetworkMainnet)}, EscrowAppID: mainnetDeployment.EscrowAppID},

@@ -35,7 +35,7 @@ const (
 )
 
 func main() {
-	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider}
+	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider, openChain: openChain}
 	if err := srv.serve(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "zerosignal: %v\n", err)
 		os.Exit(1)
@@ -45,6 +45,8 @@ func main() {
 type server struct {
 	stateDir     string
 	openProvider func(context.Context, *pluginState) (*provider, error)
+	// openChain reaches mainnet for the payer's state.
+	openChain func(ctx context.Context, payer string) (payerChain, error)
 	// state is nil until initialize opens it. The host stops a plugin whose
 	// initialize fails.
 	state *pluginState
@@ -61,6 +63,13 @@ type server struct {
 	provider *provider
 	// turns counts turn goroutines until each has written its answer.
 	turns sync.WaitGroup
+	// ops are the settings changes waiting for their confirmation, read and
+	// written only by execute, on the serving goroutine.
+	ops map[string]pendingChange
+	// funds are the funding operations handed to the host, by ID.
+	funds map[string]*fundOperation
+	// transfers are the payer transfers waiting for their confirmation.
+	transfers map[string]*transferOperation
 }
 
 // runningTurn is a complete call in progress.
@@ -188,6 +197,16 @@ func (s *server) dispatch(req request) (any, *rpcError) {
 			return nil, err
 		}
 		return cancelCompleteResult{Status: s.cancelRunning(&params, cancelWait)}, nil
+	case methodSignTransactions:
+		var params signTransactionsParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return nil, err
+		}
+		result, err := s.signTransactions(params)
+		if err != nil {
+			return nil, &rpcError{Code: errCodeInvalidRequest, Message: err.Error()}
+		}
+		return result, nil
 	case methodShutdown:
 		return shutdownResult{Success: true}, nil
 	default:

@@ -201,7 +201,7 @@ func TestPluginReviewFeeLineNeverWrapsOrVanishes(t *testing.T) {
 	} {
 		var out strings.Builder
 		state := &REPLState{Out: &out, AutoConfirm: true}
-		if _, _, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{RequiresApproval: true, Transactions: tc.intent}, nil); err != nil {
+		if _, _, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{RequiresApproval: true, Transactions: tc.intent}, nil, false); err != nil {
 			t.Fatalf("%s: reviewPluginTransactions() error = %v", tc.name, err)
 		}
 		if !strings.HasSuffix(out.String(), "\n"+tc.want+"\n") {

@@ -73,6 +73,15 @@ type Context struct {
 
 	// Continuation context (for multi-step workflows)
 	Continuation map[string]interface{} `json:"continuation,omitempty"`
+
+	// Confirmed is the operation a person confirmed, on the execute apshell
+	// sends again after a model provider's Confirm. Only apshell writes it.
+	Confirmed *ConfirmedOperation `json:"confirmed,omitempty"`
+}
+
+// ConfirmedOperation names the operation of a Confirm a person accepted.
+type ConfirmedOperation struct {
+	OperationID string `json:"operationId"`
 }
 
 // ContextAsset is structured ASA metadata exposed to plugins.
@@ -104,7 +113,53 @@ type ExecuteResult struct {
 	// the plugin supplied a complete, already-signed, already-grouped atomic group
 	// that APlane validates and submits verbatim (no apsigner, no /plan).
 	GroupMode string `json:"groupMode,omitempty"`
+
+	// Confirm asks the person at the prompt to confirm a change a model
+	// provider's command proposes, before the provider makes it. apshell
+	// shows the change and, on yes, sends the same execute again with
+	// Context.Confirmed naming the operation.
+	Confirm *Confirm `json:"confirm,omitempty"`
 }
+
+// Confirm is a change a model provider proposes. OperationID is the
+// provider's single-use name for it, which binds the follow-up to the terms
+// shown. It carries one of Settings, the provider status the change would
+// leave, and Transfer, a transfer from the provider's payer.
+type Confirm struct {
+	OperationID string          `json:"operationId"`
+	Settings    *ProviderStatus `json:"settings,omitempty"`
+	Transfer    *PayerTransfer  `json:"transfer,omitempty"`
+}
+
+// PayerTransfer is a transfer from a model provider's payer, which the
+// provider makes itself once the person confirms it. Amounts are base-10
+// strings in base units: microAlgos, and the payer asset's base units.
+type PayerTransfer struct {
+	Kind string `json:"kind"`
+	// To is where a withdrawal goes: an account the command named.
+	To    string `json:"to,omitempty"`
+	Algo  string `json:"algo,omitempty"`
+	Asset string `json:"asset,omitempty"`
+	// Fees are the microAlgos of fees the payer pays for the transfer.
+	Fees string `json:"fees"`
+	// CloseAll is a withdrawal of everything: it closes the payer's ticket
+	// pool, its asset holding and its account to To. Algo and Asset are
+	// then what the payer holds now.
+	CloseAll bool `json:"closeAll,omitempty"`
+	// Tickets is how many tickets a refund returns.
+	Tickets int `json:"tickets,omitempty"`
+}
+
+// Payer transfer kinds.
+const (
+	// PayerTransferWithdraw moves the payer's funds to an account the
+	// command named.
+	PayerTransferWithdraw = "withdraw"
+	// PayerTransferRefund returns expired tickets' asset to the payer.
+	PayerTransferRefund = "refund"
+	// PayerTransferDeposit moves the payer's ALGO into its ticket pool.
+	PayerTransferDeposit = "deposit"
+)
 
 // Group modes for ExecuteResult.GroupMode. These are the general extension point that
 // lets a plugin take part in building/signing atomic groups involving cryptography

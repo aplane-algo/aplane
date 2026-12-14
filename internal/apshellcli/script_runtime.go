@@ -83,7 +83,7 @@ func (p *PluginExecutorAdapter) ExecutePlugin(pluginName string, args []string) 
 	// The REPL's loop reviews and submits each step's transactions and follows
 	// continuations, so plugin() returns only after the last step.
 	pr := &PluginResult{Plugin: appresult.Plugin{Plugin: plugin.Manifest.Name}}
-	runErr := processPluginResultStructured(p.repl, pr, result, lsigArgs, plugin)
+	runErr := processPluginResultStructured(p.repl, pr, &apshellapp.PluginCommandExecution{Plugin: plugin, Result: result, Command: commandName, Args: normalizedArgs}, lsigArgs)
 	for _, step := range pr.humanSteps {
 		p.repl.renderSubmissionOutput(step.Output)
 		p.repl.renderWarnings(step.Warnings)

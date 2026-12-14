@@ -442,7 +442,7 @@ func TestACancelledTurnAdmitsNothingMore(t *testing.T) {
 	if err := f.state.spend.Reserve("b3RoZXJvdGhlcm90aGVyMQ==", 100_000); !errors.Is(err, errTurnStopped) {
 		t.Fatalf("reserve after cancel: %v", err)
 	}
-	if err := f.state.spend.fund("TXID", 100_000); !errors.Is(err, errTurnStopped) {
+	if err := f.state.spend.fund("TXID", 100_000, 1000); !errors.Is(err, errTurnStopped) {
 		t.Fatalf("open after cancel: %v", err)
 	}
 }

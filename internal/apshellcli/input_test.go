@@ -84,7 +84,7 @@ func yesNoSites(t *testing.T) []struct {
 } {
 	reviewed := func(result *jsonrpc.ExecuteResult) func(r *REPLState) (bool, error) {
 		return func(r *REPLState) (bool, error) {
-			_, cancelled, err := reviewPluginTransactions(r, result, nil)
+			_, cancelled, err := reviewPluginTransactions(r, result, nil, false)
 			return !cancelled, err
 		}
 	}
@@ -142,7 +142,7 @@ func TestYesNoPromptsReturnReadErrors(t *testing.T) {
 func TestPluginReviewDeclineSaysCancelled(t *testing.T) {
 	var out bytes.Buffer
 	state := &REPLState{Out: &out, LineReader: func() (string, error) { return "n", nil }}
-	_, cancelled, err := reviewPluginTransactions(state, pregroupedSignedResult(t), nil)
+	_, cancelled, err := reviewPluginTransactions(state, pregroupedSignedResult(t), nil, false)
 	if err != nil || !cancelled {
 		t.Fatalf("review = %v, %v; want cancelled", cancelled, err)
 	}

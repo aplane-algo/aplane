@@ -403,7 +403,8 @@ what was reviewed.
   reported) and the review of the drafts:
   `internal/engine/plugin_transactions_test.go`;
   `internal/apshellcli/plugin_approval_test.go` (the default flow's decoded
-  draft, whose prompt stays the plugin's `requiresApproval`; the presign-plan
+  draft, whose prompt stays the plugin's `requiresApproval`, or is always
+  asked for a model provider's group; the presign-plan
   draft review; the refusal of an unknown `groupMode`; what each mode's review
   says of a rekey target from the fetched key list, its refusal of a rekey to
   a held aplane key that is not a valid rekey target or of a rekey that cannot

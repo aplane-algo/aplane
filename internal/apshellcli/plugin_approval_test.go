@@ -25,7 +25,9 @@ import (
 	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/engine"
+	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
+	"github.com/aplane-algo/aplane/internal/plugin/manifest"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/txnreview"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -75,7 +77,7 @@ func TestReviewPluginTransactionsCancelsOnNegativeResponse(t *testing.T) {
 	_, cancelled, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
 		RequiresApproval: true,
 		Transactions:     rawIntents(approvalTestPayment(1, 2, 1)),
-	}, nil)
+	}, nil, false)
 	if err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
@@ -97,7 +99,7 @@ func TestReviewPluginTransactionsSkipsPromptWhenAutoConfirm(t *testing.T) {
 	_, cancelled, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
 		RequiresApproval: true,
 		Transactions:     rawIntents(approvalTestPayment(1, 2, 1)),
-	}, nil)
+	}, nil, false)
 	if err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
@@ -123,7 +125,7 @@ func TestReviewPluginTransactionsClearsReadlinePromptBeforeApproval(t *testing.T
 	_, cancelled, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
 		RequiresApproval: true,
 		Transactions:     rawIntents(approvalTestPayment(1, 2, 1)),
-	}, nil)
+	}, nil, false)
 	if err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
@@ -152,7 +154,7 @@ func TestReviewPluginTransactionsRendersTheDecodedDraft(t *testing.T) {
 	if _, _, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
 		RequiresApproval: true,
 		Transactions:     rawIntents(txn),
-	}, nil); err != nil {
+	}, nil, false); err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
 	rendered := out.String()
@@ -191,7 +193,7 @@ func TestReviewPluginTransactionsRendersWithoutPromptingWhenApprovalNotRequested
 	_, cancelled, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
 		RequiresApproval: false,
 		Transactions:     rawIntents(approvalTestPayment(1, 2, 1)),
-	}, nil)
+	}, nil, false)
 	if err != nil || cancelled {
 		t.Fatalf("reviewPluginTransactions() = %v, %v; want proceed", cancelled, err)
 	}
@@ -218,7 +220,7 @@ func TestReviewPluginTransactionsNotesADiscardedGroupID(t *testing.T) {
 	_, cancelled, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
 		RequiresApproval: true,
 		Transactions:     rawIntents(txns...),
-	}, nil)
+	}, nil, false)
 	if err != nil || cancelled {
 		t.Fatalf("reviewPluginTransactions() = %v, %v; want the grouped pair accepted", cancelled, err)
 	}
@@ -254,7 +256,7 @@ func TestReviewPluginTransactionsRefusesAMalformedIntentBeforePrinting(t *testin
 			_, _, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
 				RequiresApproval: true,
 				Transactions:     []jsonrpc.TransactionIntent{intent},
-			}, nil)
+			}, nil, false)
 			if err == nil {
 				t.Fatal("reviewPluginTransactions() accepted a malformed intent")
 			}
@@ -287,7 +289,7 @@ func TestReviewPresignPlanShowsTheDraftThatIsPlanned(t *testing.T) {
 		GroupMode:     jsonrpc.GroupModePresignPlan,
 		Transactions:  rawIntents(plugin, managed),
 		PluginSigners: signers,
-	}, nil); err != nil {
+	}, nil, false); err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
 	rendered := out.String()
@@ -313,8 +315,8 @@ func TestReviewPresignPlanShowsTheDraftThatIsPlanned(t *testing.T) {
 		GroupMode:     jsonrpc.GroupModePresignPlan,
 		Transactions:  rawIntents(ungroupedPlugin, ungroupedManaged),
 		PluginSigners: signers,
-	}, nil); err != nil {
-		t.Fatalf("reviewPluginTransactions(ungrouped, nil) error = %v", err)
+	}, nil, false); err != nil {
+		t.Fatalf("reviewPluginTransactions(ungrouped, nil, false) error = %v", err)
 	}
 	if strings.Contains(out.String(), wantDiscardedNotice) {
 		t.Errorf("review of an ungrouped draft says a group ID was discarded:\n%s", out.String())
@@ -328,9 +330,9 @@ func TestReviewPresignPlanShowsTheDraftThatIsPlanned(t *testing.T) {
 			Type: jsonrpc.TransactionIntentRaw, Encoded: base64.StdEncoding.EncodeToString(trailing),
 		}),
 		PluginSigners: signers,
-	}, nil)
+	}, nil, false)
 	if err == nil || !strings.HasPrefix(err.Error(), "presign-plan: transaction 2: ") {
-		t.Fatalf("reviewPluginTransactions(non-canonical draft, nil) error = %v, want transaction 2 refused", err)
+		t.Fatalf("reviewPluginTransactions(non-canonical draft, nil, false) error = %v, want transaction 2 refused", err)
 	}
 	if out.Len() != 0 {
 		t.Fatalf("output before the refusal: %q", out.String())
@@ -355,7 +357,7 @@ func TestReviewPluginTransactionsRefusesAnUnknownGroupMode(t *testing.T) {
 				GroupMode:        mode,
 				RequiresApproval: true,
 				Transactions:     rawIntents(approvalTestPayment(1, 2, 1)),
-			}, nil)
+			}, nil, false)
 			if want := `unsupported plugin groupMode "` + mode + `"`; err == nil || err.Error() != want {
 				t.Fatalf("reviewPluginTransactions() error = %v, want %q", err, want)
 			}
@@ -589,7 +591,7 @@ func TestReviewOfARekeyTargetReadsTheSignersKeyList(t *testing.T) {
 					prompted = true
 					return "n", nil
 				}}
-				_, _, err := reviewPluginTransactions(state, c.result, nil)
+				_, _, err := reviewPluginTransactions(state, c.result, nil, false)
 				if fetches := f.keyFetches.Load(); fetches != 1 {
 					t.Errorf("%s: the review fetched the key list %d time(s), want once", mode, fetches)
 				}
@@ -632,7 +634,7 @@ func TestReviewRefusesARekeyWithoutTheSignersKeyList(t *testing.T) {
 			t.Fatalf("%s: prompted for a group that cannot be checked", mode)
 			return "", nil
 		}}
-		_, _, err := reviewPluginTransactions(state, c.result, nil)
+		_, _, err := reviewPluginTransactions(state, c.result, nil, false)
 		want := fmt.Sprintf("plugin group rekeys an account (transaction %d): connect to the signer so apshell can check the rekey target against its aplane keys", c.position)
 		if err == nil || err.Error() != want {
 			t.Errorf("%s: error = %v, want %q", mode, err, want)
@@ -652,7 +654,7 @@ func TestReviewAndSubmissionOfARekeyEachFetchTheKeyList(t *testing.T) {
 	txn := approvalTestPayment(1, 2, 1)
 	txn.RekeyTo = f.native
 	state := &REPLState{Out: &bytes.Buffer{}, App: app, LineReader: func() (string, error) { return "y", nil }}
-	group, cancelled, err := reviewPluginTransactions(state, rekeyReviewResults(t, txn)["pregrouped-signed"].result, nil)
+	group, cancelled, err := reviewPluginTransactions(state, rekeyReviewResults(t, txn)["pregrouped-signed"].result, nil, false)
 	if err != nil || cancelled {
 		t.Fatalf("reviewPluginTransactions() = %v, %v", cancelled, err)
 	}
@@ -683,12 +685,12 @@ func TestPluginResultPathRefusesARekeyToAHeldInvalidTarget(t *testing.T) {
 	var out bytes.Buffer
 	state := &REPLState{Out: &out, AutoConfirm: true, App: apshellapp.New(f.eng, config.DefaultConfig(), t.TempDir())}
 	pr := &PluginResult{}
-	err := processPluginResultStructured(state, pr, &jsonrpc.ExecuteResult{
+	err := processPluginResultStructured(state, pr, &apshellapp.PluginCommandExecution{Result: &jsonrpc.ExecuteResult{
 		Success:       true,
 		GroupMode:     jsonrpc.GroupModePresignPlan,
 		Transactions:  rawIntents(approvalTestPayment(7, 2, 1), txn),
 		PluginSigners: []jsonrpc.PluginSigner{{Address: txn.Sender.String(), Kind: jsonrpc.PluginSignerKindCallback, SignerRef: "ref"}},
-	}, nil, nil)
+	}, Plugin: &discovery.Plugin{Manifest: &manifest.Manifest{Name: "workflow"}}}, nil)
 	want := "transaction 2: cannot rekey to " + f.htlc.String() + ": this signer holds its aplane key (aplane.htlc.v1), which is not a valid rekey target"
 	if err == nil || err.Error() != want {
 		t.Fatalf("processPluginResultStructured() error = %v, want %q", err, want)
@@ -708,7 +710,7 @@ func TestReviewRefusesANonInteractivePregroupedGroupBeforeTheKeyList(t *testing.
 	txn.RekeyTo = f.htlc
 	var out bytes.Buffer
 	state := &REPLState{Out: &out, AutoConfirm: true, App: apshellapp.New(f.eng, config.DefaultConfig(), t.TempDir())}
-	_, _, err := reviewPluginTransactions(state, rekeyReviewResults(t, txn)["pregrouped-signed"].result, nil)
+	_, _, err := reviewPluginTransactions(state, rekeyReviewResults(t, txn)["pregrouped-signed"].result, nil, false)
 	if err == nil || !strings.Contains(err.Error(), "non-interactive") {
 		t.Fatalf("reviewPluginTransactions() error = %v, want the non-interactive refusal", err)
 	}
@@ -741,7 +743,7 @@ func TestReviewRefusesArgumentsForAPluginSignedSlotBeforeShowingIt(t *testing.T)
 				GroupMode:     jsonrpc.GroupModePresignPlan,
 				Transactions:  rawIntents(approvalTestPayment(7, 2, 1), pluginTxn),
 				PluginSigners: []jsonrpc.PluginSigner{{Address: plugin, Kind: jsonrpc.PluginSignerKindCallback, SignerRef: "ref"}},
-			}, args)
+			}, args, false)
 			want := "transaction 2: LogicSig arguments reach " + plugin + ", which the plugin signs"
 			if err == nil || !strings.HasPrefix(err.Error(), want) {
 				t.Fatalf("reviewPluginTransactions() error = %v, want %q", err, want)
@@ -778,7 +780,7 @@ func TestReviewNamesTheManagedFeesAsBeforePlanning(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 			state := &REPLState{Out: &out, LineReader: func() (string, error) { return "n", nil }}
-			if _, _, err := reviewPluginTransactions(state, c.result, nil); err != nil {
+			if _, _, err := reviewPluginTransactions(state, c.result, nil, false); err != nil {
 				t.Fatalf("reviewPluginTransactions() error = %v", err)
 			}
 			rendered := out.String()
@@ -810,7 +812,7 @@ func TestReviewPluginTransactionsShowsThePluginsClaimsFirst(t *testing.T) {
 				{Label: "You receive at least", Value: "1.219016 USDC"},
 			}}},
 		},
-	}, nil)
+	}, nil, false)
 	if err != nil || !cancelled {
 		t.Fatalf("reviewPluginTransactions() = %v, %v; want cancelled", cancelled, err)
 	}

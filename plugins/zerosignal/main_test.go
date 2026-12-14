@@ -31,7 +31,9 @@ func session(t *testing.T, dir string, lines ...string) map[string]response {
 func sessionWith(t *testing.T, dir string, open func(context.Context, *pluginState) (*provider, error), lines ...string) map[string]response {
 	t.Helper()
 	var out bytes.Buffer
-	srv := &server{stateDir: dir, openProvider: open}
+	srv := &server{stateDir: dir, openProvider: open, openChain: func(context.Context, string) (payerChain, error) {
+		return nil, errors.New("no network in tests")
+	}}
 	if err := srv.serve(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +154,7 @@ func TestZsCommands(t *testing.T) {
 		t.Fatalf("zs address: %+v", address)
 	}
 	status := decodeResult[executeResult](t, got["3"])
-	for _, want := range []string{payer, "gpt-oss-120b", "0.50 USDC per ask", "5.00 USDC per UTC day", "revision 1", "TEE attestation required", "Balances:    unknown"} {
+	for _, want := range []string{payer, "gpt-oss-120b", "0.50 USDC per ask", "5.00 USDC per UTC day", "revision 1", "TEE attestation required", "ALGO:        unknown: could not reach mainnet: no network in tests", "Funding:     unknown"} {
 		if !strings.Contains(status.Message, want) {
 			t.Fatalf("zs status lacks %q:\n%s", want, status.Message)
 		}

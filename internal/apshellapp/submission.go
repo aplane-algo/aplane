@@ -96,6 +96,10 @@ type PluginCheckOptions struct {
 	// LsigArgs is the command's arg: words, for the first result of a plugin
 	// command only. Each target must be a sender in the group.
 	LsigArgs cmdspec.LsigArgs
+	// Provider is set for a model provider's group, which the person is
+	// always asked about, whatever its requiresApproval: it moves their
+	// funds to the provider.
+	Provider bool
 }
 
 // errPregroupedNonInteractive refuses a pregrouped-signed group for a review
@@ -105,8 +109,8 @@ var errPregroupedNonInteractive = errors.New("pregrouped-signed groups require i
 // Mode is the result's group mode: empty for the default flow.
 func (g *PluginGroup) Mode() string { return g.mode }
 
-// RequiresApproval is the plugin's requiresApproval, which decides the default
-// flow's client prompt.
+// RequiresApproval is the plugin's requiresApproval, or set for a model
+// provider's group, which decides the default flow's client prompt.
 func (g *PluginGroup) RequiresApproval() bool { return g.requiresApproval }
 
 // PluginSigners returns the plugin signers the result declared, for
@@ -209,7 +213,7 @@ func (a *App) CheckPluginGroup(ctx context.Context, result *jsonrpc.ExecuteResul
 	}
 	group := &PluginGroup{
 		mode:             result.GroupMode,
-		requiresApproval: result.RequiresApproval,
+		requiresApproval: result.RequiresApproval || opts.Provider,
 		pluginSigners:    clonePluginSigners(result.PluginSigners),
 	}
 	var txns []types.Transaction

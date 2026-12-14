@@ -66,6 +66,11 @@ type payerSigner struct {
 
 var _ zs.Signer = (*payerSigner)(nil)
 
+// payerSigner signs for the payer under its policy and spend guard.
+func (p *pluginState) payerSigner() *payerSigner {
+	return &payerSigner{dir: p.dir, payer: p.settings.Payer, deployment: mainnetDeployment, guard: p.spend}
+}
+
 func (s *payerSigner) Address() string { return s.payer }
 
 func (s *payerSigner) HasAccount(address string) bool { return address == s.payer }
@@ -185,7 +190,7 @@ func (s *payerSigner) checkEscrowFunding(txn types.Transaction) error {
 	case txn.Group == noGroup:
 		return errors.New("a USDC transfer outside an open")
 	}
-	return s.guard.fund(crypto.GetTxID(txn), txn.AssetAmount)
+	return s.guard.fund(crypto.GetTxID(txn), txn.AssetAmount, uint64(txn.LastValid))
 }
 
 // escrowMethods are the escrow methods the payer signs, by ABI selector.
