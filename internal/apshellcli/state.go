@@ -39,9 +39,9 @@ type REPLState struct {
 	// Script session state for JS/AI commands.
 	Scripts ScriptSession
 
-	// askConsent is the scope the person allowed asks for in this session,
-	// or nil. An ask in any other scope asks them again.
-	askConsent *apshellapp.AskScope
+	// askConsent is the scope and provider settings the person allowed asks
+	// under in this session, or nil. An ask under any others asks them again.
+	askConsent *apshellapp.AskConsent
 	// askWatch watches the running ask, or is nil: a declined confirmation
 	// stops the ask.
 	askWatch *apshellapp.AskWatch

@@ -21,8 +21,14 @@ import (
 // requests it was sent.
 type scriptedProvider struct {
 	t        *testing.T
+	status   jsonrpc.ProviderStatus
 	replies  []func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
 	requests []jsonrpc.CompleteParams
+}
+
+func (p *scriptedProvider) Status(context.Context) (*jsonrpc.ProviderStatus, error) {
+	status := p.status
+	return &status, nil
 }
 
 func (p *scriptedProvider) Complete(_ context.Context, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
@@ -34,7 +40,7 @@ func (p *scriptedProvider) Complete(_ context.Context, params jsonrpc.CompletePa
 }
 
 func provide(t *testing.T, replies ...func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)) *scriptedProvider {
-	return &scriptedProvider{t: t, replies: replies}
+	return &scriptedProvider{t: t, status: jsonrpc.ProviderStatus{Model: "test-model", SettingsRevision: "7"}, replies: replies}
 }
 
 func reply(result *jsonrpc.CompleteResult) func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
@@ -58,10 +64,20 @@ func toolCallOf(id, name, args string) jsonrpc.ChatToolCall {
 }
 
 // recordingTools offers execute, jssave and mcp_manual, and records the
-// calls it runs.
+// calls it runs. mcp_manual returns a document.
 type recordingTools struct {
 	calls  []string
 	result func(name string, args map[string]any) (string, error)
+	// unsent records each document replaced for not fitting.
+	unsent []string
+}
+
+func (r *recordingTools) Unsent(name string, size, room int) (string, bool) {
+	if name != "mcp_manual" {
+		return "", false
+	}
+	r.unsent = append(r.unsent, fmt.Sprintf("%s %d %d", name, size, room))
+	return "not sent: " + name, true
 }
 
 func (r *recordingTools) Tools() []jsonrpc.ChatTool {
@@ -86,7 +102,11 @@ func (r *recordingTools) Call(_ context.Context, name string, args map[string]an
 
 func runTestAsk(t *testing.T, ctx context.Context, provider ModelProvider, tools ToolExecutor) *AskResult {
 	t.Helper()
-	result, err := RunAsk(ctx, provider, tools, "How much ALGO does alice have?")
+	status, err := provider.Status(ctx)
+	if err != nil {
+		t.Fatalf("Status() error = %v", err)
+	}
+	result, err := RunAsk(ctx, provider, status, tools, "How much ALGO does alice have?")
 	if err != nil {
 		t.Fatalf("RunAsk() error = %v", err)
 	}
@@ -348,15 +368,230 @@ func TestAskEndsOnAProviderFailure(t *testing.T) {
 	}
 }
 
-// A conversation that grows past the request bound is not sent.
+// A conversation that grows past the request bound with operational data
+// is not sent: the ask stops, and nothing is dropped to make it fit.
 func TestAskStopsWhenTheConversationIsTooLarge(t *testing.T) {
 	tools := &recordingTools{result: func(string, map[string]any) (string, error) {
-		return strings.Repeat("x", askMaxRequestBytes), nil
+		return strings.Repeat("x", jsonrpc.MaxCompleteBytes), nil
 	}}
-	provider := provide(t, reply(callTools(toolCallOf("1", "mcp_manual", `{}`))))
+	provider := provide(t, reply(callTools(toolCallOf("1", "execute", `{"command":"accounts"}`))))
 	result := runTestAsk(t, context.Background(), provider, tools)
-	if result.End != AskTooLarge || result.Rounds != 1 || len(provider.requests) != 1 {
-		t.Fatalf("result = %+v after %d requests, want the second request held back", result, len(provider.requests))
+	if result.End != AskTooLarge || result.Rounds != 1 || len(provider.requests) != 1 || len(tools.unsent) != 0 {
+		t.Fatalf("result = %+v after %d requests, unsent %q, want the second request held back", result, len(provider.requests), tools.unsent)
+	}
+}
+
+// A document too large for the conversation is replaced by the executor's
+// note, and the ask goes on; one that fits is sent whole.
+func TestAskTellsTheModelADocumentDidNotFit(t *testing.T) {
+	big := strings.Repeat("x", jsonrpc.MaxCompleteBytes)
+	tools := &recordingTools{}
+	tools.result = func(string, map[string]any) (string, error) {
+		if len(tools.calls) == 1 {
+			return big, nil
+		}
+		return "a short manual", nil
+	}
+	provider := provide(t,
+		reply(callTools(toolCallOf("1", "mcp_manual", `{}`))),
+		reply(callTools(toolCallOf("2", "mcp_manual", `{}`))),
+		reply(answer("done")),
+	)
+	result := runTestAsk(t, context.Background(), provider, tools)
+	if result.End != AskAnswered || len(tools.unsent) != 1 {
+		t.Fatalf("result = %+v, unsent %q, want an answer after one document replaced", result, tools.unsent)
+	}
+	var size, room int
+	if _, err := fmt.Sscanf(tools.unsent[0], "mcp_manual %d %d", &size, &room); err != nil || size <= len(big) || room <= 0 || room >= jsonrpc.MaxCompleteBytes {
+		t.Fatalf("unsent = %q, want the encoded document's size and the room left", tools.unsent[0])
+	}
+	messages := provider.requests[1].Request.Messages
+	if got := *messages[len(messages)-1].Content; got != "not sent: mcp_manual" {
+		t.Fatalf("round 2's tool message = %.40q, want the note", got)
+	}
+	messages = provider.requests[2].Request.Messages
+	if got := *messages[len(messages)-1].Content; got != "a short manual" {
+		t.Fatalf("round 3's tool message = %q, want the document whole", got)
+	}
+}
+
+// Every turn carries the settings revision the person agreed to.
+func TestAskSendsTheSettingsRevisionEachTurn(t *testing.T) {
+	provider := provide(t, reply(callTools(toolCallOf("1", "execute", `{"command":"accounts"}`))), reply(answer("done")))
+	runTestAsk(t, context.Background(), provider, &recordingTools{})
+	for _, request := range provider.requests {
+		if request.SettingsRevision != "7" {
+			t.Fatalf("round %d's settings revision = %q, want 7", request.Round, request.SettingsRevision)
+		}
+	}
+}
+
+func meteredProvider(t *testing.T, replies ...func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)) *scriptedProvider {
+	provider := provide(t, replies...)
+	provider.status.Payer = &jsonrpc.ProviderPayer{
+		Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
+		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000",
+	}
+	return provider
+}
+
+func billed(result *jsonrpc.CompleteResult, billing jsonrpc.ProviderBilling) *jsonrpc.CompleteResult {
+	result.Billing = &billing
+	return result
+}
+
+func verified(settlement, reserved, operator, total string) jsonrpc.ProviderBilling {
+	return jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement,
+		Reserved: reserved, OperatorCharge: operator, TotalDebit: total,
+		NetworkFee: &jsonrpc.ProviderAmount{Asset: "ALGO", Decimals: 6, Amount: "1000"}}
+}
+
+// A metered provider's turn is used only with a verified receipt, a
+// settlement under way, and billing in the payer's asset. Whatever it
+// reports is recorded, even from a turn the host does not use.
+func TestAskUsesOnlyVerifiedPaidTurns(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		billing *jsonrpc.ProviderBilling
+		want    string
+	}{
+		{"no billing", nil, "no billing"},
+		{"unverified", &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: "mismatch", Settlement: "pending"}, "not verified"},
+		{"no settlement", &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified}, "settlement"},
+		{"other asset", &jsonrpc.ProviderBilling{Asset: "ALGO", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: "pending"}, "not the payer's"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			turn := callTools(toolCallOf("1", "execute", `{"command":"send 1 algo"}`))
+			turn.Billing = tc.billing
+			tools := &recordingTools{}
+			result := runTestAsk(t, context.Background(), meteredProvider(t, reply(turn)), tools)
+			if result.End != AskInvalidReply || !strings.Contains(result.Err.Error(), tc.want) || len(tools.calls) != 0 {
+				t.Fatalf("result = %+v after calls %q, want an invalid reply (%s) and no call", result, tools.calls, tc.want)
+			}
+			if (tc.billing != nil) != (len(result.Billing) == 1) {
+				t.Fatalf("billing recorded = %+v, want the turn's", result.Billing)
+			}
+		})
+	}
+
+	provider := meteredProvider(t,
+		reply(billed(callTools(toolCallOf("1", "execute", `{"command":"accounts"}`)), verified("confirmed", "300000", "2310", "2541"))),
+		reply(billed(answer("done"), verified("pending", "300000", "1200", ""))),
+	)
+	result := runTestAsk(t, context.Background(), provider, &recordingTools{})
+	if result.End != AskAnswered || len(result.Billing) != 2 {
+		t.Fatalf("result = %+v, want an answer with both turns' billing", result)
+	}
+}
+
+// Billing an unmetered provider reports is optional, but checked when
+// given, on a response or a failure.
+func TestAskChecksBilling(t *testing.T) {
+	result := runTestAsk(t, context.Background(), provide(t, reply(answer("free"))), &recordingTools{})
+	if result.End != AskAnswered || len(result.Billing) != 0 {
+		t.Fatalf("result = %+v, want an unbilled answer", result)
+	}
+	for _, billing := range []jsonrpc.ProviderBilling{
+		{Decimals: 6},
+		{Asset: "USDC", Decimals: 20},
+		{Asset: "USDC", Decimals: 6, Reserved: "-1"},
+		{Asset: "USDC", Decimals: 6, OperatorCharge: "1.5"},
+		{Asset: "USDC", Decimals: 6, TotalDebit: "18446744073709551616"},
+		{Asset: "USDC", Decimals: 6, NetworkFee: &jsonrpc.ProviderAmount{Asset: "ALGO", Decimals: 6}},
+	} {
+		result := runTestAsk(t, context.Background(), provide(t, reply(billed(answer("x"), billing))), &recordingTools{})
+		if result.End != AskInvalidReply || len(result.Billing) != 0 {
+			t.Errorf("billing %+v: result = %+v, want an invalid reply", billing, result)
+		}
+	}
+	failure := &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureCancelled, Message: "cancelled", Billing: &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Reserved: "300000"}}
+	result = runTestAsk(t, context.Background(), provide(t, reply(&jsonrpc.CompleteResult{Failure: failure})), &recordingTools{})
+	if result.End != AskProviderFailed || len(result.Billing) != 1 {
+		t.Fatalf("result = %+v, want the failure's billing recorded", result)
+	}
+}
+
+func TestSumAskBilling(t *testing.T) {
+	charges, fees := SumAskBilling([]jsonrpc.ProviderBilling{
+		verified("confirmed", "300000", "2310", "2541"),
+		verified("confirmed", "300000", "1000", "1100"),
+		verified("pending", "300000", "1200", ""),
+		{Asset: "USDC", Decimals: 6, OperatorCharge: "5"},
+	})
+	if len(charges) != 1 || len(fees) != 1 {
+		t.Fatalf("charges %d, fees %d, want one asset each", len(charges), len(fees))
+	}
+	c := charges[0]
+	if c.Settled != 2 || c.Debited.String() != "3641" || c.Unsettled != 2 || c.OperatorCharges.String() != "1205" ||
+		c.Reserved.String() != "300000" || !c.ReservedUnknown {
+		t.Fatalf("charges = %+v", c)
+	}
+	if fees[0].Asset != "ALGO" || fees[0].Amount.String() != "3000" {
+		t.Fatalf("fees = %+v", fees[0])
+	}
+}
+
+// Consent covers the scope and the provider's settings it was given for.
+func TestAskConsentCoversItsSettingsOnly(t *testing.T) {
+	scope := AskScope{Provider: "zs", Network: "testnet"}
+	status := meteredProvider(t).status
+	consent := AskConsent{Scope: scope, Status: status}
+	same := status
+	payer := *status.Payer
+	same.Payer = &payer
+	if !consent.Covers(scope, &same) {
+		t.Fatal("consent does not cover the settings it was given for")
+	}
+	for name, change := range map[string]func(*AskScope, *jsonrpc.ProviderStatus){
+		"network":  func(s *AskScope, _ *jsonrpc.ProviderStatus) { s.Network = "mainnet" },
+		"model":    func(_ *AskScope, p *jsonrpc.ProviderStatus) { p.Model = "other" },
+		"revision": func(_ *AskScope, p *jsonrpc.ProviderStatus) { p.SettingsRevision = "8" },
+		"tee":      func(_ *AskScope, p *jsonrpc.ProviderStatus) { p.TEERequired = true },
+		"no payer": func(_ *AskScope, p *jsonrpc.ProviderStatus) { p.Payer = nil },
+		"cap": func(_ *AskScope, p *jsonrpc.ProviderStatus) {
+			changed := *p.Payer
+			changed.PerAskLimit = "1"
+			p.Payer = &changed
+		},
+	} {
+		s, p := scope, status
+		change(&s, &p)
+		if consent.Covers(s, &p) {
+			t.Errorf("consent covers a changed %s", name)
+		}
+	}
+}
+
+// A status the host would show the person is checked first.
+func TestProviderStatusIsChecked(t *testing.T) {
+	valid := meteredProvider(t).status
+	if err := checkProviderStatus(&valid); err != nil {
+		t.Fatalf("checkProviderStatus(valid) = %v", err)
+	}
+	for name, change := range map[string]func(*jsonrpc.ProviderStatus){
+		"model":    func(s *jsonrpc.ProviderStatus) { s.Model = "" },
+		"revision": func(s *jsonrpc.ProviderStatus) { s.SettingsRevision = "" },
+		"network":  func(s *jsonrpc.ProviderStatus) { s.Payer.Network = "" },
+		"address":  func(s *jsonrpc.ProviderStatus) { s.Payer.Address = "alice" },
+		"asset":    func(s *jsonrpc.ProviderStatus) { s.Payer.Asset = "" },
+		"decimals": func(s *jsonrpc.ProviderStatus) { s.Payer.Decimals = 20 },
+		"per ask":  func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0.5" },
+		"daily":    func(s *jsonrpc.ProviderStatus) { s.Payer.DailyLimit = "" },
+	} {
+		status := valid
+		payer := *valid.Payer
+		status.Payer = &payer
+		change(&status)
+		if err := checkProviderStatus(&status); err == nil {
+			t.Errorf("checkProviderStatus with a bad %s = nil", name)
+		}
+	}
+	if err := checkProviderStatus(nil); err == nil {
+		t.Error("checkProviderStatus(nil) = nil")
+	}
+	// A provider plugin's status is checked before anyone sees it.
+	if _, err := (pluginModelProvider{plugins: &fakePluginRuntime{}, name: "zs"}).Status(context.Background()); err == nil {
+		t.Error("a plugin's missing status was accepted")
 	}
 }
 
@@ -378,7 +613,7 @@ func TestAskRefusesToolsItCannotCheck(t *testing.T) {
 		`{"type":"object","properties":{},"additionalProperties":true}`,
 	} {
 		provider := provide(t)
-		if _, err := RunAsk(context.Background(), provider, &schemaTools{parameters: parameters}, "q"); err == nil || len(provider.requests) != 0 {
+		if _, err := RunAsk(context.Background(), provider, &provider.status, &schemaTools{parameters: parameters}, "q"); err == nil || len(provider.requests) != 0 {
 			t.Errorf("RunAsk() with schema %s = %v after %d requests, want an error and none", parameters, err, len(provider.requests))
 		}
 	}

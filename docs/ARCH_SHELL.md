@@ -2052,14 +2052,20 @@ and before and after each tool call, so its progress shows as it goes. The
 REPL's output is live, and flushing there does nothing.
 
 **Provider and consent.** An ask needs exactly one enabled model provider;
-with none or several it names the problem and sends nothing. Each ask
-prints the provider, the network and the signer. The first ask in a session
-shows what leaves the machine (the question, the tool descriptions with the
-plugins' `mcp.md`, and every result the model asks for) and what the model
-can do, and asks to allow it. The answer holds for the session and for that
-scope (`apshellapp.AskScope`: provider, network, signer endpoint and
-connection, and the plugins an agent can reach); an ask in any other scope
-asks again. Declining sends nothing.
+with none or several it names the problem and sends nothing. Each ask first
+asks the provider for its settings (`providerStatus`, checked before they
+are shown), then prints the provider, the model, the network and the signer,
+and for a metered provider the network it pays on, so both networks show on
+every ask. The first ask in a session shows what leaves the machine (the
+question, the tool descriptions with the plugins' `mcp.md`, and every result
+the model asks for), what the model can do, the model, the routing
+requirements, and a metered provider's payer and spending limits, and asks
+to allow it. The answer holds for the session, for that scope
+(`apshellapp.AskScope`: provider, network, signer endpoint and connection,
+and the plugins an agent can reach) and for those settings
+(`apshellapp.AskConsent`); an ask under any others asks again. Every turn
+carries the settings revision agreed to, and the provider refuses a turn
+under any other. Declining sends nothing.
 
 **The loop** (`RunAsk`):
 
@@ -2067,9 +2073,17 @@ asks again. Declining sends nothing.
    system prompt, then the question. Nothing is kept between asks.
 2. Each round sends the conversation and the tools, as OpenAI chat
    messages and function tools derived from the table's schemas. A request
-   over 512 KiB (less 1 KiB for the JSON-RPC envelope) is not sent, and the
-   ask ends.
-3. The reply must be one assistant choice. Text with `finish_reason` `stop`
+   whose params encode to over 512 KiB is not sent, and the ask ends:
+   nothing is truncated or dropped to make it fit. A document, the result
+   of `js_reference`, `mcp_manual`, `mcp_reference` or `doc`, that would
+   take the next request over is replaced by an error telling the model
+   its size and the room left, and to ask for a smaller document
+   (`ToolExecutor.Unsent`); the person is told as well.
+3. The reply's billing is checked and recorded first, then the reply. A
+   metered provider's reply is used only with billing in the payer's
+   asset, a verified receipt and a settlement pending or confirmed
+   ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#complete)). The reply must be one
+   assistant choice. Text with `finish_reason` `stop`
    is the answer. Tool calls with `finish_reason` `tool_calls` are a batch,
    checked whole before any call runs: at most four, within what is left of
    the ask's 32, unique IDs, known functions, and arguments that are a JSON
@@ -2088,7 +2102,11 @@ asks again. Declining sends nothing.
 Every ask ends by printing the answer or why it stopped, and how many model
 turns and tool calls it took, then every submission the ask made with its
 transaction IDs and state, from the watch's record rather than the model's
-words. The answer and every error that can carry model or plugin text are
+words, then what the provider reported the ask cost (`SumAskBilling`): per
+asset, the total debited over the turns whose whole debit is known, and for
+the others the operator's charges so far and the most they could cost, their
+reservations; network fees apart. A metered provider that reported nothing
+is said to have reported no charges. The answer and every error that can carry model or plugin text are
 escaped (`termsafe`).
 
 **Waiting and stopping.** An ask goes on only while every submission it

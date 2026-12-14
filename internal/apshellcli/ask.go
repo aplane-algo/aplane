@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
@@ -49,10 +50,15 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 		return nil, err
 	}
 	name := provider.Manifest.Name
+	model := r.app().ModelProviderPlugin(name)
+	status, err := model.Status(r.commandContext())
+	if err != nil {
+		return nil, err
+	}
 	scope := r.app().AskScope(name)
-	r.printf("[ask] %s · network %s · signer %s\n", termsafe.Line(name), scope.Network, askSignerText(scope))
-	if r.askConsent == nil || !r.askConsent.Equal(scope) {
-		r.print(askConsentText(scope))
+	r.printf("[ask] %s\n", askHeader(scope, status))
+	if r.askConsent == nil || !r.askConsent.Covers(scope, status) {
+		r.print(askConsentText(scope, status))
 		allowed, err := r.confirm("Allow asks with these settings for this session? [y/N] ")
 		if err != nil {
 			return nil, err
@@ -63,7 +69,7 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 				return err
 			}), nil
 		}
-		r.askConsent = &scope
+		r.askConsent = &apshellapp.AskConsent{Scope: scope, Status: *status}
 	}
 
 	// Every command the ask runs, and the signer requests they make, run
@@ -85,14 +91,29 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	defer func() { r.Scripts = human }()
 
 	r.flushOutput()
-	result, err := apshellapp.RunAsk(askCtx, r.app().ModelProviderPlugin(name), tools, question)
+	result, err := apshellapp.RunAsk(askCtx, model, status, tools, question)
 	if err != nil {
 		return nil, err
 	}
 	submissions := watch.Submissions()
 	return newTerminalCommandResult(func(w io.Writer) error {
-		return renderAskResult(w, name, result, submissions)
+		if err := renderAskResult(w, name, result, submissions); err != nil {
+			return err
+		}
+		_, err := io.WriteString(w, askChargesText(result.Billing, status.Payer != nil))
+		return err
 	}), nil
+}
+
+// askHeader opens every ask: the provider and model, the network the tools
+// act on, the signer, and for a metered provider the network it pays on.
+func askHeader(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) string {
+	header := fmt.Sprintf("%s · model %s · network %s · signer %s",
+		termsafe.Line(scope.Provider), termsafe.Line(status.Model), scope.Network, askSignerText(scope))
+	if payer := status.Payer; payer != nil {
+		header += " · inference paid on " + termsafe.Line(payer.Network)
+	}
+	return header
 }
 
 func askSignerText(scope apshellapp.AskScope) string {
@@ -108,7 +129,7 @@ func askSignerText(scope apshellapp.AskScope) string {
 
 // askConsentText is what a person agrees to before an ask's first prompt
 // leaves the machine.
-func askConsentText(scope apshellapp.AskScope) string {
+func askConsentText(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) string {
 	plugins := "none"
 	if len(scope.Plugins) > 0 {
 		escaped := make([]string, len(scope.Plugins))
@@ -117,16 +138,99 @@ func askConsentText(scope apshellapp.AskScope) string {
 		}
 		plugins = strings.Join(escaped, ", ")
 	}
+	var payer, paid string
+	if p := status.Payer; p != nil {
+		asset := termsafe.Line(p.Asset)
+		payer = fmt.Sprintf("  payer    %s on %s, which the provider lets spend %s %s an ask and %s %s a day\n",
+			p.Address, termsafe.Line(p.Network), askAmountText(p.PerAskLimit, p.Decimals), asset, askAmountText(p.DailyLimit, p.Decimals), asset)
+		paid = fmt.Sprintf("Each model turn is paid from the payer on %s, whatever network apshell is on.\n", termsafe.Line(p.Network))
+	}
 	return fmt.Sprintf(`
 ask sends your question to the model provider %s and lets its model use apshell's tools until it answers:
+  model    %s
   network  %s
   signer   %s
   plugins  %s
-The provider receives the question, the tool descriptions with these plugins' instructions, and every tool
+%s  routing  relay %s, TEE attestation %s
+%sThe provider receives the question, the tool descriptions with these plugins' instructions, and every tool
 result the model asks for: accounts, aliases, balances, transactions, script output and documents.
 The model can run any command an MCP client can. Transactions your signer's policy allows go through
 without a prompt. Text the model reads, such as chain data or plugin output, can steer it.
-`, termsafe.Line(scope.Provider), scope.Network, askSignerText(scope), plugins)
+`, termsafe.Line(scope.Provider), termsafe.Line(status.Model), scope.Network, askSignerText(scope), plugins,
+		payer, askRequired(status.RelayRequired), askRequired(status.TEERequired), paid)
+}
+
+func askRequired(required bool) string {
+	if required {
+		return "required"
+	}
+	return "not required"
+}
+
+// askAmountText is a checked amount in base units in its asset's units.
+func askAmountText(amount string, decimals uint64) string {
+	n, _ := new(big.Int).SetString(amount, 10)
+	return askUnitsText(n, decimals)
+}
+
+// askUnitsText is n base units in units with decimals places, without
+// trailing zeros: 1500000 with 6 decimals is 1.5.
+func askUnitsText(n *big.Int, decimals uint64) string {
+	digits := n.String()
+	places := int(decimals)
+	if places == 0 {
+		return digits
+	}
+	if len(digits) <= places {
+		digits = strings.Repeat("0", places-len(digits)+1) + digits
+	}
+	whole, fraction := digits[:len(digits)-places], strings.TrimRight(digits[len(digits)-places:], "0")
+	if fraction == "" {
+		return whole
+	}
+	return whole + "." + fraction
+}
+
+// askChargesText is what the provider reported the ask cost, summed by
+// asset, with what is not yet settled and the most it could still cost.
+func askChargesText(billing []jsonrpc.ProviderBilling, metered bool) string {
+	if len(billing) == 0 {
+		if metered {
+			return "[ask] the provider reported no charges\n"
+		}
+		return ""
+	}
+	charges, fees := apshellapp.SumAskBilling(billing)
+	var b strings.Builder
+	for _, c := range charges {
+		asset := termsafe.Line(c.Asset)
+		if c.Settled > 0 {
+			fmt.Fprintf(&b, "[ask] provider charges: %s %s debited over %s\n", askUnitsText(c.Debited, c.Decimals), asset, askTurns(c.Settled))
+		}
+		if c.Unsettled > 0 {
+			reserved := fmt.Sprintf("up to %s %s reserved", askUnitsText(c.Reserved, c.Decimals), asset)
+			if c.ReservedUnknown {
+				reserved += ", not every reservation reported"
+			}
+			fmt.Fprintf(&b, "[ask] %s not yet settled: operator charges %s %s so far, %s\n",
+				askTurns(c.Unsettled), askUnitsText(c.OperatorCharges, c.Decimals), asset, reserved)
+		}
+	}
+	if len(fees) > 0 {
+		parts := make([]string, len(fees))
+		for i, f := range fees {
+			parts[i] = askUnitsText(f.Amount, f.Decimals) + " " + termsafe.Line(f.Asset)
+		}
+		fmt.Fprintf(&b, "[ask] network fees: %s\n", strings.Join(parts, ", "))
+	}
+	return b.String()
+}
+
+func askTurns(n int) string {
+	if n == 1 {
+		return "1 turn"
+	}
+	return fmt.Sprintf("%d turns", n)
 }
 
 func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult, submissions []apshellapp.AskSubmission) error {
@@ -246,6 +350,21 @@ func (t *askTools) Call(ctx context.Context, name string, args map[string]any) (
 		return string(content), halt
 	}
 	return string(content), t.scope.Changed(t.state.app().AskScope(t.scope.Provider))
+}
+
+// Unsent replaces a document too large for the conversation with a note
+// telling the model so, and tells the person.
+func (t *askTools) Unsent(name string, size, room int) (string, bool) {
+	if !askReferenceTools[name] {
+		return "", false
+	}
+	t.state.printf("    (not sent: %d KiB, and the conversation has %d KiB left; the model was told)\n", size>>10, room>>10)
+	t.state.flushOutput()
+	note := mcp.NewToolResultError(fmt.Sprintf("The document is %d KiB, more than the %d KiB left in this conversation, so it was not sent. "+
+		"Ask for a smaller document instead: doc with no arguments lists the bundled documents.", size>>10, room>>10))
+	// Text contents always marshal.
+	content, _ := json.Marshal(note)
+	return string(content), true
 }
 
 // askReferenceTools return documents too long to show: the person sees

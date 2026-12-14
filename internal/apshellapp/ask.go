@@ -24,10 +24,6 @@ const (
 	askMaxRounds        = 20
 	askMaxCalls         = 32
 	askMaxCallsPerRound = 4
-	// askMaxRequestBytes bounds an encoded complete request. It leaves room
-	// for the JSON-RPC envelope under 512 KiB, half the plugin transport's
-	// line limit.
-	askMaxRequestBytes = 512<<10 - 1<<10
 )
 
 // AskScriptBudget is the script time of each of an ask's js calls. Signer,
@@ -54,8 +50,10 @@ Unlike the MCP clients the manual describes:
 
 When you are done, answer in plain text.`, AskScriptBudget)
 
-// ModelProvider answers one model turn of an ask.
+// ModelProvider answers the model turns of an ask.
 type ModelProvider interface {
+	// Status is the provider's current settings, checked.
+	Status(ctx context.Context) (*jsonrpc.ProviderStatus, error)
 	Complete(ctx context.Context, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
 }
 
@@ -66,12 +64,28 @@ type ToolExecutor interface {
 	// Call runs one validated call and returns the model-facing result. A
 	// non-nil error ends the ask after the call.
 	Call(ctx context.Context, name string, args map[string]any) (string, error)
+	// Unsent is the model-facing result that replaces name's result of size
+	// bytes when it does not fit in the room the conversation has left, if
+	// name returns a document, which the model can ask for in smaller parts.
+	// Any other result too large ends the ask.
+	Unsent(name string, size, room int) (string, bool)
 }
 
 // pluginModelProvider is a model provider plugin.
 type pluginModelProvider struct {
 	plugins PluginRuntime
 	name    string
+}
+
+func (p pluginModelProvider) Status(ctx context.Context) (*jsonrpc.ProviderStatus, error) {
+	status, err := p.plugins.ProviderStatus(ctx, p.name)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkProviderStatus(status); err != nil {
+		return nil, fmt.Errorf("the provider's status: %w", err)
+	}
+	return status, nil
 }
 
 func (p pluginModelProvider) Complete(ctx context.Context, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
@@ -239,21 +253,24 @@ type AskResult struct {
 	// tool calls run.
 	Rounds int
 	Calls  int
+	// Billing is every charge the provider reported, in order.
+	Billing []jsonrpc.ProviderBilling
 }
 
-// RunAsk asks provider question, running the model's tool calls through
-// tools until the model answers or the ask ends. History lives only for the
-// ask. It fails, before asking, only on a tool whose schema it cannot check.
-func RunAsk(ctx context.Context, provider ModelProvider, tools ToolExecutor, question string) (*AskResult, error) {
+// RunAsk asks provider question under the settings of status, which the
+// person agreed to, running the model's tool calls through tools until the
+// model answers or the ask ends. History lives only for the ask. It fails,
+// before asking, only on a tool whose schema it cannot check.
+func RunAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.ProviderStatus, tools ToolExecutor, question string) (*AskResult, error) {
 	offered := tools.Tools()
 	schemas, err := parseToolSchemas(offered)
 	if err != nil {
 		return nil, err
 	}
-	return runAsk(ctx, provider, offered, schemas, tools, question), nil
+	return runAsk(ctx, provider, status, offered, schemas, tools, question), nil
 }
 
-func runAsk(ctx context.Context, provider ModelProvider, offered []jsonrpc.ChatTool, schemas map[string]toolSchema, tools ToolExecutor, question string) *AskResult {
+func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.ProviderStatus, offered []jsonrpc.ChatTool, schemas map[string]toolSchema, tools ToolExecutor, question string) *AskResult {
 	result := &AskResult{ID: newAskID()}
 	messages := []jsonrpc.ChatMessage{
 		textMessage("system", askSystemPrompt),
@@ -269,9 +286,9 @@ func runAsk(ctx context.Context, provider ModelProvider, offered []jsonrpc.ChatT
 		if withTools {
 			request.Tools = offered
 		}
-		params := jsonrpc.CompleteParams{AskID: result.ID, Round: round, Request: request}
-		if err := checkRequestSize(params); err != nil {
-			return result.end(AskTooLarge, err)
+		params := jsonrpc.CompleteParams{AskID: result.ID, Round: round, SettingsRevision: status.SettingsRevision, Request: request}
+		if size := requestSize(params); size > jsonrpc.MaxCompleteBytes {
+			return result.end(AskTooLarge, fmt.Errorf("the conversation has grown to %d KiB, over the %d KiB a request may carry", size>>10, jsonrpc.MaxCompleteBytes>>10))
 		}
 		result.Rounds = round
 		reply, err := provider.Complete(ctx, params)
@@ -281,6 +298,9 @@ func runAsk(ctx context.Context, provider ModelProvider, offered []jsonrpc.ChatT
 			}
 			return result.end(AskProviderError, err)
 		}
+		if err := result.recordBilling(reply); err != nil {
+			return result.end(AskInvalidReply, err)
+		}
 		message, err := acceptReply(reply, withTools)
 		if err != nil {
 			var failure *providerFailureError
@@ -289,6 +309,13 @@ func runAsk(ctx context.Context, provider ModelProvider, offered []jsonrpc.ChatT
 				return result.end(AskProviderFailed, err)
 			}
 			return result.end(AskInvalidReply, err)
+		}
+		// No tool runs, and no answer counts, from a paid turn whose
+		// receipt the provider did not verify.
+		if status.Payer != nil {
+			if err := checkPaidTurn(reply.Billing, status.Payer); err != nil {
+				return result.end(AskInvalidReply, err)
+			}
 		}
 		if len(message.ToolCalls) == 0 {
 			result.End = AskAnswered
@@ -306,7 +333,9 @@ func runAsk(ctx context.Context, provider ModelProvider, offered []jsonrpc.ChatT
 			}
 			content, stop := tools.Call(ctx, call.name, call.args)
 			result.Calls++
-			messages = append(messages, jsonrpc.ChatMessage{Role: "tool", Content: &content, ToolCallID: call.id})
+			next := jsonrpc.CompleteParams{AskID: result.ID, Round: round + 1, SettingsRevision: status.SettingsRevision,
+				Request: jsonrpc.ChatRequest{Messages: messages, Tools: offered}}
+			messages = append(messages, fitToolResult(next, tools, call, content))
 			if stop != nil {
 				return result.end(AskStopped, stop)
 			}
@@ -332,15 +361,29 @@ func textMessage(role, text string) jsonrpc.ChatMessage {
 	return jsonrpc.ChatMessage{Role: role, Content: &text}
 }
 
-func checkRequestSize(params jsonrpc.CompleteParams) error {
-	data, err := json.Marshal(params)
-	if err != nil {
-		return err
+// requestSize is the size of params encoded. Every field is a string, a
+// number, raw JSON the host built, or a slice of them, so it always encodes.
+func requestSize(params jsonrpc.CompleteParams) int {
+	data, _ := json.Marshal(params)
+	return len(data)
+}
+
+// fitToolResult is call's tool message for the next request, next, which
+// holds the conversation before it. A document that does not fit is
+// replaced by the executor's note, so the model can ask for less; any other
+// result is kept whole, and the next request's size check ends the ask.
+func fitToolResult(next jsonrpc.CompleteParams, tools ToolExecutor, call toolCall, content string) jsonrpc.ChatMessage {
+	message := jsonrpc.ChatMessage{Role: "tool", Content: &content, ToolCallID: call.id}
+	before := requestSize(next)
+	next.Request.Messages = append(slices.Clip(next.Request.Messages), message)
+	after := requestSize(next)
+	if after <= jsonrpc.MaxCompleteBytes {
+		return message
 	}
-	if len(data) > askMaxRequestBytes {
-		return fmt.Errorf("the conversation has grown to %d KiB, over the %d KiB a request may carry", len(data)>>10, askMaxRequestBytes>>10)
+	if note, ok := tools.Unsent(call.name, after-before, max(jsonrpc.MaxCompleteBytes-before, 0)); ok {
+		message.Content = &note
 	}
-	return nil
+	return message
 }
 
 // providerFailureError is a provider's typed failure of a turn.

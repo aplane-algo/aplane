@@ -30,7 +30,8 @@ import (
 func newAskSubmitFixture(t *testing.T, mode string, replies ...func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult) (*submitFixture, *askTestPlugins, *bytes.Buffer) {
 	t.Helper()
 	f := newSubmitFixture(t, mode)
-	plugins := &askTestPlugins{Manager: newMCPDocTestManager(askProviderPlugin(t.TempDir())), t: t, replies: replies}
+	plugins := &askTestPlugins{Manager: newMCPDocTestManager(askProviderPlugin(t.TempDir())), t: t,
+		status: jsonrpc.ProviderStatus{Model: "test-model", SettingsRevision: "1"}, replies: replies}
 	f.state.App.Plugins = plugins
 	f.state.AutoConfirm = false
 	f.state.LineReader = askAnswers(t, "y")

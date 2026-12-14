@@ -65,6 +65,10 @@ func (f *fakePluginRuntime) SignTransactions(context.Context, string, jsonrpc.Si
 	return nil, nil
 }
 
+func (f *fakePluginRuntime) ProviderStatus(context.Context, string) (*jsonrpc.ProviderStatus, error) {
+	return nil, nil
+}
+
 func (f *fakePluginRuntime) Complete(context.Context, string, jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
 	return nil, nil
 }
