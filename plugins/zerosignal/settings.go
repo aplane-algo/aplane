@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 const settingsSchemaVersion = 1
@@ -107,12 +109,14 @@ func (s settings) status() providerStatus {
 type pluginState struct {
 	dir      string
 	settings settings
+	spend    *spendGuard
 }
 
 // openState checks the state directory and the host's lock, and reads the
-// payer and its settings, creating them on first use. Settings without
-// payer.key stop it: a lost seed is never silently replaced. A payer.key
-// without settings, left by a first start that did not finish, is kept.
+// payer, its settings and its spend ledger, creating them on first use.
+// Settings without payer.key or spend.json stop it: a lost seed or ledger is
+// never silently replaced. What a first start that did not finish left
+// behind, which is created before the settings, is kept.
 func openState(dir string) (*pluginState, error) {
 	if err := checkStateDir(dir); err != nil {
 		return nil, err
@@ -139,7 +143,14 @@ func openState(dir string) (*pluginState, error) {
 	if err := current.check(payer); err != nil {
 		return nil, fmt.Errorf("%w: %s: %v", errInsecureState, path, err)
 	}
-	return &pluginState{dir: dir, settings: current}, nil
+	if _, err := os.Lstat(filepath.Join(dir, spendFile)); errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%s is missing: restore it from your backup, since a new one would forget what payer %s has reserved", spendFile, payer)
+	}
+	spend, err := openSpendGuard(dir, payer, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	return &pluginState{dir: dir, settings: current, spend: spend}, nil
 }
 
 func createState(dir string) (*pluginState, error) {
@@ -147,7 +158,16 @@ func createState(dir string) (*pluginState, error) {
 	if err != nil {
 		return nil, err
 	}
-	state := &pluginState{dir: dir, settings: defaultSettings(payer)}
+	if _, err := os.Lstat(filepath.Join(dir, spendFile)); errors.Is(err, fs.ErrNotExist) {
+		if err := newSpendLedger(dir, payer); err != nil {
+			return nil, err
+		}
+	}
+	spend, err := openSpendGuard(dir, payer, time.Now)
+	if err != nil {
+		return nil, err
+	}
+	state := &pluginState{dir: dir, settings: defaultSettings(payer), spend: spend}
 	if err := state.saveSettings(); err != nil {
 		return nil, err
 	}

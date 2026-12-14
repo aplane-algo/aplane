@@ -55,8 +55,26 @@ func (p *pluginState) statusText() string {
 		"Routing:     relay required, TEE attestation " + tee,
 		fmt.Sprintf("Spend caps:  %s USDC per ask, %s USDC per UTC day", formatUSDC(s.PerAskLimit), formatUSDC(s.DailyLimit)),
 		fmt.Sprintf("Settings:    revision %d", s.Revision),
+		p.ledgerText(),
 		"Balances:    unknown (not read in this build)",
 	}, "\n")
+}
+
+// ledgerText is what the spend ledger counts against today's cap, and
+// whether it admits spending.
+func (p *pluginState) ledgerText() string {
+	sum := p.spend.summary()
+	text := fmt.Sprintf("Today:       %s USDC counted against the daily cap", formatUSDC(sum.DayUsed))
+	switch {
+	case sum.Unresolved == 1:
+		text += ", 1 ticket at its ceiling until settled"
+	case sum.Unresolved > 1:
+		text += fmt.Sprintf(", %d tickets at their ceiling until settled", sum.Unresolved)
+	}
+	if sum.Blocked != nil {
+		text += "\nAccounting:  " + sum.Blocked.Error()
+	}
+	return text
 }
 
 // formatUSDC renders whole microUSDC as USDC with at least two decimals.
