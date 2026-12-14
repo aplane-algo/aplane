@@ -1,4 +1,4 @@
-.PHONY: logging-reach-check testmode-check staticcheck race-cover-test build-check all clean apshell apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe appolicy applugin-checksum applugin-checksums help compile-teal compile-docassets curated-docs test check formal-test formal-test-deep formal-copy-sync-check race-test unit-test contract-test integration-test integration-test-testnet integration-test-localnet integration-test-reuse integration-test-cleanup store-lifecycle-test store-capacity-test store-crash-test store-release-drill soak-test-localnet apshell-command-coverage-localnet bundled-plugins bundled-plugins-linux bundled-plugins-darwin example-plugins examples-plugins install-example-plugins check-example-plugins build-bundled-plugins build-example-plugins docker-systemd-test docker-local-test docker-local-release-test apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-arm64 apapprover-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 appolicy-arm64 applugin-checksum-arm64 bin-arm64 bin-amd64 bin-darwin-amd64 bin-darwin-arm64 security-analysis analyze-keyzero analyze-keylog analyze-seedphrase analyze-keyfiles config-docs release-local fmt-check vet mod-tidy-check deadcode-check print-deadcode-version smoke-test integrity-check lint
+.PHONY: logging-reach-check testmode-check staticcheck race-cover-test build-check all clean apshell apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe appolicy applugin-checksum applugin-checksums help compile-teal compile-docassets curated-docs test check formal-test formal-test-deep formal-copy-sync-check race-test unit-test contract-test integration-test integration-test-testnet integration-test-localnet integration-test-reuse integration-test-cleanup store-lifecycle-test store-capacity-test store-crash-test store-release-drill soak-test-localnet apshell-command-coverage-localnet bundled-plugins bundled-plugins-linux bundled-plugins-darwin example-plugins examples-plugins install-example-plugins check-example-plugins build-bundled-plugins build-example-plugins docker-systemd-test docker-local-test docker-local-release-test apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-arm64 apapprover-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 appolicy-arm64 applugin-checksum-arm64 bin-arm64 bin-amd64 bin-darwin-amd64 bin-darwin-arm64 security-analysis analyze-keyzero analyze-keylog analyze-seedphrase analyze-keyfiles config-docs release-local fmt-check vet mod-tidy-check zerosignal-check deadcode-check print-deadcode-version smoke-test integrity-check lint
 
 # Default target when running just "make"
 .DEFAULT_GOAL := all
@@ -829,6 +829,23 @@ bundled-plugins-darwin:
 	@mkdir -p dist/bundled-plugins
 	@scripts/build-algokit-localnet-plugin-target.sh --os darwin --arch amd64 --out-dir dist/bundled-plugins/darwin-amd64/algokit-localnet
 	@scripts/build-algokit-localnet-plugin-target.sh --os darwin --arch arm64 --out-dir dist/bundled-plugins/darwin-arm64/algokit-localnet
+
+# The ZeroSignal plugin is its own module (plugins/zerosignal/go.mod), which
+# the root module's targets do not see: check it here, with the root lint
+# configuration, on every platform it ships for.
+ZEROSIGNAL_DIR := plugins/zerosignal
+zerosignal-check:
+	@echo "Checking the ZeroSignal plugin module..."
+	@cd $(ZEROSIGNAL_DIR) && go mod verify
+	@cd $(ZEROSIGNAL_DIR) && go mod tidy -diff || { echo "go mod tidy would change files"; exit 1; }
+	@cd $(ZEROSIGNAL_DIR) && go vet ./...
+	@cd $(ZEROSIGNAL_DIR) && staticcheck ./...
+	@cd $(ZEROSIGNAL_DIR) && golangci-lint run --config ../../.golangci.yml ./...
+	@cd $(ZEROSIGNAL_DIR) && go test -race -count=1 ./...
+	@for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
+		(cd $(ZEROSIGNAL_DIR) && GOOS=$${target%/*} GOARCH=$${target#*/} CGO_ENABLED=0 go build -trimpath -o /dev/null .) || exit 1; \
+	done
+	@echo "ZeroSignal plugin module clean"
 
 # Example External Plugins (examples/external_plugins/)
 # These are examples, not required for the standard build, but should stay in sync
