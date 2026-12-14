@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -90,13 +89,16 @@ func (s *server) recover(params executeParams) executeResult {
 		return executeResult{Message: err.Error()}
 	}
 	op := s.confirmedTransfer(params)
+	want, transfer, ok := r.proposal()
 	switch {
-	case op != nil && op.kind == transferRefund && slices.Equal(op.tickets, ticketIDs(r.refundable())):
-		return s.refund(ctx, chain, r.refundable())
-	case op != nil && op.kind == transferDeposit:
-		return s.depositUpTo(ctx, chain, r.view, op.amount)
+	case !ok:
+		return executeResult{Success: true, Message: r.text()}
+	case !op.matches(want.kind, transfer, want.tickets):
+		return s.proposeTransfer(params, want, transfer, &presentation{Title: "ZeroSignal recovery", Summary: r.text()})
+	case op.kind == transferRefund:
+		return s.refund(ctx, chain, r.refundable(), 2*op.fee)
 	}
-	return s.proposeRecovery(params, r)
+	return s.depositUpTo(ctx, chain, r.view, op.amount, 2*op.fee)
 }
 
 func (s *server) readRecovery(ctx context.Context, chain payerChain) (*recovery, error) {
@@ -244,8 +246,10 @@ func (r *recovery) depositable() (uint64, bool) {
 	return need, err == nil && short == 0
 }
 
-func (s *server) proposeRecovery(params executeParams, r *recovery) executeResult {
-	shown := &presentation{Title: "ZeroSignal recovery", Summary: r.text()}
+// proposal is what recover offers the payer to do, first refunds, then a
+// deposit, and the transfer it shows; ok is false when it has nothing to
+// offer.
+func (r *recovery) proposal() (op transferOperation, transfer payerTransfer, ok bool) {
 	if refunds := r.refundable(); len(refunds) > 0 && r.receivesUSDC() {
 		var usdc uint64
 		for _, c := range refunds {
@@ -253,20 +257,21 @@ func (s *server) proposeRecovery(params executeParams, r *recovery) executeResul
 		}
 		// Each refundInactive pays for its inner transfer.
 		fees := uint64(len(refunds)) * 2 * r.minFee
-		return s.proposeTransfer(params, transferOperation{kind: transferRefund, tickets: ticketIDs(refunds)},
-			payerTransfer{Kind: transferRefund, Asset: baseUnitsText(usdc), Fees: baseUnitsText(fees), Tickets: len(refunds)}, shown)
+		return transferOperation{kind: transferRefund, fee: r.minFee, tickets: ticketIDs(refunds)},
+			payerTransfer{Kind: transferRefund, Asset: baseUnitsText(usdc), Fees: baseUnitsText(fees), Tickets: len(refunds)}, true
 	}
 	if need, ok := r.depositable(); ok {
-		return s.proposeTransfer(params, transferOperation{kind: transferDeposit, amount: need},
-			payerTransfer{Kind: transferDeposit, Algo: baseUnitsText(need), Fees: baseUnitsText(2 * r.minFee)}, shown)
+		return transferOperation{kind: transferDeposit, fee: r.minFee, amount: need},
+			payerTransfer{Kind: transferDeposit, Algo: baseUnitsText(need), Fees: baseUnitsText(2 * r.minFee)}, true
 	}
-	return executeResult{Success: true, Message: r.text()}
+	return transferOperation{}, payerTransfer{}, false
 }
 
 // refund refunds tickets past their deadline, each through a signer for
-// that ticket alone, and resolves each on its confirmed call: its debit is
-// what it locked less what came back to the payer.
-func (s *server) refund(ctx context.Context, chain payerChain, tickets []*ticketCheck) executeResult {
+// that ticket alone at a fee of at most maxFee, and resolves each on its
+// confirmed call: its debit is what it locked less what came back to the
+// payer.
+func (s *server) refund(ctx context.Context, chain payerChain, tickets []*ticketCheck, maxFee uint64) executeResult {
 	payer, err := types.DecodeAddress(s.state.settings.Payer)
 	if err != nil {
 		return executeResult{Message: err.Error()}
@@ -274,7 +279,7 @@ func (s *server) refund(ctx context.Context, chain payerChain, tickets []*ticket
 	result := executeResult{Success: true}
 	var lines []string
 	for _, c := range tickets {
-		line, err := s.refundOne(ctx, chain, payer, c)
+		line, err := s.refundOne(ctx, chain, payer, c, maxFee)
 		if err != nil {
 			result.Success, line = false, fmt.Sprintf("Ticket %s: %v", c.entry.TicketID, err)
 		}
@@ -284,12 +289,12 @@ func (s *server) refund(ctx context.Context, chain payerChain, tickets []*ticket
 	return result
 }
 
-func (s *server) refundOne(ctx context.Context, chain payerChain, payer types.Address, c *ticketCheck) (string, error) {
+func (s *server) refundOne(ctx context.Context, chain payerChain, payer types.Address, c *ticketCheck, maxFee uint64) (string, error) {
 	idRaw, err := base64.StdEncoding.DecodeString(c.entry.TicketID)
 	if err != nil {
 		return "", err
 	}
-	txid, paid, err := chain.refund(ctx, idRaw, *c.box, refundSigner(payer, idRaw, s.state.payerSigner().sign))
+	txid, paid, err := chain.refund(ctx, idRaw, *c.box, refundSigner(payer, idRaw, maxFee, s.state.payerSigner().sign))
 	if err != nil {
 		return "", fmt.Errorf("the refund failed: %w", err)
 	}

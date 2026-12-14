@@ -66,6 +66,20 @@ type stubChain struct {
 	sent       []types.SignedTxn
 	// sendErrs fail sends in turn; a nil entry lets one through.
 	sendErrs []error
+	// minFee, when set, is the network's minimum fee in place of
+	// mainnetParams'. callFee, when set, is the fee the SDK composes an
+	// escrow call at, in place of twice the minimum.
+	minFee, callFee uint64
+	// afterClose, when set, changes the payer once its pool closes.
+	afterClose func(*payerView)
+}
+
+func (c *stubChain) composedCallFee() uint64 {
+	if c.callFee != 0 {
+		return c.callFee
+	}
+	sp, _ := c.params(context.Background())
+	return 2 * sp.MinFee
 }
 
 // stubCall is an escrow call the signer signed.
@@ -90,7 +104,11 @@ func (c *stubChain) terms(context.Context) (escrowTerms, error) {
 	return c.view.Terms, c.view.TermsErr
 }
 func (c *stubChain) params(context.Context) (types.SuggestedParams, error) {
-	return mainnetParams, nil
+	sp := mainnetParams
+	if c.minFee != 0 {
+		sp.MinFee = c.minFee
+	}
+	return sp, nil
 }
 
 // deposit signs the deposit group as the SDK composes it.
@@ -98,7 +116,7 @@ func (c *stubChain) deposit(_ context.Context, amount uint64, optIn bool, signer
 	if c.depositErr != nil {
 		return "", c.depositErr
 	}
-	atc := depositComposer(c.payer, amount, optIn, signer)
+	atc := depositComposer(c.payer, amount, optIn, c.composedCallFee(), signer)
 	signed, err := atc.GatherSignatures()
 	if err != nil {
 		return "", err
@@ -130,7 +148,7 @@ func (c *stubChain) refund(_ context.Context, idRaw []byte, box escrow.TicketRec
 	if c.refundErr != nil {
 		return "", 0, c.refundErr
 	}
-	call, err := signCall(c.payer, "refundInactive", []any{idRaw}, types.NoOpOC, signer)
+	call, err := signCall(c.payer, "refundInactive", []any{idRaw}, types.NoOpOC, c.composedCallFee(), signer)
 	if err != nil {
 		return "", 0, err
 	}
@@ -149,7 +167,7 @@ func (c *stubChain) closeDeposit(_ context.Context, signer transaction.Transacti
 	if c.closeErr != nil {
 		return "", c.closeErr
 	}
-	call, err := signCall(c.payer, "closeDeposit", nil, types.CloseOutOC, signer)
+	call, err := signCall(c.payer, "closeDeposit", nil, types.CloseOutOC, c.composedCallFee(), signer)
 	if err != nil {
 		return "", err
 	}
@@ -159,6 +177,9 @@ func (c *stubChain) closeDeposit(_ context.Context, signer transaction.Transacti
 	acct.MinBalance -= escrowOptInBalance
 	acct.EscrowOptedIn = false
 	c.view.Pool = escrow.PayerDeposit{}
+	if c.afterClose != nil {
+		c.afterClose(&c.view)
+	}
 	return crypto.GetTxID(call.txn), nil
 }
 
@@ -189,15 +210,15 @@ func (c *stubChain) send(_ context.Context, signed []byte) (string, error) {
 }
 
 // signCall composes an escrow call as the SDK's single-call path does, up
-// to its submission, and signs it with signer.
-func signCall(payer, name string, args []any, onComplete types.OnCompletion, signer transaction.TransactionSigner) (stubCall, error) {
+// to its submission, at fee, and signs it with signer.
+func signCall(payer, name string, args []any, onComplete types.OnCompletion, fee uint64, signer transaction.TransactionSigner) (stubCall, error) {
 	method, err := escrow.MethodByName(name)
 	if err != nil {
 		return stubCall{}, err
 	}
 	sp := mainnetParams
 	sp.FlatFee = true
-	sp.Fee = types.MicroAlgos(sp.MinFee * 2)
+	sp.Fee = types.MicroAlgos(fee)
 	atc := transaction.AtomicTransactionComposer{}
 	if err := atc.AddMethodCall(transaction.AddMethodCallParams{
 		AppID:           mainnetDeployment.EscrowAppID,
@@ -227,7 +248,7 @@ func signCall(payer, name string, args []any, onComplete types.OnCompletion, sig
 
 // depositComposer composes the deposit as escrow.Client.ComposeDepositMbr
 // does, up to its submission.
-func depositComposer(payer string, amount uint64, optIn bool, signer transaction.TransactionSigner) *transaction.AtomicTransactionComposer {
+func depositComposer(payer string, amount uint64, optIn bool, callFee uint64, signer transaction.TransactionSigner) *transaction.AtomicTransactionComposer {
 	sp := mainnetParams
 	pay, err := transaction.MakePaymentTxn(payer, crypto.GetApplicationAddress(mainnetDeployment.EscrowAppID).String(), amount, nil, "", sp)
 	if err != nil {
@@ -243,7 +264,7 @@ func depositComposer(payer string, amount uint64, optIn bool, signer transaction
 		onComplete = types.OptInOC
 	}
 	sp.FlatFee = true
-	sp.Fee = types.MicroAlgos(sp.MinFee * 2)
+	sp.Fee = types.MicroAlgos(callFee)
 	atc := &transaction.AtomicTransactionComposer{}
 	if err := atc.AddMethodCall(transaction.AddMethodCallParams{
 		AppID:           mainnetDeployment.EscrowAppID,

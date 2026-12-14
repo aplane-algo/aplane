@@ -118,8 +118,11 @@ zs withdraw all to myaccount
 ```
 
 Both need apshell on mainnet, and the account named must be one your signer
-signs for that can receive USDC. apshell shows the transfer in its own words
-and asks you to confirm it.
+signs for that can receive USDC; apshell checks that with your signer and
+mainnet as you type the command and again when you confirm it. apshell
+shows the transfer in its own words and asks you to confirm it. If its
+amounts or fees change before it is made, you are shown the new transfer to
+confirm instead.
 
 `zs withdraw all` closes the payer: the ticket pool, which returns its
 ALGO, then the USDC holding, then the account, sending everything to the

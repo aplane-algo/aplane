@@ -26,11 +26,15 @@ func (c *captureSigner) Equals(other transaction.TransactionSigner) bool { retur
 func composedCall(t *testing.T, name string, args []any, onComplete types.OnCompletion) types.Transaction {
 	t.Helper()
 	capture := &captureSigner{}
-	if _, err := signCall(testPayer, name, args, onComplete, capture); err != nil {
+	if _, err := signCall(testPayer, name, args, onComplete, testCallFee, capture); err != nil {
 		t.Fatal(err)
 	}
 	return capture.txn
 }
+
+// testCallFee is the fee bound confirmed for an escrow call at the stub's
+// minimum fee: the call pays for its inner transfer.
+var testCallFee = 2 * mainnetParams.MinFee
 
 func signedOnce(t *testing.T, signer *escrowCallSigner, group []types.Transaction, indexes []int) error {
 	t.Helper()
@@ -51,10 +55,10 @@ func TestTheRefundSignerSignsOnlyItsTicketsRefund(t *testing.T) {
 	raw, _ := ticketID(1)
 	other, _ := ticketID(2)
 	refund := composedCall(t, "refundInactive", []any{raw}, types.NoOpOC)
-	if err := signedOnce(t, refundSigner(payer, raw, nil), []types.Transaction{refund}, []int{0}); err != nil {
+	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{refund}, []int{0}); err != nil {
 		t.Fatalf("the SDK's refund: %v", err)
 	}
-	signer := refundSigner(payer, raw, nil)
+	signer := refundSigner(payer, raw, testCallFee, nil)
 	_ = signedOnce(t, signer, []types.Transaction{refund}, []int{0})
 	if err := signedOnce(t, signer, []types.Transaction{refund}, []int{0}); !errors.Is(err, errRefusedSignature) {
 		t.Fatalf("a second refund = %v", err)
@@ -73,25 +77,25 @@ func TestTheRefundSignerSignsOnlyItsTicketsRefund(t *testing.T) {
 		"another app":        func(txn *types.Transaction) { txn.ApplicationID++ },
 		"an opt-in":          func(txn *types.Transaction) { txn.OnCompletion = types.OptInOC },
 		"a payment":          func(txn *types.Transaction) { txn.Type = types.PaymentTx },
-		"a high fee":         func(txn *types.Transaction) { txn.Fee = maxCallFee + 1 },
+		"a high fee":         func(txn *types.Transaction) { txn.Fee = types.MicroAlgos(testCallFee + 1) },
 	}
 	for name, edit := range cases {
 		txn := refund
 		txn.ApplicationArgs = append([][]byte(nil), refund.ApplicationArgs...)
 		edit(&txn)
-		if err := signedOnce(t, refundSigner(payer, raw, nil), []types.Transaction{txn}, []int{0}); !errors.Is(err, errRefusedSignature) {
+		if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{txn}, []int{0}); !errors.Is(err, errRefusedSignature) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := signedOnce(t, refundSigner(payer, raw, nil), []types.Transaction{refund, refund}, []int{0}); !errors.Is(err, errRefusedSignature) {
+	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{refund, refund}, []int{0}); !errors.Is(err, errRefusedSignature) {
 		t.Errorf("two transactions: %v", err)
 	}
-	if err := signedOnce(t, refundSigner(payer, raw, nil), []types.Transaction{refund}, []int{1}); !errors.Is(err, errRefusedSignature) {
+	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{refund}, []int{1}); !errors.Is(err, errRefusedSignature) {
 		t.Errorf("another index: %v", err)
 	}
 	fee := refund
-	fee.Fee = maxCallFee
-	if err := signedOnce(t, refundSigner(payer, raw, nil), []types.Transaction{fee}, []int{0}); err != nil {
+	fee.Fee = types.MicroAlgos(testCallFee)
+	if err := signedOnce(t, refundSigner(payer, raw, testCallFee, nil), []types.Transaction{fee}, []int{0}); err != nil {
 		t.Errorf("the highest fee: %v", err)
 	}
 }
@@ -99,7 +103,7 @@ func TestTheRefundSignerSignsOnlyItsTicketsRefund(t *testing.T) {
 func TestTheCloseSignerSignsOnlyThePoolsClosing(t *testing.T) {
 	payer := mustAddress(testPayer)
 	closing := composedCall(t, "closeDeposit", nil, types.CloseOutOC)
-	if err := signedOnce(t, closeSigner(payer, nil), []types.Transaction{closing}, []int{0}); err != nil {
+	if err := signedOnce(t, closeSigner(payer, testCallFee, nil), []types.Transaction{closing}, []int{0}); err != nil {
 		t.Fatalf("the SDK's closing: %v", err)
 	}
 	raw, _ := ticketID(1)
@@ -107,7 +111,7 @@ func TestTheCloseSignerSignsOnlyThePoolsClosing(t *testing.T) {
 		"a no-op closing": composedCall(t, "closeDeposit", nil, types.NoOpOC),
 		"a refund":        composedCall(t, "refundInactive", []any{raw}, types.CloseOutOC),
 	} {
-		if err := signedOnce(t, closeSigner(payer, nil), []types.Transaction{txn}, []int{0}); !errors.Is(err, errRefusedSignature) {
+		if err := signedOnce(t, closeSigner(payer, testCallFee, nil), []types.Transaction{txn}, []int{0}); !errors.Is(err, errRefusedSignature) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

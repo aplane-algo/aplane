@@ -76,9 +76,16 @@ Refunds, deposits and withdrawals answer with a `confirm` naming the
 transfer, which the host checks and shows in its own words, with the
 plugin's report above it; a withdrawal goes only to an account the command
 named. The plugin makes the transfer on the follow-up, under the same
-operation rules, if the terms still hold: the same command, the same
-refundable tickets, and the payer still holding what it sends. None of
-them run during a turn.
+operation rules, only if the transfer it would show now is the one shown:
+the same command, amounts, fees, refundable tickets and closing steps.
+Otherwise it shows the new transfer to confirm. Every transaction it signs
+for the transfer pays at most the network minimum fee the shown fees were
+counted at, or twice that for an escrow call, which pays for its inner
+transfer, whatever fee the SDK composed. `withdraw all` sends the USDC
+amount shown; its last step closes the account to the destination, which
+takes whatever ALGO the account holds by then, the amount shown unless the
+account was paid or charged in the meantime. None of them run during a
+turn.
 
 ## State
 

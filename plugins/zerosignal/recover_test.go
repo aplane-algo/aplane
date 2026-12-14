@@ -439,14 +439,19 @@ func TestRecoverFinishesADepositOnConfirmation(t *testing.T) {
 	}
 }
 
-// The deposit made is at most the one shown, though the pool lacks more by
-// the confirmation.
-func TestRecoverDepositsAtMostWhatItShowed(t *testing.T) {
+// A deposit whose amount changed by the confirmation is shown again, and
+// nothing is deposited until the new amount is confirmed.
+func TestRecoverOffersAChangedDepositAgain(t *testing.T) {
 	srv, chain := recoverServer(t, funded())
 	first := srv.execute(mainnetCmd("recover"))
 	chain.view.Terms.QuotaDue = 22_500
 	chain.view.Account.MicroAlgos += 22_500
-	if done := srv.execute(confirmed(t, first, "recover")); !done.Success || len(chain.deposits) != 1 || chain.deposits[0].amount != 115_300 {
+	again := srv.execute(confirmed(t, first, "recover"))
+	want := payerTransfer{Kind: transferDeposit, Algo: "137800", Fees: "2000"}
+	if again.Confirm == nil || *again.Confirm.Transfer != want || len(chain.deposits) != 0 {
+		t.Fatalf("confirmed after a change = %+v, deposits %+v, want %+v offered", again, chain.deposits, want)
+	}
+	if done := srv.execute(confirmed(t, again, "recover")); !done.Success || len(chain.deposits) != 1 || chain.deposits[0].amount != 137_800 {
 		t.Fatalf("confirmed = %+v, deposits %+v", done, chain.deposits)
 	}
 }
@@ -519,5 +524,38 @@ func TestRecoverRefusals(t *testing.T) {
 	srv.running = &runningTurn{}
 	if result := srv.execute(mainnetCmd("recover")); result.Success || !strings.Contains(result.Message, "a model turn is running") {
 		t.Fatalf("in a turn = %+v", result)
+	}
+}
+
+// A refund whose fee changed by the confirmation is shown again, and a
+// refund call the SDK composed above the fee confirmed is not signed.
+func TestARefundIsMadeAtTheFeeConfirmed(t *testing.T) {
+	srv, chain := recoverServer(t, readyPayer())
+	_, id := ticketID(1)
+	addTicket(t, srv, fundedTicket(id, 300_000))
+	chain.boxes[id] = ticketBox(srv, 300_000, escrow.StatusOpen, expired)
+	first := srv.execute(mainnetCmd("recover"))
+	chain.minFee = 2000
+	again := srv.execute(confirmed(t, first, "recover"))
+	if again.Confirm == nil || again.Confirm.Transfer.Fees != "4000" || len(chain.refunds) != 0 {
+		t.Fatalf("confirmed after the fee rose = %+v, %d refunds", again.Confirm, len(chain.refunds))
+	}
+	chain.callFee = 4001
+	result := srv.execute(confirmed(t, again, "recover"))
+	if result.Success || len(chain.refunds) != 0 || !strings.Contains(result.Message, "above the 4000 confirmed") {
+		t.Fatalf("a refund above the confirmed fee = %+v", result)
+	}
+	if e := ledgerEntry(t, srv, id); e.Resolution != nil {
+		t.Fatalf("the ticket was resolved: %+v", e.Resolution)
+	}
+}
+
+// A deposit call the SDK composed above the fee confirmed is not signed.
+func TestARecoveryDepositIsMadeAtTheFeeConfirmed(t *testing.T) {
+	srv, chain := recoverServer(t, funded())
+	first := srv.execute(mainnetCmd("recover"))
+	chain.callFee = 2001
+	if done := srv.execute(confirmed(t, first, "recover")); done.Success || len(chain.deposits) != 0 || !strings.Contains(done.Message, "above 2000") {
+		t.Fatalf("a deposit above the confirmed fee = %+v, deposits %+v", done, chain.deposits)
 	}
 }
