@@ -136,6 +136,18 @@ failed, a settle the SDK chose not to send because the operator's claim
 disagrees with the receipt, and a settle that froze the ticket fail it as
 `recovery_required`. Every failure reports what the turn cost.
 
+The SDK decodes each sealed frame into events that drop what they cannot
+carry: choices past the first, a tool call's index, and a refusal. So the
+plugin reads each sealed frame itself, before its events, and requires one
+choice at index 0, streamed calls that name their index, each index tied to
+one ID and one function from the chunk that begins it (continuation chunks
+may omit both, and usage-only chunks pass), and decoded calls that are
+exactly the frames' calls. A reply that breaks any of these, or that
+refuses beside its tool calls, even in another frame, fails as `failed`,
+`invalid_reply`, after the stream is read to its end. A refusal with no
+call ends the turn as `refused`, `model_refusal`, quoting the first 200
+characters escaped. Both come only after the receipt checks above pass.
+
 A turn runs on its own goroutine, one at a time, and is marked finished
 before its answer is written. `cancelComplete` cancels it, and from then on
 the spend guard admits no reservation or transfer for it; every ticket it
