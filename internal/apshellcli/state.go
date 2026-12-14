@@ -69,6 +69,9 @@ type REPLState struct {
 	// captured-output path in ExecuteLineCaptured only flushes when the
 	// command returns. When nil, callers fall back to println.
 	ProgressLine func(string)
+	// flushCaptured, set while an embedding host captures a command's
+	// output, delivers what the command wrote so far on ProgressLine.
+	flushCaptured func()
 
 	// currentCommandCtx is set while an interruptible command is running.
 	currentCommandCtx context.Context
@@ -155,6 +158,16 @@ func (r *REPLState) progressPrintln(line string) {
 		return
 	}
 	r.println(line)
+}
+
+// flushOutput delivers what the running command has written so far to an
+// embedding host that otherwise receives it only when the command ends, so a
+// person sees it before a prompt, and an ask's progress as it goes. The
+// REPL's output is live already.
+func (r *REPLState) flushOutput() {
+	if r.flushCaptured != nil {
+		r.flushCaptured()
+	}
 }
 
 func (r *REPLState) commandContext() context.Context {

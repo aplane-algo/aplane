@@ -973,6 +973,25 @@ func TestShellCommandHistoryLoadsAndPersistsThroughExecutor(t *testing.T) {
 	}
 }
 
+// A question for a model is run but kept out of history, in the pane and
+// on disk.
+func TestShellCommandHistoryLeavesOutAskLines(t *testing.T) {
+	exec := &fakeShellExecutor{history: []string{"status"}}
+	m := newShellModel(exec, nil)
+	m.startupRunning = false
+	m.input = "ask what's my balance?"
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("enter cmd = nil, want shell execution command")
+	}
+	if len(exec.recordedHistory) != 0 {
+		t.Fatalf("recordedHistory = %#v, want nothing", exec.recordedHistory)
+	}
+	if len(m.history) != 1 || m.history[0] != "status" {
+		t.Fatalf("pane history = %#v, want only the entry before the ask", m.history)
+	}
+}
+
 func TestShellPageScrollsTranscript(t *testing.T) {
 	m := newShellModel(nil, nil)
 	m.lines = numberedLines("shell", 20)

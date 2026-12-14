@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/aplane-algo/aplane/internal/apshellcli"
 	"github.com/aplane-algo/aplane/internal/clientlog"
 )
 
@@ -589,8 +590,10 @@ func (m *shellModel) clearCompletions() {
 
 const shellHistoryLimit = 1000
 
+// recordHistory keeps what a person typed, but never a question for a
+// model.
 func (m *shellModel) recordHistory(line string) {
-	if line == "" {
+	if _, ask := apshellcli.AskLine(line); line == "" || ask {
 		m.resetHistoryNavigation()
 		return
 	}

@@ -37,10 +37,10 @@ func TestParseShellCommandPreservesQuotedNoteAndRawArgs(t *testing.T) {
 	}
 }
 
-func TestParseInputCommandUsesSharedShellParser(t *testing.T) {
-	cmd, err := (&REPLState{}).parseInputCommand(`alias add "staking account" ADDR123`)
+func TestParseShellCommandUsesSharedShellParser(t *testing.T) {
+	cmd, err := parseShellCommand(`alias add "staking account" ADDR123`)
 	if err != nil {
-		t.Fatalf("parseInputCommand() error = %v", err)
+		t.Fatalf("parseShellCommand() error = %v", err)
 	}
 
 	wantArgs := []string{"add", "staking account", "ADDR123"}

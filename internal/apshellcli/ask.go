@@ -84,6 +84,7 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	r.Scripts = ScriptSession{Budget: askScriptBudget}
 	defer func() { r.Scripts = human }()
 
+	r.flushOutput()
 	result, err := apshellapp.RunAsk(askCtx, r.app().ModelProviderPlugin(name), tools, question)
 	if err != nil {
 		return nil, err
@@ -224,6 +225,7 @@ func (t *askTools) Tools() []jsonrpc.ChatTool {
 
 func (t *askTools) Call(ctx context.Context, name string, args map[string]any) (string, error) {
 	t.showCall(name, args)
+	t.state.flushOutput()
 	var request mcp.CallToolRequest
 	request.Params.Name = name
 	request.Params.Arguments = args
@@ -234,6 +236,7 @@ func (t *askTools) Call(ctx context.Context, name string, args map[string]any) (
 	}
 	halt := t.watch.EndCall(result.IsError)
 	t.showOutcome(name, result)
+	t.state.flushOutput()
 	content, err := json.Marshal(result)
 	if err != nil {
 		// Text contents always marshal.

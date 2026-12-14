@@ -428,9 +428,9 @@ func TestTypedLines(t *testing.T) {
 		{"balance alice", "", false},
 		{"", "", false},
 	} {
-		question, ask := askLine(tc.line)
+		question, ask := AskLine(tc.line)
 		if question != tc.question || ask != tc.ask {
-			t.Errorf("askLine(%q) = %q, %v, want %q, %v", tc.line, question, ask, tc.question, tc.ask)
+			t.Errorf("AskLine(%q) = %q, %v, want %q, %v", tc.line, question, ask, tc.question, tc.ask)
 		}
 	}
 	cmd, err := parseTypedLine("balance alice algo")

@@ -20,15 +20,11 @@ func (r *REPLState) handleShellInput(raw string) (handled bool, err error) {
 	return false, nil
 }
 
-func (r *REPLState) parseInputCommand(raw string) (Command, error) {
-	return parseShellCommand(raw)
-}
-
 // parseTypedLine parses a line a person typed at the top level of the
 // interactive prompt, and marks it interactive. An ask line is taken whole:
 // a question's apostrophes and #s are not shell syntax.
 func parseTypedLine(raw string) (Command, error) {
-	if question, ok := askLine(raw); ok {
+	if question, ok := AskLine(raw); ok {
 		return Command{Name: "ask", RawArgs: question, Interactive: true}, nil
 	}
 	cmd, err := parseShellCommand(raw)
@@ -36,8 +32,9 @@ func parseTypedLine(raw string) (Command, error) {
 	return cmd, err
 }
 
-// askLine reports whether raw is an ask line, and its question.
-func askLine(raw string) (string, bool) {
+// AskLine reports whether raw is an ask line, and its question. Hosts keep
+// ask lines out of command history.
+func AskLine(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	fields := strings.Fields(raw)
 	if len(fields) == 0 || fields[0] != "ask" {
