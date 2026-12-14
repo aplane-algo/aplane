@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
@@ -275,7 +276,7 @@ func TestRecoverResolvesATicketWithoutABoxOnceItIsFinal(t *testing.T) {
 		"adopted and gone": {
 			entry:     ticketEntry{Ceiling: 300_000, Adopted: true},
 			wantDebit: ptr(uint64(300_000)),
-			wantText:  "resolved: its box, seen open, is gone",
+			wantText:  "resolved: taken in from the chain or the SDK's journal, it has no box",
 		},
 	}
 	for name, c := range cases {
@@ -397,28 +398,42 @@ func TestRecoverTakesInOpenTicketsTheLedgerLacks(t *testing.T) {
 	}
 }
 
-func TestRecoverBlocksSpendingOnOpenTicketsItCannotFind(t *testing.T) {
+// Pool slots recover cannot account for hold spending, durably: a failed
+// listing keeps the hold through a restart. A slot that closed before it
+// was found holds spending until midnight, its spend unknown.
+func TestRecoverHoldsSpendingOnOpenTicketsItCannotFind(t *testing.T) {
 	cases := map[string]struct {
-		poolAfter   uint64
-		liveErr     error
-		wantBlocked bool
-		wantNote    string
+		poolAfter uint64
+		liveErr   error
+		wantHold  string
+		wantNote  string
 	}{
-		"missing":          {poolAfter: 2, wantBlocked: true, wantNote: "Spending is blocked: open tickets the ledger lacks: the pool counts 2 open tickets and 1 were found, with 1 of the escrow's boxes unreadable"},
-		"closed meanwhile": {poolAfter: 1},
-		"not listed":       {poolAfter: 2, liveErr: errors.New("algod down"), wantNote: "the escrow's tickets could not be listed: algod down"},
+		"missing": {poolAfter: 2, wantHold: holdUnexplained,
+			wantNote: "The pool counts 2 open tickets and the ledger's verified boxes 1, with 1 of the escrow's boxes unreadable."},
+		"closed meanwhile": {poolAfter: 1, wantHold: holdVanished, wantNote: "held until"},
+		"not listed": {poolAfter: 2, liveErr: errors.New("algod down"), wantHold: holdUnexplained,
+			wantNote: "the escrow's tickets could not be listed: algod down"},
 	}
 	for name, c := range cases {
 		view := readyPayer()
 		view.Pool.OpenTickets = 2
 		srv, chain := recoverServer(t, view)
-		raw, _ := ticketID(5)
-		chain.live = []escrow.TicketBox{{IDRaw: raw, Record: *ticketBox(srv, 250_000, escrow.StatusOpen, pending)}}
+		raw, id := ticketID(5)
+		box := ticketBox(srv, 250_000, escrow.StatusOpen, pending)
+		chain.boxes[id] = box
+		chain.live = []escrow.TicketBox{{IDRaw: raw, Record: *box}}
 		chain.unreadable, chain.liveErr = 1, c.liveErr
 		chain.poolAfter = &escrow.PayerDeposit{AlgoBalance: 115_300, OpenTickets: c.poolAfter}
 		result := srv.execute(mainnetCmd("recover"))
-		if blocked := srv.state.spend.health() != nil; blocked != c.wantBlocked || !strings.Contains(result.Message, c.wantNote) {
-			t.Errorf("%s: blocked %v, message:\n%s", name, blocked, result.Message)
+		var held *holdError
+		if !errors.As(srv.state.spend.refusal(), &held) || held.hold.Cause != c.wantHold || !strings.Contains(result.Message, c.wantNote) {
+			t.Errorf("%s: refusal %v, message:\n%s", name, srv.state.spend.refusal(), result.Message)
+			continue
+		}
+		// The hold is in spend.json: a restarted plugin keeps it.
+		again, err := openSpendGuard(srv.state.dir, srv.state.settings.Payer, time.Now)
+		if err != nil || !errors.As(again.refusal(), &held) || held.hold.Cause != c.wantHold {
+			t.Errorf("%s: after a restart, refusal %v (%v)", name, again.refusal(), err)
 		}
 	}
 }
@@ -474,6 +489,10 @@ func TestRecoverKeepsATicketItCouldNotResolve(t *testing.T) {
 	srv, _ := recoverServer(t, readyPayer())
 	_, id := ticketID(1)
 	addTicket(t, srv, ticketEntry{TicketID: id, Ceiling: 300_000})
+	// The journal's lock file exists, as once a client has run.
+	if _, err := srv.journalRows(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	mustChmod(t, srv.state.dir, 0o500)
 	t.Cleanup(func() { mustChmod(t, srv.state.dir, 0o700) })
 	result := srv.execute(mainnetCmd("recover"))

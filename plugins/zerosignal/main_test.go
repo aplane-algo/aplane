@@ -22,18 +22,22 @@ import (
 // returns its responses by request ID.
 func session(t *testing.T, dir string, lines ...string) map[string]response {
 	t.Helper()
-	return sessionWith(t, dir, func(context.Context, *pluginState) (*provider, error) {
-		return nil, errors.New("no network in tests")
-	}, lines...)
+	return sessionWith(t, dir, noNetwork, noClient, lines...)
 }
 
-// sessionWith is session with the provider open replaced.
-func sessionWith(t *testing.T, dir string, open func(context.Context, *pluginState) (*provider, error), lines ...string) map[string]response {
+func noNetwork(context.Context, string) (payerChain, error) {
+	return nil, errors.New("no network in tests")
+}
+
+func noClient(context.Context, *pluginState) (*provider, error) {
+	return nil, errors.New("no network in tests")
+}
+
+// sessionWith is session with the chain and the provider open replaced.
+func sessionWith(t *testing.T, dir string, chain func(context.Context, string) (payerChain, error), open func(context.Context, *pluginState) (*provider, error), lines ...string) map[string]response {
 	t.Helper()
 	var out bytes.Buffer
-	srv := &server{stateDir: dir, openProvider: open, openChain: func(context.Context, string) (payerChain, error) {
-		return nil, errors.New("no network in tests")
-	}}
+	srv := &server{stateDir: dir, openProvider: open, openChain: chain}
 	if err := srv.serve(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +125,7 @@ func TestProviderStatusNeedsInitialize(t *testing.T) {
 }
 
 func TestCompleteRefusals(t *testing.T) {
-	got := session(t, newStateDir(t),
+	got := sessionWith(t, newStateDir(t), quietChain, noClient,
 		call(1, methodInitialize, `{"network":"testnet"}`),
 		call(2, methodComplete, `{"ask_id":"a","round":1,"settings_revision":"1","request":{"messages":[]}}`),
 		call(3, methodComplete, `{"ask_id":"a","round":1,"settings_revision":"7","request":{"messages":[]}}`),
@@ -233,7 +237,7 @@ func TestZsStatusShowsTheLedger(t *testing.T) {
 // cancelled.
 func blockingSession(t *testing.T, lines ...string) map[string]response {
 	t.Helper()
-	return sessionWith(t, newStateDir(t), func(_ context.Context, state *pluginState) (*provider, error) {
+	return sessionWith(t, newStateDir(t), quietChain, func(_ context.Context, state *pluginState) (*provider, error) {
 		return &provider{
 			state: state,
 			stream: func(ctx context.Context, _ zs.Request) modelStream {
@@ -283,7 +287,7 @@ func TestShutdownStopsTheRunningTurn(t *testing.T) {
 }
 
 func TestTheNextRoundNeverFindsTheLastStillRunning(t *testing.T) {
-	srv := &server{stateDir: newStateDir(t), openProvider: func(_ context.Context, state *pluginState) (*provider, error) {
+	srv := &server{stateDir: newStateDir(t), openChain: quietChain, openProvider: func(_ context.Context, state *pluginState) (*provider, error) {
 		return &provider{
 			state: state,
 			stream: func(ctx context.Context, _ zs.Request) modelStream {
@@ -314,7 +318,7 @@ func TestTheNextRoundNeverFindsTheLastStillRunning(t *testing.T) {
 // function that starts a turn and, if it started, waits for its answer.
 func roundServer(t *testing.T, dir string) func(ask string, round int) *providerFailure {
 	t.Helper()
-	srv := &server{stateDir: dir, openProvider: func(context.Context, *pluginState) (*provider, error) {
+	srv := &server{stateDir: dir, openChain: quietChain, openProvider: func(context.Context, *pluginState) (*provider, error) {
 		return nil, errors.New("no network in tests")
 	}}
 	if !srv.initialize().Success {

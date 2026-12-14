@@ -40,8 +40,10 @@ type provider struct {
 	state  *pluginState
 	stream func(ctx context.Context, req zs.Request) modelStream
 	chain  ticketChain
-	now    func() time.Time
-	poll   time.Duration
+	// journal is the SDK's ticket journal, which the client holds open.
+	journal zs.TicketJournal
+	now     func() time.Time
+	poll    time.Duration
 	// close waits for the SDK's escrow work, bounded by ctx, and stops it.
 	close func(ctx context.Context)
 }
@@ -62,15 +64,16 @@ func openProvider(ctx context.Context, state *pluginState) (*provider, error) {
 	}
 	signer := state.payerSigner()
 	signer.holdings = holdings
+	spendJournal := &spendJournal{inner: journal, guard: state.spend}
 	client, err := zs.New(ctx, zs.Config{
 		Signer:          signer,
-		Network:         zs.Network{Algod: algod.Config{Network: string(algod.NetworkMainnet)}, EscrowAppID: mainnetDeployment.EscrowAppID},
+		Network:         mainnetNetwork,
 		Privacy:         zs.PrivacyRelayRequired,
 		ConcurrentSlots: 1,
 		Logger:          slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		SpendGuard:      state.spend,
 		Stores: zs.Stores{
-			Journal:       &spendJournal{inner: journal, guard: state.spend},
+			Journal:       spendJournal,
 			CollateralDir: filepath.Join(state.dir, collateralDir),
 		},
 	})
@@ -84,11 +87,12 @@ func openProvider(ctx context.Context, state *pluginState) (*provider, error) {
 		var ec *escrow.Client
 		if ec, err = escrow.NewClient(mainnetDeployment.EscrowAppID, chain); err == nil {
 			return &provider{
-				state:  state,
-				stream: func(ctx context.Context, req zs.Request) modelStream { return client.Stream(ctx, req) },
-				chain:  ec,
-				now:    time.Now,
-				poll:   2 * time.Second,
+				state:   state,
+				stream:  func(ctx context.Context, req zs.Request) modelStream { return client.Stream(ctx, req) },
+				chain:   ec,
+				journal: spendJournal,
+				now:     time.Now,
+				poll:    2 * time.Second,
 				close: func(ctx context.Context) {
 					_ = client.WaitSettles(ctx)
 					client.Close()

@@ -73,6 +73,10 @@ type stubChain struct {
 	// afterClose, when set, changes the payer once its pool closes, and
 	// afterRefund once a refund is made.
 	afterClose, afterRefund func(*payerView)
+	// afterPool, when set, runs after each read of the pool.
+	afterPool func(*stubChain)
+	// poolReads counts the reads of the pool.
+	poolReads int
 }
 
 func (c *stubChain) composedCallFee() uint64 {
@@ -99,7 +103,12 @@ func (c *stubChain) account(context.Context) (payerAccount, error) {
 	return c.view.Account, c.view.AccountErr
 }
 func (c *stubChain) pool(context.Context) (escrow.PayerDeposit, error) {
-	return c.view.Pool, c.view.PoolErr
+	c.poolReads++
+	pool, err := c.view.Pool, c.view.PoolErr
+	if c.afterPool != nil {
+		c.afterPool(c)
+	}
+	return pool, err
 }
 func (c *stubChain) terms(context.Context) (escrowTerms, error) {
 	return c.view.Terms, c.view.TermsErr
@@ -293,6 +302,12 @@ func depositComposer(payer string, amount uint64, optIn bool, callFee uint64, si
 }
 
 // fundServer is an initialized server over chain.
+// quietChain reaches a chain where the payer is ready and has no open
+// ticket, so the check before a turn's first admission passes.
+func quietChain(_ context.Context, payer string) (payerChain, error) {
+	return &stubChain{payer: payer, view: readyPayer()}, nil
+}
+
 func fundServer(t *testing.T, view payerView) (*server, *stubChain) {
 	t.Helper()
 	srv := settingsServer(t)

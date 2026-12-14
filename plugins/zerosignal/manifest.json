@@ -10,7 +10,7 @@
     {
       "name": "zs",
       "description": "Show the ZeroSignal payer and its settings, fund it, recover its tickets, withdraw from it, and change its spend caps and TEE requirement",
-      "usage": "zs address | status | fund <USDC> usdc from <account> | recover | withdraw <USDC> usdc to <account> | withdraw all to <account> | cap <per-ask USDC> <per-day USDC> | tee on|off",
+      "usage": "zs address | status | fund <USDC> usdc from <account> | recover [restored] | withdraw <USDC> usdc to <account> | withdraw all to <account> | cap <per-ask USDC> <per-day USDC> | tee on|off",
       "examples": [
         "zs address",
         "zs status",
@@ -60,6 +60,20 @@
                 },
                 {
                   "type": "address"
+                }
+              ]
+            },
+            {
+              "when": {
+                "arg": 0,
+                "matches": "^recover$"
+              },
+              "specs": [
+                {
+                  "type": "keyword",
+                  "values": [
+                    "restored"
+                  ]
                 }
               ]
             },

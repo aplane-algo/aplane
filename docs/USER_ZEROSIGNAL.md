@@ -50,12 +50,21 @@ enabled_plugins:
 On its first start the plugin creates the payer. `zs address` shows its
 address and where its key is: `$APCLIENT_DATA/plugin-state/zerosignal/`.
 
-**Back up that directory's `payer.key` and `spend.json` together.** The key
-is not encrypted: anyone who can read it can spend the payer, so keep in the
-payer only what you mean to spend on inference. The ledger, `spend.json`, is
-how the plugin knows what the payer has committed; restoring an older copy
-makes it miss tickets opened and closed since, so back it up again after
-using the payer.
+**Back up the whole directory, with apshell stopped.** It holds the payer's
+key (`payer.key`), its settings, the spend ledger (`spend.json`) and the
+ticket journal, which belong together. The key is not encrypted: anyone who
+can read it can spend the payer, so keep the backup encrypted and offline,
+and keep in the payer only what you mean to spend on inference. The ledger
+is how the plugin knows what the payer has committed, and an older copy
+misses the tickets opened and closed since, so back the directory up again
+after using the payer.
+
+To restore it, stop every apshell that uses another copy of the directory,
+put the whole backup in place, start apshell, and run `zs recover restored`
+before anything else. It holds spending until the end of the UTC day, since
+what was spent today after the copy was made is unknown, and then recovers
+as `zs recover` does. Neither a restart nor a clean recovery ends the hold
+sooner. Status, recovery and withdrawals still work under it.
 
 ## Fund the payer
 
@@ -98,8 +107,8 @@ serve you; they could read what you send.
 ## When something goes wrong
 
 Run `zs recover` after an ask was interrupted or apshell stopped during one,
-or when `zs status` shows tickets "at their ceiling until settled" or an
-`Accounting:` line, which means spending is blocked.
+or when `zs status` shows tickets "at their ceiling until settled", an
+`Accounting:` line, which means spending is blocked, or a `Hold:` line.
 It reads each unsettled ticket from the chain and settles the ledger where
 the outcome is final, so their reservations stop counting against your
 limits. It then offers, each after you confirm, to refund tickets that
@@ -107,8 +116,15 @@ expired without being claimed, and to make the ticket pool deposit a funding
 left undone.
 
 A ticket whose outcome the chain cannot show counts at its full ceiling,
-for the day it was opened only. Spending blocked because of tickets the
-plugin cannot find stays blocked until apshell restarts.
+for the day it was opened only. Tickets the ZeroSignal SDK recorded in its
+journal are refunded by the SDK itself: `zs recover` starts it for that and
+shows them until it has, so run it again to see them done.
+
+Before the first ask of a session spends, the plugin checks the ticket
+pool against its ledger. When the pool holds tickets the ledger cannot
+account for, spending is held, through restarts, until `zs recover` finds
+each of them. A ticket that closed before it was found holds spending until
+the end of the UTC day, since what it spent is unknown.
 
 ## Take the money out
 

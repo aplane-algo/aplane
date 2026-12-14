@@ -11,6 +11,7 @@ import (
 	"math/bits"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,6 +72,65 @@ type spendLedger struct {
 	// LatestReserve is when the latest reservation was recorded.
 	LatestReserve time.Time      `json:"latest_reserve"`
 	Tickets       []*ticketEntry `json:"tickets"`
+	// Holds stop new spending until each ends.
+	Holds []spendHold `json:"holds,omitempty"`
+}
+
+// Hold causes.
+const (
+	// holdRestored is a state restored from a copy: what was spent today
+	// after the copy was taken is unknown, so nothing more is until the UTC
+	// day ends. Only time clears it.
+	holdRestored = "restored"
+	// holdUnexplained is a ticket pool with more occupied slots than the
+	// ledger's verified tickets: tickets the ledger lacks, whose ceilings it
+	// does not count. zs recover clears it by taking in a verified box for
+	// every missing slot.
+	holdUnexplained = "unexplained"
+	// holdVanished is a slot that closed before recovery accounted for it:
+	// its ticket debited an unknown amount today, so nothing more is spent
+	// until the UTC day ends.
+	holdVanished = "vanished"
+)
+
+// spendHold stops new spending, durably: through a restart, and whatever a
+// scan finds, until it ends. Recovery stays open under every hold.
+type spendHold struct {
+	Cause string    `json:"cause"`
+	Since time.Time `json:"since"`
+	// Until is when a restored or vanished hold ends: the next UTC midnight
+	// after it began. An unexplained hold has none.
+	Until *time.Time `json:"until,omitempty"`
+	// Missing is the most slots an unexplained hold found unexplained at
+	// once, and Adopted the tickets recovery has taken in since it began.
+	Missing uint64 `json:"missing,omitempty"`
+	Adopted uint64 `json:"adopted,omitempty"`
+}
+
+// holdError is a reservation refused under a hold.
+type holdError struct{ hold spendHold }
+
+func (e *holdError) Error() string {
+	until := ""
+	if e.hold.Until != nil {
+		until = e.hold.Until.UTC().Format("2006-01-02 15:04 MST")
+	}
+	switch e.hold.Cause {
+	case holdRestored:
+		return "ZeroSignal spending is held until " + until + ": the state was restored from a copy, so what was spent today after the copy is unknown"
+	case holdVanished:
+		return "ZeroSignal spending is held until " + until + ": ticket pool slots closed before recovery could account for them, so what they spent today is unknown"
+	default:
+		return fmt.Sprintf("ZeroSignal spending is held: the ticket pool has %s the ledger cannot account for; run zs recover", ticketsText(e.hold.Missing-min(e.hold.Missing, e.hold.Adopted)))
+	}
+}
+
+func (e *holdError) Unwrap() error { return errSpendBlocked }
+
+// nextUTCDay is the UTC midnight after t.
+func nextUTCDay(t time.Time) time.Time {
+	d := t.UTC()
+	return time.Date(d.Year(), d.Month(), d.Day()+1, 0, 0, 0, 0, time.UTC)
 }
 
 // ticketEntry is one reserved ticket. The SDK's callbacks and journal
@@ -94,9 +154,10 @@ type ticketEntry struct {
 	// FundingLastValid is the transfer's last valid round: after it, the
 	// transfer, and so the open it was signed for, can no longer land.
 	FundingLastValid uint64 `json:"funding_last_valid,omitempty"`
-	// Adopted is a ticket found open on chain that the ledger did not hold
-	// (a ledger restored from an older copy): its funding is unknown, its
-	// ceiling is its box's MaxPrice, and its open has landed.
+	// Adopted is a ticket the ledger did not hold, found open on chain or
+	// in the SDK's journal (a ledger restored from an older copy, or one
+	// whose write failed): its funding is unknown, its ceiling is its
+	// MaxPrice, and its open may have landed.
 	Adopted bool `json:"adopted,omitempty"`
 	// From the journal's open row.
 	OpenTxID  string     `json:"open_txid,omitempty"`
@@ -212,6 +273,16 @@ func (l *spendLedger) check(payer string) (map[string]*ticketEntry, error) {
 		}
 		index[e.TicketID] = e
 	}
+	for _, h := range l.Holds {
+		switch {
+		case h.Cause == holdUnexplained && (h.Until != nil || h.Missing == 0):
+			return nil, errors.New("an unexplained hold with an end or no missing slot")
+		case (h.Cause == holdRestored || h.Cause == holdVanished) && h.Until == nil:
+			return nil, fmt.Errorf("a %s hold with no end", h.Cause)
+		case h.Cause != holdUnexplained && h.Cause != holdRestored && h.Cause != holdVanished:
+			return nil, fmt.Errorf("a hold for %q", h.Cause)
+		}
+	}
 	return index, nil
 }
 
@@ -223,6 +294,8 @@ type spendSummary struct {
 	Unresolved int
 	// Blocked is why spending is blocked, or nil.
 	Blocked error
+	// Holds are the holds in force.
+	Holds []error
 }
 
 func (g *spendGuard) summary() spendSummary {
@@ -230,6 +303,9 @@ func (g *spendGuard) summary() spendSummary {
 	defer g.mu.Unlock()
 	today := g.now().UTC().Format(dayLayout)
 	s := spendSummary{Blocked: g.blocked}
+	for _, h := range g.activeHoldsLocked() {
+		s.Holds = append(s.Holds, &holdError{hold: h})
+	}
 	for _, e := range g.ledger.Tickets {
 		if e.countsOn(today) {
 			s.DayUsed = saturatingAdd(s.DayUsed, e.exposure())
@@ -410,7 +486,118 @@ func (g *spendGuard) adopt(box escrow.TicketBox) (ticketEntry, bool, error) {
 	}
 	g.ledger.Tickets = append(g.ledger.Tickets, entry)
 	g.index[id] = entry
+	if h := g.holdLocked(holdUnexplained); h != nil {
+		h.Adopted++
+	}
 	return *entry, true, g.saveLocked()
+}
+
+// holdLocked is the hold of cause in force, or nil.
+func (g *spendGuard) holdLocked(cause string) *spendHold {
+	now := g.now()
+	for i := range g.ledger.Holds {
+		h := &g.ledger.Holds[i]
+		if h.Cause == cause && (h.Until == nil || now.Before(*h.Until)) {
+			return h
+		}
+	}
+	return nil
+}
+
+// activeHoldsLocked are the holds in force.
+func (g *spendGuard) activeHoldsLocked() []spendHold {
+	var active []spendHold
+	for _, cause := range []string{holdRestored, holdVanished, holdUnexplained} {
+		if h := g.holdLocked(cause); h != nil {
+			active = append(active, *h)
+		}
+	}
+	return active
+}
+
+// holdUntilMidnight holds spending until the next UTC midnight, for cause,
+// and writes the hold before it returns.
+func (g *spendGuard) holdUntilMidnight(cause string) (time.Time, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.holdUntilMidnightLocked(cause)
+}
+
+func (g *spendGuard) holdUntilMidnightLocked(cause string) (time.Time, error) {
+	now := g.now().UTC()
+	until := nextUTCDay(now)
+	if h := g.holdLocked(cause); h != nil && !h.Until.Before(until) {
+		return *h.Until, nil
+	}
+	g.dropHoldLocked(cause)
+	g.ledger.Holds = append(g.ledger.Holds, spendHold{Cause: cause, Since: now, Until: &until})
+	return until, g.saveLocked()
+}
+
+func (g *spendGuard) dropHoldLocked(cause string) {
+	g.ledger.Holds = slices.DeleteFunc(g.ledger.Holds, func(h spendHold) bool { return h.Cause == cause })
+}
+
+// noteSlots records a count of the pool's slots, durably before it
+// returns. Slots the ledger cannot account for hold spending, or raise the
+// hold's count. A count with none ends the hold once recovery has taken in
+// a ticket for each slot it found missing; slots that closed first leave a
+// hold until midnight in its place, as what they spent is unknown.
+func (g *spendGuard) noteSlots(c slotCount) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	h := g.holdLocked(holdUnexplained)
+	missing := c.unexplained()
+	switch {
+	case missing > 0 && h == nil:
+		g.ledger.Holds = append(g.ledger.Holds, spendHold{Cause: holdUnexplained, Since: g.now().UTC(), Missing: missing})
+	case missing > 0 && h.Missing < h.Adopted+missing:
+		h.Missing = h.Adopted + missing
+	case missing > 0 || h == nil:
+		return nil
+	default:
+		vanished := h.Adopted < h.Missing
+		g.dropHoldLocked(holdUnexplained)
+		if vanished {
+			_, err := g.holdUntilMidnightLocked(holdVanished)
+			return err
+		}
+	}
+	return g.saveLocked()
+}
+
+// takeInJournaled records the journal's tickets the ledger lacks at their
+// MaxPrice, from today: a ledger whose write failed, or one restored from
+// an older copy than the journal, never counted them.
+func (g *spendGuard) takeInJournaled(rows []zs.TicketRecord) ([]ticketEntry, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.now().UTC()
+	var taken []ticketEntry
+	for _, rec := range rows {
+		if rec.TicketID == "" || g.index[rec.TicketID] != nil {
+			continue
+		}
+		entry := &ticketEntry{
+			TicketID:   rec.TicketID,
+			Day:        now.Format(dayLayout),
+			ReservedAt: now,
+			Ceiling:    rec.MaxPrice,
+			Adopted:    true,
+			OpenTxID:   rec.OpenTxID,
+		}
+		if !rec.ExpiresAt.IsZero() {
+			expires := rec.ExpiresAt.UTC()
+			entry.ExpiresAt = &expires
+		}
+		g.ledger.Tickets = append(g.ledger.Tickets, entry)
+		g.index[entry.TicketID] = entry
+		taken = append(taken, *entry)
+	}
+	if len(taken) == 0 {
+		return nil, nil
+	}
+	return taken, g.saveLocked()
 }
 
 // maxFeeBps is the most protocol fee the contract allows.
@@ -437,6 +624,23 @@ func (g *spendGuard) health() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.blocked
+}
+
+// refusal is why the guard refuses any turn now: a block, or a hold.
+func (g *spendGuard) refusal() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.refusalLocked()
+}
+
+func (g *spendGuard) refusalLocked() error {
+	if g.blocked != nil {
+		return g.blocked
+	}
+	if holds := g.activeHoldsLocked(); len(holds) > 0 {
+		return &holdError{hold: holds[0]}
+	}
+	return nil
 }
 
 // latch blocks admissions for good, keeping the first reason.
@@ -559,8 +763,8 @@ func (g *spendGuard) noteJournalDeleted(ticketID string) {
 }
 
 func (g *spendGuard) admissibleLocked() error {
-	if g.blocked != nil {
-		return g.blocked
+	if err := g.refusalLocked(); err != nil {
+		return err
 	}
 	if g.turn == nil {
 		return errNoTurn
@@ -619,6 +823,8 @@ func (g *spendGuard) saveLocked() error {
 		kept = append(kept, e)
 	}
 	g.ledger.Tickets = kept
+	now := g.now()
+	g.ledger.Holds = slices.DeleteFunc(g.ledger.Holds, func(h spendHold) bool { return h.Until != nil && !now.Before(*h.Until) })
 	data, err := json.MarshalIndent(g.ledger, "", "  ")
 	if err == nil {
 		err = writeFileAtomic(g.path, append(data, '\n'))

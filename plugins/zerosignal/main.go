@@ -66,6 +66,9 @@ type server struct {
 	// open a second ticket for the same turn, and an ask cut off by a
 	// restart is never resumed.
 	rounds map[string]int
+	// slotsChecked is the ledger compared with the chain, once a process,
+	// before its first paid admission.
+	slotsChecked bool
 	// turns counts turn goroutines until each has written its answer.
 	turns sync.WaitGroup
 	// ops are the settings changes waiting for their confirmation, read and
@@ -295,8 +298,12 @@ func (s *server) startComplete(id json.RawMessage, params completeParams) (resul
 	return completeResult{}, true
 }
 
-// runTurn opens the provider on the first turn, then runs the turn.
+// runTurn checks admission, opens the provider on the first turn, then
+// runs the turn.
 func (s *server) runTurn(ctx context.Context, params completeParams) completeResult {
+	if failure := s.checkAdmission(ctx); failure != nil {
+		return completeResult{Failure: failure}
+	}
 	s.mu.Lock()
 	p := s.provider
 	s.mu.Unlock()
