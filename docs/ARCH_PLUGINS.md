@@ -626,7 +626,7 @@ It receives no conversation, and is bounded by the manifest's `timeout`.
 | `model` | The model the provider answers with; required |
 | `settings_revision` | Changes whenever any setting does; required, and sent back on every `complete` |
 | `relay_required`, `tee_required` | The provider's routing and attestation requirements |
-| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` with `decimals` places, and the provider's spending limits in base units |
+| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, and the provider's spending limits in base units |
 
 Money amounts here and in `complete` are unsigned base-10 integer strings in
 base units that fit in 64 bits. The host refuses an ask on a status it cannot
@@ -1477,6 +1477,14 @@ variables take precedence for LocalNet operation:
 - `APLANE_LOCALNET_TOKEN` (default AlgoKit LocalNet token)
 - `APLANE_LOCALNET_WALLET` (default `unencrypted-default-wallet`)
 - `APLANE_LOCALNET_WALLET_PASSWORD` (default empty)
+
+`zerosignal`, in development, is the model provider for `ask`: private
+inference on ZeroSignal, paid from a dedicated Algorand mainnet payer the
+plugin holds. It is its own Go module (`plugins/zerosignal/go.mod`), checked by
+`make zerosignal-check` and its own CI job, and is not yet staged into release
+archives. It answers `providerStatus` from its `settings.json` and refuses
+every `complete`. Its state, the payer seed and settings, and the checks it
+makes on them are in `plugins/zerosignal/README.md`.
 
 Use `reti` when you want a concrete example that:
 

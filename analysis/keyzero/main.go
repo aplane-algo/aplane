@@ -41,6 +41,8 @@ var targetDirs = []string{
 	// exemptions below rely on this package zeroing it.
 	"internal/rekeylist",
 	"lsig",
+	// The ZeroSignal plugin holds its payer's seed (its own module).
+	"plugins/zerosignal",
 }
 
 // Files/patterns to skip

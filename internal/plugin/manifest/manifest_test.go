@@ -4,6 +4,7 @@
 package manifest
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -678,5 +679,24 @@ func TestInTreePluginManifestsValidate(t *testing.T) {
 		if _, err := load(path); err != nil {
 			t.Errorf("load(%s) error = %v", path, err)
 		}
+	}
+}
+
+// The plugins this repo ships load under the host's own rules.
+func TestBundledPluginManifestsLoad(t *testing.T) {
+	dirs, err := filepath.Glob(filepath.Join("..", "..", "..", "plugins", "*", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	providers := map[string]bool{}
+	for _, path := range dirs {
+		m, err := LoadFromDir(filepath.Dir(path))
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		providers[m.Name] = m.ModelProvider
+	}
+	if want := map[string]bool{"algokit-localnet": false, "zerosignal": true}; !maps.Equal(providers, want) {
+		t.Fatalf("bundled plugins %v, want %v", providers, want)
 	}
 }

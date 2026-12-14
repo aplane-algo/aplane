@@ -1,0 +1,28 @@
+{
+  "name": "zerosignal",
+  "version": "0.1.0",
+  "description": "Model provider for ask: private inference on ZeroSignal, paid from a dedicated Algorand mainnet payer",
+  "author": "APlane Shell Team",
+  "executable": "./zerosignal",
+  "args": [],
+  "model_provider": true,
+  "commands": [
+    {
+      "name": "zs",
+      "description": "Show the ZeroSignal payer and settings",
+      "usage": "zs address | status",
+      "examples": [
+        "zs address",
+        "zs status"
+      ],
+      "arg_specs": [
+        {
+          "type": "keyword",
+          "values": ["address", "status", "help"]
+        }
+      ]
+    }
+  ],
+  "timeout": 60,
+  "manifest_format": "2.0"
+}

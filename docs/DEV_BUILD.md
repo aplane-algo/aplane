@@ -410,6 +410,9 @@ Production bundled plugins live under `plugins/`:
 
 - `algokit-localnet`: bundled LocalNet operations plugin, installed to
   `plugins.available` but not enabled by default
+- `zerosignal`: the ZeroSignal model provider for `ask`, in development and
+  not yet in release archives. It is its own Go module; `make
+  zerosignal-check` verifies, vets, lints, race-tests and cross-builds it
 
 Plugins are installed under `$APCLIENT_DATA/plugins.available` and loaded only
 when their directory names are listed in `$APCLIENT_DATA/plugins.yaml`.

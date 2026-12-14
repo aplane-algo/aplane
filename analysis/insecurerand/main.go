@@ -23,6 +23,7 @@ var criticalDirs = []string{
 	"internal/keygen",
 	"internal/mnemonic",
 	"lsig",
+	"plugins/zerosignal",
 }
 
 // Patterns indicating math/rand import (the actual problem)
