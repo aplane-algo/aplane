@@ -1482,10 +1482,12 @@ variables take precedence for LocalNet operation:
 inference on ZeroSignal, paid from a dedicated Algorand mainnet payer the
 plugin holds. It is its own Go module (`plugins/zerosignal/go.mod`), checked by
 `make zerosignal-check` and its own CI job, and is not yet staged into release
-archives. It answers `providerStatus` from its `settings.json` and refuses
-every `complete`. Its state (the payer seed, settings and spend ledger), the
-checks it makes on them, and the spend guard's rules are in
-`plugins/zerosignal/README.md`.
+archives. It answers `providerStatus` from its `settings.json` and runs each
+`complete` as one paid turn through the ZeroSignal SDK, on its own goroutine
+so `cancelComplete` can stop it; it cannot yet fund, recover or withdraw from
+the payer. Its state (the payer seed, settings and spend ledger), the checks
+it makes on them, the spend guard's rules, what the payer will sign, and how
+a settled turn's debit is proved are in `plugins/zerosignal/README.md`.
 
 Use `reti` when you want a concrete example that:
 

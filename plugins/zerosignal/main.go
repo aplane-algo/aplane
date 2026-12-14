@@ -8,19 +8,34 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"sync"
+	"time"
 )
 
 // maxRequestBytes bounds one request line. The host sends at most 512 KiB
 // of complete params (jsonrpc.MaxCompleteBytes); the rest is the envelope.
 const maxRequestBytes = 1 << 20
 
+const (
+	// cancelWait bounds cancelComplete's wait for the turn to stop, inside
+	// the host's 20-second grace.
+	cancelWait = 15 * time.Second
+	// The host stops a plugin five seconds after its shutdown answer, so
+	// shutdown waits a second for a running turn and three for the SDK's
+	// escrow work. A settle left unsubmitted is in the SDK's journal, and
+	// its reconciler sends it at the next start.
+	shutdownTurnWait = time.Second
+	shutdownWait     = 3 * time.Second
+)
+
 func main() {
-	srv := &server{stateDir: os.Getenv(stateDirEnv)}
+	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider}
 	if err := srv.serve(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "zerosignal: %v\n", err)
 		os.Exit(1)
@@ -28,21 +43,46 @@ func main() {
 }
 
 type server struct {
-	stateDir string
+	stateDir     string
+	openProvider func(context.Context, *pluginState) (*provider, error)
 	// state is nil until initialize opens it. The host stops a plugin whose
 	// initialize fails.
 	state *pluginState
+
+	// writeMu serializes responses: a turn answers from its own goroutine.
+	writeMu  sync.Mutex
+	writer   *bufio.Writer
+	writeErr error
+
+	// mu guards the running turn and the provider, which the first turn
+	// opens.
+	mu       sync.Mutex
+	running  *runningTurn
+	provider *provider
+	// turns counts turn goroutines until each has written its answer.
+	turns sync.WaitGroup
+}
+
+// runningTurn is a complete call in progress.
+type runningTurn struct {
+	askID  string
+	round  int
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // serve answers requests, one per line, until shutdown or the end of input.
+// A complete call runs on its own goroutine, so cancelComplete can reach
+// it.
 func (s *server) serve(in io.Reader, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64*1024), maxRequestBytes)
-	writer := bufio.NewWriter(out)
+	s.writer = bufio.NewWriter(out)
+	defer s.stop()
 	for scanner.Scan() {
 		resp, done := s.handleLine(scanner.Bytes())
 		if resp != nil {
-			if err := writeResponse(writer, resp); err != nil {
+			if err := s.write(resp); err != nil {
 				return err
 			}
 		}
@@ -53,15 +93,44 @@ func (s *server) serve(in io.Reader, out io.Writer) error {
 	return scanner.Err()
 }
 
-func writeResponse(writer *bufio.Writer, resp *response) error {
+func (s *server) write(resp *response) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if s.writeErr != nil {
+		return s.writeErr
+	}
 	data, err := json.Marshal(resp)
-	if err != nil {
-		return err
+	if err == nil {
+		_, err = s.writer.Write(append(data, '\n'))
 	}
-	if _, err := writer.Write(append(data, '\n')); err != nil {
-		return err
+	if err == nil {
+		err = s.writer.Flush()
 	}
-	return writer.Flush()
+	s.writeErr = err
+	return err
+}
+
+// stop ends the running turn and waits, bounded, for its answer and the
+// SDK's escrow work.
+func (s *server) stop() {
+	s.cancelRunning(nil, 0)
+	answered := make(chan struct{})
+	go func() {
+		s.turns.Wait()
+		close(answered)
+	}()
+	select {
+	case <-answered:
+	case <-time.After(shutdownTurnWait):
+	}
+	s.mu.Lock()
+	p := s.provider
+	s.mu.Unlock()
+	if p != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownWait)
+		defer cancel()
+		p.close(ctx)
+	}
 }
 
 // handleLine answers one request line. done is true after shutdown.
@@ -72,6 +141,16 @@ func (s *server) handleLine(line []byte) (resp *response, done bool) {
 	}
 	if req.JSONRPC != jsonrpcVersion || req.Method == "" {
 		return errorResponse(req.ID, errCodeInvalidRequest, "invalid request"), false
+	}
+	if req.Method == methodComplete && len(req.ID) != 0 {
+		var params completeParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return &response{JSONRPC: jsonrpcVersion, ID: req.ID, Error: err}, false
+		}
+		if result, ok := s.startComplete(req.ID, params); !ok {
+			return &response{JSONRPC: jsonrpcVersion, ID: req.ID, Result: result}, false
+		}
+		return nil, false
 	}
 	result, rpcErr := s.dispatch(req)
 	if len(req.ID) == 0 {
@@ -103,19 +182,12 @@ func (s *server) dispatch(req request) (any, *rpcError) {
 			return nil, &rpcError{Code: errCodeInvalidRequest, Message: errNotInitialized.Error()}
 		}
 		return s.state.settings.status(), nil
-	case methodComplete:
-		var params completeParams
-		if err := decodeParams(req.Params, &params); err != nil {
-			return nil, err
-		}
-		return s.complete(params), nil
 	case methodCancelComplete:
 		var params cancelCompleteParams
 		if err := decodeParams(req.Params, &params); err != nil {
 			return nil, err
 		}
-		// complete answers before the host can ask to cancel it.
-		return cancelCompleteResult{Status: cancelAlreadyFinished}, nil
+		return cancelCompleteResult{Status: s.cancelRunning(&params, cancelWait)}, nil
 	case methodShutdown:
 		return shutdownResult{Success: true}, nil
 	default:
@@ -153,20 +225,76 @@ func (s *server) initialize() initializeResult {
 
 var errNotInitialized = errors.New("the ZeroSignal plugin was not initialized")
 
-// complete refuses every model turn until the plugin can pay for one.
-func (s *server) complete(params completeParams) completeResult {
+// startComplete starts a model turn on its own goroutine, which answers
+// it. ok is false when the turn is refused at once, with result.
+func (s *server) startComplete(id json.RawMessage, params completeParams) (result completeResult, ok bool) {
 	if s.state == nil {
-		return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Message: errNotInitialized.Error()}}
+		return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Message: errNotInitialized.Error()}}, false
 	}
 	if params.SettingsRevision != s.state.settings.status().SettingsRevision {
 		return completeResult{Failure: &providerFailure{
 			Kind:    failureRefused,
 			Code:    "settings_changed",
 			Message: "the ZeroSignal settings changed after this ask was allowed",
-		}}
+		}}, false
 	}
-	return completeResult{Failure: &providerFailure{
-		Kind:    failureUnavailable,
-		Message: "this build of the ZeroSignal plugin cannot run model turns yet",
-	}}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running != nil {
+		return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "busy", Message: "another model turn is still running"}}, false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	turn := &runningTurn{askID: params.AskID, round: params.Round, cancel: cancel, done: make(chan struct{})}
+	s.running = turn
+	s.turns.Add(1)
+	go func() {
+		defer s.turns.Done()
+		result := s.runTurn(ctx, params)
+		cancel()
+		// The turn ends before its answer goes out, so the host's next
+		// round never finds it still running.
+		s.mu.Lock()
+		s.running = nil
+		s.mu.Unlock()
+		_ = s.write(&response{JSONRPC: jsonrpcVersion, ID: id, Result: result})
+		close(turn.done)
+	}()
+	return completeResult{}, true
+}
+
+// runTurn opens the provider on the first turn, then runs the turn.
+func (s *server) runTurn(ctx context.Context, params completeParams) completeResult {
+	s.mu.Lock()
+	p := s.provider
+	s.mu.Unlock()
+	if p == nil {
+		var err error
+		if p, err = s.openProvider(ctx, s.state); err != nil {
+			return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "no_client",
+				Message: "could not reach ZeroSignal: " + err.Error()}}
+		}
+		s.mu.Lock()
+		s.provider = p
+		s.mu.Unlock()
+	}
+	return p.turn(ctx, params)
+}
+
+// cancelRunning cancels the running turn, the one params names or, for
+// nil, any, and waits a while for it to stop. Once cancelled, the spend
+// guard admits no reservation or open for it, and every ticket it reserved
+// is already in the ledger, so the wait only lets it answer.
+func (s *server) cancelRunning(params *cancelCompleteParams, wait time.Duration) string {
+	s.mu.Lock()
+	turn := s.running
+	s.mu.Unlock()
+	if turn == nil || params != nil && (turn.askID != params.AskID || turn.round != params.Round) {
+		return cancelAlreadyFinished
+	}
+	turn.cancel()
+	select {
+	case <-turn.done:
+	case <-time.After(wait):
+	}
+	return cancelCancelled
 }

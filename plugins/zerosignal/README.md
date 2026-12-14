@@ -6,9 +6,9 @@ mainnet payer that the plugin holds. The design is in
 `temp/zerosignal-design-v3.md`; the provider contract it answers is
 "Model Providers" in `docs/ARCH_PLUGINS.md`.
 
-**Status: in development.** This build creates and shows its payer, keeps
-its spend ledger and answers `providerStatus`, but refuses every model turn.
-It is not staged into release archives.
+**Status: in development.** This build runs model turns from a funded
+payer, but cannot yet fund, recover or withdraw from it. It is not staged
+into release archives.
 
 The plugin is its own Go module, so the ZeroSignal SDK's dependencies stay
 out of the root module. It pins the SDK at `go/v0.27.1` (TxnLab/zerosignal
@@ -35,6 +35,8 @@ to start when nothing holds the lock.
 | `payer.key` | The payer's 32-byte Ed25519 seed, made with `crypto/rand` on first start and never replaced. It is not encrypted: back it up, and keep in the payer only what you mean to spend. |
 | `settings.json` | Schema version, payer address, deployment, model, TEE requirement, spend caps in microUSDC, and the revision an ask's consent is bound to. |
 | `spend.json` | The spend ledger: every ticket the SDK reserved, with its ask, round, UTC day and ceiling, and what the SDK and its journal reported of it. |
+| `journal` | The SDK's ticket journal, which its reconciler reads after a restart. |
+| `collateral/` | The SDK's cache of TEE attestation collateral. |
 
 Settings without `payer.key` or `spend.json` stop the plugin: a lost seed
 or ledger is restored from backup, never silently replaced.
@@ -52,6 +54,72 @@ and a clock set back behind the latest reservation.
 `Settle`, `Release` and the journal's writes are recorded but free nothing:
 the SDK releases after an open that may still land and after a receipt that
 failed its checks, and its journal forgets frozen tickets. A ticket drops
-to its real debit only on evidence of it, which later stages add. A failed
+to its real debit only on evidence of it (see "Settlement"). A failed
 ledger or journal write, or a journal row for a ticket the ledger never
 reserved, blocks spending until the plugin restarts.
+
+## Model turns
+
+Each `complete` call is one turn of the SDK's stream on
+`/v1/chat/completions`, under relay-required routing and the TEE setting.
+The body is re-encoded from the host's typed messages and tools, with the
+selected model, `stream: true`, `store: false` and `max_tokens` 2048, so
+nothing else the host sent is forwarded. The answer goes back only after
+the stream ends with a verified receipt for the ticket the turn paid and a
+settle the SDK submitted; the host checks the reply's shape. A violated or
+missing receipt fails the turn as `unverified`. A protest, a settle that
+failed, a settle the SDK chose not to send because the operator's claim
+disagrees with the receipt, and a settle that froze the ticket fail it as
+`recovery_required`. Every failure reports what the turn cost.
+
+A turn runs on its own goroutine, one at a time, and is marked finished
+before its answer is written. `cancelComplete` cancels it, and from then on
+the spend guard admits no reservation or transfer for it; every ticket it
+reserved is already in the ledger. The host stops the plugin five seconds
+after answering shutdown, so shutdown waits a second for a running turn and
+three for the SDK's escrow work. A settle left unsubmitted is in the SDK's
+journal, which its reconciler sends at the next start.
+
+## Payer signing policy
+
+The plugin is the SDK's `zs.Signer`. It reads `payer.key` for each
+signature and wipes it after. It signs:
+
+- the reserve digest, 32 bytes, only while a turn runs, and never "Program"
+  followed by a 25-byte program, which would delegate the account to it;
+- the USDC transfer of an open group. The node signs the open itself, so
+  the payer cannot see which ticket a group opens: each new transfer
+  instead uses up one ticket reserved in the running turn and not yet
+  funded, at exactly its ceiling, recorded in the ledger by transaction ID
+  before the signature exists. Only that same transfer may be signed again.
+  However the node pairs transfers with opens, the USDC they move is
+  counted;
+- the payer's `settle` of a recorded ticket, only at the verified charge the
+  SDK reported for it, or at zero before one (accepting an operator's zero
+  claim, or freezing an over-claim), which debits nothing; `settleLapsed`,
+  `refundInactive`, and a `protest` that publishes no part of the response.
+
+Every transaction must be from the payer on mainnet, to the pinned escrow
+app (3628061142) or of USDC (31566704), with no rekey or close-out; with no
+fee in a group, where the node pays, and at most 0.1 ALGO alone; and every
+ABI argument must decode exactly, a `byte[]` to the length its prefix
+names. It refuses deposits and withdrawals,
+which are separate, reviewed operations, and anything else. The ledger
+counts USDC only: ALGO fees are bounded per transaction, not per day.
+
+## Settlement
+
+The plugin reads the paid ticket's box at the turn's first content, when
+the open has landed and the settle not yet, and again at the receipt if
+that read failed: it holds the protocol fee rates fixed at the open and the
+ticket's expiry. After an atomic settle, the operator's half and the
+payer's at the receipt's amount in one group, it watches the box for up to
+20 seconds. Before the ticket expires nothing deletes the box but that
+group landing, or the escrow's admin resolving a frozen ticket. So a box
+seen gone by a read that ends two minutes before expiry, and never seen
+frozen, proves the debit: the verified charge plus the protocol fee at the
+open's rates. The ledger drops the ticket to that debit and the turn
+reports it as confirmed. Anything less certain, a standalone settle
+included, leaves the ticket at its ceiling and reports the settlement as
+pending; so do tickets reserved but never funded, until a later stage
+resolves them. The box reads trust the algod endpoint.

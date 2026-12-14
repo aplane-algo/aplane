@@ -6,19 +6,32 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/TxnLab/zerosignal/go/zs"
 )
 
 // session runs the plugin's server over a script of request lines and
 // returns its responses by request ID.
 func session(t *testing.T, dir string, lines ...string) map[string]response {
 	t.Helper()
+	return sessionWith(t, dir, func(context.Context, *pluginState) (*provider, error) {
+		return nil, errors.New("no network in tests")
+	}, lines...)
+}
+
+// sessionWith is session with the provider open replaced.
+func sessionWith(t *testing.T, dir string, open func(context.Context, *pluginState) (*provider, error), lines ...string) map[string]response {
+	t.Helper()
 	var out bytes.Buffer
-	srv := &server{stateDir: dir}
+	srv := &server{stateDir: dir, openProvider: open}
 	if err := srv.serve(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -105,23 +118,19 @@ func TestProviderStatusNeedsInitialize(t *testing.T) {
 	}
 }
 
-func TestCompleteRefusesUntilTurnsAreBuilt(t *testing.T) {
+func TestCompleteRefusals(t *testing.T) {
 	got := session(t, newStateDir(t),
 		call(1, methodInitialize, `{"network":"testnet"}`),
 		call(2, methodComplete, `{"ask_id":"a","round":1,"settings_revision":"1","request":{"messages":[]}}`),
 		call(3, methodComplete, `{"ask_id":"a","round":1,"settings_revision":"7","request":{"messages":[]}}`),
-		call(4, methodCancelComplete, `{"ask_id":"a","round":1}`),
 	)
 	current := decodeResult[completeResult](t, got["2"])
-	if current.Failure == nil || current.Failure.Kind != failureUnavailable {
-		t.Fatalf("complete: %+v", current.Failure)
+	if current.Failure == nil || current.Failure.Kind != failureUnavailable || current.Failure.Code != "no_client" {
+		t.Fatalf("complete without a client: %+v", current.Failure)
 	}
 	stale := decodeResult[completeResult](t, got["3"])
 	if stale.Failure == nil || stale.Failure.Kind != failureRefused || stale.Failure.Code != "settings_changed" {
 		t.Fatalf("complete on a stale revision: %+v", stale.Failure)
-	}
-	if cancel := decodeResult[cancelCompleteResult](t, got["4"]); cancel.Status != cancelAlreadyFinished {
-		t.Fatalf("cancelComplete: %+v", cancel)
 	}
 }
 
@@ -215,5 +224,86 @@ func TestZsStatusShowsTheLedger(t *testing.T) {
 		"Accounting:  ZeroSignal spending is blocked: disk full"
 	if got := state.ledgerText(); got != want {
 		t.Fatalf("a blocked ledger:\n got %q\nwant %q", got, want)
+	}
+}
+
+// blockingSession runs a session whose turns stream nothing until they are
+// cancelled.
+func blockingSession(t *testing.T, lines ...string) map[string]response {
+	t.Helper()
+	return sessionWith(t, newStateDir(t), func(_ context.Context, state *pluginState) (*provider, error) {
+		return &provider{
+			state: state,
+			stream: func(ctx context.Context, _ zs.Request) modelStream {
+				return &scriptedStream{ctx: ctx, guard: state.spend, block: true}
+			},
+			now:   time.Now,
+			close: func(context.Context) {},
+		}, nil
+	}, lines...)
+}
+
+func TestCancelCompleteStopsTheRunningTurn(t *testing.T) {
+	got := blockingSession(t,
+		call(1, methodInitialize, `{"network":"mainnet"}`),
+		call(2, methodComplete, `{"ask_id":"a","round":1,"settings_revision":"1","request":{"messages":[]}}`),
+		call(3, methodComplete, `{"ask_id":"a","round":2,"settings_revision":"1","request":{"messages":[]}}`),
+		call(4, methodCancelComplete, `{"ask_id":"a","round":2}`),
+		call(5, methodCancelComplete, `{"ask_id":"a","round":1}`),
+		call(6, methodCancelComplete, `{"ask_id":"a","round":1}`),
+	)
+	if busy := decodeResult[completeResult](t, got["3"]); busy.Failure == nil || busy.Failure.Code != "busy" {
+		t.Fatalf("a second turn while one runs: %+v", busy.Failure)
+	}
+	if other := decodeResult[cancelCompleteResult](t, got["4"]); other.Status != cancelAlreadyFinished {
+		t.Fatalf("cancel of a turn not running: %+v", other)
+	}
+	if cancel := decodeResult[cancelCompleteResult](t, got["5"]); cancel.Status != cancelCancelled {
+		t.Fatalf("cancel of the running turn: %+v", cancel)
+	}
+	if again := decodeResult[cancelCompleteResult](t, got["6"]); again.Status != cancelAlreadyFinished {
+		t.Fatalf("cancel of a stopped turn: %+v", again)
+	}
+	if turn := decodeResult[completeResult](t, got["2"]); turn.Failure == nil || turn.Failure.Kind != failureCancelled {
+		t.Fatalf("the cancelled turn: %+v", turn.Failure)
+	}
+}
+
+func TestShutdownStopsTheRunningTurn(t *testing.T) {
+	got := blockingSession(t,
+		call(1, methodInitialize, `{"network":"mainnet"}`),
+		call(2, methodComplete, `{"ask_id":"a","round":1,"settings_revision":"1","request":{"messages":[]}}`),
+		call(3, methodShutdown, ""),
+	)
+	if turn := decodeResult[completeResult](t, got["2"]); turn.Failure == nil || turn.Failure.Kind != failureCancelled {
+		t.Fatalf("the turn running at shutdown: %+v", turn.Failure)
+	}
+}
+
+func TestTheNextRoundNeverFindsTheLastStillRunning(t *testing.T) {
+	srv := &server{stateDir: newStateDir(t), openProvider: func(_ context.Context, state *pluginState) (*provider, error) {
+		return &provider{
+			state: state,
+			stream: func(ctx context.Context, _ zs.Request) modelStream {
+				return &scriptedStream{ctx: ctx, guard: state.spend, err: &zs.Error{Kind: zs.KindBusy}}
+			},
+			now:   time.Now,
+			close: func(context.Context) {},
+		}, nil
+	}}
+	if !srv.initialize().Success {
+		t.Fatal("initialize failed")
+	}
+	in, out := io.Pipe()
+	srv.writer = bufio.NewWriter(out)
+	answers := bufio.NewScanner(in)
+	for round := 1; round <= 200; round++ {
+		params := completeParams{AskID: "a", Round: round, SettingsRevision: "1"}
+		if result, started := srv.startComplete(json.RawMessage(strconv.Itoa(round)), params); !started {
+			t.Fatalf("round %d was refused: %+v", round, result.Failure)
+		}
+		if !answers.Scan() {
+			t.Fatal("no answer")
+		}
 	}
 }

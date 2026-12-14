@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TxnLab/zerosignal/go/settle"
 	"github.com/TxnLab/zerosignal/go/zs"
 )
 
@@ -41,6 +42,8 @@ var (
 	errSpendBlocked = errors.New("ZeroSignal spending is blocked")
 	// errNoTurn is an SDK call outside a model turn.
 	errNoTurn = errors.New("no model turn is running")
+	// errTurnStopped is an SDK call for a turn the host cancelled.
+	errTurnStopped = errors.New("the model turn was cancelled")
 	// errClockBehind is a clock behind the ledger's latest reservation.
 	errClockBehind = errors.New("the clock is behind the latest reservation")
 )
@@ -81,6 +84,11 @@ type ticketEntry struct {
 	// the operator's charge and the protocol fee are paid, so the most it
 	// can debit.
 	Ceiling uint64 `json:"ceiling"`
+	// FundingTxID is the USDC transfer the payer signed against this
+	// ticket's ceiling. The node signs the open in its group, which may name
+	// another of the turn's tickets: what the field counts is that one
+	// transfer was signed per ticket.
+	FundingTxID string `json:"funding_txid,omitempty"`
 	// From the journal's open row.
 	OpenTxID  string     `json:"open_txid,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
@@ -121,6 +129,9 @@ type spendTurn struct {
 	Round       int
 	PerAskLimit uint64
 	DailyLimit  uint64
+	// stop closes when the host cancels the turn: from then on nothing more
+	// is reserved or opened for it.
+	stop <-chan struct{}
 }
 
 // spendGuard is the payer's zs.SpendGuard over the ledger. The SDK calls it
@@ -231,6 +242,130 @@ func (g *spendGuard) endTurn() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.turn = nil
+}
+
+// inTurn reports whether a model turn is running.
+func (g *spendGuard) inTurn() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.turn != nil
+}
+
+// fund allows the USDC transfer txid of an open group: one already funded
+// again, or else the latest ticket reserved in the running turn at exactly
+// amount and not yet funded, which it records as funded before the
+// signature exists. Each transfer thus uses up its own reserved ceiling.
+func (g *spendGuard) fund(txid string, amount uint64) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.admissibleLocked(); err != nil {
+		return err
+	}
+	var free *ticketEntry
+	for _, e := range g.ledger.Tickets {
+		if e.FundingTxID == txid {
+			return nil
+		}
+		if e.AskID == g.turn.AskID && e.Round == g.turn.Round && e.FundingTxID == "" && e.Ceiling == amount {
+			free = e
+		}
+	}
+	if free == nil {
+		return fmt.Errorf("a USDC transfer of %d to the escrow, which no unfunded ticket of this turn reserved", amount)
+	}
+	free.FundingTxID = txid
+	return g.saveLocked()
+}
+
+// settleable allows the payer's settle of ticketID at the verified charge
+// the SDK reported for it, so the debit a landed settle makes is the one
+// resolveSettled computes; before a charge, only at zero, which debits
+// nothing or freezes the ticket (the SDK accepts an operator's zero claim,
+// or freezes an over-claim against a receipt that failed its checks).
+func (g *spendGuard) settleable(ticketID string, amount uint64) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.index[ticketID]
+	switch {
+	case e == nil:
+		return fmt.Errorf("a settle of ticket %s, which the ledger never reserved", ticketID)
+	case e.Charged == nil && amount != 0:
+		return fmt.Errorf("a settle of ticket %s at %d, which has no verified charge", ticketID, amount)
+	case e.Charged == nil:
+		return nil
+	case *e.Charged != amount:
+		return fmt.Errorf("a settle of ticket %s at %d, not its verified charge of %d", ticketID, amount, *e.Charged)
+	}
+	return nil
+}
+
+// recorded allows settlement, refund and protest work on a ticket the ledger
+// holds, whether or not spending is blocked or a turn runs.
+func (g *spendGuard) recorded(ticketID string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.index[ticketID] == nil {
+		return fmt.Errorf("escrow work on ticket %s, which the ledger never reserved", ticketID)
+	}
+	return nil
+}
+
+// turnReserved is the sum of the ceilings reserved in a turn.
+func (g *spendGuard) turnReserved(askID string, round int) uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var sum uint64
+	for _, e := range g.ledger.Tickets {
+		if e.AskID == askID && e.Round == round {
+			sum = saturatingAdd(sum, e.Ceiling)
+		}
+	}
+	return sum
+}
+
+// resolveSettled lowers a ticket to its debit once its settle is seen to
+// land: the charge the payer's settle carried, which settleable bound to the
+// verified charge, plus the protocol fee at the ticket's open-time rates.
+func (g *spendGuard) resolveSettled(ticketID string, feeBps, discountBps uint64, evidence string) (uint64, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.index[ticketID]
+	if e == nil || e.Charged == nil {
+		return 0, fmt.Errorf("ticket %s has no verified charge", ticketID)
+	}
+	if e.Resolution != nil {
+		return 0, fmt.Errorf("ticket %s is already resolved", ticketID)
+	}
+	debit, err := settledDebit(*e.Charged, feeBps, discountBps)
+	if err != nil {
+		return 0, fmt.Errorf("ticket %s: %w", ticketID, err)
+	}
+	if debit > e.Ceiling {
+		err := fmt.Errorf("ticket %s debited %d, above its ceiling of %d", ticketID, debit, e.Ceiling)
+		g.latchLocked(err)
+		return 0, err
+	}
+	e.Resolution = &resolution{Debit: debit, Evidence: evidence}
+	return debit, g.saveLocked()
+}
+
+// maxFeeBps is the most protocol fee the contract allows.
+const maxFeeBps = 2000
+
+// settledDebit is a charge plus its protocol fee, as the contract computes
+// it.
+func settledDebit(charged, feeBps, discountBps uint64) (uint64, error) {
+	if feeBps > maxFeeBps {
+		return 0, fmt.Errorf("a protocol fee of %d basis points", feeBps)
+	}
+	if hi, _ := bits.Mul64(charged, feeBps); hi != 0 {
+		return 0, fmt.Errorf("a charge of %d overflows its fee", charged)
+	}
+	debit, carry := bits.Add64(charged, settle.NetFee(charged, feeBps, discountBps), 0)
+	if carry != 0 {
+		return 0, fmt.Errorf("a charge of %d overflows its debit", charged)
+	}
+	return debit, nil
 }
 
 // health is why the guard admits nothing, or nil.
@@ -366,7 +501,12 @@ func (g *spendGuard) admissibleLocked() error {
 	if g.turn == nil {
 		return errNoTurn
 	}
-	return nil
+	select {
+	case <-g.turn.stop:
+		return errTurnStopped
+	default:
+		return nil
+	}
 }
 
 // fitsLocked checks amount against the turn's caps: the per-ask cap counts
