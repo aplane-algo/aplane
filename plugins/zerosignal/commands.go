@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const zsUsage = "usage: zs address | status"
+const zsUsage = "usage: zs address | status | cap <per-ask USDC> <per-day USDC> | tee on|off"
 
 // execute runs a zs command. The host runs a provider's commands only for a
 // person at the prompt, never for a model or a script.
@@ -20,16 +20,18 @@ func (s *server) execute(params executeParams) executeResult {
 	if s.state == nil {
 		return executeResult{Message: errNotInitialized.Error()}
 	}
-	if len(params.Args) != 1 {
-		return executeResult{Message: zsUsage}
-	}
-	switch params.Args[0] {
-	case "address":
+	args := params.Args
+	switch {
+	case len(args) == 1 && args[0] == "address":
 		return executeResult{Success: true, Message: s.state.addressText()}
-	case "status":
+	case len(args) == 1 && args[0] == "status":
 		return executeResult{Success: true, Message: s.state.statusText(s.readPayer())}
-	case "help":
+	case len(args) == 1 && args[0] == "help":
 		return executeResult{Success: true, Message: zsUsage}
+	case len(args) == 3 && args[0] == "cap":
+		return s.proposeSettings(params, capEdit(args[1], args[2]))
+	case len(args) == 2 && args[0] == "tee":
+		return s.proposeSettings(params, teeEdit(args[1]))
 	default:
 		return executeResult{Message: zsUsage}
 	}

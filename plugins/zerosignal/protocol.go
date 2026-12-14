@@ -60,12 +60,27 @@ type executeParams struct {
 	Args    []string `json:"args"`
 	Context struct {
 		Network string `json:"network"`
+		// Confirmed is the operation the person confirmed, on the host's
+		// follow-up of a confirm.
+		Confirmed *confirmedOperation `json:"confirmed"`
 	} `json:"context"`
+}
+
+type confirmedOperation struct {
+	OperationID string `json:"operationId"`
 }
 
 type executeResult struct {
 	Success bool   `json:"success"`
 	Message string `json:"message,omitempty"`
+	// Confirm asks the host to show a settings change and, on yes, send
+	// the command again with the operation.
+	Confirm *confirmRequest `json:"confirm,omitempty"`
+}
+
+type confirmRequest struct {
+	OperationID string          `json:"operationId"`
+	Settings    *providerStatus `json:"settings"`
 }
 
 type shutdownResult struct {

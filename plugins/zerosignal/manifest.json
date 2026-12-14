@@ -9,16 +9,57 @@
   "commands": [
     {
       "name": "zs",
-      "description": "Show the ZeroSignal payer and settings",
-      "usage": "zs address | status",
+      "description": "Show the ZeroSignal payer and its settings, and change its spend caps and TEE requirement",
+      "usage": "zs address | status | cap <per-ask USDC> <per-day USDC> | tee on|off",
       "examples": [
         "zs address",
-        "zs status"
+        "zs status",
+        "zs cap 0.50 5",
+        "zs tee on"
       ],
       "arg_specs": [
         {
           "type": "keyword",
-          "values": ["address", "status", "help"]
+          "values": [
+            "address",
+            "status",
+            "cap",
+            "tee",
+            "help"
+          ]
+        },
+        {
+          "branches": [
+            {
+              "when": {
+                "arg": 0,
+                "matches": "^cap$"
+              },
+              "specs": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            {
+              "when": {
+                "arg": 0,
+                "matches": "^tee$"
+              },
+              "specs": [
+                {
+                  "type": "keyword",
+                  "values": [
+                    "on",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     }

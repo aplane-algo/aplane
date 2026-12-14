@@ -34,7 +34,18 @@ funding sizes the pool to both. The payer's spendable ALGO is only that
 fee reserve: the signer refuses deposits and withdrawals in a turn, so
 fees can spend no more.
 
-The host runs a provider's commands only for a person at the prompt.
+- `zs cap <per-ask> <per-day>`: change the spend caps, in USDC with at most
+  six decimals; the per-ask cap may not exceed the daily one.
+- `zs tee on|off`: require TEE attestation for each turn, or not.
+
+The host runs a provider's commands only for a person at the prompt. A
+settings command answers with a `confirm`: the status the change would
+leave, under a random single-use operation ID kept in memory for five
+minutes. The host shows the change and, on yes, sends the command again
+with the operation; the plugin applies it only if the operation is known
+and unexpired and the same change still applies to the same settings
+revision, and otherwise proposes again. A change bumps the revision, so
+asks need consent again. Settings do not change while a turn runs.
 
 ## State
 

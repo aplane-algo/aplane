@@ -63,6 +63,9 @@ type server struct {
 	provider *provider
 	// turns counts turn goroutines until each has written its answer.
 	turns sync.WaitGroup
+	// ops are the settings changes waiting for their confirmation, read and
+	// written only by execute, on the serving goroutine.
+	ops map[string]pendingChange
 }
 
 // runningTurn is a complete call in progress.
