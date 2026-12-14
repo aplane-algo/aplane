@@ -18,6 +18,7 @@ import (
 	algoutil "github.com/aplane-algo/aplane/internal/algo"
 	"github.com/aplane-algo/aplane/internal/appinput"
 	"github.com/aplane-algo/aplane/internal/appresult"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 	"github.com/dop251/goja"
 )
 
@@ -454,7 +455,7 @@ func (a *API) feeWaitOptions(m map[string]interface{}, funcName string, extraKey
 	a.refuseUnknownKeys(m, funcName+" option", append([]string{"fee", "wait"}, extraKeys...)...)
 	opts.Fee, opts.UseFlatFee = a.optionUint64(m, "fee", funcName)
 	if w, ok := a.optionBool(m, "wait", funcName); ok {
-		opts.Wait = w
+		opts.Wait = submitwatch.Wait(a.Context(), w)
 	}
 	return opts
 }

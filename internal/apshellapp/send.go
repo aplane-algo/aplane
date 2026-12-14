@@ -321,6 +321,7 @@ func (a *App) executeNonAtomicSend(ctx context.Context, plan *NonAtomicSendPlan,
 			result.LastError = itemResult.Error
 			result.FailureCount++
 			result.Items = append(result.Items, itemResult)
+			noteUnsubmitted(ctx)
 			continue
 		}
 
@@ -345,6 +346,8 @@ func (a *App) executeNonAtomicSend(ctx context.Context, plan *NonAtomicSendPlan,
 			var failure *signing.SubmissionError
 			if errors.As(err, &failure) {
 				result.submissionFailures = append(result.submissionFailures, failure)
+			} else {
+				noteUnsubmitted(ctx)
 			}
 			result.LastError = itemResult.Error
 			result.FailureCount++

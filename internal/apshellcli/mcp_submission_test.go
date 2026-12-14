@@ -73,8 +73,14 @@ type submitFixture struct {
 	mode    string
 	mu      sync.Mutex
 	signed  [][]string
-	// submits and simulations count the node's submit and simulate calls.
-	submits, simulations int
+	// submits and simulations count the node's submit and simulate calls,
+	// waits its reads of a pending transaction, and signRequests the
+	// signer's /sign calls.
+	submits, simulations, waits, signRequests int
+	// signRefusal, when set, is the code the signer refuses /sign with,
+	// after the first signRefusalAfter requests.
+	signRefusal      string
+	signRefusalAfter int
 	// failAccountsAfterSubmit makes the node's account queries fail once a
 	// transaction is submitted.
 	failAccountsAfterSubmit bool
@@ -101,6 +107,16 @@ func newSubmitFixture(t *testing.T, mode string) *submitFixture {
 		case r.Method == http.MethodGet && r.URL.Path == "/status":
 			_ = json.NewEncoder(w).Encode(signerapi.StatusResponse{State: "unlocked", KeyCount: 3})
 		case r.Method == http.MethodPost && r.URL.Path == "/sign":
+			f.mu.Lock()
+			f.signRequests++
+			refusal := f.signRefusal
+			refuse := refusal != "" && f.signRequests > f.signRefusalAfter
+			f.mu.Unlock()
+			if refuse {
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(signerapi.ErrorResponse{Error: "Transaction rejected by operator", Code: refusal})
+				return
+			}
 			var req signerapi.GroupSignRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				t.Errorf("decode /sign request: %v", err)
@@ -233,6 +249,9 @@ func (f *submitFixture) serveNode(t *testing.T) func(http.ResponseWriter, *http.
 		case path == "/v2/status" || strings.HasPrefix(path, "/v2/status/wait-for-block-after/"):
 			_ = json.NewEncoder(w).Encode(models.NodeStatus{LastRound: 1000})
 		case strings.HasPrefix(path, "/v2/transactions/pending/"):
+			f.mu.Lock()
+			f.waits++
+			f.mu.Unlock()
 			info := models.PendingTransactionInfoResponse{}
 			switch f.mode {
 			case nodeConfirms:

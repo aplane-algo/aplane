@@ -2052,14 +2052,57 @@ asks again. Declining sends nothing.
    Each result goes back to the model as a `tool` message with its call's
    ID: the MCP `CallToolResult` JSON, with its error flag and ordered
    content. Prompt answers never go to the model.
-5. A call whose outcome ends the ask is its last: today, one that changes
-   the ask's scope.
+5. A call whose outcome ends the ask is its last: one the watch halts the
+   ask on (below), or one that changes the ask's scope.
 6. Round 20, or any round after the 32nd call, offers no tools, so the
    model must answer.
 
 Every ask ends by printing the answer or why it stopped, and how many model
-turns and tool calls it took. The answer and every error that can carry
-model or plugin text are escaped (`termsafe`).
+turns and tool calls it took, then every submission the ask made with its
+transaction IDs and state, from the watch's record rather than the model's
+words. The answer and every error that can carry model or plugin text are
+escaped (`termsafe`).
+
+**Waiting and stopping.** An ask goes on only while every submission it
+makes is known to be confirmed. `apshellapp.AskWatch` carries this: the ask
+command creates it over the command's context, and every command, script and
+signer request the ask runs gets the watch's context, through
+`bindCommandContext`, which also binds the signer client's fallback context.
+`internal/submitwatch` puts the watch on a context, and the layers that see
+outcomes report to whatever watch they find there:
+
+| Source | Event |
+|---|---|
+| `signing.SubmitTransactionsWithContext`, the submission boundary | `Accepted` when algod takes the group, `Confirmed` after the wait, `Failed` with the `*signing.SubmissionError` of every failure at or after the submit call (`not_sent` included) |
+| `signerclient`'s sign-family requests (`/sign`, `/sign/rotating/sign`, `/sign/component`) | `Refused` with the `*signerclient.HTTPStatusError` of a non-200 answer |
+| The item loops of non-atomic `send`, `sweep` and `validate` | `Unsubmitted` when an item fails before its submit call |
+| `confirm` in the REPL | `Declined` when the person declines, or the prompt cannot be read |
+
+Under a watch, every path that takes a wait option waits: the shell's
+parsers and the JavaScript `send`, `sweep`, `sign` and option-taking
+helpers resolve the wait with `submitwatch.Wait` while building the request,
+before anything branches on it, so `nowait` and `{wait: false}` have no
+effect in an ask. Outside an ask nothing changes.
+
+The watch halts the ask on the first of these, and the halt cancels the
+ask's context, so nothing more is signed, sent or dispatched under it, even
+from JavaScript that catches the error:
+
+| Halt | Cause |
+|---|---|
+| `HaltSubmission` | Any failed submission: `submitted` (accepted, confirmation failed), `unknown`, `rejected` or `not_sent` |
+| `HaltDenied` | A signer denial: `forbidden` (operator, policy or cosigner policy), `rekey_target_not_listed`, `rekey_target_not_valid`. Other refusals, `locked` among them, decided nothing and reach the model as errors |
+| `HaltDeclined` | A declined confirmation, or one that could not be asked. Plain questions (`yesNo`), such as the incentive-eligibility question, do not halt |
+| `HaltPartial` | A tool call with an accepted submission that ended in an error, or in which an item failed before its submit call |
+| `HaltUnconfirmed` | A tool call that leaves an acceptance whose confirmation the watch never saw: the backstop for a path that did not wait |
+
+`askTools.Call` brackets each call with `BeginCall` and `EndCall`; the halt
+is the call's stop value, so the call is the ask's last and the model is not
+asked again. An interrupt (Ctrl-C) ends the ask as an interrupt and halts
+nothing; the submissions it cut short stay on the record. A failure with no
+side effect, such as an unknown account, is an ordinary tool error the model
+can correct. Simulation, plugin escrow operations and MCP outside an ask are
+unchanged.
 
 **Host differences.** The ask host differs from MCP in these ways:
 
@@ -2216,6 +2259,8 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apshellcli/ask.go` | The `ask` command: origin check, consent, the executor over the tool table, rendering |
 | `internal/apshellcli/ask_scripts.go` | The ask host's confined `jssave` |
 | `internal/apshellapp/ask.go` | The ask loop, its limits and checks, provider selection and scope |
+| `internal/apshellapp/ask_watch.go` | The ask's watch: its submission record and halts |
+| `internal/submitwatch/` | The watch on a context, and the forced wait |
 | `internal/apshellcli/render.go` | Human presentation helpers |
 | `internal/apshellcli/external_plugins.go` | Plugin execution and `PluginResult` construction |
 | `internal/shellrepl/command.go` | Top-level tokenization (`ParseCommand`) |

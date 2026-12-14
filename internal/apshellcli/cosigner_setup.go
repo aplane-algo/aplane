@@ -195,7 +195,7 @@ func (r *REPLState) offerCreatedConnectionRemoval(plan apshellapp.CosignerSetupP
 	}
 	r.println(setupErr.Error())
 	// A failed read is a decline: the setup error is already reported.
-	remove, err := r.confirm(fmt.Sprintf("Remove the connection %s that this run created? [y/N]: ", plan.Alias))
+	remove, err := r.yesNo(fmt.Sprintf("Remove the connection %s that this run created? [y/N]: ", plan.Alias))
 	if err != nil || !remove {
 		return false
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/shellrepl"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // cmdRekey handles the rekey command by parsing args, delegating workflow to
@@ -94,6 +95,7 @@ func (r *REPLState) cmdRekey(args []string, _ *command.Context) (command.Result,
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 
 	result, err := r.app().Rekey(r.commandContext(), apshellapp.RekeyRequest{
 		Account:      params.Account,
@@ -127,6 +129,7 @@ func (r *REPLState) cmdUnrekey(args []string, _ *command.Context) (command.Resul
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 
 	result, err := r.app().Unrekey(r.commandContext(), apshellapp.UnrekeyRequest{
 		Account:      params.Account,

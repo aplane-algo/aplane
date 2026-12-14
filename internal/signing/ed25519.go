@@ -16,6 +16,8 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
+
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 func SubmitTransactionsWithContext(
@@ -57,13 +59,24 @@ func SubmitTransactionsWithContext(
 	}
 
 	// From here a failure is a *SubmissionError naming the IDs and how far
-	// the group got, which every caller keeps when it wraps the error.
+	// the group got, which every caller keeps when it wraps the error. A
+	// watch on ctx hears of each outcome before any caller can catch it.
+	watch := submitwatch.From(ctx)
+	failed := func(err error) error {
+		if watch != nil {
+			watch.Failed(err)
+		}
+		return err
+	}
 	if err := ctx.Err(); err != nil {
-		return nil, submissionFailure(txIDs, SubmissionNotSent, nil, fmt.Errorf("failed to submit %s: %w", what, err))
+		return nil, failed(submissionFailure(txIDs, SubmissionNotSent, nil, fmt.Errorf("failed to submit %s: %w", what, err)))
 	}
 	if _, err := algodClient.SendRawTransaction(blob).Do(ctx); err != nil {
 		answer := algodAnswer(err)
-		return nil, submissionFailure(txIDs, submitCallState(answer), answer, fmt.Errorf("failed to submit %s: %w", what, cleanSubmitError(err)))
+		return nil, failed(submissionFailure(txIDs, submitCallState(answer), answer, fmt.Errorf("failed to submit %s: %w", what, cleanSubmitError(err))))
+	}
+	if watch != nil {
+		watch.Accepted(txIDs)
 	}
 
 	_, _ = fmt.Fprintln(w, "✓ Transaction(s) submitted")
@@ -82,7 +95,10 @@ func SubmitTransactionsWithContext(
 		confirmedTxn, err := transaction.WaitForConfirmation(algodClient, txIDs[0], confirmationTimeoutRounds, ctx)
 		if err != nil {
 			_, _ = fmt.Fprintln(w)
-			return txIDs, ConfirmationFailure(txIDs, err)
+			return txIDs, failed(ConfirmationFailure(txIDs, err))
+		}
+		if watch != nil {
+			watch.Confirmed(txIDs)
 		}
 		_, _ = fmt.Fprintf(w, "\n✓ Confirmed in round %d\n", confirmedTxn.ConfirmedRound)
 	}

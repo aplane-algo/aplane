@@ -21,6 +21,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/shellrepl"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // parseValidateLsigArgs reads what may follow validate's account: arg:
@@ -112,6 +113,7 @@ func (r *REPLState) cmdClose(args []string, _ *command.Context) (command.Result,
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 
 	req := closeRequestFromParams(params)
 	// Say what is about to be closed before it is signed, not with the result.

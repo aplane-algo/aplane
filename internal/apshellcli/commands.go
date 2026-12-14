@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/asa"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/shellrepl"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // Command represents a parsed command from the REPL
@@ -33,6 +34,7 @@ func (r *REPLState) cmdOptin(args []string, _ *command.Context) (command.Result,
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 	result, err := r.app().OptIn(r.commandContext(), apshellapp.OptInRequest{
 		Account:    params.From,
 		AssetRef:   params.ASARef.String(),
@@ -71,6 +73,7 @@ func (r *REPLState) cmdOptout(args []string, _ *command.Context) (command.Result
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 	result, err := r.app().OptOut(r.commandContext(), optOutRequestFromParams(params))
 	if err != nil {
 		return nil, err
@@ -113,6 +116,7 @@ func (r *REPLState) cmdKeyreg(args []string, _ *command.Context) (command.Result
 	if err != nil {
 		return nil, err
 	}
+	cmdParams.Wait = submitwatch.Wait(r.commandContext(), cmdParams.Wait)
 
 	mode := "offline"
 	if cmdParams.Online {

@@ -1830,6 +1830,15 @@ allows needs no further approval, and text the model reads, such as chain
 data or plugin output, can steer it. Keep signer policies that require
 review where you need one.
 
+**Every transaction waits, and anything uncertain stops the ask.** In an ask,
+each transaction waits for its confirmation, even if the model asks for
+`nowait`. The ask stops, without retrying anything, when a submission fails or
+its outcome is not known, when the signer refuses to sign (a locked signer
+excepted), when you decline a confirmation, and when a command fails partway,
+after some of its transactions went through. The ask ends by listing every
+transaction it submitted with its state; check any not shown `confirmed` on
+the network before trying again.
+
 Limits: 20 model turns, 32 tool calls, and 4 calls per turn. `jssave` from an
 ask takes only a single filename in `scripts/` and never writes through a
 link. `ask` runs only from a line typed at the interactive REPL prompt: not in

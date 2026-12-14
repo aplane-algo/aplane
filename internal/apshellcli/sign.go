@@ -9,6 +9,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // cmdSign handles the sign command by parsing args, delegating workflow to
@@ -31,6 +32,7 @@ func (r *REPLState) cmdSign(args []string, _ *command.Context) (command.Result, 
 		}
 		waitForConfirmation = false
 	}
+	waitForConfirmation = submitwatch.Wait(r.commandContext(), waitForConfirmation)
 
 	result, err := r.app().SignFile(r.commandContext(), apshellapp.SignFileRequest{
 		FilePath: filepath,

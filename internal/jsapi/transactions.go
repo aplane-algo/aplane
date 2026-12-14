@@ -18,6 +18,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/algo"
 	"github.com/aplane-algo/aplane/internal/engine"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -143,7 +144,7 @@ func (a *API) jsSweep(call goja.FunctionCall) goja.Value {
 		req.Leaving, req.LeavingSet = a.optionUint64(m, "leaving", "sweep()")
 		req.Fee, req.UseFlatFee = a.optionUint64(m, "fee", "sweep()")
 		if wait, ok := a.optionBool(m, "wait", "sweep()"); ok {
-			req.Wait = wait
+			req.Wait = submitwatch.Wait(a.Context(), wait)
 		}
 		req.LsigArgs = a.lsigArgsOption(m, "sweep()")
 	}
@@ -582,7 +583,7 @@ func (a *API) jsSign(call goja.FunctionCall) goja.Value {
 	if m := a.objectArg(call, 1, "sign()"); m != nil {
 		a.refuseUnknownKeys(m, "sign() option", "wait")
 		if w, ok := a.optionBool(m, "wait", "sign()"); ok {
-			wait = w
+			wait = submitwatch.Wait(a.Context(), w)
 		}
 	}
 

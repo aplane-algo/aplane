@@ -12,6 +12,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/command"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 func (r *REPLState) executeAppDeploy(args []string) (command.Result, error) {
@@ -19,6 +20,7 @@ func (r *REPLState) executeAppDeploy(args []string) (command.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 
 	result, err := r.app().AppDeploy(r.commandContext(), params.AppDeployRequest)
 	if err != nil {
