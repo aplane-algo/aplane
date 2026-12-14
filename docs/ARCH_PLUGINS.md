@@ -714,7 +714,7 @@ setting.
 | Field | Description |
 |-------|-------------|
 | `ask_id` | The ask's 128-bit random ID, as hex; the same for every round of one ask |
-| `round` | The turn within the ask, from 1, increasing by one |
+| `round` | The turn within the ask, from 1, increasing by one; a metered provider refuses a repeated or skipped round, and any round of an ask it did not start, after a restart included (ZeroSignal: `refused`, `out_of_order`) |
 | `settings_revision` | The revision from `providerStatus` the person agreed to; the provider refuses a turn under any other |
 | `request.messages` | `system`, `user`, `assistant` and `tool` messages; a `tool` message carries `tool_call_id` |
 | `request.tools` | The functions offered; absent in the round where the model must answer |

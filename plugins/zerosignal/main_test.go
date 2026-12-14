@@ -309,3 +309,67 @@ func TestTheNextRoundNeverFindsTheLastStillRunning(t *testing.T) {
 		}
 	}
 }
+
+// roundServer is an initialized server whose turns fail at once, and a
+// function that starts a turn and, if it started, waits for its answer.
+func roundServer(t *testing.T, dir string) func(ask string, round int) *providerFailure {
+	t.Helper()
+	srv := &server{stateDir: dir, openProvider: func(context.Context, *pluginState) (*provider, error) {
+		return nil, errors.New("no network in tests")
+	}}
+	if !srv.initialize().Success {
+		t.Fatal("initialize failed")
+	}
+	in, out := io.Pipe()
+	t.Cleanup(func() { _ = in.Close() })
+	srv.writer = bufio.NewWriter(out)
+	answers := bufio.NewScanner(in)
+	return func(ask string, round int) *providerFailure {
+		params := completeParams{AskID: ask, Round: round, SettingsRevision: "1"}
+		result, started := srv.startComplete(json.RawMessage(strconv.Itoa(round)), params)
+		if !started {
+			return result.Failure
+		}
+		if !answers.Scan() {
+			t.Fatal("no answer")
+		}
+		return nil
+	}
+}
+
+// An ask's rounds start at 1 and rise by one. A repeated or skipped round
+// is refused before any stream opens, an ask that ended cannot start again,
+// and a restarted plugin resumes no ask it was running.
+func TestRoundsRunInOrder(t *testing.T) {
+	dir := newStateDir(t)
+	start := roundServer(t, dir)
+	for _, step := range []struct {
+		ask     string
+		round   int
+		refused bool
+	}{
+		{"a", 2, true},
+		{"a", 0, true},
+		{"a", 1, false},
+		{"a", 1, true},
+		{"a", 3, true},
+		{"a", 2, false},
+		{"b", 1, false},
+		{"a", 3, false},
+		{"b", 1, true},
+		{"b", 2, false},
+	} {
+		failure := start(step.ask, step.round)
+		refused := failure != nil && failure.Kind == failureRefused && failure.Code == "out_of_order"
+		if refused != step.refused {
+			t.Fatalf("ask %s round %d: failure %+v, want refused %t", step.ask, step.round, failure, step.refused)
+		}
+	}
+	restarted := roundServer(t, dir)
+	if failure := restarted("a", 4); failure == nil || failure.Code != "out_of_order" {
+		t.Fatalf("ask a round 4 after a restart: %+v, want it refused", failure)
+	}
+	if failure := restarted("c", 1); failure != nil {
+		t.Fatalf("a new ask after a restart: %+v", failure)
+	}
+}
