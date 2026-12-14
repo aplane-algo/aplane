@@ -75,7 +75,7 @@ func TestReviewPregroupedSignedFailsClosedWhenAutoConfirm(t *testing.T) {
 		AutoConfirm: true,
 	}
 
-	_, cancelled, err := reviewPluginTransactions(state, pregroupedSignedResult(t), nil)
+	_, cancelled, err := reviewPluginTransactions(state, pregroupedSignedResult(t), nil, false)
 	if err == nil || !strings.Contains(err.Error(), "non-interactive") {
 		t.Fatalf("reviewPluginTransactions() error = %v, want non-interactive rejection", err)
 	}
@@ -101,7 +101,7 @@ func TestReviewPregroupedSignedIgnoresRequiresApprovalFalse(t *testing.T) {
 	result := pregroupedSignedResult(t)
 	result.RequiresApproval = false
 
-	_, cancelled, err := reviewPluginTransactions(state, result, nil)
+	_, cancelled, err := reviewPluginTransactions(state, result, nil, false)
 	if err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
@@ -124,7 +124,7 @@ func TestReviewPregroupedSignedRendersDecodedGroupAndApproves(t *testing.T) {
 		},
 	}
 
-	_, cancelled, err := reviewPluginTransactions(state, pregroupedSignedResult(t), nil)
+	_, cancelled, err := reviewPluginTransactions(state, pregroupedSignedResult(t), nil, false)
 	if err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
@@ -269,7 +269,7 @@ func TestReviewPregroupedSignedSaysWhoAuthorizesEachSlot(t *testing.T) {
 	state := &REPLState{Out: &out, App: apshellapp.New(eng, config.DefaultConfig(), t.TempDir()), LineReader: func() (string, error) { return "n", nil }}
 	if _, _, err := reviewPluginTransactions(state, &jsonrpc.ExecuteResult{
 		GroupMode: jsonrpc.GroupModePregroupedSigned, Transactions: signedGroupIntents(t, stxns...),
-	}, nil); err != nil {
+	}, nil, false); err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
 
@@ -315,7 +315,7 @@ func TestReviewPresignPlanMarksAPluginSignedSlotFromAHeldAccount(t *testing.T) {
 		GroupMode:     jsonrpc.GroupModePresignPlan,
 		Transactions:  rawIntents(plugin, managed),
 		PluginSigners: []jsonrpc.PluginSigner{{Address: plugin.Sender.String(), Kind: jsonrpc.PluginSignerKindCallback, SignerRef: "ref"}},
-	}, nil); err != nil {
+	}, nil, false); err != nil {
 		t.Fatalf("reviewPluginTransactions() error = %v", err)
 	}
 	rendered := out.String()

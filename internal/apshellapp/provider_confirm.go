@@ -97,3 +97,38 @@ func (a *App) ConfirmPluginCommand(ctx context.Context, execution *PluginCommand
 	}
 	return result, nil
 }
+
+// ErrProviderContinuation is a model provider's continuation apshell does
+// not run.
+var ErrProviderContinuation = errors.New("the provider's next step was not run")
+
+// ContinueProviderCommand runs a model provider's one follow-up step: the
+// first continuation of the command a person typed, naming that command,
+// after the step that asked for it had its group reviewed, submitted live
+// and confirmed (confirmedGroup), so that no simulation and no unconfirmed
+// group leads to it. continuation counts the run's continuations, this one
+// included. The step gets the provider's minimal context and its own
+// continuation context, and returns only its result: no transactions, no
+// further continuation and no confirm.
+func (a *App) ContinueProviderCommand(ctx context.Context, execution *PluginCommandExecution, cont *jsonrpc.Continuation, continuation int, confirmedGroup bool) (*jsonrpc.ExecuteResult, error) {
+	switch {
+	case continuation != 1:
+		return nil, fmt.Errorf("%w: a provider's command has at most one", ErrProviderContinuation)
+	case !confirmedGroup:
+		return nil, fmt.Errorf("%w: it follows only a group submitted live and confirmed", ErrProviderContinuation)
+	case cont.Command != execution.Command:
+		return nil, fmt.Errorf("%w: it names command %q, not %q", ErrProviderContinuation, cont.Command, execution.Command)
+	}
+	pluginContext := jsonrpc.Context{Network: a.Network(), Continuation: cont.Context}
+	result, err := a.Plugins.ExecuteCommand(ctx, execution.Plugin.Manifest.Name, cont.Command, cont.Args, pluginContext)
+	if err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return nil, errors.New("plugin returned nil result")
+	}
+	if len(result.Transactions) > 0 || result.Continuation != nil || result.Confirm != nil {
+		return nil, errors.New("a provider's follow-up step returned transactions, a continuation or a confirmation; it may return only its result")
+	}
+	return result, nil
+}

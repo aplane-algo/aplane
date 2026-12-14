@@ -132,3 +132,49 @@ func TestConfirmPluginCommandChecksTheAnswer(t *testing.T) {
 		t.Fatal("a follow-up answering a confirmation with transactions was accepted")
 	}
 }
+
+func TestContinueProviderCommand(t *testing.T) {
+	deposit := &jsonrpc.Continuation{Command: "zs", Args: []string{"deposit"}, Context: map[string]any{"operation": "op-1"}}
+	cases := map[string]struct {
+		cont         *jsonrpc.Continuation
+		continuation int
+		confirmed    bool
+		result       *jsonrpc.ExecuteResult
+		sent         bool
+		wantErr      bool
+	}{
+		"the one follow-up":        {cont: deposit, continuation: 1, confirmed: true, result: &jsonrpc.ExecuteResult{Success: true, Message: "deposited"}},
+		"a second":                 {cont: deposit, continuation: 2, confirmed: true, wantErr: true},
+		"after no confirmed group": {cont: deposit, continuation: 1, wantErr: true},
+		"another command":          {cont: &jsonrpc.Continuation{Command: "other"}, continuation: 1, confirmed: true, wantErr: true},
+		"a follow-up with transactions": {cont: deposit, continuation: 1, confirmed: true, result: &jsonrpc.ExecuteResult{
+			Success: true, Transactions: []jsonrpc.TransactionIntent{{Type: "raw"}},
+		}, wantErr: true},
+		"a follow-up with a continuation": {cont: deposit, continuation: 1, confirmed: true, result: &jsonrpc.ExecuteResult{
+			Success: true, Continuation: &jsonrpc.Continuation{Command: "zs"},
+		}, wantErr: true},
+		"a follow-up with a confirmation": {cont: deposit, continuation: 1, confirmed: true, result: confirmResult(func(*jsonrpc.ExecuteResult) {}), wantErr: true},
+		"no result":                       {cont: deposit, continuation: 1, confirmed: true, sent: true, wantErr: true},
+		"a failed follow-up":              {cont: deposit, continuation: 1, confirmed: true, result: &jsonrpc.ExecuteResult{Message: "no deposit"}},
+	}
+	for name, c := range cases {
+		app := newEndpointTestApp(t, t.TempDir())
+		runtime := &confirmingRuntime{status: meteredStatus(), result: c.result}
+		app.Plugins = runtime
+		got, err := app.ContinueProviderCommand(context.Background(), providerExecution(meteredStatus()), c.cont, c.continuation, c.confirmed)
+		if (err != nil) != c.wantErr {
+			t.Errorf("%s: %+v, %v; want error %v", name, got, err, c.wantErr)
+			continue
+		}
+		if c.result == nil && !c.sent && len(runtime.contexts) != 0 {
+			t.Errorf("%s: the plugin was sent the refused step", name)
+		}
+		if !c.wantErr {
+			sent := runtime.contexts[0]
+			if !slices.Equal(runtime.args[0], []string{"deposit"}) || sent.Continuation["operation"] != "op-1" || sent.Network != app.Network() ||
+				sent.Accounts != nil || sent.AddressMap != nil || sent.Confirmed != nil {
+				t.Errorf("%s: sent %q with %+v", name, runtime.args[0], sent)
+			}
+		}
+	}
+}

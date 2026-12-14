@@ -84,6 +84,7 @@ func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *ap
 	result, plugin := execution.Result, execution.Plugin
 	continuations, emptySteps, confirmations := 0, 0, 0
 	for {
+		confirmedGroup := false
 		// Update top-level fields from the current result
 		pr.Success = result.Success
 		pr.Message = result.Message
@@ -108,7 +109,7 @@ func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *ap
 			continue
 		}
 		if len(result.Transactions) > 0 {
-			group, cancelled, err := reviewPluginTransactions(r, result, lsigArgs)
+			group, cancelled, err := reviewPluginTransactions(r, result, lsigArgs, plugin.Manifest.ModelProvider)
 			if err != nil {
 				return err
 			}
@@ -133,6 +134,7 @@ func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *ap
 			pr.humanSteps = append(pr.humanSteps, pluginHumanStep{Output: submit.Output, Warnings: submit.Warnings})
 			pr.Steps = append(pr.Steps, appresult.PluginStep{Message: result.Message, TxIDs: submit.TxIDs})
 			emptySteps = 0
+			confirmedGroup = submit.Confirmed
 		} else {
 			emptySteps++
 		}
@@ -154,7 +156,13 @@ func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *ap
 		}
 		continuations++
 
-		contResult, err := r.app().ContinuePluginCommand(r.commandContext(), plugin, result.Continuation)
+		var contResult *jsonrpc.ExecuteResult
+		var err error
+		if plugin.Manifest.ModelProvider {
+			contResult, err = r.app().ContinueProviderCommand(r.commandContext(), execution, result.Continuation, continuations, confirmedGroup)
+		} else {
+			contResult, err = r.app().ContinuePluginCommand(r.commandContext(), plugin, result.Continuation)
+		}
 		if err != nil {
 			return fmt.Errorf("continuation failed: %w", err)
 		}
@@ -178,8 +186,8 @@ func submitPluginTransactions(r *REPLState, pluginName string, group *apshellapp
 // given to. It then reviews the group, which holds everything the review
 // reads, for its mode and returns it for submission, unless the user
 // cancelled.
-func reviewPluginTransactions(r *REPLState, result *jsonrpc.ExecuteResult, lsigArgs cmdspec.LsigArgs) (*apshellapp.PluginGroup, bool, error) {
-	group, err := r.app().CheckPluginGroup(r.commandContext(), result, apshellapp.PluginCheckOptions{Interactive: !r.AutoConfirm, LsigArgs: lsigArgs})
+func reviewPluginTransactions(r *REPLState, result *jsonrpc.ExecuteResult, lsigArgs cmdspec.LsigArgs, provider bool) (*apshellapp.PluginGroup, bool, error) {
+	group, err := r.app().CheckPluginGroup(r.commandContext(), result, apshellapp.PluginCheckOptions{Interactive: !r.AutoConfirm, LsigArgs: lsigArgs, Provider: provider})
 	if err != nil {
 		return nil, false, err
 	}

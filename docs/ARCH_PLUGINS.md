@@ -782,9 +782,11 @@ cannot read refuses the command, since it could not check the operands.
 A provider's commands administer the provider, so neither an agent nor a
 script may run them. They run only from a line a person typed at the top of
 an interactive prompt; `execute` from MCP or an ask, JavaScript's `plugin()`
-under the command's name or the plugin's, a script, and a continuation are
-refused (`apshellapp.ErrProviderCommand`) once the command resolves to the
-provider, before the plugin is sent anything. A provider's commands and its
+under the command's name or the plugin's, and a script are refused
+(`apshellapp.ErrProviderCommand`) once the command resolves to the
+provider, before the plugin is sent anything. So is a continuation, except
+the one follow-up step a typed command's confirmed group may ask for (see
+[Provider groups](#provider-groups)). A provider's commands and its
 `mcp.md` are left out of `mcp_reference` and the `execute` description, for
 MCP clients and the ask alike.
 
@@ -822,6 +824,26 @@ A `confirm` must come with `success: true` and with no transactions or
 continuation, and only from a model provider: apshell refuses any other
 (`apshellapp.validatePluginResult`). Since a provider's commands run only
 when typed at an interactive prompt, there is always a person to ask.
+
+#### Provider groups
+
+A provider's command may return a group, as any plugin's may: for example
+one that moves the person's funds to the account the provider pays from,
+with that account's own slots signed by the provider in `presign-plan`.
+apshell reviews and submits it in the same loop, and asks the person about
+it whatever its `requiresApproval` (`apshellapp.PluginCheckOptions.Provider`),
+since it moves their funds to the provider.
+
+The result may ask for one `continuation`. apshell runs it
+(`apshellapp.App.ContinueProviderCommand`) only as the command's first
+continuation, naming the command the person typed, after that result's group
+was submitted live and confirmed. After no group, a simulated one, or one
+not seen confirmed, the command ends with an error and the step is never
+sent. The step gets the provider's minimal context, the network and the
+continuation's `context`, and returns only its result: one with
+transactions, another continuation or a `confirm` is refused
+(`apshellapp.ErrProviderContinuation`). What it does with the provider's own
+account, such as a deposit into an escrow, the provider submits itself.
 
 ### Execution Context
 
