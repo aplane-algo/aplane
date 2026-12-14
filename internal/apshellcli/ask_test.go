@@ -396,6 +396,28 @@ func TestAskToolsReplaceOnlyDocuments(t *testing.T) {
 	}
 }
 
+// A cancelled ask whose turn the provider did not confirm cancelled says
+// the turn may have been charged; a confirmed cancel says nothing more.
+func TestAskCancelledReportsAnUnconfirmedTurn(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{context.Canceled, false},
+		{&manager.CompleteCancelledError{Cause: context.Canceled, Status: jsonrpc.CancelCompleteCancelled}, false},
+		{&manager.CompleteCancelledError{Cause: context.Canceled, CancelErr: errors.New("no answer")}, true},
+	} {
+		var out strings.Builder
+		result := &apshellapp.AskResult{End: apshellapp.AskInterrupted, Err: tc.err, Rounds: 1}
+		if err := renderAskResult(&out, "zs", result, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), "may have been charged"); got != tc.want || !strings.HasPrefix(out.String(), "Ask cancelled.") {
+			t.Errorf("render of %v = %q, want the charge warning %t", tc.err, out.String(), tc.want)
+		}
+	}
+}
+
 // A call that changes the ask's scope is its last.
 func TestAskEndsWhenItsScopeChanges(t *testing.T) {
 	state, plugins, out := newAskTestState(t)

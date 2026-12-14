@@ -129,12 +129,19 @@ func (a *App) ExecutePluginCommand(ctx context.Context, commandName string, args
 		return nil, fmt.Errorf("plugin '%s' does not support network '%s'", plugin.Manifest.Name, a.Network())
 	}
 
-	pluginContext, err := a.BuildPluginContext()
-	if err != nil {
+	var pluginContext jsonrpc.Context
+	normalizedArgs := normalizePluginCommandArgs(plugin, commandName, args)
+	if plugin.Manifest.ModelProvider {
+		// A provider gets the network and its command's operands, with
+		// addresses resolved here, but no accounts, assets or aliases.
+		normalizedArgs, err = a.providerOperands(ctx, plugin, commandName, normalizedArgs)
+		if err != nil {
+			return nil, err
+		}
+		pluginContext = jsonrpc.Context{Network: a.Network()}
+	} else if pluginContext, err = a.BuildPluginContext(); err != nil {
 		return nil, err
 	}
-
-	normalizedArgs := normalizePluginCommandArgs(plugin, commandName, args)
 	result, err := a.Plugins.ExecuteCommand(ctx, plugin.Manifest.Name, commandName, normalizedArgs, pluginContext)
 	if err != nil {
 		return nil, err
@@ -147,6 +154,52 @@ func (a *App) ExecutePluginCommand(ctx context.Context, commandName string, args
 		Plugin: plugin,
 		Result: result,
 	}, nil
+}
+
+// ProviderOperandError is an address operand of a model provider's command
+// that is not an account the signer can sign for, with a key it holds or
+// through a rekey to one. A provider's commands move the person's own
+// funds, so they take no other.
+type ProviderOperandError struct {
+	Operand, Address string
+}
+
+func (e *ProviderOperandError) Error() string {
+	return fmt.Sprintf("%s (%s) is not an account your signer can sign for; a model provider's commands take only those", e.Operand, e.Address)
+}
+
+// providerOperands resolves the address operands of a provider's command,
+// as its manifest's arg_specs declare them, to accounts the signer can sign
+// for: the provider gets no alias map to resolve them itself. A spec it
+// cannot read refuses the command, since the operands it covers could not
+// be checked.
+func (a *App) providerOperands(ctx context.Context, plugin *discovery.Plugin, commandName string, args []string) ([]string, error) {
+	manifestCmd := plugin.Manifest.FindCommand(commandName)
+	if manifestCmd == nil || len(manifestCmd.ArgSpecs) == 0 {
+		return args, nil
+	}
+	operands := slices.Clone(args)
+	for i, arg := range args {
+		spec, err := cmdspec.ArgSpecAt(manifestCmd.ArgSpecs, args, i)
+		if err != nil {
+			return nil, fmt.Errorf("plugin '%s' command '%s': its arg_specs cannot be read: %w", plugin.Manifest.Name, commandName, err)
+		}
+		if spec == nil || spec.Type != cmdspec.ArgTypeAddress {
+			continue
+		}
+		address, err := a.ResolveAddress(arg)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.eng.EnsureSignerCache(ctx); err != nil {
+			return nil, err
+		}
+		if !a.eng.IsAccountSignable(address) {
+			return nil, &ProviderOperandError{Operand: arg, Address: address}
+		}
+		operands[i] = address
+	}
+	return operands, nil
 }
 
 // ContinuePluginCommand executes a plugin continuation step in the current runtime context.

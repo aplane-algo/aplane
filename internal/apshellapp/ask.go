@@ -293,8 +293,9 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 		result.Rounds = round
 		reply, err := provider.Complete(ctx, params)
 		if err != nil {
+			// err says whether the provider confirmed the turn's cancel.
 			if ctx.Err() != nil {
-				return result.end(AskInterrupted, ctx.Err())
+				return result.end(AskInterrupted, err)
 			}
 			return result.end(AskProviderError, err)
 		}

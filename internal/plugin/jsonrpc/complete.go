@@ -26,6 +26,32 @@ type CompleteParams struct {
 	Request          ChatRequest `json:"request"`
 }
 
+// MethodCancelComplete is a host->plugin call, on the connection of a
+// complete call still running, that cancels it: the person cancelled the ask
+// or the turn ran past its bound. The provider answers once it has stopped
+// starting new work for the turn and recorded what may still be charged; a
+// turn it never started or already finished answers already_finished. The
+// complete call's late answer is dropped.
+const MethodCancelComplete = "cancelComplete"
+
+// CancelCompleteParams names the turn to cancel.
+type CancelCompleteParams struct {
+	AskID string `json:"ask_id"`
+	Round int    `json:"round"`
+}
+
+// CancelCompleteResult is the provider's answer to cancelComplete: one of
+// the CancelComplete* statuses.
+type CancelCompleteResult struct {
+	Status string `json:"status"`
+}
+
+// The statuses of CancelCompleteResult.
+const (
+	CancelCompleteCancelled       = "cancelled"
+	CancelCompleteAlreadyFinished = "already_finished"
+)
+
 // MethodProviderStatus is a host->plugin call, with empty params, for the
 // settings a model provider would answer under. The host shows them before
 // a person allows asks.

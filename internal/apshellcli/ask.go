@@ -15,6 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
+	"github.com/aplane-algo/aplane/internal/plugin/manager"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 
@@ -240,6 +241,10 @@ func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult,
 		text = "\n" + termsafe.Line(provider) + ":\n" + indentLines(termsafe.Lines(strings.TrimSpace(result.Answer)))
 	case apshellapp.AskInterrupted:
 		text = "Ask cancelled."
+		var cancelled *manager.CompleteCancelledError
+		if errors.As(result.Err, &cancelled) && cancelled.Unconfirmed() {
+			text += " " + termsafe.Line(provider) + " did not confirm the model turn's cancel, so it may have been charged; check the provider's status."
+		}
 	case apshellapp.AskProviderFailed:
 		text = fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))
 	case apshellapp.AskProviderError:
