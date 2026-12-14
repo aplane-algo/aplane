@@ -92,12 +92,12 @@ func (s *payerSigner) SignBytes(_ context.Context, address string, msg []byte) (
 	if !s.guard.inTurn() {
 		return nil, fmt.Errorf("%w a reserve outside a model turn", errRefusedSignature)
 	}
-	var sig []byte
-	err := s.withKey(func(key ed25519.PrivateKey) error {
-		sig = ed25519.Sign(key, msg)
-		return nil
-	})
-	return sig, err
+	key, err := s.key()
+	if err != nil {
+		return nil, err
+	}
+	defer ZeroBytes(key)
+	return ed25519.Sign(key, msg), nil
 }
 
 // SignWithAccount signs one of the SDK's transactions, if the policy
@@ -106,33 +106,35 @@ func (s *payerSigner) SignWithAccount(_ context.Context, txn types.Transaction, 
 	if err := s.check(txn, address); err != nil {
 		return "", nil, fmt.Errorf("%w: %w", errRefusedSignature, err)
 	}
-	var txid string
-	var signed []byte
-	err := s.withKey(func(key ed25519.PrivateKey) error {
-		signer, err := crypto.SKToInMemorySigner(key)
-		if err != nil {
-			return err
-		}
-		txid, signed, err = transaction.SignTransaction(transaction.Ed25519AccountTransactionSigner{Signer: signer}, txn)
-		return err
-	})
-	return txid, signed, err
+	return s.sign(txn)
 }
 
-// withKey runs sign with the payer's key, read from payer.key for this one
-// use and wiped after it.
-func (s *payerSigner) withKey(sign func(ed25519.PrivateKey) error) error {
+// sign signs txn with the payer's key; the caller has checked it.
+func (s *payerSigner) sign(txn types.Transaction) (string, []byte, error) {
+	key, err := s.key()
+	if err != nil {
+		return "", nil, err
+	}
+	defer ZeroBytes(key)
+	signer, err := crypto.SKToInMemorySigner(key)
+	if err != nil {
+		return "", nil, err
+	}
+	return transaction.SignTransaction(transaction.Ed25519AccountTransactionSigner{Signer: signer}, txn)
+}
+
+// key reads the payer's key from payer.key for one signature. The seed is
+// wiped here, and the caller wipes the key once it has signed.
+func (s *payerSigner) key() (ed25519.PrivateKey, error) {
 	seed, err := readSeed(filepath.Join(s.dir, payerFile))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer ZeroBytes(seed)
-	privateKey := ed25519.NewKeyFromSeed(seed)
-	defer ZeroBytes(privateKey)
 	if seedAddress(seed) != s.payer {
-		return fmt.Errorf("payer.key no longer holds payer %s", s.payer)
+		return nil, fmt.Errorf("payer.key no longer holds payer %s", s.payer)
 	}
-	return sign(privateKey)
+	return ed25519.NewKeyFromSeed(seed), nil
 }
 
 // check is the payer's signing policy for one transaction.
