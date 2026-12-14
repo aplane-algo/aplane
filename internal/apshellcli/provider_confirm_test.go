@@ -257,7 +257,7 @@ func TestAProviderTransferIsShownAndSentAgainOnYes(t *testing.T) {
 	}
 }
 
-// A provider's presentation of the change is shown as its own words, above
+// A provider's presentation of the transfer is shown as its own words, above
 // apshell's.
 func TestAProviderTransferShowsItsPresentationAboveApshells(t *testing.T) {
 	refund := transferConfirm(jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferRefund, Asset: "200000", Fees: "4000", Tickets: 2})
@@ -265,7 +265,7 @@ func TestAProviderTransferShowsItsPresentationAboveApshells(t *testing.T) {
 	state, _, out := newConfirmTestState(t, []string{"n"}, refund)
 	_ = typed(t, state, "zs recover")
 	text := out.String()
-	label := strings.Index(text, "PLUGIN — the plugin's description of this change, not checked by APlane")
+	label := strings.Index(text, "PLUGIN — the plugin's description of this transfer, not checked by APlane")
 	summary := strings.Index(text, "Ticket A: expired unsettled")
 	ours := strings.Index(text, "Refund expired tickets to the payer")
 	if label < 0 || summary < label || ours < summary {
@@ -346,5 +346,17 @@ func TestProviderTransferText(t *testing.T) {
 		if want := strings.Join(c.want, "\n"); got != want {
 			t.Errorf("%s:\n%s\nwant:\n%s", name, got, want)
 		}
+	}
+}
+
+// A settings change's presentation is labelled as the plugin's description
+// of a change.
+func TestAProviderChangeLabelsItsPresentationAsAChange(t *testing.T) {
+	result := capConfirm("op-1")
+	result.Presentation = &jsonrpc.Presentation{Title: "ZeroSignal caps", Summary: "New caps"}
+	state, _, out := newConfirmTestState(t, []string{"n"}, result)
+	_ = typed(t, state, "zs cap 1 10")
+	if text := out.String(); !strings.Contains(text, "PLUGIN — the plugin's description of this change, not checked by APlane") {
+		t.Fatalf("want the presentation labelled as a change:\n%s", text)
 	}
 }
