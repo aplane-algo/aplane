@@ -549,6 +549,11 @@ Invoke from JS with `plugin(name, ...args)`, which returns:
 pre-funded KMD wallet (not from signer keys). This is how you fund a freshly
 generated key on LocalNet.
 
+**`zerosignal`** is the bundled model provider for apshell's `ask`. Its `zs`
+commands manage the account it pays for inference from, and run only when a
+person types them at the shell prompt: `execute` and `plugin()` refuse
+them, with or without an ask.
+
 > Full detail: [ARCH_PLUGINS.md](ARCH_PLUGINS.md), and the plugin's own
 > `mcp.md` / `README.md`.
 

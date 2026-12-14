@@ -58,6 +58,18 @@ operator choices.
    introduced.
 4. Keep native signing authority and bounded-cosigner refinements aligned with
    their architecture contracts.
+5. Model-extension candidates from `ask` and its model provider (design v3,
+   stage 5), none modeled yet: the ask's stop on failure (`AskWatch`: after
+   any halt, from a failed submission to an acceptance never seen confirmed,
+   nothing more is signed, sent or dispatched under the ask); the forced
+   wait (`submitwatch.Wait`: every path that takes a wait option waits under
+   a watch); a provider's confirmations and its one follow-up after a
+   confirmed group (`CheckProviderTransfer`, `ContinueProviderCommand`),
+   beside `plugin_signing.tla`'s group path, which covers the group but not
+   the confirmation or the follow-up's single use; and the ZeroSignal
+   payer's accounting (`plugins/zerosignal/spend.go`: a ticket counts at its
+   ceiling until chain evidence resolves it, against the per-ask and daily
+   caps), which lives in the plugin, outside every host model.
 
 ## Gates
 

@@ -781,6 +781,21 @@ and can run in the platform sandbox.
 
 Plugin process state is runtime-only and owned by the plugin manager.
 
+A plugin's durable state is its own, in `plugin-state/<name>/`, which the
+host creates 0700 and locks while the plugin runs
+([ARCH_PLUGINS.md](ARCH_PLUGINS.md)); nothing else in apshell reads it, and
+installers and upgrades leave it alone. The bundled `zerosignal` plugin keeps
+there its payer seed (`payer.key`, unencrypted, 0600), `settings.json`
+(schema version, payer, deployment, model, TEE requirement, spend caps, and
+the revision an ask's consent binds), the spend ledger `spend.json` (each
+ticket's ask, UTC day, ceiling, funding transaction and last valid round,
+and its resolution from chain evidence), the SDK's ticket `journal` and its
+TEE `collateral/` cache. A missing seed or ledger beside existing settings
+stops the plugin rather than starting a new payer or an empty ledger; the
+formats and rules are in `plugins/zerosignal/README.md`. Confirmation
+operations and the ask in progress are memory only, so a restart voids
+them.
+
 ### Installer And Launcher State
 
 - installers write `.mcp.json` and `.codex/config.toml` for the installed

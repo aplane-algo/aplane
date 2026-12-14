@@ -1568,16 +1568,24 @@ variables take precedence for LocalNet operation:
 - `APLANE_LOCALNET_WALLET` (default `unencrypted-default-wallet`)
 - `APLANE_LOCALNET_WALLET_PASSWORD` (default empty)
 
-`zerosignal`, in development, is the model provider for `ask`: private
-inference on ZeroSignal, paid from a dedicated Algorand mainnet payer the
-plugin holds. It is its own Go module (`plugins/zerosignal/go.mod`), checked by
-`make zerosignal-check` and its own CI job, and is not yet staged into release
-archives. It answers `providerStatus` from its `settings.json` and runs each
-`complete` as one paid turn through the ZeroSignal SDK, on its own goroutine
-so `cancelComplete` can stop it; it cannot yet fund, recover or withdraw from
-the payer. Its state (the payer seed, settings and spend ledger), the checks
-it makes on them, the spend guard's rules, what the payer will sign, and how
-a settled turn's debit is proved are in `plugins/zerosignal/README.md`.
+`zerosignal` is the model provider for `ask`: private inference on
+ZeroSignal, paid in USDC from a dedicated Algorand mainnet payer the plugin
+holds. It is its own Go module (`plugins/zerosignal/go.mod`), checked by
+`make zerosignal-check` and its own CI job, and staged into release archives
+like `algokit-localnet`, disabled until named in `plugins.yaml`. It answers
+`providerStatus` from its `settings.json` and runs each `complete` as one
+paid turn through the ZeroSignal SDK, on its own goroutine so
+`cancelComplete` can stop it. Its `zs` commands manage the payer: `address`,
+`status`, `fund`, `recover`, `withdraw`, `cap` and `tee`. Each runs only from
+a typed line (`ErrProviderCommand`), and each that moves the payer's funds
+or changes a setting goes through a [provider
+confirmation](#provider-confirmations); `zs fund` sends a reviewed group and
+then the deposit as its one [follow-up](#provider-groups). Its state (the
+payer seed, settings and spend ledger), the checks it makes on them, the
+spend guard's rules, what the payer will sign, how a settled turn's debit is
+proved, and how `zs recover` resolves tickets from chain evidence are in
+`plugins/zerosignal/README.md`; the user guide is
+[USER_ZEROSIGNAL.md](USER_ZEROSIGNAL.md).
 
 Use `reti` when you want a concrete example that:
 

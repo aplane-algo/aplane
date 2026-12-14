@@ -317,6 +317,16 @@ Plugins receive the active network context token in execution context and in
 initialize. Plugins must treat it as an opaque string and use the execution
 context network, not only the initialization network.
 
+A model provider receives only the token, in `initialize` and in each
+command's minimal context. A provider that charges may pay on a network of
+its own: `zerosignal` pays on Algorand mainnet whatever network apshell is
+on, so `ask` shows both networks, the one the tools act on and the one the
+provider pays on. The plugin reads mainnet through the ZeroSignal SDK's
+default algod, after checking its genesis hash, not through apshell's
+configured endpoints, and its `zs` commands that move the payer's funds run
+only when the token is `mainnet`, so the accounts they name are mainnet
+accounts.
+
 The Go SDK config loader follows the same free-form token syntax as the client
 config loader.
 

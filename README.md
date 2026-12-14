@@ -247,6 +247,7 @@ All documentation is in the [`docs/`](docs/) directory.
 - [USER_CONFIG_REFERENCE.md](docs/USER_CONFIG_REFERENCE.md) - Configuration reference
 - [USER_POLICY.md](docs/USER_POLICY.md) - Signer policy guide
 - [USER_TRANSFER_ROUTING.md](docs/USER_TRANSFER_ROUTING.md) - Transfer routing deep dive
+- [USER_ZEROSIGNAL.md](docs/USER_ZEROSIGNAL.md) - ZeroSignal, the bundled model provider for `ask`
 - [USER_COMMANDS.md](docs/USER_COMMANDS.md) - Command reference
 - [USER_JSAPI.md](docs/USER_JSAPI.md) - JavaScript API reference for `apshell`
 - [USER_STORE_MGMT.md](docs/USER_STORE_MGMT.md) - Keystore management, backup, and recovery

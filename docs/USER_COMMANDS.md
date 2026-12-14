@@ -1864,6 +1864,10 @@ ask summarize ALGO balances for my accounts and flag any below 10 ALGO
 ask write a script that lists my ALGO balances and save it as balances.js
 ```
 
+The bundled model provider is ZeroSignal: enable it, fund its payer and
+manage it with its `zs` commands as described in
+[USER_ZEROSIGNAL.md](USER_ZEROSIGNAL.md).
+
 ---
 
 ## Session Commands

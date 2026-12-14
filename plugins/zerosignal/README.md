@@ -2,13 +2,12 @@
 
 apshell's model provider for `ask`: private inference on
 [ZeroSignal](https://zerosignal.ai), paid in USDC from a dedicated Algorand
-mainnet payer that the plugin holds. The design is in
-`temp/zerosignal-design-v3.md`; the provider contract it answers is
-"Model Providers" in `docs/ARCH_PLUGINS.md`.
+mainnet payer that the plugin holds. The provider contract it answers is
+"Model Providers" in `docs/ARCH_PLUGINS.md`; how to use it is in
+`docs/USER_ZEROSIGNAL.md`.
 
-**Status: in development.** This build runs model turns from a funded
-payer, but cannot yet fund, recover or withdraw from it. It is not staged
-into release archives.
+Release archives install it in `plugins.available/zerosignal`, disabled
+until `zerosignal` is listed in `plugins.yaml`.
 
 The plugin is its own Go module, so the ZeroSignal SDK's dependencies stay
 out of the root module. It pins the SDK at `go/v0.27.1` (TxnLab/zerosignal
