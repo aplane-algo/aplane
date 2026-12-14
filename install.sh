@@ -1580,18 +1580,24 @@ build_builtin_plugin_payload() {
         return 1
     fi
 
-    case "$plugin" in
-        algokit-localnet)
-            "$SCRIPT_DIR/scripts/build-algokit-localnet-plugin-target.sh" \
-                --os "$host_os" \
-                --arch "$host_arch" \
-                --out-dir "$out_dir"
-            ;;
-        *)
-            echo "Error: unknown bundled plugin: $plugin" >&2
-            return 1
-            ;;
-    esac
+    "$SCRIPT_DIR/scripts/build-bundled-plugin-target.sh" \
+        --plugin "$plugin" \
+        --os "$host_os" \
+        --arch "$host_arch" \
+        --out-dir "$out_dir"
+}
+
+# The bundled plugins are the directories under plugins/ in a checkout, or
+# under plugins.available/ in a release archive, which has no plugins/. Each
+# plugin's executable has its name.
+builtin_plugin_names() {
+    local root="$SCRIPT_DIR/plugins"
+    local dir
+    [ -d "$root" ] || root="$SCRIPT_DIR/plugins.available"
+    for dir in "$root"/*/; do
+        [ -d "$dir" ] && basename "$dir"
+    done
+    return 0
 }
 
 RESOLVED_PLUGIN_SRC=""
@@ -1667,7 +1673,10 @@ resolve_builtin_plugin_source() {
 }
 
 prepare_builtin_plugin_payloads() {
-    resolve_builtin_plugin_source algokit-localnet algokit-localnet "Bundled algokit-localnet plugin" || return 1
+    local plugin
+    for plugin in $(builtin_plugin_names); do
+        resolve_builtin_plugin_source "$plugin" "$plugin" "Bundled $plugin plugin" || return 1
+    done
 }
 
 ensure_plugins_config() {
@@ -1718,11 +1727,14 @@ install_builtin_plugins() {
 
     mkdir -p "$available_root"
 
-    resolve_builtin_plugin_source algokit-localnet algokit-localnet "Bundled algokit-localnet plugin" || return 1
-    src="$RESOLVED_PLUGIN_SRC"
-    if [ -n "$src" ]; then
-        install_plugin_payload "$src" "$available_root/algokit-localnet" algokit-localnet "available algokit-localnet plugin" "$owner" "$group" || return 1
-    fi
+    local plugin
+    for plugin in $(builtin_plugin_names); do
+        resolve_builtin_plugin_source "$plugin" "$plugin" "Bundled $plugin plugin" || return 1
+        src="$RESOLVED_PLUGIN_SRC"
+        if [ -n "$src" ]; then
+            install_plugin_payload "$src" "$available_root/$plugin" "$plugin" "available $plugin plugin" "$owner" "$group" || return 1
+        fi
+    done
     ensure_plugins_config "$client_data" "$owner" "$group"
 
     return 0

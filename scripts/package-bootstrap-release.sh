@@ -176,11 +176,15 @@ main() {
 
     if [ "$BUILD_BINARIES" = "1" ]; then
         make -C "$ROOT_DIR" "bin-$ARCH"
-        rm -rf "$ROOT_DIR/dist/bundled-plugins/$OS_NAME-$ARCH/algokit-localnet"
-        "$ROOT_DIR/scripts/build-algokit-localnet-plugin-target.sh" \
-            --os "$OS_NAME" \
-            --arch "$ARCH" \
-            --out-dir "$ROOT_DIR/dist/bundled-plugins/$OS_NAME-$ARCH/algokit-localnet"
+        local plugin_dir plugin
+        for plugin_dir in "$ROOT_DIR"/plugins/*/; do
+            plugin="$(basename "$plugin_dir")"
+            "$ROOT_DIR/scripts/build-bundled-plugin-target.sh" \
+                --plugin "$plugin" \
+                --os "$OS_NAME" \
+                --arch "$ARCH" \
+                --out-dir "$ROOT_DIR/dist/bundled-plugins/$OS_NAME-$ARCH/$plugin"
+        done
     fi
 
     local bin_src="$ROOT_DIR/bin/$ARCH"

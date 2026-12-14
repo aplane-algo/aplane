@@ -85,28 +85,39 @@ HOST_ARCH="$(detect_host_arch)"
 TARGET_OS="${TARGET_OS:-$HOST_OS}"
 TARGET_ARCH="${TARGET_ARCH:-$HOST_ARCH}"
 
-LOCALNET_SRC="$SOURCE_ROOT/$TARGET_OS-$TARGET_ARCH/algokit-localnet"
-if [ ! -d "$LOCALNET_SRC" ]; then
-    if [ "$TARGET_OS" = "$HOST_OS" ] && [ "$TARGET_ARCH" = "$HOST_ARCH" ]; then
-        LOCALNET_SRC="$ROOT_DIR/plugins/algokit-localnet"
-    else
-        echo "Bundled algokit-localnet plugin payload not found for $TARGET_OS/$TARGET_ARCH; skipping available plugin stage."
-        exit 0
-    fi
-fi
-for file in manifest.json checksums.sha256 algokit-localnet; do
-    if [ ! -f "$LOCALNET_SRC/$file" ]; then
-        die "Bundled algokit-localnet plugin is incomplete for $TARGET_OS/$TARGET_ARCH; missing $LOCALNET_SRC/$file."
-    fi
-done
+# Every directory under plugins/ is a bundled plugin whose executable has its
+# name.
+stage_plugin() {
+    local plugin="$1"
+    local src="$SOURCE_ROOT/$TARGET_OS-$TARGET_ARCH/$plugin"
+    local dest="$AVAILABLE_ROOT/$plugin"
+    local file
 
-LOCALNET_DEST="$AVAILABLE_ROOT/algokit-localnet"
-mkdir -p "$LOCALNET_DEST"
-cp "$LOCALNET_SRC/manifest.json" "$LOCALNET_SRC/checksums.sha256" "$LOCALNET_SRC/algokit-localnet" "$LOCALNET_DEST/"
-if [ -f "$LOCALNET_SRC/README.md" ]; then
-    cp "$LOCALNET_SRC/README.md" "$LOCALNET_DEST/"
-    chmod 644 "$LOCALNET_DEST/README.md"
-fi
-chmod 755 "$LOCALNET_DEST/algokit-localnet"
-chmod 644 "$LOCALNET_DEST/manifest.json" "$LOCALNET_DEST/checksums.sha256"
-echo "Staged available algokit-localnet plugin at $LOCALNET_DEST."
+    if [ ! -d "$src" ]; then
+        if [ "$TARGET_OS" = "$HOST_OS" ] && [ "$TARGET_ARCH" = "$HOST_ARCH" ]; then
+            src="$ROOT_DIR/plugins/$plugin"
+        else
+            echo "Bundled $plugin plugin payload not found for $TARGET_OS/$TARGET_ARCH; skipping it."
+            return 0
+        fi
+    fi
+    for file in manifest.json checksums.sha256 "$plugin"; do
+        if [ ! -f "$src/$file" ]; then
+            die "Bundled $plugin plugin is incomplete for $TARGET_OS/$TARGET_ARCH; missing $src/$file."
+        fi
+    done
+
+    mkdir -p "$dest"
+    cp "$src/manifest.json" "$src/checksums.sha256" "$src/$plugin" "$dest/"
+    if [ -f "$src/README.md" ]; then
+        cp "$src/README.md" "$dest/"
+        chmod 644 "$dest/README.md"
+    fi
+    chmod 755 "$dest/$plugin"
+    chmod 644 "$dest/manifest.json" "$dest/checksums.sha256"
+    echo "Staged available $plugin plugin at $dest."
+}
+
+for plugin_dir in "$ROOT_DIR"/plugins/*/; do
+    stage_plugin "$(basename "$plugin_dir")"
+done

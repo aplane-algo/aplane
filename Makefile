@@ -818,17 +818,20 @@ integration-test-cleanup:
 # Official Bundled Plugins (plugins/)
 bundled-plugins: build-bundled-plugins
 
+# Every directory under plugins/ is a bundled plugin.
+BUNDLED_PLUGINS := $(notdir $(patsubst %/,%,$(wildcard plugins/*/)))
+
 # Build target-specific bundled plugin payloads for Linux release archives.
 bundled-plugins-linux:
-	@mkdir -p dist/bundled-plugins
-	@scripts/build-algokit-localnet-plugin-target.sh --os linux --arch amd64 --out-dir dist/bundled-plugins/linux-amd64/algokit-localnet
-	@scripts/build-algokit-localnet-plugin-target.sh --os linux --arch arm64 --out-dir dist/bundled-plugins/linux-arm64/algokit-localnet
+	@for plugin in $(BUNDLED_PLUGINS); do for arch in amd64 arm64; do \
+		scripts/build-bundled-plugin-target.sh --plugin $$plugin --os linux --arch $$arch --out-dir dist/bundled-plugins/linux-$$arch/$$plugin || exit 1; \
+	done; done
 
 # Build target-specific bundled plugin payloads for macOS release archives.
 bundled-plugins-darwin:
-	@mkdir -p dist/bundled-plugins
-	@scripts/build-algokit-localnet-plugin-target.sh --os darwin --arch amd64 --out-dir dist/bundled-plugins/darwin-amd64/algokit-localnet
-	@scripts/build-algokit-localnet-plugin-target.sh --os darwin --arch arm64 --out-dir dist/bundled-plugins/darwin-arm64/algokit-localnet
+	@for plugin in $(BUNDLED_PLUGINS); do for arch in amd64 arm64; do \
+		scripts/build-bundled-plugin-target.sh --plugin $$plugin --os darwin --arch $$arch --out-dir dist/bundled-plugins/darwin-$$arch/$$plugin || exit 1; \
+	done; done
 
 # The ZeroSignal plugin is its own module (plugins/zerosignal/go.mod), which
 # the root module's targets do not see: check it here, with the root lint

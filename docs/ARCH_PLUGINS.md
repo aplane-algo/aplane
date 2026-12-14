@@ -1616,9 +1616,14 @@ sources are in `examples/external_plugins/tinymanswap/` and
 archives.
 
 Release archives stage runtime plugin payloads at
-`dist/bundled-plugins/<os>-<arch>/<plugin>` (currently `algokit-localnet`,
-covering Linux and macOS amd64/arm64) and installers copy them into
-`$APCLIENT_DATA/plugins.available/`.
+`dist/bundled-plugins/<os>-<arch>/<plugin>` for every directory under
+`plugins/` (`algokit-localnet` and `zerosignal`, each on Linux and macOS
+amd64/arm64), and installers copy them into
+`$APCLIENT_DATA/plugins.available/`. The release's minisign-signed checksums
+authenticate a replacement payload; the checksum file beside an executable
+only detects corruption. A plugin's state directory,
+`$APCLIENT_DATA/plugin-state/<plugin>`, lies outside the catalog, so a
+reinstall or upgrade keeps it.
 Catalog entries are not loaded by `apshell` unless their directory names are
 listed in `$APCLIENT_DATA/plugins.yaml`; installer runs refresh staged catalog
 entries and preserve existing activation choices.
