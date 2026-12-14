@@ -477,8 +477,9 @@ hash-based signature over Ethereum's Keccak-256, offered as an opt-in beta. It i
 not a NIST or FIPS standard; the argument for its security is the leanSPHINCS
 proof. It follows the leanVM specification at commit `daa95928`, which calls its
 parameters "not the definitive parameter set", hence "beta" in the name. Its keys
-and signatures match EthLib's leanSPHINCS test vectors, so they are valid
-leanSPHINCS on Ethereum too.
+and signatures match EthLib's leanSPHINCS test vectors. They do not verify under
+Ethereum's proposed verifier (EIP-8141, a draft), which moved to a newer
+leanSPHINCS parameter set on 2026-12-11.
 
 An account stays on its parameters for good, because its address is the hash of
 its program. A later specification would be a new key type (the family's next

@@ -790,8 +790,10 @@ account to a new key.
 - **Specification.** The leanVM repository at commit `daa95928` (2026-12-02).
   Keys and signatures are byte-compatible with EthLib's leanSPHINCS test vectors
   (EthLib commit `c4474ed4`, CC0-1.0), vendored in
-  `internal/crypto/leansphincs/testdata/ethlib` and pinned by tests, so a key and
-  its signatures are valid leanSPHINCS on Ethereum too.
+  `internal/crypto/leansphincs/testdata/ethlib` and pinned by tests. EIP-8141, a
+  draft, verified these parameters until 2026-12-11, when it and leanVM moved to
+  those of `ethereum/lean-sphincs` (a 36-byte public key and a 5,646-byte
+  signature), so a beta signature does not verify under the EIP's verifier.
 - **Parameters.** Ethereum's Keccak-256 throughout, the function the AVM's
   `keccak256` opcode computes, not SHA3-256. n = 16; a hypertree of 3 layers of
   heights 8, 8 and 10 from the bottom (h = 26); FORS with k = 24 trees of height
