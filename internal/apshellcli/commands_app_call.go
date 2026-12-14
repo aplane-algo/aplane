@@ -11,6 +11,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/appresult"
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 func (r *REPLState) executeAppCall(args []string) (command.Result, error) {
@@ -28,6 +29,7 @@ func (r *REPLState) executeAppCallRaw(args []string) (command.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 	result, err := r.app().AppCallRaw(r.commandContext(), *params)
 	if err != nil {
 		return nil, err
@@ -47,6 +49,7 @@ func (r *REPLState) executeAppCallMethod(args []string) (command.Result, error) 
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 	result, err := r.app().AppCallMethod(r.commandContext(), *params)
 	if err != nil {
 		return nil, err

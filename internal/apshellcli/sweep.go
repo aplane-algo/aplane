@@ -15,6 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/asa"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/shellrepl"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // cmdSweep handles the sweep command by parsing args, delegating workflow to
@@ -24,6 +25,7 @@ func (r *REPLState) cmdSweep(args []string, _ *command.Context) (command.Result,
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 
 	req := apshellapp.SweepRequest{
 		AssetRef:    params.Asset.String(),

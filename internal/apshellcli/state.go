@@ -42,6 +42,9 @@ type REPLState struct {
 	// askConsent is the scope the person allowed asks for in this session,
 	// or nil. An ask in any other scope asks them again.
 	askConsent *apshellapp.AskScope
+	// askWatch watches the running ask, or is nil: a declined confirmation
+	// stops the ask.
+	askWatch *apshellapp.AskWatch
 
 	// LineReader for multi-line input in REPL (set by repl.go after readline init)
 	LineReader func() (string, error)

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -68,6 +69,21 @@ func (e *HTTPStatusError) Error() string {
 // keystore is locked.
 func (e *HTTPStatusError) IsLocked() bool {
 	return e != nil && e.Code == signerapi.ErrCodeLocked
+}
+
+// IsDenial reports whether the signer refused to sign: the operator or a
+// policy rejected the request, or a rekey target is not allowed. Other
+// refusals (a locked keystore, a malformed request, a rotating account's
+// retry) released no signature either, but no one decided against it.
+func (e *HTTPStatusError) IsDenial() bool {
+	if e == nil {
+		return false
+	}
+	switch e.Code {
+	case signerapi.ErrCodeForbidden, signerapi.ErrCodeRekeyTargetNotListed, signerapi.ErrCodeRekeyTargetNotValid:
+		return true
+	}
+	return false
 }
 
 // httpStatusError reads a non-2xx response body into a typed error carrying
@@ -404,7 +420,11 @@ func (c *Client) postSignApprovalRequest(ctx context.Context, path, requestID st
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return httpStatusError(resp)
+		refusal := httpStatusError(resp)
+		if watch := submitwatch.From(reqCtx); watch != nil {
+			watch.Refused(refusal)
+		}
+		return refusal
 	}
 	if err := decode(resp); err != nil {
 		return err

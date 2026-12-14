@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
+	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -62,7 +63,15 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 		r.askConsent = &scope
 	}
 
-	tools, err := newAskTools(r, scope)
+	// Every command the ask runs, and the signer requests they make, run
+	// under the watch's context, which a halt cancels.
+	watch, askCtx := apshellapp.NewAskWatch(r.commandContext())
+	defer watch.End()
+	defer r.bindCommandContext(askCtx)()
+	r.askWatch = watch
+	defer func() { r.askWatch = nil }()
+
+	tools, err := newAskTools(r, scope, watch)
 	if err != nil {
 		return nil, err
 	}
@@ -72,12 +81,13 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	r.Scripts = ScriptSession{}
 	defer func() { r.Scripts = human }()
 
-	result, err := apshellapp.RunAsk(r.commandContext(), r.app().ModelProviderPlugin(name), tools, question)
+	result, err := apshellapp.RunAsk(askCtx, r.app().ModelProviderPlugin(name), tools, question)
 	if err != nil {
 		return nil, err
 	}
+	submissions := watch.Submissions()
 	return newTerminalCommandResult(func(w io.Writer) error {
-		return renderAskResult(w, name, result)
+		return renderAskResult(w, name, result, submissions)
 	}), nil
 }
 
@@ -115,7 +125,7 @@ without a prompt. Text the model reads, such as chain data or plugin output, can
 `, termsafe.Line(scope.Provider), scope.Network, askSignerText(scope), plugins)
 }
 
-func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult) error {
+func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult, submissions []apshellapp.AskSubmission) error {
 	var text string
 	switch result.End {
 	case apshellapp.AskAnswered:
@@ -131,8 +141,35 @@ func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult)
 	default:
 		text = "Ask stopped: " + termsafe.Line(result.Err.Error())
 	}
-	_, err := fmt.Fprintf(w, "%s\n[ask] %d model turns, %d tool calls\n", text, result.Rounds, result.Calls)
+	_, err := fmt.Fprintf(w, "%s\n[ask] %d model turns, %d tool calls\n%s", text, result.Rounds, result.Calls, askSubmissionsText(submissions))
 	return err
+}
+
+// askSubmissionsText lists every submission the ask made, from the host's
+// own record, so the IDs survive whatever the model says.
+func askSubmissionsText(submissions []apshellapp.AskSubmission) string {
+	if len(submissions) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("[ask] transactions:\n")
+	unsettled := false
+	for _, s := range submissions {
+		state := "confirmed"
+		switch {
+		case s.Failure != nil:
+			state = string(s.Failure.State)
+			unsettled = unsettled || s.Failure.State != signing.SubmissionNotSent
+		case !s.Confirmed:
+			state = "accepted, confirmation not seen"
+			unsettled = true
+		}
+		fmt.Fprintf(&b, "  %s  %s\n", state, strings.Join(s.TxIDs, " "))
+	}
+	if unsettled {
+		b.WriteString("Check the transactions not shown confirmed on the network before trying again.\n")
+	}
+	return b.String()
 }
 
 func indentLines(text string) string {
@@ -141,21 +178,23 @@ func indentLines(text string) string {
 
 // askTools runs the shared tool table for an ask, in process, in the
 // interactive session. It shows the person each call and its outcome, and
-// ends the ask when a call changes the ask's scope.
+// ends the ask when the watch halts it or a call changes the ask's scope.
 type askTools struct {
 	state    *REPLState
 	scope    apshellapp.AskScope
+	watch    *apshellapp.AskWatch
 	offered  []jsonrpc.ChatTool
 	handlers map[string]server.ToolHandlerFunc
 }
 
 var _ apshellapp.ToolExecutor = (*askTools)(nil)
 
-func newAskTools(state *REPLState, scope apshellapp.AskScope) (*askTools, error) {
+func newAskTools(state *REPLState, scope apshellapp.AskScope, watch *apshellapp.AskWatch) (*askTools, error) {
 	table := mcpTools(state, askHost)
 	tools := &askTools{
 		state:    state,
 		scope:    scope,
+		watch:    watch,
 		handlers: make(map[string]server.ToolHandlerFunc, len(table)),
 	}
 	for _, tool := range table {
@@ -185,15 +224,20 @@ func (t *askTools) Call(ctx context.Context, name string, args map[string]any) (
 	var request mcp.CallToolRequest
 	request.Params.Name = name
 	request.Params.Arguments = args
+	t.watch.BeginCall()
 	result, err := t.handlers[name](ctx, request)
 	if err != nil {
 		result = mcp.NewToolResultError(err.Error())
 	}
+	halt := t.watch.EndCall(result.IsError)
 	t.showOutcome(name, result)
 	content, err := json.Marshal(result)
 	if err != nil {
 		// Text contents always marshal.
 		content = []byte(`{"content":[{"type":"text","text":"the result could not be encoded"}],"isError":true}`)
+	}
+	if halt != nil {
+		return string(content), halt
 	}
 	return string(content), t.scope.Changed(t.state.app().AskScope(t.scope.Provider))
 }

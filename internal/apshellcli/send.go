@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/shellrepl"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // cmdSend handles the send command for ALGO or ASA transfers.
@@ -22,6 +23,7 @@ func (r *REPLState) cmdSend(args []string, _ *command.Context) (command.Result, 
 	if err != nil {
 		return nil, err
 	}
+	params.Wait = submitwatch.Wait(r.commandContext(), params.Wait)
 
 	req := apshellapp.SendRequest{
 		AmountText: params.Amount.String(),

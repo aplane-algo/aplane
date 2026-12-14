@@ -51,9 +51,20 @@ func (r *REPLState) hasInteractiveLineReader() bool {
 	return r.LineReaderContext != nil || r.LineReader != nil
 }
 
-// confirm asks a [y/N] question and reports whether the answer was y or
-// yes, in any case. Anything else, an empty answer included, is no.
+// confirm asks a person to confirm an action, [y/N], and reports whether
+// they did. In an ask, a decline, or a prompt that cannot be read, stops
+// the ask.
 func (r *REPLState) confirm(prompt string) (bool, error) {
+	confirmed, err := r.yesNo(prompt)
+	if (err != nil || !confirmed) && r.askWatch != nil {
+		r.askWatch.Declined(err)
+	}
+	return confirmed, err
+}
+
+// yesNo asks a [y/N] question and reports whether the answer was y or yes,
+// in any case. Anything else, an empty answer included, is no.
+func (r *REPLState) yesNo(prompt string) (bool, error) {
 	answer, err := r.readPromptLine(prompt)
 	if err != nil {
 		return false, err

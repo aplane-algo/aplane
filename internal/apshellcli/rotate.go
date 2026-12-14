@@ -12,6 +12,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/command"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -77,7 +78,7 @@ func (r *REPLState) cmdRotate(args []string, _ *command.Context) (command.Result
 	}
 	result, err := r.app().Rotate(r.commandContext(), apshellapp.RotateRequest{
 		Account: args[0],
-		Wait:    len(args) == 1,
+		Wait:    submitwatch.Wait(r.commandContext(), len(args) == 1),
 	})
 	if err != nil {
 		return nil, err

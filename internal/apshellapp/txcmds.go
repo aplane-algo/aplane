@@ -18,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/partkeyparse"
 	"github.com/aplane-algo/aplane/internal/signing"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // OptInRequest captures parsed opt-in inputs.
@@ -174,6 +175,7 @@ func (a *App) Validate(ctx context.Context, req ValidateRequest) (*ValidateComma
 			item.Error = fmt.Sprintf("failed to prepare: %v", err)
 			result.FailureCount++
 			result.Items = append(result.Items, item)
+			noteUnsubmitted(ctx)
 			continue
 		}
 
@@ -190,6 +192,9 @@ func (a *App) Validate(ctx context.Context, req ValidateRequest) (*ValidateComma
 			}
 			item.Submission = appresult.SubmissionFromError(err)
 			result.FailureCount++
+			if item.Submission == nil {
+				noteUnsubmitted(ctx)
+			}
 		} else {
 			result.SuccessCount++
 		}
@@ -728,6 +733,7 @@ func (a *App) Sweep(ctx context.Context, req SweepRequest) (*SweepCommandResult,
 		if failure != nil {
 			submissionFailures = append(submissionFailures, failure)
 		} else if outcome == sweepFailed {
+			noteUnsubmitted(ctx)
 			reason := item.Error
 			if reason == "" {
 				reason = item.SimulationFailure
@@ -1128,5 +1134,14 @@ func decorateSweepResult(result *SweepCommandResult) {
 	}
 	if result.SuccessCount > 0 && result.LastTxID != "" {
 		result.SummaryLines = append(result.SummaryLines, fmt.Sprintf("Last transaction: %s", result.LastTxID))
+	}
+}
+
+// noteUnsubmitted tells a watch on ctx that an item of a multi-item command
+// failed before its submit call. A failure at or after the call needs no
+// note: the submission boundary reported it.
+func noteUnsubmitted(ctx context.Context) {
+	if watch := submitwatch.From(ctx); watch != nil {
+		watch.Unsubmitted()
 	}
 }
