@@ -769,8 +769,9 @@ enabled_plugins:
 ```
 
 Release-archive installs create an empty activation list on first install
-(when `plugins.yaml` does not already exist). The bundled `algokit-localnet`
-plugin is staged under `plugins.available/` but not enabled by default.
+(when `plugins.yaml` does not already exist). The bundled plugins
+(`algokit-localnet`, `zerosignal`) are staged under `plugins.available/` but
+not enabled by default.
 Existing `plugins.yaml` activation choices are preserved when the installer is
 run again against the same client data directory.
 
@@ -779,6 +780,21 @@ A plugin is executable only when it appears in `plugins.yaml`, exists under
 and can run in the platform sandbox.
 
 Plugin process state is runtime-only and owned by the plugin manager.
+
+A plugin's durable state is its own, in `plugin-state/<name>/`, which the
+host creates 0700 and locks while the plugin runs
+([ARCH_PLUGINS.md](ARCH_PLUGINS.md)); nothing else in apshell reads it, and
+installers and upgrades leave it alone. The bundled `zerosignal` plugin keeps
+there its payer seed (`payer.key`, unencrypted, 0600), `settings.json`
+(schema version, payer, deployment, model, TEE requirement, spend caps, and
+the revision an ask's consent binds), the spend ledger `spend.json` (each
+ticket's ask, UTC day, ceiling, funding transaction and last valid round,
+and its resolution from chain evidence), the SDK's ticket `journal` and its
+TEE `collateral/` cache. A missing seed or ledger beside existing settings
+stops the plugin rather than starting a new payer or an empty ledger; the
+formats and rules are in `plugins/zerosignal/README.md`. Confirmation
+operations and the ask in progress are memory only, so a restart voids
+them.
 
 ### Installer And Launcher State
 
@@ -792,10 +808,11 @@ Plugin process state is runtime-only and owned by the plugin manager.
 - `scripts/`, `plugins.yaml`, and non-bundled plugin catalog directories are
   user-managed client state, while bundled plugin directories are
   installer-managed reserved paths.
-  `plugins.available/algokit-localnet` is replaced from a staged copy (the old
-  directory is removed, then the staged copy is renamed into place) from the
-  release or repo payload on install or installer re-run. Existing `plugins.yaml`
-  activation choices are preserved.
+  Each bundled `plugins.available/<plugin>` is replaced from a staged copy (the
+  old directory is removed, then the staged copy is renamed into place) from
+  the release or repo payload on install or installer re-run. Existing
+  `plugins.yaml` activation choices are preserved, and so is
+  `plugin-state/<plugin>`, which the installer never touches.
 - local-mode installers write generated launcher `start.sh` and `apconsole.yaml` alongside `apenv.sh` in the local install root; systemd writes the same operator-side `apenv.sh`/`apconsole.yaml` shape under the selected operator root (default `~<installing-user>/aplane/`) while keeping signer data in `/var/lib/apsigner`; these are installer-managed convenience entrypoints/config for `apconsole`, not client data under `APCLIENT_DATA`; generated `apenv.sh` files export `APLANE_INSTALL_ROOT`, and systemd operator env files also export `APLANE_BINDIR`
 - installer path precedence is explicit CLI argument, then `APLANE_INSTALL_ROOT`, then prompts/defaults; systemd binary directory precedence is `--bindir`, then `APLANE_BINDIR`, then `/usr/local/bin`
 - systemd records the selected operator root in `/var/lib/apsigner/install/operator-root`; systemd uninstall removes the operator-side client workspace only when an operator root is explicitly provided or recorded by the installer, and does not guess `$SUDO_USER_HOME/aplane` for deletion

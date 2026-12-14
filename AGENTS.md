@@ -450,6 +450,7 @@ See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md
 - `USER_CONFIG_REFERENCE.md`: Generated configuration reference
 - `USER_POLICY.md`: Signer policy guide
 - `USER_TRANSFER_ROUTING.md`: Transfer routing deep dive
+- `USER_ZEROSIGNAL.md`: ZeroSignal, the bundled model provider for `ask`: enabling, funding, recovery and withdrawal
 - `USER_STORE_MGMT.md`: Keystore management, backup, and restore guide
 - `USER_COMMANDS.md`: Command reference
 - `USER_KEYTYPES.md`: Key type and template management guide

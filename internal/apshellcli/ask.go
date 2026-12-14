@@ -11,6 +11,7 @@ import (
 	"io"
 	"math/big"
 	"strings"
+	"unicode"
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
@@ -206,7 +207,7 @@ func askChargesText(billing []jsonrpc.ProviderBilling, metered bool) string {
 	for _, c := range charges {
 		asset := termsafe.Line(c.Asset)
 		if c.Settled > 0 {
-			fmt.Fprintf(&b, "[ask] provider charges: %s %s debited over %s\n", askUnitsText(c.Debited, c.Decimals), asset, askTurns(c.Settled))
+			fmt.Fprintf(&b, "[ask] provider charges: %s %s debited over %s\n", askUnitsText(c.Debited, c.Decimals), asset, askCount(c.Settled, "turn"))
 		}
 		if c.Unsettled > 0 {
 			reserved := fmt.Sprintf("up to %s %s reserved", askUnitsText(c.Reserved, c.Decimals), asset)
@@ -214,7 +215,7 @@ func askChargesText(billing []jsonrpc.ProviderBilling, metered bool) string {
 				reserved += ", not every reservation reported"
 			}
 			fmt.Fprintf(&b, "[ask] %s not yet settled: operator charges %s %s so far, %s\n",
-				askTurns(c.Unsettled), askUnitsText(c.OperatorCharges, c.Decimals), asset, reserved)
+				askCount(c.Unsettled, "turn"), askUnitsText(c.OperatorCharges, c.Decimals), asset, reserved)
 		}
 	}
 	if len(fees) > 0 {
@@ -227,18 +228,31 @@ func askChargesText(billing []jsonrpc.ProviderBilling, metered bool) string {
 	return b.String()
 }
 
-func askTurns(n int) string {
+func askCount(n int, noun string) string {
 	if n == 1 {
-		return "1 turn"
+		return "1 " + noun
 	}
-	return fmt.Sprintf("%d turns", n)
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// askProse prints the model's Unicode spaces, such as the narrow no-break
+// spaces some models put between numbers and units, as plain spaces, so
+// termsafe does not escape them; format and control characters, bidi
+// overrides among them, are still escaped.
+func askProse(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Zs, r) {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult, submissions []apshellapp.AskSubmission) error {
 	var text string
 	switch result.End {
 	case apshellapp.AskAnswered:
-		text = "\n" + termsafe.Line(provider) + ":\n" + indentLines(termsafe.Lines(strings.TrimSpace(result.Answer)))
+		text = "\n" + termsafe.Line(provider) + ":\n" + indentLines(termsafe.Lines(askProse(strings.TrimSpace(result.Answer))))
 	case apshellapp.AskInterrupted:
 		text = "Ask cancelled."
 		var cancelled *manager.CompleteCancelledError
@@ -254,7 +268,7 @@ func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult,
 	default:
 		text = "Ask stopped: " + termsafe.Line(result.Err.Error())
 	}
-	_, err := fmt.Fprintf(w, "%s\n[ask] %d model turns, %d tool calls\n%s", text, result.Rounds, result.Calls, askSubmissionsText(submissions))
+	_, err := fmt.Fprintf(w, "%s\n[ask] %s, %s\n%s", text, askCount(result.Rounds, "model turn"), askCount(result.Calls, "tool call"), askSubmissionsText(submissions))
 	return err
 }
 

@@ -71,7 +71,7 @@ func TestFundingAnEmptyPayer(t *testing.T) {
 	}
 	// The person reads of the deposit above the review prompt.
 	if p := result.Presentation; p == nil || !strings.Contains(p.Summary, "deposits up to 0.1153 ALGO into its ticket pool") ||
-		!strings.Contains(p.Summary, "with 0.6863 ALGO and 5.00 USDC") || !strings.Contains(p.Summary, "opts in to USDC") {
+		!strings.Contains(p.Summary, "with 0.6883 ALGO and 5.00 USDC") || !strings.Contains(p.Summary, "opts in to USDC") {
 		t.Fatalf("presentation = %+v", result.Presentation)
 	}
 
@@ -80,7 +80,7 @@ func TestFundingAnEmptyPayer(t *testing.T) {
 		t.Fatalf("%d transactions, want 3", len(txns))
 	}
 	pay, optIn, usdc := txns[0], txns[1], txns[2]
-	shortfall := uint64(100_000 + 100_000 + 271_000 + 115_300 + feeReserve)
+	shortfall := uint64(100_000 + 100_000 + 271_000 + 115_300 + depositFees + feeReserve)
 	usdcID := types.AssetIndex(mainnetDeployment.USDCAssetID)
 	switch {
 	case pay.Type != types.PaymentTx || pay.Sender != funder || pay.Receiver != payer || uint64(pay.Amount) != shortfall || pay.Fee != 2000:
@@ -298,7 +298,7 @@ func TestThePayerSignsNothingElseForAFunding(t *testing.T) {
 func funded() payerView {
 	usdc := uint64(5_000_000)
 	return payerView{
-		Account: payerAccount{MicroAlgos: 100_000 + 100_000 + 271_000 + 115_300 + feeReserve, MinBalance: 200_000, USDC: &usdc},
+		Account: payerAccount{MicroAlgos: 100_000 + 100_000 + 271_000 + 115_300 + depositFees + feeReserve, MinBalance: 200_000, USDC: &usdc},
 		Terms:   escrowTerms{TicketMBR: 115_300},
 	}
 }

@@ -2624,6 +2624,47 @@ buffers, not them. A source that is sent a token learns it, as any service
 that issues one does; whoever runs a proxy in the path of an `https://`
 source sees the destination but not the token.
 
+### Model Provider Payer
+
+An ask's own boundary is in [ARCH_SHELL.md](ARCH_SHELL.md#embedded-agent-ask):
+who may start one, the consent, the tools, and the watch that stops it at
+the first failed submission. The model acts with the person's signer
+connection, so the signer's policy and approvals decide everything it
+signs, as they do for the person; a policy that needs review is how to keep
+a person in each transfer. This section covers the money a model provider
+holds itself.
+
+The bundled `zerosignal` plugin pays for each model turn in USDC from a
+payer account of its own:
+
+- **The seed at rest** is `plugin-state/zerosignal/payer.key`, not
+  encrypted, so a turn needs no unlock. The plugin requires 0600 in a 0700
+  directory, owned by the user and not a link, and runs only under the
+  host's lock and the platform sandbox. Whoever can read the client data
+  directory as that user can spend the payer: it should hold only what is
+  meant for inference, and its seed is backed up with the ledger.
+- **What it signs** is checked by the plugin before the seed is read
+  (`plugins/zerosignal/README.md`, "Payer signing policy"): during a turn,
+  only the escrow operations of tickets the spend ledger reserved, at their
+  ceilings, from the payer on mainnet to the pinned escrow app or of USDC,
+  with no rekey or close-out. Deposits, refunds, closing the deposit and
+  transfers out are signed only for a typed `zs` command, after the person
+  confirms, each by a signer made for that one transaction or group.
+- **Moving funds out** takes `zs withdraw`, typed by the person; neither the
+  model nor a script can run a provider's commands (`ErrProviderCommand`).
+  apshell shows the transfer in its own words from the provider's re-read
+  status, and accepts a destination only if the command named it and the
+  host resolved it to an account the signer holds, never the payer itself
+  (`CheckProviderTransfer`).
+- **Spending** is bounded by the per-ask and per-UTC-day caps in
+  `settings.json`, against a ledger that counts each ticket at its ceiling
+  until chain evidence resolves it. ALGO fees are bounded per transaction.
+- **Outbound reads.** The plugin reads the payer, its pool and its tickets'
+  escrow boxes from the SDK's mainnet algod (Nodely's public endpoint),
+  whose operator learns the payer's address. It never asks an Indexer, so
+  recovery does not look up the payer's history. Questions, tool results and
+  answers go to ZeroSignal nodes under the plugin's TEE setting.
+
 ### Defense in Depth
 
 | Attack Vector | Mitigation |

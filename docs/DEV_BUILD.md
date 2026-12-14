@@ -175,10 +175,11 @@ does not ship signer/admin/runtime binaries. `make release-local` includes
 `aplane-client_<version>_windows_amd64.zip` when `zip` is available.
 
 `make bundled-plugins` builds installable bundled plugin payloads from
-`plugins/` (currently the host `algokit-localnet` binary) for local installs
-from a checkout. `make bundled-plugins-linux` and `make bundled-plugins-darwin`
-build target-specific `algokit-localnet` release payloads under
-`dist/bundled-plugins/<os>-<arch>/algokit-localnet`. GitHub release packaging
+`plugins/` (`algokit-localnet` and `zerosignal`, host binaries) for local
+installs from a checkout. `make bundled-plugins-linux` and `make
+bundled-plugins-darwin` build target-specific release payloads of every
+plugin under `plugins/`, with `scripts/build-bundled-plugin-target.sh`, at
+`dist/bundled-plugins/<os>-<arch>/<plugin>`. GitHub release packaging
 consumes those target payloads so archives ship ready-to-install bundled
 plugins. Production bundled plugin builds do not require Node.js or npm.
 
@@ -410,9 +411,10 @@ Production bundled plugins live under `plugins/`:
 
 - `algokit-localnet`: bundled LocalNet operations plugin, installed to
   `plugins.available` but not enabled by default
-- `zerosignal`: the ZeroSignal model provider for `ask`, in development and
-  not yet in release archives. It is its own Go module; `make
-  zerosignal-check` verifies, vets, lints, race-tests and cross-builds it
+- `zerosignal`: the ZeroSignal model provider for `ask`, installed to
+  `plugins.available` but not enabled by default. It is its own Go module;
+  `make zerosignal-check` verifies, vets, lints, race-tests and cross-builds
+  it, and the release payload builds it as that module
 
 Plugins are installed under `$APCLIENT_DATA/plugins.available` and loaded only
 when their directory names are listed in `$APCLIENT_DATA/plugins.yaml`.
@@ -429,10 +431,11 @@ make check-example-plugins
 make applugin-checksums
 ```
 
-`make bundled-plugins` builds host payloads for plugins under `plugins/`
-(currently `algokit-localnet`). `make bundled-plugins-linux` and
-`make bundled-plugins-darwin` build target-specific `algokit-localnet` payloads
-for release packaging.
+`make bundled-plugins` builds host payloads for the plugins under `plugins/`.
+`make bundled-plugins-linux` and `make bundled-plugins-darwin` build
+target-specific payloads of each for release packaging. Every directory under
+`plugins/` is a bundled plugin whose executable has its name; the build,
+staging and install scripts find them there, so adding one needs no list.
 For a one-shot dev install of every example plugin, run `make example-plugins`
 from the repo root. It builds every example, copies each one with a complete
 payload (including `echo-plugin`) into `$APCLIENT_DATA/plugins.available/`,
@@ -447,10 +450,11 @@ ship `reti` runtime payloads.
 The installer copies runtime plugin catalog entries into
 `$APCLIENT_DATA/plugins.available` when they are present in the archive.
 Payloads are staged as
-`plugins.available/algokit-localnet/{manifest.json,checksums.sha256,algokit-localnet}`.
+`plugins.available/<plugin>/{manifest.json,checksums.sha256,<plugin>}`, with
+the plugin's `README.md` beside them.
 When installing from a repo checkout, `install.sh` verifies each payload
-before replacing binaries. If the checkout only has `algokit-localnet`
-source files, rootless installs build the host payload; sudo installs stop
+before replacing binaries. If the checkout only has a bundled plugin's
+source files, rootless installs build its host payload; sudo installs stop
 with a remediation command so the checkout is not rewritten with root-owned
 plugin build outputs. Activation is preserved in `plugins.yaml`; first-install
 creates an empty activation list.

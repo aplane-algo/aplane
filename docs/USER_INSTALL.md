@@ -328,12 +328,12 @@ installer's minimum supported version. Installs below that floor, or without
 When pointed at an existing path, the installer:
 - Existing `config.yaml` files are left unchanged
 - `apconsole.yaml` is refreshed with the local console profile
-- Bundled plugin catalog payloads, currently
-  `plugins.available/algokit-localnet`, are refreshed under
-  `apclient/plugins.available/`
+- Bundled plugin catalog payloads (`algokit-localnet`, `zerosignal`) are
+  refreshed under `apclient/plugins.available/`; each plugin's saved state
+  under `apclient/plugin-state/` is kept
 - Repo-checkout installs verify bundled plugin payloads before replacing
   binaries. If only plugin source files are present, rootless `install.sh`
-  builds the host `algokit-localnet` payload; sudo installs stop with a
+  builds the host payloads; sudo installs stop with a
   remediation command instead of leaving stale bundled plugins in place.
 - Plugin activation is controlled by `apclient/plugins.yaml`. On first install
   the installer creates an empty activation list; existing activation choices
@@ -496,6 +496,7 @@ This installs:
 - `~/aplane/apclient/.ssh/id_ed25519` — SSH key for signer tunnel, generated during install if `ssh-keygen` is available or by `apshell enroll` when first needed
 - `~/aplane/apclient/plugins.yaml` — enabled plugin names; new installs start with an empty activation list
 - `~/aplane/apclient/plugins.available/algokit-localnet/` — bundled LocalNet operations plugin, loaded only when `algokit-localnet` is listed in `plugins.yaml`
+- `~/aplane/apclient/plugins.available/zerosignal/` — bundled ZeroSignal model provider for `ask`, loaded only when `zerosignal` is listed in `plugins.yaml`; it pays for inference in USDC on mainnet from its own payer account
 - `~/aplane/apclient/scripts/` — saved JavaScript/MCP snippets
 
 **After installing:**

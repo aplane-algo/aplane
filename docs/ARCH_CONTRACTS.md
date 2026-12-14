@@ -42,6 +42,8 @@
 | Key type identifiers | [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#key-type-identifier-contract) |
 | Network context tokens and genesis hashes | [ARCH_NETWORKS.md](ARCH_NETWORKS.md) |
 | Plugin contract | [ARCH_PLUGINS.md](ARCH_PLUGINS.md) |
+| Model provider protocol (`providerStatus`, `complete`, `cancelComplete`, provider confirmations and groups) | [ARCH_PLUGINS.md](ARCH_PLUGINS.md#model-providers) |
+| ZeroSignal plugin state (`payer.key`, `settings.json`, `spend.json`) | [`plugins/zerosignal/README.md`](../plugins/zerosignal/README.md#state), [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#plugins) |
 | MCP tool contract | [ARCH_SHELL.md](ARCH_SHELL.md#tool-surface) |
 | Client output classes, logging pipeline, deferred delivery | [ARCH_SHELL.md](ARCH_SHELL.md#client-output-and-logging) |
 | Runtime ownership and shutdown | [ARCH_OVERVIEW.md](ARCH_OVERVIEW.md#lockunlock-lifecycle) |

@@ -28,8 +28,12 @@ const (
 	assetMinBalance    = 100_000
 	escrowOptInBalance = 100_000 + 6*28_500
 	// feeReserve is the ALGO the payer keeps for the fees it pays itself:
-	// the deposit, standalone settles, protests and refunds.
+	// standalone settles, protests and refunds.
 	feeReserve = 100_000
+	// depositFees is what the deposit into the pool costs the payer: the
+	// SDK's depositMbr group, two transactions at the minimum fee. Funding
+	// sends it beside the deposit so the deposit leaves the reserve whole.
+	depositFees = 2 * transaction.MinTxnFee
 	// chainReadWait bounds a command's chain reads.
 	chainReadWait = 15 * time.Second
 	// confirmRounds is how many rounds a payer transaction is waited on to
@@ -288,8 +292,8 @@ func (t escrowTerms) poolTarget() (uint64, error) {
 
 // algoShortfall is the ALGO the payer lacks for one ticket slot: its
 // minimum balance with the USDC and escrow opt-ins, what the pool lacks of
-// its target, and the fee reserve, against what it holds. It needs every
-// part of the view.
+// its target with the deposit's fees, and the fee reserve, against what it
+// holds. It needs every part of the view.
 func (v payerView) algoShortfall() (uint64, error) {
 	if err := errors.Join(v.AccountErr, v.PoolErr, v.TermsErr); err != nil {
 		return 0, err
@@ -306,7 +310,11 @@ func (v payerView) algoShortfall() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	need, err := addAll(minBalance, optIns, poolNeed, feeReserve)
+	var fees uint64
+	if poolNeed > 0 {
+		fees = depositFees
+	}
+	need, err := addAll(minBalance, optIns, poolNeed, fees, feeReserve)
 	if err != nil {
 		return 0, err
 	}

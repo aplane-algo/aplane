@@ -2,19 +2,19 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PLUGIN_DIR="$ROOT_DIR/plugins/algokit-localnet"
-
+PLUGIN=""
 TARGET_OS=""
 TARGET_ARCH=""
 OUT_DIR=""
 
 usage() {
     cat <<'EOF'
-Usage: scripts/build-algokit-localnet-plugin-target.sh --os <linux|darwin> --arch <amd64|arm64> --out-dir <dir>
+Usage: scripts/build-bundled-plugin-target.sh --plugin <name> --os <linux|darwin> --arch <amd64|arm64> --out-dir <dir>
 
-Builds the algokit-localnet plugin for a release target.
+Builds the bundled plugin plugins/<name> for a release target. A plugin with
+its own go.mod builds as that module.
 Output:
-  <dir>/algokit-localnet
+  <dir>/<name>
   <dir>/manifest.json
   <dir>/checksums.sha256
   <dir>/README.md
@@ -38,6 +38,11 @@ sha256_value() {
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --plugin)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            PLUGIN="$2"
+            shift 2
+            ;;
         --os)
             [ $# -ge 2 ] || { usage >&2; exit 2; }
             TARGET_OS="$2"
@@ -64,6 +69,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+[ -n "$PLUGIN" ] || die "--plugin is required"
 [ -n "$TARGET_OS" ] || die "--os is required"
 [ -n "$TARGET_ARCH" ] || die "--arch is required"
 [ -n "$OUT_DIR" ] || die "--out-dir is required"
@@ -78,6 +84,10 @@ case "$TARGET_ARCH" in
     *) die "unsupported target arch: $TARGET_ARCH" ;;
 esac
 
+case "$PLUGIN" in
+    */*|.*|"") die "invalid plugin name: $PLUGIN" ;;
+esac
+PLUGIN_DIR="$ROOT_DIR/plugins/$PLUGIN"
 [ -d "$PLUGIN_DIR" ] || die "plugin source not found: $PLUGIN_DIR"
 
 rm -rf "$OUT_DIR"
@@ -87,17 +97,17 @@ OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 (
     cd "$PLUGIN_DIR"
     CGO_ENABLED=0 GOOS="$TARGET_OS" GOARCH="$TARGET_ARCH" \
-        go build -trimpath -o "$OUT_DIR/algokit-localnet" ./algokit-localnet.go
+        go build -trimpath -o "$OUT_DIR/$PLUGIN" .
 )
 
 cp "$PLUGIN_DIR/manifest.json" "$PLUGIN_DIR/README.md" "$OUT_DIR/"
-chmod 755 "$OUT_DIR/algokit-localnet"
+chmod 755 "$OUT_DIR/$PLUGIN"
 chmod 644 "$OUT_DIR/manifest.json" "$OUT_DIR/README.md"
 
 {
     printf '%s  manifest.json\n' "$(sha256_value "$OUT_DIR/manifest.json")"
-    printf '%s  algokit-localnet\n' "$(sha256_value "$OUT_DIR/algokit-localnet")"
+    printf '%s  %s\n' "$(sha256_value "$OUT_DIR/$PLUGIN")" "$PLUGIN"
 } > "$OUT_DIR/checksums.sha256"
 chmod 644 "$OUT_DIR/checksums.sha256"
 
-echo "Built algokit-localnet plugin for $TARGET_OS/$TARGET_ARCH at $OUT_DIR."
+echo "Built $PLUGIN plugin for $TARGET_OS/$TARGET_ARCH at $OUT_DIR."

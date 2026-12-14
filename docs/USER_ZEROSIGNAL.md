@@ -1,0 +1,128 @@
+# ZeroSignal for `ask`
+
+[`ask`](USER_COMMANDS.md#ask) lets a model answer a question by working
+through apshell's tools. The model runs in a model provider plugin, and the
+one APlane bundles is `zerosignal`: inference on
+[ZeroSignal](https://zerosignal.ai)'s network of independent nodes, paid
+for each model turn in USDC on Algorand mainnet from a payer account the
+plugin creates and holds.
+
+This guide covers turning it on, funding it, using it, and getting the money
+back out. How the plugin keeps its accounts is in its
+[README](../plugins/zerosignal/README.md), installed beside it as
+`plugins.available/zerosignal/README.md`.
+
+## What you need
+
+- apshell connected to your signer.
+- A mainnet account the signer signs for, holding the USDC you want to
+  spend and about 0.75 ALGO for the payer's first setup.
+
+## What it costs, and what leaves your machine
+
+Each model turn reserves a ticket at a ceiling, locked in ZeroSignal's
+escrow, and pays the node operator's charge plus a 10% protocol fee out of
+it; the rest comes back. The payer counts every ticket at its ceiling until
+it is settled, against two limits: per ask (0.50 USDC to start) and per UTC
+day (5 USDC). Each ask ends by printing what it cost.
+
+What the model sees goes to a ZeroSignal node: your question, the tool
+descriptions, and every tool result the model asks for, such as balances
+and transaction details. By default each turn requires the node to prove
+it runs in a trusted execution environment (TEE). The plugin reads the
+payer's balances and tickets from a public mainnet algod endpoint, whose
+operator learns the payer's address.
+
+**The model acts with your authority.** It works through your signer, so
+anything your signer's policy signs without review, it can sign too. Keep
+policies that require review where you want to approve each transfer. The
+model cannot run the `zs` commands below: only you can, at the prompt.
+
+## Turn it on
+
+Add `zerosignal` to `$APCLIENT_DATA/plugins.yaml`, then start apshell:
+
+```yaml
+enabled_plugins:
+  - zerosignal
+```
+
+On its first start the plugin creates the payer. `zs address` shows its
+address and where its key is: `$APCLIENT_DATA/plugin-state/zerosignal/`.
+
+**Back up that directory's `payer.key` and `spend.json` together.** The key
+is not encrypted: anyone who can read it can spend the payer, so keep in the
+payer only what you mean to spend on inference. The ledger, `spend.json`, is
+how the plugin knows what the payer has committed; restoring an older copy
+makes it miss tickets opened and closed since, so back it up again after
+using the payer.
+
+## Fund the payer
+
+Switch apshell to mainnet (`network mainnet`), then:
+
+```
+zs status
+zs fund 5 usdc from myaccount
+```
+
+`zs status` shows what the payer holds and how much ALGO it lacks. `zs fund`
+builds one group: the ALGO the payer lacks, its USDC opt-in, and the USDC.
+apshell always asks you to review it, and your signer's policy applies. The
+review says what comes next: once the group is confirmed, the payer deposits
+ALGO into its ticket pool on ZeroSignal's escrow, which it can withdraw
+later. Asks need that deposit; if it failed, `zs recover` offers it again.
+
+## Ask
+
+```
+ask what is the ALGO balance of myaccount?
+```
+
+The first ask in a session shows what is sent, what the model can do, the
+payer and its limits, and asks you to allow it. apshell can be on any
+network for an ask: the tools act on that network, and the payer always
+pays on mainnet.
+
+Change the limits or the TEE requirement with:
+
+```
+zs cap 0.25 2
+zs tee off
+```
+
+Each asks you to confirm the change, and asks need your consent again
+after it. Turning the TEE requirement off lets nodes without attestation
+serve you; they could read what you send.
+
+## When something goes wrong
+
+Run `zs recover` after an ask was interrupted or apshell stopped during one,
+or when `zs status` shows tickets "at their ceiling until settled" or an
+`Accounting:` line, which means spending is blocked.
+It reads each unsettled ticket from the chain and settles the ledger where
+the outcome is final, so their reservations stop counting against your
+limits. It then offers, each after you confirm, to refund tickets that
+expired without being claimed, and to make the ticket pool deposit a funding
+left undone.
+
+A ticket whose outcome the chain cannot show counts at its full ceiling,
+for the day it was opened only. Spending blocked because of tickets the
+plugin cannot find stays blocked until apshell restarts.
+
+## Take the money out
+
+```
+zs withdraw 2 usdc to myaccount
+zs withdraw all to myaccount
+```
+
+Both need apshell on mainnet, and the account named must be one your signer
+signs for that can receive USDC. apshell shows the transfer in its own words
+and asks you to confirm it.
+
+`zs withdraw all` closes the payer: the ticket pool, which returns its
+ALGO, then the USDC holding, then the account, sending everything to the
+account named, one confirmed step at a time. It refuses while tickets are
+still open; run `zs recover` first. If a step fails it stops, and running it
+again finishes. The payer's key stays, so `zs fund` can fund it again.

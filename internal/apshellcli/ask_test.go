@@ -430,7 +430,7 @@ func TestAskEndsWhenItsScopeChanges(t *testing.T) {
 		t.Fatalf("ask = %v", err)
 	}
 	if got := out.String(); !strings.Contains(got, "Ask stopped: the ask's scope changed (plugins [weather] to [])") ||
-		!strings.Contains(got, "1 tool calls") {
+		!strings.Contains(got, "1 tool call\n") {
 		t.Fatalf("output = %q, want the ask stopped after the first call", got)
 	}
 }
@@ -578,5 +578,19 @@ func TestTypedLines(t *testing.T) {
 	}
 	if cmd, _ := parseShellCommand("balance alice algo"); cmd.Interactive {
 		t.Error("parseShellCommand() marked a line interactive")
+	}
+}
+
+// The model's Unicode spaces print as spaces; anything that could steer the
+// terminal or the text's direction is still escaped.
+func TestAskAnswerPrintsUnicodeSpacesAsSpaces(t *testing.T) {
+	var out strings.Builder
+	result := &apshellapp.AskResult{End: apshellapp.AskAnswered, Answer: "0.3872\u202fALGO and\u00a05\u2009USDC\u202e", Rounds: 1, Calls: 2}
+	if err := renderAskResult(&out, "zs", result, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "0.3872 ALGO and 5 USDC") || strings.ContainsRune(got, '\u202e') || !strings.Contains(got, "[ask] 1 model turn, 2 tool calls") {
+		t.Fatalf("render = %q", got)
 	}
 }

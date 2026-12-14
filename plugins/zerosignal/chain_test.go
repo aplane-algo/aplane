@@ -34,19 +34,19 @@ func TestTheShortfallCoversOneSlotFromNothing(t *testing.T) {
 		view payerView
 		want uint64
 	}{
-		"an empty payer": {emptyPayer(), 100_000 + 100_000 + 271_000 + 115_300 + feeReserve},
+		"an empty payer": {emptyPayer(), 100_000 + 100_000 + 271_000 + 115_300 + depositFees + feeReserve},
 		"a ready payer":  {readyPayer(), 0},
 		"the quota term still due": {func() payerView {
 			v := readyPayer()
 			v.Terms.QuotaDue = 20_000
 			return v
-		}(), 20_000},
+		}(), 20_000 + depositFees},
 		"opted in to USDC only": {func() payerView {
 			v := emptyPayer()
 			usdc := uint64(0)
 			v.Account = payerAccount{MicroAlgos: 150_000, MinBalance: 200_000, USDC: &usdc}
 			return v
-		}(), 200_000 + 271_000 + 115_300 + feeReserve - 150_000},
+		}(), 200_000 + 271_000 + 115_300 + depositFees + feeReserve - 150_000},
 		"a pool above its target": {func() payerView {
 			v := readyPayer()
 			v.Pool.AlgoBalance = 1_000_000
@@ -97,7 +97,7 @@ func TestStatusSaysWhatIsUnknown(t *testing.T) {
 			"ALGO:        0.0, 0.1 of it held as minimum balance",
 			"USDC:        not opted in",
 			"Ticket pool: not set up",
-			"Funding:     0.6863 ALGO short of one ticket slot",
+			"Funding:     0.6883 ALGO short of one ticket slot",
 		}},
 		"the pool unread": {func() payerView {
 			v := readyPayer()
@@ -142,5 +142,25 @@ func TestUSDCPaidCountsTheEscrowsUSDCToThePayer(t *testing.T) {
 	}, testPayer)
 	if got != 150 {
 		t.Fatalf("usdcPaid = %d, want 150", got)
+	}
+}
+
+// Funding sends the deposit's fees with the pool's need, so the deposit
+// leaves the payer its whole fee reserve: it lacks nothing after it.
+func TestAFundedPayerLacksNothingAfterItsDeposit(t *testing.T) {
+	v := funded()
+	if short, err := v.algoShortfall(); err != nil || short != 0 {
+		t.Fatalf("before the deposit: %d, %v", short, err)
+	}
+	need, err := v.poolNeed()
+	if err != nil || need == 0 {
+		t.Fatalf("pool need %d, %v", need, err)
+	}
+	v.Account.MicroAlgos -= need + depositFees
+	v.Account.MinBalance = 100_000 + 100_000 + 271_000
+	v.Account.EscrowOptedIn = true
+	v.Pool.AlgoBalance += need
+	if short, err := v.algoShortfall(); err != nil || short != 0 {
+		t.Fatalf("after the deposit: %d, %v", short, err)
 	}
 }

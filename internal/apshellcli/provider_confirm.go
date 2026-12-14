@@ -25,7 +25,11 @@ func confirmProviderChange(r *REPLState, execution *apshellapp.PluginCommandExec
 	if err != nil {
 		return nil, err
 	}
-	renderPluginClaims(r, execution.Result.Presentation, "change")
+	what := "change"
+	if execution.Result.Confirm.Transfer != nil {
+		what = "transfer"
+	}
+	renderPluginClaims(r, execution.Result.Presentation, what)
 	r.print(text)
 	proceed, err := r.confirm(question)
 	if err != nil {

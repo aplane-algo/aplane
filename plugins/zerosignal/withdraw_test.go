@@ -185,7 +185,7 @@ func TestWithdrawAllRefusals(t *testing.T) {
 		edit func(*stubChain)
 		want string
 	}{
-		"open tickets":               {edit: func(c *stubChain) { c.view.Pool.OpenTickets = 1 }, want: "1 tickets are still open"},
+		"open tickets":               {edit: func(c *stubChain) { c.view.Pool.OpenTickets = 1 }, want: "the ticket pool has 1 ticket open"},
 		"an unread pool":             {edit: func(c *stubChain) { c.view.PoolErr = errors.New("algod down") }, want: "could not read the payer's ticket pool"},
 		"frozen USDC":                {edit: func(c *stubChain) { c.view.Account.USDCFrozen = true }, want: "frozen"},
 		"a destination without USDC": {edit: func(c *stubChain) { c.holders = map[string]bool{} }, want: "cannot receive USDC"},

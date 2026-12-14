@@ -328,7 +328,7 @@ func (c *ticketCheck) text(receives bool) string {
 	case c.resolved != "":
 		return "resolved: " + c.resolved
 	case c.box == nil:
-		return fmt.Sprintf("no box yet, and its open may land until round %d, so %s", c.entry.FundingLastValid, ceiling)
+		return fmt.Sprintf("no box: it settled, or its open has not landed and may until round %d, so %s", c.entry.FundingLastValid, ceiling)
 	}
 	held := formatUSDC(c.box.MaxPrice) + " USDC"
 	switch c.verdict {

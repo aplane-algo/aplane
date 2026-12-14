@@ -1568,16 +1568,24 @@ variables take precedence for LocalNet operation:
 - `APLANE_LOCALNET_WALLET` (default `unencrypted-default-wallet`)
 - `APLANE_LOCALNET_WALLET_PASSWORD` (default empty)
 
-`zerosignal`, in development, is the model provider for `ask`: private
-inference on ZeroSignal, paid from a dedicated Algorand mainnet payer the
-plugin holds. It is its own Go module (`plugins/zerosignal/go.mod`), checked by
-`make zerosignal-check` and its own CI job, and is not yet staged into release
-archives. It answers `providerStatus` from its `settings.json` and runs each
-`complete` as one paid turn through the ZeroSignal SDK, on its own goroutine
-so `cancelComplete` can stop it; it cannot yet fund, recover or withdraw from
-the payer. Its state (the payer seed, settings and spend ledger), the checks
-it makes on them, the spend guard's rules, what the payer will sign, and how
-a settled turn's debit is proved are in `plugins/zerosignal/README.md`.
+`zerosignal` is the model provider for `ask`: private inference on
+ZeroSignal, paid in USDC from a dedicated Algorand mainnet payer the plugin
+holds. It is its own Go module (`plugins/zerosignal/go.mod`), checked by
+`make zerosignal-check` and its own CI job, and staged into release archives
+like `algokit-localnet`, disabled until named in `plugins.yaml`. It answers
+`providerStatus` from its `settings.json` and runs each `complete` as one
+paid turn through the ZeroSignal SDK, on its own goroutine so
+`cancelComplete` can stop it. Its `zs` commands manage the payer: `address`,
+`status`, `fund`, `recover`, `withdraw`, `cap` and `tee`. Each runs only from
+a typed line (`ErrProviderCommand`), and each that moves the payer's funds
+or changes a setting goes through a [provider
+confirmation](#provider-confirmations); `zs fund` sends a reviewed group and
+then the deposit as its one [follow-up](#provider-groups). Its state (the
+payer seed, settings and spend ledger), the checks it makes on them, the
+spend guard's rules, what the payer will sign, how a settled turn's debit is
+proved, and how `zs recover` resolves tickets from chain evidence are in
+`plugins/zerosignal/README.md`; the user guide is
+[USER_ZEROSIGNAL.md](USER_ZEROSIGNAL.md).
 
 Use `reti` when you want a concrete example that:
 
@@ -1616,9 +1624,14 @@ sources are in `examples/external_plugins/tinymanswap/` and
 archives.
 
 Release archives stage runtime plugin payloads at
-`dist/bundled-plugins/<os>-<arch>/<plugin>` (currently `algokit-localnet`,
-covering Linux and macOS amd64/arm64) and installers copy them into
-`$APCLIENT_DATA/plugins.available/`.
+`dist/bundled-plugins/<os>-<arch>/<plugin>` for every directory under
+`plugins/` (`algokit-localnet` and `zerosignal`, each on Linux and macOS
+amd64/arm64), and installers copy them into
+`$APCLIENT_DATA/plugins.available/`. The release's minisign-signed checksums
+authenticate a replacement payload; the checksum file beside an executable
+only detects corruption. A plugin's state directory,
+`$APCLIENT_DATA/plugin-state/<plugin>`, lies outside the catalog, so a
+reinstall or upgrade keeps it.
 Catalog entries are not loaded by `apshell` unless their directory names are
 listed in `$APCLIENT_DATA/plugins.yaml`; installer runs refresh staged catalog
 entries and preserve existing activation choices.
