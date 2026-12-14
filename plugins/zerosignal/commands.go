@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 )
@@ -26,12 +27,24 @@ func (s *server) execute(params executeParams) executeResult {
 	case "address":
 		return executeResult{Success: true, Message: s.state.addressText()}
 	case "status":
-		return executeResult{Success: true, Message: s.state.statusText()}
+		return executeResult{Success: true, Message: s.state.statusText(s.readPayer())}
 	case "help":
 		return executeResult{Success: true, Message: zsUsage}
 	default:
 		return executeResult{Message: zsUsage}
 	}
+}
+
+// readPayer reads the payer's state from mainnet, bounded.
+func (s *server) readPayer() payerView {
+	ctx, cancel := context.WithTimeout(context.Background(), chainReadWait)
+	defer cancel()
+	chain, err := s.openChain(ctx, s.state.settings.Payer)
+	if err != nil {
+		err = fmt.Errorf("could not reach mainnet: %w", err)
+		return payerView{AccountErr: err, PoolErr: err, TermsErr: err}
+	}
+	return readPayer(ctx, chain)
 }
 
 func (p *pluginState) addressText() string {
@@ -40,9 +53,9 @@ Its key exists only in %s. Back that file up before you fund the payer, and keep
 		p.settings.Payer, p.payerPath())
 }
 
-// statusText is the local part of the status: what the settings say. The
-// payer's balances, tickets and cap usage need the chain.
-func (p *pluginState) statusText() string {
+// statusText is the payer's settings, its spend ledger and what the chain
+// says about it.
+func (p *pluginState) statusText(view payerView) string {
 	s := p.settings
 	tee := "required"
 	if !s.TEERequired {
@@ -56,8 +69,42 @@ func (p *pluginState) statusText() string {
 		fmt.Sprintf("Spend caps:  %s USDC per ask, %s USDC per UTC day", formatUSDC(s.PerAskLimit), formatUSDC(s.DailyLimit)),
 		fmt.Sprintf("Settings:    revision %d", s.Revision),
 		p.ledgerText(),
-		"Balances:    unknown (not read in this build)",
+		view.text(),
 	}, "\n")
+}
+
+// text renders a read of the payer, saying which parts are unknown.
+func (v payerView) text() string {
+	lines := []string{}
+	if v.AccountErr != nil {
+		lines = append(lines, "ALGO:        unknown: "+v.AccountErr.Error(), "USDC:        unknown")
+	} else {
+		lines = append(lines, fmt.Sprintf("ALGO:        %s, %s of it held as minimum balance",
+			formatMicro(v.Account.MicroAlgos, 1), formatMicro(max(v.Account.MinBalance, baseMinBalance), 1)))
+		if v.Account.USDC == nil {
+			lines = append(lines, "USDC:        not opted in")
+		} else {
+			lines = append(lines, "USDC:        "+formatUSDC(*v.Account.USDC))
+		}
+	}
+	switch {
+	case v.PoolErr != nil:
+		lines = append(lines, "Ticket pool: unknown: "+v.PoolErr.Error())
+	case v.AccountErr == nil && !v.Account.EscrowOptedIn:
+		lines = append(lines, "Ticket pool: not set up")
+	default:
+		lines = append(lines, fmt.Sprintf("Ticket pool: %s ALGO, %d tickets open", formatMicro(v.Pool.AlgoBalance, 1), v.Pool.OpenTickets))
+	}
+	short, err := v.algoShortfall()
+	switch {
+	case err != nil:
+		lines = append(lines, "Funding:     unknown")
+	case short == 0:
+		lines = append(lines, "Funding:     ALGO enough for one ticket slot")
+	default:
+		lines = append(lines, fmt.Sprintf("Funding:     %s ALGO short of one ticket slot", formatMicro(short, 1)))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ledgerText is what the spend ledger counts against today's cap, and
@@ -79,9 +126,15 @@ func (p *pluginState) ledgerText() string {
 
 // formatUSDC renders whole microUSDC as USDC with at least two decimals.
 func formatUSDC(micro uint64) string {
+	return formatMicro(micro, 2)
+}
+
+// formatMicro renders a six-decimal amount with at least minDigits
+// decimals.
+func formatMicro(micro uint64, minDigits int) string {
 	whole, frac := micro/1_000_000, micro%1_000_000
 	digits := strings.TrimRight(fmt.Sprintf("%06d", frac), "0")
-	for len(digits) < 2 {
+	for len(digits) < minDigits {
 		digits += "0"
 	}
 	return fmt.Sprintf("%d.%s", whole, digits)

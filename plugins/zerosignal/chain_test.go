@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package main
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/TxnLab/zerosignal/go/escrow"
+)
+
+// A payer that has done nothing: an empty account, no pool.
+func emptyPayer() payerView {
+	return payerView{Terms: escrowTerms{TicketMBR: 115_300}}
+}
+
+// A payer set up for one slot with what it needs and no more.
+func readyPayer() payerView {
+	usdc := uint64(2_500_000)
+	return payerView{
+		Account: payerAccount{MicroAlgos: 100_000 + 100_000 + 271_000 + feeReserve, MinBalance: 100_000 + 100_000 + 271_000, USDC: &usdc, EscrowOptedIn: true},
+		Pool:    escrow.PayerDeposit{AlgoBalance: 115_300},
+		Terms:   escrowTerms{TicketMBR: 115_300},
+	}
+}
+
+func TestTheShortfallCoversOneSlotFromNothing(t *testing.T) {
+	cases := map[string]struct {
+		view payerView
+		want uint64
+	}{
+		"an empty payer": {emptyPayer(), 100_000 + 100_000 + 271_000 + 115_300 + feeReserve},
+		"a ready payer":  {readyPayer(), 0},
+		"the quota term still due": {func() payerView {
+			v := readyPayer()
+			v.Terms.QuotaDue = 20_000
+			return v
+		}(), 20_000},
+		"opted in to USDC only": {func() payerView {
+			v := emptyPayer()
+			usdc := uint64(0)
+			v.Account = payerAccount{MicroAlgos: 150_000, MinBalance: 200_000, USDC: &usdc}
+			return v
+		}(), 200_000 + 271_000 + 115_300 + feeReserve - 150_000},
+		"a pool above its target": {func() payerView {
+			v := readyPayer()
+			v.Pool.AlgoBalance = 1_000_000
+			v.Account.MicroAlgos -= 1
+			return v
+		}(), 1},
+		"more than enough": {func() payerView {
+			v := emptyPayer()
+			v.Account.MicroAlgos = 10_000_000
+			return v
+		}(), 0},
+	}
+	for name, c := range cases {
+		got, err := c.view.algoShortfall()
+		if err != nil || got != c.want {
+			t.Errorf("%s: %d, %v; want %d", name, got, err, c.want)
+		}
+	}
+}
+
+func TestTheShortfallNeedsEveryRead(t *testing.T) {
+	for name, edit := range map[string]func(*payerView){
+		"the account": func(v *payerView) { v.AccountErr = errors.New("down") },
+		"the pool":    func(v *payerView) { v.PoolErr = errors.New("down") },
+		"the terms":   func(v *payerView) { v.TermsErr = errors.New("down") },
+		"an overflow": func(v *payerView) { v.Terms.QuotaDue = ^uint64(0) },
+	} {
+		v := readyPayer()
+		edit(&v)
+		if _, err := v.algoShortfall(); err == nil {
+			t.Errorf("%s: a shortfall without it", name)
+		}
+	}
+}
+
+func TestStatusSaysWhatIsUnknown(t *testing.T) {
+	cases := map[string]struct {
+		view payerView
+		want []string
+	}{
+		"ready": {readyPayer(), []string{
+			"ALGO:        0.571, 0.471 of it held as minimum balance",
+			"USDC:        2.50",
+			"Ticket pool: 0.1153 ALGO, 0 tickets open",
+			"Funding:     ALGO enough for one ticket slot",
+		}},
+		"empty": {emptyPayer(), []string{
+			"ALGO:        0.0, 0.1 of it held as minimum balance",
+			"USDC:        not opted in",
+			"Ticket pool: not set up",
+			"Funding:     0.6863 ALGO short of one ticket slot",
+		}},
+		"the pool unread": {func() payerView {
+			v := readyPayer()
+			v.PoolErr = errors.New("simulate failed")
+			return v
+		}(), []string{"USDC:        2.50", "Ticket pool: unknown: simulate failed", "Funding:     unknown"}},
+		"the account unread": {func() payerView {
+			v := readyPayer()
+			v.AccountErr = errors.New("timeout")
+			return v
+		}(), []string{"ALGO:        unknown: timeout", "USDC:        unknown", "Ticket pool: 0.1153 ALGO", "Funding:     unknown"}},
+	}
+	for name, c := range cases {
+		text := c.view.text()
+		for _, want := range c.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: lacks %q:\n%s", name, want, text)
+			}
+		}
+	}
+}

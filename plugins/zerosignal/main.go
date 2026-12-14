@@ -35,7 +35,7 @@ const (
 )
 
 func main() {
-	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider}
+	srv := &server{stateDir: os.Getenv(stateDirEnv), openProvider: openProvider, openChain: openChain}
 	if err := srv.serve(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "zerosignal: %v\n", err)
 		os.Exit(1)
@@ -45,6 +45,8 @@ func main() {
 type server struct {
 	stateDir     string
 	openProvider func(context.Context, *pluginState) (*provider, error)
+	// openChain reaches mainnet for the payer's state.
+	openChain func(ctx context.Context, payer string) (payerChain, error)
 	// state is nil until initialize opens it. The host stops a plugin whose
 	// initialize fails.
 	state *pluginState

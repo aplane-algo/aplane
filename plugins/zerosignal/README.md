@@ -19,7 +19,20 @@ commit `e751103c`), the version reviewed for the design. Check it with
 
 - `zs address`: the payer's address, and where its key is.
 - `zs status`: the deployment, payer, model, routing, spend caps, what
-  counts against today's cap, and whether accounting has blocked spending.
+  counts against today's cap, and whether accounting has blocked spending;
+  then, read from mainnet through the SDK's default algod endpoint after
+  checking its genesis hash, the payer's ALGO and USDC, its ticket pool,
+  and how much ALGO it lacks for one ticket slot. A part that could not be
+  read shows as unknown, never as zero.
+
+One ticket slot needs, in the payer's account, the minimum balance with
+the USDC and escrow opt-ins (0.471 ALGO), and a fee reserve of 0.1 ALGO;
+and in its pool one ticket box (0.1153 ALGO) plus the escrow's one-time
+quota term while it is due (0.0225 ALGO). A pool short of the quota term
+makes the SDK top it up during a turn, which the payer signer refuses, so
+funding sizes the pool to both. The payer's spendable ALGO is only that
+fee reserve: the signer refuses deposits and withdrawals in a turn, so
+fees can spend no more.
 
 The host runs a provider's commands only for a person at the prompt.
 
