@@ -13,14 +13,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/aplane-algo/aplane/internal/appresult"
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/clientenroll"
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/config"
-	"github.com/aplane-algo/aplane/internal/docassets"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/jsapi"
 	"github.com/aplane-algo/aplane/internal/version"
@@ -29,11 +27,11 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// RunMCPMode starts an MCP server over stdio, exposing apshell as eight MCP tools:
-// execute (shell commands), mcp_reference (shell command reference),
-// js (JavaScript execution), js_reference (JavaScript API reference),
-// jssave (save JS to file), jslist (list saved scripts), mcp_manual
-// (condensed operating manual), and doc (bundled reference docs).
+// RunMCPMode starts an MCP server over stdio, exposing apshell as the eight
+// MCP tools of mcpTools: execute (shell commands), mcp_reference (shell
+// command reference), js (JavaScript execution), js_reference (JavaScript API
+// reference), jssave (save JS to file), jslist (list saved scripts),
+// mcp_manual (condensed operating manual), and doc (bundled reference docs).
 func RunMCPMode(network string, cfg config.Config, dataDir string) {
 	if _, err := clientenroll.LoadEnrolledClient(dataDir, clientenroll.Options{
 		Product:              "apshell --mcp",
@@ -80,164 +78,12 @@ func RunMCPMode(network string, cfg config.Config, dataDir string) {
 		return
 	}
 
-	// Mutex protects state during command execution (MCP calls may overlap)
-	var mu sync.Mutex
-
-	// Build tool description: base commands + plugin mcp.md instructions
-	toolDescription := mcpBuildDescription(state.app().Plugins)
-
-	// Create MCP server
 	mcpServer := server.NewMCPServer(
 		"apshell",
 		version.String(),
 		server.WithToolCapabilities(true),
 	)
-
-	// Register the "execute" tool for shell commands
-	mcpServer.AddTool(mcp.NewTool("execute",
-		mcp.WithDescription(toolDescription),
-		mcp.WithString("command", mcp.Required(), mcp.Description("The apshell command to execute")),
-	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		cmdStr, ok := request.Params.Arguments["command"].(string)
-		if !ok || cmdStr == "" {
-			return mcp.NewToolResultError("command is required"), nil
-		}
-
-		mu.Lock()
-		defer mu.Unlock()
-		cmd, err := parseShellCommand(cmdStr)
-		if err != nil {
-			return mcp.NewToolResultError(fmt.Sprintf("invalid command: %v", err)), nil
-		}
-		if cmd.Name == "" {
-			return mcp.NewToolResultError("empty command"), nil
-		}
-
-		return mcpExecuteCommand(state, cmd), nil
-	})
-
-	// Register the "js" tool for JavaScript execution with structured results.
-	mcpServer.AddTool(mcp.NewTool("js",
-		mcp.WithDescription(`Execute JavaScript in the apshell Goja runtime and return structured JSON.
-
-The last expression's value is JSON-serialized in "value"; any print() output
-is captured in "output".
-
-Use the js_reference tool to fetch the JavaScript API reference.`),
-		mcp.WithString("code", mcp.Required(), mcp.Description("JavaScript code to execute.")),
-	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		code, ok := request.Params.Arguments["code"].(string)
-		if !ok || strings.TrimSpace(code) == "" {
-			return mcp.NewToolResultError("code is required"), nil
-		}
-
-		mu.Lock()
-		defer mu.Unlock()
-		state.applyClientCacheUpdates()
-
-		return mcpJSExecutionResult(ctx, state, code), nil
-	})
-
-	// Register the "js_reference" tool for on-demand JS API reference.
-	mcpServer.AddTool(mcp.NewTool("js_reference",
-		mcp.WithDescription("Return the JavaScript API reference for apshell scripting. Call this when you need available JS functions, signatures, and return types."),
-	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return mcp.NewToolResultText(docassets.UserJSAPI), nil
-	})
-
-	// Register the "mcp_manual" tool for the condensed operating manual.
-	mcpServer.AddTool(mcp.NewTool("mcp_manual",
-		mcp.WithDescription("Return the apshell MCP operating manual: the system/trust model, tool surface, key model, transaction and signing flow, policy and approval behavior, and common workflows. Read this first to understand how the pieces fit together; use mcp_reference and js_reference for exact command and API signatures."),
-	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return mcp.NewToolResultText(docassets.UserMCPManual), nil
-	})
-
-	// Register the "doc" tool for on-demand bundled reference docs.
-	mcpServer.AddTool(mcp.NewTool("doc",
-		mcp.WithDescription("List or fetch the bundled APlane reference docs that mcp_manual points to. Call with no arguments to list available docs (name + one-line summary); pass name to return that doc's full Markdown (e.g. name=\"ARCH_COSIGNED\")."),
-		mcp.WithString("name", mcp.Description("Doc name to fetch, with or without the .md suffix (e.g. \"ARCH_SIGNING\"). Omit to list all available docs.")),
-	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		name, _ := request.Params.Arguments["name"].(string)
-		return mcpDocResult(dataDir, name), nil
-	})
-
-	// Register the "jssave" tool for saving JavaScript code to files
-	mcpServer.AddTool(mcp.NewTool("jssave",
-		mcp.WithDescription(`Save JavaScript code for later execution via js <file.js>.
-
-If path is a single filename with no "/", it is saved under the data
-directory's scripts/ folder. Otherwise, the path must be absolute and start
-with "/". Appends .js extension if not already present. Fails if the file
-already exists unless overwrite is true. Set last to true to save the most
-recently executed JavaScript code instead of providing code.`),
-		mcp.WithString("path", mcp.Required(), mcp.Description("A single filename to save under the data directory's scripts/ folder, or an absolute path starting with '/'.")),
-		mcp.WithString("code", mcp.Description("JavaScript code to save (required unless last is true)")),
-		mcp.WithBoolean("last", mcp.Description("Save the last executed JavaScript code (default false)")),
-		mcp.WithBoolean("overwrite", mcp.Description("Overwrite existing file (default false)")),
-	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		scriptPath, _ := request.Params.Arguments["path"].(string)
-		code, _ := request.Params.Arguments["code"].(string)
-		last, _ := request.Params.Arguments["last"].(bool)
-		overwrite, _ := request.Params.Arguments["overwrite"].(bool)
-		if strings.TrimSpace(scriptPath) == "" {
-			return mcp.NewToolResultError("path is required"), nil
-		}
-
-		mu.Lock()
-		defer mu.Unlock()
-
-		if last {
-			if state.Scripts.LastCode == "" {
-				return mcp.NewToolResultError("no previously executed JavaScript code"), nil
-			}
-			code = state.Scripts.LastCode
-		}
-		if code == "" {
-			return mcp.NewToolResultError("code is required (or set last to true)"), nil
-		}
-
-		dest, err := saveJSScript(dataDir, scriptPath, code, overwrite)
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-
-		// A map of strings always marshals.
-		data, _ := json.Marshal(map[string]string{"path": dest})
-		return mcp.NewToolResultText(string(data)), nil
-	})
-
-	// Register the "jslist" tool for listing saved JavaScript scripts
-	mcpServer.AddTool(mcp.NewTool("jslist",
-		mcp.WithDescription("List saved JavaScript scripts in the data directory's scripts/ folder. Returns a JSON array of {name, size, mtime} entries sorted by name."),
-	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		mu.Lock()
-		defer mu.Unlock()
-
-		entries, err := listJSScripts(dataDir)
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-		if entries == nil {
-			entries = []jsScriptEntry{}
-		}
-		// Entries of strings and integers always marshal.
-		data, _ := json.Marshal(entries)
-		return mcp.NewToolResultText(string(data)), nil
-	})
-
-	// Register the "mcp_reference" tool for on-demand shell command reference
-	mcpServer.AddTool(mcp.NewTool("mcp_reference",
-		mcp.WithDescription("Return the shell command reference for the execute tool, including all available commands and plugin commands."),
-	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		mu.Lock()
-		defer mu.Unlock()
-
-		helpText := mcpReferenceText(state)
-		if helpText == "" {
-			return mcp.NewToolResultText("No commands available"), nil
-		}
-		return mcp.NewToolResultText(helpText), nil
-	})
+	mcpServer.AddTools(lockMCPTools(mcpTools(state))...)
 
 	// Serve over stdio using saved stdout (os.Stdout is now redirected to stderr)
 	stdioServer := server.NewStdioServer(mcpServer)
