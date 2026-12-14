@@ -144,7 +144,7 @@ func (s *State) ApplyCacheChanges(changes CacheChanges) {
 // existing cache so a malformed inventory cannot silently lose budgeting
 // metadata or replace a previously valid snapshot.
 func (s *State) PopulateSignerCache(keys []signerapi.KeyInfo) error {
-	next, err := buildSignerCache(keys)
+	next, err := SignerCacheFromKeys(keys)
 	if err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ func (s *State) PopulateSignerCache(keys []signerapi.KeyInfo) error {
 // mutates a published cache's maps in place (writers replace the struct value
 // or set only the Locked bool on s.signerCache).
 func (s *State) PopulateAndSaveSignerCacheLocked(keys []signerapi.KeyInfo) error {
-	next, err := buildSignerCache(keys)
+	next, err := SignerCacheFromKeys(keys)
 	if err != nil {
 		return err
 	}
@@ -174,7 +174,9 @@ func (s *State) PopulateAndSaveSignerCacheLocked(keys []signerapi.KeyInfo) error
 	return next.SaveCacheLocked()
 }
 
-func buildSignerCache(keys []signerapi.KeyInfo) (cache.SignerCache, error) {
+// SignerCacheFromKeys builds a signer cache from a signer's key list, bound
+// to no store.
+func SignerCacheFromKeys(keys []signerapi.KeyInfo) (cache.SignerCache, error) {
 	logicSigProfiles := make(map[string]lsigresource.Profile)
 	for _, keyInfo := range keys {
 		if keyInfo.LogicSigResources == nil {

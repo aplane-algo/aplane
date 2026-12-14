@@ -185,7 +185,10 @@ func (e *ProviderOperandError) Error() string {
 // as its manifest's arg_specs declare them, to accounts the signer can sign
 // for: the provider gets no alias map to resolve them itself. A spec it
 // cannot read refuses the command, since the operands it covers could not
-// be checked.
+// be checked. Each is checked now (SignableNow), not from the caches: a
+// provider's payer sends to an operand itself, and no signer sees that
+// transfer to check it again. The check reads the shell's network, the one
+// the provider's context names.
 func (a *App) providerOperands(ctx context.Context, plugin *discovery.Plugin, commandName string, args []string) ([]string, error) {
 	manifestCmd := plugin.Manifest.FindCommand(commandName)
 	if manifestCmd == nil || len(manifestCmd.ArgSpecs) == 0 {
@@ -204,10 +207,11 @@ func (a *App) providerOperands(ctx context.Context, plugin *discovery.Plugin, co
 		if err != nil {
 			return nil, err
 		}
-		if err := a.eng.EnsureSignerCache(ctx); err != nil {
-			return nil, err
+		signable, err := a.eng.SignableNow(ctx, address)
+		if err != nil {
+			return nil, fmt.Errorf("could not check that %s (%s) is an account your signer can sign for: %w", arg, address, err)
 		}
-		if !a.eng.IsAccountSignable(address) {
+		if !signable {
 			return nil, &ProviderOperandError{Operand: arg, Address: address}
 		}
 		operands[i] = address

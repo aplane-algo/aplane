@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"maps"
 	"sort"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/asa"
 	"github.com/aplane-algo/aplane/internal/cache"
+	"github.com/aplane-algo/aplane/internal/clientstate"
 	"github.com/aplane-algo/aplane/internal/keytypeux"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	"github.com/aplane-algo/aplane/internal/txnreview"
@@ -164,6 +166,38 @@ func (e *Engine) CurrentKeys(ctx context.Context) ([]KeyInfo, error) {
 		keys = append(keys, keyInfoFromSigner(k))
 	}
 	return keys, nil
+}
+
+// SignableNow reports whether the signer can sign for address now, by
+// IsAccountSignable's rule over a key list fetched from the signer for this
+// decision and address's auth address read live from algod. It reads and
+// writes no cache, so an account rekeyed away, or a key the signer no longer
+// holds, since the caches were filled is not signable. A read that fails,
+// a locked signer or no signer or algod client is an error, never false.
+func (e *Engine) SignableNow(ctx context.Context, address string) (bool, error) {
+	if !e.IsConnected() {
+		return false, ErrNotConnected
+	}
+	if e.AlgodClient == nil {
+		return false, errors.New("no node to read the account from")
+	}
+	keysResp, err := e.GetKeysWithContext(ctx)
+	if err != nil {
+		return false, fmt.Errorf("failed to fetch keys: %w", err)
+	}
+	if keysResp.Locked {
+		return false, ErrSignerLocked
+	}
+	signers, err := clientstate.SignerCacheFromKeys(keysResp.Keys)
+	if err != nil {
+		return false, fmt.Errorf("invalid signer key inventory: %w", err)
+	}
+	account, err := e.AlgodClient.AccountInformation(address).Do(ctx)
+	if err != nil {
+		return false, fmt.Errorf("could not read %s: %w", address, err)
+	}
+	auth := cache.AuthAddressCache{AuthAddresses: map[string]string{address: account.AuthAddr}}
+	return cache.IsAccountSignable(address, &signers, &auth), nil
 }
 
 // RekeyTargetsFromKeys builds, from a key list, the two facts about rekey

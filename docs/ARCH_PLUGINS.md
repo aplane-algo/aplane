@@ -781,6 +781,16 @@ declare them: each alias or address becomes the address of an account the
 signer can sign for, with a key it holds or through a rekey to one, and
 any other is refused (`apshellapp.ProviderOperandError`). A spec apshell
 cannot read refuses the command, since it could not check the operands.
+Each operand is checked live (`engine.Engine.SignableNow`), from a key list
+the signer gives for the check and the account's auth address read from
+algod on the shell's network, the one the context names, never from the
+caches: a provider's payer sends to an operand itself, so no signer sees
+that transfer to check it again. A check that cannot be made (no signer, a
+locked signer, an unreadable account) refuses the command. A confirmed
+command's operands are checked again before it is sent
+(`ConfirmPluginCommand`). A provider acts on an address operand only on
+the network its payer uses: ZeroSignal refuses a fund or withdrawal off
+mainnet.
 
 A provider's commands administer the provider, so neither an agent nor a
 script may run them. They run only from a line a person typed at the top of
