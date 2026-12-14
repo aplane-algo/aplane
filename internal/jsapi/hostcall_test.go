@@ -60,6 +60,47 @@ func TestHostCallMadeAfterTheCancelIsNotRun(t *testing.T) {
 	}
 }
 
+// spendingBudget is a budget that runs out when the test says so.
+type spendingBudget struct{ spent bool }
+
+func (b *spendingBudget) Pause() func() { return func() {} }
+func (b *spendingBudget) Spent() bool   { return b.spent }
+
+// spendingPluginExecutor spends the budget while it runs.
+type spendingPluginExecutor struct{ budget *spendingBudget }
+
+func (e spendingPluginExecutor) ExecutePlugin(string, []string) (bool, string, interface{}, interface{}, error) {
+	e.budget.spent = true
+	return true, "ran", nil, nil, nil
+}
+
+// A call that ends after the script's time ran out reports what it returned,
+// which the interrupt keeps from the script; a call made after that is not
+// run.
+func TestHostCallReportsTheSpentBudget(t *testing.T) {
+	eng := newTempStoreEngine(t)
+	vm := goja.New()
+	var output []string
+	api := NewAPI(eng, func(msg string) { output = append(output, msg) })
+	if err := api.RegisterAll(vm); err != nil {
+		t.Fatalf("RegisterAll() error = %v", err)
+	}
+	budget := &spendingBudget{}
+	api.SetPluginExecutor(spendingPluginExecutor{budget: budget})
+	defer api.SetBudget(budget)()
+
+	value, err := vm.RunString(`plugin("swap"); let last; try { plugin("swap") } catch (e) { last = String(e) } last`)
+	if err != nil {
+		t.Fatalf("RunString() error = %v", err)
+	}
+	if want := `plugin() ended after the script ran out of time, returning: {"message":"ran","success":true}`; len(output) != 1 || output[0] != want {
+		t.Fatalf("output = %q, want %q", output, want)
+	}
+	if got, want := value.String(), "plugin() not run: the script ran out of time"; got != want {
+		t.Fatalf("caught = %q, want %q", got, want)
+	}
+}
+
 func TestReportedValueIsOneBoundedLine(t *testing.T) {
 	vm := goja.New()
 	accounts := make([]string, 300)

@@ -21,6 +21,9 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
+// askScriptBudget is apshellapp.AskScriptBudget, which tests shorten.
+var askScriptBudget = apshellapp.AskScriptBudget
+
 // errAskNotInteractive is an ask from anything but a line a person typed
 // at an interactive prompt: a script, MCP, the agent or another command.
 var errAskNotInteractive = errors.New("ask runs only from a line typed at an interactive shell prompt")
@@ -78,7 +81,7 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	// The ask has its own JavaScript globals and last snippet, and leaves
 	// the person's untouched.
 	human := r.Scripts
-	r.Scripts = ScriptSession{}
+	r.Scripts = ScriptSession{Budget: askScriptBudget}
 	defer func() { r.Scripts = human }()
 
 	result, err := apshellapp.RunAsk(askCtx, r.app().ModelProviderPlugin(name), tools, question)

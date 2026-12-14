@@ -90,6 +90,17 @@ type API struct {
 	sweeper        Sweeper
 	ctxMu          sync.RWMutex
 	ctx            context.Context
+	budget         Budget
+}
+
+// Budget is a run's script-time budget, which the runner keeps: the time the
+// script may spend anywhere but in a blocking operation.
+type Budget interface {
+	// Pause stops the clock for a blocking operation; resume starts it again
+	// with the time left.
+	Pause() (resume func())
+	// Spent reports whether the time ran out.
+	Spent() bool
 }
 
 // NewAPI creates a new JavaScript API instance. The engine owns the write,
@@ -107,6 +118,48 @@ func (a *API) Context() context.Context {
 	a.ctxMu.RLock()
 	defer a.ctxMu.RUnlock()
 	return a.ctx
+}
+
+// SetBudget sets the budget for one script execution, nil for none, and
+// returns a cleanup function that restores the previous one.
+func (a *API) SetBudget(b Budget) func() {
+	a.ctxMu.Lock()
+	prev := a.budget
+	a.budget = b
+	a.ctxMu.Unlock()
+	return func() {
+		a.ctxMu.Lock()
+		a.budget = prev
+		a.ctxMu.Unlock()
+	}
+}
+
+func (a *API) currentBudget() Budget {
+	a.ctxMu.RLock()
+	defer a.ctxMu.RUnlock()
+	return a.budget
+}
+
+// blocking stops the run's budget clock for a blocking operation: a signer,
+// algod, plugin or prompt wait. A binding calls it as `defer a.blocking()()`
+// once it has turned its arguments into Go values. No JavaScript may run
+// while the clock is stopped: an argument's getter would run unmetered.
+func (a *API) blocking() (resume func()) {
+	if b := a.currentBudget(); b != nil {
+		return b.Pause()
+	}
+	return func() {}
+}
+
+// stopped says why the script is being stopped, or "" while it may go on.
+func (a *API) stopped(ctx context.Context) string {
+	if ctx.Err() != nil {
+		return "the script was interrupted"
+	}
+	if b := a.currentBudget(); b != nil && b.Spent() {
+		return "the script ran out of time"
+	}
+	return ""
 }
 
 // SetContext sets the caller context for one script execution and returns a
@@ -271,31 +324,36 @@ func (a *API) RegisterAll(vm *goja.Runtime) error {
 }
 
 // hostCall wraps a binding so that its outcome is not lost when the script is
-// cancelled while it runs. The runner then interrupts the script at its next
-// instruction, so neither the value the call returns (a transaction ID, say)
-// nor the error it throws would reach the script. The call itself is not cut
-// short: it ends on its own terms, under the cancelled context, and when it
-// ends after the cancellation its outcome is printed on the script's output.
+// stopped while it runs, by a cancellation or by running out of time. The
+// runner then interrupts the script at its next instruction, so neither the
+// value the call returns (a transaction ID, say) nor the error it throws
+// would reach the script. The call itself is not cut short: it ends on its
+// own terms, under its context, and when it ends after the script was
+// stopped its outcome is printed on the script's output.
 //
-// A call made once the context is already cancelled, in the moment before
-// the interrupt reaches the script, is not run: it throws at once and prints
+// A call made once the script is stopped, in the moment before the
+// interrupt reaches the script, is not run: it throws at once and prints
 // nothing, so a loop that catches errors cannot fill the output.
 func (a *API) hostCall(name string, fn func(goja.FunctionCall) goja.Value) func(goja.FunctionCall) goja.Value {
 	return func(call goja.FunctionCall) (returned goja.Value) {
 		ctx := a.Context()
-		if err := ctx.Err(); err != nil {
-			panic(a.runtime.ToValue(fmt.Sprintf("%s() not run: the script was interrupted (%v)", name, err)))
+		if reason := a.stopped(ctx); reason != "" {
+			if err := ctx.Err(); err != nil {
+				reason = fmt.Sprintf("%s (%v)", reason, err)
+			}
+			panic(a.runtime.ToValue(fmt.Sprintf("%s() not run: %s", name, reason)))
 		}
 		defer func() {
-			if ctx.Err() == nil {
+			reason := a.stopped(ctx)
+			if reason == "" {
 				return
 			}
 			if thrown := recover(); thrown != nil {
-				a.output(fmt.Sprintf("%s() ended after the script was interrupted, failing with: %s", name, thrownMessage(thrown)))
+				a.output(fmt.Sprintf("%s() ended after %s, failing with: %s", name, reason, thrownMessage(thrown)))
 				panic(thrown)
 			}
 			if returned != nil && !goja.IsUndefined(returned) && !goja.IsNull(returned) {
-				a.output(fmt.Sprintf("%s() ended after the script was interrupted, returning: %s", name, reportedValue(returned)))
+				a.output(fmt.Sprintf("%s() ended after %s, returning: %s", name, reason, reportedValue(returned)))
 			}
 		}()
 		return fn(call)
@@ -397,6 +455,7 @@ func (a *API) jsWaitForTx(call goja.FunctionCall) goja.Value {
 		rounds = toUint64(a.runtime, call.Arguments[1])
 	}
 
+	defer a.blocking()()
 	result, err := a.engine.WaitForConfirmationResult(a.Context(), txid, rounds)
 	if result != nil && result.Output != "" {
 		a.output(result.Output)
@@ -468,7 +527,7 @@ func (a *API) jsPlugin(call goja.FunctionCall) goja.Value {
 		args[i-1] = a.pluginArg(call, i)
 	}
 
-	// Execute the plugin
+	defer a.blocking()()
 	success, message, data, presentation, err := executor.ExecutePlugin(pluginName, args)
 	if err != nil {
 		a.throwSubmitError(fmt.Errorf("plugin() error: %w", err))

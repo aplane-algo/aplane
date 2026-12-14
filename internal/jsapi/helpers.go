@@ -120,7 +120,9 @@ func (a *API) throwSubmitError(err error) {
 		recorder.add(submissions)
 	}
 	obj := a.runtime.NewGoError(err)
-	// A GoError's name would print "GoError: " before the message.
+	// A GoError's name would print "GoError: " before the message. The
+	// properties are defined, not set: setting would run a setter a script
+	// put on Error.prototype, while a binding's budget clock is stopped.
 	_ = obj.DefineDataProperty("name", a.runtime.ToValue(""), goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_FALSE)
 	if len(submissions) > 0 {
 		var ids []interface{}
@@ -129,9 +131,9 @@ func (a *API) throwSubmitError(err error) {
 				ids = append(ids, id)
 			}
 		}
-		_ = obj.Set("txids", a.runtime.NewArray(ids...))
+		_ = obj.DefineDataProperty("txids", a.runtime.NewArray(ids...), goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
 		if len(submissions) == 1 {
-			_ = obj.Set("submission", submissions[0].State)
+			_ = obj.DefineDataProperty("submission", a.runtime.ToValue(submissions[0].State), goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
 		}
 	}
 	panic(obj)

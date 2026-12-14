@@ -59,6 +59,14 @@ send() ended after the script was interrupted, failing with: send() error submit
 A function the script calls after Ctrl-C, in the moment before the stop
 reaches the script, does not run and prints nothing.
 
+In an `ask`, each `js` call the model makes has 30 seconds of script time.
+Time spent waiting for the signer, the network, a plugin or a prompt does not
+count, so a script can wait out several approvals. A script that uses its time
+is stopped the same way, with `the script ran out of time`, and a function
+still running at that moment ends on its own terms, its outcome printed as
+`<fn>() ended after the script ran out of time, ...`. Scripts you run
+yourself have no time limit.
+
 A transaction already submitted stays submitted. An error from a wait for
 confirmation does not name the transaction ID, so look the account up before
 running the script again. `plugin()` lists the IDs its run produced in its

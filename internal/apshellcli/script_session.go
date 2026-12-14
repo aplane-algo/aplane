@@ -3,10 +3,17 @@
 
 package apshellcli
 
-import "github.com/aplane-algo/aplane/internal/scripting"
+import (
+	"time"
+
+	"github.com/aplane-algo/aplane/internal/scripting"
+)
 
 // ScriptSession holds mutable state for JavaScript execution.
 type ScriptSession struct {
 	Runner   *scripting.GojaRunner
 	LastCode string // last successfully executed JavaScript code
+	// Budget is each run's script time, not counting blocking operations,
+	// or zero for no limit.
+	Budget time.Duration
 }

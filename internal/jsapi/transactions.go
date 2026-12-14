@@ -38,6 +38,7 @@ func (a *API) jsValidate(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("validate() error resolving address: %v", err)))
 	}
 
+	defer a.blocking()()
 	prep, _, err := a.engine.PreparePayment(a.Context(), engine.SendPaymentParams{
 		From:   addr,
 		To:     addr,
@@ -78,6 +79,7 @@ func (a *API) jsSend(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("send() error resolving to address: %v", err)))
 	}
 
+	defer a.blocking()()
 	prep, _, err := a.engine.PreparePayment(a.Context(), engine.SendPaymentParams{
 		From:       fromAddr,
 		To:         toAddr,
@@ -149,6 +151,7 @@ func (a *API) jsSweep(call goja.FunctionCall) goja.Value {
 		req.LsigArgs = a.lsigArgsOption(m, "sweep()")
 	}
 
+	defer a.blocking()()
 	result, err := sweeper.Sweep(a.Context(), req)
 	if err != nil {
 		a.throwSubmitError(fmt.Errorf("sweep() error: %w", err))
@@ -194,6 +197,7 @@ func (a *API) jsSendAsset(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("sendAsset() error resolving to address: %v", err)))
 	}
 
+	defer a.blocking()()
 	prep, _, err := a.engine.PrepareASATransfer(a.Context(), engine.SendASAParams{
 		From:       fromAddr,
 		To:         toAddr,
@@ -231,6 +235,7 @@ func (a *API) jsOptIn(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("optIn() error resolving account: %v", err)))
 	}
 
+	defer a.blocking()()
 	prep, err := a.engine.PrepareOptIn(a.Context(), engine.OptInParams{
 		Account:    accountAddr,
 		AssetID:    assetID,
@@ -273,6 +278,7 @@ func (a *API) jsOptOut(call goja.FunctionCall) goja.Value {
 		}
 	}
 
+	defer a.blocking()()
 	prep, _, err := a.engine.PrepareOptOut(a.Context(), engine.OptOutParams{
 		Account:    accountAddr,
 		AssetID:    assetID,
@@ -325,6 +331,7 @@ func (a *API) jsKeyreg(call goja.FunctionCall) goja.Value {
 		lsigArgs = a.lsigArgsOption(m, "keyreg()")
 	}
 
+	defer a.blocking()()
 	prep, err := a.engine.PrepareKeyReg(a.Context(), params)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("keyreg() error preparing transaction: %v", err)))
@@ -392,6 +399,7 @@ func (a *API) jsParticipation(call goja.FunctionCall) goja.Value {
 	a.requireArgs(call, 1, "participation() requires an address argument")
 	addressOrAlias := a.stringArg(call, 0)
 
+	defer a.blocking()()
 	result, err := a.engine.GetParticipationStatus(a.Context(), addressOrAlias)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("participation() error: %v", err)))
@@ -426,6 +434,7 @@ func (a *API) jsIncentiveEligible(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("incentiveEligible() error resolving address: %v", err)))
 	}
 
+	defer a.blocking()()
 	eligible, err := a.engine.GetIncentiveEligibility(a.Context(), address)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("incentiveEligible() error: %v", err)))
@@ -452,6 +461,7 @@ func (a *API) jsRekey(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("rekey() error resolving to address: %v", err)))
 	}
 
+	defer a.blocking()()
 	prep, _, err := a.engine.PrepareRekey(a.Context(), engine.RekeyParams{
 		From:       fromAddr,
 		To:         toAddr,
@@ -490,6 +500,7 @@ func (a *API) jsUnrekey(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("unrekey() error resolving account: %v", err)))
 	}
 
+	defer a.blocking()()
 	prep, _, err := a.engine.PrepareRekey(a.Context(), engine.RekeyParams{
 		From:       accountAddr,
 		To:         accountAddr, // Rekey to self
@@ -551,6 +562,7 @@ func (a *API) jsClose(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("close() error resolving to address: %v", err)))
 	}
 
+	defer a.blocking()()
 	prep, _, err := a.engine.PrepareClose(a.Context(), engine.CloseAccountParams{
 		From:       fromAddr,
 		CloseTo:    toAddr,
@@ -592,6 +604,7 @@ func (a *API) jsSign(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("sign() error parsing file: %v", err)))
 	}
 
+	defer a.blocking()()
 	result, err := a.engine.SignAndSubmitTransactions(a.Context(), txns, wait)
 	if err != nil {
 		a.throwSubmitError(fmt.Errorf("sign() error: %w", err))
@@ -687,6 +700,7 @@ func (a *API) jsPlan(call goja.FunctionCall) goja.Value {
 		}
 	}
 
+	defer a.blocking()()
 	resp, err := a.engine.RequestGroupPlanWithContext(a.Context(), requests)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("plan() error: %v", err)))

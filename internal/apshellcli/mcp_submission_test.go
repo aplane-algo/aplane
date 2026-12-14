@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
@@ -81,6 +82,9 @@ type submitFixture struct {
 	// after the first signRefusalAfter requests.
 	signRefusal      string
 	signRefusalAfter int
+	// signDelay is how long the signer takes over each /sign, as an
+	// operator's approval would.
+	signDelay time.Duration
 	// failAccountsAfterSubmit makes the node's account queries fail once a
 	// transaction is submitted.
 	failAccountsAfterSubmit bool
@@ -111,7 +115,9 @@ func newSubmitFixture(t *testing.T, mode string) *submitFixture {
 			f.signRequests++
 			refusal := f.signRefusal
 			refuse := refusal != "" && f.signRequests > f.signRefusalAfter
+			delay := f.signDelay
 			f.mu.Unlock()
+			time.Sleep(delay)
 			if refuse {
 				w.WriteHeader(http.StatusForbidden)
 				_ = json.NewEncoder(w).Encode(signerapi.ErrorResponse{Error: "Transaction rejected by operator", Code: refusal})

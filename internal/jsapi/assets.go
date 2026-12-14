@@ -24,6 +24,7 @@ func (a *API) jsAssetInfo(call goja.FunctionCall) goja.Value {
 	a.requireArgs(call, 1, "assetInfo() requires an assetId argument")
 	assetID := toUint64(a.runtime, call.Arguments[0])
 
+	defer a.blocking()()
 	info, err := a.engine.GetASAInfoWithContext(a.Context(), assetID, true)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("assetInfo() error: %v", err)))
@@ -68,6 +69,7 @@ func (a *API) jsCacheAsset(call goja.FunctionCall) goja.Value {
 	a.requireArgs(call, 1, "cacheAsset() requires an assetId argument")
 	assetID := toUint64(a.runtime, call.Arguments[0])
 
+	defer a.blocking()()
 	info, err := a.engine.AddASAToCache(a.Context(), assetID)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("cacheAsset() error: %v", err)))
