@@ -186,15 +186,16 @@ func (s AskScope) Changed(now AskScope) error {
 	return &AskScopeChangedError{From: s, To: now}
 }
 
-// AskScope is the scope of an ask through provider now.
+// AskScope is the scope of an ask through provider now. The signer is the
+// live connection's target, read with its state under one lock, so consent
+// given on one signer never carries to another.
 func (a *App) AskScope(provider string) AskScope {
+	connected, target := a.eng.Connection.Snapshot()
 	scope := AskScope{
 		Provider:  provider,
 		Network:   a.Network(),
-		Connected: a.IsConnected(),
-	}
-	if decision := a.StartupConnectDecision(); decision.ShouldConnect {
-		scope.Signer = fmt.Sprintf("%s:%d", decision.Host, decision.SSHPort)
+		Signer:    target,
+		Connected: connected,
 	}
 	if a.Plugins != nil {
 		if plugins, err := a.Plugins.DiscoverPluginsCached(); err == nil {

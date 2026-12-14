@@ -15,6 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manifest"
+	"github.com/aplane-algo/aplane/internal/signerclient"
 )
 
 // scriptedProvider answers each round with the next reply and records the
@@ -676,5 +677,27 @@ func TestAskScopeChangeNamesWhatChanged(t *testing.T) {
 	err := from.Changed(to)
 	if !errors.As(err, &changed) || !strings.Contains(err.Error(), "network testnet to mainnet") || !strings.Contains(err.Error(), "plugins [swap] to [lend, swap]") {
 		t.Fatalf("Changed() = %v, want the network and plugin changes", err)
+	}
+}
+
+// The scope names the signer the shell is connected to, not the one the
+// configuration names, so switching signers between asks asks again.
+func TestAskScopeNamesTheConnectedSigner(t *testing.T) {
+	app := newEndpointTestApp(t, t.TempDir())
+	app.eng.Connection.SignerClient = signerclient.NewSignerClient("http://127.0.0.1:1")
+	app.eng.Connection.ConnectionTarget = "alpha (ssh:2201)"
+	first := app.AskScope("zs")
+	app.eng.Connection.ConnectionTarget = "beta (ssh:2202)"
+	second := app.AskScope("zs")
+	if first.Signer != "alpha (ssh:2201)" || second.Signer != "beta (ssh:2202)" || !first.Connected {
+		t.Fatalf("scopes = %+v, %+v, want each connected target", first, second)
+	}
+	if first.Equal(second) {
+		t.Fatal("two signers gave the same scope")
+	}
+	app.eng.Connection.SignerClient = nil
+	app.eng.Connection.ConnectionTarget = ""
+	if off := app.AskScope("zs"); off.Connected || off.Signer != "" {
+		t.Fatalf("disconnected scope = %+v, want no signer", off)
 	}
 }
