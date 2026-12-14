@@ -51,7 +51,7 @@ func TestBalanceOfAlgoInAnyCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := mcpExecuteCommand(state, cmd)
+	result := mcpExecuteCommand(state, cmd, false)
 	if result.IsError {
 		t.Fatalf("MCP balance failed: %s", mcpResultText(t, result))
 	}
@@ -79,7 +79,7 @@ func TestMCPFullBalanceHasEveryHolding(t *testing.T) {
 		t.Fatalf("the shell drew:\n%s\nwant the TST holding", out.String())
 	}
 
-	result := mcpExecuteCommand(f.state, Command{Name: "balance", Args: []string{account}})
+	result := mcpExecuteCommand(f.state, Command{Name: "balance", Args: []string{account}}, false)
 	if result.IsError {
 		t.Fatalf("MCP balance failed: %s", mcpResultText(t, result))
 	}
@@ -153,7 +153,7 @@ func TestMultiAccountReadsReportFailedQueries(t *testing.T) {
 				t.Fatalf("%s drew:\n%s\nwant bob's failed query and a total that says it leaves him out", line, text)
 			}
 
-			result := mcpExecuteCommand(state, cmd)
+			result := mcpExecuteCommand(state, cmd, false)
 			if result.IsError {
 				t.Fatalf("MCP %s failed: %s", line, mcpResultText(t, result))
 			}
@@ -184,7 +184,7 @@ func TestMultiAccountReadsReportFailedQueries(t *testing.T) {
 			if err == nil || !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), "rate limited") {
 				t.Fatalf("%s: %v, want the error %q", line, err, want)
 			}
-			result := mcpExecuteCommand(state, cmd)
+			result := mcpExecuteCommand(state, cmd, false)
 			if text := mcpResultText(t, result); !result.IsError || text != err.Error() {
 				t.Fatalf("MCP %s = %q (error %v), want the shell's error %q", line, text, result.IsError, err)
 			}
@@ -199,7 +199,7 @@ func TestMultiAccountReadsReportFailedQueries(t *testing.T) {
 		if err == nil {
 			t.Fatal("balance @team succeeded, want the empty set refused")
 		}
-		result := mcpExecuteCommand(state, cmd)
+		result := mcpExecuteCommand(state, cmd, false)
 		if text := mcpResultText(t, result); !result.IsError || text != err.Error() {
 			t.Fatalf("MCP balance @team = %q (error %v), want the shell's error %q", text, result.IsError, err)
 		}

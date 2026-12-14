@@ -1,0 +1,443 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package apshellcli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/aplane-algo/aplane/internal/apshellapp"
+	"github.com/aplane-algo/aplane/internal/docassets"
+	"github.com/aplane-algo/aplane/internal/plugin/discovery"
+	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
+	"github.com/aplane-algo/aplane/internal/plugin/manager"
+	"github.com/aplane-algo/aplane/internal/plugin/manifest"
+)
+
+// askTestPlugins is an ask test's plugin runtime: the plugins it lists,
+// and a model provider that answers each round with the next reply.
+type askTestPlugins struct {
+	*manager.Manager
+	t        *testing.T
+	replies  []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult
+	requests []jsonrpc.CompleteParams
+}
+
+func (p *askTestPlugins) Complete(_ context.Context, name string, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+	if name != "zs" {
+		p.t.Fatalf("Complete() sent to %q, want the provider zs", name)
+	}
+	p.requests = append(p.requests, params)
+	if len(p.requests) > len(p.replies) {
+		p.t.Fatalf("round %d was not expected", params.Round)
+	}
+	return p.replies[len(p.requests)-1](params), nil
+}
+
+func askAnswer(text string) func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+	return func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+		return &jsonrpc.CompleteResult{Response: &jsonrpc.ChatResponse{Choices: []jsonrpc.ChatChoice{{
+			FinishReason: "stop",
+			Message:      jsonrpc.ChatMessage{Role: "assistant", Content: &text},
+		}}}}
+	}
+}
+
+// askCalls replies with calls of the named tools; each call is a tool name
+// and its arguments as JSON.
+func askCalls(calls ...[2]string) func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+	return func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+		message := jsonrpc.ChatMessage{Role: "assistant"}
+		for i, call := range calls {
+			message.ToolCalls = append(message.ToolCalls, jsonrpc.ChatToolCall{
+				ID:       fmt.Sprintf("r%d-%d", params.Round, i),
+				Type:     "function",
+				Function: jsonrpc.ChatFunctionCall{Name: call[0], Arguments: call[1]},
+			})
+		}
+		return &jsonrpc.CompleteResult{Response: &jsonrpc.ChatResponse{Choices: []jsonrpc.ChatChoice{{FinishReason: "tool_calls", Message: message}}}}
+	}
+}
+
+func askProviderPlugin(dir string) *discovery.Plugin {
+	return &discovery.Plugin{Dir: dir, Manifest: &manifest.Manifest{
+		Name:          "zs",
+		ModelProvider: true,
+		Commands:      []manifest.Command{{Name: "zs", Usage: "zs status"}},
+	}}
+}
+
+func askWeatherPlugin(dir string) *discovery.Plugin {
+	return &discovery.Plugin{Dir: dir, Manifest: &manifest.Manifest{
+		Name:     "weather",
+		Commands: []manifest.Command{{Name: "weather", Usage: "weather now"}},
+	}}
+}
+
+// askAnswers is a line reader that answers prompts in turn, and fails the
+// test on a prompt it has no answer for.
+func askAnswers(t *testing.T, answers ...string) func() (string, error) {
+	return func() (string, error) {
+		if len(answers) == 0 {
+			t.Fatal("an unexpected prompt")
+		}
+		answer := answers[0]
+		answers = answers[1:]
+		return answer, nil
+	}
+}
+
+// newAskTestState is an interactive shell with the provider zs and the
+// ordinary plugin weather enabled, whose provider answers with replies.
+func newAskTestState(t *testing.T, replies ...func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult) (*REPLState, *askTestPlugins, *bytes.Buffer) {
+	t.Helper()
+	state := newMCPToolsTestState(t)
+	providerDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(providerDir, "mcp.md"), []byte("PROVIDER_ONLY_INSTRUCTIONS"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plugins := &askTestPlugins{
+		Manager: newMCPDocTestManager(askProviderPlugin(providerDir), askWeatherPlugin(t.TempDir())),
+		t:       t,
+		replies: replies,
+	}
+	state.App.Plugins = plugins
+	out := &bytes.Buffer{}
+	state.SetOutput(out)
+	return state, plugins, out
+}
+
+// typed runs line as a person typing it at the prompt.
+func typed(t *testing.T, state *REPLState, line string) error {
+	t.Helper()
+	cmd, err := parseTypedLine(line)
+	if err != nil {
+		t.Fatalf("parseTypedLine(%q) = %v", line, err)
+	}
+	return state.executeCommand(cmd)
+}
+
+// toolResultText is the first text of an encoded tool result, and its
+// error flag.
+func toolResultText(t *testing.T, content string) (string, bool) {
+	t.Helper()
+	var result struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal([]byte(content), &result); err != nil || len(result.Content) == 0 {
+		t.Fatalf("tool result %s: %v", content, err)
+	}
+	return result.Content[0].Text, result.IsError
+}
+
+// An ask drives every tool of the shared table, in process, and each
+// result reaches the model as the MCP client's would.
+func TestAskDrivesEveryTool(t *testing.T) {
+	state, plugins, out := newAskTestState(t,
+		askCalls([2]string{"mcp_manual", `{}`}, [2]string{"js_reference", `{}`}, [2]string{"mcp_reference", `{}`}, [2]string{"doc", `{}`}),
+		askCalls([2]string{"execute", `{"command":"status"}`}, [2]string{"js", `{"code":"1 + 2"}`}, [2]string{"jssave", `{"path":"sum","last":true}`}, [2]string{"jslist", `{}`}),
+		askAnswer("All done; it's 3."),
+	)
+	state.LineReader = askAnswers(t, "y")
+	state.Scripts.LastCode = "human()"
+
+	if err := typed(t, state, `ask what's 1 + 2? # sum`); err != nil {
+		t.Fatalf("ask = %v", err)
+	}
+
+	first := plugins.requests[0].Request
+	if got := *first.Messages[1].Content; got != "what's 1 + 2? # sum" {
+		t.Errorf("question = %q, want the line after ask, whole", got)
+	}
+	var offered []string
+	for _, tool := range first.Tools {
+		offered = append(offered, tool.Function.Name)
+		switch tool.Function.Name {
+		case "execute":
+			if strings.Contains(tool.Function.Description, "PROVIDER_ONLY_INSTRUCTIONS") {
+				t.Error("execute's description carries the provider's mcp.md")
+			}
+		case "jssave":
+			if !strings.Contains(tool.Function.Description, "path is a single filename") {
+				t.Errorf("jssave's description = %q, want the ask's rule", tool.Function.Description)
+			}
+		}
+	}
+	slices.Sort(offered)
+	if want := []string{"doc", "execute", "js", "js_reference", "jslist", "jssave", "mcp_manual", "mcp_reference"}; !slices.Equal(offered, want) {
+		t.Fatalf("tools offered = %v, want %v", offered, want)
+	}
+
+	last := plugins.requests[2].Request.Messages
+	results := map[string]string{}
+	for _, message := range last {
+		if message.Role == "tool" {
+			text, isError := toolResultText(t, *message.Content)
+			if isError {
+				t.Errorf("tool call %s failed: %s", message.ToolCallID, text)
+			}
+			results[message.ToolCallID] = text
+		}
+	}
+	if results["r1-0"] != docassets.UserMCPManual || results["r1-1"] != docassets.UserJSAPI {
+		t.Error("mcp_manual or js_reference did not return its document")
+	}
+	if reference := results["r1-2"]; !strings.Contains(reference, "status") || !strings.Contains(reference, "weather now") || strings.Contains(reference, "zs status") {
+		t.Errorf("mcp_reference = %q, want the built-ins and weather but not the provider's command", reference)
+	}
+	var docs []docEntry
+	if err := json.Unmarshal([]byte(results["r1-3"]), &docs); err != nil || len(docs) == 0 {
+		t.Errorf("doc = %q (%v), want the doc index", results["r1-3"], err)
+	}
+	var status map[string]any
+	if err := json.Unmarshal([]byte(results["r2-0"]), &status); err != nil || status["network"] != "testnet" {
+		t.Errorf("execute status = %q (%v), want network testnet", results["r2-0"], err)
+	}
+	var js mcpJSResult
+	if err := json.Unmarshal([]byte(results["r2-1"]), &js); err != nil || js.Value != float64(3) {
+		t.Errorf("js = %q (%v), want value 3", results["r2-1"], err)
+	}
+	wantPath := filepath.Join(state.DataDir, "scripts", "sum.js")
+	if results["r2-2"] != fmt.Sprintf(`{"path":%q,"replaced":false}`, wantPath) {
+		t.Errorf("jssave = %q, want %s saved", results["r2-2"], wantPath)
+	}
+	if data, err := os.ReadFile(wantPath); err != nil || string(data) != "1 + 2\n" {
+		t.Errorf("saved script = %q (%v), want the ask's last js code", data, err)
+	}
+	if !strings.Contains(results["r2-3"], `"sum.js"`) {
+		t.Errorf("jslist = %q, want sum.js", results["r2-3"])
+	}
+
+	got := out.String()
+	for _, want := range []string{
+		"[ask] zs · network testnet",
+		"ask sends your question to the model provider zs",
+		"[ask] execute: status",
+		"[ask] js:\n    1 + 2",
+		"[ask] mcp_manual\n    (",
+		"zs:\n    All done; it's 3.",
+		"[ask] 3 model turns, 8 tool calls",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+	if state.Scripts.LastCode != "human()" || state.Scripts.Runner != nil {
+		t.Errorf("the person's JavaScript session = %+v, want it untouched", state.Scripts)
+	}
+
+	// Consent holds for the session: the next ask asks nothing.
+	plugins.replies = append(plugins.replies, askAnswer("Again."))
+	out.Reset()
+	if err := typed(t, state, "ask again"); err != nil {
+		t.Fatalf("second ask = %v", err)
+	}
+	if strings.Contains(out.String(), "ask sends your question") || !strings.Contains(out.String(), "Again.") {
+		t.Errorf("second ask output = %q, want an answer without the consent screen", out.String())
+	}
+}
+
+// Declining sends nothing; a change of scope asks again.
+func TestAskConsent(t *testing.T) {
+	state, plugins, out := newAskTestState(t, askAnswer("Hello."))
+	state.LineReader = askAnswers(t, "n", "yes")
+
+	if err := typed(t, state, "ask hello"); err != nil {
+		t.Fatalf("declined ask = %v", err)
+	}
+	if len(plugins.requests) != 0 || !strings.Contains(out.String(), "Nothing was sent.") {
+		t.Fatalf("declined ask sent %d requests, output %q", len(plugins.requests), out.String())
+	}
+	if err := typed(t, state, "ask hello"); err != nil || len(plugins.requests) != 1 {
+		t.Fatalf("allowed ask = %v after %d requests", err, len(plugins.requests))
+	}
+
+	// A new plugin changes what the model can reach and read.
+	plugins.SetCachedPluginsForTest([]*discovery.Plugin{askProviderPlugin(t.TempDir()), askWeatherPlugin(t.TempDir()), {Dir: t.TempDir(), Manifest: &manifest.Manifest{
+		Name: "lend", Commands: []manifest.Command{{Name: "lend"}},
+	}}})
+	plugins.replies = append(plugins.replies, askAnswer("Hello again."))
+	state.LineReader = askAnswers(t, "")
+	out.Reset()
+	if err := typed(t, state, "ask hello"); err != nil {
+		t.Fatalf("ask after a scope change = %v", err)
+	}
+	if !strings.Contains(out.String(), "plugins  lend, weather") || len(plugins.requests) != 1 {
+		t.Fatalf("ask after a scope change: %d requests, output %q, want the consent screen again and nothing sent", len(plugins.requests), out.String())
+	}
+}
+
+// A call that changes the ask's scope is its last.
+func TestAskEndsWhenItsScopeChanges(t *testing.T) {
+	state, plugins, out := newAskTestState(t)
+	plugins.replies = append(plugins.replies, func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+		plugins.SetCachedPluginsForTest([]*discovery.Plugin{askProviderPlugin(t.TempDir())})
+		return askCalls([2]string{"mcp_manual", `{}`}, [2]string{"jslist", `{}`})(params)
+	})
+	state.LineReader = askAnswers(t, "y")
+	if err := typed(t, state, "ask hello"); err != nil {
+		t.Fatalf("ask = %v", err)
+	}
+	if got := out.String(); !strings.Contains(got, "Ask stopped: the ask's scope changed (plugins [weather] to [])") ||
+		!strings.Contains(got, "1 tool calls") {
+		t.Fatalf("output = %q, want the ask stopped after the first call", got)
+	}
+}
+
+// Only a line a person typed at the prompt starts an ask: not a nested
+// command, a script, MCP or the agent itself.
+func TestAskRunsOnlyWhenTyped(t *testing.T) {
+	state, plugins, _ := newAskTestState(t)
+	state.LineReader = askAnswers(t)
+
+	if _, err := state.executeCommandResult(Command{Name: "ask", RawArgs: "hello"}); !errors.Is(err, errAskNotInteractive) {
+		t.Errorf("nested ask = %v, want errAskNotInteractive", err)
+	}
+	cmd, _ := parseShellCommand("ask hello")
+	if _, err := state.executeCommandResult(cmd); !errors.Is(err, errAskNotInteractive) {
+		t.Errorf("script ask = %v, want errAskNotInteractive", err)
+	}
+	for _, cmd := range []Command{
+		{Name: "ask", Args: []string{"hello"}},
+		{Name: "simulate", Args: []string{"ask", "hello"}},
+	} {
+		if text := mcpResultText(t, mcpExecuteCommand(state, cmd, false)); !strings.Contains(text, "not available via MCP") {
+			t.Errorf("MCP %s = %q, want it refused", cmd.Name, text)
+		}
+	}
+	noPrompt, _, _ := newAskTestState(t)
+	if err := typed(t, noPrompt, "ask hello"); !errors.Is(err, errAskNotInteractive) {
+		t.Errorf("ask without a prompt = %v, want errAskNotInteractive", err)
+	}
+	if len(plugins.requests) != 0 {
+		t.Fatalf("%d requests sent, want none", len(plugins.requests))
+	}
+}
+
+// The agent can reach neither ask nor the provider's commands, by execute
+// or by JavaScript's plugin(), under the command's name or the plugin's.
+func TestAskAgentCannotReachOperatorCommands(t *testing.T) {
+	state, plugins, _ := newAskTestState(t,
+		askCalls([2]string{"execute", `{"command":"ask hi"}`}, [2]string{"execute", `{"command":"zs status"}`}),
+		askCalls([2]string{"js", `{"code":"plugin(\"zs\", \"status\")"}`}, [2]string{"js", `{"code":"plugin(\"zs\")"}`}),
+		askAnswer("Done."),
+	)
+	state.LineReader = askAnswers(t, "y")
+	if err := typed(t, state, "ask hello"); err != nil {
+		t.Fatalf("ask = %v", err)
+	}
+	results := map[string]string{}
+	for _, message := range plugins.requests[2].Request.Messages {
+		if message.Role == "tool" {
+			results[message.ToolCallID] = *message.Content
+		}
+	}
+	if !strings.Contains(results["r1-0"], "not available via MCP") {
+		t.Errorf("execute ask = %s, want it refused", results["r1-0"])
+	}
+	for _, id := range []string{"r1-1", "r2-0", "r2-1"} {
+		if !strings.Contains(results[id], apshellapp.ErrProviderCommand.Error()) {
+			t.Errorf("call %s = %s, want the provider command refused", id, results[id])
+		}
+	}
+}
+
+func TestSaveAskScriptStaysInTheScriptsFolder(t *testing.T) {
+	dataDir := t.TempDir()
+	scripts := filepath.Join(dataDir, "scripts")
+
+	path, replaced, err := saveAskScript(dataDir, "balances", "1", false)
+	if err != nil || path != filepath.Join(scripts, "balances.js") || replaced {
+		t.Fatalf("saveAskScript(new) = %q, %v, %v", path, replaced, err)
+	}
+	if _, _, err := saveAskScript(dataDir, "balances.js", "2", false); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("saveAskScript(existing) = %v, want a refusal", err)
+	}
+	if _, replaced, err := saveAskScript(dataDir, "balances.js", "2", true); err != nil || !replaced {
+		t.Fatalf("saveAskScript(overwrite) = %v, %v, want it replaced", replaced, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(scripts, "balances.js")); string(data) != "2\n" {
+		t.Fatalf("replaced script = %q", data)
+	}
+
+	for _, name := range []string{"", "a/b", "/tmp/x", "../x", "..", ".", ".hidden", `a\b`} {
+		if _, _, err := saveAskScript(dataDir, name, "1", true); err == nil {
+			t.Errorf("saveAskScript(%q) saved, want a refusal", name)
+		}
+	}
+
+	// A link or a folder at the name is refused, even with overwrite, and
+	// what a link points at is left alone.
+	outside := filepath.Join(t.TempDir(), "outside.js")
+	if err := os.WriteFile(outside, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(scripts, "link.js")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(scripts, "folder.js"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"link", "folder"} {
+		if _, _, err := saveAskScript(dataDir, name, "x", true); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Errorf("saveAskScript(%s) = %v, want a refusal", name, err)
+		}
+	}
+	if data, _ := os.ReadFile(outside); string(data) != "keep" {
+		t.Fatalf("the link's target = %q, want it untouched", data)
+	}
+	entries, _ := os.ReadDir(scripts)
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".tmp") {
+			t.Errorf("temporary file %s left behind", entry.Name())
+		}
+	}
+
+	// A scripts folder that is a link is refused.
+	linkedData := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(linkedData, "scripts")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := saveAskScript(linkedData, "x", "1", false); err == nil {
+		t.Fatal("saveAskScript() through a linked scripts folder saved")
+	}
+}
+
+func TestTypedLines(t *testing.T) {
+	for _, tc := range []struct {
+		line     string
+		question string
+		ask      bool
+	}{
+		{"ask what's alice's balance? # now", "what's alice's balance? # now", true},
+		{"  ask\tsomething  ", "something", true},
+		{"ask", "", true},
+		{"asking", "", false},
+		{"balance alice", "", false},
+		{"", "", false},
+	} {
+		question, ask := askLine(tc.line)
+		if question != tc.question || ask != tc.ask {
+			t.Errorf("askLine(%q) = %q, %v, want %q, %v", tc.line, question, ask, tc.question, tc.ask)
+		}
+	}
+	cmd, err := parseTypedLine("balance alice algo")
+	if err != nil || cmd.Name != "balance" || !cmd.Interactive {
+		t.Errorf("parseTypedLine(balance) = %+v, %v, want an interactive balance", cmd, err)
+	}
+	if cmd, _ := parseShellCommand("balance alice algo"); cmd.Interactive {
+		t.Error("parseShellCommand() marked a line interactive")
+	}
+}

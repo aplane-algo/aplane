@@ -292,7 +292,7 @@ func TestPluginFailedResultIsNeitherSubmittedNorContinued(t *testing.T) {
 				Success bool   `json:"success"`
 				Message string `json:"message"`
 			}
-			text := mcpResultText(t, mcpExecuteCommand(r.state, Command{Name: "wf", Args: []string{"start"}}))
+			text := mcpResultText(t, mcpExecuteCommand(r.state, Command{Name: "wf", Args: []string{"start"}}, false))
 			if err := json.Unmarshal([]byte(text), &got); err != nil || got.Success {
 				t.Fatalf("MCP result = %s, want a failure", text)
 			}
@@ -500,7 +500,7 @@ func TestPluginRunRecordOfAFailedRun(t *testing.T) {
 		state, _ := scriptedPluginShellWithAlgod(t, client, step)
 		state.AutoConfirm, state.LineReader = false, func() (string, error) { return "y", nil }
 
-		pr, _ := execPlugin(state, "wf", []string{"start"})
+		pr, _ := execPlugin(state, "wf", []string{"start"}, false)
 		got := project(t, pr)
 		want := map[string]any{"plugin": "workflow", "success": false, "message": pr.Message, "submissions": submitted(stepIDs)}
 		if !reflect.DeepEqual(got, want) || !strings.Contains(pr.Message, "confirmation failed") {
@@ -514,7 +514,7 @@ func TestPluginRunRecordOfAFailedRun(t *testing.T) {
 		state, _ := scriptedPluginShellWithAlgod(t, client, first, second)
 		state.AutoConfirm, state.LineReader = false, func() (string, error) { return "y", nil }
 
-		pr, _ := execPlugin(state, "wf", []string{"start"})
+		pr, _ := execPlugin(state, "wf", []string{"start"}, false)
 		got := project(t, pr)
 		ids := make([]any, len(firstIDs))
 		for i, id := range firstIDs {
@@ -578,7 +578,7 @@ func TestJSPluginInSimulateMode(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), ids[0]) || strings.Contains(err.Error(), "this run") {
 			t.Fatalf("plugin() error = %v, want the simulation failure with no IDs listed", err)
 		}
-		pr, _ := execPlugin(state, "wf", []string{"start"})
+		pr, _ := execPlugin(state, "wf", []string{"start"}, false)
 		if pr.Success || pr.TxIDs != nil || pr.Steps != nil {
 			t.Fatalf("result = %+v, want a failure that records no step", pr.Plugin)
 		}
@@ -877,7 +877,7 @@ func TestPluginFailureWithArgumentsKeepsThePluginsMessage(t *testing.T) {
 	failure := map[string]any{"success": false, "message": "the swap is not open"}
 
 	state, _ := scriptedPluginShell(t, failure)
-	pr, handled := execPlugin(state, "wf", []string{"start", "arg:preimage=text:x"})
+	pr, handled := execPlugin(state, "wf", []string{"start", "arg:preimage=text:x"}, false)
 	if !handled || pr == nil {
 		t.Fatalf("execPlugin() handled = %v, result = %v", handled, pr)
 	}

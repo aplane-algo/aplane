@@ -16,12 +16,39 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// mcpTools is apshell's MCP tool surface for state's shell session: each
-// tool's name, description, input schema and handler. The handlers take no
-// lock; a host that can call them concurrently wraps them with lockMCPTools.
-// The execute tool's description includes the plugin mcp.md instructions
-// discovered when the table is built.
-func mcpTools(state *REPLState) []server.ServerTool {
+// toolHost is a host of the tool table. The surface is one; where the
+// hosts differ, the table branches on its host.
+type toolHost int
+
+const (
+	// mcpHost serves an MCP client over stdio.
+	mcpHost toolHost = iota
+	// askHost serves the embedded agent of an interactive shell, where a
+	// person watches each call.
+	askHost
+)
+
+// mcpTools is apshell's MCP tool surface for state's shell session, served
+// to host: each tool's name, description, input schema and handler. The
+// handlers take no lock; a host that can call them concurrently wraps them
+// with lockMCPTools. The execute tool's description includes the plugin
+// mcp.md instructions discovered when the table is built.
+func mcpTools(state *REPLState, host toolHost) []server.ServerTool {
+	jssaveDescription, jssavePath := `Save JavaScript code for later execution via js <file.js>.
+
+If path is a single filename with no "/", it is saved under the data
+directory's scripts/ folder. Otherwise, the path must be absolute and start
+with "/". Appends .js extension if not already present. Fails if the file
+already exists unless overwrite is true. Set last to true to save the most
+recently executed JavaScript code instead of providing code.`, "A single filename to save under the data directory's scripts/ folder, or an absolute path starting with '/'."
+	if host == askHost {
+		jssaveDescription, jssavePath = `Save JavaScript code for later execution via js <file.js>.
+
+path is a single filename, saved in the data directory's scripts/ folder.
+Appends .js extension if not already present. Fails if the file already
+exists unless overwrite is true. Set last to true to save the code of this
+ask's most recent successful js call instead of providing code.`, "A single filename to save in the data directory's scripts/ folder."
+	}
 	return []server.ServerTool{
 		{
 			Tool: mcp.NewTool("execute",
@@ -40,7 +67,7 @@ func mcpTools(state *REPLState) []server.ServerTool {
 				if cmd.Name == "" {
 					return mcp.NewToolResultError("empty command"), nil
 				}
-				return mcpExecuteCommand(state, cmd), nil
+				return mcpExecuteCommand(state, cmd, host == askHost), nil
 			},
 		},
 		{
@@ -90,14 +117,8 @@ Use the js_reference tool to fetch the JavaScript API reference.`),
 		},
 		{
 			Tool: mcp.NewTool("jssave",
-				mcp.WithDescription(`Save JavaScript code for later execution via js <file.js>.
-
-If path is a single filename with no "/", it is saved under the data
-directory's scripts/ folder. Otherwise, the path must be absolute and start
-with "/". Appends .js extension if not already present. Fails if the file
-already exists unless overwrite is true. Set last to true to save the most
-recently executed JavaScript code instead of providing code.`),
-				mcp.WithString("path", mcp.Required(), mcp.Description("A single filename to save under the data directory's scripts/ folder, or an absolute path starting with '/'.")),
+				mcp.WithDescription(jssaveDescription),
+				mcp.WithString("path", mcp.Required(), mcp.Description(jssavePath)),
 				mcp.WithString("code", mcp.Description("JavaScript code to save (required unless last is true)")),
 				mcp.WithBoolean("last", mcp.Description("Save the last executed JavaScript code (default false)")),
 				mcp.WithBoolean("overwrite", mcp.Description("Overwrite existing file (default false)")),
@@ -120,6 +141,18 @@ recently executed JavaScript code instead of providing code.`),
 					return mcp.NewToolResultError("code is required (or set last to true)"), nil
 				}
 
+				if host == askHost {
+					dest, replaced, err := saveAskScript(state.DataDir, scriptPath, code, overwrite)
+					if err != nil {
+						return mcp.NewToolResultError(err.Error()), nil
+					}
+					// A string and a bool always marshal.
+					data, _ := json.Marshal(struct {
+						Path     string `json:"path"`
+						Replaced bool   `json:"replaced"`
+					}{dest, replaced})
+					return mcp.NewToolResultText(string(data)), nil
+				}
 				dest, err := saveJSScript(state.DataDir, scriptPath, code, overwrite)
 				if err != nil {
 					return mcp.NewToolResultError(err.Error()), nil

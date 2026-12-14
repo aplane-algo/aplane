@@ -30,7 +30,7 @@ func (r *REPLState) ensureJSRunner() {
 	if r.app().Plugins != nil {
 		pluginExecutor = &PluginExecutorAdapter{repl: r}
 	}
-	r.Scripts.Runner = r.app().Scripts.EnsureRunner(func(msg string) {
+	r.Scripts.Runner = r.app().Scripts.NewRunner(func(msg string) {
 		r.println(msg)
 	}, pluginExecutor)
 }
@@ -49,6 +49,9 @@ func (p *PluginExecutorAdapter) ExecutePlugin(pluginName string, args []string) 
 	}
 	if err != nil {
 		return false, "", nil, nil, err
+	}
+	if plugin.Manifest.ModelProvider {
+		return false, "", nil, nil, apshellapp.ErrProviderCommand
 	}
 
 	// Check if plugin supports current network (uses engine's network which may differ from manager's)

@@ -83,7 +83,7 @@ func RunMCPMode(network string, cfg config.Config, dataDir string) {
 		version.String(),
 		server.WithToolCapabilities(true),
 	)
-	mcpServer.AddTools(lockMCPTools(mcpTools(state))...)
+	mcpServer.AddTools(lockMCPTools(mcpTools(state, mcpHost))...)
 
 	// Serve over stdio using saved stdout (os.Stdout is now redirected to stderr)
 	stdioServer := server.NewStdioServer(mcpServer)
@@ -94,13 +94,21 @@ func RunMCPMode(network string, cfg config.Config, dataDir string) {
 	}
 }
 
-func mcpExecuteCommand(state *REPLState, cmd Command) *mcp.CallToolResult {
+// mcpExecuteCommand runs cmd for an agent and returns its machine result.
+// With render, it also renders the command's human presentation to
+// state.Out, for a person watching the agent.
+func mcpExecuteCommand(state *REPLState, cmd Command, render bool) *mcp.CallToolResult {
 	registered, builtIn := state.CommandRegistry.Lookup(cmd.Name)
 	if refusal := mcpAutomationRefusal(state.CommandRegistry, cmd); refusal != nil {
 		return refusal
 	}
 
 	result, err := state.executeCommandResult(cmd)
+	if render && result != nil {
+		if renderErr := result.RenderText(state.Out); renderErr != nil {
+			state.printf("Error: %v\n", renderErr)
+		}
+	}
 	if err != nil {
 		return mcpErrorResult(err.Error(), err, appresult.SubmissionsFromError(err))
 	}
@@ -187,11 +195,13 @@ func mcpErrorResult(text string, err error, submissions []appresult.Submission) 
 	}
 }
 
+// mcpReferenceText is the command reference an agent sees: the built-ins
+// and the commands of every plugin but a model provider.
 func mcpReferenceText(state *REPLState) string {
 	var builder strings.Builder
 	command.ShowHelp(&builder, state.CommandRegistry)
 	if plugins, err := discoverExternalPlugins(state); err == nil {
-		writePluginCommandSummary(&builder, plugins)
+		writePluginCommandSummary(&builder, apshellapp.AgentPlugins(plugins))
 	}
 	return strings.TrimSpace(builder.String())
 }
@@ -273,7 +283,8 @@ Everything else is in the smallest unit: fee=, pay= and --pay take microAlgos (1
 const maxPluginMCPDocBytes int64 = 64 * 1024
 
 // mcpBuildDescription builds the MCP tool description by combining the base
-// command reference with any mcp.md files found in discovered plugin directories.
+// command reference with any mcp.md files found in discovered plugin
+// directories, but a model provider's: its commands are not an agent's.
 // Each mcp.md must be a regular file inside a non-symlink plugin directory and
 // within maxPluginMCPDocBytes so a plugin cannot smuggle arbitrary host files
 // into the MCP tool description sent to the model provider.
@@ -288,7 +299,7 @@ func mcpBuildDescription(pm apshellapp.PluginRuntime) string {
 	}
 
 	var pluginDocs []string
-	for _, p := range plugins {
+	for _, p := range apshellapp.AgentPlugins(plugins) {
 		content, err := readPluginMCPDoc(p.Dir, maxPluginMCPDocBytes)
 		if err != nil {
 			slog.With("component", "mcp").Warn("ignoring plugin mcp.md", "plugin", p.Manifest.Name, "error", err)

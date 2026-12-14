@@ -84,7 +84,7 @@ component, where a plugin called `cache` could pass as the host.
 | `apshell --mcp` | Host stderr | Shown; this is the host's log, not a display |
 
 While `info` is off, the host keeps the last 20 lines of each plugin. If an
-`initialize`, `execute`, or `signTransactions` call fails, it stops the plugin
+`initialize`, `execute`, `signTransactions`, or `complete` call fails, it stops the plugin
 and logs those lines as warnings before returning the error, because a crashed
 plugin's stderr is often the only record of why. Promoting them is the host's
 decision, and they keep the plugin prefix. With `info` on, the lines were
@@ -170,6 +170,7 @@ This file is the entry point for any external plugin.
 | `commands` | Yes | - | Array of commands the plugin provides (for CLI and tab completion); at least one is required |
 | `networks` | No | all | Networks the plugin supports (empty = all networks) |
 | `env` | No | `[]` | Host environment variable names the plugin reads as configuration (still subject to credential filtering) |
+| `model_provider` | No | `false` | Marks a [model provider](#model-providers) for `ask`: it answers `complete`, and its commands run only when typed at the prompt |
 | `timeout` | No | 30 | Execution timeout in seconds |
 | `manifest_format` | No | "2.0" | Plugin manifest schema format; only `2.0` is accepted |
 
@@ -566,6 +567,10 @@ method:
 
 - `signTransactions`
 
+A [model provider](#model-providers) also handles:
+
+- `complete`
+
 There is intentionally no plugin→host signing callback. In particular,
 `signTransaction` is not a supported method: a plugin may not ask apshell to
 sign arbitrary bytes on its behalf. Plugins that own signing material use
@@ -582,6 +587,103 @@ than `"2.0"` or an `id` that is neither a number nor a string, and otherwise
 `-32601` with the message `method not found: <method>`. A notification, with
 no `id`, gets no reply. At most 16 replies wait for the plugin to read them;
 while that many are waiting, its further requests get no reply.
+
+#### complete
+
+A host→plugin call to a [model provider](#model-providers): one model turn of
+an `ask`. The body is the OpenAI chat-completions shape: the conversation so
+far and the functions the model may call. The provider chooses the model and
+its routing; the host sends neither, nor any endpoint, header or retention
+setting.
+
+**Request:**
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "method": "complete",
+  "params": {
+    "ask_id": "89354d71279b469fa52e51f271df68f2",
+    "round": 1,
+    "request": {
+      "messages": [
+        {"role": "system", "content": "You are the assistant inside apshell..."},
+        {"role": "user", "content": "How much ALGO does alice have?"}
+      ],
+      "tools": [{
+        "type": "function",
+        "function": {
+          "name": "execute",
+          "description": "Execute an apshell command...",
+          "parameters": {
+            "type": "object",
+            "properties": {"command": {"type": "string", "description": "The apshell command to execute"}},
+            "required": ["command"]
+          }
+        }
+      }]
+    }
+  }
+}
+```
+
+**Response** with tool calls:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": {
+    "response": {
+      "choices": [{
+        "index": 0,
+        "finish_reason": "tool_calls",
+        "message": {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [{
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": "execute", "arguments": "{\"command\":\"balance alice algo\"}"}
+          }]
+        }
+      }],
+      "usage": {"prompt_tokens": 84, "completion_tokens": 7}
+    }
+  }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `ask_id` | The ask's 128-bit random ID, as hex; the same for every round of one ask |
+| `round` | The turn within the ask, from 1, increasing by one |
+| `request.messages` | `system`, `user`, `assistant` and `tool` messages; a `tool` message carries `tool_call_id` |
+| `request.tools` | The functions offered; absent in the round where the model must answer |
+| `result.response` | One choice: an answer (`finish_reason` `stop`, text content) or calls (`finish_reason` `tool_calls`) |
+| `result.failure` | In place of `response`: `{kind, message}` for an expected failure |
+
+A result carries exactly one of `response` or `failure`. Failure kinds are
+`unfunded`, `unavailable`, `refused`, `cancelled`, `unverified`,
+`recovery_required` and `failed`; `message` is shown to the user, escaped. An
+expected failure is a result, not a JSON-RPC error, because an error stops
+the plugin. The host checks the reply as [ARCH_SHELL.md](ARCH_SHELL.md#embedded-agent-ask)
+describes and never retries a turn. The call is bounded by ten minutes, not
+the manifest's `timeout`, and ends when the user cancels the ask.
+
+### Model Providers
+
+A plugin whose manifest sets `model_provider` supplies the model for `ask`.
+apshell uses one only when it is the sole enabled provider. Beyond the core
+methods it answers [`complete`](#complete).
+
+A provider's commands administer the provider, so neither an agent nor a
+script may run them. They run only from a line a person typed at the top of
+an interactive prompt; `execute` from MCP or an ask, JavaScript's `plugin()`
+under the command's name or the plugin's, a script, and a continuation are
+refused (`apshellapp.ErrProviderCommand`) once the command resolves to the
+provider, before the plugin is sent anything. A provider's commands and its
+`mcp.md` are left out of `mcp_reference` and the `execute` description, for
+MCP clients and the ask alike.
 
 ### Execution Context
 

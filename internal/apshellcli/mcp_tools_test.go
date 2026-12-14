@@ -29,7 +29,7 @@ import (
 func newMCPWireServer(t *testing.T, state *REPLState) *server.MCPServer {
 	t.Helper()
 	s := server.NewMCPServer("apshell", "test", server.WithToolCapabilities(true))
-	s.AddTools(lockMCPTools(mcpTools(state))...)
+	s.AddTools(lockMCPTools(mcpTools(state, mcpHost))...)
 	return s
 }
 

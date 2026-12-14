@@ -53,9 +53,9 @@ func TestMCPRunsOnlyAvailablePluginCommands(t *testing.T) {
 	}
 	state.App.Plugins = pm
 
-	result := mcpExecuteCommand(state, Command{Name: "swap", Args: []string{"--fast"}})
+	result := mcpExecuteCommand(state, Command{Name: "swap", Args: []string{"--fast"}}, false)
 	if result.IsError {
-		t.Fatalf("mcpExecuteCommand() returned error: %s", mcpResultText(t, result))
+		t.Fatalf("mcpExecuteCommand(, false) returned error: %s", mcpResultText(t, result))
 	}
 
 	var got map[string]any
@@ -69,9 +69,9 @@ func TestMCPRunsOnlyAvailablePluginCommands(t *testing.T) {
 		t.Fatalf("message = %#v, want ok", got["message"])
 	}
 
-	missing := mcpExecuteCommand(state, Command{Name: "lend"})
+	missing := mcpExecuteCommand(state, Command{Name: "lend"}, false)
 	if !missing.IsError {
-		t.Fatalf("mcpExecuteCommand() unexpectedly accepted absent plugin command: %s", mcpResultText(t, missing))
+		t.Fatalf("mcpExecuteCommand(, false) unexpectedly accepted absent plugin command: %s", mcpResultText(t, missing))
 	}
 }
 

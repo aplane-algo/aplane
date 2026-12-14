@@ -1611,12 +1611,14 @@ and LLM prompts depend on them; change them only as a deliberate contract
 change.
 
 The MCP server registers eight tools, each defined with its handler in one
-table, `mcpTools` (`internal/apshellcli/mcp_tools.go`):
+table, `mcpTools` (`internal/apshellcli/mcp_tools.go`). The same table serves
+the [embedded agent](#embedded-agent-ask); where the two hosts differ, the
+table branches on its host (`mcpHost` or `askHost`):
 
 | Tool | Parameters | Purpose |
 |------|-----------|---------|
 | `execute` | `command` (string) | Run a shell command (built-in or plugin) |
-| `mcp_reference` | none | Live command reference generated from the registry, including plugin commands |
+| `mcp_reference` | none | Live command reference generated from the registry, including plugin commands but not a model provider's |
 | `js` | `code` (string) | Execute JavaScript in the Goja runtime, returns `{value, output}` |
 | `js_reference` | none | Embedded `USER_JSAPI.md` reference text (stateless) |
 | `mcp_manual` | none | Embedded `USER_MCP_MANUAL.md` operating manual (stateless) |
@@ -1625,8 +1627,8 @@ table, `mcpTools` (`internal/apshellcli/mcp_tools.go`):
 | `jslist` | none | List saved scripts as `[{name, size, mtime}, ...]` |
 
 The `jssave` and `jslist` handlers share `saveJSScript` and `listJSScripts`
-with the REPL counterparts, and the `js` handler uses the MCP-only
-`captureJSExecution`. All three produce structured JSON directly without going
+with the REPL counterparts (the ask host's `jssave` uses `saveAskScript`
+instead), and the `js` handler uses the MCP-only `captureJSExecution`. All three produce structured JSON directly without going
 through the shell parser. The REPL `js` command accepts a `-help` flag that prints the JS
 API reference; MCP clients fetch the same reference via `js_reference`.
 
@@ -1752,7 +1754,7 @@ the config, caches, SSH identity, plugin catalog, and plugin activation config.
 4. Save the real stdout for MCP transport, then redirect `os.Stdout` to `os.Stderr` so stray prints do not corrupt the JSON-RPC stream.
 5. Initialize the command registry and the plugin runtime (`initPluginRuntime`).
 6. Require an operational startup signer connection (`attemptStartupConnection`); MCP exits if the connection cannot be established.
-7. Build the tool table (`mcpTools`). The `execute` tool's description is the base reference plus discovered plugin `mcp.md` files.
+7. Build the tool table (`mcpTools(state, mcpHost)`). The `execute` tool's description is the base reference plus discovered plugin `mcp.md` files.
 8. Register the eight tools, each under the session lock (`lockMCPTools`), and serve over stdio using the saved real stdout.
 
 ### `execute` Routing
@@ -1955,7 +1957,9 @@ the steps that completed in `steps`, and the failing step's outcome in
 
 Plugins can include an `mcp.md` file in their directory to provide
 LLM-specific instructions. At startup, the MCP server discovers plugins and
-appends any `mcp.md` content to the `execute` tool description. Because `mcp.md`
+appends any `mcp.md` content to the `execute` tool description. A model
+provider's `mcp.md` is never appended: its commands are not an agent's (see
+[ARCH_PLUGINS.md](ARCH_PLUGINS.md#model-providers)). Because `mcp.md`
 is read on the host outside the plugin sandbox, it must be a regular file (never
 a symlink, directory, or FIFO) inside a non-symlink plugin directory and at most
 64 KiB; non-conforming files are ignored with a warning.
@@ -1987,6 +1991,89 @@ MCP calls may overlap, and every tool's handler shares one shell session, so
 take no lock of their own. mcp-go v0.27.0's stdio server handles one message
 at a time, so today the lock is a safeguard against a transport that
 overlaps calls.
+
+## Embedded Agent (`ask`)
+
+`ask <question>` gives a model the MCP tool surface from inside an
+interactive shell. The model runs in a [model provider
+plugin](ARCH_PLUGINS.md#model-providers); apshell runs the loop and the tools.
+
+```
+REPL line "ask ..."  -->  apshellapp.RunAsk  <-- complete -->  provider plugin
+                                |
+                     askTools (mcpTools, askHost)
+                                |
+             command registry / Goja / plugins / signer
+```
+
+`internal/apshellapp/ask.go` owns the loop, behind two interfaces:
+`ModelProvider` (one `complete` call) and `ToolExecutor` (the offered tools
+and one call). `internal/apshellcli/ask.go` owns the command, consent, the
+executor over the shared table and rendering. No MCP library type crosses
+into `apshellapp`.
+
+**Who may ask.** Only a line a person typed at the top level of the
+readline REPL starts an ask. The prompt loop alone sets `Command.Interactive`
+(through `parseTypedLine`), and it reaches the handler as
+`command.Context.Interactive`. Every nested dispatch builds its `Command`
+without it, so `script`, one-shot `simulate`, MCP, the agent's own `execute`
+and the basic fallback REPL cannot start one. `ask`'s automation policy is
+blocked as well, which refuses it to `execute`. An ask line is taken whole, not tokenized: a question's
+apostrophes and `#`s are not shell syntax. The apconsole shell pane does not
+start asks yet, because it shows a command's output only when the command
+ends.
+
+**Provider and consent.** An ask needs exactly one enabled model provider;
+with none or several it names the problem and sends nothing. Each ask
+prints the provider, the network and the signer. The first ask in a session
+shows what leaves the machine (the question, the tool descriptions with the
+plugins' `mcp.md`, and every result the model asks for) and what the model
+can do, and asks to allow it. The answer holds for the session and for that
+scope (`apshellapp.AskScope`: provider, network, signer endpoint and
+connection, and the plugins an agent can reach); an ask in any other scope
+asks again. Declining sends nothing.
+
+**The loop** (`RunAsk`):
+
+1. Each ask has a 128-bit random ID and a fresh conversation: the host's
+   system prompt, then the question. Nothing is kept between asks.
+2. Each round sends the conversation and the tools, as OpenAI chat
+   messages and function tools derived from the table's schemas. A request
+   over 512 KiB (less 1 KiB for the JSON-RPC envelope) is not sent, and the
+   ask ends.
+3. The reply must be one assistant choice. Text with `finish_reason` `stop`
+   is the answer. Tool calls with `finish_reason` `tool_calls` are a batch,
+   checked whole before any call runs: at most four, within what is left of
+   the ask's 32, unique IDs, known functions, and arguments that are a JSON
+   object matching the tool's schema, with no unknown or missing argument.
+   Anything else ends the ask; nothing is retried.
+4. Calls run one at a time, each shown before it runs with its outcome
+   after. Before each call and each round, a cancel (Ctrl-C) ends the ask.
+   Each result goes back to the model as a `tool` message with its call's
+   ID: the MCP `CallToolResult` JSON, with its error flag and ordered
+   content. Prompt answers never go to the model.
+5. A call whose outcome ends the ask is its last: today, one that changes
+   the ask's scope.
+6. Round 20, or any round after the 32nd call, offers no tools, so the
+   model must answer.
+
+Every ask ends by printing the answer or why it stopped, and how many model
+turns and tool calls it took. The answer and every error that can carry
+model or plugin text are escaped (`termsafe`).
+
+**Host differences.** The ask host differs from MCP in these ways:
+
+| | MCP | Ask |
+|---|---|---|
+| Prompts | `AutoConfirm` on: prompts are refused or skipped | The REPL's prompts, answered by the person; the model cannot answer them |
+| JavaScript | The session's runner and last snippet | A runner and last snippet of the ask's own; the person's are restored after |
+| `jssave` path | A filename in `scripts/`, or an absolute path | A single filename in `scripts/`, written through an `os.Root` on the folder: created exclusively, or replaced by rename only with `overwrite`; a link or folder at the name is refused |
+| `execute` output | The machine result only | The machine result to the model, and the command's own rendering to the terminal |
+| Lock | `lockMCPTools` | None: the ask command holds the session's `runtimeMu` |
+
+**History.** The REPL turns readline's automatic history off and saves each
+line itself, leaving out ask lines, failed and cancelled ones included. A
+command's prompt answers are saved as before.
 
 ## Client Output and Logging
 
@@ -2125,7 +2212,10 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apshellcli/command_result.go` | Shared command-result implementation |
 | `internal/apshellcli/command_projections.go` | Safe machine projection types |
 | `internal/apshellcli/mcp.go` | MCP server startup, policy enforcement, tool description, plugin doc loading |
-| `internal/apshellcli/mcp_tools.go` | MCP tool table (each tool's definition and handler) and the session lock |
+| `internal/apshellcli/mcp_tools.go` | MCP tool table (each tool's definition and handler, for both hosts) and the session lock |
+| `internal/apshellcli/ask.go` | The `ask` command: origin check, consent, the executor over the tool table, rendering |
+| `internal/apshellcli/ask_scripts.go` | The ask host's confined `jssave` |
+| `internal/apshellapp/ask.go` | The ask loop, its limits and checks, provider selection and scope |
 | `internal/apshellcli/render.go` | Human presentation helpers |
 | `internal/apshellcli/external_plugins.go` | Plugin execution and `PluginResult` construction |
 | `internal/shellrepl/command.go` | Top-level tokenization (`ParseCommand`) |
