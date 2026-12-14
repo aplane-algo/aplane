@@ -123,11 +123,43 @@ type ExecuteResult struct {
 
 // Confirm is a change a model provider proposes. OperationID is the
 // provider's single-use name for it, which binds the follow-up to the terms
-// shown. Settings is the provider status the change would leave.
+// shown. It carries one of Settings, the provider status the change would
+// leave, and Transfer, a transfer from the provider's payer.
 type Confirm struct {
 	OperationID string          `json:"operationId"`
 	Settings    *ProviderStatus `json:"settings,omitempty"`
+	Transfer    *PayerTransfer  `json:"transfer,omitempty"`
 }
+
+// PayerTransfer is a transfer from a model provider's payer, which the
+// provider makes itself once the person confirms it. Amounts are base-10
+// strings in base units: microAlgos, and the payer asset's base units.
+type PayerTransfer struct {
+	Kind string `json:"kind"`
+	// To is where a withdrawal goes: an account the command named.
+	To    string `json:"to,omitempty"`
+	Algo  string `json:"algo,omitempty"`
+	Asset string `json:"asset,omitempty"`
+	// Fees are the microAlgos of fees the payer pays for the transfer.
+	Fees string `json:"fees"`
+	// CloseAll is a withdrawal of everything: it closes the payer's ticket
+	// pool, its asset holding and its account to To. Algo and Asset are
+	// then what the payer holds now.
+	CloseAll bool `json:"closeAll,omitempty"`
+	// Tickets is how many tickets a refund returns.
+	Tickets int `json:"tickets,omitempty"`
+}
+
+// Payer transfer kinds.
+const (
+	// PayerTransferWithdraw moves the payer's funds to an account the
+	// command named.
+	PayerTransferWithdraw = "withdraw"
+	// PayerTransferRefund returns expired tickets' asset to the payer.
+	PayerTransferRefund = "refund"
+	// PayerTransferDeposit moves the payer's ALGO into its ticket pool.
+	PayerTransferDeposit = "deposit"
+)
 
 // Group modes for ExecuteResult.GroupMode. These are the general extension point that
 // lets a plugin take part in building/signing atomic groups involving cryptography

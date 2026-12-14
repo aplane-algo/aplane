@@ -227,3 +227,124 @@ func TestAProviderFollowUpDoesNotFollowASimulation(t *testing.T) {
 		t.Fatalf("simulated %d, sent %d, %d executes; want 1, 0, 1", simulated.Load(), sent.Load(), len(plugins.commands))
 	}
 }
+
+func transferConfirm(transfer jsonrpc.PayerTransfer) *jsonrpc.ExecuteResult {
+	return &jsonrpc.ExecuteResult{Success: true, Confirm: &jsonrpc.Confirm{OperationID: "op-2", Transfer: &transfer}}
+}
+
+func TestAProviderTransferIsShownAndSentAgainOnYes(t *testing.T) {
+	deposit := jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferDeposit, Algo: "115300", Fees: "2000"}
+	state, plugins, out := newConfirmTestState(t, []string{"y"}, transferConfirm(deposit), &jsonrpc.ExecuteResult{Success: true, Message: "Deposited"})
+	if err := typed(t, state, "zs recover"); err != nil {
+		t.Fatalf("zs recover = %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"Deposit into the ticket pool of the payer " + confirmPayer().Address + " of the model provider zs:",
+		"  ALGO             0.1153 ALGO",
+		"  fees             0.002 ALGO, paid by the payer",
+		"Deposited",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("output lacks %q:\n%s", want, text)
+		}
+	}
+	if len(plugins.commands) != 2 || !slices.Equal(plugins.commands[0], plugins.commands[1]) {
+		t.Fatalf("commands sent = %q, want the same command twice", plugins.commands)
+	}
+	if c := plugins.contexts[1].Confirmed; c == nil || c.OperationID != "op-2" {
+		t.Fatalf("the follow-up's confirmation = %+v, want op-2", c)
+	}
+}
+
+// A provider's presentation of the change is shown as its own words, above
+// apshell's.
+func TestAProviderTransferShowsItsPresentationAboveApshells(t *testing.T) {
+	refund := transferConfirm(jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferRefund, Asset: "200000", Fees: "4000", Tickets: 2})
+	refund.Presentation = &jsonrpc.Presentation{Title: "ZeroSignal recovery", Summary: "Ticket A: expired unsettled"}
+	state, _, out := newConfirmTestState(t, []string{"n"}, refund)
+	_ = typed(t, state, "zs recover")
+	text := out.String()
+	label := strings.Index(text, "PLUGIN — the plugin's description of this change, not checked by APlane")
+	summary := strings.Index(text, "Ticket A: expired unsettled")
+	ours := strings.Index(text, "Refund expired tickets to the payer")
+	if label < 0 || summary < label || ours < summary {
+		t.Fatalf("want the labelled presentation above apshell's text:\n%s", text)
+	}
+}
+
+func TestADeclinedProviderTransferIsNotSent(t *testing.T) {
+	refund := jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferRefund, Asset: "200000", Fees: "4000", Tickets: 2}
+	state, plugins, _ := newConfirmTestState(t, []string{"n"}, transferConfirm(refund))
+	if err := typed(t, state, "zs recover"); err == nil || err.Error() != errProviderChangeCancelled.Error() {
+		t.Fatalf("zs recover = %v, want cancelled", err)
+	}
+	if len(plugins.commands) != 1 {
+		t.Fatalf("%d executes, want 1", len(plugins.commands))
+	}
+}
+
+// A withdrawal goes only to an account the typed command named, which
+// apshell resolved itself: anywhere else is refused before anything is asked.
+func TestAWithdrawalToAnAccountNotNamedIsRefusedUnasked(t *testing.T) {
+	withdraw := jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferWithdraw, To: types.Address{7}.String(), Asset: "1000000", Fees: "1000"}
+	state, plugins, out := newConfirmTestState(t, nil, transferConfirm(withdraw))
+	err := typed(t, state, "zs withdraw 1 usdc to "+types.Address{7}.String())
+	if err == nil || !strings.Contains(err.Error(), "not an account the command named") {
+		t.Fatalf("zs withdraw = %v, want the destination refused", err)
+	}
+	if len(plugins.commands) != 1 || strings.Contains(out.String(), "Withdraw") {
+		t.Fatalf("%d executes, output:\n%s", len(plugins.commands), out)
+	}
+}
+
+func TestProviderTransferText(t *testing.T) {
+	payer := *confirmPayer()
+	to := types.Address{9}.String()
+	cases := map[string]struct {
+		transfer jsonrpc.PayerTransfer
+		want     []string
+	}{
+		"a withdrawal": {
+			transfer: jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferWithdraw, To: to, Asset: "2500000", Fees: "1000"},
+			want: []string{
+				"",
+				"Withdraw from the payer " + payer.Address + " of the model provider zs:",
+				"  to               " + to,
+				"  USDC             2.5 USDC",
+				"  fees             0.001 ALGO, paid by the payer",
+				"",
+			},
+		},
+		"everything": {
+			transfer: jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferWithdraw, To: to, Algo: "686300", Fees: "4000", CloseAll: true},
+			want: []string{
+				"",
+				"Withdraw everything from the payer " + payer.Address + " of the model provider zs:",
+				"  to               " + to,
+				"  ALGO             all, now 0.6863 ALGO",
+				"  USDC             all, now 0 USDC",
+				"  closes           its ticket pool, its USDC holding and its account",
+				"  fees             0.004 ALGO, paid by the payer",
+				"",
+			},
+		},
+		"a refund": {
+			transfer: jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferRefund, Asset: "200000", Fees: "4000", Tickets: 2},
+			want: []string{
+				"",
+				"Refund expired tickets to the payer " + payer.Address + " of the model provider zs:",
+				"  tickets          2",
+				"  USDC             0.2 USDC back to the payer",
+				"  fees             0.004 ALGO, paid by the payer",
+				"",
+			},
+		},
+	}
+	for name, c := range cases {
+		got := providerTransferText("zs", &apshellapp.ProviderTransfer{Payer: payer, Transfer: c.transfer})
+		if want := strings.Join(c.want, "\n"); got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", name, got, want)
+		}
+	}
+}

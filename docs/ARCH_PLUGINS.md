@@ -443,7 +443,8 @@ Called to run a specific command.
   plugin-owned signing material
 - optional `pluginSigners`, required for every plugin-owned slot under
   `presign-plan`
-- optional `confirm`, from a model provider's command only (see
+- optional `confirm`, from a model provider's command only: a settings
+  change or a transfer from its payer (see
   [Provider confirmations](#provider-confirmations))
 
 A result with `success: false` ends the run. It may carry `message`, `data`
@@ -815,6 +816,35 @@ that changes, old and new, in its own words, and asks to apply it. On yes it
 sends the same `execute` again, the same command and resolved operands, with
 `context.confirmed = {"operationId": "op-7f3a"}`, which only apshell writes.
 On no it sends nothing and the command fails as cancelled.
+
+A transfer from the provider's payer, which the provider makes itself,
+answers with a `transfer` in place of `settings`:
+
+```json
+{"success": true,
+ "confirm": {"operationId": "op-9c1e",
+             "transfer": {"kind": "withdraw", "to": "...", "asset": "2500000", "fees": "1000"}}}
+```
+
+Amounts are base-10 strings in base units: `algo` in microAlgos, `asset`
+in the payer asset's units, and `fees`, the microAlgos the payer pays. The
+kinds, and the fields each takes:
+
+| Kind | Fields | Shown as |
+|---|---|---|
+| `withdraw` | `to`, and `algo`, `asset` or `closeAll` | a transfer to `to`; with `closeAll`, everything, closing the payer's ticket pool, asset holding and account, with `algo` and `asset` what it holds now |
+| `refund` | `tickets` (at least 1), `asset` | expired tickets' asset back to the payer |
+| `deposit` | `algo` (above 0) | payer ALGO into its ticket pool |
+
+apshell reads the provider's status again for the payer, and refuses a
+kind it does not know, a field the kind does not take, an amount that is
+not in base units, and a withdrawal to the payer itself or to any account
+that is not one of the command's address operands, which apshell resolved
+to accounts the signer signs for (`apshellapp.App.CheckProviderTransfer`).
+It shows the transfer in its own words and asks to make it; on yes it sends
+the command again with the operation, as for a settings change. A confirm
+may carry a `presentation`, which apshell shows above its own text,
+labelled as the plugin's and unchecked, as it does above a group's review.
 
 The provider binds the operation to the terms it proposed and makes the
 change only if they still hold; otherwise it answers another `confirm`,

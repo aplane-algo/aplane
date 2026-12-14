@@ -76,6 +76,12 @@ func TestValidatePluginResult(t *testing.T) {
 			r.Continuation = &jsonrpc.Continuation{Command: "next"}
 		}), wantErr: true},
 		{name: "a confirmation of no change", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Confirm.Settings = nil }), wantErr: true},
+		{name: "a provider's transfer", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) {
+			r.Confirm.Settings, r.Confirm.Transfer = nil, &jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferDeposit, Algo: "1", Fees: "2000"}
+		})},
+		{name: "settings and a transfer at once", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) {
+			r.Confirm.Transfer = &jsonrpc.PayerTransfer{Kind: jsonrpc.PayerTransferDeposit, Algo: "1", Fees: "2000"}
+		}), wantErr: true},
 		{name: "an empty operation ID", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Confirm.OperationID = "" }), wantErr: true},
 		{name: "an operation ID with a space", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Confirm.OperationID = "op 1" }), wantErr: true},
 		{name: "a long operation ID", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Confirm.OperationID = strings.Repeat("a", 129) }), wantErr: true},

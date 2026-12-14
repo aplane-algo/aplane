@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 
+	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
 
@@ -18,7 +21,7 @@ var operationID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // checkConfirm checks a result's Confirm: only a model provider's command
 // may ask, on a result that succeeded and carries nothing else to act on,
-// naming its operation and the change.
+// naming its operation and one change: settings or a transfer.
 func checkConfirm(result *jsonrpc.ExecuteResult, provider bool) error {
 	switch confirm := result.Confirm; {
 	case !provider:
@@ -29,8 +32,10 @@ func checkConfirm(result *jsonrpc.ExecuteResult, provider bool) error {
 		return errors.New("plugin asked for a confirmation with transactions or a continuation")
 	case !operationID.MatchString(confirm.OperationID):
 		return fmt.Errorf("plugin asked for a confirmation with operation ID %q, not 1 to 128 letters, digits, '.', '_' or '-'", confirm.OperationID)
-	case confirm.Settings == nil:
+	case confirm.Settings == nil && confirm.Transfer == nil:
 		return errors.New("plugin asked for a confirmation of no change")
+	case confirm.Settings != nil && confirm.Transfer != nil:
+		return errors.New("plugin asked to confirm a settings change and a transfer at once")
 	}
 	return nil
 }
@@ -77,6 +82,93 @@ func samePayer(a, b *jsonrpc.ProviderPayer) bool {
 		return a == b
 	}
 	return a.Network == b.Network && a.Address == b.Address && a.Asset == b.Asset && a.Decimals == b.Decimals
+}
+
+// ProviderTransfer is a transfer a model provider proposes from its payer,
+// checked. Payer is the payer as the provider's status says now.
+type ProviderTransfer struct {
+	Payer    jsonrpc.ProviderPayer
+	Transfer jsonrpc.PayerTransfer
+}
+
+// CheckProviderTransfer checks a transfer a provider proposes from its
+// payer against its status, read now: a kind apshell knows, with the fields
+// that kind has, amounts in base units, and for a withdrawal a destination
+// that is not the payer and is one of the command's address operands,
+// which apshell resolved to accounts the signer signs for.
+func (a *App) CheckProviderTransfer(ctx context.Context, execution *PluginCommandExecution) (*ProviderTransfer, error) {
+	status, err := pluginModelProvider{plugins: a.Plugins, name: execution.Plugin.Manifest.Name}.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if status.Payer == nil {
+		return nil, errors.New("the provider proposed a transfer from a payer it does not have")
+	}
+	transfer := *execution.Result.Confirm.Transfer
+	if err := checkTransfer(transfer, status.Payer.Address, addressOperands(execution)); err != nil {
+		return nil, fmt.Errorf("the provider's proposed transfer: %w", err)
+	}
+	return &ProviderTransfer{Payer: *status.Payer, Transfer: transfer}, nil
+}
+
+func checkTransfer(t jsonrpc.PayerTransfer, payer string, operands []string) error {
+	for _, amount := range []struct{ what, value string }{{"ALGO amount", t.Algo}, {"asset amount", t.Asset}} {
+		if amount.value != "" {
+			if err := checkAmount(amount.what, amount.value); err != nil {
+				return err
+			}
+		}
+	}
+	if err := checkAmount("fees", t.Fees); err != nil {
+		return err
+	}
+	switch t.Kind {
+	case jsonrpc.PayerTransferWithdraw:
+		switch {
+		case t.Tickets != 0:
+			return errors.New("a withdrawal names tickets")
+		case t.To == payer:
+			return errors.New("it withdraws to the payer itself")
+		case !slices.Contains(operands, t.To):
+			return fmt.Errorf("it withdraws to %q, which is not an account the command named", t.To)
+		case !t.CloseAll && amountOf(t.Algo) == 0 && amountOf(t.Asset) == 0:
+			return errors.New("it withdraws nothing")
+		}
+	case jsonrpc.PayerTransferRefund:
+		if t.To != "" || t.Algo != "" || t.CloseAll || t.Tickets < 1 {
+			return errors.New("a refund names how many tickets it returns, and no account, ALGO or closing")
+		}
+	case jsonrpc.PayerTransferDeposit:
+		if t.To != "" || t.Asset != "" || t.CloseAll || t.Tickets != 0 || amountOf(t.Algo) == 0 {
+			return errors.New("a deposit names the ALGO it moves, and no account, asset, closing or tickets")
+		}
+	default:
+		return fmt.Errorf("a transfer of kind %q", t.Kind)
+	}
+	return nil
+}
+
+// amountOf is a checked amount, or 0 for none.
+func amountOf(amount string) uint64 {
+	n, _ := strconv.ParseUint(amount, 10, 64)
+	return n
+}
+
+// addressOperands are the command's arguments its arg_specs make
+// addresses: the operands apshell resolved before sending the command.
+func addressOperands(execution *PluginCommandExecution) []string {
+	command := execution.Plugin.Manifest.FindCommand(execution.Command)
+	if command == nil {
+		return nil
+	}
+	var addresses []string
+	for i, arg := range execution.Args {
+		spec, err := cmdspec.ArgSpecAt(command.ArgSpecs, execution.Args, i)
+		if err == nil && spec != nil && spec.Type == cmdspec.ArgTypeAddress {
+			addresses = append(addresses, arg)
+		}
+	}
+	return addresses
 }
 
 // ConfirmPluginCommand sends a provider's command again, as it was first

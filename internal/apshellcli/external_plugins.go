@@ -191,7 +191,7 @@ func reviewPluginTransactions(r *REPLState, result *jsonrpc.ExecuteResult, lsigA
 	if err != nil {
 		return nil, false, err
 	}
-	renderPluginClaims(r, result.Presentation)
+	renderPluginClaims(r, result.Presentation, "group")
 	var cancelled bool
 	switch group.Mode() {
 	case "":
@@ -209,15 +209,16 @@ func reviewPluginTransactions(r *REPLState, result *jsonrpc.ExecuteResult, lsigA
 	return group, false, nil
 }
 
-// renderPluginClaims shows the plugin's own presentation of a checked group
-// before APlane's review of it, so the reviewer sees what the plugin says the
-// group does (a swap's minimum output, say) next to what the group holds. It
-// is labelled as the plugin's: APlane checks none of it.
-func renderPluginClaims(r *REPLState, presentation *jsonrpc.Presentation) {
+// renderPluginClaims shows the plugin's own presentation of a checked group,
+// or of a change a provider asks to confirm (what), before APlane's review of
+// it, so the reviewer sees what the plugin says it does (a swap's minimum
+// output, say) next to what APlane checked. It is labelled as the plugin's:
+// APlane checks none of it.
+func renderPluginClaims(r *REPLState, presentation *jsonrpc.Presentation, what string) {
 	if presentation == nil {
 		return
 	}
-	r.println("\nPLUGIN — the plugin's description of this group, not checked by APlane")
+	r.println("\nPLUGIN — the plugin's description of this " + what + ", not checked by APlane")
 	renderPluginPresentation(r, presentation)
 }
 
