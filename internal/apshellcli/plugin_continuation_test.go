@@ -849,8 +849,8 @@ func TestPluginArgumentsNeedTransactionsInTheFirstResult(t *testing.T) {
 	}
 
 	pr := &PluginResult{}
-	err = processPluginResultStructured(state, pr, &jsonrpc.ExecuteResult{Success: true, Message: "nothing to sign"},
-		cmdspec.LsigArgs{{Target: "alice", Name: "preimage", Value: []byte("x")}}, nil)
+	err = processPluginResultStructured(state, pr, &apshellapp.PluginCommandExecution{Result: &jsonrpc.ExecuteResult{Success: true, Message: "nothing to sign"}},
+		cmdspec.LsigArgs{{Target: "alice", Name: "preimage", Value: []byte("x")}})
 	if !errors.Is(err, apshellapp.ErrLsigArgsWithoutTransactions) {
 		t.Fatalf("processPluginResultStructured() error = %v, want ErrLsigArgsWithoutTransactions", err)
 	}

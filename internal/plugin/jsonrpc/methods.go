@@ -73,6 +73,15 @@ type Context struct {
 
 	// Continuation context (for multi-step workflows)
 	Continuation map[string]interface{} `json:"continuation,omitempty"`
+
+	// Confirmed is the operation a person confirmed, on the execute apshell
+	// sends again after a model provider's Confirm. Only apshell writes it.
+	Confirmed *ConfirmedOperation `json:"confirmed,omitempty"`
+}
+
+// ConfirmedOperation names the operation of a Confirm a person accepted.
+type ConfirmedOperation struct {
+	OperationID string `json:"operationId"`
 }
 
 // ContextAsset is structured ASA metadata exposed to plugins.
@@ -104,6 +113,20 @@ type ExecuteResult struct {
 	// the plugin supplied a complete, already-signed, already-grouped atomic group
 	// that APlane validates and submits verbatim (no apsigner, no /plan).
 	GroupMode string `json:"groupMode,omitempty"`
+
+	// Confirm asks the person at the prompt to confirm a change a model
+	// provider's command proposes, before the provider makes it. apshell
+	// shows the change and, on yes, sends the same execute again with
+	// Context.Confirmed naming the operation.
+	Confirm *Confirm `json:"confirm,omitempty"`
+}
+
+// Confirm is a change a model provider proposes. OperationID is the
+// provider's single-use name for it, which binds the follow-up to the terms
+// shown. Settings is the provider status the change would leave.
+type Confirm struct {
+	OperationID string          `json:"operationId"`
+	Settings    *ProviderStatus `json:"settings,omitempty"`
 }
 
 // Group modes for ExecuteResult.GroupMode. These are the general extension point that

@@ -55,9 +55,10 @@ func TestNormalizePluginAddressArgs(t *testing.T) {
 
 func TestValidatePluginResult(t *testing.T) {
 	tests := []struct {
-		name    string
-		result  *jsonrpc.ExecuteResult
-		wantErr bool
+		name     string
+		result   *jsonrpc.ExecuteResult
+		provider bool
+		wantErr  bool
 	}{
 		{name: "success with txns", result: &jsonrpc.ExecuteResult{Success: true, Transactions: []jsonrpc.TransactionIntent{{Type: "raw"}}}},
 		{name: "failure without txns", result: &jsonrpc.ExecuteResult{Success: false, Message: "nope"}},
@@ -65,11 +66,24 @@ func TestValidatePluginResult(t *testing.T) {
 		{name: "failure with continuation", result: &jsonrpc.ExecuteResult{Success: false, Continuation: &jsonrpc.Continuation{Command: "next"}}, wantErr: true},
 		{name: "empty continuation command", result: &jsonrpc.ExecuteResult{Success: true, Continuation: &jsonrpc.Continuation{}}, wantErr: true},
 		{name: "nil result", result: nil, wantErr: true},
+		{name: "a provider's confirmation", provider: true, result: confirmResult(func(*jsonrpc.ExecuteResult) {})},
+		{name: "a confirmation from another plugin", result: confirmResult(func(*jsonrpc.ExecuteResult) {}), wantErr: true},
+		{name: "a failed confirmation", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Success = false }), wantErr: true},
+		{name: "a confirmation with transactions", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) {
+			r.Transactions = []jsonrpc.TransactionIntent{{Type: "raw"}}
+		}), wantErr: true},
+		{name: "a confirmation with a continuation", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) {
+			r.Continuation = &jsonrpc.Continuation{Command: "next"}
+		}), wantErr: true},
+		{name: "a confirmation of no change", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Confirm.Settings = nil }), wantErr: true},
+		{name: "an empty operation ID", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Confirm.OperationID = "" }), wantErr: true},
+		{name: "an operation ID with a space", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Confirm.OperationID = "op 1" }), wantErr: true},
+		{name: "a long operation ID", provider: true, result: confirmResult(func(r *jsonrpc.ExecuteResult) { r.Confirm.OperationID = strings.Repeat("a", 129) }), wantErr: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validatePluginResult(tt.result)
+			err := validatePluginResult(tt.result, tt.provider)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("validatePluginResult() error = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -431,4 +445,12 @@ func TestProviderCommandsGetTheNetworkAndCheckedOperands(t *testing.T) {
 	if sent := ordinary.contexts[0]; sent.AddressMap["alice"] != held || len(sent.Accounts) == 0 {
 		t.Fatalf("ordinary context = %+v, want accounts and aliases", sent)
 	}
+}
+
+// confirmResult is a provider's request to confirm a settings change, as
+// edit leaves it.
+func confirmResult(edit func(*jsonrpc.ExecuteResult)) *jsonrpc.ExecuteResult {
+	r := &jsonrpc.ExecuteResult{Success: true, Confirm: &jsonrpc.Confirm{OperationID: "op-1", Settings: &jsonrpc.ProviderStatus{Model: "m", SettingsRevision: "2"}}}
+	edit(r)
+	return r
 }

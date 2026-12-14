@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package apshellapp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+
+	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
+)
+
+// operationID is what a provider may name an operation: short, and safe to
+// send back as it came.
+var operationID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// checkConfirm checks a result's Confirm: only a model provider's command
+// may ask, on a result that succeeded and carries nothing else to act on,
+// naming its operation and the change.
+func checkConfirm(result *jsonrpc.ExecuteResult, provider bool) error {
+	switch confirm := result.Confirm; {
+	case !provider:
+		return errors.New("plugin asked for a confirmation, which only a model provider's command may")
+	case !result.Success:
+		return failedResultRefusal("a confirmation", result)
+	case len(result.Transactions) > 0 || result.Continuation != nil:
+		return errors.New("plugin asked for a confirmation with transactions or a continuation")
+	case !operationID.MatchString(confirm.OperationID):
+		return fmt.Errorf("plugin asked for a confirmation with operation ID %q, not 1 to 128 letters, digits, '.', '_' or '-'", confirm.OperationID)
+	case confirm.Settings == nil:
+		return errors.New("plugin asked for a confirmation of no change")
+	}
+	return nil
+}
+
+// ProviderChange is a settings change a model provider proposes: its
+// status as it is, and as the change would leave it.
+type ProviderChange struct {
+	Current, Proposed jsonrpc.ProviderStatus
+}
+
+// CheckProviderChange checks a provider's proposed settings against its
+// current status, read now: they must be a status apshell could show for an
+// ask, keep the payer, and change something. The payer's limits may change,
+// but not which account pays, in what, or on which network.
+func (a *App) CheckProviderChange(ctx context.Context, execution *PluginCommandExecution) (*ProviderChange, error) {
+	current, err := pluginModelProvider{plugins: a.Plugins, name: execution.Plugin.Manifest.Name}.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	proposed := *execution.Result.Confirm.Settings
+	if err := checkProviderStatus(&proposed); err != nil {
+		return nil, fmt.Errorf("the provider's proposed settings: %w", err)
+	}
+	if !samePayer(current.Payer, proposed.Payer) {
+		return nil, errors.New("the provider's proposed settings change its payer account, asset or network")
+	}
+	if sameSettings(current, &proposed) {
+		return nil, errors.New("the provider asked to confirm a change that changes nothing")
+	}
+	return &ProviderChange{Current: *current, Proposed: proposed}, nil
+}
+
+// sameSettings compares what a person is shown of two statuses with the
+// same payer; the revision only counts changes.
+func sameSettings(a, b *jsonrpc.ProviderStatus) bool {
+	if a.Model != b.Model || a.RelayRequired != b.RelayRequired || a.TEERequired != b.TEERequired {
+		return false
+	}
+	return a.Payer == nil || a.Payer.PerAskLimit == b.Payer.PerAskLimit && a.Payer.DailyLimit == b.Payer.DailyLimit
+}
+
+func samePayer(a, b *jsonrpc.ProviderPayer) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Network == b.Network && a.Address == b.Address && a.Asset == b.Asset && a.Decimals == b.Decimals
+}
+
+// ConfirmPluginCommand sends a provider's command again, as it was first
+// sent, with the operation the person confirmed. The provider makes the
+// change only if the terms it showed still hold; otherwise it may answer
+// another Confirm.
+func (a *App) ConfirmPluginCommand(ctx context.Context, execution *PluginCommandExecution) (*jsonrpc.ExecuteResult, error) {
+	pluginContext := jsonrpc.Context{
+		Network:   a.Network(),
+		Confirmed: &jsonrpc.ConfirmedOperation{OperationID: execution.Result.Confirm.OperationID},
+	}
+	result, err := a.Plugins.ExecuteCommand(ctx, execution.Plugin.Manifest.Name, execution.Command, execution.Args, pluginContext)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePluginResult(result, true); err != nil {
+		return nil, err
+	}
+	return result, nil
+}

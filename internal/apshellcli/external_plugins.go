@@ -12,7 +12,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/appresult"
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/cmdspec"
-	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	pluginmanager "github.com/aplane-algo/aplane/internal/plugin/manager"
 )
@@ -37,7 +36,7 @@ func execPlugin(r *REPLState, cmdName string, args []string, interactive bool) (
 	// Process result chain (may include continuations)
 	pr := &PluginResult{Plugin: appresult.Plugin{Plugin: execution.Plugin.Manifest.Name}}
 
-	if err := processPluginResultStructured(r, pr, execution.Result, lsigArgs, execution.Plugin); err != nil {
+	if err := processPluginResultStructured(r, pr, execution, lsigArgs); err != nil {
 		pr.Success = false
 		pr.Message = err.Error()
 	}
@@ -49,6 +48,10 @@ func execPlugin(r *REPLState, cmdName string, args []string, interactive bool) (
 // transactions at the client review.
 var errPluginTransactionCancelled = errors.New("transaction cancelled by user")
 
+// errProviderChangeCancelled is the user declining a model provider's
+// proposed change.
+var errProviderChangeCancelled = errors.New("change cancelled by user")
+
 const (
 	// maxPluginContinuations bounds the steps that follow the first one. It is
 	// far above what a real workflow needs, since the steps before it have
@@ -58,6 +61,10 @@ const (
 	// and ask for another. Nothing is shown or asked in such a step, so a run
 	// of them would hold an MCP session for good.
 	maxEmptyPluginSteps = 8
+	// maxProviderConfirmations bounds the times a provider's command asks
+	// for a confirmation: once, and again each time its terms changed
+	// before the follow-up.
+	maxProviderConfirmations = 3
 )
 
 // processPluginResultStructured processes a plugin result chain, collecting structured output.
@@ -70,8 +77,12 @@ const (
 // The command's arg: words apply to the first result only, which, when it
 // succeeds, must have transactions for them to reach; a failed first result
 // is reported as the plugin's own failure. A continuation's results get none.
-func processPluginResultStructured(r *REPLState, pr *PluginResult, result *jsonrpc.ExecuteResult, lsigArgs cmdspec.LsigArgs, plugin *discovery.Plugin) error {
-	continuations, emptySteps := 0, 0
+// A model provider's result that asks for a confirmation is shown and asked
+// about, and on yes the command is sent again with the confirmed operation;
+// the provider's answer is the next result.
+func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *apshellapp.PluginCommandExecution, lsigArgs cmdspec.LsigArgs) error {
+	result, plugin := execution.Result, execution.Plugin
+	continuations, emptySteps, confirmations := 0, 0, 0
 	for {
 		// Update top-level fields from the current result
 		pr.Success = result.Success
@@ -82,6 +93,19 @@ func processPluginResultStructured(r *REPLState, pr *PluginResult, result *jsonr
 
 		if result.Success && len(lsigArgs) > 0 && len(result.Transactions) == 0 {
 			return apshellapp.ErrLsigArgsWithoutTransactions
+		}
+		if result.Confirm != nil {
+			if confirmations == maxProviderConfirmations {
+				return fmt.Errorf("plugin run stopped: it asked for confirmation more than %d times", maxProviderConfirmations)
+			}
+			confirmations++
+			execution.Result = result
+			next, err := confirmProviderChange(r, execution)
+			if err != nil {
+				return err
+			}
+			result = next
+			continue
 		}
 		if len(result.Transactions) > 0 {
 			group, cancelled, err := reviewPluginTransactions(r, result, lsigArgs)

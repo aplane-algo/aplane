@@ -443,6 +443,8 @@ Called to run a specific command.
   plugin-owned signing material
 - optional `pluginSigners`, required for every plugin-owned slot under
   `presign-plan`
+- optional `confirm`, from a model provider's command only (see
+  [Provider confirmations](#provider-confirmations))
 
 A result with `success: false` ends the run. It may carry `message`, `data`
 and `presentation`, but not `transactions` or a `continuation`: apshell refuses
@@ -786,6 +788,41 @@ provider, before the plugin is sent anything. A provider's commands and its
 `mcp.md` are left out of `mcp_reference` and the `execute` description, for
 MCP clients and the ask alike.
 
+#### Provider confirmations
+
+A provider's command that would change its settings answers with a
+`confirm` instead of making the change:
+
+```json
+{
+  "success": true,
+  "confirm": {
+    "operationId": "op-7f3a",
+    "settings": {"model": "...", "settings_revision": "4", "relay_required": true, "tee_required": true,
+                 "payer": {"network": "mainnet", "address": "...", "asset": "USDC", "decimals": 6,
+                           "per_ask_limit": "1000000", "daily_limit": "10000000"}}
+  }
+}
+```
+
+`settings` is the [`providerStatus`](#providerstatus) the change would leave.
+apshell reads the provider's status again, refuses a proposal that fails the
+checks a status gets before an ask, changes the payer's account, asset,
+decimals or network, or changes nothing, and otherwise shows each setting
+that changes, old and new, in its own words, and asks to apply it. On yes it
+sends the same `execute` again, the same command and resolved operands, with
+`context.confirmed = {"operationId": "op-7f3a"}`, which only apshell writes.
+On no it sends nothing and the command fails as cancelled.
+
+The provider binds the operation to the terms it proposed and makes the
+change only if they still hold; otherwise it answers another `confirm`,
+which apshell shows and asks about again, at most three times in one
+command. An operation ID is 1 to 128 letters, digits, `.`, `_` or `-`.
+A `confirm` must come with `success: true` and with no transactions or
+continuation, and only from a model provider: apshell refuses any other
+(`apshellapp.validatePluginResult`). Since a provider's commands run only
+when typed at an interactive prompt, there is always a person to ask.
+
 ### Execution Context
 
 APlane Shell provides execution context to plugins via the `context` field. The
@@ -804,6 +841,7 @@ should not depend on those values unless the runtime explicitly populates them.
 | `genesisHash` | `string` | Reserved; omitted unless explicitly populated by the runtime |
 | `suggestedParams` | `object` | Reserved; omitted unless explicitly populated by the runtime |
 | `continuation` | `map[string]any` | Continuation context for multi-step workflows |
+| `confirmed` | `object` | `{"operationId": ...}` on the follow-up of a [provider confirmation](#provider-confirmations); only apshell writes it |
 
 **Parameter Resolution (Priority Order):**
 

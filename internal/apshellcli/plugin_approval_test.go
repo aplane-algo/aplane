@@ -683,12 +683,12 @@ func TestPluginResultPathRefusesARekeyToAHeldInvalidTarget(t *testing.T) {
 	var out bytes.Buffer
 	state := &REPLState{Out: &out, AutoConfirm: true, App: apshellapp.New(f.eng, config.DefaultConfig(), t.TempDir())}
 	pr := &PluginResult{}
-	err := processPluginResultStructured(state, pr, &jsonrpc.ExecuteResult{
+	err := processPluginResultStructured(state, pr, &apshellapp.PluginCommandExecution{Result: &jsonrpc.ExecuteResult{
 		Success:       true,
 		GroupMode:     jsonrpc.GroupModePresignPlan,
 		Transactions:  rawIntents(approvalTestPayment(7, 2, 1), txn),
 		PluginSigners: []jsonrpc.PluginSigner{{Address: txn.Sender.String(), Kind: jsonrpc.PluginSignerKindCallback, SignerRef: "ref"}},
-	}, nil, nil)
+	}}, nil)
 	want := "transaction 2: cannot rekey to " + f.htlc.String() + ": this signer holds its aplane key (aplane.htlc.v1), which is not a valid rekey target"
 	if err == nil || err.Error() != want {
 		t.Fatalf("processPluginResultStructured() error = %v, want %q", err, want)
