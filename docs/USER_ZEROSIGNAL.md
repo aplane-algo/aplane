@@ -68,10 +68,10 @@ zs fund 5 usdc from myaccount
 
 `zs status` shows what the payer holds and how much ALGO it lacks. `zs fund`
 builds one group: the ALGO the payer lacks, its USDC opt-in, and the USDC.
-You review it as you would any transaction, and your signer's policy
-applies. Once it is confirmed, apshell offers the follow-up: depositing ALGO
-into the payer's ticket pool on ZeroSignal's escrow. Accept it; without it
-asks fail. If it never ran, `zs recover` offers it again.
+apshell always asks you to review it, and your signer's policy applies. The
+review says what comes next: once the group is confirmed, the payer deposits
+ALGO into its ticket pool on ZeroSignal's escrow, which it can withdraw
+later. Asks need that deposit; if it failed, `zs recover` offers it again.
 
 ## Ask
 

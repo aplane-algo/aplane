@@ -105,7 +105,7 @@ func (v payerView) text() string {
 	case v.AccountErr == nil && !v.Account.EscrowOptedIn:
 		lines = append(lines, "Ticket pool: not set up")
 	default:
-		lines = append(lines, fmt.Sprintf("Ticket pool: %s ALGO, %d tickets open", formatMicro(v.Pool.AlgoBalance, 1), v.Pool.OpenTickets))
+		lines = append(lines, fmt.Sprintf("Ticket pool: %s ALGO, %s open", formatMicro(v.Pool.AlgoBalance, 1), ticketsText(v.Pool.OpenTickets)))
 	}
 	short, err := v.algoShortfall()
 	switch {
@@ -134,6 +134,13 @@ func (p *pluginState) ledgerText() string {
 		text += "\nAccounting:  " + sum.Blocked.Error()
 	}
 	return text
+}
+
+func ticketsText(n uint64) string {
+	if n == 1 {
+		return "1 ticket"
+	}
+	return fmt.Sprintf("%d tickets", n)
 }
 
 // formatUSDC renders whole microUSDC as USDC with at least two decimals.

@@ -159,7 +159,7 @@ func (w *withdrawal) drainTerms() (drainTerms, error) {
 		case w.view.PoolErr != nil:
 			return t, fmt.Errorf("could not read the payer's ticket pool: %w", w.view.PoolErr)
 		case w.view.Pool.OpenTickets > 0:
-			return t, fmt.Errorf("%d tickets are still open, and the ticket pool closes only once they settle or are refunded: see zs recover", w.view.Pool.OpenTickets)
+			return t, fmt.Errorf("the ticket pool has %s open, and closes only once they settle or are refunded: see zs recover", ticketsText(w.view.Pool.OpenTickets))
 		}
 		t.algo = saturatingAdd(t.algo, w.view.Pool.AlgoBalance)
 		t.fees += 2 * fee
