@@ -397,6 +397,22 @@ func TestAskStopsWhenTheConversationIsTooLarge(t *testing.T) {
 	}
 }
 
+// An operational result too large for the conversation ends the ask at
+// once: a later call of the same turn, which could submit, does not run.
+func TestAskRunsNoCallAfterAResultTooLarge(t *testing.T) {
+	tools := &recordingTools{result: func(string, map[string]any) (string, error) {
+		return strings.Repeat("x", jsonrpc.MaxCompleteBytes), nil
+	}}
+	provider := provide(t, reply(callTools(
+		toolCallOf("1", "execute", `{"command":"accounts"}`),
+		toolCallOf("2", "execute", `{"command":"send 1 algo from a to b"}`),
+	)))
+	result := runTestAsk(t, context.Background(), provider, tools)
+	if result.End != AskTooLarge || result.Calls != 1 || len(tools.calls) != 1 {
+		t.Fatalf("result = %+v after calls %q, want the ask ended before the second call", result, tools.calls)
+	}
+}
+
 // A document too large for the conversation is replaced by the executor's
 // note, and the ask goes on; one that fits is sent whole.
 func TestAskTellsTheModelADocumentDidNotFit(t *testing.T) {

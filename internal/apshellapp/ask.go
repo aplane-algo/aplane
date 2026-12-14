@@ -337,9 +337,15 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 			result.Calls++
 			next := jsonrpc.CompleteParams{AskID: result.ID, Round: round + 1, SettingsRevision: status.SettingsRevision,
 				Request: jsonrpc.ChatRequest{Messages: messages, Tools: offered}}
-			messages = append(messages, fitToolResult(next, tools, call, content))
+			message, fits := fitToolResult(next, tools, call, content)
+			messages = append(messages, message)
 			if stop != nil {
 				return result.end(AskStopped, stop)
+			}
+			// The ask cannot go on, so no later call runs for a turn
+			// whose results the model would never see.
+			if !fits {
+				return result.end(AskTooLarge, fmt.Errorf("the result of %s leaves the conversation over the %d KiB a request may carry", call.name, jsonrpc.MaxCompleteBytes>>10))
 			}
 		}
 	}
@@ -371,21 +377,25 @@ func requestSize(params jsonrpc.CompleteParams) int {
 }
 
 // fitToolResult is call's tool message for the next request, next, which
-// holds the conversation before it. A document that does not fit is
-// replaced by the executor's note, so the model can ask for less; any other
-// result is kept whole, and the next request's size check ends the ask.
-func fitToolResult(next jsonrpc.CompleteParams, tools ToolExecutor, call toolCall, content string) jsonrpc.ChatMessage {
+// holds the conversation before it, and whether that request fits. A
+// document that does not fit is replaced by the executor's note, so the
+// model can ask for less; any other result is kept whole and does not fit.
+func fitToolResult(next jsonrpc.CompleteParams, tools ToolExecutor, call toolCall, content string) (jsonrpc.ChatMessage, bool) {
 	message := jsonrpc.ChatMessage{Role: "tool", Content: &content, ToolCallID: call.id}
 	before := requestSize(next)
-	next.Request.Messages = append(slices.Clip(next.Request.Messages), message)
+	messages := append(slices.Clip(next.Request.Messages), message)
+	next.Request.Messages = messages
 	after := requestSize(next)
 	if after <= jsonrpc.MaxCompleteBytes {
-		return message
+		return message, true
 	}
-	if note, ok := tools.Unsent(call.name, after-before, max(jsonrpc.MaxCompleteBytes-before, 0)); ok {
-		message.Content = &note
+	note, ok := tools.Unsent(call.name, after-before, max(jsonrpc.MaxCompleteBytes-before, 0))
+	if !ok {
+		return message, false
 	}
-	return message
+	message.Content = &note
+	messages[len(messages)-1] = message
+	return message, requestSize(next) <= jsonrpc.MaxCompleteBytes
 }
 
 // providerFailureError is a provider's typed failure of a turn.
