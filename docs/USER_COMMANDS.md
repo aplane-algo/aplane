@@ -15,7 +15,7 @@ Complete command reference for the APlane shell (`apshell`).
 | **Rekeying** | `rekey list`, `rekey`, `unrekey` |
 | **ASA Management** | `asa list`, `asa add`, `asa remove`, `asa clear` |
 | **Configuration** | `network`, `connect`, `disconnect`, `enroll`, `endpoints`, `cosigner status`, `write`, `verbose`, `loglevel`, `simulate`, `config` |
-| **Automation** | `js`, `jssave`, `jslist`, `script` |
+| **Automation** | `js`, `jssave`, `jslist`, `script`, `ask` |
 | **Plugins** | `plugins` |
 | **Session** | `help`, `clear`, `quit` |
 
@@ -1799,6 +1799,47 @@ script <file>
 **Examples:**
 ```
 script setup.txt
+```
+
+---
+
+### ask
+
+Ask a model a question and let it work through apshell's tools: the same
+`execute`, `js`, `jssave`, `jslist` and reference tools an MCP client has.
+The model runs in the one enabled model provider plugin (a plugin whose
+manifest sets `model_provider`).
+
+```
+ask <question>
+```
+
+The question is the rest of the line, taken as typed: apostrophes and `#`
+are part of it. Each tool call is shown before it runs, with its outcome
+after, and commands keep their usual prompts, which only you can answer.
+The ask ends with the model's answer, or with why it stopped, and a count
+of model turns and tool calls. Ctrl-C cancels it.
+
+The first ask in a session shows the provider, network, signer and plugins,
+what is sent to the provider, and what the model can do, then asks you to
+allow it. A change of network, signer connection or plugins asks again, and
+a tool call that makes such a change ends the ask.
+
+**The model acts with your authority.** A transfer your signer's policy
+allows needs no further approval, and text the model reads, such as chain
+data or plugin output, can steer it. Keep signer policies that require
+review where you need one.
+
+Limits: 20 model turns, 32 tool calls, and 4 calls per turn. `jssave` from an
+ask takes only a single filename in `scripts/` and never writes through a
+link. `ask` runs only from a line typed at the interactive REPL prompt: not in
+a script, through MCP, or from the model itself. Ask lines are not saved in
+the command history.
+
+**Examples:**
+```
+ask summarize ALGO balances for my accounts and flag any below 10 ALGO
+ask write a script that lists my ALGO balances and save it as balances.js
 ```
 
 ---

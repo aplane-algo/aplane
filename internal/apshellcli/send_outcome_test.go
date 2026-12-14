@@ -45,7 +45,7 @@ func TestSendWhoseItemsAllFailedFailsTheCommand(t *testing.T) {
 			}
 
 			f = newSubmitFixture(t, nodeRefusesSubmit)
-			text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, line(f)))
+			text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, line(f), false))
 			if structured.Error != want || len(structured.Submissions) != tc.count {
 				t.Fatalf("MCP error %q with %d submission(s), want %q with %d (text %q)", structured.Error, len(structured.Submissions), want, tc.count, text)
 			}
@@ -64,7 +64,7 @@ func TestSendThatWentThroughSucceeds(t *testing.T) {
 	if err := f.state.executeCommand(cmd); err != nil {
 		t.Fatalf("executeCommand() error = %v", err)
 	}
-	if result := mcpExecuteCommand(f.state, cmd); result.IsError {
+	if result := mcpExecuteCommand(f.state, cmd, false); result.IsError {
 		t.Fatalf("MCP result is an error: %q", mcpResultText(t, result))
 	}
 }
@@ -105,7 +105,7 @@ func TestSendRefusedBeforeSubmitSaysWhyOverMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, cmd))
+	text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, cmd, false))
 	if structured.Error != "all 2 transaction(s) failed" || len(structured.Submissions) != 0 || len(structured.Unsubmitted) != 2 {
 		t.Fatalf("MCP error = %+v, want the send's error and two unsubmitted reasons", structured)
 	}

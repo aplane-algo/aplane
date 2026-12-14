@@ -372,7 +372,7 @@ func TestMCPSubmittingCommandsReportALostSubmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, cmd))
+			text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, cmd, false))
 			signed := f.signedIDs()
 			if len(signed) != 1 {
 				t.Fatalf("signed %d group(s), want 1 (error %q)", len(signed), text)
@@ -440,7 +440,7 @@ func TestMCPSubmissionOutcomeStates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, cmd))
+			text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, cmd, false))
 			ids := f.signedIDs()[0]
 			want := appresult.Submission{State: tc.state, Submitted: tc.submitted, TxIDs: ids,
 				Message: tc.message(ids)}
@@ -460,7 +460,7 @@ func TestMCPSubmissionOutcomeStates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result := mcpExecuteCommand(f.state, cmd)
+		result := mcpExecuteCommand(f.state, cmd, false)
 		if result.IsError {
 			t.Fatalf("result = %+v, want success", result)
 		}
@@ -487,7 +487,7 @@ func TestMCPRekeyResultCarriesAFailedAuthCacheRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := mcpExecuteCommand(f.state, cmd)
+	result := mcpExecuteCommand(f.state, cmd, false)
 	if result.IsError {
 		t.Fatalf("result = %+v, want success", result)
 	}
@@ -514,7 +514,7 @@ func TestMCPErrorWithoutASubmissionIsItsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := mcpExecuteCommand(f.state, cmd)
+	result := mcpExecuteCommand(f.state, cmd, false)
 	if !result.IsError || len(result.Content) != 1 || len(f.signedIDs()) != 0 {
 		t.Fatalf("result = %+v, want the error text alone", result)
 	}
@@ -529,7 +529,7 @@ func TestMCPSweepWhoseItemsAllFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := mcpExecuteCommand(f.state, cmd)
+	result := mcpExecuteCommand(f.state, cmd, false)
 	text, structured := mcpErrorParts(t, result)
 	signed := f.signedIDs()
 	if structured.Error != "all 2 transaction(s) failed" || len(signed) != 2 || len(structured.Submissions) != 2 {
@@ -573,7 +573,7 @@ func TestSweepWhoseItemsAllFailedMatchesNoItemError(t *testing.T) {
 		if result == nil || err == nil || err.Error() != "all 2 transaction(s) failed" || errors.Is(err, engine.ErrNotConnected) {
 			t.Fatalf("result returned %v, error %v: want the sweep's result and its own error, matching no item's", result != nil, err)
 		}
-		text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, sweep(t, f)))
+		text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, sweep(t, f), false))
 		if structured.Error != "all 2 transaction(s) failed" || len(structured.Unsubmitted) != 2 ||
 			strings.Count(text, "not connected to Signer") != 2 {
 			t.Fatalf("MCP error %+v, text %q: want the error and each item's reason", structured, text)
@@ -678,7 +678,7 @@ func TestMCPPluginDraftReportsASubmission(t *testing.T) {
 		"success": true, "message": "pay",
 		"transactions": []map[string]any{{"type": "raw", "encoded": base64.StdEncoding.EncodeToString(msgpack.Encode(txn))}},
 	})
-	result := mcpExecuteCommand(state, Command{Name: "wf", Args: []string{"start"}})
+	result := mcpExecuteCommand(state, Command{Name: "wf", Args: []string{"start"}}, false)
 	if result.IsError {
 		t.Fatalf("result = %+v, want a plugin result", result)
 	}
@@ -807,7 +807,7 @@ func TestMCPRejectedSubmissionDoesNotClaimNotSubmitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, cmd))
+	text, structured := mcpErrorParts(t, mcpExecuteCommand(f.state, cmd, false))
 	got := structured.Submissions[0]
 	if got.State != "rejected" || got.Submitted || !reflect.DeepEqual(got.TxIDs, f.signedIDs()[0]) ||
 		!strings.Contains(got.Error, "transaction already in ledger") {

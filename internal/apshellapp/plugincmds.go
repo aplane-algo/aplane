@@ -5,6 +5,7 @@ package apshellapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -103,8 +104,16 @@ func logger() *slog.Logger {
 	return slog.With("component", "plugins")
 }
 
-// ExecutePluginCommand resolves and executes a plugin command against the current network context.
-func (a *App) ExecutePluginCommand(ctx context.Context, commandName string, args []string) (*PluginCommandExecution, error) {
+// ErrProviderCommand is a model provider's command run other than from a
+// line a person typed at an interactive prompt. A provider's commands
+// administer the provider, so neither an agent nor a script may run them.
+var ErrProviderCommand = errors.New("a model provider's commands run only when typed at an interactive shell prompt")
+
+// ExecutePluginCommand resolves and executes a plugin command against the
+// current network context. interactive says the command is a line a person
+// typed at an interactive prompt, the only origin a model provider's
+// commands accept.
+func (a *App) ExecutePluginCommand(ctx context.Context, commandName string, args []string, interactive bool) (*PluginCommandExecution, error) {
 	if a == nil || a.Plugins == nil {
 		return nil, fmt.Errorf("plugin manager not initialized")
 	}
@@ -112,6 +121,9 @@ func (a *App) ExecutePluginCommand(ctx context.Context, commandName string, args
 	plugin, err := a.Plugins.FindByCommand(commandName)
 	if err != nil {
 		return nil, err
+	}
+	if plugin.Manifest.ModelProvider && !interactive {
+		return nil, ErrProviderCommand
 	}
 	if !a.PluginSupportsCurrentNetwork(plugin) {
 		return nil, fmt.Errorf("plugin '%s' does not support network '%s'", plugin.Manifest.Name, a.Network())
@@ -144,6 +156,9 @@ func (a *App) ContinuePluginCommand(ctx context.Context, plugin *discovery.Plugi
 	}
 	if plugin == nil {
 		return nil, fmt.Errorf("plugin continuation requires plugin metadata")
+	}
+	if plugin.Manifest.ModelProvider {
+		return nil, ErrProviderCommand
 	}
 
 	pluginContext, err := a.BuildPluginContext()

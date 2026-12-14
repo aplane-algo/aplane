@@ -21,6 +21,10 @@ type Command struct {
 	Name    string
 	Args    []string
 	RawArgs string // Raw argument string (preserves quotes for raw-tail commands like js/jssave)
+	// Interactive marks a line a person typed at the top level of an
+	// interactive prompt. Only the prompt's own loop sets it: a command a
+	// script, MCP, the agent or another command dispatches never has it.
+	Interactive bool
 }
 
 // cmdOptin handles the optin command for ASAs.
@@ -150,7 +154,7 @@ func (r *REPLState) executeRegisteredCommand(cmd Command) (command.Result, bool,
 		return nil, false, nil
 	}
 
-	result, err := registeredCmd.Handler.Execute(cmd.Args, &command.Context{RawArgs: cmd.RawArgs})
+	result, err := registeredCmd.Handler.Execute(cmd.Args, &command.Context{RawArgs: cmd.RawArgs, Interactive: cmd.Interactive})
 	return result, true, err
 }
 
@@ -162,7 +166,7 @@ func (r *REPLState) executeCommandResult(cmd Command) (command.Result, error) {
 		return result, err
 	}
 
-	pluginResult, isPlugin := execPlugin(r, cmd.Name, cmd.Args)
+	pluginResult, isPlugin := execPlugin(r, cmd.Name, cmd.Args, cmd.Interactive)
 	if !isPlugin {
 		return nil, &unknownCommandError{name: cmd.Name}
 	}

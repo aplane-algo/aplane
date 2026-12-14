@@ -622,7 +622,7 @@ func TestAppCallCompanionPaymentGetsTheSendersArguments(t *testing.T) {
 func TestScriptLsigArgsAreUntargeted(t *testing.T) {
 	run := func(t *testing.T, f *argsFixture, code string) error {
 		t.Helper()
-		_, err := f.app.Scripts.EnsureRunner(func(string) {}, nil).RunWithContext(context.Background(), code)
+		_, err := f.app.Scripts.NewRunner(func(string) {}, nil).RunWithContext(context.Background(), code)
 		return err
 	}
 
@@ -707,7 +707,7 @@ func TestScriptLsigArgsReachEachFunction(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newArgsFixture(t)
 			withAsset7(t, f)
-			if _, err := f.app.Scripts.EnsureRunner(func(string) {}, nil).RunWithContext(context.Background(), tc.code); err == nil ||
+			if _, err := f.app.Scripts.NewRunner(func(string) {}, nil).RunWithContext(context.Background(), tc.code); err == nil ||
 				!strings.Contains(err.Error(), "test signer") {
 				t.Fatalf("error = %v, want the test signer's refusal", err)
 			}
@@ -723,7 +723,7 @@ func TestScriptLsigArgsReachEachFunction(t *testing.T) {
 		`optOut("hl", 7, "dest", {fee: 2000, nowait: true})`: "is not known",
 	} {
 		f := newArgsFixture(t)
-		_, err := f.app.Scripts.EnsureRunner(func(string) {}, nil).RunWithContext(context.Background(), code)
+		_, err := f.app.Scripts.NewRunner(func(string) {}, nil).RunWithContext(context.Background(), code)
 		wantRefusedBeforeSending(t, f, err, want)
 	}
 }
@@ -735,7 +735,7 @@ func TestScriptLsigArgsReachEachFunction(t *testing.T) {
 func TestScriptAtomicLsigArgsAreForEachSender(t *testing.T) {
 	run := func(t *testing.T, f *argsFixture, code string) error {
 		t.Helper()
-		_, err := f.app.Scripts.EnsureRunner(func(string) {}, nil).RunWithContext(context.Background(), code)
+		_, err := f.app.Scripts.NewRunner(func(string) {}, nil).RunWithContext(context.Background(), code)
 		return err
 	}
 	pay := func(from, args string) string {

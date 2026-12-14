@@ -18,7 +18,6 @@ import (
 type GojaScriptRuntime struct {
 	engine  *engine.Engine
 	sweeper jsapi.Sweeper
-	runner  *scripting.GojaRunner
 }
 
 // NewGojaScriptRuntime constructs the default JavaScript runtime for apshell.
@@ -26,19 +25,18 @@ func NewGojaScriptRuntime(eng *engine.Engine) *GojaScriptRuntime {
 	return &GojaScriptRuntime{engine: eng}
 }
 
-// EnsureRunner returns a persistent Goja runner, creating it on first use.
-func (r *GojaScriptRuntime) EnsureRunner(output func(string), pluginExecutor jsapi.PluginExecutor) *scripting.GojaRunner {
-	if r.runner == nil {
-		r.runner = scripting.NewGojaRunner(r.engine)
-		if pluginExecutor != nil {
-			r.runner.SetPluginExecutor(pluginExecutor)
-		}
-		if r.sweeper != nil {
-			r.runner.SetSweeper(r.sweeper)
-		}
+// NewRunner returns a new Goja runner with its own globals. A shell
+// session keeps one for its js commands; an ask makes its own.
+func (r *GojaScriptRuntime) NewRunner(output func(string), pluginExecutor jsapi.PluginExecutor) *scripting.GojaRunner {
+	runner := scripting.NewGojaRunner(r.engine)
+	if pluginExecutor != nil {
+		runner.SetPluginExecutor(pluginExecutor)
 	}
-	r.runner.SetOutput(output)
-	return r.runner
+	if r.sweeper != nil {
+		runner.SetSweeper(r.sweeper)
+	}
+	runner.SetOutput(output)
+	return runner
 }
 
 // jsSweeper gives JavaScript's sweep() the shell's sweep workflow, so the

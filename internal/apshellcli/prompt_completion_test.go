@@ -100,7 +100,7 @@ func TestMCPSimulateAppliesTheSimulatedCommandsPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result := mcpExecuteCommand(testREPLForSimulate(t), cmd)
+		result := mcpExecuteCommand(testREPLForSimulate(t), cmd, false)
 		if text := mcpResultText(t, result); !result.IsError || !strings.Contains(text, tc.want) {
 			t.Fatalf("%q: MCP result %q (error %v), want a refusal containing %q", tc.line, text, result.IsError, tc.want)
 		}
@@ -110,7 +110,7 @@ func TestMCPSimulateAppliesTheSimulatedCommandsPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := mcpResultText(t, mcpExecuteCommand(testREPLForSimulate(t), cmd)); strings.Contains(text, "paste mode") {
+	if text := mcpResultText(t, mcpExecuteCommand(testREPLForSimulate(t), cmd, false)); strings.Contains(text, "paste mode") {
 		t.Fatalf("keyreg with arguments was refused as paste mode: %q", text)
 	}
 }

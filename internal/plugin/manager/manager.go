@@ -575,18 +575,17 @@ func (m *Manager) ExecuteCommand(ctx context.Context, pluginName, command string
 	}
 
 	var result jsonrpc.ExecuteResult
-	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodExecute, params, &result); err != nil {
+	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodExecute, params, &result, callTimeout(instance)); err != nil {
 		return nil, fmt.Errorf("command execution failed: %w", err)
 	}
 	return &result, nil
 }
 
-// call makes one call to a running instance within its manifest's timeout.
-// A failed call discards the instance; one abandoned because ctx ended stops
-// it within abandonGrace rather than waiting for it to finish what it was
-// asked.
-func (m *Manager) call(ctx context.Context, pluginName string, instance *Instance, method string, params, result interface{}) error {
-	err := instance.Client.CallContext(ctx, method, params, result, callTimeout(instance))
+// call makes one call to a running instance within timeout. A failed call
+// discards the instance; one abandoned because ctx ended stops it within
+// abandonGrace rather than waiting for it to finish what it was asked.
+func (m *Manager) call(ctx context.Context, pluginName string, instance *Instance, method string, params, result interface{}, timeout time.Duration) error {
+	err := instance.Client.CallContext(ctx, method, params, result, timeout)
 	if err == nil {
 		return nil
 	}
@@ -621,8 +620,27 @@ func (m *Manager) SignTransactions(ctx context.Context, pluginName string, param
 	}
 
 	var result jsonrpc.SignTransactionsResult
-	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodSignTransactions, params, &result); err != nil {
+	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodSignTransactions, params, &result, callTimeout(instance)); err != nil {
 		return nil, fmt.Errorf("plugin signTransactions failed: %w", err)
+	}
+	return &result, nil
+}
+
+// completeTimeout bounds one model turn. Generation, verification and
+// settlement take far longer than a command, so the manifest's timeout does
+// not apply.
+const completeTimeout = 10 * time.Minute
+
+// Complete asks a model provider plugin for one model turn. It ends when ctx
+// does, as ExecuteCommand does, and a ctx already ended starts no plugin.
+func (m *Manager) Complete(ctx context.Context, pluginName string, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+	instance, err := m.StartPlugin(ctx, pluginName)
+	if err != nil {
+		return nil, err
+	}
+	var result jsonrpc.CompleteResult
+	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodComplete, params, &result, completeTimeout); err != nil {
+		return nil, fmt.Errorf("plugin complete failed: %w", err)
 	}
 	return &result, nil
 }

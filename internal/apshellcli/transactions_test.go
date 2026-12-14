@@ -37,7 +37,7 @@ func TestValidateWhoseItemsAllFailed(t *testing.T) {
 		t.Fatal("the script went on past the failed validate")
 	}
 
-	result := mcpExecuteCommand(f.state, Command{Name: "validate", Args: []string{account}})
+	result := mcpExecuteCommand(f.state, Command{Name: "validate", Args: []string{account}}, false)
 	if result.IsError {
 		t.Fatalf("MCP validate is an error result %q, want the structured result", mcpResultText(t, result))
 	}

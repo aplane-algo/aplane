@@ -46,7 +46,7 @@ func mcpTestState() *REPLState {
 
 func TestMCPStructuredBlockedQuitAliasesReturnErrorBeforeExecution(t *testing.T) {
 	for _, name := range []string{"quit", "exit", "q"} {
-		result := mcpExecuteCommand(mcpTestState(), Command{Name: name})
+		result := mcpExecuteCommand(mcpTestState(), Command{Name: name}, false)
 		if !result.IsError {
 			t.Fatalf("%s: expected error result", name)
 		}
@@ -57,7 +57,7 @@ func TestMCPStructuredBlockedQuitAliasesReturnErrorBeforeExecution(t *testing.T)
 }
 
 func TestMCPStructuredKeyregPasteBlocked(t *testing.T) {
-	result := mcpExecuteCommand(mcpTestState(), Command{Name: "keyreg"})
+	result := mcpExecuteCommand(mcpTestState(), Command{Name: "keyreg"}, false)
 	if !result.IsError {
 		t.Fatal("expected error result")
 	}
@@ -83,7 +83,7 @@ func TestMCPStructuredWriteReturnsJSON(t *testing.T) {
 	state := &REPLState{App: apshellapp.New(eng, config.DefaultConfig(), t.TempDir())}
 	state.CommandRegistry = state.initCommandRegistry()
 
-	result := mcpExecuteCommand(state, Command{Name: "write", Args: []string{"on"}})
+	result := mcpExecuteCommand(state, Command{Name: "write", Args: []string{"on"}}, false)
 	if result.IsError {
 		t.Fatal("expected success result")
 	}
@@ -111,7 +111,7 @@ func TestMCPStructuredWritePrefersStructuredResultOverTextRendering(t *testing.T
 	if _, err := state.App.SetWriteMode(false); err != nil {
 		t.Fatalf("SetWriteMode(false) error = %v", err)
 	}
-	mcpResult := mcpExecuteCommand(state, Command{Name: "write", Args: []string{"on"}})
+	mcpResult := mcpExecuteCommand(state, Command{Name: "write", Args: []string{"on"}}, false)
 	if mcpResult.IsError {
 		t.Fatal("expected success result")
 	}
@@ -280,7 +280,7 @@ func TestMCPStructuredConcurrentReadOnlyCommandsReturnIndependentPayloads(t *tes
 		wg.Add(1)
 		go func(cmd string, args []string) {
 			defer wg.Done()
-			result := mcpExecuteCommand(state, Command{Name: cmd, Args: args})
+			result := mcpExecuteCommand(state, Command{Name: cmd, Args: args}, false)
 			if result.IsError {
 				results <- outcome{cmd: cmd, err: errors.New(mcpResultText(t, result))}
 				return
@@ -329,7 +329,7 @@ func TestMCPStructuredConcurrentReadOnlyCommandsReturnIndependentPayloads(t *tes
 
 func TestMCPStructuredBlocksJSTool(t *testing.T) {
 	for _, cmd := range []string{"js", "jssave", "jslist"} {
-		result := mcpExecuteCommand(mcpTestState(), Command{Name: cmd})
+		result := mcpExecuteCommand(mcpTestState(), Command{Name: cmd}, false)
 		if !result.IsError {
 			t.Fatalf("%s: expected error result", cmd)
 		}

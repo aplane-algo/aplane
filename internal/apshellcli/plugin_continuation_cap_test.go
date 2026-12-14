@@ -97,7 +97,7 @@ func TestPluginContinuationsAreBounded(t *testing.T) {
 						failure = err.Error()
 					}
 				} else {
-					result, ok := execPlugin(state, "wf", []string{"start"})
+					result, ok := execPlugin(state, "wf", []string{"start"}, false)
 					if !ok {
 						t.Fatal("execPlugin() did not run the plugin")
 					}

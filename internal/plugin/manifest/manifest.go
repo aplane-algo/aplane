@@ -42,6 +42,10 @@ type Manifest struct {
 	Networks []string  `json:"networks,omitempty"` // Network context tokens
 	Env      []string  `json:"env,omitempty"`      // Host environment variable names the plugin reads
 
+	// ModelProvider marks a plugin that answers the host's complete method
+	// with model turns for the ask command.
+	ModelProvider bool `json:"model_provider,omitempty"`
+
 	// Resource limits
 	Timeout int `json:"timeout,omitempty"` // seconds, default 30
 

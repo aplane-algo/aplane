@@ -82,12 +82,19 @@ func (r *REPLState) newReadlineConfig() *readline.Config {
 		InterruptPrompt:   "^C",
 		EOFPrompt:         "exit",
 		HistorySearchFold: true,
+		// The prompt loop saves each line itself, so it can leave out ask
+		// lines; a command's prompts save their answers as before.
+		DisableAutoSaveHistory: true,
 	}
 }
 
 func (r *REPLState) bindInteractiveIO(rl *readline.Instance) {
 	r.LineReader = func() (string, error) {
-		return rl.Readline()
+		line, err := rl.Readline()
+		if err == nil {
+			_ = rl.SaveHistory(line)
+		}
+		return line, err
 	}
 	r.SetPrompt = func(p string) {
 		rl.SetPrompt(p)

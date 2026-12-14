@@ -198,7 +198,7 @@ func TestEndpointWritersRefuseChangingTheSignerRole(t *testing.T) {
 		return err
 	}
 	overMCP := func(state *REPLState, args []string) error {
-		result := mcpExecuteCommand(state, Command{Name: "endpoints", Args: args})
+		result := mcpExecuteCommand(state, Command{Name: "endpoints", Args: args}, false)
 		if !result.IsError {
 			return nil
 		}

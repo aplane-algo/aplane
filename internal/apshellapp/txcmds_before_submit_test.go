@@ -143,7 +143,7 @@ func TestCloseAnnouncesBeforeSigning(t *testing.T) {
 // sweep() in a script reaches the shell's sweep workflow.
 func TestScriptSweepRunsTheShellsSweep(t *testing.T) {
 	app := beforeSubmitApp(t)
-	runner := app.Scripts.EnsureRunner(func(string) {}, nil)
+	runner := app.Scripts.NewRunner(func(string) {}, nil)
 	_, err := runner.RunWithContext(context.Background(), `sweep("no-such-alias", "`+beforeSubmitTo+`")`)
 	if err == nil || !strings.Contains(err.Error(), "failed to resolve source addresses") {
 		t.Fatalf("sweep() error = %v, want the shell sweep's own resolution error", err)

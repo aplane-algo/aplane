@@ -810,6 +810,7 @@ func CreateDynamicCompleter(aliasCache *cache.AliasCache, asaCache *cache.ASACac
 		readline.PcItem("js"),
 		readline.PcItem("jssave"),
 		readline.PcItem("jslist"),
+		readline.PcItem("ask"),
 		readline.PcItem("keys"),
 		readline.PcItem("keytypes"),
 		readline.PcItem("generate"),

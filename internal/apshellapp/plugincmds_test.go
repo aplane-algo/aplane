@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -225,7 +226,7 @@ func TestPluginCommandsRunDespiteAnUnreadableBranch(t *testing.T) {
 	args := []string{lowerPluginAddress, lowerPluginAddress}
 	want := []string{strings.ToUpper(lowerPluginAddress), lowerPluginAddress}
 
-	if _, err := app.ExecutePluginCommand(context.Background(), "go", args); err != nil {
+	if _, err := app.ExecutePluginCommand(context.Background(), "go", args, false); err != nil {
 		t.Fatalf("ExecutePluginCommand() error = %v", err)
 	}
 	if _, err := app.ContinuePluginCommand(context.Background(), plugin, &jsonrpc.Continuation{Command: "go", Args: args}); err != nil {
@@ -324,4 +325,35 @@ func FuzzNormalizePluginAddressArgs(f *testing.F) {
 			t.Fatalf("normalizePluginAddressArgs() returned %d args for %d", len(got), len(args))
 		}
 	})
+}
+
+// A model provider's commands administer the provider: they run only from
+// a line a person typed, never from a script, MCP, the agent or a
+// continuation, and are refused before the plugin is sent anything.
+func TestProviderCommandsRunOnlyWhenTyped(t *testing.T) {
+	plugin := &discovery.Plugin{Manifest: &manifest.Manifest{
+		Name:          "zs",
+		ModelProvider: true,
+		Networks:      []string{"testnet"},
+		Commands:      []manifest.Command{{Name: "zs"}},
+	}}
+	plugins := &recordingPluginRuntime{plugin: plugin}
+	app := newEndpointTestApp(t, t.TempDir())
+	app.Plugins = plugins
+
+	if _, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"status"}, false); !errors.Is(err, ErrProviderCommand) {
+		t.Fatalf("ExecutePluginCommand() not typed = %v, want ErrProviderCommand", err)
+	}
+	if _, err := app.ContinuePluginCommand(context.Background(), plugin, &jsonrpc.Continuation{Command: "zs"}); !errors.Is(err, ErrProviderCommand) {
+		t.Fatalf("ContinuePluginCommand() = %v, want ErrProviderCommand", err)
+	}
+	if len(plugins.ran) != 0 {
+		t.Fatalf("plugin ran %q, want nothing sent", plugins.ran)
+	}
+	if _, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"status"}, true); err != nil {
+		t.Fatalf("ExecutePluginCommand() typed = %v, want it run", err)
+	}
+	if len(plugins.ran) != 1 {
+		t.Fatalf("plugin ran %q, want the typed command", plugins.ran)
+	}
 }

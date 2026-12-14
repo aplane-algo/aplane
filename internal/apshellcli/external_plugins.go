@@ -20,13 +20,13 @@ import (
 // execPlugin runs an external plugin command, for the REPL, scripts and MCP,
 // and returns a structured result. Returns (nil, false) if the command is not
 // a plugin command.
-func execPlugin(r *REPLState, cmdName string, args []string) (*PluginResult, bool) {
+func execPlugin(r *REPLState, cmdName string, args []string, interactive bool) (*PluginResult, bool) {
 	pluginArgs, lsigArgs, err := extractPluginLsigArgs(args)
 	if err != nil {
 		return &PluginResult{Plugin: appresult.Plugin{Plugin: cmdName, Success: false, Message: err.Error()}}, true
 	}
 
-	execution, err := r.app().ExecutePluginCommand(r.commandContext(), cmdName, pluginArgs)
+	execution, err := r.app().ExecutePluginCommand(r.commandContext(), cmdName, pluginArgs, interactive)
 	if err != nil {
 		if errors.Is(err, pluginmanager.ErrNoPluginForCommand) {
 			return nil, false

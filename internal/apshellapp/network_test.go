@@ -65,6 +65,10 @@ func (f *fakePluginRuntime) SignTransactions(context.Context, string, jsonrpc.Si
 	return nil, nil
 }
 
+func (f *fakePluginRuntime) Complete(context.Context, string, jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+	return nil, nil
+}
+
 func TestSwitchNetworkUpdatesEngineAndPlugins(t *testing.T) {
 	algod := newConsensusAlgodServer(t, string(protocol.ConsensusV42), genesisHashBytes(t, config.AlgorandMainnetGenesisHash))
 	defer algod.Close()

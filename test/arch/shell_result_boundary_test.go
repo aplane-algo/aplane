@@ -224,8 +224,8 @@ func registeredShellHandlers(t *testing.T, root string, functions map[string]*sh
 		return true
 	})
 	sort.Strings(handlers)
-	if len(handlers) != 44 {
-		t.Fatalf("registered handler roots = %d, want 44", len(handlers))
+	if len(handlers) != 45 {
+		t.Fatalf("registered handler roots = %d, want 45", len(handlers))
 	}
 	return handlers
 }

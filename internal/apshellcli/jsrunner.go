@@ -67,7 +67,7 @@ func RunJSExpression(network string, cfg config.Config, dataDir string, expr str
 // REPL. The app builds it, so the script has what the shell's own runner
 // has, sweep() included; it has no plugins.
 func standaloneScriptRunner(eng *engine.Engine, cfg config.Config, dataDir string) *scripting.GojaRunner {
-	return apshellapp.New(eng, cfg, dataDir).Scripts.EnsureRunner(func(msg string) {
+	return apshellapp.New(eng, cfg, dataDir).Scripts.NewRunner(func(msg string) {
 		fmt.Println(msg)
 	}, nil)
 }

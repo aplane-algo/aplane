@@ -69,6 +69,7 @@ var builtInAutomationPolicies = map[string]command.AutomationPolicy{
 	"js":            command.BlockedAutomation("use the js MCP tool instead"),
 	"jssave":        command.BlockedAutomation("use the jssave MCP tool instead"),
 	"jslist":        command.BlockedAutomation("use the jslist MCP tool instead"),
+	"ask":           command.BlockedAutomation("ask needs a person at an interactive shell prompt"),
 	"enroll":        command.BlockedAutomation("client enrollment requires an interactive apshell session"),
 	"clear":         command.BlockedAutomation("terminal clearing has no machine meaning"),
 	"quit":          command.BlockedAutomation("Use MCP disconnect instead"),
@@ -406,6 +407,22 @@ func (r *REPLState) initCommandRegistry() *command.Registry {
 		Description: "List saved JavaScript scripts in the data directory",
 		Category:    command.CategoryAutomation,
 		Handler:     command.NewInternalHandler(r.cmdJSList),
+	})
+
+	mustRegister(registry, &command.Command{
+		Name:        "ask",
+		Usage:       "ask <question>",
+		Description: "Ask the enabled model provider plugin's model, which can use the MCP tools",
+		LongHelp: `ask sends the question to the one enabled model provider plugin and lets its model
+call the tools an MCP client has: execute, js, jssave, jslist and the references. It
+works until the model answers, the person cancels with Ctrl-C, or a limit is reached.
+Each call and its outcome is shown as it runs, and commands keep their prompts.
+
+The first ask in a session shows what leaves the machine and what the model can do,
+and asks to allow it; a change of network, signer or plugins asks again. ask runs
+only from a line typed at the prompt, and is not saved in the history.`,
+		Category: command.CategoryAutomation,
+		Handler:  command.NewInternalHandler(r.cmdAsk),
 	})
 
 	// Remote Signing

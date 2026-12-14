@@ -244,7 +244,7 @@ func TestMCPKeyregResultCarriesTheIncentiveDecision(t *testing.T) {
 		n.eligible.Address.String():   `"incentive_requested":true,"already_incentive_eligible":true`,
 		n.ineligible.Address.String(): `"incentive_requested":true,"already_incentive_eligible":false`,
 	} {
-		result := mcpExecuteCommand(state, Command{Name: "keyreg", Args: keyregOnlineArgs(account, true)})
+		result := mcpExecuteCommand(state, Command{Name: "keyreg", Args: keyregOnlineArgs(account, true)}, false)
 		if result.IsError {
 			t.Fatalf("keyreg via MCP failed: %s", mcpResultText(t, result))
 		}

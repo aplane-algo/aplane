@@ -109,6 +109,13 @@ func StartREPL(network string, config config.Config, dataDir string) {
 		rl.SetPrompt(state.promptString())
 
 		line, err := rl.Readline()
+		if err == nil {
+			// History holds what a person typed, but never a question
+			// for a model.
+			if _, ask := askLine(line); !ask {
+				_ = rl.SaveHistory(line)
+			}
+		}
 		if err != nil {
 			if errors.Is(err, readline.ErrInterrupt) {
 				if len(line) == 0 {
@@ -131,7 +138,7 @@ func StartREPL(network string, config config.Config, dataDir string) {
 			continue
 		}
 
-		cmd, err := state.parseInputCommand(line)
+		cmd, err := parseTypedLine(line)
 		if err != nil {
 			fmt.Printf("Error: %v\n", err)
 			continue
