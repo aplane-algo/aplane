@@ -47,6 +47,19 @@ fees can spend no more.
   SDK's `depositMbr` group, opting the payer in to the escrow with it; its
   signer signs only that two-transaction group. The funding operation is
   kept in memory for 15 minutes, and `zs deposit` refuses without it.
+- `zs recover`: settle the ledger with the chain (see "Recovery"), and
+  offer what the payer can do itself: refund expired tickets, then deposit
+  into the ticket pool what it lacks, when the payer's ALGO covers it, as
+  when a funding's deposit never ran.
+- `zs withdraw <amount> usdc to <account>`: send USDC from the payer to an
+  account the signer signs for, if it holds the USDC, the ALGO for the fee,
+  and the account can receive USDC.
+- `zs withdraw all to <account>`: close the payer: its ticket pool, which
+  returns the pool's ALGO, then its USDC holding, sending all its USDC,
+  then its account, sending all its ALGO, all to the account named, each
+  step confirmed on chain before the next. It refuses while tickets are
+  open, which keep the pool from closing. A failed step stops it; running
+  it again finishes. The payer's key stays, and `zs fund` funds it again.
 - `zs cap <per-ask> <per-day>`: change the spend caps, in USDC with at most
   six decimals; the per-ask cap may not exceed the daily one.
 - `zs tee on|off`: require TEE attestation for each turn, or not.
@@ -59,6 +72,14 @@ with the operation; the plugin applies it only if the operation is known
 and unexpired and the same change still applies to the same settings
 revision, and otherwise proposes again. A change bumps the revision, so
 asks need consent again. Settings do not change while a turn runs.
+
+Refunds, deposits and withdrawals answer with a `confirm` naming the
+transfer, which the host checks and shows in its own words, with the
+plugin's report above it; a withdrawal goes only to an account the command
+named. The plugin makes the transfer on the follow-up, under the same
+operation rules, if the terms still hold: the same command, the same
+refundable tickets, and the payer still holding what it sends. None of
+them run during a turn.
 
 ## State
 
@@ -140,8 +161,10 @@ Every transaction must be from the payer on mainnet, to the pinned escrow
 app (3628061142) or of USDC (31566704), with no rekey or close-out; with no
 fee in a group, where the node pays, and at most 0.1 ALGO alone; and every
 ABI argument must decode exactly, a `byte[]` to the length its prefix
-names. It refuses deposits and withdrawals,
-which are separate, reviewed operations, and anything else. The ledger
+names. It refuses deposits and withdrawals, and anything else: `zs fund`,
+`zs recover` and `zs withdraw` sign their own transactions after the
+person confirms them, each through a signer that signs only the one
+transaction or group it built, once. The ledger
 counts USDC only: ALGO fees are bounded per transaction, not per day.
 
 ## Settlement
@@ -158,5 +181,33 @@ frozen, proves the debit: the verified charge plus the protocol fee at the
 open's rates. The ledger drops the ticket to that debit and the turn
 reports it as confirmed. Anything less certain, a standalone settle
 included, leaves the ticket at its ceiling and reports the settlement as
-pending; so do tickets reserved but never funded, until a later stage
+pending; so do tickets reserved but never funded, until `zs recover`
 resolves them. The box reads trust the algod endpoint.
+
+## Recovery
+
+`zs recover` reads the box of each ticket the ledger still counts at its
+ceiling, through the algod endpoint only: an indexer lookup would tie the
+payer to the person's IP.
+
+| Found | What happens |
+|---|---|
+| A box within its settlement window | Shown with its deadline; it keeps its ceiling. |
+| A box past its deadline with no operator claim | Refunded with `refundInactive` once the person confirms, if the payer can receive USDC (otherwise the escrow pays its treasury, and no refund is offered). The confirmed call's inner transfers show what came back; the ticket resolves to what did not. |
+| A box past its deadline with an operator claim | Shown with the claim, which the operator may take with `settleLapsed`; it keeps its ceiling. |
+| A frozen box | Shown as held for the escrow's admin, with its pool slot, which keeps the pool from closing. |
+| No box, never funded | Resolved at nothing: each open moves exactly its `MaxPrice` by a transfer the payer signs, and the signer records each one it signs on a ticket of the turn at that ceiling, so the funded tickets' ceilings cover every open. |
+| No box, funded | Once the chain is 20 rounds past the funding transfer's last valid round, the outcome is final but unknown without an indexer: resolved at its ceiling, counted on its own day only. Before that it waits. |
+| A box that does not match the ledger, or one not read | Shown; a mismatch blocks spending. |
+
+When the pool counts more open tickets than the ledger's boxes show, as
+after restoring an older ledger, recover lists the escrow's tickets and
+takes in the payer's it lacks at their `MaxPrice`; once their boxes are
+gone they resolve at that ceiling. Open tickets it cannot find block
+spending until the plugin restarts. What a restored ledger cannot see is
+the tickets that opened and closed after its copy was made: it undercounts
+what they spent, and a ticket it shows as never funded may have been
+funded since.
+
+Refunds the SDK's own watchdog makes are not seen as refunds: once such a
+ticket's funding can no longer land, recover counts it at its ceiling.

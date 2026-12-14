@@ -152,8 +152,8 @@ func TestTheSignerFundsEachReservedTicketOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := reopened.index[ticketB64]; e.FundingTxID != txid {
-		t.Fatalf("funding transfer in the ledger file: %q", e.FundingTxID)
+	if e := reopened.index[ticketB64]; e.FundingTxID != txid || e.FundingLastValid != 1000 {
+		t.Fatalf("funding transfer in the ledger file: %q, last valid %d", e.FundingTxID, e.FundingLastValid)
 	}
 	if err := f.sign(txn); err != nil {
 		t.Fatalf("the same group again: %v", err)

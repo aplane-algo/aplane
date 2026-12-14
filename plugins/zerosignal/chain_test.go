@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/TxnLab/zerosignal/go/escrow"
+	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
+	"github.com/algorand/go-algorand-sdk/v2/crypto"
+	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
 // A payer that has done nothing: an empty account, no pool.
@@ -114,5 +117,30 @@ func TestStatusSaysWhatIsUnknown(t *testing.T) {
 				t.Errorf("%s: lacks %q:\n%s", name, want, text)
 			}
 		}
+	}
+}
+
+// A refund's evidence is only the escrow's USDC transfers to the payer.
+func TestUSDCPaidCountsTheEscrowsUSDCToThePayer(t *testing.T) {
+	payer := mustAddress(testPayer)
+	app := crypto.GetApplicationAddress(mainnetDeployment.EscrowAppID)
+	usdc := types.AssetIndex(mainnetDeployment.USDCAssetID)
+	inner := func(edit func(*types.Transaction)) models.PendingTransactionResponse {
+		txn := types.Transaction{Type: types.AssetTransferTx, Header: types.Header{Sender: app},
+			AssetTransferTxnFields: types.AssetTransferTxnFields{XferAsset: usdc, AssetAmount: 100, AssetReceiver: payer}}
+		edit(&txn)
+		return models.PendingTransactionResponse{Transaction: types.SignedTxn{Txn: txn}}
+	}
+	got := usdcPaid([]models.PendingTransactionResponse{
+		inner(func(*types.Transaction) {}),
+		inner(func(t *types.Transaction) { t.AssetAmount = 50 }),
+		inner(func(t *types.Transaction) { t.AssetReceiver = funder }),
+		inner(func(t *types.Transaction) { t.XferAsset++ }),
+		inner(func(t *types.Transaction) { t.Sender = funder }),
+		inner(func(t *types.Transaction) { t.AssetSender = funder }),
+		inner(func(t *types.Transaction) { t.Type = types.PaymentTx }),
+	}, testPayer)
+	if got != 150 {
+		t.Fatalf("usdcPaid = %d, want 150", got)
 	}
 }

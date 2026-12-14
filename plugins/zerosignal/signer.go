@@ -190,7 +190,7 @@ func (s *payerSigner) checkEscrowFunding(txn types.Transaction) error {
 	case txn.Group == noGroup:
 		return errors.New("a USDC transfer outside an open")
 	}
-	return s.guard.fund(crypto.GetTxID(txn), txn.AssetAmount)
+	return s.guard.fund(crypto.GetTxID(txn), txn.AssetAmount, uint64(txn.LastValid))
 }
 
 // escrowMethods are the escrow methods the payer signs, by ABI selector.

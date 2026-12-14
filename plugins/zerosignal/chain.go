@@ -5,12 +5,16 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/TxnLab/zerosignal/go/algod"
 	"github.com/TxnLab/zerosignal/go/escrow"
+	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
+	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
+	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
@@ -28,8 +32,9 @@ const (
 	feeReserve = 100_000
 	// chainReadWait bounds a command's chain reads.
 	chainReadWait = 15 * time.Second
-	// depositRounds is how many rounds the deposit waits to be confirmed.
-	depositRounds = 10
+	// confirmRounds is how many rounds a payer transaction is waited on to
+	// be confirmed.
+	confirmRounds = 10
 )
 
 // payerAccount is the payer's account as algod reports it.
@@ -38,6 +43,9 @@ type payerAccount struct {
 	MinBalance uint64
 	// USDC is nil when the payer has not opted in to USDC.
 	USDC *uint64
+	// USDCFrozen says the payer's USDC holding is frozen: it can neither
+	// send nor receive.
+	USDCFrozen bool
 	// EscrowOptedIn says whether the payer has the escrow app's local
 	// state, its ticket pool.
 	EscrowOptedIn bool
@@ -63,6 +71,25 @@ type payerChain interface {
 	// with it when optIn, through the SDK's group signed by signer, and
 	// waits for the group to be confirmed. It returns the call's ID.
 	deposit(ctx context.Context, amount uint64, optIn bool, signer transaction.TransactionSigner) (string, error)
+	// ticket reads the box of a ticket the ledger names; nil when there is
+	// none.
+	ticket(ctx context.Context, id string) (*escrow.TicketRecord, error)
+	// liveTickets reads every ticket box of the escrow and returns the
+	// payer's, with how many boxes could not be read, whose payer is
+	// unknown.
+	liveTickets(ctx context.Context) ([]escrow.TicketBox, int, error)
+	// holdsUSDC reports whether an account can receive USDC: it holds the
+	// asset, unfrozen.
+	holdsUSDC(ctx context.Context, address string) (bool, error)
+	// refund sends refundInactive for a ticket through signer and waits for
+	// it to be confirmed. It returns the call's ID and the USDC its inner
+	// transfers paid the payer.
+	refund(ctx context.Context, idRaw []byte, box escrow.TicketRecord, signer transaction.TransactionSigner) (string, uint64, error)
+	// closeDeposit closes the payer's ticket pool through signer and waits
+	// for it to be confirmed.
+	closeDeposit(ctx context.Context, signer transaction.TransactionSigner) (string, error)
+	// send submits a signed transaction and waits for it to be confirmed.
+	send(ctx context.Context, signed []byte) (string, error)
 }
 
 // chainClient reads mainnet through the SDK's algod default endpoint,
@@ -107,7 +134,7 @@ func (c *chainClient) account(ctx context.Context) (payerAccount, error) {
 	for _, h := range info.Assets {
 		if h.AssetId == mainnetDeployment.USDCAssetID {
 			amount := h.Amount
-			acct.USDC = &amount
+			acct.USDC, acct.USDCFrozen = &amount, h.IsFrozen
 		}
 	}
 	for _, ls := range info.AppsLocalState {
@@ -141,10 +168,97 @@ func (c *chainClient) deposit(ctx context.Context, amount uint64, optIn bool, si
 	if err != nil {
 		return "", err
 	}
-	if _, err := transaction.WaitForConfirmation(c.algod.SDKClient(), sent.TxID, depositRounds, ctx); err != nil {
-		return sent.TxID, fmt.Errorf("the deposit %s was sent but not seen confirmed: %w", sent.TxID, err)
+	_, err = c.confirm(ctx, sent.TxID)
+	return sent.TxID, err
+}
+
+func (c *chainClient) ticket(ctx context.Context, id string) (*escrow.TicketRecord, error) {
+	raw, err := base64.StdEncoding.DecodeString(id)
+	if err != nil {
+		return nil, fmt.Errorf("ticket ID %q: %w", id, err)
 	}
-	return sent.TxID, nil
+	return c.escrow.ReadTicketBox(ctx, raw)
+}
+
+func (c *chainClient) liveTickets(ctx context.Context) ([]escrow.TicketBox, int, error) {
+	fetch, err := c.escrow.FetchAllTickets(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	var mine []escrow.TicketBox
+	for _, t := range fetch.Tickets {
+		if t.Record.PayerAddr == c.payer {
+			mine = append(mine, t)
+		}
+	}
+	return mine, len(fetch.Unreadable), nil
+}
+
+func (c *chainClient) holdsUSDC(ctx context.Context, address string) (bool, error) {
+	info, err := c.algod.SDKClient().AccountAssetInformation(address, mainnetDeployment.USDCAssetID).Do(ctx)
+	var notFound common.NotFound
+	if errors.As(err, &notFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return !info.AssetHolding.IsFrozen, nil
+}
+
+func (c *chainClient) refund(ctx context.Context, idRaw []byte, box escrow.TicketRecord, signer transaction.TransactionSigner) (string, uint64, error) {
+	sent, err := c.escrow.ComposeRefundInactive(ctx, escrow.RefundInactiveArgs{
+		TicketIDRaw: idRaw, OperatorID: box.OperatorID, NodeID: box.NodeID, PayerAddr: c.payer,
+	}, signer, c.payer)
+	if err != nil {
+		return "", 0, err
+	}
+	info, err := c.confirm(ctx, sent.TxID)
+	if err != nil {
+		return sent.TxID, 0, err
+	}
+	return sent.TxID, usdcPaid(info.InnerTxns, c.payer), nil
+}
+
+// usdcPaid is the USDC the escrow's inner transfers paid to address.
+func usdcPaid(inner []models.PendingTransactionResponse, address string) uint64 {
+	escrowAddress := crypto.GetApplicationAddress(mainnetDeployment.EscrowAppID)
+	var paid uint64
+	for _, t := range inner {
+		txn := t.Transaction.Txn
+		if txn.Type == types.AssetTransferTx && txn.Sender == escrowAddress && txn.AssetSender.IsZero() &&
+			uint64(txn.XferAsset) == mainnetDeployment.USDCAssetID && txn.AssetReceiver.String() == address {
+			paid = saturatingAdd(paid, txn.AssetAmount)
+		}
+	}
+	return paid
+}
+
+func (c *chainClient) closeDeposit(ctx context.Context, signer transaction.TransactionSigner) (string, error) {
+	sent, err := c.escrow.ComposeCloseDeposit(ctx, signer, c.payer)
+	if err != nil {
+		return "", err
+	}
+	_, err = c.confirm(ctx, sent.TxID)
+	return sent.TxID, err
+}
+
+func (c *chainClient) send(ctx context.Context, signed []byte) (string, error) {
+	txid, err := c.algod.SDKClient().SendRawTransaction(signed).Do(ctx)
+	if err != nil {
+		return "", err
+	}
+	_, err = c.confirm(ctx, txid)
+	return txid, err
+}
+
+// confirm waits for a sent transaction to be confirmed.
+func (c *chainClient) confirm(ctx context.Context, txid string) (models.PendingTransactionInfoResponse, error) {
+	info, err := transaction.WaitForConfirmation(c.algod.SDKClient(), txid, confirmRounds, ctx)
+	if err != nil {
+		return info, fmt.Errorf("%s was sent but not seen confirmed: %w", txid, err)
+	}
+	return info, nil
 }
 
 // payerView is one read of the payer's state; a part that could not be read

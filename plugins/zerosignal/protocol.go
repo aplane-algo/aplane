@@ -77,8 +77,8 @@ type confirmedOperation struct {
 type executeResult struct {
 	Success bool   `json:"success"`
 	Message string `json:"message,omitempty"`
-	// Confirm asks the host to show a settings change and, on yes, send
-	// the command again with the operation.
+	// Confirm asks the host to show a settings change or a payer transfer
+	// and, on yes, send the command again with the operation.
 	Confirm *confirmRequest `json:"confirm,omitempty"`
 	// Transactions are a group for the host to review and submit, in
 	// GroupMode, with the slots PluginSigners names signed by the plugin.
@@ -86,8 +86,8 @@ type executeResult struct {
 	GroupMode        string              `json:"groupMode,omitempty"`
 	PluginSigners    []pluginSigner      `json:"pluginSigners,omitempty"`
 	RequiresApproval bool                `json:"requiresApproval,omitempty"`
-	// Presentation is shown above the group's review, as the plugin's
-	// description of it.
+	// Presentation is shown above the group's review, or a confirm's, as
+	// the plugin's description of it.
 	Presentation *presentation `json:"presentation,omitempty"`
 	// Continuation is the step the host runs after the group is confirmed.
 	Continuation *continuation `json:"continuation,omitempty"`
@@ -144,9 +144,24 @@ type signedTransaction struct {
 	Encoded string `json:"encoded"`
 }
 
+// confirmRequest is a change for the host to confirm: a settings change
+// or a transfer from the payer.
 type confirmRequest struct {
 	OperationID string          `json:"operationId"`
-	Settings    *providerStatus `json:"settings"`
+	Settings    *providerStatus `json:"settings,omitempty"`
+	Transfer    *payerTransfer  `json:"transfer,omitempty"`
+}
+
+// payerTransfer is a transfer from the payer, in base units: microAlgos and
+// microUSDC.
+type payerTransfer struct {
+	Kind     string `json:"kind"`
+	To       string `json:"to,omitempty"`
+	Algo     string `json:"algo,omitempty"`
+	Asset    string `json:"asset,omitempty"`
+	Fees     string `json:"fees"`
+	CloseAll bool   `json:"closeAll,omitempty"`
+	Tickets  int    `json:"tickets,omitempty"`
 }
 
 type shutdownResult struct {

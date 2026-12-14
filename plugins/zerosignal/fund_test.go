@@ -4,7 +4,6 @@
 package main
 
 import (
-	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -13,119 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
-	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
-
-var (
-	mainnetParams = types.SuggestedParams{
-		FirstRoundValid: 1000,
-		LastRoundValid:  2000,
-		GenesisID:       "mainnet-v1.0",
-		GenesisHash:     mainnetDeployment.GenesisHash[:],
-		MinFee:          1000,
-	}
-	funder = mustAddress("2QRLOWO5DOZQ7P7WI7W6JIKRXAZSVHVFM37B73FZQFSGQX3WBBVV3EYRYI")
-)
-
-func mustAddress(text string) types.Address {
-	a, err := types.DecodeAddress(text)
-	if err != nil {
-		panic(err)
-	}
-	return a
-}
-
-// stubChain is the payer's state on a chain, and its deposits.
-type stubChain struct {
-	payer      string
-	view       payerView
-	depositErr error
-	deposits   []stubDeposit
-}
-
-type stubDeposit struct {
-	amount uint64
-	optIn  bool
-	signed [][]byte
-}
-
-func (c *stubChain) account(context.Context) (payerAccount, error) {
-	return c.view.Account, c.view.AccountErr
-}
-func (c *stubChain) pool(context.Context) (escrow.PayerDeposit, error) {
-	return c.view.Pool, c.view.PoolErr
-}
-func (c *stubChain) terms(context.Context) (escrowTerms, error) {
-	return c.view.Terms, c.view.TermsErr
-}
-func (c *stubChain) params(context.Context) (types.SuggestedParams, error) {
-	return mainnetParams, nil
-}
-
-// deposit signs the deposit group as the SDK composes it.
-func (c *stubChain) deposit(_ context.Context, amount uint64, optIn bool, signer transaction.TransactionSigner) (string, error) {
-	if c.depositErr != nil {
-		return "", c.depositErr
-	}
-	atc := depositComposer(c.payer, amount, optIn, signer)
-	signed, err := atc.GatherSignatures()
-	if err != nil {
-		return "", err
-	}
-	c.deposits = append(c.deposits, stubDeposit{amount: amount, optIn: optIn, signed: signed})
-	return "DEPOSITTXID", nil
-}
-
-// depositComposer composes the deposit as escrow.Client.ComposeDepositMbr
-// does, up to its submission.
-func depositComposer(payer string, amount uint64, optIn bool, signer transaction.TransactionSigner) *transaction.AtomicTransactionComposer {
-	sp := mainnetParams
-	pay, err := transaction.MakePaymentTxn(payer, crypto.GetApplicationAddress(mainnetDeployment.EscrowAppID).String(), amount, nil, "", sp)
-	if err != nil {
-		panic(err)
-	}
-	pay.Fee = 0
-	method, err := escrow.MethodByName("depositMbr")
-	if err != nil {
-		panic(err)
-	}
-	onComplete := types.NoOpOC
-	if optIn {
-		onComplete = types.OptInOC
-	}
-	sp.FlatFee = true
-	sp.Fee = types.MicroAlgos(sp.MinFee * 2)
-	atc := &transaction.AtomicTransactionComposer{}
-	if err := atc.AddMethodCall(transaction.AddMethodCallParams{
-		AppID:           mainnetDeployment.EscrowAppID,
-		Method:          method,
-		Sender:          mustAddress(payer),
-		SuggestedParams: sp,
-		OnComplete:      onComplete,
-		Signer:          signer,
-		MethodArgs:      []any{transaction.TransactionWithSigner{Txn: pay, Signer: signer}},
-		BoxReferences:   escrow.WithReadBudget(nil),
-	}); err != nil {
-		panic(err)
-	}
-	if _, err := atc.BuildGroup(); err != nil {
-		panic(err)
-	}
-	return atc
-}
-
-// fundServer is an initialized server over chain.
-func fundServer(t *testing.T, view payerView) (*server, *stubChain) {
-	t.Helper()
-	srv := settingsServer(t)
-	chain := &stubChain{payer: srv.state.settings.Payer, view: view}
-	srv.openChain = func(context.Context, string) (payerChain, error) { return chain, nil }
-	return srv, chain
-}
 
 func fundCmd(usdc string) executeParams {
 	params := zsCmd("fund", usdc, "usdc", "from", funder.String())
@@ -570,7 +460,7 @@ func TestTheDepositSignerSignsOnlyItsGroup(t *testing.T) {
 			g[1].ApplicationArgs = append(g[1].ApplicationArgs, []byte{1})
 			return regroup(g)
 		},
-		"a high call fee":           func(g []types.Transaction) []types.Transaction { g[1].Fee = maxDepositCallFee + 1; return regroup(g) },
+		"a high call fee":           func(g []types.Transaction) []types.Transaction { g[1].Fee = maxCallFee + 1; return regroup(g) },
 		"a third transaction":       func(g []types.Transaction) []types.Transaction { return regroup(append(g, g[0])) },
 		"a group with another":      func(g []types.Transaction) []types.Transaction { g[0].Group = types.Digest{9}; return g },
 		"a payment that is not one": func(g []types.Transaction) []types.Transaction { g[0].Type = types.AssetTransferTx; return regroup(g) },

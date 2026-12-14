@@ -26,9 +26,6 @@ const (
 	fundTTL = 15 * time.Minute
 	// depositWait bounds the deposit's reads, submission and confirmation.
 	depositWait = 45 * time.Second
-	// maxDepositCallFee bounds the deposit call's fee, which pays for its
-	// payment's too.
-	maxDepositCallFee = 10_000
 )
 
 // fundOperation is a funding group handed to the host, waiting for the
@@ -293,7 +290,12 @@ func (s *server) deposit(params executeParams) executeResult {
 	if err != nil {
 		return executeResult{Message: "could not reach mainnet; nothing was deposited: " + err.Error()}
 	}
-	view := readPayer(ctx, chain)
+	return s.depositUpTo(ctx, chain, readPayer(ctx, chain), op.deposit)
+}
+
+// depositUpTo adds to the payer's pool what it lacks now, from the payer's
+// own ALGO, at most most.
+func (s *server) depositUpTo(ctx context.Context, chain payerChain, view payerView, most uint64) executeResult {
 	need, err := view.poolNeed()
 	if err == nil {
 		err = view.AccountErr
@@ -301,7 +303,7 @@ func (s *server) deposit(params executeParams) executeResult {
 	if err != nil {
 		return executeResult{Message: "could not read the payer's pool; nothing was deposited: " + err.Error()}
 	}
-	amount := min(op.deposit, need)
+	amount := min(most, need)
 	if amount == 0 {
 		return executeResult{Success: true, Message: "The ticket pool lacks nothing now, so nothing was deposited."}
 	}
@@ -408,7 +410,7 @@ func (d *depositSigner) check(group []types.Transaction) error {
 		return errors.New("not the escrow's deposit call")
 	case len(call.ApplicationArgs) != 1 || !bytes.Equal(call.ApplicationArgs[0], depositSelector):
 		return errors.New("an escrow call other than depositMbr")
-	case uint64(call.Fee) > maxDepositCallFee:
+	case uint64(call.Fee) > maxCallFee:
 		return fmt.Errorf("a fee of %d microAlgos on the deposit call", call.Fee)
 	}
 	return nil

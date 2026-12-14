@@ -10,11 +10,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/TxnLab/zerosignal/go/escrow"
 	"github.com/TxnLab/zerosignal/go/zs"
 )
 
@@ -451,5 +453,79 @@ func TestAJournalFailureBlocksSpending(t *testing.T) {
 				t.Fatalf("reserve after a journal failure: %v", err)
 			}
 		})
+	}
+}
+
+func TestResolveRecordsChainEvidence(t *testing.T) {
+	clock := &testClock{t: at("2026-12-14T10:00:00Z")}
+	g, dir := newGuard(t, clock)
+	g.beginTurn(turn("ask-1", 1))
+	mustReserve(t, g, "A", 300_000)
+	mustReserve(t, g, "B", 200_000)
+	g.endTurn()
+	if err := g.resolve("C", 0, "x"); err == nil {
+		t.Fatal("resolved a ticket the ledger lacks")
+	}
+	if err := g.resolve("A", 100_000, "refunded in part"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.resolve("A", 0, "again"); err == nil {
+		t.Fatal("resolved a ticket twice")
+	}
+	if got := g.unresolved(); len(got) != 1 || got[0].TicketID != "B" {
+		t.Fatalf("unresolved = %+v, want B", got)
+	}
+	if err := g.resolve("B", 200_001, "too much"); err == nil || g.health() == nil {
+		t.Fatalf("a debit above the ceiling = %v, health %v; want refused and latched", err, g.health())
+	}
+	reopened := reopenGuard(t, dir, clock)
+	if e := reopened.index["A"]; e.Resolution == nil || e.Resolution.Debit != 100_000 || e.Resolution.Evidence != "refunded in part" {
+		t.Fatalf("A in the ledger file: %+v", e.Resolution)
+	}
+	// A resolved ticket counts only on its own day; B, unresolved, on every day.
+	clock.set(at("2026-12-15T10:00:00Z"))
+	if got := reopened.summary(); got.DayUsed != 200_000 || got.Unresolved != 1 {
+		t.Fatalf("the next day = %+v, want B's ceiling only", got)
+	}
+}
+
+func TestAdoptTakesInAnOpenTicketOnce(t *testing.T) {
+	clock := &testClock{t: at("2026-12-14T10:00:00Z")}
+	g, dir := newGuard(t, clock)
+	box := escrow.TicketBox{IDRaw: []byte("0123456789abcdef"), Record: escrow.TicketRecord{MaxPrice: 250_000}}
+	entry, adopted, err := g.adopt(box)
+	if err != nil || !adopted {
+		t.Fatalf("adopt = %v, %v", adopted, err)
+	}
+	if !entry.ReservedAt.Equal(clock.now()) {
+		t.Fatalf("reserved at %v, want now", entry.ReservedAt)
+	}
+	entry.ReservedAt = time.Time{}
+	want := ticketEntry{TicketID: "MDEyMzQ1Njc4OWFiY2RlZg==", Day: "2026-12-14", Ceiling: 250_000, Adopted: true}
+	if !reflect.DeepEqual(entry, want) {
+		t.Fatalf("adopted %+v, want %+v", entry, want)
+	}
+	if _, adopted, err := g.adopt(box); adopted || err != nil {
+		t.Fatalf("adopting it again = %v, %v; want skipped", adopted, err)
+	}
+	reopened := reopenGuard(t, dir, clock)
+	if e := reopened.index[want.TicketID]; e == nil || !e.Adopted || e.Ceiling != 250_000 {
+		t.Fatalf("in the ledger file: %+v", e)
+	}
+	if got := reopened.summary(); got.DayUsed != 250_000 {
+		t.Fatalf("an adopted ticket counts %d today, want its MaxPrice", got.DayUsed)
+	}
+}
+
+func TestTheLedgerRefusesAFundedTicketWithoutItsLastValidRound(t *testing.T) {
+	ledger := spendLedger{SchemaVersion: spendSchemaVersion, Deployment: deploymentMainnet, Payer: testPayer, Tickets: []*ticketEntry{
+		{TicketID: "A", Day: "2026-12-14", Ceiling: 1, FundingTxID: "TX"},
+	}}
+	if _, err := ledger.check(testPayer); err == nil {
+		t.Fatal("accepted a funded ticket with no last valid round")
+	}
+	ledger.Tickets[0].FundingLastValid = 1000
+	if _, err := ledger.check(testPayer); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -68,6 +68,8 @@ type server struct {
 	ops map[string]pendingChange
 	// funds are the funding operations handed to the host, by ID.
 	funds map[string]*fundOperation
+	// transfers are the payer transfers waiting for their confirmation.
+	transfers map[string]*transferOperation
 }
 
 // runningTurn is a complete call in progress.
