@@ -22,6 +22,7 @@ import (
 func (a *API) jsBalance(call goja.FunctionCall) goja.Value {
 	a.requireArgs(call, 1, "balance() requires an address or alias argument")
 	addressOrAlias := a.stringArg(call, 0)
+	defer a.blocking()()
 	result, err := a.engine.GetBalance(a.Context(), addressOrAlias)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("balance() error: %v", err)))
@@ -111,6 +112,7 @@ func (a *API) jsAddAlias(call goja.FunctionCall) goja.Value {
 	name := a.stringArg(call, 0)
 	address := a.stringArg(call, 1)
 
+	defer a.blocking()()
 	result, err := a.engine.AddAliasWithContext(a.Context(), name, address)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("addAlias() error: %v", err)))
@@ -238,6 +240,11 @@ func (a *API) jsDeleteSet(call goja.FunctionCall) goja.Value {
 // signers() - returns map of all signers {addr: keyType}
 // signers(addresses) - returns array of addresses that are signers (filter mode)
 func (a *API) jsSigners(call goja.FunctionCall) goja.Value {
+	var addresses []string
+	if len(call.Arguments) > 0 {
+		addresses = a.stringArrayArg(call.Arguments[0], "addresses")
+	}
+	defer a.blocking()()
 	allSigners, err := a.engine.ListSigners()
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("signers() error: %v", err)))
@@ -253,7 +260,6 @@ func (a *API) jsSigners(call goja.FunctionCall) goja.Value {
 	}
 
 	// With array argument: filter to only signers
-	addresses := a.stringArrayArg(call.Arguments[0], "addresses")
 	result := make([]interface{}, 0)
 	for _, addr := range addresses {
 		if _, isSigner := allSigners[addr]; isSigner {
@@ -282,6 +288,7 @@ func (a *API) jsHolders(call goja.FunctionCall) goja.Value {
 		assetRef = a.stringArg(call, 0)
 	}
 
+	defer a.blocking()()
 	holdersResult, err := a.engine.GetHolders(a.Context(), assetRef)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("holders() error: %v", err)))
@@ -309,6 +316,7 @@ func (a *API) jsHoldersAmong(call goja.FunctionCall, arr []interface{}) goja.Val
 		assetRef = a.stringArg(call, 1)
 	}
 
+	defer a.blocking()()
 	holdersResult, err := a.engine.GetHolders(a.Context(), assetRef)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("holders() error: %v", err)))
@@ -348,6 +356,7 @@ func (a *API) jsHoldersAmong(call goja.FunctionCall, arr []interface{}) goja.Val
 // jsKeys returns list of signing keys from Signer.
 // keys() - Returns array of key info objects
 func (a *API) jsKeys(call goja.FunctionCall) goja.Value {
+	defer a.blocking()()
 	keys, err := a.engine.ListKeys(a.Context())
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("keys() error: %v", err)))

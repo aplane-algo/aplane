@@ -1839,7 +1839,9 @@ after some of its transactions went through. The ask ends by listing every
 transaction it submitted with its state; check any not shown `confirmed` on
 the network before trying again.
 
-Limits: 20 model turns, 32 tool calls, and 4 calls per turn. `jssave` from an
+Limits: 20 model turns, 32 tool calls, and 4 calls per turn. Each `js` call
+has 30 seconds of script time; waiting for the signer, the network, a plugin
+or you does not count, and a script that runs out is stopped. `jssave` from an
 ask takes only a single filename in `scripts/` and never writes through a
 link. `ask` runs only from a line typed at the interactive REPL prompt: not in
 a script, through MCP, or from the model itself. Ask lines are not saved in

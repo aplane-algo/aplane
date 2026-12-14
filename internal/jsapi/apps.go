@@ -61,6 +61,7 @@ func (a *API) jsAppDeploy(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(err.Error()))
 	}
 
+	defer a.blocking()()
 	prep, err := a.engine.PrepareAppDeploy(a.Context(), engine.AppDeployParams{
 		From: fromAddr,
 		Approval: engine.AppProgramSource{
@@ -112,6 +113,7 @@ func (a *API) jsAppGlobal(call goja.FunctionCall) goja.Value {
 	a.requireArgs(call, 1, "appGlobal() requires an appId argument")
 	appID := toUint64(a.runtime, call.Arguments[0])
 
+	defer a.blocking()()
 	result, err := a.engine.ReadAppGlobalState(a.Context(), appID)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("appGlobal() error: %v", err)))
@@ -124,6 +126,7 @@ func (a *API) jsAppInfo(call goja.FunctionCall) goja.Value {
 	a.requireArgs(call, 1, "appInfo() requires an appId argument")
 	appID := toUint64(a.runtime, call.Arguments[0])
 
+	defer a.blocking()()
 	result, err := a.engine.ReadAppInfo(a.Context(), appID)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("appInfo() error: %v", err)))
@@ -142,6 +145,7 @@ func (a *API) jsAppLocal(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("appLocal() error resolving account: %v", err)))
 	}
 
+	defer a.blocking()()
 	result, err := a.engine.ReadAppLocalState(a.Context(), address, appID)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("appLocal() error: %v", err)))
@@ -159,6 +163,7 @@ func (a *API) jsAppBox(call goja.FunctionCall) goja.Value {
 		panic(a.runtime.ToValue(fmt.Sprintf("appBox() invalid box name: %v", err)))
 	}
 
+	defer a.blocking()()
 	result, err := a.engine.ReadAppBox(a.Context(), appID, name)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("appBox() error: %v", err)))
@@ -171,6 +176,7 @@ func (a *API) jsAppBoxes(call goja.FunctionCall) goja.Value {
 	a.requireArgs(call, 1, "appBoxes() requires an appId argument")
 	appID := toUint64(a.runtime, call.Arguments[0])
 
+	defer a.blocking()()
 	result, err := a.engine.ListAppBoxes(a.Context(), appID)
 	if err != nil {
 		panic(a.runtime.ToValue(fmt.Sprintf("appBoxes() error: %v", err)))
@@ -204,6 +210,7 @@ func (a *API) jsAppCallRaw(call goja.FunctionCall) goja.Value {
 		encodedArgs[i] = value
 	}
 
+	defer a.blocking()()
 	rawParams := engine.RawAppCallParams{
 		AppID:         appID,
 		From:          fromAddr,
@@ -294,6 +301,7 @@ func (a *API) jsAppCall(call goja.FunctionCall) goja.Value {
 	}
 	methodSignature := resolvedMethod.Signature()
 
+	defer a.blocking()()
 	methodParams := engine.MethodAppCallParams{
 		ABIPath: abiPath,
 		Method:  method,

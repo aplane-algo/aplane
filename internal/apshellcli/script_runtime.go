@@ -33,6 +33,7 @@ func (r *REPLState) ensureJSRunner() {
 	r.Scripts.Runner = r.app().Scripts.NewRunner(func(msg string) {
 		r.println(msg)
 	}, pluginExecutor)
+	r.Scripts.Runner.SetBudget(r.Scripts.Budget)
 }
 
 // ExecutePlugin executes a plugin command for JS plugin(), including signing

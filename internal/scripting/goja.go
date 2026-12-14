@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/dop251/goja"
 
@@ -23,6 +24,8 @@ type GojaRunner struct {
 	output         func(string)
 	startupWarning string
 	warningEmitted bool
+	// limit is each run's script time, or zero for no limit.
+	limit time.Duration
 }
 
 // NewGojaRunner creates a new Goja-based script runner.
@@ -54,6 +57,14 @@ func NewGojaRunner(eng *engine.Engine) *GojaRunner {
 	r.api = api
 
 	return r
+}
+
+// SetBudget limits each later run to d of script time, or lifts the limit
+// when d is zero. The time spent in a blocking operation (a signer, algod,
+// plugin or prompt wait) does not count. A run that uses it all is stopped
+// with ErrBudgetSpent.
+func (r *GojaRunner) SetBudget(d time.Duration) {
+	r.limit = d
 }
 
 // RunWithContext executes JavaScript code and makes ctx available to host-side
@@ -88,6 +99,16 @@ func (r *GojaRunner) RunWithContext(ctx context.Context, code string) (result Re
 			err = interruptedError(ctxErr, err)
 		}
 	}()
+	// Likewise, and before the cancellation's check, which takes precedence:
+	// a run that ends once its time ran out fails with ErrBudgetSpent,
+	// whatever ended it.
+	var clock *budget
+	defer func() {
+		if clock != nil && clock.Spent() {
+			result = Result{}
+			err = spentError(r.limit, err)
+		}
+	}()
 
 	defer func() {
 		recovered := recover()
@@ -97,6 +118,8 @@ func (r *GojaRunner) RunWithContext(ctx context.Context, code string) (result Re
 
 		result = Result{}
 		switch v := recovered.(type) {
+		case *goja.InterruptedError:
+			err = v
 		case *goja.Exception:
 			err = &RunnerError{Message: v.String()}
 		case goja.Value:
@@ -110,6 +133,13 @@ func (r *GojaRunner) RunWithContext(ctx context.Context, code string) (result Re
 
 	// Deferred, so a Go panic out of a host call also ends the watcher.
 	defer r.interruptOnCancel(ctx)()
+	// Started after the watcher clears old interrupts, and ended before it
+	// clears again, so no budget interrupt outlives the run.
+	if r.limit > 0 {
+		clock = startBudget(r.vm, r.limit)
+		defer clock.end()
+		defer r.api.SetBudget(clock)()
+	}
 	value, err := r.vm.RunString(code)
 	if err != nil {
 		// Convert Goja exceptions to regular errors with clean messages

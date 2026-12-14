@@ -84,6 +84,7 @@ func (a *API) jsAtomicSend(call goja.FunctionCall) goja.Value {
 	}
 
 	args := a.atomicLsigArgs("atomicSend() payments", senders, lsigArgs)
+	defer a.blocking()()
 	prep, err := a.engine.PrepareAtomicPayments(a.Context(), payments, engine.AtomicGroupParams{
 		Fee:        opts.Fee,
 		UseFlatFee: opts.UseFlatFee,
@@ -184,6 +185,7 @@ func (a *API) jsAtomicSendAsset(call goja.FunctionCall) goja.Value {
 	}
 
 	args := a.atomicLsigArgs("atomicSendAsset() transfers", senders, lsigArgs)
+	defer a.blocking()()
 	prep, err := a.engine.PrepareAtomicASATransfers(a.Context(), transfers, engine.AtomicGroupParams{
 		Fee:        opts.Fee,
 		UseFlatFee: opts.UseFlatFee,

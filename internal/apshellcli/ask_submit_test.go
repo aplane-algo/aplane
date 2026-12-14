@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
@@ -346,5 +347,73 @@ func TestAskStopsOnADeclinedConfirmation(t *testing.T) {
 				t.Fatalf("halt = %v, ask context error = %v, want a halt: %t", halt, ctx.Err(), tc.halts)
 			}
 		})
+	}
+}
+
+// lastToolResult is the text of the last tool result the provider was sent
+// in request.
+func lastToolResult(t *testing.T, plugins *askTestPlugins, request int) string {
+	t.Helper()
+	messages := plugins.requests[request].Request.Messages
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "tool" {
+			text, _ := toolResultText(t, *messages[i].Content)
+			return text
+		}
+	}
+	t.Fatalf("request %d has no tool result", request)
+	return ""
+}
+
+// shortAskBudget gives each of the test's asks a budget of d of script time.
+func shortAskBudget(t *testing.T, d time.Duration) {
+	t.Helper()
+	saved := askScriptBudget
+	askScriptBudget = d
+	t.Cleanup(func() { askScriptBudget = saved })
+}
+
+// A js call that loops is stopped when its time runs out, and the model
+// reads that as an ordinary error and goes on.
+func TestAskStopsALoopingScript(t *testing.T) {
+	shortAskBudget(t, 100*time.Millisecond)
+	f, plugins, out := newAskSubmitFixture(t, nodeConfirms)
+	plugins.replies = []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
+		// Bounded, so a missing budget fails the test instead of hanging it.
+		askCalls(jsCall("const end = Date.now() + 2000; while (Date.now() < end) {}")),
+		askAnswer("the script ran too long"),
+	}
+	if err := typed(t, f.state, "ask go"); err != nil {
+		t.Fatal(err)
+	}
+	if output := out.String(); !strings.Contains(output, "the script ran too long") || len(plugins.requests) != 2 {
+		t.Fatalf("the model did not get to answer:\n%s", output)
+	}
+	if got := lastToolResult(t, plugins, 1); !strings.Contains(got, "the script ran out of time") {
+		t.Fatalf("tool result = %s, want the spent budget", got)
+	}
+}
+
+// Waiting for the signer does not count: two sends whose approvals each
+// take longer than the whole budget both go through, and the script goes
+// on after them.
+func TestAskBudgetDoesNotCountApprovals(t *testing.T) {
+	shortAskBudget(t, 100*time.Millisecond)
+	f, plugins, out := newAskSubmitFixture(t, nodeConfirms)
+	f.signDelay = 150 * time.Millisecond
+	code := fmt.Sprintf("send(%q, %q, 1000);\nsend(%q, %q, 1000);\n\"both sent\"", f.a.Address, f.b.Address, f.a.Address, f.c.Address)
+	plugins.replies = []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{askCalls(jsCall(code)), askAnswer("done")}
+	if err := typed(t, f.state, "ask go"); err != nil {
+		t.Fatal(err)
+	}
+	output := out.String()
+	if !strings.Contains(output, "done") || len(plugins.requests) != 2 {
+		t.Fatalf("the ask did not finish:\n%s", output)
+	}
+	if got := lastToolResult(t, plugins, 1); !strings.Contains(got, "both sent") {
+		t.Fatalf("tool result = %s, want the script's value", got)
+	}
+	if states := askTransactions(output); len(states) != 2 || states[0] != "confirmed" || states[1] != "confirmed" {
+		t.Fatalf("transactions %v, want two confirmed:\n%s", states, output)
 	}
 }

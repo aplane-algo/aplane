@@ -1681,6 +1681,26 @@ starts after the cancellation, before the interrupt reaches it, does not run:
 it throws `<fn>() not run: the script was interrupted (...)` and prints
 nothing. See [USER_JSAPI.md](USER_JSAPI.md#stopping-a-script).
 
+**Script time.** A runner given a budget (`GojaRunner.SetBudget`; only the
+ask host sets one, `apshellapp.AskScriptBudget`, 30 s) meters each run's
+script time with a clock in `internal/scripting/budget.go`. Everything
+counts, including argument conversion and a getter that runs inside a host
+call, except the blocking operations the bindings pause the clock for:
+`jsapi`'s `defer a.blocking()()`, placed in each binding that waits on the
+signer, algod, a plugin or a prompt, after it has turned its arguments into
+Go values, so no JavaScript runs while the clock is stopped. Pauses nest,
+and each resumes with the time left; no call gets a fresh allowance. When
+the time runs out the clock interrupts the interpreter with
+`scripting.ErrBudgetSpent`, leaving the operation in progress and its
+context alone, so its own timeout and a cancel still apply. Cancellation
+stays active during a pause and takes precedence: a run that ends once its
+time ran out fails with `ErrBudgetSpent` whatever ended it, unless its
+context was cancelled. `hostCall` treats a spent budget as it treats a
+cancellation: a call that ends after it prints its outcome (`<fn>() ended
+after the script ran out of time, ...`), and one started after it does not
+run. The budget limits script time, not real time: a run of slow reads can
+take far longer, until Ctrl-C.
+
 #### `doc` tool
 
 Lists or fetches bundled curated reference docs. With no `name`, it returns the
@@ -2109,7 +2129,7 @@ unchanged.
 | | MCP | Ask |
 |---|---|---|
 | Prompts | `AutoConfirm` on: prompts are refused or skipped | The REPL's prompts, answered by the person; the model cannot answer them |
-| JavaScript | The session's runner and last snippet | A runner and last snippet of the ask's own; the person's are restored after |
+| JavaScript | The session's runner and last snippet, with no time limit | A runner and last snippet of the ask's own, the person's restored after; each call has 30 s of script time ([Script time](#js-tool)) |
 | `jssave` path | A filename in `scripts/`, or an absolute path | A single filename in `scripts/`, written through an `os.Root` on the folder: created exclusively, or replaced by rename only with `overwrite`; a link or folder at the name is refused |
 | `execute` output | The machine result only | The machine result to the model, and the command's own rendering to the terminal |
 | Lock | `lockMCPTools` | None: the ask command holds the session's `runtimeMu` |
@@ -2260,6 +2280,7 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apshellcli/ask_scripts.go` | The ask host's confined `jssave` |
 | `internal/apshellapp/ask.go` | The ask loop, its limits and checks, provider selection and scope |
 | `internal/apshellapp/ask_watch.go` | The ask's watch: its submission record and halts |
+| `internal/scripting/budget.go` | A run's script-time budget and its clock |
 | `internal/submitwatch/` | The watch on a context, and the forced wait |
 | `internal/apshellcli/render.go` | Human presentation helpers |
 | `internal/apshellcli/external_plugins.go` | Plugin execution and `PluginResult` construction |
