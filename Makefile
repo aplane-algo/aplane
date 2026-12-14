@@ -837,8 +837,7 @@ ZEROSIGNAL_DIR := plugins/zerosignal
 zerosignal-check:
 	@echo "Checking the ZeroSignal plugin module..."
 	@cd $(ZEROSIGNAL_DIR) && go mod verify
-	@cd $(ZEROSIGNAL_DIR) && diff=$$(go mod tidy -diff 2>&1); \
-	if [ -n "$$diff" ]; then echo "go mod tidy would change files:"; echo "$$diff"; exit 1; fi
+	@cd $(ZEROSIGNAL_DIR) && go mod tidy -diff || { echo "go mod tidy would change files"; exit 1; }
 	@cd $(ZEROSIGNAL_DIR) && go vet ./...
 	@cd $(ZEROSIGNAL_DIR) && staticcheck ./...
 	@cd $(ZEROSIGNAL_DIR) && golangci-lint run --config ../../.golangci.yml ./...
