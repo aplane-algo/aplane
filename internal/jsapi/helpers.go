@@ -119,10 +119,17 @@ func (a *API) throwSubmitError(err error) {
 	if recorder, ok := a.Context().Value(submissionRecorderKey{}).(*submissionRecorder); ok {
 		recorder.add(submissions)
 	}
-	obj := a.runtime.NewGoError(err)
-	// A GoError's name would print "GoError: " before the message. The
-	// properties are defined, not set: setting would run a setter a script
-	// put on Error.prototype, while a binding's budget clock is stopped.
+	// Every property is defined, not set, and the object is not made by
+	// NewGoError, which sets its value: setting would run a setter a script
+	// put on Error.prototype while a binding's budget clock is stopped. The
+	// GoError constructor defines the message.
+	obj, newErr := a.runtime.New(a.goErrorCtor, a.runtime.ToValue(err.Error()))
+	if newErr != nil {
+		panic(newErr)
+	}
+	// value is what Go reads the error back from (goja.Exception.Unwrap).
+	_ = obj.DefineDataProperty("value", a.runtime.ToValue(err), goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
+	// A GoError's name would print "GoError: " before the message.
 	_ = obj.DefineDataProperty("name", a.runtime.ToValue(""), goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_FALSE)
 	if len(submissions) > 0 {
 		var ids []interface{}
