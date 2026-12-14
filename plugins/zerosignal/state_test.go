@@ -194,35 +194,35 @@ func TestOpenRefusesStateItCannotTrust(t *testing.T) {
 			return dir
 		}},
 		{"settings with an unknown field", func(t *testing.T, dir string) string {
-			editSettings(t, dir, func(m map[string]any) { m["endpoint"] = "https://example.invalid" })
+			editJSONFile(t, filepath.Join(dir, settingsFile), func(m map[string]any) { m["endpoint"] = "https://example.invalid" })
 			return dir
 		}},
 		{"settings naming another payer", func(t *testing.T, dir string) string {
-			editSettings(t, dir, func(m map[string]any) { m["payer"] = types.ZeroAddress.String() })
+			editJSONFile(t, filepath.Join(dir, settingsFile), func(m map[string]any) { m["payer"] = types.ZeroAddress.String() })
 			return dir
 		}},
 		{"settings with another deployment", func(t *testing.T, dir string) string {
-			editSettings(t, dir, func(m map[string]any) { m["deployment"] = "localnet" })
+			editJSONFile(t, filepath.Join(dir, settingsFile), func(m map[string]any) { m["deployment"] = "localnet" })
 			return dir
 		}},
 		{"settings with another schema", func(t *testing.T, dir string) string {
-			editSettings(t, dir, func(m map[string]any) { m["schema_version"] = 2 })
+			editJSONFile(t, filepath.Join(dir, settingsFile), func(m map[string]any) { m["schema_version"] = 2 })
 			return dir
 		}},
 		{"a per-ask cap above the daily cap", func(t *testing.T, dir string) string {
-			editSettings(t, dir, func(m map[string]any) { m["per_ask_limit"] = 6_000_000 })
+			editJSONFile(t, filepath.Join(dir, settingsFile), func(m map[string]any) { m["per_ask_limit"] = 6_000_000 })
 			return dir
 		}},
 		{"a zero cap", func(t *testing.T, dir string) string {
-			editSettings(t, dir, func(m map[string]any) { m["daily_limit"] = 0 })
+			editJSONFile(t, filepath.Join(dir, settingsFile), func(m map[string]any) { m["daily_limit"] = 0 })
 			return dir
 		}},
 		{"an empty model", func(t *testing.T, dir string) string {
-			editSettings(t, dir, func(m map[string]any) { m["model"] = "" })
+			editJSONFile(t, filepath.Join(dir, settingsFile), func(m map[string]any) { m["model"] = "" })
 			return dir
 		}},
 		{"revision zero", func(t *testing.T, dir string) string {
-			editSettings(t, dir, func(m map[string]any) { m["revision"] = 0 })
+			editJSONFile(t, filepath.Join(dir, settingsFile), func(m map[string]any) { m["revision"] = 0 })
 			return dir
 		}},
 	}
@@ -271,11 +271,10 @@ func mustChmod(t *testing.T, path string, mode os.FileMode) {
 	}
 }
 
-// editSettings rewrites settings.json through a generic map, keeping its
+// editJSONFile rewrites a state file through a generic map, keeping its
 // mode, so a test can write what the plugin never would.
-func editSettings(t *testing.T, dir string, edit func(map[string]any)) {
+func editJSONFile(t *testing.T, path string, edit func(map[string]any)) {
 	t.Helper()
-	path := filepath.Join(dir, settingsFile)
 	var m map[string]any
 	if err := json.Unmarshal(readFile(t, path), &m); err != nil {
 		t.Fatal(err)

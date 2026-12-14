@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -192,5 +193,27 @@ func TestFormatUSDC(t *testing.T) {
 		if got := formatUSDC(micro); got != want {
 			t.Errorf("formatUSDC(%d) = %s, want %s", micro, got, want)
 		}
+	}
+}
+
+func TestZsStatusShowsTheLedger(t *testing.T) {
+	state, err := openState(newStateDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := state.ledgerText(); got != "Today:       0.00 USDC counted against the daily cap" {
+		t.Fatalf("an empty ledger: %q", got)
+	}
+	state.spend.beginTurn(turn("ask-1", 1))
+	mustReserve(t, state.spend, "t1", 100_000)
+	if got := state.ledgerText(); got != "Today:       0.10 USDC counted against the daily cap, 1 ticket at its ceiling until settled" {
+		t.Fatalf("one open ticket: %q", got)
+	}
+	mustReserve(t, state.spend, "t2", 20_000)
+	state.spend.latch(errors.New("disk full"))
+	want := "Today:       0.12 USDC counted against the daily cap, 2 tickets at their ceiling until settled\n" +
+		"Accounting:  ZeroSignal spending is blocked: disk full"
+	if got := state.ledgerText(); got != want {
+		t.Fatalf("a blocked ledger:\n got %q\nwant %q", got, want)
 	}
 }

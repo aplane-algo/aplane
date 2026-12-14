@@ -1483,8 +1483,9 @@ inference on ZeroSignal, paid from a dedicated Algorand mainnet payer the
 plugin holds. It is its own Go module (`plugins/zerosignal/go.mod`), checked by
 `make zerosignal-check` and its own CI job, and is not yet staged into release
 archives. It answers `providerStatus` from its `settings.json` and refuses
-every `complete`. Its state, the payer seed and settings, and the checks it
-makes on them are in `plugins/zerosignal/README.md`.
+every `complete`. Its state (the payer seed, settings and spend ledger), the
+checks it makes on them, and the spend guard's rules are in
+`plugins/zerosignal/README.md`.
 
 Use `reti` when you want a concrete example that:
 

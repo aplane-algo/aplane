@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/bits"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/TxnLab/zerosignal/go/zs"
+)
+
+// The spend ledger, spend.json, is what keeps the payer under its caps. It
+// holds every ticket the SDK reserved, with the most it can debit, and
+// lowers that only on evidence of what it did debit. The rules, and the SDK
+// behaviour they rest on, are in temp/zerosignal-stage4-plan.md ("ZS2
+// ledger rules").
+
+const (
+	spendFile          = "spend.json"
+	spendSchemaVersion = 1
+	dayLayout          = "2006-01-02"
+	// clockSkew is how far the clock may stand behind the latest recorded
+	// reservation before the guard takes it for a clock set back, which
+	// could reopen a day's cap, and refuses to reserve.
+	clockSkew = 2 * time.Minute
+	// keepResolvedDays is how many days a resolved ticket is kept after its
+	// reservation day; by then it counts toward no cap.
+	keepResolvedDays = 2
+)
+
+var (
+	// errSpendBlocked is a guard that stopped admitting turns: its ledger
+	// or the SDK's journal failed to write, or its state is inconsistent.
+	errSpendBlocked = errors.New("ZeroSignal spending is blocked")
+	// errNoTurn is an SDK call outside a model turn.
+	errNoTurn = errors.New("no model turn is running")
+	// errClockBehind is a clock behind the ledger's latest reservation.
+	errClockBehind = errors.New("the clock is behind the latest reservation")
+)
+
+// capError is a reservation that would take the payer over a cap.
+type capError struct {
+	Cap    string // "per-ask" or "daily"
+	Used   uint64 // microUSDC already counted against the cap
+	Amount uint64 // microUSDC the reservation needs
+	Limit  uint64
+}
+
+func (e *capError) Error() string {
+	return fmt.Sprintf("the %s cap of %s USDC has %s USDC counted against it, and this turn needs up to %s more",
+		e.Cap, formatUSDC(e.Limit), formatUSDC(e.Used), formatUSDC(e.Amount))
+}
+
+// spendLedger is spend.json.
+type spendLedger struct {
+	SchemaVersion int    `json:"schema_version"`
+	Deployment    string `json:"deployment"`
+	Payer         string `json:"payer"`
+	// LatestReserve is when the latest reservation was recorded.
+	LatestReserve time.Time      `json:"latest_reserve"`
+	Tickets       []*ticketEntry `json:"tickets"`
+}
+
+// ticketEntry is one reserved ticket. The SDK's callbacks and journal
+// writes are recorded as they arrive; none of them alone says what the
+// ticket debited.
+type ticketEntry struct {
+	TicketID   string    `json:"ticket_id"`
+	AskID      string    `json:"ask_id"`
+	Round      int       `json:"round"`
+	Day        string    `json:"day"` // the reservation's UTC date
+	ReservedAt time.Time `json:"reserved_at"`
+	// Ceiling is the ticket's MaxPrice: the USDC its open locks, from which
+	// the operator's charge and the protocol fee are paid, so the most it
+	// can debit.
+	Ceiling uint64 `json:"ceiling"`
+	// From the journal's open row.
+	OpenTxID  string     `json:"open_txid,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// Charged is the first charge Settle reported.
+	Charged        *uint64 `json:"charged,omitempty"`
+	Released       bool    `json:"released,omitempty"`
+	JournalDeleted bool    `json:"journal_deleted,omitempty"`
+	// Resolution is set only on evidence of the ticket's whole debit.
+	Resolution *resolution `json:"resolution,omitempty"`
+}
+
+type resolution struct {
+	// Debit is the whole USDC debit, the protocol fee included.
+	Debit    uint64 `json:"debit"`
+	Evidence string `json:"evidence"`
+}
+
+// exposure is what a ticket counts against the caps: its debit once that
+// is known, its ceiling until then. A pending ticket never looks free.
+func (e *ticketEntry) exposure() uint64 {
+	if e.Resolution != nil {
+		return e.Resolution.Debit
+	}
+	return e.Ceiling
+}
+
+// countsOn reports whether a ticket counts against a day's cap: one reserved
+// that day (or later, on a clock since set back), or an older one still
+// unresolved, whose ceiling carries across midnight.
+func (e *ticketEntry) countsOn(day string) bool {
+	return e.Day >= day || e.Resolution == nil
+}
+
+// spendTurn binds the SDK's Admit and Reserve to the model turn running,
+// with the caps the person allowed for it. Turns run one at a time.
+type spendTurn struct {
+	AskID       string
+	Round       int
+	PerAskLimit uint64
+	DailyLimit  uint64
+}
+
+// spendGuard is the payer's zs.SpendGuard over the ledger. The SDK calls it
+// from the request and from its refund watchdog and reconciler goroutines.
+type spendGuard struct {
+	mu     sync.Mutex
+	path   string
+	now    func() time.Time
+	ledger spendLedger
+	index  map[string]*ticketEntry
+	turn   *spendTurn
+	// blocked latches the first write failure or inconsistency.
+	blocked error
+}
+
+var _ zs.SpendGuard = (*spendGuard)(nil)
+
+// newSpendLedger creates spend.json for a new payer.
+func newSpendLedger(dir, payer string) error {
+	ledger := spendLedger{SchemaVersion: spendSchemaVersion, Deployment: deploymentMainnet, Payer: payer, Tickets: []*ticketEntry{}}
+	data, err := json.MarshalIndent(ledger, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(dir, spendFile), append(data, '\n'))
+}
+
+// openSpendGuard reads spend.json, which must exist: a payer's ledger is
+// created with it, and a missing one is never silently replaced.
+func openSpendGuard(dir, payer string, now func() time.Time) (*spendGuard, error) {
+	path := filepath.Join(dir, spendFile)
+	var ledger spendLedger
+	if err := readStateJSON(path, &ledger); err != nil {
+		return nil, fmt.Errorf("the spend ledger: %w", err)
+	}
+	index, err := ledger.check(payer)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", errInsecureState, path, err)
+	}
+	return &spendGuard{path: path, now: now, ledger: ledger, index: index}, nil
+}
+
+var dayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+func (l *spendLedger) check(payer string) (map[string]*ticketEntry, error) {
+	switch {
+	case l.SchemaVersion != spendSchemaVersion:
+		return nil, fmt.Errorf("schema version %d, not %d", l.SchemaVersion, spendSchemaVersion)
+	case l.Deployment != deploymentMainnet:
+		return nil, fmt.Errorf("deployment %q, not %q", l.Deployment, deploymentMainnet)
+	case l.Payer != payer:
+		return nil, fmt.Errorf("it is payer %s's, not %s's", l.Payer, payer)
+	case l.Tickets == nil:
+		return nil, errors.New("it has no ticket list")
+	}
+	index := make(map[string]*ticketEntry, len(l.Tickets))
+	for _, e := range l.Tickets {
+		switch {
+		case e == nil || e.TicketID == "":
+			return nil, errors.New("a ticket without an ID")
+		case index[e.TicketID] != nil:
+			return nil, fmt.Errorf("ticket %s twice", e.TicketID)
+		case !dayPattern.MatchString(e.Day):
+			return nil, fmt.Errorf("ticket %s has day %q", e.TicketID, e.Day)
+		case e.Resolution != nil && e.Resolution.Debit > e.Ceiling:
+			return nil, fmt.Errorf("ticket %s debited more than its ceiling", e.TicketID)
+		}
+		index[e.TicketID] = e
+	}
+	return index, nil
+}
+
+// spendSummary is what zs status shows of the ledger.
+type spendSummary struct {
+	// DayUsed is what counts against today's cap.
+	DayUsed uint64
+	// Unresolved is how many tickets still count at their ceiling.
+	Unresolved int
+	// Blocked is why spending is blocked, or nil.
+	Blocked error
+}
+
+func (g *spendGuard) summary() spendSummary {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	today := g.now().UTC().Format(dayLayout)
+	s := spendSummary{Blocked: g.blocked}
+	for _, e := range g.ledger.Tickets {
+		if e.countsOn(today) {
+			s.DayUsed = saturatingAdd(s.DayUsed, e.exposure())
+		}
+		if e.Resolution == nil {
+			s.Unresolved++
+		}
+	}
+	return s
+}
+
+// beginTurn binds the SDK's calls to a model turn and its caps; endTurn
+// ends it.
+func (g *spendGuard) beginTurn(turn spendTurn) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.turn = &turn
+}
+
+func (g *spendGuard) endTurn() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.turn = nil
+}
+
+// health is why the guard admits nothing, or nil.
+func (g *spendGuard) health() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.blocked
+}
+
+// latch blocks admissions for good, keeping the first reason.
+func (g *spendGuard) latch(err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.latchLocked(err)
+}
+
+func (g *spendGuard) latchLocked(err error) {
+	if g.blocked == nil {
+		g.blocked = fmt.Errorf("%w: %w", errSpendBlocked, err)
+	}
+}
+
+// Admit checks the SDK's estimate against both caps. It is advisory: the
+// estimate can be low, so Reserve checks again with the signed ceiling.
+func (g *spendGuard) Admit(estimate uint64) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.admissibleLocked(); err != nil {
+		return err
+	}
+	return g.fitsLocked(estimate, g.now().UTC())
+}
+
+// Reserve records a signed ticket's ceiling against the turn's ask and the
+// day, durably, before the SDK may open its escrow. Any doubt refuses it.
+func (g *spendGuard) Reserve(ticketID string, maxPrice uint64) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.admissibleLocked(); err != nil {
+		return err
+	}
+	if g.index[ticketID] != nil {
+		return fmt.Errorf("%w: %s", zs.ErrDuplicateTicket, ticketID)
+	}
+	now := g.now().UTC()
+	if now.Before(g.ledger.LatestReserve.Add(-clockSkew)) {
+		g.latchLocked(fmt.Errorf("%w: it reads %s, after a reservation at %s", errClockBehind, now.Format(time.RFC3339), g.ledger.LatestReserve.Format(time.RFC3339)))
+		return g.blocked
+	}
+	if err := g.fitsLocked(maxPrice, now); err != nil {
+		return err
+	}
+	entry := &ticketEntry{
+		TicketID:   ticketID,
+		AskID:      g.turn.AskID,
+		Round:      g.turn.Round,
+		Day:        now.Format(dayLayout),
+		ReservedAt: now,
+		Ceiling:    maxPrice,
+	}
+	g.ledger.Tickets = append(g.ledger.Tickets, entry)
+	g.index[ticketID] = entry
+	if now.After(g.ledger.LatestReserve) {
+		g.ledger.LatestReserve = now
+	}
+	// A failed write keeps the entry: the file may hold it, and counting a
+	// reservation that never opened only overstates the spend.
+	return g.saveLocked()
+}
+
+// Settle records the first charge reported for a ticket. The ceiling still
+// counts: the settle may not land, and a frozen ticket goes to arbitration.
+func (g *spendGuard) Settle(ticketID string, charged uint64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.index[ticketID]
+	if e == nil || e.Charged != nil {
+		return
+	}
+	e.Charged = &charged
+	_ = g.saveLocked()
+}
+
+// Release records the SDK's release. It frees nothing: the SDK also
+// releases after an open whose broadcast may still land, and after a
+// receipt that failed its checks.
+func (g *spendGuard) Release(ticketID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.index[ticketID]
+	if e == nil || e.Released {
+		return
+	}
+	e.Released = true
+	_ = g.saveLocked()
+}
+
+// noteOpen records the journal's open row for a ticket. A ticket the ledger
+// never reserved means the ledger lost it, which blocks spending.
+func (g *spendGuard) noteOpen(rec zs.TicketRecord) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.index[rec.TicketID]
+	if e == nil {
+		g.latchLocked(fmt.Errorf("the SDK journaled ticket %s, which the spend ledger never reserved", rec.TicketID))
+		return
+	}
+	if e.OpenTxID == rec.OpenTxID && e.ExpiresAt != nil {
+		return
+	}
+	expires := rec.ExpiresAt.UTC()
+	e.OpenTxID, e.ExpiresAt = rec.OpenTxID, &expires
+	_ = g.saveLocked()
+}
+
+// noteJournalDeleted records the SDK's forgetting a ticket. It proves no
+// outcome: the reconciler forgets frozen tickets too.
+func (g *spendGuard) noteJournalDeleted(ticketID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.index[ticketID]
+	if e == nil || e.JournalDeleted {
+		return
+	}
+	e.JournalDeleted = true
+	_ = g.saveLocked()
+}
+
+func (g *spendGuard) admissibleLocked() error {
+	if g.blocked != nil {
+		return g.blocked
+	}
+	if g.turn == nil {
+		return errNoTurn
+	}
+	return nil
+}
+
+// fitsLocked checks amount against the turn's caps: the per-ask cap counts
+// the ask's tickets whatever their day, and the daily cap the day's tickets
+// with every older one still unresolved.
+func (g *spendGuard) fitsLocked(amount uint64, now time.Time) error {
+	today := now.Format(dayLayout)
+	var askUsed, dayUsed uint64
+	for _, e := range g.ledger.Tickets {
+		x := e.exposure()
+		if e.AskID == g.turn.AskID {
+			askUsed = saturatingAdd(askUsed, x)
+		}
+		if e.countsOn(today) {
+			dayUsed = saturatingAdd(dayUsed, x)
+		}
+	}
+	if saturatingAdd(askUsed, amount) > g.turn.PerAskLimit {
+		return &capError{Cap: "per-ask", Used: askUsed, Amount: amount, Limit: g.turn.PerAskLimit}
+	}
+	if saturatingAdd(dayUsed, amount) > g.turn.DailyLimit {
+		return &capError{Cap: "daily", Used: dayUsed, Amount: amount, Limit: g.turn.DailyLimit}
+	}
+	return nil
+}
+
+// saturatingAdd counts toward a cap: an overflow is as good as over it.
+func saturatingAdd(a, b uint64) uint64 {
+	sum, carry := bits.Add64(a, b, 0)
+	if carry != 0 {
+		return ^uint64(0)
+	}
+	return sum
+}
+
+// saveLocked drops resolved tickets no cap counts any more and writes the
+// ledger. A failed write latches the guard.
+func (g *spendGuard) saveLocked() error {
+	cutoff := g.now().UTC().AddDate(0, 0, -keepResolvedDays).Format(dayLayout)
+	kept := g.ledger.Tickets[:0]
+	for _, e := range g.ledger.Tickets {
+		if e.Resolution != nil && e.Day < cutoff {
+			delete(g.index, e.TicketID)
+			continue
+		}
+		kept = append(kept, e)
+	}
+	g.ledger.Tickets = kept
+	data, err := json.MarshalIndent(g.ledger, "", "  ")
+	if err == nil {
+		err = writeFileAtomic(g.path, append(data, '\n'))
+	}
+	if err != nil {
+		g.latchLocked(fmt.Errorf("writing the spend ledger: %w", err))
+		return g.blocked
+	}
+	return nil
+}
