@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"log/slog"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/TxnLab/zerosignal/go/algod"
+	"github.com/TxnLab/zerosignal/go/escrow"
+	"github.com/TxnLab/zerosignal/go/zs"
+)
+
+const (
+	journalFile   = "journal"
+	collateralDir = "collateral"
+	// settleWait bounds Stream.Wait, which reports the settle's submission.
+	settleWait = 60 * time.Second
+	// confirmWait bounds the wait for a submitted settle to land.
+	confirmWait = 20 * time.Second
+)
+
+// ticketChain reads the escrow's ticket boxes: escrow.Client, or a test's.
+// A box that is gone reads as nil.
+type ticketChain interface {
+	ReadTicketBox(ctx context.Context, ticketIDRaw []byte) (*escrow.TicketRecord, error)
+}
+
+// provider runs model turns through the ZeroSignal SDK, paying from the
+// payer under the spend guard.
+type provider struct {
+	state  *pluginState
+	stream func(ctx context.Context, req zs.Request) modelStream
+	chain  ticketChain
+	now    func() time.Time
+	poll   time.Duration
+	// close waits for the SDK's escrow work, bounded by ctx, and stops it.
+	close func(ctx context.Context)
+}
+
+// openProvider builds the SDK client for the payer. It reads the chain and
+// discovers nodes, bounded by ctx.
+func openProvider(ctx context.Context, state *pluginState) (*provider, error) {
+	journal, err := zs.OpenFileJournal(filepath.Join(state.dir, journalFile))
+	if err != nil {
+		return nil, fmt.Errorf("open the ticket journal: %w", err)
+	}
+	signer := &payerSigner{dir: state.dir, payer: state.settings.Payer, deployment: mainnetDeployment, guard: state.spend}
+	client, err := zs.New(ctx, zs.Config{
+		Signer:          signer,
+		Network:         zs.Network{Algod: algod.Config{Network: string(algod.NetworkMainnet)}, EscrowAppID: mainnetDeployment.EscrowAppID},
+		Privacy:         zs.PrivacyRelayRequired,
+		ConcurrentSlots: 1,
+		Logger:          slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		SpendGuard:      state.spend,
+		Stores: zs.Stores{
+			Journal:       &spendJournal{inner: journal, guard: state.spend},
+			CollateralDir: filepath.Join(state.dir, collateralDir),
+		},
+	})
+	if err != nil {
+		_ = journal.Close()
+		return nil, err
+	}
+	ac := client.Deployment().Algod
+	chain, err := algod.NewClient(ac.ResolvedEndpoint, ac.ResolvedToken)
+	if err == nil {
+		var ec *escrow.Client
+		if ec, err = escrow.NewClient(mainnetDeployment.EscrowAppID, chain); err == nil {
+			return &provider{
+				state:  state,
+				stream: func(ctx context.Context, req zs.Request) modelStream { return client.Stream(ctx, req) },
+				chain:  ec,
+				now:    time.Now,
+				poll:   2 * time.Second,
+				close: func(ctx context.Context) {
+					_ = client.WaitSettles(ctx)
+					client.Close()
+					_ = journal.Close()
+				},
+			}, nil
+		}
+	}
+	client.Close()
+	_ = journal.Close()
+	return nil, err
+}
+
+// turn runs one model turn. The spend guard admits reservations and opens
+// for it until it ends or ctx is cancelled.
+func (p *provider) turn(ctx context.Context, params completeParams) completeResult {
+	settings := p.state.settings
+	body, err := chatBody(settings.Model, params.Request)
+	if err != nil {
+		return completeResult{Failure: &providerFailure{Kind: failureFailed, Code: "invalid_request", Message: err.Error()}}
+	}
+	guard := p.state.spend
+	guard.beginTurn(spendTurn{
+		AskID:       params.AskID,
+		Round:       params.Round,
+		PerAskLimit: settings.PerAskLimit,
+		DailyLimit:  settings.DailyLimit,
+		stop:        ctx.Done(),
+	})
+	defer guard.endTurn()
+
+	stream := p.stream(ctx, zs.Request{Endpoint: zs.EndpointChatCompletions, Body: body, RequireTEE: settings.TEERequired})
+	o := &turnOutcome{callsByID: map[string]*chatToolCall{}}
+	for event, err := range stream.Events() {
+		if err != nil {
+			o.err = err
+			break
+		}
+		o.record(event)
+		p.readSnapshot(ctx, o, event)
+	}
+	reserved := guard.turnReserved(params.AskID, params.Round)
+	if o.err != nil {
+		failure := streamFailure(o.err, ctx.Err() != nil)
+		failure.Billing = o.billing(reserved, 0)
+		return completeResult{Failure: failure}
+	}
+	resp, failure := o.answer()
+	if failure != nil {
+		failure.Billing = o.billing(reserved, 0)
+		return completeResult{Failure: failure}
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, settleWait)
+	settlement, err := stream.Wait(waitCtx)
+	cancel()
+	if failure := settleFailure(settlement, err); failure != nil {
+		failure.Billing = o.billing(reserved, settlement.NetworkFees)
+		return completeResult{Failure: failure}
+	}
+	billing := o.billing(reserved, settlement.NetworkFees)
+	billing.Settlement = settlementPending
+	if debit, ok := p.confirmSettle(ctx, o, settlement.TxID); ok {
+		billing.Settlement = settlementConfirmed
+		billing.TotalDebit = strconv.FormatUint(debit, 10)
+	}
+	return completeResult{Response: resp, Billing: billing}
+}
+
+// settleFailure is the failure of a turn whose answer verified but whose
+// settle the payer did not get submitted, or submitted into a freeze: the
+// ticket then needs the payer's recovery, and the answer is not used.
+func settleFailure(settlement zs.Settlement, err error) *providerFailure {
+	switch {
+	case err != nil:
+		return &providerFailure{Kind: failureRecoveryRequired, Code: "settle_failed",
+			Message: "the settle of the turn's ticket failed: " + err.Error()}
+	case settlement.TxID == "":
+		return &providerFailure{Kind: failureRecoveryRequired, Code: "settle_not_sent",
+			Message: "the operator's claim on the turn's ticket disagrees with its receipt, so the payer did not settle it"}
+	case settlement.Frozen:
+		return &providerFailure{Kind: failureRecoveryRequired, Code: "settle_frozen",
+			Message: "the operator claimed more than its receipt, so the turn's ticket is frozen for arbitration"}
+	}
+	return nil
+}
+
+// readSnapshot reads the paid ticket's box for the protocol fee rates fixed
+// at its open and its expiry: at the first content, when the open has
+// surely landed and the settle not yet, and again at the receipt if that
+// read failed. The settle is submitted just before the receipt's event, so
+// the box may be gone by then.
+func (p *provider) readSnapshot(ctx context.Context, o *turnOutcome, event zs.Event) {
+	if o.ticketID == "" || o.snapshot != nil {
+		return
+	}
+	switch event.(type) {
+	case zs.TextDelta, zs.ToolCallDelta:
+		if o.snapshotTried {
+			return
+		}
+	case zs.ReceiptVerified:
+	default:
+		return
+	}
+	o.snapshotTried = true
+	raw, err := base64.StdEncoding.DecodeString(o.ticketID)
+	if err != nil {
+		return
+	}
+	record, err := p.chain.ReadTicketBox(ctx, raw)
+	if err == nil && record != nil && record.PayerAddr == p.state.settings.Payer && record.Status != escrow.StatusFrozen {
+		o.snapshot = record
+	}
+}
+
+// confirmSettle waits a while for a settled ticket's box to go, and if it
+// does before the ticket expires, lowers the ticket in the spend ledger to
+// its debit. It trusts only an atomic settle: the operator's half and the
+// payer's at the receipt's amount in one group, which deletes the box as it
+// lands. Before expiry nothing else deletes the box but the escrow admin
+// resolving a frozen ticket, so a box ever seen frozen proves nothing.
+// Anything less certain leaves the ticket at its ceiling.
+func (p *provider) confirmSettle(ctx context.Context, o *turnOutcome, txID string) (uint64, bool) {
+	raw, err := base64.StdEncoding.DecodeString(o.ticketID)
+	snapshot := o.snapshot
+	if err != nil || snapshot == nil || o.settled == nil || !o.settled.Atomic || o.settled.TicketID != o.ticketID ||
+		snapshot.ExpiresAt > math.MaxInt64 {
+		return 0, false
+	}
+	// The box must be seen gone by a read that ends before the expiry its
+	// box recorded, allowing for this clock's skew from the chain's.
+	before := time.Unix(int64(snapshot.ExpiresAt), 0).Add(-clockSkew)
+	deadline := p.now().Add(confirmWait)
+	for {
+		record, err := p.chain.ReadTicketBox(ctx, raw)
+		switch {
+		case p.now().After(before):
+			return 0, false
+		case err == nil && record == nil:
+			debit, err := p.state.spend.resolveSettled(o.ticketID, snapshot.FeeBps, snapshot.DiscountBps, "settle "+txID)
+			return debit, err == nil
+		case err == nil && record.Status == escrow.StatusFrozen:
+			return 0, false
+		case p.now().After(deadline):
+			return 0, false
+		}
+		select {
+		case <-ctx.Done():
+			return 0, false
+		case <-time.After(p.poll):
+		}
+	}
+}

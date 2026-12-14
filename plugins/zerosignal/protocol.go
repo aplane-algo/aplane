@@ -91,28 +91,113 @@ type providerPayer struct {
 }
 
 type completeParams struct {
-	AskID            string `json:"ask_id"`
-	Round            int    `json:"round"`
-	SettingsRevision string `json:"settings_revision"`
+	AskID            string      `json:"ask_id"`
+	Round            int         `json:"round"`
+	SettingsRevision string      `json:"settings_revision"`
+	Request          chatRequest `json:"request"`
 }
 
-// completeResult carries a response or a typed failure; until the plugin
-// runs model turns (ZS3), only failures.
+// completeResult carries exactly one of Response or Failure.
 type completeResult struct {
-	Failure *providerFailure `json:"failure,omitempty"`
+	Response *chatResponse    `json:"response,omitempty"`
+	Billing  *providerBilling `json:"billing,omitempty"`
+	Failure  *providerFailure `json:"failure,omitempty"`
 }
 
 type providerFailure struct {
-	Kind    string `json:"kind"`
-	Code    string `json:"code,omitempty"`
-	Message string `json:"message"`
+	Kind    string           `json:"kind"`
+	Code    string           `json:"code,omitempty"`
+	Message string           `json:"message"`
+	Billing *providerBilling `json:"billing,omitempty"`
 }
 
 // The failure kinds the host knows.
 const (
-	failureUnavailable = "unavailable"
-	failureRefused     = "refused"
+	failureUnfunded         = "unfunded"
+	failureUnavailable      = "unavailable"
+	failureRefused          = "refused"
+	failureCancelled        = "cancelled"
+	failureUnverified       = "unverified"
+	failureRecoveryRequired = "recovery_required"
+	failureFailed           = "failed"
 )
+
+// The receipt and settlement states of a usable response.
+const (
+	receiptVerified     = "verified"
+	settlementPending   = "pending"
+	settlementConfirmed = "confirmed"
+)
+
+// The chat completion shapes of the host's complete method
+// (internal/plugin/jsonrpc/complete.go). Decoding into them, and encoding
+// the body from them, forwards nothing else the host sent.
+type chatRequest struct {
+	Messages []chatMessage `json:"messages"`
+	Tools    []chatTool    `json:"tools,omitempty"`
+}
+
+type chatMessage struct {
+	Role       string         `json:"role"`
+	Content    *string        `json:"content"`
+	ToolCalls  []chatToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string         `json:"tool_call_id,omitempty"`
+}
+
+type chatTool struct {
+	Type     string       `json:"type"`
+	Function chatFunction `json:"function"`
+}
+
+type chatFunction struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+type chatToolCall struct {
+	ID       string           `json:"id"`
+	Type     string           `json:"type"`
+	Function chatFunctionCall `json:"function"`
+}
+
+type chatFunctionCall struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+type chatResponse struct {
+	Choices []chatChoice `json:"choices"`
+	Usage   *chatUsage   `json:"usage,omitempty"`
+}
+
+type chatChoice struct {
+	Index        int         `json:"index"`
+	FinishReason string      `json:"finish_reason"`
+	Message      chatMessage `json:"message"`
+}
+
+type chatUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+}
+
+type providerBilling struct {
+	Asset          string          `json:"asset"`
+	Decimals       uint64          `json:"decimals"`
+	Reserved       string          `json:"reserved,omitempty"`
+	OperatorCharge string          `json:"operator_charge,omitempty"`
+	TotalDebit     string          `json:"total_debit,omitempty"`
+	Receipt        string          `json:"receipt,omitempty"`
+	Settlement     string          `json:"settlement,omitempty"`
+	NetworkFee     *providerAmount `json:"network_fee,omitempty"`
+}
+
+type providerAmount struct {
+	Asset    string `json:"asset"`
+	Decimals uint64 `json:"decimals"`
+	Amount   string `json:"amount"`
+}
 
 type cancelCompleteParams struct {
 	AskID string `json:"ask_id"`
@@ -123,4 +208,8 @@ type cancelCompleteResult struct {
 	Status string `json:"status"`
 }
 
-const cancelAlreadyFinished = "already_finished"
+// The statuses of cancelCompleteResult.
+const (
+	cancelCancelled       = "cancelled"
+	cancelAlreadyFinished = "already_finished"
+)
