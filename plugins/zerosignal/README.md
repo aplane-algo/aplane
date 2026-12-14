@@ -34,6 +34,19 @@ funding sizes the pool to both. The payer's spendable ALGO is only that
 fee reserve: the signer refuses deposits and withdrawals in a turn, so
 fees can spend no more.
 
+- `zs fund <amount> usdc from <account>`: fund the payer from an account
+  the signer signs for, on mainnet. The group sends the ALGO the payer
+  lacks for one ticket slot and the USDC named, and opts the payer in to
+  USDC first when it is not: that slot alone the plugin signs, in
+  `presign-plan`, and only the opt-in it built, changed by nothing but its
+  group ID, once. The account's first transaction pays the opt-in's fee.
+  The plugin describes the group and its deposit above the host's review,
+  and the host always asks. Once the group is confirmed, the host runs the
+  command's one follow-up, `zs deposit`, which deposits into the ticket
+  pool what it still lacks, at most what the funding planned, through the
+  SDK's `depositMbr` group, opting the payer in to the escrow with it; its
+  signer signs only that two-transaction group. The funding operation is
+  kept in memory for 15 minutes, and `zs deposit` refuses without it.
 - `zs cap <per-ask> <per-day>`: change the spend caps, in USDC with at most
   six decimals; the per-ask cap may not exceed the daily one.
 - `zs tee on|off`: require TEE attestation for each turn, or not.

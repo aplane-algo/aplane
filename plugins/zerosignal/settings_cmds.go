@@ -30,10 +30,7 @@ type pendingChange struct {
 // operation is known, unexpired, single-use, and still the same change of
 // the same revision. Anything else proposes again.
 func (s *server) proposeSettings(params executeParams, edit func(*settings) error) executeResult {
-	s.mu.Lock()
-	running := s.running != nil
-	s.mu.Unlock()
-	if running {
+	if s.turnRunning() {
 		return executeResult{Message: "a model turn is running; change the settings after it"}
 	}
 	current := s.state.settings
@@ -85,6 +82,12 @@ func (s *server) applySettings(next settings) executeResult {
 		return executeResult{Message: "the settings were not saved: " + err.Error()}
 	}
 	return executeResult{Success: true, Message: fmt.Sprintf("Settings changed (revision %d).", next.Revision)}
+}
+
+func (s *server) turnRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running != nil
 }
 
 func newOperationID() (string, error) {

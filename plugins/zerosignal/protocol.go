@@ -13,17 +13,18 @@ const pluginProtocol = "aplane-plugin/2"
 
 // The host->plugin methods the plugin answers.
 const (
-	methodInitialize      = "initialize"
-	methodExecute         = "execute"
-	methodShutdown        = "shutdown"
-	methodProviderStatus  = "providerStatus"
-	methodComplete        = "complete"
-	methodCancelComplete  = "cancelComplete"
-	jsonrpcVersion        = "2.0"
-	errCodeParse          = -32700
-	errCodeInvalidRequest = -32600
-	errCodeMethodNotFound = -32601
-	errCodeInvalidParams  = -32602
+	methodInitialize       = "initialize"
+	methodExecute          = "execute"
+	methodShutdown         = "shutdown"
+	methodProviderStatus   = "providerStatus"
+	methodComplete         = "complete"
+	methodCancelComplete   = "cancelComplete"
+	methodSignTransactions = "signTransactions"
+	jsonrpcVersion         = "2.0"
+	errCodeParse           = -32700
+	errCodeInvalidRequest  = -32600
+	errCodeMethodNotFound  = -32601
+	errCodeInvalidParams   = -32602
 )
 
 type request struct {
@@ -63,6 +64,9 @@ type executeParams struct {
 		// Confirmed is the operation the person confirmed, on the host's
 		// follow-up of a confirm.
 		Confirmed *confirmedOperation `json:"confirmed"`
+		// Continuation is the context of the step that asked for this one,
+		// on a continuation.
+		Continuation map[string]any `json:"continuation"`
 	} `json:"context"`
 }
 
@@ -76,6 +80,68 @@ type executeResult struct {
 	// Confirm asks the host to show a settings change and, on yes, send
 	// the command again with the operation.
 	Confirm *confirmRequest `json:"confirm,omitempty"`
+	// Transactions are a group for the host to review and submit, in
+	// GroupMode, with the slots PluginSigners names signed by the plugin.
+	Transactions     []transactionIntent `json:"transactions,omitempty"`
+	GroupMode        string              `json:"groupMode,omitempty"`
+	PluginSigners    []pluginSigner      `json:"pluginSigners,omitempty"`
+	RequiresApproval bool                `json:"requiresApproval,omitempty"`
+	// Presentation is shown above the group's review, as the plugin's
+	// description of it.
+	Presentation *presentation `json:"presentation,omitempty"`
+	// Continuation is the step the host runs after the group is confirmed.
+	Continuation *continuation `json:"continuation,omitempty"`
+}
+
+const (
+	intentRaw            = "raw"
+	groupModePresignPlan = "presign-plan"
+	signerKindCallback   = "plugin-callback"
+)
+
+type presentation struct {
+	Title   string `json:"title,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
+type transactionIntent struct {
+	Type    string `json:"type"`
+	Encoded string `json:"encoded"`
+}
+
+type pluginSigner struct {
+	Address   string `json:"address"`
+	Kind      string `json:"kind"`
+	SignerRef string `json:"signerRef"`
+}
+
+type continuation struct {
+	Command string         `json:"command"`
+	Args    []string       `json:"args"`
+	Context map[string]any `json:"context"`
+	Message string         `json:"message,omitempty"`
+}
+
+// signTransactionsParams asks for the plugin's slots of a planned group,
+// each over its canonical bytes.
+type signTransactionsParams struct {
+	Requests []signTransactionRequest `json:"requests"`
+}
+
+type signTransactionRequest struct {
+	Index     int    `json:"index"`
+	Address   string `json:"address"`
+	SignerRef string `json:"signerRef"`
+	Encoded   string `json:"encoded"`
+}
+
+type signTransactionsResult struct {
+	Signed []signedTransaction `json:"signed"`
+}
+
+type signedTransaction struct {
+	Index   int    `json:"index"`
+	Encoded string `json:"encoded"`
 }
 
 type confirmRequest struct {

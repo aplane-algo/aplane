@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const zsUsage = "usage: zs address | status | cap <per-ask USDC> <per-day USDC> | tee on|off"
+const zsUsage = "usage: zs address | status | fund <USDC> usdc from <account> | cap <per-ask USDC> <per-day USDC> | tee on|off"
 
 // execute runs a zs command. The host runs a provider's commands only for a
 // person at the prompt, never for a model or a script.
@@ -28,6 +28,10 @@ func (s *server) execute(params executeParams) executeResult {
 		return executeResult{Success: true, Message: s.state.statusText(s.readPayer())}
 	case len(args) == 1 && args[0] == "help":
 		return executeResult{Success: true, Message: zsUsage}
+	case len(args) == 5 && args[0] == "fund" && args[2] == "usdc" && args[3] == "from":
+		return s.fund(params, args[1], args[4])
+	case len(args) == 1 && args[0] == "deposit":
+		return s.deposit(params)
 	case len(args) == 3 && args[0] == "cap":
 		return s.proposeSettings(params, capEdit(args[1], args[2]))
 	case len(args) == 2 && args[0] == "tee":

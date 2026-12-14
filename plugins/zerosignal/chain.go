@@ -11,6 +11,8 @@ import (
 
 	"github.com/TxnLab/zerosignal/go/algod"
 	"github.com/TxnLab/zerosignal/go/escrow"
+	"github.com/algorand/go-algorand-sdk/v2/transaction"
+	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
 // What a payer's account holds locked beyond its base minimum balance, from
@@ -26,6 +28,8 @@ const (
 	feeReserve = 100_000
 	// chainReadWait bounds a command's chain reads.
 	chainReadWait = 15 * time.Second
+	// depositRounds is how many rounds the deposit waits to be confirmed.
+	depositRounds = 10
 )
 
 // payerAccount is the payer's account as algod reports it.
@@ -48,11 +52,17 @@ type escrowTerms struct {
 	QuotaDue  uint64
 }
 
-// payerChain reads the payer's state on mainnet: chainClient, or a test's.
+// payerChain reads the payer's state on mainnet, and makes its deposits:
+// chainClient, or a test's.
 type payerChain interface {
 	account(ctx context.Context) (payerAccount, error)
 	pool(ctx context.Context) (escrow.PayerDeposit, error)
 	terms(ctx context.Context) (escrowTerms, error)
+	params(ctx context.Context) (types.SuggestedParams, error)
+	// deposit adds amount to the payer's pool, opting it in to the escrow
+	// with it when optIn, through the SDK's group signed by signer, and
+	// waits for the group to be confirmed. It returns the call's ID.
+	deposit(ctx context.Context, amount uint64, optIn bool, signer transaction.TransactionSigner) (string, error)
 }
 
 // chainClient reads mainnet through the SDK's algod default endpoint,
@@ -122,6 +132,21 @@ func (c *chainClient) terms(ctx context.Context) (escrowTerms, error) {
 	return escrowTerms{TicketMBR: c.escrow.TicketMbr, QuotaDue: c.escrow.FreeQuotaMbrDueFor(ctx, c.payer)}, nil
 }
 
+func (c *chainClient) params(ctx context.Context) (types.SuggestedParams, error) {
+	return c.algod.SuggestedParams(ctx)
+}
+
+func (c *chainClient) deposit(ctx context.Context, amount uint64, optIn bool, signer transaction.TransactionSigner) (string, error) {
+	sent, err := c.escrow.ComposeDepositMbr(ctx, amount, optIn, signer, c.payer)
+	if err != nil {
+		return "", err
+	}
+	if _, err := transaction.WaitForConfirmation(c.algod.SDKClient(), sent.TxID, depositRounds, ctx); err != nil {
+		return sent.TxID, fmt.Errorf("the deposit %s was sent but not seen confirmed: %w", sent.TxID, err)
+	}
+	return sent.TxID, nil
+}
+
 // payerView is one read of the payer's state; a part that could not be read
 // keeps its error, so unknown is never shown as zero.
 type payerView struct {
@@ -163,13 +188,9 @@ func (v payerView) algoShortfall() (uint64, error) {
 	if !v.Account.EscrowOptedIn {
 		optIns += escrowOptInBalance
 	}
-	target, err := v.Terms.poolTarget()
+	poolNeed, err := v.poolNeed()
 	if err != nil {
 		return 0, err
-	}
-	var poolNeed uint64
-	if v.Pool.AlgoBalance < target {
-		poolNeed = target - v.Pool.AlgoBalance
 	}
 	need, err := addAll(minBalance, optIns, poolNeed, feeReserve)
 	if err != nil {
@@ -179,6 +200,18 @@ func (v payerView) algoShortfall() (uint64, error) {
 		return 0, nil
 	}
 	return need - v.Account.MicroAlgos, nil
+}
+
+// poolNeed is what the payer's pool lacks of its target.
+func (v payerView) poolNeed() (uint64, error) {
+	if err := errors.Join(v.PoolErr, v.TermsErr); err != nil {
+		return 0, err
+	}
+	target, err := v.Terms.poolTarget()
+	if err != nil || v.Pool.AlgoBalance >= target {
+		return 0, err
+	}
+	return target - v.Pool.AlgoBalance, nil
 }
 
 var errOverflow = errors.New("the amounts overflow")

@@ -66,6 +66,8 @@ type server struct {
 	// ops are the settings changes waiting for their confirmation, read and
 	// written only by execute, on the serving goroutine.
 	ops map[string]pendingChange
+	// funds are the funding operations handed to the host, by ID.
+	funds map[string]*fundOperation
 }
 
 // runningTurn is a complete call in progress.
@@ -193,6 +195,16 @@ func (s *server) dispatch(req request) (any, *rpcError) {
 			return nil, err
 		}
 		return cancelCompleteResult{Status: s.cancelRunning(&params, cancelWait)}, nil
+	case methodSignTransactions:
+		var params signTransactionsParams
+		if err := decodeParams(req.Params, &params); err != nil {
+			return nil, err
+		}
+		result, err := s.signTransactions(params)
+		if err != nil {
+			return nil, &rpcError{Code: errCodeInvalidRequest, Message: err.Error()}
+		}
+		return result, nil
 	case methodShutdown:
 		return shutdownResult{Success: true}, nil
 	default:
