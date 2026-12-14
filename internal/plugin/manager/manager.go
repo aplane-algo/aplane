@@ -442,10 +442,11 @@ func pluginEnv(host []string, stateDir string) []string {
 
 // initializePlugin sends the initialize request to the plugin
 func (m *Manager) initializePlugin(ctx context.Context, instance *Instance, cfg runtimeConfig) error {
-	params := jsonrpc.InitializeParams{
-		Network:    cfg.network,
-		AlgodURL:   cfg.algodURL,
-		AlgodToken: cfg.algodToken,
+	params := jsonrpc.InitializeParams{Network: cfg.network}
+	// A model provider gets the network alone: it reads what it needs on
+	// its own network, never through the shell's node.
+	if !instance.Plugin.Manifest.ModelProvider {
+		params.AlgodURL, params.AlgodToken = cfg.algodURL, cfg.algodToken
 	}
 
 	var result jsonrpc.InitializeResult
@@ -629,8 +630,35 @@ func (m *Manager) SignTransactions(ctx context.Context, pluginName string, param
 
 // completeTimeout bounds one model turn. Generation, verification and
 // settlement take far longer than a command, so the manifest's timeout does
-// not apply.
-const completeTimeout = 10 * time.Minute
+// not apply. Tests shorten it.
+var completeTimeout = 10 * time.Minute
+
+// cancelGrace bounds the cancel of a model turn: long enough for a provider
+// to stop its work and record what may still be charged, which can wait on
+// a settlement it is submitting. Tests shorten it.
+var cancelGrace = 20 * time.Second
+
+// CompleteCancelledError is a model turn the host cancelled, because its ask
+// ended or the turn ran past completeTimeout; Cause says which. Status is
+// the provider's answer to cancelComplete, and empty when it gave none: the
+// plugin was then stopped, and the turn may still have been charged.
+type CompleteCancelledError struct {
+	Cause     error
+	Status    string
+	CancelErr error
+}
+
+func (e *CompleteCancelledError) Error() string {
+	if e.Status == "" {
+		return fmt.Sprintf("the model turn was cancelled (%v), but the provider did not confirm it (%v): the turn may have been charged", e.Cause, e.CancelErr)
+	}
+	return fmt.Sprintf("the model turn was cancelled (%v); the provider reported it %s", e.Cause, e.Status)
+}
+
+func (e *CompleteCancelledError) Unwrap() error { return e.Cause }
+
+// Unconfirmed reports a cancel the provider did not answer.
+func (e *CompleteCancelledError) Unconfirmed() bool { return e.Status == "" }
 
 // ProviderStatus asks a model provider plugin for its current settings,
 // within the manifest's timeout. It ends when ctx does, as ExecuteCommand
@@ -651,15 +679,27 @@ func (m *Manager) ProviderStatus(ctx context.Context, pluginName string) (*jsonr
 // jsonrpc.MaxCompleteBytes. The host does not read it.
 var ErrCompleteTooLarge = fmt.Errorf("the provider's reply is over the %d KiB a reply may carry", jsonrpc.MaxCompleteBytes>>10)
 
-// Complete asks a model provider plugin for one model turn. It ends when ctx
-// does, as ExecuteCommand does, and a ctx already ended starts no plugin.
+// Complete asks a model provider plugin for one model turn, and a ctx
+// already ended starts no plugin. A turn that ctx ends or that runs past
+// completeTimeout is cancelled with cancelComplete on the same connection
+// (CompleteCancelledError): the plugin keeps running if it confirms within
+// cancelGrace, and is stopped if not. Any other failed call discards it.
 func (m *Manager) Complete(ctx context.Context, pluginName string, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
 	instance, err := m.StartPlugin(ctx, pluginName)
 	if err != nil {
 		return nil, err
 	}
 	var raw json.RawMessage
-	if err := m.call(ctx, pluginName, instance, jsonrpc.MethodComplete, params, &raw, completeTimeout); err != nil {
+	err = instance.Client.CallContext(ctx, jsonrpc.MethodComplete, params, &raw, completeTimeout)
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return nil, m.cancelComplete(pluginName, instance, params, ctx.Err())
+	case errors.Is(err, jsonrpc.ErrRequestTimeout):
+		return nil, m.cancelComplete(pluginName, instance, params, err)
+	default:
+		m.discardInstance(pluginName, instance)
+		instance.reportHeldStderr()
 		return nil, fmt.Errorf("plugin complete failed: %w", err)
 	}
 	if len(raw) > jsonrpc.MaxCompleteBytes {
@@ -670,6 +710,26 @@ func (m *Manager) Complete(ctx context.Context, pluginName string, params jsonrp
 		return nil, fmt.Errorf("plugin complete failed: %w", err)
 	}
 	return &result, nil
+}
+
+// cancelComplete cancels the turn params asked for, for cause, within
+// cancelGrace, and stops the plugin if it does not confirm.
+func (m *Manager) cancelComplete(pluginName string, instance *Instance, params jsonrpc.CompleteParams, cause error) error {
+	// The ask is over, so the cancel gets a context of its own.
+	ctx, cancel := context.WithTimeout(context.Background(), cancelGrace)
+	defer cancel()
+	var result jsonrpc.CancelCompleteResult
+	err := instance.Client.CallContext(ctx, jsonrpc.MethodCancelComplete,
+		jsonrpc.CancelCompleteParams{AskID: params.AskID, Round: params.Round}, &result, cancelGrace)
+	if err == nil && result.Status != jsonrpc.CancelCompleteCancelled && result.Status != jsonrpc.CancelCompleteAlreadyFinished {
+		err = fmt.Errorf("unknown status %q", result.Status)
+	}
+	if err != nil {
+		m.discardInstance(pluginName, instance)
+		instance.reportHeldStderr()
+		return &CompleteCancelledError{Cause: cause, CancelErr: err}
+	}
+	return &CompleteCancelledError{Cause: cause, Status: result.Status}
 }
 
 func (m *Manager) discardInstance(pluginName string, instance *Instance) {

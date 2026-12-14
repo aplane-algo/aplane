@@ -9,14 +9,20 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
+
 	"github.com/aplane-algo/aplane/internal/cmdspec"
+	"github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manifest"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 func TestNormalizePluginAddressArgs(t *testing.T) {
@@ -196,16 +202,18 @@ func TestNormalizePluginArgsPassesArgumentsAtAnUnreadableBranchAsTyped(t *testin
 // arguments each command is run with.
 type recordingPluginRuntime struct {
 	fakePluginRuntime
-	plugin *discovery.Plugin
-	ran    [][]string
+	plugin   *discovery.Plugin
+	ran      [][]string
+	contexts []jsonrpc.Context
 }
 
 func (r *recordingPluginRuntime) FindByCommand(string) (*discovery.Plugin, error) {
 	return r.plugin, nil
 }
 
-func (r *recordingPluginRuntime) ExecuteCommand(_ context.Context, _, _ string, args []string, _ jsonrpc.Context) (*jsonrpc.ExecuteResult, error) {
+func (r *recordingPluginRuntime) ExecuteCommand(_ context.Context, _, _ string, args []string, pluginContext jsonrpc.Context) (*jsonrpc.ExecuteResult, error) {
 	r.ran = append(r.ran, args)
+	r.contexts = append(r.contexts, pluginContext)
 	return &jsonrpc.ExecuteResult{Success: true}, nil
 }
 
@@ -355,5 +363,72 @@ func TestProviderCommandsRunOnlyWhenTyped(t *testing.T) {
 	}
 	if len(plugins.ran) != 1 {
 		t.Fatalf("plugin ran %q, want the typed command", plugins.ran)
+	}
+}
+
+// A provider's command gets the network and its operands, with address
+// operands resolved here to accounts the signer can sign for; no accounts,
+// assets or aliases. An ordinary plugin still gets the whole context.
+func TestProviderCommandsGetTheNetworkAndCheckedOperands(t *testing.T) {
+	held, rekeyed, foreign := types.Address{1}.String(), types.Address{4}.String(), types.Address{9}.String()
+	eng := engine.NewEngine("testnet")
+	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{{Address: held, KeyType: "native.ed25519", AuthorizationKind: "ed25519"}}); err != nil {
+		t.Fatalf("PopulateSignerCache() error = %v", err)
+	}
+	eng.AliasCache.Aliases = map[string]string{"alice": held, "vault": rekeyed, "bob": foreign}
+	eng.AuthCache.AuthAddresses = map[string]string{rekeyed: held}
+	app := New(eng, config.DefaultConfig(), t.TempDir())
+	specs := []cmdspec.ArgSpec{{Type: cmdspec.ArgTypeKeyword}, {Type: cmdspec.ArgTypeNumber}, {Type: cmdspec.ArgTypeAddress}}
+	provider := &discovery.Plugin{Manifest: &manifest.Manifest{
+		Name: "zs", ModelProvider: true, Networks: []string{"testnet"},
+		Commands: []manifest.Command{{Name: "zs", ArgSpecs: specs}},
+	}}
+	plugins := &recordingPluginRuntime{plugin: provider}
+	app.Plugins = plugins
+
+	for _, source := range []string{"alice", "vault", strings.ToLower(held)} {
+		if _, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"fund", "5", source}, true); err != nil {
+			t.Fatalf("zs fund 5 %s = %v", source, err)
+		}
+	}
+	want := [][]string{{"fund", "5", held}, {"fund", "5", rekeyed}, {"fund", "5", held}}
+	if !reflect.DeepEqual(plugins.ran, want) {
+		t.Fatalf("operands = %q, want %q", plugins.ran, want)
+	}
+	for _, sent := range plugins.contexts {
+		if !reflect.DeepEqual(sent, jsonrpc.Context{Network: "testnet"}) {
+			t.Fatalf("context = %+v, want the network alone", sent)
+		}
+	}
+
+	var operandErr *ProviderOperandError
+	if _, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"fund", "5", "bob"}, true); !errors.As(err, &operandErr) || operandErr.Address != foreign {
+		t.Fatalf("zs fund 5 bob = %v, want a ProviderOperandError for bob", err)
+	}
+	if _, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"fund", "5", "nobody"}, true); err == nil {
+		t.Fatal("zs fund 5 nobody ran")
+	}
+	if len(plugins.ran) != len(want) {
+		t.Fatalf("plugin ran %q, want the refused commands kept from it", plugins.ran)
+	}
+
+	// An unreadable spec cannot be checked, so it refuses the command.
+	provider.Manifest.Commands[0].ArgSpecs = []cmdspec.ArgSpec{{Branches: []cmdspec.ArgBranch{
+		{When: cmdspec.ArgCondition{Arg: 0, Matches: "("}, Specs: []cmdspec.ArgSpec{{Type: cmdspec.ArgTypeAddress}}},
+	}}}
+	if _, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"bob"}, true); err == nil || len(plugins.ran) != len(want) {
+		t.Fatalf("an unreadable spec = %v, want the command refused", err)
+	}
+
+	// An ordinary plugin keeps the whole context.
+	ordinary := &recordingPluginRuntime{plugin: &discovery.Plugin{Manifest: &manifest.Manifest{
+		Name: "weather", Networks: []string{"testnet"}, Commands: []manifest.Command{{Name: "weather"}},
+	}}}
+	app.Plugins = ordinary
+	if _, err := app.ExecutePluginCommand(context.Background(), "weather", nil, false); err != nil {
+		t.Fatalf("weather = %v", err)
+	}
+	if sent := ordinary.contexts[0]; sent.AddressMap["alice"] != held || len(sent.Accounts) == 0 {
+		t.Fatalf("ordinary context = %+v, want accounts and aliases", sent)
 	}
 }

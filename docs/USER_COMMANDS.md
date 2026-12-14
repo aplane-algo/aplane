@@ -1818,7 +1818,9 @@ The question is the rest of the line, taken as typed: apostrophes and `#`
 are part of it. Each tool call is shown before it runs, with its outcome
 after, and commands keep their usual prompts, which only you can answer.
 The ask ends with the model's answer, or with why it stopped, and a count
-of model turns and tool calls. Ctrl-C cancels it.
+of model turns and tool calls. Ctrl-C cancels it; if the provider does not
+confirm that it cancelled the model turn in progress, the ask says the turn
+may have been charged.
 
 The first ask in a session shows the provider and its model, network, signer
 and plugins, what is sent to the provider, and what the model can do, then

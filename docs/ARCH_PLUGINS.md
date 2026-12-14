@@ -326,7 +326,9 @@ Called once after the plugin starts.
 }
 ```
 
-apshell gives a plugin no indexer; a plugin that needs one uses its own.
+apshell gives a plugin no indexer; a plugin that needs one uses its own. A
+[model provider](#model-providers) gets `network` alone, with `algodUrl` and
+`algodToken` empty.
 
 **Response:**
 ```json
@@ -571,6 +573,7 @@ A [model provider](#model-providers) also handles:
 
 - `providerStatus`
 - `complete`
+- `cancelComplete`
 
 There is intentionally no plugin→host signing callback. In particular,
 `signTransaction` is not a supported method: a plugin may not ask apshell to
@@ -723,7 +726,8 @@ such as a cap refusal from a model's, and `message` is shown to the user,
 escaped. An expected failure is a result, not a JSON-RPC error, because an
 error stops the plugin. The host checks the reply as [ARCH_SHELL.md](ARCH_SHELL.md#embedded-agent-ask)
 describes and never retries a turn. The call is bounded by ten minutes, not
-the manifest's `timeout`, and ends when the user cancels the ask.
+the manifest's `timeout`; a turn that runs past them, or whose ask the user
+cancels, is cancelled with [`cancelComplete`](#cancelcomplete).
 
 `billing` is optional for an unmetered provider, one whose status has no
 `payer`, and checked when given. A metered provider's response is used only
@@ -735,11 +739,43 @@ the encoded result of a reply are each bounded by 512 KiB
 (`jsonrpc.MaxCompleteBytes`); the host does not read a larger reply
 (`manager.ErrCompleteTooLarge`).
 
+#### cancelComplete
+
+A host→plugin call, on the connection of a `complete` call still running,
+that cancels that turn: the user cancelled the ask, or the turn ran past its
+ten minutes. It has its own 20 seconds (`manager.cancelGrace`), from a fresh
+context.
+
+```json
+{"jsonrpc": "2.0", "id": 8, "method": "cancelComplete", "params": {"ask_id": "89354d71279b469fa52e51f271df68f2", "round": 3}}
+{"jsonrpc": "2.0", "id": 8, "result": {"status": "cancelled"}}
+```
+
+The provider keeps reading its input while it generates, so the cancel
+reaches it. It cancels only that turn's work, and answers `cancelled` once it
+has stopped starting new work for the turn and recorded what may still be
+charged, or `already_finished` for a turn it had finished or never started; a
+duplicate or late cancel is harmless. The turn's own late answer is dropped.
+A provider that confirms keeps running. One that does not answer in time,
+answers anything else, or cannot be written to is stopped, and the ask says
+the turn may have been charged (`manager.CompleteCancelledError`,
+`Unconfirmed`). Other plugins' calls keep the one-second abandonment.
+
 ### Model Providers
 
 A plugin whose manifest sets `model_provider` supplies the model for `ask`.
 apshell uses one only when it is the sole enabled provider. Beyond the core
-methods it answers [`providerStatus`](#providerstatus) and [`complete`](#complete).
+methods it answers [`providerStatus`](#providerstatus), [`complete`](#complete)
+and [`cancelComplete`](#cancelcomplete).
+
+A provider gets a minimal context from its first start, whatever the first
+command is: `initialize` carries the network but no algod URL or token, and
+`execute` a context with only `network`, no accounts, assets or aliases.
+apshell resolves the command's address operands itself, as its `arg_specs`
+declare them: each alias or address becomes the address of an account the
+signer can sign for, with a key it holds or through a rekey to one, and
+any other is refused (`apshellapp.ProviderOperandError`). A spec apshell
+cannot read refuses the command, since it could not check the operands.
 
 A provider's commands administer the provider, so neither an agent nor a
 script may run them. They run only from a line a person typed at the top of
@@ -1331,7 +1367,7 @@ filtering" below describes, plus one variable APlane sets:
 | `APSHELL_PLUGIN_STATE_DIR` | Private persistent state directory for this plugin, under `$APCLIENT_DATA/plugin-state/<name>`, where `<name>` is the manifest `name` |
 
 The network and algod settings arrive in `initialize`, not in the environment.
-Algod settings are read from the `networks.<network>.algod` section of `config.yaml`. If algod is not configured for the current network, `algodUrl` and `algodToken` are empty strings and the plugin must handle this gracefully.
+Algod settings are read from the `networks.<network>.algod` section of `config.yaml`. If algod is not configured for the current network, `algodUrl` and `algodToken` are empty strings and the plugin must handle this gracefully. A model provider always gets them empty.
 
 `APSHELL_PLUGIN_STATE_DIR` is writable by the plugin and is preserved by
 default. APlane takes a non-blocking advisory lock on a lockfile in that

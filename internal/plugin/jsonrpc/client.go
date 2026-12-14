@@ -29,6 +29,9 @@ var ErrWriteStalled = errors.New("plugin did not read its input")
 // errWriterBusy is Shutdown's answer when another frame is still being written.
 var errWriterBusy = errors.New("another frame is still being written")
 
+// ErrRequestTimeout is a call that ran past its timeout without an answer.
+var ErrRequestTimeout = errors.New("request timeout")
+
 // shutdownWriterWait is how long Shutdown waits for another frame's write to
 // finish: long enough for a plugin that is reading, too short to hold up a
 // stop behind one that is not.
@@ -133,7 +136,7 @@ func (c *Client) call(ctx context.Context, method string, params interface{}, re
 		c.mu.Unlock()
 	}()
 
-	callCtx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("request timeout after %v", timeout))
+	callCtx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("%w after %v", ErrRequestTimeout, timeout))
 	defer cancel()
 
 	// Send request

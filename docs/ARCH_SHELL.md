@@ -2090,7 +2090,10 @@ under any other. Declining sends nothing.
    object matching the tool's schema, with no unknown or missing argument.
    Anything else ends the ask; nothing is retried.
 4. Calls run one at a time, each shown before it runs with its outcome
-   after. Before each call and each round, a cancel (Ctrl-C) ends the ask.
+   after. Before each call and each round, a cancel (Ctrl-C) ends the ask;
+   during a model turn it cancels the turn with `cancelComplete`
+   ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#cancelcomplete)), and the ask says
+   when the provider did not confirm, so the turn may have been charged.
    Each result goes back to the model as a `tool` message with its call's
    ID: the MCP `CallToolResult` JSON, with its error flag and ordered
    content. Prompt answers never go to the model.

@@ -368,6 +368,21 @@ func TestAskEndsOnAProviderFailure(t *testing.T) {
 	}
 }
 
+// A turn cut off by the ask's cancel keeps the provider's account of the
+// cancel, which says whether the turn may have been charged.
+func TestAskKeepsTheCancelledTurnsOutcome(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	outcome := fmt.Errorf("the provider did not confirm the cancel: %w", context.Canceled)
+	provider := provide(t, func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+		cancel()
+		return nil, outcome
+	})
+	result := runTestAsk(t, ctx, provider, &recordingTools{})
+	if result.End != AskInterrupted || result.Err != outcome {
+		t.Fatalf("result = %+v, want the interrupted ask to keep the provider's outcome", result)
+	}
+}
+
 // A conversation that grows past the request bound with operational data
 // is not sent: the ask stops, and nothing is dropped to make it fit.
 func TestAskStopsWhenTheConversationIsTooLarge(t *testing.T) {
