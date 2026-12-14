@@ -1610,7 +1610,8 @@ tool contract that [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) indexes. MCP clients
 and LLM prompts depend on them; change them only as a deliberate contract
 change.
 
-The MCP server registers eight tools:
+The MCP server registers eight tools, each defined with its handler in one
+table, `mcpTools` (`internal/apshellcli/mcp_tools.go`):
 
 | Tool | Parameters | Purpose |
 |------|-----------|---------|
@@ -1751,8 +1752,8 @@ the config, caches, SSH identity, plugin catalog, and plugin activation config.
 4. Save the real stdout for MCP transport, then redirect `os.Stdout` to `os.Stderr` so stray prints do not corrupt the JSON-RPC stream.
 5. Initialize the command registry and the plugin runtime (`initPluginRuntime`).
 6. Require an operational startup signer connection (`attemptStartupConnection`); MCP exits if the connection cannot be established.
-7. Build the `execute` tool description (base reference plus discovered plugin `mcp.md` files).
-8. Register the eight tools and serve over stdio using the saved real stdout.
+7. Build the tool table (`mcpTools`). The `execute` tool's description is the base reference plus discovered plugin `mcp.md` files.
+8. Register the eight tools, each under the session lock (`lockMCPTools`), and serve over stdio using the saved real stdout.
 
 ### `execute` Routing
 
@@ -1981,13 +1982,11 @@ the LLM use the plugin correctly.
 
 ### Concurrency
 
-A mutex protects `REPLState` during command execution since MCP calls may
-overlap:
-
-```go
-mu.Lock()
-defer mu.Unlock()
-```
+MCP calls may overlap, and every tool's handler shares one shell session, so
+`lockMCPTools` runs each handler under one mutex. The handlers in `mcpTools`
+take no lock of their own. mcp-go v0.27.0's stdio server handles one message
+at a time, so today the lock is a safeguard against a transport that
+overlaps calls.
 
 ## Client Output and Logging
 
@@ -2125,7 +2124,8 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apshellcli/commands.go` | Command dispatch |
 | `internal/apshellcli/command_result.go` | Shared command-result implementation |
 | `internal/apshellcli/command_projections.go` | Safe machine projection types |
-| `internal/apshellcli/mcp.go` | MCP server, policy enforcement, tool description, plugin doc loading |
+| `internal/apshellcli/mcp.go` | MCP server startup, policy enforcement, tool description, plugin doc loading |
+| `internal/apshellcli/mcp_tools.go` | MCP tool table (each tool's definition and handler) and the session lock |
 | `internal/apshellcli/render.go` | Human presentation helpers |
 | `internal/apshellcli/external_plugins.go` | Plugin execution and `PluginResult` construction |
 | `internal/shellrepl/command.go` | Top-level tokenization (`ParseCommand`) |
