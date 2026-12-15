@@ -63,8 +63,10 @@ func (s *server) readPayer() payerView {
 
 func (p *pluginState) addressText() string {
 	return fmt.Sprintf(`ZeroSignal payer on Algorand mainnet: %s
-Its key exists only in %s. Back that file up before you fund the payer, and keep in it only what you mean to spend on inference.`,
-		p.settings.Payer, p.payerPath())
+Its key exists only in %s, unencrypted, beside the settings, spend ledger and ticket journal that belong with it.
+Before you fund the payer, stop apshell and back up an encrypted copy of the whole directory %s, and again after using the payer. After restoring a copy, run zs recover restored before the next ask.
+Keep in the payer only what you mean to spend on inference.`,
+		p.settings.Payer, p.payerPath(), p.dir)
 }
 
 // statusText is the payer's settings, its spend ledger and what the chain

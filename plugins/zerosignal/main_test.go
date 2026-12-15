@@ -154,7 +154,9 @@ func TestZsCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := decodeResult[executeResult](t, got["2"])
-	if !address.Success || !strings.Contains(address.Message, payer) || !strings.Contains(address.Message, dir+"/payer.key") {
+	if !address.Success || !strings.Contains(address.Message, payer) || !strings.Contains(address.Message, dir+"/payer.key") ||
+		!strings.Contains(address.Message, "back up an encrypted copy of the whole directory "+dir+",") ||
+		!strings.Contains(address.Message, "run zs recover restored before the next ask") || strings.Contains(address.Message, "Back that file up") {
 		t.Fatalf("zs address: %+v", address)
 	}
 	status := decodeResult[executeResult](t, got["3"])

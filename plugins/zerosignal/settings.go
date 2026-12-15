@@ -184,7 +184,7 @@ func (p *pluginState) saveSettings() error {
 	return writeFileAtomic(filepath.Join(p.dir, settingsFile), append(data, '\n'))
 }
 
-// payerPath is where the payer's seed is, for the person to back up.
+// payerPath is where the payer's seed is.
 func (p *pluginState) payerPath() string {
 	return filepath.Join(p.dir, payerFile)
 }

@@ -16,7 +16,8 @@ commit `e751103c`), the version reviewed for the design. Check it with
 
 ## Commands
 
-- `zs address`: the payer's address, and where its key is.
+- `zs address`: the payer's address, where its key is, and how to back up
+  and restore the directory that holds it.
 - `zs status`: the deployment, payer, model, routing, spend caps, what
   counts against today's cap, whether accounting has blocked spending, and
   each hold on it (see "Holds");
@@ -103,7 +104,7 @@ to start when nothing holds the lock.
 
 | File | Contents |
 |---|---|
-| `payer.key` | The payer's 32-byte Ed25519 seed, made with `crypto/rand` on first start and never replaced. It is not encrypted: back it up, and keep in the payer only what you mean to spend. |
+| `payer.key` | The payer's 32-byte Ed25519 seed, made with `crypto/rand` on first start and never replaced. It is not encrypted: back up an encrypted copy of the whole stopped directory, which `zs recover restored` follows on restore, and keep in the payer only what you mean to spend. |
 | `settings.json` | Schema version, payer address, deployment, model, TEE requirement, spend caps in microUSDC, and the revision an ask's consent is bound to. |
 | `spend.json` | The spend ledger: every ticket the SDK reserved, with its ask, round, UTC day and ceiling, and what the SDK and its journal reported of it; and the holds on spending (see "Holds"). |
 | `journal` | The SDK's ticket journal, which its reconciler reads after a restart. |
