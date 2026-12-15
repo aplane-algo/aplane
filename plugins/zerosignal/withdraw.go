@@ -277,7 +277,9 @@ func (s *server) drain(ctx context.Context, w *withdrawal, terms drainTerms, fee
 	if err != nil {
 		return stop("Sending the ALGO", err)
 	}
-	done = append(done, fmt.Sprintf("Sent the payer's %s ALGO to %s and closed its account (%s).", formatMicro(expect-min(expect, fee), 1), w.to, txid),
+	// The close sends whatever the account holds as it lands, which may
+	// include ALGO that arrived after the last read: no amount is quoted.
+	done = append(done, fmt.Sprintf("Sent the rest of the payer's ALGO to %s and closed its account (%s).", w.to, txid),
 		"The payer's key stays in "+s.state.payerPath()+", and zs fund funds it again.")
 	return executeResult{Success: true, Message: strings.Join(done, "\n")}
 }

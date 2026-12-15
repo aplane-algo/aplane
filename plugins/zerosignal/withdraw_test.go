@@ -142,7 +142,7 @@ func TestWithdrawAllClosesThePayerOnConfirmation(t *testing.T) {
 	for _, want := range []string{
 		"Closed the ticket pool",
 		"Sent all 2.50 USDC to " + funder.String() + " and closed the payer's USDC holding",
-		"Sent the payer's 0.6823 ALGO to " + funder.String() + " and closed its account",
+		"Sent the rest of the payer's ALGO to " + funder.String() + " and closed its account",
 		"The payer's key stays in " + srv.state.payerPath(),
 	} {
 		if !strings.Contains(done.Message, want) {
@@ -369,7 +369,7 @@ func TestAFullWithdrawalStopsWhenTheALGOChanges(t *testing.T) {
 	}
 
 	chain, result = run(func(c *stubChain) { c.callFee = 1500 })
-	if !result.Success || len(chain.sent) != 2 || !strings.Contains(result.Message, "Sent the payer's 0.6828 ALGO") {
+	if !result.Success || len(chain.sent) != 2 || !strings.Contains(result.Message, "Sent the rest of the payer's ALGO") {
 		t.Fatalf("a pool closing below the confirmed fee = %+v", result)
 	}
 }
