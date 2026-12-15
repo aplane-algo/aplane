@@ -2109,10 +2109,12 @@ words, then what the provider reported the ask cost (`SumAskBilling`): per
 asset, the total debited over the turns whose whole debit is known, and for
 the others the operator's charges so far and the most they could cost, their
 reservations; network fees apart. A metered provider's turn that ended
-without its answer, cancelled (confirmed or not) or failed, may have been
-charged with nothing reported (`AskResult.Unbilled`): the charges known are
-kept, and the ask says they may be incomplete and names the provider's
-commands to check its account. Only a metered ask with no such turn and
+without billing the host could use, cancelled (confirmed or not), failed in
+the exchange, or replying with billing missing, invalid or unverified, may
+have been charged with nothing reported (`AskResult.Unbilled`): the charges
+known are kept, and the ask says they may be incomplete and names the
+payer's `status_command` and `recover_command`. A failure without billing
+was refused before it spent. Only a metered ask with no such turn and
 nothing reported is said to have reported no charges. The answer and every error that can carry model or plugin text are
 escaped (`termsafe`).
 

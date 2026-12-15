@@ -256,9 +256,10 @@ type AskResult struct {
 	Calls  int
 	// Billing is every charge the provider reported, in order.
 	Billing []jsonrpc.ProviderBilling
-	// Unbilled is a paid turn that ended without the provider's answer, and
-	// so without its billing: a cancel, confirmed or not, or a failed
-	// exchange. It may have been charged, so Billing may be incomplete.
+	// Unbilled is a paid turn that ended without billing the host could
+	// use: a cancel, confirmed or not, a failed exchange, or a reply with
+	// billing missing or unusable. It may have been charged, so Billing may
+	// be incomplete.
 	Unbilled bool
 }
 
@@ -307,7 +308,12 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 			}
 			return result.end(AskProviderError, err)
 		}
+		// A paid turn's reply that cannot be used, without billing the host
+		// can use, may have been charged with nothing reported. A failure
+		// without billing is a refusal before the turn spent.
+		billed := len(result.Billing)
 		if err := result.recordBilling(reply); err != nil {
+			result.Unbilled = status.Payer != nil
 			return result.end(AskInvalidReply, err)
 		}
 		message, err := acceptReply(reply, withTools)
@@ -317,12 +323,14 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 				result.Failure = failure.failure
 				return result.end(AskProviderFailed, err)
 			}
+			result.Unbilled = status.Payer != nil && len(result.Billing) == billed
 			return result.end(AskInvalidReply, err)
 		}
 		// No tool runs, and no answer counts, from a paid turn whose
 		// receipt the provider did not verify.
 		if status.Payer != nil {
 			if err := checkPaidTurn(reply.Billing, status.Payer); err != nil {
+				result.Unbilled = true
 				return result.end(AskInvalidReply, err)
 			}
 		}

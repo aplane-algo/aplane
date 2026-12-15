@@ -70,14 +70,19 @@ type ProviderStatus struct {
 
 // ProviderPayer is the account a metered provider pays from, on its own
 // network, and the provider's limits on spending. Amounts are unsigned
-// base-10 integer strings in base units of Asset.
+// base-10 integer strings in base units of Asset. StatusCommand and
+// RecoverCommand are the provider's commands, as a person types them, that
+// show what the payer spent and recover its unfinished payments: the host
+// names them when a turn's cost is unknown.
 type ProviderPayer struct {
-	Network     string `json:"network"`
-	Address     string `json:"address"`
-	Asset       string `json:"asset"`
-	Decimals    uint64 `json:"decimals"`
-	PerAskLimit string `json:"per_ask_limit"`
-	DailyLimit  string `json:"daily_limit"`
+	Network        string `json:"network"`
+	Address        string `json:"address"`
+	Asset          string `json:"asset"`
+	Decimals       uint64 `json:"decimals"`
+	PerAskLimit    string `json:"per_ask_limit"`
+	DailyLimit     string `json:"daily_limit"`
+	StatusCommand  string `json:"status_command"`
+	RecoverCommand string `json:"recover_command"`
 }
 
 // ChatRequest is the conversation so far and the tools the model may call.
@@ -156,7 +161,9 @@ type ChatUsage struct {
 // ProviderFailure is an expected failure of a model turn: its kind, one of
 // the ProviderFailure* constants, the provider's code distinguishing
 // failures of a kind, such as a cap refusal from a model's, a message for
-// the user and what the turn cost, as far as the provider knows.
+// the user and what the turn cost, as far as the provider knows. A metered
+// provider's failure carries billing whenever the turn may have cost
+// anything: one without it says the turn was refused before it spent.
 type ProviderFailure struct {
 	Kind    string           `json:"kind"`
 	Code    string           `json:"code,omitempty"`

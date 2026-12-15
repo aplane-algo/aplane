@@ -178,12 +178,14 @@ type providerStatus struct {
 }
 
 type providerPayer struct {
-	Network     string `json:"network"`
-	Address     string `json:"address"`
-	Asset       string `json:"asset"`
-	Decimals    uint64 `json:"decimals"`
-	PerAskLimit string `json:"per_ask_limit"`
-	DailyLimit  string `json:"daily_limit"`
+	Network        string `json:"network"`
+	Address        string `json:"address"`
+	Asset          string `json:"asset"`
+	Decimals       uint64 `json:"decimals"`
+	PerAskLimit    string `json:"per_ask_limit"`
+	DailyLimit     string `json:"daily_limit"`
+	StatusCommand  string `json:"status_command"`
+	RecoverCommand string `json:"recover_command"`
 }
 
 type completeParams struct {

@@ -37,7 +37,7 @@ func (p *confirmTestPlugins) ExecuteCommand(_ context.Context, _, command string
 }
 
 func confirmPayer() *jsonrpc.ProviderPayer {
-	return &jsonrpc.ProviderPayer{Network: "mainnet", Address: types.Address{1}.String(), Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000"}
+	return &jsonrpc.ProviderPayer{Network: "mainnet", Address: types.Address{1}.String(), Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover"}
 }
 
 // capConfirm asks to confirm new limits under operation id.

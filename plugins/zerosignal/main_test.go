@@ -111,7 +111,7 @@ func TestProviderStatusReportsTheSettings(t *testing.T) {
 	// The host's field names (internal/plugin/jsonrpc/complete.go).
 	want := `{"model":"gpt-oss-120b","settings_revision":"1","relay_required":true,"tee_required":true,` +
 		`"payer":{"network":"mainnet","address":"` + payer + `","asset":"USDC","decimals":6,` +
-		`"per_ask_limit":"500000","daily_limit":"5000000"}}`
+		`"per_ask_limit":"500000","daily_limit":"5000000","status_command":"zs status","recover_command":"zs recover"}}`
 	if got := string(got["2"].Result.(json.RawMessage)); got != want {
 		t.Fatalf("providerStatus:\n got %s\nwant %s", got, want)
 	}

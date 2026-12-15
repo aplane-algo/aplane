@@ -95,12 +95,14 @@ func (s settings) status() providerStatus {
 		RelayRequired:    true,
 		TEERequired:      s.TEERequired,
 		Payer: &providerPayer{
-			Network:     payerNetwork,
-			Address:     s.Payer,
-			Asset:       payerAsset,
-			Decimals:    payerDecimals,
-			PerAskLimit: strconv.FormatUint(s.PerAskLimit, 10),
-			DailyLimit:  strconv.FormatUint(s.DailyLimit, 10),
+			Network:        payerNetwork,
+			Address:        s.Payer,
+			Asset:          payerAsset,
+			Decimals:       payerDecimals,
+			PerAskLimit:    strconv.FormatUint(s.PerAskLimit, 10),
+			DailyLimit:     strconv.FormatUint(s.DailyLimit, 10),
+			StatusCommand:  "zs status",
+			RecoverCommand: "zs recover",
 		},
 	}
 }

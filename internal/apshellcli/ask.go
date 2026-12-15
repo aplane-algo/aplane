@@ -15,7 +15,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
-	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manager"
 	"github.com/aplane-algo/aplane/internal/signing"
@@ -103,7 +102,7 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 		if err := renderAskResult(w, name, result, submissions); err != nil {
 			return err
 		}
-		_, err := io.WriteString(w, askChargesText(name, providerCommands(provider), result, status.Payer != nil))
+		_, err := io.WriteString(w, askChargesText(name, status.Payer, result))
 		return err
 	}), nil
 }
@@ -196,32 +195,23 @@ func askUnitsText(n *big.Int, decimals uint64) string {
 
 // askChargesText is what the provider reported the ask cost, summed by
 // asset, with what is not yet settled and the most it could still cost. A
-// paid turn that ended without the provider's billing may have been
+// paid turn that ended without billing the host could use may have been
 // charged: the charges known are kept, and said to be incomplete, with the
-// provider's own commands, which can show and recover what it spent.
-func askChargesText(provider, commands string, result *apshellapp.AskResult, metered bool) string {
+// payer's status and recovery commands, which show and recover what it
+// spent. payer is nil for an unmetered provider.
+func askChargesText(provider string, payer *jsonrpc.ProviderPayer, result *apshellapp.AskResult) string {
 	var b strings.Builder
 	switch {
 	case len(result.Billing) > 0:
 		writeAskCharges(&b, result.Billing)
-	case metered && !result.Unbilled:
+	case payer != nil && !result.Unbilled:
 		b.WriteString("[ask] the provider reported no charges\n")
 	}
-	if result.Unbilled {
-		fmt.Fprintf(&b, "[ask] the last model turn ended without %s reporting its cost, so it may have been charged and the charges shown may be incomplete; check its account with %s\n",
-			termsafe.Line(provider), termsafe.Line(commands))
+	if result.Unbilled && payer != nil {
+		fmt.Fprintf(&b, "[ask] the last model turn ended without %s reporting its cost, so it may have been charged and the charges shown may be incomplete; see what it spent with `%s` and recover its unfinished payments with `%s`\n",
+			termsafe.Line(provider), termsafe.Line(payer.StatusCommand), termsafe.Line(payer.RecoverCommand))
 	}
 	return b.String()
-}
-
-// providerCommands names a provider's commands, which a person uses to see
-// and manage its account.
-func providerCommands(provider *discovery.Plugin) string {
-	names := make([]string, len(provider.Manifest.Commands))
-	for i, command := range provider.Manifest.Commands {
-		names[i] = command.Name
-	}
-	return strings.Join(names, ", ")
 }
 
 // writeAskCharges writes billing's charges and network fees.

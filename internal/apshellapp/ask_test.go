@@ -503,7 +503,7 @@ func meteredProvider(t *testing.T, replies ...func(jsonrpc.CompleteParams) (*jso
 	provider := provide(t, replies...)
 	provider.status.Payer = &jsonrpc.ProviderPayer{
 		Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
-		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000",
+		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover",
 	}
 	return provider
 }
@@ -650,6 +650,8 @@ func TestProviderStatusIsChecked(t *testing.T) {
 		"decimals": func(s *jsonrpc.ProviderStatus) { s.Payer.Decimals = 20 },
 		"per ask":  func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0.5" },
 		"daily":    func(s *jsonrpc.ProviderStatus) { s.Payer.DailyLimit = "" },
+		"status":   func(s *jsonrpc.ProviderStatus) { s.Payer.StatusCommand = "" },
+		"recover":  func(s *jsonrpc.ProviderStatus) { s.Payer.RecoverCommand = strings.Repeat("x", maxCommandText+1) },
 	} {
 		status := valid
 		payer := *valid.Payer

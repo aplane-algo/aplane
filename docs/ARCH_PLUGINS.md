@@ -618,7 +618,9 @@ It receives no conversation, and is bounded by the manifest's `timeout`.
       "asset": "USDC",
       "decimals": 6,
       "per_ask_limit": "500000",
-      "daily_limit": "5000000"
+      "daily_limit": "5000000",
+      "status_command": "zs status",
+      "recover_command": "zs recover"
     }
   }
 }
@@ -629,12 +631,13 @@ It receives no conversation, and is bounded by the manifest's `timeout`.
 | `model` | The model the provider answers with; required |
 | `settings_revision` | Changes whenever any setting does; required, and sent back on every `complete` |
 | `relay_required`, `tee_required` | The provider's routing and attestation requirements |
-| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, and the provider's spending limits in base units |
+| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, the provider's spending limits in base units, and `status_command` and `recover_command`, the provider's commands as a person types them that show what the payer spent and recover its unfinished payments, which the host names when a turn's cost is unknown |
 
 Money amounts here and in `complete` are unsigned base-10 integer strings in
 base units that fit in 64 bits. The host refuses an ask on a status it cannot
 check: no model or revision, or a payer with a bad address, asset, decimals
-(at most 19) or limit.
+(at most 19) or limit, or a status or recovery command that is empty or over
+64 bytes.
 
 #### complete
 
@@ -735,7 +738,10 @@ cancels, is cancelled with [`cancelComplete`](#cancelcomplete).
 `billing` is optional for an unmetered provider, one whose status has no
 `payer`, and checked when given. A metered provider's response is used only
 with billing in the payer's asset, `receipt` `verified` and `settlement`
-`pending` or `confirmed`; otherwise no tool runs and no answer counts. The
+`pending` or `confirmed`; otherwise no tool runs and no answer counts, and
+the turn may have been charged with nothing reported. A metered provider's
+failure carries billing whenever the turn may have cost anything; one
+without it says the turn was refused before it spent. The
 host records every billing it accepts, from responses and failures alike,
 and shows their sum when the ask ends. The encoded params of a request and
 the encoded result of a reply are each bounded by 512 KiB
@@ -821,7 +827,8 @@ A provider's command that would change its settings answers with a
     "operationId": "op-7f3a",
     "settings": {"model": "...", "settings_revision": "4", "relay_required": true, "tee_required": true,
                  "payer": {"network": "mainnet", "address": "...", "asset": "USDC", "decimals": 6,
-                           "per_ask_limit": "1000000", "daily_limit": "10000000"}}
+                           "per_ask_limit": "1000000", "daily_limit": "10000000",
+                           "status_command": "zs status", "recover_command": "zs recover"}}
   }
 }
 ```
