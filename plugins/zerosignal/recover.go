@@ -168,11 +168,19 @@ func (s *server) readTickets(ctx context.Context, chain payerChain) (*recovery, 
 	if err != nil {
 		return nil, err
 	}
-	r := &recovery{payer: s.state.settings.Payer, round: uint64(sp.FirstRoundValid), minFee: minFee(sp), view: readPayer(ctx, chain)}
 	guard := s.state.spend
 	taken, err := guard.takeInJournaled(rows)
 	if err != nil {
 		return nil, fmt.Errorf("could not take in the journal's tickets: %w", err)
+	}
+	// The view's read of the pool is an observation like the slot counts':
+	// read after the journal's tickets are in the ledger, so they explain
+	// their slots.
+	r := &recovery{payer: s.state.settings.Payer, round: uint64(sp.FirstRoundValid), minFee: minFee(sp), view: readPayer(ctx, chain)}
+	if r.view.PoolErr == nil {
+		if err := guard.notePool(r.view.Pool.OpenTickets); err != nil {
+			return nil, fmt.Errorf("could not record the ticket pool's slots: %w", err)
+		}
 	}
 	for _, e := range taken {
 		r.notes = append(r.notes, fmt.Sprintf("Took in ticket %s, in the SDK's journal but missing from the ledger, at its %s USDC.", e.TicketID, formatUSDC(e.Ceiling)))

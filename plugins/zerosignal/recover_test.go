@@ -627,3 +627,53 @@ func TestRecoverRefundsOnlyWhileThePayerCanReceive(t *testing.T) {
 		}
 	}
 }
+
+// Recovery's own read of the pool reaches the guard: a slot the ledger and
+// journal cannot account for, seen there and gone by the slot count, holds
+// spending until midnight, through a restart. A ticket the ledger or the
+// journal holds explains its slot, so neither leaves a hold.
+func TestRecoverRecordsItsFirstReadOfThePool(t *testing.T) {
+	gone := func(c *stubChain) {
+		c.afterPool = func(c *stubChain) {
+			c.view.Pool.OpenTickets = 0
+			c.afterPool = nil
+		}
+	}
+	view := readyPayer()
+	view.Pool.OpenTickets = 1
+	srv, chain := recoverServer(t, view)
+	// A ticket the ledger has resolved explains no slot.
+	settled := fundedTicket("c2V0dGxlZHNldHRsZWRzZXR0bGVkMQ==", 300_000)
+	settled.Resolution = &resolution{Debit: 44_000, Evidence: "settle SETTLE"}
+	addTicket(t, srv, settled)
+	gone(chain)
+	srv.execute(mainnetCmd("recover"))
+	wantHold(t, srv.state.spend, holdVanished, "held until")
+	again, err := openSpendGuard(srv.state.dir, srv.state.settings.Payer, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHold(t, again, holdVanished, "held until")
+	again.mu.Lock()
+	until := again.ledger.Holds[0].Until
+	again.mu.Unlock()
+	if until == nil || !until.Equal(nextUTCDay(time.Now())) {
+		t.Fatalf("the hold ends at %v, want the next UTC midnight", until)
+	}
+
+	known := map[string]func(*server, string){
+		"the ledger's":  func(srv *server, id string) { addTicket(t, srv, fundedTicket(id, 300_000)) },
+		"the journal's": func(srv *server, id string) { putJournalRow(t, srv, id, 300_000) },
+	}
+	for name, add := range known {
+		srv, chain := recoverServer(t, view)
+		_, id := ticketID(1)
+		add(srv, id)
+		chain.boxes[id] = ticketBox(srv, 300_000, escrow.StatusOpen, pending)
+		gone(chain)
+		srv.execute(mainnetCmd("recover"))
+		if err := srv.state.spend.refusal(); err != nil {
+			t.Errorf("%s ticket: refusal %v, want none", name, err)
+		}
+	}
+}

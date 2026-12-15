@@ -549,22 +549,52 @@ func (g *spendGuard) dropHoldLocked(cause string) {
 func (g *spendGuard) noteSlots(c slotCount) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if missing := c.unexplained(); missing > 0 {
+		return g.raiseUnexplainedLocked(missing)
+	}
 	h := g.holdLocked(holdUnexplained)
-	missing := c.unexplained()
-	switch {
-	case missing > 0 && h == nil:
-		g.ledger.Holds = append(g.ledger.Holds, spendHold{Cause: holdUnexplained, Since: g.now().UTC(), Missing: missing})
-	case missing > 0 && h.Missing < h.Found+missing:
-		h.Missing = h.Found + missing
-	case missing > 0 || h == nil:
+	if h == nil {
 		return nil
-	default:
-		vanished := h.Found < h.Missing
-		g.dropHoldLocked(holdUnexplained)
-		if vanished {
-			_, err := g.holdUntilMidnightLocked(holdVanished)
-			return err
+	}
+	vanished := h.Found < h.Missing
+	g.dropHoldLocked(holdUnexplained)
+	if vanished {
+		_, err := g.holdUntilMidnightLocked(holdVanished)
+		return err
+	}
+	return g.saveLocked()
+}
+
+// notePool records a read of the pool made without reading boxes before
+// it, so it cannot say which slots the ledger's tickets hold: only that
+// slots beyond every ticket the ledger has unresolved are unexplained.
+// Those raise the unexplained hold; the read never lowers one.
+func (g *spendGuard) notePool(open uint64) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var unresolved uint64
+	for _, e := range g.ledger.Tickets {
+		if e.Resolution == nil {
+			unresolved++
 		}
+	}
+	if open <= unresolved {
+		return nil
+	}
+	return g.raiseUnexplainedLocked(open - unresolved)
+}
+
+// raiseUnexplainedLocked records missing slots found unexplained at once,
+// setting the unexplained hold or raising its count.
+func (g *spendGuard) raiseUnexplainedLocked(missing uint64) error {
+	h := g.holdLocked(holdUnexplained)
+	switch {
+	case h == nil:
+		g.ledger.Holds = append(g.ledger.Holds, spendHold{Cause: holdUnexplained, Since: g.now().UTC(), Missing: missing})
+	case h.Missing < h.Found+missing:
+		h.Missing = h.Found + missing
+	default:
+		return nil
 	}
 	return g.saveLocked()
 }

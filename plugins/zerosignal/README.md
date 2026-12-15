@@ -263,7 +263,11 @@ payer to the person's IP.
 | A box that does not match the ledger, or one not read | Shown; a mismatch blocks spending. |
 
 Recover first takes in the journal's tickets the ledger lacks, as the
-check before a turn does. When the pool then counts more occupied slots
+check before a turn does. Its read of the payer, which reads the pool
+before any box, counts too: slots beyond every ticket the ledger has
+unresolved are unexplained whatever the boxes show, and set the unexplained
+hold, so a slot seen there and gone by the count holds spending until
+midnight. When the pool then counts more occupied slots
 than the ledger's verified boxes, as after restoring an older ledger,
 recover sets the unexplained hold before anything else, lists the escrow's
 tickets, and takes in the payer's it lacks at their `MaxPrice`; what it
