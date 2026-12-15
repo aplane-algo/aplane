@@ -620,3 +620,48 @@ func TestACancelledTurnReservesNothing(t *testing.T) {
 		t.Fatalf("a cancelled turn reserved: %+v", got.Failure)
 	}
 }
+
+// A verified receipt is paid for whatever the reply says: a refusal still
+// has its settle confirmed, reports the open's and the settle's fees and
+// the exact debit, and lowers the ticket to that debit.
+func TestARejectedReplyIsStillSettled(t *testing.T) {
+	refusal := chunk(`{"choices":[{"index":0,"delta":{"refusal":"No."}}]}`)
+	f := newTurnFixture(t)
+	f.stream.events = append(paidTurn(refusal...), settled, zs.Done{FinishReason: "stop"})
+	got := f.run(t)
+	if got.Response != nil || got.Failure == nil || got.Failure.Code != "model_refusal" {
+		t.Fatalf("result = %+v %+v", got.Response, got.Failure)
+	}
+	want := providerBilling{Asset: "USDC", Decimals: 6, Reserved: "100000", OperatorCharge: "40000", TotalDebit: "44000",
+		Receipt: receiptVerified, Settlement: settlementConfirmed, NetworkFee: &providerAmount{Asset: "ALGO", Decimals: 6, Amount: "5000"}}
+	gotJSON, _ := json.Marshal(got.Failure.Billing)
+	wantJSON, _ := json.Marshal(want)
+	if string(gotJSON) != string(wantJSON) {
+		t.Fatalf("billing: %s, want %s", gotJSON, wantJSON)
+	}
+	if r := f.entry(t).Resolution; r == nil || r.Debit != 44_000 {
+		t.Fatalf("resolution: %+v", r)
+	}
+	if f.state.spend.inTurn() {
+		t.Fatal("the turn did not end")
+	}
+}
+
+// A settle that needs recovery is reported ahead of an invalid reply, so
+// the person is sent to recover the ticket rather than told only that the
+// model's reply could not be read.
+func TestASettleFailureOutranksAnInvalidReply(t *testing.T) {
+	f := newTurnFixture(t)
+	f.stream.events = append(paidTurn(chunk(`[1,2]`)...), settled, zs.Done{FinishReason: "stop"})
+	f.stream.waitErr = errors.New("algod refused")
+	got := f.run(t)
+	if got.Response != nil || got.Failure == nil || got.Failure.Kind != failureRecoveryRequired || got.Failure.Code != "settle_failed" {
+		t.Fatalf("result = %+v %+v", got.Response, got.Failure)
+	}
+	if b := got.Failure.Billing; b == nil || b.OperatorCharge != "40000" || b.TotalDebit != "" {
+		t.Fatalf("billing: %+v", b)
+	}
+	if f.entry(t).Resolution != nil {
+		t.Fatal("the ticket was resolved")
+	}
+}

@@ -140,11 +140,14 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 		failure.Billing = o.billing(reserved, 0)
 		return completeResult{Failure: failure}
 	}
-	resp, failure := o.answer()
-	if failure != nil {
+	if failure := o.receiptFailure(); failure != nil {
 		failure.Billing = o.billing(reserved, 0)
 		return completeResult{Failure: failure}
 	}
+	// A verified receipt is paid for whatever its content: a reply that
+	// cannot be used still has its settle waited for, checked and confirmed,
+	// and a settle that needs recovery is reported before the reply.
+	resp, rejected := o.answer()
 	waitCtx, cancel := context.WithTimeout(ctx, settleWait)
 	settlement, err := stream.Wait(waitCtx)
 	cancel()
@@ -157,6 +160,10 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 	if debit, ok := p.confirmSettle(ctx, o, settlement.TxID); ok {
 		billing.Settlement = settlementConfirmed
 		billing.TotalDebit = strconv.FormatUint(debit, 10)
+	}
+	if rejected != nil {
+		rejected.Billing = billing
+		return completeResult{Failure: rejected}
 	}
 	return completeResult{Response: resp, Billing: billing}
 }

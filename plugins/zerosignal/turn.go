@@ -98,21 +98,29 @@ func (o *turnOutcome) record(event zs.Event) {
 // answer is the turn's reply, if the turn delivered a whole one under a
 // verified receipt for the ticket it paid. The host checks the reply's
 // shape.
-func (o *turnOutcome) answer() (*chatResponse, *providerFailure) {
+// receiptFailure is why the turn has no verified receipt for its ticket, or
+// an unfinished answer, or nil.
+func (o *turnOutcome) receiptFailure() *providerFailure {
 	switch {
 	case o.violation != nil && o.violation.ProtestTxID != "":
-		return nil, &providerFailure{Kind: failureRecoveryRequired, Code: "protested",
+		return &providerFailure{Kind: failureRecoveryRequired, Code: "protested",
 			Message: "the node's receipt failed its " + o.violation.Violation + " check and the ticket was protested, which freezes it for arbitration"}
 	case o.violation != nil:
-		return nil, &providerFailure{Kind: failureUnverified, Code: "receipt_" + o.violation.Violation,
+		return &providerFailure{Kind: failureUnverified, Code: "receipt_" + o.violation.Violation,
 			Message: "the node's receipt failed its " + o.violation.Violation + " check, so its answer is not used"}
 	case o.receipt == nil:
-		return nil, &providerFailure{Kind: failureUnverified, Code: "no_receipt", Message: "the node sent no verified receipt"}
+		return &providerFailure{Kind: failureUnverified, Code: "no_receipt", Message: "the node sent no verified receipt"}
 	case o.receipt.Ticket.TicketID != o.ticketID:
-		return nil, &providerFailure{Kind: failureUnverified, Code: "other_ticket", Message: "the receipt is for another ticket than the one paid"}
+		return &providerFailure{Kind: failureUnverified, Code: "other_ticket", Message: "the receipt is for another ticket than the one paid"}
 	case o.done == nil:
-		return nil, &providerFailure{Kind: failureFailed, Code: "unfinished", Message: "the node did not finish its answer"}
+		return &providerFailure{Kind: failureFailed, Code: "unfinished", Message: "the node did not finish its answer"}
 	}
+	return nil
+}
+
+// answer is the reply of a turn whose receipt verified, or why its content
+// cannot be used: the turn is paid for either way.
+func (o *turnOutcome) answer() (*chatResponse, *providerFailure) {
 	if failure := o.frames.outcome(o.calls); failure != nil {
 		return nil, failure
 	}
