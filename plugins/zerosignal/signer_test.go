@@ -48,7 +48,7 @@ func newSignerFixture(t *testing.T) *signerFixture {
 	state.spend.beginTurn(turn("ask-1", 1))
 	mustReserve(t, state.spend, ticketB64, 100_000)
 	return &signerFixture{
-		signer: &payerSigner{dir: dir, payer: state.settings.Payer, deployment: mainnetDeployment, guard: state.spend},
+		signer: &payerSigner{dir: dir, payer: state.settings.Payer, deployment: mainnetDeployment, guard: state.spend, holdings: &holdingStub{ok: true}},
 		state:  state,
 		payer:  payer,
 	}
@@ -341,5 +341,46 @@ func TestTheSignerSignsAReserveDigestOnlyInATurn(t *testing.T) {
 	f.state.spend.endTurn()
 	if _, err := f.signer.SignBytes(context.Background(), f.signer.payer, digest); !errors.Is(err, errRefusedSignature) {
 		t.Fatalf("outside a turn: %v", err)
+	}
+}
+
+// holdingStub answers holdsUSDC as set.
+type holdingStub struct {
+	ok    bool
+	err   error
+	reads int
+}
+
+func (h *holdingStub) holdsUSDC(context.Context, string) (bool, error) {
+	h.reads++
+	return h.ok, h.err
+}
+
+// The SDK's refund of a recorded ticket is signed only while the payer can
+// receive it, read just before signing: a missing or frozen holding, one
+// that cannot be read, or no way to read it is refused, since the escrow
+// would send the USDC to its treasury.
+func TestTheSignerRefundsOnlyToAPayerThatCanReceive(t *testing.T) {
+	f := newSignerFixture(t)
+	f.state.spend.Settle(ticketB64, 40_000)
+	refund := f.call(t, "refundInactive", ticketRaw)
+	holdings := &holdingStub{ok: true}
+	f.signer.holdings = holdings
+	if err := f.sign(refund); err != nil || holdings.reads != 1 {
+		t.Fatalf("a refund the payer receives: %v, %d reads", err, holdings.reads)
+	}
+	for name, h := range map[string]holdingReader{
+		"no holding or frozen":  &holdingStub{},
+		"an unreadable holding": &holdingStub{ok: true, err: errors.New("algod down")},
+		"no reader":             nil,
+	} {
+		f.signer.holdings = h
+		if err := f.sign(refund); !errors.Is(err, errRefusedSignature) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
+	}
+	f.signer.holdings = &holdingStub{}
+	if err := f.sign(f.settle(t, ticketRaw, false)); err != nil {
+		t.Fatalf("a settle with no holding: %v", err)
 	}
 }

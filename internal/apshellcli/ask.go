@@ -102,7 +102,7 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 		if err := renderAskResult(w, name, result, submissions); err != nil {
 			return err
 		}
-		_, err := io.WriteString(w, askChargesText(result.Billing, status.Payer != nil))
+		_, err := io.WriteString(w, askChargesText(name, status.Payer, result))
 		return err
 	}), nil
 }
@@ -194,27 +194,40 @@ func askUnitsText(n *big.Int, decimals uint64) string {
 }
 
 // askChargesText is what the provider reported the ask cost, summed by
-// asset, with what is not yet settled and the most it could still cost.
-func askChargesText(billing []jsonrpc.ProviderBilling, metered bool) string {
-	if len(billing) == 0 {
-		if metered {
-			return "[ask] the provider reported no charges\n"
-		}
-		return ""
-	}
-	charges, fees := apshellapp.SumAskBilling(billing)
+// asset, with what is not yet settled and the most it could still cost. A
+// paid turn that ended without billing the host could use may have been
+// charged: the charges known are kept, and said to be incomplete, with the
+// payer's status and recovery commands, which show and recover what it
+// spent. payer is nil for an unmetered provider.
+func askChargesText(provider string, payer *jsonrpc.ProviderPayer, result *apshellapp.AskResult) string {
 	var b strings.Builder
+	switch {
+	case len(result.Billing) > 0:
+		writeAskCharges(&b, result.Billing)
+	case payer != nil && !result.Unbilled:
+		b.WriteString("[ask] the provider reported no charges\n")
+	}
+	if result.Unbilled && payer != nil {
+		fmt.Fprintf(&b, "[ask] the last model turn ended without %s reporting its cost, so it may have been charged and the charges shown may be incomplete; see what it spent with `%s` and recover its unfinished payments with `%s`\n",
+			termsafe.Line(provider), termsafe.Line(payer.StatusCommand), termsafe.Line(payer.RecoverCommand))
+	}
+	return b.String()
+}
+
+// writeAskCharges writes billing's charges and network fees.
+func writeAskCharges(b *strings.Builder, billing []jsonrpc.ProviderBilling) {
+	charges, fees := apshellapp.SumAskBilling(billing)
 	for _, c := range charges {
 		asset := termsafe.Line(c.Asset)
 		if c.Settled > 0 {
-			fmt.Fprintf(&b, "[ask] provider charges: %s %s debited over %s\n", askUnitsText(c.Debited, c.Decimals), asset, askCount(c.Settled, "turn"))
+			fmt.Fprintf(b, "[ask] provider charges: %s %s debited over %s\n", askUnitsText(c.Debited, c.Decimals), asset, askCount(c.Settled, "turn"))
 		}
 		if c.Unsettled > 0 {
 			reserved := fmt.Sprintf("up to %s %s reserved", askUnitsText(c.Reserved, c.Decimals), asset)
 			if c.ReservedUnknown {
 				reserved += ", not every reservation reported"
 			}
-			fmt.Fprintf(&b, "[ask] %s not yet settled: operator charges %s %s so far, %s\n",
+			fmt.Fprintf(b, "[ask] %s not yet settled: operator charges %s %s so far, %s\n",
 				askCount(c.Unsettled, "turn"), askUnitsText(c.OperatorCharges, c.Decimals), asset, reserved)
 		}
 	}
@@ -223,9 +236,8 @@ func askChargesText(billing []jsonrpc.ProviderBilling, metered bool) string {
 		for i, f := range fees {
 			parts[i] = askUnitsText(f.Amount, f.Decimals) + " " + termsafe.Line(f.Asset)
 		}
-		fmt.Fprintf(&b, "[ask] network fees: %s\n", strings.Join(parts, ", "))
+		fmt.Fprintf(b, "[ask] network fees: %s\n", strings.Join(parts, ", "))
 	}
-	return b.String()
 }
 
 func askCount(n int, noun string) string {
@@ -257,7 +269,7 @@ func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult,
 		text = "Ask cancelled."
 		var cancelled *manager.CompleteCancelledError
 		if errors.As(result.Err, &cancelled) && cancelled.Unconfirmed() {
-			text += " " + termsafe.Line(provider) + " did not confirm the model turn's cancel, so it may have been charged; check the provider's status."
+			text += " " + termsafe.Line(provider) + " did not confirm the model turn's cancel and was stopped."
 		}
 	case apshellapp.AskProviderFailed:
 		text = fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))

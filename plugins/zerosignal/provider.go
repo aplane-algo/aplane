@@ -40,8 +40,10 @@ type provider struct {
 	state  *pluginState
 	stream func(ctx context.Context, req zs.Request) modelStream
 	chain  ticketChain
-	now    func() time.Time
-	poll   time.Duration
+	// journal is the SDK's ticket journal, which the client holds open.
+	journal zs.TicketJournal
+	now     func() time.Time
+	poll    time.Duration
 	// close waits for the SDK's escrow work, bounded by ctx, and stops it.
 	close func(ctx context.Context)
 }
@@ -53,16 +55,25 @@ func openProvider(ctx context.Context, state *pluginState) (*provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the ticket journal: %w", err)
 	}
+	// The SDK may refund at once, as its client starts: the signer reads
+	// the payer's holding before each refund from the start.
+	holdings, err := openChain(ctx, state.settings.Payer)
+	if err != nil {
+		_ = journal.Close()
+		return nil, fmt.Errorf("reach mainnet: %w", err)
+	}
 	signer := state.payerSigner()
+	signer.holdings = holdings
+	spendJournal := &spendJournal{inner: journal, guard: state.spend}
 	client, err := zs.New(ctx, zs.Config{
 		Signer:          signer,
-		Network:         zs.Network{Algod: algod.Config{Network: string(algod.NetworkMainnet)}, EscrowAppID: mainnetDeployment.EscrowAppID},
+		Network:         mainnetNetwork,
 		Privacy:         zs.PrivacyRelayRequired,
 		ConcurrentSlots: 1,
 		Logger:          slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		SpendGuard:      state.spend,
 		Stores: zs.Stores{
-			Journal:       &spendJournal{inner: journal, guard: state.spend},
+			Journal:       spendJournal,
 			CollateralDir: filepath.Join(state.dir, collateralDir),
 		},
 	})
@@ -76,11 +87,12 @@ func openProvider(ctx context.Context, state *pluginState) (*provider, error) {
 		var ec *escrow.Client
 		if ec, err = escrow.NewClient(mainnetDeployment.EscrowAppID, chain); err == nil {
 			return &provider{
-				state:  state,
-				stream: func(ctx context.Context, req zs.Request) modelStream { return client.Stream(ctx, req) },
-				chain:  ec,
-				now:    time.Now,
-				poll:   2 * time.Second,
+				state:   state,
+				stream:  func(ctx context.Context, req zs.Request) modelStream { return client.Stream(ctx, req) },
+				chain:   ec,
+				journal: spendJournal,
+				now:     time.Now,
+				poll:    2 * time.Second,
 				close: func(ctx context.Context) {
 					_ = client.WaitSettles(ctx)
 					client.Close()
@@ -123,19 +135,33 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 		p.readSnapshot(ctx, o, event)
 	}
 	reserved := guard.turnReserved(params.AskID, params.Round)
-	if o.err != nil {
-		failure := streamFailure(o.err, ctx.Err() != nil)
+	cancelled := ctx.Err() != nil
+	if failure := o.receiptFailure(); failure != nil {
+		// A stream that failed says why no receipt verified, unless the
+		// receipt's own failure needs recovery.
+		if o.err != nil && failure.Kind != failureRecoveryRequired {
+			failure = streamFailure(o.err, cancelled)
+		}
 		failure.Billing = o.billing(reserved, 0)
 		return completeResult{Failure: failure}
 	}
-	resp, failure := o.answer()
-	if failure != nil {
-		failure.Billing = o.billing(reserved, 0)
-		return completeResult{Failure: failure}
+	// A verified receipt is paid for whatever its content and however the
+	// stream ended, as the SDK settles it: a reply that cannot be used still
+	// has its settle waited for, checked and confirmed, and a settle that
+	// needs recovery is reported before the reply.
+	resp, rejected := o.answer()
+	if o.err != nil {
+		resp, rejected = nil, streamFailure(o.err, cancelled)
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, settleWait)
 	settlement, err := stream.Wait(waitCtx)
 	cancel()
+	if err != nil && ctx.Err() != nil {
+		// Cancelled before the settle was seen: what it came to is unknown,
+		// and the SDK still holds it.
+		return completeResult{Failure: &providerFailure{Kind: failureCancelled, Code: "settle_unseen",
+			Message: "the turn was cancelled before its settle was seen", Billing: o.billing(reserved, 0)}}
+	}
 	if failure := settleFailure(settlement, err); failure != nil {
 		failure.Billing = o.billing(reserved, settlement.NetworkFees)
 		return completeResult{Failure: failure}
@@ -145,6 +171,10 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 	if debit, ok := p.confirmSettle(ctx, o, settlement.TxID); ok {
 		billing.Settlement = settlementConfirmed
 		billing.TotalDebit = strconv.FormatUint(debit, 10)
+	}
+	if rejected != nil {
+		rejected.Billing = billing
+		return completeResult{Failure: rejected}
 	}
 	return completeResult{Response: resp, Billing: billing}
 }

@@ -17,12 +17,9 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/cmdspec"
-	"github.com/aplane-algo/aplane/internal/config"
-	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manifest"
-	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 func TestNormalizePluginAddressArgs(t *testing.T) {
@@ -391,13 +388,10 @@ func TestProviderCommandsRunOnlyWhenTyped(t *testing.T) {
 // assets or aliases. An ordinary plugin still gets the whole context.
 func TestProviderCommandsGetTheNetworkAndCheckedOperands(t *testing.T) {
 	held, rekeyed, foreign := types.Address{1}.String(), types.Address{4}.String(), types.Address{9}.String()
-	eng := engine.NewEngine("testnet")
-	if err := eng.PopulateSignerCache([]signerapi.KeyInfo{{Address: held, KeyType: "native.ed25519", AuthorizationKind: "ed25519"}}); err != nil {
-		t.Fatalf("PopulateSignerCache() error = %v", err)
-	}
-	eng.AliasCache.Aliases = map[string]string{"alice": held, "vault": rekeyed, "bob": foreign}
-	eng.AuthCache.AuthAddresses = map[string]string{rekeyed: held}
-	app := New(eng, config.DefaultConfig(), t.TempDir())
+	live := newLiveAccounts(t, held)
+	live.setAuth(rekeyed, held)
+	app := live.app(t)
+	app.eng.AliasCache.Aliases = map[string]string{"alice": held, "vault": rekeyed, "bob": foreign}
 	specs := []cmdspec.ArgSpec{{Type: cmdspec.ArgTypeKeyword}, {Type: cmdspec.ArgTypeNumber}, {Type: cmdspec.ArgTypeAddress}}
 	provider := &discovery.Plugin{Manifest: &manifest.Manifest{
 		Name: "zs", ModelProvider: true, Networks: []string{"testnet"},

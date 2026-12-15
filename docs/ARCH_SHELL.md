@@ -2093,7 +2093,7 @@ under any other. Declining sends nothing.
    after. Before each call and each round, a cancel (Ctrl-C) ends the ask;
    during a model turn it cancels the turn with `cancelComplete`
    ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#cancelcomplete)), and the ask says
-   when the provider did not confirm, so the turn may have been charged.
+   when the provider did not confirm and was stopped.
    Each result goes back to the model as a `tool` message with its call's
    ID: the MCP `CallToolResult` JSON, with its error flag and ordered
    content. Prompt answers never go to the model.
@@ -2108,8 +2108,14 @@ transaction IDs and state, from the watch's record rather than the model's
 words, then what the provider reported the ask cost (`SumAskBilling`): per
 asset, the total debited over the turns whose whole debit is known, and for
 the others the operator's charges so far and the most they could cost, their
-reservations; network fees apart. A metered provider that reported nothing
-is said to have reported no charges. The answer and every error that can carry model or plugin text are
+reservations; network fees apart. A metered provider's turn that ended
+without billing the host could use, cancelled (confirmed or not), failed in
+the exchange, or replying with billing missing, invalid or unverified, may
+have been charged with nothing reported (`AskResult.Unbilled`): the charges
+known are kept, and the ask says they may be incomplete and names the
+payer's `status_command` and `recover_command`. A failure without billing
+was refused before it spent. Only a metered ask with no such turn and
+nothing reported is said to have reported no charges. The answer and every error that can carry model or plugin text are
 escaped (`termsafe`).
 
 **Waiting and stopping.** An ask goes on only while every submission it
@@ -2125,6 +2131,7 @@ outcomes report to whatever watch they find there:
 | `signing.SubmitTransactionsWithContext`, the submission boundary | `Accepted` when algod takes the group, `Confirmed` after the wait, `Failed` with the `*signing.SubmissionError` of every failure at or after the submit call (`not_sent` included) |
 | `signerclient`'s sign-family requests (`/sign`, `/sign/rotating/sign`, `/sign/component`) | `Refused` with the `*signerclient.HTTPStatusError` of a non-200 answer |
 | The item loops of non-atomic `send`, `sweep` and `validate` | `Unsubmitted` when an item fails before its submit call |
+| The plugin step loop, `processPluginResultStructured`, for the REPL, MCP and JS `plugin()` | `Unfinished` when a run fails after a step it submitted, before its result reaches MCP or the script: neither reports a plugin's own failure as an error |
 | `confirm` in the REPL | `Declined` when the person declines, or the prompt cannot be read |
 
 Under a watch, every path that takes a wait option waits: the shell's
@@ -2142,7 +2149,7 @@ from JavaScript that catches the error:
 | `HaltSubmission` | Any failed submission: `submitted` (accepted, confirmation failed), `unknown`, `rejected` or `not_sent` |
 | `HaltDenied` | A signer denial: `forbidden` (operator, policy or cosigner policy), `rekey_target_not_listed`, `rekey_target_not_valid`. Other refusals, `locked` among them, decided nothing and reach the model as errors |
 | `HaltDeclined` | A declined confirmation, or one that could not be asked. Plain questions (`yesNo`), such as the incentive-eligibility question, do not halt |
-| `HaltPartial` | A tool call with an accepted submission that ended in an error, or in which an item failed before its submit call |
+| `HaltPartial` | A tool call with an accepted submission that ended in an error, or in which an item failed before its submit call; at once, mid-call, for an `Unfinished` plugin run beside an accepted submission |
 | `HaltUnconfirmed` | A tool call that leaves an acceptance whose confirmation the watch never saw: the backstop for a path that did not wait |
 
 `askTools.Call` brackets each call with `BeginCall` and `EndCall`; the halt

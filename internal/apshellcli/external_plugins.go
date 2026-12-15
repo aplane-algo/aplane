@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	pluginmanager "github.com/aplane-algo/aplane/internal/plugin/manager"
+	"github.com/aplane-algo/aplane/internal/submitwatch"
 )
 
 // execPlugin runs an external plugin command, for the REPL, scripts and MCP,
@@ -80,7 +81,8 @@ const (
 // A model provider's result that asks for a confirmation is shown and asked
 // about, and on yes the command is sent again with the confirmed operation;
 // the provider's answer is the next result.
-func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *apshellapp.PluginCommandExecution, lsigArgs cmdspec.LsigArgs) error {
+func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *apshellapp.PluginCommandExecution, lsigArgs cmdspec.LsigArgs) (err error) {
+	defer func() { noteUnfinished(r, pr, err) }()
 	result, plugin := execution.Result, execution.Plugin
 	continuations, emptySteps, confirmations := 0, 0, 0
 	for {
@@ -169,6 +171,18 @@ func processPluginResultStructured(r *REPLState, pr *PluginResult, execution *ap
 
 		result = contResult
 		lsigArgs = nil
+	}
+}
+
+// noteUnfinished tells the command's watch of a run that failed after a
+// step it submitted, so is partly done. It does so before an MCP result or
+// JS plugin() returns, since neither reports a plugin's failure as an error.
+func noteUnfinished(r *REPLState, pr *PluginResult, err error) {
+	if (err == nil && pr.Success) || (len(pr.Steps) == 0 && len(pr.TxIDs) == 0) {
+		return
+	}
+	if watch := submitwatch.From(r.commandContext()); watch != nil {
+		watch.Unfinished()
 	}
 }
 

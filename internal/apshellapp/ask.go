@@ -186,15 +186,16 @@ func (s AskScope) Changed(now AskScope) error {
 	return &AskScopeChangedError{From: s, To: now}
 }
 
-// AskScope is the scope of an ask through provider now.
+// AskScope is the scope of an ask through provider now. The signer is the
+// live connection's target, read with its state under one lock, so consent
+// given on one signer never carries to another.
 func (a *App) AskScope(provider string) AskScope {
+	connected, target := a.eng.Connection.Snapshot()
 	scope := AskScope{
 		Provider:  provider,
 		Network:   a.Network(),
-		Connected: a.IsConnected(),
-	}
-	if decision := a.StartupConnectDecision(); decision.ShouldConnect {
-		scope.Signer = fmt.Sprintf("%s:%d", decision.Host, decision.SSHPort)
+		Signer:    target,
+		Connected: connected,
 	}
 	if a.Plugins != nil {
 		if plugins, err := a.Plugins.DiscoverPluginsCached(); err == nil {
@@ -255,6 +256,11 @@ type AskResult struct {
 	Calls  int
 	// Billing is every charge the provider reported, in order.
 	Billing []jsonrpc.ProviderBilling
+	// Unbilled is a paid turn that ended without billing the host could
+	// use: a cancel, confirmed or not, a failed exchange, or a reply with
+	// billing missing or unusable. It may have been charged, so Billing may
+	// be incomplete.
+	Unbilled bool
 }
 
 // RunAsk asks provider question under the settings of status, which the
@@ -293,13 +299,21 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 		result.Rounds = round
 		reply, err := provider.Complete(ctx, params)
 		if err != nil {
+			// A provider's confirmed cancel says it stopped the turn, not
+			// what the turn had cost by then.
+			result.Unbilled = status.Payer != nil
 			// err says whether the provider confirmed the turn's cancel.
 			if ctx.Err() != nil {
 				return result.end(AskInterrupted, err)
 			}
 			return result.end(AskProviderError, err)
 		}
+		// A paid turn's reply that cannot be used, without billing the host
+		// can use, may have been charged with nothing reported. A failure
+		// without billing is a refusal before the turn spent.
+		billed := len(result.Billing)
 		if err := result.recordBilling(reply); err != nil {
+			result.Unbilled = status.Payer != nil
 			return result.end(AskInvalidReply, err)
 		}
 		message, err := acceptReply(reply, withTools)
@@ -309,12 +323,14 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 				result.Failure = failure.failure
 				return result.end(AskProviderFailed, err)
 			}
+			result.Unbilled = status.Payer != nil && len(result.Billing) == billed
 			return result.end(AskInvalidReply, err)
 		}
 		// No tool runs, and no answer counts, from a paid turn whose
 		// receipt the provider did not verify.
 		if status.Payer != nil {
 			if err := checkPaidTurn(reply.Billing, status.Payer); err != nil {
+				result.Unbilled = true
 				return result.end(AskInvalidReply, err)
 			}
 		}
@@ -336,9 +352,15 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 			result.Calls++
 			next := jsonrpc.CompleteParams{AskID: result.ID, Round: round + 1, SettingsRevision: status.SettingsRevision,
 				Request: jsonrpc.ChatRequest{Messages: messages, Tools: offered}}
-			messages = append(messages, fitToolResult(next, tools, call, content))
+			message, fits := fitToolResult(next, tools, call, content)
+			messages = append(messages, message)
 			if stop != nil {
 				return result.end(AskStopped, stop)
+			}
+			// The ask cannot go on, so no later call runs for a turn
+			// whose results the model would never see.
+			if !fits {
+				return result.end(AskTooLarge, fmt.Errorf("the result of %s leaves the conversation over the %d KiB a request may carry", call.name, jsonrpc.MaxCompleteBytes>>10))
 			}
 		}
 	}
@@ -370,21 +392,25 @@ func requestSize(params jsonrpc.CompleteParams) int {
 }
 
 // fitToolResult is call's tool message for the next request, next, which
-// holds the conversation before it. A document that does not fit is
-// replaced by the executor's note, so the model can ask for less; any other
-// result is kept whole, and the next request's size check ends the ask.
-func fitToolResult(next jsonrpc.CompleteParams, tools ToolExecutor, call toolCall, content string) jsonrpc.ChatMessage {
+// holds the conversation before it, and whether that request fits. A
+// document that does not fit is replaced by the executor's note, so the
+// model can ask for less; any other result is kept whole and does not fit.
+func fitToolResult(next jsonrpc.CompleteParams, tools ToolExecutor, call toolCall, content string) (jsonrpc.ChatMessage, bool) {
 	message := jsonrpc.ChatMessage{Role: "tool", Content: &content, ToolCallID: call.id}
 	before := requestSize(next)
-	next.Request.Messages = append(slices.Clip(next.Request.Messages), message)
+	messages := append(slices.Clip(next.Request.Messages), message)
+	next.Request.Messages = messages
 	after := requestSize(next)
 	if after <= jsonrpc.MaxCompleteBytes {
-		return message
+		return message, true
 	}
-	if note, ok := tools.Unsent(call.name, after-before, max(jsonrpc.MaxCompleteBytes-before, 0)); ok {
-		message.Content = &note
+	note, ok := tools.Unsent(call.name, after-before, max(jsonrpc.MaxCompleteBytes-before, 0))
+	if !ok {
+		return message, false
 	}
-	return message
+	message.Content = &note
+	messages[len(messages)-1] = message
+	return message, requestSize(next) <= jsonrpc.MaxCompleteBytes
 }
 
 // providerFailureError is a provider's typed failure of a turn.

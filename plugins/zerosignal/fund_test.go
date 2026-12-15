@@ -396,7 +396,7 @@ func TestTheDepositRefusals(t *testing.T) {
 // signedBy counts what a deposit signer signs, without a key.
 func countingSigner(payer types.Address, amount uint64, optIn bool) (*depositSigner, *int) {
 	n := new(int)
-	return &depositSigner{payer: payer, amount: amount, optIn: optIn, sign: func(types.Transaction) (string, []byte, error) {
+	return &depositSigner{payer: payer, amount: amount, optIn: optIn, maxFee: maxCallFee, sign: func(types.Transaction) (string, []byte, error) {
 		*n++
 		return "", []byte("signed"), nil
 	}}, n
@@ -405,7 +405,7 @@ func countingSigner(payer types.Address, amount uint64, optIn bool) (*depositSig
 // sdkDepositGroup is the deposit group the SDK builds, grouped.
 func sdkDepositGroup(payer types.Address, amount uint64, optIn bool) []types.Transaction {
 	signer, _ := countingSigner(payer, amount, optIn)
-	built, err := depositComposer(payer.String(), amount, optIn, signer).BuildGroup()
+	built, err := depositComposer(payer.String(), amount, optIn, 2*mainnetParams.MinFee, signer).BuildGroup()
 	if err != nil {
 		panic(err)
 	}

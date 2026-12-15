@@ -17,6 +17,7 @@ package jsapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -91,6 +92,9 @@ type API struct {
 	ctxMu          sync.RWMutex
 	ctx            context.Context
 	budget         Budget
+	// goErrorCtor is the runtime's GoError constructor, taken before any
+	// script runs.
+	goErrorCtor goja.Value
 }
 
 // Budget is a run's script-time budget, which the runner keeps: the time the
@@ -143,7 +147,9 @@ func (a *API) currentBudget() Budget {
 // blocking stops the run's budget clock for a blocking operation: a signer,
 // algod, plugin or prompt wait. A binding calls it as `defer a.blocking()()`
 // once it has turned its arguments into Go values. No JavaScript may run
-// while the clock is stopped: an argument's getter would run unmetered.
+// while the clock is stopped: an argument's getter would run unmetered. So
+// a stopped binding builds its result with ToValue and throws with a string
+// or throwSubmitError, none of which runs a script's accessors.
 func (a *API) blocking() (resume func()) {
 	if b := a.currentBudget(); b != nil {
 		return b.Pause()
@@ -220,6 +226,8 @@ func (a *API) RestoreModeState(writeMode, verbose, simulate bool) {
 // RegisterAll registers all API functions on the given Goja runtime.
 func (a *API) RegisterAll(vm *goja.Runtime) error {
 	a.runtime = vm
+	// No script has run on vm yet, so no accessor of a script's can run here.
+	a.goErrorCtor = vm.NewGoError(errors.New("")).Get("constructor")
 
 	type binding struct {
 		name string

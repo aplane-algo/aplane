@@ -72,12 +72,15 @@ func (w *withdrawal) receivesUSDC(ctx context.Context) error {
 	return nil
 }
 
-// send signs a transaction the withdrawal built and sends it, waiting for
-// it to be confirmed.
-func (s *server) send(ctx context.Context, w *withdrawal, build func(types.SuggestedParams) (types.Transaction, error)) (string, error) {
+// send signs a transaction the withdrawal built, at a fee of at most
+// maxFee, and sends it, waiting for it to be confirmed.
+func (s *server) send(ctx context.Context, w *withdrawal, maxFee uint64, build func(types.SuggestedParams) (types.Transaction, error)) (string, error) {
 	txn, err := payerPayment(w.sp, build)
 	if err != nil {
 		return "", err
+	}
+	if uint64(txn.Fee) > maxFee {
+		return "", fmt.Errorf("its fee is %d microAlgos, above the %d confirmed", txn.Fee, maxFee)
 	}
 	_, signed, err := s.state.payerSigner().sign(txn)
 	if err != nil {
@@ -110,11 +113,12 @@ func (s *server) withdraw(params executeParams, amountText, to string) executeRe
 		return executeResult{Message: err.Error()}
 	}
 	fee := minFee(w.sp)
-	if s.confirmedTransfer(params) == nil {
-		return s.proposeTransfer(params, transferOperation{kind: transferWithdraw},
-			payerTransfer{Kind: transferWithdraw, To: to, Asset: baseUnitsText(usdc), Fees: baseUnitsText(fee)}, nil)
+	transfer := payerTransfer{Kind: transferWithdraw, To: to, Asset: baseUnitsText(usdc), Fees: baseUnitsText(fee)}
+	op := s.confirmedTransfer(params)
+	if !op.matches(transferWithdraw, transfer, nil) {
+		return s.proposeTransfer(params, transferOperation{kind: transferWithdraw, fee: fee}, transfer, nil)
 	}
-	txid, err := s.send(ctx, w, func(sp types.SuggestedParams) (types.Transaction, error) {
+	txid, err := s.send(ctx, w, op.fee, func(sp types.SuggestedParams) (types.Transaction, error) {
 		return transaction.MakeAssetTransferTxn(w.payer.String(), to, usdc, nil, sp, "", mainnetDeployment.USDCAssetID)
 	})
 	if err != nil {
@@ -143,7 +147,9 @@ func (w *withdrawal) checkUSDC(usdc uint64) error {
 // payer's account and pool, its USDC, and the fees of closing its pool, its
 // USDC holding and its account.
 type drainTerms struct {
-	algo, usdc, fees uint64
+	// algo is the ALGO the payer's account and pool hold together, account
+	// the account's part.
+	algo, account, usdc, fees uint64
 	// pool and holding say whether the payer has a pool and a USDC holding
 	// to close.
 	pool, holding bool
@@ -153,7 +159,7 @@ type drainTerms struct {
 // still open, which keep its pool open, or with frozen USDC.
 func (w *withdrawal) drainTerms() (drainTerms, error) {
 	acct, fee := w.view.Account, minFee(w.sp)
-	t := drainTerms{algo: acct.MicroAlgos, fees: fee, pool: acct.EscrowOptedIn, holding: acct.USDC != nil}
+	t := drainTerms{algo: acct.MicroAlgos, account: acct.MicroAlgos, fees: fee, pool: acct.EscrowOptedIn, holding: acct.USDC != nil}
 	if t.pool {
 		switch {
 		case w.view.PoolErr != nil:
@@ -195,39 +201,59 @@ func (s *server) withdrawAll(params executeParams, to string) executeResult {
 	if terms.algo == 0 {
 		return executeResult{Success: true, Message: "The payer's account is empty; there is nothing to withdraw."}
 	}
-	if s.confirmedTransfer(params) == nil {
-		transfer := payerTransfer{Kind: transferWithdraw, To: to, Algo: baseUnitsText(terms.algo), Fees: baseUnitsText(terms.fees), CloseAll: true}
-		if terms.holding {
-			transfer.Asset = baseUnitsText(terms.usdc)
-		}
-		return s.proposeTransfer(params, transferOperation{kind: transferWithdraw}, transfer,
-			&presentation{Title: "Close the ZeroSignal payer", Summary: "Each step is confirmed on chain before the next. The payer's key stays in " + s.state.payerPath() + ", and zs fund funds it again."})
+	transfer := payerTransfer{Kind: transferWithdraw, To: to, Algo: baseUnitsText(terms.algo), Fees: baseUnitsText(terms.fees), CloseAll: true}
+	if terms.holding {
+		transfer.Asset = baseUnitsText(terms.usdc)
 	}
-	return s.drain(ctx, w, terms)
+	op := s.confirmedTransfer(params)
+	if !op.matches(transferWithdraw, transfer, nil) {
+		return s.proposeTransfer(params, transferOperation{kind: transferWithdraw, fee: minFee(w.sp)}, transfer,
+			&presentation{Title: "Close the ZeroSignal payer", Summary: "Each step is confirmed on chain before the next, and the payer's ALGO is checked after each: if it is not what the steps so far leave, nothing more is sent. The last step closes the account, which also sends any ALGO that reaches it after that check. The payer's key stays in " + s.state.payerPath() + ", and zs fund funds it again."})
+	}
+	return s.drain(ctx, w, terms, op.fee)
 }
 
-// drain closes the payer step by step, each confirmed before the next. A
-// failed step stops it; what is done stays done, and running it again
-// finishes.
-func (s *server) drain(ctx context.Context, w *withdrawal, terms drainTerms) executeResult {
+// drain closes the payer step by step, each confirmed before the next, at
+// the fee the person confirmed, fee for each payment and twice fee for the
+// pool's closing call. A failed step stops it; what is done stays done, and
+// running it again proposes what is left. The USDC sent is the amount
+// confirmed, and a step the terms did not show stops it. After each step
+// the account must hold the ALGO the confirmed terms and the fees paid so
+// far leave it, so ALGO paid in or out since the confirmation stops it
+// before anything more is sent. The last step closes the account to the
+// destination, which also takes any ALGO arriving after that last read.
+func (s *server) drain(ctx context.Context, w *withdrawal, terms drainTerms, fee uint64) executeResult {
 	var done []string
 	stop := func(step string, err error) executeResult {
 		return executeResult{Message: strings.Join(append(done, step+" failed: "+err.Error(), "Run zs withdraw all to "+w.to+" again to finish."), "\n")}
 	}
+	// expect is the ALGO the account should hold after the steps so far. A
+	// payment's fee is fee: it pays the network's minimum, which a
+	// confirmation that still matches its terms has not changed. The SDK
+	// composes the pool's closing call, so its fee is the one signed.
+	expect := terms.account
 	if terms.pool {
-		txid, err := w.chain.closeDeposit(ctx, closeSigner(w.payer, s.state.payerSigner().sign))
+		signer := closeSigner(w.payer, 2*fee, s.state.payerSigner().sign)
+		txid, err := w.chain.closeDeposit(ctx, signer)
 		if err != nil {
 			return stop("Closing the ticket pool", err)
 		}
 		done = append(done, "Closed the ticket pool, which returned its ALGO to the payer ("+txid+").")
+		expect = terms.algo - min(terms.algo, signer.fee)
 	}
 	acct, err := w.chain.account(ctx)
 	if err != nil {
 		return stop("Reading the payer", err)
 	}
-	if acct.USDC != nil {
-		usdc := *acct.USDC
-		txid, err := s.send(ctx, w, func(sp types.SuggestedParams) (types.Transaction, error) {
+	if err := algoUnchanged(acct, expect); err != nil {
+		return stop("Checking the payer's ALGO", err)
+	}
+	if terms.holding {
+		if acct.USDC == nil || *acct.USDC != terms.usdc {
+			return stop("Sending the USDC", fmt.Errorf("the payer's USDC changed since you confirmed %s USDC", formatUSDC(terms.usdc)))
+		}
+		usdc := terms.usdc
+		txid, err := s.send(ctx, w, fee, func(sp types.SuggestedParams) (types.Transaction, error) {
 			return transaction.MakeAssetTransferTxn(w.payer.String(), w.to, usdc, nil, sp, w.to, mainnetDeployment.USDCAssetID)
 		})
 		if err != nil {
@@ -237,17 +263,32 @@ func (s *server) drain(ctx context.Context, w *withdrawal, terms drainTerms) exe
 		if acct, err = w.chain.account(ctx); err != nil {
 			return stop("Reading the payer", err)
 		}
+		expect -= min(expect, fee)
+		if err := algoUnchanged(acct, expect); err != nil {
+			return stop("Checking the payer's ALGO", err)
+		}
 	}
 	if acct.EscrowOptedIn || acct.USDC != nil || acct.MinBalance > baseMinBalance {
 		return stop("Closing the account", errors.New("the payer still holds more than ALGO"))
 	}
-	txid, err := s.send(ctx, w, func(sp types.SuggestedParams) (types.Transaction, error) {
+	txid, err := s.send(ctx, w, fee, func(sp types.SuggestedParams) (types.Transaction, error) {
 		return transaction.MakePaymentTxn(w.payer.String(), w.to, 0, nil, w.to, sp)
 	})
 	if err != nil {
 		return stop("Sending the ALGO", err)
 	}
-	done = append(done, fmt.Sprintf("Sent all the payer's ALGO to %s and closed its account (%s).", w.to, txid),
+	// The close sends whatever the account holds as it lands, which may
+	// include ALGO that arrived after the last read: no amount is quoted.
+	done = append(done, fmt.Sprintf("Sent the rest of the payer's ALGO to %s and closed its account (%s).", w.to, txid),
 		"The payer's key stays in "+s.state.payerPath()+", and zs fund funds it again.")
 	return executeResult{Success: true, Message: strings.Join(done, "\n")}
+}
+
+// algoUnchanged checks that the payer's account holds the ALGO the steps
+// so far leave it.
+func algoUnchanged(acct payerAccount, expect uint64) error {
+	if acct.MicroAlgos != expect {
+		return fmt.Errorf("the payer holds %s ALGO, not the %s ALGO the confirmed steps leave it, so its ALGO changed since you confirmed", formatMicro(acct.MicroAlgos, 1), formatMicro(expect, 1))
+	}
+	return nil
 }

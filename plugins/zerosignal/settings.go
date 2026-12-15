@@ -95,12 +95,14 @@ func (s settings) status() providerStatus {
 		RelayRequired:    true,
 		TEERequired:      s.TEERequired,
 		Payer: &providerPayer{
-			Network:     payerNetwork,
-			Address:     s.Payer,
-			Asset:       payerAsset,
-			Decimals:    payerDecimals,
-			PerAskLimit: strconv.FormatUint(s.PerAskLimit, 10),
-			DailyLimit:  strconv.FormatUint(s.DailyLimit, 10),
+			Network:        payerNetwork,
+			Address:        s.Payer,
+			Asset:          payerAsset,
+			Decimals:       payerDecimals,
+			PerAskLimit:    strconv.FormatUint(s.PerAskLimit, 10),
+			DailyLimit:     strconv.FormatUint(s.DailyLimit, 10),
+			StatusCommand:  "zs status",
+			RecoverCommand: "zs recover",
 		},
 	}
 }
@@ -182,7 +184,7 @@ func (p *pluginState) saveSettings() error {
 	return writeFileAtomic(filepath.Join(p.dir, settingsFile), append(data, '\n'))
 }
 
-// payerPath is where the payer's seed is, for the person to back up.
+// payerPath is where the payer's seed is.
 func (p *pluginState) payerPath() string {
 	return filepath.Join(p.dir, payerFile)
 }

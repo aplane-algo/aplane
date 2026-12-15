@@ -16,9 +16,11 @@ commit `e751103c`), the version reviewed for the design. Check it with
 
 ## Commands
 
-- `zs address`: the payer's address, and where its key is.
+- `zs address`: the payer's address, where its key is, and how to back up
+  and restore the directory that holds it.
 - `zs status`: the deployment, payer, model, routing, spend caps, what
-  counts against today's cap, and whether accounting has blocked spending;
+  counts against today's cap, whether accounting has blocked spending, and
+  each hold on it (see "Holds");
   then, read from mainnet through the SDK's default algod endpoint after
   checking its genesis hash, the payer's ALGO and USDC, its ticket pool,
   and how much ALGO it lacks for one ticket slot. A part that could not be
@@ -50,6 +52,9 @@ fees can spend no more.
   offer what the payer can do itself: refund expired tickets, then deposit
   into the ticket pool what it lacks, when the payer's ALGO covers it, as
   when a funding's deposit never ran.
+- `zs recover restored`: after restoring the state directory from a copy,
+  hold spending until the next UTC midnight, written before anything is
+  read, then recover as `zs recover` does.
 - `zs withdraw <amount> usdc to <account>`: send USDC from the payer to an
   account the signer signs for, if it holds the USDC, the ALGO for the fee,
   and the account can receive USDC.
@@ -76,9 +81,19 @@ Refunds, deposits and withdrawals answer with a `confirm` naming the
 transfer, which the host checks and shows in its own words, with the
 plugin's report above it; a withdrawal goes only to an account the command
 named. The plugin makes the transfer on the follow-up, under the same
-operation rules, if the terms still hold: the same command, the same
-refundable tickets, and the payer still holding what it sends. None of
-them run during a turn.
+operation rules, only if the transfer it would show now is the one shown:
+the same command, amounts, fees, refundable tickets and closing steps.
+Otherwise it shows the new transfer to confirm. Every transaction it signs
+for the transfer pays at most the network minimum fee the shown fees were
+counted at, or twice that for an escrow call, which pays for its inner
+transfer, whatever fee the SDK composed. `withdraw all` sends the USDC
+amount shown, and after each step checks that the account holds the ALGO
+the shown amounts and the fees paid so far leave it: ALGO paid in or out
+since the confirmation stops it before anything more is sent, with the
+steps done listed by transaction ID, and running it again shows what is
+left. Its last step closes the account to the destination, which also
+takes any ALGO arriving after that last check; the confirmation says so.
+None of them run during a turn.
 
 ## State
 
@@ -89,9 +104,9 @@ to start when nothing holds the lock.
 
 | File | Contents |
 |---|---|
-| `payer.key` | The payer's 32-byte Ed25519 seed, made with `crypto/rand` on first start and never replaced. It is not encrypted: back it up, and keep in the payer only what you mean to spend. |
+| `payer.key` | The payer's 32-byte Ed25519 seed, made with `crypto/rand` on first start and never replaced. It is not encrypted: back up an encrypted copy of the whole stopped directory, which `zs recover restored` follows on restore, and keep in the payer only what you mean to spend. |
 | `settings.json` | Schema version, payer address, deployment, model, TEE requirement, spend caps in microUSDC, and the revision an ask's consent is bound to. |
-| `spend.json` | The spend ledger: every ticket the SDK reserved, with its ask, round, UTC day and ceiling, and what the SDK and its journal reported of it. |
+| `spend.json` | The spend ledger: every ticket the SDK reserved, with its ask, round, UTC day and ceiling, and what the SDK and its journal reported of it; and the holds on spending (see "Holds"). |
 | `journal` | The SDK's ticket journal, which its reconciler reads after a restart. |
 | `collateral/` | The SDK's cache of TEE attestation collateral. |
 
@@ -115,6 +130,33 @@ to its real debit only on evidence of it (see "Settlement"). A failed
 ledger or journal write, or a journal row for a ticket the ledger never
 reserved, blocks spending until the plugin restarts.
 
+## Holds
+
+A hold stops new spending, durably: holds are in `spend.json`, so a
+restart keeps them, and recovery, status and withdrawals work under each.
+
+| Hold | Set | Ends |
+|---|---|---|
+| Restored | By `zs recover restored`, before anything is read. | At the next UTC midnight, and only then: a coherent old copy scans clean, yet what was spent after it was taken is unknown. |
+| Unexplained | When the ticket pool counts more occupied slots than the ledger's verified boxes. | When a count finds every slot explained, if a ticket accounted for each slot that went missing: one recovery took in, or a known ticket whose box a second read found. |
+| Vanished | When an unexplained hold ends with fewer tickets taken in than went missing: the rest closed before they were found. | At the next UTC midnight, as what they spent is unknown. |
+
+Before a process's first paid turn the plugin compares the ledger with the
+chain, lazily, so that starting apshell reads nothing. It takes in the
+tickets the SDK's journal holds that the ledger lacks, at their `MaxPrice`
+and counted from today: their reservation was lost to a failed write, or
+the ledger was restored from an older copy than the journal. It then reads
+each unresolved ticket's box by ID, and the pool after them, so that a box
+closing between the reads lowers both counts. A short count sets the
+unexplained hold at once and is read again. A known ticket whose box the
+second read finds, its open having landed between the reads, accounts for
+its slot; a slot that closed instead spent an unknown amount and holds
+spending until midnight; a second read that fails keeps the hold. A failed
+read refuses the turn, and the next turn tries again. A box that is not the ledger's ticket
+blocks spending, and slots that no verified box explains set the
+unexplained hold. A check that passes is not run again in that process. A
+hold or a block refuses a turn before anything is read.
+
 ## Model turns
 
 Each `complete` call is one turn of the SDK's stream on
@@ -128,6 +170,25 @@ missing receipt fails the turn as `unverified`. A protest, a settle that
 failed, a settle the SDK chose not to send because the operator's claim
 disagrees with the receipt, and a settle that froze the ticket fail it as
 `recovery_required`. Every failure reports what the turn cost.
+
+The SDK decodes each sealed frame into events that drop what they cannot
+carry: choices past the first, a tool call's index, and a refusal. So the
+plugin reads each sealed frame itself, before its events, and requires one
+choice at index 0, streamed calls that name their index, each index tied to
+one ID and one function from the chunk that begins it (continuation chunks
+may omit both, and usage-only chunks pass), and decoded calls that are
+exactly the frames' calls. A reply that breaks any of these, or that
+refuses beside its tool calls, even in another frame, fails as `failed`,
+`invalid_reply`, after the stream is read to its end. A refusal with no
+call ends the turn as `refused`, `model_refusal`, quoting the first 200
+characters escaped. Both come only after the receipt checks above pass,
+and a verified receipt is paid for whatever the reply says and however the
+stream ends, as the SDK settles it: for a refused, invalid, unfinished or
+interrupted answer the settle is waited for, checked and confirmed as for a
+usable answer, and the failure carries the full billing. A settle that
+needs recovery is reported in place of the reply's failure, and a protest
+in place of a stream error. A turn cancelled before its settle is seen
+fails as `cancelled`, `settle_unseen`, billed without the settle.
 
 A turn runs on its own goroutine, one at a time, and is marked finished
 before its answer is written. `cancelComplete` cancels it, and from then on
@@ -155,6 +216,11 @@ signature and wipes it after. It signs:
   SDK reported for it, or at zero before one (accepting an operator's zero
   claim, or freezing an over-claim), which debits nothing; `settleLapsed`,
   `refundInactive`, and a `protest` that publishes no part of the response.
+  A `refundInactive` is signed only once a read of the payer's USDC holding,
+  just before signing, finds it present and not frozen: the escrow sends a
+  refund the payer cannot receive to its treasury. A holding that cannot be
+  read refuses it. `zs recover`'s refunds are checked the same way, each
+  one just before it is signed.
 
 Every transaction must be from the payer on mainnet, to the pinned escrow
 app (3628061142) or of USDC (31566704), with no rekey or close-out; with no
@@ -192,21 +258,39 @@ payer to the person's IP.
 | Found | What happens |
 |---|---|
 | A box within its settlement window | Shown with its deadline; it keeps its ceiling. |
-| A box past its deadline with no operator claim | Refunded with `refundInactive` once the person confirms, if the payer can receive USDC (otherwise the escrow pays its treasury, and no refund is offered). The confirmed call's inner transfers show what came back; the ticket resolves to what did not. |
+| A box past its deadline with no operator claim | If the SDK's journal holds the ticket, its reconciler refunds it (see below). Otherwise refunded with `refundInactive` once the person confirms, if the payer can receive USDC (otherwise the escrow pays its treasury, and no refund is offered). The holding is read again just before each refund is signed; one that became unable to receive, or cannot be read, stops the refunds left. The confirmed call's inner transfers show what came back; the ticket resolves to what did not. |
 | A box past its deadline with an operator claim | Shown with the claim, which the operator may take with `settleLapsed`; it keeps its ceiling. |
 | A frozen box | Shown as held for the escrow's admin, with its pool slot, which keeps the pool from closing. |
 | No box, never funded | Resolved at nothing: each open moves exactly its `MaxPrice` by a transfer the payer signs, and the signer records each one it signs on a ticket of the turn at that ceiling, so the funded tickets' ceilings cover every open. |
 | No box, funded | Once the chain is 20 rounds past the funding transfer's last valid round, the outcome is final but unknown without an indexer: resolved at its ceiling, counted on its own day only. Before that it waits. |
 | A box that does not match the ledger, or one not read | Shown; a mismatch blocks spending. |
 
-When the pool counts more open tickets than the ledger's boxes show, as
-after restoring an older ledger, recover lists the escrow's tickets and
-takes in the payer's it lacks at their `MaxPrice`; once their boxes are
-gone they resolve at that ceiling. Open tickets it cannot find block
-spending until the plugin restarts. What a restored ledger cannot see is
-the tickets that opened and closed after its copy was made: it undercounts
-what they spent, and a ticket it shows as never funded may have been
-funded since.
+Recover first takes in the journal's tickets the ledger lacks, as the
+check before a turn does. Its read of the payer, which reads the pool
+before any box, counts too: slots beyond every ticket the ledger has
+unresolved are unexplained whatever the boxes show, and set the unexplained
+hold, so a slot seen there and gone by the count holds spending until
+midnight. When the pool then counts more occupied slots
+than the ledger's verified boxes, as after restoring an older ledger,
+recover sets the unexplained hold before anything else, lists the escrow's
+tickets, and takes in the payer's it lacks at their `MaxPrice`; what it
+does with each rests on its own box, read by ID, not on the listing, and
+once their boxes are gone they resolve at that ceiling. It then counts again: slots
+still unexplained keep the hold, and so does a listing that fails. What a
+restored ledger cannot see is the tickets that opened and closed after its
+copy was made: it undercounts what they spent, and a ticket it shows as
+never funded may have been funded since. Hence `zs recover restored`.
+
+Each ticket has one refunder. The SDK's reconciler refunds the tickets its
+journal holds, sweeping the journal as its client starts and every minute
+after: recover refunds none of them by hand, and starts the client for
+them unless one is live. Recover refunds the rest, but the SDK's refund
+watchdog may also watch one of them: it is armed before the journal row is
+written and keeps going after a failed write. So before refunding by hand,
+recover closes a live client, which hands its tickets over and waits out a
+refund the watchdog already sent, and then reads the journal and the boxes
+again. A turn that starts meanwhile keeps its client, and recover leaves
+the refund to a later run.
 
 Refunds the SDK's own watchdog makes are not seen as refunds: once such a
 ticket's funding can no longer land, recover counts it at its ceiling.

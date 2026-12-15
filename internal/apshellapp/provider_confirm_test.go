@@ -50,7 +50,7 @@ func (r *confirmingRuntime) ExecuteCommand(_ context.Context, _, command string,
 
 func meteredStatus() *jsonrpc.ProviderStatus {
 	return &jsonrpc.ProviderStatus{Model: "m1", SettingsRevision: "1", RelayRequired: true, TEERequired: true, Payer: &jsonrpc.ProviderPayer{
-		Network: "mainnet", Address: types.Address{1}.String(), Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000",
+		Network: "mainnet", Address: types.Address{1}.String(), Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover",
 	}}
 }
 

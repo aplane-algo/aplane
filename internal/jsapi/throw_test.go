@@ -117,3 +117,32 @@ func TestThrowSubmitErrorRecordsTheRunsSubmissions(t *testing.T) {
 		t.Fatalf("a run without the recorder recorded into it: %+v", again)
 	}
 }
+
+// A thrown submission error runs no script code: a setter a script put on
+// Error.prototype's value would otherwise run inside the binding, while its
+// budget clock is stopped. Go still reads the error back from the exception.
+func TestThrowSubmitErrorRunsNoScriptSetter(t *testing.T) {
+	_, vm, api := newTestAPI(t)
+	cause := errors.New("refused")
+	if err := vm.Set("fail", func(goja.FunctionCall) goja.Value {
+		api.throwSubmitError(fmt.Errorf("plugin() error: %w", cause))
+		return goja.Undefined()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := vm.RunString(`
+		var ran = [];
+		Object.defineProperty(Error.prototype, "value", {set() { ran.push("Error") }, configurable: true});
+		Object.defineProperty(Object.prototype, "value", {set() { ran.push("Object") }, configurable: true});`); err != nil {
+		t.Fatal(err)
+	}
+	caught, err := vm.RunString(`try { fail() } catch (e) { JSON.stringify([ran, e instanceof Error, e.message]) }`)
+	if err != nil || caught.String() != `[[],true,"plugin() error: refused"]` {
+		t.Fatalf("caught = %v (%v), want no setter run and an Error with the message", caught, err)
+	}
+	_, err = vm.RunString(`fail()`)
+	var exception *goja.Exception
+	if !errors.As(err, &exception) || !errors.Is(exception.Unwrap(), cause) {
+		t.Fatalf("uncaught = %v, want an exception that unwraps to the cause", err)
+	}
+}

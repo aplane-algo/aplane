@@ -176,6 +176,11 @@ func addressOperands(execution *PluginCommandExecution) []string {
 // change only if the terms it showed still hold; otherwise it may answer
 // another Confirm.
 func (a *App) ConfirmPluginCommand(ctx context.Context, execution *PluginCommandExecution) (*jsonrpc.ExecuteResult, error) {
+	// The person may have taken a while to answer: the operands are checked
+	// again before the command that acts on them is sent.
+	if _, err := a.providerOperands(ctx, execution.Plugin, execution.Command, execution.Args); err != nil {
+		return nil, err
+	}
 	pluginContext := jsonrpc.Context{
 		Network:   a.Network(),
 		Confirmed: &jsonrpc.ConfirmedOperation{OperationID: execution.Result.Confirm.OperationID},

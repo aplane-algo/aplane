@@ -22,18 +22,22 @@ import (
 // returns its responses by request ID.
 func session(t *testing.T, dir string, lines ...string) map[string]response {
 	t.Helper()
-	return sessionWith(t, dir, func(context.Context, *pluginState) (*provider, error) {
-		return nil, errors.New("no network in tests")
-	}, lines...)
+	return sessionWith(t, dir, noNetwork, noClient, lines...)
 }
 
-// sessionWith is session with the provider open replaced.
-func sessionWith(t *testing.T, dir string, open func(context.Context, *pluginState) (*provider, error), lines ...string) map[string]response {
+func noNetwork(context.Context, string) (payerChain, error) {
+	return nil, errors.New("no network in tests")
+}
+
+func noClient(context.Context, *pluginState) (*provider, error) {
+	return nil, errors.New("no network in tests")
+}
+
+// sessionWith is session with the chain and the provider open replaced.
+func sessionWith(t *testing.T, dir string, chain func(context.Context, string) (payerChain, error), open func(context.Context, *pluginState) (*provider, error), lines ...string) map[string]response {
 	t.Helper()
 	var out bytes.Buffer
-	srv := &server{stateDir: dir, openProvider: open, openChain: func(context.Context, string) (payerChain, error) {
-		return nil, errors.New("no network in tests")
-	}}
+	srv := &server{stateDir: dir, openProvider: open, openChain: chain}
 	if err := srv.serve(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +111,7 @@ func TestProviderStatusReportsTheSettings(t *testing.T) {
 	// The host's field names (internal/plugin/jsonrpc/complete.go).
 	want := `{"model":"gpt-oss-120b","settings_revision":"1","relay_required":true,"tee_required":true,` +
 		`"payer":{"network":"mainnet","address":"` + payer + `","asset":"USDC","decimals":6,` +
-		`"per_ask_limit":"500000","daily_limit":"5000000"}}`
+		`"per_ask_limit":"500000","daily_limit":"5000000","status_command":"zs status","recover_command":"zs recover"}}`
 	if got := string(got["2"].Result.(json.RawMessage)); got != want {
 		t.Fatalf("providerStatus:\n got %s\nwant %s", got, want)
 	}
@@ -121,7 +125,7 @@ func TestProviderStatusNeedsInitialize(t *testing.T) {
 }
 
 func TestCompleteRefusals(t *testing.T) {
-	got := session(t, newStateDir(t),
+	got := sessionWith(t, newStateDir(t), quietChain, noClient,
 		call(1, methodInitialize, `{"network":"testnet"}`),
 		call(2, methodComplete, `{"ask_id":"a","round":1,"settings_revision":"1","request":{"messages":[]}}`),
 		call(3, methodComplete, `{"ask_id":"a","round":1,"settings_revision":"7","request":{"messages":[]}}`),
@@ -150,7 +154,9 @@ func TestZsCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := decodeResult[executeResult](t, got["2"])
-	if !address.Success || !strings.Contains(address.Message, payer) || !strings.Contains(address.Message, dir+"/payer.key") {
+	if !address.Success || !strings.Contains(address.Message, payer) || !strings.Contains(address.Message, dir+"/payer.key") ||
+		!strings.Contains(address.Message, "back up an encrypted copy of the whole directory "+dir+",") ||
+		!strings.Contains(address.Message, "run zs recover restored before the next ask") || strings.Contains(address.Message, "Back that file up") {
 		t.Fatalf("zs address: %+v", address)
 	}
 	status := decodeResult[executeResult](t, got["3"])
@@ -233,7 +239,7 @@ func TestZsStatusShowsTheLedger(t *testing.T) {
 // cancelled.
 func blockingSession(t *testing.T, lines ...string) map[string]response {
 	t.Helper()
-	return sessionWith(t, newStateDir(t), func(_ context.Context, state *pluginState) (*provider, error) {
+	return sessionWith(t, newStateDir(t), quietChain, func(_ context.Context, state *pluginState) (*provider, error) {
 		return &provider{
 			state: state,
 			stream: func(ctx context.Context, _ zs.Request) modelStream {
@@ -283,7 +289,7 @@ func TestShutdownStopsTheRunningTurn(t *testing.T) {
 }
 
 func TestTheNextRoundNeverFindsTheLastStillRunning(t *testing.T) {
-	srv := &server{stateDir: newStateDir(t), openProvider: func(_ context.Context, state *pluginState) (*provider, error) {
+	srv := &server{stateDir: newStateDir(t), openChain: quietChain, openProvider: func(_ context.Context, state *pluginState) (*provider, error) {
 		return &provider{
 			state: state,
 			stream: func(ctx context.Context, _ zs.Request) modelStream {
@@ -307,5 +313,69 @@ func TestTheNextRoundNeverFindsTheLastStillRunning(t *testing.T) {
 		if !answers.Scan() {
 			t.Fatal("no answer")
 		}
+	}
+}
+
+// roundServer is an initialized server whose turns fail at once, and a
+// function that starts a turn and, if it started, waits for its answer.
+func roundServer(t *testing.T, dir string) func(ask string, round int) *providerFailure {
+	t.Helper()
+	srv := &server{stateDir: dir, openChain: quietChain, openProvider: func(context.Context, *pluginState) (*provider, error) {
+		return nil, errors.New("no network in tests")
+	}}
+	if !srv.initialize().Success {
+		t.Fatal("initialize failed")
+	}
+	in, out := io.Pipe()
+	t.Cleanup(func() { _ = in.Close() })
+	srv.writer = bufio.NewWriter(out)
+	answers := bufio.NewScanner(in)
+	return func(ask string, round int) *providerFailure {
+		params := completeParams{AskID: ask, Round: round, SettingsRevision: "1"}
+		result, started := srv.startComplete(json.RawMessage(strconv.Itoa(round)), params)
+		if !started {
+			return result.Failure
+		}
+		if !answers.Scan() {
+			t.Fatal("no answer")
+		}
+		return nil
+	}
+}
+
+// An ask's rounds start at 1 and rise by one. A repeated or skipped round
+// is refused before any stream opens, an ask that ended cannot start again,
+// and a restarted plugin resumes no ask it was running.
+func TestRoundsRunInOrder(t *testing.T) {
+	dir := newStateDir(t)
+	start := roundServer(t, dir)
+	for _, step := range []struct {
+		ask     string
+		round   int
+		refused bool
+	}{
+		{"a", 2, true},
+		{"a", 0, true},
+		{"a", 1, false},
+		{"a", 1, true},
+		{"a", 3, true},
+		{"a", 2, false},
+		{"b", 1, false},
+		{"a", 3, false},
+		{"b", 1, true},
+		{"b", 2, false},
+	} {
+		failure := start(step.ask, step.round)
+		refused := failure != nil && failure.Kind == failureRefused && failure.Code == "out_of_order"
+		if refused != step.refused {
+			t.Fatalf("ask %s round %d: failure %+v, want refused %t", step.ask, step.round, failure, step.refused)
+		}
+	}
+	restarted := roundServer(t, dir)
+	if failure := restarted("a", 4); failure == nil || failure.Code != "out_of_order" {
+		t.Fatalf("ask a round 4 after a restart: %+v, want it refused", failure)
+	}
+	if failure := restarted("c", 1); failure != nil {
+		t.Fatalf("a new ask after a restart: %+v", failure)
 	}
 }

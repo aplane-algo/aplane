@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
+	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
@@ -126,7 +128,8 @@ func TestWithdrawAllClosesThePayerOnConfirmation(t *testing.T) {
 	if !first.Success || first.Confirm == nil || *first.Confirm.Transfer != want {
 		t.Fatalf("withdraw all = %+v", first.Confirm)
 	}
-	if first.Presentation == nil || !strings.Contains(first.Presentation.Summary, "The payer's key stays in "+srv.state.payerPath()) {
+	if first.Presentation == nil || !strings.Contains(first.Presentation.Summary, "The payer's key stays in "+srv.state.payerPath()) ||
+		!strings.Contains(first.Presentation.Summary, "also sends any ALGO that reaches it after that check") {
 		t.Fatalf("presentation = %+v", first.Presentation)
 	}
 	if len(chain.closes)+len(chain.sent) != 0 {
@@ -139,7 +142,7 @@ func TestWithdrawAllClosesThePayerOnConfirmation(t *testing.T) {
 	for _, want := range []string{
 		"Closed the ticket pool",
 		"Sent all 2.50 USDC to " + funder.String() + " and closed the payer's USDC holding",
-		"Sent all the payer's ALGO to " + funder.String() + " and closed its account",
+		"Sent the rest of the payer's ALGO to " + funder.String() + " and closed its account",
 		"The payer's key stays in " + srv.state.payerPath(),
 	} {
 		if !strings.Contains(done.Message, want) {
@@ -267,5 +270,106 @@ func TestATransferConfirmSpeaksTheProtocol(t *testing.T) {
 	want := map[string]any{"kind": "withdraw", "to": funder.String(), "algo": "686300", "asset": "2500000", "fees": "4000", "closeAll": true}
 	if !reflect.DeepEqual(transfer, want) {
 		t.Fatalf("transfer %v, want %v", transfer, want)
+	}
+}
+
+// A withdrawal whose fee rose by the confirmation is shown again, and sent
+// only once the new fee is confirmed.
+func TestAWithdrawalWhoseFeeRoseIsOfferedAgain(t *testing.T) {
+	srv, chain := withdrawServer(t, readyPayer())
+	first := srv.execute(mainnetCmd(withdrawCmd("1")...))
+	chain.minFee = 2000
+	again := srv.execute(confirmed(t, first, withdrawCmd("1")...))
+	want := payerTransfer{Kind: transferWithdraw, To: funder.String(), Asset: "1000000", Fees: "2000"}
+	if again.Confirm == nil || *again.Confirm.Transfer != want || len(chain.sent) != 0 {
+		t.Fatalf("confirmed after the fee rose = %+v, %d sent, want %+v offered", again, len(chain.sent), want)
+	}
+	if done := srv.execute(confirmed(t, again, withdrawCmd("1")...)); !done.Success || len(chain.sent) != 1 || chain.sent[0].Txn.Fee != 2000 {
+		t.Fatalf("confirmed = %+v, sent %+v", done, chain.sent)
+	}
+}
+
+// A full withdrawal whose amounts changed by the confirmation is shown
+// again; nothing moves until the new amounts are confirmed.
+func TestAFullWithdrawalWhoseAmountsChangedIsOfferedAgain(t *testing.T) {
+	srv, chain := withdrawServer(t, readyPayer())
+	first := srv.execute(mainnetCmd(withdrawAllCmd()...))
+	*chain.view.Account.USDC = 4_000_000
+	again := srv.execute(confirmed(t, first, withdrawAllCmd()...))
+	if again.Confirm == nil || again.Confirm.Transfer.Asset != "4000000" || len(chain.closes)+len(chain.sent) != 0 {
+		t.Fatalf("confirmed after a change = %+v, %d closes, %d sent", again.Confirm, len(chain.closes), len(chain.sent))
+	}
+	chain.minFee = 2000
+	third := srv.execute(confirmed(t, again, withdrawAllCmd()...))
+	if third.Confirm == nil || third.Confirm.Transfer.Fees != "8000" || len(chain.closes)+len(chain.sent) != 0 {
+		t.Fatalf("confirmed after the fee rose = %+v, %d closes, %d sent", third.Confirm, len(chain.closes), len(chain.sent))
+	}
+}
+
+// A full withdrawal stops at a step its terms did not show: USDC that
+// changed after the pool closed, or a pool closing the SDK composed at a
+// fee above the one confirmed.
+func TestAFullWithdrawalStopsAtAStepItDidNotShow(t *testing.T) {
+	srv, chain := withdrawServer(t, readyPayer())
+	chain.afterClose = func(v *payerView) { *v.Account.USDC = 3_000_000 }
+	result := srv.execute(confirmed(t, srv.execute(mainnetCmd(withdrawAllCmd()...)), withdrawAllCmd()...))
+	if result.Success || len(chain.sent) != 0 || !strings.Contains(result.Message, "Sending the USDC failed: the payer's USDC changed since you confirmed 2.50 USDC") {
+		t.Fatalf("a USDC change mid-way = %+v, %d sent", result, len(chain.sent))
+	}
+
+	srv, chain = withdrawServer(t, readyPayer())
+	chain.callFee = 2001
+	result = srv.execute(confirmed(t, srv.execute(mainnetCmd(withdrawAllCmd()...)), withdrawAllCmd()...))
+	if result.Success || len(chain.closes)+len(chain.sent) != 0 || !strings.Contains(result.Message, "above the 2000 confirmed") {
+		t.Fatalf("a closing above the confirmed fee = %+v", result)
+	}
+}
+
+// send signs nothing above the fee confirmed.
+func TestSendSignsNothingAboveTheConfirmedFee(t *testing.T) {
+	srv, chain := withdrawServer(t, readyPayer())
+	w := &withdrawal{payer: mustAddress(srv.state.settings.Payer), to: funder.String(), chain: chain, sp: mainnetParams}
+	_, err := srv.send(context.Background(), w, 999, func(sp types.SuggestedParams) (types.Transaction, error) {
+		return transaction.MakePaymentTxn(w.payer.String(), w.to, 1, nil, "", sp)
+	})
+	if err == nil || !strings.Contains(err.Error(), "above the 999 confirmed") || len(chain.sent) != 0 {
+		t.Fatalf("send = %v, %d sent", err, len(chain.sent))
+	}
+}
+
+// A full withdrawal checks the payer's ALGO after each step against what
+// the confirmed terms and the fees paid leave it: ALGO paid in after the
+// pool closed, or out after the USDC went, stops it before anything more
+// is sent, keeping the steps done. A pool closing composed below the
+// confirmed fee is no change.
+func TestAFullWithdrawalStopsWhenTheALGOChanges(t *testing.T) {
+	run := func(edit func(*stubChain)) (*stubChain, executeResult) {
+		srv, chain := withdrawServer(t, readyPayer())
+		edit(chain)
+		return chain, srv.execute(confirmed(t, srv.execute(mainnetCmd(withdrawAllCmd()...)), withdrawAllCmd()...))
+	}
+	chain, result := run(func(c *stubChain) { c.afterClose = func(v *payerView) { v.Account.MicroAlgos += 1_000_000 } })
+	switch {
+	case result.Success || len(chain.closes) != 1 || len(chain.sent) != 0:
+		t.Fatalf("ALGO paid in after the pool closed = %+v, %d sent", result, len(chain.sent))
+	case !strings.Contains(result.Message, "Closed the ticket pool") ||
+		!strings.Contains(result.Message, "Checking the payer's ALGO failed: the payer holds 1.6843 ALGO, not the 0.6843 ALGO") ||
+		!strings.Contains(result.Message, "Run zs withdraw all to "+funder.String()+" again"):
+		t.Fatalf("message:\n%s", result.Message)
+	}
+
+	chain, result = run(func(c *stubChain) {
+		c.afterSend = func(v *payerView) { v.Account.MicroAlgos -= 1 }
+	})
+	switch {
+	case result.Success || len(chain.sent) != 1:
+		t.Fatalf("ALGO paid out after the USDC went = %+v, %d sent", result, len(chain.sent))
+	case !strings.Contains(result.Message, "Sent all 2.50 USDC") || !strings.Contains(result.Message, "the payer holds 0.683299 ALGO, not the 0.6833 ALGO"):
+		t.Fatalf("message:\n%s", result.Message)
+	}
+
+	chain, result = run(func(c *stubChain) { c.callFee = 1500 })
+	if !result.Success || len(chain.sent) != 2 || !strings.Contains(result.Message, "Sent the rest of the payer's ALGO") {
+		t.Fatalf("a pool closing below the confirmed fee = %+v", result)
 	}
 }

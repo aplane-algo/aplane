@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const zsUsage = "usage: zs address | status | fund <USDC> usdc from <account> | recover | withdraw <USDC> usdc to <account> | withdraw all to <account> | cap <per-ask USDC> <per-day USDC> | tee on|off"
+const zsUsage = "usage: zs address | status | fund <USDC> usdc from <account> | recover [restored] | withdraw <USDC> usdc to <account> | withdraw all to <account> | cap <per-ask USDC> <per-day USDC> | tee on|off"
 
 // execute runs a zs command. The host runs a provider's commands only for a
 // person at the prompt, never for a model or a script.
@@ -34,6 +34,8 @@ func (s *server) execute(params executeParams) executeResult {
 		return s.deposit(params)
 	case len(args) == 1 && args[0] == "recover":
 		return s.recover(params)
+	case len(args) == 2 && args[0] == "recover" && args[1] == "restored":
+		return s.recoverRestored(params)
 	case len(args) == 5 && args[0] == "withdraw" && args[2] == "usdc" && args[3] == "to":
 		return s.withdraw(params, args[1], args[4])
 	case len(args) == 4 && args[0] == "withdraw" && args[1] == "all" && args[2] == "to":
@@ -61,8 +63,10 @@ func (s *server) readPayer() payerView {
 
 func (p *pluginState) addressText() string {
 	return fmt.Sprintf(`ZeroSignal payer on Algorand mainnet: %s
-Its key exists only in %s. Back that file up before you fund the payer, and keep in it only what you mean to spend on inference.`,
-		p.settings.Payer, p.payerPath())
+Its key exists only in %s, unencrypted, beside the settings, spend ledger and ticket journal that belong with it.
+Before you fund the payer, stop apshell and back up an encrypted copy of the whole directory %s, and again after using the payer. After restoring a copy, run zs recover restored before the next ask.
+Keep in the payer only what you mean to spend on inference.`,
+		p.settings.Payer, p.payerPath(), p.dir)
 }
 
 // statusText is the payer's settings, its spend ledger and what the chain
@@ -132,6 +136,9 @@ func (p *pluginState) ledgerText() string {
 	}
 	if sum.Blocked != nil {
 		text += "\nAccounting:  " + sum.Blocked.Error()
+	}
+	for _, hold := range sum.Holds {
+		text += "\nHold:        " + hold.Error()
 	}
 	return text
 }

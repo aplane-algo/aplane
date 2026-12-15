@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
@@ -275,7 +276,7 @@ func TestRecoverResolvesATicketWithoutABoxOnceItIsFinal(t *testing.T) {
 		"adopted and gone": {
 			entry:     ticketEntry{Ceiling: 300_000, Adopted: true},
 			wantDebit: ptr(uint64(300_000)),
-			wantText:  "resolved: its box, seen open, is gone",
+			wantText:  "resolved: taken in from the chain or the SDK's journal, it has no box",
 		},
 	}
 	for name, c := range cases {
@@ -397,28 +398,42 @@ func TestRecoverTakesInOpenTicketsTheLedgerLacks(t *testing.T) {
 	}
 }
 
-func TestRecoverBlocksSpendingOnOpenTicketsItCannotFind(t *testing.T) {
+// Pool slots recover cannot account for hold spending, durably: a failed
+// listing keeps the hold through a restart. A slot that closed before it
+// was found holds spending until midnight, its spend unknown.
+func TestRecoverHoldsSpendingOnOpenTicketsItCannotFind(t *testing.T) {
 	cases := map[string]struct {
-		poolAfter   uint64
-		liveErr     error
-		wantBlocked bool
-		wantNote    string
+		poolAfter uint64
+		liveErr   error
+		wantHold  string
+		wantNote  string
 	}{
-		"missing":          {poolAfter: 2, wantBlocked: true, wantNote: "Spending is blocked: open tickets the ledger lacks: the pool counts 2 open tickets and 1 were found, with 1 of the escrow's boxes unreadable"},
-		"closed meanwhile": {poolAfter: 1},
-		"not listed":       {poolAfter: 2, liveErr: errors.New("algod down"), wantNote: "the escrow's tickets could not be listed: algod down"},
+		"missing": {poolAfter: 2, wantHold: holdUnexplained,
+			wantNote: "The pool counts 2 open tickets and the ledger's verified boxes 1, with 1 of the escrow's boxes unreadable."},
+		"closed meanwhile": {poolAfter: 1, wantHold: holdVanished, wantNote: "held until"},
+		"not listed": {poolAfter: 2, liveErr: errors.New("algod down"), wantHold: holdUnexplained,
+			wantNote: "the escrow's tickets could not be listed: algod down"},
 	}
 	for name, c := range cases {
 		view := readyPayer()
 		view.Pool.OpenTickets = 2
 		srv, chain := recoverServer(t, view)
-		raw, _ := ticketID(5)
-		chain.live = []escrow.TicketBox{{IDRaw: raw, Record: *ticketBox(srv, 250_000, escrow.StatusOpen, pending)}}
+		raw, id := ticketID(5)
+		box := ticketBox(srv, 250_000, escrow.StatusOpen, pending)
+		chain.boxes[id] = box
+		chain.live = []escrow.TicketBox{{IDRaw: raw, Record: *box}}
 		chain.unreadable, chain.liveErr = 1, c.liveErr
 		chain.poolAfter = &escrow.PayerDeposit{AlgoBalance: 115_300, OpenTickets: c.poolAfter}
 		result := srv.execute(mainnetCmd("recover"))
-		if blocked := srv.state.spend.health() != nil; blocked != c.wantBlocked || !strings.Contains(result.Message, c.wantNote) {
-			t.Errorf("%s: blocked %v, message:\n%s", name, blocked, result.Message)
+		var held *holdError
+		if !errors.As(srv.state.spend.refusal(), &held) || held.hold.Cause != c.wantHold || !strings.Contains(result.Message, c.wantNote) {
+			t.Errorf("%s: refusal %v, message:\n%s", name, srv.state.spend.refusal(), result.Message)
+			continue
+		}
+		// The hold is in spend.json: a restarted plugin keeps it.
+		again, err := openSpendGuard(srv.state.dir, srv.state.settings.Payer, time.Now)
+		if err != nil || !errors.As(again.refusal(), &held) || held.hold.Cause != c.wantHold {
+			t.Errorf("%s: after a restart, refusal %v (%v)", name, again.refusal(), err)
 		}
 	}
 }
@@ -439,14 +454,19 @@ func TestRecoverFinishesADepositOnConfirmation(t *testing.T) {
 	}
 }
 
-// The deposit made is at most the one shown, though the pool lacks more by
-// the confirmation.
-func TestRecoverDepositsAtMostWhatItShowed(t *testing.T) {
+// A deposit whose amount changed by the confirmation is shown again, and
+// nothing is deposited until the new amount is confirmed.
+func TestRecoverOffersAChangedDepositAgain(t *testing.T) {
 	srv, chain := recoverServer(t, funded())
 	first := srv.execute(mainnetCmd("recover"))
 	chain.view.Terms.QuotaDue = 22_500
 	chain.view.Account.MicroAlgos += 22_500
-	if done := srv.execute(confirmed(t, first, "recover")); !done.Success || len(chain.deposits) != 1 || chain.deposits[0].amount != 115_300 {
+	again := srv.execute(confirmed(t, first, "recover"))
+	want := payerTransfer{Kind: transferDeposit, Algo: "137800", Fees: "2000"}
+	if again.Confirm == nil || *again.Confirm.Transfer != want || len(chain.deposits) != 0 {
+		t.Fatalf("confirmed after a change = %+v, deposits %+v, want %+v offered", again, chain.deposits, want)
+	}
+	if done := srv.execute(confirmed(t, again, "recover")); !done.Success || len(chain.deposits) != 1 || chain.deposits[0].amount != 137_800 {
 		t.Fatalf("confirmed = %+v, deposits %+v", done, chain.deposits)
 	}
 }
@@ -469,6 +489,10 @@ func TestRecoverKeepsATicketItCouldNotResolve(t *testing.T) {
 	srv, _ := recoverServer(t, readyPayer())
 	_, id := ticketID(1)
 	addTicket(t, srv, ticketEntry{TicketID: id, Ceiling: 300_000})
+	// The journal's lock file exists, as once a client has run.
+	if _, err := srv.journalRows(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	mustChmod(t, srv.state.dir, 0o500)
 	t.Cleanup(func() { mustChmod(t, srv.state.dir, 0o700) })
 	result := srv.execute(mainnetCmd("recover"))
@@ -519,5 +543,137 @@ func TestRecoverRefusals(t *testing.T) {
 	srv.running = &runningTurn{}
 	if result := srv.execute(mainnetCmd("recover")); result.Success || !strings.Contains(result.Message, "a model turn is running") {
 		t.Fatalf("in a turn = %+v", result)
+	}
+}
+
+// A refund whose fee changed by the confirmation is shown again, and a
+// refund call the SDK composed above the fee confirmed is not signed.
+func TestARefundIsMadeAtTheFeeConfirmed(t *testing.T) {
+	srv, chain := recoverServer(t, readyPayer())
+	_, id := ticketID(1)
+	addTicket(t, srv, fundedTicket(id, 300_000))
+	chain.boxes[id] = ticketBox(srv, 300_000, escrow.StatusOpen, expired)
+	first := srv.execute(mainnetCmd("recover"))
+	chain.minFee = 2000
+	again := srv.execute(confirmed(t, first, "recover"))
+	if again.Confirm == nil || again.Confirm.Transfer.Fees != "4000" || len(chain.refunds) != 0 {
+		t.Fatalf("confirmed after the fee rose = %+v, %d refunds", again.Confirm, len(chain.refunds))
+	}
+	chain.callFee = 4001
+	result := srv.execute(confirmed(t, again, "recover"))
+	if result.Success || len(chain.refunds) != 0 || !strings.Contains(result.Message, "above the 4000 confirmed") {
+		t.Fatalf("a refund above the confirmed fee = %+v", result)
+	}
+	if e := ledgerEntry(t, srv, id); e.Resolution != nil {
+		t.Fatalf("the ticket was resolved: %+v", e.Resolution)
+	}
+}
+
+// A deposit call the SDK composed above the fee confirmed is not signed.
+func TestARecoveryDepositIsMadeAtTheFeeConfirmed(t *testing.T) {
+	srv, chain := recoverServer(t, funded())
+	first := srv.execute(mainnetCmd("recover"))
+	chain.callFee = 2001
+	if done := srv.execute(confirmed(t, first, "recover")); done.Success || len(chain.deposits) != 0 || !strings.Contains(done.Message, "above 2000") {
+		t.Fatalf("a deposit above the confirmed fee = %+v, deposits %+v", done, chain.deposits)
+	}
+}
+
+// A refund is signed only while the payer can receive it, read just before
+// each one: in a batch, a holding frozen after the first refund leaves the
+// rest unsigned, and a holding frozen, or an account that cannot be read,
+// by the confirmation refunds nothing.
+func TestRecoverRefundsOnlyWhileThePayerCanReceive(t *testing.T) {
+	twoExpired := func(t *testing.T) (*server, *stubChain, []string) {
+		srv, chain := recoverServer(t, readyPayer())
+		var ids []string
+		for n := byte(1); n <= 2; n++ {
+			_, id := ticketID(n)
+			addTicket(t, srv, fundedTicket(id, 300_000))
+			chain.boxes[id] = ticketBox(srv, 300_000, escrow.StatusOpen, expired)
+			ids = append(ids, id)
+		}
+		return srv, chain, ids
+	}
+
+	srv, chain, ids := twoExpired(t)
+	first := srv.execute(mainnetCmd("recover"))
+	chain.afterRefund = func(v *payerView) { v.Account.USDCFrozen = true }
+	result := srv.execute(confirmed(t, first, "recover"))
+	if result.Success || len(chain.refunds) != 1 || !strings.Contains(result.Message, "treasury") {
+		t.Fatalf("a holding frozen mid-batch = %+v, %d refunds", result, len(chain.refunds))
+	}
+	resolved := 0
+	for _, id := range ids {
+		if ledgerEntry(t, srv, id).Resolution != nil {
+			resolved++
+		}
+	}
+	if resolved != 1 {
+		t.Fatalf("%d tickets resolved, want the refunded one", resolved)
+	}
+
+	for name, edit := range map[string]func(*stubChain){
+		"frozen by the confirmation":     func(c *stubChain) { c.view.Account.USDCFrozen = true },
+		"unreadable by the confirmation": func(c *stubChain) { c.view.AccountErr = errors.New("algod down") },
+		"unreadable at signing":          func(c *stubChain) { c.holdErr = errors.New("algod down") },
+	} {
+		srv, chain, _ := twoExpired(t)
+		first := srv.execute(mainnetCmd("recover"))
+		edit(chain)
+		srv.execute(confirmed(t, first, "recover"))
+		if len(chain.refunds) != 0 {
+			t.Errorf("%s: %d refunds, want none", name, len(chain.refunds))
+		}
+	}
+}
+
+// Recovery's own read of the pool reaches the guard: a slot the ledger and
+// journal cannot account for, seen there and gone by the slot count, holds
+// spending until midnight, through a restart. A ticket the ledger or the
+// journal holds explains its slot, so neither leaves a hold.
+func TestRecoverRecordsItsFirstReadOfThePool(t *testing.T) {
+	gone := func(c *stubChain) {
+		c.afterPool = func(c *stubChain) {
+			c.view.Pool.OpenTickets = 0
+			c.afterPool = nil
+		}
+	}
+	view := readyPayer()
+	view.Pool.OpenTickets = 1
+	srv, chain := recoverServer(t, view)
+	// A ticket the ledger has resolved explains no slot.
+	settled := fundedTicket("c2V0dGxlZHNldHRsZWRzZXR0bGVkMQ==", 300_000)
+	settled.Resolution = &resolution{Debit: 44_000, Evidence: "settle SETTLE"}
+	addTicket(t, srv, settled)
+	gone(chain)
+	srv.execute(mainnetCmd("recover"))
+	wantHold(t, srv.state.spend, holdVanished, "held until")
+	again, err := openSpendGuard(srv.state.dir, srv.state.settings.Payer, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHold(t, again, holdVanished, "held until")
+	again.mu.Lock()
+	until := again.ledger.Holds[0].Until
+	again.mu.Unlock()
+	if until == nil || !until.Equal(nextUTCDay(time.Now())) {
+		t.Fatalf("the hold ends at %v, want the next UTC midnight", until)
+	}
+
+	known := map[string]func(*server, string){
+		"the ledger's":  func(srv *server, id string) { addTicket(t, srv, fundedTicket(id, 300_000)) },
+		"the journal's": func(srv *server, id string) { putJournalRow(t, srv, id, 300_000) },
+	}
+	for name, add := range known {
+		srv, chain := recoverServer(t, view)
+		_, id := ticketID(1)
+		add(srv, id)
+		chain.boxes[id] = ticketBox(srv, 300_000, escrow.StatusOpen, pending)
+		gone(chain)
+		srv.execute(mainnetCmd("recover"))
+		if err := srv.state.spend.refusal(); err != nil {
+			t.Errorf("%s ticket: refusal %v, want none", name, err)
+		}
 	}
 }

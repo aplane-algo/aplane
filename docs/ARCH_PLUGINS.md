@@ -618,7 +618,9 @@ It receives no conversation, and is bounded by the manifest's `timeout`.
       "asset": "USDC",
       "decimals": 6,
       "per_ask_limit": "500000",
-      "daily_limit": "5000000"
+      "daily_limit": "5000000",
+      "status_command": "zs status",
+      "recover_command": "zs recover"
     }
   }
 }
@@ -629,12 +631,13 @@ It receives no conversation, and is bounded by the manifest's `timeout`.
 | `model` | The model the provider answers with; required |
 | `settings_revision` | Changes whenever any setting does; required, and sent back on every `complete` |
 | `relay_required`, `tee_required` | The provider's routing and attestation requirements |
-| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, and the provider's spending limits in base units |
+| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, the provider's spending limits in base units, and `status_command` and `recover_command`, the provider's commands as a person types them that show what the payer spent and recover its unfinished payments, which the host names when a turn's cost is unknown |
 
 Money amounts here and in `complete` are unsigned base-10 integer strings in
 base units that fit in 64 bits. The host refuses an ask on a status it cannot
 check: no model or revision, or a payer with a bad address, asset, decimals
-(at most 19) or limit.
+(at most 19) or limit, or a status or recovery command that is empty or over
+64 bytes.
 
 #### complete
 
@@ -714,7 +717,7 @@ setting.
 | Field | Description |
 |-------|-------------|
 | `ask_id` | The ask's 128-bit random ID, as hex; the same for every round of one ask |
-| `round` | The turn within the ask, from 1, increasing by one |
+| `round` | The turn within the ask, from 1, increasing by one; a metered provider refuses a repeated or skipped round, and any round of an ask it did not start, after a restart included (ZeroSignal: `refused`, `out_of_order`) |
 | `settings_revision` | The revision from `providerStatus` the person agreed to; the provider refuses a turn under any other |
 | `request.messages` | `system`, `user`, `assistant` and `tool` messages; a `tool` message carries `tool_call_id` |
 | `request.tools` | The functions offered; absent in the round where the model must answer |
@@ -735,7 +738,10 @@ cancels, is cancelled with [`cancelComplete`](#cancelcomplete).
 `billing` is optional for an unmetered provider, one whose status has no
 `payer`, and checked when given. A metered provider's response is used only
 with billing in the payer's asset, `receipt` `verified` and `settlement`
-`pending` or `confirmed`; otherwise no tool runs and no answer counts. The
+`pending` or `confirmed`; otherwise no tool runs and no answer counts, and
+the turn may have been charged with nothing reported. A metered provider's
+failure carries billing whenever the turn may have cost anything; one
+without it says the turn was refused before it spent. The
 host records every billing it accepts, from responses and failures alike,
 and shows their sum when the ask ends. The encoded params of a request and
 the encoded result of a reply are each bounded by 512 KiB
@@ -761,8 +767,10 @@ charged, or `already_finished` for a turn it had finished or never started; a
 duplicate or late cancel is harmless. The turn's own late answer is dropped.
 A provider that confirms keeps running. One that does not answer in time,
 answers anything else, or cannot be written to is stopped, and the ask says
-the turn may have been charged (`manager.CompleteCancelledError`,
-`Unconfirmed`). Other plugins' calls keep the one-second abandonment.
+so (`manager.CompleteCancelledError`, `Unconfirmed`). Either way the
+cancelled turn's billing is lost, so a metered ask marks its charges
+incomplete: a confirmed cancel says the provider stopped the turn, not what
+it had cost by then. Other plugins' calls keep the one-second abandonment.
 
 ### Model Providers
 
@@ -779,6 +787,22 @@ declare them: each alias or address becomes the address of an account the
 signer can sign for, with a key it holds or through a rekey to one, and
 any other is refused (`apshellapp.ProviderOperandError`). A spec apshell
 cannot read refuses the command, since it could not check the operands.
+Each operand is checked live (`engine.Engine.SignableNow`), from a key list
+the signer gives for the check and the account's auth address read from
+algod on the shell's network, the one the context names, never from the
+caches: a provider's payer sends to an operand itself, so no signer sees
+that transfer to check it again. A rotating account's stages are in no
+cache, so the shell's signing rule calls it signable whatever its
+authorizer, leaving a spend to the signer's own check; as an operand it
+passes only when the signer's `/status` classifies the authorizer algod
+reports now as one of its stages. An authorizer classified unknown, or as
+another key the signer holds, is refused. A check that cannot be made (no
+signer, a locked signer, an unreadable account, a rotating account whose
+status has not seen its live authorizer) refuses the command. A confirmed
+command's operands are checked again before it is sent
+(`ConfirmPluginCommand`). A provider acts on an address operand only on
+the network its payer uses: ZeroSignal refuses a fund or withdrawal off
+mainnet.
 
 A provider's commands administer the provider, so neither an agent nor a
 script may run them. They run only from a line a person typed at the top of
@@ -803,7 +827,8 @@ A provider's command that would change its settings answers with a
     "operationId": "op-7f3a",
     "settings": {"model": "...", "settings_revision": "4", "relay_required": true, "tee_required": true,
                  "payer": {"network": "mainnet", "address": "...", "asset": "USDC", "decimals": 6,
-                           "per_ask_limit": "1000000", "daily_limit": "10000000"}}
+                           "per_ask_limit": "1000000", "daily_limit": "10000000",
+                           "status_command": "zs status", "recover_command": "zs recover"}}
   }
 }
 ```

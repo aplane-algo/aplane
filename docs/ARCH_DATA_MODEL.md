@@ -789,7 +789,8 @@ there its payer seed (`payer.key`, unencrypted, 0600), `settings.json`
 (schema version, payer, deployment, model, TEE requirement, spend caps, and
 the revision an ask's consent binds), the spend ledger `spend.json` (each
 ticket's ask, UTC day, ceiling, funding transaction and last valid round,
-and its resolution from chain evidence), the SDK's ticket `journal` and its
+and its resolution from chain evidence; and the holds on spending, each
+with its cause and end), the SDK's ticket `journal` and its
 TEE `collateral/` cache. A missing seed or ledger beside existing settings
 stops the plugin rather than starting a new payer or an empty ledger; the
 formats and rules are in `plugins/zerosignal/README.md`. Confirmation

@@ -24,8 +24,10 @@ const (
 	transferDeposit  = "deposit"
 )
 
-// maxCallFee bounds the fee of an escrow call the payer makes outside a
-// turn, which pays for its inner or grouped transactions too.
+// maxCallFee bounds the fee of the deposit call that follows a funding,
+// which pays for its grouped payment too. The funding's review shows the
+// deposit's amount but not its fee; the payer's other calls outside a turn
+// are bound by the fee the person confirmed.
 const maxCallFee = 10_000
 
 // transferOperation is a transfer from the payer that the host showed the
@@ -35,11 +37,24 @@ type transferOperation struct {
 	// args are the command's arguments, which the follow-up repeats.
 	args []string
 	kind string
+	// shown is the transfer as the person saw it. The follow-up makes it
+	// only if the transfer it would show now is the same; otherwise it
+	// shows that one.
+	shown payerTransfer
+	// fee is the network's minimum fee when the transfer was shown, which
+	// its fees were counted at: no transaction it signs pays more than fee,
+	// or twice fee for an escrow call, which pays for its inner transfer.
+	fee uint64
 	// tickets are a refund's tickets, by ledger ID.
 	tickets []string
 	// amount is the most ALGO a deposit adds.
 	amount  uint64
 	expires time.Time
+}
+
+// matches says whether the follow-up's transfer is the one op showed.
+func (op *transferOperation) matches(kind string, transfer payerTransfer, tickets []string) bool {
+	return op != nil && op.kind == kind && op.shown == transfer && slices.Equal(op.tickets, tickets)
 }
 
 // proposeTransfer asks the host to confirm transfer, under a new operation
@@ -58,7 +73,7 @@ func (s *server) proposeTransfer(params executeParams, op transferOperation, tra
 	if s.transfers == nil {
 		s.transfers = map[string]*transferOperation{}
 	}
-	op.args, op.expires = slices.Clone(params.Args), now.Add(operationTTL)
+	op.args, op.shown, op.expires = slices.Clone(params.Args), transfer, now.Add(operationTTL)
 	s.transfers[id] = &op
 	return executeResult{Success: true, Confirm: &confirmRequest{OperationID: id, Transfer: &transfer}, Presentation: shown}
 }
@@ -103,21 +118,30 @@ type escrowCallSigner struct {
 	onComplete types.OnCompletion
 	// args are the call's arguments after its selector, ABI-encoded.
 	args [][]byte
-	sign func(types.Transaction) (string, []byte, error)
-	used bool
+	// maxFee is the most fee the person confirmed for the call.
+	maxFee uint64
+	// receives, for a refund, checks just before signing that the payer
+	// can receive it (payerReceivesRefund).
+	receives func() error
+	sign     func(types.Transaction) (string, []byte, error)
+	used     bool
+	// fee is the fee of the call it signed.
+	fee uint64
 }
 
 var _ transaction.TransactionSigner = (*escrowCallSigner)(nil)
 
-// refundSigner signs refundInactive of the ticket idRaw.
-func refundSigner(payer types.Address, idRaw []byte, sign func(types.Transaction) (string, []byte, error)) *escrowCallSigner {
+// refundSigner signs refundInactive of the ticket idRaw, at a fee of at
+// most maxFee, once receives finds the payer can receive the refund.
+func refundSigner(payer types.Address, idRaw []byte, maxFee uint64, receives func() error, sign func(types.Transaction) (string, []byte, error)) *escrowCallSigner {
 	arg := binary.BigEndian.AppendUint16(nil, uint16(len(idRaw)))
-	return &escrowCallSigner{payer: payer, method: "refundInactive", onComplete: types.NoOpOC, args: [][]byte{append(arg, idRaw...)}, sign: sign}
+	return &escrowCallSigner{payer: payer, method: "refundInactive", onComplete: types.NoOpOC, args: [][]byte{append(arg, idRaw...)}, maxFee: maxFee, receives: receives, sign: sign}
 }
 
-// closeSigner signs closeDeposit, which closes the payer's ticket pool.
-func closeSigner(payer types.Address, sign func(types.Transaction) (string, []byte, error)) *escrowCallSigner {
-	return &escrowCallSigner{payer: payer, method: "closeDeposit", onComplete: types.CloseOutOC, sign: sign}
+// closeSigner signs closeDeposit, which closes the payer's ticket pool, at
+// a fee of at most maxFee.
+func closeSigner(payer types.Address, maxFee uint64, sign func(types.Transaction) (string, []byte, error)) *escrowCallSigner {
+	return &escrowCallSigner{payer: payer, method: "closeDeposit", onComplete: types.CloseOutOC, maxFee: maxFee, sign: sign}
 }
 
 func (c *escrowCallSigner) SignTransactions(group []types.Transaction, indexes []int) ([][]byte, error) {
@@ -131,10 +155,16 @@ func (c *escrowCallSigner) SignTransactions(group []types.Transaction, indexes [
 	if err := c.check(group[0]); err != nil {
 		return nil, fmt.Errorf("%w: %w", errRefusedSignature, err)
 	}
+	if c.receives != nil {
+		if err := c.receives(); err != nil {
+			return nil, fmt.Errorf("%w: %w", errRefusedSignature, err)
+		}
+	}
 	_, signed, err := c.sign(group[0])
 	if err != nil {
 		return nil, err
 	}
+	c.fee = uint64(group[0].Fee)
 	return [][]byte{signed}, nil
 }
 
@@ -164,8 +194,8 @@ func (c *escrowCallSigner) check(txn types.Transaction) error {
 		return fmt.Errorf("not the escrow's %s call", c.method)
 	case !slices.EqualFunc(txn.ApplicationArgs, want, bytes.Equal):
 		return fmt.Errorf("an escrow call other than this %s", c.method)
-	case uint64(txn.Fee) > maxCallFee:
-		return fmt.Errorf("a fee of %d microAlgos on %s", txn.Fee, c.method)
+	case uint64(txn.Fee) > c.maxFee:
+		return fmt.Errorf("a fee of %d microAlgos on %s, above the %d confirmed", txn.Fee, c.method, c.maxFee)
 	}
 	return nil
 }

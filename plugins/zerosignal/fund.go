@@ -290,12 +290,12 @@ func (s *server) deposit(params executeParams) executeResult {
 	if err != nil {
 		return executeResult{Message: "could not reach mainnet; nothing was deposited: " + err.Error()}
 	}
-	return s.depositUpTo(ctx, chain, readPayer(ctx, chain), op.deposit)
+	return s.depositUpTo(ctx, chain, readPayer(ctx, chain), op.deposit, maxCallFee)
 }
 
 // depositUpTo adds to the payer's pool what it lacks now, from the payer's
-// own ALGO, at most most.
-func (s *server) depositUpTo(ctx context.Context, chain payerChain, view payerView, most uint64) executeResult {
+// own ALGO, at most most, at a fee of at most maxFee.
+func (s *server) depositUpTo(ctx context.Context, chain payerChain, view payerView, most, maxFee uint64) executeResult {
 	need, err := view.poolNeed()
 	if err == nil {
 		err = view.AccountErr
@@ -311,7 +311,7 @@ func (s *server) depositUpTo(ctx context.Context, chain payerChain, view payerVi
 	if err != nil {
 		return executeResult{Message: err.Error()}
 	}
-	signer := &depositSigner{payer: payer, amount: amount, optIn: !view.Account.EscrowOptedIn, sign: s.state.payerSigner().sign}
+	signer := &depositSigner{payer: payer, amount: amount, optIn: !view.Account.EscrowOptedIn, maxFee: maxFee, sign: s.state.payerSigner().sign}
 	txid, err := chain.deposit(ctx, amount, signer.optIn, signer)
 	if err != nil {
 		return executeResult{Message: "the deposit failed: " + err.Error()}
@@ -335,6 +335,8 @@ type depositSigner struct {
 	payer  types.Address
 	amount uint64
 	optIn  bool
+	// maxFee is the most the call may pay, for both transactions.
+	maxFee uint64
 	sign   func(types.Transaction) (string, []byte, error)
 	used   bool
 }
@@ -410,8 +412,8 @@ func (d *depositSigner) check(group []types.Transaction) error {
 		return errors.New("not the escrow's deposit call")
 	case len(call.ApplicationArgs) != 1 || !bytes.Equal(call.ApplicationArgs[0], depositSelector):
 		return errors.New("an escrow call other than depositMbr")
-	case uint64(call.Fee) > maxCallFee:
-		return fmt.Errorf("a fee of %d microAlgos on the deposit call", call.Fee)
+	case uint64(call.Fee) > d.maxFee:
+		return fmt.Errorf("a fee of %d microAlgos on the deposit call, above %d", call.Fee, d.maxFee)
 	}
 	return nil
 }

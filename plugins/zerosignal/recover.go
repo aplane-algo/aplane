@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -30,8 +29,15 @@ import (
 //     land, and an adopted one whose box has gone, have a final debit of at
 //     most the ceiling, which they keep, counted on their own day only.
 //
-// Open tickets the ledger lacks, from a ledger restored from an older copy,
-// are taken in at their MaxPrice; any it cannot find block spending.
+// Tickets the ledger lacks, from a ledger restored from an older copy or
+// one whose write failed, are taken in at their MaxPrice from the SDK's
+// journal and from the escrow's open boxes; pool slots it still cannot
+// explain hold spending.
+//
+// Each ticket has one owner. The SDK's reconciler refunds the tickets its
+// journal holds, and recover starts its client for that. Recover refunds
+// the rest itself, but only once no client is live: a client's refund
+// watchdog may watch a ticket whose journal row failed to write.
 
 const (
 	// recoverWait bounds zs recover's reads and the refunds or deposit it
@@ -58,6 +64,9 @@ type ticketCheck struct {
 	err error
 	// resolved is the evidence recover resolved the ticket on, if it did.
 	resolved string
+	// journaled is a ticket the SDK's journal holds, which its reconciler
+	// refunds. deferred is one a running turn's client may still watch.
+	journaled, deferred bool
 }
 
 // recovery is one reading of the payer's unresolved tickets and pool.
@@ -90,26 +99,103 @@ func (s *server) recover(params executeParams) executeResult {
 		return executeResult{Message: err.Error()}
 	}
 	op := s.confirmedTransfer(params)
+	want, transfer, ok := r.proposal()
 	switch {
-	case op != nil && op.kind == transferRefund && slices.Equal(op.tickets, ticketIDs(r.refundable())):
-		return s.refund(ctx, chain, r.refundable())
-	case op != nil && op.kind == transferDeposit:
-		return s.depositUpTo(ctx, chain, r.view, op.amount)
+	case !ok:
+		return executeResult{Success: true, Message: r.text()}
+	case !op.matches(want.kind, transfer, want.tickets):
+		return s.proposeTransfer(params, want, transfer, &presentation{Title: "ZeroSignal recovery", Summary: r.text()})
+	case op.kind == transferRefund:
+		return s.refund(ctx, chain, r.refundable(), 2*op.fee)
 	}
-	return s.proposeRecovery(params, r)
+	return s.depositUpTo(ctx, chain, r.view, op.amount, 2*op.fee)
+}
+
+// readRecovery reads the payer's tickets and settles who refunds each. A
+// refund recover would make waits for a live client to hand its tickets
+// over, and the tickets are read again after; the SDK's refunds need its
+// client running.
+// recoverRestored answers zs recover restored, run after restoring the
+// plugin's state from a copy: what was spent today after the copy is
+// unknown, so spending is held until the UTC day ends, written before
+// anything is read. Recovery then runs as zs recover does.
+func (s *server) recoverRestored(params executeParams) executeResult {
+	if params.Context.Confirmed == nil {
+		if _, err := s.state.spend.holdUntilMidnight(holdRestored); err != nil {
+			return executeResult{Message: "could not hold spending: " + err.Error()}
+		}
+	}
+	result := s.recover(params)
+	if hold := s.state.spend.refusal(); result.Confirm == nil && !result.Success && hold != nil {
+		result.Message = hold.Error() + ".\n" + result.Message
+	}
+	return result
 }
 
 func (s *server) readRecovery(ctx context.Context, chain payerChain) (*recovery, error) {
+	r, err := s.readTickets(ctx, chain)
+	if err != nil {
+		return nil, err
+	}
+	if len(r.refundable()) > 0 && r.receivesUSDC() {
+		closed, err := s.closeClient(ctx)
+		switch {
+		case err != nil:
+			r.deferRefunds()
+		case closed:
+			if r, err = s.readTickets(ctx, chain); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if r.sdkRefunds() {
+		if err := s.startClient(ctx); err != nil {
+			r.notes = append(r.notes, "Could not start the ZeroSignal client, whose reconciler refunds the tickets its journal holds: "+err.Error())
+		}
+	}
+	for _, hold := range s.state.spend.summary().Holds {
+		r.notes = append(r.notes, hold.Error()+".")
+	}
+	return r, nil
+}
+
+func (s *server) readTickets(ctx context.Context, chain payerChain) (*recovery, error) {
 	sp, err := chain.params(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("could not read the network's parameters: %w", err)
 	}
-	r := &recovery{payer: s.state.settings.Payer, round: uint64(sp.FirstRoundValid), minFee: minFee(sp), view: readPayer(ctx, chain)}
+	rows, err := s.journalRows(ctx)
+	if err != nil {
+		return nil, err
+	}
 	guard := s.state.spend
+	taken, err := guard.takeInJournaled(rows)
+	if err != nil {
+		return nil, fmt.Errorf("could not take in the journal's tickets: %w", err)
+	}
+	// The view's read of the pool is an observation like the slot counts':
+	// read after the journal's tickets are in the ledger, so they explain
+	// their slots.
+	r := &recovery{payer: s.state.settings.Payer, round: uint64(sp.FirstRoundValid), minFee: minFee(sp), view: readPayer(ctx, chain)}
+	if r.view.PoolErr == nil {
+		if err := guard.notePool(r.view.Pool.OpenTickets); err != nil {
+			return nil, fmt.Errorf("could not record the ticket pool's slots: %w", err)
+		}
+	}
+	for _, e := range taken {
+		r.notes = append(r.notes, fmt.Sprintf("Took in ticket %s, in the SDK's journal but missing from the ledger, at its %s USDC.", e.TicketID, formatUSDC(e.Ceiling)))
+	}
 	for _, e := range guard.unresolved() {
 		r.tickets = append(r.tickets, r.check(ctx, chain, guard, e))
 	}
 	r.adoptOrphans(ctx, chain, guard)
+	journaled := make(map[string]bool, len(rows))
+	for _, rec := range rows {
+		journaled[rec.TicketID] = true
+	}
+	for _, c := range r.tickets {
+		c.journaled = journaled[c.entry.TicketID]
+	}
 	return r, nil
 }
 
@@ -117,15 +203,12 @@ func (s *server) readRecovery(ctx context.Context, chain payerChain) (*recovery,
 // it has none and its outcome is final.
 func (r *recovery) check(ctx context.Context, chain payerChain, guard *spendGuard, e ticketEntry) *ticketCheck {
 	c := &ticketCheck{entry: e}
-	box, err := chain.ticket(ctx, e.TicketID)
+	box, err := verifiedBox(ctx, chain, guard, r.payer, e)
 	switch {
 	case err != nil:
 		c.err = err
 	case box == nil:
 		c.resolveGone(guard, r.round)
-	case box.PayerAddr != r.payer || box.MaxPrice > e.Ceiling:
-		c.err = fmt.Errorf("its box is for %s at up to %s USDC, not this payer at up to %s", box.PayerAddr, formatUSDC(box.MaxPrice), formatUSDC(e.Ceiling))
-		guard.latch(fmt.Errorf("ticket %s: %w", e.TicketID, c.err))
 	default:
 		c.box, c.verdict = box, classify(box)
 	}
@@ -149,7 +232,7 @@ func (c *ticketCheck) resolveGone(guard *spendGuard, round uint64) {
 	case !e.Adopted && e.FundingTxID == "":
 		c.resolved = "never funded: the payer signed no USDC transfer for it, so it debited nothing"
 	case e.Adopted:
-		debit, c.resolved = e.Ceiling, "its box, seen open, is gone; its debit is unknown without an indexer, so it counts at its ceiling of "+formatUSDC(e.Ceiling)+" USDC"
+		debit, c.resolved = e.Ceiling, "taken in from the chain or the SDK's journal, it has no box; its debit is unknown without an indexer, so it counts at its ceiling of "+formatUSDC(e.Ceiling)+" USDC"
 	case round >= saturatingAdd(e.FundingLastValid, finalRounds):
 		debit, c.resolved = e.Ceiling, fmt.Sprintf("it has no box, and its USDC transfer %s expired at round %d; its debit is unknown without an indexer, so it counts at its ceiling of %s USDC", e.FundingTxID, e.FundingLastValid, formatUSDC(e.Ceiling))
 	default:
@@ -160,30 +243,28 @@ func (c *ticketCheck) resolveGone(guard *spendGuard, round uint64) {
 	}
 }
 
-// adoptOrphans takes into the ledger the payer's open tickets it lacks,
-// when its pool counts more than the ledger's boxes show. Tickets it cannot
-// find then block spending.
+// adoptOrphans counts the pool's slots against the ledger's verified boxes
+// and, when it counts more, takes in the payer's open tickets the ledger
+// lacks. Slots it cannot explain hold spending, a hold written before the
+// escrow is listed.
 func (r *recovery) adoptOrphans(ctx context.Context, chain payerChain, guard *spendGuard) {
-	var live uint64
 	for _, c := range r.tickets {
 		if c.err != nil {
 			r.notes = append(r.notes, "Open tickets the ledger lacks were not looked for, as a box could not be read.")
 			return
 		}
-		if c.box != nil {
-			live++
-		}
 	}
-	if r.view.PoolErr != nil {
-		r.notes = append(r.notes, "Open tickets the ledger lacks were not looked for, as the pool could not be read.")
+	slots, err := recordSlots(ctx, chain, guard, r.payer)
+	if err != nil {
+		r.notes = append(r.notes, "Open tickets the ledger lacks were not looked for: "+err.Error())
 		return
 	}
-	if r.view.Pool.OpenTickets <= live {
+	if slots.unexplained() == 0 {
 		return
 	}
 	boxes, unreadable, err := chain.liveTickets(ctx)
 	if err != nil {
-		r.notes = append(r.notes, fmt.Sprintf("The pool counts %d open tickets, more than the ledger's %d, and the escrow's tickets could not be listed: %v", r.view.Pool.OpenTickets, live, err))
+		r.notes = append(r.notes, fmt.Sprintf("The pool counts %d open tickets, more than the ledger's %d, and the escrow's tickets could not be listed: %v", slots.open, slots.live, err))
 		return
 	}
 	for _, box := range boxes {
@@ -192,27 +273,47 @@ func (r *recovery) adoptOrphans(ctx context.Context, chain payerChain, guard *sp
 		case err != nil:
 			r.notes = append(r.notes, "Could not take in an open ticket the ledger lacks: "+err.Error())
 		case adopted:
-			r.tickets = append(r.tickets, &ticketCheck{entry: entry, box: &box.Record, verdict: classify(&box.Record)})
+			// The listing only finds the ticket: what recover does with it
+			// rests on its own box, read by ID.
+			r.tickets = append(r.tickets, r.check(ctx, chain, guard, entry))
 			r.notes = append(r.notes, fmt.Sprintf("Took in ticket %s, open on chain but missing from the ledger, at its %s USDC.", entry.TicketID, formatUSDC(entry.Ceiling)))
 		}
 	}
-	// Read again: a ticket that closed since the first read is not missing.
-	pool, err := chain.pool(ctx)
-	if err == nil && uint64(len(boxes)) < pool.OpenTickets {
-		err = fmt.Errorf("the pool counts %d open tickets and %d were found, with %d of the escrow's boxes unreadable", pool.OpenTickets, len(boxes), unreadable)
-	}
-	if err != nil {
-		guard.latch(fmt.Errorf("open tickets the ledger lacks: %w", err))
-		r.notes = append(r.notes, "Spending is blocked: open tickets the ledger lacks: "+err.Error())
+	// Count again, the tickets taken in now among the ledger's.
+	slots, err = recordSlots(ctx, chain, guard, r.payer)
+	switch {
+	case err != nil:
+		r.notes = append(r.notes, "Could not count the pool's slots again: "+err.Error())
+	case slots.unexplained() > 0:
+		r.notes = append(r.notes, fmt.Sprintf("The pool counts %d open tickets and the ledger's verified boxes %d, with %d of the escrow's boxes unreadable.", slots.open, slots.live, unreadable))
 	}
 }
 
-// refundable are the tickets past their deadline with no operator claim,
-// as many as one run refunds.
+// deferRefunds leaves the refunds recover would make to a later run: a
+// turn's client may still watch the tickets.
+func (r *recovery) deferRefunds() {
+	for _, c := range r.refundable() {
+		c.deferred = true
+	}
+}
+
+// sdkRefunds reports a ticket past its deadline that the SDK's reconciler
+// refunds.
+func (r *recovery) sdkRefunds() bool {
+	for _, c := range r.tickets {
+		if c.box != nil && c.verdict == escrow.VerdictRefund && c.journaled {
+			return true
+		}
+	}
+	return false
+}
+
+// refundable are the tickets past their deadline with no operator claim
+// that recover refunds itself, as many as one run refunds.
 func (r *recovery) refundable() []*ticketCheck {
 	var out []*ticketCheck
 	for _, c := range r.tickets {
-		if c.box != nil && c.verdict == escrow.VerdictRefund && len(out) < maxRefundsPerRun {
+		if c.box != nil && c.verdict == escrow.VerdictRefund && !c.journaled && !c.deferred && len(out) < maxRefundsPerRun {
 			out = append(out, c)
 		}
 	}
@@ -244,8 +345,10 @@ func (r *recovery) depositable() (uint64, bool) {
 	return need, err == nil && short == 0
 }
 
-func (s *server) proposeRecovery(params executeParams, r *recovery) executeResult {
-	shown := &presentation{Title: "ZeroSignal recovery", Summary: r.text()}
+// proposal is what recover offers the payer to do, first refunds, then a
+// deposit, and the transfer it shows; ok is false when it has nothing to
+// offer.
+func (r *recovery) proposal() (op transferOperation, transfer payerTransfer, ok bool) {
 	if refunds := r.refundable(); len(refunds) > 0 && r.receivesUSDC() {
 		var usdc uint64
 		for _, c := range refunds {
@@ -253,20 +356,21 @@ func (s *server) proposeRecovery(params executeParams, r *recovery) executeResul
 		}
 		// Each refundInactive pays for its inner transfer.
 		fees := uint64(len(refunds)) * 2 * r.minFee
-		return s.proposeTransfer(params, transferOperation{kind: transferRefund, tickets: ticketIDs(refunds)},
-			payerTransfer{Kind: transferRefund, Asset: baseUnitsText(usdc), Fees: baseUnitsText(fees), Tickets: len(refunds)}, shown)
+		return transferOperation{kind: transferRefund, fee: r.minFee, tickets: ticketIDs(refunds)},
+			payerTransfer{Kind: transferRefund, Asset: baseUnitsText(usdc), Fees: baseUnitsText(fees), Tickets: len(refunds)}, true
 	}
 	if need, ok := r.depositable(); ok {
-		return s.proposeTransfer(params, transferOperation{kind: transferDeposit, amount: need},
-			payerTransfer{Kind: transferDeposit, Algo: baseUnitsText(need), Fees: baseUnitsText(2 * r.minFee)}, shown)
+		return transferOperation{kind: transferDeposit, fee: r.minFee, amount: need},
+			payerTransfer{Kind: transferDeposit, Algo: baseUnitsText(need), Fees: baseUnitsText(2 * r.minFee)}, true
 	}
-	return executeResult{Success: true, Message: r.text()}
+	return transferOperation{}, payerTransfer{}, false
 }
 
 // refund refunds tickets past their deadline, each through a signer for
-// that ticket alone, and resolves each on its confirmed call: its debit is
-// what it locked less what came back to the payer.
-func (s *server) refund(ctx context.Context, chain payerChain, tickets []*ticketCheck) executeResult {
+// that ticket alone at a fee of at most maxFee, and resolves each on its
+// confirmed call: its debit is what it locked less what came back to the
+// payer.
+func (s *server) refund(ctx context.Context, chain payerChain, tickets []*ticketCheck, maxFee uint64) executeResult {
 	payer, err := types.DecodeAddress(s.state.settings.Payer)
 	if err != nil {
 		return executeResult{Message: err.Error()}
@@ -274,7 +378,7 @@ func (s *server) refund(ctx context.Context, chain payerChain, tickets []*ticket
 	result := executeResult{Success: true}
 	var lines []string
 	for _, c := range tickets {
-		line, err := s.refundOne(ctx, chain, payer, c)
+		line, err := s.refundOne(ctx, chain, payer, c, maxFee)
 		if err != nil {
 			result.Success, line = false, fmt.Sprintf("Ticket %s: %v", c.entry.TicketID, err)
 		}
@@ -284,12 +388,14 @@ func (s *server) refund(ctx context.Context, chain payerChain, tickets []*ticket
 	return result
 }
 
-func (s *server) refundOne(ctx context.Context, chain payerChain, payer types.Address, c *ticketCheck) (string, error) {
+func (s *server) refundOne(ctx context.Context, chain payerChain, payer types.Address, c *ticketCheck, maxFee uint64) (string, error) {
 	idRaw, err := base64.StdEncoding.DecodeString(c.entry.TicketID)
 	if err != nil {
 		return "", err
 	}
-	txid, paid, err := chain.refund(ctx, idRaw, *c.box, refundSigner(payer, idRaw, s.state.payerSigner().sign))
+	txid, paid, err := chain.refund(ctx, idRaw, *c.box, refundSigner(payer, idRaw, maxFee, func() error {
+		return payerReceivesRefund(ctx, chain, payer.String())
+	}, s.state.payerSigner().sign))
 	if err != nil {
 		return "", fmt.Errorf("the refund failed: %w", err)
 	}
@@ -335,10 +441,15 @@ func (c *ticketCheck) text(receives bool) string {
 	case escrow.VerdictWait:
 		return fmt.Sprintf("settling, with a settlement deadline of %s; until it settles, %s", c.box.SettlementDeadline().UTC().Format(deadlineLayout), ceiling)
 	case escrow.VerdictRefund:
-		if receives {
-			return "past its deadline with no operator claim: refundable, " + held + " back to the payer"
+		switch {
+		case !receives:
+			return "past its deadline with no operator claim, but the payer cannot receive USDC (not opted in, or frozen), so a refund would go to ZeroSignal's treasury; none is offered"
+		case c.journaled:
+			return "past its deadline with no operator claim: the SDK's journal holds it, so the SDK's reconciler refunds it, " + held + " back to the payer; run zs recover again to see it done"
+		case c.deferred:
+			return "past its deadline with no operator claim: refundable once the model turn running ends, as its client may still watch it"
 		}
-		return "past its deadline with no operator claim, but the payer cannot receive USDC (not opted in, or frozen), so a refund would go to ZeroSignal's treasury; none is offered"
+		return "past its deadline with no operator claim: refundable, " + held + " back to the payer"
 	case escrow.VerdictLapse:
 		return fmt.Sprintf("past its deadline with the operator's claim of %s USDC pending, which the operator may take with settleLapsed; until then, %s", formatUSDC(c.box.PendingAmount), ceiling)
 	case escrow.VerdictArbitrate:

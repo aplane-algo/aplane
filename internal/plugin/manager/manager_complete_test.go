@@ -127,7 +127,7 @@ func TestCompleteRefusesALargeReply(t *testing.T) {
 func TestProviderStatusRoundTrip(t *testing.T) {
 	m, received := newProviderManager(t, func(providerRequest) any {
 		return jsonrpc.ProviderStatus{Model: "qwen-tools", SettingsRevision: "4", TEERequired: true,
-			Payer: &jsonrpc.ProviderPayer{Network: "mainnet", Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000"}}
+			Payer: &jsonrpc.ProviderPayer{Network: "mainnet", Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover"}}
 	})
 	status, err := m.ProviderStatus(context.Background(), "zs")
 	if err != nil {

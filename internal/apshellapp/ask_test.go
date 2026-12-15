@@ -15,6 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manifest"
+	"github.com/aplane-algo/aplane/internal/signerclient"
 )
 
 // scriptedProvider answers each round with the next reply and records the
@@ -383,6 +384,47 @@ func TestAskKeepsTheCancelledTurnsOutcome(t *testing.T) {
 	}
 }
 
+// A paid turn that ends without the provider's answer, cancelled with or
+// without the provider's confirmation or failed, may have been charged: the
+// ask marks its billing incomplete and keeps what earlier turns reported.
+// An unmetered provider's lost turn charges nothing.
+func TestAskMarksALostPaidTurnUnbilled(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		metered  bool
+		cancel   bool
+		wantEnd  AskEnd
+		unbilled bool
+	}{
+		{"confirmed cancel", true, true, AskInterrupted, true},
+		{"failed exchange", true, false, AskProviderError, true},
+		{"unmetered", false, true, AskInterrupted, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			first := callTools(toolCallOf("1", "execute", `{"command":"accounts"}`))
+			lost := func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+				if tc.cancel {
+					cancel()
+				}
+				return nil, errors.New("the turn was lost")
+			}
+			provider := provide(t, reply(first), lost)
+			if tc.metered {
+				provider = meteredProvider(t, reply(billed(first, verified(jsonrpc.SettlementConfirmed, "", "", "250000"))), lost)
+			}
+			result := runTestAsk(t, ctx, provider, &recordingTools{})
+			if result.End != tc.wantEnd || result.Unbilled != tc.unbilled {
+				t.Fatalf("end %v, unbilled %t, want %v, %t", result.End, result.Unbilled, tc.wantEnd, tc.unbilled)
+			}
+			if tc.metered && (len(result.Billing) != 1 || result.Billing[0].TotalDebit != "250000") {
+				t.Fatalf("billing = %+v, want the first turn's kept", result.Billing)
+			}
+		})
+	}
+}
+
 // A conversation that grows past the request bound with operational data
 // is not sent: the ask stops, and nothing is dropped to make it fit.
 func TestAskStopsWhenTheConversationIsTooLarge(t *testing.T) {
@@ -393,6 +435,22 @@ func TestAskStopsWhenTheConversationIsTooLarge(t *testing.T) {
 	result := runTestAsk(t, context.Background(), provider, tools)
 	if result.End != AskTooLarge || result.Rounds != 1 || len(provider.requests) != 1 || len(tools.unsent) != 0 {
 		t.Fatalf("result = %+v after %d requests, unsent %q, want the second request held back", result, len(provider.requests), tools.unsent)
+	}
+}
+
+// An operational result too large for the conversation ends the ask at
+// once: a later call of the same turn, which could submit, does not run.
+func TestAskRunsNoCallAfterAResultTooLarge(t *testing.T) {
+	tools := &recordingTools{result: func(string, map[string]any) (string, error) {
+		return strings.Repeat("x", jsonrpc.MaxCompleteBytes), nil
+	}}
+	provider := provide(t, reply(callTools(
+		toolCallOf("1", "execute", `{"command":"accounts"}`),
+		toolCallOf("2", "execute", `{"command":"send 1 algo from a to b"}`),
+	)))
+	result := runTestAsk(t, context.Background(), provider, tools)
+	if result.End != AskTooLarge || result.Calls != 1 || len(tools.calls) != 1 {
+		t.Fatalf("result = %+v after calls %q, want the ask ended before the second call", result, tools.calls)
 	}
 }
 
@@ -445,7 +503,7 @@ func meteredProvider(t *testing.T, replies ...func(jsonrpc.CompleteParams) (*jso
 	provider := provide(t, replies...)
 	provider.status.Payer = &jsonrpc.ProviderPayer{
 		Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
-		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000",
+		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover",
 	}
 	return provider
 }
@@ -592,6 +650,8 @@ func TestProviderStatusIsChecked(t *testing.T) {
 		"decimals": func(s *jsonrpc.ProviderStatus) { s.Payer.Decimals = 20 },
 		"per ask":  func(s *jsonrpc.ProviderStatus) { s.Payer.PerAskLimit = "0.5" },
 		"daily":    func(s *jsonrpc.ProviderStatus) { s.Payer.DailyLimit = "" },
+		"status":   func(s *jsonrpc.ProviderStatus) { s.Payer.StatusCommand = "" },
+		"recover":  func(s *jsonrpc.ProviderStatus) { s.Payer.RecoverCommand = strings.Repeat("x", maxCommandText+1) },
 	} {
 		status := valid
 		payer := *valid.Payer
@@ -676,5 +736,27 @@ func TestAskScopeChangeNamesWhatChanged(t *testing.T) {
 	err := from.Changed(to)
 	if !errors.As(err, &changed) || !strings.Contains(err.Error(), "network testnet to mainnet") || !strings.Contains(err.Error(), "plugins [swap] to [lend, swap]") {
 		t.Fatalf("Changed() = %v, want the network and plugin changes", err)
+	}
+}
+
+// The scope names the signer the shell is connected to, not the one the
+// configuration names, so switching signers between asks asks again.
+func TestAskScopeNamesTheConnectedSigner(t *testing.T) {
+	app := newEndpointTestApp(t, t.TempDir())
+	app.eng.Connection.SignerClient = signerclient.NewSignerClient("http://127.0.0.1:1")
+	app.eng.Connection.ConnectionTarget = "alpha (ssh:2201)"
+	first := app.AskScope("zs")
+	app.eng.Connection.ConnectionTarget = "beta (ssh:2202)"
+	second := app.AskScope("zs")
+	if first.Signer != "alpha (ssh:2201)" || second.Signer != "beta (ssh:2202)" || !first.Connected {
+		t.Fatalf("scopes = %+v, %+v, want each connected target", first, second)
+	}
+	if first.Equal(second) {
+		t.Fatal("two signers gave the same scope")
+	}
+	app.eng.Connection.SignerClient = nil
+	app.eng.Connection.ConnectionTarget = ""
+	if off := app.AskScope("zs"); off.Connected || off.Signer != "" {
+		t.Fatalf("disconnected scope = %+v, want no signer", off)
 	}
 }

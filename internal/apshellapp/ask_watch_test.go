@@ -103,6 +103,28 @@ func TestAskWatchUnsubmittedItems(t *testing.T) {
 	}
 }
 
+// An unfinished command halts the ask at once, cancelling its context, but
+// only beside an accepted submission in the same call: a simulated run
+// accepted nothing.
+func TestAskWatchUnfinishedCommands(t *testing.T) {
+	watch, ctx := newTestAskWatch(t, context.Background())
+	watch.BeginCall()
+	watch.Unfinished()
+	if halt := watch.EndCall(false); halt != nil || ctx.Err() != nil {
+		t.Fatalf("a call with nothing accepted halted the ask: %v", halt)
+	}
+	watch.BeginCall()
+	watch.Accepted([]string{"A1"})
+	watch.Confirmed([]string{"A1"})
+	watch.Unfinished()
+	if ctx.Err() == nil {
+		t.Fatal("the ask's context was not cancelled before the call ended")
+	}
+	if halt := watch.EndCall(false); halt == nil || halt.Reason != HaltPartial {
+		t.Fatalf("halt = %v, want a partial call", halt)
+	}
+}
+
 // An interrupt ends the ask as an interrupt: what it cut short is recorded
 // and halts nothing.
 func TestAskWatchLeavesAnInterruptAlone(t *testing.T) {

@@ -61,6 +61,14 @@ type server struct {
 	mu       sync.Mutex
 	running  *runningTurn
 	provider *provider
+	// rounds is each ask's next round, for the asks this process has run.
+	// An ask's rounds start at 1 and rise by one: a repeated round would
+	// open a second ticket for the same turn, and an ask cut off by a
+	// restart is never resumed.
+	rounds map[string]int
+	// slotsChecked is the ledger compared with the chain, once a process,
+	// before its first paid admission.
+	slotsChecked bool
 	// turns counts turn goroutines until each has written its answer.
 	turns sync.WaitGroup
 	// ops are the settings changes waiting for their confirmation, read and
@@ -262,6 +270,15 @@ func (s *server) startComplete(id json.RawMessage, params completeParams) (resul
 	if s.running != nil {
 		return completeResult{Failure: &providerFailure{Kind: failureUnavailable, Code: "busy", Message: "another model turn is still running"}}, false
 	}
+	next := max(s.rounds[params.AskID], 1)
+	if params.Round != next {
+		return completeResult{Failure: &providerFailure{Kind: failureRefused, Code: "out_of_order",
+			Message: fmt.Sprintf("round %d of this ask is out of order: the next is %d", params.Round, next)}}, false
+	}
+	if s.rounds == nil {
+		s.rounds = make(map[string]int)
+	}
+	s.rounds[params.AskID] = next + 1
 	ctx, cancel := context.WithCancel(context.Background())
 	turn := &runningTurn{askID: params.AskID, round: params.Round, cancel: cancel, done: make(chan struct{})}
 	s.running = turn
@@ -281,8 +298,12 @@ func (s *server) startComplete(id json.RawMessage, params completeParams) (resul
 	return completeResult{}, true
 }
 
-// runTurn opens the provider on the first turn, then runs the turn.
+// runTurn checks admission, opens the provider on the first turn, then
+// runs the turn.
 func (s *server) runTurn(ctx context.Context, params completeParams) completeResult {
+	if failure := s.checkAdmission(ctx); failure != nil {
+		return completeResult{Failure: failure}
+	}
 	s.mu.Lock()
 	p := s.provider
 	s.mu.Unlock()

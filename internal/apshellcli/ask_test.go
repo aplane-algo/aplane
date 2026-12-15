@@ -318,7 +318,7 @@ func TestAskShowsTheProviderSettingsAndCharges(t *testing.T) {
 	)
 	plugins.status = jsonrpc.ProviderStatus{Model: "qwen-tools", SettingsRevision: "4", TEERequired: true,
 		Payer: &jsonrpc.ProviderPayer{Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
-			Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000"}}
+			Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover"}}
 	state.LineReader = askAnswers(t, "y")
 	if err := typed(t, state, "ask go"); err != nil {
 		t.Fatalf("ask = %v", err)
@@ -357,19 +357,59 @@ func TestAskShowsTheProviderSettingsAndCharges(t *testing.T) {
 	}
 }
 
-// A paid turn that brings no billing is not used, and the ask says the
-// provider reported no charges.
-func TestAskReportsAMeteredProviderWithoutBilling(t *testing.T) {
-	state, plugins, out := newAskTestState(t, askAnswer("Free?"))
-	plugins.status.Payer = &jsonrpc.ProviderPayer{Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
-		Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000"}
-	state.LineReader = askAnswers(t, "y")
-	if err := typed(t, state, "ask go"); err != nil {
-		t.Fatalf("ask = %v", err)
+// A paid turn whose reply brings no billing the host can use is not used,
+// and may have been charged: the ask keeps the charges known, says they may
+// be incomplete, and names the payer's status and recovery commands, on the
+// first turn and on a later one. A failure without billing was refused
+// before it spent, so nothing is said to be missing.
+func TestAskReportsAMeteredTurnWithoutUsableBilling(t *testing.T) {
+	billed := func(reply func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult, billing *jsonrpc.ProviderBilling) func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+		return func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+			r := reply(params)
+			r.Billing = billing
+			return r
+		}
 	}
-	if got := out.String(); strings.Contains(got, "Free?") || !strings.Contains(got, "no billing for a paid turn") ||
-		!strings.Contains(got, "[ask] the provider reported no charges") {
-		t.Fatalf("output = %q, want the turn refused and no charges reported", got)
+	debit := &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified,
+		Settlement: jsonrpc.SettlementConfirmed, TotalDebit: "250000"}
+	refused := func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
+		return &jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureRefused, Code: "spending_blocked", Message: "held"}}
+	}
+	warning := "may have been charged and the charges shown may be incomplete; see what it spent with `zs status` and recover its unfinished payments with `zs recover`"
+	for _, c := range []struct {
+		name          string
+		replies       []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult
+		debited, warn bool
+	}{
+		{"no billing on the first turn", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{askAnswer("Free?")}, false, true},
+		{"unusable billing on the first turn", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
+			billed(askAnswer("Free?"), &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, TotalDebit: "a lot"})}, false, true},
+		{"no billing on a later turn", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
+			billed(askCalls([2]string{"mcp_manual", `{}`}), debit), askAnswer("Free?")}, true, true},
+		{"a malformed reply", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
+			func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult { return &jsonrpc.CompleteResult{} }}, false, true},
+		{"a malformed reply with its billing", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
+			billed(askAnswer(" "), debit)}, true, false},
+		{"a refusal before spending", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{refused}, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			state, plugins, out := newAskTestState(t, c.replies...)
+			plugins.status.Payer = &jsonrpc.ProviderPayer{Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
+				Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover"}
+			state.LineReader = askAnswers(t, "y")
+			if err := typed(t, state, "ask go"); err != nil {
+				t.Fatalf("ask = %v", err)
+			}
+			got := out.String()
+			switch {
+			case strings.Contains(got, "Free?"):
+				t.Fatalf("output = %q, want the reply not used", got)
+			case strings.Contains(got, "0.25 USDC debited") != c.debited || strings.Contains(got, warning) != c.warn:
+				t.Fatalf("output = %q, want debited %t, warned %t", got, c.debited, c.warn)
+			case strings.Contains(got, "reported no charges") != (!c.debited && !c.warn):
+				t.Fatalf("output = %q, want no charges reported only for the refusal", got)
+			}
+		})
 	}
 }
 
@@ -396,9 +436,9 @@ func TestAskToolsReplaceOnlyDocuments(t *testing.T) {
 	}
 }
 
-// A cancelled ask whose turn the provider did not confirm cancelled says
-// the turn may have been charged; a confirmed cancel says nothing more.
-func TestAskCancelledReportsAnUnconfirmedTurn(t *testing.T) {
+// A cancelled ask says when the provider did not confirm its turn's
+// cancel; a confirmed cancel says nothing more.
+func TestAskCancelledReportsAnUnconfirmedCancel(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
 		want bool
@@ -412,9 +452,42 @@ func TestAskCancelledReportsAnUnconfirmedTurn(t *testing.T) {
 		if err := renderAskResult(&out, "zs", result, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Contains(out.String(), "may have been charged"); got != tc.want || !strings.HasPrefix(out.String(), "Ask cancelled.") {
-			t.Errorf("render of %v = %q, want the charge warning %t", tc.err, out.String(), tc.want)
+		if got := strings.Contains(out.String(), "did not confirm"); got != tc.want || !strings.HasPrefix(out.String(), "Ask cancelled.") {
+			t.Errorf("render of %v = %q, want the unconfirmed cancel named %t", tc.err, out.String(), tc.want)
 		}
+	}
+}
+
+// A metered ask's charges: none reported is said only when no paid turn
+// was lost. A lost paid turn, cancelled with or without confirmation or
+// failed, keeps the charges known and says they may be incomplete.
+func TestAskChargesSayWhenAPaidTurnWasLost(t *testing.T) {
+	debit := jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified,
+		Settlement: jsonrpc.SettlementConfirmed, TotalDebit: "250000"}
+	for _, tc := range []struct {
+		name               string
+		result             apshellapp.AskResult
+		metered            bool
+		debited, none, may bool
+	}{
+		{"unmetered", apshellapp.AskResult{}, false, false, false, false},
+		{"metered, every turn billed", apshellapp.AskResult{Billing: []jsonrpc.ProviderBilling{debit}}, true, true, false, false},
+		{"metered, nothing reported", apshellapp.AskResult{}, true, false, true, false},
+		{"lost first turn", apshellapp.AskResult{Unbilled: true}, true, false, false, true},
+		{"lost later turn", apshellapp.AskResult{Billing: []jsonrpc.ProviderBilling{debit}, Unbilled: true}, true, true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var payer *jsonrpc.ProviderPayer
+			if tc.metered {
+				payer = &jsonrpc.ProviderPayer{StatusCommand: "zs status", RecoverCommand: "zs recover"}
+			}
+			got := askChargesText("zerosignal", payer, &tc.result)
+			if strings.Contains(got, "0.25 USDC debited") != tc.debited ||
+				strings.Contains(got, "reported no charges") != tc.none ||
+				strings.Contains(got, "zerosignal reporting its cost, so it may have been charged and the charges shown may be incomplete; see what it spent with `zs status` and recover its unfinished payments with `zs recover`") != tc.may {
+				t.Fatalf("charges = %q, want debited %t, none %t, incomplete %t", got, tc.debited, tc.none, tc.may)
+			}
+		})
 	}
 }
 

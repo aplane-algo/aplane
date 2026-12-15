@@ -327,6 +327,18 @@ func TestOpenRefusesALedgerItCannotTrust(t *testing.T) {
 			m["tickets"].([]any)[0].(map[string]any)["resolution"] = map[string]any{"debit": 101, "evidence": "x"}
 		},
 		"an unknown field": func(m map[string]any) { m["reset"] = true },
+		"an unexplained hold with no missing slot": func(m map[string]any) {
+			m["holds"] = []any{map[string]any{"cause": holdUnexplained, "since": "2026-12-14T10:00:00Z"}}
+		},
+		"an unexplained hold with an end": func(m map[string]any) {
+			m["holds"] = []any{map[string]any{"cause": holdUnexplained, "since": "2026-12-14T10:00:00Z", "missing": 1, "until": "2026-12-15T00:00:00Z"}}
+		},
+		"a restore hold with no end": func(m map[string]any) {
+			m["holds"] = []any{map[string]any{"cause": holdRestored, "since": "2026-12-14T10:00:00Z"}}
+		},
+		"a hold for another cause": func(m map[string]any) {
+			m["holds"] = []any{map[string]any{"cause": "paused", "since": "2026-12-14T10:00:00Z", "until": "2026-12-15T00:00:00Z"}}
+		},
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {

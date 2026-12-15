@@ -69,8 +69,23 @@ func checkProviderStatus(status *jsonrpc.ProviderStatus) error {
 	if err := checkAmount("per-ask limit", payer.PerAskLimit); err != nil {
 		return err
 	}
-	return checkAmount("daily limit", payer.DailyLimit)
+	if err := checkAmount("daily limit", payer.DailyLimit); err != nil {
+		return err
+	}
+	for _, command := range []struct{ what, text string }{
+		{"status", payer.StatusCommand},
+		{"recovery", payer.RecoverCommand},
+	} {
+		if command.text == "" || len(command.text) > maxCommandText {
+			return fmt.Errorf("its payer's %s command %q is not a command a person can type", command.what, command.text)
+		}
+	}
+	return nil
 }
+
+// maxCommandText bounds a payer's status and recovery commands, which the
+// host prints for a person to type.
+const maxCommandText = 64
 
 // checkAmount checks an amount in base units: an unsigned base-10 integer
 // that fits in 64 bits.
