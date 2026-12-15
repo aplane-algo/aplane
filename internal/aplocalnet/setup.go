@@ -5,16 +5,13 @@
 package aplocalnet
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
@@ -22,6 +19,7 @@ import (
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
+	"github.com/aplane-algo/aplane/internal/yamledit"
 	"gopkg.in/yaml.v3"
 )
 
@@ -245,17 +243,17 @@ func PlanSignerIndexer(dataDir, algodURL, indexerURL string) (IndexerPlan, error
 	if indexerURL != "" {
 		return IndexerPlan{Host: serverHost(indexerURL)}, nil
 	}
-	doc, err := loadYAMLDocument(filepath.Join(dataDir, "config.yaml"))
+	doc, err := yamledit.LoadDocument(filepath.Join(dataDir, "config.yaml"))
 	if err != nil {
 		return IndexerPlan{}, err
 	}
-	root, err := documentMapping(doc)
+	root, err := yamledit.DocumentMapping(doc)
 	if err != nil {
 		return IndexerPlan{}, err
 	}
-	if entry := mappingValue(mappingValue(mappingValue(root, "networks"), NetworkID), "indexer"); entry != nil {
+	if entry := yamledit.MappingValue(yamledit.MappingValue(yamledit.MappingValue(root, "networks"), NetworkID), "indexer"); entry != nil {
 		server := ""
-		if v := mappingValue(entry, "server"); v != nil && v.Kind == yaml.ScalarNode {
+		if v := yamledit.MappingValue(entry, "server"); v != nil && v.Kind == yaml.ScalarNode {
 			server = v.Value
 		}
 		return IndexerPlan{Host: serverHost(server), Kept: true}, nil
@@ -339,53 +337,53 @@ func EnsureSignerLocalnetConfig(dataDir string, info LocalNetInfo, algodToken, i
 	}
 
 	path := filepath.Join(dataDir, "config.yaml")
-	doc, err := loadYAMLDocument(path)
+	doc, err := yamledit.LoadDocument(path)
 	if err != nil {
 		return false, path, err
 	}
 
-	root, err := documentMapping(doc)
+	root, err := yamledit.DocumentMapping(doc)
 	if err != nil {
 		return false, path, err
 	}
 
 	changed := false
-	networks, didChange, err := ensureMappingValue(root, "networks")
+	networks, didChange, err := yamledit.EnsureMapping(root, "networks")
 	if err != nil {
 		return false, path, err
 	}
 	changed = changed || didChange
-	localnet, didChange, err := ensureMappingValue(networks, NetworkID)
+	localnet, didChange, err := yamledit.EnsureMapping(networks, NetworkID)
 	if err != nil {
 		return false, path, err
 	}
 	changed = changed || didChange
-	algodCfg, didChange, err := ensureMappingValue(localnet, "algod")
+	algodCfg, didChange, err := yamledit.EnsureMapping(localnet, "algod")
 	if err != nil {
 		return false, path, err
 	}
 	changed = changed || didChange
 
-	changed = setScalarValue(algodCfg, "server", info.AlgodURL, 0) || changed
-	changed = setScalarValue(algodCfg, "token", algodToken, yaml.DoubleQuotedStyle) || changed
-	if indexerURL == "" && defaultLocalnetAlgod(info.AlgodURL) && mappingValue(localnet, "indexer") == nil {
+	changed = yamledit.SetScalar(algodCfg, "server", info.AlgodURL, 0) || changed
+	changed = yamledit.SetScalar(algodCfg, "token", algodToken, yaml.DoubleQuotedStyle) || changed
+	if indexerURL == "" && defaultLocalnetAlgod(info.AlgodURL) && yamledit.MappingValue(localnet, "indexer") == nil {
 		indexerURL = DefaultIndexerURL
 	}
 	if indexerURL != "" {
-		indexerCfg, didChange, err := ensureMappingValue(localnet, "indexer")
+		indexerCfg, didChange, err := yamledit.EnsureMapping(localnet, "indexer")
 		if err != nil {
 			return false, path, err
 		}
 		changed = changed || didChange
-		changed = setScalarValue(indexerCfg, "server", indexerURL, 0) || changed
-		changed = setScalarValue(indexerCfg, "token", algodToken, yaml.DoubleQuotedStyle) || changed
+		changed = yamledit.SetScalar(indexerCfg, "server", indexerURL, 0) || changed
+		changed = yamledit.SetScalar(indexerCfg, "token", algodToken, yaml.DoubleQuotedStyle) || changed
 	}
-	changed = setScalarValue(localnet, "genesis_hash", info.GenesisHash, yaml.DoubleQuotedStyle) || changed
+	changed = yamledit.SetScalar(localnet, "genesis_hash", info.GenesisHash, yaml.DoubleQuotedStyle) || changed
 
 	if !changed {
 		return false, path, nil
 	}
-	if err := writeYAMLDocumentAtomic(path, doc, 0o600); err != nil {
+	if err := yamledit.WriteDocument(path, doc, 0o600); err != nil {
 		return false, path, fmt.Errorf("write signer config %s: %w", path, err)
 	}
 	return true, path, nil
@@ -403,49 +401,49 @@ func EnsureClientLocalnetConfig(clientDataDir string, info LocalNetInfo, algodTo
 	}
 
 	path := apconfig.GetConfigPath(clientDataDir)
-	doc, err := loadYAMLDocument(path)
+	doc, err := yamledit.LoadDocument(path)
 	if err != nil {
 		return false, path, err
 	}
-	root, err := documentMapping(doc)
+	root, err := yamledit.DocumentMapping(doc)
 	if err != nil {
 		return false, path, err
 	}
 
-	changed := setScalarValue(root, "network", NetworkID, 0)
-	if allowed := mappingValue(root, "networks_allowed"); allowed != nil {
+	changed := yamledit.SetScalar(root, "network", NetworkID, 0)
+	if allowed := yamledit.MappingValue(root, "networks_allowed"); allowed != nil {
 		if allowed.Kind != yaml.SequenceNode {
 			return false, path, fmt.Errorf("networks_allowed must be a sequence")
 		}
-		if len(allowed.Content) > 0 && !sequenceContainsScalar(allowed, NetworkID) {
-			allowed.Content = append(allowed.Content, stringNode(NetworkID, 0))
+		if len(allowed.Content) > 0 && !yamledit.SequenceContains(allowed, NetworkID) {
+			allowed.Content = append(allowed.Content, yamledit.StringNode(NetworkID, 0))
 			changed = true
 		}
 	}
 
-	networks, didChange, err := ensureMappingValue(root, "networks")
+	networks, didChange, err := yamledit.EnsureMapping(root, "networks")
 	if err != nil {
 		return false, path, err
 	}
 	changed = changed || didChange
-	localnet, didChange, err := ensureMappingValue(networks, NetworkID)
+	localnet, didChange, err := yamledit.EnsureMapping(networks, NetworkID)
 	if err != nil {
 		return false, path, err
 	}
 	changed = changed || didChange
-	algodCfg, didChange, err := ensureMappingValue(localnet, "algod")
+	algodCfg, didChange, err := yamledit.EnsureMapping(localnet, "algod")
 	if err != nil {
 		return false, path, err
 	}
 	changed = changed || didChange
 
-	changed = setScalarValue(algodCfg, "server", info.AlgodURL, 0) || changed
-	changed = setScalarValue(algodCfg, "token", algodToken, yaml.DoubleQuotedStyle) || changed
+	changed = yamledit.SetScalar(algodCfg, "server", info.AlgodURL, 0) || changed
+	changed = yamledit.SetScalar(algodCfg, "token", algodToken, yaml.DoubleQuotedStyle) || changed
 
 	if !changed {
 		return false, path, nil
 	}
-	if err := writeYAMLDocumentAtomic(path, doc, 0o644); err != nil {
+	if err := yamledit.WriteDocument(path, doc, 0o644); err != nil {
 		return false, path, fmt.Errorf("write client config %s: %w", path, err)
 	}
 	return true, path, nil
@@ -459,51 +457,9 @@ func EnsurePluginActivated(clientDataDir string) (bool, string, error) {
 	if err := os.MkdirAll(clientDataDir, 0o755); err != nil {
 		return false, "", fmt.Errorf("create client data directory %s: %w", clientDataDir, err)
 	}
-
 	path := filepath.Join(clientDataDir, discovery.ActivationConfigName)
-	doc, err := loadYAMLDocument(path)
-	if err != nil {
-		return false, path, err
-	}
-	root, err := documentMapping(doc)
-	if err != nil {
-		return false, path, err
-	}
-
-	seq, changed, err := ensureSequenceValue(root, "enabled_plugins")
-	if err != nil {
-		return false, path, err
-	}
-	if err := validatePluginDirName(PluginName); err != nil {
-		return false, path, err
-	}
-
-	for _, item := range seq.Content {
-		if item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
-			return false, path, fmt.Errorf("enabled_plugins contains a non-string value")
-		}
-		if err := validatePluginDirName(item.Value); err != nil {
-			return false, path, fmt.Errorf("invalid enabled plugin name %q: %w", item.Value, err)
-		}
-		if item.Value == PluginName {
-			if !changed {
-				return false, path, nil
-			}
-			break
-		}
-	}
-	if !sequenceContainsScalar(seq, PluginName) {
-		seq.Content = append(seq.Content, stringNode(PluginName, 0))
-		changed = true
-	}
-
-	if !changed {
-		return false, path, nil
-	}
-	if err := writeYAMLDocumentAtomic(path, doc, 0o644); err != nil {
-		return false, path, fmt.Errorf("write plugin activation config %s: %w", path, err)
-	}
-	return true, path, nil
+	changed, err := discovery.Enable(clientDataDir, PluginName)
+	return changed, path, err
 }
 
 // EnsureLocalnetEnvConfig persists plugin-only LocalNet endpoint overrides in
@@ -531,7 +487,7 @@ func EnsureLocalnetEnvConfig(clientDataDir string, kmdURL string) (bool, string,
 	if !changed {
 		return false, envPath, nil, nil
 	}
-	if err := writeFileAtomic(envPath, []byte(updated), 0o644); err != nil {
+	if err := fsutil.ReplaceFile(envPath, []byte(updated), 0o644); err != nil {
 		return false, envPath, nil, fmt.Errorf("write env config %s: %w", envPath, err)
 	}
 	return true, envPath, nil, nil
@@ -624,210 +580,4 @@ func requireDir(path, label string) error {
 		return fmt.Errorf("%s %s is not a directory", label, path)
 	}
 	return nil
-}
-
-func loadYAMLDocument(path string) (*yaml.Node, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return emptyYAMLDocument(), nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read YAML file %s: %w", path, err)
-	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return emptyYAMLDocument(), nil
-	}
-
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("parse YAML file %s: %w", path, err)
-	}
-	return &doc, nil
-}
-
-func emptyYAMLDocument() *yaml.Node {
-	return &yaml.Node{
-		Kind: yaml.DocumentNode,
-		Content: []*yaml.Node{{
-			Kind: yaml.MappingNode,
-			Tag:  "!!map",
-		}},
-	}
-}
-
-func documentMapping(doc *yaml.Node) (*yaml.Node, error) {
-	if doc.Kind == 0 {
-		*doc = *emptyYAMLDocument()
-	}
-	if doc.Kind != yaml.DocumentNode {
-		return nil, fmt.Errorf("YAML root must be a document")
-	}
-	if len(doc.Content) == 0 {
-		doc.Content = append(doc.Content, &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
-	}
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("YAML root must be a mapping")
-	}
-	return root, nil
-}
-
-func ensureMappingValue(parent *yaml.Node, key string) (*yaml.Node, bool, error) {
-	value := mappingValue(parent, key)
-	if value == nil {
-		node := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		parent.Content = append(parent.Content, stringNode(key, 0), node)
-		return node, true, nil
-	}
-	if value.Kind != yaml.MappingNode {
-		return nil, false, fmt.Errorf("%s must be a mapping", key)
-	}
-	return value, false, nil
-}
-
-func ensureSequenceValue(parent *yaml.Node, key string) (*yaml.Node, bool, error) {
-	value := mappingValue(parent, key)
-	if value == nil {
-		node := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-		parent.Content = append(parent.Content, stringNode(key, 0), node)
-		return node, true, nil
-	}
-	if value.Kind != yaml.SequenceNode {
-		return nil, false, fmt.Errorf("%s must be a sequence", key)
-	}
-	return value, false, nil
-}
-
-func mappingValue(parent *yaml.Node, key string) *yaml.Node {
-	if parent == nil || parent.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(parent.Content); i += 2 {
-		if parent.Content[i].Value == key {
-			return parent.Content[i+1]
-		}
-	}
-	return nil
-}
-
-func setScalarValue(parent *yaml.Node, key, value string, style yaml.Style) bool {
-	existing := mappingValue(parent, key)
-	if existing == nil {
-		parent.Content = append(parent.Content, stringNode(key, 0), stringNode(value, style))
-		return true
-	}
-	if existing.Kind != yaml.ScalarNode || existing.Value != value || existing.Tag != "!!str" {
-		*existing = *stringNode(value, style)
-		return true
-	}
-	if style != 0 && existing.Style != style {
-		existing.Style = style
-		return true
-	}
-	return false
-}
-
-func stringNode(value string, style yaml.Style) *yaml.Node {
-	return &yaml.Node{
-		Kind:  yaml.ScalarNode,
-		Tag:   "!!str",
-		Value: value,
-		Style: style,
-	}
-}
-
-func sequenceContainsScalar(seq *yaml.Node, value string) bool {
-	for _, item := range seq.Content {
-		if item.Kind == yaml.ScalarNode && item.Value == value {
-			return true
-		}
-	}
-	return false
-}
-
-func validatePluginDirName(name string) error {
-	if name == "" {
-		return fmt.Errorf("name is empty")
-	}
-	if name == "." || name == ".." || filepath.Clean(name) != name {
-		return fmt.Errorf("name must be a single directory name")
-	}
-	if strings.ContainsAny(name, `/\`) {
-		return fmt.Errorf("name must not contain path separators")
-	}
-	return nil
-}
-
-func writeYAMLDocumentAtomic(path string, doc *yaml.Node, mode os.FileMode) error {
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		_ = enc.Close()
-		return fmt.Errorf("marshal YAML: %w", err)
-	}
-	if err := enc.Close(); err != nil {
-		return fmt.Errorf("marshal YAML: %w", err)
-	}
-	return writeFileAtomic(path, buf.Bytes(), mode)
-}
-
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		_ = tmp.Close()
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	targetMode := mode
-	var targetUID, targetGID int
-	hasOwnership := false
-	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return fmt.Errorf("refusing to replace non-regular file: %s", path)
-		}
-		targetMode = info.Mode().Perm() & mode
-		if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-			targetUID = int(stat.Uid)
-			targetGID = int(stat.Gid)
-			hasOwnership = true
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-
-	if _, err := tmp.Write(data); err != nil {
-		return err
-	}
-	if err := tmp.Chmod(targetMode); err != nil {
-		return err
-	}
-	// Only root can preserve ownership across a uid boundary.
-	if hasOwnership && os.Getuid() == 0 && (os.Getuid() != targetUID || os.Getgid() != targetGID) {
-		if err := tmp.Chown(targetUID, targetGID); err != nil {
-			return err
-		}
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return fsutil.SyncDir(dir)
 }

@@ -156,6 +156,11 @@ func (a *App) PluginsInfo(_ context.Context, args []string) (*PluginsCommandResu
 		Mode:    "list",
 		Summary: Summary{Message: fmt.Sprintf("External Plugins (%d)", len(plugins))},
 	}
+	if len(args) != 1 {
+		if result.Catalog, err = a.pluginCatalogState(pluginDirNames(plugins)); err != nil {
+			return nil, err
+		}
+	}
 	if len(plugins) == 0 {
 		return result, nil
 	}

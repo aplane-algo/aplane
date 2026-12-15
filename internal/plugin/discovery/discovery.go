@@ -103,11 +103,10 @@ func (d *Discoverer) Discover() ([]*Plugin, error) {
 		return nil, err
 	}
 
-	catalog := filepath.Join(d.dataDir, AvailableDirName)
 	var plugins []*Plugin
 	seen := make(map[string]bool, len(enabled))
 	for _, name := range enabled {
-		plugin, err := d.loadPluginDir(filepath.Join(catalog, name))
+		plugin, err := d.Load(name)
 		if err != nil {
 			logger().Warn("enabled plugin skipped", "name", name, "error", err)
 			continue
@@ -119,6 +118,15 @@ func (d *Discoverer) Discover() ([]*Plugin, error) {
 		plugins = append(plugins, plugin)
 	}
 	return plugins, nil
+}
+
+// Load loads the plugin in the catalog directory name, checking its integrity,
+// whether or not plugins.yaml enables it.
+func (d *Discoverer) Load(name string) (*Plugin, error) {
+	if err := validateEnabledPluginName(name); err != nil {
+		return nil, err
+	}
+	return d.loadPluginDir(filepath.Join(d.dataDir, AvailableDirName, name))
 }
 
 // logger returns the discovery logger. It is made at each call, because a logger

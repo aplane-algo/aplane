@@ -40,12 +40,14 @@ model cannot run the `zs` commands below: only you can, at the prompt.
 
 ## Turn it on
 
-Add `zerosignal` to `$APCLIENT_DATA/plugins.yaml`, then start apshell:
+At the apshell prompt, enable the plugin, then restart apshell:
 
-```yaml
-enabled_plugins:
-  - zerosignal
 ```
+plugins enable zerosignal
+```
+
+This adds `zerosignal` to `$APCLIENT_DATA/plugins.yaml`, which you can also
+edit by hand.
 
 On its first start the plugin creates the payer. `zs address` shows its
 address and where its key is: `$APCLIENT_DATA/plugin-state/zerosignal/`.

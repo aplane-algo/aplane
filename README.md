@@ -177,8 +177,9 @@ when their complete payload is installed and explicitly enabled.
 
 Install each complete plugin payload under
 `$APCLIENT_DATA/plugins.available/<name>/`, including `manifest.json`,
-`checksums.sha256`, and the manifest-named executable. Then list its directory
-name in `$APCLIENT_DATA/plugins.yaml` under `enabled_plugins`.
+`checksums.sha256`, and the manifest-named executable. Then enable it with
+`plugins enable <name>` in apshell, which lists its directory name in
+`$APCLIENT_DATA/plugins.yaml` under `enabled_plugins`, and restart apshell.
 
 For a disposable development client directory, build and install all example
 plugins with:

@@ -86,7 +86,8 @@ Release installers place this plugin under:
 $APCLIENT_DATA/plugins.available/algokit-localnet
 ```
 
-Enable it by adding the directory name to `$APCLIENT_DATA/plugins.yaml`:
+Enable it with `plugins enable algokit-localnet` in apshell, then restart
+apshell. That adds the directory name to `$APCLIENT_DATA/plugins.yaml`:
 
 ```yaml
 enabled_plugins:

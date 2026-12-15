@@ -1937,6 +1937,7 @@ submission output, which lists the IDs, and nothing of the outcome.
 | `enroll` | Client enrollment needs interactive host trust; run it in a real apshell |
 | `cosigner` | `cosigner status` is unavailable through MCP; use apshell directly |
 | `endpoints add` | Guided cosigner endpoint setup needs interactive host trust and an operator approval wait; other `endpoints` subcommands remain structured |
+| `plugins enable`, `plugins disable` | Which plugins run in apshell, and may ask the signer to sign, is for a person to decide; `plugins` and `plugins <name>` remain structured |
 | `clear`, `cls` | Terminal clearing has no machine meaning |
 | `quit`, `exit`, `q` | Use MCP disconnect instead |
 | `keyreg` (no args) | Paste mode requires interactive input |

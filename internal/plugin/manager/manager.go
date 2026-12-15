@@ -216,6 +216,12 @@ func (m *Manager) DiscoverPluginsCached() ([]*discovery.Plugin, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An empty set is cached too, so plugins.yaml is read once a session
+	// however many plugins it enables: a plugin enabled later loads at the
+	// next start, never partway through this one.
+	if plugins == nil {
+		plugins = []*discovery.Plugin{}
+	}
 	m.cachedPlugins = plugins
 	return plugins, nil
 }
