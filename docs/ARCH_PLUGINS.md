@@ -785,8 +785,14 @@ Each operand is checked live (`engine.Engine.SignableNow`), from a key list
 the signer gives for the check and the account's auth address read from
 algod on the shell's network, the one the context names, never from the
 caches: a provider's payer sends to an operand itself, so no signer sees
-that transfer to check it again. A check that cannot be made (no signer, a
-locked signer, an unreadable account) refuses the command. A confirmed
+that transfer to check it again. A rotating account's stages are in no
+cache, so the shell's signing rule calls it signable whatever its
+authorizer, leaving a spend to the signer's own check; as an operand it
+passes only when the signer's `/status` classifies the authorizer algod
+reports now as one of its stages. An authorizer classified unknown, or as
+another key the signer holds, is refused. A check that cannot be made (no
+signer, a locked signer, an unreadable account, a rotating account whose
+status has not seen its live authorizer) refuses the command. A confirmed
 command's operands are checked again before it is sent
 (`ConfirmPluginCommand`). A provider acts on an address operand only on
 the network its payer uses: ZeroSignal refuses a fund or withdrawal off

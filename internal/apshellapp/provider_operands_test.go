@@ -30,8 +30,12 @@ import (
 // liveAccounts is a signer holding keys and a node reporting auth
 // addresses, both answering as they stand when asked.
 type liveAccounts struct {
-	mu       sync.Mutex
-	keys     []string
+	mu   sync.Mutex
+	keys []string
+	// rotating are the keys served through the rotating flow, and status
+	// the signer's last view of each.
+	rotating map[string]bool
+	status   []signerapi.RotatingAccountStatus
 	auth     map[string]string
 	locked   bool
 	nodeDown bool
@@ -41,15 +45,19 @@ type liveAccounts struct {
 
 func newLiveAccounts(t *testing.T, keys ...string) *liveAccounts {
 	t.Helper()
-	l := &liveAccounts{keys: keys, auth: make(map[string]string)}
+	l := &liveAccounts{keys: keys, auth: make(map[string]string), rotating: make(map[string]bool)}
 	l.signer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/status" {
+			_ = json.NewEncoder(w).Encode(signerapi.StatusResponse{State: "unlocked", Rotating: l.status})
+			return
+		}
 		if r.URL.Path != "/keys" {
 			http.NotFound(w, r)
 			return
 		}
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
 		if l.locked {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":"signer is locked","code":"locked"}`))
@@ -57,7 +65,11 @@ func newLiveAccounts(t *testing.T, keys ...string) *liveAccounts {
 		}
 		var response signerapi.KeysResponse
 		for _, address := range l.keys {
-			response.Keys = append(response.Keys, signerapi.KeyInfo{Address: address, KeyType: "native.ed25519", AuthorizationKind: "ed25519"})
+			key := signerapi.KeyInfo{Address: address, KeyType: "native.ed25519", AuthorizationKind: "ed25519"}
+			if l.rotating[address] {
+				key = signerapi.KeyInfo{Address: address, KeyType: "aplane.rotating-triple-xmss.v1", AuthorizationKind: "logic_sig", SigningFlow: signerapi.SigningFlowRotating1}
+			}
+			response.Keys = append(response.Keys, key)
 		}
 		_ = json.NewEncoder(w).Encode(response)
 	}))
@@ -165,6 +177,70 @@ func TestProviderOperandsAreCheckedLive(t *testing.T) {
 	}
 	if err := withdraw(held); err != nil || len(plugins.ran) != 1 {
 		t.Fatalf("withdraw to held = %v, ran %q, want it sent", err, plugins.ran)
+	}
+}
+
+// A rotating account's stages are in no cache, so the ordinary rule calls
+// it signable whatever its authorizer. As a destination it is signable only
+// when the signer's status classifies the authorizer the node reports now
+// as one of its stages: one it calls unknown is refused, and one its status
+// has not seen refuses the command as unchecked, before and after the
+// confirmation.
+func TestARotatingDestinationNeedsAKnownLiveStage(t *testing.T) {
+	rotating, stage, other := types.Address{5}.String(), types.Address{6}.String(), types.Address{9}.String()
+	live := newLiveAccounts(t, rotating)
+	live.set(func(l *liveAccounts) {
+		l.rotating[rotating] = true
+		l.auth[rotating] = stage
+		l.status = []signerapi.RotatingAccountStatus{{Account: rotating, Authorizer: stage, Classification: signerapi.RotatingClassStage}}
+	})
+	app := live.app(t)
+	plugins := &recordingPluginRuntime{plugin: withdrawProvider()}
+	app.Plugins = plugins
+	execution, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"withdraw", "5", rotating}, true)
+	if err != nil || len(plugins.ran) != 1 {
+		t.Fatalf("withdraw to a known stage = %v, ran %q", err, plugins.ran)
+	}
+	execution.Result = &jsonrpc.ExecuteResult{Success: true, Confirm: &jsonrpc.Confirm{OperationID: "op-1"}}
+	// At stage 0 the node reports no auth address, and the status names the
+	// account itself.
+	live.set(func(l *liveAccounts) {
+		l.auth[rotating] = ""
+		l.status = []signerapi.RotatingAccountStatus{{Account: rotating, Authorizer: rotating, Classification: signerapi.RotatingClassStage}}
+	})
+	if _, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"withdraw", "5", rotating}, true); err != nil || len(plugins.ran) != 2 {
+		t.Fatalf("withdraw at stage 0 = %v, ran %q", err, plugins.ran)
+	}
+
+	var operandErr *ProviderOperandError
+	for name, c := range map[string]struct {
+		auth      string
+		status    signerapi.RotatingAccountStatus
+		unchecked bool
+	}{
+		"an unknown authorizer": {auth: other, status: signerapi.RotatingAccountStatus{Account: rotating, Authorizer: other, Classification: signerapi.RotatingClassUnknown}},
+		"a held key":            {auth: other, status: signerapi.RotatingAccountStatus{Account: rotating, Authorizer: other, Classification: signerapi.RotatingClassHeldKey}},
+		"a switch not yet seen": {auth: other, unchecked: true, status: signerapi.RotatingAccountStatus{Account: rotating, Authorizer: stage, Classification: signerapi.RotatingClassStage}},
+		"an unobserved account": {auth: stage, unchecked: true, status: signerapi.RotatingAccountStatus{Account: rotating, Authorizer: stage, Classification: signerapi.RotatingClassUnobserved}},
+		"no status for it":      {auth: stage, unchecked: true, status: signerapi.RotatingAccountStatus{Account: other, Authorizer: stage, Classification: signerapi.RotatingClassStage}},
+	} {
+		live.set(func(l *liveAccounts) {
+			l.auth[rotating] = c.auth
+			l.status = []signerapi.RotatingAccountStatus{c.status}
+		})
+		_, err := app.ExecutePluginCommand(context.Background(), "zs", []string{"withdraw", "5", rotating}, true)
+		_, confirmErr := app.ConfirmPluginCommand(context.Background(), execution)
+		for _, err := range []error{err, confirmErr} {
+			switch {
+			case c.unchecked && (err == nil || errors.As(err, &operandErr) || !strings.Contains(err.Error(), "could not check")):
+				t.Errorf("%s: %v, want the command refused as unchecked", name, err)
+			case !c.unchecked && (!errors.As(err, &operandErr) || operandErr.Address != rotating):
+				t.Errorf("%s: %v, want a ProviderOperandError", name, err)
+			}
+		}
+	}
+	if len(plugins.ran) != 2 {
+		t.Fatalf("plugin ran %q, want nothing more sent", plugins.ran)
 	}
 }
 

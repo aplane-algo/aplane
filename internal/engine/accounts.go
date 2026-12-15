@@ -174,6 +174,12 @@ func (e *Engine) CurrentKeys(ctx context.Context) ([]KeyInfo, error) {
 // writes no cache, so an account rekeyed away, or a key the signer no longer
 // holds, since the caches were filled is not signable. A read that fails,
 // a locked signer or no signer or algod client is an error, never false.
+//
+// That rule calls a rotating account signable whatever its authorizer,
+// since its stages are in no cache: a spend from it is refused later by the
+// signer if the authorizer is not one of them. A transfer to it is checked
+// by nobody after this, so a rotating account is signable only when the
+// signer's status classifies its live authorizer as one of its stages.
 func (e *Engine) SignableNow(ctx context.Context, address string) (bool, error) {
 	if !e.IsConnected() {
 		return false, ErrNotConnected
@@ -197,7 +203,42 @@ func (e *Engine) SignableNow(ctx context.Context, address string) (bool, error) 
 		return false, fmt.Errorf("could not read %s: %w", address, err)
 	}
 	auth := cache.AuthAddressCache{AuthAddresses: map[string]string{address: account.AuthAddr}}
-	return cache.IsAccountSignable(address, &signers, &auth), nil
+	if !cache.IsAccountSignable(address, &signers, &auth) {
+		return false, nil
+	}
+	if !signers.IsRotating(address) {
+		return true, nil
+	}
+	return e.rotatingStageNow(ctx, address, account.AuthAddr)
+}
+
+// rotatingStageNow reports whether the signer's status classifies the
+// authorizer algod reports now for a rotating account as one of its
+// stages. An authorizer it classifies otherwise is not; one its status has
+// not seen, or saw differently, cannot be checked yet, which is an error.
+func (e *Engine) rotatingStageNow(ctx context.Context, address, authAddr string) (bool, error) {
+	if authAddr == "" {
+		authAddr = address
+	}
+	status, err := e.Connection.GetSignerStatusWithContext(ctx)
+	if err != nil {
+		return false, fmt.Errorf("failed to read the signer's status: %w", err)
+	}
+	for _, r := range status.Rotating {
+		if r.Account != address {
+			continue
+		}
+		switch {
+		case r.Authorizer != authAddr:
+			return false, fmt.Errorf("the signer has not yet seen %s's authorizer %s, which the node reports now", address, authAddr)
+		case r.Classification == signerapi.RotatingClassStage:
+			return true, nil
+		case r.Classification == signerapi.RotatingClassUnknown || r.Classification == signerapi.RotatingClassHeldKey:
+			return false, nil
+		}
+		return false, fmt.Errorf("the signer has not classified %s's authorizer %s (%s)", address, authAddr, r.Classification)
+	}
+	return false, fmt.Errorf("the signer's status does not report the rotating account %s", address)
 }
 
 // RekeyTargetsFromKeys builds, from a key list, the two facts about rekey
