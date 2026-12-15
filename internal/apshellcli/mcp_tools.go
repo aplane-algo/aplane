@@ -107,12 +107,18 @@ Use the js_reference tool to fetch the JavaScript API reference.`),
 		},
 		{
 			Tool: mcp.NewTool("doc",
-				mcp.WithDescription("List or fetch the bundled APlane reference docs that mcp_manual points to. Call with no arguments to list available docs (name + one-line summary); pass name to return that doc's full Markdown (e.g. name=\"ARCH_COSIGNED\")."),
-				mcp.WithString("name", mcp.Description("Doc name to fetch, with or without the .md suffix (e.g. \"ARCH_SIGNING\"). Omit to list all available docs.")),
+				mcp.WithDescription("List or read the bundled APlane reference docs that mcp_manual points to. With no arguments, lists them (name, one-line summary, size in KB). "+
+					"With name, returns a short doc whole and a long one as its outline: its headings with each section's size. "+
+					"Then pass section to read just the part you need (e.g. name=\"USER_KEYTYPES\" section=\"Creating an account from apshell\"); full=true returns a long doc whole."),
+				mcp.WithString("name", mcp.Description("Doc name, with or without the .md suffix (e.g. \"ARCH_SIGNING\"). Omit to list the docs.")),
+				mcp.WithString("section", mcp.Description("A heading from the doc's outline: returns that section with its subsections. Write \"Parent > Heading\" for a heading that appears more than once.")),
+				mcp.WithBoolean("full", mcp.Description("Return a long doc whole instead of its outline (default false).")),
 			),
 			Handler: func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				name, _ := request.Params.Arguments["name"].(string)
-				return mcpDocResult(state.DataDir, name), nil
+				section, _ := request.Params.Arguments["section"].(string)
+				full, _ := request.Params.Arguments["full"].(bool)
+				return mcpDocResult(state.DataDir, name, section, full), nil
 			},
 		},
 		{

@@ -40,17 +40,19 @@ GENERATED_JSAPI = internal/docassets/generated/USER_JSAPI.md
 GENERATED_MANUAL = internal/docassets/generated/USER_MCP_MANUAL.md
 GENERATED_DOCS_DIR = internal/docassets/generated/docs
 
-# Curated client-facing reference docs bundled into the binary and served by the
-# MCP 'doc' tool. Excludes dev/formal/internal-architecture docs.
+# Reference docs bundled into the binary and served by the MCP 'doc' tool, for
+# a model operating apshell. Docs for maintainers (code layout, store and
+# security internals, plugin authoring) and for operator-only work (signer
+# config, the audit log, apadmin store management) stay out: a model cannot
+# act on them, and each fetch is paid for on every later turn.
 CURATED_DOCS = \
-	ARCH_OVERVIEW ARCH_SHELL ARCH_SECURITY ARCH_NETWORKS \
-	ARCH_CRYPTO ARCH_STORE ARCH_KEYTYPES ARCH_SIGNING ARCH_POLICY \
-	ARCH_COSIGNED ARCH_PLUGINS \
-	USER_COMMANDS USER_JSAPI USER_KEYTYPES USER_POLICY USER_CONFIG \
-	USER_CONFIG_REFERENCE USER_LOGGING USER_QUICKSTART USER_QUICKSTART_LOCALNET \
-	USER_TRANSFER_ROUTING USER_LOGICSIG_GUIDELINES USER_STORE_MGMT \
+	ARCH_NETWORKS ARCH_CRYPTO ARCH_KEYTYPES ARCH_SIGNING ARCH_POLICY \
+	ARCH_COSIGNED \
+	USER_COMMANDS USER_JSAPI USER_KEYTYPES USER_POLICY \
+	USER_QUICKSTART USER_QUICKSTART_LOCALNET USER_ZEROSIGNAL \
+	USER_TRANSFER_ROUTING USER_LOGICSIG_GUIDELINES \
 	TXN_MIXED_GROUPS FEE_HANDLING TXN_BALANCE_VERIFICATION TXN_BYTES_HEX \
-	KEYTYPE_CAPABILITIES AGENTS_KEYTYPES
+	KEYTYPE_CAPABILITIES
 
 compile-docassets: $(GENERATED_JSAPI) $(GENERATED_MANUAL) curated-docs
 

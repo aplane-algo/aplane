@@ -1622,7 +1622,7 @@ table branches on its host (`mcpHost` or `askHost`):
 | `js` | `code` (string) | Execute JavaScript in the Goja runtime, returns `{value, output}` |
 | `js_reference` | none | Embedded `USER_JSAPI.md` reference text (stateless) |
 | `mcp_manual` | none | Embedded `USER_MCP_MANUAL.md` operating manual (stateless) |
-| `doc` | `name` (string, optional) | List or return a bundled curated reference doc (embedded, with `<dataDir>/docs` overlay) |
+| `doc` | `name` (string, optional), `section` (string, optional), `full` (bool, optional) | List the bundled reference docs, or return one, its outline, or one section (embedded, with `<dataDir>/docs` overlay) |
 | `jssave` | `path` (string), `code` (string, optional), `last` (bool, optional), `overwrite` (bool, optional) | Save JavaScript by filename into `scripts/` (or absolute path) |
 | `jslist` | none | List saved scripts as `[{name, size, mtime}, ...]` |
 
@@ -1703,9 +1703,18 @@ take far longer, until Ctrl-C.
 
 #### `doc` tool
 
-Lists or fetches bundled curated reference docs. With no `name`, it returns the
-curated bundled doc index. With `name`, it returns the matching bundled
-Markdown doc; names may be supplied with or without `.md`.
+Lists or reads the reference docs bundled for a model operating apshell
+(`CURATED_DOCS` in the Makefile, which leaves out maintainer and
+operator-only docs). With no `name`, it returns the index: each doc's name,
+first heading and size in KB. With `name` (with or without `.md`), a doc up to
+16 KB comes back whole and a longer one as its outline, every heading below
+the title with the size of its section, because a fetched doc is paid for
+on every later turn of an ask. `section` returns one section with its
+subsections: a heading matches by its text, ignoring case, spacing and
+backticks, or else by the text's start, and `Parent > Heading` picks among
+repeated headings; a heading that still matches several sections returns
+their paths instead. `full=true` returns a long doc whole. Lines in fenced
+code blocks are never headings.
 
 #### `jssave` tool
 

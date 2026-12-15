@@ -136,7 +136,7 @@ func TestMCPToolSurfaceMatchesTheContract(t *testing.T) {
 		"js":            {params: map[string]string{"code": "string"}, required: []string{"code"}},
 		"js_reference":  {},
 		"mcp_manual":    {},
-		"doc":           {params: map[string]string{"name": "string"}},
+		"doc":           {params: map[string]string{"name": "string", "section": "string", "full": "boolean"}},
 		"jssave": {
 			params:   map[string]string{"path": "string", "code": "string", "last": "boolean", "overwrite": "boolean"},
 			required: []string{"path"},
