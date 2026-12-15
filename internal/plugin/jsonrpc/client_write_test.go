@@ -210,6 +210,67 @@ func TestShutdownWaitsForAWriteAboutToFinish(t *testing.T) {
 	}
 }
 
+// heldWriter takes each frame at once but returns from Write only when
+// release closes, as a write the plugin has read whole does before its
+// goroutine runs again. taken closes when the first frame is taken.
+type heldWriter struct {
+	once    sync.Once
+	taken   chan struct{}
+	release chan struct{}
+}
+
+func (w *heldWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.taken) })
+	<-w.release
+	return len(p), nil
+}
+
+// A frame the plugin has taken whole when its call ends, whose write reports
+// only after that, went out: the call does not take it for a frame cut off
+// mid-write, and the client stays usable.
+func TestAWriteFinishingAsItsCallEndsKeepsTheClient(t *testing.T) {
+	w := &heldWriter{taken: make(chan struct{}), release: make(chan struct{})}
+	c := NewClient(&bytes.Buffer{}, w)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-w.taken
+		cancel()
+		time.Sleep(frameWait / 4)
+		close(w.release)
+	}()
+	if err := c.writeFrame(ctx, NewRequest(MethodExecute, ExecuteParams{}, nil), 0); err != nil {
+		t.Fatalf("writeFrame() error = %v, want the frame sent", err)
+	}
+	if err := c.terminalError(); err != nil {
+		t.Fatalf("the client failed: %v", err)
+	}
+}
+
+// A client that fails while a write finishes after its call ended reports
+// that failure, at once, not a stalled write.
+func TestAClientFailingDuringTheWriteGraceReportsThatFailure(t *testing.T) {
+	w := &heldWriter{taken: make(chan struct{}), release: make(chan struct{})}
+	defer close(w.release)
+	c := NewClient(&bytes.Buffer{}, w)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := errors.New("first failure")
+	go func() {
+		<-w.taken
+		cancel()
+		// Fail it once the write is in its grace.
+		time.Sleep(frameWait / 10)
+		c.failPending(first)
+	}()
+	err := within(t, frameWait*3/4, "writeFrame", func() error {
+		return c.writeFrame(ctx, NewRequest(MethodExecute, ExecuteParams{}, nil), 0)
+	})
+	if !errors.Is(err, first) {
+		t.Fatalf("writeFrame() error = %v, want %v", err, first)
+	}
+}
+
 // countingWriter counts the frames written to it.
 type countingWriter struct{ n atomic.Int64 }
 

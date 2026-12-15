@@ -20,10 +20,10 @@ import (
 // ErrConnectionClosed indicates the plugin connection closed before a response arrived.
 var ErrConnectionClosed = errors.New("plugin connection closed")
 
-// ErrWriteStalled reports a frame whose write had begun but not finished when
-// the call sending it ended: the plugin is not reading its input fast enough,
-// or at all. Part of the frame may be in that input, so the client fails, and
-// every later call returns this error.
+// ErrWriteStalled reports a frame whose write had begun but not finished
+// frameWait after the call sending it ended: the plugin is not reading its
+// input fast enough, or at all. Part of the frame may be in that input, so the
+// client fails, and every later call returns this error.
 var ErrWriteStalled = errors.New("plugin did not read its input")
 
 // errWriterBusy is Shutdown's answer when another frame is still being written.
@@ -32,10 +32,12 @@ var errWriterBusy = errors.New("another frame is still being written")
 // ErrRequestTimeout is a call that ran past its timeout without an answer.
 var ErrRequestTimeout = errors.New("request timeout")
 
-// shutdownWriterWait is how long Shutdown waits for another frame's write to
-// finish: long enough for a plugin that is reading, too short to hold up a
-// stop behind one that is not.
-const shutdownWriterWait = 100 * time.Millisecond
+// frameWait is how long a frame's write may take to a plugin that is reading
+// its input: long enough for one that is reading, too short to hold up a call
+// or a stop behind one that is not. Shutdown waits this long for another
+// frame's write to finish, and a write under way when its call ends gets this
+// long to finish before the client is failed.
+const frameWait = 100 * time.Millisecond
 
 // maxQueuedReplies bounds the replies waiting to be written to a plugin. A
 // plugin that sends requests faster than it reads the replies loses the excess:
@@ -90,18 +92,18 @@ func NewClient(reader io.Reader, writer io.Writer) *Client {
 // CallContext makes a JSON-RPC call that also ends when ctx does, returning
 // ctx's error wrapped. The peer is then still working on the request, and a
 // late answer is dropped. timeout and ctx bound the whole call, sending the
-// request included; a request cut off mid-write fails the client (see
-// ErrWriteStalled).
+// request included, except that a write under way gets frameWait more to
+// finish; a request cut off mid-write fails the client (see ErrWriteStalled).
 func (c *Client) CallContext(ctx context.Context, method string, params interface{}, result interface{}, timeout time.Duration) error {
 	return c.call(ctx, method, params, result, timeout, 0)
 }
 
 // Shutdown sends the shutdown request and waits up to timeout for the answer.
-// It sends nothing if another frame is still being written after
-// shutdownWriterWait: the plugin has not read that one, so it would not read
-// this one in time either, and its input is about to be closed.
+// It sends nothing if another frame is still being written after frameWait:
+// the plugin has not read that one, so it would not read this one in time
+// either, and its input is about to be closed.
 func (c *Client) Shutdown(timeout time.Duration) error {
-	return c.call(context.Background(), MethodShutdown, ShutdownParams{}, nil, timeout, shutdownWriterWait)
+	return c.call(context.Background(), MethodShutdown, ShutdownParams{}, nil, timeout, frameWait)
 }
 
 // call makes one call. maxWriterWait, when positive, bounds the wait for
@@ -285,8 +287,9 @@ func (c *Client) writeReplies() {
 
 // writeFrame writes v as one line. It gives up when ctx ends or the client
 // fails. A frame it gives up on while waiting for another to finish is not
-// sent; one it gives up on mid-write fails the client with ErrWriteStalled,
-// since the plugin's input may now hold part of it. The abandoned Write
+// sent. One still being written when ctx ends gets frameWait to finish, and
+// one that has not by then fails the client with ErrWriteStalled, since the
+// plugin's input may now hold part of it. The abandoned Write
 // itself returns once the writer is closed, as the manager does when it stops
 // the plugin. A positive maxWriterWait bounds the wait for another frame's
 // write; a frame still waiting after it is not sent. A frame whose ctx has
@@ -337,13 +340,19 @@ func (c *Client) writeFrame(ctx context.Context, v interface{}, maxWriterWait ti
 	case <-c.done:
 		return c.terminalError()
 	case <-ctx.Done():
-		// A write that finished as ctx ended went out whole.
+		// The plugin may have taken the frame whole before its writer
+		// reports, and ctx can end in between: only a write that is still
+		// unfinished after frameWait was cut off.
+		grace := time.NewTimer(frameWait)
+		defer grace.Stop()
 		select {
 		case err := <-written:
 			return err
-		default:
+		case <-c.done:
+			return c.terminalError()
+		case <-grace.C:
+			return c.failWrite(ctx)
 		}
-		return c.failWrite(ctx)
 	}
 }
 
