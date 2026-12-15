@@ -159,7 +159,7 @@ make release-local
 # Run the canonical full verification gate
 make integrity-check
 
-# Clean binaries
+# Clean binaries and bundled plugin builds
 make clean
 ```
 

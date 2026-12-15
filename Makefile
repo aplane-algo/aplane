@@ -291,6 +291,8 @@ clean:
 	rm -rf internal/docassets/generated
 	rm -f apshell appolicy apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe applugin-checksum
 	rm -f apshell-arm64 appolicy-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apapprover-arm64 apstore-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 applugin-checksum-arm64
+	rm -f $(foreach plugin,$(BUNDLED_PLUGINS),plugins/$(plugin)/$(plugin) plugins/$(plugin)/checksums.sha256)
+	rm -rf dist/bundled-plugins
 
 # Local release dry-run (builds archives without publishing)
 # On macOS: also builds darwin archives. On Linux: linux only.
@@ -1061,7 +1063,7 @@ help:
 	@echo "  make appolicy    - Build appolicy (offline policy check, fmt, explain)"
 	@echo "  make applugin-checksum - Build applugin-checksum (generate checksums.sha256)"
 	@echo "  make all             - Build all first-party binaries and bundled plugins"
-	@echo "  make clean           - Remove built binaries"
+	@echo "  make clean           - Remove built binaries and bundled plugin builds"
 	@echo "  make compile-teal    - Compile TEAL programs and update embedded copies"
 	@echo "  make compile-docassets - Copy USER_JSAPI.md, USER_MCP_MANUAL.md, and curated docs into the generated embed location"
 	@echo ""
