@@ -135,22 +135,33 @@ func (p *provider) turn(ctx context.Context, params completeParams) completeResu
 		p.readSnapshot(ctx, o, event)
 	}
 	reserved := guard.turnReserved(params.AskID, params.Round)
-	if o.err != nil {
-		failure := streamFailure(o.err, ctx.Err() != nil)
-		failure.Billing = o.billing(reserved, 0)
-		return completeResult{Failure: failure}
-	}
+	cancelled := ctx.Err() != nil
 	if failure := o.receiptFailure(); failure != nil {
+		// A stream that failed says why no receipt verified, unless the
+		// receipt's own failure needs recovery.
+		if o.err != nil && failure.Kind != failureRecoveryRequired {
+			failure = streamFailure(o.err, cancelled)
+		}
 		failure.Billing = o.billing(reserved, 0)
 		return completeResult{Failure: failure}
 	}
-	// A verified receipt is paid for whatever its content: a reply that
-	// cannot be used still has its settle waited for, checked and confirmed,
-	// and a settle that needs recovery is reported before the reply.
+	// A verified receipt is paid for whatever its content and however the
+	// stream ended, as the SDK settles it: a reply that cannot be used still
+	// has its settle waited for, checked and confirmed, and a settle that
+	// needs recovery is reported before the reply.
 	resp, rejected := o.answer()
+	if o.err != nil {
+		resp, rejected = nil, streamFailure(o.err, cancelled)
+	}
 	waitCtx, cancel := context.WithTimeout(ctx, settleWait)
 	settlement, err := stream.Wait(waitCtx)
 	cancel()
+	if err != nil && ctx.Err() != nil {
+		// Cancelled before the settle was seen: what it came to is unknown,
+		// and the SDK still holds it.
+		return completeResult{Failure: &providerFailure{Kind: failureCancelled, Code: "settle_unseen",
+			Message: "the turn was cancelled before its settle was seen", Billing: o.billing(reserved, 0)}}
+	}
 	if failure := settleFailure(settlement, err); failure != nil {
 		failure.Billing = o.billing(reserved, settlement.NetworkFees)
 		return completeResult{Failure: failure}

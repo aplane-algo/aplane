@@ -98,8 +98,8 @@ func (o *turnOutcome) record(event zs.Event) {
 // answer is the turn's reply, if the turn delivered a whole one under a
 // verified receipt for the ticket it paid. The host checks the reply's
 // shape.
-// receiptFailure is why the turn has no verified receipt for its ticket, or
-// an unfinished answer, or nil.
+// receiptFailure is why the turn has no verified receipt for the ticket it
+// paid, or nil.
 func (o *turnOutcome) receiptFailure() *providerFailure {
 	switch {
 	case o.violation != nil && o.violation.ProtestTxID != "":
@@ -112,8 +112,6 @@ func (o *turnOutcome) receiptFailure() *providerFailure {
 		return &providerFailure{Kind: failureUnverified, Code: "no_receipt", Message: "the node sent no verified receipt"}
 	case o.receipt.Ticket.TicketID != o.ticketID:
 		return &providerFailure{Kind: failureUnverified, Code: "other_ticket", Message: "the receipt is for another ticket than the one paid"}
-	case o.done == nil:
-		return &providerFailure{Kind: failureFailed, Code: "unfinished", Message: "the node did not finish its answer"}
 	}
 	return nil
 }
@@ -121,6 +119,9 @@ func (o *turnOutcome) receiptFailure() *providerFailure {
 // answer is the reply of a turn whose receipt verified, or why its content
 // cannot be used: the turn is paid for either way.
 func (o *turnOutcome) answer() (*chatResponse, *providerFailure) {
+	if o.done == nil {
+		return nil, &providerFailure{Kind: failureFailed, Code: "unfinished", Message: "the node did not finish its answer"}
+	}
 	if failure := o.frames.outcome(o.calls); failure != nil {
 		return nil, failure
 	}

@@ -182,10 +182,13 @@ refuses beside its tool calls, even in another frame, fails as `failed`,
 `invalid_reply`, after the stream is read to its end. A refusal with no
 call ends the turn as `refused`, `model_refusal`, quoting the first 200
 characters escaped. Both come only after the receipt checks above pass,
-and a verified receipt is paid for whatever the reply says: the settle is
-waited for, checked and confirmed as for a usable answer, and the failure
-carries the full billing. A settle that needs recovery is reported in place
-of the reply's failure.
+and a verified receipt is paid for whatever the reply says and however the
+stream ends, as the SDK settles it: for a refused, invalid, unfinished or
+interrupted answer the settle is waited for, checked and confirmed as for a
+usable answer, and the failure carries the full billing. A settle that
+needs recovery is reported in place of the reply's failure, and a protest
+in place of a stream error. A turn cancelled before its settle is seen
+fails as `cancelled`, `settle_unseen`, billed without the settle.
 
 A turn runs on its own goroutine, one at a time, and is marked finished
 before its answer is written. `cancelComplete` cancels it, and from then on

@@ -34,8 +34,12 @@ type scriptedStream struct {
 	waitErr    error
 	// block streams nothing until the turn is cancelled.
 	block bool
-	// cancelFirst, when set, cancels the turn before any event plays.
-	cancelFirst context.CancelFunc
+	// cancelFirst, when set, cancels the turn before any event plays, and
+	// cancelLast after the last.
+	cancelFirst, cancelLast context.CancelFunc
+	// unseen is a settle the SDK has not finished: Wait returns only when
+	// its context ends.
+	unseen bool
 }
 
 func (s *scriptedStream) Events() iter.Seq2[zs.Event, error] {
@@ -57,6 +61,9 @@ func (s *scriptedStream) Events() iter.Seq2[zs.Event, error] {
 				return
 			}
 		}
+		if s.cancelLast != nil {
+			s.cancelLast()
+		}
 		if s.err != nil {
 			yield(nil, s.err)
 		}
@@ -77,7 +84,11 @@ func (s *scriptedStream) sdkSide(event zs.Event) error {
 	return nil
 }
 
-func (s *scriptedStream) Wait(context.Context) (zs.Settlement, error) {
+func (s *scriptedStream) Wait(ctx context.Context) (zs.Settlement, error) {
+	if s.unseen {
+		<-ctx.Done()
+		return zs.Settlement{}, ctx.Err()
+	}
 	return s.settlement, s.waitErr
 }
 
@@ -463,22 +474,24 @@ func TestATurnWithoutAVerifiedAnswerFails(t *testing.T) {
 	otherTicket[len(otherTicket)-2] = zs.ReceiptVerified{Receipt: ticket.UsageReceipt{AmountCharged: 40_000}, Ticket: ticket.Ticket{TicketID: "b3RoZXJvdGhlcm90aGVyMQ=="}}
 	protested := paidTurn(zs.TextDelta{Delta: "x"})
 	protested[len(protested)-1] = zs.ReceiptViolated{Violation: "body_hash", ProtestTxID: "PROTEST"}
-	unfinished := paidTurn(zs.TextDelta{Delta: "Hel"})
 	cases := map[string]struct {
 		events []zs.Event
 		kind   string
 		code   string
 	}{
-		"a receipt violation": {append(violated, zs.Done{FinishReason: "stop"}), failureUnverified, "receipt_body_hash"},
-		"a protest":           {append(protested, zs.Done{FinishReason: "stop"}), failureRecoveryRequired, "protested"},
-		"no receipt":          {append(paidTurn()[:2], zs.TextDelta{Delta: "Hi"}, zs.Done{FinishReason: "stop"}), failureUnverified, "no_receipt"},
-		"another ticket":      {otherTicket, failureUnverified, "other_ticket"},
-		"no finish":           {unfinished, failureFailed, "unfinished"},
+		"a receipt violation":             {append(violated, zs.Done{FinishReason: "stop"}), failureUnverified, "receipt_body_hash"},
+		"a protest":                       {append(protested, zs.Done{FinishReason: "stop"}), failureRecoveryRequired, "protested"},
+		"no receipt":                      {append(paidTurn()[:2], zs.TextDelta{Delta: "Hi"}, zs.Done{FinishReason: "stop"}), failureUnverified, "no_receipt"},
+		"another ticket":                  {otherTicket, failureUnverified, "other_ticket"},
+		"a protest before a stream error": {protested, failureRecoveryRequired, "protested"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newTurnFixture(t)
 			f.stream.events = c.events
+			if c.events[len(c.events)-1] != (zs.Done{FinishReason: "stop"}) {
+				f.stream.err = &zs.Error{Kind: zs.KindInterrupted, Err: errors.New("the stream broke")}
+			}
 			got := f.run(t)
 			if got.Response != nil || got.Failure == nil || got.Failure.Kind != c.kind || got.Failure.Code != c.code {
 				t.Fatalf("result: %+v %+v", got.Response, got.Failure)
@@ -663,5 +676,61 @@ func TestASettleFailureOutranksAnInvalidReply(t *testing.T) {
 	}
 	if f.entry(t).Resolution != nil {
 		t.Fatal("the ticket was resolved")
+	}
+}
+
+// A verified receipt is settled however the stream ends, as the SDK settles
+// it: an interrupted or unfinished answer is not used, but its settle is
+// waited for, checked and confirmed, and a settle that needs recovery is
+// reported ahead of the interruption. A cancel bounds the wait: a settle
+// already submitted is reported, and one not yet seen is left unknown.
+func TestAVerifiedReceiptIsSettledHoweverTheStreamEnds(t *testing.T) {
+	interrupted := &zs.Error{Kind: zs.KindInterrupted, Code: "stream_interrupted", Err: errors.New("a chunk without a finish reason")}
+	full := `{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","total_debit":"44000","receipt":"verified","settlement":"confirmed","network_fee":{"asset":"ALGO","decimals":6,"amount":"5000"}}`
+	cases := map[string]struct {
+		edit       func(*turnFixture, context.CancelFunc)
+		kind, code string
+		billing    string
+		resolved   bool
+	}{
+		"interrupted": {func(f *turnFixture, _ context.CancelFunc) { f.stream.err = interrupted },
+			failureFailed, string(zs.KindInterrupted), full, true},
+		"unfinished": {func(*turnFixture, context.CancelFunc) {},
+			failureFailed, "unfinished", full, true},
+		"interrupted, the settle failed": {func(f *turnFixture, _ context.CancelFunc) {
+			f.stream.err, f.stream.waitErr = interrupted, errors.New("algod refused")
+		}, failureRecoveryRequired, "settle_failed",
+			`{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","receipt":"verified","network_fee":{"asset":"ALGO","decimals":6,"amount":"5000"}}`, false},
+		"cancelled, the settle submitted": {func(f *turnFixture, cancel context.CancelFunc) {
+			f.stream.err, f.stream.cancelLast = interrupted, cancel
+		}, failureCancelled, string(zs.KindInterrupted),
+			`{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","receipt":"verified","settlement":"pending","network_fee":{"asset":"ALGO","decimals":6,"amount":"5000"}}`, false},
+		"cancelled, the settle unseen": {func(f *turnFixture, cancel context.CancelFunc) {
+			f.stream.err, f.stream.cancelLast, f.stream.unseen = interrupted, cancel, true
+		}, failureCancelled, "settle_unseen",
+			`{"asset":"USDC","decimals":6,"reserved":"100000","operator_charge":"40000","receipt":"verified","network_fee":{"asset":"ALGO","decimals":6,"amount":"3000"}}`, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newTurnFixture(t)
+			f.stream.events = append(paidTurn(zs.TextDelta{Delta: "Hel"}), settled)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c.edit(f, cancel)
+			start := time.Now()
+			got := f.provider.turn(ctx, completeParams{AskID: "ask-1", Round: 1, SettingsRevision: "1"})
+			if time.Since(start) > 5*time.Second {
+				t.Fatalf("the turn took %s", time.Since(start))
+			}
+			if got.Response != nil || got.Failure == nil || got.Failure.Kind != c.kind || got.Failure.Code != c.code {
+				t.Fatalf("result: %+v %+v", got.Response, got.Failure)
+			}
+			if b, _ := json.Marshal(got.Failure.Billing); string(b) != c.billing {
+				t.Fatalf("billing: %s, want %s", b, c.billing)
+			}
+			if r := f.entry(t).Resolution; (r != nil) != c.resolved || r != nil && r.Debit != 44_000 {
+				t.Fatalf("resolution: %+v", r)
+			}
+		})
 	}
 }
