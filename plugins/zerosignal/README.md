@@ -134,7 +134,7 @@ restart keeps them, and recovery, status and withdrawals work under each.
 | Hold | Set | Ends |
 |---|---|---|
 | Restored | By `zs recover restored`, before anything is read. | At the next UTC midnight, and only then: a coherent old copy scans clean, yet what was spent after it was taken is unknown. |
-| Unexplained | When the ticket pool counts more occupied slots than the ledger's verified boxes. | When a count finds every slot explained, if recovery took in a verified box for each slot that went missing. |
+| Unexplained | When the ticket pool counts more occupied slots than the ledger's verified boxes. | When a count finds every slot explained, if a ticket accounted for each slot that went missing: one recovery took in, or a known ticket whose box a second read found. |
 | Vanished | When an unexplained hold ends with fewer tickets taken in than went missing: the rest closed before they were found. | At the next UTC midnight, as what they spent is unknown. |
 
 Before a process's first paid turn the plugin compares the ledger with the
@@ -143,9 +143,12 @@ tickets the SDK's journal holds that the ledger lacks, at their `MaxPrice`
 and counted from today: their reservation was lost to a failed write, or
 the ledger was restored from an older copy than the journal. It then reads
 each unresolved ticket's box by ID, and the pool after them, so that a box
-closing between the reads lowers both counts; a short count is read once
-more, since an open may land between the reads. A failed read refuses the
-turn, and the next turn tries again. A box that is not the ledger's ticket
+closing between the reads lowers both counts. A short count sets the
+unexplained hold at once and is read again. A known ticket whose box the
+second read finds, its open having landed between the reads, accounts for
+its slot; a slot that closed instead spent an unknown amount and holds
+spending until midnight; a second read that fails keeps the hold. A failed
+read refuses the turn, and the next turn tries again. A box that is not the ledger's ticket
 blocks spending, and slots that no verified box explains set the
 unexplained hold. A check that passes is not run again in that process. A
 hold or a block refuses a turn before anything is read.
@@ -255,8 +258,9 @@ Recover first takes in the journal's tickets the ledger lacks, as the
 check before a turn does. When the pool then counts more occupied slots
 than the ledger's verified boxes, as after restoring an older ledger,
 recover sets the unexplained hold before anything else, lists the escrow's
-tickets, and takes in the payer's it lacks at their `MaxPrice`; once their
-boxes are gone they resolve at that ceiling. It then counts again: slots
+tickets, and takes in the payer's it lacks at their `MaxPrice`; what it
+does with each rests on its own box, read by ID, not on the listing, and
+once their boxes are gone they resolve at that ceiling. It then counts again: slots
 still unexplained keep the hold, and so does a listing that fails. What a
 restored ledger cannot see is the tickets that opened and closed after its
 copy was made: it undercounts what they spent, and a ticket it shows as

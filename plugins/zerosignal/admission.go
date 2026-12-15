@@ -66,11 +66,8 @@ func (s *server) checkSlots(ctx context.Context) error {
 	if _, err := guard.takeInJournaled(rows); err != nil {
 		return err
 	}
-	slots, err := countSlots(ctx, chain, guard, s.state.settings.Payer)
-	if err != nil {
-		return err
-	}
-	return guard.noteSlots(slots)
+	_, err = recordSlots(ctx, chain, guard, s.state.settings.Payer)
+	return err
 }
 
 // journalRows are the SDK journal's rows for the payer: the open client's,
@@ -108,16 +105,36 @@ func (c slotCount) unexplained() uint64 {
 	return c.open - min(c.open, c.live)
 }
 
-// countSlots reads the box of each unresolved ticket by ID, then the pool,
-// so that a box closing between the reads lowers both counts. A short count
-// is read again: a ticket's open may land between the reads, and a fresh
-// read then finds its box.
-func countSlots(ctx context.Context, chain payerChain, guard *spendGuard, payer string) (slotCount, error) {
-	c, err := readSlots(ctx, chain, guard, payer)
-	if err == nil && c.unexplained() > 0 {
-		c, err = readSlots(ctx, chain, guard, payer)
+// recordSlots counts the pool's slots against the ledger's verified boxes
+// and records each count in the guard before it returns. A short count is
+// recorded at once, as a hold, and read again. A known ticket whose box the
+// second read finds, its open having landed between the reads, accounts
+// for its slot. A slot that closed instead was no ticket the ledger knows,
+// and spent an unknown amount: the hold ends only at midnight. A second
+// read that fails leaves the hold as the first count set it.
+//
+// Each read takes the unresolved tickets' boxes by ID, then the pool, so
+// that a box closing between them lowers both counts.
+func recordSlots(ctx context.Context, chain payerChain, guard *spendGuard, payer string) (slotCount, error) {
+	first, err := readSlots(ctx, chain, guard, payer)
+	if err == nil {
+		err = guard.noteSlots(first)
 	}
-	return c, err
+	if err != nil || first.unexplained() == 0 {
+		return first, err
+	}
+	second, err := readSlots(ctx, chain, guard, payer)
+	if err != nil {
+		return slotCount{}, err
+	}
+	// Boxes known tickets gained between the reads. A known ticket that
+	// closed meanwhile hides one, which leaves a hold: a cautious error.
+	if gained := second.live - min(second.live, first.live); gained > 0 {
+		if err := guard.noteFound(min(gained, first.unexplained())); err != nil {
+			return slotCount{}, err
+		}
+	}
+	return second, guard.noteSlots(second)
 }
 
 func readSlots(ctx context.Context, chain payerChain, guard *spendGuard, payer string) (slotCount, error) {

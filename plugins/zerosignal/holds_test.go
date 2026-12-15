@@ -323,3 +323,86 @@ func TestRecoverRestoredHoldsSpendingUntilMidnight(t *testing.T) {
 		t.Fatalf("a follow-up held again: %v", err)
 	}
 }
+
+// A slot the first read finds unexplained and the second finds gone was
+// no ticket the ledger knows: what it spent is unknown, so spending is held
+// until midnight and no client opens.
+func TestASlotGoneOnTheSecondReadHoldsSpending(t *testing.T) {
+	srv, chain, opens := admissionServer(t, readyPayer())
+	chain.view.Pool.OpenTickets = 1
+	chain.afterPool = func(c *stubChain) { c.view.Pool.OpenTickets = 0 }
+	if failure := runTestTurn(srv); failure == nil || failure.Code != "spending_blocked" || *opens != 0 {
+		t.Fatalf("turn = %+v, %d clients opened", failure, *opens)
+	}
+	wantHold(t, srv.state.spend, holdVanished, "held until")
+}
+
+// A second read that fails keeps the hold the first read set, through a
+// restart; the next check, finding the slot gone, holds until midnight.
+func TestAFailedSecondReadKeepsTheHold(t *testing.T) {
+	srv, chain, _ := admissionServer(t, readyPayer())
+	chain.view.Pool.OpenTickets = 1
+	chain.afterPool = func(c *stubChain) {
+		c.view.PoolErr = errors.New("algod down")
+		c.afterPool = nil
+	}
+	if failure := runTestTurn(srv); failure == nil || failure.Code != "spending_blocked" {
+		t.Fatalf("turn = %+v", failure)
+	}
+	g, err := openSpendGuard(srv.state.dir, srv.state.settings.Payer, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.beginTurn(turn("a", 1))
+	wantHold(t, g, holdUnexplained, "1 ticket the ledger cannot account for")
+
+	// The restarted plugin's check finds the slot gone.
+	srv.state.spend = g
+	srv.slotsChecked = false
+	chain.view.PoolErr, chain.view.Pool.OpenTickets = nil, 0
+	if err := srv.checkSlots(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	wantHold(t, g, holdVanished, "held until")
+}
+
+// A ticket the escrow's listing finds is offered only on its own box, read
+// by ID: one whose box cannot be read is shown as unknown, nothing is
+// offered, and spending stays held until the slots are counted again.
+func TestRecoverOffersAFoundTicketOnlyOnItsOwnBox(t *testing.T) {
+	view := readyPayer()
+	view.Pool.OpenTickets = 1
+	srv, chain := recoverServer(t, view)
+	raw, id := ticketID(5)
+	chain.live = []escrow.TicketBox{{IDRaw: raw, Record: *ticketBox(srv, 250_000, escrow.StatusOpen, expired)}}
+	chain.boxErrs[id] = errors.New("algod down")
+	result := srv.execute(mainnetCmd("recover"))
+	switch {
+	case result.Confirm != nil || len(chain.refunds) != 0:
+		t.Fatalf("offered %+v for a ticket whose box was not read", result.Confirm)
+	case !strings.Contains(result.Message, "Ticket "+id+": unknown"):
+		t.Fatalf("recover:\n%s", result.Message)
+	case !strings.Contains(result.Message, "held until the ticket pool's slots are counted again") || strings.Contains(result.Message, "0 tickets"):
+		t.Fatalf("hold text:\n%s", result.Message)
+	}
+	wantHold(t, srv.state.spend, holdUnexplained, "counted again")
+}
+
+// Between the reads a known ticket's open lands and another slot closes:
+// the known ticket accounts for one slot, not both, so spending is still
+// held until midnight for the one that closed.
+func TestALateOpenExplainsOnlyItsOwnSlot(t *testing.T) {
+	srv, chain, _ := admissionServer(t, readyPayer())
+	_, id := ticketID(1)
+	addTicket(t, srv, fundedTicket(id, 300_000))
+	chain.view.Pool.OpenTickets = 2
+	chain.afterPool = func(c *stubChain) {
+		c.boxes[id] = ticketBox(srv, 300_000, escrow.StatusOpen, pending)
+		c.view.Pool.OpenTickets = 1
+		c.afterPool = nil
+	}
+	if failure := runTestTurn(srv); failure == nil || failure.Code != "spending_blocked" {
+		t.Fatalf("turn = %+v", failure)
+	}
+	wantHold(t, srv.state.spend, holdVanished, "held until")
+}

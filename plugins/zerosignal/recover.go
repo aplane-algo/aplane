@@ -246,10 +246,7 @@ func (r *recovery) adoptOrphans(ctx context.Context, chain payerChain, guard *sp
 			return
 		}
 	}
-	slots, err := countSlots(ctx, chain, guard, r.payer)
-	if err == nil {
-		err = guard.noteSlots(slots)
-	}
+	slots, err := recordSlots(ctx, chain, guard, r.payer)
 	if err != nil {
 		r.notes = append(r.notes, "Open tickets the ledger lacks were not looked for: "+err.Error())
 		return
@@ -268,15 +265,14 @@ func (r *recovery) adoptOrphans(ctx context.Context, chain payerChain, guard *sp
 		case err != nil:
 			r.notes = append(r.notes, "Could not take in an open ticket the ledger lacks: "+err.Error())
 		case adopted:
-			r.tickets = append(r.tickets, &ticketCheck{entry: entry, box: &box.Record, verdict: classify(&box.Record)})
+			// The listing only finds the ticket: what recover does with it
+			// rests on its own box, read by ID.
+			r.tickets = append(r.tickets, r.check(ctx, chain, guard, entry))
 			r.notes = append(r.notes, fmt.Sprintf("Took in ticket %s, open on chain but missing from the ledger, at its %s USDC.", entry.TicketID, formatUSDC(entry.Ceiling)))
 		}
 	}
 	// Count again, the tickets taken in now among the ledger's.
-	slots, err = countSlots(ctx, chain, guard, r.payer)
-	if err == nil {
-		err = guard.noteSlots(slots)
-	}
+	slots, err = recordSlots(ctx, chain, guard, r.payer)
 	switch {
 	case err != nil:
 		r.notes = append(r.notes, "Could not count the pool's slots again: "+err.Error())

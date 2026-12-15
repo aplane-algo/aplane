@@ -101,10 +101,11 @@ type spendHold struct {
 	// Until is when a restored or vanished hold ends: the next UTC midnight
 	// after it began. An unexplained hold has none.
 	Until *time.Time `json:"until,omitempty"`
-	// Missing is the most slots an unexplained hold found unexplained at
-	// once, and Adopted the tickets recovery has taken in since it began.
+	// Missing is how many slots an unexplained hold has found unexplained,
+	// and Found how many of them a ticket has since accounted for: one
+	// recovery took in, or a known ticket whose box a second read found.
 	Missing uint64 `json:"missing,omitempty"`
-	Adopted uint64 `json:"adopted,omitempty"`
+	Found   uint64 `json:"found,omitempty"`
 }
 
 // holdError is a reservation refused under a hold.
@@ -120,9 +121,11 @@ func (e *holdError) Error() string {
 		return "ZeroSignal spending is held until " + until + ": the state was restored from a copy, so what was spent today after the copy is unknown"
 	case holdVanished:
 		return "ZeroSignal spending is held until " + until + ": ticket pool slots closed before recovery could account for them, so what they spent today is unknown"
-	default:
-		return fmt.Sprintf("ZeroSignal spending is held: the ticket pool has %s the ledger cannot account for; run zs recover", ticketsText(e.hold.Missing-min(e.hold.Missing, e.hold.Adopted)))
 	}
+	if e.hold.Found >= e.hold.Missing {
+		return "ZeroSignal spending is held until the ticket pool's slots are counted again; run zs recover"
+	}
+	return fmt.Sprintf("ZeroSignal spending is held: the ticket pool has %s the ledger cannot account for; run zs recover", ticketsText(e.hold.Missing-e.hold.Found))
 }
 
 func (e *holdError) Unwrap() error { return errSpendBlocked }
@@ -487,7 +490,7 @@ func (g *spendGuard) adopt(box escrow.TicketBox) (ticketEntry, bool, error) {
 	g.ledger.Tickets = append(g.ledger.Tickets, entry)
 	g.index[id] = entry
 	if h := g.holdLocked(holdUnexplained); h != nil {
-		h.Adopted++
+		h.Found++
 	}
 	return *entry, true, g.saveLocked()
 }
@@ -551,18 +554,31 @@ func (g *spendGuard) noteSlots(c slotCount) error {
 	switch {
 	case missing > 0 && h == nil:
 		g.ledger.Holds = append(g.ledger.Holds, spendHold{Cause: holdUnexplained, Since: g.now().UTC(), Missing: missing})
-	case missing > 0 && h.Missing < h.Adopted+missing:
-		h.Missing = h.Adopted + missing
+	case missing > 0 && h.Missing < h.Found+missing:
+		h.Missing = h.Found + missing
 	case missing > 0 || h == nil:
 		return nil
 	default:
-		vanished := h.Adopted < h.Missing
+		vanished := h.Found < h.Missing
 		g.dropHoldLocked(holdUnexplained)
 		if vanished {
 			_, err := g.holdUntilMidnightLocked(holdVanished)
 			return err
 		}
 	}
+	return g.saveLocked()
+}
+
+// noteFound records known tickets whose boxes a second read found, each
+// accounting for a slot an unexplained hold found missing.
+func (g *spendGuard) noteFound(n uint64) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	h := g.holdLocked(holdUnexplained)
+	if h == nil || n == 0 {
+		return nil
+	}
+	h.Found += n
 	return g.saveLocked()
 }
 
