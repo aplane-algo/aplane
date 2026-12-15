@@ -143,5 +143,10 @@ confirm instead.
 `zs withdraw all` closes the payer: the ticket pool, which returns its
 ALGO, then the USDC holding, then the account, sending everything to the
 account named, one confirmed step at a time. It refuses while tickets are
-still open; run `zs recover` first. If a step fails it stops, and running it
-again finishes. The payer's key stays, so `zs fund` can fund it again.
+still open; run `zs recover` first. After each step it checks the payer's
+ALGO against what the confirmed amounts and the fees paid leave, and stops
+before sending anything more if ALGO was paid in or out meanwhile. If a step
+fails or the ALGO changed, it stops with the transaction IDs of the steps
+done, and running it again shows what is left to confirm. The last step
+closes the account, which also sends any ALGO that reaches it after the
+final check. The payer's key stays, so `zs fund` can fund it again.

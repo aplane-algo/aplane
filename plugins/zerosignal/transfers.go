@@ -125,6 +125,8 @@ type escrowCallSigner struct {
 	receives func() error
 	sign     func(types.Transaction) (string, []byte, error)
 	used     bool
+	// fee is the fee of the call it signed.
+	fee uint64
 }
 
 var _ transaction.TransactionSigner = (*escrowCallSigner)(nil)
@@ -162,6 +164,7 @@ func (c *escrowCallSigner) SignTransactions(group []types.Transaction, indexes [
 	if err != nil {
 		return nil, err
 	}
+	c.fee = uint64(group[0].Fee)
 	return [][]byte{signed}, nil
 }
 

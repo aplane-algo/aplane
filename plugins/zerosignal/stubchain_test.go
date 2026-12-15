@@ -70,9 +70,10 @@ type stubChain struct {
 	// mainnetParams'. callFee, when set, is the fee the SDK composes an
 	// escrow call at, in place of twice the minimum.
 	minFee, callFee uint64
-	// afterClose, when set, changes the payer once its pool closes, and
-	// afterRefund once a refund is made.
-	afterClose, afterRefund func(*payerView)
+	// afterClose, when set, changes the payer once its pool closes,
+	// afterRefund once a refund is made, and afterSend once a payer
+	// transaction is sent.
+	afterClose, afterRefund, afterSend func(*payerView)
 	// afterPool, when set, runs after each read of the pool.
 	afterPool func(*stubChain)
 	// poolReads counts the reads of the pool.
@@ -190,7 +191,7 @@ func (c *stubChain) closeDeposit(_ context.Context, signer transaction.Transacti
 	}
 	c.closes = append(c.closes, call)
 	acct := &c.view.Account
-	acct.MicroAlgos += c.view.Pool.AlgoBalance
+	acct.MicroAlgos += c.view.Pool.AlgoBalance - min(c.view.Pool.AlgoBalance+acct.MicroAlgos, uint64(call.txn.Fee))
 	acct.MinBalance -= escrowOptInBalance
 	acct.EscrowOptedIn = false
 	c.view.Pool = escrow.PayerDeposit{}
@@ -215,6 +216,7 @@ func (c *stubChain) send(_ context.Context, signed []byte) (string, error) {
 	}
 	c.sent = append(c.sent, stx)
 	acct, txn := &c.view.Account, stx.Txn
+	acct.MicroAlgos -= min(acct.MicroAlgos, uint64(txn.Fee))
 	switch {
 	case !txn.AssetCloseTo.IsZero():
 		acct.USDC, acct.MinBalance = nil, acct.MinBalance-assetMinBalance
@@ -222,6 +224,9 @@ func (c *stubChain) send(_ context.Context, signed []byte) (string, error) {
 		*acct.USDC -= txn.AssetAmount
 	case !txn.CloseRemainderTo.IsZero():
 		acct.MicroAlgos, acct.MinBalance = 0, 0
+	}
+	if c.afterSend != nil {
+		c.afterSend(&c.view)
 	}
 	return crypto.GetTxID(txn), nil
 }

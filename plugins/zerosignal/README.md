@@ -86,10 +86,13 @@ Otherwise it shows the new transfer to confirm. Every transaction it signs
 for the transfer pays at most the network minimum fee the shown fees were
 counted at, or twice that for an escrow call, which pays for its inner
 transfer, whatever fee the SDK composed. `withdraw all` sends the USDC
-amount shown; its last step closes the account to the destination, which
-takes whatever ALGO the account holds by then, the amount shown unless the
-account was paid or charged in the meantime. None of them run during a
-turn.
+amount shown, and after each step checks that the account holds the ALGO
+the shown amounts and the fees paid so far leave it: ALGO paid in or out
+since the confirmation stops it before anything more is sent, with the
+steps done listed by transaction ID, and running it again shows what is
+left. Its last step closes the account to the destination, which also
+takes any ALGO arriving after that last check; the confirmation says so.
+None of them run during a turn.
 
 ## State
 
