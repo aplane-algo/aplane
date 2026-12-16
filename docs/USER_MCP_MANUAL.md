@@ -66,9 +66,6 @@ Runtime model: APlane exposes one **single-product signing runtime** with no
 runtime selector. Client SSH enrollments distinguish *which device/agent* is
 acting for that product runtime.
 
-> Full detail: [ARCH_OVERVIEW.md](ARCH_OVERVIEW.md), [ARCH_SHELL.md](ARCH_SHELL.md#mcp-surface),
-> [ARCH_SECURITY.md](ARCH_SECURITY.md#authorization).
-
 ---
 
 ## 2. The tool surface
@@ -82,15 +79,19 @@ The MCP server exposes these tools:
 | `mcp_reference` | Fetch the full shell command grammar (live `help`). |
 | `js_reference` | Fetch the JavaScript API reference. |
 | `mcp_manual` | Fetch this manual. |
-| `doc` | List the bundled deep-reference docs, or fetch one by name (e.g. `doc ARCH_COSIGNED`). |
+| `doc` | List the bundled reference docs, read a long one's outline, or fetch one section (e.g. `doc name=USER_KEYTYPES section="Creating an account from apshell"`). |
 | `jssave` | Persist a JS snippet to `scripts/` (or an absolute path). |
 | `jslist` | List saved scripts as `[{name, size, mtime}]`. |
 
 **Reading the deep docs.** Throughout this manual, a *Full detail* pointer names
-a bundled reference doc (e.g. `ARCH_SIGNING`). Fetch any of them with the `doc`
-tool — `doc` with no argument lists everything available with one-line summaries,
-and `doc name=ARCH_SIGNING` returns the full Markdown. Those docs are the
-authoritative source; this manual is the map.
+a bundled reference doc (e.g. `ARCH_SIGNING`). Read them with the `doc` tool:
+`doc` with no argument lists them with a one-line summary and size, and
+`doc name=ARCH_SIGNING` returns a short doc whole and a long one as its
+outline, each heading with its section's size. Then fetch only the section you
+need with `section=<heading>`; `full=true` returns a long doc whole. Most docs
+are long, and what you fetch is sent again on every later turn, so read the
+outline first. Those docs are the authoritative source; this manual is the
+map.
 
 ### `execute` vs `js` — how to choose
 
@@ -123,8 +124,6 @@ These return an error telling you the right path:
 | `clear` | no machine-readable equivalent is needed |
 | `quit`, `exit`, `q` | MCP disconnect |
 | `keyreg` with no args | provide args directly (`keyreg alice online`) — paste mode is interactive |
-
-> Full detail: [ARCH_SHELL.md](ARCH_SHELL.md#mcp-surface) (MCP and REPL surfaces).
 
 ---
 
@@ -313,7 +312,6 @@ backups for all LogicSig accounts.
 > Full detail: [USER_KEYTYPES.md](USER_KEYTYPES.md),
 > [KEYTYPE_CAPABILITIES.md](KEYTYPE_CAPABILITIES.md),
 > [ARCH_CRYPTO.md](ARCH_CRYPTO.md),
-> [ARCH_STORE.md](ARCH_STORE.md#keys-and-key-types),
 > [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#logicsig-providers).
 
 ---
@@ -496,7 +494,7 @@ A good pattern for anything irreversible is to inspect with `plan()` first,
 then simulate and read the diagnostics. Simulation releases reusable signed
 bytes even though apshell does not submit them.
 
-> Full detail: [USER_JSAPI.md](USER_JSAPI.md), [USER_LOGGING.md](USER_LOGGING.md).
+> Full detail: [USER_JSAPI.md](USER_JSAPI.md).
 
 ---
 
@@ -521,8 +519,7 @@ tokens set `networks.<token>.genesis_hash` in signer config. Switch with
 `network <token>`. The active network determines algod endpoint, cache
 namespace, and asset-name resolution.
 
-> Full detail: [ARCH_SHELL.md](ARCH_SHELL.md#mcp-surface) (Configuration),
-> [ARCH_NETWORKS.md](ARCH_NETWORKS.md), [USER_CONFIG.md](USER_CONFIG.md).
+> Full detail: [ARCH_NETWORKS.md](ARCH_NETWORKS.md).
 
 ---
 
@@ -554,8 +551,8 @@ commands manage the account it pays for inference from, and run only when a
 person types them at the shell prompt: `execute` and `plugin()` refuse
 them, with or without an ask.
 
-> Full detail: [ARCH_PLUGINS.md](ARCH_PLUGINS.md), and the plugin's own
-> `mcp.md` / `README.md`.
+> Full detail: the plugin's own `mcp.md` / `README.md`, and
+> [USER_ZEROSIGNAL.md](USER_ZEROSIGNAL.md) for the bundled `ask` provider.
 
 ---
 
@@ -618,8 +615,7 @@ rekey list
 ```
 
 > Full detail: [USER_QUICKSTART_LOCALNET.md](USER_QUICKSTART_LOCALNET.md),
-> [USER_QUICKSTART.md](USER_QUICKSTART.md),
-> [ARCH_SHELL.md](ARCH_SHELL.md#app-interaction).
+> [USER_QUICKSTART.md](USER_QUICKSTART.md).
 
 ---
 
@@ -640,9 +636,6 @@ each MCP server instance uses its own:
 | `.mcp.json` | MCP server config for clients that read Claude-style JSON (written by the installer) |
 | `.codex/config.toml` | Project-scoped Codex MCP server config (written by the installer) |
 | cache | token-scoped ASA/alias/auth caches |
-
-> Full detail: [USER_CONFIG.md](USER_CONFIG.md),
-> [USER_CONFIG_REFERENCE.md](USER_CONFIG_REFERENCE.md).
 
 ---
 
@@ -693,14 +686,11 @@ each MCP server instance uses its own:
 
 ## Related documentation
 
-- [ARCH_SHELL.md](ARCH_SHELL.md#mcp-surface) — MCP server, tool surface, routing
-- [ARCH_SHELL.md](ARCH_SHELL.md#repl-surface) — command parsing, dispatch, and shared results
 - [USER_JSAPI.md](USER_JSAPI.md) — JavaScript API (served by `js_reference`)
 - [USER_COMMANDS.md](USER_COMMANDS.md) — shell command grammar and byte encodings
-- [ARCH_OVERVIEW.md](ARCH_OVERVIEW.md) — system architecture and identity model
 - [ARCH_SIGNING.md](ARCH_SIGNING.md) — transaction/group/signing flow
 - [ARCH_POLICY.md](ARCH_POLICY.md) / [USER_POLICY.md](USER_POLICY.md) — policy and approval
 - [ARCH_COSIGNED.md](ARCH_COSIGNED.md) — cosigned signing
 - [USER_KEYTYPES.md](USER_KEYTYPES.md) / [KEYTYPE_CAPABILITIES.md](KEYTYPE_CAPABILITIES.md) — key types
-- [ARCH_PLUGINS.md](ARCH_PLUGINS.md) — plugins
+- [USER_ZEROSIGNAL.md](USER_ZEROSIGNAL.md) — ZeroSignal, the bundled `ask` provider
 - [USER_QUICKSTART_LOCALNET.md](USER_QUICKSTART_LOCALNET.md) / [USER_QUICKSTART.md](USER_QUICKSTART.md) — getting started

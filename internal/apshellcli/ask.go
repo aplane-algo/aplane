@@ -392,7 +392,8 @@ func (t *askTools) Unsent(name string, size, room int) (string, bool) {
 	t.state.printf("    (not sent: %d KiB, and the conversation has %d KiB left; the model was told)\n", size>>10, room>>10)
 	t.state.flushOutput()
 	note := mcp.NewToolResultError(fmt.Sprintf("The document is %d KiB, more than the %d KiB left in this conversation, so it was not sent. "+
-		"Ask for a smaller document instead: doc with no arguments lists the bundled documents.", size>>10, room>>10))
+		"Ask for less instead: doc with a name and no section gives a long document's outline, section= fetches one part of it, "+
+		"and doc with no arguments lists the bundled documents.", size>>10, room>>10))
 	// Text contents always marshal.
 	content, _ := json.Marshal(note)
 	return string(content), true
