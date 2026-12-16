@@ -11,7 +11,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
-	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	leanv1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
 	leanv2 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v2"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
@@ -23,7 +23,7 @@ import (
 // the bare value a host wraps.
 func plainProviders() []plainhost.Plain {
 	return []plainhost.Plain{
-		&falconv1.Falcon1024V1{},
+		&falcon1024v1.Falcon1024V1{},
 		ed25519v1.NewProvider(),
 		slhv1.NewProvider(),
 		slhv2.NewProvider(),

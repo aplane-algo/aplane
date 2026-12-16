@@ -14,14 +14,14 @@ import (
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
 	nativeed25519 "github.com/aplane-algo/aplane/internal/signing/ed25519"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 // A native aplane key records its key type's valid_rekey_target when it is
 // created; both native key types declare true.
 func TestNativeKeysRecordValidRekeyTarget(t *testing.T) {
 	nativeed25519.RegisterClient()
-	nativefalcon.RegisterClient()
+	nativefalcon1024.RegisterClient()
 	registerNativeValidatorForKeygenTest()
 	paths, cleanup := setupTestKeystore(t)
 	defer cleanup()
@@ -31,7 +31,7 @@ func TestNativeKeysRecordValidRekeyTarget(t *testing.T) {
 		gen     Generator
 	}{
 		{"native.ed25519", &Ed25519Generator{}},
-		{nativefalcon.KeyType, &NativeFalconGenerator{}},
+		{nativefalcon1024.KeyType, &NativeFalcon1024Generator{}},
 	} {
 		result, err := tc.gen.GenerateRandom(context.Background(), paths, kr, tc.keyType, nil)
 		if err != nil {

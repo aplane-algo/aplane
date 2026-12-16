@@ -24,7 +24,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
-	nativereg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
 
@@ -108,7 +108,7 @@ func TestImportThenRestoreOfAMixedArchive(t *testing.T) {
 // import skips it and restores the rest. Each case is one such key file with
 // the reason every step gives.
 func TestImportThenRestoreSkipsARetiredKeyFile(t *testing.T) {
-	nativereg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 	for _, tc := range []struct {
 		name   string
 		build  func(t *testing.T) (string, []byte)
@@ -173,8 +173,8 @@ const preChangeNativeFalconReasonForTest = `failed to parse backup credential: i
 // written before pq_scheme and pq_address_salt were dropped, and its address.
 func preChangeNativeFalconKeyForTest(t *testing.T, fill byte, recovery bool) (string, []byte) {
 	t.Helper()
-	address, keyJSON := keystest.NativeFalconKeyJSON(t, bytes.Repeat([]byte{fill}, 32))
-	return address, keystest.PreChangeNativeFalconKeyJSON(t, keyJSON, recovery)
+	address, keyJSON := keystest.NativeFalcon1024KeyJSON(t, bytes.Repeat([]byte{fill}, 32))
+	return address, keystest.PreChangeNativeFalcon1024KeyJSON(t, keyJSON, recovery)
 }
 
 // A damaged credential member still refuses the import, as it refuses a

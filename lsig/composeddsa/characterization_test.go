@@ -27,8 +27,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 )
 
@@ -332,7 +332,7 @@ func characterizeComposedTemplate(r *composedRecorder, client *algod.Client, nam
 	r.add(name+" template metadata", provider.HostMetadata())
 	layout, described := provider.SignatureArgLayout()
 	r.add(name+" signature layout", fmt.Sprintf("%v %v", layout, described))
-	publicKey := bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize)
+	publicKey := bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize)
 	if spec.BaseKeyType == ed25519lsig.KeyTypeV1 {
 		publicKey = bytes.Repeat([]byte{0x21}, 32)
 	}

@@ -1452,8 +1452,9 @@ and `format_version: 1`, the one format every category uses. The public key
 is exactly 1793 bytes and the private key exactly 2305 bytes. The key file
 stores neither the protocol scheme nor the address salt. The key type fixes
 the scheme: `keys.NativePQScheme` maps it, and the payload validator and the
-fee planner read it there. The Falcon-only signed envelope (`signerops`) uses
-`nativefalcon.Scheme`, the constant that mapping returns for `native.falcon1024`. The salt
+fee planner read it there. The Falcon-1024-only signed envelope (`signerops`)
+uses `Scheme` from `internal/signing/falcon1024`, the constant that mapping
+returns for `native.falcon1024`. The salt
 and address follow from the public key: `keys.NativePQAddress` derives them
 for validation, `Selector`, generation and signing. For `native.falcon1024` the
 scheme is `f1` and the salt is the lowest byte whose `SHA512/256("PQA" || "f1" || salt || public_key)` address is not an
@@ -1461,7 +1462,7 @@ Ed25519 curve point. `internal/keys/native_pq_test.go` freezes that derivation
 with literal vectors: a different scheme or address rule is a new key type,
 not a change to `native.falcon1024`. Its 25-word Algorand mnemonic encodes 32 bytes
 of recovery entropy; the Falcon working seed is
-`SHA512/256("PQK" || "f1" || entropy)`. Every native Falcon credential keeps
+`SHA512/256("PQK" || "f1" || entropy)`. Every native Falcon-1024 credential keeps
 the 32-byte entropy as canonical hex `recovery_entropy` inside the encrypted
 payload; no other category may carry it. The full admission parse
 (`keys.ParsePayload`, also run by `MarshalPayload` before any write) requires
@@ -1474,8 +1475,8 @@ cheaper key-pair probe instead. Ingress paths (backup restore, import, copy)
 and mnemonic export always use the full parse. Backup/restore and passphrase
 changes preserve it, and secret cleanup wipes it.
 
-A native Falcon key file written before key files dropped `pq_scheme` and
-`pq_address_salt`, or one from before native Falcon kept recovery entropy, is
+A native Falcon-1024 key file written before key files dropped `pq_scheme` and
+`pq_address_salt`, or one from before native Falcon-1024 kept recovery entropy, is
 refused by both parses, and so is any native key file, Ed25519 or Falcon,
 whose `key_type` is the bare name (`ed25519`, `falcon1024`) from before native
 key types took the `native.` prefix. A store that holds such a file cannot be

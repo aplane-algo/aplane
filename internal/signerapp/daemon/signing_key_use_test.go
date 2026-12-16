@@ -37,7 +37,7 @@ import (
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconkeygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
+	falcon1024keygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -91,7 +91,7 @@ type nonRotatingDaemonFixture struct {
 func newNonRotatingDaemonFixture(t *testing.T, role noderole.Role) *nonRotatingDaemonFixture {
 	t.Helper()
 	RegisterProviders()
-	falconkeygen.RegisterWitnessKeygen()
+	falcon1024keygen.RegisterWitnessKeygen()
 
 	server, cleanup := setupTestSigner(t)
 	t.Cleanup(cleanup)

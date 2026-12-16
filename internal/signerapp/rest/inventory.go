@@ -27,7 +27,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/keytypemeta"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signersigning "github.com/aplane-algo/aplane/internal/signerapp/signing"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -244,7 +244,7 @@ func (s Service) buildKeyTypes(validTypes []string, enabledGeneric []string) []s
 			describeProvider(&info, provider)
 		} else {
 			switch keyType {
-			case nativefalcon.KeyType:
+			case nativefalcon1024.KeyType:
 				info.DisplayName = "Native Falcon-1024"
 			case algorithm.Ed25519KeyType:
 				info.DisplayName = "Native Ed25519"

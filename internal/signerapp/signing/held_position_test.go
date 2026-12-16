@@ -12,7 +12,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/txnreview"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -201,7 +201,7 @@ func TestGroupReviewNamesAHeldPositionAndItsListedHandover(t *testing.T) {
 // and /sign/component from the key its context position names.
 func TestPlansRecogniseHeldPositionsTheyDoNotSign(t *testing.T) {
 	falcon := types.Address{7}
-	service, authorizer, txn := frozenBoundedTestServiceWith(t, 4_500, map[string]string{falcon.String(): nativefalcon.KeyType})
+	service, authorizer, txn := frozenBoundedTestServiceWith(t, 4_500, map[string]string{falcon.String(): nativefalcon1024.KeyType})
 	other := func(sender types.Address) types.Transaction {
 		return types.Transaction{
 			Type:             types.PaymentTx,

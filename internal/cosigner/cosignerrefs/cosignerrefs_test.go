@@ -19,12 +19,12 @@ import (
 	"github.com/aplane-algo/aplane/internal/cosigner/keytypes"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 func TestImportGetListDelete(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	export := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))
+	export := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))
 
 	rec, err := Import(paths, "Lab-Cosigner", export)
 	if err != nil {
@@ -68,7 +68,7 @@ func TestImportGetListDelete(t *testing.T) {
 
 func TestImportIsIdempotentAndRejectsNameReplacement(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	firstExport := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))
+	firstExport := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))
 	first, err := Import(paths, "prod-cosigner", firstExport)
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestImportIsIdempotentAndRejectsNameReplacement(t *testing.T) {
 		t.Fatalf("identical Import() rewrote record: first=%#v second=%#v", first, idempotent)
 	}
 
-	secondExport := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xcd))
+	secondExport := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xcd))
 	_, err = Import(paths, "prod-cosigner", secondExport)
 	if err == nil || !strings.Contains(err.Error(), "remove it explicitly") {
 		t.Fatalf("replacement Import() error = %v, want explicit removal requirement", err)
@@ -97,8 +97,8 @@ func TestImportIsIdempotentAndRejectsNameReplacement(t *testing.T) {
 
 func TestImportRejectsMismatchedWitnessIdentity(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	publicKey := bytesOfLen(falconfamily.PublicKeySize, 0xab)
-	otherPublicKey := bytesOfLen(falconfamily.PublicKeySize, 0xcd)
+	publicKey := bytesOfLen(falcon1024family.PublicKeySize, 0xab)
+	otherPublicKey := bytesOfLen(falcon1024family.PublicKeySize, 0xcd)
 	otherID, err := witness.ID(witness.Falcon1024V1, otherPublicKey)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestImportRejectsMismatchedWitnessIdentity(t *testing.T) {
 
 func TestImportAllowsFormerEndpointDiscoveryNamespace(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	export := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))
+	export := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))
 	record, err := Import(paths, "endpoint-manual-planted", export)
 	if err != nil {
 		t.Fatalf("Import(endpoint-* name) error = %v", err)
@@ -166,7 +166,7 @@ func TestImportAllowsFormerEndpointDiscoveryNamespace(t *testing.T) {
 // is cleared with Remove; any other one has to be deleted by hand.
 func TestListReportsInvalidFilesBesideTheValidOnes(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	if _, err := Import(paths, "valid", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))); err != nil {
+	if _, err := Import(paths, "valid", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
 		t.Fatal(err)
 	}
 	valid, err := os.ReadFile(paths.CosignerRefPath("valid"))
@@ -218,7 +218,7 @@ func TestListReportsInvalidFilesBesideTheValidOnes(t *testing.T) {
 // sought may be among them; with none, the ID is simply not found.
 func TestResolveByWitnessKeyIDNamesInvalidFilesOnlyWithoutAMatch(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	pub := bytesOfLen(falconfamily.PublicKeySize, 0xab)
+	pub := bytesOfLen(falcon1024family.PublicKeySize, 0xab)
 	if _, err := Import(paths, "valid", testExportJSON(t, witness.Falcon1024V1, pub)); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestResolveByWitnessKeyIDNamesInvalidFilesOnlyWithoutAMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := witness.ID(witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xcd))
+	other, err := witness.ID(witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xcd))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestResolveByWitnessKeyIDNamesInvalidFilesOnlyWithoutAMatch(t *testing.T) {
 
 func TestResolveCreationParamsUsesImportedReference(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	pub := bytesOfLen(falconfamily.PublicKeySize, 0xab)
+	pub := bytesOfLen(falcon1024family.PublicKeySize, 0xab)
 	componentKey, err := witness.ID(witness.Falcon1024V1, pub)
 	if err != nil {
 		t.Fatalf("witness.ID() error = %v", err)
@@ -267,7 +267,7 @@ func TestResolveCreationParamsUsesImportedReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCreationParamsForComponents() error = %v", err)
 	}
-	if got := resolved[keytypes.ParameterCosignerPublicKey]; got != strings.Repeat("ab", falconfamily.PublicKeySize) {
+	if got := resolved[keytypes.ParameterCosignerPublicKey]; got != strings.Repeat("ab", falcon1024family.PublicKeySize) {
 		t.Fatalf("cosigner_public_key = %q, want imported public key", got)
 	}
 	if _, ok := resolved[ParamCosignerName]; ok {
@@ -280,14 +280,14 @@ func TestResolveCreationParamsUsesImportedReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCreationParamsForComponents(Witness Key ID) error = %v", err)
 	}
-	if got := resolved[keytypes.ParameterCosignerPublicKey]; got != strings.Repeat("ab", falconfamily.PublicKeySize) {
+	if got := resolved[keytypes.ParameterCosignerPublicKey]; got != strings.Repeat("ab", falcon1024family.PublicKeySize) {
 		t.Fatalf("Witness Key ID cosigner_public_key = %q, want imported public key", got)
 	}
 }
 
 func TestResolveCreationParamsForBoundedProvider(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	pub := bytesOfLen(falconfamily.PublicKeySize, 0x7c)
+	pub := bytesOfLen(falcon1024family.PublicKeySize, 0x7c)
 	if _, err := Import(paths, "bounded-cosigner", testExportJSON(t, witness.Falcon1024V1, pub)); err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestResolveCreationParamsForBoundedProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveCreationParamsForComponents() error = %v", err)
 	}
-	if got := resolved[keytypes.ParameterCosignerPublicKey]; got != strings.Repeat("7c", falconfamily.PublicKeySize) {
+	if got := resolved[keytypes.ParameterCosignerPublicKey]; got != strings.Repeat("7c", falcon1024family.PublicKeySize) {
 		t.Fatalf("cosigner_public_key = %q, want imported public key", got)
 	}
 	if resolved["limit"] != "10" {
@@ -314,7 +314,7 @@ func TestResolveCreationParamsForBoundedProvider(t *testing.T) {
 // the request already gives must be the reference's.
 func TestResolveCreationParamsTakesAnyListedCosignerType(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	falconPub := bytesOfLen(falconfamily.PublicKeySize, 0xab)
+	falconPub := bytesOfLen(falcon1024family.PublicKeySize, 0xab)
 	edPub := bytesOfLen(witness.Ed25519PublicKeySize, 0xcd)
 	for name, pub := range map[string][]byte{"falcon": falconPub, "ed": edPub} {
 		keyType := witness.Falcon1024V1
@@ -367,7 +367,7 @@ func TestResolveCreationParamsTakesAnyListedCosignerType(t *testing.T) {
 func TestResolveCreationParamsRejectsConflictingInputs(t *testing.T) {
 	_, err := ResolveCreationParamsForComponents(storepaths.NewPaths(t.TempDir()), "aplane.falcon1024.v1", []string{witness.Falcon1024V1}, map[string]string{
 		ParamCosignerName:                   "lab-cosigner",
-		keytypes.ParameterCosignerPublicKey: strings.Repeat("ab", falconfamily.PublicKeySize),
+		keytypes.ParameterCosignerPublicKey: strings.Repeat("ab", falcon1024family.PublicKeySize),
 	})
 	if err == nil {
 		t.Fatal("ResolveCreationParamsForComponents() error = nil, want conflicting input rejection")
@@ -381,7 +381,7 @@ func TestResolveCreationParamsRejectsConflictingInputs(t *testing.T) {
 // are rejected rather than migrated.
 func TestGetRejectsRetiredSchemaAndFields(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	record, err := ParseImport("strict", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab)))
+	record, err := ParseImport("strict", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +456,7 @@ func bytesOfLen(n int, fill byte) []byte {
 // refused, naming both files.
 func TestRemoveRefusesANameNotAsListed(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	if _, err := Import(paths, "foo", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))); err != nil {
+	if _, err := Import(paths, "foo", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
 		t.Fatal(err)
 	}
 	valid, err := os.ReadFile(paths.CosignerRefPath("foo"))
@@ -497,7 +497,7 @@ func TestListReportsEntriesItCannotRead(t *testing.T) {
 		t.Skip("root reads a mode 000 file")
 	}
 	paths := storepaths.NewPaths(t.TempDir())
-	if _, err := Import(paths, "foo", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))); err != nil {
+	if _, err := Import(paths, "foo", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
 		t.Fatal(err)
 	}
 	dir := paths.CosignerRefsDir()

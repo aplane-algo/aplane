@@ -19,7 +19,7 @@ export TEST_FUNDING_MNEMONIC="your twenty five word mnemonic phrase here..."
 ```
 
 To run against an already running v42-capable AlgoKit LocalNet instead, do not
-provide a mnemonic. Setup funds a new disposable native Falcon account from
+provide a mnemonic. Setup funds a new disposable native Falcon-1024 account from
 KMD, then exports that account under the same `TEST_FUNDING_MNEMONIC` contract:
 
 ```bash
@@ -28,7 +28,7 @@ APLANE_INTEGRATION_NETWORK=localnet ./test/setup-test-env.sh
 
 `TEST_FUNDING_MNEMONIC` always identifies a protocol-native `native.falcon1024`
 account. It is never interpreted as Ed25519. Public-network runs therefore
-require a network that has activated native Falcon authorization (v42).
+require a network that has activated native Falcon-1024 authorization (v42).
 
 Bounded-account asset vectors (Corridor, the plain hosts' bounds and the bounded
 composer) reuse the oldest clean `Corridor Test Asset` created by the funding
@@ -99,7 +99,7 @@ defaults to:
 - token: the standard AlgoKit LocalNet `aaaaaaaa...` token
 - wallet: `unencrypted-default-wallet`
 
-The localnet setup path creates and funds a disposable native Falcon account,
+The localnet setup path creates and funds a disposable native Falcon-1024 account,
 exports its mnemonic as `TEST_FUNDING_MNEMONIC`, writes
 `networks.localnet.genesis_hash` into signer config, and seeds the integration
 burn address so tests that send small payments to it behave like testnet. Tests
@@ -140,8 +140,8 @@ and intentionally skips plugins, token provisioning, and keyreg-online.
 |------|---------|
 | `harness/testnet.go` | Selected integration network algod client, suggested params, submit, wait for confirmation |
 | `harness/funding.go` | Pre-flight funding account balance check |
-| `harness/fund.go` | Derive and directly sign with the native Falcon `TEST_FUNDING_MNEMONIC` |
-| `cmd/localnet-funding` | Bootstrap a disposable native Falcon funder from LocalNet KMD and export genesis metadata |
+| `harness/fund.go` | Derive and directly sign with the native Falcon-1024 `TEST_FUNDING_MNEMONIC` |
+| `cmd/localnet-funding` | Bootstrap a disposable native Falcon-1024 funder from LocalNet KMD and export genesis metadata |
 
 ### App Fixture
 
@@ -198,8 +198,8 @@ Signer boundary, lifecycle, rekey, and LSig coverage:
 
 Protocol-native Falcon-1024 live acceptance on any selected v42 network:
 
-- `TestNativeFalconProfile` — validates network genesis/consensus and the funded native Falcon root
-- `TestNativeFalconPayment` — backup/restore, pure and mixed native Falcon groups, apshell rekey/unrekey through a Falcon authorizer, spend, and close
+- `TestNativeFalconProfile` — validates network genesis/consensus and the funded native Falcon-1024 root
+- `TestNativeFalconPayment` — backup/restore, pure and mixed native Falcon-1024 groups, apshell rekey/unrekey through a Falcon authorizer, spend, and close
 
 ### `passthrough_test.go`
 
@@ -271,7 +271,7 @@ func TestMyAppFeature(t *testing.T) {
 | `ALGOD_URL` | Algod API endpoint | testnet Nodely URL or `http://localhost:4001` |
 | `ALGOD_TOKEN` | Algod API token | empty for testnet, AlgoKit token for localnet |
 | `APLANE_LOCALNET_KMD_URL` | LocalNet KMD endpoint | `http://localhost:4002` |
-| `APLANE_LOCALNET_WALLET` | LocalNet KMD wallet used to bootstrap the native Falcon funder | `unencrypted-default-wallet` |
+| `APLANE_LOCALNET_WALLET` | LocalNet KMD wallet used to bootstrap the native Falcon-1024 funder | `unencrypted-default-wallet` |
 
 ## Debugging
 

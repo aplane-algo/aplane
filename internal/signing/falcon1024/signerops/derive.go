@@ -9,20 +9,20 @@ import (
 
 	"github.com/algorand/falcon"
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
-// DeriveKeyPair reconstructs the protocol-native Falcon key pair from its
+// DeriveKeyPair reconstructs the protocol-native Falcon-1024 key pair from its
 // 32-byte recovery entropy: the working seed is
 // SHA512/256("PQK" || scheme || entropy). The caller owns and must zero the
 // returned private key.
 func DeriveKeyPair(entropy []byte) (falcon.PublicKey, falcon.PrivateKey, error) {
-	if len(entropy) != nativefalcon.RecoveryEntropySize {
-		return falcon.PublicKey{}, falcon.PrivateKey{}, fmt.Errorf("native Falcon requires %d-byte recovery entropy, got %d", nativefalcon.RecoveryEntropySize, len(entropy))
+	if len(entropy) != nativefalcon1024.RecoveryEntropySize {
+		return falcon.PublicKey{}, falcon.PrivateKey{}, fmt.Errorf("native Falcon-1024 requires %d-byte recovery entropy, got %d", nativefalcon1024.RecoveryEntropySize, len(entropy))
 	}
-	seedInput := make([]byte, 0, len("PQK")+len(nativefalcon.Scheme)+len(entropy))
+	seedInput := make([]byte, 0, len("PQK")+len(nativefalcon1024.Scheme)+len(entropy))
 	seedInput = append(seedInput, "PQK"...)
-	seedInput = append(seedInput, nativefalcon.Scheme...)
+	seedInput = append(seedInput, nativefalcon1024.Scheme...)
 	seedInput = append(seedInput, entropy...)
 	workingSeed := sha512.Sum512_256(seedInput)
 	securecrypto.ZeroBytes(seedInput)

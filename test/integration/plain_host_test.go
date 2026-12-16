@@ -27,12 +27,12 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/internal/signing"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta"
 	leanfamily "github.com/aplane-algo/aplane/lsig/leansphincsbeta/family"
@@ -630,13 +630,13 @@ func TestPlainHostMixedGroupThroughSigner(t *testing.T) {
 func TestCosignedGroupChargesTheNativeFalconPosition(t *testing.T) {
 	// apshell registers the native Falcon client metadata at startup
 	// (internal/apshellcli/providers.go); this engine is built without it.
-	nativefalcon.RegisterClient()
+	nativefalcon1024.RegisterClient()
 	n := newCosignedNode(t, witness.Falcon1024V1)
 	activatePlainHosts(t, n)
 	cosigned := generatePlainHost(t, n, plainFalconKeyType, map[string]string{
 		cosignerrefs.ParamCosignerName: cosignedReferenceName, boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
 	})
-	falcon := generatePlainHost(t, n, nativefalcon.KeyType, nil)
+	falcon := generatePlainHost(t, n, nativefalcon1024.KeyType, nil)
 	if err := n.eng.EnsureSignerCache(context.Background()); err != nil {
 		t.Fatalf("refresh signer cache: %v", err)
 	}

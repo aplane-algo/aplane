@@ -18,7 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falconsignerops "github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
+	falcon1024signerops "github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -64,11 +64,11 @@ teal: |
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, _, err := falconsignerops.New().GenerateKeypair(bytes.Repeat([]byte{0x51}, 64))
+	public, _, err := falcon1024signerops.New().GenerateKeypair(bytes.Repeat([]byte{0x51}, 64))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cosignerPublic, _, err := falconsignerops.New().GenerateKeypair(bytes.Repeat([]byte{0x52}, 64))
+	cosignerPublic, _, err := falcon1024signerops.New().GenerateKeypair(bytes.Repeat([]byte{0x52}, 64))
 	if err != nil {
 		t.Fatal(err)
 	}

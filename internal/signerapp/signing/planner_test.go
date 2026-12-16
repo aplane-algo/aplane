@@ -12,7 +12,7 @@ import (
 
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 
@@ -104,7 +104,7 @@ func TestPlanGroupFeePlanningIsUnchanged(t *testing.T) {
 		Default:      &lsigresource.PathProfile{ArgumentBytes: 1_423, MaxOpcodeCost: 79_999},
 	}
 	deps := stubPlannerDeps{
-		keyTypes: map[string]string{native: nativefalcon.KeyType, lsig: "aplane.falcon1024.v1"},
+		keyTypes: map[string]string{native: nativefalcon1024.KeyType, lsig: "aplane.falcon1024.v1"},
 		keyMetadata: map[string]PlannerKeyMetadata{lsig: {
 			Category: "dsa_lsig", PublicKeyHex: "aabb", LogicSigResources: &profile,
 		}},

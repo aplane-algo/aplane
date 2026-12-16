@@ -30,7 +30,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 )
 
@@ -861,7 +861,7 @@ func TestFingerprintScopes(t *testing.T) {
 // A shape composes with its host's salt style, not the template schema's, so an
 // account and a plain key on the same spending key differ only by their bounds.
 func TestShapesFollowTheHostSaltStyle(t *testing.T) {
-	unsalted, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleNone, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+	unsalted, err := plainhost.Wrap(&falcon1024v1.Falcon1024V1{}, plainhost.Base{Ops: falcon1024v1.NewFalconOps(), SaltStyle: lsigsalt.StyleNone, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1062,7 +1062,7 @@ single-transaction prompt as in the group prompt:
   • Added 1 dummy transaction(s) for LogicSig arguments/opcode budget
   • Group fee adjustment: +3001 microAlgos across transaction(s) [1]
   • Required LogicSig program contribution: about 1 microAlgos (5 charged byte(s))
-  • Required native Falcon contribution: 2000 microAlgos
+  • Required native Falcon-1024 contribution: 2000 microAlgos
   • Group ID recomputed
 ```
 The adjustment is the exact amount added. The contributions say what it is

@@ -112,14 +112,14 @@ rotating, and witness credentials do not support mnemonic export, and key
 details show the `m` option only for a native key.
 
 Native Falcon key files no longer store `pq_scheme` or `pq_address_salt`,
-which follow from the key type and public key. A native Falcon key written by
+which follow from the key type and public key. A native Falcon-1024 key written by
 an earlier release does not carry over:
 
 - Upgrading a store that holds one in place is not supported. The signer
   refuses the old key file, and a store with a key file it refuses does not
   unlock: it publishes no keys and enters recovery with signing blocked.
 - Restoring a backup that holds one restores every other key and skips the
-  native Falcon key, saying why.
+  native Falcon-1024 key, saying why.
 
 To move such a store:
 
@@ -127,12 +127,12 @@ To move such a store:
 2. Restore the old store's backup (see
    [Scenario 2](#scenario-2-restore-from-a-managed-backup-with-apadmin)). It
    brings back the LogicSig, rotating, witness and other keys, and skips the
-   native Falcon keys.
-3. Move each native Falcon key by its phrase: on the old install, show its
+   native Falcon-1024 keys.
+3. Move each native Falcon-1024 key by its phrase: on the old install, show its
    recovery phrase; on the new one, import it with local AP Admin (see
    [Mnemonic Import](#2-mnemonic-import)).
 
-A native Falcon key from before v0.48.0 has no phrase. Move its funds to a new
+A native Falcon-1024 key from before v0.48.0 has no phrase. Move its funds to a new
 account from the old install.
 
 ---
@@ -1037,7 +1037,7 @@ validates the store again.
 
 **Problem**: Key details do not offer `m` (Show recovery phrase).
 
-**Cause**: Export is restricted to native Ed25519 and native Falcon keys.
+**Cause**: Export is restricted to native Ed25519 and native Falcon-1024 keys.
 
 **Solution**: Use encrypted backups for every other credential. For a native
 key, open its details in local apadmin and press `m`, then re-enter the signer

@@ -10,7 +10,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/mnemonic/bip39impl"
 	"github.com/aplane-algo/aplane/internal/signing"
 	dsafamilyreg "github.com/aplane-algo/aplane/lsig/dsafamily/signerreg"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
@@ -25,7 +25,7 @@ func RegisterSigner() {
 		signingOps := signerops.New()
 		keygenOps := signerops.New()
 		dsafamilyreg.RegisterSigner(dsafamilyreg.SignerRegistration{
-			RegisterClient: falcon.RegisterClient,
+			RegisterClient: falcon1024.RegisterClient,
 			SigningProvider: signing.NewLogicSigProvider(family.Name, map[string]signing.LogicSigSignerOps{
 				family.Name:            signingOps,
 				"aplane.falcon1024.v1": signingOps,

@@ -9,7 +9,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/bootstrap/signeradmin"
 	"github.com/aplane-algo/aplane/internal/keygen"
 	"github.com/aplane-algo/aplane/internal/mnemonic"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 func init() {
@@ -24,14 +24,14 @@ func TestEnsureProviders(t *testing.T) {
 }
 
 func TestNativeFalconAdminWorkflowsAreRegistered(t *testing.T) {
-	if _, err := keygen.GetGenerator(nativefalcon.KeyType); err != nil {
+	if _, err := keygen.GetGenerator(nativefalcon1024.KeyType); err != nil {
 		t.Fatalf("native Falcon generator is unavailable to apadmin: %v", err)
 	}
-	handler, err := mnemonic.GetHandler(nativefalcon.KeyType)
+	handler, err := mnemonic.GetHandler(nativefalcon1024.KeyType)
 	if err != nil {
 		t.Fatalf("native Falcon mnemonic handler is unavailable to apadmin: %v", err)
 	}
-	if got := handler.WordCount(); got != nativefalcon.MnemonicWordCount {
-		t.Fatalf("native Falcon mnemonic word count = %d, want %d", got, nativefalcon.MnemonicWordCount)
+	if got := handler.WordCount(); got != nativefalcon1024.MnemonicWordCount {
+		t.Fatalf("native Falcon mnemonic word count = %d, want %d", got, nativefalcon1024.MnemonicWordCount)
 	}
 }

@@ -9,7 +9,7 @@ LogicSig authorization consumes program bytes, argument bytes, and opcode
 capacity. Depending on the active consensus profile, a group may require
 resource dummies or a program-byte fee surcharge. Native Falcon authorization
 (a top-level `PQsig`) never needs dummies but adds 2x the base fee factor to
-its transaction. When a group mixes LogicSig, native Falcon, Ed25519, or
+its transaction. When a group mixes LogicSig, native Falcon-1024, Ed25519, or
 externally signed participants, the signer planner decides the final group
 shape and aggregate fee before any signature is produced.
 
@@ -238,7 +238,7 @@ if plan.DummyCount != 0 {
     dummyTxns := CreateDummyTransactions(int(plan.DummyCount), sp)
     allTxns := append(txns, dummyTxns...)
 }
-// Fees: per-slot authorization budgets (LogicSig and native Falcon), the
+// Fees: per-slot authorization budgets (LogicSig and native Falcon-1024), the
 // resource plan, the dummy count, and whether the group is immutable.
 applyGroupFees(allTxns, budgets, resourcePlan, dummyCount, preferredTargets, immutable)
 gid := crypto.ComputeGroupID(allTxns)
@@ -343,7 +343,7 @@ preserved when they already have enough LogicSig resources for this reason.
 | Finalized (large) | Yes | Sufficient | Sign as-is, preserve group ID |
 | Finalized (small) | Yes | Insufficient | Error: cannot modify |
 | Pure Ed25519 | Yes/No | N/A | No dummies; ungrouped multi-transaction groups may still receive a computed group ID |
-| Native Falcon | Yes/No | N/A | No dummies; each native Falcon signature adds 2x the base fee factor to the group fee |
+| Native Falcon | Yes/No | N/A | No dummies; each native Falcon-1024 signature adds 2x the base fee factor to the group fee |
 
 ## Multi-Party Signing
 
@@ -385,7 +385,7 @@ For scenarios where one party already has signed transactions, use passthrough m
 - Every passthrough LogicSig, including signed dummies, must declare
   `lsig_resources`; the signer checks the declared program and argument bytes
   against the signed envelope and rejects a mismatch or a missing declaration.
-  A passthrough native Falcon or Ed25519 transaction must not declare it
+  A passthrough native Falcon-1024 or Ed25519 transaction must not declare it
 - No server modifications; server resource calculation validates the immutable
   shape and rejects a group that would need dummies
 - Passthrough transactions are decoded for group consistency, approval context,
@@ -438,7 +438,7 @@ sufficient LogicSig resources and no additional dummies are needed.
   a complete signed group is required
 - `lsig_resources` is advisory; incorrect hints may cause insufficient
   resources or fees at submission
-- An unsigned foreign native Falcon slot declares `pq_scheme: "f1"` instead,
+- An unsigned foreign native Falcon-1024 slot declares `pq_scheme: "f1"` instead,
   so the planner counts its fee contribution; `pq_scheme` and
   `lsig_resources` are mutually exclusive
 - Foreign transactions are included in planning, approval context,

@@ -22,8 +22,8 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/signing"
 	ed25519signerreg "github.com/aplane-algo/aplane/internal/signing/ed25519/signerreg"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
-	nativefalconsignerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 	lsigsignerreg "github.com/aplane-algo/aplane/lsig/signerreg"
 )
 
@@ -31,7 +31,7 @@ func registerAll() {
 	// Same order as cmd/apsigner/providers.go. All are idempotent.
 	lsigsignerreg.RegisterSigner()
 	ed25519signerreg.RegisterSigner()
-	nativefalconsignerreg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 }
 
 const (
@@ -156,7 +156,7 @@ func TestOldEd25519LsigKeyTypeIsGone(t *testing.T) {
 func TestNativeKeyTypesResolveOnlyByTheirPrefixedNames(t *testing.T) {
 	registerAll()
 
-	for _, keyType := range []string{algorithm.Ed25519KeyType, nativefalcon.KeyType} {
+	for _, keyType := range []string{algorithm.Ed25519KeyType, nativefalcon1024.KeyType} {
 		if _, err := algorithm.GetMetadata(keyType); err != nil {
 			t.Errorf("GetMetadata(%q) error = %v", keyType, err)
 		}

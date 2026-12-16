@@ -1937,7 +1937,7 @@ fee sink whatever the route, so without a cap a client could burn the
 balance through fees on transfers `self-only` and `listed-destinations`
 permit. 80000 covers a full group of 16 payments or asset transfers at the
 minimum fee. The planner adds, per member: one base fee, the note bytes
-beyond the free allowance, the native Falcon contribution, and its share of
+beyond the free allowance, the native Falcon-1024 contribution, and its share of
 the LogicSig program-byte surcharge; a Falcon-delegated LogicSig pays both
 of the last two. At the largest note and program that is 76916 microAlgos
 on v42 and v43 (`TestSignerPresetFeeCapCoversAFullGroup` derives it from the

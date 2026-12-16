@@ -13,7 +13,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
@@ -61,7 +61,7 @@ func TestNativeFalconPayment(t *testing.T) {
 	}
 	fundingAddress := funder.GetAddress()
 
-	childAddress, err := apadmin.GenerateKeyWithType(nativefalcon.KeyType)
+	childAddress, err := apadmin.GenerateKeyWithType(nativefalcon1024.KeyType)
 	if err != nil {
 		t.Fatalf("generate disposable native Falcon account: %v", err)
 	}
@@ -250,15 +250,15 @@ func assertNativeFalconSignedTxn(t *testing.T, encoded, authorizer string) types
 	if signed.PQsig.Blank() || signed.PQsig.Scheme != (types.PQScheme{'f', '1'}) {
 		t.Fatalf("signed transaction has invalid native PQ envelope: %#v", signed.PQsig)
 	}
-	if len(signed.PQsig.PublicKey) != nativefalcon.PublicKeySize ||
-		len(signed.PQsig.Signature) == 0 || len(signed.PQsig.Signature) > nativefalcon.MaxSignatureSize {
+	if len(signed.PQsig.PublicKey) != nativefalcon1024.PublicKeySize ||
+		len(signed.PQsig.Signature) == 0 || len(signed.PQsig.Signature) > nativefalcon1024.MaxSignatureSize {
 		t.Fatalf("native PQ key/signature sizes = %d/%d",
 			len(signed.PQsig.PublicKey), len(signed.PQsig.Signature))
 	}
 	if signed.Sig != (types.Signature{}) || !signed.Msig.Blank() || len(signed.Lsig.Logic) != 0 {
 		t.Fatal("native Falcon transaction contains another authorization shape")
 	}
-	derived, err := nativefalcon.Address(byte(signed.PQsig.Salt), signed.PQsig.PublicKey)
+	derived, err := nativefalcon1024.Address(byte(signed.PQsig.Salt), signed.PQsig.PublicKey)
 	if err != nil {
 		t.Fatalf("derive native Falcon authorizer from PQ envelope: %v", err)
 	}

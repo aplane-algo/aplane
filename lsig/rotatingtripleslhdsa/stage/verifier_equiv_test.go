@@ -80,9 +80,9 @@ func (r *verifierRig) tealArgs(txid []byte, slhArgs [][]byte) bool {
 		"FirstValid": avmsim.U(1000), "LastValid": avmsim.U(1100),
 		"CloseRemainderTo": avmsim.B(make([]byte, 32)),
 	}, args, avmsim.Hooks{
-		Ed25519: func(_, _, _ []byte) bool { r.hooked++; return true },
-		Falcon:  func(_, _, _ []byte) bool { r.hooked++; return true },
-		Equal:   func(a, b avmsim.Value) { r.lastEqual = [2]avmsim.Value{a, b} },
+		Ed25519:    func(_, _, _ []byte) bool { r.hooked++; return true },
+		Falcon1024: func(_, _, _ []byte) bool { r.hooked++; return true },
+		Equal:      func(a, b avmsim.Value) { r.lastEqual = [2]avmsim.Value{a, b} },
 	})
 	var unsupported *avmsim.UnsupportedError
 	if errors.As(err, &unsupported) {

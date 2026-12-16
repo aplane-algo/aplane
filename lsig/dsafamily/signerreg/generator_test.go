@@ -51,7 +51,7 @@ func init() {
 	}
 	// Creation records the key type's valid_rekey_target, which its catalog
 	// entry declares.
-	keytypecatalog.Register(clientreg.FalconPlainHostEntry())
+	keytypecatalog.Register(clientreg.Falcon1024PlainHostEntry())
 	// Also register the generator now that it's needed
 	keygenreg.Register(NewLogicSigGenerator("aplane.falcon1024", map[string]LogicSigKeygenOps{
 		"aplane.falcon1024":    signerops.New(),

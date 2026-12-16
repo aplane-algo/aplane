@@ -38,15 +38,15 @@ import (
 	signersigning "github.com/aplane-algo/aplane/internal/signerapp/signing"
 	"github.com/aplane-algo/aplane/internal/signerapp/svcerr"
 	ed25519signerreg "github.com/aplane-algo/aplane/internal/signing/ed25519/signerreg"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
-	nativefalconsignerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/templatespec"
 	"github.com/aplane-algo/aplane/internal/templatestore"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 	lsigsignerreg "github.com/aplane-algo/aplane/lsig/signerreg"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -85,7 +85,7 @@ func writeTemplateStateForRestTest(t *testing.T, paths storepaths.Paths, keyType
 func init() {
 	lsigsignerreg.RegisterSigner()
 	ed25519signerreg.RegisterSigner()
-	nativefalconsignerreg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 }
 
 type stubSigningService struct {
@@ -621,11 +621,11 @@ func TestServiceKeyTypesIncludesNativeAndFalconCosigner(t *testing.T) {
 				t.Fatalf("Ed25519 display name = %q", keyType.DisplayName)
 			}
 		}
-		if keyType.KeyType == nativefalcon.KeyType {
+		if keyType.KeyType == nativefalcon1024.KeyType {
 			foundNativeFalcon = true
 			if keyType.DisplayName != "Native Falcon-1024" ||
 				keyType.AuthorizationKind != "native_pq" ||
-				keyType.MnemonicWordCount != nativefalcon.MnemonicWordCount {
+				keyType.MnemonicWordCount != nativefalcon1024.MnemonicWordCount {
 				t.Fatalf("native Falcon key type info = %#v", keyType)
 			}
 		}
@@ -640,7 +640,7 @@ func TestServiceKeyTypesIncludesNativeAndFalconCosigner(t *testing.T) {
 		t.Fatal("KeyTypes() did not include ed25519")
 	}
 	if !foundNativeFalcon {
-		t.Fatalf("KeyTypes() did not include %s", nativefalcon.KeyType)
+		t.Fatalf("KeyTypes() did not include %s", nativefalcon1024.KeyType)
 	}
 	if !foundFalconComponent {
 		t.Fatalf("KeyTypes() did not include %s", witness.Falcon1024V1)
@@ -688,7 +688,7 @@ func TestServiceKeyTypesForRuntimeFiltersByNodeRole(t *testing.T) {
 
 func TestServiceKeyTypesForRuntimeUsesCosignerReferenceOptions(t *testing.T) {
 	ir := setupProductRuntime(t, false)
-	publicKey := strings.Repeat("ab", falconfamily.PublicKeySize)
+	publicKey := strings.Repeat("ab", falcon1024family.PublicKeySize)
 	publicKeyBytes, err := hex.DecodeString(publicKey)
 	if err != nil {
 		t.Fatalf("DecodeString() error = %v", err)
@@ -767,7 +767,7 @@ func TestServiceKeyTypesForRuntimeUsesCosignerReferenceOptions(t *testing.T) {
 
 func TestServiceKeyTypesUsesCosignerReferenceForBoundedProvider(t *testing.T) {
 	ir := setupProductRuntime(t, false)
-	publicKey := strings.Repeat("7d", falconfamily.PublicKeySize)
+	publicKey := strings.Repeat("7d", falcon1024family.PublicKeySize)
 	publicKeyBytes, err := hex.DecodeString(publicKey)
 	if err != nil {
 		t.Fatal(err)

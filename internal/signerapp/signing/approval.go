@@ -366,7 +366,7 @@ func planChanges(plan *PlanResult, allTxns []types.Transaction, group bool) txnr
 			add("Required LogicSig program contribution: about %d microAlgos (%d charged byte(s))", c, plan.LogicSigResourcePlan.ChargedProgramBytes)
 		}
 		if c := fees.NativePQFeeContribution; c > 0 {
-			add("Required native Falcon contribution: %d microAlgos", c)
+			add("Required native Falcon-1024 contribution: %d microAlgos", c)
 		}
 	}
 	if plan.Frozen {

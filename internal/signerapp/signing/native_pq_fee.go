@@ -13,7 +13,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -57,7 +57,7 @@ func authorizationBudgets(requests []signerapi.SignRequest, snapshot PlannerRunt
 				budgets[i].pqScheme = string(scheme[:])
 			}
 		}
-		if budgets[i].pqScheme != "" && budgets[i].pqScheme != nativefalcon.Scheme {
+		if budgets[i].pqScheme != "" && budgets[i].pqScheme != nativefalcon1024.Scheme {
 			return nil, badRequest(fmt.Sprintf("transaction %d: unsupported native PQ scheme %q", i+1, budgets[i].pqScheme))
 		}
 	}
@@ -87,12 +87,12 @@ func applyGroupFees(txns []types.Transaction, budgets []authorizationBudget, res
 	}
 	pqCount := uint64(0)
 	for _, budget := range budgets {
-		if budget.pqScheme == nativefalcon.Scheme {
+		if budget.pqScheme == nativefalcon1024.Scheme {
 			pqCount++
 		}
 	}
 	if pqCount > 0 && !params.EnablePQSchemeFalcon1024 {
-		return info, internal(fmt.Sprintf("compiled consensus contract %s does not enable native Falcon", lsigresource.CurrentConsensusVersion))
+		return info, internal(fmt.Sprintf("compiled consensus contract %s does not enable native Falcon-1024", lsigresource.CurrentConsensusVersion))
 	}
 	minFee := params.MinTxnFee
 	const maxSaneMinFee = uint64(1_000_000)
@@ -107,8 +107,8 @@ func applyGroupFees(txns []types.Transaction, budgets []authorizationBudget, res
 		if uint64(i) < resourcePlan.TransactionCount {
 			ordinaryUsage = saturatingAdd(ordinaryUsage, factor)
 		}
-		if i < len(budgets) && budgets[i].pqScheme == nativefalcon.Scheme {
-			factor = saturatingAdd(factor, nativefalcon.PQFeeContribution)
+		if i < len(budgets) && budgets[i].pqScheme == nativefalcon1024.Scheme {
+			factor = saturatingAdd(factor, nativefalcon1024.PQFeeContribution)
 		}
 		usage = saturatingAdd(usage, factor)
 		paid = saturatingAdd(paid, uint64(txn.Fee))
@@ -133,7 +133,7 @@ func applyGroupFees(txns []types.Transaction, budgets []authorizationBudget, res
 	if overflow {
 		return DummyFeeInfo{}, badRequest("LogicSig program fee contribution overflowed")
 	}
-	pqFactor := saturatingMul(pqCount, nativefalcon.PQFeeContribution)
+	pqFactor := saturatingMul(pqCount, nativefalcon1024.PQFeeContribution)
 	info.NativePQFeeContribution, overflow = scaledFee(minFee, pqFactor)
 	if overflow {
 		return DummyFeeInfo{}, badRequest("native PQ fee contribution overflowed")
@@ -177,7 +177,7 @@ func applyGroupFees(txns []types.Transaction, budgets []authorizationBudget, res
 	// external native-PQ sponsor does not invalidate a LogicSig's compiled fee
 	// ceiling. A delegated PQ LogicSig remains in the ordinary LogicSig order.
 	for i, budget := range budgets {
-		if budget.pqScheme == nativefalcon.Scheme && !preferred[i] {
+		if budget.pqScheme == nativefalcon1024.Scheme && !preferred[i] {
 			addTarget(i)
 		}
 	}

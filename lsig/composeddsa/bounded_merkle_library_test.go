@@ -13,8 +13,8 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 func TestBoundedMerkleAllowlistGolden(t *testing.T) {
@@ -35,7 +35,7 @@ func TestBoundedMerkleAllowlistGolden(t *testing.T) {
 	if slot.Name != "merkle_proof" || slot.Source != hostmeta.ArgSourceDerived || slot.MaxSize != hostmeta.MerkleProofSize || slot.Paths.Spend != hostmeta.ArgOptional || slot.Paths.SpendingRekey != hostmeta.ArgForbidden {
 		t.Fatalf("bounded Merkle proof slot = %#v", slot)
 	}
-	publicKey := bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize)
+	publicKey := bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize)
 	teal, err := provider.GenerateTEAL(publicKey, map[string]string{"recipients": types.Address{1}.String()})
 	if err != nil {
 		t.Fatal(err)

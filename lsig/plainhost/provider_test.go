@@ -24,7 +24,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/witness"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
-	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	leanv1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
@@ -40,7 +40,7 @@ type base struct {
 
 func bases(t *testing.T) []base {
 	t.Helper()
-	falcon, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+	falcon, err := plainhost.Wrap(&falcon1024v1.Falcon1024V1{}, plainhost.Base{Ops: falcon1024v1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 	if err != nil {
 		t.Fatal(err)
 	}

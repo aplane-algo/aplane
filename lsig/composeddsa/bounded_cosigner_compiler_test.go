@@ -16,8 +16,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/algo/algotest"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 func TestBoundedCosignerCompilerGolden(t *testing.T) {
@@ -53,7 +53,7 @@ teal: |
 	if err != nil {
 		t.Fatal(err)
 	}
-	spendingKey := bytes.Repeat([]byte{0x11}, falconfamily.PublicKeySize)
+	spendingKey := bytes.Repeat([]byte{0x11}, falcon1024family.PublicKeySize)
 	cosignerKey := bytes.Repeat([]byte{0x22}, hostmeta.DefaultCosignerPublicKeySize)
 	params := map[string]string{
 		hostmeta.CosignerPublicKeyParameter: hex.EncodeToString(cosignerKey),

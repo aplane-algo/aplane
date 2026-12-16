@@ -19,7 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	lsigsignerreg "github.com/aplane-algo/aplane/lsig/signerreg"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -28,7 +28,7 @@ import (
 // optional, so a store with references must not turn the field into a required
 // selector with a default: that would add a cosigner to every account.
 func TestPerKeyTypeKeepsItsCosignerOptional(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	ir := setupProductRuntime(t, false)
 	publicKey := strings.Repeat("61", 1793)
 	raw, err := hex.DecodeString(publicKey)

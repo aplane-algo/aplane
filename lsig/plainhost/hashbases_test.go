@@ -237,7 +237,7 @@ func checkOverlayProgramRunsTheRealVerifier(t *testing.T, b hashBase) {
 			run := func(id [32]byte, args [][]byte) bool {
 				t.Helper()
 				ok, err := program.Run(avmsim.Txn{"TxID": avmsim.B(id[:]), "Sender": avmsim.B(make([]byte, 32)), "RekeyTo": avmsim.B(make([]byte, 32))}, args,
-					avmsim.Hooks{Falcon: hook, Ed25519: hook})
+					avmsim.Hooks{Falcon1024: hook, Ed25519: hook})
 				var unsupported *avmsim.UnsupportedError
 				if errors.As(err, &unsupported) {
 					t.Fatalf("the program reached something the interpreter cannot run: %v", err)

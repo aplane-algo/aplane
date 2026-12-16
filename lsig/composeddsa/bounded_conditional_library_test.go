@@ -12,15 +12,15 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 // A custom Layer 3 policy is author TEAL, and a rekey never reaches it. The
 // timelock fixture therefore refuses rekeys, and its program has no rekey path.
 func TestBoundedConditionalGoldens(t *testing.T) {
 	falcon1024.RegisterClient()
-	publicKey := bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize)
+	publicKey := bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize)
 	tests := []struct {
 		name            string
 		yaml            string

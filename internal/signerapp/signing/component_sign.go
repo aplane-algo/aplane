@@ -153,7 +153,7 @@ func signCosignerComponentMessage(keyType string, privateKey, msg []byte) ([]byt
 	case witness.Falcon1024V1:
 		signature, err := signerops.New().Sign(privateKey, msg)
 		if err != nil {
-			return nil, internal(fmt.Sprintf("failed to sign Falcon cosigner component message: %v", err))
+			return nil, internal(fmt.Sprintf("failed to sign Falcon-1024 cosigner component message: %v", err))
 		}
 		return signature, nil
 	case witness.Ed25519V1:

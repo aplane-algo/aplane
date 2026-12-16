@@ -21,7 +21,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -340,7 +340,7 @@ func TestValidateFrozenComponentContextAuditsEveryOriginalPosition(t *testing.T)
 // (audit #10, #19).
 func TestFrozenComponentSizesAHeldContextPositionFromSignerRecords(t *testing.T) {
 	falcon := types.Address{7}
-	service, authorizer, txn := frozenBoundedTestServiceWith(t, 4_500, map[string]string{falcon.String(): nativefalcon.KeyType})
+	service, authorizer, txn := frozenBoundedTestServiceWith(t, 4_500, map[string]string{falcon.String(): nativefalcon1024.KeyType})
 	falconTxn := types.Transaction{
 		Type:             types.PaymentTx,
 		Header:           types.Header{Sender: falcon, Fee: 1_000, FirstValid: 1, LastValid: 10, GenesisHash: txn.GenesisHash},
@@ -417,10 +417,10 @@ func TestPlanningRefusesLsigArgsForANativeKey(t *testing.T) {
 	// The native algorithms' metadata, which apsigner registers at start
 	// (cmd/apsigner RegisterProviders), names their authorization kind.
 	algorithm.RegisterEd25519Metadata()
-	nativefalcon.RegisterClient()
+	nativefalcon1024.RegisterClient()
 	falcon, ed25519Key, lsig, unrecorded := types.Address{7}, types.Address{8}, types.Address{9}, types.Address{10}
 	service, authorizer, txn := frozenBoundedTestServiceWith(t, 4_500, map[string]string{
-		falcon.String(): nativefalcon.KeyType, ed25519Key.String(): "native.ed25519",
+		falcon.String(): nativefalcon1024.KeyType, ed25519Key.String(): "native.ed25519",
 		lsig.String(): "aplane.test-generic.v1", unrecorded.String(): "native.ed25519",
 	})
 	if _, recorded := service.Planner.Snapshot().KeyMetadata[unrecorded.String()]; recorded {

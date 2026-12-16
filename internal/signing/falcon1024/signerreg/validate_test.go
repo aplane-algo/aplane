@@ -13,13 +13,13 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
 )
 
 func nativePayload(t *testing.T, entropyByte byte) *keys.Payload {
 	t.Helper()
-	entropy := make([]byte, nativefalcon.RecoveryEntropySize)
+	entropy := make([]byte, nativefalcon1024.RecoveryEntropySize)
 	for i := range entropy {
 		entropy[i] = entropyByte + byte(i)
 	}
@@ -28,7 +28,7 @@ func nativePayload(t *testing.T, entropyByte byte) *keys.Payload {
 		t.Fatal(err)
 	}
 	defer crypto.ZeroBytes(privateKey[:])
-	return keys.NewNativeFalconPayload(publicKey[:], privateKey[:], entropy)
+	return keys.NewNativeFalcon1024Payload(publicKey[:], privateKey[:], entropy)
 }
 
 func TestNativePQPayloadRoundTrip(t *testing.T) {
@@ -47,7 +47,7 @@ func TestNativePQPayloadRoundTrip(t *testing.T) {
 	if parsed.Category != keys.CategoryNativePQ || parsed.FormatVersion != keys.CurrentKeyFormatVersion {
 		t.Fatalf("parsed native PQ payload is category %q, format %d", parsed.Category, parsed.FormatVersion)
 	}
-	_, address, err := keys.NativePQAddress(nativefalcon.KeyType, parsed.PublicKey)
+	_, address, err := keys.NativePQAddress(nativefalcon1024.KeyType, parsed.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +99,8 @@ func TestNativeRecoveryPayloadRoundTripAndValidation(t *testing.T) {
 		want   string
 	}{
 		{"format 2", 2, 32, "incompatible key file format: format_version 2 is not supported by this runtime; expected 1; restore or regenerate the key file using the current key schema"},
-		{"short entropy", 1, 31, "incompatible key file format: native Falcon recovery_entropy length 31 invalid (expected 32 bytes); restore or regenerate the key file using the current key schema"},
-		{"no entropy", 1, 0, "incompatible key file format: native Falcon recovery_entropy length 0 invalid (expected 32 bytes); restore or regenerate the key file using the current key schema"},
+		{"short entropy", 1, 31, "incompatible key file format: native Falcon-1024 recovery_entropy length 31 invalid (expected 32 bytes); restore or regenerate the key file using the current key schema"},
+		{"no entropy", 1, 0, "incompatible key file format: native Falcon-1024 recovery_entropy length 0 invalid (expected 32 bytes); restore or regenerate the key file using the current key schema"},
 	} {
 		parsed.FormatVersion, parsed.RecoveryEntropy = tc.format, entropy[:tc.trim]
 		if err := parsed.Validate(); err == nil || err.Error() != tc.want {
@@ -158,19 +158,19 @@ func TestStoredPayloadParseDefersRecoveryDerivation(t *testing.T) {
 	}
 }
 
-// preChangeNativeFalconRefusal is what both parses report for a native Falcon
+// preChangeNativeFalconRefusal is what both parses report for a native Falcon-1024
 // key file from before key files dropped pq_scheme and pq_address_salt. The
 // decoder stops at the first retired field, so a format 1 file without
 // recovery entropy gets the same refusal.
 const preChangeNativeFalconRefusal = `incompatible key file format: failed to decode canonical payload: json: unknown field "pq_scheme"; restore or regenerate the key file using the current key schema`
 
-// A native Falcon key file from before key files dropped pq_scheme and
+// A native Falcon-1024 key file from before key files dropped pq_scheme and
 // pq_address_salt, with or without recovery entropy, is refused by both
-// parses. The two writers never wrote another native Falcon shape.
+// parses. The two writers never wrote another native Falcon-1024 shape.
 func TestPreChangeNativeFalconKeyFilesAreRefused(t *testing.T) {
 	RegisterKeyValidator()
-	entropy := bytes.Repeat([]byte{0x5a}, nativefalcon.RecoveryEntropySize)
-	_, current := keystest.NativeFalconKeyJSON(t, entropy)
+	entropy := bytes.Repeat([]byte{0x5a}, nativefalcon1024.RecoveryEntropySize)
+	_, current := keystest.NativeFalcon1024KeyJSON(t, entropy)
 	defer crypto.ZeroBytes(current)
 	for _, tc := range []struct {
 		name     string
@@ -181,7 +181,7 @@ func TestPreChangeNativeFalconKeyFilesAreRefused(t *testing.T) {
 		{"format 1 without recovery entropy", false, preChangeNativeFalconRefusal},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			preChange := keystest.PreChangeNativeFalconKeyJSON(t, current, tc.recovery)
+			preChange := keystest.PreChangeNativeFalcon1024KeyJSON(t, current, tc.recovery)
 			defer crypto.ZeroBytes(preChange)
 			for parse, fn := range map[string]func([]byte) (*keys.Payload, error){
 				"ParsePayload":       keys.ParsePayload,

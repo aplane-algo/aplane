@@ -14,7 +14,7 @@ import (
 	"github.com/algorand/falcon"
 
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
@@ -25,7 +25,7 @@ var goldenTestCodecs sync.Once
 
 func registerGoldenTestCodecs() {
 	goldenTestCodecs.Do(func() {
-		RegisterNativePQKeyPairValidator(nativefalcon.Scheme, func(_, _, _ []byte) error { return nil })
+		RegisterNativePQKeyPairValidator(nativefalcon1024.Scheme, func(_, _, _ []byte) error { return nil })
 		RegisterRotatingCodec(rotatingkey.RotatingTripleXmssV1, RotatingCodec{
 			AccountAddress: func([]byte) (string, error) { return "GOLDEN", nil },
 			ValidateSeed:   func(_, _, _ []byte) error { return nil },
@@ -41,7 +41,7 @@ func goldenNativeFalconPayload(t *testing.T) *Payload {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewNativeFalconPayload(publicKey[:], privateKey[:], bytes.Repeat([]byte{0x22}, nativefalcon.RecoveryEntropySize))
+	return NewNativeFalcon1024Payload(publicKey[:], privateKey[:], bytes.Repeat([]byte{0x22}, nativefalcon1024.RecoveryEntropySize))
 }
 
 // TestMarshalPayloadGoldenBytes pins the exact bytes MarshalPayload writes for

@@ -8,18 +8,18 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/keygen"
 	"github.com/aplane-algo/aplane/internal/mnemonic"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 var registerSignerOnce sync.Once
 
-// RegisterSigner registers all signer-owned native Falcon capabilities.
+// RegisterSigner registers all signer-owned native Falcon-1024 capabilities.
 func RegisterSigner() {
 	registerSignerOnce.Do(func() {
-		nativefalcon.RegisterClient()
+		nativefalcon1024.RegisterClient()
 		RegisterKeyValidator()
 		RegisterProvider()
-		keygen.RegisterNativeFalconGenerator()
-		mnemonic.RegisterNativeFalconHandler()
+		keygen.RegisterNativeFalcon1024Generator()
+		mnemonic.RegisterNativeFalcon1024Handler()
 	})
 }

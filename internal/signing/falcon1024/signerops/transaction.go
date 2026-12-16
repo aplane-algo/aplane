@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package signerops owns signer-only native Falcon transaction operations.
+// Package signerops owns signer-only native Falcon-1024 transaction operations.
 // It intentionally links the CGo-backed Falcon implementation; client-safe
 // metadata and address derivation remain in the parent package.
 package signerops
@@ -14,34 +14,34 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 )
 
 // scheme is the envelope scheme of the native.falcon1024 key type:
-// nativefalcon's Scheme, the constant keys.NativePQScheme maps it to.
-var scheme = types.PQScheme{nativefalcon.Scheme[0], nativefalcon.Scheme[1]}
+// nativefalcon1024.Scheme, the constant keys.NativePQScheme maps it to.
+var scheme = types.PQScheme{nativefalcon1024.Scheme[0], nativefalcon1024.Scheme[1]}
 
-// AuthorizeTransaction constructs a native Falcon authorization envelope.
+// AuthorizeTransaction constructs a native Falcon-1024 authorization envelope.
 func AuthorizeTransaction(privateKey *falcon.PrivateKey, publicKey []byte, salt byte, txn types.Transaction, authorizer types.Address) (types.SignedTxn, error) {
 	if privateKey == nil {
-		return types.SignedTxn{}, fmt.Errorf("native Falcon private key is nil")
+		return types.SignedTxn{}, fmt.Errorf("native Falcon-1024 private key is nil")
 	}
-	if len(publicKey) != nativefalcon.PublicKeySize {
-		return types.SignedTxn{}, fmt.Errorf("native Falcon public key length %d, want %d", len(publicKey), nativefalcon.PublicKeySize)
+	if len(publicKey) != nativefalcon1024.PublicKeySize {
+		return types.SignedTxn{}, fmt.Errorf("native Falcon-1024 public key length %d, want %d", len(publicKey), nativefalcon1024.PublicKeySize)
 	}
-	derived, err := nativefalcon.Address(salt, publicKey)
+	derived, err := nativefalcon1024.Address(salt, publicKey)
 	if err != nil {
 		return types.SignedTxn{}, err
 	}
 	if derived != authorizer {
-		return types.SignedTxn{}, fmt.Errorf("native Falcon key derives %s, not requested authorizer %s", derived, authorizer)
+		return types.SignedTxn{}, fmt.Errorf("native Falcon-1024 key derives %s, not requested authorizer %s", derived, authorizer)
 	}
 	message := txnutil.EncodeWithPrefix(txn)
 	defer securecrypto.ZeroBytes(message)
 	signature, err := privateKey.SignCompressed(message)
 	if err != nil {
-		return types.SignedTxn{}, fmt.Errorf("sign native Falcon transaction: %w", err)
+		return types.SignedTxn{}, fmt.Errorf("sign native Falcon-1024 transaction: %w", err)
 	}
 	stxn := types.SignedTxn{
 		Txn: txn,
@@ -58,48 +58,48 @@ func AuthorizeTransaction(privateKey *falcon.PrivateKey, publicKey []byte, salt 
 	return stxn, nil
 }
 
-// ValidateTransaction independently validates the structured native Falcon
+// ValidateTransaction independently validates the structured native Falcon-1024
 // proof returned by a provider before the signer exposes it to a client.
 func ValidateTransaction(stxn types.SignedTxn, expectedTxn types.Transaction, authorizer types.Address) error {
 	if !bytes.Equal(msgpack.Encode(stxn.Txn), msgpack.Encode(expectedTxn)) {
-		return fmt.Errorf("native Falcon provider changed the transaction")
+		return fmt.Errorf("native Falcon-1024 provider changed the transaction")
 	}
 	if stxn.Sig != (types.Signature{}) || !stxn.Msig.Blank() || !logicSigBlank(stxn.Lsig) {
-		return fmt.Errorf("native Falcon transaction carries multiple authorization mechanisms")
+		return fmt.Errorf("native Falcon-1024 transaction carries multiple authorization mechanisms")
 	}
 	proof := stxn.PQsig
 	if proof.Blank() {
-		return fmt.Errorf("native Falcon transaction is missing PQ authorization")
+		return fmt.Errorf("native Falcon-1024 transaction is missing PQ authorization")
 	}
 	if proof.Scheme != scheme {
-		return fmt.Errorf("native Falcon transaction scheme is %q, want %q", proof.Scheme, scheme)
+		return fmt.Errorf("native Falcon-1024 transaction scheme is %q, want %q", proof.Scheme, scheme)
 	}
-	if len(proof.PublicKey) != nativefalcon.PublicKeySize {
-		return fmt.Errorf("native Falcon public key length %d, want %d", len(proof.PublicKey), nativefalcon.PublicKeySize)
+	if len(proof.PublicKey) != nativefalcon1024.PublicKeySize {
+		return fmt.Errorf("native Falcon-1024 public key length %d, want %d", len(proof.PublicKey), nativefalcon1024.PublicKeySize)
 	}
-	if len(proof.Signature) == 0 || len(proof.Signature) > nativefalcon.MaxSignatureSize {
-		return fmt.Errorf("native Falcon signature length %d is outside 1..%d", len(proof.Signature), nativefalcon.MaxSignatureSize)
+	if len(proof.Signature) == 0 || len(proof.Signature) > nativefalcon1024.MaxSignatureSize {
+		return fmt.Errorf("native Falcon-1024 signature length %d is outside 1..%d", len(proof.Signature), nativefalcon1024.MaxSignatureSize)
 	}
-	derived, err := nativefalcon.Address(byte(proof.Salt), proof.PublicKey)
+	derived, err := nativefalcon1024.Address(byte(proof.Salt), proof.PublicKey)
 	if err != nil {
 		return err
 	}
 	if derived != authorizer {
-		return fmt.Errorf("native Falcon proof derives %s, not requested authorizer %s", derived, authorizer)
+		return fmt.Errorf("native Falcon-1024 proof derives %s, not requested authorizer %s", derived, authorizer)
 	}
 	wantAuthAddr := types.Address{}
 	if expectedTxn.Sender != authorizer {
 		wantAuthAddr = authorizer
 	}
 	if stxn.AuthAddr != wantAuthAddr {
-		return fmt.Errorf("native Falcon AuthAddr is %s, want %s", stxn.AuthAddr, wantAuthAddr)
+		return fmt.Errorf("native Falcon-1024 AuthAddr is %s, want %s", stxn.AuthAddr, wantAuthAddr)
 	}
 	var publicKey falcon.PublicKey
 	copy(publicKey[:], proof.PublicKey)
 	message := txnutil.EncodeWithPrefix(expectedTxn)
 	defer securecrypto.ZeroBytes(message)
 	if err := publicKey.Verify(proof.Signature, message); err != nil {
-		return fmt.Errorf("verify native Falcon transaction signature: %w", err)
+		return fmt.Errorf("verify native Falcon-1024 transaction signature: %w", err)
 	}
 	return nil
 }

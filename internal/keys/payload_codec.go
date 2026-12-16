@@ -22,7 +22,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	cosignerwitness "github.com/aplane-algo/aplane/internal/witness"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
@@ -107,15 +107,15 @@ func NewEd25519Payload(publicKey, privateKey []byte) *Payload {
 	}
 }
 
-// NewNativeFalconPayload constructs a native Falcon-1024 key payload from
+// NewNativeFalcon1024Payload constructs a native Falcon-1024 key payload from
 // its key pair and the recovery entropy that derives it. The payload stores
 // no scheme or address salt: NativePQAddress derives them from the key type
 // and public key.
-func NewNativeFalconPayload(publicKey, privateKey, recoveryEntropy []byte) *Payload {
+func NewNativeFalcon1024Payload(publicKey, privateKey, recoveryEntropy []byte) *Payload {
 	return &Payload{
 		FormatVersion:   CurrentKeyFormatVersion,
 		Category:        CategoryNativePQ,
-		KeyType:         nativefalcon.KeyType,
+		KeyType:         nativefalcon1024.KeyType,
 		PublicKey:       bytes.Clone(publicKey),
 		PrivateKey:      bytes.Clone(privateKey),
 		RecoveryEntropy: bytes.Clone(recoveryEntropy),
@@ -277,7 +277,7 @@ func (p *Payload) SetHost(metadata *hostmeta.Metadata) error {
 }
 
 // ParsePayload strictly decodes and validates canonical decrypted key JSON.
-// It is the full admission check: native Falcon recovery entropy must
+// It is the full admission check: native Falcon-1024 recovery entropy must
 // re-derive the exact stored key pair. Use it for every credential entering a
 // store (backup restore, import, copy) and before releasing recovery material.
 func ParsePayload(data []byte) (*Payload, error) {
@@ -286,8 +286,8 @@ func ParsePayload(data []byte) (*Payload, error) {
 
 // ParseStoredPayload decodes a credential read back from the authenticated
 // store, which only holds payloads MarshalPayload or ParsePayload admitted. It
-// applies every check ParsePayload does except re-deriving native Falcon key
-// pairs from recovery entropy (a full Falcon key generation); the entropy is
+// applies every check ParsePayload does except re-deriving native Falcon-1024 key
+// pairs from recovery entropy (a full Falcon-1024 key generation); the entropy is
 // still checked structurally and the cheaper key-pair probe still runs. Use it
 // on hot read paths (signing lookups, scans, metadata views), never on
 // ingress or before exporting recovery material.
@@ -363,7 +363,7 @@ func MarshalPayload(payload *Payload) ([]byte, error) {
 
 // Validate checks the canonical category shape and category-independent value
 // invariants. Provider-specific availability remains a load/sign concern.
-// Validate applies the full admission check, including native Falcon
+// Validate applies the full admission check, including native Falcon-1024
 // recovery-entropy re-derivation (see ParsePayload).
 func (p *Payload) Validate() error {
 	return p.validate(true)
@@ -621,26 +621,26 @@ func validateEd25519Payload(p *Payload) error {
 }
 
 func validateNativePQPayload(p *Payload, verifyRecovery bool) error {
-	if p.KeyType != nativefalcon.KeyType {
-		return incompatibleKeyFormat("native_pq category requires key_type %q", nativefalcon.KeyType)
+	if p.KeyType != nativefalcon1024.KeyType {
+		return incompatibleKeyFormat("native_pq category requires key_type %q", nativefalcon1024.KeyType)
 	}
-	if len(p.RecoveryEntropy) != nativefalcon.RecoveryEntropySize {
-		return incompatibleKeyFormat("native Falcon recovery_entropy length %d invalid (expected %d bytes)", len(p.RecoveryEntropy), nativefalcon.RecoveryEntropySize)
+	if len(p.RecoveryEntropy) != nativefalcon1024.RecoveryEntropySize {
+		return incompatibleKeyFormat("native Falcon-1024 recovery_entropy length %d invalid (expected %d bytes)", len(p.RecoveryEntropy), nativefalcon1024.RecoveryEntropySize)
 	}
-	if len(p.PublicKey) != nativefalcon.PublicKeySize {
-		return incompatibleKeyFormat("native Falcon public key length %d invalid (expected %d bytes)", len(p.PublicKey), nativefalcon.PublicKeySize)
+	if len(p.PublicKey) != nativefalcon1024.PublicKeySize {
+		return incompatibleKeyFormat("native Falcon-1024 public key length %d invalid (expected %d bytes)", len(p.PublicKey), nativefalcon1024.PublicKeySize)
 	}
-	if len(p.PrivateKey) != nativefalcon.PrivateKeySize {
-		return incompatibleKeyFormat("native Falcon private key length %d invalid (expected %d bytes)", len(p.PrivateKey), nativefalcon.PrivateKeySize)
+	if len(p.PrivateKey) != nativefalcon1024.PrivateKeySize {
+		return incompatibleKeyFormat("native Falcon-1024 private key length %d invalid (expected %d bytes)", len(p.PrivateKey), nativefalcon1024.PrivateKeySize)
 	}
 	_, address, err := NativePQAddress(p.KeyType, p.PublicKey)
 	if err != nil {
-		return incompatibleKeyFormat("derive native Falcon address: %v", err)
+		return incompatibleKeyFormat("derive native Falcon-1024 address: %v", err)
 	}
 	// NativePQAddress already picks the first compliant salt; this keeps the
 	// compliance rule stated where a payload is admitted.
-	if !nativefalcon.IsCompliant(address) {
-		return incompatibleKeyFormat("native Falcon address is not PQ compliant")
+	if !nativefalcon1024.IsCompliant(address) {
+		return incompatibleKeyFormat("native Falcon-1024 address is not PQ compliant")
 	}
 	scheme, ok := NativePQScheme(p.KeyType)
 	if !ok {

@@ -107,16 +107,16 @@ func main() {
 
 	entropy := make([]byte, 32)
 	if _, err := rand.Read(entropy); err != nil {
-		fatalf("generate native Falcon funding entropy: %v", err)
+		fatalf("generate native Falcon-1024 funding entropy: %v", err)
 	}
 	defer securecrypto.ZeroBytes(entropy)
 	mn, err := mnemonic.FromKey(entropy)
 	if err != nil {
-		fatalf("encode native Falcon funding mnemonic: %v", err)
+		fatalf("encode native Falcon-1024 funding mnemonic: %v", err)
 	}
 	nativeAddress, err := harness.NativeFundingAddressFromMnemonic(mn)
 	if err != nil {
-		fatalf("derive native Falcon funding address: %v", err)
+		fatalf("derive native Falcon-1024 funding address: %v", err)
 	}
 	if err := fundNativeAccount(ctx, algodClient, kmdClient, handle.WalletHandleToken, walletPassword, selected.address, nativeAddress); err != nil {
 		fatalf("%v", err)
@@ -149,7 +149,7 @@ func fundNativeAccount(
 		bootstrapAddress,
 		nativeAddress,
 		nativeFundingBalance,
-		[]byte("aplane localnet native Falcon test funder"),
+		[]byte("aplane localnet native Falcon-1024 test funder"),
 		"",
 		sp,
 	)

@@ -170,7 +170,7 @@ func TestAVMSimSignatureHooks(t *testing.T) {
 		seen = append(seen, [3]string{hex.EncodeToString(data), hex.EncodeToString(sig), hex.EncodeToString(key)})
 		return true
 	}
-	ok, err := p.Run(Txn{}, [][]byte{{0x02}, {0x05}}, Hooks{Falcon: record, Ed25519: record})
+	ok, err := p.Run(Txn{}, [][]byte{{0x02}, {0x05}}, Hooks{Falcon1024: record, Ed25519: record})
 	if !ok || err != nil {
 		t.Fatalf("ok %v, err %v", ok, err)
 	}

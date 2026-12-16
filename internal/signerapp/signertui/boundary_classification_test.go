@@ -20,7 +20,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	ed25519signerreg "github.com/aplane-algo/aplane/internal/signing/ed25519/signerreg"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 )
 
 const validBoundaryForTUI = "schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ]\nrekey: {authority: spending_key}\n"
@@ -85,7 +85,7 @@ func TestMissingInventoryIsNotAnOrdinaryType(t *testing.T) {
 }
 
 func TestPresetAppliesOnlyToTheClassifiedType(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	useRegistryKeyTypes(t)
 	preset := boundary.Presets()[0]
 	classified := Model{forms: formsState{boundaryKeyType: boundedHostKeyType, boundaryPreset: &preset}}
@@ -99,7 +99,7 @@ func TestPresetAppliesOnlyToTheClassifiedType(t *testing.T) {
 }
 
 func TestPresetValuesReachOnlyTheClassifiedType(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	useRegistryKeyTypes(t)
 	preset := boundary.Presets()[0]
 	m := Model{viewState: ViewGenerateParams, forms: formsState{boundaryKeyType: secondPerKeyType, boundaryPreset: &preset}}

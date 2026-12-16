@@ -17,10 +17,10 @@ import (
 // Palette holds ANSI color codes for a specific terminal background.
 type Palette struct {
 	// Algorithm key type colors (ANSI codes for raw escape sequences)
-	Ed25519Color string // Color for ed25519 addresses/labels
-	FalconColor  string // Color for falcon1024 addresses/labels
-	DefaultColor string // Fallback for unknown key types
-	PromptColor  string // Color for shell prompt
+	Ed25519Color    string // Color for ed25519 addresses/labels
+	Falcon1024Color string // Color for falcon1024 addresses/labels
+	DefaultColor    string // Fallback for unknown key types
+	PromptColor     string // Color for shell prompt
 
 	// Lipgloss 256-color codes (for apadmin TUI styles)
 	Title              string // Title text
@@ -45,10 +45,10 @@ type Palette struct {
 
 // Dark palette — optimized for dark terminal backgrounds (default for most developers)
 var Dark = Palette{
-	Ed25519Color: "36", // Cyan
-	FalconColor:  "33", // Yellow
-	DefaultColor: "39", // Default terminal foreground
-	PromptColor:  "33", // Yellow
+	Ed25519Color:    "36", // Cyan
+	Falcon1024Color: "33", // Yellow
+	DefaultColor:    "39", // Default terminal foreground
+	PromptColor:     "33", // Yellow
 
 	Title:              "205", // Magenta
 	Subtitle:           "241", // Dark gray
@@ -72,10 +72,10 @@ var Dark = Palette{
 
 // Light palette — optimized for light terminal backgrounds (macOS Terminal default, etc.)
 var Light = Palette{
-	Ed25519Color: "30", // Dark cyan (teal)
-	FalconColor:  "94", // Dark yellow/brown
-	DefaultColor: "39", // Default terminal foreground
-	PromptColor:  "28", // Dark green
+	Ed25519Color:    "30", // Dark cyan (teal)
+	Falcon1024Color: "94", // Dark yellow/brown
+	DefaultColor:    "39", // Default terminal foreground
+	PromptColor:     "28", // Dark green
 
 	Title:              "125", // Dark magenta
 	Subtitle:           "243", // Medium gray

@@ -9,7 +9,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keytypecatalog"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	ed25519signerreg "github.com/aplane-algo/aplane/internal/signing/ed25519/signerreg"
-	nativefalconsignerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 	lsigsignerreg "github.com/aplane-algo/aplane/lsig/signerreg"
 )
 
@@ -45,7 +45,7 @@ var declaredValidRekeyTarget = map[string]bool{
 func TestEveryCompiledKeyTypeDeclaresValidRekeyTarget(t *testing.T) {
 	lsigsignerreg.RegisterSigner()
 	ed25519signerreg.RegisterSigner()
-	nativefalconsignerreg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 
 	seen := map[string]bool{}
 	for _, entry := range keytypecatalog.EntriesForTest() {
@@ -77,7 +77,7 @@ func TestEveryCompiledKeyTypeDeclaresValidRekeyTarget(t *testing.T) {
 func TestDeprecatedKeyTypes(t *testing.T) {
 	lsigsignerreg.RegisterSigner()
 	ed25519signerreg.RegisterSigner()
-	nativefalconsignerreg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 
 	want := map[string]bool{
 		"aplane.slhdsa128s.v1":       true,

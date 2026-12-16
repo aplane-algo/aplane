@@ -10,7 +10,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/cache"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -24,7 +24,7 @@ func TestCosignedSignerCacheViewDelegation(t *testing.T) {
 	addr := testAddress(1).String()
 	nativeFalconAddr := testAddress(2).String()
 	cosignerHex := testCosignerPublicKeyHex(0xd6)
-	nativefalcon.RegisterClient()
+	nativefalcon1024.RegisterClient()
 
 	signerCache := cache.NewSignerCache()
 	signerCache.AddAddress(addr, "aplane.falcon1024.v1", "logic_sig")
@@ -35,7 +35,7 @@ func TestCosignedSignerCacheViewDelegation(t *testing.T) {
 	signerCache.SetCosignerPublicKeyForAddress(addr, cosignerHex)
 	signerCache.SetCosignerRequiredOnForAddress(addr, []string{signerapi.ComponentPathSpend})
 	signerCache.SetLogicSigResourceProfile(addr, lsigresource.Profile{ProgramBytes: 1_500, Default: &lsigresource.PathProfile{MaxOpcodeCost: 1}})
-	signerCache.AddAddress(nativeFalconAddr, nativefalcon.KeyType, "native_pq")
+	signerCache.AddAddress(nativeFalconAddr, nativefalcon1024.KeyType, "native_pq")
 
 	eng := NewEngine("testnet", WithSignerCache(signerCache))
 	view := cosignedSignerCacheView{eng.Core}

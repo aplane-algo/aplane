@@ -15,7 +15,7 @@
 #   - testnet mode: TEST_FUNDING_MNEMONIC must identify a funded native
 #     Falcon-1024 account (requires the v42 network upgrade)
 #   - localnet mode: a v42-capable AlgoKit LocalNet algod/KMD must be running;
-#     setup bootstraps a disposable native Falcon funding account from KMD
+#     setup bootstraps a disposable native Falcon-1024 funding account from KMD
 #   - ssh-keygen must be available
 #
 # Fixture root:
@@ -183,7 +183,7 @@ else
     INTEGRATION_GENESIS_ID="testnet-v1.0"
     INTEGRATION_GENESIS_HASH="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="
     FUNDING_ADDRESS="$(TEST_FUNDING_MNEMONIC="$TEST_FUNDING_MNEMONIC" go run "$PROJECT_ROOT/test/integration/cmd/native-funding-address")"
-    echo "  Using native Falcon TestNet funding account $FUNDING_ADDRESS"
+    echo "  Using native Falcon-1024 TestNet funding account $FUNDING_ADDRESS"
 fi
 
 ENV_LOCALNET_ALGOD_URL=""

@@ -10,7 +10,7 @@ import (
 	"github.com/aplane-algo/aplane/lsig/clientreg"
 	ed25519witnesskeygen "github.com/aplane-algo/aplane/lsig/ed25519lsig/keygen"
 	ed25519lsigsignerreg "github.com/aplane-algo/aplane/lsig/ed25519lsig/signerreg"
-	falconsignerreg "github.com/aplane-algo/aplane/lsig/falcon1024/signerreg"
+	falcon1024signerreg "github.com/aplane-algo/aplane/lsig/falcon1024/signerreg"
 	leansphincsbetasignerreg "github.com/aplane-algo/aplane/lsig/leansphincsbeta/signerreg"
 	rotatingslhsignerreg "github.com/aplane-algo/aplane/lsig/rotatingtripleslhdsa/signerreg"
 	rotatingwotscsignerreg "github.com/aplane-algo/aplane/lsig/rotatingtriplewotsc/signerreg"
@@ -25,7 +25,7 @@ var registerSignerOnce sync.Once
 func RegisterSigner() {
 	registerSignerOnce.Do(func() {
 		clientreg.RegisterClient()
-		falconsignerreg.RegisterSigner()
+		falcon1024signerreg.RegisterSigner()
 		ed25519lsigsignerreg.RegisterSigner()
 		slhdsa128ssignerreg.RegisterSigner()
 		leansphincsbetasignerreg.RegisterSigner()

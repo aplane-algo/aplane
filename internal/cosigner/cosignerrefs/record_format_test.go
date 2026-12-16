@@ -13,14 +13,14 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 // An imported reference is stored as its public key, its type, and the
 // Witness Key ID they derive, under its name and import time.
 func TestImportStoresTheReferenceFields(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	if _, err := Import(paths, "lab", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))); err != nil {
+	if _, err := Import(paths, "lab", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(paths.CosignerRefPath("lab"))
@@ -45,8 +45,8 @@ func TestImportStoresTheReferenceFields(t *testing.T) {
 // A stored record is checked as an import is: its Witness Key ID must derive
 // from its type and public key, and only the record's own fields are read.
 func TestGetRefusesARecordThatDoesNotHoldTogether(t *testing.T) {
-	publicKey := bytesOfLen(falconfamily.PublicKeySize, 0xab)
-	otherID, err := witness.ID(witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xcd))
+	publicKey := bytesOfLen(falcon1024family.PublicKeySize, 0xab)
+	otherID, err := witness.ID(witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xcd))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestGetRefusesARecordWithoutItsImportTime(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			paths := storepaths.NewPaths(t.TempDir())
-			if _, err := Import(paths, "lab", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))); err != nil {
+			if _, err := Import(paths, "lab", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(paths.CosignerRefPath("lab"))
@@ -135,7 +135,7 @@ func TestGetRefusesARecordWithoutItsImportTime(t *testing.T) {
 // the fields that shape carried.
 func TestGetReportsAnEarlierSchemaAsUnsupported(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	pub := bytesOfLen(falconfamily.PublicKeySize, 0xab)
+	pub := bytesOfLen(falcon1024family.PublicKeySize, 0xab)
 	id, err := witness.ID(witness.Falcon1024V1, pub)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestGetReportsAnEarlierSchemaAsUnsupported(t *testing.T) {
 // admin frame.
 func TestInvalidReasonsAreBounded(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	if _, err := Import(paths, "valid", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))); err != nil {
+	if _, err := Import(paths, "valid", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
 		t.Fatal(err)
 	}
 	writeRawRecord(t, paths, "huge", map[string]any{"schema": strings.Repeat("x", 5<<20)})
@@ -178,7 +178,7 @@ func TestInvalidReasonsAreBounded(t *testing.T) {
 	if _, _, err := Get(paths, "huge"); err == nil || len(err.Error()) > 300 {
 		t.Fatalf("Get() error is %d bytes, want it bounded", len(err.Error()))
 	}
-	other, err := witness.ID(witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xcd))
+	other, err := witness.ID(witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xcd))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestInvalidReasonsAreBounded(t *testing.T) {
 func TestImportOverAnInvalidFileSaysHowToClearIt(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
 	writeRawRecordBytes(t, paths, "lab", []byte(`{"schema":"wrong"}`))
-	_, err := Import(paths, "lab", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab)))
+	_, err := Import(paths, "lab", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab)))
 	want := `cannot import cosigner reference "lab" over a file that is not a valid reference: "` + paths.CosignerRefPath("lab") +
 		`": unsupported schema "wrong" (remove reference lab to clear it)`
 	if err == nil || err.Error() != want {

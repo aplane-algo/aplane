@@ -17,7 +17,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 // An expert template whose only rekey is to a listed address. It spends ALGO
@@ -49,7 +49,7 @@ teal: |
 `
 
 var (
-	rekeyListSpendingKey  = bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize)
+	rekeyListSpendingKey  = bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize)
 	rekeyListPrivateKey   = bytes.Repeat([]byte{0x77}, 64)
 	rekeyListListedA      = rekeyListAddress(1)
 	rekeyListListedB      = rekeyListAddress(2)
@@ -244,7 +244,7 @@ func TestOnlyTheseProgramAdmitsOnlyListedRekeys(t *testing.T) {
 	defer list.Zero()
 	proofA, _ := list.Proof(rekeyListListedA)
 	proofB, _ := list.Proof(rekeyListListedB)
-	hooks := avmsim.Hooks{Falcon: func(data, sig, key []byte) bool { return bytes.Equal(sig, rekeyListTag(key, data)) }}
+	hooks := avmsim.Hooks{Falcon1024: func(data, sig, key []byte) bool { return bytes.Equal(sig, rekeyListTag(key, data)) }}
 	txid := sha256.Sum256([]byte("rekey"))
 	rekey := func(target types.Address, amount uint64) avmsim.Txn {
 		zero := avmsim.B(make([]byte, 32))
@@ -324,7 +324,7 @@ func TestPlusCosignedProgramTakesTheListOrTheCosigner(t *testing.T) {
 	}
 	defer list.Zero()
 	proofA, _ := list.Proof(rekeyListListedA)
-	hooks := avmsim.Hooks{Falcon: func(data, sig, key []byte) bool { return bytes.Equal(sig, rekeyListTag(key, data)) }}
+	hooks := avmsim.Hooks{Falcon1024: func(data, sig, key []byte) bool { return bytes.Equal(sig, rekeyListTag(key, data)) }}
 	txid := sha256.Sum256([]byte("plus cosigned"))
 	rekey := func(target types.Address) avmsim.Txn {
 		zero := avmsim.B(make([]byte, 32))

@@ -16,8 +16,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
-	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	leanv1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
 	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 )
@@ -83,7 +83,7 @@ func TestBoundedGenerationAdmitsOnlySignableWorkflows(t *testing.T) {
 		ops             composeddsa.DSAOps
 		publicKeySize   int
 	}{
-		{plainFalcon1024LsigKeyType, "aplane.falcon1024", falconv1.NewFalconOps(), falconfamily.PublicKeySize},
+		{plainFalcon1024LsigKeyType, "aplane.falcon1024", falcon1024v1.NewFalconOps(), falcon1024family.PublicKeySize},
 		{plainEd25519LsigKeyType, "aplane.ed25519", ed25519v1.NewOps(), ed25519.PublicKeySize},
 		{plainSLHDSA128sLsigKeyType, "aplane.slhdsa128s", slhv1.NewOps(), sigconstruction.SLHDSASHA2128sPublicKeySize},
 		{plainLeanSPHINCSLsigKeyType, "aplane.leansphincs-beta", leanv1.NewOps(), sigconstruction.LeanSPHINCSPublicKeySize},

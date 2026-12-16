@@ -29,7 +29,7 @@ import (
 	ed25519signerreg "github.com/aplane-algo/aplane/internal/signing/ed25519/signerreg"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	lsigsignerreg "github.com/aplane-algo/aplane/lsig/signerreg"
 )
 
@@ -212,7 +212,7 @@ func TestGenerateKeyPlainHostPersistsSigningMetadata(t *testing.T) {
 	}{
 		{
 			keyType:           "aplane.falcon1024.v1",
-			cosignerPublicKey: strings.Repeat("cd", falconfamily.PublicKeySize),
+			cosignerPublicKey: strings.Repeat("cd", falcon1024family.PublicKeySize),
 		},
 	}
 

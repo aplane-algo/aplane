@@ -272,7 +272,7 @@ explicit network profile. `make integration-test` is the normal entry point and
 invokes `test/setup-test-env.sh` before running Go tests. The setup script
 creates everything from scratch.
 
-Testnet mode requires a funded native Falcon mnemonic and a v42-capable
+Testnet mode requires a funded native Falcon-1024 mnemonic and a v42-capable
 TestNet:
 
 ```bash
@@ -288,7 +288,7 @@ make integration-test
 
 LocalNet mode requires an already running v42-capable AlgoKit LocalNet with
 algod and KMD reachable. It does not require a user-provided funding mnemonic;
-setup creates a disposable native Falcon account, funds it from KMD, and
+setup creates a disposable native Falcon-1024 account, funds it from KMD, and
 exports it as `TEST_FUNDING_MNEMONIC`. Tests derive the funding address from
 that mnemonic:
 
@@ -350,7 +350,7 @@ The script also writes `.env.test` in the project root, which the Makefile sourc
 8. Pre-populates client `known_hosts` with the signer's SSH host key (avoids TOFU prompts)
 9. Writes product-store authorized keys and replaces the node default with a permissive test policy (`key: default`, every `reject_*` false, `always_review_warnings` false, `transaction_types` `*` allow, one `*` to `*` route, route misses `operator_default`) with `apadmin policy rescue apply --yes -`; tests that verify rejection or per-key behavior apply their own documents
 10. Copies the top-level `library/templates/` YAML files into the signer data library
-11. In localnet mode, creates a disposable native Falcon account, funds it from KMD, exports it as `TEST_FUNDING_MNEMONIC`, writes the current localnet genesis hash into signer config, and seeds the integration burn address
+11. In localnet mode, creates a disposable native Falcon-1024 account, funds it from KMD, exports it as `TEST_FUNDING_MNEMONIC`, writes the current localnet genesis hash into signer config, and seeds the integration burn address
 12. Writes `.env.test` with all required environment variables
 
 #### Test environment ports
@@ -399,7 +399,7 @@ for all of them. LocalNet setup creates a separate funding account per run.
 | `APLANE_LOCALNET_KMD_URL` | LocalNet KMD endpoint. | Optional localnet |
 | `APLANE_LOCALNET_INDEXER_URL` | LocalNet Indexer for the rotating stage lookup test (`TestRotatingStageLookupOnChain`). Defaults to `http://localhost:8980`; it takes the algod token. | Optional localnet |
 | `APLANE_LOCALNET_TOKEN` | LocalNet algod/KMD token fallback when `ALGOD_TOKEN` is unset. | Optional localnet |
-| `APLANE_LOCALNET_WALLET` | KMD wallet used to bootstrap the native Falcon funding account. | Optional localnet |
+| `APLANE_LOCALNET_WALLET` | KMD wallet used to bootstrap the native Falcon-1024 funding account. | Optional localnet |
 | `APLANE_LOCALNET_WALLET_PASSWORD` | Password for the selected KMD wallet. | Optional localnet |
 | `APLANE_TEST_ENV` | Fixture root. Defaults to `/tmp/aplane-test-env`, or a path-derived root in a linked worktree. Setup writes the resolved root to `.env.test`. | Optional |
 | `TEST_PASSPHRASE` | Keystore passphrase (set by setup script) | Auto |
@@ -486,7 +486,7 @@ repo, and stops the signer afterward. If `APLANE_SDKS_REPO` is unset, SDK
 integration is skipped and the ordinary APlane integration flow is unchanged.
 
 On LocalNet, the Python and TypeScript SDK suites also have the node verify a
-real native Falcon signature: each funds a fresh `native.falcon1024` account from the
+real native Falcon-1024 signature: each funds a fresh `native.falcon1024` account from the
 LocalNet KMD wallet, simulates a payment with empty signatures disallowed,
 requires a tampered signature to be rejected, and submits the transaction.
 That test is skipped when `ALGOD_URL` or `APLANE_LOCALNET_KMD_URL` is unset, as
@@ -581,7 +581,7 @@ make soak-test-localnet APLANE_SOAK_DURATION=4h SOAK_GO_ARGS='-count=1 -timeout 
 
 | Test | What it validates |
 |------|-------------------|
-| `TestBasicFalconTransaction` | Full lifecycle: import native Falcon funding key, generate Falcon key, fund it, send Falcon-signed payment, confirm on the selected network, close account back to funder |
+| `TestBasicFalconTransaction` | Full lifecycle: import native Falcon-1024 funding key, generate Falcon key, fund it, send Falcon-signed payment, confirm on the selected network, close account back to funder |
 | `TestFalconGroupTransaction` | Generate two Falcon keys, fund them, sign an atomic payment group, and close accounts back to the funder |
 | `TestFalconPassphraseSigning` | Verify passphrase-protected Falcon signing flow |
 | `TestSignerRestartPreservesUsableKeys` | Generate key, stop signer, restart, verify key remains usable |
@@ -689,7 +689,7 @@ output, err := apshell.RunWithInput("accounts\nquit\n")
 
 #### **FundTestAccount** (`harness/fund.go`)
 SDK-based funding (signs directly, no signer needed):
-- Reads `TEST_FUNDING_MNEMONIC` as native Falcon recovery entropy on every
+- Reads `TEST_FUNDING_MNEMONIC` as native Falcon-1024 recovery entropy on every
   network; localnet setup generates it and funds the derived account from KMD.
 - Adds the native-PQ fee contribution before grouping and signs structured
   `PQsig` envelopes directly
@@ -1194,7 +1194,7 @@ pull request's head decides a merge. A run on `main` is never cancelled.
 
 **Integration tests** are excluded from CI for these reasons:
 
-1. **Funding / service requirement**: Testnet runs need a funded native Falcon
+1. **Funding / service requirement**: Testnet runs need a funded native Falcon-1024
    mnemonic; localnet runs need a v42 algod/KMD service with a funded bootstrap key.
 2. **Network dependency**: Tests require stable live algod behavior.
 3. **Cost**: Testnet runs consume testnet ALGO.
@@ -1282,8 +1282,8 @@ make security-analysis # All local security analyzers, including seed phrase det
 - Run locally by developers
 - Run before releases
 - Require `APLANE_INTEGRATION_NETWORK`
-- Testnet profile requires a funded native Falcon `TEST_FUNDING_MNEMONIC` and v42
-- LocalNet profile requires v42 algod/KMD; setup bootstraps a native Falcon funder from KMD
+- Testnet profile requires a funded native Falcon-1024 `TEST_FUNDING_MNEMONIC` and v42
+- LocalNet profile requires v42 algod/KMD; setup bootstraps a native Falcon-1024 funder from KMD
 
 **REPL Tests**:
 - Manual execution before releases
@@ -1315,7 +1315,7 @@ make security-analysis # All local security analyzers, including seed phrase det
    - The setup script intentionally has no implicit default.
 
 2. **"TEST_FUNDING_MNEMONIC not set"**
-   - For testnet, set the environment variable with your funded native Falcon testnet account mnemonic after v42 activation
+   - For testnet, set the environment variable with your funded native Falcon-1024 testnet account mnemonic after v42 activation
    - Get testnet ALGO from: https://dispenser.testnet.aws.algodev.network/
    - For localnet, do not set this manually; run setup with `APLANE_INTEGRATION_NETWORK=localnet` so KMD bootstraps it.
 

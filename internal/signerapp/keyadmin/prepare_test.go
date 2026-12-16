@@ -20,7 +20,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 const prepareTestReference = "ops-cosigner"
@@ -73,7 +73,7 @@ teal: |
 
 func importPrepareReference(t *testing.T, ir *productruntime.Runtime, name string, fill byte) ([]byte, string) {
 	t.Helper()
-	publicKey := bytes.Repeat([]byte{fill}, falconfamily.PublicKeySize)
+	publicKey := bytes.Repeat([]byte{fill}, falcon1024family.PublicKeySize)
 	keyID, err := witness.ID(witness.Falcon1024V1, publicKey)
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestPrepareGenerateKeyRefusesWhatGenerationRefuses(t *testing.T) {
 		{name: "unknown reference", key: keyType, params: map[string]string{cosignerrefs.ParamCosignerName: "missing"}, want: "not found"},
 		{name: "reference and raw key", key: keyType, params: map[string]string{
 			cosignerrefs.ParamCosignerName:      prepareTestReference,
-			hostmeta.CosignerPublicKeyParameter: strings.Repeat("ab", falconfamily.PublicKeySize),
+			hostmeta.CosignerPublicKeyParameter: strings.Repeat("ab", falcon1024family.PublicKeySize),
 		}, want: "not both"},
 		{name: "unknown key type", key: "test.prepare-missing.v1", want: "invalid key type"},
 	} {

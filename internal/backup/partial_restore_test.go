@@ -56,7 +56,7 @@ func unknownFieldCredentialForTest(t *testing.T) inadmissibleCredential {
 func preChangeNativeFalconCredentialForTest(t *testing.T, name string, fill byte, recovery bool) inadmissibleCredential {
 	t.Helper()
 	selector, keyJSON := nativeFalconBackupKeyJSONForTest(t, fill)
-	return inadmissibleCredential{name: name, selector: selector, keyJSON: keystest.PreChangeNativeFalconKeyJSON(t, keyJSON, recovery), reason: preChangeNativeFalconReason}
+	return inadmissibleCredential{name: name, selector: selector, keyJSON: keystest.PreChangeNativeFalcon1024KeyJSON(t, keyJSON, recovery), reason: preChangeNativeFalconReason}
 }
 
 func retiredSaltCounterCredentialForTest(t *testing.T) inadmissibleCredential {

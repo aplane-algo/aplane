@@ -84,7 +84,7 @@ func (s Service) ExportKey(ctx context.Context, req adminproto.ExportKeyRequest,
 			return err
 		}
 		defer crypto.ZeroBytes(data)
-		// The full parse re-derives native Falcon keys from their entropy, so a
+		// The full parse re-derives native Falcon-1024 keys from their entropy, so a
 		// released phrase is proven to recover this exact account.
 		payload, err := keys.ParsePayload(data)
 		if err != nil {
@@ -124,7 +124,7 @@ func (s Service) ExportKey(ctx context.Context, req adminproto.ExportKeyRequest,
 }
 
 // recoveryPhrase encodes a native key's recovery phrase. Every native key has
-// one: a native Falcon key file always keeps its recovery entropy. Any other
+// one: a native Falcon-1024 key file always keeps its recovery entropy. Any other
 // key class is not eligible.
 func recoveryPhrase(payload *keys.Payload) (string, int, error) {
 	if payload.Category != keys.CategoryEd25519 && payload.Category != keys.CategoryNativePQ {

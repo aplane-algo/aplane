@@ -10,14 +10,14 @@ import (
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/signing/ed25519/signerreg"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
-	v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 )
 
 func init() {
 	// Register providers explicitly instead of using blank imports. The raw
 	// Falcon-1024 LogicSig DSA goes first: falcon signing depends on
 	// logicsigdsa.Get().
-	logicsigdsa.Register(&v1.Falcon1024V1{})
+	logicsigdsa.Register(&falcon1024v1.Falcon1024V1{})
 	signerreg.RegisterProvider()
 	falconOps := signerops.New()
 	signing.Register(signing.NewLogicSigProvider("aplane.falcon1024", map[string]signing.LogicSigSignerOps{

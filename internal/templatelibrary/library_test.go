@@ -35,7 +35,7 @@ import (
 const testIdentityID = "default"
 
 func TestListProjectsLibraryTemplatesAndInstalledStatus(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	paths := newLibraryTestPaths(t)
 	writeLibraryFile(t, paths, "generic.yaml", testGenericTemplateYAML("library-generic", "Library Generic"))
 	writeLibraryFile(t, paths, "composed.yaml", testComposedTemplateYAML("falcon1024-library", "Composed Library"))
@@ -168,7 +168,7 @@ teal: |
 `
 
 func TestInstallComposedSchemaV2BoundedTemplate(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	paths := newLibraryTestPaths(t)
 	data := []byte(testBoundedTemplateYAML)
 	parsed, err := ParseYAML("bounded.yaml", data)
@@ -198,7 +198,7 @@ func TestInstallComposedSchemaV2BoundedTemplate(t *testing.T) {
 // A bounded1 template does not import: the contract, its administrative
 // operations, and a missing rekey setting are each refused.
 func TestParseYAMLRefusesBounded1Template(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	for _, test := range []struct {
 		name, old, new, want string
 	}{
@@ -222,7 +222,7 @@ func TestParseYAMLRefusesBounded1Template(t *testing.T) {
 // The default library ships no retired template: each file parses as a current
 // template, and none is one of the templates retired with bounded1.
 func TestShippedLibraryHoldsNoRetiredTemplate(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	retired := []string{"aplane." + "falcon1024-allowlist.v1", "aplane." + "falcon1024-allowlist.v2", "aplane." + "falcon1024-timelock.v1"}
 	entries, err := templates.FS.ReadDir(".")
 	if err != nil {
@@ -423,7 +423,7 @@ func TestInstallParsedRollsBackTemplateWhenStateWriteFails(t *testing.T) {
 // rest of preparation, so the failure left is a template stored under a key
 // type that is not its own, which only a hand-built ParsedTemplate has.
 func TestInstallParsedRefusesATemplateTheReloadWouldNotLoad(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	for _, tc := range []struct {
 		name string
 		yaml []byte
@@ -489,7 +489,7 @@ teal: |
 
 func TestInstallParsedRejectsOtherTemplateTypeAndBuiltInConflicts(t *testing.T) {
 	t.Run("other template type", func(t *testing.T) {
-		falcon.RegisterClient()
+		falcon1024.RegisterClient()
 		paths := newLibraryTestPaths(t)
 		generic := mustParseYAML(t, "generic.yaml", testGenericTemplateYAML("cross-type", "Cross Type"))
 		if _, err := InstallParsed(paths, generic, cryptotest.Keyring(t, testMasterKey())); err != nil {
@@ -1273,7 +1273,7 @@ func (s stubProvider) SetAlgodClient(*algod.Client) {}
 // field of the same version is, for both template types. A corrected
 // declaration needs a new version.
 func TestInstallParsedRejectsAChangedValidRekeyTargetDeclaration(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	for _, tc := range []struct {
 		name string
 		yaml []byte

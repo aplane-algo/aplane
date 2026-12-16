@@ -24,7 +24,7 @@ func New() *Ops {
 func (o *Ops) GenerateKeypair(seed []byte) (publicKey, privateKey []byte, err error) {
 	kp, err := falcongo.GenerateKeyPair(seed)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to generate Falcon keypair: %w", err)
+		return nil, nil, fmt.Errorf("failed to generate Falcon-1024 keypair: %w", err)
 	}
 	return kp.PublicKey[:], kp.PrivateKey[:], nil
 }

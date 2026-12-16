@@ -293,7 +293,7 @@ A slot that fails admission is refused with `bad_request` naming the slot.
    own LogicSig demands.
 4. Fees. There is no fee independence between slots: an owned LogicSig slot
    adds argument bytes and opcode cost, which can raise the dummy count, and
-   native Falcon authorization and LogicSig program bytes carry their own
+   native Falcon-1024 authorization and LogicSig program bytes carry their own
    surcharges. What the rebuild needs is determinism. The allocation is
    exactly the ordinary planner's, `authorizationBudgets` and
    `applyGroupFees`, called as `/sign` calls them: every slot's budget, and

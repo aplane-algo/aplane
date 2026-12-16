@@ -163,7 +163,7 @@ make integration-test-testnet
 `TEST_FUNDING_MNEMONIC` is always interpreted as a protocol-native
 Falcon-1024 recovery mnemonic. Public-network integration therefore requires a
 funded account on a v42-capable ledger. LocalNet setup creates and funds a
-disposable native Falcon account from KMD automatically.
+disposable native Falcon-1024 account from KMD automatically.
 
 The generated test signer fixture lives under `/tmp/aplane-test-env`, or a
 path-derived `/tmp/aplane-test-env-<checksum>` in a linked worktree.

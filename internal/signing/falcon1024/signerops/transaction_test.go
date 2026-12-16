@@ -10,7 +10,7 @@ import (
 
 	"github.com/algorand/falcon"
 	"github.com/algorand/go-algorand-sdk/v2/types"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 func TestAuthorizeAndValidateTransaction(t *testing.T) {
@@ -85,12 +85,12 @@ func TestValidateTransactionRejectsTamperingAndAmbiguousAuthorization(t *testing
 
 func testKey(t *testing.T) ([]byte, *falcon.PrivateKey, byte, types.Address) {
 	t.Helper()
-	seed := bytes.Repeat([]byte{23}, nativefalcon.RecoveryEntropySize)
+	seed := bytes.Repeat([]byte{23}, nativefalcon1024.RecoveryEntropySize)
 	publicKey, privateKey, err := falcon.GenerateKey(seed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	salt, authorizer, err := nativefalcon.CanonicalAddress(publicKey[:])
+	salt, authorizer, err := nativefalcon1024.CanonicalAddress(publicKey[:])
 	if err != nil {
 		t.Fatal(err)
 	}

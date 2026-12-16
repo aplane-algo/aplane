@@ -24,7 +24,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
-	nativefalconreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 )
 
 // cosignerHeldText is the warning for a cosigner key this signer holds as the
@@ -203,7 +203,7 @@ func TestAHeldCosignerKeyAndALowFeeLimitBothWarn(t *testing.T) {
 // generations in a test leave in place.
 func generateHeldFalconKey(t *testing.T, ir *productruntime.Runtime, service Service) (selector, publicKeyHex string) {
 	t.Helper()
-	nativefalconreg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 	held, err := service.GenerateKey(context.Background(), "native.falcon1024", nil)
 	if err != nil {
 		t.Fatalf("GenerateKey(falcon1024) error = %#v", err)

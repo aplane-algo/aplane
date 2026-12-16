@@ -14,12 +14,12 @@ import (
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
 	"github.com/aplane-algo/aplane/internal/noderole"
-	nativereg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
 
 func TestNativeFalconBackupPreservesRecoveryEntropy(t *testing.T) {
-	nativereg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 	source := mintFirstGenerationForBackupTest(t, storepaths.NewPaths(t.TempDir()))
 	kr := cryptotest.Keyring(t, testExportMasterKey)
 	entropy := make([]byte, 32)
@@ -27,7 +27,7 @@ func TestNativeFalconBackupPreservesRecoveryEntropy(t *testing.T) {
 	for i := range entropy {
 		entropy[i] = byte(i)
 	}
-	generated, err := (&keygen.NativeFalconGenerator{}).GenerateFromSeed(context.Background(), source, entropy, kr, "native.falcon1024", nil)
+	generated, err := (&keygen.NativeFalcon1024Generator{}).GenerateFromSeed(context.Background(), source, entropy, kr, "native.falcon1024", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

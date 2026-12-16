@@ -30,8 +30,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
 	edkeygen "github.com/aplane-algo/aplane/lsig/ed25519lsig/keygen"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
-	falconkeygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024keygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 
@@ -1106,7 +1106,7 @@ func TestAssembleDecodedCosignedRejectsMismatchedPassthrough(t *testing.T) {
 }
 
 func TestSignPreparedCosignerComponentsSignsFalconMessages(t *testing.T) {
-	falconkeygen.RegisterWitnessKeygen()
+	falcon1024keygen.RegisterWitnessKeygen()
 	publicKey, privateKey := testFalconComponentKeypair(t, 0x42)
 	componentKey, err := witness.ID(witness.Falcon1024V1, publicKey)
 	if err != nil {
@@ -1208,14 +1208,14 @@ func TestSignPreparedCosignerComponentsSignsEd25519Messages(t *testing.T) {
 }
 
 func TestSignPreparedCosignerComponentsSignsFalcon1024Messages(t *testing.T) {
-	falconkeygen.RegisterWitnessKeygen()
+	falcon1024keygen.RegisterWitnessKeygen()
 
 	publicKey, privateKey, err := signerops.New().GenerateKeypair(bytes.Repeat([]byte{0x43}, 64))
 	if err != nil {
 		t.Fatalf("GenerateKeypair() error = %v", err)
 	}
-	if len(publicKey) != falconfamily.PublicKeySize {
-		t.Fatalf("public key length = %d, want %d", len(publicKey), falconfamily.PublicKeySize)
+	if len(publicKey) != falcon1024family.PublicKeySize {
+		t.Fatalf("public key length = %d, want %d", len(publicKey), falcon1024family.PublicKeySize)
 	}
 	componentKey, err := witness.ID(witness.Falcon1024V1, publicKey)
 	if err != nil {
@@ -1426,7 +1426,7 @@ func preparedCosignerComponentPlan(t *testing.T, componentKey string) *Component
 
 func testFalconComponentSelector(t *testing.T, fill byte) string {
 	t.Helper()
-	publicKey := bytes.Repeat([]byte{fill}, falconfamily.PublicKeySize)
+	publicKey := bytes.Repeat([]byte{fill}, falcon1024family.PublicKeySize)
 	componentKey, err := witness.ID(witness.Falcon1024V1, publicKey)
 	if err != nil {
 		t.Fatalf("witness.ID() error = %v", err)
@@ -1436,7 +1436,7 @@ func testFalconComponentSelector(t *testing.T, fill byte) string {
 
 func testFalconComponentKeypair(t *testing.T, fill byte) ([]byte, []byte) {
 	t.Helper()
-	falconkeygen.RegisterWitnessKeygen()
+	falcon1024keygen.RegisterWitnessKeygen()
 	publicKey, privateKey, err := signerops.New().GenerateKeypair(bytes.Repeat([]byte{fill}, 64))
 	if err != nil {
 		t.Fatalf("GenerateKeypair() error = %v", err)

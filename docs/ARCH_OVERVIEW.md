@@ -775,7 +775,7 @@ enforced by `test/arch/client_layering_test.go` (see Architectural Invariants).
 The provider layer supports multiple signing and LogicSig families:
 
 - native Ed25519 in `internal/signing/ed25519`
-- protocol-native Falcon in `internal/signing/falcon1024`, with signer-only
+- protocol-native Falcon-1024 in `internal/signing/falcon1024`, with signer-only
   registration and operations under `signerreg` and `signerops`
 - client-safe shared Falcon size constants in `internal/falcon1024params`
 - the client-safe catalog of signature constructions in `internal/sigconstruction`,
@@ -2438,7 +2438,7 @@ is in [ARCH_STORE.md](ARCH_STORE.md#keys-and-key-types).
     `internal/signing/ed25519/signerreg.RegisterSigner()`, and
     `internal/signing/falcon1024/signerreg.RegisterSigner()`.
     `cmd/apshell/deps_test.go` pins the client/signer registration boundary,
-    including native Falcon signer registration and operations.
+    including native Falcon-1024 signer registration and operations.
 15. Key files are the signing authority. DSA-backed and generic LogicSig keys
     require versioned signing metadata (version 1; a host account's key adds
     the `host` object); signing and restore reject missing or inconsistent metadata
@@ -2657,8 +2657,8 @@ The integration harness behavior is part of the effective repository contract:
   adds the native-PQ fee contribution before group IDs and emits structured
   `PQsig` envelopes for direct fixture transactions,
 - LocalNet setup uses a KMD Ed25519 account only as a bootstrap source for a
-  disposable funded native Falcon account; TestNet uses an operator-supplied
-  funded native Falcon account and therefore requires a v42-capable network,
+  disposable funded native Falcon-1024 account; TestNet uses an operator-supplied
+  funded native Falcon-1024 account and therefore requires a v42-capable network,
 - `make integration-test` regenerates the shared test fixture and `.env.test` before running the suite,
 - the shared fixture lives under `/tmp/aplane-test-env`, or a path-derived `/tmp/aplane-test-env-<checksum>` in a linked worktree, so worktrees can run the suite concurrently,
 - the generated signer fixture uses a private runtime directory with `ipc_path: run/aplane.sock`,

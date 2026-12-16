@@ -191,7 +191,7 @@ upgrade gating. When `--release-version` is omitted, it defaults to
 `--version` or `git describe`.
 
 A release can carry a note for every operator who installs it, such as that
-it is new-install only or that native Falcon keys move by recovery phrase.
+it is new-install only or that native Falcon-1024 keys move by recovery phrase.
 Commit it as `install_readme.txt` at the repository root in the commit you
 tag. `release.yml`, `make release-local` and
 `scripts/package-bootstrap-release.sh` copy it beside `install.sh` in every

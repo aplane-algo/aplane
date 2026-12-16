@@ -18,8 +18,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	txsigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
@@ -44,9 +44,9 @@ func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
 		spendGroup int
 		spendFee   uint64
 	}{
-		{name: "fixed allowlist", yaml: composeddsa.FixedAllowlistFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize), parameters: map[string]string{"recipients": strings.Join(recipients, ",")}, bytecode: 3142, spendArgs: 1423, spendGroup: 2, spendFee: 2115},
-		{name: "merkle allowlist", yaml: composeddsa.MerkleAllowlistFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize), parameters: map[string]string{"recipients": recipients[0]}, bytecode: 2161, spendArgs: 1935, spendGroup: 2, spendFee: 2017},
-		{name: "custom timelock", yaml: composeddsa.CustomTimelockFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize), parameters: map[string]string{"unlock_round": "18446744073709551615"}, bytecode: 1894, spendArgs: 1423, spendGroup: 2, spendFee: 2000},
+		{name: "fixed allowlist", yaml: composeddsa.FixedAllowlistFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: map[string]string{"recipients": strings.Join(recipients, ",")}, bytecode: 3142, spendArgs: 1423, spendGroup: 2, spendFee: 2115},
+		{name: "merkle allowlist", yaml: composeddsa.MerkleAllowlistFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: map[string]string{"recipients": recipients[0]}, bytecode: 2161, spendArgs: 1935, spendGroup: 2, spendFee: 2017},
+		{name: "custom timelock", yaml: composeddsa.CustomTimelockFixtureYAML, publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: map[string]string{"unlock_round": "18446744073709551615"}, bytecode: 1894, spendArgs: 1423, spendGroup: 2, spendFee: 2000},
 	}
 	profile, err := lsigresource.CurrentConsensus()
 	if err != nil {

@@ -17,7 +17,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 )
 
@@ -34,8 +34,8 @@ func TestCosignerFalcon1024GenerateRandomScansAndLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateRandom() error = %v", err)
 	}
-	if len(result.PublicKeyHex) != falconfamily.PublicKeySize*2 {
-		t.Fatalf("PublicKeyHex length = %d, want %d", len(result.PublicKeyHex), falconfamily.PublicKeySize*2)
+	if len(result.PublicKeyHex) != falcon1024family.PublicKeySize*2 {
+		t.Fatalf("PublicKeyHex length = %d, want %d", len(result.PublicKeyHex), falcon1024family.PublicKeySize*2)
 	}
 	if !witness.IsID(result.Address) {
 		t.Fatalf("Address = %q, want Witness Key ID", result.Address)

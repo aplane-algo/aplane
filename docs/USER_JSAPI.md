@@ -429,7 +429,7 @@ call builds. The JS API has no form that names an account, as
 (see [Atomic Groups](#atomic-groups)); a `sweep()` over accounts that take
 different arguments is written as one `sweep()` per account, or run as the
 shell's `sweep` command. A name a key does not take is refused, and a native
-account (ed25519, native Falcon) takes none, so `lsigArgs` on a `sweep()` that
+account (ed25519, native Falcon-1024) takes none, so `lsigArgs` on a `sweep()` that
 includes one fails that account's transaction. A name is passed on as given:
 the shell's rule that a name may not contain `:` keeps its two `arg:` forms
 apart and does not apply to an object key, and a name the signing key does not

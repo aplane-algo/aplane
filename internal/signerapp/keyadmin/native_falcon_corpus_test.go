@@ -15,9 +15,9 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/signing"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
-	"github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
-	nativereg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024signerops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 )
 
 type nativeFalconCorpus struct {
@@ -35,7 +35,7 @@ type nativeFalconCorpus struct {
 // phrase now must give the same account, sign with scheme f1 and the same
 // salt, and export the same phrase.
 func TestNativeFalconCorpusKeepsItsSaltAndAddressAndExports(t *testing.T) {
-	nativereg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 	data, err := os.ReadFile("testdata/native_falcon_salt_corpus.json")
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestNativeFalconCorpusKeepsItsSaltAndAddressAndExports(t *testing.T) {
 
 	ir := setupProductRuntime(t)
 	svc := Service{Runtime: ir}
-	provider, ok := signing.GetProvider(nativefalcon.KeyType).(signing.TransactionAuthorizer)
+	provider, ok := signing.GetProvider(nativefalcon1024.KeyType).(signing.TransactionAuthorizer)
 	if !ok {
 		t.Fatal("native Falcon provider does not authorize transactions")
 	}
@@ -67,7 +67,7 @@ func TestNativeFalconCorpusKeepsItsSaltAndAddressAndExports(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		imported, importErr := svc.ImportKey(context.Background(), nativefalcon.KeyType, []byte(words), nil)
+		imported, importErr := svc.ImportKey(context.Background(), nativefalcon1024.KeyType, []byte(words), nil)
 		if importErr != nil {
 			t.Fatal(importErr)
 		}
@@ -85,7 +85,7 @@ func TestNativeFalconCorpusKeepsItsSaltAndAddressAndExports(t *testing.T) {
 		}
 		txn := types.Transaction{Type: types.PaymentTx, Header: types.Header{Sender: address}}
 		stxn, err := provider.AuthorizeTransaction(material, txn, address)
-		signing.GetProvider(nativefalcon.KeyType).ZeroKey(material)
+		signing.GetProvider(nativefalcon1024.KeyType).ZeroKey(material)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +97,7 @@ func TestNativeFalconCorpusKeepsItsSaltAndAddressAndExports(t *testing.T) {
 		if byte(stxn.PQsig.Salt) != entry.Salt {
 			t.Fatalf("%s signed with salt %d, the stored salt was %d", entry.Address, stxn.PQsig.Salt, entry.Salt)
 		}
-		if err := signerops.ValidateTransaction(stxn, txn, address); err != nil {
+		if err := nativefalcon1024signerops.ValidateTransaction(stxn, txn, address); err != nil {
 			t.Fatalf("%s: %v", entry.Address, err)
 		}
 

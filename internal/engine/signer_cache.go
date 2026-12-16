@@ -10,7 +10,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/signing"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 // AuthorizationFeeReserve returns the additional microAlgo fee a standalone
@@ -23,22 +23,22 @@ import (
 // auth address, a rotating account itself. The auth cache is not read.
 func (e *Core) AuthorizationFeeReserve(signingAddr string) (uint64, error) {
 	profile, ok := e.SignerCacheLogicSigResourceProfile(signingAddr)
-	isNativeFalcon := e.SignerCacheKeyType(signingAddr) == nativefalcon.KeyType
-	if !ok && !isNativeFalcon {
+	isNativeFalcon1024 := e.SignerCacheKeyType(signingAddr) == nativefalcon1024.KeyType
+	if !ok && !isNativeFalcon1024 {
 		return 0, nil
 	}
-	if ok && isNativeFalcon {
-		return 0, fmt.Errorf("signer cache classifies %s as both LogicSig and native Falcon", signingAddr)
+	if ok && isNativeFalcon1024 {
+		return 0, fmt.Errorf("signer cache classifies %s as both LogicSig and native Falcon-1024", signingAddr)
 	}
 	consensus, err := lsigresource.CurrentConsensus()
 	if err != nil {
 		return 0, fmt.Errorf("load compiled v42 authorization contract: %w", err)
 	}
 	minFee := consensus.MinTxnFee
-	if isNativeFalcon {
-		reserve, overflow := scaleFeeFactor(minFee, nativefalcon.PQFeeContribution)
+	if isNativeFalcon1024 {
+		reserve, overflow := scaleFeeFactor(minFee, nativefalcon1024.PQFeeContribution)
 		if overflow {
-			return 0, fmt.Errorf("native Falcon fee reserve overflowed")
+			return 0, fmt.Errorf("native Falcon-1024 fee reserve overflowed")
 		}
 		return reserve, nil
 	}

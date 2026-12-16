@@ -39,13 +39,13 @@ import (
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	ed25519signerreg "github.com/aplane-algo/aplane/internal/signing/ed25519/signerreg"
-	nativefalconreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/templatespec"
 	"github.com/aplane-algo/aplane/internal/templatestore"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 	lsigsignerreg "github.com/aplane-algo/aplane/lsig/signerreg"
 )
@@ -285,7 +285,7 @@ teal: |
 		t.Fatal(err)
 	}
 
-	cosignerPublicKey := bytes.Repeat([]byte{0x61}, falconfamily.PublicKeySize)
+	cosignerPublicKey := bytes.Repeat([]byte{0x61}, falcon1024family.PublicKeySize)
 	componentKey, err := witness.ID(witness.Falcon1024V1, cosignerPublicKey)
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ teal: |
 	if err := os.WriteFile(ir.KeyPaths().CosignerRefPath("stray"), []byte(`{"schema":"wrong"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	unknown, err := witness.ID(witness.Falcon1024V1, bytes.Repeat([]byte{0x62}, falconfamily.PublicKeySize))
+	unknown, err := witness.ID(witness.Falcon1024V1, bytes.Repeat([]byte{0x62}, falcon1024family.PublicKeySize))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1070,7 +1070,7 @@ func (a *auditRecorder) LogKeyExported(_ context.Context, address, keyType, outc
 // creation stays available and an unknown key type is still just invalid.
 func TestServiceRefusesTheDisabledPlainHostAndKeepsNativeDefaults(t *testing.T) {
 	configureFalconCompileMock(t)
-	nativefalconreg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 
 	ir := setupProductRuntime(t)
 	svc := Service{AuditLog: &auditRecorder{}, Runtime: ir}

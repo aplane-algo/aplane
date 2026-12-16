@@ -21,7 +21,7 @@ func main() {
 	}
 	address, err := harness.NativeFundingAddressFromMnemonic(words)
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "derive native Falcon funding address: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "derive native Falcon-1024 funding address: %v\n", err)
 		os.Exit(1)
 	}
 	_, _ = fmt.Println(address)

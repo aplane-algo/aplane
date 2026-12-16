@@ -20,8 +20,8 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
-	nativefalconops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024signerops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
 )
 
 const feeFactorScale = uint64(1_000_000)
@@ -35,7 +35,7 @@ type TransactionAuthorizer interface {
 	SignTransaction(txn types.Transaction) (string, []byte, error)
 }
 
-type nativeFalconAuthorizer struct {
+type nativeFalcon1024Authorizer struct {
 	address    types.Address
 	publicKey  falcon.PublicKey
 	privateKey falcon.PrivateKey
@@ -47,19 +47,19 @@ type nativeFalconAuthorizer struct {
 // Falcon-1024 account; it is never interpreted as an Ed25519 mnemonic.
 type FundTestAccount struct {
 	client     *algod.Client
-	authorizer *nativeFalconAuthorizer
+	authorizer *nativeFalcon1024Authorizer
 }
 
-// NewFundTestAccount creates a native Falcon funding helper from
+// NewFundTestAccount creates a native Falcon-1024 funding helper from
 // TEST_FUNDING_MNEMONIC.
 func NewFundTestAccount(client *algod.Client) (*FundTestAccount, error) {
 	mnemonicWords := strings.TrimSpace(os.Getenv("TEST_FUNDING_MNEMONIC"))
 	if mnemonicWords == "" {
 		return nil, fmt.Errorf("TEST_FUNDING_MNEMONIC not set")
 	}
-	authorizer, err := nativeFalconAuthorizerFromMnemonic(mnemonicWords)
+	authorizer, err := nativeFalcon1024AuthorizerFromMnemonic(mnemonicWords)
 	if err != nil {
-		return nil, fmt.Errorf("invalid native Falcon funding mnemonic: %w", err)
+		return nil, fmt.Errorf("invalid native Falcon-1024 funding mnemonic: %w", err)
 	}
 	return &FundTestAccount{client: client, authorizer: authorizer}, nil
 }
@@ -67,7 +67,7 @@ func NewFundTestAccount(client *algod.Client) (*FundTestAccount, error) {
 // NativeFundingAddressFromMnemonic derives the protocol-native Falcon-1024
 // address represented by an Algorand 25-word recovery mnemonic.
 func NativeFundingAddressFromMnemonic(mnemonicWords string) (string, error) {
-	authorizer, err := nativeFalconAuthorizerFromMnemonic(mnemonicWords)
+	authorizer, err := nativeFalcon1024AuthorizerFromMnemonic(mnemonicWords)
 	if err != nil {
 		return "", err
 	}
@@ -75,9 +75,9 @@ func NativeFundingAddressFromMnemonic(mnemonicWords string) (string, error) {
 	return authorizer.address.String(), nil
 }
 
-func nativeFalconAuthorizerFromMnemonic(mnemonicWords string) (*nativeFalconAuthorizer, error) {
-	if len(strings.Fields(mnemonicWords)) != nativefalcon.MnemonicWordCount {
-		return nil, fmt.Errorf("native Falcon requires exactly %d mnemonic words", nativefalcon.MnemonicWordCount)
+func nativeFalcon1024AuthorizerFromMnemonic(mnemonicWords string) (*nativeFalcon1024Authorizer, error) {
+	if len(strings.Fields(mnemonicWords)) != nativefalcon1024.MnemonicWordCount {
+		return nil, fmt.Errorf("native Falcon-1024 requires exactly %d mnemonic words", nativefalcon1024.MnemonicWordCount)
 	}
 	entropy, err := algomnemonic.ToKey(mnemonicWords)
 	if err != nil {
@@ -85,9 +85,9 @@ func nativeFalconAuthorizerFromMnemonic(mnemonicWords string) (*nativeFalconAuth
 	}
 	defer securecrypto.ZeroBytes(entropy)
 
-	seedInput := make([]byte, 0, len("PQK")+len(nativefalcon.Scheme)+len(entropy))
+	seedInput := make([]byte, 0, len("PQK")+len(nativefalcon1024.Scheme)+len(entropy))
 	seedInput = append(seedInput, "PQK"...)
-	seedInput = append(seedInput, nativefalcon.Scheme...)
+	seedInput = append(seedInput, nativefalcon1024.Scheme...)
 	seedInput = append(seedInput, entropy...)
 	workingSeed := sha512.Sum512_256(seedInput)
 	securecrypto.ZeroBytes(seedInput)
@@ -95,14 +95,14 @@ func nativeFalconAuthorizerFromMnemonic(mnemonicWords string) (*nativeFalconAuth
 
 	publicKey, privateKey, err := falcon.GenerateKey(workingSeed[:])
 	if err != nil {
-		return nil, fmt.Errorf("derive native Falcon key: %w", err)
+		return nil, fmt.Errorf("derive native Falcon-1024 key: %w", err)
 	}
-	salt, address, err := nativefalcon.CanonicalAddress(publicKey[:])
+	salt, address, err := nativefalcon1024.CanonicalAddress(publicKey[:])
 	if err != nil {
 		securecrypto.ZeroBytes(privateKey[:])
 		return nil, err
 	}
-	return &nativeFalconAuthorizer{
+	return &nativeFalcon1024Authorizer{
 		address:    address,
 		publicKey:  publicKey,
 		privateKey: privateKey,
@@ -110,7 +110,7 @@ func nativeFalconAuthorizerFromMnemonic(mnemonicWords string) (*nativeFalconAuth
 	}, nil
 }
 
-func (a *nativeFalconAuthorizer) zero() {
+func (a *nativeFalcon1024Authorizer) zero() {
 	if a == nil {
 		return
 	}
@@ -121,14 +121,14 @@ func (a *nativeFalconAuthorizer) zero() {
 // form a group must prepare every transaction before computing the group ID.
 func (f *FundTestAccount) PrepareTransaction(txn types.Transaction, minFee uint64) (types.Transaction, error) {
 	if f == nil || f.authorizer == nil {
-		return types.Transaction{}, fmt.Errorf("native Falcon funding account is not initialized")
+		return types.Transaction{}, fmt.Errorf("native Falcon-1024 funding account is not initialized")
 	}
-	contribution, err := scaleFeeFactor(minFee, nativefalcon.PQFeeContribution)
+	contribution, err := scaleFeeFactor(minFee, nativefalcon1024.PQFeeContribution)
 	if err != nil {
 		return types.Transaction{}, err
 	}
 	if uint64(txn.Fee) > math.MaxUint64-contribution {
-		return types.Transaction{}, fmt.Errorf("native Falcon transaction fee overflows uint64")
+		return types.Transaction{}, fmt.Errorf("native Falcon-1024 transaction fee overflows uint64")
 	}
 	txn.Fee = types.MicroAlgos(uint64(txn.Fee) + contribution)
 	return txn, nil
@@ -140,24 +140,24 @@ func scaleFeeFactor(minFee, factor uint64) (uint64, error) {
 	}
 	hi, lo := bits.Mul64(minFee, factor)
 	if hi >= feeFactorScale {
-		return 0, fmt.Errorf("native Falcon fee contribution overflows uint64")
+		return 0, fmt.Errorf("native Falcon-1024 fee contribution overflows uint64")
 	}
 	quotient, remainder := bits.Div64(hi, lo, feeFactorScale)
 	if remainder != 0 {
 		if quotient == math.MaxUint64 {
-			return 0, fmt.Errorf("native Falcon fee contribution overflows uint64")
+			return 0, fmt.Errorf("native Falcon-1024 fee contribution overflows uint64")
 		}
 		quotient++
 	}
 	return quotient, nil
 }
 
-// SignTransaction authorizes a fee-prepared transaction with native Falcon.
+// SignTransaction authorizes a fee-prepared transaction with native Falcon-1024.
 func (f *FundTestAccount) SignTransaction(txn types.Transaction) (string, []byte, error) {
 	if f == nil || f.authorizer == nil {
-		return "", nil, fmt.Errorf("native Falcon funding account is not initialized")
+		return "", nil, fmt.Errorf("native Falcon-1024 funding account is not initialized")
 	}
-	stxn, err := nativefalconops.AuthorizeTransaction(
+	stxn, err := nativefalcon1024signerops.AuthorizeTransaction(
 		&f.authorizer.privateKey,
 		f.authorizer.publicKey[:],
 		f.authorizer.salt,
@@ -202,7 +202,7 @@ func (f *FundTestAccount) FundMicroAlgos(recipientAddress string, amountMicroAlg
 	return txid, nil
 }
 
-// GetAddress returns the native Falcon funding account address.
+// GetAddress returns the native Falcon-1024 funding account address.
 func (f *FundTestAccount) GetAddress() string {
 	if f == nil || f.authorizer == nil {
 		return ""

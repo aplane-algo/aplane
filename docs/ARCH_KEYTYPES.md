@@ -312,7 +312,7 @@ including stage and leaf-safety checks.
 provider declares mnemonic import. Mnemonic export is native-only and
 generation responses omit recovery phrases. Internal seed/mnemonic handlers
 remain available to derivation code; their presence is not public eligibility.
-Every native key exports its phrase: a native Falcon key file always keeps the
+Every native key exports its phrase: a native Falcon-1024 key file always keeps the
 recovery entropy the phrase encodes; see
 [the stored credential format](ARCH_STORE.md#managed-credential-files).
 
@@ -1210,7 +1210,7 @@ func Get(keyType string) LogicSigDSA {
 lsig/clientreg.RegisterClient()
     │
     ├── keytypecatalog.Register(aplane.falcon1024.v1, default_enabled)
-    │   └── falcon.RegisterClient()
+    │   └── falcon1024.RegisterClient()
     │       ├── plainhost.MustWrap(Falcon1024V1) → the plain host
     │       └── ... (metadata, address derivation, composition base)
     ├── keytypecatalog.Register(aplane.ed25519.v1, library)
