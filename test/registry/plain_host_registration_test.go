@@ -4,6 +4,8 @@
 package registry_test
 
 import (
+	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -24,11 +26,11 @@ var plainHostParams = []string{
 
 // TestRegisteredPlainHosts pins each plain host as the signer registers it,
 // with the family's own base configuration: its base identity, creation
-// grammar, default fee ceiling, group authorization and opcode profile, and
-// what an overlay and a bound resolve to. The plain-host characterization
-// covers the hosts in depth but wraps its own providers; this test covers the
-// registration, which the provider replacement and the registration changes
-// rewrite.
+// grammar and the inputs it accepts, default fee ceiling, group
+// authorization and opcode profile, and what an overlay and a bound resolve
+// to. The plain-host characterization covers the hosts in depth but wraps its
+// own providers; this test covers the registration, which the provider
+// replacement and the registration changes rewrite.
 func TestRegisteredPlainHosts(t *testing.T) {
 	registerAll()
 
@@ -101,6 +103,23 @@ func TestRegisteredPlainHosts(t *testing.T) {
 			}
 			if got := len(host.RuntimeArgs()); got != 0 {
 				t.Errorf("RuntimeArgs() has %d entries, want none", got)
+			}
+			for _, request := range []struct {
+				name   string
+				params map[string]string
+				want   string
+			}{
+				{"overlay", overlay, "<nil>"},
+				{"bound", bound, "<nil>"},
+				{"unknown", map[string]string{"unknown": "x"}, `unknown parameter "unknown"`},
+			} {
+				if got := fmt.Sprint(host.ValidateCreationParams(request.params)); got != request.want {
+					t.Errorf("ValidateCreationParams(%s) = %s, want %s", request.name, got, request.want)
+				}
+			}
+			signature := bytes.Repeat([]byte{0x5a}, host.CryptoSignatureSize())
+			if _, err := host.BuildArgs(signature, map[string][]byte{"extra": {1}}); fmt.Sprint(err) != "unknown arg: extra" {
+				t.Errorf("BuildArgs(undeclared runtime arg) = %v, want unknown arg: extra", err)
 			}
 			if got := host.DefaultMaxFee(); got != w.maxFee {
 				t.Errorf("DefaultMaxFee() = %d, want %d", got, w.maxFee)

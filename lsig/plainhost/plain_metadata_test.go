@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
@@ -115,6 +116,55 @@ func TestPlainProviderMetadata(t *testing.T) {
 			}
 			if _, err := p.BuildArgs([]byte{0x5a}, nil); (err == nil) != w.shortSignature {
 				t.Errorf("BuildArgs(one-byte signature) error = %v, want accepted=%v", err, w.shortSignature)
+			}
+		})
+	}
+}
+
+// TestPlainProvidersRefuseUndeclaredInputs checks each bare plain provider
+// against inputs it does not declare. None takes a creation parameter or a
+// runtime argument, so validation refuses any parameter, TEAL generation
+// refuses an unknown one or an overlay, and BuildArgs refuses a runtime
+// argument and packs the same arguments for nil or empty ones. The host in
+// front of it answers for overlays and bounds, and for the rekey-to list's
+// root, which TEAL generation sets aside before it checks parameters.
+func TestPlainProvidersRefuseUndeclaredInputs(t *testing.T) {
+	for _, p := range plainProviders() {
+		t.Run(p.KeyType(), func(t *testing.T) {
+			signature := bytes.Repeat([]byte{0x5a}, p.CryptoSignatureSize())
+			withNil, err := p.BuildArgs(signature, nil)
+			if err != nil {
+				t.Fatalf("BuildArgs(signature, nil): %v", err)
+			}
+			withEmpty, err := p.BuildArgs(signature, map[string][]byte{})
+			if err != nil || !slices.EqualFunc(withNil, withEmpty, bytes.Equal) {
+				t.Errorf("BuildArgs(signature, empty) = %d args, %v; want the nil case's %d args", len(withEmpty), err, len(withNil))
+			}
+			if _, err := p.BuildArgs(signature, map[string][]byte{"extra": {1}}); errText(err) != "error: unknown arg: extra" {
+				t.Errorf("BuildArgs(undeclared runtime arg) = %q, want %q", errText(err), "error: unknown arg: extra")
+			}
+
+			for _, c := range []struct {
+				name   string
+				params map[string]string
+				want   string
+			}{
+				{"nil", nil, "ok"},
+				{"empty", map[string]string{}, "ok"},
+				{"unknown", map[string]string{"unknown": "x"}, "error: unknown parameter: unknown"},
+				{"overlay", map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}, "error: unknown parameter: rekey_authority"},
+			} {
+				if got := errText(p.ValidateCreationParams(c.params)); got != c.want {
+					t.Errorf("ValidateCreationParams(%s) = %q, want %q", c.name, got, c.want)
+				}
+				// TEAL generation checks parameters before the public key,
+				// so it refuses these even with no key.
+				if c.want == "ok" {
+					continue
+				}
+				if _, err := p.GenerateTEAL(nil, c.params); errText(err) != c.want {
+					t.Errorf("GenerateTEAL(%s) = %q, want %q", c.name, errText(err), c.want)
+				}
 			}
 		})
 	}

@@ -5,14 +5,12 @@ package v1
 
 import (
 	"context"
-	"fmt"
 	"sync"
 
 	"github.com/aplane-algo/aplane/internal/logicsigdsa"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
-	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
@@ -54,51 +52,28 @@ func (f *Falcon1024V1) Version() int {
 	return 1
 }
 
-// DeriveLsig derives the LogicSig bytecode and address from a Falcon public key.
-//
-// This uses runtime TEAL compilation through the ComposedDSA system, which
-// validates the entire program structure for maximum safety.
-//
-// Requires SetAlgodClient to be called first (typically done at server startup).
+// DeriveLsig derives the LogicSig bytecode and address from a Falcon public key
+// through the composer, which checks for an algod client, then the parameters
+// and the public key.
 func (f *Falcon1024V1) DeriveLsig(ctx context.Context, publicKey []byte, params map[string]string) (lsigBytecode []byte, address string, err error) {
-	_ = params // Pure Falcon ignores params
-	if len(publicKey) != family.PublicKeySize {
-		return nil, "", fmt.Errorf("invalid public key size: expected %d, got %d",
-			family.PublicKeySize, len(publicKey))
-	}
-
-	f.algodMu.RLock()
-	client := f.algodClient
-	f.algodMu.RUnlock()
-	if client == nil {
-		return nil, "", fmt.Errorf("algod client not set: configure algod.<network>.server in config.yaml")
-	}
-
-	// Use the composed derivation with zero constraints
-	comp := newFalconV1Composed()
-	comp.SetAlgodClient(client)
-	return comp.DeriveLsig(ctx, publicKey, nil)
+	return f.composerWithClient().DeriveLsig(ctx, publicKey, params)
 }
 
 // DeriveLsigWithSalt derives the LogicSig bytecode and its off-curve address,
 // which algod's TEAL v13 auto-salting assembler chose.
 func (f *Falcon1024V1) DeriveLsigWithSalt(ctx context.Context, publicKey []byte, params map[string]string) (lsigsalt.FindResult, error) {
-	_ = params // Pure Falcon ignores params
-	if len(publicKey) != family.PublicKeySize {
-		return lsigsalt.FindResult{}, fmt.Errorf("invalid public key size: expected %d, got %d",
-			family.PublicKeySize, len(publicKey))
-	}
+	return f.composerWithClient().DeriveLsigWithSalt(ctx, publicKey, params)
+}
 
+// composerWithClient returns the plain program's composer holding this
+// provider's algod client, or none.
+func (f *Falcon1024V1) composerWithClient() *ComposedFalcon {
 	f.algodMu.RLock()
 	client := f.algodClient
 	f.algodMu.RUnlock()
-	if client == nil {
-		return lsigsalt.FindResult{}, fmt.Errorf("algod client not set: configure algod.<network>.server in config.yaml")
-	}
-
 	comp := newFalconV1Composed()
 	comp.SetAlgodClient(client)
-	return comp.DeriveLsigWithSalt(ctx, publicKey, nil)
+	return comp
 }
 
 // newFalconV1Composed creates the canonical Falcon-1024 ComposedDSA. The
@@ -125,10 +100,8 @@ func newFalconV1Composed() *ComposedFalcon {
 }
 
 // GenerateTEAL generates the TEAL source for this Falcon-1024 LogicSig.
-// This delegates to the ComposedDSA architecture to produce the canonical TEAL.
 func (f *Falcon1024V1) GenerateTEAL(publicKey []byte, params map[string]string) (string, error) {
-	comp := newFalconV1Composed()
-	return comp.GenerateTEAL(publicKey, nil)
+	return newFalconV1Composed().GenerateTEAL(publicKey, params)
 }
 
 // Category returns the LSig category for Falcon-1024.
@@ -158,10 +131,10 @@ func (f *Falcon1024V1) CreationParams() []lsigprovider.ParameterDef {
 	return nil
 }
 
-// ValidateCreationParams validates creation parameters.
-// Pure Falcon has no parameters, so this always succeeds.
+// ValidateCreationParams refuses every parameter: the plain program takes
+// none. The plain host answers for its arrangements and shapes.
 func (f *Falcon1024V1) ValidateCreationParams(params map[string]string) error {
-	return nil
+	return newFalconV1Composed().ValidateCreationParams(params)
 }
 
 // RuntimeArgs returns argument definitions needed at transaction signing time.
@@ -170,10 +143,10 @@ func (f *Falcon1024V1) RuntimeArgs() []lsigprovider.RuntimeArgDef {
 	return nil
 }
 
-// BuildArgs assembles the LogicSig Args array.
-// For pure Falcon-1024, args are: [signature].
+// BuildArgs assembles the LogicSig Args array: the signature alone, since the
+// plain program declares no runtime arguments and refuses any it is given.
 func (f *Falcon1024V1) BuildArgs(signature []byte, runtimeArgs map[string][]byte) ([][]byte, error) {
-	return sigconstruction.Falcon1024().PackSignature(signature)
+	return newFalconV1Composed().BuildArgs(signature, runtimeArgs)
 }
 
 // Compile-time interface checks

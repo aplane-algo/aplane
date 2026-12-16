@@ -79,19 +79,24 @@ func errText(err error) string {
 }
 
 const (
-	keySize1792    = "invalid public key size: expected 1793, got 1792"
-	keySize0       = "invalid public key size: expected 1793, got 0"
-	falconNoAlgod  = "algod client not set: configure algod.<network>.server in config.yaml"
-	composeNoAlgod = "algod client not set: call SetAlgodClient before DeriveLsig"
-	unknownParam   = `unknown parameter "unknown"`
+	keySize1792   = "invalid public key size: expected 1793, got 1792"
+	keySize0      = "invalid public key size: expected 1793, got 0"
+	noAlgod       = "algod client not set: call SetAlgodClient before DeriveLsig"
+	bareUnknown   = "unknown parameter: unknown"
+	bareOverlay   = "unknown parameter: rekey_authority"
+	hostUnknown   = `unknown parameter "unknown"`
+	inTEAL        = "failed to generate TEAL: "
+	undeclaredArg = "unknown arg: extra"
 )
 
 // TestFalconV1InputsAtEachLayer pins which layer accepts or refuses each
 // input: the bare Falcon v1 provider, and the plain host the family registers
 // over it. An empty want is acceptance. The host answers a request with no
 // parameters through the bare provider, and an overlay through its own
-// composer, so the two disagree on unknown parameters, on which check comes
-// first, and on the missing-algod message.
+// composer. Both check for an algod client first and refuse undeclared
+// runtime arguments. The bare provider takes no parameters, so it refuses an
+// overlay the host accepts, and the host words an unknown parameter its own
+// way.
 func TestFalconV1InputsAtEachLayer(t *testing.T) {
 	bare, host := falconLayers(t)
 	publicKey, _, err := signerops.New().GenerateKeypair(make([]byte, 64))
@@ -114,8 +119,8 @@ func TestFalconV1InputsAtEachLayer(t *testing.T) {
 		}{
 			{"nil", nil, "", ""},
 			{"empty", map[string]string{}, "", ""},
-			{"unknown", unknown, "", unknownParam},
-			{"overlay", overlay, "", ""},
+			{"unknown", unknown, bareUnknown, hostUnknown},
+			{"overlay", overlay, bareOverlay, ""},
 		} {
 			if got := errText(bare.ValidateCreationParams(c.params)); got != c.bare {
 				t.Errorf("bare %s: error %q, want %q", c.name, got, c.bare)
@@ -142,11 +147,11 @@ func TestFalconV1InputsAtEachLayer(t *testing.T) {
 		}{
 			{"nil", publicKey, nil, "", "", false},
 			{"empty", publicKey, map[string]string{}, "", "", false},
-			{"unknown", publicKey, unknown, "", unknownParam, false},
-			{"overlay", publicKey, overlay, "", "", true},
+			{"unknown", publicKey, unknown, bareUnknown, hostUnknown, false},
+			{"overlay", publicKey, overlay, bareOverlay, "", true},
 			{"short key", short, nil, keySize1792, keySize1792, false},
 			{"empty key", nil, nil, keySize0, keySize0, false},
-			{"short key with overlay", short, overlay, keySize1792, keySize1792, false},
+			{"short key with overlay", short, overlay, bareOverlay, keySize1792, false},
 		} {
 			for _, layer := range []struct {
 				name    string
@@ -178,15 +183,15 @@ func TestFalconV1InputsAtEachLayer(t *testing.T) {
 		}{
 			{"nil", true, publicKey, nil, "", "", false},
 			{"empty", true, publicKey, map[string]string{}, "", "", false},
-			{"unknown", true, publicKey, unknown, "", unknownParam, false},
-			{"overlay", true, publicKey, overlay, "", "", true},
-			{"short key", true, short, nil, keySize1792, keySize1792, false},
-			{"empty key", true, nil, nil, keySize0, keySize0, false},
-			{"short key with overlay", true, short, overlay, keySize1792, "failed to generate TEAL: " + keySize1792, false},
-			{"no algod", false, publicKey, nil, falconNoAlgod, falconNoAlgod, false},
-			{"no algod with overlay", false, publicKey, overlay, falconNoAlgod, composeNoAlgod, false},
-			{"no algod, short key", false, short, nil, keySize1792, keySize1792, false},
-			{"no algod, short key with overlay", false, short, overlay, keySize1792, composeNoAlgod, false},
+			{"unknown", true, publicKey, unknown, inTEAL + bareUnknown, hostUnknown, false},
+			{"overlay", true, publicKey, overlay, inTEAL + bareOverlay, "", true},
+			{"short key", true, short, nil, inTEAL + keySize1792, inTEAL + keySize1792, false},
+			{"empty key", true, nil, nil, inTEAL + keySize0, inTEAL + keySize0, false},
+			{"short key with overlay", true, short, overlay, inTEAL + bareOverlay, inTEAL + keySize1792, false},
+			{"no algod", false, publicKey, nil, noAlgod, noAlgod, false},
+			{"no algod with overlay", false, publicKey, overlay, noAlgod, noAlgod, false},
+			{"no algod, short key", false, short, nil, noAlgod, noAlgod, false},
+			{"no algod, short key with overlay", false, short, overlay, noAlgod, noAlgod, false},
 		} {
 			for _, layer := range []struct {
 				name    string
@@ -241,9 +246,9 @@ func TestFalconV1InputsAtEachLayer(t *testing.T) {
 			{"oversized", family.MaxSignatureSize + 1, nil, oversized},
 			{"empty", 0, nil, missing},
 			{"empty runtime args", family.MaxSignatureSize, map[string][]byte{}, ""},
-			// Falcon v1 declares no runtime arguments and ignores one it is
+			// Falcon v1 declares no runtime arguments and refuses one it is
 			// given.
-			{"undeclared runtime arg", family.MaxSignatureSize, map[string][]byte{"extra": {1}}, ""},
+			{"undeclared runtime arg", family.MaxSignatureSize, map[string][]byte{"extra": {1}}, undeclaredArg},
 		} {
 			signature := bytes.Repeat([]byte{0x5a}, c.size)
 			for _, layer := range []struct {
