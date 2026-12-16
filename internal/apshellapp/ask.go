@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -250,17 +251,9 @@ type AskResult struct {
 	Failure *jsonrpc.ProviderFailure
 	// Err says why the ask ended, for the other ends.
 	Err error
-	// Rounds is the number of model turns requested; Calls the number of
-	// tool calls run.
-	Rounds int
-	Calls  int
-	// Billing is every charge the provider reported, in order.
-	Billing []jsonrpc.ProviderBilling
-	// Unbilled is a paid turn that ended without billing the host could
-	// use: a cancel, confirmed or not, a failed exchange, or a reply with
-	// billing missing or unusable. It may have been charged, so Billing may
-	// be incomplete.
-	Unbilled bool
+	// Calls is the number of tool calls answered, those to a tool the ask
+	// does not offer among them.
+	Calls int
 }
 
 // RunAsk asks provider question under the settings of status, which the
@@ -296,25 +289,13 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 		if size := requestSize(params); size > jsonrpc.MaxCompleteBytes {
 			return result.end(AskTooLarge, fmt.Errorf("the conversation has grown to %d KiB, over the %d KiB a request may carry", size>>10, jsonrpc.MaxCompleteBytes>>10))
 		}
-		result.Rounds = round
 		reply, err := provider.Complete(ctx, params)
 		if err != nil {
-			// A provider's confirmed cancel says it stopped the turn, not
-			// what the turn had cost by then.
-			result.Unbilled = status.Payer != nil
 			// err says whether the provider confirmed the turn's cancel.
 			if ctx.Err() != nil {
 				return result.end(AskInterrupted, err)
 			}
 			return result.end(AskProviderError, err)
-		}
-		// A paid turn's reply that cannot be used, without billing the host
-		// can use, may have been charged with nothing reported. A failure
-		// without billing is a refusal before the turn spent.
-		billed := len(result.Billing)
-		if err := result.recordBilling(reply); err != nil {
-			result.Unbilled = status.Payer != nil
-			return result.end(AskInvalidReply, err)
 		}
 		message, err := acceptReply(reply, withTools)
 		if err != nil {
@@ -323,14 +304,12 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 				result.Failure = failure.failure
 				return result.end(AskProviderFailed, err)
 			}
-			result.Unbilled = status.Payer != nil && len(result.Billing) == billed
 			return result.end(AskInvalidReply, err)
 		}
 		// No tool runs, and no answer counts, from a paid turn whose
 		// receipt the provider did not verify.
 		if status.Payer != nil {
 			if err := checkPaidTurn(reply.Billing, status.Payer); err != nil {
-				result.Unbilled = true
 				return result.end(AskInvalidReply, err)
 			}
 		}
@@ -348,7 +327,13 @@ func runAsk(ctx context.Context, provider ModelProvider, status *jsonrpc.Provide
 			if ctx.Err() != nil {
 				return result.end(AskInterrupted, ctx.Err())
 			}
-			content, stop := tools.Call(ctx, call.name, call.args)
+			var content string
+			var stop error
+			if call.unknown {
+				content = unknownToolResult(call.name, schemas)
+			} else {
+				content, stop = tools.Call(ctx, call.name, call.args)
+			}
 			result.Calls++
 			next := jsonrpc.CompleteParams{AskID: result.ID, Round: round + 1, SettingsRevision: status.SettingsRevision,
 				Request: jsonrpc.ChatRequest{Messages: messages, Tools: offered}}
@@ -465,11 +450,16 @@ type toolCall struct {
 	id   string
 	name string
 	args map[string]any
+	// unknown is a call to a tool the ask does not offer, which runs nothing.
+	unknown bool
 }
 
 // validateToolCalls checks a reply's whole batch before any call runs:
 // its size against the round's and the ask's budgets, and each call's ID,
-// function and arguments.
+// function and arguments. A call to a tool the ask does not offer is not
+// an invalid batch: it is answered with an error the model can act on,
+// since a name is the slip a model most often makes and running nothing is
+// safe. Its arguments must still be a JSON object, as every call's must.
 func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]toolSchema, seenIDs map[string]bool, remaining int) ([]toolCall, error) {
 	if len(calls) > askMaxCallsPerRound {
 		return nil, fmt.Errorf("the reply makes %d tool calls; a reply may make %d", len(calls), askMaxCallsPerRound)
@@ -492,7 +482,11 @@ func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]toolSche
 		}
 		schema, ok := schemas[call.Function.Name]
 		if !ok {
-			return nil, fmt.Errorf("tool call %q names unknown tool %q", call.ID, call.Function.Name)
+			if _, err := objectArguments(call.Function.Arguments); err != nil {
+				return nil, fmt.Errorf("tool call %q to %s: %w", call.ID, call.Function.Name, err)
+			}
+			validated[i] = toolCall{id: call.ID, name: call.Function.Name, unknown: true}
+			continue
 		}
 		args, err := schema.check(call.Function.Arguments)
 		if err != nil {
@@ -504,6 +498,18 @@ func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]toolSche
 		seenIDs[id] = true
 	}
 	return validated, nil
+}
+
+// unknownToolResult is the answer to a call to a tool the ask does not
+// offer: a tool's error result naming the tools it does.
+func unknownToolResult(name string, schemas map[string]toolSchema) string {
+	text := fmt.Sprintf("There is no tool named %q. The tools are: %s.", name, strings.Join(slices.Sorted(maps.Keys(schemas)), ", "))
+	// Strings always marshal.
+	content, _ := json.Marshal(map[string]any{
+		"content": []map[string]string{{"type": "text", "text": text}},
+		"isError": true,
+	})
+	return string(content)
 }
 
 // toolSchema is the part of JSON Schema the host's tools use: an object
@@ -549,12 +555,21 @@ func parseToolSchemas(tools []jsonrpc.ChatTool) (map[string]toolSchema, error) {
 	return schemas, nil
 }
 
-// check decodes a call's arguments, a JSON object, and checks them against
-// the schema: no unknown or missing properties, and each of its type.
-func (s toolSchema) check(arguments string) (map[string]any, error) {
+// objectArguments decodes a call's arguments, which must be a JSON object.
+func objectArguments(arguments string) (map[string]any, error) {
 	var args map[string]any
 	if err := json.Unmarshal([]byte(arguments), &args); err != nil || args == nil {
 		return nil, errors.New("arguments are not a JSON object")
+	}
+	return args, nil
+}
+
+// check decodes a call's arguments, a JSON object, and checks them against
+// the schema: no unknown or missing properties, and each of its type.
+func (s toolSchema) check(arguments string) (map[string]any, error) {
+	args, err := objectArguments(arguments)
+	if err != nil {
+		return nil, err
 	}
 	for name, value := range args {
 		prop, ok := s.Properties[name]

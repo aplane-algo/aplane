@@ -17,7 +17,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/command"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manager"
-	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -58,7 +57,6 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 		return nil, err
 	}
 	scope := r.app().AskScope(name)
-	r.printf("[ask] %s\n", askHeader(scope, status))
 	if r.askConsent == nil || !r.askConsent.Covers(scope, status) {
 		r.print(askConsentText(scope, status))
 		allowed, err := r.confirm("Allow asks with these settings for this session? [y/N] ")
@@ -97,25 +95,9 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	if err != nil {
 		return nil, err
 	}
-	submissions := watch.Submissions()
 	return newTerminalCommandResult(func(w io.Writer) error {
-		if err := renderAskResult(w, name, result, submissions); err != nil {
-			return err
-		}
-		_, err := io.WriteString(w, askChargesText(name, status.Payer, result))
-		return err
+		return renderAskResult(w, name, result)
 	}), nil
-}
-
-// askHeader opens every ask: the provider and model, the network the tools
-// act on, the signer, and for a metered provider the network it pays on.
-func askHeader(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) string {
-	header := fmt.Sprintf("%s · model %s · network %s · signer %s",
-		termsafe.Line(scope.Provider), termsafe.Line(status.Model), scope.Network, askSignerText(scope))
-	if payer := status.Payer; payer != nil {
-		header += " · inference paid on " + termsafe.Line(payer.Network)
-	}
-	return header
 }
 
 func askSignerText(scope apshellapp.AskScope) string {
@@ -145,7 +127,8 @@ func askConsentText(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) s
 		asset := termsafe.Line(p.Asset)
 		payer = fmt.Sprintf("  payer    %s on %s, which the provider lets spend %s %s an ask and %s %s a day\n",
 			p.Address, termsafe.Line(p.Network), askAmountText(p.PerAskLimit, p.Decimals), asset, askAmountText(p.DailyLimit, p.Decimals), asset)
-		paid = fmt.Sprintf("Each model turn is paid from the payer on %s, whatever network apshell is on.\n", termsafe.Line(p.Network))
+		paid = fmt.Sprintf("Each model turn is paid from the payer on %s, whatever network apshell is on. `%s` shows what it has spent,\nand `%s` recovers unfinished payments.\n",
+			termsafe.Line(p.Network), termsafe.Line(p.StatusCommand), termsafe.Line(p.RecoverCommand))
 	}
 	return fmt.Sprintf(`
 ask sends your question to the model provider %s and lets its model use apshell's tools until it answers:
@@ -193,60 +176,6 @@ func askUnitsText(n *big.Int, decimals uint64) string {
 	return whole + "." + fraction
 }
 
-// askChargesText is what the provider reported the ask cost, summed by
-// asset, with what is not yet settled and the most it could still cost. A
-// paid turn that ended without billing the host could use may have been
-// charged: the charges known are kept, and said to be incomplete, with the
-// payer's status and recovery commands, which show and recover what it
-// spent. payer is nil for an unmetered provider.
-func askChargesText(provider string, payer *jsonrpc.ProviderPayer, result *apshellapp.AskResult) string {
-	var b strings.Builder
-	switch {
-	case len(result.Billing) > 0:
-		writeAskCharges(&b, result.Billing)
-	case payer != nil && !result.Unbilled:
-		b.WriteString("[ask] the provider reported no charges\n")
-	}
-	if result.Unbilled && payer != nil {
-		fmt.Fprintf(&b, "[ask] the last model turn ended without %s reporting its cost, so it may have been charged and the charges shown may be incomplete; see what it spent with `%s` and recover its unfinished payments with `%s`\n",
-			termsafe.Line(provider), termsafe.Line(payer.StatusCommand), termsafe.Line(payer.RecoverCommand))
-	}
-	return b.String()
-}
-
-// writeAskCharges writes billing's charges and network fees.
-func writeAskCharges(b *strings.Builder, billing []jsonrpc.ProviderBilling) {
-	charges, fees := apshellapp.SumAskBilling(billing)
-	for _, c := range charges {
-		asset := termsafe.Line(c.Asset)
-		if c.Settled > 0 {
-			fmt.Fprintf(b, "[ask] provider charges: %s %s debited over %s\n", askUnitsText(c.Debited, c.Decimals), asset, askCount(c.Settled, "turn"))
-		}
-		if c.Unsettled > 0 {
-			reserved := fmt.Sprintf("up to %s %s reserved", askUnitsText(c.Reserved, c.Decimals), asset)
-			if c.ReservedUnknown {
-				reserved += ", not every reservation reported"
-			}
-			fmt.Fprintf(b, "[ask] %s not yet settled: operator charges %s %s so far, %s\n",
-				askCount(c.Unsettled, "turn"), askUnitsText(c.OperatorCharges, c.Decimals), asset, reserved)
-		}
-	}
-	if len(fees) > 0 {
-		parts := make([]string, len(fees))
-		for i, f := range fees {
-			parts[i] = askUnitsText(f.Amount, f.Decimals) + " " + termsafe.Line(f.Asset)
-		}
-		fmt.Fprintf(b, "[ask] network fees: %s\n", strings.Join(parts, ", "))
-	}
-}
-
-func askCount(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
-}
-
 // askProse prints the model's Unicode spaces, such as the narrow no-break
 // spaces some models put between numbers and units, as plain spaces, so
 // termsafe does not escape them; format and control characters, bidi
@@ -260,7 +189,9 @@ func askProse(s string) string {
 	}, s)
 }
 
-func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult, submissions []apshellapp.AskSubmission) error {
+// renderAskResult ends an ask with the model's answer, or one line saying
+// why there is none.
+func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult) error {
 	var text string
 	switch result.End {
 	case apshellapp.AskAnswered:
@@ -280,35 +211,8 @@ func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult,
 	default:
 		text = "Ask stopped: " + termsafe.Line(result.Err.Error())
 	}
-	_, err := fmt.Fprintf(w, "%s\n[ask] %s, %s\n%s", text, askCount(result.Rounds, "model turn"), askCount(result.Calls, "tool call"), askSubmissionsText(submissions))
+	_, err := fmt.Fprintln(w, text)
 	return err
-}
-
-// askSubmissionsText lists every submission the ask made, from the host's
-// own record, so the IDs survive whatever the model says.
-func askSubmissionsText(submissions []apshellapp.AskSubmission) string {
-	if len(submissions) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("[ask] transactions:\n")
-	unsettled := false
-	for _, s := range submissions {
-		state := "confirmed"
-		switch {
-		case s.Failure != nil:
-			state = string(s.Failure.State)
-			unsettled = unsettled || s.Failure.State != signing.SubmissionNotSent
-		case !s.Confirmed:
-			state = "accepted, confirmation not seen"
-			unsettled = true
-		}
-		fmt.Fprintf(&b, "  %s  %s\n", state, strings.Join(s.TxIDs, " "))
-	}
-	if unsettled {
-		b.WriteString("Check the transactions not shown confirmed on the network before trying again.\n")
-	}
-	return b.String()
 }
 
 func indentLines(text string) string {
@@ -371,6 +275,10 @@ func (t *askTools) Call(ctx context.Context, name string, args map[string]any) (
 	}
 	halt := t.watch.EndCall(result.IsError)
 	t.showOutcome(name, result)
+	// A command prints its own transactions; a script only what it chooses.
+	if name == "js" {
+		t.showSubmissions(t.watch.CallSubmissions())
+	}
 	t.state.flushOutput()
 	content, err := json.Marshal(result)
 	if err != nil {
@@ -384,13 +292,11 @@ func (t *askTools) Call(ctx context.Context, name string, args map[string]any) (
 }
 
 // Unsent replaces a document too large for the conversation with a note
-// telling the model so, and tells the person.
+// telling the model so.
 func (t *askTools) Unsent(name string, size, room int) (string, bool) {
 	if !askReferenceTools[name] {
 		return "", false
 	}
-	t.state.printf("    (not sent: %d KiB, and the conversation has %d KiB left; the model was told)\n", size>>10, room>>10)
-	t.state.flushOutput()
 	note := mcp.NewToolResultError(fmt.Sprintf("The document is %d KiB, more than the %d KiB left in this conversation, so it was not sent. "+
 		"Ask for less instead: doc with a name and no section gives a long document's outline, section= fetches one part of it, "+
 		"and doc with no arguments lists the bundled documents.", size>>10, room>>10))
@@ -399,8 +305,9 @@ func (t *askTools) Unsent(name string, size, room int) (string, bool) {
 	return string(content), true
 }
 
-// askReferenceTools return documents too long to show: the person sees
-// their size.
+// askReferenceTools return documents. The person sees neither these calls
+// nor their results: reading is the model's own work, and only the calls
+// that act are shown.
 var askReferenceTools = map[string]bool{
 	"js_reference":  true,
 	"mcp_manual":    true,
@@ -409,6 +316,9 @@ var askReferenceTools = map[string]bool{
 }
 
 func (t *askTools) showCall(name string, args map[string]any) {
+	if askReferenceTools[name] {
+		return
+	}
 	switch name {
 	case "execute":
 		t.state.printf("\n[ask] execute: %s\n", termsafe.Line(args["command"].(string)))
@@ -425,9 +335,27 @@ func (t *askTools) showCall(name string, args map[string]any) {
 	}
 }
 
+// showSubmissions lists the submissions algod accepted for a call, with
+// their state: the IDs to check before running it again.
+func (t *askTools) showSubmissions(submissions []apshellapp.AskSubmission) {
+	for _, s := range submissions {
+		state := "confirmed"
+		switch {
+		case s.Failed:
+			state = "accepted, confirmation failed"
+		case !s.Confirmed:
+			state = "accepted, confirmation not seen"
+		}
+		t.state.printf("    %s: %s\n", state, strings.Join(s.TxIDs, " "))
+	}
+}
+
 // showOutcome shows a call's result: an execute's output is the command's
-// own, rendered as it ran; a document only its size.
+// own, rendered as it ran.
 func (t *askTools) showOutcome(name string, result *mcp.CallToolResult) {
+	if askReferenceTools[name] {
+		return
+	}
 	var text strings.Builder
 	for _, content := range result.Content {
 		if textContent, ok := content.(mcp.TextContent); ok {
@@ -441,8 +369,6 @@ func (t *askTools) showOutcome(name string, result *mcp.CallToolResult) {
 	case result.IsError:
 		t.state.printf("error:\n%s\n", indentLines(termsafe.Lines(text.String())))
 	case name == "execute":
-	case askReferenceTools[name]:
-		t.state.printf("    (%d bytes for the model)\n", text.Len())
 	default:
 		t.state.println(indentLines(termsafe.Lines(text.String())))
 	}

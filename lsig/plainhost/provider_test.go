@@ -224,7 +224,8 @@ func TestOverlayRequestsFailClosed(t *testing.T) {
 	}{
 		{"plus cosigned without a cosigner", map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyPlusCosigned, boundary.ParameterRekeyTo: testRekeyTo()}, "without one it is rekey_authority=spending_key"},
 		{"a misspelled overlay parameter", map[string]string{"rekey_authorty": boundary.RekeyOnlyThese, "rekey_too": testRekeyTo()}, "unknown parameter"},
-		{"no rekey authority", map[string]string{hostmeta.CosignerPublicKeyParameter: testCosigner}, "rekey_authority must be"},
+		{"no rekey authority", map[string]string{hostmeta.CosignerPublicKeyParameter: testCosigner}, "rekey_authority is required: one of refused, spending_key, only_these, plus_cosigned"},
+		{"a list without a rekey authority", map[string]string{boundary.ParameterRekeyTo: testRekeyTo()}, "rekey_to needs rekey_authority=only_these or plus_cosigned"},
 		{"unknown rekey authority", map[string]string{boundary.ParameterRekeyAuthority: "admin_key", hostmeta.CosignerPublicKeyParameter: testCosigner}, "rekey_authority"},
 		{"a list without only_these", func() map[string]string {
 			params := request(boundary.RekeySpendingKey)

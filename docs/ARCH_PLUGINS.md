@@ -642,7 +642,7 @@ It receives no conversation, and is bounded by the manifest's `timeout`.
 | `model` | The model the provider answers with; required |
 | `settings_revision` | Changes whenever any setting does; required, and sent back on every `complete` |
 | `relay_required`, `tee_required` | The provider's routing and attestation requirements |
-| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, the provider's spending limits in base units, and `status_command` and `recover_command`, the provider's commands as a person types them that show what the payer spent and recover its unfinished payments, which the host names when a turn's cost is unknown |
+| `payer` | For a metered provider: the account that pays for inference on its own `network`, in `asset` (the unit name the person sees, such as `USDC`) with `decimals` places, the provider's spending limits in base units, and `status_command` and `recover_command`, the provider's commands as a person types them that show what the payer spent and recover its unfinished payments, which the host shows when it asks the person to allow asks |
 
 Money amounts here and in `complete` are unsigned base-10 integer strings in
 base units that fit in 64 bits. The host refuses an ask on a status it cannot
@@ -747,14 +747,14 @@ the manifest's `timeout`; a turn that runs past them, or whose ask the user
 cancels, is cancelled with [`cancelComplete`](#cancelcomplete).
 
 `billing` is optional for an unmetered provider, one whose status has no
-`payer`, and checked when given. A metered provider's response is used only
+`payer`. A metered provider's response is used only
 with billing in the payer's asset, `receipt` `verified` and `settlement`
 `pending` or `confirmed`; otherwise no tool runs and no answer counts, and
 the turn may have been charged with nothing reported. A metered provider's
 failure carries billing whenever the turn may have cost anything; one
-without it says the turn was refused before it spent. The
-host records every billing it accepts, from responses and failures alike,
-and shows their sum when the ask ends. The encoded params of a request and
+without it says the turn was refused before it spent. The host shows no
+charges; the provider's own commands show what it spent. The encoded params
+of a request and
 the encoded result of a reply are each bounded by 512 KiB
 (`jsonrpc.MaxCompleteBytes`); the host does not read a larger reply
 (`manager.ErrCompleteTooLarge`).
@@ -779,9 +779,9 @@ duplicate or late cancel is harmless. The turn's own late answer is dropped.
 A provider that confirms keeps running. One that does not answer in time,
 answers anything else, or cannot be written to is stopped, and the ask says
 so (`manager.CompleteCancelledError`, `Unconfirmed`). Either way the
-cancelled turn's billing is lost, so a metered ask marks its charges
-incomplete: a confirmed cancel says the provider stopped the turn, not what
-it had cost by then. Other plugins' calls keep the one-second abandonment.
+cancelled turn's billing is lost: a confirmed cancel says the provider
+stopped the turn, not what it had cost by then. Other plugins' calls keep
+the one-second abandonment.
 
 ### Model Providers
 

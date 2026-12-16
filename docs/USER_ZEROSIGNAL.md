@@ -24,7 +24,7 @@ Each model turn reserves a ticket at a ceiling, locked in ZeroSignal's
 escrow, and pays the node operator's charge plus a 10% protocol fee out of
 it; the rest comes back. The payer counts every ticket at its ceiling until
 it is settled, against two limits: per ask (0.50 USDC to start) and per UTC
-day (5 USDC). Each ask ends by printing what it cost.
+day (5 USDC). `zs status` shows what today's asks count against the daily cap.
 
 What the model sees goes to a ZeroSignal node: your question, the tool
 descriptions, and every tool result the model asks for, such as balances

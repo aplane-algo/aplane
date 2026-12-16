@@ -73,7 +73,7 @@ type ProviderStatus struct {
 // base-10 integer strings in base units of Asset. StatusCommand and
 // RecoverCommand are the provider's commands, as a person types them, that
 // show what the payer spent and recover its unfinished payments: the host
-// names them when a turn's cost is unknown.
+// shows them when it asks a person to allow asks.
 type ProviderPayer struct {
 	Network        string `json:"network"`
 	Address        string `json:"address"`

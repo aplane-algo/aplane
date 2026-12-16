@@ -2088,19 +2088,22 @@ under any other. Declining sends nothing.
    of `js_reference`, `mcp_manual`, `mcp_reference` or `doc`, that would
    take the next request over is replaced by an error telling the model
    its size and the room left, and to ask for a smaller document
-   (`ToolExecutor.Unsent`); the person is told as well.
-3. The reply's billing is checked and recorded first, then the reply. A
-   metered provider's reply is used only with billing in the payer's
+   (`ToolExecutor.Unsent`).
+3. A metered provider's reply is used only with billing in the payer's
    asset, a verified receipt and a settlement pending or confirmed
    ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#complete)). The reply must be one
    assistant choice. Text with `finish_reason` `stop`
    is the answer. Tool calls with `finish_reason` `tool_calls` are a batch,
    checked whole before any call runs: at most four, within what is left of
-   the ask's 32, unique IDs, known functions, and arguments that are a JSON
-   object matching the tool's schema, with no unknown or missing argument.
-   Anything else ends the ask; nothing is retried.
-4. Calls run one at a time, each shown before it runs with its outcome
-   after. Before each call and each round, a cancel (Ctrl-C) ends the ask;
+   the ask's 32, unique IDs, and arguments that are a JSON object matching
+   the tool's schema, with no unknown or missing argument. A call to a tool
+   the ask does not offer runs nothing and counts against the 32: it is
+   answered with an error result naming the tools there are, so the model
+   can try again. Anything else ends the ask; nothing is retried.
+4. Calls run one at a time. The person sees each call that acts
+   (`execute`, `js`, `jssave`, `jslist`) before it runs, with its outcome
+   after; document reads and calls to unknown tools are not shown. Before
+   each call and each round, a cancel (Ctrl-C) ends the ask;
    during a model turn it cancels the turn with `cancelComplete`
    ([ARCH_PLUGINS.md](ARCH_PLUGINS.md#cancelcomplete)), and the ask says
    when the provider did not confirm and was stopped.
@@ -2112,21 +2115,15 @@ under any other. Declining sends nothing.
 6. Round 20, or any round after the 32nd call, offers no tools, so the
    model must answer.
 
-Every ask ends by printing the answer or why it stopped, and how many model
-turns and tool calls it took, then every submission the ask made with its
-transaction IDs and state, from the watch's record rather than the model's
-words, then what the provider reported the ask cost (`SumAskBilling`): per
-asset, the total debited over the turns whose whole debit is known, and for
-the others the operator's charges so far and the most they could cost, their
-reservations; network fees apart. A metered provider's turn that ended
-without billing the host could use, cancelled (confirmed or not), failed in
-the exchange, or replying with billing missing, invalid or unverified, may
-have been charged with nothing reported (`AskResult.Unbilled`): the charges
-known are kept, and the ask says they may be incomplete and names the
-payer's `status_command` and `recover_command`. A failure without billing
-was refused before it spent. Only a metered ask with no such turn and
-nothing reported is said to have reported no charges. The answer and every error that can carry model or plugin text are
-escaped (`termsafe`).
+Every ask ends by printing the answer or why it stopped, and nothing else:
+no header, counts, transaction list or charges. A submission's transaction
+IDs and state are in the output of the call that made it: a command prints
+its own, and after a `js` call the ask lists the submissions algod accepted
+for it (`AskWatch.CallSubmissions`), which a script prints only if it
+chooses. A failure's output names the IDs to check before retrying. The
+payer's `status_command` and `recover_command`, shown at consent, show what
+the provider spent and recover unfinished payments. The answer and every error that can carry
+model or plugin text are escaped (`termsafe`).
 
 **Waiting and stopping.** An ask goes on only while every submission it
 makes is known to be confirmed. `apshellapp.AskWatch` carries this: the ask
@@ -2165,7 +2162,7 @@ from JavaScript that catches the error:
 `askTools.Call` brackets each call with `BeginCall` and `EndCall`; the halt
 is the call's stop value, so the call is the ask's last and the model is not
 asked again. An interrupt (Ctrl-C) ends the ask as an interrupt and halts
-nothing; the submissions it cut short stay on the record. A failure with no
+nothing. A failure with no
 side effect, such as an unknown account, is an ordinary tool error the model
 can correct. Simulation, plugin escrow operations and MCP outside an ask are
 unchanged.

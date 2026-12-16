@@ -1827,14 +1827,13 @@ ask <question>
 ```
 
 The question is the rest of the line, taken as typed: apostrophes and `#`
-are part of it. Each tool call is shown before it runs, with its outcome
-after, and commands keep their usual prompts, which only you can answer.
-The ask ends with the model's answer, or with why it stopped, and a count
-of model turns and tool calls. Ctrl-C cancels it. A paid model turn that
-ends without the provider's answer, cancelled or failed, may still have been
-charged: the ask shows the charges it knows and says they may be incomplete,
-and the provider's own command (for ZeroSignal, `zs status` and
-`zs recover`) shows and recovers the rest.
+are part of it. Each command or script the model runs is shown before it
+runs, with its output after, and commands keep their usual prompts, which
+only you can answer; the documents it reads are not shown. The ask ends with
+the model's answer, or with why it stopped. Ctrl-C cancels it. The ask shows
+no charges: the provider's own commands (for ZeroSignal, `zs status` and
+`zs recover`) show what it spent and recover unfinished payments, including
+for a paid model turn that was cancelled or failed.
 
 The first ask in a session shows the provider and its model, network, signer
 and plugins, what is sent to the provider, and what the model can do, then
@@ -1844,9 +1843,7 @@ on), and its per-ask and daily limits. A change of network, signer
 connection, plugins or the provider's settings asks again, and a tool call
 that changes the network, signer connection or plugins ends the ask. A
 provider that charges is used only when it reports a verified receipt for
-each turn, and the ask ends with what the provider reported it cost: what
-was debited, what is not yet settled and the most that could still cost,
-and network fees.
+each turn.
 
 **The model acts with your authority.** A transfer your signer's policy
 allows needs no further approval, and text the model reads, such as chain
@@ -1858,8 +1855,9 @@ each transaction waits for its confirmation, even if the model asks for
 `nowait`. The ask stops, without retrying anything, when a submission fails or
 its outcome is not known, when the signer refuses to sign (a locked signer
 excepted), when you decline a confirmation, and when a command fails partway,
-after some of its transactions went through. The ask ends by listing every
-transaction it submitted with its state; check any not shown `confirmed` on
+after some of its transactions went through. A command shows its
+transactions in its output, and after a script the ask lists the
+transactions it submitted with their state; check any not `confirmed` on
 the network before trying again.
 
 Limits: 20 model turns, 32 tool calls, and 4 calls per turn. Each `js` call
