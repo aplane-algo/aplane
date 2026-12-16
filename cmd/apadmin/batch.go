@@ -212,7 +212,7 @@ func runTestSession(conn *transport.IPCClient, args []string) {
 	passphrase := []byte(os.Getenv("TEST_PASSPHRASE"))
 	defer crypto.ZeroBytes(passphrase)
 	if len(passphrase) != 0 {
-		logWarnf("using TEST_PASSPHRASE from environment for test authentication/unlock")
+		appLogger.Warnf("using TEST_PASSPHRASE from environment for test authentication/unlock")
 	}
 
 	client := newTestModeClient()

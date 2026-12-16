@@ -435,8 +435,8 @@ Typical code areas:
 - `lsig/composeddsa/`
 - base-family registration code that calls `composeddsa.RegisterBase`
 
-Reference implementation: `lsig/composeddsa/` plus the Falcon base registration
-in `lsig/falcon1024/register.go`.
+Reference implementation: `lsig/composeddsa/` plus the two template-base
+registrations, in `lsig/falcon1024/register.go` and `lsig/ed25519/register.go`.
 
 ### E. Rotating Account
 
@@ -681,9 +681,9 @@ signing.
    lsig/<family>/
    |-- register.go   metadata and client registration, including composeddsa.RegisterBase
    |-- family/       names, sizes and the base description
-   |-- v1/           provider and DSAOps adapter
-   |-- keys/         key material processing
-   |-- keygen/       key generation
+   |-- v1/           provider, DSAOps adapter, and any cost calculation of its own
+   |-- v2/           the same, for a family with a second version
+   |-- keygen/       witness key generation, only for a family with a witness key type
    |-- signerops/    signing
    `-- signerreg/    signer-side registration
    ```
@@ -730,11 +730,12 @@ Before a construction is real, tests can compose it without touching production:
 
 ### Adding a plain host
 
-`plainhost.Wrap(plain, base)` makes a family's plain program a host. It builds the fifteen
-`plain1` arrangements and every `bounded2` shape `Shapes()` lists over the plain program's
-own signature operations and salt style, under the plain key type's identity, and
-fails if one can't be built, so the grammar never offers a program that errors on first
-use. Each family wraps its own plain provider when it registers, with `plainhost.MustWrap`
+`plainhost.Wrap(plain, base)` makes a family's plain program a host, over the plain
+program's own signature operations and salt style and under the plain key type's
+identity. It builds the fifteen `plain1` arrangements at once and fails if one can't be
+built. Each `bounded2` shape `Shapes()` lists is built on its first use, and a shape that
+can't be built fails that use; `TestEveryShapeResolvesAndAgreesWithItsMetadata` builds
+every shape, so none ships. Each family wraps its own plain provider when it registers, with `plainhost.MustWrap`
 (`lsig/falcon1024/register.go`, `lsig/ed25519/register.go`, `lsig/slhdsa128s/register.go`,
 `lsig/leansphincsbeta/register.go`).
 

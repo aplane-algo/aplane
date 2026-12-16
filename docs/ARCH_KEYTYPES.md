@@ -1250,8 +1250,9 @@ Each version's `NewProvider` is the one place its operations, salt style, family
 version are written. `plainhost.MustWrap` and `composeddsa.RegisterBase` take them from
 the plain program, and `plainhost.Base` carries only what the host adds: its opcode
 ceilings and default fee ceiling. A family's metadata repeats its family and LogicSig
-versions, so `dsafamily.RegisterClient` panics at init, before anything registers, when
-they differ from its plain hosts'.
+versions, so `dsafamily.RegisterClient` panics at init when they differ from its plain
+hosts', before it registers any of the family's providers, metadata or extra
+registrations.
 
 Runtime templates (from keystore) are prepared by every reload's build,
 before its key scan: each template is prepared, which returns its provider

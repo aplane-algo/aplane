@@ -140,7 +140,6 @@ func main() {
 	// Detect the terminal's background until the signer pane reports the
 	// theme saved in the signer's settings.
 	theme.Init("auto")
-	signeradmin.ConfigureAlgodOnDSAs(startup.Config, logWarnf)
 	nodeRole, roleWarning := consoleNodeRole(startup.Paths)
 	daemonProcess, daemonStartup := prepareDaemonProcess(startup.DataDir, ipcPath, daemonIPCPath, !*noStartDaemon)
 	watchConsoleSignals(daemonProcess)
