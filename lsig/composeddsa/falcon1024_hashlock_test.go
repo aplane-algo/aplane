@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-package v1
+package composeddsa_test
 
 import (
 	"context"
@@ -14,17 +14,20 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/internal/tealtemplate"
-	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
-	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
+	"github.com/aplane-algo/aplane/lsig/composeddsa"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024signerops "github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 )
 
-func newTestFalconHashlockProvider() *ComposedFalcon {
-	return NewComposedFalcon(ComposedFalconConfig{
+func newFalcon1024Hashlock() *composeddsa.ComposedDSA {
+	return composeddsa.NewComposedDSA(composeddsa.Config{
 		KeyType:     "test.falcon1024-hashlock.v1",
-		FamilyName:  family.Name,
+		FamilyName:  falcon1024family.Name,
+		Ops:         falcon1024v1.NewOps(),
 		Version:     1,
 		DisplayName: "Falcon-1024 Hashlock",
 		Description: "Falcon-1024 signature with SHA256 hash verification",
@@ -51,15 +54,15 @@ assert`,
 	})
 }
 
-func TestComposedFalconHashlockIdentity(t *testing.T) {
-	p := newTestFalconHashlockProvider()
+func TestFalcon1024ComposedHashlockIdentity(t *testing.T) {
+	p := newFalcon1024Hashlock()
 
 	if p.KeyType() != "test.falcon1024-hashlock.v1" {
 		t.Errorf("KeyType() = %q, want %q", p.KeyType(), "test.falcon1024-hashlock.v1")
 	}
 
-	if p.RoutingFamily() != family.Name {
-		t.Errorf("RoutingFamily() = %q, want %q", p.RoutingFamily(), family.Name)
+	if p.RoutingFamily() != falcon1024family.Name {
+		t.Errorf("RoutingFamily() = %q, want %q", p.RoutingFamily(), falcon1024family.Name)
 	}
 
 	if p.Version() != 1 {
@@ -75,8 +78,8 @@ func TestComposedFalconHashlockIdentity(t *testing.T) {
 	}
 }
 
-func TestComposedFalconHashlockParameters(t *testing.T) {
-	p := newTestFalconHashlockProvider()
+func TestFalcon1024ComposedHashlockParameters(t *testing.T) {
+	p := newFalcon1024Hashlock()
 
 	// Check creation params
 	params := p.CreationParams()
@@ -97,8 +100,8 @@ func TestComposedFalconHashlockParameters(t *testing.T) {
 	}
 }
 
-func TestComposedFalconHashlockValidation(t *testing.T) {
-	p := newTestFalconHashlockProvider()
+func TestFalcon1024ComposedHashlockValidation(t *testing.T) {
+	p := newFalcon1024Hashlock()
 
 	// Valid hash
 	validHash := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -112,8 +115,8 @@ func TestComposedFalconHashlockValidation(t *testing.T) {
 	}
 }
 
-func TestComposedFalconHashlockGenerateTEAL(t *testing.T) {
-	p := newTestFalconHashlockProvider()
+func TestFalcon1024ComposedHashlockGenerateTEAL(t *testing.T) {
+	p := newFalcon1024Hashlock()
 
 	// Generate keypair from test seed
 	seed := make([]byte, 64)
@@ -121,7 +124,7 @@ func TestComposedFalconHashlockGenerateTEAL(t *testing.T) {
 		seed[i] = byte(i)
 	}
 
-	pubKey, _, err := signerops.New().GenerateKeypair(seed)
+	pubKey, _, err := falcon1024signerops.New().GenerateKeypair(seed)
 	if err != nil {
 		t.Fatalf("GenerateKeypair() error: %v", err)
 	}
@@ -165,10 +168,11 @@ func TestComposedFalconHashlockGenerateTEAL(t *testing.T) {
 	t.Logf("Generated TEAL (%d chars):\n%s", len(teal), teal[:500]+"...")
 }
 
-func TestComposedFalconStrictGenerateTEALPlacesConstantsBeforeVerifier(t *testing.T) {
-	p := NewComposedFalcon(ComposedFalconConfig{
+func TestFalcon1024ComposedStrictGenerateTEALPlacesConstantsBeforeVerifier(t *testing.T) {
+	p := composeddsa.NewComposedDSA(composeddsa.Config{
 		KeyType:      "falcon1024-strict-hashlock-v1",
-		FamilyName:   family.Name,
+		FamilyName:   falcon1024family.Name,
+		Ops:          falcon1024v1.NewOps(),
 		Version:      1,
 		DisplayName:  "Falcon-1024 Strict Hashlock",
 		Description:  "Falcon-1024 signature with strict SHA256 hash verification",
@@ -205,7 +209,7 @@ assert`,
 	for i := range seed {
 		seed[i] = byte(i)
 	}
-	pubKey, _, err := signerops.New().GenerateKeypair(seed)
+	pubKey, _, err := falcon1024signerops.New().GenerateKeypair(seed)
 	if err != nil {
 		t.Fatalf("GenerateKeypair() error: %v", err)
 	}
@@ -236,46 +240,17 @@ assert`,
 	}
 }
 
-func TestComposedFalconHashlockSign(t *testing.T) {
-	// Generate keypair from test seed
-	seed := make([]byte, 64)
-	for i := range seed {
-		seed[i] = byte(i)
-	}
-
-	_, privKey, err := signerops.New().GenerateKeypair(seed)
-	if err != nil {
-		t.Fatalf("GenerateKeypair() error: %v", err)
-	}
-
-	// Test signing
-	message := []byte("test message to sign")
-	signature, err := signerops.New().Sign(privKey, message)
-	if err != nil {
-		t.Fatalf("Sign() error: %v", err)
-	}
-
-	if len(signature) == 0 {
-		t.Error("Sign() returned empty signature")
-	}
-
-	if len(signature) > family.MaxSignatureSize {
-		t.Errorf("signature size %d exceeds max %d", len(signature), family.MaxSignatureSize)
-	}
-
-	t.Logf("Signature length: %d bytes", len(signature))
-}
-
-func TestComposedFalconHashlockDeriveLsigRequiresClient(t *testing.T) {
+func TestFalcon1024ComposedHashlockDeriveLsigRequiresClient(t *testing.T) {
 	// Create a fresh provider without algod client
-	p := NewComposedFalcon(ComposedFalconConfig{
+	p := composeddsa.NewComposedDSA(composeddsa.Config{
 		KeyType:    "test-hashlock",
-		FamilyName: family.Name,
+		FamilyName: falcon1024family.Name,
+		Ops:        falcon1024v1.NewOps(),
 		Version:    1,
 	})
 
 	seed := make([]byte, 64)
-	pubKey, _, _ := signerops.New().GenerateKeypair(seed)
+	pubKey, _, _ := falcon1024signerops.New().GenerateKeypair(seed)
 
 	// DeriveLsig should fail without client
 	_, _, err := p.DeriveLsig(context.Background(), pubKey, map[string]string{"hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"})
@@ -287,8 +262,8 @@ func TestComposedFalconHashlockDeriveLsigRequiresClient(t *testing.T) {
 	}
 }
 
-// TestComposedFalconHashlockDeriveLsig tests full derivation with a real algod client.
-func TestComposedFalconHashlockDeriveLsig(t *testing.T) {
+// TestFalcon1024ComposedHashlockDeriveLsig tests full derivation with a real algod client.
+func TestFalcon1024ComposedHashlockDeriveLsig(t *testing.T) {
 	// Create algod client for mainnet (read-only operations)
 	client, err := algod.MakeClient(algotest.ResolveTEALCompileAlgodURL(), "")
 	if err != nil {
@@ -296,7 +271,7 @@ func TestComposedFalconHashlockDeriveLsig(t *testing.T) {
 	}
 
 	// Test with a hashlock-shaped provider built by the ComposedDSA engine.
-	p := newTestFalconHashlockProvider()
+	p := newFalcon1024Hashlock()
 	p.SetAlgodClient(client)
 
 	// Generate keypair
@@ -305,7 +280,7 @@ func TestComposedFalconHashlockDeriveLsig(t *testing.T) {
 		seed[i] = byte(i)
 	}
 
-	pubKey, _, err := signerops.New().GenerateKeypair(seed)
+	pubKey, _, err := falcon1024signerops.New().GenerateKeypair(seed)
 	if err != nil {
 		t.Fatalf("GenerateKeypair() error: %v", err)
 	}
@@ -352,14 +327,14 @@ func TestComposedFalconHashlockDeriveLsig(t *testing.T) {
 	t.Logf("Bytecode length: %d bytes", len(bytecode))
 }
 
-// TestComposedFalconHashlockAddressDeterminism verifies same inputs produce same address.
-func TestComposedFalconHashlockAddressDeterminism(t *testing.T) {
+// TestFalcon1024ComposedHashlockAddressDeterminism verifies same inputs produce same address.
+func TestFalcon1024ComposedHashlockAddressDeterminism(t *testing.T) {
 	client, err := algod.MakeClient(algotest.ResolveTEALCompileAlgodURL(), "")
 	if err != nil {
 		t.Skipf("Could not create algod client: %v", err)
 	}
 
-	p := newTestFalconHashlockProvider()
+	p := newFalcon1024Hashlock()
 	p.SetAlgodClient(client)
 
 	// Generate keypair
@@ -368,7 +343,7 @@ func TestComposedFalconHashlockAddressDeterminism(t *testing.T) {
 		seed[i] = byte(42)
 	}
 
-	pubKey, _, err := signerops.New().GenerateKeypair(seed)
+	pubKey, _, err := falcon1024signerops.New().GenerateKeypair(seed)
 	if err != nil {
 		t.Fatalf("GenerateKeypair() error: %v", err)
 	}
@@ -393,14 +368,14 @@ func TestComposedFalconHashlockAddressDeterminism(t *testing.T) {
 	}
 }
 
-// TestComposedFalconHashlockDifferentHashDifferentAddress verifies different hashes produce different addresses.
-func TestComposedFalconHashlockDifferentHashDifferentAddress(t *testing.T) {
+// TestFalcon1024ComposedHashlockDifferentHashDifferentAddress verifies different hashes produce different addresses.
+func TestFalcon1024ComposedHashlockDifferentHashDifferentAddress(t *testing.T) {
 	client, err := algod.MakeClient(algotest.ResolveTEALCompileAlgodURL(), "")
 	if err != nil {
 		t.Skipf("Could not create algod client: %v", err)
 	}
 
-	p := newTestFalconHashlockProvider()
+	p := newFalcon1024Hashlock()
 	p.SetAlgodClient(client)
 
 	// Generate keypair
@@ -409,7 +384,7 @@ func TestComposedFalconHashlockDifferentHashDifferentAddress(t *testing.T) {
 		seed[i] = byte(42)
 	}
 
-	pubKey, _, err := signerops.New().GenerateKeypair(seed)
+	pubKey, _, err := falcon1024signerops.New().GenerateKeypair(seed)
 	if err != nil {
 		t.Fatalf("GenerateKeypair() error: %v", err)
 	}

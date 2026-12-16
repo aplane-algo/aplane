@@ -17,7 +17,7 @@ func init() {
 	// Register providers explicitly instead of using blank imports. The raw
 	// Falcon-1024 LogicSig DSA goes first: falcon signing depends on
 	// logicsigdsa.Get().
-	logicsigdsa.Register(&falcon1024v1.Falcon1024V1{})
+	logicsigdsa.Register(falcon1024v1.NewProvider())
 	signerreg.RegisterProvider()
 	falconOps := signerops.New()
 	signing.Register(signing.NewLogicSigProvider("aplane.falcon1024", map[string]signing.LogicSigSignerOps{

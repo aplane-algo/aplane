@@ -142,6 +142,10 @@ type Plain interface {
 	lsigprovider.OpcodeProfileProvider
 }
 
+// Each base version's NewProvider returns a configured composer as its plain
+// program.
+var _ Plain = (*composeddsa.ComposedDSA)(nil)
+
 // Base is what an overlay or bounded program composes over: the base key type's
 // signature operations and its salt style. They must be the plain program's own,
 // so an account and a plain key on the same spending key differ only by

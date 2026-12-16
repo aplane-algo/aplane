@@ -1130,7 +1130,7 @@ func matrixDeclaredOpcodeProfile(t *testing.T, account includedKeyTypeCase) lsig
 	case "aplane.ed25519.v1":
 		return edlsigv1.NewProvider().LogicSigOpcodeProfile()
 	case "aplane.falcon1024.v1":
-		return (&falcon1024v1.Falcon1024V1{}).LogicSigOpcodeProfile()
+		return falcon1024v1.NewProvider().LogicSigOpcodeProfile()
 	case "aplane.slhdsa128s.v1":
 		return slhv1.NewProvider().LogicSigOpcodeProfile()
 	case "aplane.leansphincs-beta.v1":

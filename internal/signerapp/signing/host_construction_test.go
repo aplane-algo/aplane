@@ -83,7 +83,7 @@ func TestBoundedGenerationAdmitsOnlySignableWorkflows(t *testing.T) {
 		ops             composeddsa.DSAOps
 		publicKeySize   int
 	}{
-		{plainFalcon1024LsigKeyType, "aplane.falcon1024", falcon1024v1.NewFalconOps(), falcon1024family.PublicKeySize},
+		{plainFalcon1024LsigKeyType, "aplane.falcon1024", falcon1024v1.NewOps(), falcon1024family.PublicKeySize},
 		{plainEd25519LsigKeyType, "aplane.ed25519", ed25519v1.NewOps(), ed25519.PublicKeySize},
 		{plainSLHDSA128sLsigKeyType, "aplane.slhdsa128s", slhv1.NewOps(), sigconstruction.SLHDSASHA2128sPublicKeySize},
 		{plainLeanSPHINCSLsigKeyType, "aplane.leansphincs-beta", leanv1.NewOps(), sigconstruction.LeanSPHINCSPublicKeySize},

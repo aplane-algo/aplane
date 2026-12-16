@@ -32,28 +32,28 @@ import (
 )
 
 func TestFalcon1024V1_KeyType(t *testing.T) {
-	f := &Falcon1024V1{}
+	f := NewProvider()
 	if f.KeyType() != "aplane.falcon1024.v1" {
 		t.Errorf("KeyType() = %q, want %q", f.KeyType(), "aplane.falcon1024.v1")
 	}
 }
 
 func TestFalcon1024V1_Family(t *testing.T) {
-	f := &Falcon1024V1{}
+	f := NewProvider()
 	if f.RoutingFamily() != family.Name {
 		t.Errorf("RoutingFamily() = %q, want %q", f.RoutingFamily(), family.Name)
 	}
 }
 
 func TestFalcon1024V1_Version(t *testing.T) {
-	f := &Falcon1024V1{}
+	f := NewProvider()
 	if f.Version() != 1 {
 		t.Errorf("Version() = %d, want 1", f.Version())
 	}
 }
 
 func TestFalcon1024V1GenerateTEALUsesV13AutoSalt(t *testing.T) {
-	f := &Falcon1024V1{}
+	f := NewProvider()
 	pubKey := make([]byte, family.PublicKeySize)
 
 	teal, err := f.GenerateTEAL(pubKey, nil)
@@ -134,7 +134,7 @@ func checkLiveCompilerGolden(t *testing.T, endpoints []liveCompilerEndpoint) err
 		if err != nil {
 			return fmt.Errorf("%s: make client: %w", ep.name, err)
 		}
-		f := &Falcon1024V1{}
+		f := NewProvider()
 		f.SetAlgodClient(client)
 		derived, err := f.DeriveLsigWithSalt(context.Background(), pubKey, nil)
 		if err != nil {
@@ -237,7 +237,7 @@ func TestLiveCompilerFallback(t *testing.T) {
 }
 
 func TestFalcon1024V1_DeriveLsig_RequiresAlgod(t *testing.T) {
-	f := &Falcon1024V1{} // No algod client set
+	f := NewProvider() // No algod client set
 
 	seed := make([]byte, 64)
 	pubKey, _, err := signerops.New().GenerateKeypair(seed)
@@ -276,7 +276,7 @@ func TestFalcon1024V1_DeriveLsig(t *testing.T) {
 		t.Skipf("Could not create algod client: %v", err)
 	}
 
-	f := &Falcon1024V1{}
+	f := NewProvider()
 	f.SetAlgodClient(client)
 
 	// Generate keypair from test seed
@@ -337,72 +337,13 @@ func TestFalcon1024V1_DeriveLsig(t *testing.T) {
 	t.Logf("Derived address: %s", addr)
 }
 
-// TestZeroSuffixMatchesStandardFalcon verifies that a composed provider
-// with no TEAL suffix produces identical bytecode to standard aplane.falcon1024.v1.
-func TestZeroSuffixMatchesStandardFalcon(t *testing.T) {
-	client, err := algod.MakeClient(algotest.ResolveTEALCompileAlgodURL(), "")
-	if err != nil {
-		t.Skipf("Could not create algod client: %v", err)
-	}
-
-	// Create a composed provider with NO TEAL suffix (using the factory)
-	pureComposed := newFalconV1Composed()
-	pureComposed.SetAlgodClient(client)
-
-	// Generate keypair from same seed
-	seed := make([]byte, 64)
-	for i := range seed {
-		seed[i] = byte(i)
-	}
-
-	pubKey, _, err := signerops.New().GenerateKeypair(seed)
-	if err != nil {
-		t.Fatalf("GenerateKeypair() error: %v", err)
-	}
-
-	standard := &Falcon1024V1{}
-	standard.SetAlgodClient(client)
-	standardBytecode, standardAddr, err := standard.DeriveLsig(context.Background(), pubKey, nil)
-	if err != nil {
-		algotest.SkipIfRefused(t, err)
-		t.Fatalf("standard DeriveLsig() error: %v", err)
-	}
-
-	// Derive using composed with no TEAL suffix
-	composedBytecode, composedAddr, err := pureComposed.DeriveLsig(context.Background(), pubKey, nil)
-	if err != nil {
-		algotest.SkipIfRefused(t, err)
-		t.Fatalf("Composed DeriveLsig() error: %v", err)
-	}
-
-	// Compare
-	t.Logf("Standard aplane.falcon1024.v1:")
-	t.Logf("  Address: %s", standardAddr)
-	t.Logf("  Bytecode length: %d bytes", len(standardBytecode))
-	t.Logf("  First 20 bytes: %x", standardBytecode[:20])
-
-	t.Logf("Composed with no TEAL suffix:")
-	t.Logf("  Address: %s", composedAddr)
-	t.Logf("  Bytecode length: %d bytes", len(composedBytecode))
-	t.Logf("  First 20 bytes: %x", composedBytecode[:20])
-
-	if standardAddr != composedAddr {
-		t.Errorf("Addresses differ:\n  standard: %s\n  composed: %s", standardAddr, composedAddr)
-	}
-
-	if !bytes.Equal(standardBytecode, composedBytecode) {
-		t.Errorf("Bytecode differs:\n  standard len: %d\n  composed len: %d",
-			len(standardBytecode), len(composedBytecode))
-	}
-}
-
 func TestFalcon1024V1PlainSignatureBound(t *testing.T) {
 	ok := make([]byte, family.MaxSignatureSize)
 	tooLong := make([]byte, family.MaxSignatureSize+1)
 
 	for name, build := range map[string]func([]byte) ([][]byte, error){
-		"BuildArgs":          func(sig []byte) ([][]byte, error) { return (&Falcon1024V1{}).BuildArgs(sig, nil) },
-		"BuildSignatureArgs": (&FalconOps{}).BuildSignatureArgs,
+		"BuildArgs":          func(sig []byte) ([][]byte, error) { return NewProvider().BuildArgs(sig, nil) },
+		"BuildSignatureArgs": NewOps().BuildSignatureArgs,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if args, err := build(ok); err != nil || len(args) != 1 || len(args[0]) != len(ok) {
@@ -421,7 +362,7 @@ func TestFalcon1024V1PlainSignatureBound(t *testing.T) {
 }
 
 func TestCatalogMatchesFalconSizes(t *testing.T) {
-	ops := NewFalconOps()
+	ops := NewOps()
 	if got := sigconstruction.Falcon1024().PublicKeySize(); got != ops.PublicKeySize() {
 		t.Fatalf("PublicKeySize() = %d, family says %d", got, ops.PublicKeySize())
 	}

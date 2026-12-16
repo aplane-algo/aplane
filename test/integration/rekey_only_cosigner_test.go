@@ -97,7 +97,7 @@ func newRekeyOnlyExecutionAccount(
 		FamilyName:    "aplane.falcon1024",
 		Version:       1,
 		DisplayName:   "Rekey-Only Cosigner Integration Test",
-		Ops:           falcon1024v1.NewFalconOps(),
+		Ops:           falcon1024v1.NewOps(),
 		SaltStyle:     lsigsalt.StyleAlgodAutoSalt,
 		OpcodeProfile: lsigresource.HostOpcodeProfile(20_000, 20_000, 20_000),
 		Params:        paramDefs,

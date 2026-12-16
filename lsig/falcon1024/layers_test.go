@@ -68,7 +68,7 @@ func falconLayers(t *testing.T) (bare, host plainhost.Plain) {
 	}
 	registered.SetAlgodClient(nil)
 	t.Cleanup(func() { registered.SetAlgodClient(nil) })
-	return &v1.Falcon1024V1{}, registered
+	return v1.NewProvider(), registered
 }
 
 func errText(err error) string {

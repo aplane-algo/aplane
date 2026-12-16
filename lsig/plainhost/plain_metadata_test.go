@@ -24,7 +24,7 @@ import (
 // the bare value a host wraps.
 func plainProviders() []plainhost.Plain {
 	return []plainhost.Plain{
-		&falcon1024v1.Falcon1024V1{},
+		falcon1024v1.NewProvider(),
 		ed25519v1.NewProvider(),
 		slhv1.NewProvider(),
 		slhv2.NewProvider(),
@@ -35,9 +35,8 @@ func plainProviders() []plainhost.Plain {
 
 // TestPlainProviderMetadata pins what each bare plain provider answers through
 // the Plain interface, the only view a host has of it. The values come from
-// family constants today and from the composer's configuration and the
-// version's operations once the provider structs are replaced; this test
-// holds them equal across that change.
+// the composer's configuration and the version's operations, which must agree
+// with the family constants this test names.
 func TestPlainProviderMetadata(t *testing.T) {
 	const (
 		leanDescription = "leanSPHINCS over Keccak-256 (beta: the parameters of leanVM daa95928, not a standard and not yet definitive) verified inside a LogicSig"
