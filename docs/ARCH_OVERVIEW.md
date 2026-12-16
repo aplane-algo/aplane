@@ -968,7 +968,9 @@ payloads at `plugins.available/<plugin>` for each bundled plugin
 root has one at packaging time, the `install_readme.txt` that `install.sh`
 prints first;
 client-only archives include `apshell`/`apshell.exe`, client config templates,
-README/setup metadata, and MCP setup helpers where supported by the platform.
+README/setup metadata, and MCP setup helpers where supported by the platform;
+the Linux and macOS ones also carry the `zerosignal` payload at
+`plugins.available/zerosignal`, so `ask` works from a client-only machine.
 Checksums are generated for release archives, and CI release checksums are
 minisign-signed.
 

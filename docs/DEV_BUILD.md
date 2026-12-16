@@ -183,6 +183,14 @@ plugin under `plugins/`, with `scripts/build-bundled-plugin-target.sh`, at
 consumes those target payloads so archives ship ready-to-install bundled
 plugins. Production bundled plugin builds do not require Node.js or npm.
 
+The full archives stage every bundled plugin, skipping one whose payload was
+not built for the target. The Linux and macOS client-only archives
+(`aplane-client_<version>_<os>_<arch>.tar.gz`, built only by `release.yml`)
+carry `zerosignal` alone, staged with `scripts/stage-bundled-plugins.sh
+--plugin zerosignal`; a plugin named that way is required, so a missing
+payload fails the packaging. The Windows client zip carries no plugins:
+bundled plugins build for Linux and macOS only.
+
 For targeted local Linux packaging without the full release matrix, use
 `scripts/package-bootstrap-release.sh`. `--version` controls the archive label
 in `aplane_<version>_linux_<arch>.tar.gz`; `--release-version` controls the

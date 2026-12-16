@@ -230,6 +230,20 @@ exit \$rc
 EXPECT"
 }
 
+# verify_bundled_plugins checks that every plugin under plugins/ in this
+# checkout reached the client's plugins.available complete: its executable,
+# manifest and checksums, the files matching their checksums. A plugin the
+# packaging or the installer dropped fails here, not at its first use.
+verify_bundled_plugins() {
+    local available="$1/plugins.available"
+    local plugin_dir plugin
+    for plugin_dir in "$ROOT_DIR"/plugins/*/; do
+        plugin="$(basename "$plugin_dir")"
+        docker_exec_as_tester "cd '$available/$plugin' && test -x '$plugin' && test -f manifest.json && sha256sum -c --quiet checksums.sha256" \
+            || die "bundled $plugin plugin is missing or incomplete in $available"
+    done
+}
+
 verify_install() {
     local root="/home/$TEST_USER/aplane"
     # Binaries
@@ -241,6 +255,7 @@ verify_install() {
     docker_exec_as_tester "test -x $root/apsigner/bin/appolicy"
     docker_exec_as_tester "test ! -e $root/apclient/bin/appolicy"
     docker_exec_as_tester "test -x $root/apclient/bin/apshell"
+    verify_bundled_plugins "$root/apclient"
     # Configs and keystore
     docker_exec_as_tester "test -f $root/apsigner/config.yaml"
     docker_exec_as_tester "test -f $root/apclient/config.yaml"
