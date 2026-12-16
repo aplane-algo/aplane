@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 )
 
 // PrimitiveID identifies exact verification behavior, not just an algorithm family.
@@ -49,8 +49,8 @@ type primitiveProfile struct {
 var primitiveProfiles = map[PrimitiveID]*primitiveProfile{
 	PrimitiveFalcon1024: {
 		postQuantum:   true,
-		publicKeySize: falconparams.PublicKeySize,
-		slots:         []argSlot{{maxSize: falconparams.CompressedSignatureMaxSize}},
+		publicKeySize: falcon1024params.PublicKeySize,
+		slots:         []argSlot{{maxSize: falcon1024params.CompressedSignatureMaxSize}},
 		render: func(publicKey []byte, firstArg int) string {
 			return fmt.Sprintf("arg %d\npushbytes 0x%s\nfalcon_verify\n", firstArg, hex.EncodeToString(publicKey))
 		},
@@ -58,8 +58,8 @@ var primitiveProfiles = map[PrimitiveID]*primitiveProfile{
 			if len(signature) == 0 {
 				return nil, fmt.Errorf("signature is required for DSA LogicSig")
 			}
-			if len(signature) > falconparams.CompressedSignatureMaxSize {
-				return nil, fmt.Errorf("signature is %d bytes, over the %d-byte Falcon-1024 maximum", len(signature), falconparams.CompressedSignatureMaxSize)
+			if len(signature) > falcon1024params.CompressedSignatureMaxSize {
+				return nil, fmt.Errorf("signature is %d bytes, over the %d-byte Falcon-1024 maximum", len(signature), falcon1024params.CompressedSignatureMaxSize)
 			}
 			return [][]byte{signature}, nil
 		},

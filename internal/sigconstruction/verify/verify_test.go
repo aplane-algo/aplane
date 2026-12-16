@@ -14,7 +14,7 @@ import (
 	"github.com/algorandfoundation/falcon-signatures/falcongo"
 	"github.com/aplane-algo/aplane/internal/crypto/leansphincs"
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 )
 
@@ -124,7 +124,7 @@ func TestOneComponentErrorsKeepTheirText(t *testing.T) {
 		want      string
 	}{
 		"empty":     {nil, "falcon1024 signature length 0 invalid (expected 1..1423 bytes)"},
-		"oversized": {make([]byte, falconparams.CompressedSignatureMaxSize+1), "falcon1024 signature length 1424 invalid (expected 1..1423 bytes)"},
+		"oversized": {make([]byte, falcon1024params.CompressedSignatureMaxSize+1), "falcon1024 signature length 1424 invalid (expected 1..1423 bytes)"},
 		"wrong":     {make([]byte, 64), "falcon1024 signature verification failed: "},
 	} {
 		t.Run(name, func(t *testing.T) {

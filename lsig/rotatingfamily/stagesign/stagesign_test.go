@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/crypto/rotatinghybrid"
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 
 	"github.com/algorandfoundation/falcon-signatures/falcongo"
 )
@@ -71,7 +71,7 @@ func TestDeriveClassicalKeysFollowsTheDeriver(t *testing.T) {
 	if !bytes.Equal(edKey[:], ed25519.NewKeyFromSeed(edSeed[:]).Public().(ed25519.PublicKey)) {
 		t.Fatal("Ed25519 key is not the one the deriver's seed gives")
 	}
-	if falconKey != [falconparams.PublicKeySize]byte(kp.PublicKey) {
+	if falconKey != [falcon1024params.PublicKeySize]byte(kp.PublicKey) {
 		t.Fatal("Falcon-1024 key is not the one the deriver's seed gives")
 	}
 	other, err := DeriveClassicalKeys(d, 8, testEd25519Tag, testFalconTag)
@@ -145,7 +145,7 @@ func TestSignAndVerify(t *testing.T) {
 	badEd[0] ^= 1
 	badFalcon := bytes.Clone(falconSig)
 	badFalcon[len(badFalcon)-1] ^= 1
-	oversized := append(bytes.Clone(falconSig), make([]byte, falconparams.CompressedSignatureMaxSize)...)
+	oversized := append(bytes.Clone(falconSig), make([]byte, falcon1024params.CompressedSignatureMaxSize)...)
 	for _, tt := range []struct {
 		name               string
 		msg, ed, falconSig []byte

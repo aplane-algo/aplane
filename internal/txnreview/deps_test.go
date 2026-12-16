@@ -35,7 +35,7 @@ func TestDescriberStaysClientSafe(t *testing.T) {
 		"internal/endpointrefs": true, // internal/config's endpoint URL rule
 		// internal/txeffects and its closure.
 		"internal/txeffects": true, "internal/hostmeta": true, "internal/witness": true,
-		"internal/rekeylist": true, "internal/falconparams": true, "internal/lsigresource": true,
+		"internal/rekeylist": true, "internal/falcon1024params": true, "internal/lsigresource": true,
 		"internal/crypto": true, "internal/storepaths": true, "internal/productmode": true,
 	}
 	for _, line := range strings.Split(string(out), "\n") {

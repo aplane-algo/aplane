@@ -868,7 +868,7 @@ and `internal/cache/signer.go`. Because the answer comes from the string alone,
 it is identical in every binary and needs no registration step.
 
 (`internal/witness` takes the frozen Falcon-1024 key/signature sizes from the
-leaf `internal/falconparams` (checked against upstream) for the same reason,
+leaf `internal/falcon1024params` (checked against upstream) for the same reason,
 with a consistency test against `lsig/falcon1024/family`.)
 
 ### Behave — do the operation
@@ -1076,7 +1076,7 @@ validation, and signing helpers that the diagram omits) and gives a one-line rol
 | `lsig/leansphincsbeta` | leanSPHINCS (Keccak-256, beta) LogicSig DSA provider, registered as a plain host; hedged signing in `signerops`; the primitive is `internal/crypto/leansphincs` |
 | `lsig/plainhost` | The plain host: wraps a family's plain provider with the overlay arrangements (`plain1`) and the bounds (`bounded2`), under each base's opcode ceiling and default fee ceiling (`plainhost.Base`) |
 | `internal/witness` | Witness-key vocabulary and identity (key IDs, sizes, public references) |
-| `internal/falconparams` | Client-safe Falcon-1024 size constants shared by LogicSig, witness, and signer metadata |
+| `internal/falcon1024params` | Client-safe Falcon-1024 size constants shared by LogicSig, witness, and signer metadata |
 | `internal/hostmeta` | Durable, non-secret host metadata stored with a LogicSig key: a plain or a bounded host's contract |
 | `internal/merkleallowlist` | Merkle recipient allowlist construction and proofs used by bounded templates |
 | `internal/rotatingkey` | Classify-axis leaf for rotating account key types and their frozen sizes |

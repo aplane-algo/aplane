@@ -15,7 +15,7 @@ import (
 	"github.com/algorandfoundation/falcon-signatures/falcongo"
 	"github.com/aplane-algo/aplane/internal/crypto/leansphincs"
 	"github.com/aplane-algo/aplane/internal/crypto/slhdsa"
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 )
 
@@ -64,8 +64,8 @@ func verifyPrimitive(primitive sigconstruction.PrimitiveID, publicKey, message [
 }
 
 func verifyFalcon1024(publicKey, message, signature []byte) error {
-	if len(signature) == 0 || len(signature) > falconparams.CompressedSignatureMaxSize {
-		return fmt.Errorf("falcon1024 signature length %d invalid (expected 1..%d bytes)", len(signature), falconparams.CompressedSignatureMaxSize)
+	if len(signature) == 0 || len(signature) > falcon1024params.CompressedSignatureMaxSize {
+		return fmt.Errorf("falcon1024 signature length %d invalid (expected 1..%d bytes)", len(signature), falcon1024params.CompressedSignatureMaxSize)
 	}
 	var pub falcongo.PublicKey
 	copy(pub[:], publicKey)

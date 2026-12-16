@@ -6,7 +6,7 @@
 // dsa/falcon1024 and its sub-packages.
 package family
 
-import "github.com/aplane-algo/aplane/internal/falconparams"
+import "github.com/aplane-algo/aplane/internal/falcon1024params"
 
 // Family identity. This is the qualified registry family ("publisher.family"),
 // used as the key in the keygen/mnemonic/metadata/signing registries. It is
@@ -18,12 +18,12 @@ const KeyTypeV1 = "aplane.falcon1024.v1"
 
 // Key sizes (from the falcongo library)
 const (
-	PublicKeySize  = falconparams.PublicKeySize
-	PrivateKeySize = falconparams.PrivateKeySize
+	PublicKeySize  = falcon1024params.PublicKeySize
+	PrivateKeySize = falcon1024params.PrivateKeySize
 )
 
 // Signature properties
-const MaxSignatureSize = falconparams.CompressedSignatureMaxSize
+const MaxSignatureSize = falcon1024params.CompressedSignatureMaxSize
 
 // Mnemonic properties
 const (

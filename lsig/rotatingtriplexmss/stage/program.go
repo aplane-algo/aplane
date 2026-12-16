@@ -19,7 +19,7 @@ import (
 	"fmt"
 
 	"github.com/aplane-algo/aplane/internal/crypto/xmss"
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 	"github.com/aplane-algo/aplane/internal/rotatingstage"
 	"github.com/aplane-algo/aplane/lsig/rotatingfamily/stageprog"
 )
@@ -32,7 +32,7 @@ const (
 	ConstantSize = 32
 
 	// FalconPublicKeySize is the embedded Falcon-1024 public key size.
-	FalconPublicKeySize = falconparams.PublicKeySize
+	FalconPublicKeySize = falcon1024params.PublicKeySize
 
 	// RangeBoundSize is the size of each range bound constant, an eight-byte
 	// big-endian integer the program converts with btoi.
@@ -42,7 +42,7 @@ const (
 	// bound arguments 0, 1 and 2.
 	XmssSignatureSize      = xmss.SignatureSize
 	Ed25519SignatureSize   = 64
-	FalconSignatureMaxSize = falconparams.CompressedSignatureMaxSize
+	FalconSignatureMaxSize = falcon1024params.CompressedSignatureMaxSize
 
 	// MaxArgumentBytes is the worst-case total of the three signature
 	// arguments.
