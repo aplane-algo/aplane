@@ -7,7 +7,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig/family"
+	"github.com/aplane-algo/aplane/lsig/ed25519/family"
 )
 
 type Ops struct{}

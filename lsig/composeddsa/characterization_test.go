@@ -26,7 +26,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
+	"github.com/aplane-algo/aplane/lsig/ed25519"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
@@ -170,7 +170,7 @@ func refusedCharacterizationTemplates() map[string]string {
 		"no template mode":       strings.Replace(onlyTheseTemplateYAML, "template_mode: strict\n", "", 1),
 		"unknown template mode":  strings.Replace(onlyTheseTemplateYAML, "template_mode: strict\n", "template_mode: fancy\n", 1),
 		"unknown base":           strings.Replace(onlyTheseTemplateYAML, "aplane.falcon1024.v1", "example.unknown.v1", 1),
-		"ed25519 cosigner":       strings.Replace(falconCosignerTemplate, "aplane.falcon1024.v1", ed25519lsig.KeyTypeV1, 1),
+		"ed25519 cosigner":       strings.Replace(falconCosignerTemplate, "aplane.falcon1024.v1", ed25519.KeyTypeV1, 1),
 		"no rekey target":        strings.Replace(onlyTheseTemplateYAML, "valid_rekey_target: true\n", "", 1),
 		"no layer3 or teal":      strings.Replace(onlyTheseTemplateYAML, "teal: |\n  pushint 1\n  assert\n", "", 1),
 		"unknown rekey":          strings.Replace(onlyTheseTemplateYAML, "rekey: only_these", "rekey: admin_key", 1),
@@ -333,7 +333,7 @@ func characterizeComposedTemplate(r *composedRecorder, client *algod.Client, nam
 	layout, described := provider.SignatureArgLayout()
 	r.add(name+" signature layout", fmt.Sprintf("%v %v", layout, described))
 	publicKey := bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize)
-	if spec.BaseKeyType == ed25519lsig.KeyTypeV1 {
+	if spec.BaseKeyType == ed25519.KeyTypeV1 {
 		publicKey = bytes.Repeat([]byte{0x21}, 32)
 	}
 	values := characterizationValues(provider.CreationParams())
@@ -417,7 +417,7 @@ func characterizeComposedTemplate(r *composedRecorder, client *algod.Client, nam
 // composedOutputDigest.
 func TestComposedOutputIsUnchanged(t *testing.T) {
 	falcon1024.RegisterClient()
-	ed25519lsig.RegisterClient()
+	ed25519.RegisterClient()
 	r := &composedRecorder{}
 	client, err := algod.MakeClientWithTransport("http://characterization-algod", "", nil, composedCompiler{})
 	if err != nil {

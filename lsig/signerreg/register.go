@@ -8,8 +8,8 @@ import (
 	"sync"
 
 	"github.com/aplane-algo/aplane/lsig/clientreg"
-	ed25519witnesskeygen "github.com/aplane-algo/aplane/lsig/ed25519lsig/keygen"
-	ed25519lsigsignerreg "github.com/aplane-algo/aplane/lsig/ed25519lsig/signerreg"
+	ed25519witnesskeygen "github.com/aplane-algo/aplane/lsig/ed25519/keygen"
+	ed25519signerreg "github.com/aplane-algo/aplane/lsig/ed25519/signerreg"
 	falcon1024witnesskeygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	falcon1024signerreg "github.com/aplane-algo/aplane/lsig/falcon1024/signerreg"
 	leansphincsbetasignerreg "github.com/aplane-algo/aplane/lsig/leansphincsbeta/signerreg"
@@ -27,7 +27,7 @@ func RegisterSigner() {
 	registerSignerOnce.Do(func() {
 		clientreg.RegisterClient()
 		falcon1024signerreg.RegisterSigner()
-		ed25519lsigsignerreg.RegisterSigner()
+		ed25519signerreg.RegisterSigner()
 		slhdsa128ssignerreg.RegisterSigner()
 		leansphincsbetasignerreg.RegisterSigner()
 		// A cosigner key is no account type's: its cosigner node needs it

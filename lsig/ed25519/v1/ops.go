@@ -6,7 +6,7 @@ package v1
 import (
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig/family"
+	"github.com/aplane-algo/aplane/lsig/ed25519/family"
 )
 
 type Ops struct{}

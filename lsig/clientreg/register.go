@@ -13,7 +13,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/keytypecatalog"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
+	"github.com/aplane-algo/aplane/lsig/ed25519"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s"
@@ -43,8 +43,8 @@ func Falcon1024PlainHostEntry() keytypecatalog.Entry {
 // Falcon1024PlainHostEntry.
 func Ed25519PlainHostEntry() keytypecatalog.Entry {
 	return keytypecatalog.Entry{
-		KeyType:      ed25519lsig.KeyTypeV1,
-		Family:       ed25519lsig.FamilyName,
+		KeyType:      ed25519.KeyTypeV1,
+		Family:       ed25519.FamilyName,
 		Availability: keytypecatalog.AvailabilityLibrary,
 		// As the Falcon-1024 plain host: subject to its own overlays and bounds.
 		ValidRekeyTarget: true,
@@ -118,7 +118,7 @@ func RegisterClient() {
 		keytypecatalog.Register(Falcon1024PlainHostEntry())
 		falcon1024.RegisterClient()
 		keytypecatalog.Register(Ed25519PlainHostEntry())
-		ed25519lsig.RegisterClient()
+		ed25519.RegisterClient()
 		keytypecatalog.Register(SLHDSA128sPlainHostEntry())
 		keytypecatalog.Register(SLHDSA128sGroupEntry())
 		slhdsa128s.RegisterClient()

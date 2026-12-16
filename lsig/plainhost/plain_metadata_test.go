@@ -11,7 +11,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
+	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519/v1"
 	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	leanv1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
 	leanv2 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v2"

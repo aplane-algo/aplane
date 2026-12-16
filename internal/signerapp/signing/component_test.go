@@ -29,7 +29,7 @@ import (
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
-	edkeygen "github.com/aplane-algo/aplane/lsig/ed25519lsig/keygen"
+	edkeygen "github.com/aplane-algo/aplane/lsig/ed25519/keygen"
 	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	falcon1024keygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"

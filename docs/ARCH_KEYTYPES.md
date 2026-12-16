@@ -981,7 +981,7 @@ signer's inventory reports.
 │ TEAL-only authorization,   │    │   └── register.go      Composed base reg  │
 │ no cryptographic keys      │    │                                           │
 │                            │    │ lsig/plainhost/          Plain host       │
-│                            │    │ lsig/ed25519lsig/        Ed25519 LSig     │
+│                            │    │ lsig/ed25519/            Ed25519 LSig     │
 │                            │    │ lsig/slhdsa128s/         SLH-DSA LSig     │
 │                            │    │ lsig/leansphincsbeta/    leanSPHINCS LSig │
 │ Sources:                   │    │ lsig/composeddsa/                         │
@@ -1071,7 +1071,7 @@ validation, and signing helpers that the diagram omits) and gives a one-line rol
 | `internal/signing` | Resource-dummy construction/signing and common transaction helpers |
 | `lsig/composeddsa` | Generic runtime-compiled LogicSig composer used by DSA-backed composed templates, and parser/provider builder for composed DSA YAML templates |
 | `lsig/falcon1024` | Falcon-1024 LogicSig DSA provider, registered as a plain host; `v1/provider.go` configures its composer and `v1/ops.go` supplies the Falcon-1024 operations |
-| `lsig/ed25519lsig` | Ed25519 LogicSig DSA provider, registered as a plain host |
+| `lsig/ed25519` | Ed25519 LogicSig DSA provider, registered as a plain host |
 | `lsig/slhdsa128s` | SLH-DSA-SHA2-128s (FIPS 205) LogicSig DSA provider, registered as a plain host; signer-side key generation and hedged signing in `signerops` |
 | `lsig/leansphincsbeta` | leanSPHINCS (Keccak-256, beta) LogicSig DSA provider, registered as a plain host; hedged signing in `signerops`; the primitive is `internal/crypto/leansphincs` |
 | `lsig/plainhost` | The plain host: wraps a family's plain program with the overlay arrangements (`plain1`) and the bounds (`bounded2`), over its operations and salt style, under each base's opcode ceiling and default fee ceiling (`plainhost.Base`) |
@@ -1215,7 +1215,7 @@ lsig/clientreg.RegisterClient()
     │       ├── algorithm metadata, checked against the plain host
     │       └── composeddsa.RegisterBase(the same plain program) → the template base
     ├── keytypecatalog.Register(aplane.ed25519.v1, library)
-    │   └── ed25519lsig.RegisterClient()
+    │   └── ed25519.RegisterClient()
     │       ├── plainhost.MustWrap(v1.NewProvider()) → the plain host
     │       └── composeddsa.RegisterBase(the same plain program) → the template base
     ├── keytypecatalog.Register(aplane.slhdsa128s.v1, library)

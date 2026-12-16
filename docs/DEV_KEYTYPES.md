@@ -226,8 +226,8 @@ Go-defined key types:
 | `native.falcon1024` | Protocol-native PQ signing key | Go-defined | default-enabled on signer nodes | `internal/signing/falcon1024` |
 | `aplane.falcon1024.v1` | Plain host: the plain Falcon program, 15 `plain1` arrangements with overlays, or one of 315 `bounded2` shapes with bounds, selected per key | Go-defined | default-enabled on signer nodes | `lsig/falcon1024/v1/provider.go`, `lsig/plainhost`, `internal/boundary` |
 | `aplane.witness-falcon1024.v1` | Witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/falcon1024/keygen/witness.go` |
-| `aplane.witness-ed25519.v1` | Ed25519 witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/ed25519lsig/keygen/witness.go` |
-| `aplane.ed25519.v1` | Plain host on Ed25519, with the same grammar | Go-defined | library-visible | `lsig/ed25519lsig`, `lsig/plainhost`, `internal/boundary` |
+| `aplane.witness-ed25519.v1` | Ed25519 witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/ed25519/keygen/witness.go` |
+| `aplane.ed25519.v1` | Plain host on Ed25519, with the same grammar | Go-defined | library-visible | `lsig/ed25519`, `lsig/plainhost`, `internal/boundary` |
 | `aplane.slhdsa128s.v1` | Plain host on SLH-DSA-SHA2-128s (FIPS 205), with the same grammar; not a template composition base; deprecated for new accounts by `aplane.slhdsa128s.v2` | Go-defined | library-visible | `lsig/slhdsa128s`, `internal/sigconstruction/slhdsa_sha2_128s.teal`, `lsig/plainhost`, `internal/boundary` |
 | `aplane.leansphincs-beta.v1` | Plain host on leanSPHINCS over Keccak-256, an opt-in beta, with the same grammar; not a template composition base; deprecated for new accounts by `aplane.leansphincs-beta.v2` | Go-defined | library-visible | `lsig/leansphincsbeta`, `internal/crypto/leansphincs`, `internal/sigconstruction/leansphincs_keccak_beta1.teal`, `lsig/plainhost`, `internal/boundary` |
 | `aplane.slhdsa128s.v2`, `aplane.leansphincs-beta.v2` | Plain hosts on the same bases that sign once per group per account (`internal/groupauth`), with the same grammar; not template composition bases | Go-defined | library-visible | `lsig/slhdsa128s/v2`, `lsig/leansphincsbeta/v2`, `lsig/plainhost`, `internal/groupauth` |
@@ -415,7 +415,7 @@ Typical code areas:
 - `internal/logicsigdsa`
 - `internal/signing`
 
-Reference implementations: `lsig/falcon1024/` and `lsig/ed25519lsig/`.
+Reference implementations: `lsig/falcon1024/` and `lsig/ed25519/`.
 
 ### D. Composed DSA Template
 
@@ -674,7 +674,7 @@ signing.
    none is defined. Define it before anything can sign, including how each component's
    proof is delimited. A `Sign` must return no usable partial result if a component fails,
    and must clear what it already produced.
-4. **Family package.** Create `lsig/<family>/`, following `lsig/ed25519lsig/` and
+4. **Family package.** Create `lsig/<family>/`, following `lsig/ed25519/` and
    `lsig/falcon1024/`:
 
    ```text
@@ -735,7 +735,7 @@ Before a construction is real, tests can compose it without touching production:
 own signature operations and salt style, under the plain key type's identity, and
 fails if one can't be built, so the grammar never offers a program that errors on first
 use. Each family wraps its own plain provider when it registers, with `plainhost.MustWrap`
-(`lsig/falcon1024/register.go`, `lsig/ed25519lsig/register.go`, `lsig/slhdsa128s/register.go`,
+(`lsig/falcon1024/register.go`, `lsig/ed25519/register.go`, `lsig/slhdsa128s/register.go`,
 `lsig/leansphincsbeta/register.go`).
 
 `plainhost.Base` carries only what the host adds. `OpcodeCeiling` is every overlay and
