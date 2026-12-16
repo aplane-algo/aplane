@@ -224,7 +224,7 @@ Go-defined key types:
 |---|---|---|---|---|
 | `native.ed25519` | Native signing key | Go-defined | default-enabled | `internal/signing/ed25519`, `internal/keygen/ed25519.go` |
 | `native.falcon1024` | Protocol-native PQ signing key | Go-defined | default-enabled on signer nodes | `internal/signing/falcon1024` |
-| `aplane.falcon1024.v1` | Plain host: the plain Falcon program, 15 `plain1` arrangements with overlays, or one of 315 `bounded2` shapes with bounds, selected per key | Go-defined | default-enabled on signer nodes | `lsig/falcon1024/v1/standard.go`, `lsig/plainhost`, `internal/boundary` |
+| `aplane.falcon1024.v1` | Plain host: the plain Falcon program, 15 `plain1` arrangements with overlays, or one of 315 `bounded2` shapes with bounds, selected per key | Go-defined | default-enabled on signer nodes | `lsig/falcon1024/v1/provider.go`, `lsig/plainhost`, `internal/boundary` |
 | `aplane.witness-falcon1024.v1` | Witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/falcon1024/keygen/witness.go` |
 | `aplane.witness-ed25519.v1` | Ed25519 witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/ed25519lsig/keygen/witness.go` |
 | `aplane.ed25519.v1` | Plain host on Ed25519, with the same grammar | Go-defined | library-visible | `lsig/ed25519lsig`, `lsig/plainhost`, `internal/boundary` |
@@ -538,8 +538,9 @@ Prefer a framework policy over author TEAL when one fits: a recipient allowlist 
 no TEAL at all. For a custom rule on top of an allowlist, declare both rather than
 rewriting the list check. See [Bounded schema](#bounded-schema-schema_version-2).
 
-`NewComposedFalcon` can define a composed type in Go, but no shipped type uses it for a
-composed policy. It builds the `aplane.falcon1024.v1` base provider, and tests use it.
+`composeddsa.NewComposedDSA` can define a composed type in Go, but no shipped type uses
+it for a composed policy. Each base version's `NewProvider` uses it to build the plain
+program, and tests use it.
 
 ## YAML Template Notes
 

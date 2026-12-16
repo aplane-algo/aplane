@@ -40,7 +40,7 @@ type base struct {
 
 func bases(t *testing.T) []base {
 	t.Helper()
-	falcon, err := plainhost.Wrap(&falcon1024v1.Falcon1024V1{}, plainhost.Base{Ops: falcon1024v1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+	falcon, err := plainhost.Wrap(falcon1024v1.NewProvider(), plainhost.Base{Ops: falcon1024v1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 	if err != nil {
 		t.Fatal(err)
 	}

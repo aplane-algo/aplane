@@ -231,7 +231,8 @@ func (c *ComposedDSA) LogicSigOpcodeProfile() lsigresource.OpcodeProfile {
 }
 
 // BaseKeyType returns the underlying DSA key type used for key generation and
-// signature packing. It is empty for older wrappers that did not provide one.
+// signature packing: the base a composed template composes over, or a plain
+// program's own key type.
 func (c *ComposedDSA) BaseKeyType() string {
 	return c.baseKeyType
 }

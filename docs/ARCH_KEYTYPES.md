@@ -976,8 +976,8 @@ signer's inventory reports.
 │   GENERIC TEMPLATES        │    │   DSA PROVIDERS                           │
 ├────────────────────────────┤    ├───────────────────────────────────────────┤
 │ lsig/generictemplate/      │    │ lsig/falcon1024/                          │
-│ library/templates/          │    │   ├── v1/standard.go   Pure Falcon DSA    │
-│                            │    │   ├── v1/composer.go   Falcon wrapper     │
+│ library/templates/          │    │   ├── v1/provider.go   Plain program      │
+│                            │    │   ├── v1/ops.go        Falcon-1024 ops    │
 │ TEAL-only authorization,   │    │   └── register.go      Composed base reg  │
 │ no cryptographic keys      │    │                                           │
 │                            │    │ lsig/plainhost/          Plain host       │
@@ -1070,7 +1070,7 @@ validation, and signing helpers that the diagram omits) and gives a one-line rol
 | `internal/templatestore` | Encrypted template file format and persistence primitives |
 | `internal/signing` | Resource-dummy construction/signing and common transaction helpers |
 | `lsig/composeddsa` | Generic runtime-compiled LogicSig composer used by DSA-backed composed templates, and parser/provider builder for composed DSA YAML templates |
-| `lsig/falcon1024` | Falcon-1024 DSA base provider; `v1/composer.go` is the Falcon-specific wrapper over `lsig/composeddsa` |
+| `lsig/falcon1024` | Falcon-1024 LogicSig DSA provider, registered as a plain host; `v1/provider.go` configures its composer and `v1/ops.go` supplies the Falcon-1024 operations |
 | `lsig/ed25519lsig` | Ed25519 LogicSig DSA provider, registered as a plain host |
 | `lsig/slhdsa128s` | SLH-DSA-SHA2-128s (FIPS 205) LogicSig DSA provider, registered as a plain host; signer-side key generation and hedged signing in `signerops` |
 | `lsig/leansphincsbeta` | leanSPHINCS (Keccak-256, beta) LogicSig DSA provider, registered as a plain host; hedged signing in `signerops`; the primitive is `internal/crypto/leansphincs` |
@@ -1211,7 +1211,7 @@ lsig/clientreg.RegisterClient()
     │
     ├── keytypecatalog.Register(aplane.falcon1024.v1, default_enabled)
     │   └── falcon1024.RegisterClient()
-    │       ├── plainhost.MustWrap(Falcon1024V1) → the plain host
+    │       ├── plainhost.MustWrap(v1.NewProvider()) → the plain host
     │       └── ... (metadata, address derivation, composition base)
     ├── keytypecatalog.Register(aplane.ed25519.v1, library)
     │   └── ed25519lsig.RegisterClient()
@@ -1356,19 +1356,23 @@ constant references; generated-mode suffixes keep the restricted list-expansion
 path. A bounded template may have no suffix at all, because a framework policy
 supplies its Layer 3 (see [Framework Layer 3 policies](#framework-layer-3-policies)).
 
-Three things build a `ComposedDSA`: the Falcon base provider, the Ed25519 base
-provider, and the template constructor `NewProviderFromTemplateSpec`. Every
-shipped composed policy is a YAML template. No key type ships as a composed policy
-defined in Go, though the API allows it. Falcon exposes the engine through
-Falcon-specific names in `lsig/falcon1024/v1/composer.go`. This example shows that
-API and is not a registered key type:
+Three things build a `ComposedDSA`: each base version's `NewProvider`, which
+returns the configured composer as its plain program; the plain host, which
+builds one for each overlay arrangement and bounded shape over that base; and
+the template constructors `NewProviderFromTemplateSpec` and
+`NewHostProviderFromTemplateSpec`. Every shipped composed policy is a YAML
+template. No key type ships as a composed policy defined in Go, though the API
+allows it. This example shows that API over the Falcon-1024 operations and is not
+a registered key type:
 
 ```go
-ExampleFalconHashlock = NewComposedFalcon(ComposedFalconConfig{
-    KeyType:     "example.falcon-hashlock.v1",
+ExampleFalcon1024Hashlock = composeddsa.NewComposedDSA(composeddsa.Config{
+    KeyType:     "example.falcon1024-hashlock.v1",
     FamilyName:  "aplane.falcon1024",
     Version:     1,
     DisplayName: "Falcon-1024 Hashlock",
+    Ops:         falcon1024v1.NewOps(),
+    SaltStyle:   lsigsalt.StyleAlgodAutoSalt,
     Params: []lsigprovider.ParameterDef{{
         Name: "hash", Type: "bytes", Required: true, MaxLength: 64,
         InputModes: []lsigprovider.InputMode{

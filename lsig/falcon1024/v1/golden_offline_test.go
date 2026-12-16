@@ -98,7 +98,7 @@ func TestFalcon1024V1ProductionDerivationOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &Falcon1024V1{}
+	f := NewProvider()
 	f.SetAlgodClient(client)
 	derived, err := f.DeriveLsigWithSalt(context.Background(), falconTestPublicKey(t), nil)
 	if err != nil {

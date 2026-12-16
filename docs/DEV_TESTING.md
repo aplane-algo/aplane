@@ -74,7 +74,7 @@ aplane/
 │       ├── signing/provider_test.go   # Falcon signing provider tests
 │       ├── metadata_test.go           # Algorithm metadata tests
 │       └── v1/
-│           ├── composer_test.go       # ComposedDSA tests
+│           ├── golden_offline_test.go # Plain program bytecode golden
 │           └── v1_test.go             # Falcon v1 provider tests
 ├── internal/
 │   ├── algo/

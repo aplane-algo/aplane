@@ -15,7 +15,7 @@ import (
 
 func init() {
 	// The raw Falcon-1024 LogicSig DSA, not the plain host production registers.
-	logicsigdsa.Register(&falcon1024v1.Falcon1024V1{})
+	logicsigdsa.Register(falcon1024v1.NewProvider())
 }
 
 func TestFalcon1024V1Registration(t *testing.T) {
