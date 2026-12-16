@@ -10,7 +10,7 @@ There are two distinct config.yaml formats:
 |------|---------|
 | **apshell** | Client configuration (network defaults); endpoint routing lives in `endpoints.yaml` |
 | **apsigner** | Process-global server configuration; product settings and unlock configuration are separate |
-| **apadmin / apapprover** | Resolve local IPC and read live settings through the daemon; apadmin reads `config.yaml` for display and TEAL-compile settings only when the data directory is readable |
+| **apadmin / apapprover** | Resolve local IPC and read live settings through the daemon; neither reads `config.yaml` |
 | **apstore / appass** | Offline store/bootstrap and unlock setup; stopped-daemon ownership rules apply |
 
 Both programs use a **data directory** for configuration and state:

@@ -137,7 +137,8 @@ Representative tests verify message derivation and provider consistency:
 
 ```go
 // internal/logicsigdsa/dsa_test.go:TestFalcon1024V1Sign
-sig, err := dsa.Sign(priv, message)
+// Signing with a private key is signer-only: lsig/falcon1024/signerops.
+sig, err := signerops.New().Sign(priv, message)
 
 // lsig/falcon1024/v1 tests verify that generated TEAL uses txn TxID and
 // falcon_verify in the expected order.

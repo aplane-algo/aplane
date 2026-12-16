@@ -278,21 +278,21 @@ func adminBatchExitCode(err error) int {
 }
 
 func selectAdminTransport(globals adminBatchGlobalOptions) (*transport.IPCClient, error) {
-	_, ipcPath, err := resolveIPCPath(globals)
+	ipcPath, err := resolveIPCPath(globals)
 	if err != nil {
 		return nil, err
 	}
 	return transport.NewIPC(ipcPath), nil
 }
 
-// resolveIPCPath resolves the signer data directory and the admin socket path
-// from the global flags and the environment.
-func resolveIPCPath(globals adminBatchGlobalOptions) (dataDir, ipcPath string, err error) {
-	dataDir = serverconfig.GetSignerDataDir(globals.dataDir)
-	ipcPath, err = adminipc.ResolveClientPath(adminipc.ClientPathRequest{
-		DataDir: dataDir, IPCPath: globals.ipcPath, DataDirExplicit: globals.dataDir != "",
+// resolveIPCPath resolves the admin socket path from the global flags and the
+// environment, in the order adminipc.ResolveClientPath documents.
+func resolveIPCPath(globals adminBatchGlobalOptions) (string, error) {
+	return adminipc.ResolveClientPath(adminipc.ClientPathRequest{
+		DataDir:         serverconfig.GetSignerDataDir(globals.dataDir),
+		IPCPath:         globals.ipcPath,
+		DataDirExplicit: globals.dataDir != "",
 	})
-	return dataDir, ipcPath, err
 }
 
 // printBatchError prints a batch command's error on one line. Its text can

@@ -539,10 +539,11 @@ func printModeWarnings(ir *productruntime.Runtime) {
 	}
 }
 
-// configureAlgodOnDSAs sets up the algod client on all DSA providers that support it.
-// Every DSA LogicSig provider, aplane.falcon1024.v1 included, compiles its
-// TEAL with algod to derive an account, so without one generation and import
-// of those keys fail; nothing is precompiled.
+// configureAlgodOnDSAs gives the DSA LogicSig providers their algod client.
+// Deriving an account compiles the provider's TEAL with algod, and nothing is
+// precompiled, so without one their key generation fails. Generation is the
+// only path that compiles: LogicSig keys are never mnemonic-imported, and the
+// admin tools derive no accounts, so this is the only algod setup.
 func configureAlgodOnDSAs(serverCfg *serverconfig.ServerConfig) {
 	cfg, err := serverCfg.GetTEALCompileAlgod()
 	if err != nil || cfg.Server == "" {
@@ -552,7 +553,7 @@ func configureAlgodOnDSAs(serverCfg *serverconfig.ServerConfig) {
 	client, err := algod.MakeClient(cfg.Server, cfg.Token)
 	if err != nil {
 		logWarnf("failed to create algod client for DSA providers: %v", err)
-		logWarnf("DSA LogicSig keys, aplane.falcon1024.v1 included, cannot be generated or imported without algod")
+		logWarnf("DSA LogicSig key generation will fail without algod")
 		return
 	}
 

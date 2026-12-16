@@ -7,10 +7,6 @@ import "github.com/aplane-algo/aplane/internal/cmdlog"
 
 var appLogger = cmdlog.New("apadmin")
 
-func logWarnf(format string, args ...any) {
-	appLogger.Warnf(format, args...)
-}
-
 func logErrorf(format string, args ...any) {
 	appLogger.Errorf(format, args...)
 }

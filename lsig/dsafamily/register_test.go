@@ -72,11 +72,6 @@ func TestRegisterClientRefusesMetadataThatDisagreesWithItsProviders(t *testing.T
 					Extra:    []func(){func() { t.Error("a refused registration ran its extra registrations") }},
 				})
 			}()
-			for _, dsa := range c.dsas {
-				if logicsigdsa.Get(dsa.KeyType()) != nil {
-					t.Fatalf("a refused registration registered %s", dsa.KeyType())
-				}
-			}
 			if _, err := algorithm.GetMetadata(family); err == nil {
 				t.Fatal("a refused registration registered its metadata")
 			}

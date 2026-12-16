@@ -631,14 +631,14 @@ aplane/
 │   └── fsutil/, theme/, cmdlog/, clientlog/, termsafe/, secretbuf/, keyinput/, ...   # Focused support packages
 │
 ├── lsig/                          # LogicSig provider implementations
-│   ├── all.go                     # Built-in LogicSig registration aggregator
+│   ├── clientreg/                 # Built-in client-side LogicSig registration (key type catalog and providers)
 │   ├── falcon1024/                # Falcon-1024 DSA provider
 │   │   ├── family/, keygen/, signerops/, signerreg/
 │   │   └── v1/                    # v1 plain program, ops, reference vectors
 │   ├── plainhost/                 # Plain host: the plain LogicSig types with optional overlays (plain1) and bounds (bounded2)
 │   ├── ed25519/                   # Ed25519 LogicSig DSA base and plain host
-│   ├── slhdsa128s/                # SLH-DSA-SHA2-128s LogicSig DSA plain host, not a template base (family/, signerops/, signerreg/, v1/)
-│   ├── leansphincsbeta/           # leanSPHINCS (Keccak-256, beta) LogicSig DSA plain host, not a template base (family/, signerops/, signerreg/, v1/)
+│   ├── slhdsa128s/                # SLH-DSA-SHA2-128s LogicSig DSA plain host, not a template base (family/, signerops/, signerreg/, v1/, v2/)
+│   ├── leansphincsbeta/           # leanSPHINCS (Keccak-256, beta) LogicSig DSA plain host, not a template base (family/, signerops/, signerreg/, v1/, v2/)
 │   ├── composeddsa/               # Generic ComposedDSA composer
 │   ├── dsafamily/                 # Client-safe DSA family registration descriptors
 │   ├── signerreg/                 # Built-in signer-side LogicSig provider registration

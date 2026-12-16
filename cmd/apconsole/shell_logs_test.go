@@ -174,13 +174,13 @@ func TestStartupWarningsGoThroughThePipeline(t *testing.T) {
 	logs := clientlog.NewDeferred()
 	clientlog.Install(slog.LevelWarn, logs)
 
-	logWarnf("composed Falcon templates will be unavailable")
+	logWarnf("could not pretrust local signer SSH host key: %v", "timeout")
 
 	batch, ok := logs.Next(context.Background())
 	if !ok || len(batch.Records) != 1 {
 		t.Fatalf("batch = %+v, %v", batch, ok)
 	}
-	if got := batch.Records[0].Line; got != "[apconsole] warning: composed Falcon templates will be unavailable" {
+	if got := batch.Records[0].Line; got != "[apconsole] warning: could not pretrust local signer SSH host key: timeout" {
 		t.Fatalf("line = %q", got)
 	}
 }

@@ -11,13 +11,9 @@ import (
 	"os"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
-	bootstrap "github.com/aplane-algo/aplane/internal/bootstrap/signer"
 	"github.com/aplane-algo/aplane/internal/bootstrap/signeradmin"
 	"github.com/aplane-algo/aplane/internal/clientlog"
 	"github.com/aplane-algo/aplane/internal/manifest"
-	"github.com/aplane-algo/aplane/internal/serverconfig"
 	tui "github.com/aplane-algo/aplane/internal/signerapp/signertui"
 	"github.com/aplane-algo/aplane/internal/theme"
 	"github.com/aplane-algo/aplane/internal/version"
@@ -85,27 +81,15 @@ func main() {
 		return
 	}
 
-	resolvedDataDir, ipcPath, err := resolveIPCPath(globals)
+	ipcPath, err := resolveIPCPath(globals)
 	if err != nil {
 		logErrorf("%v", err)
 		os.Exit(1)
 	}
 
-	config := serverconfig.DefaultServerConfig()
-	if resolvedDataDir != "" && unix.Access(resolvedDataDir, unix.R_OK|unix.X_OK) == nil {
-		startup, err := bootstrap.LoadResolved(resolvedDataDir)
-		if err != nil {
-			logErrorf("%v", err)
-			os.Exit(1)
-		}
-		config = startup.Config
-	}
 	// Detect the terminal's background until the signer reports the theme
 	// saved in its settings.
 	theme.Init("auto")
-
-	// Configure algod client on DSA providers for TEAL compilation
-	signeradmin.ConfigureAlgodOnDSAs(config, logWarnf)
 
 	if err := signeradmin.EnsureProviders(); err != nil {
 		logErrorf("%v", err)
