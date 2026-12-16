@@ -5,15 +5,20 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET_OS=""
 TARGET_ARCH=""
 SOURCE_ROOT="$ROOT_DIR/dist/bundled-plugins"
+PLUGIN=""
 
 usage() {
     cat <<'EOF'
-Usage: scripts/stage-bundled-plugins.sh [--os <linux|darwin>] [--arch <amd64|arm64>] [--source-root <dir>] <dest-plugins-available-dir>
+Usage: scripts/stage-bundled-plugins.sh [--os <linux|darwin>] [--arch <amd64|arm64>] [--source-root <dir>] [--plugin <name>] <dest-plugins-available-dir>
 
 Copies bundled runtime plugin payloads into a release staging plugins.available
 catalog directory. They are not loaded by apshell until named in plugins.yaml.
 Only manifest.json, checksums.sha256, README.md when present, and the standalone
 executable are copied.
+
+With --plugin, only that plugin is staged, and a missing payload is an error.
+Without it, every plugin under plugins/ is staged, and one whose payload was
+not built for another target is skipped.
 EOF
 }
 
@@ -53,6 +58,11 @@ while [ $# -gt 0 ]; do
         --source-root)
             [ $# -ge 2 ] || { usage >&2; exit 2; }
             SOURCE_ROOT="$2"
+            shift 2
+            ;;
+        --plugin)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            PLUGIN="$2"
             shift 2
             ;;
         -h|--help)
@@ -96,6 +106,8 @@ stage_plugin() {
     if [ ! -d "$src" ]; then
         if [ "$TARGET_OS" = "$HOST_OS" ] && [ "$TARGET_ARCH" = "$HOST_ARCH" ]; then
             src="$ROOT_DIR/plugins/$plugin"
+        elif [ -n "$PLUGIN" ]; then
+            die "Bundled $plugin plugin payload not found for $TARGET_OS/$TARGET_ARCH at $src."
         else
             echo "Bundled $plugin plugin payload not found for $TARGET_OS/$TARGET_ARCH; skipping it."
             return 0
@@ -118,6 +130,14 @@ stage_plugin() {
     echo "Staged available $plugin plugin at $dest."
 }
 
-for plugin_dir in "$ROOT_DIR"/plugins/*/; do
-    stage_plugin "$(basename "$plugin_dir")"
-done
+if [ -n "$PLUGIN" ]; then
+    case "$PLUGIN" in
+        */*|.*) die "invalid plugin name: $PLUGIN" ;;
+    esac
+    [ -d "$ROOT_DIR/plugins/$PLUGIN" ] || die "no bundled plugin named $PLUGIN under $ROOT_DIR/plugins"
+    stage_plugin "$PLUGIN"
+else
+    for plugin_dir in "$ROOT_DIR"/plugins/*/; do
+        stage_plugin "$(basename "$plugin_dir")"
+    done
+fi

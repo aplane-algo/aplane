@@ -924,12 +924,14 @@ image, since the TypeScript SDK and `algosdk` require Node.js 22 and Ubuntu
 but installs APlane from GitHub release assets, Python from PyPI, and TypeScript
 from npm. It also exercises cosigned signing through both published SDKs.
 
-`make docker-systemd-test` uses `scripts/docker-systemd-smoke.sh`. It verifies `/usr/local/bin` and `/var/lib/apsigner` layout, systemd service status, memory-locking unit settings, `appass --check`, client enrollment approval, the active-service install gate, stopped in-place systemd upgrade state preservation, and uninstall signer-state preservation.
+`make docker-systemd-test` uses `scripts/docker-systemd-smoke.sh`. It verifies `/usr/local/bin` and `/var/lib/apsigner` layout, every bundled plugin under `plugins/` complete in the operator's `apclient/plugins.available`, systemd service status, memory-locking unit settings, `appass --check`, client enrollment approval, the active-service install gate, stopped in-place systemd upgrade state preservation, and uninstall signer-state preservation.
 
 The older focused single-container rootless lifecycle smoke remains available
 as `scripts/docker-local-smoke.sh`. Invoke it directly when testing
 `approbe`-gated reinstall, stopped in-place upgrade, installed uninstaller, and
-state-preservation behavior; no Make target currently selects that script.
+state-preservation behavior; no Make target currently selects that script. It
+also checks every bundled plugin is complete in `apclient/plugins.available`
+after the install and after the upgrade.
 
 ## REPL Testing
 

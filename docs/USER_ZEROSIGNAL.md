@@ -40,6 +40,11 @@ model cannot run the `zs` commands below: only you can, at the prompt.
 
 ## Turn it on
 
+The plugin comes with every Linux and macOS install, in
+`$APCLIENT_DATA/plugins.available/zerosignal/`, and with the client-only
+release archives for Linux and macOS, in `plugins.available/zerosignal/`
+beside `bin/apshell`. The Windows client has no build of it.
+
 At the apshell prompt, enable the plugin, then restart apshell:
 
 ```
