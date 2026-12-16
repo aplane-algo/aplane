@@ -21,7 +21,7 @@ func registerBaseForTest(t testing.TB, reg BaseRegistration) {
 	baseRegistry.mu.RLock()
 	previous, had := baseRegistry.bases[key]
 	baseRegistry.mu.RUnlock()
-	RegisterBase(reg)
+	RegisterBase(plainForTest(reg))
 	t.Cleanup(func() {
 		baseRegistry.mu.Lock()
 		defer baseRegistry.mu.Unlock()
@@ -30,6 +30,14 @@ func registerBaseForTest(t testing.TB, reg BaseRegistration) {
 		} else {
 			delete(baseRegistry.bases, key)
 		}
+	})
+}
+
+// plainForTest is the plain program a base registration describes.
+func plainForTest(reg BaseRegistration) *ComposedDSA {
+	return NewComposedDSA(Config{
+		KeyType: reg.BaseKeyType, BaseKeyType: reg.BaseKeyType,
+		FamilyName: reg.FamilyName, Version: reg.Version, Ops: reg.Ops,
 	})
 }
 
@@ -59,19 +67,6 @@ func TestRegisterBaseAndLookupBase(t *testing.T) {
 	}
 }
 
-func TestRegisterBaseRequiresOps(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("RegisterBase() did not panic")
-		}
-	}()
-	RegisterBase(BaseRegistration{
-		BaseKeyType: "missing-ops-v1",
-		FamilyName:  "missing-ops",
-		Version:     1,
-	})
-}
-
 // Signing resolves an account's construction from its durable base_key_type, so a
 // catalog name served by ops that render a different construction would create
 // accounts the signer checks against the wrong construction.
@@ -86,10 +81,10 @@ func TestRegisterBaseRequiresOpsToRenderTheNamedConstruction(t *testing.T) {
 				t.Fatalf("panic = %v", recovered)
 			}
 		}()
-		RegisterBase(BaseRegistration{
+		RegisterBase(plainForTest(BaseRegistration{
 			BaseKeyType: "aplane.ed25519.v1", FamilyName: "aplane.ed25519", Version: 1,
 			Ops: testOps{construction: sigconstruction.Falcon1024()},
-		})
+		}))
 	})
 	t.Run("ops with no construction under a catalog name panic", func(t *testing.T) {
 		defer func() {
@@ -97,10 +92,10 @@ func TestRegisterBaseRequiresOpsToRenderTheNamedConstruction(t *testing.T) {
 				t.Fatal("RegisterBase() did not panic")
 			}
 		}()
-		RegisterBase(BaseRegistration{
+		RegisterBase(plainForTest(BaseRegistration{
 			BaseKeyType: " APLANE.FALCON1024.V1 ", FamilyName: "aplane.falcon1024", Version: 1,
 			Ops: testOps{},
-		})
+		}))
 	})
 	t.Run("matching construction registers", func(t *testing.T) {
 		registerBaseForTest(t, BaseRegistration{

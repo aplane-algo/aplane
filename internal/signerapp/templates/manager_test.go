@@ -728,12 +728,13 @@ func registerManagerTestBase(keyType string) {
 		familyName = familyName[dot+1:]
 	}
 	familyName = strings.TrimSuffix(familyName, ".v1")
-	composeddsa.RegisterBase(composeddsa.BaseRegistration{
+	composeddsa.RegisterBase(composeddsa.NewComposedDSA(composeddsa.Config{
+		KeyType:     keyType,
 		BaseKeyType: keyType,
 		FamilyName:  familyName,
 		Version:     1,
 		Ops:         managerTestOps{},
-	})
+	}))
 }
 
 func managerGenericTemplateYAML(family string) []byte {

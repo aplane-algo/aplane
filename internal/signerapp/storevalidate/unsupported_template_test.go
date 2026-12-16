@@ -65,10 +65,10 @@ func TestInstalledTemplateOutsideGenerationSupportKeepsTheStoreUsable(t *testing
 	if !ok {
 		t.Fatal("Falcon base is not registered")
 	}
-	composeddsa.RegisterBase(composeddsa.BaseRegistration{
-		BaseKeyType: unsupportedTemplateBase, FamilyName: "uncataloged-base", Version: 1,
-		Ops: falconBase.Ops,
-	})
+	composeddsa.RegisterBase(composeddsa.NewComposedDSA(composeddsa.Config{
+		KeyType: unsupportedTemplateBase, BaseKeyType: unsupportedTemplateBase,
+		FamilyName: "uncataloged-base", Version: 1, Ops: falconBase.Ops,
+	}))
 	root := t.TempDir()
 	paths := storepaths.NewPaths(root)
 	passphrase := []byte("storevalidate-test-passphrase")

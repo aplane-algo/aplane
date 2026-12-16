@@ -679,7 +679,7 @@ signing.
 
    ```text
    lsig/<family>/
-   |-- register.go   client registration, including composeddsa.RegisterBase
+   |-- register.go   metadata and client registration, including composeddsa.RegisterBase
    |-- family/       names, sizes and the base description
    |-- v1/           provider and DSAOps adapter
    |-- keys/         key material processing
@@ -687,6 +687,12 @@ signing.
    |-- signerops/    signing
    `-- signerreg/    signer-side registration
    ```
+
+   `register.go` builds each version's plain program once, wraps it with
+   `plainhost.MustWrap` and, for a template base, passes the same program to
+   `composeddsa.RegisterBase`; neither restates its operations, family or version.
+   Its metadata's family and LogicSig versions must match its plain hosts':
+   `dsafamily.RegisterClient` panics otherwise.
 
    A family that is not a template base, such as `lsig/slhdsa128s/` or
    `lsig/leansphincsbeta/`, doesn't call `composeddsa.RegisterBase`. A family with
@@ -724,15 +730,15 @@ Before a construction is real, tests can compose it without touching production:
 
 ### Adding a plain host
 
-`plainhost.Wrap(plain, base)` makes a family's plain provider a host. It builds the fifteen
-`plain1` arrangements and every `bounded2` shape `Shapes()` lists over the base's signature
-operations and salt style (`plainhost.Base`), under the plain key type's identity, and
+`plainhost.Wrap(plain, base)` makes a family's plain program a host. It builds the fifteen
+`plain1` arrangements and every `bounded2` shape `Shapes()` lists over the plain program's
+own signature operations and salt style, under the plain key type's identity, and
 fails if one can't be built, so the grammar never offers a program that errors on first
 use. Each family wraps its own plain provider when it registers, with `plainhost.MustWrap`
 (`lsig/falcon1024/register.go`, `lsig/ed25519lsig/register.go`, `lsig/slhdsa128s/register.go`,
 `lsig/leansphincsbeta/register.go`).
 
-`plainhost.Base` also carries two per-base values. `OpcodeCeiling` is every overlay and
+`plainhost.Base` carries only what the host adds. `OpcodeCeiling` is every overlay and
 bounded program's ceiling on every path, and is part of each program's fingerprint:
 20,000 on Falcon-1024 and Ed25519 (`lsigresource.SingleTransactionOpcodeCeiling`), and
 159,948 on SLH-DSA-SHA2-128s, its verifier at the signer's cost cap (2,906 chain steps)

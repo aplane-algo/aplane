@@ -11,8 +11,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/signing"
 	dsafamilyreg "github.com/aplane-algo/aplane/lsig/dsafamily/signerreg"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
-	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
-	"github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 )
 
@@ -26,20 +24,17 @@ func RegisterSigner() {
 		keygenOps := signerops.New()
 		dsafamilyreg.RegisterSigner(dsafamilyreg.SignerRegistration{
 			RegisterClient: falcon1024.RegisterClient,
-			SigningProvider: signing.NewLogicSigProvider(family.Name, map[string]signing.LogicSigSignerOps{
-				family.Name:            signingOps,
-				"aplane.falcon1024.v1": signingOps,
+			SigningProvider: signing.NewLogicSigProvider(falcon1024.FamilyName, map[string]signing.LogicSigSignerOps{
+				falcon1024.FamilyName: signingOps,
+				falcon1024.KeyTypeV1:  signingOps,
 			}),
 			Generators: []dsafamilyreg.GeneratorSpec{{
-				Family: family.Name,
+				Family: falcon1024.FamilyName,
 				Ops: map[string]dsafamilyreg.LogicSigKeygenOps{
-					family.Name: keygenOps,
+					falcon1024.FamilyName: keygenOps,
 				},
-				Mnemonic: bip39impl.NewHandler(family.Name),
+				Mnemonic: bip39impl.NewHandler(falcon1024.FamilyName),
 			}},
-			Extra: []func(){
-				keygen.RegisterWitnessKeygen,
-			},
 		})
 	})
 }

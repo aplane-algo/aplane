@@ -15,7 +15,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
-	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta"
 	"github.com/aplane-algo/aplane/lsig/slhdsa128s"
 )
@@ -28,8 +27,8 @@ var (
 // Ed25519PlainHostEntry the Ed25519 plain host's.
 func Falcon1024PlainHostEntry() keytypecatalog.Entry {
 	return keytypecatalog.Entry{
-		KeyType: family.KeyTypeV1,
-		Family:  family.Name,
+		KeyType: falcon1024.KeyTypeV1,
+		Family:  falcon1024.FamilyName,
 		// Default-enabled: the Falcon-1024 plain host is the general LogicSig
 		// account type, carrying the bounds and the overlays.
 		Availability: keytypecatalog.AvailabilityDefaultEnabled,

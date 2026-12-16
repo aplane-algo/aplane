@@ -142,17 +142,11 @@ type Plain interface {
 	lsigprovider.OpcodeProfileProvider
 }
 
-// Each base version's NewProvider returns a configured composer as its plain
-// program.
-var _ Plain = (*composeddsa.ComposedDSA)(nil)
-
-// Base is what an overlay or bounded program composes over: the base key type's
-// signature operations and its salt style. They must be the plain program's own,
-// so an account and a plain key on the same spending key differ only by
+// Base is what a plain host adds to its plain program. Every overlay and bounded
+// program composes over the plain program's own signature operations and salt
+// style, so an account and a plain key on the same spending key differ only by
 // overlays and bounds.
 type Base struct {
-	Ops       composeddsa.DSAOps
-	SaltStyle lsigsalt.Style
 	// OpcodeCeiling is every overlay and bounded program's reviewed ceiling on
 	// every path: the base's signature check and the overlays' checks, the
 	// cosigner's and, on a listed rekey, the list proof. It is part of each
@@ -183,6 +177,9 @@ type program struct {
 // composers.
 type Provider struct {
 	Plain
+	// plain is Plain as its composer, for the operations and salt style every
+	// program composes over.
+	plain         *composeddsa.ComposedDSA
 	base          Base
 	params        []lsigprovider.ParameterDef
 	byArrangement map[Arrangement]*program
@@ -220,9 +217,9 @@ const customShapesMax = 1024
 // program that can't be built fails its first use; the tests build every shape
 // of every production base, so none ships. Generation admission still decides
 // per base at GenerateTEAL.
-func Wrap(plain Plain, base Base) (*Provider, error) {
-	if plain == nil || base.Ops == nil {
-		return nil, fmt.Errorf("plain host needs a plain provider and its base operations")
+func Wrap(plain *composeddsa.ComposedDSA, base Base) (*Provider, error) {
+	if plain == nil {
+		return nil, fmt.Errorf("plain host needs a plain program")
 	}
 	if base.OpcodeCeiling == 0 || base.OpcodeCeiling > lsigresource.MaximumDeclaredOpcodeCost {
 		return nil, fmt.Errorf("plain host %s: opcode ceiling %d is not in 1..%d", plain.KeyType(), base.OpcodeCeiling, lsigresource.MaximumDeclaredOpcodeCost)
@@ -235,6 +232,7 @@ func Wrap(plain Plain, base Base) (*Provider, error) {
 	}
 	provider := &Provider{
 		Plain:         plain,
+		plain:         plain,
 		base:          base,
 		params:        creationParameters(base.DefaultMaxFee),
 		byArrangement: make(map[Arrangement]*program),
@@ -257,7 +255,7 @@ func (p *Provider) loadShapes() error {
 		byShape := make(map[string]*program)
 		ordered := append([]*program(nil), p.arrangements...)
 		for _, shape := range Shapes() {
-			composer, err := newShapeComposer(p.Plain, p.base, shape, p.base.DefaultMaxFee)
+			composer, err := newShapeComposer(p.plain, p.base, shape, p.base.DefaultMaxFee)
 			if err != nil {
 				p.shapesErr = fmt.Errorf("plain host %s, shape %s: %w", p.KeyType(), shape.Descriptor(), err)
 				return
@@ -286,7 +284,7 @@ func (p *Provider) AuthorizesGroups() bool {
 
 // MustWrap is Wrap for registration, where a plain host that can't be built is a
 // programming error.
-func MustWrap(plain Plain, base Base) *Provider {
+func MustWrap(plain *composeddsa.ComposedDSA, base Base) *Provider {
 	provider, err := Wrap(plain, base)
 	if err != nil {
 		panic(err)
@@ -294,7 +292,7 @@ func MustWrap(plain Plain, base Base) *Provider {
 	return provider
 }
 
-func newComposer(plain Plain, base Base, selected Arrangement) (*composeddsa.ComposedDSA, error) {
+func newComposer(plain *composeddsa.ComposedDSA, base Base, selected Arrangement) (*composeddsa.ComposedDSA, error) {
 	rekey := selected.Rekey
 	setting := arrangementSetting(rekey)
 	profile := &composeddsa.HostProfile{
@@ -318,8 +316,8 @@ func newComposer(plain Plain, base Base, selected Arrangement) (*composeddsa.Com
 		Version:       plain.Version(),
 		DisplayName:   plain.DisplayName(),
 		Description:   plain.Description(),
-		Ops:           base.Ops,
-		SaltStyle:     base.SaltStyle,
+		Ops:           plain.Ops(),
+		SaltStyle:     plain.SaltStyle(),
 		OpcodeProfile: base.opcodeProfile(),
 		Host:          profile,
 		Layer3:        &composeddsa.Layer3Policy{Policy: hostmeta.Layer3PolicyNone},
@@ -552,7 +550,7 @@ func (p *Provider) shapeProgram(shape Shape, maxFee uint64) (*program, error) {
 	}
 	// Built outside the lock, so one request's build never holds up another's.
 	// Two requests may build the same program; the first stored is kept.
-	composer, err := newShapeComposer(p.Plain, p.base, shape, maxFee)
+	composer, err := newShapeComposer(p.plain, p.base, shape, maxFee)
 	if err != nil {
 		return nil, fmt.Errorf("plain host %s, shape %s, %s %d: %w", p.KeyType(), shape.Descriptor(), boundary.ParameterMaxFee, maxFee, err)
 	}
@@ -1009,7 +1007,7 @@ func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) 
 	if maxFee == nil {
 		return warnings, nil
 	}
-	programBytes := p.base.Ops.PublicKeySize()
+	programBytes := p.plain.Ops().PublicKeySize()
 	if metadata.Cosigner != nil {
 		publicKeySize, _, ok := hostmeta.CosignerSizes(metadata.Cosigner.ComponentKeyType)
 		if !ok {

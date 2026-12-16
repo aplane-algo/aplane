@@ -32,9 +32,15 @@ var baseRegistry = struct {
 	bases: make(map[string]BaseRegistration),
 }
 
-// RegisterBase marks a DSA key type as eligible for composed templates.
-func RegisterBase(reg BaseRegistration) {
-	normalized, err := normalizeBaseRegistration(reg)
+// RegisterBase makes a plain program a base for composed templates, under its
+// key type, with its family, version and operations.
+func RegisterBase(plain *ComposedDSA) {
+	normalized, err := normalizeBaseRegistration(BaseRegistration{
+		BaseKeyType: plain.KeyType(),
+		FamilyName:  plain.RoutingFamily(),
+		Version:     plain.Version(),
+		Ops:         plain.Ops(),
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -69,9 +75,6 @@ func normalizeBaseRegistration(reg BaseRegistration) (BaseRegistration, error) {
 	}
 	if reg.Version < 1 {
 		return BaseRegistration{}, fmt.Errorf("composeddsa: version must be >= 1 for %s", reg.BaseKeyType)
-	}
-	if reg.Ops == nil {
-		return BaseRegistration{}, fmt.Errorf("composeddsa: DSA ops are required for %s", reg.BaseKeyType)
 	}
 	if err := baseConstructionAgrees(reg.BaseKeyType, reg.Ops); err != nil {
 		return BaseRegistration{}, fmt.Errorf("composeddsa: %w", err)

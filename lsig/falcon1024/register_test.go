@@ -11,8 +11,8 @@ import (
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
-func TestFalconMetadata(t *testing.T) {
-	m := &FalconMetadata{}
+func TestMetadata(t *testing.T) {
+	m := metadata{}
 
 	t.Run("Family", func(t *testing.T) {
 		if m.RoutingFamily() != "aplane.falcon1024" {

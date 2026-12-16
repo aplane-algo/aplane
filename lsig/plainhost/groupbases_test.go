@@ -10,7 +10,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/avmsim"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
-	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta"
 	leanv1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
 	leanv2 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v2"
@@ -68,8 +67,7 @@ func TestGroupSigningBasesBuildEveryProgram(t *testing.T) {
 func TestFollowerCeilingIsFingerprinted(t *testing.T) {
 	wrap := func(follower uint64) *plainhost.Provider {
 		t.Helper()
-		provider, err := plainhost.Wrap(leanv2.NewProvider(), plainhost.Base{
-			Ops: leanv2.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: leanv2.HostOpcodeCeiling,
+		provider, err := plainhost.Wrap(leanv2.NewProvider(), plainhost.Base{OpcodeCeiling: leanv2.HostOpcodeCeiling,
 			DefaultMaxFee: leanv1.DefaultMaxFee, FollowerOpcodeCeiling: follower,
 		})
 		if err != nil {

@@ -9,8 +9,8 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/boundary"
+	"github.com/aplane-algo/aplane/internal/logicsigdsa"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/dsafamily"
 	"github.com/aplane-algo/aplane/lsig/ed25519lsig/family"
@@ -42,28 +42,19 @@ var registerClientOnce sync.Once
 
 func RegisterClient() {
 	registerClientOnce.Do(func() {
+		plain := v1.NewProvider()
 		dsafamily.RegisterClient(dsafamily.ClientRegistration{
 			Metadata: metadata{},
-			KeyTypes: []dsafamily.KeyType{{
-				KeyType: KeyTypeV1,
+			DSAs: []logicsigdsa.LogicSigDSA{
 				// The plain host: the plain program with no parameters, and
 				// plain1 with a cosigner and an optional rekey-to list.
-				DSA: plainhost.MustWrap(v1.NewProvider(), plainhost.Base{
-					Ops:       v1.NewOps(),
-					SaltStyle: lsigsalt.StyleAlgodAutoSalt,
-					// As the Falcon plain host: within one transaction's budget.
+				plainhost.MustWrap(plain, plainhost.Base{
+					// As the Falcon-1024 plain host: within one transaction's budget.
 					OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling,
 					DefaultMaxFee: boundary.DefaultMaxFee,
 				}),
-			}},
-			Extra: []func(){func() {
-				composeddsa.RegisterBase(composeddsa.BaseRegistration{
-					BaseKeyType: KeyTypeV1,
-					FamilyName:  FamilyName,
-					Version:     1,
-					Ops:         v1.NewOps(),
-				})
-			}},
+			},
+			Extra: []func(){func() { composeddsa.RegisterBase(plain) }},
 		})
 	})
 }

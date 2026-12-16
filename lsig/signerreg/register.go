@@ -10,6 +10,7 @@ import (
 	"github.com/aplane-algo/aplane/lsig/clientreg"
 	ed25519witnesskeygen "github.com/aplane-algo/aplane/lsig/ed25519lsig/keygen"
 	ed25519lsigsignerreg "github.com/aplane-algo/aplane/lsig/ed25519lsig/signerreg"
+	falcon1024witnesskeygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	falcon1024signerreg "github.com/aplane-algo/aplane/lsig/falcon1024/signerreg"
 	leansphincsbetasignerreg "github.com/aplane-algo/aplane/lsig/leansphincsbeta/signerreg"
 	rotatingslhsignerreg "github.com/aplane-algo/aplane/lsig/rotatingtripleslhdsa/signerreg"
@@ -30,8 +31,9 @@ func RegisterSigner() {
 		slhdsa128ssignerreg.RegisterSigner()
 		leansphincsbetasignerreg.RegisterSigner()
 		// A cosigner key is no account type's: its cosigner node needs it
-		// registered whatever the Ed25519 plain host's availability, or its
-		// .cos files would no longer load.
+		// registered whatever the plain hosts' availability, or its .cos files
+		// would no longer load.
+		falcon1024witnesskeygen.RegisterWitnessKeygen()
 		ed25519witnesskeygen.RegisterWitnessKeygen()
 		// Rotating key files are readable in every signer-side binary so
 		// scans, backups and offline tools agree on them. Signing for them is

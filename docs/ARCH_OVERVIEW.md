@@ -633,8 +633,8 @@ aplane/
 ├── lsig/                          # LogicSig provider implementations
 │   ├── all.go                     # Built-in LogicSig registration aggregator
 │   ├── falcon1024/                # Falcon-1024 DSA provider
-│   │   ├── derivation/, family/, keygen/, keys/, signerops/, signerreg/
-│   │   └── v1/                    # v1 standard provider, ops, composer, reference vectors
+│   │   ├── family/, keygen/, signerops/, signerreg/
+│   │   └── v1/                    # v1 plain program, ops, reference vectors
 │   ├── plainhost/                 # Plain host: the plain LogicSig types with optional overlays (plain1) and bounds (bounded2)
 │   ├── ed25519lsig/               # Ed25519 LogicSig DSA base and plain host
 │   ├── slhdsa128s/                # SLH-DSA-SHA2-128s LogicSig DSA plain host, not a template base (family/, signerops/, signerreg/, v1/)
