@@ -1771,7 +1771,11 @@ Both compiles run on algod under the mutation lock taken in step 1, which admin
 mutations, watcher reloads and the unlock reconcile also take. `GenerateReviewedKey`
 bounds them at 15 seconds (`tealCompileTimeout`): an algod that does not answer in time
 fails the generation with `key generation failed: algod did not answer the TEAL compile
-within 15s` and releases the lock.
+within 15s` and releases the lock. Only the signer's own timer gives that answer (the
+compile context's cause is `errCompileTimeout`); a caller's deadline or cancellation
+ends the generation as any other failure. With no algod client at all, the composer and
+the generic generator both return `lsigprovider.ErrAlgodNotConfigured`, and generation
+answers with what to configure. Both algod answers are `unavailable`.
 
 Three boundaries matter when changing this path:
 

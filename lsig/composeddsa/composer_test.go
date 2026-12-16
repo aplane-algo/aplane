@@ -187,6 +187,16 @@ func TestComposedDSADeriveUsesAlgodV13AutoSalt(t *testing.T) {
 	}
 }
 
+// Derivation with no algod client carries lsigprovider.ErrAlgodNotConfigured,
+// so key generation can tell the operator what to configure.
+func TestComposedDSADeriveWithoutAlgodCarriesTheSentinel(t *testing.T) {
+	dsa := NewComposedDSA(Config{KeyType: "test-auto-v1", FamilyName: "test", Ops: testOps{}, SaltStyle: lsigsalt.StyleAlgodAutoSalt})
+	_, err := dsa.DeriveLsigWithSalt(context.Background(), []byte{1}, nil)
+	if !errors.Is(err, lsigprovider.ErrAlgodNotConfigured) {
+		t.Fatalf("DeriveLsigWithSalt() error = %v, want lsigprovider.ErrAlgodNotConfigured", err)
+	}
+}
+
 func TestComposedDSAAutoSaltRejectsPreV13Ops(t *testing.T) {
 	dsa := NewComposedDSA(Config{KeyType: "test-auto-v1", FamilyName: "test", Ops: testOps{}, SaltStyle: lsigsalt.StyleAlgodAutoSalt})
 	if _, err := dsa.GenerateTEAL([]byte{1}, nil); err == nil || !strings.Contains(err.Error(), "requires TEAL v13+") {

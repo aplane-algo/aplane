@@ -25,13 +25,15 @@ import (
 const replyAlgodCause = "distinctive-cause-7f3a"
 
 // TestAdminGenerateFailureRepliesOverHTTP pins what /admin/generate answers
-// when generation cannot compile its TEAL, for a DSA LogicSig and HTLC: no
-// algod (TestAdminGenerateHTLCMissingAlgod covers HTLC's), the caller's
-// deadline ending before the signer's compile timer, the caller cancelling,
-// and algod failing the compile. Each is HTTP 500 internal "key generation
-// failed", with no cause and no key written. The signer's own timer is 15
-// seconds here; TestKeyGenerationTimeoutIsHiddenOverHTTP in internal/signerapp/rest
-// pins its reply.
+// when generation cannot compile its TEAL, for a DSA LogicSig and HTLC. No
+// algod is 503 unavailable with what to configure. The caller's deadline
+// ending before the signer's compile timer, the caller cancelling, and algod
+// failing the compile are each 500 internal "key generation failed". No reply
+// carries the cause and no key is written. The signer's own timer is 15
+// seconds here: keyadmin's TestGenerationWithAHungAlgodReleasesTheMutationLock
+// pins it as unavailable, and internal/signerapp/rest's
+// TestAnUnavailableKeyAdminErrorPassesThroughOverHTTP that unavailable reaches
+// HTTP as 503 with its message.
 func TestAdminGenerateFailureRepliesOverHTTP(t *testing.T) {
 	release := make(chan struct{})
 	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +52,11 @@ func TestAdminGenerateFailureRepliesOverHTTP(t *testing.T) {
 	t.Cleanup(failing.Close)
 	t.Cleanup(func() { lsigprovider.ConfigureAlgodClient(nil) })
 
+	const (
+		generic = "key generation failed"
+		noAlgod = "key generation failed: no algod for TEAL compilation; set a valid networks.<network>.algod.server " +
+			"in the signer's config.yaml for the network that teal_compile_network names, and restart the signer"
+	)
 	htlcParams := map[string]string{
 		"hash":           "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
 		"recipient":      "EIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRDOHSEZI",
@@ -85,18 +92,18 @@ func TestAdminGenerateFailureRepliesOverHTTP(t *testing.T) {
 		}},
 	} {
 		for _, c := range []struct {
-			name   string
-			url    string
-			caller string // "", "deadline" or "cancel"
+			name    string
+			url     string
+			caller  string // "", "deadline" or "cancel"
+			status  int
+			code    string
+			message string
 		}{
-			{"no algod", "", ""},
-			{"caller's deadline first", hung.URL, "deadline"},
-			{"caller cancelled", hung.URL, "cancel"},
-			{"algod failed the compile", failing.URL, ""},
+			{"no algod", "", "", http.StatusServiceUnavailable, signerapi.ErrCodeUnavailable, noAlgod},
+			{"caller's deadline first", hung.URL, "deadline", http.StatusInternalServerError, signerapi.ErrCodeInternal, generic},
+			{"caller cancelled", hung.URL, "cancel", http.StatusInternalServerError, signerapi.ErrCodeInternal, generic},
+			{"algod failed the compile", failing.URL, "", http.StatusInternalServerError, signerapi.ErrCodeInternal, generic},
 		} {
-			if path.keyType == "aplane.htlc.v1" && c.url == "" {
-				continue
-			}
 			t.Run(path.name+", "+c.name, func(t *testing.T) {
 				server, cleanup := setupTestSigner(t)
 				defer cleanup()
@@ -125,8 +132,8 @@ func TestAdminGenerateFailureRepliesOverHTTP(t *testing.T) {
 
 				var resp ErrorResponse
 				decodeResponse(t, w, &resp)
-				if w.Code != http.StatusInternalServerError || resp.Code != signerapi.ErrCodeInternal || resp.Error != "key generation failed" {
-					t.Fatalf("reply = %d %q %q, want 500 internal \"key generation failed\"", w.Code, resp.Code, resp.Error)
+				if w.Code != c.status || resp.Code != c.code || resp.Error != c.message {
+					t.Fatalf("reply = %d %q %q, want %d %q %q", w.Code, resp.Code, resp.Error, c.status, c.code, c.message)
 				}
 				if strings.Contains(w.Body.String(), replyAlgodCause) {
 					t.Fatalf("reply %s carries algod's cause", w.Body.String())

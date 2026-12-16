@@ -136,7 +136,7 @@ func Validate(config *serverconfig.ServerConfig, runtime *RuntimeState, keyPaths
 
 	tealCfg, err := config.GetTEALCompileAlgod()
 	if err != nil || tealCfg.Server == "" {
-		warnings = append(warnings, fmt.Sprintf("algod.%s.server not configured: LogicSig generation will fail", config.TEALCompileNetwork))
+		warnings = append(warnings, fmt.Sprintf("networks.%s.algod.server not configured: LogicSig generation will fail", config.TEALCompileNetwork))
 	}
 
 	if !runtime.CoreDumpsDisabled {

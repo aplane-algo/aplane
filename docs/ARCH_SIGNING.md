@@ -2596,6 +2596,21 @@ stored metadata resolve the provider and any composed template's base primitive.
   or a cosigner key this signer also holds as an account's key.
   A warning refused nothing
 - no mnemonic in REST response
+- a LogicSig generation that cannot compile its TEAL answers:
+  - no algod (none configured for `teal_compile_network`, or the signer could
+    not build a client for it): `503` `unavailable`, with the message
+    `key generation failed: no algod for TEAL compilation; set a valid
+    networks.<network>.algod.server in the signer's config.yaml for the
+    network that teal_compile_network names, and restart the signer`
+  - the compile outlasting the signer's own 15-second timer, waiting for
+    algod's reply or reading it: `503`
+    `unavailable`, `key generation failed: algod did not answer the TEAL
+    compile within 15s`
+  - the caller's deadline or cancellation, algod failing the compile, or any
+    other internal failure: `500` `internal`, `key generation failed`
+
+  No reply carries algod's error, the endpoint or the token, and no key is
+  written
 
 `/admin/keys`:
 
@@ -2663,6 +2678,9 @@ Invalid `request_id` syntax returns `400`.
 | Wrong method | 405 |
 | Missing/invalid credentials | 401 |
 | Product runtime unavailable / node failure | 503 |
+| Key generation with no algod for TEAL compilation (DSA or generic LogicSig) | 503 (`code:"unavailable"`, saying what to configure) |
+| Key generation's TEAL compile outlasting the signer's 15-second timer | 503 (`code:"unavailable"`) |
+| Key generation ended by the caller's own deadline or cancellation | 500 (`key generation failed`) |
 | Authorization denied by `auth.Authorizer` | 403 |
 | Locked signer (handler entry) | 403 (`code:"locked"`) |
 | Operator/policy rejection | 403 |
@@ -2696,7 +2714,8 @@ Additional compatibility-sensitive request failures:
 - `lsig_args` on a sign-mode entry whose key is native (ed25519 or native PQ): `400`
 - a required runtime argument that declares no size, left out of `/plan`,
   `/sign`, or a `/sign/component` held contextual position: `400`
-- missing TEAL compile algod configuration for generic LogicSig generation: `500`
+- missing TEAL compile algod configuration for LogicSig generation, DSA or
+  generic: `503` `unavailable`
 - missing `address` query parameter on delete: `400`
 - all-foreign `/sign` or `/plan` requests: `400` because apsigner has no signer-managed work to perform
 

@@ -885,40 +885,6 @@ func TestAdminGenerateInvalidJSON(t *testing.T) {
 	}
 }
 
-func TestAdminGenerateHTLCMissingAlgod(t *testing.T) {
-	registerLibraryGenericTemplateForTest(t, "aplane.htlc.v1.yaml")
-
-	server, cleanup := setupTestSigner(t)
-	defer cleanup()
-	installLibraryGenericTemplateForTest(t, server, "aplane.htlc.v1.yaml")
-
-	// No algod configured
-	server.config.Algod = nil
-
-	reqBody, _ := json.Marshal(AdminGenerateRequest{
-		KeyType: "aplane.htlc.v1",
-		Parameters: map[string]string{
-			"hash":           "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-			"recipient":      "EIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRDOHSEZI",
-			"refund_address": "EIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRDOHSEZI",
-			"timeout_round":  "1000000",
-		},
-	})
-	w := httptest.NewRecorder()
-	r := requestWithIdentity(http.MethodPost, "/admin/generate", reqBody)
-	server.handleAdminGenerate(w, r)
-
-	if w.Code != http.StatusInternalServerError {
-		t.Errorf("Expected 500, got %d", w.Code)
-	}
-
-	var resp ErrorResponse
-	decodeResponse(t, w, &resp)
-	if resp.Error != "key generation failed" {
-		t.Errorf("Expected generic key generation error, got %q", resp.Error)
-	}
-}
-
 func TestAdminGenerateHTLCInvalidParams(t *testing.T) {
 	registerLibraryGenericTemplateForTest(t, "aplane.htlc.v1.yaml")
 

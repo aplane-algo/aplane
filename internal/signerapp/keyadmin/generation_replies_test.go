@@ -5,6 +5,7 @@ package keyadmin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -86,16 +87,17 @@ func genericAlgod(url string) func(t *testing.T, svc *Service) {
 // generation cannot compile its TEAL, for a DSA LogicSig and a generic
 // LogicSig: no algod, the signer's compile timer running out, the caller's
 // deadline ending first, the caller cancelling, and algod failing the compile.
-// Every reply is internal_error and none names the cause. The caller's
-// deadline is reported as the signer's timer running out, which is wrong.
+// Every reply is internal_error and none names the cause. No algod says what
+// to configure; only the signer's own timer says algod did not answer in time.
 func TestGenerationFailureRepliesOverIPC(t *testing.T) {
-	hung := hungAlgod(t)
+	hung := hungAlgod(t, false)
 	failing := failingAlgod(t)
 	owner := map[string]string{"owner": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"}
 	const (
-		generic   = "key generation failed"
+		generic = "key generation failed"
+		noAlgod = "key generation failed: no algod for TEAL compilation; set a valid networks.<network>.algod.server " +
+			"in the signer's config.yaml for the network that teal_compile_network names, and restart the signer"
 		timer200  = "key generation failed: algod did not answer the TEAL compile within 200ms"
-		timer10s  = "key generation failed: algod did not answer the TEAL compile within 10s"
 		dsaType   = "aplane.falcon1024.v1"
 		longTimer = 10 * time.Second
 	)
@@ -110,9 +112,9 @@ func TestGenerationFailureRepliesOverIPC(t *testing.T) {
 		{"generic LogicSig", serviceGenericKeyType, owner, genericAlgod},
 	} {
 		for _, c := range []replyCase{
-			{name: "no algod", setup: path.algod(""), timer: longTimer, want: generic},
+			{name: "no algod", setup: path.algod(""), timer: longTimer, want: noAlgod},
 			{name: "signer's compile timer", setup: path.algod(hung.URL), timer: 200 * time.Millisecond, want: timer200},
-			{name: "caller's deadline first", setup: path.algod(hung.URL), timer: longTimer, caller: "deadline", want: timer10s},
+			{name: "caller's deadline first", setup: path.algod(hung.URL), timer: longTimer, caller: "deadline", want: generic},
 			{name: "caller cancelled", setup: path.algod(hung.URL), timer: longTimer, caller: "cancel", want: generic},
 			{name: "algod failed the compile", setup: path.algod(failing.URL), timer: longTimer, want: generic},
 		} {
@@ -164,5 +166,38 @@ func TestGenerationSucceedsOverIPCWithACompiler(t *testing.T) {
 	keys, err := svc.ListKeys()
 	if err != nil || len(keys) != 1 || keys[0].Address != reply.Address {
 		t.Fatalf("ListKeys() = %+v, %v; want the generated account", keys, err)
+	}
+}
+
+// Each way the generic LogicSig generator ends without an algod client carries
+// lsigprovider.ErrAlgodNotConfigured, so it gets the same reply as a DSA
+// account: no config, no server for the compile network, and a client that
+// cannot be built.
+func TestGenericGenerationWithoutAlgodCarriesTheSentinel(t *testing.T) {
+	registerServiceGenericTemplate(t)
+	owner := map[string]string{"owner": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"}
+	for _, c := range []struct {
+		name      string
+		generator GenericLSigGenerator
+	}{
+		{"no config", GenericLSigGenerator{}},
+		{"no server", GenericLSigGenerator{Config: &serverconfig.ServerConfig{TEALCompileNetwork: "testnet"}}},
+		{"client not built", GenericLSigGenerator{
+			Config: &serverconfig.ServerConfig{
+				TEALCompileNetwork: "testnet",
+				Algod:              apconfig.AlgodConfig{"testnet": {Server: "http://algod.invalid"}},
+			},
+			MakeAlgod: func(string, string) (*algod.Client, error) { return nil, errors.New(distinctiveCause) },
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := c.generator.GenerateContext(context.Background(), setupProductRuntime(t), serviceGenericKeyType, owner)
+			if !errors.Is(err, lsigprovider.ErrAlgodNotConfigured) {
+				t.Fatalf("GenerateContext() error = %v, want lsigprovider.ErrAlgodNotConfigured", err)
+			}
+			if mapped := mapGenerateError(err); mapped.Kind != ErrorUnavailable || strings.Contains(mapped.Message, distinctiveCause) {
+				t.Fatalf("mapGenerateError() = %#v, want unavailable without the cause", mapped)
+			}
+		})
 	}
 }

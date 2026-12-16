@@ -54,7 +54,7 @@ func Load(dataDirFlag, networkFlag string) (*Startup, error) {
 		return nil, fmt.Errorf("network %q is not configured in config.yaml%s", network, configuredNetworksSuffix(cfg))
 	}
 	if algodConfig.Server == "" {
-		return nil, fmt.Errorf("algod.%s.server is required in config.yaml", network)
+		return nil, fmt.Errorf("networks.%s.algod.server is required in config.yaml", network)
 	}
 
 	return &Startup{
