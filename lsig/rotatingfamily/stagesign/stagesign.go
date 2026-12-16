@@ -23,7 +23,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/crypto/rotatinghybrid"
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 
 	"github.com/algorand/falcon"
 	"github.com/algorandfoundation/falcon-signatures/falcongo"
@@ -108,7 +108,7 @@ func DeriveClassicalKeys(d *rotatinghybrid.Deriver, i uint64, ed25519Tag, falcon
 
 // PublicKeys returns the Ed25519 and Falcon-1024 public keys a stage program
 // embeds.
-func (k *ClassicalKeys) PublicKeys() (ed25519Key [ed25519.PublicKeySize]byte, falconKey [falconparams.PublicKeySize]byte) {
+func (k *ClassicalKeys) PublicKeys() (ed25519Key [ed25519.PublicKeySize]byte, falconKey [falcon1024params.PublicKeySize]byte) {
 	copy(ed25519Key[:], k.ed25519.Public().(ed25519.PublicKey))
 	copy(falconKey[:], k.falcon.PublicKey[:])
 	return ed25519Key, falconKey
@@ -142,7 +142,7 @@ func (k *ClassicalKeys) Zero() {
 // VerifyClassical checks a stage's Ed25519 and Falcon-1024 signatures over
 // message against the public keys its program embeds, as the AVM program
 // will, including the cap on the compressed Falcon signature's size.
-func VerifyClassical(ed25519Key *[ed25519.PublicKeySize]byte, falconKey *[falconparams.PublicKeySize]byte, message, ed25519Sig, falconSig []byte) error {
+func VerifyClassical(ed25519Key *[ed25519.PublicKeySize]byte, falconKey *[falcon1024params.PublicKeySize]byte, message, ed25519Sig, falconSig []byte) error {
 	if ed25519Key == nil || falconKey == nil {
 		return errors.New("stage public keys are nil")
 	}
@@ -152,8 +152,8 @@ func VerifyClassical(ed25519Key *[ed25519.PublicKeySize]byte, falconKey *[falcon
 	if !ed25519.Verify(ed25519Key[:], message, ed25519Sig) {
 		return errors.New("stage Ed25519 signature is invalid")
 	}
-	if len(falconSig) > falconparams.CompressedSignatureMaxSize {
-		return fmt.Errorf("stage Falcon signature is %d bytes, maximum is %d", len(falconSig), falconparams.CompressedSignatureMaxSize)
+	if len(falconSig) > falcon1024params.CompressedSignatureMaxSize {
+		return fmt.Errorf("stage Falcon signature is %d bytes, maximum is %d", len(falconSig), falcon1024params.CompressedSignatureMaxSize)
 	}
 	if err := falcongo.Verify(message, falcon.CompressedSignature(falconSig), falcon.PublicKey(*falconKey)); err != nil {
 		return fmt.Errorf("stage Falcon signature: %w", err)

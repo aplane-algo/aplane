@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 )
 
 const (
@@ -23,9 +23,9 @@ const (
 	// cosigner.
 	Falcon1024V1 = "aplane.witness-falcon1024.v1"
 
-	Falcon1024PublicKeySize  = falconparams.PublicKeySize
-	Falcon1024PrivateKeySize = falconparams.PrivateKeySize
-	Falcon1024SignatureSize  = falconparams.CompressedSignatureMaxSize
+	Falcon1024PublicKeySize  = falcon1024params.PublicKeySize
+	Falcon1024PrivateKeySize = falcon1024params.PrivateKeySize
+	Falcon1024SignatureSize  = falcon1024params.CompressedSignatureMaxSize
 
 	// Ed25519V1 is a non-spending Ed25519 witness key, held by a cosigner.
 	// Its public key is also a valid Algorand address, but it signs only a

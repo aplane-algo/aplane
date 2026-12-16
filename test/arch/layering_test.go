@@ -122,8 +122,8 @@ func TestSharedPackagesDoNotImportDSAFamilies(t *testing.T) {
 // signing implementation, no composer.
 func TestSignatureConstructionsStayClientSafe(t *testing.T) {
 	allowed := map[string]bool{
-		modulePrefix + "/internal/falconparams": true,
-		modulePrefix + "/internal/witness":      true,
+		modulePrefix + "/internal/falcon1024params": true,
+		modulePrefix + "/internal/witness":          true,
 		// The shared key-type normalization. It imports no module package, so it
 		// brings in no signing, verification or family code.
 		modulePrefix + "/internal/keytypecatalog": true,
@@ -144,8 +144,8 @@ func TestSignatureConstructionsStayClientSafe(t *testing.T) {
 // package. A primitive library it verifies with may sign too.
 func TestSignatureVerificationHoldsNoAuthority(t *testing.T) {
 	allowed := map[string]bool{
-		modulePrefix + "/internal/falconparams":    true,
-		modulePrefix + "/internal/sigconstruction": true,
+		modulePrefix + "/internal/falcon1024params": true,
+		modulePrefix + "/internal/sigconstruction":  true,
 		// The SLH-DSA primitive, the module's own counterpart of the external
 		// Falcon library. Like that library it can also sign, but it holds no
 		// key: verification reaches it with public inputs only.

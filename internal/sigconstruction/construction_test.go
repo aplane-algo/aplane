@@ -11,13 +11,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
 const (
-	falconKeySize  = falconparams.PublicKeySize
+	falconKeySize  = falcon1024params.PublicKeySize
 	ed25519KeySize = 32
 )
 
@@ -72,7 +72,7 @@ func TestDefinitionIsCopied(t *testing.T) {
 	specs := components(PrimitiveEd25519, PrimitiveFalcon1024)
 	construction := must(t, Definition{ID: "x", Components: specs})
 	specs[0].Primitive = PrimitiveFalcon1024
-	if got := construction.Layout().MaxSizes(); !slices.Equal(got, []int{64, falconparams.CompressedSignatureMaxSize}) {
+	if got := construction.Layout().MaxSizes(); !slices.Equal(got, []int{64, falcon1024params.CompressedSignatureMaxSize}) {
 		t.Fatalf("MaxSizes() = %v after changing the definition", got)
 	}
 }
@@ -90,7 +90,7 @@ func TestLayoutCannotBeChangedThroughItsViews(t *testing.T) {
 func TestLayoutConcatenatesComponents(t *testing.T) {
 	first := must(t, Definition{ID: "a", Components: components(PrimitiveFalcon1024, PrimitiveEd25519)})
 	second := must(t, Definition{ID: "b", Components: components(PrimitiveEd25519, PrimitiveFalcon1024)})
-	maxFalcon := falconparams.CompressedSignatureMaxSize
+	maxFalcon := falcon1024params.CompressedSignatureMaxSize
 	if got := first.Layout().MaxSizes(); !slices.Equal(got, []int{maxFalcon, 64}) {
 		t.Fatalf("Falcon first: %v", got)
 	}
@@ -237,7 +237,7 @@ func TestPackSignatureKeepsRawSignatures(t *testing.T) {
 	if _, err := falcon.PackSignature(nil); err == nil {
 		t.Fatal("Falcon accepted an empty signature")
 	}
-	if _, err := falcon.PackSignature(make([]byte, falconparams.CompressedSignatureMaxSize+1)); err == nil {
+	if _, err := falcon.PackSignature(make([]byte, falcon1024params.CompressedSignatureMaxSize+1)); err == nil {
 		t.Fatal("Falcon accepted an oversized signature")
 	}
 	if _, err := ed.PackSignature(make([]byte, 63)); err == nil {

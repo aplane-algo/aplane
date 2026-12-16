@@ -11,14 +11,15 @@ import (
 	"fmt"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 )
 
 const (
 	KeyType             = "native.falcon1024"
 	Scheme              = "f1"
-	PublicKeySize       = 1793
-	PrivateKeySize      = 2305
+	PublicKeySize       = falcon1024params.PublicKeySize
+	PrivateKeySize      = falcon1024params.PrivateKeySize
 	MaxSignatureSize    = 1538
 	RecoveryEntropySize = 32
 	MnemonicWordCount   = 25

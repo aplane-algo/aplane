@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/crypto/wotsc"
-	"github.com/aplane-algo/aplane/internal/falconparams"
+	"github.com/aplane-algo/aplane/internal/falcon1024params"
 	"github.com/aplane-algo/aplane/internal/rotatingstage"
 	"github.com/aplane-algo/aplane/lsig/rotatingfamily/stageprog"
 )
@@ -27,12 +27,12 @@ const (
 	ConstantSize = 32
 
 	// FalconPublicKeySize is the embedded Falcon-1024 public key size.
-	FalconPublicKeySize = falconparams.PublicKeySize
+	FalconPublicKeySize = falcon1024params.PublicKeySize
 
 	// HashSize is the WOTS+C seed and root size.
 	HashSize               = wotsc.N
 	Ed25519SignatureSize   = 64
-	FalconSignatureMaxSize = falconparams.CompressedSignatureMaxSize
+	FalconSignatureMaxSize = falcon1024params.CompressedSignatureMaxSize
 
 	// MaxArgumentBytes bounds every spend's LogicSig arguments.
 	MaxArgumentBytes = wotsc.SignatureSize + Ed25519SignatureSize + FalconSignatureMaxSize
