@@ -568,17 +568,29 @@ info 31566704
 
 ### plugins
 
-List external plugins or show details for a specific plugin.
+List external plugins, show details for one, or enable or disable a plugin
+installed in `$APCLIENT_DATA/plugins.available`.
 
 ```
 plugins [name]
+plugins enable <name>
+plugins disable <name>
 ```
 
 **Examples:**
 ```
-plugins                    # List all
+plugins                    # List loaded plugins, then what is installed but not enabled
 plugins my-plugin          # Show details
+plugins enable zerosignal  # Enable it in plugins.yaml
+plugins disable zerosignal # Disable it in plugins.yaml
 ```
+
+`<name>` is the plugin's directory in `plugins.available`. `plugins enable`
+first checks that the plugin loads and passes its integrity check. Both edit
+`$APCLIENT_DATA/plugins.yaml` and keep its comments and other entries.
+apshell reads that file only when it starts, so restart apshell for a change
+to take effect. Neither runs through MCP or `ask`: a person chooses which
+plugins run.
 
 ---
 

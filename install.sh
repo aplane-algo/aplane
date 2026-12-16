@@ -1695,7 +1695,8 @@ ensure_plugins_config() {
     cat > "$config_path" <<'EOF'
 # apshell plugin activation.
 # Bundled plugin payloads are installed under plugins.available/.
-# Add plugin directory names here to enable them.
+# Add plugin directory names here to enable them, or run
+# "plugins enable <name>" in apshell. apshell reads this file when it starts.
 EOF
     if [ "$#" -eq 0 ]; then
         cat >> "$config_path" <<'EOF'

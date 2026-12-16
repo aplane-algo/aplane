@@ -121,6 +121,7 @@ These return an error telling you the right path:
 | `config` | `status` for safe runtime information; edit configuration outside MCP |
 | `script` | individual `execute` calls or the `js` tool |
 | `cosigner` (all subcommands), `endpoints add` | interactive apshell for the guided trust workflow |
+| `plugins enable`, `plugins disable` | the person at an interactive apshell; which plugins run is theirs to choose |
 | `clear` | no machine-readable equivalent is needed |
 | `quit`, `exit`, `q` | MCP disconnect |
 | `keyreg` with no args | provide args directly (`keyreg alice online`) — paste mode is interactive |
@@ -527,7 +528,10 @@ namespace, and asset-name resolution.
 
 Plugins extend the command surface. They are discovered from
 `plugins.available/<name>/` and enabled by listing the directory name in
-`plugins.yaml`; each carries a `manifest.json` and a mandatory
+`plugins.yaml`, which the person does with `plugins enable <name>` and a
+restart. `plugins` reports, in `installed_not_enabled`, `enabled_not_loaded`
+and `loaded_not_enabled`, the installed plugins whose activation differs from
+what is loaded. Each plugin carries a `manifest.json` and a mandatory
 `checksums.sha256`, runs as a sandboxed JSON-RPC subprocess, and may include an
 `mcp.md` whose contents are appended to the `execute` tool description at
 startup.

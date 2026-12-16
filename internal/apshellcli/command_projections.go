@@ -223,10 +223,20 @@ type pluginsProjection struct {
 	Mode    string                    `json:"mode"`
 	Plugin  *pluginCommandProjection  `json:"plugin,omitempty"`
 	Plugins []pluginCommandProjection `json:"plugins,omitempty"`
+	// The catalog plugins whose plugins.yaml entry and loaded state differ,
+	// in list mode (apshellapp.PluginCatalogState).
+	InstalledNotEnabled []string `json:"installed_not_enabled,omitempty"`
+	EnabledNotLoaded    []string `json:"enabled_not_loaded,omitempty"`
+	LoadedNotEnabled    []string `json:"loaded_not_enabled,omitempty"`
 }
 
 func projectPluginsResult(result *apshellapp.PluginsCommandResult) pluginsProjection {
-	projection := pluginsProjection{Mode: result.Mode}
+	projection := pluginsProjection{
+		Mode:                result.Mode,
+		InstalledNotEnabled: result.Catalog.InstalledNotEnabled,
+		EnabledNotLoaded:    result.Catalog.EnabledNotLoaded,
+		LoadedNotEnabled:    result.Catalog.LoadedNotEnabled,
+	}
 	project := func(plugin apshellapp.PluginCommandSummary) pluginCommandProjection {
 		item := pluginCommandProjection{
 			Name: plugin.Name, Version: plugin.Version, Description: plugin.Description,

@@ -337,7 +337,8 @@ When pointed at an existing path, the installer:
   remediation command instead of leaving stale bundled plugins in place.
 - Plugin activation is controlled by `apclient/plugins.yaml`. On first install
   the installer creates an empty activation list; existing activation choices
-  are preserved when the installer is re-run.
+  are preserved when the installer is re-run. Enable an installed plugin with
+  `plugins enable <name>` in apshell, then restart apshell.
 - If local signer/client ports disagree, the installer warns. Client signer
   routing is edited in `apclient/endpoints.yaml`.
 - A canonical template is written to `config.yaml.aplane-installer.new` for review

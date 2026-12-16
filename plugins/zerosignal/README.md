@@ -7,7 +7,8 @@ mainnet payer that the plugin holds. The provider contract it answers is
 `docs/USER_ZEROSIGNAL.md`.
 
 Release archives install it in `plugins.available/zerosignal`, disabled
-until `zerosignal` is listed in `plugins.yaml`.
+until `zerosignal` is listed in `plugins.yaml`: run `plugins enable zerosignal`
+in apshell, then restart it.
 
 The plugin is its own Go module, so the ZeroSignal SDK's dependencies stay
 out of the root module. It pins the SDK at `go/v0.27.1` (TxnLab/zerosignal

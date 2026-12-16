@@ -455,54 +455,124 @@ func yesNo(ok bool) string {
 	return "no"
 }
 
+// isPluginActivation reports whether a plugins subcommand changes
+// plugins.yaml. The words are reserved: a plugin named enable or disable
+// cannot be shown by name.
+func isPluginActivation(word string) bool {
+	return word == "enable" || word == "disable"
+}
+
 func (r *REPLState) cmdPlugins(args []string, _ *command.Context) (command.Result, error) {
+	if len(args) > 0 && isPluginActivation(args[0]) {
+		return r.cmdPluginActivation(args)
+	}
 	result, err := r.app().PluginsInfo(r.commandContext(), args)
 	if err != nil {
 		return nil, err
 	}
 	return newShellCommandResult(func(w io.Writer) error {
 		return r.withOutput(w, func() {
-			if result.Mode == "list" && len(result.Plugins) == 0 {
-				r.println("No external plugins found")
-				return
-			}
 			if result.Mode == "show" && result.Plugin != nil {
-				plugin := result.Plugin
-				r.printf("%s v%s\n", plugin.Name, plugin.Version)
-				if plugin.Description != "" {
-					r.printf("  %s\n", plugin.Description)
-				}
-				if plugin.Author != "" {
-					r.printf("  Author: %s\n", plugin.Author)
-				}
-				if len(plugin.Networks) > 0 {
-					r.printf("  Networks: %s\n", strings.Join(plugin.Networks, ", "))
-				}
-				r.println("  Commands:")
-				for _, cmd := range plugin.Commands {
-					r.printf("    %s - %s\n", cmd.Name, cmd.Description)
-					if cmd.Usage != "" {
-						r.printf("      Usage: %s\n", cmd.Usage)
-					}
-				}
+				r.renderPluginDetail(result.Plugin)
 				return
 			}
-			r.printf("%s:\n", result.Summary.Message)
-			for _, plugin := range result.Plugins {
-				var cmdNames []string
-				for _, cmd := range plugin.Commands {
-					cmdNames = append(cmdNames, cmd.Name)
-				}
-				r.printf("  %s v%s", plugin.Name, plugin.Version)
-				if plugin.Description != "" {
-					r.printf(" - %s", plugin.Description)
-				}
-				r.println()
-				r.printf("    Commands: %s\n", strings.Join(cmdNames, ", "))
-				if len(plugin.Networks) > 0 {
-					r.printf("    Networks: %s\n", strings.Join(plugin.Networks, ", "))
-				}
-			}
+			r.renderPluginList(result)
+			r.renderPluginCatalog(result.Catalog)
 		})
 	}, projectPluginsResult(result))
+}
+
+func (r *REPLState) renderPluginDetail(plugin *apshellapp.PluginCommandSummary) {
+	r.printf("%s v%s\n", plugin.Name, plugin.Version)
+	if plugin.Description != "" {
+		r.printf("  %s\n", plugin.Description)
+	}
+	if plugin.Author != "" {
+		r.printf("  Author: %s\n", plugin.Author)
+	}
+	if len(plugin.Networks) > 0 {
+		r.printf("  Networks: %s\n", strings.Join(plugin.Networks, ", "))
+	}
+	r.println("  Commands:")
+	for _, cmd := range plugin.Commands {
+		r.printf("    %s - %s\n", cmd.Name, cmd.Description)
+		if cmd.Usage != "" {
+			r.printf("      Usage: %s\n", cmd.Usage)
+		}
+	}
+}
+
+func (r *REPLState) renderPluginList(result *apshellapp.PluginsCommandResult) {
+	if len(result.Plugins) == 0 {
+		r.println("No external plugins loaded")
+		return
+	}
+	r.printf("%s:\n", result.Summary.Message)
+	for _, plugin := range result.Plugins {
+		var cmdNames []string
+		for _, cmd := range plugin.Commands {
+			cmdNames = append(cmdNames, cmd.Name)
+		}
+		r.printf("  %s v%s", plugin.Name, plugin.Version)
+		if plugin.Description != "" {
+			r.printf(" - %s", plugin.Description)
+		}
+		r.println()
+		r.printf("    Commands: %s\n", strings.Join(cmdNames, ", "))
+		if len(plugin.Networks) > 0 {
+			r.printf("    Networks: %s\n", strings.Join(plugin.Networks, ", "))
+		}
+	}
+}
+
+func (r *REPLState) renderPluginCatalog(catalog apshellapp.PluginCatalogState) {
+	if len(catalog.InstalledNotEnabled) > 0 {
+		r.printf("Installed, not enabled: %s (plugins enable <name>)\n", strings.Join(catalog.InstalledNotEnabled, ", "))
+	}
+	if len(catalog.EnabledNotLoaded) > 0 {
+		r.printf("Enabled, not loaded: %s (loads when apshell restarts; a plugin that fails its checks is skipped with a warning)\n",
+			strings.Join(catalog.EnabledNotLoaded, ", "))
+	}
+	if len(catalog.LoadedNotEnabled) > 0 {
+		r.printf("Disabled, still loaded until apshell restarts: %s\n", strings.Join(catalog.LoadedNotEnabled, ", "))
+	}
+}
+
+func (r *REPLState) cmdPluginActivation(args []string) (command.Result, error) {
+	if len(args) != 2 {
+		return nil, fmt.Errorf("usage: plugins %s <name>", args[0])
+	}
+	enable := args[0] == "enable"
+	var result *apshellapp.PluginActivationResult
+	var err error
+	if enable {
+		result, err = r.app().EnablePlugin(r.commandContext(), args[1])
+	} else {
+		result, err = r.app().DisablePlugin(r.commandContext(), args[1])
+	}
+	if err != nil {
+		return nil, err
+	}
+	return newTerminalCommandResult(func(w io.Writer) error {
+		return r.withOutput(w, func() { r.renderPluginActivation(result) })
+	}), nil
+}
+
+func (r *REPLState) renderPluginActivation(result *apshellapp.PluginActivationResult) {
+	switch {
+	case result.Enabled && result.Changed:
+		r.printf("Enabled %s v%s in %s.\n", result.Name, result.Version, result.Path)
+	case result.Enabled:
+		r.printf("%s is already enabled.\n", result.Name)
+	case result.Changed:
+		r.printf("Disabled %s in %s.\n", result.Name, result.Path)
+	default:
+		r.printf("%s is not enabled.\n", result.Name)
+	}
+	switch {
+	case result.Enabled && !result.Loaded:
+		r.println("Restart apshell to load it.")
+	case !result.Enabled && result.Loaded:
+		r.println("It stays loaded until apshell restarts.")
+	}
 }

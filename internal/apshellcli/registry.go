@@ -52,7 +52,7 @@ var builtInAutomationPolicies = map[string]command.AutomationPolicy{
 	"generate":      command.StructuredAutomation,
 	"delete":        command.StructuredAutomation,
 	"info":          command.StructuredAutomation,
-	"plugins":       command.StructuredAutomation,
+	"plugins":       command.GuardedStructuredAutomation(guardAutomatedPlugins),
 	"asa":           command.StructuredAutomation,
 	"network":       command.StructuredAutomation,
 	"write":         command.StructuredAutomation,
@@ -81,6 +81,15 @@ var builtInAutomationPolicies = map[string]command.AutomationPolicy{
 func guardAutomatedEndpoints(args []string) error {
 	if len(args) > 0 && args[0] == "add" {
 		return fmt.Errorf("endpoints add is unavailable through MCP; use apshell directly")
+	}
+	return nil
+}
+
+// guardAutomatedPlugins blocks plugins enable and disable: which plugins run
+// in apshell, and may ask the signer to sign, is for a person to decide.
+func guardAutomatedPlugins(args []string) error {
+	if len(args) > 0 && isPluginActivation(args[0]) {
+		return fmt.Errorf("plugins %s is unavailable through MCP; use apshell directly", args[0])
 	}
 	return nil
 }
@@ -312,8 +321,8 @@ func (r *REPLState) initCommandRegistry() *command.Registry {
 
 	mustRegister(registry, &command.Command{
 		Name:        "plugins",
-		Usage:       "plugins [name]",
-		Description: "List external plugins or show details for a specific plugin",
+		Usage:       "plugins [name | enable <name> | disable <name>]",
+		Description: "List external plugins, show one, or enable or disable one in plugins.yaml (takes effect at restart)",
 		Category:    command.CategoryInfo,
 		Handler:     command.NewInternalHandler(r.cmdPlugins),
 	})

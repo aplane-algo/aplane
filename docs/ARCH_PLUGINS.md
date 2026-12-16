@@ -112,6 +112,16 @@ Missing, integrity-failing, or invalid-manifest enabled plugin directories are
 skipped with a warning that gives the reason. Invalid `plugins.yaml` syntax or unsafe plugin names fail discovery.
 If `plugins.yaml` is missing, no plugins are loaded.
 
+apshell reads `plugins.yaml` once, when it starts, whether or not it enables
+any plugin, so a change takes effect at the next start. In apshell,
+`plugins enable <name>` adds a catalog plugin to the file once the plugin
+loads and passes its integrity check, and `plugins disable <name>` removes it,
+installed or not. Both keep the file's comments and other entries
+(`discovery.Enable`, `discovery.Disable`). Neither runs through MCP or `ask`:
+which plugins run, and may ask the signer to sign, is for a person to decide.
+`plugins` lists, after the loaded plugins, the catalog plugins not enabled,
+the enabled ones not loaded, and the loaded ones no longer enabled.
+
 Activation file format:
 
 ```yaml
@@ -120,7 +130,8 @@ enabled_plugins: []
 
 On first install, installers create an empty activation list. `algokit-localnet`
 is staged under `plugins.available/` but never enabled by default; `aplocalnet`
-is the supported utility that explicitly activates it for LocalNet setups.
+activates it for LocalNet setups, through the same `discovery.Enable`, and
+`plugins enable algokit-localnet` does too.
 
 ### The Manifest (`manifest.json`)
 
@@ -1390,7 +1401,7 @@ group flow instead — see [Plugin Transaction Flows](#plugin-transaction-flows-
 
 4. **Create a Manifest:** Write a `manifest.json` file.
 
-5. **Install the Plugin:** Copy your plugin directory under `$APCLIENT_DATA/plugins.available/` and list its directory name in `$APCLIENT_DATA/plugins.yaml`.
+5. **Install the Plugin:** Copy your plugin directory under `$APCLIENT_DATA/plugins.available/`, run `plugins enable <name>` in apshell (or list its directory name in `$APCLIENT_DATA/plugins.yaml`), and restart apshell.
 
 **Example: Simple Echo Plugin (Go)**
 

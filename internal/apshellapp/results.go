@@ -449,6 +449,8 @@ type PluginsCommandResult struct {
 	Mode    string
 	Plugin  *PluginCommandSummary
 	Plugins []PluginCommandSummary
+	// Catalog is set in list mode.
+	Catalog PluginCatalogState
 	Summary Summary
 }
 
