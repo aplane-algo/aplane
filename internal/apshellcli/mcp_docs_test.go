@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/docassets"
 )
 
 // writeDiskDoc puts a doc in dataDir's docs overlay.
@@ -176,5 +179,23 @@ func TestBundledLongDocsHaveSmallOutlines(t *testing.T) {
 	text, isError := docText(t, "", "USER_KEYTYPES", "Creating an account from apshell", false)
 	if isError || !strings.Contains(text, "spend_effects=") || len(text) > 4<<10 {
 		t.Fatalf("USER_KEYTYPES section = %d bytes, %v; want the generate examples", len(text), isError)
+	}
+}
+
+// manualDocCall is a doc call the manual tells the model to make.
+var manualDocCall = regexp.MustCompile("`doc name=([A-Za-z0-9_]+)(?: section=\"([^\"]+)\")?`")
+
+// Each doc call in the manual names a bundled doc and, when it has one, a
+// section that resolves to exactly one heading, so a renamed doc or heading
+// fails here rather than in a model's turn.
+func TestManualDocCallsResolve(t *testing.T) {
+	calls := manualDocCall.FindAllStringSubmatch(docassets.UserMCPManual, -1)
+	if len(calls) < 5 {
+		t.Fatalf("found %d doc calls in the manual, want its Full detail lines", len(calls))
+	}
+	for _, call := range calls {
+		if text, isError := docText(t, "", call[1], call[2], false); isError {
+			t.Errorf("%s: %s", call[0], text)
+		}
 	}
 }
