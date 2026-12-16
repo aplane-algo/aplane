@@ -351,24 +351,14 @@ func libraryEntryNoun(tmpl LibraryTemplateInfo) string {
 	return "template"
 }
 
+// libraryTypeColumn labels a compiled provider "dsa": the library lists only
+// the DSA key types that need enabling, so the default-enabled Falcon-1024
+// and native types never appear here.
 func libraryTypeColumn(tmpl LibraryTemplateInfo) string {
 	if isCompiledProviderLibraryEntry(tmpl) {
-		return compiledKeyTypeColumn(tmpl)
-	}
-	return tmpl.TemplateType
-}
-
-func compiledKeyTypeColumn(tmpl LibraryTemplateInfo) string {
-	keyType := strings.ToLower(tmpl.KeyType)
-	if dot := strings.Index(keyType, "."); dot >= 0 {
-		keyType = keyType[dot+1:]
-	}
-	switch {
-	case strings.HasPrefix(keyType, "falcon"):
-		return "falcon"
-	default:
 		return "dsa"
 	}
+	return tmpl.TemplateType
 }
 
 func libraryConfirmTitle(tmpl LibraryTemplateInfo) string {

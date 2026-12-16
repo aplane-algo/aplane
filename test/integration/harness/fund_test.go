@@ -9,15 +9,15 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	algomnemonic "github.com/algorand/go-algorand-sdk/v2/mnemonic"
 	"github.com/algorand/go-algorand-sdk/v2/types"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
-	nativefalconops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024signerops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
 )
 
 func TestNativeFundingMnemonicDerivationAndSigning(t *testing.T) {
 	mnemonicWords := nativeFundingTestMnemonic(t)
-	authorizer, err := nativeFalconAuthorizerFromMnemonic(mnemonicWords)
+	authorizer, err := nativeFalcon1024AuthorizerFromMnemonic(mnemonicWords)
 	if err != nil {
-		t.Fatalf("nativeFalconAuthorizerFromMnemonic() error = %v", err)
+		t.Fatalf("nativeFalcon1024AuthorizerFromMnemonic() error = %v", err)
 	}
 	defer authorizer.zero()
 
@@ -28,8 +28,8 @@ func TestNativeFundingMnemonicDerivationAndSigning(t *testing.T) {
 	if address != authorizer.address.String() {
 		t.Fatalf("NativeFundingAddressFromMnemonic() = %s, want %s", address, authorizer.address)
 	}
-	if !nativefalcon.IsCompliant(authorizer.address) {
-		t.Fatalf("derived native Falcon address %s is on the Ed25519 curve", authorizer.address)
+	if !nativefalcon1024.IsCompliant(authorizer.address) {
+		t.Fatalf("derived native Falcon-1024 address %s is on the Ed25519 curve", authorizer.address)
 	}
 
 	funder := &FundTestAccount{authorizer: authorizer}
@@ -54,13 +54,13 @@ func TestNativeFundingMnemonicDerivationAndSigning(t *testing.T) {
 	if err := msgpack.Decode(signedBytes, &signed); err != nil {
 		t.Fatalf("decode signed transaction: %v", err)
 	}
-	if err := nativefalconops.ValidateTransaction(signed, prepared, authorizer.address); err != nil {
+	if err := nativefalcon1024signerops.ValidateTransaction(signed, prepared, authorizer.address); err != nil {
 		t.Fatalf("ValidateTransaction() error = %v", err)
 	}
 }
 
 func TestPrepareTransactionPreservesExistingFeeAndUsesDefaultMinimum(t *testing.T) {
-	funder := &FundTestAccount{authorizer: &nativeFalconAuthorizer{}}
+	funder := &FundTestAccount{authorizer: &nativeFalcon1024Authorizer{}}
 	prepared, err := funder.PrepareTransaction(types.Transaction{
 		Header: types.Header{Fee: 2_000},
 	}, 0)
@@ -99,7 +99,7 @@ func TestFundingEnvironmentDerivesNativeFalconAddressFromMnemonic(t *testing.T) 
 
 func nativeFundingTestMnemonic(t *testing.T) string {
 	t.Helper()
-	entropy := make([]byte, nativefalcon.RecoveryEntropySize)
+	entropy := make([]byte, nativefalcon1024.RecoveryEntropySize)
 	for i := range entropy {
 		entropy[i] = byte(i + 1)
 	}

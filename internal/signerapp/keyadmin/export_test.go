@@ -23,7 +23,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
-	nativereg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
@@ -51,7 +51,7 @@ func exportWith(svc Service, ctx context.Context, address string, pass []byte) (
 }
 
 func TestNativeMnemonicExportRoundTrip(t *testing.T) {
-	nativereg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 	for _, keyType := range []string{"native.ed25519", "native.falcon1024"} {
 		t.Run(keyType, func(t *testing.T) {
 			ir := setupProductRuntime(t)

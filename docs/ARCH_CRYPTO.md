@@ -17,7 +17,7 @@ APlane supports three authorization categories:
 These share storage and runtime plumbing, but not the signing behavior:
 
 - native Ed25519 signs directly into `SignedTxn.Sig`
-- native Falcon signs directly into top-level `SignedTxn.PQsig` with scheme
+- native Falcon-1024 signs directly into top-level `SignedTxn.PQsig` with scheme
   `f1`; this release supports consensus v42 and v43 and carries a two-base-fee PQ
   contribution
 - DSA-backed LogicSig providers derive LogicSig bytecode and place a
@@ -46,7 +46,7 @@ Provider registration is explicit and idempotent:
 - binary entrypoints call `RegisterProviders()`,
 - `lsig/clientreg.RegisterClient()` aggregates client-safe LogicSig metadata and derivation,
 - `lsig/signerreg.RegisterSigner()` adds signer-side LogicSig signing/keygen/mnemonic handlers,
-- native Ed25519, native Falcon, and the Ed25519 LogicSig provider are
+- native Ed25519, native Falcon-1024, and the Ed25519 LogicSig provider are
   registered separately,
 - registries are queried dynamically.
 
@@ -158,12 +158,13 @@ client-safe metadata and address derivation live in
 transaction signing live below that package and link `github.com/algorand/falcon`.
 Recovery uses a 25-word Algorand mnemonic encoding 32 bytes of entropy. It is
 not compatible with the BIP-39 seed derivation or key material used by the
-LogicSig key type `aplane.falcon1024.v1`. Every native Falcon credential keeps
+LogicSig key type `aplane.falcon1024.v1`. Every native Falcon-1024 credential keeps
 the original entropy inside its encrypted payload, so local apadmin can
 explicitly export it. The payload stores no scheme or address salt:
 `keys.NativePQAddress` derives the salt and address from the public key, and
 the key type fixes the scheme (`keys.NativePQScheme`, which the fee planner
-reads too; the Falcon envelope uses the same `nativefalcon.Scheme` constant).
+reads too; the Falcon-1024 envelope uses the same `Scheme` constant from
+`internal/signing/falcon1024`).
 
 ### DSA-backed LogicSig providers
 
@@ -351,7 +352,7 @@ Compiled LogicSig providers are registered through `lsig/clientreg.RegisterClien
 client-safe metadata/derivation and `lsig/signerreg.RegisterSigner()` for
 signer-side signing, keygen, and mnemonic handlers. Ed25519 follows the same split through
 `internal/signing/ed25519.RegisterClient()` and
-`internal/signing/ed25519/signerreg.RegisterSigner()`; native Falcon uses
+`internal/signing/ed25519/signerreg.RegisterSigner()`; native Falcon-1024 uses
 `internal/signing/falcon1024.RegisterClient()` and
 `internal/signing/falcon1024/signerreg.RegisterSigner()`.
 

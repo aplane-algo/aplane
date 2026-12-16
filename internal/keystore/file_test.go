@@ -24,10 +24,10 @@ import (
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	nativereg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
+	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 	utilkeys "github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconkeygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
+	falcon1024keygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 )
 
@@ -203,7 +203,7 @@ func TestFileKeyStore_GetSigningSummary(t *testing.T) {
 }
 
 func TestFileKeyStoreScanRejectsComponentPublicPrivateMismatch(t *testing.T) {
-	falconkeygen.RegisterWitnessKeygen()
+	falcon1024keygen.RegisterWitnessKeygen()
 	_, paths, cleanup := setupTestKeysDir(t)
 	defer cleanup()
 
@@ -356,7 +356,7 @@ const preChangeNativeFalconScanWarning = `Skipped incompatible key file {file}: 
 // pq_address_salt, with or without recovery entropy, is skipped by the scan
 // as an incompatible key file.
 func TestFileKeyStoreScanSkipsPreChangeNativeFalconKeyFiles(t *testing.T) {
-	nativereg.RegisterSigner()
+	nativefalcon1024signerreg.RegisterSigner()
 	for _, tc := range []struct {
 		name     string
 		recovery bool
@@ -369,9 +369,9 @@ func TestFileKeyStoreScanSkipsPreChangeNativeFalconKeyFiles(t *testing.T) {
 			_, paths, cleanup := setupTestKeysDir(t)
 			defer cleanup()
 			kr := cryptotest.Keyring(t, testMasterKey)
-			address, current := keystest.NativeFalconKeyJSON(t, bytes.Repeat([]byte{0x6b}, 32))
+			address, current := keystest.NativeFalcon1024KeyJSON(t, bytes.Repeat([]byte{0x6b}, 32))
 			defer crypto.ZeroBytes(current)
-			preChange := keystest.PreChangeNativeFalconKeyJSON(t, current, tc.recovery)
+			preChange := keystest.PreChangeNativeFalcon1024KeyJSON(t, current, tc.recovery)
 			defer crypto.ZeroBytes(preChange)
 			objectContext, err := keys.CredentialContext(address, keys.CategoryNativePQ)
 			if err != nil {

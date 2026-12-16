@@ -20,7 +20,7 @@ type FundingAccount struct {
 	USDCAssetID uint64 // Asset ID for USDC on testnet
 }
 
-// NewFundingAccount creates a funding account checker from the native Falcon
+// NewFundingAccount creates a funding account checker from the native Falcon-1024
 // TEST_FUNDING_MNEMONIC. The funding address is always derived from the
 // mnemonic; there is no separate address selector.
 func NewFundingAccount() (*FundingAccount, error) {
@@ -30,7 +30,7 @@ func NewFundingAccount() (*FundingAccount, error) {
 	}
 	addr, err := NativeFundingAddressFromMnemonic(mn)
 	if err != nil {
-		return nil, fmt.Errorf("invalid native Falcon TEST_FUNDING_MNEMONIC: %w", err)
+		return nil, fmt.Errorf("invalid native Falcon-1024 TEST_FUNDING_MNEMONIC: %w", err)
 	}
 	return &FundingAccount{
 		Address:     addr,

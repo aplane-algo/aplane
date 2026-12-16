@@ -982,7 +982,7 @@ there.
 
 Recovery-material operations are narrower than normal admin
 operations: `keys.import` is accepted only on local IPC admin sessions,
-`keys.export` is accepted only on local IPC for native Ed25519 and native Falcon
+`keys.export` is accepted only on local IPC for native Ed25519 and native Falcon-1024
 credentials, requires fresh passphrase verification and an unlocked healthy
 store, and emits an audit event without recovery material. All other credential
 classes remain non-exportable. `keys.generate` never

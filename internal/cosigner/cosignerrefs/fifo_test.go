@@ -12,7 +12,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 // A FIFO named for a reference is refused by its type and never read, so
@@ -20,14 +20,14 @@ import (
 // and the list reports it.
 func TestAFIFONamedForAReferenceIsRefusedUnread(t *testing.T) {
 	paths := storepaths.NewPaths(t.TempDir())
-	if _, err := Import(paths, "valid", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xab))); err != nil {
+	if _, err := Import(paths, "valid", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
 		t.Fatal(err)
 	}
 	fifo := paths.CosignerRefPath("pipe")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	export := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falconfamily.PublicKeySize, 0xcd))
+	export := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xcd))
 
 	done := make(chan []error, 1)
 	go func() {

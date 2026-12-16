@@ -19,8 +19,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keymgmt"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 )
 
 // boundedHostKeyType is the Falcon plain host, which takes bounds as well as
@@ -30,7 +30,7 @@ const boundedHostKeyType = "aplane.falcon1024.v1"
 func setupGeneralProvider(t *testing.T) (*productruntime.Runtime, Service) {
 	t.Helper()
 	configureFalconCompileMock(t)
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	ir := setupProductRuntime(t)
 	return ir, Service{Runtime: ir}
 }
@@ -347,12 +347,12 @@ func TestGeneralProviderGeneratesAnOnlyTheseAccount(t *testing.T) {
 func TestRekeyListTakesAnyAddress(t *testing.T) {
 	ir, service := setupGeneralProvider(t)
 	referenceKey, _ := importPrepareReference(t, ir, prepareTestReference, 0x61)
-	_, referenceAddress, err := nativefalcon.CanonicalAddress(referenceKey)
+	_, referenceAddress, err := nativefalcon1024.CanonicalAddress(referenceKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownCosigner := bytes.Repeat([]byte{0x62}, hostmeta.DefaultCosignerPublicKeySize)
-	_, ownCosignerAddress, err := nativefalcon.CanonicalAddress(ownCosigner)
+	_, ownCosignerAddress, err := nativefalcon1024.CanonicalAddress(ownCosigner)
 	if err != nil {
 		t.Fatal(err)
 	}

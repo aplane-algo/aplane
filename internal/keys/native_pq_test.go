@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 // frozenNativePQVectors are native Falcon-1024 public keys with the scheme, canonical
@@ -63,8 +63,8 @@ func TestNativePQDerivationMatchesFrozenVectors(t *testing.T) {
 	for _, vector := range frozenNativePQVectors {
 		salts[vector.salt] = true
 		publicKey, err := hex.DecodeString(vector.publicKeyHex)
-		if err != nil || len(publicKey) != nativefalcon.PublicKeySize {
-			t.Fatalf("vector %s public key is not %d bytes of hex", vector.address, nativefalcon.PublicKeySize)
+		if err != nil || len(publicKey) != nativefalcon1024.PublicKeySize {
+			t.Fatalf("vector %s public key is not %d bytes of hex", vector.address, nativefalcon1024.PublicKeySize)
 		}
 		scheme, ok := NativePQScheme(vector.keyType)
 		if !ok || string(scheme[:]) != vector.scheme {
@@ -88,7 +88,7 @@ func TestNativePQDerivationRefusesOtherKeyTypes(t *testing.T) {
 		if _, ok := NativePQScheme(keyType); ok {
 			t.Fatalf("NativePQScheme(%q) accepted a key type that is not native PQ", keyType)
 		}
-		if _, _, err := NativePQAddress(keyType, make([]byte, nativefalcon.PublicKeySize)); err == nil {
+		if _, _, err := NativePQAddress(keyType, make([]byte, nativefalcon1024.PublicKeySize)); err == nil {
 			t.Fatalf("NativePQAddress(%q) accepted a key type that is not native PQ", keyType)
 		}
 	}

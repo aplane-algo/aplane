@@ -11,7 +11,7 @@ import (
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
-	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 )
 
 type splitSignatureOps struct{}
@@ -45,7 +45,7 @@ func TestBoundedBaseSignatureLayoutsMatchPackedArguments(t *testing.T) {
 		ops       composeddsa.HostCapableDSAOps
 		signature []byte
 	}{
-		{name: "Falcon-1024", ops: falconv1.NewFalconOps(), signature: []byte{1}},
+		{name: "Falcon-1024", ops: falcon1024v1.NewFalconOps(), signature: []byte{1}},
 		{name: "Ed25519", ops: ed25519v1.NewOps(), signature: make([]byte, 64)},
 		{name: "synthetic split signature", ops: splitSignatureOps{}, signature: make([]byte, 64)},
 	}
@@ -67,7 +67,7 @@ func TestBoundedBaseSignatureLayoutsMatchPackedArguments(t *testing.T) {
 			}
 		})
 	}
-	if got := falconv1.NewFalconOps().SignatureArgLayout().MaxSizes[0]; got != family.MaxSignatureSize {
+	if got := falcon1024v1.NewFalconOps().SignatureArgLayout().MaxSizes[0]; got != family.MaxSignatureSize {
 		t.Fatalf("Falcon max arg size = %d, want %d", got, family.MaxSignatureSize)
 	}
 }

@@ -79,9 +79,9 @@ func (r *verifierRig) runTxn(txn avmsim.Txn, sig []byte) bool {
 	r.t.Helper()
 	args := [][]byte{slices.Clone(sig), []byte("ed25519 signature"), []byte("falcon signature")}
 	ok, err := r.prog.Run(txn, args, avmsim.Hooks{
-		Ed25519: func(_, _, _ []byte) bool { r.hooked++; return !r.hookDeny },
-		Falcon:  func(_, _, _ []byte) bool { r.hooked++; return !r.hookDeny },
-		Equal:   func(a, b avmsim.Value) { r.lastEqual = [2]avmsim.Value{a, b} },
+		Ed25519:    func(_, _, _ []byte) bool { r.hooked++; return !r.hookDeny },
+		Falcon1024: func(_, _, _ []byte) bool { r.hooked++; return !r.hookDeny },
+		Equal:      func(a, b avmsim.Value) { r.lastEqual = [2]avmsim.Value{a, b} },
 	})
 	var unsupported *avmsim.UnsupportedError
 	if errors.As(err, &unsupported) {

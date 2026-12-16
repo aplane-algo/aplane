@@ -16,7 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/logicsigdsa"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/txeffects"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 )
 
@@ -39,7 +39,7 @@ var (
 // produce, read from each shape's resolved metadata.
 func grammarDeclarations(t *testing.T) map[string]hostmeta.PathDeclaration {
 	t.Helper()
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	provider, ok := logicsigdsa.Get("aplane.falcon1024.v1").(*plainhost.Provider)
 	if !ok {
 		t.Fatal("the Falcon plain host is not registered")
@@ -79,7 +79,7 @@ func grammarDeclarations(t *testing.T) map[string]hostmeta.PathDeclaration {
 // cosigner.
 func plainDeclarations(t *testing.T) map[string]hostmeta.PathDeclaration {
 	t.Helper()
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	resolver, ok := lsigprovider.Get("aplane.falcon1024.v1").(lsigprovider.InstanceResolver)
 	if !ok {
 		t.Fatal("aplane.falcon1024.v1 is not a plain host")

@@ -9,7 +9,7 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
@@ -80,7 +80,7 @@ func TestNativeFalconAppCallKeepsInnerFeeReserve(t *testing.T) {
 	}
 	fundingAddress := funder.GetAddress()
 
-	caller, err := apadmin.GenerateKeyWithType(nativefalcon.KeyType)
+	caller, err := apadmin.GenerateKeyWithType(nativefalcon1024.KeyType)
 	if err != nil {
 		t.Fatalf("generate native Falcon caller: %v", err)
 	}

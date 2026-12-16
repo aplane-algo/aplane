@@ -22,7 +22,7 @@ import (
 	sigverify "github.com/aplane-algo/aplane/internal/sigconstruction/verify"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/storepaths"
-	falconops "github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
+	falcon1024signerops "github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	lsigsignerreg "github.com/aplane-algo/aplane/lsig/signerreg"
 )
 
@@ -42,7 +42,7 @@ func TestPlainProgramRestoresAndSignsExistingCredentials(t *testing.T) {
 			var pub, priv []byte
 			if base == "aplane.falcon1024.v1" {
 				var err error
-				pub, priv, err = falconops.New().GenerateKeypair(bytes.Repeat([]byte{0x42}, 64))
+				pub, priv, err = falcon1024signerops.New().GenerateKeypair(bytes.Repeat([]byte{0x42}, 64))
 				if err != nil {
 					t.Fatal(err)
 				}

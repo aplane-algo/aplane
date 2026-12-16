@@ -27,8 +27,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/library/templates"
 	edlsigv1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconlsigv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 	leanv1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
@@ -1116,7 +1116,7 @@ func validateMatrixOpcodeCeilings(
 
 func matrixDeclaredOpcodeProfile(t *testing.T, account includedKeyTypeCase) lsigresource.OpcodeProfile {
 	t.Helper()
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 
 	keyType := account.keyType
 	if account.boundedPlainHost() {
@@ -1130,7 +1130,7 @@ func matrixDeclaredOpcodeProfile(t *testing.T, account includedKeyTypeCase) lsig
 	case "aplane.ed25519.v1":
 		return edlsigv1.NewProvider().LogicSigOpcodeProfile()
 	case "aplane.falcon1024.v1":
-		return (&falconlsigv1.Falcon1024V1{}).LogicSigOpcodeProfile()
+		return (&falcon1024v1.Falcon1024V1{}).LogicSigOpcodeProfile()
 	case "aplane.slhdsa128s.v1":
 		return slhv1.NewProvider().LogicSigOpcodeProfile()
 	case "aplane.leansphincs-beta.v1":

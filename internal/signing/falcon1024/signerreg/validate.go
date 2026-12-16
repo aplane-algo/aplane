@@ -11,23 +11,23 @@ import (
 	"github.com/algorand/falcon"
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/keys"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
 )
 
 var registerValidatorOnce sync.Once
 
-// RegisterKeyValidator installs signer-only Falcon key-pair validation into
+// RegisterKeyValidator installs signer-only Falcon-1024 key-pair validation into
 // the client-link-safe payload codec.
 func RegisterKeyValidator() {
 	registerValidatorOnce.Do(func() {
-		keys.RegisterNativePQKeyPairValidator(nativefalcon.Scheme, validateKeyPair)
+		keys.RegisterNativePQKeyPairValidator(nativefalcon1024.Scheme, validateKeyPair)
 	})
 }
 
 func validateKeyPair(publicKey, privateKey, recoveryEntropy []byte) error {
 	if len(publicKey) != falcon.PublicKeySize || len(privateKey) != falcon.PrivateKeySize {
-		return fmt.Errorf("invalid Falcon key sizes")
+		return fmt.Errorf("invalid Falcon-1024 key sizes")
 	}
 	if len(recoveryEntropy) != 0 {
 		public, private, err := signerops.DeriveKeyPair(recoveryEntropy)
@@ -36,7 +36,7 @@ func validateKeyPair(publicKey, privateKey, recoveryEntropy []byte) error {
 			return err
 		}
 		if subtle.ConstantTimeCompare(public[:], publicKey) != 1 || subtle.ConstantTimeCompare(private[:], privateKey) != 1 {
-			return fmt.Errorf("recovery entropy does not reproduce the stored Falcon key pair")
+			return fmt.Errorf("recovery entropy does not reproduce the stored Falcon-1024 key pair")
 		}
 		return nil
 	}

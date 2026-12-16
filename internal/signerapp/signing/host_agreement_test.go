@@ -62,9 +62,9 @@ import (
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
-	falconv1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 	slhv1 "github.com/aplane-algo/aplane/lsig/slhdsa128s/v1"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -103,14 +103,14 @@ const (
 )
 
 var (
-	agSpendingKey = bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize)
+	agSpendingKey = bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize)
 	// agEd25519SpendingKey is the Ed25519 plain host's spending key.
 	agEd25519SpendingKey = bytes.Repeat([]byte{0x22}, 32)
 	// agSLHDSASpendingKey is the SLH-DSA-SHA2-128s plain host's spending key.
 	agSLHDSASpendingKey = bytes.Repeat([]byte{0x23}, 32)
 	// agSpendingPrivateKey is the private half the rekey-to list's seed derives
 	// from. The harness fakes signatures, so any fixed bytes serve.
-	agSpendingPrivateKey = bytes.Repeat([]byte{0x31}, falconfamily.PrivateKeySize)
+	agSpendingPrivateKey = bytes.Repeat([]byte{0x31}, falcon1024family.PrivateKeySize)
 	agCosignerKey        = bytes.Repeat([]byte{0x41}, hostmeta.DefaultCosignerPublicKeySize)
 	// agEd25519CosignerKey is the Ed25519-cosigned shapes' cosigner.
 	agEd25519CosignerKey = bytes.Repeat([]byte{0x42}, witness.Ed25519PublicKeySize)
@@ -223,8 +223,8 @@ func (agSLHDSAOps) BuildVerifyTEAL(publicKey []byte) (string, error) {
 }
 
 var agHooks = avmsim.Hooks{
-	Falcon:  func(data, sig, key []byte) bool { return bytes.Equal(sig, agTag(key, data)) },
-	Ed25519: func(data, sig, key []byte) bool { return bytes.Equal(sig, agTag(key, data)) },
+	Falcon1024: func(data, sig, key []byte) bool { return bytes.Equal(sig, agTag(key, data)) },
+	Ed25519:    func(data, sig, key []byte) bool { return bytes.Equal(sig, agTag(key, data)) },
 }
 
 // ---- the corpus ----
@@ -1051,7 +1051,7 @@ func agLoad(t *testing.T) []*agAccount {
 			agFixture.err = err
 			return
 		}
-		falconPlain, err := plainhost.Wrap(&falconv1.Falcon1024V1{}, plainhost.Base{Ops: falconv1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+		falconPlain, err := plainhost.Wrap(&falcon1024v1.Falcon1024V1{}, plainhost.Base{Ops: falcon1024v1.NewFalconOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 		if err != nil {
 			agFixture.err = err
 			return

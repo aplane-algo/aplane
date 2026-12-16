@@ -11,7 +11,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/protocol"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
@@ -48,7 +48,7 @@ func TestNativeMnemonicExportRecoversDeletedKey(t *testing.T) {
 	}
 	fundingAddress := funder.GetAddress()
 
-	for _, keyType := range []string{"native.ed25519", nativefalcon.KeyType} {
+	for _, keyType := range []string{"native.ed25519", nativefalcon1024.KeyType} {
 		t.Run(keyType, func(t *testing.T) {
 			address, err := apadmin.GenerateKeyWithType(keyType)
 			if err != nil {
@@ -123,7 +123,7 @@ func TestNativeMnemonicExportRecoversDeletedKey(t *testing.T) {
 			if len(response.Signed) != 1 {
 				t.Fatalf("sign response contains %d transactions, want 1", len(response.Signed))
 			}
-			if keyType == nativefalcon.KeyType {
+			if keyType == nativefalcon1024.KeyType {
 				assertNativeFalconSignedTxn(t, response.Signed[0], recovered)
 			} else if signed := decodeSignedTxnHex(t, response.Signed[0]); signed.Sig == (types.Signature{}) || !signed.PQsig.Blank() {
 				t.Fatal("recovered Ed25519 key returned the wrong authorization envelope")

@@ -17,7 +17,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	"github.com/aplane-algo/aplane/internal/signerclient"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
 
@@ -132,7 +132,7 @@ func TestBoundedOnlyTheseHandoverThroughSigner(t *testing.T) {
 	// the one whose declared targets the list extends.
 	n.setRekeys(t, policy.RekeysRejectForeign)
 
-	falcon := n.key(t, nativefalcon.KeyType, nil, 0)
+	falcon := n.key(t, nativefalcon1024.KeyType, nil, 0)
 	onward := n.key(t, "native.ed25519", nil, 0)
 	unheld := algocrypto.GenerateAccount()
 	account := n.onlyThese(t, falcon, unheld.Address.String())

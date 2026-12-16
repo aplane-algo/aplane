@@ -36,14 +36,14 @@ import (
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconsignerops "github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
+	falcon1024signerops "github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	leanfamily "github.com/aplane-algo/aplane/lsig/leansphincsbeta/family"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 // verifyingHooks check every signature the interpreter meets for real.
 var verifyingHooks = avmsim.Hooks{
-	Falcon: func(data, sig, key []byte) bool {
+	Falcon1024: func(data, sig, key []byte) bool {
 		return sigverify.Verify(sigconstruction.Falcon1024(), key, data, sig) == nil
 	},
 	Ed25519: func(data, sig, key []byte) bool {
@@ -80,7 +80,7 @@ type cosignedBase struct {
 
 var cosignedBases = []cosignedBase{
 	{name: "falcon1024 v1", keyType: "aplane.falcon1024.v1", keypair: func(t *testing.T) ([]byte, []byte) {
-		public, private, err := falconsignerops.New().GenerateKeypair(bytes.Repeat([]byte{0x51}, 64))
+		public, private, err := falcon1024signerops.New().GenerateKeypair(bytes.Repeat([]byte{0x51}, 64))
 		if err != nil {
 			t.Fatal(err)
 		}

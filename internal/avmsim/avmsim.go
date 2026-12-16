@@ -90,8 +90,8 @@ type Group struct {
 // Hooks run the signature opcodes the interpreter does not implement. A
 // hook receives the data, signature and key and returns whether it verifies.
 type Hooks struct {
-	Ed25519 func(data, sig, key []byte) bool
-	Falcon  func(data, sig, key []byte) bool
+	Ed25519    func(data, sig, key []byte) bool
+	Falcon1024 func(data, sig, key []byte) bool
 	// Equal observes the operands of every == and !=, so a test can pin
 	// what a verifier's final comparison actually compares.
 	Equal func(a, b Value)
@@ -626,7 +626,7 @@ func (p *Program) run(txn Txn, group *Group, args [][]byte, hooks Hooks) (bool, 
 			}
 			verify := hooks.Ed25519
 			if in.op == "falcon_verify" {
-				verify = hooks.Falcon
+				verify = hooks.Falcon1024
 			}
 			if verify == nil {
 				err = unsupportedf("no hook for %s", in.op)

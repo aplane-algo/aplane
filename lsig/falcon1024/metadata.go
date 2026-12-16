@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-package falcon
+package falcon1024
 
 import (
 	"github.com/aplane-algo/aplane/internal/algorithm"

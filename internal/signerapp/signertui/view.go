@@ -245,7 +245,7 @@ func algorithmColor(keyType string) string {
 		case "36": // Cyan → dark cyan for light backgrounds
 			return p.Ed25519Color
 		case "33": // Yellow → dark yellow for light backgrounds
-			return p.FalconColor
+			return p.Falcon1024Color
 		}
 	}
 	return color

@@ -13,7 +13,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -24,7 +24,7 @@ func TestApplyGroupFeesNativePQ(t *testing.T) {
 
 	t.Run("adds only PQ contribution", func(t *testing.T) {
 		txns := []types.Transaction{baseTxn}
-		info, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon.Scheme, mutable: true}}, resourcePlan, nil, false)
+		info, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon1024.Scheme, mutable: true}}, resourcePlan, nil, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +39,7 @@ func TestApplyGroupFeesNativePQ(t *testing.T) {
 		// transactions, so the signer adds its charge on top instead.
 		txns := []types.Transaction{baseTxn, baseTxn}
 		txns[0].Fee = 4_000
-		info, err := applyGroupFees(txns, []authorizationBudget{{mutable: true}, {pqScheme: nativefalcon.Scheme, mutable: true}}, lsigresource.Plan{TransactionCount: 2, GroupSize: 2}, nil, false)
+		info, err := applyGroupFees(txns, []authorizationBudget{{mutable: true}, {pqScheme: nativefalcon1024.Scheme, mutable: true}}, lsigresource.Plan{TransactionCount: 2, GroupSize: 2}, nil, false)
 		if err != nil || info.TotalFees != 2_000 || txns[0].Fee != 4_000 || txns[1].Fee != 3_000 {
 			t.Fatalf("applyGroupFees() = info %#v, fees [%d %d], error %v; want the 2000 charge on the PQ slot and the surplus kept", info, txns[0].Fee, txns[1].Fee, err)
 		}
@@ -50,7 +50,7 @@ func TestApplyGroupFeesNativePQ(t *testing.T) {
 		txn.Note = make([]byte, 1_025)
 		txn.Fee = 1_001
 		txns := []types.Transaction{txn}
-		info, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon.Scheme, mutable: true}}, resourcePlan, nil, false)
+		info, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon1024.Scheme, mutable: true}}, resourcePlan, nil, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +63,7 @@ func TestApplyGroupFeesNativePQ(t *testing.T) {
 		txn := baseTxn
 		txn.Note = make([]byte, 1_025)
 		txns := []types.Transaction{txn}
-		_, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon.Scheme, mutable: true}}, resourcePlan, nil, false)
+		_, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon1024.Scheme, mutable: true}}, resourcePlan, nil, false)
 		if err == nil || !strings.Contains(err.Message, "client-supplied group") {
 			t.Fatalf("error = %#v, want ordinary fee rejection", err)
 		}
@@ -71,7 +71,7 @@ func TestApplyGroupFeesNativePQ(t *testing.T) {
 
 	t.Run("rejects immutable underfunding", func(t *testing.T) {
 		txns := []types.Transaction{baseTxn}
-		_, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon.Scheme}}, resourcePlan, nil, true)
+		_, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon1024.Scheme}}, resourcePlan, nil, true)
 		if err == nil || !strings.Contains(err.Message, "immutable group") {
 			t.Fatalf("error = %#v, want immutable fee rejection", err)
 		}
@@ -83,7 +83,7 @@ func TestApplyGroupFeesNativePQ(t *testing.T) {
 		txn := baseTxn
 		txn.Fee = 3_000
 		txns := []types.Transaction{txn}
-		info, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon.Scheme}}, resourcePlan, nil, true)
+		info, err := applyGroupFees(txns, []authorizationBudget{{pqScheme: nativefalcon1024.Scheme}}, resourcePlan, nil, true)
 		if err != nil || info.TotalFees != 0 || len(info.FeeIndices) != 0 || txns[0].Fee != 3_000 {
 			t.Fatalf("applyGroupFees() = info %#v, fee %d, error %v; want the paid group accepted unchanged", info, txns[0].Fee, err)
 		}
@@ -104,7 +104,7 @@ func TestApplyGroupFeesCombinesDummyProgramAndPQUsage(t *testing.T) {
 	}
 	info, err := applyGroupFees(
 		txns,
-		[]authorizationBudget{{pqScheme: nativefalcon.Scheme, mutable: true}},
+		[]authorizationBudget{{pqScheme: nativefalcon1024.Scheme, mutable: true}},
 		resourcePlan,
 		[]int{0},
 		false,
@@ -112,7 +112,7 @@ func TestApplyGroupFeesCombinesDummyProgramAndPQUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Two transaction bases (2000), native Falcon (2000), and the priced
+	// Two transaction bases (2000), native Falcon-1024 (2000), and the priced
 	// program (250) require 4250 total. The original paid 1000.
 	if info.TotalFees != 3_250 || uint64(txns[0].Fee) != 4_250 {
 		t.Fatalf("fee result = %#v, fee %d; want delta 3250/final 4250", info, txns[0].Fee)
@@ -164,7 +164,7 @@ func TestApplyGroupFeesChargeDependsOnlyOnShape(t *testing.T) {
 		{
 			name:       "native PQ",
 			txns:       []types.Transaction{{Type: types.PaymentTx}, {Type: types.ApplicationCallTx}},
-			budgets:    []authorizationBudget{{pqScheme: nativefalcon.Scheme, mutable: true}, {pqScheme: nativefalcon.Scheme, mutable: true}},
+			budgets:    []authorizationBudget{{pqScheme: nativefalcon1024.Scheme, mutable: true}, {pqScheme: nativefalcon1024.Scheme, mutable: true}},
 			plan:       lsigresource.Plan{TransactionCount: 2, GroupSize: 2},
 			wantCharge: 4_000,
 		},
@@ -179,7 +179,7 @@ func TestApplyGroupFeesChargeDependsOnlyOnShape(t *testing.T) {
 		{
 			name:       "oversized note beside native PQ",
 			txns:       []types.Transaction{{Type: types.PaymentTx, Header: types.Header{Note: make([]byte, 1_025)}}},
-			budgets:    []authorizationBudget{{pqScheme: nativefalcon.Scheme, mutable: true}},
+			budgets:    []authorizationBudget{{pqScheme: nativefalcon1024.Scheme, mutable: true}},
 			plan:       lsigresource.Plan{TransactionCount: 1, GroupSize: 1},
 			wantCharge: 2_000,
 		},
@@ -237,7 +237,7 @@ func TestApplyGroupFeesChargesTopLevelNativePQBeforeLogicSig(t *testing.T) {
 	}
 	info, err := applyGroupFees(
 		txns,
-		[]authorizationBudget{{mutable: true}, {pqScheme: nativefalcon.Scheme, mutable: true}},
+		[]authorizationBudget{{mutable: true}, {pqScheme: nativefalcon1024.Scheme, mutable: true}},
 		lsigresource.Plan{TransactionCount: 2, GroupSize: 2},
 		[]int{0},
 		false,
@@ -303,7 +303,7 @@ func TestAuthorizationBudgetsRecognizePassthroughPQ(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(budgets) != 1 || budgets[0].pqScheme != nativefalcon.Scheme {
+		if len(budgets) != 1 || budgets[0].pqScheme != nativefalcon1024.Scheme {
 			t.Fatalf("authorization budget = %#v, want f1", budgets)
 		}
 	}
@@ -323,7 +323,7 @@ func TestPlanGroupBudgetsNativeFalconBeforeApproval(t *testing.T) {
 		Header: types.Header{Sender: types.Address{8}, Fee: 1_000, FirstValid: 1, LastValid: 2, GenesisHash: genesisHash},
 	}
 	planner := NewPlanner(stubPlannerDeps{
-		keyTypes: map[string]string{authorizer: nativefalcon.KeyType},
+		keyTypes: map[string]string{authorizer: nativefalcon1024.KeyType},
 	}, PlannerOptions{GenesisHashResolver: resolver})
 	plan, planErr := planner.PlanGroup(signerapi.GroupSignRequest{Requests: []signerapi.SignRequest{{
 		AuthAddress: authorizer, TxnBytesHex: txnutil.EncodeWithPrefixHex(txn),
@@ -342,7 +342,7 @@ func TestPlanGroupBudgetsNativeFalconBeforeApproval(t *testing.T) {
 		signerapi.GroupSignRequest{Requests: []signerapi.SignRequest{{AuthAddress: authorizer}}},
 		plan, plan.AllTxns, describeAs("payment"),
 	)
-	if !strings.Contains(description, "Required native Falcon contribution: 2000 microAlgos") || !strings.Contains(description, "Group fee adjustment: +2000 microAlgos") {
+	if !strings.Contains(description, "Required native Falcon-1024 contribution: 2000 microAlgos") || !strings.Contains(description, "Group fee adjustment: +2000 microAlgos") {
 		t.Fatalf("approval description did not disclose native PQ fee mutation:\n%s", description)
 	}
 }
@@ -374,14 +374,14 @@ func feeTestResolver(t *testing.T, genesisHash types.Digest) apconfig.GenesisHas
 
 // An app call can carry an extra fee that pays for its inner transactions
 // out of the group's fee credit. The signer cannot see that, so it must add
-// the native Falcon charge on top rather than take it out of the extra fee:
+// the native Falcon-1024 charge on top rather than take it out of the extra fee:
 // taking it starved a Mithras deposit of the inner fees its opcode-budget
 // loop needed (Nov 2026).
 func TestPlanGroupKeepsAnAppCallsInnerFeeSurplusForNativeFalcon(t *testing.T) {
 	genesisHash := types.Digest{5}
 	authorizer := types.Address{8}.String()
 	planner := NewPlanner(stubPlannerDeps{
-		keyTypes: map[string]string{authorizer: nativefalcon.KeyType},
+		keyTypes: map[string]string{authorizer: nativefalcon1024.KeyType},
 	}, PlannerOptions{GenesisHashResolver: feeTestResolver(t, genesisHash)})
 	appCall := types.Transaction{
 		Type:              types.ApplicationCallTx,
@@ -391,7 +391,7 @@ func TestPlanGroupKeepsAnAppCallsInnerFeeSurplusForNativeFalcon(t *testing.T) {
 	const innerReserve = 34_000
 	plan := planFeeAt(t, planner, authorizer, appCall, 1_000+innerReserve)
 	if got := uint64(plan.AllTxns[0].Fee); got != 3_000+innerReserve {
-		t.Fatalf("planned fee = %d, want the 2000 native Falcon charge on top of 1000 + %d", got, innerReserve)
+		t.Fatalf("planned fee = %d, want the 2000 native Falcon-1024 charge on top of 1000 + %d", got, innerReserve)
 	}
 	if plan.FeeInfo.TotalFees != 2_000 {
 		t.Fatalf("fee delta = %d, want 2000", plan.FeeInfo.TotalFees)

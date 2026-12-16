@@ -10,17 +10,17 @@ import (
 	"github.com/algorand/falcon"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/signing"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 func TestProviderSignsAndZeros(t *testing.T) {
-	seed := bytes.Repeat([]byte{7}, nativefalcon.RecoveryEntropySize)
+	seed := bytes.Repeat([]byte{7}, nativefalcon1024.RecoveryEntropySize)
 	publicKey, privateKey, err := falcon.GenerateKey(seed)
 	if err != nil {
 		t.Fatal(err)
 	}
 	provider := &Provider{}
-	material, err := provider.LoadKeyMaterial(signing.ProviderKey{Type: nativefalcon.KeyType, PrivateKey: privateKey[:]})
+	material, err := provider.LoadKeyMaterial(signing.ProviderKey{Type: nativefalcon1024.KeyType, PrivateKey: privateKey[:]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,17 +39,17 @@ func TestProviderSignsAndZeros(t *testing.T) {
 }
 
 func TestProviderAuthorizesStructuredTransaction(t *testing.T) {
-	seed := bytes.Repeat([]byte{9}, nativefalcon.RecoveryEntropySize)
+	seed := bytes.Repeat([]byte{9}, nativefalcon1024.RecoveryEntropySize)
 	publicKey, privateKey, err := falcon.GenerateKey(seed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	salt, address, err := nativefalcon.CanonicalAddress(publicKey[:])
+	salt, address, err := nativefalcon1024.CanonicalAddress(publicKey[:])
 	if err != nil {
 		t.Fatal(err)
 	}
 	provider := &Provider{}
-	material, err := provider.LoadKeyMaterial(signing.ProviderKey{Type: nativefalcon.KeyType, PrivateKey: privateKey[:]})
+	material, err := provider.LoadKeyMaterial(signing.ProviderKey{Type: nativefalcon1024.KeyType, PrivateKey: privateKey[:]})
 	if err != nil {
 		t.Fatal(err)
 	}

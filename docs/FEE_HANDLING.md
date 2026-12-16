@@ -16,7 +16,7 @@ for:
 
 - one base fee factor for every transaction;
 - transaction byte-pricing factors in the compiled v42 contract;
-- the native-PQ scheme contribution for each native Falcon authorization; and
+- the native-PQ scheme contribution for each native Falcon-1024 authorization; and
 - the v42 LogicSig program-byte factor.
 
 The signer does not repair a client-created ordinary fee deficit. It raises
@@ -122,7 +122,7 @@ and any change at all to a group with a passthrough position.
 
 A cosigned group follows the same order. Every position of a cosigned group
 is signed by this signer, and the client sends each one as the signer's own,
-cosigned or not. So a native Falcon position in the group takes the charge
+cosigned or not. So a native Falcon-1024 position in the group takes the charge
 ahead of the cosigned account, and each position's own `max_fee` is respected.
 
 A bounded account's `max_fee` can be below what one of its transactions costs
@@ -194,9 +194,9 @@ cost 3,000 microAlgos in new base fees, so APlane pays the surcharge instead.
 
 ## Example: An App Call That Pays for Inner Transactions
 
-A native Falcon key calls an app that issues two inner payments with fee 0, so
+A native Falcon-1024 key calls an app that issues two inner payments with fee 0, so
 both draw on the group's fee credit. The client pays its own 1,000-microAlgo
-base fee plus 2,000 for the inner payments. The native Falcon contribution adds
+base fee plus 2,000 for the inner payments. The native Falcon-1024 contribution adds
 2,000 to the outer transaction's cost.
 
 | | Surplus counted toward the charge | Charge added on top |
@@ -210,7 +210,7 @@ base fee plus 2,000 for the inner payments. The native Falcon contribution adds
 Counting the surplus leaves no credit, so algod rejects the group at the first
 inner submit even though the operator approved it. Adding the charge on top
 leaves the client's 2,000 for its inner payments. A larger contract fails the
-same way: a Mithras deposit from a native Falcon key lost 4,000 of the inner
+same way: a Mithras deposit from a native Falcon-1024 key lost 4,000 of the inner
 fees its opcode-budget loop needed.
 `test/integration/inner_fee_reserve_test.go` confirms this group on LocalNet.
 

@@ -13,14 +13,14 @@ import (
 	algomnemonic "github.com/algorand/go-algorand-sdk/v2/mnemonic"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
 	"github.com/aplane-algo/aplane/internal/keys"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 var registerNativeValidatorForKeygenTestOnce sync.Once
 
 func registerNativeValidatorForKeygenTest() {
 	registerNativeValidatorForKeygenTestOnce.Do(func() {
-		keys.RegisterNativePQKeyPairValidator(nativefalcon.Scheme, func(publicKey, privateKey, recoveryEntropy []byte) error {
+		keys.RegisterNativePQKeyPairValidator(nativefalcon1024.Scheme, func(publicKey, privateKey, recoveryEntropy []byte) error {
 			var public falcon.PublicKey
 			var private falcon.PrivateKey
 			copy(public[:], publicKey)
@@ -38,12 +38,12 @@ func TestNativeFalconGenerateAndRecover(t *testing.T) {
 	registerNativeValidatorForKeygenTest()
 	paths, cleanup := setupTestKeystore(t)
 	defer cleanup()
-	entropy := make([]byte, nativefalcon.RecoveryEntropySize)
+	entropy := make([]byte, nativefalcon1024.RecoveryEntropySize)
 	for i := range entropy {
 		entropy[i] = byte(i)
 	}
-	gen := &NativeFalconGenerator{}
-	result, err := gen.GenerateFromSeed(context.Background(), paths, entropy, cryptotest.Keyring(t, testMasterKey), nativefalcon.KeyType, nil)
+	gen := &NativeFalcon1024Generator{}
+	result, err := gen.GenerateFromSeed(context.Background(), paths, entropy, cryptotest.Keyring(t, testMasterKey), nativefalcon1024.KeyType, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,9 +59,9 @@ func TestNativeFalconGenerateRandomKeepsRecoverableEntropy(t *testing.T) {
 	registerNativeValidatorForKeygenTest()
 	paths, cleanup := setupTestKeystore(t)
 	defer cleanup()
-	gen := &NativeFalconGenerator{}
+	gen := &NativeFalcon1024Generator{}
 	kr := cryptotest.Keyring(t, testMasterKey)
-	result, err := gen.GenerateRandom(context.Background(), paths, kr, nativefalcon.KeyType, nil)
+	result, err := gen.GenerateRandom(context.Background(), paths, kr, nativefalcon1024.KeyType, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,12 +78,12 @@ func TestNativeFalconGenerateRandomKeepsRecoverableEntropy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(strings.Fields(words)); got != nativefalcon.MnemonicWordCount {
-		t.Fatalf("mnemonic words = %d, want %d", got, nativefalcon.MnemonicWordCount)
+	if got := len(strings.Fields(words)); got != nativefalcon1024.MnemonicWordCount {
+		t.Fatalf("mnemonic words = %d, want %d", got, nativefalcon1024.MnemonicWordCount)
 	}
 	otherPaths, otherCleanup := setupTestKeystore(t)
 	defer otherCleanup()
-	recovered, err := gen.GenerateFromMnemonic(context.Background(), otherPaths, words, kr, nativefalcon.KeyType, nil)
+	recovered, err := gen.GenerateFromMnemonic(context.Background(), otherPaths, words, kr, nativefalcon1024.KeyType, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/genstore"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/protocol"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/transport"
 
@@ -323,7 +323,7 @@ func (v *ApAdminHarness) ImportKey(mnemonic string) (string, error) {
 // ImportFundingKey imports TEST_FUNDING_MNEMONIC using its fixed integration
 // contract: the funding account is always protocol-native Falcon-1024.
 func (v *ApAdminHarness) ImportFundingKey(mnemonic string) (string, error) {
-	return v.ImportKeyWithType(nativefalcon.KeyType, mnemonic)
+	return v.ImportKeyWithType(nativefalcon1024.KeyType, mnemonic)
 }
 
 // ImportKeyWithType imports a key of the specified type from mnemonic using test mode.

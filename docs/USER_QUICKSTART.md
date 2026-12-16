@@ -153,7 +153,7 @@ the shell.
 
 The shell reports the transaction result. Copy the transaction ID into
 [Lora on testnet](https://lora.algokit.io/testnet) to inspect the transaction.
-It uses a native Falcon signature, with no LogicSig or resource "dummy"
+It uses a native Falcon-1024 signature, with no LogicSig or resource "dummy"
 transactions. A self-send leaves the transferred ALGO in the same account;
 the transaction fee is still deducted.
 

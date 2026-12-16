@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 func TestNativeFalconMnemonicEntropyRoundTrip(t *testing.T) {
-	handler := &NativeFalconHandler{}
-	entropy := make([]byte, nativefalcon.RecoveryEntropySize)
+	handler := &NativeFalcon1024Handler{}
+	entropy := make([]byte, nativefalcon1024.RecoveryEntropySize)
 	for i := range entropy {
 		entropy[i] = byte(i)
 	}
@@ -21,7 +21,7 @@ func TestNativeFalconMnemonicEntropyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(strings.Fields(words)); got != nativefalcon.MnemonicWordCount {
+	if got := len(strings.Fields(words)); got != nativefalcon1024.MnemonicWordCount {
 		t.Fatalf("word count = %d", got)
 	}
 	recovered, err := handler.SeedFromMnemonic(strings.Fields(words), "")

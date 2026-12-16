@@ -12,7 +12,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/witness"
 	leanfamily "github.com/aplane-algo/aplane/lsig/leansphincsbeta/family"
 )
@@ -26,7 +26,7 @@ import (
 // second a follower, which apshell sizes for the later /sign without the
 // cosigner's signature, and the group confirms.
 func TestCosignedGroupsThroughSigner(t *testing.T) {
-	nativefalcon.RegisterClient()
+	nativefalcon1024.RegisterClient()
 	for _, cosignerKeyType := range witness.KeyTypes {
 		t.Run(cosignerKeyType, func(t *testing.T) {
 			n := newCosignedNode(t, cosignerKeyType)
@@ -89,7 +89,7 @@ func TestCosignedGroupsThroughSigner(t *testing.T) {
 						t.Fatalf("argument counts %v: the first should carry the cosigner's signature, the rest none", argCounts)
 					}
 
-					falcon := generatePlainHost(t, n, nativefalcon.KeyType, nil)
+					falcon := generatePlainHost(t, n, nativefalcon1024.KeyType, nil)
 					if err := n.eng.EnsureSignerCache(context.Background()); err != nil {
 						t.Fatalf("refresh signer cache: %v", err)
 					}

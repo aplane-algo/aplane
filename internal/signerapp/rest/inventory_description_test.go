@@ -18,7 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signingargs"
 	"github.com/aplane-algo/aplane/internal/templatespec"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -93,7 +93,7 @@ teal: |
 // a composed one, its bounded contract included, and /keys for the accounts
 // made from them.
 func TestKeyTypeListingsDropTheBlockScalarLineBreak(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	ir := setupProductRuntime(t, true)
 
 	genericSpec, err := generictemplate.ParseTemplateSpec([]byte(blockDescriptionGenericYAML))

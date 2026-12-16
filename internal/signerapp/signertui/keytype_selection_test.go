@@ -15,7 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 	ed25519signerreg "github.com/aplane-algo/aplane/internal/signing/ed25519/signerreg"
 	"github.com/aplane-algo/aplane/lsig/clientreg"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 )
 
 func generateIndexOf(t *testing.T, keyType string) int {
@@ -127,7 +127,7 @@ func TestDroppedTypeAbandonsItsParameterForm(t *testing.T) {
 // The cosigner picker refreshes the list partway through the preset flow. The flow
 // stays on the type it started with even if the refresh moves that type's position.
 func TestPresetFlowSurvivesAReorderedList(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	withInventory(t,
 		protocol.KeyTypeInfo{KeyType: "native.ed25519"},
 		protocol.KeyTypeInfo{KeyType: boundedHostKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1},
@@ -166,7 +166,7 @@ func TestPresetFlowSurvivesAReorderedList(t *testing.T) {
 // ordinary parameter form is open would otherwise switch the cursor back to the
 // earlier preset's type.
 func TestFinishedPresetLeavesTheNextFlowAlone(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	const plain = "example.params.v1"
 	inventory := []protocol.KeyTypeInfo{
 		{KeyType: boundedHostKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1},
@@ -212,7 +212,7 @@ func TestFinishedPresetLeavesTheNextFlowAlone(t *testing.T) {
 // The cosigner manager opens a parameter form without passing through the Generate
 // form, so it starts its flow clean itself.
 func TestManagerGenerationIgnoresAnEarlierPreset(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	const cosigned = "cosigned.v1"
 	inventory := []protocol.KeyTypeInfo{
 		{KeyType: boundedHostKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1},
@@ -245,7 +245,7 @@ func TestManagerGenerationIgnoresAnEarlierPreset(t *testing.T) {
 // the operator lands on the Generate form. A form they open from there is theirs:
 // its Esc goes back to the preset screen, not to the manager.
 func TestDroppedManagerFormLeavesTheNextFlowAlone(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	host := protocol.KeyTypeInfo{KeyType: boundedHostKeyType, PerKeyContract: true, BoundarySchema: boundary.SchemaV1}
 	withInventory(t, host,
 		protocol.KeyTypeInfo{KeyType: "cosigned.v1", CosignerComponentKeyTypes: []string{"witness.v1"}, CreationParams: []protocol.TemplateParamInfo{

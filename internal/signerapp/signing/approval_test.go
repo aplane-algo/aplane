@@ -346,7 +346,7 @@ func TestApprovalTextDistinguishesCoveredAuthorizationFeeRequirement(t *testing.
 // The program contribution is rounded up on its own while the adjustment
 // rounds the group's total once, so the two can differ by a microAlgo; the
 // prompt gives the contribution as approximate and the adjustment as exact.
-// The native Falcon contribution is a whole number of microAlgos and is given
+// The native Falcon-1024 contribution is a whole number of microAlgos and is given
 // as it is.
 func TestApprovalTextGivesTheProgramContributionAsApproximate(t *testing.T) {
 	req := signerapi.GroupSignRequest{Requests: []signerapi.SignRequest{{AuthAddress: "AUTH"}}}
@@ -360,14 +360,14 @@ func TestApprovalTextGivesTheProgramContributionAsApproximate(t *testing.T) {
 	for _, want := range []string{
 		"Group fee adjustment: +2000 microAlgos\n",
 		"Required LogicSig program contribution: about 1 microAlgos (5 charged byte(s))",
-		"Required native Falcon contribution: 2000 microAlgos",
+		"Required native Falcon-1024 contribution: 2000 microAlgos",
 	} {
 		if !strings.Contains(description, want) {
 			t.Errorf("description missing %q:\n%s", want, description)
 		}
 	}
-	if strings.Contains(description, "native Falcon contribution: about") {
-		t.Errorf("the exact native Falcon contribution is given as approximate:\n%s", description)
+	if strings.Contains(description, "native Falcon-1024 contribution: about") {
+		t.Errorf("the exact native Falcon-1024 contribution is given as approximate:\n%s", description)
 	}
 }
 
@@ -428,7 +428,7 @@ func TestApprovalTextFrozenLoneTransactionIsNotAGroup(t *testing.T) {
 	description := approvalText(req, plan, []types.Transaction{{Type: types.PaymentTx}}, describeAs("txn"))
 	for _, want := range []string{
 		"[FROZEN TRANSACTION: checked as sent, not changed by this request]",
-		"Required native Falcon contribution: 2000 microAlgos",
+		"Required native Falcon-1024 contribution: 2000 microAlgos",
 		"The fees shown already include these; this request adds no dummies or fees",
 	} {
 		if !strings.Contains(description, want) {

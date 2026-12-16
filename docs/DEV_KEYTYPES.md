@@ -376,7 +376,7 @@ Examples:
 
 Characteristics:
 - native Algorand authorization
-- Ed25519 signature goes in `SignedTxn.Sig`; native Falcon uses `SignedTxn.PQsig`
+- Ed25519 signature goes in `SignedTxn.Sig`; native Falcon-1024 uses `SignedTxn.PQsig`
 - not a LogicSig
 
 Typical code areas:

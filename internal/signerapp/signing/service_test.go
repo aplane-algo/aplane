@@ -1595,7 +1595,7 @@ func TestSignGroupWithPlanUsesSingleTxnApprovalForServerAddedDummies(t *testing.
 }
 
 // The single-transaction prompt says what the signer changed, as the group
-// prompt does: a fee raised for native Falcon with no dummies is shown with
+// prompt does: a fee raised for native Falcon-1024 with no dummies is shown with
 // its amount and reason. A request planning left alone gets no change note.
 func TestSignGroupWithPlanSingleTxnPromptShowsTheSignersFeeRaise(t *testing.T) {
 	for _, tc := range []struct {
@@ -1610,7 +1610,7 @@ func TestSignGroupWithPlanSingleTxnPromptShowsTheSignersFeeRaise(t *testing.T) {
 			want: []string{
 				"[TXN APPROVAL]\n[MODIFIED BY SERVER]\n",
 				"  • Group fee adjustment: +2000 microAlgos\n",
-				"  • Required native Falcon contribution: 2000 microAlgos\n",
+				"  • Required native Falcon-1024 contribution: 2000 microAlgos\n",
 			},
 			notWant: "Group ID recomputed",
 		},

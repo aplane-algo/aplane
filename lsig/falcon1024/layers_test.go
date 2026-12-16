@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-package falcon_test
+package falcon1024_test
 
 import (
 	"bytes"
@@ -20,7 +20,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
@@ -61,7 +61,7 @@ func (offCurveCompiler) RoundTrip(req *http.Request) (*http.Response, error) {
 // family registers, both without an algod client.
 func falconLayers(t *testing.T) (bare, host plainhost.Plain) {
 	t.Helper()
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	registered, ok := lsigprovider.Get(family.KeyTypeV1).(*plainhost.Provider)
 	if !ok {
 		t.Fatalf("lsigprovider.Get(%q) = %T, want *plainhost.Provider", family.KeyTypeV1, lsigprovider.Get(family.KeyTypeV1))

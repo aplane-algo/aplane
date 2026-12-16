@@ -19,7 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/protocol"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -797,7 +797,7 @@ func TestBoundaryPresetScreenFitsAt80x24(t *testing.T) {
 }
 
 func TestPresetAsksOnlyForWhatItLeavesOpen(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	useRegistryKeyTypes(t)
 	for _, test := range []struct {
 		preset int
@@ -828,7 +828,7 @@ func TestPresetAsksOnlyForWhatItLeavesOpen(t *testing.T) {
 }
 
 func TestPresetSubmissionCarriesItsFixedChoices(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	useRegistryKeyTypes(t)
 	preset := boundary.Presets()[0]
 	m := Model{viewState: ViewGenerateParams, forms: formsState{boundaryKeyType: boundedHostKeyType, boundaryPreset: &preset}}
@@ -849,7 +849,7 @@ func TestPresetSubmissionCarriesItsFixedChoices(t *testing.T) {
 // Importing a reference from the form must finish the field and keep what the
 // operator already typed.
 func TestImportedCosignerFillsThePresetField(t *testing.T) {
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 	useRegistryKeyTypes(t)
 	preset := boundary.Presets()[3]
 	m := Model{viewState: ViewGenerateParams, forms: formsState{boundaryKeyType: boundedHostKeyType, boundaryPreset: &preset}}

@@ -15,7 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keymgmt"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconkeygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
+	falcon1024keygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 )
 
 func TestCmdKeysListShowsIdentityKeyInventory(t *testing.T) {
@@ -62,7 +62,7 @@ func TestCmdKeysListShowsIdentityKeyInventory(t *testing.T) {
 func generateTestCosignerComponentKey(t *testing.T, passphrase []byte) (*keygen.GenerationResult, string) {
 	t.Helper()
 	activePaths, kr := deriveTestStore(t, passphrase)
-	generator := &falconkeygen.WitnessFalcon1024Generator{}
+	generator := &falcon1024keygen.WitnessFalcon1024Generator{}
 	result, err := generator.GenerateRandom(context.Background(), activePaths, kr, witness.Falcon1024V1, nil)
 	if err != nil {
 		t.Fatalf("GenerateRandom(cosigner-falcon1024) error = %v", err)

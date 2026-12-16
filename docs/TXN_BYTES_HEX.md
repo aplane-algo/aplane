@@ -186,7 +186,7 @@ apart from the changes it reports, and returns a passthrough entry unchanged.
 ### Signer Policy Enforcement
 
 `TxnBytesHex` lets the signer apply the same hard-reject policy to Ed25519,
-native Falcon, LogicSig DSA, and generic LogicSig transactions:
+native Falcon-1024, LogicSig DSA, and generic LogicSig transactions:
 
 - maximum fee ceilings
 - network-scoped ALGO payment ceilings

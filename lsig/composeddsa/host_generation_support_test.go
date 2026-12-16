@@ -15,7 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
-	falcon "github.com/aplane-algo/aplane/lsig/falcon1024"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
 )
 
 // ed25519BoundedTemplate is a bounded program on the Ed25519 base. That base
@@ -149,7 +149,7 @@ func TestGenerationRefusesOpsThatDisagreeWithTheBaseName(t *testing.T) {
 
 func TestGenerationAllowsSupportedProfiles(t *testing.T) {
 	ed25519lsig.RegisterClient()
-	falcon.RegisterClient()
+	falcon1024.RegisterClient()
 
 	t.Run("Ed25519 with spending-key rekey", func(t *testing.T) {
 		if _, err := ed25519BoundedProvider(t).GenerateTEAL(bytes.Repeat([]byte{0x22}, 32), nil); err != nil {

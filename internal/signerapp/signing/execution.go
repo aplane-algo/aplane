@@ -20,8 +20,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/rekeylist"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
-	falconsignerops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024signerops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -381,7 +381,7 @@ func (e *Executor) signCryptoKey(txn types.Transaction, authAddr, txnSender stri
 }
 
 // authorizeStructured signs with a provider that returns the whole signed
-// transaction, which only native Falcon does, and checks what came back: it
+// transaction, which only native Falcon-1024 does, and checks what came back: it
 // must authorize this transaction for this authorizer and be canonically
 // encoded.
 func (e *Executor) authorizeStructured(
@@ -391,7 +391,7 @@ func (e *Executor) authorizeStructured(
 	keyMaterial *coresigning.KeyMaterial,
 ) ([]byte, string, *ServiceError) {
 	keyType := keyMaterial.Type
-	if keyType != nativefalcon.KeyType {
+	if keyType != nativefalcon1024.KeyType {
 		return nil, keyType, internal(fmt.Sprintf("key type %s unexpectedly implements structured transaction authorization", keyType))
 	}
 	authorizer, err := types.DecodeAddress(authAddr)
@@ -408,7 +408,7 @@ func (e *Executor) authorizeStructured(
 		}
 		return nil, keyType, internal(fmt.Sprintf("failed to sign: %v", err))
 	}
-	if err := falconsignerops.ValidateTransaction(stxn, txn, authorizer); err != nil {
+	if err := nativefalcon1024signerops.ValidateTransaction(stxn, txn, authorizer); err != nil {
 		return nil, keyType, internal(fmt.Sprintf("provider returned invalid authorization: %v", err))
 	}
 	encoded := msgpack.Encode(stxn)

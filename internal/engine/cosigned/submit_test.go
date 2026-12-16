@@ -33,7 +33,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/witness"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -732,13 +732,13 @@ func testPaymentTxn(t *testing.T, from, to types.Address, note string) types.Tra
 }
 
 func testCosignerPublicKeyHex(prefix byte) string {
-	var publicKey [falconfamily.PublicKeySize]byte
+	var publicKey [falcon1024family.PublicKeySize]byte
 	publicKey[0] = prefix
 	return hex.EncodeToString(publicKey[:])
 }
 
 func testFalconCosignerPublicKeyHex(prefix byte) string {
-	publicKey := make([]byte, falconfamily.PublicKeySize)
+	publicKey := make([]byte, falcon1024family.PublicKeySize)
 	publicKey[0] = prefix
 	return hex.EncodeToString(publicKey)
 }

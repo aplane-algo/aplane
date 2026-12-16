@@ -10,8 +10,8 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"
 )
 
@@ -60,7 +60,7 @@ func TestNonePolicyRendersNoLayer3(t *testing.T) {
 	if len(provider.CreationParams()) != 0 {
 		t.Fatalf("a none policy declares parameters %v", provider.CreationParams())
 	}
-	teal, err := provider.GenerateTEAL(bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize), nil)
+	teal, err := provider.GenerateTEAL(bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestNonePolicyComposerRejections(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			provider, err := noneComposer(test.yaml)
 			if err == nil {
-				_, err = provider.GenerateTEAL(bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize),
+				_, err = provider.GenerateTEAL(bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize),
 					map[string]string{"recipients": "", "unlock_round": "5", "extra": "1"})
 			}
 			if err == nil || !strings.Contains(err.Error(), test.want) {

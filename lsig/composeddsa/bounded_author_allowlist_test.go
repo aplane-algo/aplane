@@ -16,8 +16,8 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	falcon1024 "github.com/aplane-algo/aplane/lsig/falcon1024"
-	falconfamily "github.com/aplane-algo/aplane/lsig/falcon1024/family"
+	"github.com/aplane-algo/aplane/lsig/falcon1024"
+	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
 )
 
 const (
@@ -219,7 +219,7 @@ func TestFrameworkAllowlistRunsBeforeAuthorTEAL(t *testing.T) {
 			if got := provider.Layer3PolicyName(); got != test.stored {
 				t.Fatalf("Layer3PolicyName() = %q, want %q", got, test.stored)
 			}
-			teal, err := provider.GenerateTEAL(bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize), authorAllowlistParams(nil))
+			teal, err := provider.GenerateTEAL(bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), authorAllowlistParams(nil))
 			if err != nil {
 				t.Fatalf("GenerateTEAL() error = %v", err)
 			}
@@ -343,7 +343,7 @@ func authorAllowlistError(yaml []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = provider.GenerateTEAL(bytes.Repeat([]byte{0x21}, falconfamily.PublicKeySize), authorAllowlistParams(nil))
+	_, err = provider.GenerateTEAL(bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), authorAllowlistParams(nil))
 	return err
 }
 

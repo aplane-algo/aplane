@@ -5,7 +5,7 @@ package apshellcli
 
 import (
 	ed25519 "github.com/aplane-algo/aplane/internal/signing/ed25519"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
 // RegisterProviders registers the native key types' client-safe metadata for
@@ -15,5 +15,5 @@ import (
 // under internal/ never imports the lsig tree.
 func RegisterProviders() {
 	ed25519.RegisterClient()
-	nativefalcon.RegisterClient()
+	nativefalcon1024.RegisterClient()
 }

@@ -12,10 +12,10 @@ import (
 
 	"github.com/algorand/falcon"
 	"github.com/aplane-algo/aplane/internal/keys"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 )
 
-// PreChangeNativeFalconKeyJSON rebuilds the earlier encoder's bytes from the
+// PreChangeNativeFalcon1024KeyJSON rebuilds the earlier encoder's bytes from the
 // current ones: the digests are the ones keys' golden test pinned for that
 // encoder's two native Falcon formats, on the same payload. A native Falcon
 // file in the current shape differs from it only by pq_scheme,
@@ -23,12 +23,12 @@ import (
 // pq_scheme, pq_address_salt and recovery_entropy.
 func TestPreChangeNativeFalconKeyJSONIsTheEarlierEncoding(t *testing.T) {
 	// The golden pair does not derive from the entropy, so accept any pair.
-	keys.RegisterNativePQKeyPairValidator(nativefalcon.Scheme, func(_, _, _ []byte) error { return nil })
+	keys.RegisterNativePQKeyPairValidator(nativefalcon1024.Scheme, func(_, _, _ []byte) error { return nil })
 	publicKey, privateKey, err := falcon.GenerateKey(bytes.Repeat([]byte{0x21}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := keys.NewNativeFalconPayload(publicKey[:], privateKey[:], bytes.Repeat([]byte{0x22}, nativefalcon.RecoveryEntropySize))
+	payload := keys.NewNativeFalcon1024Payload(publicKey[:], privateKey[:], bytes.Repeat([]byte{0x22}, nativefalcon1024.RecoveryEntropySize))
 	defer payload.ZeroSecrets()
 	payload.CreatedAt = time.Date(2026, 7, 10, 12, 34, 56, 0, time.UTC)
 	current := marshal(t, payload, "native_pq")
@@ -41,7 +41,7 @@ func TestPreChangeNativeFalconKeyJSONIsTheEarlierEncoding(t *testing.T) {
 		{"format 1 without recovery entropy", false, "edfaac7e7dd8f9d165400b125d003c75b5d687b86e4d295d11cbf3292832fb31"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sum := sha256.Sum256(PreChangeNativeFalconKeyJSON(t, current, tc.recovery))
+			sum := sha256.Sum256(PreChangeNativeFalcon1024KeyJSON(t, current, tc.recovery))
 			if got := hex.EncodeToString(sum[:]); got != tc.digest {
 				t.Fatalf("pre-change digest = %s, want %s", got, tc.digest)
 			}

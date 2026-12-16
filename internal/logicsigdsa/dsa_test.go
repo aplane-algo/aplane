@@ -7,24 +7,23 @@ import (
 	"context"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 	"github.com/aplane-algo/aplane/internal/algo/algotest"
 	"github.com/aplane-algo/aplane/internal/logicsigdsa"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
-	v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
-
-	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
+	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 )
 
 func init() {
 	// The raw Falcon-1024 LogicSig DSA, not the plain host production registers.
-	logicsigdsa.Register(&v1.Falcon1024V1{})
+	logicsigdsa.Register(&falcon1024v1.Falcon1024V1{})
 }
 
 func TestFalcon1024V1ImplementsInterface(t *testing.T) {
 	// Verify Falcon1024V1 implements LogicSigDSA
-	var _ logicsigdsa.LogicSigDSA = &v1.Falcon1024V1{}
+	var _ logicsigdsa.LogicSigDSA = &falcon1024v1.Falcon1024V1{}
 }
 
 func TestFalcon1024V1Registration(t *testing.T) {

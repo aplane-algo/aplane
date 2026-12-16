@@ -598,7 +598,7 @@ func TestRotatingSignPromptShowsThePreparedGroupAsChecked(t *testing.T) {
 		wants = append(wants, "Required LogicSig program contribution")
 	}
 	if strings.Contains(prep.Mutations.Reason, "native_pq_fee") {
-		wants = append(wants, "Required native Falcon contribution")
+		wants = append(wants, "Required native Falcon-1024 contribution")
 	}
 	for _, want := range wants {
 		if !strings.Contains(description, want) {

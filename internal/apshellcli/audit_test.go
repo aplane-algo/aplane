@@ -12,7 +12,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/manifest"
 	"github.com/aplane-algo/aplane/internal/mnemonic"
 	"github.com/aplane-algo/aplane/internal/signing"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/clientreg"
 )
 
@@ -31,7 +31,7 @@ func TestProvidersAreRegistered(t *testing.T) {
 }
 
 func TestRegisterProvidersIsClientOnly(t *testing.T) {
-	metadata, err := algorithm.GetMetadata(nativefalcon.KeyType)
+	metadata, err := algorithm.GetMetadata(nativefalcon1024.KeyType)
 	if err != nil {
 		t.Fatalf("apshell has no client-safe native Falcon metadata: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestRegisterProvidersIsClientOnly(t *testing.T) {
 	}
 	foundNativeFalcon := false
 	for _, info := range m.AlgorithmMetadata {
-		if info.Family == nativefalcon.KeyType {
+		if info.Family == nativefalcon1024.KeyType {
 			foundNativeFalcon = true
 			if info.AuthorizationKind != string(algorithm.AuthorizationNativePQ) {
 				t.Fatalf("native Falcon manifest authorization kind = %q", info.AuthorizationKind)

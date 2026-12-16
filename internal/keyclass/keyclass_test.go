@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/noderole"
-	nativefalcon "github.com/aplane-algo/aplane/internal/signing/falcon1024"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
@@ -32,10 +32,10 @@ func TestNodeRoleAllowsKeyType(t *testing.T) {
 	if NodeRoleAllowsKeyType(noderole.RoleCosigner, "native.ed25519") {
 		t.Fatal("cosigner node allowed Ed25519 account key")
 	}
-	if NodeRoleAllowsKeyType(noderole.RoleCosigner, nativefalcon.KeyType) {
+	if NodeRoleAllowsKeyType(noderole.RoleCosigner, nativefalcon1024.KeyType) {
 		t.Fatal("cosigner node allowed native Falcon spending key")
 	}
-	if !NodeRoleAllowsKeyType(noderole.RoleSigner, nativefalcon.KeyType) {
+	if !NodeRoleAllowsKeyType(noderole.RoleSigner, nativefalcon1024.KeyType) {
 		t.Fatal("signer node rejected native Falcon spending key")
 	}
 	if NodeRoleAllowsKeyType(noderole.RoleCosigner, "aplane.falcon1024.v1") {
