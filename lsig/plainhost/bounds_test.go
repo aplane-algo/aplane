@@ -858,10 +858,17 @@ func TestFingerprintScopes(t *testing.T) {
 	}
 }
 
-// A shape composes with its host's salt style, not the template schema's, so an
-// account and a plain key on the same spending key differ only by their bounds.
+// A shape composes with its plain program's salt style, not the template
+// schema's, so an account and a plain key on the same spending key differ only
+// by their bounds.
 func TestShapesFollowTheHostSaltStyle(t *testing.T) {
-	unsalted, err := plainhost.Wrap(falcon1024v1.NewProvider(), plainhost.Base{Ops: falcon1024v1.NewOps(), SaltStyle: lsigsalt.StyleNone, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+	plain := falcon1024v1.NewProvider()
+	unsaltedPlain := composeddsa.NewComposedDSA(composeddsa.Config{
+		KeyType: plain.KeyType(), BaseKeyType: plain.BaseKeyType(), FamilyName: plain.RoutingFamily(),
+		Version: plain.Version(), DisplayName: plain.DisplayName(), Description: plain.Description(),
+		Ops: plain.Ops(), SaltStyle: lsigsalt.StyleNone, OpcodeProfile: plain.LogicSigOpcodeProfile(),
+	})
+	unsalted, err := plainhost.Wrap(unsaltedPlain, plainhost.Base{OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 	if err != nil {
 		t.Fatal(err)
 	}

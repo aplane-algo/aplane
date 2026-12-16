@@ -8,7 +8,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
-	"github.com/aplane-algo/aplane/lsig/plainhost"
 )
 
 // NewProvider returns the plain Falcon-1024 v1 program. The configured algod
@@ -22,7 +21,7 @@ import (
 //	arg 0
 //	pushbytes 0x<pubkey>
 //	falcon_verify
-func NewProvider() plainhost.Plain {
+func NewProvider() *composeddsa.ComposedDSA {
 	return composeddsa.NewComposedDSA(composeddsa.Config{
 		KeyType:       family.KeyTypeV1,
 		BaseKeyType:   family.KeyTypeV1,

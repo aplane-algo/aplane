@@ -41,9 +41,6 @@ type SignerRegistration struct {
 	SigningProvider signing.Provider
 	// Generators lists the key generators the family registers.
 	Generators []GeneratorSpec
-	// Extra holds family-specific signer-side registrations that have no
-	// generic slot (e.g. cosigner component generators and validators).
-	Extra []func()
 }
 
 // RegisterSigner fans a family's signer-side capabilities out to the global
@@ -62,8 +59,5 @@ func RegisterSigner(r SignerRegistration) {
 		default:
 			panic("generator for " + g.Family + " needs exactly one of a mnemonic handler and a raw seed size")
 		}
-	}
-	for _, fn := range r.Extra {
-		fn()
 	}
 }

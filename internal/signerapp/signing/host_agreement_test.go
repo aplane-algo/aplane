@@ -56,11 +56,11 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
-	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/internal/merkleallowlist"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txeffects"
+	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
@@ -1051,17 +1051,23 @@ func agLoad(t *testing.T) []*agAccount {
 			agFixture.err = err
 			return
 		}
-		falconPlain, err := plainhost.Wrap(falcon1024v1.NewProvider(), plainhost.Base{Ops: falcon1024v1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+		falconPlain, err := plainhost.Wrap(falcon1024v1.NewProvider(), plainhost.Base{OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 		if err != nil {
 			agFixture.err = err
 			return
 		}
-		ed25519Plain, err := plainhost.Wrap(ed25519v1.NewProvider(), plainhost.Base{Ops: ed25519v1.NewOps(), SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
+		ed25519Plain, err := plainhost.Wrap(ed25519v1.NewProvider(), plainhost.Base{OpcodeCeiling: lsigresource.SingleTransactionOpcodeCeiling, DefaultMaxFee: boundary.DefaultMaxFee})
 		if err != nil {
 			agFixture.err = err
 			return
 		}
-		slhPlain, err := plainhost.Wrap(slhv1.NewProvider(), plainhost.Base{Ops: agSLHDSAOps{slhv1.NewOps()}, SaltStyle: lsigsalt.StyleAlgodAutoSalt, OpcodeCeiling: slhv1.HostOpcodeCeiling, DefaultMaxFee: slhv1.DefaultMaxFee})
+		// SLH-DSA-SHA2-128s v1's plain program over the stand-in operations.
+		slh := slhv1.NewProvider()
+		slhPlain, err := plainhost.Wrap(composeddsa.NewComposedDSA(composeddsa.Config{
+			KeyType: slh.KeyType(), BaseKeyType: slh.BaseKeyType(), FamilyName: slh.RoutingFamily(),
+			Version: slh.Version(), DisplayName: slh.DisplayName(), Description: slh.Description(),
+			Ops: agSLHDSAOps{slhv1.NewOps()}, SaltStyle: slh.SaltStyle(), OpcodeProfile: slh.LogicSigOpcodeProfile(),
+		}), plainhost.Base{OpcodeCeiling: slhv1.HostOpcodeCeiling, DefaultMaxFee: slhv1.DefaultMaxFee})
 		if err != nil {
 			agFixture.err = err
 			return

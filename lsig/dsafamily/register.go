@@ -16,17 +16,12 @@
 package dsafamily
 
 import (
+	"fmt"
+	"slices"
+
 	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/logicsigdsa"
 )
-
-// KeyType describes one versioned key type a family compiles in.
-type KeyType struct {
-	// KeyType is the versioned key type, e.g. "aplane.falcon1024.v1".
-	KeyType string
-	// DSA is the LogicSig provider registered for the key type.
-	DSA logicsigdsa.LogicSigDSA
-}
 
 // ClientRegistration is the client-safe half of a family's capabilities:
 // LogicSig derivation and display metadata. It must not
@@ -34,25 +29,54 @@ type KeyType struct {
 type ClientRegistration struct {
 	// Metadata is the family's algorithm display/derivation metadata.
 	Metadata algorithm.SignatureMetadata
-	// KeyTypes lists every versioned key type the family compiles in.
-	KeyTypes []KeyType
+	// DSAs is the LogicSig provider of every versioned key type the family
+	// compiles in. Each answers for its own key type, family and version.
+	DSAs []logicsigdsa.LogicSigDSA
 	// Extra holds family-specific client-side registrations that have no
 	// generic slot (e.g. registering as a composable template base).
 	Extra []func()
 }
 
 // RegisterClient fans a family's client-safe capabilities out to the global
-// registries. Callers guard idempotency with their own sync.Once, matching
-// the per-family RegisterClient convention.
+// registries. Metadata that disagrees with the family's providers panics
+// before anything registers. Callers guard idempotency with their own
+// sync.Once, matching the per-family RegisterClient convention.
 func RegisterClient(r ClientRegistration) {
-	for _, kt := range r.KeyTypes {
+	if err := r.check(); err != nil {
+		panic(err)
+	}
+	for _, dsa := range r.DSAs {
 		// First-wins: compiled families register at process start (before any
 		// runtime template registration), and a test binary may already have
 		// registered the same key type.
-		logicsigdsa.RegisterIfAbsent(kt.DSA)
+		logicsigdsa.RegisterIfAbsent(dsa)
 	}
 	algorithm.RegisterMetadata(r.Metadata)
 	for _, fn := range r.Extra {
 		fn()
 	}
+}
+
+// check refuses metadata that names a family other than its providers', or
+// LogicSig versions other than theirs: the metadata repeats what each
+// provider already answers for itself.
+func (r ClientRegistration) check() error {
+	family := r.Metadata.RoutingFamily()
+	var versions []int
+	for _, dsa := range r.DSAs {
+		if dsa.RoutingFamily() != family {
+			return fmt.Errorf("dsafamily: %s is in family %q, but its family's metadata names %q", dsa.KeyType(), dsa.RoutingFamily(), family)
+		}
+		versions = append(versions, dsa.Version())
+	}
+	slices.Sort(versions)
+	versions = slices.Compact(versions)
+	supported := slices.Sorted(slices.Values(r.Metadata.SupportedLsigVersions()))
+	if !slices.Equal(supported, versions) {
+		return fmt.Errorf("dsafamily: %s metadata supports LogicSig versions %v, but its key types are versions %v", family, supported, versions)
+	}
+	if current := r.Metadata.CurrentLsigVersion(); !slices.Contains(versions, current) {
+		return fmt.Errorf("dsafamily: %s metadata's current LogicSig version %d is none of its key types'", family, current)
+	}
+	return nil
 }

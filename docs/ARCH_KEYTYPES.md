@@ -1074,7 +1074,7 @@ validation, and signing helpers that the diagram omits) and gives a one-line rol
 | `lsig/ed25519lsig` | Ed25519 LogicSig DSA provider, registered as a plain host |
 | `lsig/slhdsa128s` | SLH-DSA-SHA2-128s (FIPS 205) LogicSig DSA provider, registered as a plain host; signer-side key generation and hedged signing in `signerops` |
 | `lsig/leansphincsbeta` | leanSPHINCS (Keccak-256, beta) LogicSig DSA provider, registered as a plain host; hedged signing in `signerops`; the primitive is `internal/crypto/leansphincs` |
-| `lsig/plainhost` | The plain host: wraps a family's plain provider with the overlay arrangements (`plain1`) and the bounds (`bounded2`), under each base's opcode ceiling and default fee ceiling (`plainhost.Base`) |
+| `lsig/plainhost` | The plain host: wraps a family's plain program with the overlay arrangements (`plain1`) and the bounds (`bounded2`), over its operations and salt style, under each base's opcode ceiling and default fee ceiling (`plainhost.Base`) |
 | `internal/witness` | Witness-key vocabulary and identity (key IDs, sizes, public references) |
 | `internal/falcon1024params` | Client-safe Falcon-1024 size constants shared by LogicSig, witness, and signer metadata |
 | `internal/hostmeta` | Durable, non-secret host metadata stored with a LogicSig key: a plain or a bounded host's contract |
@@ -1087,7 +1087,7 @@ validation, and signing helpers that the diagram omits) and gives a one-line rol
 | `lsig/rotatingfamily` | What the rotating key types share: registration descriptor and generator (`signerreg`), the stage's Ed25519 and Falcon-1024 half (`stagesign`), stage program salt search and strict parse (`stageprog`), and the contract suite each key type runs (`rotatingtest`) |
 | `internal/avmsim` | Test support only: the offline TEAL interpreter the rotating stage verifier tests and the bounded planner-program agreement test run programs in |
 | `internal/crypto/xmss` | RFC 8391 XMSS-SHA2_16_256: tree generation, signing at a caller-chosen leaf, verification; stateless by design |
-| `lsig/dsafamily` | Client-safe registration descriptor shared by DSA families (signer-side descriptor and generator in `lsig/dsafamily/signerreg`; a family with no mnemonic sets `GeneratorSpec.RawSeedSize`, and its seed comes from crypto/rand) |
+| `lsig/dsafamily` | Client-safe registration descriptor shared by DSA families: the family's metadata, checked against its plain hosts, and the hosts (signer-side descriptor and generator in `lsig/dsafamily/signerreg`; a family with no mnemonic sets `GeneratorSpec.RawSeedSize`, and its seed comes from crypto/rand) |
 | `lsig/signerreg` | Registers all built-in LogicSig signer-side providers with their catalog availability |
 | `internal/signerapp/templates` | Read-only keystore template reload coordinator and state/fingerprint policy |
 | `lsig/generictemplate` | Parser/provider builder for generic YAML templates |
@@ -1212,10 +1212,12 @@ lsig/clientreg.RegisterClient()
     ├── keytypecatalog.Register(aplane.falcon1024.v1, default_enabled)
     │   └── falcon1024.RegisterClient()
     │       ├── plainhost.MustWrap(v1.NewProvider()) → the plain host
-    │       └── ... (metadata, address derivation, composition base)
+    │       ├── algorithm metadata, checked against the plain host
+    │       └── composeddsa.RegisterBase(the same plain program) → the template base
     ├── keytypecatalog.Register(aplane.ed25519.v1, library)
     │   └── ed25519lsig.RegisterClient()
-    │       └── plainhost.MustWrap(v1.NewProvider()) → the plain host
+    │       ├── plainhost.MustWrap(v1.NewProvider()) → the plain host
+    │       └── composeddsa.RegisterBase(the same plain program) → the template base
     ├── keytypecatalog.Register(aplane.slhdsa128s.v1, library)
     │   └── slhdsa128s.RegisterClient()
     │       └── plainhost.MustWrap(v1.NewProvider()) → the plain host (no composition base)
@@ -1238,9 +1240,18 @@ lsig/clientreg.RegisterClient()
 lsig/signerreg.RegisterSigner()
     ├── lsig/clientreg.RegisterClient()
     ├── family signerreg RegisterSigner() calls add signing, keygen, and mnemonic handlers
+    ├── the Falcon-1024 and Ed25519 witness key types: catalog entries, generators
+    │   and pair validators, whatever the plain hosts' availability
     └── rotating signerreg Register() calls add the rotating key file codec,
         stage cryptography, and generator (outside lsigprovider)
 ```
+
+Each version's `NewProvider` is the one place its operations, salt style, family and
+version are written. `plainhost.MustWrap` and `composeddsa.RegisterBase` take them from
+the plain program, and `plainhost.Base` carries only what the host adds: its opcode
+ceilings and default fee ceiling. A family's metadata repeats its family and LogicSig
+versions, so `dsafamily.RegisterClient` panics at init, before anything registers, when
+they differ from its plain hosts'.
 
 Runtime templates (from keystore) are prepared by every reload's build,
 before its key scan: each template is prepared, which returns its provider
@@ -1803,7 +1814,7 @@ template: the plain program, a `plain1` arrangement, or a `bounded2` shape.
 `internal/boundary` holds the family-neutral vocabulary, boundary file grammar,
 presets, and receipt, which clients use; `lsig/plainhost` holds the arrangements, the
 shapes (`bounds.go`), the request gate (`selection.go`) and the provider. Each shape
-composes over the plain host's own base and salt style, under the plain key type's
+composes over the plain program's own operations and salt style, under the plain key type's
 identity, so a bounded account and a plain key on the same spending key differ only by
 their overlays and bounds. Every base takes the same grammar.
 

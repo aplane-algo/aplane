@@ -223,7 +223,7 @@ func shapeSpec(plain Plain, base Base, shape Shape, maxFee uint64) (*composeddsa
 
 // newShapeComposer composes a shape over the host's base, under its identity and
 // salt style.
-func newShapeComposer(plain Plain, base Base, shape Shape, maxFee uint64) (*composeddsa.ComposedDSA, error) {
+func newShapeComposer(plain *composeddsa.ComposedDSA, base Base, shape Shape, maxFee uint64) (*composeddsa.ComposedDSA, error) {
 	spec, err := shapeSpec(plain, base, shape, maxFee)
 	if err != nil {
 		return nil, err
@@ -232,9 +232,9 @@ func newShapeComposer(plain Plain, base Base, shape Shape, maxFee uint64) (*comp
 		BaseKeyType:           plain.KeyType(),
 		FamilyName:            plain.RoutingFamily(),
 		Version:               plain.Version(),
-		Ops:                   base.Ops,
+		Ops:                   plain.Ops(),
 		FollowerOpcodeCeiling: base.FollowerOpcodeCeiling,
-	}, base.SaltStyle)
+	}, plain.SaltStyle())
 	if err != nil {
 		return nil, err
 	}

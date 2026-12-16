@@ -8,7 +8,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta/family"
-	"github.com/aplane-algo/aplane/lsig/plainhost"
 )
 
 const (
@@ -18,7 +17,7 @@ const (
 
 // NewProvider returns the plain program: the group authorization around the
 // leanSPHINCS check, and nothing else.
-func NewProvider() plainhost.Plain {
+func NewProvider() *composeddsa.ComposedDSA {
 	return composeddsa.NewComposedDSA(composeddsa.Config{
 		KeyType:       family.KeyTypeV2,
 		BaseKeyType:   family.KeyTypeV2,

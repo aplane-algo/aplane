@@ -8,12 +8,11 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/ed25519lsig/family"
-	"github.com/aplane-algo/aplane/lsig/plainhost"
 )
 
 // NewProvider returns the plain program: the Ed25519 check of the
 // transaction ID and nothing else.
-func NewProvider() plainhost.Plain {
+func NewProvider() *composeddsa.ComposedDSA {
 	return composeddsa.NewComposedDSA(composeddsa.Config{
 		KeyType:       family.KeyTypeV1,
 		BaseKeyType:   family.KeyTypeV1,

@@ -251,6 +251,17 @@ func (c *ComposedDSA) Version() int {
 	return c.version
 }
 
+// Ops returns the signature operations the program verifies with. A plain
+// host and a YAML base compose over a plain program's own.
+func (c *ComposedDSA) Ops() DSAOps {
+	return c.ops
+}
+
+// SaltStyle returns how the program's address is salted.
+func (c *ComposedDSA) SaltStyle() lsigsalt.Style {
+	return c.saltStyle
+}
+
 // Category returns the LSig category (always DSA for composed providers).
 func (c *ComposedDSA) Category() string {
 	return lsigprovider.CategoryDSALsig

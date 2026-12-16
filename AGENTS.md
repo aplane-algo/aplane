@@ -87,7 +87,6 @@ For a current ownership map and source-of-truth files, prefer `docs/ARCH_OVERVIE
   - `family/`: Family constants and metadata
   - `v1/`: Versioned standard implementation
   - `keygen/`: Key generation
-  - `derivation/`: Version-specific derivation logic
   - `signerops/`: Signer-side signing operations
   - `signerreg/`: Signer registration
 - `lsig/ed25519lsig/`: Ed25519 LogicSig DSA family (base key type `aplane.ed25519.v1`)

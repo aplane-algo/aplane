@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
-	"github.com/aplane-algo/aplane/internal/lsigsalt"
+	"github.com/aplane-algo/aplane/internal/logicsigdsa"
 	"github.com/aplane-algo/aplane/lsig/dsafamily"
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta/family"
 	v1 "github.com/aplane-algo/aplane/lsig/leansphincsbeta/v1"
@@ -47,24 +47,17 @@ func RegisterClient() {
 	registerClientOnce.Do(func() {
 		dsafamily.RegisterClient(dsafamily.ClientRegistration{
 			Metadata: metadata{},
-			KeyTypes: []dsafamily.KeyType{{
-				KeyType: KeyTypeV1,
-				DSA: plainhost.MustWrap(v1.NewProvider(), plainhost.Base{
-					Ops:           v1.NewOps(),
-					SaltStyle:     lsigsalt.StyleAlgodAutoSalt,
+			DSAs: []logicsigdsa.LogicSigDSA{
+				plainhost.MustWrap(v1.NewProvider(), plainhost.Base{
 					OpcodeCeiling: v1.HostOpcodeCeiling,
 					DefaultMaxFee: v1.DefaultMaxFee,
 				}),
-			}, {
-				KeyType: KeyTypeV2,
-				DSA: plainhost.MustWrap(v2.NewProvider(), plainhost.Base{
-					Ops:                   v2.NewOps(),
-					SaltStyle:             lsigsalt.StyleAlgodAutoSalt,
+				plainhost.MustWrap(v2.NewProvider(), plainhost.Base{
 					OpcodeCeiling:         v2.HostOpcodeCeiling,
 					DefaultMaxFee:         v1.DefaultMaxFee,
 					FollowerOpcodeCeiling: v2.HostFollowerOpcodeCeiling,
 				}),
-			}},
+			},
 		})
 	})
 }
