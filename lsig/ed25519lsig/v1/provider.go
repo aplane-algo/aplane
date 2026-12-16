@@ -65,8 +65,11 @@ func (p *Ed25519LsigV1) CryptoSignatureSize() int                    { return fa
 func (p *Ed25519LsigV1) MnemonicScheme() string                      { return family.MnemonicScheme }
 func (p *Ed25519LsigV1) MnemonicWordCount() int                      { return family.MnemonicWordCount }
 func (p *Ed25519LsigV1) CreationParams() []lsigprovider.ParameterDef { return nil }
-func (p *Ed25519LsigV1) ValidateCreationParams(map[string]string) error {
-	return nil
+
+// ValidateCreationParams refuses every parameter: the plain program takes
+// none. The plain host answers for its arrangements and shapes.
+func (p *Ed25519LsigV1) ValidateCreationParams(params map[string]string) error {
+	return p.ensureInner().ValidateCreationParams(params)
 }
 func (p *Ed25519LsigV1) RuntimeArgs() []lsigprovider.RuntimeArgDef { return nil }
 

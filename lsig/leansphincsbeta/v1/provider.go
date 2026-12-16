@@ -63,8 +63,11 @@ func (p *LeanSPHINCSBetaV1) CryptoSignatureSize() int {
 func (p *LeanSPHINCSBetaV1) MnemonicScheme() string                      { return family.MnemonicScheme }
 func (p *LeanSPHINCSBetaV1) MnemonicWordCount() int                      { return family.MnemonicWordCount }
 func (p *LeanSPHINCSBetaV1) CreationParams() []lsigprovider.ParameterDef { return nil }
-func (p *LeanSPHINCSBetaV1) ValidateCreationParams(map[string]string) error {
-	return nil
+
+// ValidateCreationParams refuses every parameter: the plain program takes
+// none. The plain host answers for its arrangements and shapes.
+func (p *LeanSPHINCSBetaV1) ValidateCreationParams(params map[string]string) error {
+	return p.inner.ValidateCreationParams(params)
 }
 func (p *LeanSPHINCSBetaV1) RuntimeArgs() []lsigprovider.RuntimeArgDef { return nil }
 
