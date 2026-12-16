@@ -2,11 +2,12 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package registry_test pins the registry-family invariant introduced by the
-// qualified-family refactor: the native "native.ed25519" key type and the APlane
-// Ed25519 LogicSig base "aplane.ed25519.v1" must coexist in one process without
-// competing for the same keygen/mnemonic/metadata/signing registry slot. Before
-// the refactor the LogicSig base used the bare family "ed25519lsig"; it now uses
-// the qualified family "aplane.ed25519", distinct from native "native.ed25519".
+// qualified-family refactor: each native key type ("native.ed25519",
+// "native.falcon1024") and its APlane LogicSig base ("aplane.ed25519.v1",
+// "aplane.falcon1024.v1") must coexist in one process without competing for
+// the same keygen/mnemonic/metadata/signing registry slot. Before the refactor
+// the Ed25519 LogicSig base used the bare family "ed25519lsig"; it now uses the
+// qualified family "aplane.ed25519", distinct from native "native.ed25519".
 package registry_test
 
 import (
@@ -14,6 +15,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/keygen"
+	"github.com/aplane-algo/aplane/internal/keymgmt"
 	"github.com/aplane-algo/aplane/internal/logicsigdsa"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/mnemonic"
@@ -38,63 +40,99 @@ const (
 
 	nativeEd25519Family = "native.ed25519"
 	lsigEd25519Family   = "aplane.ed25519"
+
+	nativeFalcon = "native.falcon1024"
+	lsigFalcon   = "aplane.falcon1024.v1"
+
+	nativeFalconFamily = "native.falcon1024"
+	lsigFalconFamily   = "aplane.falcon1024"
 )
 
-// TestNativeEd25519AndLogicSigBaseCoexist is the core guard for the refactor:
-// the two Ed25519-flavored key types resolve to distinct generators, mnemonic
-// handlers, and metadata, with the LogicSig base on the qualified family.
-func TestNativeEd25519AndLogicSigBaseCoexist(t *testing.T) {
+// TestNativeAndLogicSigFamiliesCoexist is the core guard for the refactor:
+// each scheme's native key type and its APlane LogicSig base resolve, in one
+// process, to distinct signing providers, generators, mnemonic handlers and
+// metadata, with the LogicSig base on its qualified family. Only the native
+// type takes a recovery phrase: a LogicSig account is recovered from its
+// encrypted credential, whatever seed handler generates it.
+func TestNativeAndLogicSigFamiliesCoexist(t *testing.T) {
 	registerAll()
 
-	// RoutingFamily keeps them in separate registry slots.
-	if got := lsigprovider.RoutingFamily(lsigEd25519); got != lsigEd25519Family {
-		t.Fatalf("RoutingFamily(%q) = %q, want %q", lsigEd25519, got, lsigEd25519Family)
-	}
+	for _, pair := range []struct {
+		scheme                   string
+		native, lsig             string
+		nativeFamily, lsigFamily string
+	}{
+		{"Ed25519", nativeEd25519, lsigEd25519, nativeEd25519Family, lsigEd25519Family},
+		{"Falcon-1024", nativeFalcon, lsigFalcon, nativeFalconFamily, lsigFalconFamily},
+	} {
+		t.Run(pair.scheme, func(t *testing.T) {
+			for _, side := range []struct {
+				keyType, family string
+				logicSig        bool
+			}{
+				{pair.native, pair.nativeFamily, false},
+				{pair.lsig, pair.lsigFamily, true},
+			} {
+				checkFamilySide(t, side.keyType, side.family, side.logicSig)
+			}
 
-	// Key generators resolve, and to different families (no collision).
-	nativeGen, err := keygen.GetGenerator(nativeEd25519)
-	if err != nil {
-		t.Fatalf("GetGenerator(%q): %v", nativeEd25519, err)
+			nativeProvider, lsigProvider := signing.GetProvider(pair.native), signing.GetProvider(pair.lsig)
+			if nativeProvider == nil || lsigProvider == nil {
+				t.Fatalf("GetProvider(%q, %q) = (%v, %v)", pair.native, pair.lsig, nativeProvider, lsigProvider)
+			}
+			if nativeProvider == lsigProvider {
+				t.Fatalf("%q and %q share one signing provider", pair.native, pair.lsig)
+			}
+			if _, ok := nativeProvider.(*signing.LogicSigProvider); ok {
+				t.Errorf("GetProvider(%q) is a LogicSig provider", pair.native)
+			}
+			if _, ok := lsigProvider.(*signing.LogicSigProvider); !ok {
+				t.Errorf("GetProvider(%q) = %T, want *signing.LogicSigProvider", pair.lsig, lsigProvider)
+			}
+		})
 	}
-	lsigGen, err := keygen.GetGenerator(lsigEd25519)
-	if err != nil {
-		t.Fatalf("GetGenerator(%q): %v", lsigEd25519, err)
-	}
-	if nativeGen.RoutingFamily() != nativeEd25519Family {
-		t.Errorf("native generator RoutingFamily() = %q, want %q", nativeGen.RoutingFamily(), nativeEd25519Family)
-	}
-	if lsigGen.RoutingFamily() != lsigEd25519Family {
-		t.Errorf("lsig generator RoutingFamily() = %q, want %q", lsigGen.RoutingFamily(), lsigEd25519Family)
-	}
-	if nativeGen.RoutingFamily() == lsigGen.RoutingFamily() {
-		t.Fatalf("native and lsig generators share family %q — collision", nativeGen.RoutingFamily())
-	}
+}
 
-	// Metadata resolves to distinct families.
-	nativeMeta, err := algorithm.GetMetadata(nativeEd25519)
-	if err != nil {
-		t.Fatalf("GetMetadata(%q): %v", nativeEd25519, err)
-	}
-	lsigMeta, err := algorithm.GetMetadata(lsigEd25519)
-	if err != nil {
-		t.Fatalf("GetMetadata(%q): %v", lsigEd25519, err)
-	}
-	if nativeMeta.RoutingFamily() != nativeEd25519Family || lsigMeta.RoutingFamily() != lsigEd25519Family {
-		t.Fatalf("metadata families = (%q, %q), want (%q, %q)",
-			nativeMeta.RoutingFamily(), lsigMeta.RoutingFamily(), nativeEd25519Family, lsigEd25519Family)
-	}
+// checkFamilySide checks that every family-keyed registry resolves keyType to
+// family, and that recovery-phrase import and the LogicSig registry hold it
+// only on its own side.
+func checkFamilySide(t *testing.T, keyType, family string, logicSig bool) {
+	t.Helper()
 
-	// Mnemonic handlers resolve for both; native mnemonic import still works.
-	nativeHandler, err := mnemonic.GetHandler(nativeEd25519)
-	if err != nil {
-		t.Fatalf("GetHandler(%q): %v", nativeEd25519, err)
+	if got := lsigprovider.RoutingFamily(keyType); got != family {
+		t.Errorf("RoutingFamily(%q) = %q, want %q", keyType, got, family)
 	}
-	lsigHandler, err := mnemonic.GetHandler(lsigEd25519)
-	if err != nil {
-		t.Fatalf("GetHandler(%q): %v", lsigEd25519, err)
+	if gen, err := keygen.GetGenerator(keyType); err != nil {
+		t.Errorf("GetGenerator(%q): %v", keyType, err)
+	} else if gen.RoutingFamily() != family {
+		t.Errorf("generator RoutingFamily() for %q = %q, want %q", keyType, gen.RoutingFamily(), family)
 	}
-	if nativeHandler.RoutingFamily() == lsigHandler.RoutingFamily() {
-		t.Fatalf("native and lsig mnemonic handlers share family %q — collision", nativeHandler.RoutingFamily())
+	meta, err := algorithm.GetMetadata(keyType)
+	if err != nil {
+		t.Fatalf("GetMetadata(%q): %v", keyType, err)
+	}
+	if meta.RoutingFamily() != family {
+		t.Errorf("metadata RoutingFamily() for %q = %q, want %q", keyType, meta.RoutingFamily(), family)
+	}
+	if got := algorithm.RequiresLogicSig(meta); got != logicSig {
+		t.Errorf("RequiresLogicSig(%q) = %v, want %v", keyType, got, logicSig)
+	}
+	if handler, err := mnemonic.GetHandler(keyType); err != nil {
+		t.Errorf("GetHandler(%q): %v", keyType, err)
+	} else if handler.RoutingFamily() != family {
+		t.Errorf("mnemonic handler RoutingFamily() for %q = %q, want %q", keyType, handler.RoutingFamily(), family)
+	}
+	if provider := signing.GetProvider(keyType); provider != nil && provider.RoutingFamily() != family {
+		t.Errorf("signing provider RoutingFamily() for %q = %q, want %q", keyType, provider.RoutingFamily(), family)
+	}
+	if got := meta.SupportsMnemonicImport(); got == logicSig {
+		t.Errorf("metadata SupportsMnemonicImport(%q) = %v, want %v", keyType, got, !logicSig)
+	}
+	if got := keymgmt.SupportsMnemonicImport(keyType); got == logicSig {
+		t.Errorf("keymgmt.SupportsMnemonicImport(%q) = %v, want %v", keyType, got, !logicSig)
+	}
+	if got := lsigprovider.Get(keyType) != nil; got != logicSig {
+		t.Errorf("lsigprovider.Get(%q) registered = %v, want %v", keyType, got, logicSig)
 	}
 }
 
