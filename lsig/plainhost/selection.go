@@ -119,6 +119,9 @@ func resolveOverlays(params, normalized map[string]string) (overlays, error) {
 		return overlays{}, err
 	}
 	rekey := normalized[boundary.ParameterRekeyAuthority]
+	if rekey == "" {
+		return overlays{}, missingRekeyAuthority(params)
+	}
 	if !slices.Contains(RekeyAuthorities, rekey) {
 		return overlays{}, fmt.Errorf("%s must be %s", boundary.ParameterRekeyAuthority, strings.Join(RekeyAuthorities, ", "))
 	}
@@ -239,13 +242,27 @@ func checkKnown(params map[string]string, defs []lsigprovider.ParameterDef) erro
 	return nil
 }
 
+// errRekeyToNeedsList is a rekey-to list with a rekey authority that takes
+// none, or with none given.
+var errRekeyToNeedsList = fmt.Errorf("%s needs %s=%s or %s", boundary.ParameterRekeyTo, boundary.ParameterRekeyAuthority, boundary.RekeyOnlyThese, boundary.RekeyPlusCosigned)
+
+// missingRekeyAuthority is the refusal of a request for a contract that gives
+// no rekey authority. With a rekey-to list it names the two that take one, so
+// the request can be fixed from the error alone.
+func missingRekeyAuthority(params map[string]string) error {
+	if _, ok := params[boundary.ParameterRekeyTo]; ok {
+		return errRekeyToNeedsList
+	}
+	return fmt.Errorf("%s is required: one of %s", boundary.ParameterRekeyAuthority, strings.Join(RekeyAuthorities, ", "))
+}
+
 // canonicalRekeyTo returns the rekey-to list in canonical order, or "" for an
 // account without one. only_these and plus_cosigned take a list, and must have one.
 func canonicalRekeyTo(params, normalized map[string]string, rekey string) (string, error) {
 	_, present := params[boundary.ParameterRekeyTo]
 	if !(Arrangement{Rekey: rekey}).HasRekeyList() {
 		if present {
-			return "", fmt.Errorf("%s needs %s=%s or %s", boundary.ParameterRekeyTo, boundary.ParameterRekeyAuthority, boundary.RekeyOnlyThese, boundary.RekeyPlusCosigned)
+			return "", errRekeyToNeedsList
 		}
 		return "", nil
 	}

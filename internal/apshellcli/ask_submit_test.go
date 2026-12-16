@@ -50,27 +50,10 @@ func jsCall(code string) [2]string {
 	return [2]string{"js", string(args)}
 }
 
-// askTransactions is the states of the transactions an ask listed, one per
-// submission.
-func askTransactions(output string) []string {
-	_, list, found := strings.Cut(output, "[ask] transactions:\n")
-	if !found {
-		return nil
-	}
-	var states []string
-	for _, line := range strings.Split(list, "\n") {
-		if !strings.HasPrefix(line, "  ") {
-			break
-		}
-		state, _, _ := strings.Cut(strings.TrimPrefix(line, "  "), "  ")
-		states = append(states, state)
-	}
-	return states
-}
-
 // Every path that takes a wait option waits for confirmation in an ask, even
 // when the model asks it not to: each submission confirms before the model
-// is asked again.
+// is asked again. The ask finishing shows it, since the watch stops an ask
+// on any submission not seen to confirm.
 func TestAskWaitsForEverySubmission(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -140,14 +123,8 @@ func TestAskWaitsForEverySubmission(t *testing.T) {
 			if !strings.Contains(output, "done") || len(plugins.requests) != 2 {
 				t.Fatalf("the ask did not finish after one call (%d turns):\n%s", len(plugins.requests), output)
 			}
-			states := askTransactions(output)
-			if len(states) == 0 {
-				t.Fatalf("no transactions listed:\n%s", output)
-			}
-			for _, state := range states {
-				if state != "confirmed" {
-					t.Fatalf("transactions %v, want all confirmed:\n%s", states, output)
-				}
+			if f.submits == 0 {
+				t.Fatalf("nothing was submitted:\n%s", output)
 			}
 			if f.waits == 0 {
 				t.Fatal("the node was never asked about a pending transaction")
@@ -176,17 +153,9 @@ func TestNowaitOutsideAnAskDoesNotWait(t *testing.T) {
 // the second send reaches neither the signer nor the node, and the model is
 // not asked again.
 func TestAskStopsOnAFailedSubmission(t *testing.T) {
-	for _, tc := range []struct {
-		mode, state string
-	}{
-		{nodeAcceptsSubmit, "submitted"},
-		{nodePoolError, "submitted"},
-		{nodeDropsSubmit, "unknown"},
-		{nodeUnavailable, "unknown"},
-		{nodeRefusesSubmit, "rejected"},
-	} {
-		t.Run(tc.mode, func(t *testing.T) {
-			f, plugins, out := newAskSubmitFixture(t, tc.mode)
+	for _, mode := range []string{nodeAcceptsSubmit, nodePoolError, nodeDropsSubmit, nodeUnavailable, nodeRefusesSubmit} {
+		t.Run(mode, func(t *testing.T) {
+			f, plugins, out := newAskSubmitFixture(t, mode)
 			code := fmt.Sprintf("try { send(%q, %q, 1000) } catch (e) { print('caught') }\nsend(%q, %q, 1000)",
 				f.a.Address, f.b.Address, f.a.Address, f.c.Address)
 			plugins.replies = []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{askCalls(jsCall(code))}
@@ -200,11 +169,8 @@ func TestAskStopsOnAFailedSubmission(t *testing.T) {
 			if signed := f.signedIDs(); len(signed) != 1 || f.submits != 1 || f.signRequests != 1 {
 				t.Fatalf("signed %d group(s) in %d request(s), %d submit(s); want one of each", len(signed), f.signRequests, f.submits)
 			}
-			if states := askTransactions(output); len(states) != 1 || states[0] != tc.state {
-				t.Fatalf("transactions %v, want one %s:\n%s", states, tc.state, output)
-			}
-			if !strings.Contains(output, f.signedIDs()[0][0]) || !strings.Contains(output, "before trying again") {
-				t.Fatalf("the transaction's ID is not on record:\n%s", output)
+			if !strings.Contains(output, f.signedIDs()[0][0]) {
+				t.Fatalf("the call's output does not name the transaction:\n%s", output)
 			}
 		})
 	}
@@ -258,8 +224,12 @@ func TestAskStopsOnAPartialCall(t *testing.T) {
 	if !strings.Contains(output, "Ask stopped: a tool call failed after a submission it made was accepted") || len(plugins.requests) != 1 {
 		t.Fatalf("the ask did not stop on the partial call:\n%s", output)
 	}
-	if states := askTransactions(output); len(states) != 1 || states[0] != "confirmed" {
-		t.Fatalf("transactions %v, want the confirmed send:\n%s", states, output)
+	if f.submits != 1 {
+		t.Fatalf("%d submit(s), want the one send", f.submits)
+	}
+	// The script printed nothing about its send, so the ask lists it.
+	if want := "    confirmed: " + f.signedIDs()[0][0]; !strings.Contains(output, want) {
+		t.Fatalf("output lacks %q:\n%s", want, output)
 	}
 }
 
@@ -292,9 +262,6 @@ func TestAskStopsOnAPartialMultiItemCommand(t *testing.T) {
 			}
 			if f.signRequests != 2 || f.submits != 1 {
 				t.Fatalf("%d sign request(s) and %d submit(s), want 2 and 1", f.signRequests, f.submits)
-			}
-			if states := askTransactions(output); len(states) != 1 || states[0] != "confirmed" {
-				t.Fatalf("transactions %v, want the first item confirmed:\n%s", states, output)
 			}
 		})
 	}
@@ -414,7 +381,7 @@ func TestAskBudgetDoesNotCountApprovals(t *testing.T) {
 	if got := lastToolResult(t, plugins, 1); !strings.Contains(got, "both sent") {
 		t.Fatalf("tool result = %s, want the script's value", got)
 	}
-	if states := askTransactions(output); len(states) != 2 || states[0] != "confirmed" || states[1] != "confirmed" {
-		t.Fatalf("transactions %v, want two confirmed:\n%s", states, output)
+	if f.submits != 2 {
+		t.Fatalf("%d submit(s), want both sends", f.submits)
 	}
 }

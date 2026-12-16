@@ -117,7 +117,7 @@ func runTestAsk(t *testing.T, ctx context.Context, provider ModelProvider, tools
 func TestAskAnswersInOneRound(t *testing.T) {
 	provider := provide(t, reply(answer("Alice has 5 ALGO.")))
 	result := runTestAsk(t, context.Background(), provider, &recordingTools{})
-	if result.End != AskAnswered || result.Answer != "Alice has 5 ALGO." || result.Rounds != 1 || result.Calls != 0 {
+	if result.End != AskAnswered || result.Answer != "Alice has 5 ALGO." || len(provider.requests) != 1 || result.Calls != 0 {
 		t.Fatalf("result = %+v, want the answer after one round", result)
 	}
 	request := provider.requests[0]
@@ -146,7 +146,7 @@ func TestAskReturnsEachToolResultByID(t *testing.T) {
 	)
 	tools := &recordingTools{}
 	result := runTestAsk(t, context.Background(), provider, tools)
-	if result.End != AskAnswered || result.Rounds != 2 || result.Calls != 2 {
+	if result.End != AskAnswered || len(provider.requests) != 2 || result.Calls != 2 {
 		t.Fatalf("result = %+v, want an answer after two rounds and two calls", result)
 	}
 	if want := []string{`execute {"command":"balance alice algo"}`, `mcp_manual {}`}; strings.Join(tools.calls, "\n") != strings.Join(want, "\n") {
@@ -169,6 +169,32 @@ func TestAskReturnsEachToolResultByID(t *testing.T) {
 	}
 }
 
+// A call to a tool the ask does not offer runs nothing and is answered with
+// an error naming the tools there are; the batch's other calls run, and the
+// model can try again.
+func TestAskAnswersAnUnknownToolWithAnError(t *testing.T) {
+	provider := provide(t,
+		reply(callTools(
+			toolCallOf("call_1", "help", `{"topic":"generate"}`),
+			toolCallOf("call_2", "execute", `{"command":"help generate"}`),
+		)),
+		reply(answer("Use rekey_authority=only_these.")),
+	)
+	tools := &recordingTools{}
+	result := runTestAsk(t, context.Background(), provider, tools)
+	if result.End != AskAnswered || len(provider.requests) != 2 || result.Calls != 2 {
+		t.Fatalf("result = %+v, want an answer after two rounds and both calls answered", result)
+	}
+	if want := `execute {"command":"help generate"}`; strings.Join(tools.calls, "\n") != want {
+		t.Fatalf("calls = %q, want only %q", tools.calls, want)
+	}
+	message := provider.requests[1].Request.Messages[3]
+	want := `{"content":[{"text":"There is no tool named \"help\". The tools are: execute, jssave, mcp_manual.","type":"text"}],"isError":true}`
+	if message.Role != "tool" || message.ToolCallID != "call_1" || *message.Content != want {
+		t.Fatalf("message = %+v %q, want the error %s for call_1", message, *message.Content, want)
+	}
+}
+
 // No call of a batch runs unless every call in it is valid.
 func TestAskRefusesAnInvalidBatchBeforeAnyCall(t *testing.T) {
 	valid := toolCallOf("ok", "execute", `{"command":"status"}`)
@@ -178,8 +204,9 @@ func TestAskRefusesAnInvalidBatchBeforeAnyCall(t *testing.T) {
 		want  string
 	}{
 		{"five calls", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "mcp_manual", `{}`), toolCallOf("3", "mcp_manual", `{}`), toolCallOf("4", "mcp_manual", `{}`), toolCallOf("5", "mcp_manual", `{}`)}, "a reply may make 4"},
-		{"unknown tool", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "rm", `{}`)}, `unknown tool "rm"`},
 		{"duplicate ID", []jsonrpc.ChatToolCall{valid, toolCallOf("ok", "mcp_manual", `{}`)}, `"ok" is used twice`},
+		{"unknown tool with a duplicate ID", []jsonrpc.ChatToolCall{valid, toolCallOf("ok", "rm", `{}`)}, `"ok" is used twice`},
+		{"unknown tool with array arguments", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "rm", `[]`)}, "not a JSON object"},
 		{"no ID", []jsonrpc.ChatToolCall{valid, toolCallOf("", "mcp_manual", `{}`)}, "has no ID"},
 		{"not a function", []jsonrpc.ChatToolCall{valid, {ID: "2", Type: "code", Function: jsonrpc.ChatFunctionCall{Name: "mcp_manual", Arguments: `{}`}}}, `type "code"`},
 		{"array arguments", []jsonrpc.ChatToolCall{valid, toolCallOf("2", "mcp_manual", `[]`)}, "not a JSON object"},
@@ -258,7 +285,7 @@ func TestAskSpendsItsCallBudgetThenAsksForTheAnswer(t *testing.T) {
 	replies = append(replies, reply(answer("done")))
 	provider := provide(t, replies...)
 	result := runTestAsk(t, context.Background(), provider, &recordingTools{})
-	if result.End != AskAnswered || result.Calls != askMaxCalls || result.Rounds != 9 {
+	if result.End != AskAnswered || result.Calls != askMaxCalls || len(provider.requests) != 9 {
 		t.Fatalf("result = %+v, want an answer after 32 calls in 9 rounds", result)
 	}
 	if last := provider.requests[8]; last.Request.Tools != nil {
@@ -304,8 +331,8 @@ func TestAskReservesTheLastRoundForTheAnswer(t *testing.T) {
 	if result.End != AskInvalidReply || !strings.Contains(result.Err.Error(), "reserved for its answer") {
 		t.Fatalf("result = %+v, want the last round's calls refused", result)
 	}
-	if result.Rounds != askMaxRounds || result.Calls != askMaxRounds-1 || len(tools.calls) != askMaxRounds-1 {
-		t.Fatalf("rounds %d calls %d, want 20 rounds and 19 calls", result.Rounds, result.Calls)
+	if len(provider.requests) != askMaxRounds || result.Calls != askMaxRounds-1 || len(tools.calls) != askMaxRounds-1 {
+		t.Fatalf("rounds %d calls %d, want 20 rounds and 19 calls", len(provider.requests), result.Calls)
 	}
 	if provider.requests[askMaxRounds-1].Request.Tools != nil {
 		t.Fatal("the last round offered tools")
@@ -338,7 +365,7 @@ func TestAskEndsWhenCancelled(t *testing.T) {
 	result := runTestAsk(t, ctx, provide(t,
 		reply(callTools(toolCallOf("1", "mcp_manual", `{}`), toolCallOf("2", "mcp_manual", `{}`))),
 	), tools)
-	if result.End != AskInterrupted || result.Calls != 1 || result.Rounds != 1 {
+	if result.End != AskInterrupted || result.Calls != 1 {
 		t.Fatalf("result = %+v, want the ask cancelled after the first call", result)
 	}
 
@@ -384,47 +411,6 @@ func TestAskKeepsTheCancelledTurnsOutcome(t *testing.T) {
 	}
 }
 
-// A paid turn that ends without the provider's answer, cancelled with or
-// without the provider's confirmation or failed, may have been charged: the
-// ask marks its billing incomplete and keeps what earlier turns reported.
-// An unmetered provider's lost turn charges nothing.
-func TestAskMarksALostPaidTurnUnbilled(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		metered  bool
-		cancel   bool
-		wantEnd  AskEnd
-		unbilled bool
-	}{
-		{"confirmed cancel", true, true, AskInterrupted, true},
-		{"failed exchange", true, false, AskProviderError, true},
-		{"unmetered", false, true, AskInterrupted, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			first := callTools(toolCallOf("1", "execute", `{"command":"accounts"}`))
-			lost := func(jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
-				if tc.cancel {
-					cancel()
-				}
-				return nil, errors.New("the turn was lost")
-			}
-			provider := provide(t, reply(first), lost)
-			if tc.metered {
-				provider = meteredProvider(t, reply(billed(first, verified(jsonrpc.SettlementConfirmed, "", "", "250000"))), lost)
-			}
-			result := runTestAsk(t, ctx, provider, &recordingTools{})
-			if result.End != tc.wantEnd || result.Unbilled != tc.unbilled {
-				t.Fatalf("end %v, unbilled %t, want %v, %t", result.End, result.Unbilled, tc.wantEnd, tc.unbilled)
-			}
-			if tc.metered && (len(result.Billing) != 1 || result.Billing[0].TotalDebit != "250000") {
-				t.Fatalf("billing = %+v, want the first turn's kept", result.Billing)
-			}
-		})
-	}
-}
-
 // A conversation that grows past the request bound with operational data
 // is not sent: the ask stops, and nothing is dropped to make it fit.
 func TestAskStopsWhenTheConversationIsTooLarge(t *testing.T) {
@@ -433,7 +419,7 @@ func TestAskStopsWhenTheConversationIsTooLarge(t *testing.T) {
 	}}
 	provider := provide(t, reply(callTools(toolCallOf("1", "execute", `{"command":"accounts"}`))))
 	result := runTestAsk(t, context.Background(), provider, tools)
-	if result.End != AskTooLarge || result.Rounds != 1 || len(provider.requests) != 1 || len(tools.unsent) != 0 {
+	if result.End != AskTooLarge || len(provider.requests) != 1 || len(tools.unsent) != 0 {
 		t.Fatalf("result = %+v after %d requests, unsent %q, want the second request held back", result, len(provider.requests), tools.unsent)
 	}
 }
@@ -513,15 +499,12 @@ func billed(result *jsonrpc.CompleteResult, billing jsonrpc.ProviderBilling) *js
 	return result
 }
 
-func verified(settlement, reserved, operator, total string) jsonrpc.ProviderBilling {
-	return jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement,
-		Reserved: reserved, OperatorCharge: operator, TotalDebit: total,
-		NetworkFee: &jsonrpc.ProviderAmount{Asset: "ALGO", Decimals: 6, Amount: "1000"}}
+func verified(settlement string) jsonrpc.ProviderBilling {
+	return jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement}
 }
 
 // A metered provider's turn is used only with a verified receipt, a
-// settlement under way, and billing in the payer's asset. Whatever it
-// reports is recorded, even from a turn the host does not use.
+// settlement under way, and billing in the payer's asset.
 func TestAskUsesOnlyVerifiedPaidTurns(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -541,66 +524,16 @@ func TestAskUsesOnlyVerifiedPaidTurns(t *testing.T) {
 			if result.End != AskInvalidReply || !strings.Contains(result.Err.Error(), tc.want) || len(tools.calls) != 0 {
 				t.Fatalf("result = %+v after calls %q, want an invalid reply (%s) and no call", result, tools.calls, tc.want)
 			}
-			if (tc.billing != nil) != (len(result.Billing) == 1) {
-				t.Fatalf("billing recorded = %+v, want the turn's", result.Billing)
-			}
 		})
 	}
 
 	provider := meteredProvider(t,
-		reply(billed(callTools(toolCallOf("1", "execute", `{"command":"accounts"}`)), verified("confirmed", "300000", "2310", "2541"))),
-		reply(billed(answer("done"), verified("pending", "300000", "1200", ""))),
+		reply(billed(callTools(toolCallOf("1", "execute", `{"command":"accounts"}`)), verified("confirmed"))),
+		reply(billed(answer("done"), verified("pending"))),
 	)
 	result := runTestAsk(t, context.Background(), provider, &recordingTools{})
-	if result.End != AskAnswered || len(result.Billing) != 2 {
-		t.Fatalf("result = %+v, want an answer with both turns' billing", result)
-	}
-}
-
-// Billing an unmetered provider reports is optional, but checked when
-// given, on a response or a failure.
-func TestAskChecksBilling(t *testing.T) {
-	result := runTestAsk(t, context.Background(), provide(t, reply(answer("free"))), &recordingTools{})
-	if result.End != AskAnswered || len(result.Billing) != 0 {
-		t.Fatalf("result = %+v, want an unbilled answer", result)
-	}
-	for _, billing := range []jsonrpc.ProviderBilling{
-		{Decimals: 6},
-		{Asset: "USDC", Decimals: 20},
-		{Asset: "USDC", Decimals: 6, Reserved: "-1"},
-		{Asset: "USDC", Decimals: 6, OperatorCharge: "1.5"},
-		{Asset: "USDC", Decimals: 6, TotalDebit: "18446744073709551616"},
-		{Asset: "USDC", Decimals: 6, NetworkFee: &jsonrpc.ProviderAmount{Asset: "ALGO", Decimals: 6}},
-	} {
-		result := runTestAsk(t, context.Background(), provide(t, reply(billed(answer("x"), billing))), &recordingTools{})
-		if result.End != AskInvalidReply || len(result.Billing) != 0 {
-			t.Errorf("billing %+v: result = %+v, want an invalid reply", billing, result)
-		}
-	}
-	failure := &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureCancelled, Message: "cancelled", Billing: &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Reserved: "300000"}}
-	result = runTestAsk(t, context.Background(), provide(t, reply(&jsonrpc.CompleteResult{Failure: failure})), &recordingTools{})
-	if result.End != AskProviderFailed || len(result.Billing) != 1 {
-		t.Fatalf("result = %+v, want the failure's billing recorded", result)
-	}
-}
-
-func TestSumAskBilling(t *testing.T) {
-	charges, fees := SumAskBilling([]jsonrpc.ProviderBilling{
-		verified("confirmed", "300000", "2310", "2541"),
-		verified("confirmed", "300000", "1000", "1100"),
-		verified("pending", "300000", "1200", ""),
-		{Asset: "USDC", Decimals: 6, OperatorCharge: "5"},
-	})
-	if len(charges) != 1 || len(fees) != 1 {
-		t.Fatalf("charges %d, fees %d, want one asset each", len(charges), len(fees))
-	}
-	c := charges[0]
-	if c.Settled != 2 || c.Debited.String() != "3641" || c.Unsettled != 2 || c.OperatorCharges.String() != "1205" ||
-		c.Reserved.String() != "300000" || !c.ReservedUnknown {
-		t.Fatalf("charges = %+v", c)
-	}
-	if fees[0].Asset != "ALGO" || fees[0].Amount.String() != "3000" {
-		t.Fatalf("fees = %+v", fees[0])
+	if result.End != AskAnswered {
+		t.Fatalf("result = %+v, want the verified turns used", result)
 	}
 }
 

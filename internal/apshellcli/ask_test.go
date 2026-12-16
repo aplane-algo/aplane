@@ -234,18 +234,24 @@ func TestAskDrivesEveryTool(t *testing.T) {
 		t.Errorf("jslist = %q, want sum.js", results["r2-3"])
 	}
 
+	// The person sees the calls that act and their results, and the answer;
+	// no header, document reads or counts.
 	got := out.String()
 	for _, want := range []string{
-		"[ask] zs · model test-model · network testnet",
 		"ask sends your question to the model provider zs",
 		"[ask] execute: status",
 		"[ask] js:\n    1 + 2",
-		"[ask] mcp_manual\n    (",
+		"[ask] jssave",
+		"[ask] jslist",
 		"zs:\n    All done; it's 3.",
-		"[ask] 3 model turns, 8 tool calls",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"[ask] zs ·", "mcp_manual", "js_reference", "mcp_reference", "[ask] doc", "bytes for the model", "model turn", "tool call"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("output has %q:\n%s", unwanted, got)
 		}
 	}
 	if state.Scripts.LastCode != "human()" || state.Scripts.Runner != nil {
@@ -294,10 +300,9 @@ func TestAskConsent(t *testing.T) {
 }
 
 // A metered provider's consent shows its model, payer, limits and routing,
-// and that inference is paid on the payer's network; each ask shows both
-// networks and ends with the charges. Any change in the provider's settings
-// asks again.
-func TestAskShowsTheProviderSettingsAndCharges(t *testing.T) {
+// and that inference is paid on the payer's network; an ask prints no
+// charges. Any change in the provider's settings asks again.
+func TestAskShowsTheProviderSettingsAndNoCharges(t *testing.T) {
 	billing := func(settlement, total string) *jsonrpc.ProviderBilling {
 		return &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified, Settlement: settlement,
 			Reserved: "300000", OperatorCharge: "2310", TotalDebit: total,
@@ -325,17 +330,19 @@ func TestAskShowsTheProviderSettingsAndCharges(t *testing.T) {
 	}
 	got := out.String()
 	for _, want := range []string{
-		"[ask] zs · model qwen-tools · network testnet · signer none (not connected) · inference paid on mainnet",
 		"  model    qwen-tools\n",
 		"  payer    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ on mainnet, which the provider lets spend 0.5 USDC an ask and 5 USDC a day\n",
 		"  routing  relay not required, TEE attestation required\n",
-		"Each model turn is paid from the payer on mainnet, whatever network apshell is on.",
-		"[ask] provider charges: 0.002541 USDC debited over 1 turn\n",
-		"[ask] 1 turn not yet settled: operator charges 0.00231 USDC so far, up to 0.3 USDC reserved\n",
-		"[ask] network fees: 0.004 ALGO\n",
+		"Each model turn is paid from the payer on mainnet, whatever network apshell is on. `zs status` shows what it has spent,\nand `zs recover` recovers unfinished payments.",
+		"zs:\n    Done.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"USDC debited", "not yet settled", "network fees", "reported no charges", "[ask] zs ·"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("output has %q:\n%s", unwanted, got)
 		}
 	}
 	for _, request := range plugins.requests {
@@ -357,64 +364,9 @@ func TestAskShowsTheProviderSettingsAndCharges(t *testing.T) {
 	}
 }
 
-// A paid turn whose reply brings no billing the host can use is not used,
-// and may have been charged: the ask keeps the charges known, says they may
-// be incomplete, and names the payer's status and recovery commands, on the
-// first turn and on a later one. A failure without billing was refused
-// before it spent, so nothing is said to be missing.
-func TestAskReportsAMeteredTurnWithoutUsableBilling(t *testing.T) {
-	billed := func(reply func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult, billing *jsonrpc.ProviderBilling) func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
-		return func(params jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
-			r := reply(params)
-			r.Billing = billing
-			return r
-		}
-	}
-	debit := &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified,
-		Settlement: jsonrpc.SettlementConfirmed, TotalDebit: "250000"}
-	refused := func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult {
-		return &jsonrpc.CompleteResult{Failure: &jsonrpc.ProviderFailure{Kind: jsonrpc.ProviderFailureRefused, Code: "spending_blocked", Message: "held"}}
-	}
-	warning := "may have been charged and the charges shown may be incomplete; see what it spent with `zs status` and recover its unfinished payments with `zs recover`"
-	for _, c := range []struct {
-		name          string
-		replies       []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult
-		debited, warn bool
-	}{
-		{"no billing on the first turn", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{askAnswer("Free?")}, false, true},
-		{"unusable billing on the first turn", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
-			billed(askAnswer("Free?"), &jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, TotalDebit: "a lot"})}, false, true},
-		{"no billing on a later turn", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
-			billed(askCalls([2]string{"mcp_manual", `{}`}), debit), askAnswer("Free?")}, true, true},
-		{"a malformed reply", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
-			func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult { return &jsonrpc.CompleteResult{} }}, false, true},
-		{"a malformed reply with its billing", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{
-			billed(askAnswer(" "), debit)}, true, false},
-		{"a refusal before spending", []func(jsonrpc.CompleteParams) *jsonrpc.CompleteResult{refused}, false, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			state, plugins, out := newAskTestState(t, c.replies...)
-			plugins.status.Payer = &jsonrpc.ProviderPayer{Network: "mainnet", Address: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ",
-				Asset: "USDC", Decimals: 6, PerAskLimit: "500000", DailyLimit: "5000000", StatusCommand: "zs status", RecoverCommand: "zs recover"}
-			state.LineReader = askAnswers(t, "y")
-			if err := typed(t, state, "ask go"); err != nil {
-				t.Fatalf("ask = %v", err)
-			}
-			got := out.String()
-			switch {
-			case strings.Contains(got, "Free?"):
-				t.Fatalf("output = %q, want the reply not used", got)
-			case strings.Contains(got, "0.25 USDC debited") != c.debited || strings.Contains(got, warning) != c.warn:
-				t.Fatalf("output = %q, want debited %t, warned %t", got, c.debited, c.warn)
-			case strings.Contains(got, "reported no charges") != (!c.debited && !c.warn):
-				t.Fatalf("output = %q, want no charges reported only for the refusal", got)
-			}
-		})
-	}
-}
-
 // A document too large for the conversation is replaced by an error the
-// model reads, and the person is told; other results are never replaced.
+// model reads, which the person does not see; other results are never
+// replaced.
 func TestAskToolsReplaceOnlyDocuments(t *testing.T) {
 	state, _, out := newAskTestState(t)
 	watch, _ := apshellapp.NewAskWatch(context.Background())
@@ -431,8 +383,8 @@ func TestAskToolsReplaceOnlyDocuments(t *testing.T) {
 	if !ok || !isError || !strings.Contains(text, "600 KiB, more than the 10 KiB left") || !strings.Contains(text, "doc with no arguments") {
 		t.Fatalf("Unsent(doc) = %q, %v, want an error naming the sizes and the list", note, ok)
 	}
-	if !strings.Contains(out.String(), "(not sent: 600 KiB, and the conversation has 10 KiB left; the model was told)") {
-		t.Fatalf("output = %q, want the person told", out.String())
+	if out.String() != "" {
+		t.Fatalf("output = %q, want nothing shown", out.String())
 	}
 }
 
@@ -448,46 +400,13 @@ func TestAskCancelledReportsAnUnconfirmedCancel(t *testing.T) {
 		{&manager.CompleteCancelledError{Cause: context.Canceled, CancelErr: errors.New("no answer")}, true},
 	} {
 		var out strings.Builder
-		result := &apshellapp.AskResult{End: apshellapp.AskInterrupted, Err: tc.err, Rounds: 1}
-		if err := renderAskResult(&out, "zs", result, nil); err != nil {
+		result := &apshellapp.AskResult{End: apshellapp.AskInterrupted, Err: tc.err}
+		if err := renderAskResult(&out, "zs", result); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Contains(out.String(), "did not confirm"); got != tc.want || !strings.HasPrefix(out.String(), "Ask cancelled.") {
 			t.Errorf("render of %v = %q, want the unconfirmed cancel named %t", tc.err, out.String(), tc.want)
 		}
-	}
-}
-
-// A metered ask's charges: none reported is said only when no paid turn
-// was lost. A lost paid turn, cancelled with or without confirmation or
-// failed, keeps the charges known and says they may be incomplete.
-func TestAskChargesSayWhenAPaidTurnWasLost(t *testing.T) {
-	debit := jsonrpc.ProviderBilling{Asset: "USDC", Decimals: 6, Receipt: jsonrpc.ReceiptVerified,
-		Settlement: jsonrpc.SettlementConfirmed, TotalDebit: "250000"}
-	for _, tc := range []struct {
-		name               string
-		result             apshellapp.AskResult
-		metered            bool
-		debited, none, may bool
-	}{
-		{"unmetered", apshellapp.AskResult{}, false, false, false, false},
-		{"metered, every turn billed", apshellapp.AskResult{Billing: []jsonrpc.ProviderBilling{debit}}, true, true, false, false},
-		{"metered, nothing reported", apshellapp.AskResult{}, true, false, true, false},
-		{"lost first turn", apshellapp.AskResult{Unbilled: true}, true, false, false, true},
-		{"lost later turn", apshellapp.AskResult{Billing: []jsonrpc.ProviderBilling{debit}, Unbilled: true}, true, true, false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var payer *jsonrpc.ProviderPayer
-			if tc.metered {
-				payer = &jsonrpc.ProviderPayer{StatusCommand: "zs status", RecoverCommand: "zs recover"}
-			}
-			got := askChargesText("zerosignal", payer, &tc.result)
-			if strings.Contains(got, "0.25 USDC debited") != tc.debited ||
-				strings.Contains(got, "reported no charges") != tc.none ||
-				strings.Contains(got, "zerosignal reporting its cost, so it may have been charged and the charges shown may be incomplete; see what it spent with `zs status` and recover its unfinished payments with `zs recover`") != tc.may {
-				t.Fatalf("charges = %q, want debited %t, none %t, incomplete %t", got, tc.debited, tc.none, tc.may)
-			}
-		})
 	}
 }
 
@@ -503,7 +422,7 @@ func TestAskEndsWhenItsScopeChanges(t *testing.T) {
 		t.Fatalf("ask = %v", err)
 	}
 	if got := out.String(); !strings.Contains(got, "Ask stopped: the ask's scope changed (plugins [weather] to [])") ||
-		!strings.Contains(got, "1 tool call\n") {
+		strings.Contains(got, "[ask] jslist") {
 		t.Fatalf("output = %q, want the ask stopped after the first call", got)
 	}
 }
@@ -658,12 +577,12 @@ func TestTypedLines(t *testing.T) {
 // terminal or the text's direction is still escaped.
 func TestAskAnswerPrintsUnicodeSpacesAsSpaces(t *testing.T) {
 	var out strings.Builder
-	result := &apshellapp.AskResult{End: apshellapp.AskAnswered, Answer: "0.3872\u202fALGO and\u00a05\u2009USDC\u202e", Rounds: 1, Calls: 2}
-	if err := renderAskResult(&out, "zs", result, nil); err != nil {
+	result := &apshellapp.AskResult{End: apshellapp.AskAnswered, Answer: "0.3872\u202fALGO and\u00a05\u2009USDC\u202e", Calls: 2}
+	if err := renderAskResult(&out, "zs", result); err != nil {
 		t.Fatal(err)
 	}
 	got := out.String()
-	if !strings.Contains(got, "0.3872 ALGO and 5 USDC") || strings.ContainsRune(got, '\u202e') || !strings.Contains(got, "[ask] 1 model turn, 2 tool calls") {
+	if !strings.Contains(got, "0.3872 ALGO and 5 USDC") || strings.ContainsRune(got, '\u202e') || strings.Contains(got, "model turn") {
 		t.Fatalf("render = %q", got)
 	}
 }

@@ -435,7 +435,11 @@ func TestInvalidRequestsFailClosed(t *testing.T) {
 		{"no spend", spendingKey, func(p map[string]string) { delete(p, boundary.ParameterSpendEffects) }, "spend_effects is required"},
 		{"unknown spend", spendingKey, func(p map[string]string) { p[boundary.ParameterSpendEffects] = "pay,keyreg" }, "unknown effect"},
 		{"repeated spend", spendingKey, func(p map[string]string) { p[boundary.ParameterSpendEffects] = "pay,pay" }, "repeats"},
-		{"no rekey", spendingKey, func(p map[string]string) { delete(p, boundary.ParameterRekeyAuthority) }, "rekey_authority must be"},
+		{"no rekey", spendingKey, func(p map[string]string) { delete(p, boundary.ParameterRekeyAuthority) }, "rekey_authority is required"},
+		{"a list and no rekey", spendingKey, func(p map[string]string) {
+			delete(p, boundary.ParameterRekeyAuthority)
+			p[boundary.ParameterRekeyTo] = targets(1)
+		}, "rekey_to needs rekey_authority=only_these or plus_cosigned"},
 		{"bad rekey", spendingKey, func(p map[string]string) { p[boundary.ParameterRekeyAuthority] = "none" }, "rekey_authority must be"},
 		{"no recipients", spendingKey, func(p map[string]string) { delete(p, boundary.ParameterRecipients) }, "recipients is required"},
 		// The framework timelock is gone: its parameter is refused, with a list,

@@ -40,14 +40,13 @@ func TestAskWatchHaltsOnAnUnconfirmedAcceptance(t *testing.T) {
 	if halt == nil || halt.Reason != HaltUnconfirmed || ctx.Err() == nil {
 		t.Fatalf("halt = %v, context error = %v, want an unconfirmed halt and a cancelled ask", halt, ctx.Err())
 	}
-	got := watch.Submissions()
-	if len(got) != 2 || !got[0].Confirmed || got[1].Confirmed || got[1].Failure != nil {
+	if got := watch.submissions; len(got) != 2 || !got[0].Confirmed || got[1].Confirmed || got[1].Failed {
 		t.Fatalf("submissions = %+v", got)
 	}
 }
 
-// A failure after acceptance lands on the accepted submission's record, a
-// failure before it gets its own, and the first cause is the halt.
+// A failure after acceptance marks the accepted submission's record, a
+// failure before it records nothing, and the first cause is the halt.
 func TestAskWatchRecordsFailuresAndKeepsTheFirstCause(t *testing.T) {
 	watch, ctx := newTestAskWatch(t, context.Background())
 	watch.BeginCall()
@@ -62,10 +61,8 @@ func TestAskWatchRecordsFailuresAndKeepsTheFirstCause(t *testing.T) {
 	if halt == nil || halt.Reason != HaltSubmission {
 		t.Fatalf("halt = %v, want the first failure", halt)
 	}
-	got := watch.Submissions()
-	if len(got) != 2 || got[0].Failure == nil || got[0].Failure.State != signing.SubmissionSubmitted ||
-		got[1].Failure == nil || got[1].Failure.State != signing.SubmissionNotSent {
-		t.Fatalf("submissions = %+v", got)
+	if got := watch.submissions; len(got) != 1 || !got[0].Failed {
+		t.Fatalf("submissions = %+v, want the accepted one marked failed", got)
 	}
 }
 
@@ -137,7 +134,7 @@ func TestAskWatchLeavesAnInterruptAlone(t *testing.T) {
 	if halt := watch.EndCall(true); halt != nil {
 		t.Fatalf("an interrupt halted the ask: %v", halt)
 	}
-	if got := watch.Submissions(); len(got) != 1 || got[0].Failure == nil {
-		t.Fatalf("submissions = %+v, want the cut-short submission", got)
+	if got := watch.submissions; len(got) != 1 || !got[0].Failed {
+		t.Fatalf("submissions = %+v, want the cut-short submission marked failed", got)
 	}
 }

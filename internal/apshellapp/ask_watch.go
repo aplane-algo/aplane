@@ -65,19 +65,17 @@ func (h *AskHalt) Unwrap() error {
 	return h.Err
 }
 
-// AskSubmission is a submission an ask made, as the submission pipeline
-// reported it. One with neither a confirmation nor a failure was accepted
-// by algod and not seen to confirm.
+// AskSubmission is a submission algod accepted for an ask. One neither
+// confirmed nor failed was not seen to confirm.
 type AskSubmission struct {
 	TxIDs     []string
 	Confirmed bool
-	// Failure is how the submission failed, when it did.
-	Failure *signing.SubmissionError
+	Failed    bool
 }
 
 // AskWatch watches the submissions of one ask and halts the ask on any
-// outcome that is not a plain success. It records every submission, so
-// the IDs outlive the conversation.
+// outcome that is not a plain success. It records each accepted
+// submission, to judge each tool call by the submissions it made.
 type AskWatch struct {
 	parent context.Context
 	cancel context.CancelFunc
@@ -123,16 +121,14 @@ func (w *AskWatch) Confirmed(txIDs []string) {
 	}
 }
 
-// Failed records a failed submission and halts the ask.
+// Failed marks a failed accepted submission and halts the ask.
 func (w *AskWatch) Failed(err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var failure *signing.SubmissionError
-	if errors.As(err, &failure) {
-		if s := w.acceptedLocked(failure.TxIDs); s != nil && failure.Submitted() {
-			s.Failure = failure
-		} else {
-			w.submissions = append(w.submissions, AskSubmission{TxIDs: slices.Clone(failure.TxIDs), Failure: failure})
+	if errors.As(err, &failure) && failure.Submitted() {
+		if s := w.acceptedLocked(failure.TxIDs); s != nil {
+			s.Failed = true
 		}
 	}
 	w.haltLocked(HaltSubmission, err)
@@ -196,7 +192,7 @@ func (w *AskWatch) EndCall(failed bool) *AskHalt {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, s := range w.submissions[w.callFirst:] {
-		if s.Failure == nil && !s.Confirmed {
+		if !s.Failed && !s.Confirmed {
 			w.haltLocked(HaltUnconfirmed, nil)
 		}
 	}
@@ -210,25 +206,26 @@ func (w *AskWatch) EndCall(failed bool) *AskHalt {
 // accepted.
 func (w *AskWatch) callAcceptedLocked() bool {
 	for _, s := range w.submissions[w.callFirst:] {
-		if s.Failure == nil {
+		if !s.Failed {
 			return true
 		}
 	}
 	return false
 }
 
-// Submissions returns the ask's submissions, in order.
-func (w *AskWatch) Submissions() []AskSubmission {
+// CallSubmissions returns the submissions algod accepted for the tool call
+// that began last, in order.
+func (w *AskWatch) CallSubmissions() []AskSubmission {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return slices.Clone(w.submissions)
+	return slices.Clone(w.submissions[w.callFirst:])
 }
 
 // acceptedLocked is the latest accepted submission of txIDs, or nil.
 func (w *AskWatch) acceptedLocked(txIDs []string) *AskSubmission {
 	for i := len(w.submissions) - 1; i >= 0; i-- {
 		s := &w.submissions[i]
-		if s.Failure == nil && slices.Equal(s.TxIDs, txIDs) {
+		if !s.Failed && slices.Equal(s.TxIDs, txIDs) {
 			return s
 		}
 	}
@@ -236,8 +233,7 @@ func (w *AskWatch) acceptedLocked(txIDs []string) *AskSubmission {
 }
 
 // haltLocked halts the ask on the first cause, unless the person
-// interrupted it: an interrupt ends the ask as such, and the submissions
-// it cut short stay on record.
+// interrupted it: an interrupt ends the ask as such.
 func (w *AskWatch) haltLocked(reason AskHaltReason, err error) {
 	if w.halt != nil || w.parent.Err() != nil {
 		return
