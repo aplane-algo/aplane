@@ -134,6 +134,21 @@ func TestAskAnswersInOneRound(t *testing.T) {
 	}
 }
 
+// The answer ends the ask and the next starts afresh, so a question in it
+// can never be answered: the model is told not to ask one.
+func TestAskTellsTheModelThePersonCannotReply(t *testing.T) {
+	for _, want := range []string{
+		"The person cannot reply to you.",
+		"next ask starts without this conversation",
+		"never ask them a question or for confirmation",
+		"say what is missing",
+	} {
+		if !strings.Contains(askSystemPrompt, want) {
+			t.Errorf("system prompt lacks %q", want)
+		}
+	}
+}
+
 // Each call's result goes back to the model as a tool message with the
 // call's ID, after the assistant message that made the calls.
 func TestAskReturnsEachToolResultByID(t *testing.T) {

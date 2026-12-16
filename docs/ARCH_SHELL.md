@@ -2080,7 +2080,10 @@ under any other. Declining sends nothing.
 **The loop** (`RunAsk`):
 
 1. Each ask has a 128-bit random ID and a fresh conversation: the host's
-   system prompt, then the question. Nothing is kept between asks.
+   system prompt, then the question. Nothing is kept between asks, so the
+   person cannot answer the model, and the system prompt says so: the
+   model must not ask a question or for confirmation, but carry out a clear
+   request, or change nothing and say what is missing.
 2. Each round sends the conversation and the tools, as OpenAI chat
    messages and function tools derived from the table's schemas. A request
    whose params encode to over 512 KiB is not sent, and the ask ends:
