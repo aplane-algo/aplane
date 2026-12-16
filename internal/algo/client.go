@@ -42,7 +42,7 @@ func GetAlgodClientWithConfig(network string, config *config.Config) (*algod.Cli
 		return nil, fmt.Errorf("algod not configured for %s: %w", network, err)
 	}
 	if algodConfig.Server == "" {
-		return nil, fmt.Errorf("algod not configured: algod.%s.server is empty in config.yaml", network)
+		return nil, fmt.Errorf("algod not configured: networks.%s.algod.server is empty in config.yaml", network)
 	}
 	var rt http.RoundTripper
 	if t, ok := http.DefaultTransport.(*http.Transport); ok {

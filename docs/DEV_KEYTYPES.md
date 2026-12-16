@@ -1173,9 +1173,9 @@ if len(publicKey) != family.PublicKeySize {
         family.PublicKeySize, len(publicKey))
 }
 
-// Require algod client before derivation
+// Require algod client before derivation, so generation can say what to configure
 if a.algodClient == nil {
-    return nil, "", fmt.Errorf("algod client not set: configure networks.<network>.algod.server and teal_compile_network")
+    return nil, "", fmt.Errorf("%w: call SetAlgodClient before DeriveLsig", lsigprovider.ErrAlgodNotConfigured)
 }
 ```
 

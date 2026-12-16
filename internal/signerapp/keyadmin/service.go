@@ -52,6 +52,7 @@ const (
 	ErrorRecoveryBlocked   = svcerr.KindRecoveryBlocked
 	ErrorSourceTokenNotSet = svcerr.KindSourceTokenNotSet
 	ErrorInternal          = svcerr.KindInternal
+	ErrorUnavailable       = svcerr.KindUnavailable
 )
 
 type GenerateResult struct {
@@ -220,7 +221,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 	// mutation lock that admin mutations, watcher reloads and the unlock
 	// reconcile also take; the bound keeps a hung algod from holding it.
 	// Nothing else in generation waits on the context.
-	compileCtx, cancelCompile := context.WithTimeout(ctx, tealCompileTimeout)
+	compileCtx, cancelCompile := context.WithTimeoutCause(ctx, tealCompileTimeout, errCompileTimeout)
 	defer cancelCompile()
 	if genericlsig.IsGenericLSigType(keyType) {
 		if s.GenerateGenericLSig == nil {
@@ -228,7 +229,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 		}
 		address, err := s.GenerateGenericLSig(compileCtx, keyType, params)
 		if err != nil && address == "" {
-			return nil, mapGenerateError(err)
+			return nil, mapCompileError(compileCtx, err)
 		}
 		// An address comes back only once the key is written; an error
 		// beside it is the reload's after the write.
@@ -252,7 +253,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 		return genErr
 	})
 	if err != nil {
-		return nil, mapGenerateError(err)
+		return nil, mapCompileError(compileCtx, err)
 	}
 	// The key is written and stays written, whatever the reload after it
 	// finds, so its audit event is recorded first, and a failed reload is
@@ -585,6 +586,30 @@ func (s Service) lockMutation() func() {
 // runs under the store mutation lock.
 var tealCompileTimeout = 15 * time.Second
 
+// errCompileTimeout is the cause of the compile context ending on the signer's
+// own timer, which only it sets: a caller's deadline or cancellation has
+// another cause.
+var errCompileTimeout = errors.New("TEAL compile timed out")
+
+// algodNotConfiguredMessage carries no cause, endpoint or token: it says
+// what the operator sets.
+const algodNotConfiguredMessage = "key generation failed: no algod for TEAL compilation; " +
+	"set a valid networks.<network>.algod.server in the signer's config.yaml for the network that " +
+	"teal_compile_network names, and restart the signer"
+
+// mapCompileError answers a failure of generation under compileCtx. Only the
+// signer's timer running out says algod did not answer in time; the caller's
+// deadline or cancellation is answered as any other failure. A compile the
+// timer cuts short fails with the timer's cause where it was reading algod's
+// reply, and with context.DeadlineExceeded where it was waiting for one.
+func mapCompileError(compileCtx context.Context, err error) *Error {
+	if errors.Is(err, errCompileTimeout) ||
+		(errors.Is(context.Cause(compileCtx), errCompileTimeout) && errors.Is(err, context.DeadlineExceeded)) {
+		return &Error{Kind: ErrorUnavailable, Message: fmt.Sprintf("key generation failed: algod did not answer the TEAL compile within %s", tealCompileTimeout)}
+	}
+	return mapGenerateError(err)
+}
+
 func mapGenerateError(err error) *Error {
 	var kinded *Error
 	if errors.As(err, &kinded) {
@@ -593,8 +618,8 @@ func mapGenerateError(err error) *Error {
 	if isLockedStateError(err) {
 		return &Error{Kind: ErrorLocked, Message: "signer is locked"}
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return &Error{Kind: ErrorInternal, Message: fmt.Sprintf("key generation failed: algod did not answer the TEAL compile within %s", tealCompileTimeout)}
+	if errors.Is(err, lsigprovider.ErrAlgodNotConfigured) {
+		return &Error{Kind: ErrorUnavailable, Message: algodNotConfiguredMessage}
 	}
 	if errors.Is(err, keygen.ErrInvalidParams) {
 		return &Error{Kind: ErrorInvalidInput, Message: err.Error()}

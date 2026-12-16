@@ -4,6 +4,7 @@
 package lsigprovider
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -149,6 +150,10 @@ func RoutingFamily(keyType string) string {
 type AlgodConfigurable interface {
 	SetAlgodClient(client *algod.Client)
 }
+
+// ErrAlgodNotConfigured reports TEAL compilation with no algod client: none is
+// configured for the compile network, or the signer could not build one.
+var ErrAlgodNotConfigured = errors.New("algod client not set")
 
 // ConfigureAlgodClient sets the algod client on all registered providers that
 // implement AlgodConfigurable. This enables runtime TEAL compilation for

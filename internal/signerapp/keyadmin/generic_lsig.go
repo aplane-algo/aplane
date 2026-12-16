@@ -35,12 +35,12 @@ func (g GenericLSigGenerator) GenerateContext(ctx context.Context, ir *productru
 		return "", fmt.Errorf("%w: unknown generic lsig type: %s", errBadRequest, keyType)
 	}
 	if g.Config == nil {
-		return "", fmt.Errorf("TEAL compilation requires algod.testnet.server to be configured in config.yaml")
+		return "", fmt.Errorf("%w: TEAL compilation requires networks.testnet.algod.server to be configured in config.yaml", lsigprovider.ErrAlgodNotConfigured)
 	}
 
 	algodCfg, err := g.Config.GetTEALCompileAlgod()
 	if err != nil || algodCfg.Server == "" {
-		return "", fmt.Errorf("TEAL compilation requires algod.%s.server to be configured in config.yaml", g.Config.TEALCompileNetwork)
+		return "", fmt.Errorf("%w: TEAL compilation requires networks.%s.algod.server to be configured in config.yaml", lsigprovider.ErrAlgodNotConfigured, g.Config.TEALCompileNetwork)
 	}
 
 	makeAlgod := g.MakeAlgod
@@ -49,7 +49,7 @@ func (g GenericLSigGenerator) GenerateContext(ctx context.Context, ir *productru
 	}
 	algodClient, err := makeAlgod(algodCfg.Server, algodCfg.Token)
 	if err != nil {
-		return "", fmt.Errorf("failed to create algod client: %v", err)
+		return "", fmt.Errorf("%w: failed to create algod client: %v", lsigprovider.ErrAlgodNotConfigured, err)
 	}
 
 	normalized, err := lsigprovider.NormalizeCreationParams(parameters, template.CreationParams())

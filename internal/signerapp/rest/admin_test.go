@@ -29,13 +29,13 @@ func TestAKeyChangeThatEnteredRecoveryAnswersCacheRefreshOverHTTP(t *testing.T) 
 	}
 }
 
-// Over the admin protocol, generation that outlasts the signer's TEAL-compile
-// timer says so. Over HTTP every internal failure, that one included, is the
-// same 500 "key generation failed", whatever detail the service gave it.
-func TestKeyGenerationTimeoutIsHiddenOverHTTP(t *testing.T) {
+// Over HTTP every internal failure is the same 500 "key generation failed",
+// whatever detail the service gave it. The service's own fallback already
+// hides the cause, so only this test sees the sanitizer's protection.
+func TestDetailedInternalKeyAdminErrorsAreHiddenOverHTTP(t *testing.T) {
 	for _, message := range []string{
-		"key generation failed: algod did not answer the TEAL compile within 15s",
 		"key generation failed: distinctive-cause-7f3a",
+		"failed to save HTLC file: open /store/keys/distinctive-cause-7f3a.key: permission denied",
 	} {
 		got := sanitizeKeyAdminError(&svcerr.Error{Kind: svcerr.KindInternal, Message: message}, "key generation failed")
 		if got.Code() != signerapi.ErrCodeInternal || got.HTTPStatus() != http.StatusInternalServerError || got.Message != "key generation failed" {
@@ -46,11 +46,17 @@ func TestKeyGenerationTimeoutIsHiddenOverHTTP(t *testing.T) {
 
 // A key admin error that is neither internal nor a reload that entered
 // recovery reaches HTTP as it is: an unavailable error keeps its message and
-// answers 503.
+// answers 503. Generation answers unavailable when it has no algod and when
+// the signer's TEAL-compile timer runs out.
 func TestAnUnavailableKeyAdminErrorPassesThroughOverHTTP(t *testing.T) {
-	const message = "the signer cannot do this now"
-	got := sanitizeKeyAdminError(&svcerr.Error{Kind: svcerr.KindUnavailable, Message: message}, "key generation failed")
-	if got.Code() != signerapi.ErrCodeUnavailable || got.HTTPStatus() != http.StatusServiceUnavailable || got.Message != message {
-		t.Fatalf("HTTP answer = %q %d %q, want unavailable 503 %q", got.Code(), got.HTTPStatus(), got.Message, message)
+	for _, message := range []string{
+		"key generation failed: no algod for TEAL compilation; set a valid networks.<network>.algod.server " +
+			"in the signer's config.yaml for the network that teal_compile_network names, and restart the signer",
+		"key generation failed: algod did not answer the TEAL compile within 15s",
+	} {
+		got := sanitizeKeyAdminError(&svcerr.Error{Kind: svcerr.KindUnavailable, Message: message}, "key generation failed")
+		if got.Code() != signerapi.ErrCodeUnavailable || got.HTTPStatus() != http.StatusServiceUnavailable || got.Message != message {
+			t.Errorf("HTTP answer = %q %d %q, want unavailable 503 %q", got.Code(), got.HTTPStatus(), got.Message, message)
+		}
 	}
 }

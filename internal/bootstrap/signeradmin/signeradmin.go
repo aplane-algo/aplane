@@ -38,7 +38,7 @@ func EnsureProviders() error {
 func ConfigureAlgodOnDSAs(config serverconfig.ServerConfig, warnf func(format string, args ...any)) {
 	cfg, err := config.GetTEALCompileAlgod()
 	if err != nil || cfg.Server == "" {
-		warnf("no algod.%s.server configured - composed Falcon templates unavailable", config.TEALCompileNetwork)
+		warnf("no networks.%s.algod.server configured: LogicSig key generation will fail", config.TEALCompileNetwork)
 		return
 	}
 

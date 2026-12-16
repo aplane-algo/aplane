@@ -651,7 +651,7 @@ func (c *ComposedDSA) DeriveLsigWithSalt(ctx context.Context, publicKey []byte, 
 	client := c.algodClient
 	c.algodMu.RUnlock()
 	if client == nil {
-		return lsigsalt.FindResult{}, fmt.Errorf("algod client not set: call SetAlgodClient before DeriveLsig")
+		return lsigsalt.FindResult{}, fmt.Errorf("%w: call SetAlgodClient before DeriveLsig", lsigprovider.ErrAlgodNotConfigured)
 	}
 
 	teal, err := c.GenerateTEAL(publicKey, params)
