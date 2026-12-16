@@ -28,3 +28,29 @@ func TestAKeyChangeThatEnteredRecoveryAnswersCacheRefreshOverHTTP(t *testing.T) 
 		t.Fatalf("HTTP message = %q, want the recovery without the store detail", got.Message)
 	}
 }
+
+// Over the admin protocol, generation that outlasts the signer's TEAL-compile
+// timer says so. Over HTTP every internal failure, that one included, is the
+// same 500 "key generation failed", whatever detail the service gave it.
+func TestKeyGenerationTimeoutIsHiddenOverHTTP(t *testing.T) {
+	for _, message := range []string{
+		"key generation failed: algod did not answer the TEAL compile within 15s",
+		"key generation failed: distinctive-cause-7f3a",
+	} {
+		got := sanitizeKeyAdminError(&svcerr.Error{Kind: svcerr.KindInternal, Message: message}, "key generation failed")
+		if got.Code() != signerapi.ErrCodeInternal || got.HTTPStatus() != http.StatusInternalServerError || got.Message != "key generation failed" {
+			t.Errorf("HTTP answer to %q = %q %d %q, want internal 500 \"key generation failed\"", message, got.Code(), got.HTTPStatus(), got.Message)
+		}
+	}
+}
+
+// A key admin error that is neither internal nor a reload that entered
+// recovery reaches HTTP as it is: an unavailable error keeps its message and
+// answers 503.
+func TestAnUnavailableKeyAdminErrorPassesThroughOverHTTP(t *testing.T) {
+	const message = "the signer cannot do this now"
+	got := sanitizeKeyAdminError(&svcerr.Error{Kind: svcerr.KindUnavailable, Message: message}, "key generation failed")
+	if got.Code() != signerapi.ErrCodeUnavailable || got.HTTPStatus() != http.StatusServiceUnavailable || got.Message != message {
+		t.Fatalf("HTTP answer = %q %d %q, want unavailable 503 %q", got.Code(), got.HTTPStatus(), got.Message, message)
+	}
+}
