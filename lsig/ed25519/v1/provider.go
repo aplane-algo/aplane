@@ -7,7 +7,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig/family"
+	"github.com/aplane-algo/aplane/lsig/ed25519/family"
 )
 
 // NewProvider returns the plain program: the Ed25519 check of the

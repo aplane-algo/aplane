@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig/family"
+	"github.com/aplane-algo/aplane/lsig/ed25519/family"
 )
 
 // Ed25519 has no program golden, so the footer is pinned here.

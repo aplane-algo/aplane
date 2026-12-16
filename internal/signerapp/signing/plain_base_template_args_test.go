@@ -12,7 +12,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	coresigning "github.com/aplane-algo/aplane/internal/signing"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
+	"github.com/aplane-algo/aplane/lsig/ed25519"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
@@ -26,7 +26,7 @@ import (
 // arguments from its stored layout and places them after the signature.
 func TestTemplateArgsOverEachPlainBaseFollowTheStoredLayout(t *testing.T) {
 	falcon1024.RegisterClient()
-	ed25519lsig.RegisterClient()
+	ed25519.RegisterClient()
 	slhdsa128s.RegisterClient()
 	leansphincsbeta.RegisterClient()
 	preimage := []byte{0x0a, 0x0b}

@@ -29,7 +29,7 @@
 //     generictemplate (generic YAML templates), dsafamily (the registration
 //     descriptor a DSA family fills in), plainhost (the overlays a family's
 //     plain provider takes as a plain host);
-//   - a DSA family: falcon1024, ed25519lsig. Each
+//   - a DSA family: falcon1024, ed25519. Each
 //     registers an lsigprovider that assembles a LogicSig from stored
 //     bytecode and signature arguments for ordinary /sign;
 //   - a rotating type: rotatingtriplexmss,

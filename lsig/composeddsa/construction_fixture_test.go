@@ -16,7 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/lsig/clientreg"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
+	"github.com/aplane-algo/aplane/lsig/ed25519"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 )
 
@@ -353,7 +353,7 @@ func TestAuthorityGatesFollowEveryBaseSlot(t *testing.T) {
 
 func TestProductionRefusesFixtureIdentities(t *testing.T) {
 	falcon1024.RegisterClient()
-	ed25519lsig.RegisterClient()
+	ed25519.RegisterClient()
 	construction := compositeConstruction(t, sigconstruction.PrimitiveFalcon1024, sigconstruction.PrimitiveEd25519)
 	key, _ := syntheticKey(construction)
 

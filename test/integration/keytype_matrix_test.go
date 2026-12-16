@@ -26,7 +26,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/transport"
 	"github.com/aplane-algo/aplane/internal/txnutil"
 	"github.com/aplane-algo/aplane/library/templates"
-	edlsigv1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
+	edlsigv1 "github.com/aplane-algo/aplane/lsig/ed25519/v1"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 	"github.com/aplane-algo/aplane/lsig/generictemplate"

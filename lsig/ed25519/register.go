@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package ed25519lsig registers the Ed25519 LogicSig DSA family.
-package ed25519lsig
+// Package ed25519 registers the Ed25519 LogicSig DSA family.
+package ed25519
 
 import (
 	"sync"
@@ -13,8 +13,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/lsig/dsafamily"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig/family"
-	v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
+	"github.com/aplane-algo/aplane/lsig/ed25519/family"
+	v1 "github.com/aplane-algo/aplane/lsig/ed25519/v1"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
 )
 

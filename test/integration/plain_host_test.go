@@ -31,7 +31,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
+	"github.com/aplane-algo/aplane/lsig/ed25519"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/lsig/leansphincsbeta"
@@ -75,7 +75,7 @@ type plainHostAccount struct {
 func plainHostProvider(t *testing.T, network *harness.TestnetConfig, keyType string) *plainhost.Provider {
 	t.Helper()
 	falcon1024.RegisterClient()
-	ed25519lsig.RegisterClient()
+	ed25519.RegisterClient()
 	slhdsa128s.RegisterClient()
 	leansphincsbeta.RegisterClient()
 	provider, ok := lsigprovider.Get(keyType).(*plainhost.Provider)

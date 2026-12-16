@@ -13,8 +13,8 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	"github.com/aplane-algo/aplane/lsig/ed25519lsig"
-	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
+	"github.com/aplane-algo/aplane/lsig/ed25519"
+	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519/v1"
 	"github.com/aplane-algo/aplane/lsig/falcon1024"
 )
 
@@ -69,7 +69,7 @@ teal: |
 
 func ed25519BoundedProvider(t *testing.T) *composeddsa.ComposedDSA {
 	t.Helper()
-	ed25519lsig.RegisterClient()
+	ed25519.RegisterClient()
 	spec, err := composeddsa.ParseTemplateSpec([]byte(ed25519BoundedTemplate))
 	if err != nil {
 		t.Fatalf("ParseTemplateSpec() error = %v", err)
@@ -148,7 +148,7 @@ func TestGenerationRefusesOpsThatDisagreeWithTheBaseName(t *testing.T) {
 }
 
 func TestGenerationAllowsSupportedProfiles(t *testing.T) {
-	ed25519lsig.RegisterClient()
+	ed25519.RegisterClient()
 	falcon1024.RegisterClient()
 
 	t.Run("Ed25519 with spending-key rekey", func(t *testing.T) {

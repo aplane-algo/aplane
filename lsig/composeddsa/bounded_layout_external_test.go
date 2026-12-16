@@ -9,7 +9,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
-	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519lsig/v1"
+	ed25519v1 "github.com/aplane-algo/aplane/lsig/ed25519/v1"
 	"github.com/aplane-algo/aplane/lsig/falcon1024/family"
 	falcon1024v1 "github.com/aplane-algo/aplane/lsig/falcon1024/v1"
 )

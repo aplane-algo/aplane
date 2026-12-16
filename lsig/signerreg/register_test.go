@@ -10,7 +10,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keygen"
 	"github.com/aplane-algo/aplane/internal/keytypecatalog"
 	"github.com/aplane-algo/aplane/internal/witness"
-	ed25519keygen "github.com/aplane-algo/aplane/lsig/ed25519lsig/keygen"
+	ed25519keygen "github.com/aplane-algo/aplane/lsig/ed25519/keygen"
 	falcon1024keygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
 	falcon1024signerops "github.com/aplane-algo/aplane/lsig/falcon1024/signerops"
 	"github.com/aplane-algo/aplane/lsig/signerreg"
