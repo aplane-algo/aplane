@@ -19,31 +19,37 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
-// enrolledSet is a product registry stand-in whose membership tests can
-// change while connections are live.
+// enrolledSet is a product registry stand-in whose membership, and each
+// key's role, tests can change while connections are live.
 type enrolledSet struct {
 	mu   sync.Mutex
-	keys map[string]bool
+	keys map[string]auth.Role
 }
 
-func newEnrolledSet() *enrolledSet { return &enrolledSet{keys: make(map[string]bool)} }
+func newEnrolledSet() *enrolledSet { return &enrolledSet{keys: make(map[string]auth.Role)} }
 
 func (s *enrolledSet) hooks() ProductHooks {
 	return ProductHooks{
-		CheckKey: func(key ssh.PublicKey) bool {
+		EnrolledRole: func(key ssh.PublicKey) (auth.Role, bool) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			return s.keys[ssh.FingerprintSHA256(key)]
+			role, ok := s.keys[ssh.FingerprintSHA256(key)]
+			return role, ok
 		},
 	}
 }
 
-func (s *enrolledSet) add(key ssh.PublicKey) {
+// add enrolls key as a client.
+func (s *enrolledSet) add(key ssh.PublicKey) { s.addAs(key, auth.RoleClient) }
+
+func (s *enrolledSet) addAs(key ssh.PublicKey, role auth.Role) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.keys[ssh.FingerprintSHA256(key)] = true
+	s.keys[ssh.FingerprintSHA256(key)] = role
 }
 
 func (s *enrolledSet) remove(fingerprint string) {
@@ -138,8 +144,9 @@ func TestAPIChannelCarriesClientIdentity(t *testing.T) {
 
 	select {
 	case api := <-handed:
-		if api.KeyFingerprint() != fingerprint {
-			t.Fatalf("KeyFingerprint() = %q, want %q", api.KeyFingerprint(), fingerprint)
+		if identity := api.Identity(); identity.KeyFingerprint != fingerprint || identity.Role != auth.RoleClient ||
+			identity.Revocation == nil || identity.Revocation.Revoked() {
+			t.Fatalf("Identity() = %+v, want %q as an unrevoked client", identity, fingerprint)
 		}
 		if api.RemoteAddr() == nil || !strings.HasPrefix(api.RemoteAddr().String(), "127.0.0.1:") {
 			t.Fatalf("RemoteAddr() = %v, want the SSH peer", api.RemoteAddr())
@@ -399,5 +406,127 @@ func TestAPIChannelHTTPCloseEndsChannel(t *testing.T) {
 	data, err := io.ReadAll(conn)
 	if string(data) != "bye\n" || err != nil {
 		t.Fatalf("ReadAll() = %q, %v, want the response then EOF", data, err)
+	}
+}
+
+// A key moved to another role after SSH accepted it under its first role,
+// but before the connection is tracked, is refused at tracking time: a
+// connection serves the role it authenticated as only while the key holds
+// that role.
+func TestKeyMovedToAnotherRoleDuringHandshakeIsRefused(t *testing.T) {
+	srv, tmpDir := testServer(t)
+	set := newEnrolledSet()
+	srv.SetProductHooks(set.hooks())
+	srv.SetAPIHandoff(func(conn *APIConn) error { _ = conn.Close(); return nil })
+	_, pub, identityPath := generateClientIdentityFile(t, tmpDir)
+	set.add(pub)
+	srv.testAfterAuthBeforeTrack = func() { set.addAs(pub, auth.RoleAgent) }
+	host, port, known := startServer(t, srv, tmpDir)
+
+	client := NewClient(host, port, identityPath, known)
+	disconnected := make(chan struct{})
+	client.SetDisconnectCallback(func() { close(disconnected) })
+	if err := client.ConnectWithKey(context.Background()); err != nil {
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			t.Fatalf("ConnectWithKey() failed at authentication, but the role changed after it: %v", err)
+		}
+		return
+	}
+	select {
+	case <-disconnected:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a connection whose key changed role stayed open")
+	}
+	if srv.ActiveConnectionCount() != 0 {
+		t.Fatalf("ActiveConnectionCount() = %d, want 0", srv.ActiveConnectionCount())
+	}
+}
+
+// Revoking a key's connections sets the flag every request on them
+// carries, and only theirs; revoking all sets every connection's.
+func TestRevokeConnectionsSetsTheFlagRequestsCarry(t *testing.T) {
+	srv, tmpDir := testServer(t)
+	set := newEnrolledSet()
+	srv.SetProductHooks(set.hooks())
+	identities := make(chan auth.ConnIdentity, 4)
+	srv.SetAPIHandoff(func(conn *APIConn) error {
+		identities <- conn.Identity()
+		_ = conn.Close()
+		return nil
+	})
+	host, port, known := startServer(t, srv, tmpDir)
+	flagOf := func(client *Client) *auth.Revocation {
+		t.Helper()
+		conn, err := client.DialSignerAPI(context.Background())
+		if err != nil {
+			t.Fatalf("DialSignerAPI() error = %v", err)
+		}
+		_ = conn.Close()
+		select {
+		case identity := <-identities:
+			return identity.Revocation
+		case <-time.After(3 * time.Second):
+			t.Fatal("the API channel did not reach the handoff")
+			return nil
+		}
+	}
+	revokedClient, revokedFP := connectEnrolledClient(t, srv, set, tmpDir, host, port, known)
+	keptClient, _ := connectEnrolledClient(t, srv, set, tmpDir, host, port, known)
+	revokedFlag, keptFlag := flagOf(revokedClient), flagOf(keptClient)
+	if revokedFlag == nil || keptFlag == nil || revokedFlag == keptFlag {
+		t.Fatal("each connection should carry a flag of its own")
+	}
+
+	srv.RevokeConnectionsForFingerprint(revokedFP)
+	if !revokedFlag.Revoked() || keptFlag.Revoked() {
+		t.Fatalf("flags after revoking one key: revoked %v, kept %v", revokedFlag.Revoked(), keptFlag.Revoked())
+	}
+	srv.RevokeAllConnections()
+	if !keptFlag.Revoked() {
+		t.Fatal("revoking every connection left one unflagged")
+	}
+}
+
+// A request can outlive its connection, out of reach of any later flag
+// pass, so a connection's flag is set as the server stops tracking it: a
+// request still in flight on it is refused at admission.
+func TestUnregisteredConnectionIsFlagged(t *testing.T) {
+	srv, tmpDir := testServer(t)
+	set := newEnrolledSet()
+	srv.SetProductHooks(set.hooks())
+	identities := make(chan auth.ConnIdentity, 1)
+	srv.SetAPIHandoff(func(conn *APIConn) error {
+		identities <- conn.Identity()
+		_ = conn.Close()
+		return nil
+	})
+	host, port, known := startServer(t, srv, tmpDir)
+	client, _ := connectEnrolledClient(t, srv, set, tmpDir, host, port, known)
+	conn, err := client.DialSignerAPI(context.Background())
+	if err != nil {
+		t.Fatalf("DialSignerAPI() error = %v", err)
+	}
+	_ = conn.Close()
+	var flag *auth.Revocation
+	select {
+	case identity := <-identities:
+		flag = identity.Revocation
+	case <-time.After(3 * time.Second):
+		t.Fatal("the API channel did not reach the handoff")
+	}
+	if flag == nil || flag.Revoked() {
+		t.Fatalf("a tracked connection's flag = %v, want set later", flag)
+	}
+
+	_ = client.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for srv.ActiveConnectionCount() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("ActiveConnectionCount() = %d after the client closed, want 0", srv.ActiveConnectionCount())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !flag.Revoked() {
+		t.Fatal("an unregistered connection's flag is unset: a request still in flight on it escapes every later revocation")
 	}
 }

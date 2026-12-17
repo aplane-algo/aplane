@@ -1132,3 +1132,50 @@ func TestServiceRefusesTheDisabledPlainHostAndKeepsNativeDefaults(t *testing.T) 
 		}
 	}
 }
+
+// revokingLock is a mutation lock that a revocation takes first: the
+// request waiting on it finds its connection flagged once it holds it.
+type revokingLock struct {
+	recordingLock
+	flag *auth.Revocation
+}
+
+func (l *revokingLock) Lock() {
+	l.flag.Revoke()
+	l.recordingLock.Lock()
+}
+
+// A request whose connection a revocation flagged is refused at a
+// mutation's admission, under the mutation lock, so one that was waiting
+// for the lock while the revocation took it is refused too, and nothing is
+// generated or deleted.
+func TestRevokedConnectionIsRefusedAtMutationAdmission(t *testing.T) {
+	ir := setupProductRuntime(t)
+	flag := &auth.Revocation{}
+	lock := &revokingLock{flag: flag}
+	svc := Service{Runtime: ir, MutationLock: &lock.recordingLock}
+	ctx := auth.ContextWithIdentity(context.Background(),
+		auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ", "", flag))
+	provenance := keys.Provenance{GeneratedBy: auth.RoleAgent.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")}
+
+	kept, err := svc.GenerateKey(ctx, "native.ed25519", nil, provenance)
+	if err != nil {
+		t.Fatalf("GenerateKey() on an unflagged connection = %#v", err)
+	}
+	svc.MutationLock = lock
+	if _, err := svc.GenerateKey(ctx, "native.ed25519", nil, provenance); err == nil || err.Kind != ErrorUnauthorized {
+		t.Fatalf("GenerateKey() once the revocation took the lock = %#v, want unauthorized", err)
+	}
+	if _, err := svc.DeleteKey(ctx, kept.Address); err == nil || err.Kind != ErrorUnauthorized {
+		t.Fatalf("DeleteKey() on a flagged connection = %#v, want unauthorized", err)
+	}
+	if lock.held || lock.locks != lock.unlocks {
+		t.Fatalf("mutation lock left held: locks %d unlocks %d", lock.locks, lock.unlocks)
+	}
+	if got := len(ir.KeyIndexSnapshot().KeyMetadata); got != 1 {
+		t.Fatalf("%d keys after the refusals, want only the one generated before", got)
+	}
+	if _, err := ir.FindKeyFile(kept.Address); err != nil {
+		t.Fatalf("the refused deletion removed the key: %v", err)
+	}
+}

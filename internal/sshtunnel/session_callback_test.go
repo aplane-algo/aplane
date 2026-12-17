@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 // The session callback names the connection's key and reports it after the
@@ -49,13 +51,13 @@ func TestSessionCallbackCarriesEnrolledKeyAndOrdersWithTracking(t *testing.T) {
 		}
 	}
 	got := waitForEvents(1)
-	if e := got[0]; !e.event.Connected || !e.event.EnrolledKey || e.event.Fingerprint != fingerprint || e.event.RemoteAddr == "" || e.count != 1 {
+	if e := got[0]; !e.event.Connected || e.event.Role != auth.RoleClient || e.event.Fingerprint != fingerprint || e.event.RemoteAddr == "" || e.count != 1 {
 		t.Fatalf("connect event = %+v, want connected enrolled key %s tracked once", e, fingerprint)
 	}
 
 	_ = client.Close()
 	got = waitForEvents(2)
-	if e := got[1]; e.event.Connected || !e.event.EnrolledKey || e.event.Fingerprint != fingerprint || e.count != 0 {
+	if e := got[1]; e.event.Connected || e.event.Role != auth.RoleClient || e.event.Fingerprint != fingerprint || e.count != 0 {
 		t.Fatalf("disconnect event = %+v, want disconnected enrolled key %s untracked", e, fingerprint)
 	}
 }

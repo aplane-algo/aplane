@@ -37,15 +37,19 @@ type Identity struct {
 
 	// Role selects the identity's permissions. It is assigned by the trusted
 	// authentication path; empty or unknown roles are denied.
-	Role string
+	Role Role
 
 	// KeyFingerprint is the SHA256 fingerprint of the SSH key that
 	// authenticated a client identity.
 	KeyFingerprint string
 
-	// Label is the display label of an enrolled client key: information for
+	// Label is the display label of an enrolled key: information for
 	// operators, never authority.
 	Label string
+
+	// Revocation is the revocation flag of the connection an enrolled key's
+	// request arrived on; nil for an admin session.
+	Revocation *Revocation
 
 	// Metadata contains additional claims or attributes
 	Metadata map[string]string

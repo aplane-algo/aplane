@@ -173,7 +173,7 @@ func serverConfigForTest() *serverconfig.ServerConfig {
 // requestWithIdentity creates an HTTP request with an authenticated identity in the context.
 // testClientPrincipal is an enrolled client's principal ID, which a key the
 // test generates over HTTP records as generated_by.
-const testClientPrincipal = auth.ClientPrincipalPrefix + "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+var testClientPrincipal = auth.RoleClient.PrincipalID("SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 
 func requestWithIdentity(method, url string, body []byte) *http.Request {
 	return requestWithIdentityID(method, url, body, testClientPrincipal)
@@ -865,7 +865,7 @@ func TestAdminGenerateDoesNotUsePrincipalAsRuntimeSelector(t *testing.T) {
 
 	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	w := httptest.NewRecorder()
-	r := requestWithIdentityID(http.MethodPost, "/admin/generate", reqBody, auth.ClientPrincipalPrefix+"SHA256:wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww")
+	r := requestWithIdentityID(http.MethodPost, "/admin/generate", reqBody, auth.RoleClient.PrincipalID("SHA256:wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"))
 	server.handleAdminGenerate(w, r)
 
 	if w.Code != http.StatusOK {
@@ -1125,7 +1125,7 @@ func reloadKeysForTest(server *Signer) error {
 func TestAdminKeyMutationsAttributedToRequestingClient(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
-	const client = auth.ClientPrincipalPrefix + "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
+	var client = auth.RoleClient.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")
 
 	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()

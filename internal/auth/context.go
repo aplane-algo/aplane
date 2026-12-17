@@ -30,19 +30,15 @@ func IdentityFromContext(ctx context.Context) *Identity {
 
 const SystemProductAdminPrincipalID = "system:product-admin"
 
-// ClientPrincipalPrefix prefixes the principal ID of an enrolled client. The
-// rest of the ID is the SHA256 fingerprint of the client's SSH key.
-const ClientPrincipalPrefix = "client:"
-
 // ValidPrincipalID reports whether id names a principal this signer issues:
-// the product admin, or an enrolled key's prefix and SHA256 fingerprint.
-// Stored attributions, such as the principal that wrote an aplane key, are
-// checked with it.
+// the product admin, or an enrolled key's role prefix and SHA256
+// fingerprint. Stored attributions, such as the principal that wrote an
+// aplane key, are checked with it.
 func ValidPrincipalID(id string) bool {
 	if id == SystemProductAdminPrincipalID {
 		return true
 	}
-	fingerprint, ok := strings.CutPrefix(id, ClientPrincipalPrefix)
+	_, fingerprint, ok := EnrolledKeyPrincipal(id)
 	return ok && ValidKeyFingerprint(fingerprint)
 }
 
@@ -58,14 +54,6 @@ func ValidKeyFingerprint(fingerprint string) bool {
 	return err == nil && len(decoded) == sha256.Size
 }
 
-// Roles select an identity's permissions. The role is assigned by the
-// trusted authentication path, never read from a request.
-const (
-	// RoleClient is an enrolled client key: it may sign and read, and it
-	// never administers.
-	RoleClient = "client"
-)
-
 // MethodSSHKey is the authentication method of a client identified by its
 // enrolled SSH key on a tunneled connection.
 const MethodSSHKey = "ssh-key"
@@ -80,25 +68,31 @@ func NewProductIdentity(method string) *Identity {
 	}
 }
 
-// NewClientIdentity returns the principal of an enrolled client key. The
-// fingerprint identifies the credential; label is display information.
-func NewClientIdentity(fingerprint, label string) *Identity {
+// NewEnrolledKeyIdentity returns the principal of a key enrolled in role.
+// The fingerprint identifies the credential; label is display information.
+// revocation is the flag of the connection the request arrived on.
+func NewEnrolledKeyIdentity(role Role, fingerprint, label string, revocation *Revocation) *Identity {
 	return &Identity{
-		ID:             ClientPrincipalPrefix + fingerprint,
-		Type:           "client",
+		ID:             role.PrincipalID(fingerprint),
+		Type:           string(role),
 		Method:         MethodSSHKey,
-		Role:           RoleClient,
+		Role:           role,
 		KeyFingerprint: fingerprint,
 		Label:          label,
+		Revocation:     revocation,
 	}
 }
 
 // ConnIdentity is what the transport verified about a connection before any
-// request was read: the enrolled key that authenticated it. It is attached
-// to the connection's context by the HTTP server and is the only source of
-// client identity; nothing in a request can supply or override it.
+// request was read: the enrolled key that authenticated it, the role whose
+// registry held the key then, and the connection's revocation flag. It is
+// attached to the connection's context by the HTTP server and is the only
+// source of a caller's identity; nothing in a request can supply or
+// override it.
 type ConnIdentity struct {
 	KeyFingerprint string
+	Role           Role
+	Revocation     *Revocation
 }
 
 type connIdentityKey struct{}

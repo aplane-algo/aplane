@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 func TestServerCallbackSettersBeforeStart(t *testing.T) {
@@ -20,11 +22,11 @@ func TestServerCallbackSettersBeforeStart(t *testing.T) {
 
 	srv.SetSessionCallback(func(SessionEvent) {})
 	srv.SetEnrollmentHooks(EnrollmentHooks{Request: pendingHook(nil)})
-	srv.SetProductHooks(ProductHooks{CheckKey: func(key ssh.PublicKey) bool { return true }})
+	srv.SetProductHooks(ProductHooks{EnrolledRole: func(ssh.PublicKey) (auth.Role, bool) { return auth.RoleClient, true }})
 
 	if srv.sessionCallback == nil ||
 		srv.enrollmentRequest == nil ||
-		srv.keyChecker == nil {
+		srv.enrolledRole == nil {
 		t.Fatal("expected all callback setters to apply before Start")
 	}
 }
@@ -62,16 +64,17 @@ func TestProductAuthChecksKeyAfterFixedUsernameValidation(t *testing.T) {
 	srv, _ := testServer(t)
 	_, pub := generateClientKey(t)
 	checked := false
-	srv.keyChecker = func(key ssh.PublicKey) bool {
+	srv.enrolledRole = func(ssh.PublicKey) (auth.Role, bool) {
 		checked = true
-		return true
+		return auth.RoleAgent, true
 	}
 
 	perms, err := srv.handlePublicKeyAuth(testConnMetadata{user: productSSHUsername}, pub)
 	if err != nil {
 		t.Fatalf("handlePublicKeyAuth() error = %v", err)
 	}
-	if !checked || perms.Extensions["auth_method"] != "publickey" || perms.Extensions["key_fingerprint"] != ssh.FingerprintSHA256(pub) {
+	if !checked || perms.Extensions["auth_method"] != "publickey" || perms.Extensions["key_fingerprint"] != ssh.FingerprintSHA256(pub) ||
+		perms.Extensions["role"] != string(auth.RoleAgent) {
 		t.Fatalf("product binding = checked %v permissions %#v", checked, perms)
 	}
 }
@@ -80,9 +83,9 @@ func TestProductAuthRejectsNonProductUsernameBeforeKeyCheck(t *testing.T) {
 	srv, _ := testServer(t)
 	_, pub := generateClientKey(t)
 	checked := false
-	srv.keyChecker = func(key ssh.PublicKey) bool {
+	srv.enrolledRole = func(ssh.PublicKey) (auth.Role, bool) {
 		checked = true
-		return true
+		return auth.RoleAgent, true
 	}
 
 	for _, username := range []string{"other-identity", "enroll:other-identity"} {
@@ -166,7 +169,7 @@ func TestServerCallbackSettersPanicAfterStart(t *testing.T) {
 		{
 			name: "SetProductHooks",
 			call: func() {
-				srv.SetProductHooks(ProductHooks{CheckKey: func(key ssh.PublicKey) bool { return true }})
+				srv.SetProductHooks(ProductHooks{EnrolledRole: func(ssh.PublicKey) (auth.Role, bool) { return auth.RoleClient, true }})
 			},
 		},
 	}

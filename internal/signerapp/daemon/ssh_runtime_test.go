@@ -71,8 +71,8 @@ func TestSSHSessionAuditEntriesNameTheClientKey(t *testing.T) {
 	defer func() { _ = auditLog.Close() }()
 	cb := (&Signer{}).sshSessionCallback(auditLog)
 
-	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.2:1", Fingerprint: "SHA256:enrolled", EnrolledKey: true, Connected: true})
-	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.2:1", Fingerprint: "SHA256:enrolled", EnrolledKey: true})
+	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.2:1", Fingerprint: "SHA256:enrolled", Role: auth.RoleClient, Connected: true})
+	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.2:1", Fingerprint: "SHA256:enrolled", Role: auth.RoleClient})
 	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.3:1", Fingerprint: "SHA256:asking", Connected: true})
 
 	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.3:1", Fingerprint: "SHA256:asking"})
@@ -80,10 +80,10 @@ func TestSSHSessionAuditEntriesNameTheClientKey(t *testing.T) {
 	// An enroll connection's key is not enrolled, and anyone who reaches the
 	// SSH port can open one, so its entries say "ssh-enroll" and carry no
 	// enrolled-client principal.
-	enrolledPrincipal := auth.ClientPrincipalPrefix + "SHA256:enrolled"
+	enrolledPrincipal := auth.RoleClient.PrincipalID("SHA256:enrolled")
 	want := []signeraudit.AuditEntry{
-		{Event: signeraudit.AuditSessionConnected, Outcome: "connected", Transport: "ssh", Principal: enrolledPrincipal, RequesterPrincipal: enrolledPrincipal, RemoteAddr: "10.0.0.2:1", Reason: "ssh", SSHFingerprint: "SHA256:enrolled"},
-		{Event: signeraudit.AuditSessionDisconnected, Outcome: "disconnected", Transport: "ssh", Principal: enrolledPrincipal, RequesterPrincipal: enrolledPrincipal, RemoteAddr: "10.0.0.2:1", Reason: "ssh", SSHFingerprint: "SHA256:enrolled"},
+		{Event: signeraudit.AuditSessionConnected, Outcome: "connected", Transport: "ssh", Principal: enrolledPrincipal, RequesterPrincipal: enrolledPrincipal, RemoteAddr: "10.0.0.2:1", Reason: "ssh", SSHFingerprint: "SHA256:enrolled", Role: "client"},
+		{Event: signeraudit.AuditSessionDisconnected, Outcome: "disconnected", Transport: "ssh", Principal: enrolledPrincipal, RequesterPrincipal: enrolledPrincipal, RemoteAddr: "10.0.0.2:1", Reason: "ssh", SSHFingerprint: "SHA256:enrolled", Role: "client"},
 		{Event: signeraudit.AuditSessionConnected, Outcome: "connected", Transport: "ssh", RemoteAddr: "10.0.0.3:1", Reason: "ssh-enroll", SSHFingerprint: "SHA256:asking"},
 		{Event: signeraudit.AuditSessionDisconnected, Outcome: "disconnected", Transport: "ssh", RemoteAddr: "10.0.0.3:1", Reason: "ssh-enroll", SSHFingerprint: "SHA256:asking"},
 	}

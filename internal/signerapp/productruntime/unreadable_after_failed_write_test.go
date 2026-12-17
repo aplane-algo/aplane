@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
@@ -42,40 +43,40 @@ func failSyncAndCorrupt(t *testing.T, path string) {
 func TestUnreadableRegistryIsNeverWrittenBackEmpty(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	kept, other, newcomer := testSSHKey(t), testSSHKey(t), testSSHKey(t)
-	if _, err := ir.EnrollAuthorizedKey(kept, "kept"); err != nil {
+	if _, err := enrollClient(ir, kept, "kept"); err != nil {
 		t.Fatal(err)
 	}
-	good, err := os.ReadFile(ir.AuthorizedKeysPath())
+	good, err := os.ReadFile(ir.RegistryPath(auth.RoleClient))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	failSyncAndCorrupt(t, ir.AuthorizedKeysPath())
-	if enrolled, err := ir.EnrollAuthorizedKey(other, "other"); !enrolled || !errors.Is(err, ErrAppliedNotDurable) {
-		t.Fatalf("EnrollAuthorizedKey() whose file could not be read back = %v, %v; want applied and not durable", enrolled, err)
+	failSyncAndCorrupt(t, ir.RegistryPath(auth.RoleClient))
+	if enrolled, err := enrollClient(ir, other, "other"); !enrolled || !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("enrollClient() whose file could not be read back = %v, %v; want applied and not durable", enrolled, err)
 	}
-	if ir.HasAuthorizedKey(kept) {
+	if enrolledAs(ir, auth.RoleClient, kept) {
 		t.Fatal("an unreadable registry still grants a key")
 	}
 
-	if _, _, err := ir.QueueEnrollment(newcomer, "new", "10.0.0.9:1"); err == nil || !strings.Contains(err.Error(), "unreadable") {
+	if _, _, err := ir.QueueEnrollment(newcomer, auth.RoleClient, "new", "10.0.0.9:1"); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("QueueEnrollment() on an unreadable registry = %v, want a refusal naming it", err)
 	}
-	if data, _ := os.ReadFile(ir.AuthorizedKeysPath()); string(data) != "not a registry line\n" {
+	if data, _ := os.ReadFile(ir.RegistryPath(auth.RoleClient)); string(data) != "not a registry line\n" {
 		t.Fatalf("the unreadable registry was overwritten: %q", data)
 	}
 
 	// The operator repairs the file with the registry from before the failed
 	// write. The next change waits no longer, and the enrollment reported
 	// as applied holds.
-	if err := os.WriteFile(ir.AuthorizedKeysPath(), good, 0o600); err != nil {
+	if err := os.WriteFile(ir.RegistryPath(auth.RoleClient), good, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ir.EnrollAuthorizedKey(other, "other"); err != nil {
-		t.Fatalf("EnrollAuthorizedKey() after the repair = %v", err)
+	if _, err := enrollClient(ir, other, "other"); err != nil {
+		t.Fatalf("enrollClient() after the repair = %v", err)
 	}
 	for name, key := range map[string]ssh.PublicKey{"kept": kept, "other": other} {
-		if !ir.HasAuthorizedKey(key) {
+		if !enrolledAs(ir, auth.RoleClient, key) {
 			t.Fatalf("the %s key is not enrolled after the repair", name)
 		}
 	}
@@ -86,7 +87,7 @@ func TestUnreadableRegistryIsNeverWrittenBackEmpty(t *testing.T) {
 func TestUnreadableEnrollmentQueueIsNeverWrittenBackEmpty(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	waiting, second, third := testSSHKey(t), testSSHKey(t), testSSHKey(t)
-	if _, _, err := ir.QueueEnrollment(waiting, "waiting", "10.0.0.1:1"); err != nil {
+	if _, _, err := ir.QueueEnrollment(waiting, auth.RoleClient, "waiting", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	good, err := os.ReadFile(ir.PendingEnrollmentsPath())
@@ -95,10 +96,10 @@ func TestUnreadableEnrollmentQueueIsNeverWrittenBackEmpty(t *testing.T) {
 	}
 
 	failSyncAndCorrupt(t, ir.PendingEnrollmentsPath())
-	if pending, _, err := ir.QueueEnrollment(second, "second", "10.0.0.2:1"); !pending || !errors.Is(err, ErrAppliedNotDurable) {
+	if pending, _, err := ir.QueueEnrollment(second, auth.RoleClient, "second", "10.0.0.2:1"); !pending || !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("QueueEnrollment() whose file could not be read back = %v, %v; want queued and not durable", pending, err)
 	}
-	if _, _, err := ir.QueueEnrollment(third, "third", "10.0.0.3:1"); err == nil || !strings.Contains(err.Error(), "unreadable") {
+	if _, _, err := ir.QueueEnrollment(third, auth.RoleClient, "third", "10.0.0.3:1"); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("QueueEnrollment() on an unreadable queue = %v, want a refusal naming it", err)
 	}
 	if data, _ := os.ReadFile(ir.PendingEnrollmentsPath()); string(data) != "not a registry line\n" {
@@ -108,7 +109,7 @@ func TestUnreadableEnrollmentQueueIsNeverWrittenBackEmpty(t *testing.T) {
 	if err := os.WriteFile(ir.PendingEnrollmentsPath(), good, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ir.QueueEnrollment(third, "third", "10.0.0.3:1"); err != nil {
+	if _, _, err := ir.QueueEnrollment(third, auth.RoleClient, "third", "10.0.0.3:1"); err != nil {
 		t.Fatalf("QueueEnrollment() after the repair = %v", err)
 	}
 	fingerprints := map[string]bool{}
@@ -129,28 +130,28 @@ func TestUnreadableEnrollmentQueueIsNeverWrittenBackEmpty(t *testing.T) {
 func TestRevocationDuringAnUnreadableRegistryHolds(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	revokedKey, other := testSSHKey(t), testSSHKey(t)
-	if _, err := ir.EnrollAuthorizedKey(revokedKey, "revoked"); err != nil {
+	if _, err := enrollClient(ir, revokedKey, "revoked"); err != nil {
 		t.Fatal(err)
 	}
-	good, err := os.ReadFile(ir.AuthorizedKeysPath())
+	good, err := os.ReadFile(ir.RegistryPath(auth.RoleClient))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	failSyncAndCorrupt(t, ir.AuthorizedKeysPath())
+	failSyncAndCorrupt(t, ir.RegistryPath(auth.RoleClient))
 	if _, revoked, err := ir.RevokeAuthorizedKey(ssh.FingerprintSHA256(revokedKey)); !revoked || !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("RevokeAuthorizedKey() = %v, %v; want revoked and not durable", revoked, err)
 	}
-	if err := os.WriteFile(ir.AuthorizedKeysPath(), good, 0o600); err != nil {
+	if err := os.WriteFile(ir.RegistryPath(auth.RoleClient), good, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ir.EnrollAuthorizedKey(other, "other"); err != nil {
-		t.Fatalf("EnrollAuthorizedKey() after the repair = %v", err)
+	if _, err := enrollClient(ir, other, "other"); err != nil {
+		t.Fatalf("enrollClient() after the repair = %v", err)
 	}
-	if ir.HasAuthorizedKey(revokedKey) {
+	if enrolledAs(ir, auth.RoleClient, revokedKey) {
 		t.Fatal("the revoked key came back with the repaired file")
 	}
-	if !ir.HasAuthorizedKey(other) {
+	if !enrolledAs(ir, auth.RoleClient, other) {
 		t.Fatal("the key enrolled after the repair is missing")
 	}
 }
@@ -161,11 +162,11 @@ func TestRevocationDuringAnUnreadableRegistryHolds(t *testing.T) {
 func TestRejectWaitsForAnUnreadableRegistry(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	requester, other := testSSHKey(t), testSSHKey(t)
-	if _, _, err := ir.QueueEnrollment(requester, "laptop", "10.0.0.1:1"); err != nil {
+	if _, _, err := ir.QueueEnrollment(requester, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
-	failSyncAndCorrupt(t, ir.AuthorizedKeysPath())
-	_, _ = ir.EnrollAuthorizedKey(other, "other")
+	failSyncAndCorrupt(t, ir.RegistryPath(auth.RoleClient))
+	_, _ = enrollClient(ir, other, "other")
 
 	if _, rejected, err := ir.RejectEnrollment(ssh.FingerprintSHA256(requester)); rejected || err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("RejectEnrollment() while the registry is unreadable = %v, %v; want a refusal naming it", rejected, err)
@@ -182,22 +183,22 @@ func TestRejectWaitsForAnUnreadableRegistry(t *testing.T) {
 func TestRevocationHoldsWhenItsRepublishFailsAgain(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	revokedKey, other := testSSHKey(t), testSSHKey(t)
-	if _, err := ir.EnrollAuthorizedKey(revokedKey, "revoked"); err != nil {
+	if _, err := enrollClient(ir, revokedKey, "revoked"); err != nil {
 		t.Fatal(err)
 	}
-	good, err := os.ReadFile(ir.AuthorizedKeysPath())
+	good, err := os.ReadFile(ir.RegistryPath(auth.RoleClient))
 	if err != nil {
 		t.Fatal(err)
 	}
-	failSyncAndCorrupt(t, ir.AuthorizedKeysPath())
+	failSyncAndCorrupt(t, ir.RegistryPath(auth.RoleClient))
 	if _, revoked, err := ir.RevokeAuthorizedKey(ssh.FingerprintSHA256(revokedKey)); !revoked || !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("RevokeAuthorizedKey() = %v, %v; want revoked and not durable", revoked, err)
 	}
-	if err := os.WriteFile(ir.AuthorizedKeysPath(), good, 0o600); err != nil {
+	if err := os.WriteFile(ir.RegistryPath(auth.RoleClient), good, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	path := ir.AuthorizedKeysPath()
+	path := ir.RegistryPath(auth.RoleClient)
 	fsutil.TestHook = func(op fsutil.HookOp, target string) error {
 		if op == fsutil.OpRename && target == path {
 			fsutil.TestHook = nil
@@ -206,18 +207,18 @@ func TestRevocationHoldsWhenItsRepublishFailsAgain(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { fsutil.TestHook = nil })
-	if _, err := ir.EnrollAuthorizedKey(other, "other"); err == nil {
-		t.Fatal("EnrollAuthorizedKey() succeeded though the registry it depends on is not durable")
+	if _, err := enrollClient(ir, other, "other"); err == nil {
+		t.Fatal("enrollClient() succeeded though the registry it depends on is not durable")
 	}
-	if ir.HasAuthorizedKey(revokedKey) {
+	if enrolledAs(ir, auth.RoleClient, revokedKey) {
 		t.Fatal("the revoked key came back when the re-publish failed again")
 	}
 
-	if _, err := ir.EnrollAuthorizedKey(other, "other"); err != nil {
-		t.Fatalf("EnrollAuthorizedKey() once the disk recovered = %v", err)
+	if _, err := enrollClient(ir, other, "other"); err != nil {
+		t.Fatalf("enrollClient() once the disk recovered = %v", err)
 	}
-	if ir.HasAuthorizedKey(revokedKey) || !ir.HasAuthorizedKey(other) {
-		t.Fatalf("revoked key enrolled = %v, other enrolled = %v; want false and true", ir.HasAuthorizedKey(revokedKey), ir.HasAuthorizedKey(other))
+	if enrolledAs(ir, auth.RoleClient, revokedKey) || !enrolledAs(ir, auth.RoleClient, other) {
+		t.Fatalf("revoked key enrolled = %v, other enrolled = %v; want false and true", enrolledAs(ir, auth.RoleClient, revokedKey), enrolledAs(ir, auth.RoleClient, other))
 	}
 	file, err := os.ReadFile(path)
 	if err != nil || strings.Contains(string(file), strings.Fields(string(ssh.MarshalAuthorizedKey(revokedKey)))[1]) {

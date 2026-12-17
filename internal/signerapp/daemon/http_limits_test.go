@@ -7,12 +7,14 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/sshtunnel"
 )
 
 // Connections beyond the cap wait in the accept queue instead of each
@@ -180,7 +182,7 @@ func TestUnauthenticatedKeepAliveDoesNotHoldConnectionSlot(t *testing.T) {
 	defer func() { _ = channelServer.Close() }()
 	clientSide, serverSide := net.Pipe()
 	pipeAddr := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}
-	if err := channels.Handoff(sshtunnel.NewAPIConn(serverSide, fingerprint, pipeAddr, pipeAddr)); err != nil {
+	if err := channels.Handoff(sshtunnel.NewAPIConn(serverSide, auth.ConnIdentity{KeyFingerprint: fingerprint, Role: auth.RoleClient}, pipeAddr, pipeAddr)); err != nil {
 		t.Fatal(err)
 	}
 	tunneled := &http.Client{

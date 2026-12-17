@@ -3,7 +3,7 @@
 
 package tui
 
-// Client enrollment popup view rendering.
+// Enrollment request popup view rendering.
 
 import (
 	"fmt"
@@ -11,10 +11,12 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-// renderClientEnrollmentPopup renders the client enrollment approval popup
+// renderClientEnrollmentPopup renders the enrollment approval popup, titled
+// and explained by the role the request asks for.
 func (m Model) renderClientEnrollmentPopup() string {
 	if m.enrollmentApproval.request == nil {
 		return m.renderKeyListView()
@@ -33,11 +35,19 @@ func (m Model) renderClientEnrollmentPopup() string {
 		if req.Label != "" {
 			rows = append(rows, termsafe.QuotedField("Label: ", req.Label, width))
 		}
-		return rows
+		return append(rows, termsafe.Field("Generated: ", generatedKeysText(req.GeneratedKeys), width))
 	}
-	const title = "Client Enrollment Request"
+	var title, note string
+	switch req.Role {
+	case auth.RoleClient:
+		title, note = "Client Enrollment Request", "Approving enrolls this key as a client; the client then connects on its own."
+	case auth.RoleAgent:
+		title, note = "Agent Enrollment Request", "Approving enrolls this key as an agent: it can list the node's keys and key types and generate keys."
+	default:
+		title, note = "Enrollment Request", fmt.Sprintf("Approving enrolls this key in the %+q role.", string(req.Role))
+	}
+	note += " No credential is issued. Esc leaves the request waiting."
 	queued := len(m.enrollmentApproval.queue)
-	note := "Approving enrolls this key as a client; the client then connects on its own. No credential is issued. Esc leaves the request waiting."
 	if queued > 0 {
 		note += fmt.Sprintf(" %d more request(s) waiting.", queued)
 	}
@@ -61,6 +71,16 @@ func (m Model) renderClientEnrollmentPopup() string {
 		noteLines = wrapCutLines(note, width, max(available-fixed, 1))
 	}
 	return m.renderPopup(popupWidth, head.String()+subtitleStyle.Render(strings.Join(noteLines, "\n"))+"\n\n"+buttons)
+}
+
+// generatedKeysText says how many aplane keys on the node the principal an
+// approval would create generated: approving restores its management of
+// them.
+func generatedKeysText(count *int) string {
+	if count == nil {
+		return "unknown while the signer is locked"
+	}
+	return fmt.Sprintf("%d aplane key(s) on this node", *count)
 }
 
 // enrollmentPopupWidth is the popup width that holds the widest row inside

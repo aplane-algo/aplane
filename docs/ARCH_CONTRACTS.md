@@ -65,8 +65,9 @@ entry, or symlink with any name other than `default` is rejected. An existing
 `identities/` tree or missing `default` uses the explicit blank-store
 initialization behavior.
 
-HTTP authentication resolves the enrolled client key that authenticated the
-request's SSH connection and produces `client:<fingerprint>`; it cannot choose
+HTTP authentication resolves the enrolled key that authenticated the
+request's SSH connection and produces `client:<fingerprint>` or
+`agent:<fingerprint>`, by the registry that holds it; it cannot choose
 a runtime. Normal SSH usernames must be exactly `aplane`, and client enrollment
 must be exactly `enroll`.
 Product HTTP, admin, CLI, SDK, and audit surfaces expose no runtime selector.

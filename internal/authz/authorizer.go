@@ -5,19 +5,19 @@ package authz
 
 import (
 	"context"
-	"strings"
 
 	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 // ProductAuthorizer is the complete authorization model for the
 // single-operator product. It has no mutable principal, group, grant, or target
-// graph: the product admin principal has one fixed action set, and the client
-// role has one fixed action set. The fingerprint identifies a credential and
-// the role selects its permissions; neither is proof of authentication.
+// graph: the product admin principal has one fixed action set, and each
+// enrolled-key role has one fixed action set. The fingerprint identifies a
+// credential and the role selects its permissions; neither is proof of
+// authentication.
 type ProductAuthorizer struct {
 	allowed map[auth.Action]struct{}
-	client  map[auth.Action]struct{}
+	roles   map[auth.Role]map[auth.Action]struct{}
 }
 
 // NewProductSingleAuthorizer constructs the closed product authorization
@@ -25,7 +25,10 @@ type ProductAuthorizer struct {
 func NewProductSingleAuthorizer() *ProductAuthorizer {
 	return &ProductAuthorizer{
 		allowed: actionSet(ProductAllowedActions()),
-		client:  actionSet(ClientAllowedActions()),
+		roles: map[auth.Role]map[auth.Action]struct{}{
+			auth.RoleClient: actionSet(ClientAllowedActions()),
+			auth.RoleAgent:  actionSet(AgentAllowedActions()),
+		},
 	}
 }
 
@@ -52,6 +55,19 @@ func ClientAllowedActions() []auth.Action {
 		auth.ActionKeysDelete,
 		auth.ActionKeysRecover,
 		auth.ActionKeyTypesView,
+	}
+}
+
+// AgentAllowedActions returns the explicit action vocabulary granted to an
+// enrolled agent key over HTTP: public inventory and key generation. An
+// agent never signs, deletes, recovers, imports or exports keys, approves,
+// or administers the node. Further actions join with their routes.
+func AgentAllowedActions() []auth.Action {
+	return []auth.Action{
+		auth.ActionIdentityView,
+		auth.ActionKeysView,
+		auth.ActionKeyTypesView,
+		auth.ActionKeysGenerate,
 	}
 }
 
@@ -106,11 +122,12 @@ func (a *ProductAuthorizer) Authorize(_ context.Context, identity *auth.Identity
 		return auth.ErrForbidden
 	}
 	var allowed map[auth.Action]struct{}
-	switch {
-	case identity.ID == auth.SystemProductAdminPrincipalID:
+	if identity.ID == auth.SystemProductAdminPrincipalID {
 		allowed = a.allowed
-	case strings.HasPrefix(identity.ID, auth.ClientPrincipalPrefix) && identity.Role == auth.RoleClient:
-		allowed = a.client
+	} else if role, _, ok := auth.EnrolledKeyPrincipal(identity.ID); ok && role == identity.Role {
+		// The principal's prefix and the assigned role agree, or nothing is
+		// allowed.
+		allowed = a.roles[role]
 	}
 	if allowed == nil {
 		return auth.ErrForbidden

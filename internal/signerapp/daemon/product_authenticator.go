@@ -12,11 +12,14 @@ import (
 )
 
 // productAuthenticator identifies an HTTP request by the connection it
-// arrived on. The SSH server verified an enrolled key and the HTTP server
-// attached that key's fingerprint to the connection context; nothing in the
-// request itself is a credential. Enrollment is checked again on every
-// request, including keep-alive requests, so a key revoked while its
-// connection is open stops authenticating at once.
+// arrived on. The SSH server verified an enrolled key, bound the connection
+// to the role whose registry held it, and the HTTP server attached both,
+// with the connection's revocation flag, to the connection context; nothing
+// in the request itself is a credential. Enrollment in that role is checked
+// again on every request, including keep-alive requests, so a key revoked
+// while its connection is open, or moved to another role, stops
+// authenticating at once, and a flagged connection stays refused even once
+// its key is enrolled again.
 type productAuthenticator struct {
 	nodeFailState *productruntime.NodeFailState
 	runtime       *productruntime.Runtime
@@ -39,11 +42,11 @@ func (a *productAuthenticator) Authenticate(ctx context.Context, _ *http.Request
 	if !ok {
 		return nil, auth.ErrNoCredentials
 	}
-	entry, enrolled := a.runtime.EnrolledKey(conn.KeyFingerprint)
-	if !enrolled {
+	entry, enrolled := a.runtime.EnrolledKey(conn.Role, conn.KeyFingerprint)
+	if !enrolled || conn.Revocation.Revoked() {
 		return nil, auth.ErrInvalidCredentials
 	}
-	return auth.NewClientIdentity(entry.Fingerprint, entry.Label), nil
+	return auth.NewEnrolledKeyIdentity(conn.Role, entry.Fingerprint, entry.Label, conn.Revocation), nil
 }
 
 var _ auth.Authenticator = (*productAuthenticator)(nil)

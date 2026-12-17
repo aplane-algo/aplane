@@ -31,9 +31,9 @@ func TestClientsArgsAcceptLabelInEitherPosition(t *testing.T) {
 		{"single dash", []string{fp, "-label", "laptop"}, "laptop"},
 		{"double dash terminator", []string{"--label", "laptop", "--", fp}, "laptop"},
 	} {
-		gotFP, label, err := parseClientsFingerprintArgs("approve", tc.args, true)
-		if err != nil || gotFP != fp || label != tc.label {
-			t.Errorf("%s: approve %q = %q, %q, %v; want %q, %q", tc.name, tc.args, gotFP, label, err, fp, tc.label)
+		gotFP, flags, err := parseClientsFingerprintArgs("approve", tc.args, "role", "label")
+		if err != nil || gotFP != fp || flags["label"] != tc.label {
+			t.Errorf("%s: approve %q = %q, %q, %v; want %q, %q", tc.name, tc.args, gotFP, flags["label"], err, fp, tc.label)
 		}
 	}
 	for _, tc := range []struct {
@@ -47,17 +47,90 @@ func TestClientsArgsAcceptLabelInEitherPosition(t *testing.T) {
 		{"unknown flag", []string{fp, "--origin", "x"}},
 		{"not a fingerprint", []string{"laptop", "--label", "laptop"}},
 	} {
-		if _, _, err := parseClientsFingerprintArgs("approve", tc.args, true); err == nil || !strings.HasPrefix(err.Error(), "usage: apadmin clients approve") {
+		if _, _, err := parseClientsFingerprintArgs("approve", tc.args, "role", "label"); err == nil || !strings.HasPrefix(err.Error(), "usage: apadmin clients approve") {
 			t.Errorf("%s: approve %q error = %v, want usage", tc.name, tc.args, err)
 		}
 	}
 	for _, args := range [][]string{{fp, "--label", "laptop"}, {"--label", "laptop", fp}} {
-		if _, _, err := parseClientsFingerprintArgs("reject", args, false); err == nil {
+		if _, _, err := parseClientsFingerprintArgs("reject", args); err == nil {
 			t.Errorf("reject %q accepted a label", args)
 		}
 	}
-	if got, _, err := parseClientsFingerprintArgs("revoke", []string{fp}, false); err != nil || got != fp {
+	if got, _, err := parseClientsFingerprintArgs("revoke", []string{fp}); err != nil || got != fp {
 		t.Errorf("revoke = %q, %v", got, err)
+	}
+}
+
+// clients approve sends the role it names, client unless --role says
+// otherwise, and refuses a role the signer has none of.
+func TestClientsApproveSendsTheRole(t *testing.T) {
+	const fp = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	for _, tc := range []struct {
+		args []string
+		role string
+	}{
+		{[]string{"approve", fp}, "client"},
+		{[]string{"approve", fp, "--role", "agent"}, "agent"},
+		{[]string{"approve", "--role=client", fp, "--label", "ops"}, "client"},
+	} {
+		var sent protocol.ApproveEnrollmentMessage
+		requester := &fakeRequester{handle: func(message, result any) error {
+			if approve, ok := message.(protocol.ApproveEnrollmentMessage); ok {
+				sent = approve
+			}
+			if result, ok := result.(*protocol.ApproveEnrollmentResultMessage); ok {
+				*result = protocol.ApproveEnrollmentResultMessage{Success: true, Fingerprint: fp}
+			}
+			return nil
+		}}
+		var stderr bytes.Buffer
+		if err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}}).Run("clients", tc.args); err != nil {
+			t.Fatalf("clients %q: %v", tc.args, err)
+		}
+		if sent.Role != tc.role || sent.Fingerprint != fp {
+			t.Errorf("clients %q sent %+v, want role %q", tc.args, sent, tc.role)
+		}
+		if want := tc.role + " key " + fp + " enrolled\n"; stderr.String() != want {
+			t.Errorf("clients %q: %q, want %q", tc.args, stderr.String(), want)
+		}
+	}
+	for _, args := range [][]string{{"approve", fp, "--role", "admin"}, {"approve", fp, "--role", ""}, {"reject", fp, "--role", "agent"}} {
+		if _, err := parseClients(args); err == nil {
+			t.Errorf("clients %q accepted", args)
+		}
+	}
+}
+
+// clients list names each request's and each key's role, and how many keys
+// a requesting key generated, or that the count is unknown while locked.
+func TestClientsListShowsRolesAndGeneratedKeys(t *testing.T) {
+	three := 3
+	requester := &fakeRequester{handle: func(message, result any) error {
+		switch result := result.(type) {
+		case *protocol.PendingEnrollmentsListMessage:
+			result.Requests = []protocol.PendingEnrollmentInfo{
+				{Fingerprint: "SHA256:agentreq", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &three},
+				{Fingerprint: "SHA256:clientreq", Role: "client", KeyType: "ssh-ed25519"},
+			}
+		case *protocol.EnrolledKeysListMessage:
+			result.Keys = []protocol.EnrolledKeyInfo{{Fingerprint: "SHA256:agentkey", Role: "agent", KeyType: "ssh-ed25519"}}
+		}
+		return nil
+	}}
+	var stdout bytes.Buffer
+	if err := (Catalog{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &bytes.Buffer{}}}).Run("clients", []string{"list"}); err != nil {
+		t.Fatalf("clients list: %v", err)
+	}
+	for _, want := range []string{
+		"  pending   agent   SHA256:agentreq",
+		"            generated 3 aplane key(s) here",
+		"  pending   client  SHA256:clientreq",
+		"            generated keys unknown while the signer is locked",
+		"  enrolled  agent   SHA256:agentkey",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("clients list lacks %q:\n%s", want, stdout.String())
+		}
 	}
 }
 

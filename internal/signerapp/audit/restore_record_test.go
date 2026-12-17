@@ -248,40 +248,42 @@ func TestTypedFieldRecordShapes(t *testing.T) {
 		},
 		{
 			name: "client enrollment requested",
-			log:  func(a *AuditLogger) { a.LogClientEnrollmentRequested("SHA256:abc", "laptop", "10.0.0.1:5") },
+			log: func(a *AuditLogger) {
+				a.LogClientEnrollmentRequested("SHA256:abc", auth.RoleAgent, "laptop", "10.0.0.1:5")
+			},
 			want: map[string]any{
 				"event": string(AuditClientEnrollmentRequested), "outcome": "pending", "ssh_fingerprint": "SHA256:abc",
-				"client_label": "laptop", "remote_addr": "10.0.0.1:5",
+				"client_label": "laptop", "remote_addr": "10.0.0.1:5", "role": "agent",
 			},
 		},
 		{
 			name: "client enrolled",
 			log: func(a *AuditLogger) {
-				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", "laptop", "10.0.0.1:5")
+				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleClient, "laptop", "10.0.0.1:5")
 			},
 			want: map[string]any{
 				"event": string(AuditClientEnrolled), "outcome": "enrolled", "ssh_fingerprint": "SHA256:abc",
-				"client_label": "laptop", "remote_addr": "10.0.0.1:5",
+				"client_label": "laptop", "remote_addr": "10.0.0.1:5", "role": "client",
 			},
 		},
 		{
 			name: "client enrollment rejected",
 			log: func(a *AuditLogger) {
-				a.LogClientEnrollmentRejectedContext(adminserver.SessionContext{}, "SHA256:abc", "laptop")
+				a.LogClientEnrollmentRejectedContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleAgent, "laptop")
 			},
 			want: map[string]any{
 				"event": string(AuditClientEnrollmentRejected), "outcome": "rejected", "ssh_fingerprint": "SHA256:abc",
-				"client_label": "laptop",
+				"client_label": "laptop", "role": "agent",
 			},
 		},
 		{
 			name: "client key revoked",
 			log: func(a *AuditLogger) {
-				a.LogClientKeyRevokedContext(adminserver.SessionContext{}, "SHA256:abc", "laptop", 2)
+				a.LogClientKeyRevokedContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleAgent, "laptop", 2)
 			},
 			want: map[string]any{
 				"event": string(AuditClientKeyRevoked), "outcome": "revoked", "ssh_fingerprint": "SHA256:abc",
-				"client_label": "laptop", "closed_connections": float64(2),
+				"client_label": "laptop", "closed_connections": float64(2), "role": "agent",
 			},
 		},
 		{

@@ -1186,23 +1186,28 @@ apadmin if it is no longer wanted.
 
 ### apadmin clients
 
-Manage enrolled client keys and the enrollment requests waiting for approval:
+Manage enrolled keys, clients and agents, and the enrollment requests waiting
+for approval:
 
 ```text
 apadmin clients list
-apadmin clients approve <fingerprint> [--label <text>]
+apadmin clients approve <fingerprint> [--role client|agent] [--label <text>]
 apadmin clients reject <fingerprint>
 apadmin clients revoke <fingerprint>
 apadmin clients import <public-key-file|-> [--label <text>]
 ```
 
-`list` prints the requests waiting for approval (fingerprint, key type,
-origin, and time) followed by the enrolled keys, each key's label on a line of
-its own under it, quoted in ASCII and cut to fit 80 columns; it needs only a
-read-only session. The other verbs take an unlocked session. `approve` enrolls the key
-of a waiting request, with `--label` replacing the label the client asked for;
-`reject` drops a waiting request; `revoke` removes an enrolled key and closes
-its connections. `import` pre-enrolls a client's key from a file holding one
+`list` prints the requests waiting for approval (role, fingerprint, key
+type, origin, and time, and how many aplane keys the key has generated on this
+node, unknown while the signer is locked) followed by the enrolled keys with
+their roles, each key's label on a line of its own under it, quoted in ASCII
+and cut to fit 80 columns; it needs only a read-only session. The other verbs
+take an unlocked session. `approve` enrolls the key of a waiting request in
+the role it asks for, which `--role` names (`client` when not given): an
+approval naming another role is refused, so check the role `list` shows.
+`--label` replaces the label the key asked for. `reject` drops a waiting
+request; `revoke` removes an enrolled key, client or agent, and ends its
+connections. `import` pre-enrolls a client's key from a file holding one
 OpenSSH public-key line (such as `id_ed25519.pub`); the line's comment is the
 label unless `--label` is given, and a comment that is not printable ASCII of
 at most 64 bytes is left out, the key enrolled without a label. A label is

@@ -21,7 +21,7 @@ const (
 // in auth.protocol_version and the server accepts only this exact value:
 // apadmin, apapprover and apsigner ship together, so there is no skew to
 // tolerate. docs/ARCH_ADMIN.md ("Transport notes") says which changes bump it.
-const AdminProtocolVersion = 13
+const AdminProtocolVersion = 14
 
 // Admin protocol message type constants
 const (
@@ -630,27 +630,37 @@ type SignResponseMessage struct {
 	Reason   string `json:"reason,omitempty"` // Optional rejection reason
 }
 
-// ClientEnrollmentRequestMessage tells apadmin that a client's enrollment
-// request is waiting. It is sent when a client queues a request and, for
-// every request still waiting, when an admin session authenticates. The
-// operator answers with approve_enrollment or reject_enrollment by
+// ClientEnrollmentRequestMessage tells apadmin that a key's enrollment
+// request is waiting. It is sent when a key queues a request and, for every
+// request still waiting, when an admin session authenticates. The operator
+// answers with approve_enrollment, naming the role, or reject_enrollment by
 // fingerprint; its ID is derived from the fingerprint.
 type ClientEnrollmentRequestMessage struct {
 	BaseMessage
 	SSHFingerprint string `json:"ssh_fingerprint"` // SSH key fingerprint of requester
+	Role           string `json:"role"`            // Role the key asks for: "client" or "agent"
 	Label          string `json:"label,omitempty"` // Display label the client asked for
 	RemoteAddr     string `json:"remote_addr"`     // Remote address of requester
 	Timestamp      int64  `json:"timestamp"`       // Unix timestamp of request
+	// GeneratedKeys is PendingEnrollmentInfo's count, absent while the
+	// signer is locked.
+	GeneratedKeys *int `json:"generated_keys,omitempty"`
 }
 
 // PendingEnrollmentInfo describes one enrollment request waiting for the
 // operator.
 type PendingEnrollmentInfo struct {
 	Fingerprint string `json:"fingerprint"`
+	Role        string `json:"role"` // Role the key asks for: "client" or "agent"
 	Label       string `json:"label,omitempty"`
 	KeyType     string `json:"key_type"`
 	RemoteAddr  string `json:"remote_addr,omitempty"`
 	RequestedAt int64  `json:"requested_at"` // Unix timestamp
+	// GeneratedKeys counts the aplane keys on the node whose generated_by is
+	// the principal the approval would create: enrolling the same SSH key
+	// again restores its management of them. Absent while the signer is
+	// locked, when the keys can't be counted.
+	GeneratedKeys *int `json:"generated_keys,omitempty"`
 }
 
 // ListPendingEnrollmentsMessage asks for the enrollment requests waiting for
@@ -666,11 +676,14 @@ type PendingEnrollmentsListMessage struct {
 	Requests []PendingEnrollmentInfo `json:"requests"`
 }
 
-// ApproveEnrollmentMessage enrolls the key of a waiting request. Label, when
-// set, replaces the label the client asked for.
+// ApproveEnrollmentMessage enrolls the key of a waiting request. Role is
+// the role the operator approved, and must be the role the request asks
+// for, or the approval is refused. Label, when set, replaces the label the
+// key asked for.
 type ApproveEnrollmentMessage struct {
 	BaseMessage
 	Fingerprint string `json:"fingerprint"`
+	Role        string `json:"role"`
 	Label       string `json:"label,omitempty"`
 }
 
@@ -729,9 +742,10 @@ type ListEnrolledKeysMessage struct {
 	BaseMessage
 }
 
-// EnrolledKeyInfo describes one enrolled client key.
+// EnrolledKeyInfo describes one enrolled key.
 type EnrolledKeyInfo struct {
 	Fingerprint string `json:"fingerprint"`
+	Role        string `json:"role"` // The registry that holds the key: "client" or "agent"
 	Label       string `json:"label,omitempty"`
 	KeyType     string `json:"key_type"`
 	Connected   bool   `json:"connected"` // The key has at least one live SSH connection

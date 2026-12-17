@@ -72,7 +72,7 @@ func buildHTTPServer(server *Signer, port int) *http.Server {
 func apiConnContext(ctx context.Context, c net.Conn) context.Context {
 	for c != nil {
 		if api, ok := c.(*sshtunnel.APIConn); ok {
-			return auth.ContextWithConnIdentity(ctx, auth.ConnIdentity{KeyFingerprint: api.KeyFingerprint()})
+			return auth.ContextWithConnIdentity(ctx, api.Identity())
 		}
 		wrapper, ok := c.(interface{ Unwrap() net.Conn })
 		if !ok {

@@ -1157,9 +1157,11 @@ func ProtocolClientEnrollmentRequestMessage(req signerapproval.ClientEnrollmentR
 			ID:   req.ID,
 		},
 		SSHFingerprint: req.SSHFingerprint,
+		Role:           req.Role,
 		Label:          req.Label,
 		RemoteAddr:     req.RemoteAddr,
 		Timestamp:      req.Timestamp,
+		GeneratedKeys:  req.GeneratedKeys,
 	}
 }
 

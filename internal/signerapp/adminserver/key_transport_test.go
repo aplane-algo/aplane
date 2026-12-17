@@ -262,7 +262,7 @@ func TestSessionImportZeroesMnemonicAfterUse(t *testing.T) {
 // authenticated principal, whatever it is, and its label from the message:
 // the handlers adapt the transport, and the principal is never wire input.
 func TestKeyWritesRecordTheSessionsPrincipal(t *testing.T) {
-	const principal = auth.ClientPrincipalPrefix + "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
+	var principal = auth.RoleClient.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")
 	session, _, svc := newKeyTransportTestSession()
 	session.Bind(&auth.Identity{ID: principal, Type: "test", Method: "test"}, session.BoundRuntime())
 	session.HandleGenerateKey(&protocol.GenerateKeyMessage{

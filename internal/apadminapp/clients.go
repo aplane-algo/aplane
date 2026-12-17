@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -33,19 +35,25 @@ func parseClients(args []string) (catalogCommand, error) {
 		}
 		return observerCommand(Catalog.listClients), nil
 	case "approve":
-		fingerprint, label, err := parseClientsFingerprintArgs("approve", args[1:], true)
+		fingerprint, flags, err := parseClientsFingerprintArgs("approve", args[1:], "role", "label")
 		if err != nil {
 			return catalogCommand{}, err
 		}
-		return unlockedCommand(func(c Catalog) error { return c.approveClient(fingerprint, label) }), nil
+		role := auth.RoleClient
+		if value, set := flags["role"]; set {
+			if role = auth.Role(value); !role.Known() {
+				return catalogCommand{}, fmt.Errorf("unknown role %q: use client or agent", value)
+			}
+		}
+		return unlockedCommand(func(c Catalog) error { return c.approveClient(fingerprint, role, flags["label"]) }), nil
 	case "reject":
-		fingerprint, _, err := parseClientsFingerprintArgs("reject", args[1:], false)
+		fingerprint, _, err := parseClientsFingerprintArgs("reject", args[1:])
 		if err != nil {
 			return catalogCommand{}, err
 		}
 		return unlockedCommand(func(c Catalog) error { return c.rejectClient(fingerprint) }), nil
 	case "revoke":
-		fingerprint, _, err := parseClientsFingerprintArgs("revoke", args[1:], false)
+		fingerprint, _, err := parseClientsFingerprintArgs("revoke", args[1:])
 		if err != nil {
 			return catalogCommand{}, err
 		}
@@ -62,39 +70,45 @@ func parseClients(args []string) (catalogCommand, error) {
 	return catalogCommand{}, errors.New(clientsUsage)
 }
 
-func parseClientsFingerprintArgs(verb string, args []string, allowLabel bool) (fingerprint, label string, err error) {
+// parseClientsFingerprintArgs parses a clients verb that names a key by
+// fingerprint and takes the flags named, each at most once, trimmed.
+func parseClientsFingerprintArgs(verb string, args []string, flagNames ...string) (fingerprint string, flags map[string]string, err error) {
 	usage := fmt.Sprintf("usage: apadmin clients %s <fingerprint>", verb)
-	if allowLabel {
-		usage += " [--label <text>]"
+	for _, name := range flagNames {
+		usage += fmt.Sprintf(" [--%s <%s>]", name, clientsFlagValue[name])
 	}
-	positional, label, labelSet, err := splitClientsLabelFlag(args)
-	if err != nil || len(positional) != 1 || (!allowLabel && labelSet) {
-		return "", "", fmt.Errorf("%s", usage)
+	positional, flags, err := splitClientsFlags(args, flagNames...)
+	if err != nil || len(positional) != 1 {
+		return "", nil, fmt.Errorf("%s", usage)
 	}
 	fingerprint = strings.TrimSpace(positional[0])
 	if !strings.HasPrefix(fingerprint, "SHA256:") {
-		return "", "", fmt.Errorf("%s: fingerprint must be the SHA256: form shown by apshell", usage)
+		return "", nil, fmt.Errorf("%s: fingerprint must be the SHA256: form shown by apshell", usage)
 	}
-	return fingerprint, strings.TrimSpace(label), nil
+	return fingerprint, flags, nil
 }
+
+// clientsFlagValue names each clients flag's value in a usage line.
+var clientsFlagValue = map[string]string{"role": "client|agent", "label": "text"}
 
 func parseClientsImportArgs(args []string) (path, label string, err error) {
 	const usage = "usage: apadmin clients import <public-key-file|-> [--label <text>]"
-	positional, label, _, err := splitClientsLabelFlag(args)
+	positional, flags, err := splitClientsFlags(args, "label")
 	if err != nil || len(positional) != 1 {
 		return "", "", fmt.Errorf("%s", usage)
 	}
-	return positional[0], strings.TrimSpace(label), nil
+	return positional[0], flags["label"], nil
 }
 
-// splitClientsLabelFlag separates the one optional --label flag from the
-// positional arguments of a clients verb. The flag is accepted before or
-// after the positional argument, as the documented forms show it, which
-// the standard flag package does not allow since it stops at the first
-// positional. "--label <text>", "--label=<text>", and the single-dash
-// spellings are all accepted; "--" ends flag parsing. Any other flag is an
-// error, as is a repeated --label or one without a value.
-func splitClientsLabelFlag(args []string) (positional []string, label string, labelSet bool, err error) {
+// splitClientsFlags separates the optional flags named from the positional
+// arguments of a clients verb, returning each flag's trimmed value. A flag
+// is accepted before or after the positional argument, as the documented
+// forms show it, which the standard flag package does not allow since it
+// stops at the first positional. "--name <value>", "--name=<value>", and
+// the single-dash spellings are all accepted; "--" ends flag parsing. Any
+// other flag is an error, as is a repeated flag or one without a value.
+func splitClientsFlags(args []string, names ...string) (positional []string, flags map[string]string, err error) {
+	flags = map[string]string{}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -106,25 +120,26 @@ func splitClientsLabelFlag(args []string) (positional []string, label string, la
 			continue
 		}
 		name, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		if name != "label" {
-			return nil, "", false, fmt.Errorf("unknown flag %q", arg)
+		if !slices.Contains(names, name) {
+			return nil, nil, fmt.Errorf("unknown flag %q", arg)
 		}
-		if labelSet {
-			return nil, "", false, errors.New("--label given more than once")
+		if _, set := flags[name]; set {
+			return nil, nil, fmt.Errorf("--%s given more than once", name)
 		}
 		if !hasValue {
 			if i+1 >= len(args) {
-				return nil, "", false, errors.New("--label needs a value")
+				return nil, nil, fmt.Errorf("--%s needs a value", name)
 			}
 			i++
 			value = args[i]
 		}
-		label, labelSet = value, true
+		flags[name] = strings.TrimSpace(value)
 	}
-	return positional, label, labelSet, nil
+	return positional, flags, nil
 }
 
-// listClients prints the waiting enrollment requests and the enrolled keys.
+// listClients prints the waiting enrollment requests and the enrolled keys,
+// each with its role.
 func (c Catalog) listClients() error {
 	var pending protocol.PendingEnrollmentsListMessage
 	if err := c.Client.Request(protocol.ListPendingEnrollmentsMessage{
@@ -144,22 +159,23 @@ func (c Catalog) listClients() error {
 	} else {
 		c.info("%d enrollment request(s) waiting for approval", len(pending.Requests))
 		for _, req := range pending.Requests {
-			line := fmt.Sprintf("  pending   %s  %s", req.Fingerprint, req.KeyType)
+			line := fmt.Sprintf("  pending   %-6s  %s  %s", req.Role, req.Fingerprint, req.KeyType)
 			if req.RemoteAddr != "" {
 				line += "  from " + req.RemoteAddr
 			}
 			line += "  " + time.Unix(req.RequestedAt, 0).UTC().Format(time.RFC3339)
 			_, _ = fmt.Fprintln(out, termsafe.Line(line))
 			printClientLabel(out, req.Label)
+			_, _ = fmt.Fprintln(out, generatedKeysLine(req.GeneratedKeys))
 		}
 	}
 	if len(enrolled.Keys) == 0 {
-		c.info("no enrolled client keys")
+		c.info("no enrolled keys")
 		return nil
 	}
-	c.info("%d enrolled client key(s)", len(enrolled.Keys))
+	c.info("%d enrolled key(s)", len(enrolled.Keys))
 	for _, key := range enrolled.Keys {
-		line := fmt.Sprintf("  enrolled  %s  %s", key.Fingerprint, key.KeyType)
+		line := fmt.Sprintf("  enrolled  %-6s  %s  %s", key.Role, key.Fingerprint, key.KeyType)
 		if key.Connected {
 			line += "  (connected)"
 		}
@@ -167,6 +183,15 @@ func (c Catalog) listClients() error {
 		printClientLabel(out, key.Label)
 	}
 	return nil
+}
+
+// generatedKeysLine says how many aplane keys on the node a requesting key
+// generated: approving it restores its management of them.
+func generatedKeysLine(count *int) string {
+	if count == nil {
+		return "            generated keys unknown while the signer is locked"
+	}
+	return fmt.Sprintf("            generated %d aplane key(s) here", *count)
 }
 
 // clientLabelWidth is the width a client's label line fits: the narrowest
@@ -183,11 +208,14 @@ func printClientLabel(out io.Writer, label string) {
 	}
 }
 
-func (c Catalog) approveClient(fingerprint, label string) error {
+// approveClient approves the waiting request of a key as role, which must
+// be the role the request asks for: approving an agent is stated, never a
+// default.
+func (c Catalog) approveClient(fingerprint string, role auth.Role, label string) error {
 	var result protocol.ApproveEnrollmentResultMessage
 	if err := c.Client.Request(protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: c.requestID("clients-approve")},
-		Fingerprint: fingerprint, Label: label,
+		Fingerprint: fingerprint, Role: string(role), Label: label,
 	}, &result); err != nil {
 		return err
 	}
@@ -195,9 +223,9 @@ func (c Catalog) approveClient(fingerprint, label string) error {
 		return resultError("enrollment approval failed", result.Code, result.Error)
 	}
 	if result.Label != "" {
-		c.info("client key %s enrolled (label %s)", result.Fingerprint, termsafe.ResultLabel(result.Label))
+		c.info("%s key %s enrolled (label %s)", role, result.Fingerprint, termsafe.ResultLabel(result.Label))
 	} else {
-		c.info("client key %s enrolled", result.Fingerprint)
+		c.info("%s key %s enrolled", role, result.Fingerprint)
 	}
 	return nil
 }
@@ -228,7 +256,7 @@ func (c Catalog) revokeClient(fingerprint string) error {
 	if !result.Success {
 		return resultError("client key revocation failed", result.Code, result.Error)
 	}
-	c.info("client key %s revoked; closed %d connection(s)", fingerprint, result.ClosedConnections)
+	c.info("key %s revoked; closed %d connection(s)", fingerprint, result.ClosedConnections)
 	return nil
 }
 

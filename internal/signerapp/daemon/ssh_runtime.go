@@ -32,11 +32,11 @@ type sshRuntimeStopper interface {
 func (fs *Signer) sshSessionCallback(auditLog *AuditLogger) sshtunnel.SessionCallback {
 	return func(event sshtunnel.SessionEvent) {
 		if event.Connected {
-			auditLog.LogSSHSessionConnected(event.RemoteAddr, event.Fingerprint, event.EnrolledKey)
+			auditLog.LogSSHSessionConnected(event.RemoteAddr, event.Fingerprint, event.Role)
 		} else {
-			auditLog.LogSSHSessionDisconnected(event.RemoteAddr, event.Fingerprint, event.EnrolledKey)
+			auditLog.LogSSHSessionDisconnected(event.RemoteAddr, event.Fingerprint, event.Role)
 		}
-		if !event.EnrolledKey {
+		if event.Role == "" {
 			return
 		}
 		reason := protocol.EnrollmentChangeDisconnected
@@ -63,19 +63,20 @@ func startSSHRuntime(server *Signer, listenAddress string, port int, hostKeyPath
 	}
 
 	productRuntime := server.productRuntime()
-	// A registry the daemon cannot read completely refuses to serve rather
-	// than serving with partial authority; the same goes for the queue of
-	// requests waiting on the operator, which the daemon alone writes.
-	if err := productRuntime.LoadAuthorizedKeys(); err != nil {
+	// Registries the daemon cannot read completely, or that enroll one key
+	// in two roles, refuse to serve rather than serving with partial or
+	// ambiguous authority; the same goes for the queue of requests waiting
+	// on the operator, which the daemon alone writes.
+	if err := productRuntime.LoadRegistries(); err != nil {
 		sshCancel()
-		return nil, fmt.Errorf("enrolled client registry: %w", err)
+		return nil, fmt.Errorf("enrolled key registries: %w", err)
 	}
 	if err := productRuntime.LoadEnrollmentQueue(); err != nil {
 		sshCancel()
 		return nil, fmt.Errorf("enrollment queue: %w", err)
 	}
 
-	sshServer.SetProductHooks(sshtunnel.ProductHooks{CheckKey: productRuntime.HasAuthorizedKey})
+	sshServer.SetProductHooks(sshtunnel.ProductHooks{EnrolledRole: productRuntime.EnrolledRole})
 	if server.apiListener != nil {
 		sshServer.SetAPIHandoff(server.apiListener.Handoff)
 	}

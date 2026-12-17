@@ -29,6 +29,7 @@ Each line is a JSON object with the following fields:
 | `approver_principal` | string | Principal approving or rejecting the action |
 | `admin_session_id` | string | Admin protocol session ID |
 | `transport` | string | Admin or signing transport, such as `ipc`, `ssh`, or `http` |
+| `role` | string | On an enrolled key's SSH session and enrollment events: the role, `client` or `agent`, the key holds or asks for |
 | `outcome` | string | Event outcome, such as `requested`, `approved`, `rejected`, `failed`, or `connected` |
 | `txn_auth` | string | Signing key address (auth addr). Omitted on an entry for a position the signer does not sign: a passthrough or foreign position in a `SIGN_REJECTED`, for example |
 | `txn_sender` | string | Transaction sender (if different from auth addr) |
@@ -239,17 +240,17 @@ LogicSig argument values.
 
 | Event | Description |
 |-------|-------------|
-| `SESSION_CONNECTED` | IPC admin session established, or SSH client connection opened (`transport` `ssh`). On IPC, `reason` is empty for the session that owns the signer and `auth_only` for an observer (apadmin's read-only batch commands, and `apadmin rotate recover`, which starts or cancels a recovery grant), which never owns it. On SSH, `reason` is `ssh` for an enrolled key (principal `client:<ssh_fingerprint>`), `ssh-enroll` for an `enroll` connection (unenrolled key; no principal; rate limited, see [Authentication](#authentication)), and `ssh_fingerprint` names the key |
+| `SESSION_CONNECTED` | IPC admin session established, or SSH client connection opened (`transport` `ssh`). On IPC, `reason` is empty for the session that owns the signer and `auth_only` for an observer (apadmin's read-only batch commands, and `apadmin rotate recover`, which starts or cancels a recovery grant), which never owns it. On SSH, `reason` is `ssh` for an enrolled key (principal `client:<ssh_fingerprint>` or `agent:<ssh_fingerprint>`, with its `role`), `ssh-enroll` for an `enroll` connection, whichever role it asks for (unenrolled key; no principal; rate limited, see [Authentication](#authentication)), and `ssh_fingerprint` names the key |
 | `SESSION_DISCONNECTED` | Session or SSH client connection ended, with its `SESSION_CONNECTED`'s `reason`, or `displaced` for an owner another admin session took the signer over from; written for an `enroll` connection exactly when its `SESSION_CONNECTED` was |
 | `IDENTITY_LOCKED` | Signing authority locked by a request from an authenticated admin session, with that request's `reason`, or, when `lock_on_disconnect` is set, by the end of the session responsible for the signer with no owner left (the owner, or one whose login unlocked the signer and was never promoted), with `reason` `lock_on_disconnect` and that session's principal. The second is written only when the signer was unlocked or in recovery: a session that locked before it ended has its own entry |
 | `IDENTITY_UNLOCKED` | How an unlock ended (`outcome` `unlocked`, `recovery` or `failed`), whether an admin login, an `unlock` command or the startup asked for it |
 | `SETTING_CHANGE_INTENT` | Durable intent written before saving a non-restrictive admin setting change (`setting`, `old_value`, `new_value`); failure refuses the update |
 | `SETTING_CHANGED` | Admin setting change saved (`setting`, `old_value`, `new_value`) |
 | `SETTING_SAVE_ERROR` | An admin setting change could not be saved: `setting`, the value in `new_value`, `in_effect` (`true` with `outcome` `applied`: a restrictive value left in effect, which a restart reverts; `false` with `outcome` `failed`: nothing changed), and the cause in `reason` |
-| `CLIENT_ENROLLMENT_REQUESTED` | A client asked to be enrolled; the request waits for the operator (principal `client:<fingerprint>`, `client_label` carries the requested label) |
-| `CLIENT_ENROLLED` | Client SSH key enrolled by the operator, by approving its request or importing the key (`client_label` carries its display label; `remote_addr` is empty for an import) |
-| `CLIENT_ENROLLMENT_REJECTED` | The operator rejected a waiting enrollment request |
-| `CLIENT_KEY_REVOKED` | Enrolled client SSH key revoked by the operator; its connections were closed |
+| `CLIENT_ENROLLMENT_REQUESTED` | A key asked to be enrolled, as a client (`enroll`) or an agent (`enroll-agent`); the request waits for the operator (`role` is the role asked for, principal `client:<fingerprint>` or `agent:<fingerprint>` to match, `client_label` carries the requested label) |
+| `CLIENT_ENROLLED` | SSH key enrolled by the operator in `role`, by approving its request or importing the key (imports are always `client`; `client_label` carries its display label; `remote_addr` is empty for an import) |
+| `CLIENT_ENROLLMENT_REJECTED` | The operator rejected a waiting enrollment request (`role` is the role it asked for) |
+| `CLIENT_KEY_REVOKED` | Enrolled SSH key, of either `role`, revoked by the operator; its connections were flagged and closed |
 
 ## Log Rotation
 

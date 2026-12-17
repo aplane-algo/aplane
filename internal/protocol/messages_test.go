@@ -153,12 +153,12 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 }
 
 // Pinned so a change of the version is a deliberate edit, made by the rule in
-// docs/ARCH_ADMIN.md ("Transport notes"). 13 gave keys their provenance:
-// generate_key's name became label, import_key takes a label, and the key
-// list carries each key's label and generated_by.
-func TestAdminProtocolVersionIsV13(t *testing.T) {
-	if AdminProtocolVersion != 13 {
-		t.Fatalf("AdminProtocolVersion = %d, want 13", AdminProtocolVersion)
+// docs/ARCH_ADMIN.md ("Transport notes"). 14 added the agent role:
+// approve_enrollment must name the role it approves, and enrollment requests
+// and enrolled keys carry their role.
+func TestAdminProtocolVersionIsV14(t *testing.T) {
+	if AdminProtocolVersion != 14 {
+		t.Fatalf("AdminProtocolVersion = %d, want 14", AdminProtocolVersion)
 	}
 }
 
@@ -294,6 +294,7 @@ func TestGenerationQuarantineJSONShapes(t *testing.T) {
 }
 
 func TestCoreMessageJSONShapes(t *testing.T) {
+	generatedKeys := 2
 	tests := []struct {
 		name    string
 		msg     any
@@ -399,15 +400,19 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 			msg: ClientEnrollmentRequestMessage{
 				BaseMessage:    BaseMessage{Type: MsgTypeClientEnrollmentRequest, ID: "token-1"},
 				SSHFingerprint: "SHA256:abc",
+				Role:           "agent",
 				RemoteAddr:     "127.0.0.1:1234",
 				Timestamp:      1700000001,
+				GeneratedKeys:  &generatedKeys,
 			},
 			wantMap: map[string]any{
 				"type":            MsgTypeClientEnrollmentRequest,
 				"id":              "token-1",
 				"ssh_fingerprint": "SHA256:abc",
+				"role":            "agent",
 				"remote_addr":     "127.0.0.1:1234",
 				"timestamp":       float64(1700000001),
+				"generated_keys":  float64(2),
 			},
 		},
 		{
@@ -1415,7 +1420,7 @@ func TestAdminPassphraseMessagesKeepStringJSONShape(t *testing.T) {
 	}{
 		{
 			name:       "auth",
-			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":13}`),
+			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":14}`),
 			msg:        &AuthMessage{},
 			fieldNames: []string{"passphrase"},
 			values:     []string{"auth-secret"},

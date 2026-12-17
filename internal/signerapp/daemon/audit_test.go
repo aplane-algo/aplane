@@ -54,10 +54,10 @@ func TestAuditRuntimeEventsOmitProductLocator(t *testing.T) {
 	logger.LogSignFailedAttributed(auditAttribution{}, "ADDR", "SENDER", "key load error")
 	logger.LogKeyReload(5)
 	logger.LogKeyRejected("/tmp/BAD.key", "logic_sig_address_invalid: logic sig key file address is on-curve")
-	logger.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", "laptop", "10.0.0.1")
+	logger.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleClient, "laptop", "10.0.0.1")
 	logger.LogAuthFailedAttributed("alice", "10.0.0.1", "invalid_credentials")
-	logger.LogSSHSessionConnected("10.0.0.1", "SHA256:abc", true)
-	logger.LogSSHSessionDisconnected("10.0.0.1", "SHA256:abc", true)
+	logger.LogSSHSessionConnected("10.0.0.1", "SHA256:abc", auth.RoleClient)
+	logger.LogSSHSessionDisconnected("10.0.0.1", "SHA256:abc", auth.RoleClient)
 	logger.LogPassphraseChanged(context.Background(), 2, 1, 3, 4)
 	logger.LogPassphraseChangeFailed(context.Background(), "invalid passphrase")
 
@@ -97,8 +97,8 @@ func TestAuditRuntimeEventsOmitProductLocator(t *testing.T) {
 		t.Fatalf("decode ssh connect entry: %v", err)
 	}
 	if sshConn.Event != signeraudit.AuditSessionConnected || sshConn.Transport != "ssh" ||
-		sshConn.Principal != auth.ClientPrincipalPrefix+"SHA256:abc" ||
-		sshConn.RequesterPrincipal != auth.ClientPrincipalPrefix+"SHA256:abc" ||
+		sshConn.Principal != auth.RoleClient.PrincipalID("SHA256:abc") ||
+		sshConn.RequesterPrincipal != auth.RoleClient.PrincipalID("SHA256:abc") ||
 		sshConn.SSHFingerprint != "SHA256:abc" {
 		t.Fatalf("ssh connect attribution = %#v", sshConn)
 	}
@@ -106,8 +106,8 @@ func TestAuditRuntimeEventsOmitProductLocator(t *testing.T) {
 		t.Fatalf("decode ssh disconnect entry: %v", err)
 	}
 	if sshDisc.Event != signeraudit.AuditSessionDisconnected || sshDisc.Transport != "ssh" ||
-		sshDisc.Principal != auth.ClientPrincipalPrefix+"SHA256:abc" ||
-		sshDisc.RequesterPrincipal != auth.ClientPrincipalPrefix+"SHA256:abc" {
+		sshDisc.Principal != auth.RoleClient.PrincipalID("SHA256:abc") ||
+		sshDisc.RequesterPrincipal != auth.RoleClient.PrincipalID("SHA256:abc") {
 		t.Fatalf("ssh disconnect attribution = %#v", sshDisc)
 	}
 	if err := json.Unmarshal([]byte(lines[10]), &passChanged); err != nil {
@@ -380,7 +380,7 @@ func TestHandleSignWritesHTTPAttributedAuditEntries(t *testing.T) {
 
 	fingerprint := enrollTestClient(t, server, "audit-client")
 	r := httptest.NewRequest(http.MethodPost, "/sign", bytes.NewReader(reqJSON))
-	r = r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint}))
+	r = r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint, Role: auth.RoleClient}))
 	r.RemoteAddr = "203.0.113.12:5000"
 	w := httptest.NewRecorder()
 	server.requireAuth(
@@ -400,7 +400,7 @@ func TestHandleSignWritesHTTPAttributedAuditEntries(t *testing.T) {
 		t.Fatalf("audit events = %q/%q, want request/approved", entries[0].Event, entries[1].Event)
 	}
 	for _, entry := range entries {
-		if entry.RequesterPrincipal != auth.ClientPrincipalPrefix+fingerprint {
+		if entry.RequesterPrincipal != auth.RoleClient.PrincipalID(fingerprint) {
 			t.Fatalf("HTTP signing identity attribution = %#v, want client %s", entry, fingerprint)
 		}
 		if entry.Transport != auditTransportHTTP || entry.RemoteAddr != "203.0.113.12:5000" {

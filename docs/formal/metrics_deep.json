@@ -44,8 +44,14 @@
   {
     "spec": "enrollment_queue",
     "cfg": "enrollment_queue_deep",
-    "distinct_states": 11581,
-    "depth": 15
+    "distinct_states": 10662778,
+    "depth": 25
+  },
+  {
+    "spec": "connection_revocation",
+    "cfg": "connection_revocation_deep",
+    "distinct_states": 250265,
+    "depth": 22
   },
   {
     "spec": "rotating_leaf_release",

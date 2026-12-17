@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 	signeraudit "github.com/aplane-algo/aplane/internal/signerapp/audit"
@@ -25,7 +26,7 @@ import (
 // A revocation whose registry write fails after the rename has taken
 // effect: the key is refused, the revocation is audited, and the durability
 // failure is reported to the operator on top of that.
-func TestRevokeClientKeyAppliedNotDurableIsAudited(t *testing.T) {
+func TestRevokeAppliedNotDurableIsAudited(t *testing.T) {
 	auditPath := filepath.Join(t.TempDir(), "audit.log")
 	auditLog, err := NewAuditLogger(auditPath)
 	if err != nil {
@@ -43,7 +44,7 @@ func TestRevokeClientKeyAppliedNotDurableIsAudited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ir.EnrollAuthorizedKey(key, "laptop"); err != nil {
+	if _, _, err := ir.ImportClientKey(key, "laptop"); err != nil {
 		t.Fatal(err)
 	}
 	fingerprint := ssh.FingerprintSHA256(key)
@@ -56,11 +57,11 @@ func TestRevokeClientKeyAppliedNotDurableIsAudited(t *testing.T) {
 	}
 	defer func() { fsutil.TestHook = nil }()
 
-	_, err = fs.RevokeClientKey(adminserver.SessionContext{}, fingerprint)
+	_, err = fs.enrollmentService().Revoke(adminserver.SessionContext{}, fingerprint)
 	if !errors.Is(err, productruntime.ErrAppliedNotDurable) {
-		t.Fatalf("RevokeClientKey() error = %v, want the applied-not-durable failure", err)
+		t.Fatalf("Revoke() error = %v, want the applied-not-durable failure", err)
 	}
-	if ir.HasAuthorizedKey(key) {
+	if enrolledAsClient(ir, key) {
 		t.Fatal("revoked key is still authorized")
 	}
 	data, err := os.ReadFile(auditPath)
@@ -75,7 +76,7 @@ func TestRevokeClientKeyAppliedNotDurableIsAudited(t *testing.T) {
 // An approval whose registry write fails after the rename has enrolled the
 // key: CLIENT_ENROLLED is recorded, the request is cleared, and the operator
 // is told about the durability failure.
-func TestApproveClientEnrollmentAppliedNotDurableIsAudited(t *testing.T) {
+func TestApproveEnrollmentAppliedNotDurableIsAudited(t *testing.T) {
 	auditPath := filepath.Join(t.TempDir(), "audit.log")
 	auditLog, err := NewAuditLogger(auditPath)
 	if err != nil {
@@ -87,7 +88,7 @@ func TestApproveClientEnrollmentAppliedNotDurableIsAudited(t *testing.T) {
 
 	key := testClientKey(t)
 	fingerprint := ssh.FingerprintSHA256(key)
-	if pending, _, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); err != nil || !pending {
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil || !pending {
 		t.Fatalf("QueueEnrollment() = %v, %v", pending, err)
 	}
 
@@ -99,12 +100,12 @@ func TestApproveClientEnrollmentAppliedNotDurableIsAudited(t *testing.T) {
 	}
 	defer func() { fsutil.TestHook = nil }()
 
-	label, err := fs.ApproveClientEnrollment(adminserver.SessionContext{}, fingerprint, "")
+	label, err := fs.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, "")
 	if !errors.Is(err, productruntime.ErrAppliedNotDurable) || label != "laptop" {
-		t.Fatalf("ApproveClientEnrollment() = (%q, %v), want the applied-not-durable failure", label, err)
+		t.Fatalf("Approve() = (%q, %v), want the applied-not-durable failure", label, err)
 	}
-	if !ir.HasAuthorizedKey(key) || len(ir.PendingEnrollments()) != 0 {
-		t.Fatalf("after the approval: authorized = %v, pending = %d", ir.HasAuthorizedKey(key), len(ir.PendingEnrollments()))
+	if !enrolledAsClient(ir, key) || len(ir.PendingEnrollments()) != 0 {
+		t.Fatalf("after the approval: authorized = %v, pending = %d", enrolledAsClient(ir, key), len(ir.PendingEnrollments()))
 	}
 	data, err := os.ReadFile(auditPath)
 	if err != nil {
@@ -141,7 +142,7 @@ func TestEnrollmentRequestAppliedNotDurableIsQueued(t *testing.T) {
 
 	key := testClientKey(t)
 	fingerprint := ssh.FingerprintSHA256(key)
-	if pending, err := svc.Request(key, "laptop", "10.0.0.1:1"); err == nil || !strings.Contains(err.Error(), "not yet durable") || !pending {
+	if pending, err := svc.Request(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err == nil || !strings.Contains(err.Error(), "not yet durable") || !pending {
 		t.Fatalf("Request() = (%v, %v), want the not-yet-durable error", pending, err)
 	}
 	if got := ir.PendingEnrollments(); len(got) != 1 || got[0].Fingerprint != fingerprint {

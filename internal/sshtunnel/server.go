@@ -21,22 +21,21 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 	"golang.org/x/crypto/ssh"
 )
 
 const (
-	// productSSHUsername is the fixed, non-secret username for enrolled client
-	// connections.
+	// productSSHUsername is the fixed, non-secret username for enrolled key
+	// connections, of every role: the registry that holds the key decides
+	// the role.
 	productSSHUsername = "aplane"
 	// enrollmentSSHUsername is the username of a bootstrap connection that
 	// asks the operator to enroll the client's key. It carries no credential
 	// and may open only the enrollment session.
 	enrollmentSSHUsername = "enroll"
-	// enrollmentCommand is the one exec command an enrollment connection may
-	// run. An optional label follows it, separated by a space.
-	enrollmentCommand = "enroll"
 	// maxEnrollmentLabelBytes bounds the client-supplied display label. It
 	// mirrors clientregistry.MaxLabelBytes, which the registry enforces on
 	// every label it writes; this package cannot import the registry.
@@ -49,6 +48,14 @@ const (
 	// limit, so the client can report why instead of seeing only EOF.
 	ConnectionLimitRequestType = "connection-limit@aplane"
 )
+
+// enrollVerbs maps each exec command an enrollment connection may run to
+// the role it asks for; an optional label follows the command, separated by
+// a space. Only a role here can be asked for by an unauthenticated key.
+var enrollVerbs = map[string]auth.Role{
+	clientEnrollVerb: auth.RoleClient,
+	"enroll-agent":   auth.RoleAgent,
+}
 
 // isClosedConnError returns true if the error is due to use of a closed connection
 // These are expected during normal disconnects and shouldn't be logged as errors
@@ -68,14 +75,14 @@ func isClosedConnError(err error) bool {
 
 // SessionEvent describes one SSH connection the server accepted, at the
 // moment it was registered (Connected) or unregistered (not Connected).
-// EnrolledKey is set for a connection authenticated by an enrolled client
-// key, whose Fingerprint then names the key; an enrollment-request
-// connection carries the requesting key's fingerprint with EnrolledKey
-// unset.
+// Role is set for a connection authenticated by an enrolled key, the role
+// the connection was bound to, and Fingerprint then names the key; an
+// enrollment-request connection carries the requesting key's fingerprint
+// with Role empty.
 type SessionEvent struct {
 	RemoteAddr  string
 	Fingerprint string
-	EnrolledKey bool
+	Role        auth.Role
 	Connected   bool
 }
 
@@ -85,19 +92,20 @@ type SessionEvent struct {
 // from inside the callback.
 type SessionCallback func(event SessionEvent)
 
-// EnrollmentRequestFunc records a client's request to be enrolled. It
+// EnrollmentRequestFunc records a key's request to be enrolled in role. It
 // returns pending when the request now waits for the operator, and false
-// when the key is already enrolled. An error refuses the request with its
-// message.
-type EnrollmentRequestFunc func(key ssh.PublicKey, label, remoteAddr string) (pending bool, err error)
+// when the key is already enrolled in role. An error refuses the request
+// with its message.
+type EnrollmentRequestFunc func(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (pending bool, err error)
 
-// KeyCheckerFunc reports whether a public key is currently enrolled.
-type KeyCheckerFunc func(key ssh.PublicKey) bool
+// EnrolledRoleFunc reports the role of the registry that holds a public key
+// now.
+type EnrolledRoleFunc func(key ssh.PublicKey) (auth.Role, bool)
 
-// ProductHooks connects the server to the product's enrolled-key registry.
-// Without CheckKey no key is enrolled.
+// ProductHooks connects the server to the product's enrolled-key
+// registries. Without EnrolledRole no key is enrolled.
 type ProductHooks struct {
-	CheckKey KeyCheckerFunc
+	EnrolledRole EnrolledRoleFunc
 }
 
 // EnrollmentHooks configures the enroll flow. A request is
@@ -113,18 +121,19 @@ type EnrollmentHooks struct {
 // for example when the receiving listener is full or closed.
 type APIHandoff func(conn *APIConn) error
 
-// APIConn is one forwarded API connection. The HTTP server reads the client
-// identity from it through its connection context.
+// APIConn is one forwarded API connection. The HTTP server reads the
+// caller's identity from it through its connection context.
 type APIConn struct {
 	net.Conn
-	fingerprint string
-	remote      net.Addr
-	local       net.Addr
+	identity auth.ConnIdentity
+	remote   net.Addr
+	local    net.Addr
 }
 
-// KeyFingerprint is the SHA256 fingerprint of the enrolled key that opened
-// the channel.
-func (c *APIConn) KeyFingerprint() string { return c.fingerprint }
+// Identity is what the SSH server verified about the connection the channel
+// was opened on: the enrolled key, the role it was bound to, and the
+// connection's revocation flag.
+func (c *APIConn) Identity() auth.ConnIdentity { return c.identity }
 
 // RemoteAddr is the SSH peer's address, not a loopback socket.
 func (c *APIConn) RemoteAddr() net.Addr { return c.remote }
@@ -193,7 +202,7 @@ type Server struct {
 	hostKey   ssh.Signer
 
 	// Product registry hook; nil enrolls no key.
-	keyChecker KeyCheckerFunc
+	enrolledRole EnrolledRoleFunc
 
 	// unenrolled prints the lines about connections without an enrolled key.
 	unenrolled *unenrolledLog
@@ -231,6 +240,11 @@ type Server struct {
 type sshConnInfo struct {
 	fingerprint string
 	key         ssh.PublicKey // nil for enrollment connections
+	// role is the role the key held when the connection was bound; empty
+	// for enrollment connections.
+	role auth.Role
+	// revocation is the connection's flag, set when its key is revoked.
+	revocation *auth.Revocation
 }
 
 // SetSessionCallback sets a callback for session connect/disconnect events.
@@ -258,6 +272,30 @@ func (s *Server) SetAPIHandoff(handoff APIHandoff) {
 	defer s.mu.Unlock()
 	s.assertNotStartedLocked("SetAPIHandoff")
 	s.apiHandoff = handoff
+}
+
+// RevokeConnectionsForFingerprint sets the revocation flag of every
+// connection authenticated with the key that has the given fingerprint. The
+// caller sets the flags under the lock its mutations' admission reads them
+// under, and closes the connections after. A connection already
+// unregistered had its flag set then.
+func (s *Server) RevokeConnectionsForFingerprint(fingerprint string) {
+	s.sshConnsMu.Lock()
+	defer s.sshConnsMu.Unlock()
+	for _, info := range s.sshConns {
+		if info.fingerprint == fingerprint {
+			info.revocation.Revoke()
+		}
+	}
+}
+
+// RevokeAllConnections sets the revocation flag of every connection.
+func (s *Server) RevokeAllConnections() {
+	s.sshConnsMu.Lock()
+	defer s.sshConnsMu.Unlock()
+	for _, info := range s.sshConns {
+		info.revocation.Revoke()
+	}
 }
 
 // CloseConnectionsForFingerprint closes every connection authenticated with
@@ -321,19 +359,21 @@ func (s *Server) ActiveConnectionCount() int {
 	return n
 }
 
-// SetProductHooks connects the server to the product's enrolled-key registry.
-// Hooks are immutable after Start.
+// SetProductHooks connects the server to the product's enrolled-key
+// registries. Hooks are immutable after Start.
 func (s *Server) SetProductHooks(hooks ProductHooks) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.assertNotStartedLocked("SetProductHooks")
-	s.keyChecker = hooks.CheckKey
+	s.enrolledRole = hooks.EnrolledRole
 }
 
-// isEnrolled reports whether key is currently enrolled in the product
-// registry.
-func (s *Server) isEnrolled(key ssh.PublicKey) bool {
-	return s.keyChecker != nil && s.keyChecker(key)
+// roleOf reports the role key is enrolled in now.
+func (s *Server) roleOf(key ssh.PublicKey) (auth.Role, bool) {
+	if s.enrolledRole == nil {
+		return "", false
+	}
+	return s.enrolledRole(key)
 }
 
 func (s *Server) assertNotStartedLocked(method string) {
@@ -503,9 +543,10 @@ func writeNewPrivateKeyFile(path string, pemBytes []byte) error {
 // handlePublicKeyAuth decides key eligibility; SSH then verifies possession,
 // and the permissions returned here are installed only after that signature
 // check succeeds. For the product username the key must be enrolled now,
-// and it is checked again after the handshake (see handleConnection) so a
-// revocation during authentication still refuses the connection. For the
-// enrollment username any acceptable key may proceed to ask the operator.
+// and the role whose registry holds it is bound to the connection; both are
+// checked again after the handshake (see handleConnection) so a revocation
+// during authentication still refuses the connection. For the enrollment
+// username any acceptable key may proceed to ask the operator.
 func (s *Server) handlePublicKeyAuth(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 	remoteAddr := conn.RemoteAddr().String()
 	keyFingerprint := ssh.FingerprintSHA256(key)
@@ -517,7 +558,8 @@ func (s *Server) handlePublicKeyAuth(conn ssh.ConnMetadata, key ssh.PublicKey) (
 	if username != productSSHUsername {
 		return nil, fmt.Errorf("unsupported SSH username: only %q is accepted", productSSHUsername)
 	}
-	if !s.isEnrolled(key) {
+	role, enrolled := s.roleOf(key)
+	if !enrolled {
 		s.unenrolled.printf("[SSH] Rejected unknown key from %s: %s\n", remoteAddr, keyFingerprint)
 		return nil, fmt.Errorf("unknown key %s; run enroll in apshell to request enrollment", keyFingerprint)
 	}
@@ -525,6 +567,7 @@ func (s *Server) handlePublicKeyAuth(conn ssh.ConnMetadata, key ssh.PublicKey) (
 		"auth_method":     "publickey",
 		"key_fingerprint": keyFingerprint,
 		"public_key":      string(ssh.MarshalAuthorizedKey(key)),
+		"role":            string(role),
 	}}, nil
 }
 
@@ -726,7 +769,7 @@ func (s *Server) handleConnection(netConn net.Conn) {
 		s.testAfterAuthBeforeTrack()
 	}
 
-	info := sshConnInfo{}
+	info := sshConnInfo{revocation: &auth.Revocation{}}
 	isEnrollment := false
 	if sshConn.Permissions != nil {
 		info.fingerprint = sshConn.Permissions.Extensions["key_fingerprint"]
@@ -735,6 +778,7 @@ func (s *Server) handleConnection(netConn net.Conn) {
 			if key, _, _, _, parseErr := ssh.ParseAuthorizedKey([]byte(sshConn.Permissions.Extensions["public_key"])); parseErr == nil {
 				info.key = key
 			}
+			info.role = auth.Role(sshConn.Permissions.Extensions["role"])
 		case "enrollment":
 			isEnrollment = true
 		}
@@ -743,10 +787,10 @@ func (s *Server) handleConnection(netConn net.Conn) {
 	// Track the connection for shutdown, revocation, and authenticated
 	// connection limits. The enrollment check is repeated here, under the
 	// same lock revocation uses to find connections, so a key revoked while
-	// its handshake was in flight is refused rather than registered after
-	// the revocation's close pass.
+	// its handshake was in flight, or moved to another role, is refused
+	// rather than registered after the revocation's pass.
 	s.sshConnsMu.Lock()
-	revoked := !isEnrollment && (info.key == nil || !s.isEnrolled(info.key))
+	revoked := !isEnrollment && (info.key == nil || !s.stillEnrolledAs(info.key, info.role))
 	limit := authConnAdmitted
 	if !revoked && !isEnrollment {
 		limit = s.checkAuthenticatedConnLimitLocked(info.fingerprint)
@@ -773,8 +817,15 @@ func (s *Server) handleConnection(netConn net.Conn) {
 		// Stop keepalive monitor
 		close(keepaliveDone)
 
-		// Unregister connection
+		// A request can outlive its connection: its HTTP handler runs on
+		// after the client goes. Unregistered, the connection is out of
+		// every later revocation's flag pass, so its flag is set here,
+		// under the lock those passes take: a request still in flight is
+		// refused at admission rather than committing after a revocation
+		// that could not find it. The client is gone, so nothing it would
+		// see is lost.
 		s.sshConnsMu.Lock()
+		info.revocation.Revoke()
 		delete(s.sshConns, sshConn)
 		s.sshConnsMu.Unlock()
 
@@ -785,7 +836,7 @@ func (s *Server) handleConnection(netConn net.Conn) {
 			// Log the session disconnect.
 			logf("[SSH] Client disconnected: %s\n", remoteAddr)
 			if s.sessionCallback != nil {
-				s.sessionCallback(SessionEvent{RemoteAddr: remoteAddr, Fingerprint: info.fingerprint, EnrolledKey: info.key != nil})
+				s.sessionCallback(SessionEvent{RemoteAddr: remoteAddr, Fingerprint: info.fingerprint, Role: info.role})
 			}
 		}
 	}()
@@ -805,7 +856,7 @@ func (s *Server) handleConnection(netConn net.Conn) {
 	// Log the successful SSH connection.
 	logf("[SSH] Client connected from %s\n", remoteAddr)
 	if s.sessionCallback != nil {
-		s.sessionCallback(SessionEvent{RemoteAddr: remoteAddr, Fingerprint: info.fingerprint, EnrolledKey: info.key != nil, Connected: true})
+		s.sessionCallback(SessionEvent{RemoteAddr: remoteAddr, Fingerprint: info.fingerprint, Role: info.role, Connected: true})
 	}
 	connectedLogged = true
 
@@ -844,6 +895,12 @@ func (s *Server) handleConnection(netConn net.Conn) {
 	}
 
 	s.serveChannels(sshConn, info, isEnrollment, chans)
+}
+
+// stillEnrolledAs reports whether key is enrolled in role now.
+func (s *Server) stillEnrolledAs(key ssh.PublicKey, role auth.Role) bool {
+	current, enrolled := s.roleOf(key)
+	return enrolled && current == role
 }
 
 // serveChannels dispatches incoming SSH channels for an established
@@ -1050,7 +1107,7 @@ func (s *Server) handleEnrollmentChannel(sshConn *ssh.ServerConn, newChannel ssh
 				}
 				continue
 			}
-			label, ok := parseEnrollmentCommand(command)
+			role, label, ok := parseEnrollmentCommand(command)
 			if !ok {
 				s.unenrolled.printf("[SSH] Unknown enrollment command from %s: %s\n", remoteAddr, quoteClientText(command))
 				if req.WantReply {
@@ -1062,7 +1119,7 @@ func (s *Server) handleEnrollmentChannel(sshConn *ssh.ServerConn, newChannel ssh
 			if req.WantReply {
 				_ = req.Reply(true, nil)
 			}
-			claimed = s.requestEnrollment(sshConn, channel, fingerprint, label, remoteAddr)
+			claimed = s.requestEnrollment(sshConn, channel, fingerprint, role, label, remoteAddr)
 			return
 
 		default:
@@ -1073,18 +1130,17 @@ func (s *Server) handleEnrollmentChannel(sshConn *ssh.ServerConn, newChannel ssh
 	}
 }
 
-// parseEnrollmentCommand accepts "enroll" or "enroll <label>" and returns the
-// label as sent, "" for none; anything else is not an enrollment command. The
-// label is checked when the request is admitted (validEnrollmentLabel).
-func parseEnrollmentCommand(command string) (label string, ok bool) {
-	if command == enrollmentCommand {
-		return "", true
+// parseEnrollmentCommand accepts a verb of enrollVerbs, alone or followed by
+// a space and a label, and returns the verb's role and the label as sent,
+// "" for none; anything else is not an enrollment command. The label is
+// checked when the request is admitted (validEnrollmentLabel).
+func parseEnrollmentCommand(command string) (role auth.Role, label string, ok bool) {
+	verb, label, _ := strings.Cut(command, " ")
+	role, ok = enrollVerbs[verb]
+	if !ok {
+		return "", "", false
 	}
-	label, found := strings.CutPrefix(command, enrollmentCommand+" ")
-	if !found {
-		return "", false
-	}
-	return label, true
+	return role, label, true
 }
 
 // errInvalidEnrollmentLabel refuses an enrollment request whose label is not
@@ -1106,7 +1162,7 @@ func validEnrollmentLabel(label string) bool {
 // requestEnrollment runs the connection's single enrollment request and
 // answers it at once. It reports whether the request claimed the
 // connection, which then closes when the request ends.
-func (s *Server) requestEnrollment(sshConn *ssh.ServerConn, channel ssh.Channel, fingerprint, label, remoteAddr string) bool {
+func (s *Server) requestEnrollment(sshConn *ssh.ServerConn, channel ssh.Channel, fingerprint string, role auth.Role, label, remoteAddr string) bool {
 	// One enrollment request per connection.
 	if _, already := s.enrollmentClaims.LoadOrStore(sshConn, struct{}{}); already {
 		_ = s.respondEnrollment(sshConn, channel, "ERROR: only one enrollment request is allowed per connection\n", 1)
@@ -1131,7 +1187,7 @@ func (s *Server) requestEnrollment(sshConn *ssh.ServerConn, channel ssh.Channel,
 		return true
 	}
 
-	pending, err := s.enrollmentRequest(key, label, remoteAddr)
+	pending, err := s.enrollmentRequest(key, role, label, remoteAddr)
 	switch {
 	case err != nil:
 		s.unenrolled.printf("[SSH] Enrollment request from %s refused (key: %s): %v\n", remoteAddr, fingerprint, err)
@@ -1258,7 +1314,7 @@ func (s *Server) handleChannel(sshConn *ssh.ServerConn, info sshConnInfo, newCha
 	// Hand the connection over before accepting the channel, so a full or
 	// closed listener refuses the channel instead of accepting and dropping it.
 	apiSide, tunnelSide := net.Pipe()
-	apiConn := NewAPIConn(apiSide, info.fingerprint, sshConn.RemoteAddr(), sshConn.LocalAddr())
+	apiConn := NewAPIConn(apiSide, auth.ConnIdentity{KeyFingerprint: info.fingerprint, Role: info.role, Revocation: info.revocation}, sshConn.RemoteAddr(), sshConn.LocalAddr())
 	if err := s.apiHandoff(apiConn); err != nil {
 		_ = apiSide.Close()
 		_ = tunnelSide.Close()

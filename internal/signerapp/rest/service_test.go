@@ -384,7 +384,7 @@ func TestServiceKeysAndAdminMutations(t *testing.T) {
 func TestKeysCarryProvenance(t *testing.T) {
 	ir := setupProductRuntime(t, true)
 	admin := keyadmin.Service{Runtime: ir}
-	client := auth.ClientPrincipalPrefix + "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
+	client := auth.RoleClient.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")
 	labeled, err := admin.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{Label: "treasury", GeneratedBy: client})
 	if err != nil {
 		t.Fatal(err)

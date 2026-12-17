@@ -16,6 +16,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/adminipc"
 	"github.com/aplane-algo/aplane/internal/algorithm"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/authz"
 	bootstrap "github.com/aplane-algo/aplane/internal/bootstrap/signer"
 	"github.com/aplane-algo/aplane/internal/crypto"
@@ -224,7 +225,9 @@ func Run(dataDir string) int {
 	if removed != 0 {
 		logInfof("removed %d incomplete backup import(s)", removed)
 	}
-	logInfof("client authentication: enrolled SSH keys in %s", ir.AuthorizedKeysPath())
+	for _, role := range auth.Roles() {
+		logInfof("%s authentication: enrolled SSH keys in %s", role, ir.RegistryPath(role))
+	}
 
 	// Configure algod client on all DSA providers that need it (for TEAL compilation)
 	configureAlgodOnDSAs(&config)

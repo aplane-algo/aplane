@@ -734,12 +734,16 @@ func safeEnrollmentText(s string) string {
 	return b.String() + "..."
 }
 
+// clientEnrollVerb is the exec command that asks for the client role, the
+// one this client enrolls in; enrollVerbs maps it.
+const clientEnrollVerb = "enroll"
+
 // enrollmentCommandLine renders the exec command for an enrollment request.
 func enrollmentCommandLine(label string) string {
 	if label == "" {
-		return enrollmentCommand
+		return clientEnrollVerb
 	}
-	return enrollmentCommand + " " + label
+	return clientEnrollVerb + " " + label
 }
 
 // monitorConnection monitors the SSH connection and detects when it dies

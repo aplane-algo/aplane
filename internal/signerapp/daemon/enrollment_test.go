@@ -15,13 +15,21 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 	"github.com/aplane-algo/aplane/internal/signerapp/clientregistry"
 	"github.com/aplane-algo/aplane/internal/signerapp/enrollqueue"
+	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
 )
+
+// enrolledAsClient reports whether the client registry holds key now.
+func enrolledAsClient(ir *productruntime.Runtime, key ssh.PublicKey) bool {
+	role, ok := ir.EnrolledRole(key)
+	return ok && role == auth.RoleClient
+}
 
 func testClientKey(t *testing.T) ssh.PublicKey {
 	t.Helper()
@@ -51,7 +59,7 @@ func TestEnrollmentRequestQueuesNotifiesAndApproves(t *testing.T) {
 	key := testClientKey(t)
 	fingerprint := ssh.FingerprintSHA256(key)
 	svc := server.enrollmentService()
-	pending, err := svc.Request(key, "laptop", "10.0.0.1:1")
+	pending, err := svc.Request(key, auth.RoleClient, "laptop", "10.0.0.1:1")
 	if err != nil || !pending {
 		t.Fatalf("Request() = %v, %v, want pending", pending, err)
 	}
@@ -77,7 +85,7 @@ func TestEnrollmentRequestQueuesNotifiesAndApproves(t *testing.T) {
 		t.Fatalf("enrollment request notification shape mismatch: %#v", messages[0])
 	}
 
-	if pending, err := svc.Request(key, "", "10.0.0.2:2"); err != nil || !pending {
+	if pending, err := svc.Request(key, auth.RoleClient, "", "10.0.0.2:2"); err != nil || !pending {
 		t.Fatalf("repeat Request() = %v, %v, want pending", pending, err)
 	}
 	ir := server.productRuntime()
@@ -86,20 +94,20 @@ func TestEnrollmentRequestQueuesNotifiesAndApproves(t *testing.T) {
 		t.Fatalf("pending = %+v, want one refreshed request", queued)
 	}
 
-	label, err := server.ApproveClientEnrollment(adminserver.SessionContext{}, fingerprint, "")
+	label, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, "")
 	if err != nil || label != "laptop" {
-		t.Fatalf("ApproveClientEnrollment() = %q, %v", label, err)
+		t.Fatalf("Approve() = %q, %v", label, err)
 	}
-	if !ir.HasAuthorizedKey(key) {
+	if !enrolledAsClient(ir, key) {
 		t.Fatal("approved key is not enrolled")
 	}
 	if got := ir.PendingEnrollments(); len(got) != 0 {
 		t.Fatalf("pending after approval = %+v, want none", got)
 	}
-	if _, err := server.ApproveClientEnrollment(adminserver.SessionContext{}, fingerprint, ""); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, ""); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 		t.Fatalf("second approval error = %v, want invalid_request", err)
 	}
-	if pending, err := svc.Request(key, "", "10.0.0.3:3"); err != nil || pending {
+	if pending, err := svc.Request(key, auth.RoleClient, "", "10.0.0.3:3"); err != nil || pending {
 		t.Fatalf("Request() for an enrolled key = %v, %v, want not pending", pending, err)
 	}
 }
@@ -113,35 +121,35 @@ func TestEnrollmentRejectAndImport(t *testing.T) {
 	svc := server.enrollmentService()
 
 	rejected := testClientKey(t)
-	if _, err := svc.Request(rejected, "", "10.0.0.1:1"); err != nil {
+	if _, err := svc.Request(rejected, auth.RoleClient, "", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := server.RejectClientEnrollment(adminserver.SessionContext{}, ssh.FingerprintSHA256(rejected)); err != nil {
-		t.Fatalf("RejectClientEnrollment() error = %v", err)
+	if err := server.enrollmentService().Reject(adminserver.SessionContext{}, ssh.FingerprintSHA256(rejected)); err != nil {
+		t.Fatalf("Reject() error = %v", err)
 	}
-	if ir.HasAuthorizedKey(rejected) || len(ir.PendingEnrollments()) != 0 {
+	if enrolledAsClient(ir, rejected) || len(ir.PendingEnrollments()) != 0 {
 		t.Fatal("rejected key was enrolled or left pending")
 	}
-	if err := server.RejectClientEnrollment(adminserver.SessionContext{}, ssh.FingerprintSHA256(rejected)); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+	if err := server.enrollmentService().Reject(adminserver.SessionContext{}, ssh.FingerprintSHA256(rejected)); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 		t.Fatalf("second rejection error = %v, want invalid_request", err)
 	}
 
 	imported := testClientKey(t)
-	if _, err := svc.Request(imported, "requested-label", "10.0.0.1:1"); err != nil {
+	if _, err := svc.Request(imported, auth.RoleClient, "requested-label", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(imported))) + " ops-laptop"
-	result, err := server.ImportClientKey(adminserver.SessionContext{}, line, "")
+	result, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, line, "")
 	if err != nil || !result.Added || result.Fingerprint != ssh.FingerprintSHA256(imported) || result.Label != "ops-laptop" || result.CommentRefused {
-		t.Fatalf("ImportClientKey() = %+v, %v", result, err)
+		t.Fatalf("ImportClient() = %+v, %v", result, err)
 	}
-	if !ir.HasAuthorizedKey(imported) || len(ir.PendingEnrollments()) != 0 {
+	if !enrolledAsClient(ir, imported) || len(ir.PendingEnrollments()) != 0 {
 		t.Fatal("imported key is not enrolled or its request was left pending")
 	}
-	if result, err := server.ImportClientKey(adminserver.SessionContext{}, line, "other"); err != nil || result.Added {
-		t.Fatalf("repeat ImportClientKey() added = %v, err = %v, want no change", result.Added, err)
+	if result, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, line, "other"); err != nil || result.Added {
+		t.Fatalf("repeat ImportClient() added = %v, err = %v, want no change", result.Added, err)
 	}
-	if _, err := server.ImportClientKey(adminserver.SessionContext{}, "not a key", ""); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+	if _, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, "not a key", ""); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 		t.Fatalf("invalid import error = %v, want invalid_request", err)
 	}
 	var coded interface{ Code() string }
@@ -169,15 +177,15 @@ func TestImportClientKeyRefusesOptionsAndExtraLines(t *testing.T) {
 		"aplane-future " + line,
 		line + "\n" + other,
 	} {
-		result, err := server.ImportClientKey(adminserver.SessionContext{}, input, "")
+		result, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, input, "")
 		if err == nil || result.Added || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 			t.Fatalf("ImportClientKey(%q) = added %v, err %v, want invalid_request", input, result.Added, err)
 		}
 	}
-	if ir.HasAuthorizedKey(key) || len(ir.EnrolledKeys()) != 0 {
+	if enrolledAsClient(ir, key) || len(ir.EnrolledKeys()) != 0 {
 		t.Fatalf("a refused line enrolled a key: enrolled = %d", len(ir.EnrolledKeys()))
 	}
-	if result, err := server.ImportClientKey(adminserver.SessionContext{}, line+" laptop\n", ""); err != nil || !result.Added {
+	if result, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, line+" laptop\n", ""); err != nil || !result.Added {
 		t.Fatalf("ImportClientKey(plain line) = added %v, err %v", result.Added, err)
 	}
 }
@@ -193,33 +201,33 @@ func TestAdminEnrollmentLabelsAreValidated(t *testing.T) {
 	svc := server.enrollmentService()
 
 	requested := testClientKey(t)
-	if _, err := svc.Request(requested, "laptop", "10.0.0.1:1"); err != nil {
+	if _, err := svc.Request(requested, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	fingerprint := ssh.FingerprintSHA256(requested)
 	for _, label := range []string{"lab\nssh-ed25519 AAAA evil", strings.Repeat("x", clientregistry.MaxLabelBytes+1)} {
-		if _, err := server.ApproveClientEnrollment(adminserver.SessionContext{}, fingerprint, label); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
-			t.Fatalf("ApproveClientEnrollment(label %q) error = %v, want invalid_request", label, err)
+		if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, label); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+			t.Fatalf("Approve(label %q) error = %v, want invalid_request", label, err)
 		}
-		if ir.HasAuthorizedKey(requested) || len(ir.PendingEnrollments()) != 1 {
-			t.Fatalf("a refused label changed state: authorized = %v, pending = %d", ir.HasAuthorizedKey(requested), len(ir.PendingEnrollments()))
+		if enrolledAsClient(ir, requested) || len(ir.PendingEnrollments()) != 1 {
+			t.Fatalf("a refused label changed state: authorized = %v, pending = %d", enrolledAsClient(ir, requested), len(ir.PendingEnrollments()))
 		}
 	}
-	if _, err := server.ApproveClientEnrollment(adminserver.SessionContext{}, fingerprint, "  ops laptop  "); err != nil {
-		t.Fatalf("ApproveClientEnrollment() error = %v", err)
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, "  ops laptop  "); err != nil {
+		t.Fatalf("Approve() error = %v", err)
 	}
-	if entry, ok := ir.EnrolledKey(fingerprint); !ok || entry.Label != "ops laptop" {
+	if entry, ok := ir.EnrolledKey(auth.RoleClient, fingerprint); !ok || entry.Label != "ops laptop" {
 		t.Fatalf("enrolled entry = %+v, %v, want the trimmed label", entry, ok)
 	}
 
 	imported := testClientKey(t)
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(imported)))
 	for _, label := range []string{"lab\nssh-ed25519 AAAA evil", "\u7530\u4e2d"} {
-		if _, err := server.ImportClientKey(adminserver.SessionContext{}, line, label); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+		if _, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, line, label); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 			t.Fatalf("ImportClientKey(label %q) error = %v, want invalid_request", label, err)
 		}
 	}
-	if ir.HasAuthorizedKey(imported) {
+	if enrolledAsClient(ir, imported) {
 		t.Fatal("a refused label enrolled the key")
 	}
 	// A comment that is not a label the registry admits is not the label:
@@ -228,29 +236,29 @@ func TestAdminEnrollmentLabelsAreValidated(t *testing.T) {
 	for _, comment := range []string{strings.Repeat("x", clientregistry.MaxLabelBytes+1), "\u7530\u4e2d\u306e\u30ce\u30fc\u30c8PC"} {
 		key := testClientKey(t)
 		keyLine := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + " " + comment
-		result, err := server.ImportClientKey(adminserver.SessionContext{}, keyLine, "")
+		result, err := server.enrollmentService().ImportClient(adminserver.SessionContext{}, keyLine, "")
 		if err != nil || !result.Added || result.Label != "" || !result.CommentRefused {
 			t.Fatalf("ImportClientKey(comment %q) = %+v, %v, want enrolled without a label, the comment refused", comment, result, err)
 		}
-		if entry, ok := ir.EnrolledKey(ssh.FingerprintSHA256(key)); !ok || entry.Label != "" {
+		if entry, ok := ir.EnrolledKey(auth.RoleClient, ssh.FingerprintSHA256(key)); !ok || entry.Label != "" {
 			t.Fatalf("enrolled entry = %+v, %v, want no label", entry, ok)
 		}
 	}
-	if reg, err := clientregistry.Load(ir.AuthorizedKeysPath()); err != nil || len(reg.Entries()) != 3 {
+	if reg, err := clientregistry.Load(ir.RegistryPath(auth.RoleClient)); err != nil || len(reg.Entries()) != 3 {
 		t.Fatalf("registry on disk: err = %v, len = %d, want the approved key and the two imported without a label", err, len(reg.Entries()))
 	}
 }
 
 // Rejecting a request whose key is already enrolled is refused: the request
 // is left for a repeat approval to clear, and the key stays enrolled.
-func TestRejectClientEnrollmentRefusesEnrolledKey(t *testing.T) {
+func TestRejectEnrollmentRefusesEnrolledKey(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
 	ir := server.productRuntime()
 	svc := server.enrollmentService()
 
 	key := testClientKey(t)
-	if _, err := svc.Request(key, "laptop", "10.0.0.1:1"); err != nil {
+	if _, err := svc.Request(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	fingerprint := ssh.FingerprintSHA256(key)
@@ -260,18 +268,18 @@ func TestRejectClientEnrollmentRefusesEnrolledKey(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := server.ApproveClientEnrollment(adminserver.SessionContext{}, fingerprint, ""); err == nil {
-		t.Fatal("ApproveClientEnrollment() succeeded despite the queue failure")
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, ""); err == nil {
+		t.Fatal("Approve() succeeded despite the queue failure")
 	}
 	fsutil.TestHook = nil
-	if !ir.HasAuthorizedKey(key) || len(ir.PendingEnrollments()) != 1 {
-		t.Fatalf("setup: authorized = %v, pending = %d", ir.HasAuthorizedKey(key), len(ir.PendingEnrollments()))
+	if !enrolledAsClient(ir, key) || len(ir.PendingEnrollments()) != 1 {
+		t.Fatalf("setup: authorized = %v, pending = %d", enrolledAsClient(ir, key), len(ir.PendingEnrollments()))
 	}
-	err := server.RejectClientEnrollment(adminserver.SessionContext{}, fingerprint)
+	err := server.enrollmentService().Reject(adminserver.SessionContext{}, fingerprint)
 	if err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest || !strings.Contains(err.Error(), "already enrolled") {
-		t.Fatalf("RejectClientEnrollment() error = %v, want invalid_request naming the enrolled key", err)
+		t.Fatalf("Reject() error = %v, want invalid_request naming the enrolled key", err)
 	}
-	if !ir.HasAuthorizedKey(key) || len(ir.PendingEnrollments()) != 1 {
+	if !enrolledAsClient(ir, key) || len(ir.PendingEnrollments()) != 1 {
 		t.Fatal("a refused rejection changed state")
 	}
 }
@@ -301,19 +309,19 @@ func TestEnrollmentRetriesAnnounceQueueChanges(t *testing.T) {
 
 	retried := testClientKey(t)
 	retriedFP := ssh.FingerprintSHA256(retried)
-	if _, err := svc.Request(retried, "laptop", "10.0.0.1:1"); err != nil {
+	if _, err := svc.Request(retried, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	failQueueWrites()
-	if _, err := server.ApproveClientEnrollment(ctx, retriedFP, ""); err == nil {
-		t.Fatal("ApproveClientEnrollment() succeeded despite the queue failure")
+	if _, err := server.enrollmentService().Approve(ctx, retriedFP, auth.RoleClient, ""); err == nil {
+		t.Fatal("Approve() succeeded despite the queue failure")
 	}
 	fsutil.TestHook = nil
-	if !ir.HasAuthorizedKey(retried) || len(ir.PendingEnrollments()) != 1 {
-		t.Fatalf("setup: authorized = %v, pending = %d", ir.HasAuthorizedKey(retried), len(ir.PendingEnrollments()))
+	if !enrolledAsClient(ir, retried) || len(ir.PendingEnrollments()) != 1 {
+		t.Fatalf("setup: authorized = %v, pending = %d", enrolledAsClient(ir, retried), len(ir.PendingEnrollments()))
 	}
-	if _, err := server.ApproveClientEnrollment(ctx, retriedFP, ""); err != nil {
-		t.Fatalf("retry ApproveClientEnrollment() error = %v", err)
+	if _, err := server.enrollmentService().Approve(ctx, retriedFP, auth.RoleClient, ""); err != nil {
+		t.Fatalf("retry Approve() error = %v", err)
 	}
 	if len(ir.PendingEnrollments()) != 0 {
 		t.Fatal("retry did not clear the request")
@@ -321,17 +329,17 @@ func TestEnrollmentRetriesAnnounceQueueChanges(t *testing.T) {
 
 	imported := testClientKey(t)
 	importedFP := ssh.FingerprintSHA256(imported)
-	if _, err := svc.Request(imported, "desk", "10.0.0.2:1"); err != nil {
+	if _, err := svc.Request(imported, auth.RoleClient, "desk", "10.0.0.2:1"); err != nil {
 		t.Fatal(err)
 	}
 	failQueueWrites()
-	if _, err := server.ApproveClientEnrollment(ctx, importedFP, ""); err == nil {
-		t.Fatal("ApproveClientEnrollment() succeeded despite the queue failure")
+	if _, err := server.enrollmentService().Approve(ctx, importedFP, auth.RoleClient, ""); err == nil {
+		t.Fatal("Approve() succeeded despite the queue failure")
 	}
 	fsutil.TestHook = nil
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(imported)))
-	if result, err := server.ImportClientKey(ctx, line, ""); err != nil || result.Added {
-		t.Fatalf("ImportClientKey() of an enrolled key = added %v, err %v", result.Added, err)
+	if result, err := server.enrollmentService().ImportClient(ctx, line, ""); err != nil || result.Added {
+		t.Fatalf("ImportClient() of an enrolled key = added %v, err %v", result.Added, err)
 	}
 	if len(ir.PendingEnrollments()) != 0 {
 		t.Fatal("import did not clear the request")
@@ -372,19 +380,19 @@ func TestEnrollmentChangesAreNotified(t *testing.T) {
 
 	approved := testClientKey(t)
 	approvedFP := ssh.FingerprintSHA256(approved)
-	if _, err := svc.Request(approved, "laptop", "10.0.0.1:1"); err != nil {
+	if _, err := svc.Request(approved, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	expect("request", protocol.EnrollmentChangeRequested, approvedFP)
-	if _, err := svc.Request(approved, "", "10.0.0.1:2"); err != nil {
+	if _, err := svc.Request(approved, auth.RoleClient, "", "10.0.0.1:2"); err != nil {
 		t.Fatal(err)
 	}
 	expect("repeat request (refreshes the entry's address)", protocol.EnrollmentChangeRequested, approvedFP)
-	if _, err := server.ApproveClientEnrollment(ctx, approvedFP, ""); err != nil {
+	if _, err := server.enrollmentService().Approve(ctx, approvedFP, auth.RoleClient, ""); err != nil {
 		t.Fatal(err)
 	}
 	expect("approve", protocol.EnrollmentChangeApproved, approvedFP)
-	if _, err := server.ApproveClientEnrollment(ctx, approvedFP, ""); err == nil {
+	if _, err := server.enrollmentService().Approve(ctx, approvedFP, auth.RoleClient, ""); err == nil {
 		t.Fatal("second approval succeeded")
 	}
 	if len(hub.enrollmentChanges) != len(want) {
@@ -393,11 +401,11 @@ func TestEnrollmentChangesAreNotified(t *testing.T) {
 
 	rejected := testClientKey(t)
 	rejectedFP := ssh.FingerprintSHA256(rejected)
-	if _, err := svc.Request(rejected, "", "10.0.0.2:1"); err != nil {
+	if _, err := svc.Request(rejected, auth.RoleClient, "", "10.0.0.2:1"); err != nil {
 		t.Fatal(err)
 	}
 	expect("request", protocol.EnrollmentChangeRequested, rejectedFP)
-	if err := server.RejectClientEnrollment(ctx, rejectedFP); err != nil {
+	if err := server.enrollmentService().Reject(ctx, rejectedFP); err != nil {
 		t.Fatal(err)
 	}
 	expect("reject", protocol.EnrollmentChangeRejected, rejectedFP)
@@ -405,30 +413,30 @@ func TestEnrollmentChangesAreNotified(t *testing.T) {
 	imported := testClientKey(t)
 	importedFP := ssh.FingerprintSHA256(imported)
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(imported))) + " ops"
-	if _, err := server.ImportClientKey(ctx, line, ""); err != nil {
+	if _, err := server.enrollmentService().ImportClient(ctx, line, ""); err != nil {
 		t.Fatal(err)
 	}
 	expect("import", protocol.EnrollmentChangeImported, importedFP)
-	if result, err := server.ImportClientKey(ctx, line, ""); err != nil || result.Added {
+	if result, err := server.enrollmentService().ImportClient(ctx, line, ""); err != nil || result.Added {
 		t.Fatalf("repeat import = added %v, err %v", result.Added, err)
 	}
 	if len(hub.enrollmentChanges) != len(want) {
 		t.Fatalf("an import that changed nothing was announced: %+v", hub.enrollmentChanges)
 	}
 
-	if _, err := server.RevokeClientKey(ctx, importedFP); err != nil {
+	if _, err := server.enrollmentService().Revoke(ctx, importedFP); err != nil {
 		t.Fatal(err)
 	}
 	expect("revoke", protocol.EnrollmentChangeRevoked, importedFP)
-	if _, err := server.RevokeClientKey(ctx, importedFP); err == nil {
+	if _, err := server.enrollmentService().Revoke(ctx, importedFP); err == nil {
 		t.Fatal("revoking an unknown key succeeded")
 	}
 	if len(hub.enrollmentChanges) != len(want) {
 		t.Fatalf("a refused revocation was announced: %+v", hub.enrollmentChanges)
 	}
 
-	if revoked, _, err := server.RevokeAllClientKeys(ctx); err != nil || revoked != 1 {
-		t.Fatalf("RevokeAllClientKeys() = %d, %v", revoked, err)
+	if revoked, _, err := server.enrollmentService().RevokeAll(ctx); err != nil || revoked != 1 {
+		t.Fatalf("RevokeAll() = %d, %v", revoked, err)
 	}
 	expect("revoke all", protocol.EnrollmentChangeRevokedAll, "")
 }
@@ -445,7 +453,7 @@ func TestEnrollmentRequestIsFollowedByChangeNotification(t *testing.T) {
 
 	key := testClientKey(t)
 	fingerprint := ssh.FingerprintSHA256(key)
-	if _, err := server.enrollmentService().Request(key, "laptop", "10.0.0.1:1"); err != nil {
+	if _, err := server.enrollmentService().Request(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
 	var messages []map[string]any
@@ -486,8 +494,8 @@ func TestSSHSessionCallbackAnnouncesEnrolledConnections(t *testing.T) {
 		t.Fatalf("an enrollment-request session was announced: %+v", hub.enrollmentChanges)
 	}
 
-	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.2:1", Fingerprint: "SHA256:key", EnrolledKey: true, Connected: true})
-	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.2:1", Fingerprint: "SHA256:key", EnrolledKey: true})
+	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.2:1", Fingerprint: "SHA256:key", Role: auth.RoleClient, Connected: true})
+	cb(sshtunnel.SessionEvent{RemoteAddr: "10.0.0.2:1", Fingerprint: "SHA256:key", Role: auth.RoleClient})
 	want := []adminproto.EnrollmentChangedNotification{
 		{Reason: protocol.EnrollmentChangeConnected, Fingerprint: "SHA256:key"},
 		{Reason: protocol.EnrollmentChangeDisconnected, Fingerprint: "SHA256:key"},

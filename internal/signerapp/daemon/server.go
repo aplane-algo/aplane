@@ -4,24 +4,15 @@
 package daemon
 
 import (
-	"bytes"
-	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/aplane-algo/aplane/internal/auth"
-	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 	"github.com/aplane-algo/aplane/internal/signerapp/backupadmin"
 	"github.com/aplane-algo/aplane/internal/signerapp/chainread"
-	"github.com/aplane-algo/aplane/internal/signerapp/clientregistry"
-	"github.com/aplane-algo/aplane/internal/signerapp/enrollqueue"
 	"github.com/aplane-algo/aplane/internal/signerapp/externalcheck"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signerrest "github.com/aplane-algo/aplane/internal/signerapp/rest"
@@ -102,165 +93,4 @@ func (fs *Signer) nodeFailure() error {
 		return nil
 	}
 	return fs.nodeFailState.Err()
-}
-
-// RevokeClientKey removes an enrolled client key and closes its connections.
-// The registry is published and installed before any connection is closed,
-// and the SSH server re-checks enrollment after every handshake, so a
-// connection authenticating during the revocation is refused rather than
-// registered after the close pass. A revocation that took effect but is not
-// yet durable still closes the connections and is audited; the durability
-// failure is reported after that.
-func (fs *Signer) RevokeClientKey(ctx adminserver.SessionContext, fingerprint string) (int, error) {
-	entry, revoked, err := fs.productRuntime().RevokeAuthorizedKey(fingerprint)
-	if !revoked {
-		if errors.Is(err, clientregistry.ErrNotEnrolled) {
-			return 0, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("client key %s is not enrolled", fingerprint))
-		}
-		return 0, err
-	}
-	closed := 0
-	if sshServer := fs.currentSSHServer(); sshServer != nil {
-		closed = sshServer.CloseConnectionsForFingerprint(fingerprint, "key revoked")
-	}
-	fs.auditLog.LogClientKeyRevokedContext(ctx, fingerprint, entry.Label, closed)
-	fs.notifyEnrollmentChanged(protocol.EnrollmentChangeRevoked, fingerprint)
-	if err != nil {
-		logWarnf("client key revoked: %s (closed %d connection(s)) but the registry write is not yet durable: %v", fingerprint, closed, err)
-		return closed, err
-	}
-	logInfof("client key revoked: %s (closed %d connection(s))", fingerprint, closed)
-	return closed, nil
-}
-
-// ApproveClientEnrollment enrolls the key of a waiting request. label, when
-// set, replaces the label the client asked for. A key that entered the live
-// registry is audited as enrolled even when the write is not yet durable or
-// the request could not be cleared; that failure is reported on top.
-func (fs *Signer) ApproveClientEnrollment(ctx adminserver.SessionContext, fingerprint, label string) (string, error) {
-	label, err := clientregistry.NormalizeLabel(label)
-	if err != nil {
-		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
-	}
-	entry, enrolled, cleared, err := fs.productRuntime().ApproveEnrollment(fingerprint, label)
-	if enrolled {
-		fs.auditLog.LogClientEnrolledContext(ctx, fingerprint, entry.Label, entry.RemoteAddr)
-		if err != nil {
-			logWarnf("client key enrolled: %s (label %+q, requested from %s) but the approval did not complete: %v", fingerprint, entry.Label, entry.RemoteAddr, err)
-		} else {
-			logInfof("client key enrolled: %s (label %+q, requested from %s)", fingerprint, entry.Label, entry.RemoteAddr)
-		}
-	}
-	// A retry after a failed queue write enrolls nothing but clears the
-	// request; the list changed either way.
-	if enrolled || cleared {
-		fs.notifyEnrollmentChanged(protocol.EnrollmentChangeApproved, fingerprint)
-	}
-	if err != nil {
-		if errors.Is(err, enrollqueue.ErrNotPending) {
-			return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("no enrollment request is waiting for key %s", fingerprint))
-		}
-		return entry.Label, err
-	}
-	return entry.Label, nil
-}
-
-// RejectClientEnrollment drops a waiting request without enrolling its key.
-func (fs *Signer) RejectClientEnrollment(ctx adminserver.SessionContext, fingerprint string) error {
-	entry, rejected, err := fs.productRuntime().RejectEnrollment(fingerprint)
-	if rejected {
-		fs.auditLog.LogClientEnrollmentRejectedContext(ctx, fingerprint, entry.Label)
-		if err != nil {
-			logWarnf("client enrollment request rejected: %s but the queue write is not yet durable: %v", fingerprint, err)
-		} else {
-			logInfof("client enrollment request rejected: %s", fingerprint)
-		}
-		fs.notifyEnrollmentChanged(protocol.EnrollmentChangeRejected, fingerprint)
-	}
-	if err != nil {
-		if errors.Is(err, enrollqueue.ErrNotPending) {
-			return protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("no enrollment request is waiting for key %s", fingerprint))
-		}
-		if errors.Is(err, productruntime.ErrAlreadyEnrolled) {
-			return protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("client key %s is already enrolled; approve the request again to clear it, or revoke the key", fingerprint))
-		}
-		return err
-	}
-	return nil
-}
-
-// ImportClientKey enrolls an OpenSSH public-key line the operator supplied,
-// the pre-enrollment path. A label the operator gives must meet the label
-// rule (clientregistry.NormalizeLabel); without one, the line's comment is
-// the label when it meets the rule, and the key is enrolled without a label,
-// the result saying so, when it does not: the operator typed no label to
-// refuse. A waiting request for the same key is cleared.
-//
-// The line follows the registry's rule: this version implements no
-// authorized_keys options, so an option-bearing line (from=, restrict, ...)
-// is refused rather than enrolled without the restriction it asks for.
-func (fs *Signer) ImportClientKey(ctx adminserver.SessionContext, publicKey, label string) (adminserver.ImportedClientKey, error) {
-	var imported adminserver.ImportedClientKey
-	key, comment, options, rest, err := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(publicKey)))
-	if err != nil {
-		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid public key: %w", err))
-	}
-	if len(options) != 0 {
-		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid public key: option %q is not implemented by this version; import the key without options", options[0]))
-	}
-	if len(bytes.TrimSpace(rest)) != 0 {
-		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, errors.New("invalid public key: expected one OpenSSH public-key line"))
-	}
-	if err := sshtunnel.CheckClientKey(key); err != nil {
-		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, err)
-	}
-	if strings.TrimSpace(label) != "" {
-		if label, err = clientregistry.NormalizeLabel(label); err != nil {
-			return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
-		}
-	} else if label, err = clientregistry.NormalizeLabel(comment); err != nil {
-		label, imported.CommentRefused = "", true
-	}
-	fingerprint := ssh.FingerprintSHA256(key)
-	added, cleared, err := fs.productRuntime().ImportClientKey(key, label)
-	if added {
-		fs.auditLog.LogClientEnrolledContext(ctx, fingerprint, label, "")
-		if err != nil {
-			logWarnf("client key imported: %s (label %+q) but the import did not complete: %v", fingerprint, label, err)
-		} else {
-			logInfof("client key imported: %s (label %+q)", fingerprint, label)
-		}
-	} else if err == nil {
-		logInfof("client key import: %s is already enrolled", fingerprint)
-	}
-	// Importing a key that is already enrolled still clears its waiting
-	// request, if any; the list changed either way.
-	if added || cleared {
-		fs.notifyEnrollmentChanged(protocol.EnrollmentChangeImported, fingerprint)
-	}
-	imported.Fingerprint, imported.Label, imported.Added = fingerprint, label, added
-	return imported, err
-}
-
-// RevokeAllClientKeys removes every enrolled client key and closes every
-// client connection: the emergency lever.
-func (fs *Signer) RevokeAllClientKeys(ctx adminserver.SessionContext) (int, int, error) {
-	entries, revoked, err := fs.productRuntime().RevokeAllAuthorizedKeys()
-	if !revoked {
-		return 0, 0, err
-	}
-	closed := 0
-	if sshServer := fs.currentSSHServer(); sshServer != nil {
-		closed = sshServer.CloseAllClientConnections("all client keys revoked")
-	}
-	for _, entry := range entries {
-		fs.auditLog.LogClientKeyRevokedContext(ctx, entry.Fingerprint, entry.Label, 0)
-	}
-	fs.notifyEnrollmentChanged(protocol.EnrollmentChangeRevokedAll, "")
-	if err != nil {
-		logWarnf("all client keys revoked: %d key(s), closed %d connection(s), but the registry write is not yet durable: %v", len(entries), closed, err)
-		return len(entries), closed, err
-	}
-	logInfof("all client keys revoked: %d key(s), closed %d connection(s)", len(entries), closed)
-	return len(entries), closed, nil
 }

@@ -6,13 +6,15 @@ package productruntime
 import (
 	"context"
 	"errors"
-	"github.com/aplane-algo/aplane/internal/productmode"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/productmode"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/keystore"
@@ -630,21 +632,21 @@ func TestLoadStoredConfigRejectsRetiredGenerationSettingNames(t *testing.T) {
 	}
 }
 
-func TestLoadAuthorizedKeysRejectsMalformedFile(t *testing.T) {
-	root := t.TempDir()
-	ir := New(Config{
-		KeyPaths: utilkeys.NewPaths(root),
-	})
-
-	path := ir.AuthorizedKeysPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("not-a-valid-authorized-key"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := ir.LoadAuthorizedKeys(); err == nil {
-		t.Fatal("LoadAuthorizedKeys() succeeded on malformed file, want error")
+// A malformed registry of any role fails the load, naming its file.
+func TestLoadRegistriesRejectsAMalformedFile(t *testing.T) {
+	for _, role := range auth.Roles() {
+		ir := New(Config{
+			KeyPaths: utilkeys.NewPaths(t.TempDir()),
+		})
+		path := ir.RegistryPath(role)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("not-a-valid-authorized-key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := ir.LoadRegistries(); err == nil || !strings.Contains(err.Error(), filepath.Base(path)) {
+			t.Fatalf("%s: LoadRegistries() = %v, want an error naming %s", role, err, filepath.Base(path))
+		}
 	}
 }

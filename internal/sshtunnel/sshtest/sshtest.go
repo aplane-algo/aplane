@@ -103,15 +103,16 @@ func ServeWithOptions(t testing.TB, handler http.Handler, opts Options) *Node {
 		t.Fatalf("sshtest: NewServer: %v", err)
 	}
 	node.Server = server
+	// The node enrolls client keys only.
 	server.SetProductHooks(sshtunnel.ProductHooks{
-		CheckKey: func(key ssh.PublicKey) bool {
+		EnrolledRole: func(key ssh.PublicKey) (auth.Role, bool) {
 			node.mu.Lock()
 			defer node.mu.Unlock()
-			return node.enrolled[ssh.FingerprintSHA256(key)]
+			return auth.RoleClient, node.enrolled[ssh.FingerprintSHA256(key)]
 		},
 	})
 	server.SetEnrollmentHooks(sshtunnel.EnrollmentHooks{
-		Request: func(key ssh.PublicKey, label, _ string) (bool, error) {
+		Request: func(key ssh.PublicKey, _ auth.Role, label, _ string) (bool, error) {
 			fingerprint := ssh.FingerprintSHA256(key)
 			node.mu.Lock()
 			defer node.mu.Unlock()
@@ -134,7 +135,7 @@ func ServeWithOptions(t testing.TB, handler http.Handler, opts Options) *Node {
 		Handler: handler,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			if api, ok := c.(*sshtunnel.APIConn); ok {
-				return auth.ContextWithConnIdentity(ctx, auth.ConnIdentity{KeyFingerprint: api.KeyFingerprint()})
+				return auth.ContextWithConnIdentity(ctx, api.Identity())
 			}
 			return ctx
 		},

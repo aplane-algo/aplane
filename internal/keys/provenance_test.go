@@ -20,7 +20,7 @@ import (
 )
 
 // testClientPrincipal is a well-formed enrolled client's principal ID.
-const testClientPrincipal = auth.ClientPrincipalPrefix + "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
+var testClientPrincipal = auth.RoleClient.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")
 
 func TestValidLabel(t *testing.T) {
 	for label, want := range map[string]bool{
@@ -86,7 +86,7 @@ func TestPayloadRefusesMalformedProvenance(t *testing.T) {
 		{"an uppercase label", "label", "Treasury"},
 		{"a label over 64 bytes", "label", strings.Repeat("a", 65)},
 		{"a store directory as principal", "generated_by", "default"},
-		{"a client without a fingerprint", "generated_by", auth.ClientPrincipalPrefix + "SHA256:short"},
+		{"a client without a fingerprint", "generated_by", auth.RoleClient.PrincipalID("SHA256:short")},
 		{"an unknown principal kind", "generated_by", "operator:SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

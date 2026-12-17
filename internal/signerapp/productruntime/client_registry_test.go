@@ -8,12 +8,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/signerapp/clientregistry"
 	"github.com/aplane-algo/aplane/internal/signerapp/enrollqueue"
@@ -33,17 +35,30 @@ func testSSHKey(t *testing.T) ssh.PublicKey {
 	return key
 }
 
+// enrollClient enrolls key as a client through the import path, reporting
+// whether the registry now holds it when it did not before.
+func enrollClient(ir *Runtime, key ssh.PublicKey, label string) (bool, error) {
+	added, _, err := ir.ImportClientKey(key, label)
+	return added, err
+}
+
+// enrolledAs reports whether role's registry holds key now.
+func enrolledAs(ir *Runtime, role auth.Role, key ssh.PublicKey) bool {
+	got, ok := ir.EnrolledRole(key)
+	return ok && got == role
+}
+
 // A revocation whose registry write fails after the rename is reported as a
 // failure, and the runtime adopts the registry on disk rather than keep
 // granting the revoked key: the file no longer holds it.
 func TestRevokeAuthorizedKeyFailedPublishDoesNotRetainStaleAuthority(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	key := testSSHKey(t)
-	if _, err := ir.EnrollAuthorizedKey(key, "laptop"); err != nil {
-		t.Fatalf("EnrollAuthorizedKey() error = %v", err)
+	if _, err := enrollClient(ir, key, "laptop"); err != nil {
+		t.Fatalf("enrollClient() error = %v", err)
 	}
-	if err := ir.LoadAuthorizedKeys(); err != nil {
-		t.Fatalf("LoadAuthorizedKeys() error = %v", err)
+	if err := ir.LoadRegistries(); err != nil {
+		t.Fatalf("LoadRegistries() error = %v", err)
 	}
 
 	fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
@@ -61,12 +76,12 @@ func TestRevokeAuthorizedKeyFailedPublishDoesNotRetainStaleAuthority(t *testing.
 	if !revoked || !errors.Is(err, ErrAppliedNotDurable) || entry.Label != "laptop" {
 		t.Fatalf("RevokeAuthorizedKey() = (%+v, %v, %v), want the applied-not-durable outcome", entry, revoked, err)
 	}
-	if ir.HasAuthorizedKey(key) {
+	if enrolledAs(ir, auth.RoleClient, key) {
 		t.Fatal("revoked key still authorized in memory after the file dropped it")
 	}
 	fsutil.TestHook = nil
-	if err := ir.LoadAuthorizedKeys(); err != nil || ir.HasAuthorizedKey(key) {
-		t.Fatalf("after reload: err = %v, authorized = %v", err, ir.HasAuthorizedKey(key))
+	if err := ir.LoadRegistries(); err != nil || enrolledAs(ir, auth.RoleClient, key) {
+		t.Fatalf("after reload: err = %v, authorized = %v", err, enrolledAs(ir, auth.RoleClient, key))
 	}
 }
 
@@ -75,7 +90,7 @@ func TestRevokeAuthorizedKeyFailedPublishDoesNotRetainStaleAuthority(t *testing.
 func TestEnrollAuthorizedKeyFailedStagingKeepsRegistry(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	existing := testSSHKey(t)
-	if _, err := ir.EnrollAuthorizedKey(existing, "one"); err != nil {
+	if _, err := enrollClient(ir, existing, "one"); err != nil {
 		t.Fatal(err)
 	}
 	fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
@@ -87,10 +102,10 @@ func TestEnrollAuthorizedKeyFailedStagingKeepsRegistry(t *testing.T) {
 	defer func() { fsutil.TestHook = nil }()
 
 	added := testSSHKey(t)
-	if enrolled, err := ir.EnrollAuthorizedKey(added, "two"); err == nil || enrolled || errors.Is(err, ErrAppliedNotDurable) {
-		t.Fatalf("EnrollAuthorizedKey() = (%v, %v), want a plain failure with nothing applied", enrolled, err)
+	if enrolled, err := enrollClient(ir, added, "two"); err == nil || enrolled || errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("enrollClient() = (%v, %v), want a plain failure with nothing applied", enrolled, err)
 	}
-	if ir.HasAuthorizedKey(added) || !ir.HasAuthorizedKey(existing) {
+	if enrolledAs(ir, auth.RoleClient, added) || !enrolledAs(ir, auth.RoleClient, existing) {
 		t.Fatal("runtime registry changed after a failed publish")
 	}
 }
@@ -119,37 +134,37 @@ func TestRegistryRetriesRequireSuccessfulSync(t *testing.T) {
 
 	// The first attempt installs the key: it is reported as enrolled, so the
 	// caller audits it, together with the durability failure.
-	if enrolled, err := ir.EnrollAuthorizedKey(key, "laptop"); !enrolled || !errors.Is(err, ErrAppliedNotDurable) {
-		t.Fatalf("first EnrollAuthorizedKey() = (%v, %v), want enrolled with the applied-not-durable error", enrolled, err)
+	if enrolled, err := enrollClient(ir, key, "laptop"); !enrolled || !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("first enrollClient() = (%v, %v), want enrolled with the applied-not-durable error", enrolled, err)
 	}
-	if !ir.HasAuthorizedKey(key) {
+	if !enrolledAs(ir, auth.RoleClient, key) {
 		t.Fatal("the file holds the key, so the runtime should honor it")
 	}
 	// A retry re-publishes the unsynced file and fails before applying
 	// anything, so it is not reported as a fresh enrollment.
-	if enrolled, err := ir.EnrollAuthorizedKey(key, "laptop"); err == nil || enrolled || errors.Is(err, ErrAppliedNotDurable) || !strings.Contains(err.Error(), "not durable") {
+	if enrolled, err := enrollClient(ir, key, "laptop"); err == nil || enrolled || errors.Is(err, ErrAppliedNotDurable) || !strings.Contains(err.Error(), "not durable") {
 		t.Fatalf("retry = (%v, %v), want the pending-durability failure with nothing applied", enrolled, err)
 	}
 	if _, revoked, err := ir.RevokeAuthorizedKey(ssh.FingerprintSHA256(key)); err == nil || revoked || !strings.Contains(err.Error(), "not durable") {
 		t.Fatalf("revoke during unsynced state = (%v, %v), want the pending-durability failure with nothing applied", revoked, err)
 	}
-	if !ir.HasAuthorizedKey(key) {
+	if !enrolledAs(ir, auth.RoleClient, key) {
 		t.Fatal("a refused revocation must not drop the key")
 	}
 
 	syncFails = false
 	before := dirSyncs
-	if enrolled, err := ir.EnrollAuthorizedKey(key, "laptop"); err != nil || enrolled {
+	if enrolled, err := enrollClient(ir, key, "laptop"); err != nil || enrolled {
 		t.Fatalf("retry after syncs recover = (%v, %v), want success without a fresh enrollment", enrolled, err)
 	}
 	if dirSyncs != before+1 {
 		t.Fatalf("directory syncs during the successful retry = %d, want exactly 1", dirSyncs-before)
 	}
-	if _, err := ir.EnrollAuthorizedKey(key, "laptop"); err != nil || dirSyncs != before+1 {
+	if _, err := enrollClient(ir, key, "laptop"); err != nil || dirSyncs != before+1 {
 		t.Fatalf("once durable, an unchanged enrollment must write nothing: err = %v, syncs = %d", err, dirSyncs-before)
 	}
-	if _, _, err := ir.RevokeAuthorizedKey(ssh.FingerprintSHA256(key)); err != nil || ir.HasAuthorizedKey(key) {
-		t.Fatalf("revoke after recovery: err = %v, authorized = %v", err, ir.HasAuthorizedKey(key))
+	if _, _, err := ir.RevokeAuthorizedKey(ssh.FingerprintSHA256(key)); err != nil || enrolledAs(ir, auth.RoleClient, key) {
+		t.Fatalf("revoke after recovery: err = %v, authorized = %v", err, enrolledAs(ir, auth.RoleClient, key))
 	}
 }
 
@@ -158,7 +173,7 @@ func TestRegistryRetriesRequireSuccessfulSync(t *testing.T) {
 func TestRejectEnrollmentFailedPublishResyncsQueue(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	key := testSSHKey(t)
-	if pending, _, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); err != nil || !pending {
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil || !pending {
 		t.Fatalf("QueueEnrollment() = %v, %v", pending, err)
 	}
 	fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
@@ -199,13 +214,13 @@ func TestQueueRetriesRequireSuccessfulSync(t *testing.T) {
 
 	// The first request is in the live queue: reported as pending and new,
 	// so the caller records and announces it, with the durability failure.
-	if pending, added, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); !pending || !added || !errors.Is(err, ErrAppliedNotDurable) {
+	if pending, added, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); !pending || !added || !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("first QueueEnrollment() = (%v, %v, %v), want pending and added with the applied-not-durable error", pending, added, err)
 	}
 	if got := ir.PendingEnrollments(); len(got) != 1 {
 		t.Fatalf("pending = %+v; the file holds the request", got)
 	}
-	if pending, _, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); err == nil || pending || errors.Is(err, ErrAppliedNotDurable) || !strings.Contains(err.Error(), "not durable") {
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err == nil || pending || errors.Is(err, ErrAppliedNotDurable) || !strings.Contains(err.Error(), "not durable") {
 		t.Fatalf("retried QueueEnrollment() = (%v, %v), want the pending-durability failure with nothing applied", pending, err)
 	}
 	if _, rejected, err := ir.RejectEnrollment(fingerprint); err == nil || rejected || !strings.Contains(err.Error(), "not durable") {
@@ -230,7 +245,7 @@ func TestApproveEnrollmentAppliedNotDurableReportsEnrollment(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	key := testSSHKey(t)
 	fingerprint := ssh.FingerprintSHA256(key)
-	if pending, _, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); err != nil || !pending {
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil || !pending {
 		t.Fatalf("QueueEnrollment() = %v, %v", pending, err)
 	}
 
@@ -243,38 +258,38 @@ func TestApproveEnrollmentAppliedNotDurableReportsEnrollment(t *testing.T) {
 	}
 	defer func() { fsutil.TestHook = nil }()
 
-	entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, "ops")
+	entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "ops")
 	if !enrolled || !cleared || !errors.Is(err, ErrAppliedNotDurable) || entry.Label != "ops" || entry.RemoteAddr != "10.0.0.1:1" {
 		t.Fatalf("ApproveEnrollment() = (%+v, %v, %v, %v), want enrolled and cleared with the applied-not-durable error", entry, enrolled, cleared, err)
 	}
-	if !ir.HasAuthorizedKey(key) {
+	if !enrolledAs(ir, auth.RoleClient, key) {
 		t.Fatal("the registry file holds the key, so the runtime should honor it")
 	}
 	if got := ir.PendingEnrollments(); len(got) != 0 {
 		t.Fatalf("pending after the approval = %+v, want the request cleared alongside the enrollment", got)
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, "ops"); err == nil || enrolled || cleared || errors.Is(err, ErrAppliedNotDurable) {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "ops"); err == nil || enrolled || cleared || errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("retry while syncs fail = (%v, %v, %v), want the pending-durability failure with nothing applied", enrolled, cleared, err)
 	}
 	// The client's own retry must not be told "already enrolled" on the
 	// strength of the unsynced registry either.
-	if pending, _, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); err == nil || pending || !strings.Contains(err.Error(), "not durable") {
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err == nil || pending || !strings.Contains(err.Error(), "not durable") {
 		t.Fatalf("QueueEnrollment() while syncs fail = (%v, %v), want the pending-durability failure", pending, err)
 	}
 
 	syncFails = false
 	// The client's retry re-publishes the registry and is then answered
 	// already enrolled.
-	if pending, _, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); err != nil || pending {
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil || pending {
 		t.Fatalf("QueueEnrollment() after syncs recover = (%v, %v), want already enrolled", pending, err)
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, "ops"); !errors.Is(err, enrollqueue.ErrNotPending) || enrolled || cleared {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "ops"); !errors.Is(err, enrollqueue.ErrNotPending) || enrolled || cleared {
 		t.Fatalf("repeat approval after recovery = (%v, %v, %v), want not pending: the request was already cleared", enrolled, cleared, err)
 	}
-	if enrolled, err := ir.EnrollAuthorizedKey(key, "ops"); err != nil || enrolled {
+	if enrolled, err := enrollClient(ir, key, "ops"); err != nil || enrolled {
 		t.Fatalf("registry write after recovery = (%v, %v), want a durable no-op", enrolled, err)
 	}
-	if !ir.HasAuthorizedKey(key) {
+	if !enrolledAs(ir, auth.RoleClient, key) {
 		t.Fatal("key lost after recovery")
 	}
 }
@@ -285,7 +300,7 @@ func TestApproveEnrollmentAppliedNotDurableReportsEnrollment(t *testing.T) {
 func TestImportClientKeyAppliedNotDurableClearsRequest(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	key := testSSHKey(t)
-	if pending, _, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); err != nil || !pending {
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil || !pending {
 		t.Fatalf("QueueEnrollment() = %v, %v", pending, err)
 	}
 
@@ -302,7 +317,7 @@ func TestImportClientKeyAppliedNotDurableClearsRequest(t *testing.T) {
 	if !added || !cleared || !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("ImportClientKey() = (%v, %v, %v), want added and cleared with the applied-not-durable error", added, cleared, err)
 	}
-	if !ir.HasAuthorizedKey(key) {
+	if !enrolledAs(ir, auth.RoleClient, key) {
 		t.Fatal("the registry file holds the key, so the runtime should honor it")
 	}
 	if got := ir.PendingEnrollments(); len(got) != 0 {
@@ -313,7 +328,7 @@ func TestImportClientKeyAppliedNotDurableClearsRequest(t *testing.T) {
 	if added, cleared, err := ir.ImportClientKey(key, "ops"); err != nil || added || cleared {
 		t.Fatalf("repeat import after recovery = (%v, %v, %v), want a durable no-op", added, cleared, err)
 	}
-	if !ir.HasAuthorizedKey(key) {
+	if !enrolledAs(ir, auth.RoleClient, key) {
 		t.Fatal("key lost after recovery")
 	}
 }
@@ -325,7 +340,7 @@ func TestRejectEnrollmentRefusesEnrolledKey(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	key := testSSHKey(t)
 	fingerprint := ssh.FingerprintSHA256(key)
-	if pending, _, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); err != nil || !pending {
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil || !pending {
 		t.Fatalf("QueueEnrollment() = %v, %v", pending, err)
 	}
 
@@ -337,24 +352,24 @@ func TestRejectEnrollmentRefusesEnrolledKey(t *testing.T) {
 		}
 		return nil
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, ""); !enrolled || cleared || err == nil || errors.Is(err, ErrAppliedNotDurable) {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); !enrolled || cleared || err == nil || errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("ApproveEnrollment() = (%v, %v, %v), want enrolled, not cleared, with the queue failure", enrolled, cleared, err)
 	}
 	fsutil.TestHook = nil
-	if !ir.HasAuthorizedKey(key) || len(ir.PendingEnrollments()) != 1 {
-		t.Fatalf("after the failed queue write: authorized = %v, pending = %d", ir.HasAuthorizedKey(key), len(ir.PendingEnrollments()))
+	if !enrolledAs(ir, auth.RoleClient, key) || len(ir.PendingEnrollments()) != 1 {
+		t.Fatalf("after the failed queue write: authorized = %v, pending = %d", enrolledAs(ir, auth.RoleClient, key), len(ir.PendingEnrollments()))
 	}
 
 	if _, rejected, err := ir.RejectEnrollment(fingerprint); !errors.Is(err, ErrAlreadyEnrolled) || rejected {
 		t.Fatalf("RejectEnrollment() = (%v, %v), want ErrAlreadyEnrolled", rejected, err)
 	}
-	if !ir.HasAuthorizedKey(key) || len(ir.PendingEnrollments()) != 1 {
+	if !enrolledAs(ir, auth.RoleClient, key) || len(ir.PendingEnrollments()) != 1 {
 		t.Fatal("a refused rejection must change nothing")
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, ""); err != nil || enrolled || !cleared {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); err != nil || enrolled || !cleared {
 		t.Fatalf("repeat ApproveEnrollment() = (%v, %v, %v), want the request cleared without a second enrollment", enrolled, cleared, err)
 	}
-	if len(ir.PendingEnrollments()) != 0 || !ir.HasAuthorizedKey(key) {
+	if len(ir.PendingEnrollments()) != 0 || !enrolledAs(ir, auth.RoleClient, key) {
 		t.Fatal("repeat approval did not clear the request")
 	}
 }
@@ -368,7 +383,7 @@ func TestNeverLoadedRegistryAndQueueAreEmpty(t *testing.T) {
 	key := testSSHKey(t)
 	fingerprint := ssh.FingerprintSHA256(key)
 
-	if ir.HasAuthorizedKey(key) || len(ir.EnrolledKeys()) != 0 || len(ir.PendingEnrollments()) != 0 {
+	if enrolledAs(ir, auth.RoleClient, key) || len(ir.EnrolledKeys()) != 0 || len(ir.PendingEnrollments()) != 0 {
 		t.Fatal("a never-loaded runtime reports enrolled keys or waiting requests")
 	}
 	if _, revoked, err := ir.RevokeAuthorizedKey(fingerprint); revoked || !errors.Is(err, clientregistry.ErrNotEnrolled) {
@@ -377,31 +392,31 @@ func TestNeverLoadedRegistryAndQueueAreEmpty(t *testing.T) {
 	if entries, revoked, err := ir.RevokeAllAuthorizedKeys(); len(entries) != 0 || revoked || err != nil {
 		t.Fatalf("RevokeAllAuthorizedKeys() = (%v, %v, %v), want an empty no-op", entries, revoked, err)
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, ""); enrolled || cleared || !errors.Is(err, enrollqueue.ErrNotPending) {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); enrolled || cleared || !errors.Is(err, enrollqueue.ErrNotPending) {
 		t.Fatalf("ApproveEnrollment() = (%v, %v, %v), want not pending", enrolled, cleared, err)
 	}
 	if _, rejected, err := ir.RejectEnrollment(fingerprint); rejected || !errors.Is(err, enrollqueue.ErrNotPending) {
 		t.Fatalf("RejectEnrollment() = (%v, %v), want not pending", rejected, err)
 	}
-	if _, err := os.Stat(ir.AuthorizedKeysPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(ir.RegistryPath(auth.RoleClient)); !os.IsNotExist(err) {
 		t.Fatalf("a refused operation wrote the registry: stat error = %v", err)
 	}
 	if _, err := os.Stat(ir.PendingEnrollmentsPath()); !os.IsNotExist(err) {
 		t.Fatalf("a refused operation wrote the queue: stat error = %v", err)
 	}
 
-	if pending, added, err := ir.QueueEnrollment(key, "laptop", "10.0.0.1:1"); !pending || !added || err != nil {
+	if pending, added, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); !pending || !added || err != nil {
 		t.Fatalf("QueueEnrollment() = (%v, %v, %v), want a new waiting request", pending, added, err)
 	}
 	queued, err := enrollqueue.Load(ir.PendingEnrollmentsPath(), time.Now())
 	if err != nil || queued.Len() != 1 {
 		t.Fatalf("queue file after the request: len = %d, err = %v", queued.Len(), err)
 	}
-	entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, "")
+	entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "")
 	if !enrolled || !cleared || err != nil || entry.Label != "laptop" {
 		t.Fatalf("ApproveEnrollment() = (%+v, %v, %v, %v), want enrolled and cleared", entry, enrolled, cleared, err)
 	}
-	reg, err := clientregistry.Load(ir.AuthorizedKeysPath())
+	reg, err := clientregistry.Load(ir.RegistryPath(auth.RoleClient))
 	if err != nil || len(reg.Entries()) != 1 || !reg.Has(key) {
 		t.Fatalf("registry file after the approval: entries = %d, err = %v", len(reg.Entries()), err)
 	}
@@ -413,7 +428,258 @@ func TestNeverLoadedRegistryAndQueueAreEmpty(t *testing.T) {
 	if added, cleared, err := other.ImportClientKey(key, "ops"); !added || cleared || err != nil {
 		t.Fatalf("ImportClientKey() on a never-loaded runtime = (%v, %v, %v), want added with no request to clear", added, cleared, err)
 	}
-	if !other.HasAuthorizedKey(key) {
+	if !enrolledAs(other, auth.RoleClient, key) {
 		t.Fatal("imported key is not enrolled")
+	}
+}
+
+// A key holds one role at a time. A request for another role than the one
+// holding it is refused, an approval must name the role its request asks
+// for, an import of a key held as an agent is refused, and a revocation
+// finds the key in whichever registry holds it.
+func TestAKeyHoldsOneRole(t *testing.T) {
+	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+	agent, client := testSSHKey(t), testSSHKey(t)
+	agentFP := ssh.FingerprintSHA256(agent)
+
+	if pending, added, err := ir.QueueEnrollment(agent, auth.RoleAgent, "builder", "10.0.0.1:1"); !pending || !added || err != nil {
+		t.Fatalf("agent QueueEnrollment() = (%v, %v, %v)", pending, added, err)
+	}
+	if _, _, err := ir.QueueEnrollment(agent, auth.RoleClient, "laptop", "10.0.0.1:1"); !errors.Is(err, enrollqueue.ErrRoleConflict) {
+		t.Fatalf("client request while the agent request waits = %v, want ErrRoleConflict", err)
+	}
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(agentFP, auth.RoleClient, ""); !errors.Is(err, ErrRoleMismatch) || enrolled || cleared {
+		t.Fatalf("approval as client of an agent request = (%v, %v, %v), want ErrRoleMismatch with nothing applied", enrolled, cleared, err)
+	}
+	if _, ok := ir.EnrolledRole(agent); ok || len(ir.PendingEnrollments()) != 1 {
+		t.Fatal("a refused approval changed the registry or the queue")
+	}
+	entry, enrolled, cleared, err := ir.ApproveEnrollment(agentFP, auth.RoleAgent, "")
+	if err != nil || !enrolled || !cleared || entry.Label != "builder" {
+		t.Fatalf("approval as agent = (%+v, %v, %v, %v)", entry, enrolled, cleared, err)
+	}
+	if !enrolledAs(ir, auth.RoleAgent, agent) || enrolledAs(ir, auth.RoleClient, agent) {
+		t.Fatal("the approved key is not enrolled as an agent only")
+	}
+	if _, ok := ir.EnrolledKey(auth.RoleClient, agentFP); ok {
+		t.Fatal("the client registry reports the agent key")
+	}
+	if got, ok := ir.EnrolledKey(auth.RoleAgent, agentFP); !ok || got.Label != "builder" {
+		t.Fatalf("EnrolledKey(agent) = %+v, %v", got, ok)
+	}
+
+	if pending, _, err := ir.QueueEnrollment(agent, auth.RoleAgent, "", ""); pending || err != nil {
+		t.Fatalf("agent request of an enrolled agent = (%v, %v), want already enrolled", pending, err)
+	}
+	if _, _, err := ir.QueueEnrollment(agent, auth.RoleClient, "", ""); !errors.Is(err, ErrEnrolledInOtherRole) {
+		t.Fatalf("client request of an enrolled agent = %v, want ErrEnrolledInOtherRole", err)
+	}
+	if _, _, err := ir.ImportClientKey(agent, "laptop"); !errors.Is(err, ErrEnrolledInOtherRole) {
+		t.Fatalf("import of an enrolled agent key = %v, want ErrEnrolledInOtherRole", err)
+	}
+	if enrolledAs(ir, auth.RoleClient, agent) || len(ir.PendingEnrollments()) != 0 {
+		t.Fatal("a refused request or import changed state")
+	}
+
+	if _, err := enrollClient(ir, client, "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	enrollments := ir.EnrolledKeys()
+	if len(enrollments) != 2 || enrollments[0].Role != auth.RoleClient || enrollments[1].Role != auth.RoleAgent {
+		t.Fatalf("EnrolledKeys() = %+v, want the client then the agent", enrollments)
+	}
+	revoked, ok, err := ir.RevokeAuthorizedKey(agentFP)
+	if err != nil || !ok || revoked.Role != auth.RoleAgent || revoked.Label != "builder" {
+		t.Fatalf("RevokeAuthorizedKey(agent) = (%+v, %v, %v)", revoked, ok, err)
+	}
+	if _, held := ir.EnrolledRole(agent); held || !enrolledAs(ir, auth.RoleClient, client) {
+		t.Fatal("revoking the agent key left it enrolled or dropped the client")
+	}
+	// Once revoked, the key may ask for another role.
+	if pending, _, err := ir.QueueEnrollment(agent, auth.RoleClient, "", ""); !pending || err != nil {
+		t.Fatalf("client request after the agent key was revoked = (%v, %v)", pending, err)
+	}
+}
+
+// Revoking every key empties every role's registry and names each key with
+// the role it held.
+func TestRevokeAllEmptiesEveryRole(t *testing.T) {
+	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+	client, agent := testSSHKey(t), testSSHKey(t)
+	if _, err := enrollClient(ir, client, "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ir.QueueEnrollment(agent, auth.RoleAgent, "builder", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(agent), auth.RoleAgent, ""); err != nil {
+		t.Fatal(err)
+	}
+	removed, revoked, err := ir.RevokeAllAuthorizedKeys()
+	if err != nil || !revoked || len(removed) != 2 || removed[0].Role != auth.RoleClient || removed[1].Role != auth.RoleAgent {
+		t.Fatalf("RevokeAllAuthorizedKeys() = (%+v, %v, %v)", removed, revoked, err)
+	}
+	if len(ir.EnrolledKeys()) != 0 {
+		t.Fatalf("enrolled after revoking all = %+v", ir.EnrolledKeys())
+	}
+	for _, role := range auth.Roles() {
+		reg, err := clientregistry.Load(ir.RegistryPath(role))
+		if err != nil || len(reg.Entries()) != 0 {
+			t.Fatalf("%s registry file after revoking all: %d entries, err %v", role, len(reg.Entries()), err)
+		}
+	}
+}
+
+// Registry files that enroll one key in two roles fail the load, naming the
+// key, rather than serve a key whose role is ambiguous.
+func TestLoadRegistriesRefusesAKeyInTwoRoles(t *testing.T) {
+	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+	key := testSSHKey(t)
+	if _, err := enrollClient(ir, key, "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(ir.RegistryPath(auth.RoleClient))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ir.RegistryPath(auth.RoleAgent), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ir.LoadRegistries(); !errors.Is(err, ErrEnrolledInOtherRole) || !strings.Contains(err.Error(), ssh.FingerprintSHA256(key)) {
+		t.Fatalf("LoadRegistries() = %v, want ErrEnrolledInOtherRole naming the key", err)
+	}
+}
+
+// While another role's registry is unreadable after a failed write, a key
+// the failed write enrolled there is refused here: a request reads what
+// that registry stands committed to, and an addition waits for it to be
+// durable again. A revocation in this role is not held up.
+func TestDisjointnessReadsTheOtherRegistrysCommitment(t *testing.T) {
+	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+	agent, client := testSSHKey(t), testSSHKey(t)
+	if _, err := enrollClient(ir, client, "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ir.QueueEnrollment(agent, auth.RoleAgent, "builder", ""); err != nil {
+		t.Fatal(err)
+	}
+	failSyncAndCorrupt(t, ir.RegistryPath(auth.RoleAgent))
+	if _, enrolled, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(agent), auth.RoleAgent, ""); !enrolled || !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("approval whose agent registry could not be read back = (%v, %v), want applied and not durable", enrolled, err)
+	}
+	if _, held := ir.EnrolledRole(agent); held {
+		t.Fatal("an unreadable agent registry still grants its keys")
+	}
+	if _, _, err := ir.QueueEnrollment(agent, auth.RoleClient, "", ""); !errors.Is(err, ErrEnrolledInOtherRole) {
+		t.Fatalf("client request of a key the unreadable agent registry is committed to = %v, want ErrEnrolledInOtherRole", err)
+	}
+	if added, _, err := ir.ImportClientKey(agent, "laptop"); added || err == nil || !strings.Contains(err.Error(), "unreadable") {
+		t.Fatalf("client import while the agent registry is unreadable = %v, %v, want refused until it is repaired", added, err)
+	}
+	if enrolledAs(ir, auth.RoleClient, agent) {
+		t.Fatal("the key was enrolled as a client while the agent registry is committed to it")
+	}
+	if _, revoked, err := ir.RevokeAuthorizedKey(ssh.FingerprintSHA256(client)); err != nil || !revoked {
+		t.Fatalf("client revocation while the agent registry is unreadable = (%v, %v)", revoked, err)
+	}
+}
+
+// An enrollment first makes every other role's registry durable. Here the
+// agent registry's revocation of the key applied but did not sync, so a
+// crash could bring the key back there; enrolling it as a client meanwhile
+// would leave two registries holding it at the restart, which refuses to
+// serve. The approval and the import wait until the agent registry syncs.
+func TestEnrollmentWaitsForOtherRegistriesToBeDurable(t *testing.T) {
+	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+	key := testSSHKey(t)
+	fingerprint := ssh.FingerprintSHA256(key)
+	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, enrolled, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, ""); err != nil || !enrolled {
+		t.Fatalf("agent approval = %v, %v", enrolled, err)
+	}
+
+	// Only the directory sync after a write of agent_keys fails.
+	agentSyncFails := true
+	var lastRename string
+	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
+		switch op {
+		case fsutil.OpRename:
+			lastRename = path
+		case fsutil.OpDirSync:
+			if agentSyncFails && filepath.Base(lastRename) == "agent_keys" {
+				return errors.New("injected dir sync failure")
+			}
+		}
+		return nil
+	}
+	defer func() { fsutil.TestHook = nil }()
+
+	if _, revoked, err := ir.RevokeAuthorizedKey(fingerprint); !revoked || !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("revocation = %v, %v, want applied but not durable", revoked, err)
+	}
+	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "", ""); err != nil || !pending {
+		t.Fatalf("client request = %v, %v", pending, err)
+	}
+	if _, enrolled, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); enrolled || err == nil || !strings.Contains(err.Error(), "not durable") {
+		t.Fatalf("client approval while agent_keys is unsynced = %v, %v, want refused", enrolled, err)
+	}
+	if added, _, err := ir.ImportClientKey(key, ""); added || err == nil || !strings.Contains(err.Error(), "not durable") {
+		t.Fatalf("client import while agent_keys is unsynced = %v, %v, want refused", added, err)
+	}
+	if enrolledAs(ir, auth.RoleClient, key) {
+		t.Fatal("the key was enrolled as a client while agent_keys could still bring it back")
+	}
+
+	agentSyncFails = false
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); err != nil || !enrolled || !cleared {
+		t.Fatalf("client approval once agent_keys syncs = %v, %v, %v", enrolled, cleared, err)
+	}
+	if agents, err := clientregistry.Load(ir.RegistryPath(auth.RoleAgent)); err != nil || agents.Has(key) {
+		t.Fatalf("agent_keys after the approval: holds the key %v, err %v", err == nil && agents.Has(key), err)
+	}
+}
+
+// A retried revocation whose first attempt applied but did not sync finds no
+// registry holding the key. Its "not enrolled" is an answer read from the
+// registries, so it waits until they are durable: a crash could otherwise
+// bring the key back after the operator was told it is gone.
+func TestRevokeRetryWaitsForTheRegistryToBeDurable(t *testing.T) {
+	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+	key := testSSHKey(t)
+	fingerprint := ssh.FingerprintSHA256(key)
+	if _, err := enrollClient(ir, key, "laptop"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only the directory sync after a write of authorized_keys fails.
+	syncFails := true
+	var lastRename string
+	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
+		switch op {
+		case fsutil.OpRename:
+			lastRename = path
+		case fsutil.OpDirSync:
+			if syncFails && filepath.Base(lastRename) == "authorized_keys" {
+				return errors.New("injected dir sync failure")
+			}
+		}
+		return nil
+	}
+	defer func() { fsutil.TestHook = nil }()
+
+	if _, revoked, err := ir.RevokeAuthorizedKey(fingerprint); !revoked || !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("revocation = %v, %v, want applied but not durable", revoked, err)
+	}
+	if _, revoked, err := ir.RevokeAuthorizedKey(fingerprint); revoked || err == nil || errors.Is(err, clientregistry.ErrNotEnrolled) {
+		t.Fatalf("retry while authorized_keys is unsynced = %v, %v, want refused as not durable", revoked, err)
+	}
+	syncFails = false
+	if _, revoked, err := ir.RevokeAuthorizedKey(fingerprint); revoked || !errors.Is(err, clientregistry.ErrNotEnrolled) {
+		t.Fatalf("retry once authorized_keys syncs = %v, %v, want not enrolled", revoked, err)
+	}
+	if clients, err := clientregistry.Load(ir.RegistryPath(auth.RoleClient)); err != nil || clients.Has(key) {
+		t.Fatalf("authorized_keys after the retry: holds the key %v, err %v", err == nil && clients.Has(key), err)
 	}
 }

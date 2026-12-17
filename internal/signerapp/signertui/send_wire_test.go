@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aplane-algo/aplane/internal/adminproto"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 // clockID matches the clock reading in a request ID the client names itself.
@@ -27,12 +29,12 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		cmd  func(Model) tea.Cmd
 		want string
 	}{
-		{"auth", func(m Model) tea.Cmd { return m.sendAuthCmd([]byte("pass")) }, `{"kind":"request","type":"auth","id":"auth-T","passphrase":"pass","protocol_version":13}`},
+		{"auth", func(m Model) tea.Cmd { return m.sendAuthCmd([]byte("pass")) }, `{"kind":"request","type":"auth","id":"auth-T","passphrase":"pass","protocol_version":14}`},
 		{"unlock", func(m Model) tea.Cmd { return m.sendUnlockCmd([]byte("pass")) }, `{"kind":"request","type":"unlock","id":"unlock-T","passphrase":"pass"}`},
 		{"lock", func(m Model) tea.Cmd { return m.sendLockIdentityCmd("why") }, `{"kind":"request","type":"lock_identity","id":"lock-T","reason":"why"}`},
 		{"sign approve", func(m Model) tea.Cmd { return m.sendSignResponseCmd("sign-1", true) }, `{"kind":"request","type":"sign_response","id":"sign-1","approved":true}`},
 		{"sign reject", func(m Model) tea.Cmd { return m.sendSignResponseCmd("sign-2", false) }, `{"kind":"request","type":"sign_response","id":"sign-2","approved":false,"reason":"rejected by user"}`},
-		{"approve enrollment", func(m Model) tea.Cmd { return m.sendApproveEnrollmentCmd("fp", "label") }, `{"kind":"request","type":"approve_enrollment","id":"approve-T","fingerprint":"fp","label":"label"}`},
+		{"approve enrollment", func(m Model) tea.Cmd { return m.sendApproveEnrollmentCmd("fp", auth.RoleAgent) }, `{"kind":"request","type":"approve_enrollment","id":"approve-T","fingerprint":"fp","role":"agent"}`},
 		{"reject enrollment", func(m Model) tea.Cmd { return m.sendRejectEnrollmentCmd("fp") }, `{"kind":"request","type":"reject_enrollment","id":"reject-T","fingerprint":"fp"}`},
 		{"list pending", func(m Model) tea.Cmd { return m.sendListPendingEnrollmentsCmd("pending-1") }, `{"kind":"request","type":"list_pending_enrollments","id":"pending-1"}`},
 		{"import client key", func(m Model) tea.Cmd { return m.sendImportClientKeyCmd("ssh-ed25519 AAAA", "label") }, `{"kind":"request","type":"import_client_key","id":"import-client-T","public_key":"ssh-ed25519 AAAA","label":"label"}`},

@@ -11,10 +11,12 @@ import (
 	"sync"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/transport"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // ReconnectingMsg is sent when attempting to reconnect
@@ -694,9 +696,11 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 			Request: PendingEnrollmentRequest{
 				ID:             req.ID,
 				SSHFingerprint: req.SSHFingerprint,
+				Role:           auth.Role(req.Role),
 				Label:          req.Label,
 				RemoteAddr:     req.RemoteAddr,
 				Timestamp:      time.Unix(req.Timestamp, 0),
+				GeneratedKeys:  req.GeneratedKeys,
 			},
 		}
 	}),
@@ -978,13 +982,15 @@ func (m Model) sendSignResponseCmd(requestID string, approved bool) tea.Cmd {
 	})
 }
 
-// sendApproveEnrollmentCmd enrolls the key of a waiting enrollment request.
-func (m Model) sendApproveEnrollmentCmd(fingerprint, label string) tea.Cmd {
+// sendApproveEnrollmentCmd enrolls the key of a waiting enrollment request
+// in the role the operator was shown, which the signer compares with the
+// request's.
+func (m Model) sendApproveEnrollmentCmd(fingerprint string, role auth.Role) tea.Cmd {
 	return ipcCmd(m.adminClient, func(c *IPCClient) error {
 		return c.sendMessage(ApproveEnrollmentMessage{
 			BaseMessage: BaseMessage{Type: MsgTypeApproveEnrollment, ID: clockRequestID("approve")},
 			Fingerprint: fingerprint,
-			Label:       label,
+			Role:        string(role),
 		})
 	})
 }

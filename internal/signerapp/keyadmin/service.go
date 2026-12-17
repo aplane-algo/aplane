@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/keys"
 
@@ -57,6 +58,7 @@ const (
 	ErrorLabelInUse                    = svcerr.KindLabelInUse
 	ErrorInternal                      = svcerr.KindInternal
 	ErrorUnavailable                   = svcerr.KindUnavailable
+	ErrorUnauthorized                  = svcerr.KindUnauthorized
 )
 
 type GenerateResult struct {
@@ -193,7 +195,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 	if err := checkLabel(provenance.Label); err != nil {
 		return nil, err
 	}
-	unlockMutation, lockErr := s.lockUnlockedMutation()
+	unlockMutation, lockErr := s.lockAdmittedMutation(ctx)
 	if lockErr != nil {
 		return nil, lockErr
 	}
@@ -513,7 +515,7 @@ func (s Service) DeleteKey(ctx context.Context, address string) (*DeleteResult, 
 		return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 	}
 
-	unlockMutation, lockErr := s.lockUnlockedMutation()
+	unlockMutation, lockErr := s.lockAdmittedMutation(ctx)
 	if lockErr != nil {
 		return nil, lockErr
 	}
@@ -581,6 +583,24 @@ func (s Service) lockUnlockedMutation() (func(), *Error) {
 	if s.Runtime != nil && !s.Runtime.IsUnlocked() {
 		unlock()
 		return nil, &Error{Kind: ErrorLocked, Message: "signer is not unlocked"}
+	}
+	return unlock, nil
+}
+
+// lockAdmittedMutation is lockUnlockedMutation for a request whose caller
+// ctx names: a request from an enrolled key's connection that has been
+// revoked is refused. A revocation sets its connections' flags under the
+// mutation lock, so a request admitted here commits before the revocation
+// completes, and one admitted after it is refused, even when its key has
+// been enrolled again since.
+func (s Service) lockAdmittedMutation(ctx context.Context) (func(), *Error) {
+	unlock, err := s.lockUnlockedMutation()
+	if err != nil {
+		return nil, err
+	}
+	if auth.IdentityFromContext(ctx).Revoked() {
+		unlock()
+		return nil, &Error{Kind: ErrorUnauthorized, Message: "the connection's key was revoked"}
 	}
 	return unlock, nil
 }

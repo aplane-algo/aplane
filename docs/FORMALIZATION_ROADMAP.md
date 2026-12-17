@@ -16,7 +16,8 @@ contracts; these models cover narrower security-critical transitions.
 | `plugin_signing.tla` | plugin signing trust boundary |
 | `bounded_cosigner.tla` | cosigned2 composition: spends, cosigned rekeys and listed rekeys, the cosigner once per group (leader and follower, and the cosigner judging every same-sender transaction), and passthrough binding (A8), on a bounded or a plain host |
 | `store_root_commit.tla` | atomic generation/key-authority commit, exact-input promotion, crash classification, and quarantine |
-| `enrollment_queue.tla` | client enrollment registry and queue under the applied-vs-durable publication rule |
+| `enrollment_queue.tla` | enrollment registries, one per role, and the queue under the applied-vs-durable publication rule; one role per key, across crashes |
+| `connection_revocation.tla` | what revoking an enrolled key does to its live connections: the role bound at the handshake, the re-check before tracking, the flag pass after the registry publish, and admission under the store mutation lock |
 | `recovery_binding.tla` | which generation the runtime binds, serves, and maintains after a failed post-commit reload |
 | `rotating_leaf_release.tla` | one-time leaf choice for a rotating leaf-family stage: release memory, audit restore after unlock, and the status-pass clear |
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
@@ -1260,3 +1261,40 @@ account moving it onto the program by an inner transaction, an intermediate
 rekey to another authority, and a close-and-recreate. Each refusal names its
 position and the stage that refuses it: the program, the application or the
 ledger's authorizer check.
+
+Changed 2026-12-17: `enrollment_queue.tla` gained roles, for the agent role
+(`agent_keys` beside `authorized_keys`). Each role has its own registry,
+with its in-memory, durable and synced copies, and a queued request carries
+the role it asks for. Two invariants are new: EQ7, no key in two registries
+at once, in memory or on disk, through any crash; and EQ8, an approval
+enrolls a key in the role its request asked for. Checking EQ7 found a bug in
+the code: an enrollment checked the other registry as it stood in memory, so
+a revocation from that registry that applied but did not sync could be
+followed by an enrollment of the same key in the other role, and a crash
+then restored the revoked line beside the new one. `publishRegistryLocked`
+now makes every other registry durable before a publish that adds a key
+(`ensureRegistryDurableLocked`), and the model's `AddableTo` requires the
+same; `TestEnrollmentWaitsForOtherRegistriesToBeDurable` holds the code to
+it. The model with connections and revocation flags as well ran to millions
+of states, so what a revocation does to live connections is a new module,
+`connection_revocation.tla`: CR1, no store mutation admitted after a
+revocation on that connection, and CR2, a live connection's key is enrolled
+in the connection's role or its flag is set. Its first two negative controls
+drop the re-check before a connection is tracked (CR2 fails) and the flag
+check at admission (CR1 fails). Review then found the model stronger than
+the code: it admitted mutations only on tracked connections, but a request
+can outlive its connection, and once the server stopped tracking the
+connection no flag pass could reach the request. The code now sets a
+connection's flag as it unregisters it, the model's `Unregister` step does
+the same, and a third negative control
+(`connection_revocation_negative_unregister.cfg`, CR1 at depth 7) drops it.
+Normal runs: `enrollment_queue` 383,740 states at depth 19 (was 2,216 at
+depth 11), `connection_revocation` 23,124 at depth 18; deep: 10,662,778 at
+depth 25 (was 11,581 at depth 15) and 250,265 at depth 22. The request guard
+against a key another role holds is defence in depth: approval and import
+check it too, so removing it alone breaks no invariant, as the model
+document records. Review also found that a retried revocation answered "not
+enrolled" without re-publishing a registry its first attempt left unsynced,
+against the rule the model takes, that every operation first re-publishes;
+the answer now waits for every registry to be durable
+(`TestRevokeRetryWaitsForTheRegistryToBeDurable`).

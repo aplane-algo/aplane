@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
@@ -145,13 +146,15 @@ type PendingSignRequest struct {
 	Review *protocol.Review
 }
 
-// PendingEnrollmentRequest holds a client key enrollment request waiting for approval
+// PendingEnrollmentRequest holds an enrollment request waiting for approval.
 type PendingEnrollmentRequest struct {
 	ID             string
 	SSHFingerprint string
+	Role           auth.Role
 	Label          string
 	RemoteAddr     string
 	Timestamp      time.Time
+	GeneratedKeys  *int // nil while the signer is locked
 }
 
 // activityState tracks local user activity for idle locking.

@@ -142,7 +142,7 @@ func TestRequireAuthInvalidCredentials(t *testing.T) {
 // channel.
 func enrolledRequest(fingerprint, method, target string) *http.Request {
 	r := httptest.NewRequest(method, target, nil)
-	return r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint}))
+	return r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint, Role: auth.RoleClient}))
 }
 
 // enrollTestClient enrolls a fresh key in the test signer's registry and
@@ -157,8 +157,8 @@ func enrollTestClient(t *testing.T, server *Signer, label string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.productRuntime().EnrollAuthorizedKey(key, label); err != nil {
-		t.Fatalf("EnrollAuthorizedKey() error = %v", err)
+	if _, _, err := server.productRuntime().ImportClientKey(key, label); err != nil {
+		t.Fatalf("ImportClientKey() error = %v", err)
 	}
 	return ssh.FingerprintSHA256(key)
 }
@@ -174,7 +174,7 @@ func TestProductAuthenticatorMintsClientPrincipalFromConnectionIdentity(t *testi
 	if err != nil {
 		t.Fatalf("Authenticate() error = %v", err)
 	}
-	if identity == nil || identity.ID != auth.ClientPrincipalPrefix+fingerprint || identity.Role != auth.RoleClient ||
+	if identity == nil || identity.ID != auth.RoleClient.PrincipalID(fingerprint) || identity.Role != auth.RoleClient ||
 		identity.KeyFingerprint != fingerprint || identity.Label != "laptop" || identity.Method != auth.MethodSSHKey {
 		t.Fatalf("Authenticate() identity = %#v, want the client principal", identity)
 	}
@@ -185,6 +185,53 @@ func TestProductAuthenticatorMintsClientPrincipalFromConnectionIdentity(t *testi
 	}
 	if identity, err := authenticator.Authenticate(r.Context(), r); identity != nil || !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Fatalf("Authenticate() after revocation = (%#v, %v), want invalid credentials", identity, err)
+	}
+}
+
+// A connection authenticates in the role it was bound to only while that
+// role's registry holds its key, and a connection whose flag a revocation
+// set stays refused even once its key is enrolled again.
+func TestProductAuthenticatorChecksTheConnectionsRoleAndFlag(t *testing.T) {
+	server, cleanup := newAuthTestSigner(t)
+	defer cleanup()
+	ir := server.productRuntime()
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := ssh.FingerprintSHA256(key)
+	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "builder", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, ""); err != nil {
+		t.Fatal(err)
+	}
+	authenticator := newProductAuthenticator(&productruntime.NodeFailState{}, ir)
+	request := func(role auth.Role, flag *auth.Revocation) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		return r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint, Role: role, Revocation: flag}))
+	}
+
+	flag := &auth.Revocation{}
+	r := request(auth.RoleAgent, flag)
+	identity, err := authenticator.Authenticate(r.Context(), r)
+	if err != nil || identity.ID != auth.RoleAgent.PrincipalID(fingerprint) || identity.Role != auth.RoleAgent ||
+		identity.Label != "builder" || identity.Revocation != flag {
+		t.Fatalf("Authenticate() as agent = (%#v, %v), want the agent principal carrying the connection's flag", identity, err)
+	}
+	r = request(auth.RoleClient, &auth.Revocation{})
+	if identity, err := authenticator.Authenticate(r.Context(), r); identity != nil || !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("Authenticate() of an agent key on a client connection = (%#v, %v), want invalid credentials", identity, err)
+	}
+
+	flag.Revoke()
+	r = request(auth.RoleAgent, flag)
+	if identity, err := authenticator.Authenticate(r.Context(), r); identity != nil || !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("Authenticate() on a flagged connection of an enrolled key = (%#v, %v), want invalid credentials", identity, err)
 	}
 }
 
@@ -222,7 +269,7 @@ func TestRequireAuthForbidden(t *testing.T) {
 	server.authorizer = authz
 
 	fingerprint := enrollTestClient(t, server, "")
-	want := auth.ClientPrincipalPrefix + fingerprint
+	want := auth.RoleClient.PrincipalID(fingerprint)
 	w := httptest.NewRecorder()
 	r := enrolledRequest(fingerprint, http.MethodGet, "/keys")
 	server.requireAuth(auth.ActionKeysDelete, auth.Resource{Type: "key", ID: "ADDR"}, func(http.ResponseWriter, *http.Request) {
@@ -288,7 +335,7 @@ func TestRequireAuthInjectsIdentityOnSuccess(t *testing.T) {
 			t.Fatal("identity missing from context")
 			return
 		}
-		if ident.ID != auth.ClientPrincipalPrefix+fingerprint || ident.Label != "laptop" {
+		if ident.ID != auth.RoleClient.PrincipalID(fingerprint) || ident.Label != "laptop" {
 			t.Fatalf("principal = %#v, want client %s", ident, fingerprint)
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -324,7 +371,7 @@ func TestRequireAuthBindsProductPrincipalAndRuntime(t *testing.T) {
 	r := enrolledRequest(fingerprint, http.MethodGet, "/keys")
 	server.requireAuth(auth.ActionKeysView, auth.Resource{Type: "keys"}, func(w http.ResponseWriter, r *http.Request) {
 		ident := auth.IdentityFromContext(r.Context())
-		if ident == nil || ident.ID != auth.ClientPrincipalPrefix+fingerprint {
+		if ident == nil || ident.ID != auth.RoleClient.PrincipalID(fingerprint) {
 			t.Fatalf("authenticated principal = %#v", ident)
 		}
 		ir, status, errMsg := server.productRuntimeFromRequest(r)
@@ -336,7 +383,7 @@ func TestRequireAuthBindsProductPrincipalAndRuntime(t *testing.T) {
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204", w.Code)
 	}
-	if authorizer.got.identityID != auth.ClientPrincipalPrefix+fingerprint {
+	if authorizer.got.identityID != auth.RoleClient.PrincipalID(fingerprint) {
 		t.Fatalf("authorization binding = %#v", authorizer.got)
 	}
 }

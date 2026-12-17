@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/aplane-algo/aplane/internal/apadminapp"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -98,14 +99,14 @@ func (m Model) showsEnrolledClients() bool {
 }
 
 func (m Model) handlePendingEnrollmentsList(msg PendingEnrollmentsListMsg) (tea.Model, tea.Cmd) {
-	m.clients.pending = msg.Requests
+	m.clients.pending = byRole(msg.Requests, func(req protocol.PendingEnrollmentInfo) string { return req.Role })
 	m.clients.pendingListErr = ""
 	m.clientsClampSelection()
 	return m, nil
 }
 
 func (m Model) handleEnrolledKeysList(msg EnrolledKeysListMsg) (tea.Model, tea.Cmd) {
-	m.clients.keys = msg.Keys
+	m.clients.keys = byRole(msg.Keys, func(key protocol.EnrolledKeyInfo) string { return key.Role })
 	m.clients.loading = false
 	m.clients.keysListErr = ""
 	m.clientsClampSelection()
@@ -245,7 +246,7 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if req, ok := m.selectedPendingRequest(); ok {
 			m.clients.status = ""
 			m.markEnrollmentAnswered(req.Fingerprint)
-			return m, m.sendApproveEnrollmentCmd(req.Fingerprint, "")
+			return m, m.sendApproveEnrollmentCmd(req.Fingerprint, auth.Role(req.Role))
 		}
 	case "x":
 		if req, ok := m.selectedPendingRequest(); ok {
