@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package clientregistry parses and writes the signer's enrolled client key
-// registry, the identity's authorized_keys file.
+// Package clientregistry parses and writes a registry of enrolled SSH keys:
+// the identity's authorized_keys file for client keys, and agent_keys for
+// agent keys, in the same format.
 //
 // The file keeps OpenSSH's line syntax so it stays readable by people and by
 // ssh-keygen, but the semantics are APlane's own and strict: this version
@@ -47,7 +48,7 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("authorized_keys line %d: %s", e.Line, e.Reason)
+	return fmt.Sprintf("line %d: %s", e.Line, e.Reason)
 }
 
 // ErrNotEnrolled reports a key the registry does not hold.
@@ -60,7 +61,7 @@ const MaxLabelBytes = 64
 // NormalizeLabel trims label and checks that it is a bounded, single-line
 // display text of printable ASCII (termsafe.PrintableASCII), the only form
 // the registry writes: a label is emitted verbatim after the key on its
-// authorized_keys line, so a line break would become a key line of its own,
+// registry line, so a line break would become a key line of its own,
 // and an operator reads it on an approval screen, where only ASCII has a
 // width exact on every terminal. An empty label is none; one that is only
 // whitespace is refused, as the SSH server refuses it.

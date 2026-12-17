@@ -108,7 +108,9 @@ type SignResponse struct {
 type ClientEnrollmentRequest struct {
 	ID             string
 	SSHFingerprint string
+	Role           string
 	Label          string
+	GeneratedKeys  *int
 	RemoteAddr     string
 	Timestamp      int64
 }

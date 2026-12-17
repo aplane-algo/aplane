@@ -21,6 +21,7 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 
 	"github.com/aplane-algo/aplane/internal/asaset"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
@@ -76,8 +77,8 @@ type WatcherStartFunc func(dirs []string, ctx context.Context, reloadFn func() e
 //	                or keysLock; reloadFromWatcher copies the callback out
 //	                before releasing watcherMu.
 //	policyMu        guards nodePolicy, asaSet and policyAlerts. Held alone.
-//	clientsMu       guards clients, pending and their unsynced and intended
-//	                markers. Held alone.
+//	clientsMu       guards the registries, pending and their unsynced and
+//	                intended markers. Held alone.
 //	keyUseMu        guards the key-use context and destroyed. KeyUseContext
 //	                and LockCancelContext read the lock state (IsUnlocked)
 //	                while holding it; every other holder takes it alone.
@@ -185,28 +186,16 @@ type Runtime struct {
 	// runtime holds none.
 	sourceTokens sourcetokens.Holder
 
-	// Enrolled client keys for this identity: the validated view of the
-	// authorized_keys registry. The daemon is its only writer; see
-	// publishRegistry for the validate, publish, install sequence. A nil
-	// clients or pending is empty: every method used on them is nil-safe.
-	clients   *clientregistry.Registry
-	pending   *enrollqueue.Queue // Enrollment requests waiting for the operator
-	clientsMu sync.RWMutex       // Guards clients and pending together, so approval is one step
-	// clientsUnsynced records a registry publish that failed after its
-	// rename: the file holds the intended registry but may not survive a
-	// crash. The next registry operation re-publishes it before doing
-	// anything else, so no retry is acknowledged on top of an unsynced file.
-	clientsUnsynced bool
-	// clientsIntended is set when the registry file could not be read back
-	// after a failed publish. The outcome on disk is then unknown, so the
-	// change is reported as applied and this is the registry it intended.
-	// clients meanwhile is a placeholder that refuses every key and is
-	// never published; the next registry operation waits for the file to
-	// be readable and then publishes clientsIntended, so what was reported
-	// is what the file ends up holding.
-	clientsIntended *clientregistry.Registry
-	// pendingUnsynced and pendingIntended are the same markers for the
-	// enrollment queue file.
+	// Enrolled SSH keys for this identity: one registry per role, each the
+	// validated view of its file, and no key in two. The daemon is their
+	// only writer; see publishRegistryLocked for the validate, publish,
+	// install sequence. A missing registry or nil pending is empty: every
+	// method used on them is nil-safe.
+	registries map[auth.Role]*roleRegistry
+	pending    *enrollqueue.Queue // Enrollment requests waiting for the operator
+	clientsMu  sync.RWMutex       // Guards the registries and pending together, so approval is one step
+	// pendingUnsynced and pendingIntended are the queue file's markers, as
+	// roleRegistry's unsynced and intended are a registry's.
 	pendingUnsynced bool
 	pendingIntended *enrollqueue.Queue
 
@@ -807,48 +796,172 @@ func (ir *Runtime) Config() *RuntimeConfig {
 	return ir.runtimeCfg
 }
 
-// --- Enrolled client keys ---
+// --- Enrolled SSH keys ---
 
-// AuthorizedKeysPath returns the product store's authorized_keys path.
-func (ir *Runtime) AuthorizedKeysPath() string {
-	return filepath.Join(ir.keyPaths.ProductDir(), ".ssh", "authorized_keys")
+// registryFiles names each role's registry file in the product store's .ssh
+// directory. Every role in auth's role table has one.
+var registryFiles = map[auth.Role]string{
+	auth.RoleClient: "authorized_keys",
+	auth.RoleAgent:  "agent_keys",
 }
 
-// LoadAuthorizedKeys loads and validates the enrolled-key registry. A
-// rejected file is an error naming the offending line; the caller refuses to
-// serve rather than run with a registry it could not read completely. The
-// file is read only here, at startup: afterwards the daemon is its only
-// writer and an external edit takes effect at the next start.
-func (ir *Runtime) LoadAuthorizedKeys() error {
-	reg, err := clientregistry.Load(ir.AuthorizedKeysPath())
-	if err != nil {
-		return err
+// roleRegistry is one role's registry of enrolled keys.
+type roleRegistry struct {
+	// view is the validated view of the role's file.
+	view *clientregistry.Registry
+	// unsynced records a publish that failed after its rename: the file
+	// holds the intended registry but may not survive a crash. The next
+	// operation on the registry re-publishes it before doing anything
+	// else, so no retry is acknowledged on top of an unsynced file.
+	unsynced bool
+	// intended is set when the file could not be read back after a failed
+	// publish. The outcome on disk is then unknown, so the change is
+	// reported as applied and this is the registry it intended. view
+	// meanwhile is a placeholder that refuses every key and is never
+	// published; the next operation on the registry waits for the file to
+	// be readable and then publishes intended, so what was reported is what
+	// the file ends up holding.
+	intended *clientregistry.Registry
+}
+
+// committed is what the registry stands committed to: the registry a
+// failed write intended, while the file can't be read, and otherwise the
+// view.
+func (rr *roleRegistry) committed() *clientregistry.Registry {
+	if rr == nil {
+		return nil
+	}
+	if rr.intended != nil {
+		return rr.intended
+	}
+	return rr.view
+}
+
+// Enrollment is a key enrolled in a role.
+type Enrollment struct {
+	Role auth.Role
+	clientregistry.Entry
+}
+
+// ErrEnrolledInOtherRole reports a key that another role's registry holds.
+// A key holds one role at a time: the operator revokes it before it can
+// hold another.
+var ErrEnrolledInOtherRole = errors.New("key is enrolled in another role")
+
+// ErrRoleMismatch reports an approval naming a role other than the one the
+// waiting request asks for: the approval was made against a request that
+// has since changed, and is refused rather than applied to the new one.
+var ErrRoleMismatch = errors.New("the waiting request asks for another role")
+
+// RegistryPath returns the product store's registry file for role.
+func (ir *Runtime) RegistryPath(role auth.Role) string {
+	return filepath.Join(ir.keyPaths.ProductDir(), ".ssh", registryFiles[role])
+}
+
+// LoadRegistries loads and validates every role's registry. A rejected file
+// is an error naming the offending line, and two registries holding the same
+// key are an error naming both: the caller refuses to serve rather than run
+// with registries it could not read completely or that disagree about a
+// key's role. The files are read only here, at startup: afterwards the
+// daemon is their only writer and an external edit takes effect at the next
+// start.
+func (ir *Runtime) LoadRegistries() error {
+	loaded := make(map[auth.Role]*roleRegistry, len(registryFiles))
+	for _, role := range auth.Roles() {
+		reg, err := clientregistry.Load(ir.RegistryPath(role))
+		if err != nil {
+			return err
+		}
+		if other, fingerprint, overlap := overlapping(role, reg, loaded); overlap {
+			return fmt.Errorf("%s and %s both enroll key %s: %w", ir.RegistryPath(other), ir.RegistryPath(role), fingerprint, ErrEnrolledInOtherRole)
+		}
+		loaded[role] = &roleRegistry{view: reg}
 	}
 	ir.clientsMu.Lock()
-	ir.clients = reg
+	ir.registries = loaded
 	ir.clientsMu.Unlock()
 	return nil
 }
 
-func (ir *Runtime) registry() *clientregistry.Registry {
+// overlapping finds a key of candidate, role's registry, that another
+// role's committed registry in registries holds.
+func overlapping(role auth.Role, candidate *clientregistry.Registry, registries map[auth.Role]*roleRegistry) (auth.Role, string, bool) {
+	for other, rr := range registries {
+		if other == role {
+			continue
+		}
+		held := rr.committed()
+		for _, entry := range candidate.Entries() {
+			if held.Has(entry.Key) {
+				return other, entry.Fingerprint, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// heldByOtherRoleLocked reports the role other than role whose committed
+// registry holds key.
+func (ir *Runtime) heldByOtherRoleLocked(role auth.Role, key ssh.PublicKey) (auth.Role, bool) {
+	for _, other := range auth.Roles() {
+		if other != role && ir.registries[other].committed().Has(key) {
+			return other, true
+		}
+	}
+	return "", false
+}
+
+// registryLocked returns role's registry, creating an empty one, with
+// clientsMu held for writing.
+func (ir *Runtime) registryLocked(role auth.Role) *roleRegistry {
+	if ir.registries == nil {
+		ir.registries = make(map[auth.Role]*roleRegistry, len(registryFiles))
+	}
+	rr := ir.registries[role]
+	if rr == nil {
+		rr = &roleRegistry{}
+		ir.registries[role] = rr
+	}
+	return rr
+}
+
+// EnrolledRole reports the role of the registry that holds key now. A
+// registry whose file can't be read after a failed write holds no key.
+func (ir *Runtime) EnrolledRole(key ssh.PublicKey) (auth.Role, bool) {
 	ir.clientsMu.RLock()
 	defer ir.clientsMu.RUnlock()
-	return ir.clients
+	for _, role := range auth.Roles() {
+		if rr := ir.registries[role]; rr != nil && rr.view.Has(key) {
+			return role, true
+		}
+	}
+	return "", false
 }
 
-// HasAuthorizedKey reports whether key is currently enrolled.
-func (ir *Runtime) HasAuthorizedKey(key ssh.PublicKey) bool {
-	return ir.registry().Has(key)
+// EnrolledKey returns the entry for a key fingerprint in role's registry.
+func (ir *Runtime) EnrolledKey(role auth.Role, fingerprint string) (clientregistry.Entry, bool) {
+	ir.clientsMu.RLock()
+	defer ir.clientsMu.RUnlock()
+	if rr := ir.registries[role]; rr != nil {
+		return rr.view.LookupFingerprint(fingerprint)
+	}
+	return clientregistry.Entry{}, false
 }
 
-// EnrolledKey returns the enrollment entry for a key fingerprint.
-func (ir *Runtime) EnrolledKey(fingerprint string) (clientregistry.Entry, bool) {
-	return ir.registry().LookupFingerprint(fingerprint)
-}
-
-// EnrolledKeys returns the enrolled keys in registry order.
-func (ir *Runtime) EnrolledKeys() []clientregistry.Entry {
-	return ir.registry().Entries()
+// EnrolledKeys returns the enrolled keys of every role, in role-table order
+// and registry order within a role.
+func (ir *Runtime) EnrolledKeys() []Enrollment {
+	ir.clientsMu.RLock()
+	defer ir.clientsMu.RUnlock()
+	var out []Enrollment
+	for _, role := range auth.Roles() {
+		if rr := ir.registries[role]; rr != nil {
+			for _, entry := range rr.view.Entries() {
+				out = append(out, Enrollment{Role: role, Entry: entry})
+			}
+		}
+	}
+	return out
 }
 
 // ErrAppliedNotDurable reports a registry or enrollment-queue change that
@@ -864,14 +977,20 @@ var ErrAppliedNotDurable = errors.New("change applied but not yet durable")
 // usable, so the operator approves again to clear it or revokes the key.
 var ErrAlreadyEnrolled = errors.New("key is already enrolled")
 
-// publishRegistry applies mutate to the current registry and, if it changed
-// anything, validates the complete candidate, publishes it atomically and
-// durably, and installs it as the runtime view, all under one lock. It
+// publishRegistryLocked applies mutate to role's current registry and, if
+// it changed anything, validates the complete candidate, checks that no
+// other role's registry holds any of its keys, publishes it atomically and
+// durably, and installs it as the runtime view, with clientsMu held. It
 // reports whether the live view now holds the mutated registry. An invalid
-// candidate or a publish that fails before its rename leaves the current
-// registry and connections untouched. Installation is an assignment and
-// cannot fail after publication, so the published file and the live view
-// never disagree.
+// or overlapping candidate, or a publish that fails before its rename,
+// leaves the current registry and connections untouched. Installation is an
+// assignment and cannot fail after publication, so the published file and
+// the live view never disagree. A candidate that adds a key first makes
+// every other registry durable, so the overlap check reads what a crash
+// would bring back: another role's revocation that was applied but not
+// synced could otherwise return beside the new key, and the restart would
+// find two registries holding it. A removal adds no key, reads no other
+// file, and so is never held up by one.
 //
 // A publish can also fail after its rename (the directory fsync): the file
 // then holds the intended registry, which the runtime adopts so it never
@@ -881,19 +1000,12 @@ var ErrAlreadyEnrolled = errors.New("key is already enrolled")
 // separately from its durability outcome. That state is remembered, and the
 // next call re-publishes the file before applying mutate, so a retry
 // succeeds only once a sync has.
-func (ir *Runtime) publishRegistry(mutate func(current *clientregistry.Registry) (next *clientregistry.Registry, changed bool, err error)) (bool, error) {
-	ir.clientsMu.Lock()
-	defer ir.clientsMu.Unlock()
-	return ir.publishRegistryLocked(mutate)
-}
-
-// publishRegistryLocked is publishRegistry with clientsMu held.
-func (ir *Runtime) publishRegistryLocked(mutate func(current *clientregistry.Registry) (next *clientregistry.Registry, changed bool, err error)) (bool, error) {
-	if err := ir.ensureRegistryDurableLocked(); err != nil {
+func (ir *Runtime) publishRegistryLocked(role auth.Role, mutate func(current *clientregistry.Registry) (next *clientregistry.Registry, changed bool, err error)) (bool, error) {
+	if err := ir.ensureRegistryDurableLocked(role); err != nil {
 		return false, err
 	}
 	// Taken after the re-publish, which may have read the file again.
-	next, changed, err := mutate(ir.clients)
+	next, changed, err := mutate(ir.registryLocked(role).view)
 	if err != nil {
 		return false, err
 	}
@@ -903,7 +1015,20 @@ func (ir *Runtime) publishRegistryLocked(mutate func(current *clientregistry.Reg
 	if _, err := clientregistry.Parse(next.Marshal()); err != nil {
 		return false, fmt.Errorf("candidate registry is invalid: %w", err)
 	}
-	applied, err := ir.publishRegistryFileLocked(next)
+	if addsKey(ir.registryLocked(role).view, next) {
+		for _, other := range auth.Roles() {
+			if other == role {
+				continue
+			}
+			if err := ir.ensureRegistryDurableLocked(other); err != nil {
+				return false, err
+			}
+		}
+	}
+	if other, fingerprint, overlap := overlapping(role, next, ir.registries); overlap {
+		return false, fmt.Errorf("key %s is enrolled as %s: %w", fingerprint, other, ErrEnrolledInOtherRole)
+	}
+	applied, err := ir.publishRegistryFileLocked(role, next)
 	if err != nil {
 		if applied {
 			return true, fmt.Errorf("%w: %w", ErrAppliedNotDurable, err)
@@ -913,113 +1038,144 @@ func (ir *Runtime) publishRegistryLocked(mutate func(current *clientregistry.Reg
 	return true, nil
 }
 
-// ensureRegistryDurableLocked re-publishes the registry left by an earlier
-// failed write, so nothing is acknowledged on the strength of the unsynced
-// file: neither a retried change nor an answer that reads the registry,
-// such as "already enrolled". Its failure never wraps ErrAppliedNotDurable:
-// the change it re-publishes was reported when it was made.
-func (ir *Runtime) ensureRegistryDurableLocked() error {
-	if !ir.clientsUnsynced {
+// addsKey reports whether next holds a key current does not.
+func addsKey(current, next *clientregistry.Registry) bool {
+	for _, entry := range next.Entries() {
+		if !current.Has(entry.Key) {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureRegistryDurableLocked re-publishes role's registry left by an
+// earlier failed write, so nothing is acknowledged on the strength of the
+// unsynced file: neither a retried change nor an answer that reads the
+// registry, such as "already enrolled". Its failure never wraps
+// ErrAppliedNotDurable: the change it re-publishes was reported when it was
+// made.
+func (ir *Runtime) ensureRegistryDurableLocked(role auth.Role) error {
+	rr := ir.registryLocked(role)
+	if !rr.unsynced {
 		return nil
 	}
-	if ir.clientsIntended != nil {
+	path := ir.RegistryPath(role)
+	if rr.intended != nil {
 		// What the runtime holds is the placeholder, not the registry:
 		// publishing it would write every enrolled key out of the file.
 		// Wait until the file reads again, then publish the registry the
 		// failed write intended, whichever of the two the file holds.
-		if _, err := clientregistry.Load(ir.AuthorizedKeysPath()); err != nil {
-			return fmt.Errorf("registry is unreadable after an earlier failed write; repair %s: %w", ir.AuthorizedKeysPath(), err)
+		if _, err := clientregistry.Load(path); err != nil {
+			return fmt.Errorf("registry is unreadable after an earlier failed write; repair %s: %w", path, err)
 		}
-		if err := clientregistry.Publish(ir.AuthorizedKeysPath(), ir.clientsIntended); err != nil {
+		if err := clientregistry.Publish(path, rr.intended); err != nil {
 			// Not durable yet. Keep the commitment and keep refusing every
 			// key: adopting what the file holds now could undo a change
 			// that was reported made, a revocation included.
-			return fmt.Errorf("registry from an earlier failed write is still not durable: %w", err)
+			return fmt.Errorf("registry %s from an earlier failed write is still not durable: %w", path, err)
 		}
-		ir.clients = ir.clientsIntended
-		ir.clientsUnsynced = false
-		ir.clientsIntended = nil
+		rr.view = rr.intended
+		rr.unsynced = false
+		rr.intended = nil
 		return nil
 	}
-	if _, err := ir.publishRegistryFileLocked(ir.clients); err != nil {
-		return fmt.Errorf("registry from an earlier failed write is still not durable: %w", err)
+	if _, err := ir.publishRegistryFileLocked(role, rr.view); err != nil {
+		return fmt.Errorf("registry %s from an earlier failed write is still not durable: %w", path, err)
 	}
 	return nil
 }
 
-// publishRegistryFileLocked writes reg durably and installs it as the
-// runtime view. On failure the view follows the file, whichever registry it
-// now holds, and the registry is marked as needing a successful sync;
-// applied then reports whether the file, and so the view, holds reg.
-func (ir *Runtime) publishRegistryFileLocked(reg *clientregistry.Registry) (applied bool, err error) {
-	if err := clientregistry.Publish(ir.AuthorizedKeysPath(), reg); err != nil {
-		ir.clientsUnsynced = true
-		reloaded, loadErr := clientregistry.Load(ir.AuthorizedKeysPath())
+// publishRegistryFileLocked writes reg durably as role's registry and
+// installs it as the runtime view. On failure the view follows the file,
+// whichever registry it now holds, and the registry is marked as needing a
+// successful sync; applied then reports whether the file, and so the view,
+// holds reg.
+func (ir *Runtime) publishRegistryFileLocked(role auth.Role, reg *clientregistry.Registry) (applied bool, err error) {
+	rr := ir.registryLocked(role)
+	path := ir.RegistryPath(role)
+	if err := clientregistry.Publish(path, reg); err != nil {
+		rr.unsynced = true
+		reloaded, loadErr := clientregistry.Load(path)
 		if loadErr != nil {
 			// The file holds the old registry or reg, and which cannot be
 			// known: refuse every key until it can be read, and commit to
-			// reg, which the next registry operation publishes.
-			ir.clients, _ = clientregistry.Parse(nil)
-			ir.clientsIntended = reg
-			return true, fmt.Errorf("%w (registry unreadable after the failed publish, all client keys refused until it is repaired: %v)", err, loadErr)
+			// reg, which the next operation on the registry publishes.
+			rr.view, _ = clientregistry.Parse(nil)
+			rr.intended = reg
+			return true, fmt.Errorf("%w (registry unreadable after the failed publish, all %s keys refused until it is repaired: %v)", err, role, loadErr)
 		}
-		ir.clients = reloaded
-		ir.clientsIntended = nil
+		rr.view = reloaded
+		rr.intended = nil
 		return bytes.Equal(reloaded.Marshal(), reg.Marshal()), err
 	}
-	ir.clients = reg
-	ir.clientsUnsynced = false
-	ir.clientsIntended = nil
+	rr.view = reg
+	rr.unsynced = false
+	rr.intended = nil
 	return true, nil
 }
 
-// EnrollAuthorizedKey enrolls key with a display label and reports whether
-// the key is now enrolled when it was not before. Enrolling a key that is
-// already enrolled changes nothing and writes nothing. enrolled can be true
-// alongside an error wrapping ErrAppliedNotDurable: the key is then usable
-// and the caller audits the enrollment even though the write is not durable.
-func (ir *Runtime) EnrollAuthorizedKey(key ssh.PublicKey, label string) (enrolled bool, err error) {
-	return ir.publishRegistry(func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
-		next, added := current.WithKey(key, label)
-		return next, added, nil
-	})
-}
-
 // RevokeAuthorizedKey removes the key with the given fingerprint from the
-// registry and returns its entry. revoked reports that the live view no
-// longer holds the key, which can hold alongside an error wrapping
-// ErrAppliedNotDurable; the caller then closes the key's connections and
-// audits the revocation regardless. A connection authenticating meanwhile
-// re-checks enrollment against the installed view and is refused.
-func (ir *Runtime) RevokeAuthorizedKey(fingerprint string) (clientregistry.Entry, bool, error) {
-	var found clientregistry.Entry
-	revoked, err := ir.publishRegistry(func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
-		entry, ok := current.LookupFingerprint(fingerprint)
+// registry that holds it and returns its enrollment. revoked reports that
+// the live view no longer holds the key, which can hold alongside an error
+// wrapping ErrAppliedNotDurable; the caller then flags and closes the key's
+// connections and audits the revocation regardless. A connection
+// authenticating meanwhile re-checks enrollment against the installed view
+// and is refused. The holder is found from what each registry stands
+// committed to, so another role's unreadable registry never holds up a
+// revocation.
+func (ir *Runtime) RevokeAuthorizedKey(fingerprint string) (Enrollment, bool, error) {
+	ir.clientsMu.Lock()
+	defer ir.clientsMu.Unlock()
+	for _, role := range auth.Roles() {
+		entry, ok := ir.registryLocked(role).committed().LookupFingerprint(fingerprint)
 		if !ok {
-			return nil, false, clientregistry.ErrNotEnrolled
+			continue
 		}
-		found = entry
-		next, err := current.WithoutFingerprint(fingerprint)
-		if err != nil {
-			return nil, false, err
+		revoked, err := ir.publishRegistryLocked(role, func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
+			next, err := current.WithoutFingerprint(fingerprint)
+			return next, err == nil, err
+		})
+		return Enrollment{Role: role, Entry: entry}, revoked, err
+	}
+	// A retried revocation lands here once its first attempt applied.
+	// "Not enrolled" is an answer read from the registries, so it is given
+	// only once each is durable: a crash could otherwise bring the key back
+	// after the operator was told it is gone.
+	for _, role := range auth.Roles() {
+		if err := ir.ensureRegistryDurableLocked(role); err != nil {
+			return Enrollment{}, false, err
 		}
-		return next, true, nil
-	})
-	return found, revoked, err
+	}
+	return Enrollment{}, false, clientregistry.ErrNotEnrolled
 }
 
-// RevokeAllAuthorizedKeys empties the registry and returns the entries it
-// held. revoked has the same meaning as for RevokeAuthorizedKey.
-func (ir *Runtime) RevokeAllAuthorizedKeys() (entries []clientregistry.Entry, revoked bool, err error) {
-	revoked, err = ir.publishRegistry(func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
-		entries = current.Entries()
-		if len(entries) == 0 {
-			return current, false, nil
+// RevokeAllAuthorizedKeys empties every role's registry, in role-table
+// order, and returns the enrollments it removed. revoked has the same
+// meaning as for RevokeAuthorizedKey, for any of them. A registry whose
+// write fails does not stop the others, as this is the emergency lever;
+// the failures are joined.
+func (ir *Runtime) RevokeAllAuthorizedKeys() (removed []Enrollment, revoked bool, err error) {
+	ir.clientsMu.Lock()
+	defer ir.clientsMu.Unlock()
+	for _, role := range auth.Roles() {
+		var entries []clientregistry.Entry
+		applied, roleErr := ir.publishRegistryLocked(role, func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
+			entries = current.Entries()
+			if len(entries) == 0 {
+				return current, false, nil
+			}
+			next, _ := clientregistry.Parse(nil)
+			return next, true, nil
+		})
+		if applied {
+			revoked = true
+			for _, entry := range entries {
+				removed = append(removed, Enrollment{Role: role, Entry: entry})
+			}
 		}
-		next, _ := clientregistry.Parse(nil)
-		return next, true, nil
-	})
-	return entries, revoked, err
+		err = errors.Join(err, roleErr)
+	}
+	return removed, revoked, err
 }
 
 // --- Pending enrollment requests ---
@@ -1117,28 +1273,34 @@ func (ir *Runtime) ensureQueueDurableLocked() error {
 	return nil
 }
 
-// QueueEnrollment records a client's request to be enrolled. A key that is
-// already enrolled is reported as such and nothing is queued; otherwise the
-// request waits for the operator, and added reports whether it was new
-// rather than a refresh of a request already waiting. enrollqueue.ErrQueueFull
-// refuses a new request when the queue is at its cap. A request that is
-// queued by a write that is not yet durable is reported as pending together
-// with an error wrapping ErrAppliedNotDurable.
-func (ir *Runtime) QueueEnrollment(key ssh.PublicKey, label, remoteAddr string) (pending bool, added bool, err error) {
+// QueueEnrollment records a key's request to be enrolled in role. A key
+// that role's registry holds already is reported as such and nothing is
+// queued, and one another role's registry holds is refused with
+// ErrEnrolledInOtherRole; otherwise the request waits for the operator, and
+// added reports whether it was new rather than a refresh of a request
+// already waiting. enrollqueue.ErrQueueFull refuses a new request when the
+// queue is at its cap, and enrollqueue.ErrRoleConflict a request while the
+// key's request for another role waits. A request that is queued by a write
+// that is not yet durable is reported as pending together with an error
+// wrapping ErrAppliedNotDurable.
+func (ir *Runtime) QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (pending bool, added bool, err error) {
 	ir.clientsMu.Lock()
 	defer ir.clientsMu.Unlock()
 	// "Already enrolled" is a success answer read from the registry, so it
 	// is given only once the registry is durable.
-	if err := ir.ensureRegistryDurableLocked(); err != nil {
+	if err := ir.ensureRegistryDurableLocked(role); err != nil {
 		return false, false, err
 	}
-	if ir.clients.Has(key) {
+	if ir.registryLocked(role).view.Has(key) {
 		return false, false, nil
+	}
+	if other, held := ir.heldByOtherRoleLocked(role, key); held {
+		return false, false, fmt.Errorf("key is enrolled as %s: %w", other, ErrEnrolledInOtherRole)
 	}
 	if err := ir.ensureQueueDurableLocked(); err != nil {
 		return false, false, err
 	}
-	next, _, added, err := ir.pending.WithRequest(key, label, remoteAddr, time.Now())
+	next, _, added, err := ir.pending.WithRequest(key, role, label, remoteAddr, time.Now())
 	if err != nil {
 		return false, false, err
 	}
@@ -1159,8 +1321,11 @@ func (ir *Runtime) PendingEnrollments() []enrollqueue.Entry {
 	return ir.pending.Pruned(time.Now()).Entries()
 }
 
-// ApproveEnrollment enrolls the key of a pending request and removes the
-// request. label, when set, replaces the label the client asked for.
+// ApproveEnrollment enrolls the key of a pending request in the role it
+// asks for and removes the request. role is the role the operator approved,
+// and must be the request's: a request that changed role since the operator
+// saw it is refused with ErrRoleMismatch. label, when set, replaces the
+// label the client asked for.
 // enrolled reports that the key is now in the live registry when it was not
 // before, and cleared that the request is now gone from the live queue; the
 // caller audits the enrollment and announces either change whether or not
@@ -1170,7 +1335,7 @@ func (ir *Runtime) PendingEnrollments() []enrollqueue.Entry {
 // leaves an enrolled key whose request is still listed. Approving it again
 // is a no-op for the registry and clears the request; rejecting it is
 // refused with ErrAlreadyEnrolled.
-func (ir *Runtime) ApproveEnrollment(fingerprint, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error) {
+func (ir *Runtime) ApproveEnrollment(fingerprint string, role auth.Role, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error) {
 	ir.clientsMu.Lock()
 	defer ir.clientsMu.Unlock()
 	if err := ir.ensureQueueDurableLocked(); err != nil {
@@ -1180,11 +1345,14 @@ func (ir *Runtime) ApproveEnrollment(fingerprint, label string) (entry enrollque
 	if !ok {
 		return enrollqueue.Entry{}, false, false, enrollqueue.ErrNotPending
 	}
+	if entry.Role != role {
+		return entry, false, false, fmt.Errorf("approved as %s, but the request asks for %s: %w", role, entry.Role, ErrRoleMismatch)
+	}
 	if label == "" {
 		label = entry.Label
 	}
 	entry.Label = label
-	enrolled, registryErr := ir.publishRegistryLocked(func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
+	enrolled, registryErr := ir.publishRegistryLocked(role, func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
 		next, added := current.WithKey(entry.Key, label)
 		return next, added, nil
 	})
@@ -1216,16 +1384,17 @@ func (ir *Runtime) RejectEnrollment(fingerprint string) (entry enrollqueue.Entry
 	if err := ir.ensureQueueDurableLocked(); err != nil {
 		return enrollqueue.Entry{}, false, err
 	}
-	// The already-enrolled check reads the registry, so it must be the
-	// registry and not the placeholder an unreadable file leaves.
-	if err := ir.ensureRegistryDurableLocked(); err != nil {
-		return enrollqueue.Entry{}, false, err
-	}
 	next, entry, err := ir.pending.WithoutFingerprint(fingerprint)
 	if err != nil {
 		return enrollqueue.Entry{}, false, err
 	}
-	if ir.clients.Has(entry.Key) {
+	// The already-enrolled check reads the registry of the request's role,
+	// so it must be the registry and not the placeholder an unreadable file
+	// leaves.
+	if err := ir.ensureRegistryDurableLocked(entry.Role); err != nil {
+		return enrollqueue.Entry{}, false, err
+	}
+	if ir.registryLocked(entry.Role).view.Has(entry.Key) {
 		return entry, false, ErrAlreadyEnrolled
 	}
 	if err := ir.publishQueueLocked(next); err != nil {
@@ -1234,8 +1403,10 @@ func (ir *Runtime) RejectEnrollment(fingerprint string) (entry enrollqueue.Entry
 	return entry, true, nil
 }
 
-// ImportClientKey enrolls a public key the operator supplied directly, the
-// pre-enrollment path. A pending request for the same key is cleared. added
+// ImportClientKey enrolls a public key the operator supplied directly as a
+// client key, the pre-enrollment path; a key another role holds is refused
+// with ErrEnrolledInOtherRole. A pending request for the same key is
+// cleared, whatever role it asks for: the operator chose the client role. added
 // reports whether the key is now in the live registry when it was not
 // before, and cleared that a waiting request for it is now gone from the
 // live queue; as for ApproveEnrollment the caller audits the enrollment and
@@ -1248,7 +1419,7 @@ func (ir *Runtime) ImportClientKey(key ssh.PublicKey, label string) (added, clea
 	if err := ir.ensureQueueDurableLocked(); err != nil {
 		return false, false, err
 	}
-	added, registryErr := ir.publishRegistryLocked(func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
+	added, registryErr := ir.publishRegistryLocked(auth.RoleClient, func(current *clientregistry.Registry) (*clientregistry.Registry, bool, error) {
 		next, added := current.WithKey(key, label)
 		return next, added, nil
 	})

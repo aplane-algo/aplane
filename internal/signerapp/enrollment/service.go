@@ -1,26 +1,60 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-// Package enrollment records client key enrollment requests: a client that
-// asks to be enrolled is queued for the operator and answered at once; the
-// operator approves or rejects the request later. No credential is issued;
-// the key itself is the client's credential.
+// Package enrollment records SSH key enrollment requests and carries out the
+// operator's answers. A key that asks to be enrolled, as a client or an
+// agent, is queued for the operator and answered at once; the operator
+// approves or rejects the request later, imports a client key directly, or
+// revokes an enrolled key. No credential is issued; the key itself is the
+// credential, and the registry that holds it decides its role.
 package enrollment
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
+	"github.com/aplane-algo/aplane/internal/signerapp/clientregistry"
 	"github.com/aplane-algo/aplane/internal/signerapp/enrollqueue"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
+	"github.com/aplane-algo/aplane/internal/sshtunnel"
 )
 
-// AuditLogger records enrollment requests.
+// AuditLogger records enrollment changes; the answers record the admin
+// session that gave them.
 type AuditLogger interface {
-	LogClientEnrollmentRequested(sshFingerprint, label, remoteAddr string)
+	LogClientEnrollmentRequested(sshFingerprint string, role auth.Role, label, remoteAddr string)
+	LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string)
+	LogClientEnrollmentRejectedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string)
+	LogClientKeyRevokedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string, closedConnections int)
+}
+
+// Registry is the product runtime's registries and enrollment queue.
+type Registry interface {
+	QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (pending, added bool, err error)
+	ApproveEnrollment(fingerprint string, role auth.Role, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error)
+	RejectEnrollment(fingerprint string) (entry enrollqueue.Entry, rejected bool, err error)
+	ImportClientKey(key ssh.PublicKey, label string) (added, cleared bool, err error)
+	RevokeAuthorizedKey(fingerprint string) (productruntime.Enrollment, bool, error)
+	RevokeAllAuthorizedKeys() ([]productruntime.Enrollment, bool, error)
+}
+
+// Connections is the SSH server's hold on live connections. Revoking a
+// connection sets its revocation flag; closing it tells the client why and
+// ends it.
+type Connections interface {
+	RevokeConnectionsForFingerprint(fingerprint string)
+	CloseConnectionsForFingerprint(fingerprint, reason string) int
+	RevokeAllConnections()
+	CloseAllClientConnections(reason string) int
 }
 
 // Request is a queued enrollment request as shown to the operator.
@@ -29,6 +63,7 @@ type Request struct {
 	// the same key never shows as two requests.
 	ID          string
 	Fingerprint string
+	Role        auth.Role
 	Label       string
 	RemoteAddr  string
 	RequestedAt time.Time
@@ -39,71 +74,283 @@ func RequestID(fingerprint string) string {
 	return "enroll-" + fingerprint
 }
 
-// Service queues enrollment requests and tells the operator about them.
+// Service queues enrollment requests, tells the operator about them, and
+// carries out the operator's answers.
 type Service struct {
-	// Queue records the request and is required. It reports pending when
-	// the request now waits for the operator and added when it was new
-	// rather than a refresh; pending is false for a key that is already
-	// enrolled.
-	Queue func(key ssh.PublicKey, label, remoteAddr string) (pending, added bool, err error)
+	// Registry holds the registries and the queue, and is required.
+	Registry Registry
+	// Connections is the SSH server's, or nil when it isn't running.
+	Connections Connections
+	// MutationLock is the store mutation lock. A revocation sets its
+	// connections' flags under it, the lock under which a mutation's
+	// admission checks the flag of the connection its request came on.
+	MutationLock sync.Locker
 	// Notify tells a connected operator about a new request. It may be nil
 	// and must not block.
 	Notify func(req Request)
-	// Changed reports that the live queue now holds the request, new or
-	// refreshed (a repeat updates the entry's label, address, and time), so
-	// a screen listing the queue can re-fetch it. It may be nil and must
-	// not block.
-	Changed  func(fingerprint string)
+	// Changed reports that the queue or a registry changed, with a
+	// protocol.EnrollmentChange reason, so a screen listing either can
+	// re-fetch it. It may be nil and must not block.
+	Changed  func(reason, fingerprint string)
 	AuditLog AuditLogger
 	Logf     func(format string, args ...interface{})
+	Warnf    func(format string, args ...interface{})
 	Now      func() time.Time
 }
 
-// Request records a client's enrollment request and reports whether it is
-// now waiting for the operator (as opposed to the key being enrolled
-// already). A full queue is reported as an error the client can read. A
-// request that reached the live queue through a write that is not yet
-// durable (productruntime.ErrAppliedNotDurable) is recorded and announced
-// like any other, since the operator can act on it, but the client is
-// answered with an error so it retries: the retry refreshes the entry and is
-// acknowledged only once the queue is durable.
-func (s Service) Request(key ssh.PublicKey, label, remoteAddr string) (pending bool, err error) {
+// Request records a key's request to be enrolled in role and reports
+// whether it is now waiting for the operator (as opposed to the key being
+// enrolled in that role already). A full queue, a request for a role other
+// than the one the key's waiting request asks for, and a key another role
+// holds are reported as errors the client can read. A request that reached
+// the live queue through a write that is not yet durable
+// (productruntime.ErrAppliedNotDurable) is recorded and announced like any
+// other, since the operator can act on it, but the client is answered with
+// an error so it retries: the retry refreshes the entry and is acknowledged
+// only once the queue is durable.
+func (s Service) Request(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (pending bool, err error) {
 	fingerprint := ssh.FingerprintSHA256(key)
-	pending, added, err := s.Queue(key, label, remoteAddr)
+	pending, added, err := s.Registry.QueueEnrollment(key, role, label, remoteAddr)
 	notDurable := errors.Is(err, productruntime.ErrAppliedNotDurable)
 	if err != nil && !notDurable {
-		if errors.Is(err, enrollqueue.ErrQueueFull) {
+		switch {
+		case errors.Is(err, enrollqueue.ErrQueueFull):
 			return false, fmt.Errorf("enrollment queue is full; ask the operator to clear it and try again")
+		case errors.Is(err, enrollqueue.ErrRoleConflict):
+			return false, fmt.Errorf("a request for another role is waiting for this key; ask the operator to reject it, or wait for it to lapse")
+		case errors.Is(err, productruntime.ErrEnrolledInOtherRole):
+			return false, fmt.Errorf("this key is enrolled in another role; ask the operator to revoke it first")
 		}
-		s.logf("failed to record enrollment request from %s (key: %s): %v", remoteAddr, fingerprint, err)
+		s.logf("failed to record enrollment request from %s (key: %s, role: %s): %v", remoteAddr, fingerprint, role, err)
 		return false, fmt.Errorf("failed to record enrollment request")
 	}
 	switch {
 	case !pending:
-		s.logf("enrollment request from %s: key already enrolled (key: %s)", remoteAddr, fingerprint)
+		s.logf("enrollment request from %s: key already enrolled as %s (key: %s)", remoteAddr, role, fingerprint)
 	case added:
 		if s.AuditLog != nil {
-			s.AuditLog.LogClientEnrollmentRequested(fingerprint, label, remoteAddr)
+			s.AuditLog.LogClientEnrollmentRequested(fingerprint, role, label, remoteAddr)
 		}
-		s.logf("enrollment request queued from %s (key: %s, label: %+q); approve it in apadmin", remoteAddr, fingerprint, label)
+		s.logf("enrollment request queued from %s (key: %s, role: %s, label: %+q); approve it in apadmin", remoteAddr, fingerprint, role, label)
 		if s.Notify != nil {
-			s.Notify(Request{ID: RequestID(fingerprint), Fingerprint: fingerprint, Label: label, RemoteAddr: remoteAddr, RequestedAt: s.now()})
+			s.Notify(Request{ID: RequestID(fingerprint), Fingerprint: fingerprint, Role: role, Label: label, RemoteAddr: remoteAddr, RequestedAt: s.now()})
 		}
-		if s.Changed != nil {
-			s.Changed(fingerprint)
-		}
+		s.changed(protocol.EnrollmentChangeRequested, fingerprint)
 	default:
 		// A key already waiting asks again. The SSH server prints that,
 		// limited: anyone can repeat it, and the queue doesn't bound it.
-		if s.Changed != nil {
-			s.Changed(fingerprint)
-		}
+		s.changed(protocol.EnrollmentChangeRequested, fingerprint)
 	}
 	if notDurable {
 		s.logf("enrollment request from %s (key: %s) is queued but the queue write is not yet durable; the client is told to retry: %v", remoteAddr, fingerprint, err)
 		return pending, fmt.Errorf("enrollment request recorded but not yet durable; retry the request")
 	}
 	return pending, nil
+}
+
+// Approve enrolls the key of a waiting request in role, which must be the
+// role the request asks for, so an approval made against a request that has
+// since changed is refused rather than applied to it. label, when set,
+// replaces the label the key asked for. A key that entered the live
+// registry is audited as enrolled even when the write is not yet durable or
+// the request could not be cleared; that failure is reported on top.
+func (s Service) Approve(ctx adminserver.SessionContext, fingerprint string, role auth.Role, label string) (string, error) {
+	// Deliberately layered: the runtime refuses a role other than the
+	// request's, but the role arrives from the wire here, and a value outside
+	// the role table is refused where it enters, before any registry code
+	// sees it.
+	if !role.Known() {
+		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("unknown role %q", role))
+	}
+	label, err := clientregistry.NormalizeLabel(label)
+	if err != nil {
+		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
+	}
+	entry, enrolled, cleared, err := s.Registry.ApproveEnrollment(fingerprint, role, label)
+	if enrolled {
+		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr) })
+		if err != nil {
+			s.warnf("%s key enrolled: %s (label %+q, requested from %s) but the approval did not complete: %v", role, fingerprint, entry.Label, entry.RemoteAddr, err)
+		} else {
+			s.logf("%s key enrolled: %s (label %+q, requested from %s)", role, fingerprint, entry.Label, entry.RemoteAddr)
+		}
+	}
+	// A retry after a failed queue write enrolls nothing but clears the
+	// request; the list changed either way.
+	if enrolled || cleared {
+		s.changed(protocol.EnrollmentChangeApproved, fingerprint)
+	}
+	switch {
+	case err == nil:
+		return entry.Label, nil
+	case errors.Is(err, enrollqueue.ErrNotPending):
+		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("no enrollment request is waiting for key %s", fingerprint))
+	case errors.Is(err, productruntime.ErrRoleMismatch):
+		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s asks to be enrolled as %s, not %s; review the request again", fingerprint, entry.Role, role))
+	case errors.Is(err, productruntime.ErrEnrolledInOtherRole):
+		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s is enrolled in another role; revoke it first", fingerprint))
+	}
+	return entry.Label, err
+}
+
+// Reject drops a waiting request without enrolling its key.
+func (s Service) Reject(ctx adminserver.SessionContext, fingerprint string) error {
+	entry, rejected, err := s.Registry.RejectEnrollment(fingerprint)
+	if rejected {
+		s.audit(func(a AuditLogger) { a.LogClientEnrollmentRejectedContext(ctx, fingerprint, entry.Role, entry.Label) })
+		if err != nil {
+			s.warnf("enrollment request rejected: %s (%s) but the queue write is not yet durable: %v", fingerprint, entry.Role, err)
+		} else {
+			s.logf("enrollment request rejected: %s (%s)", fingerprint, entry.Role)
+		}
+		s.changed(protocol.EnrollmentChangeRejected, fingerprint)
+	}
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, enrollqueue.ErrNotPending):
+		return protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("no enrollment request is waiting for key %s", fingerprint))
+	case errors.Is(err, productruntime.ErrAlreadyEnrolled):
+		return protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("%s key %s is already enrolled; approve the request again to clear it, or revoke the key", entry.Role, fingerprint))
+	}
+	return err
+}
+
+// ImportClient enrolls an OpenSSH public-key line the operator supplied as
+// a client key, the pre-enrollment path. A label the operator gives must
+// meet the label rule (clientregistry.NormalizeLabel); without one, the
+// line's comment is the label when it meets the rule, and the key is
+// enrolled without a label, the result saying so, when it does not: the
+// operator typed no label to refuse. A waiting request for the same key is
+// cleared, and a key another role holds is refused.
+//
+// The line follows the registry's rule: this version implements no
+// authorized_keys options, so an option-bearing line (from=, restrict, ...)
+// is refused rather than enrolled without the restriction it asks for.
+func (s Service) ImportClient(ctx adminserver.SessionContext, publicKey, label string) (adminserver.ImportedClientKey, error) {
+	var imported adminserver.ImportedClientKey
+	key, comment, options, rest, err := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(publicKey)))
+	if err != nil {
+		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid public key: %w", err))
+	}
+	if len(options) != 0 {
+		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid public key: option %q is not implemented by this version; import the key without options", options[0]))
+	}
+	if len(bytes.TrimSpace(rest)) != 0 {
+		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, errors.New("invalid public key: expected one OpenSSH public-key line"))
+	}
+	if err := sshtunnel.CheckClientKey(key); err != nil {
+		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, err)
+	}
+	if strings.TrimSpace(label) != "" {
+		if label, err = clientregistry.NormalizeLabel(label); err != nil {
+			return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
+		}
+	} else if label, err = clientregistry.NormalizeLabel(comment); err != nil {
+		label, imported.CommentRefused = "", true
+	}
+	fingerprint := ssh.FingerprintSHA256(key)
+	added, cleared, err := s.Registry.ImportClientKey(key, label)
+	if added {
+		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, auth.RoleClient, label, "") })
+		if err != nil {
+			s.warnf("client key imported: %s (label %+q) but the import did not complete: %v", fingerprint, label, err)
+		} else {
+			s.logf("client key imported: %s (label %+q)", fingerprint, label)
+		}
+	} else if err == nil {
+		s.logf("client key import: %s is already enrolled", fingerprint)
+	}
+	// Importing a key that is already enrolled still clears its waiting
+	// request, if any; the list changed either way.
+	if added || cleared {
+		s.changed(protocol.EnrollmentChangeImported, fingerprint)
+	}
+	if errors.Is(err, productruntime.ErrEnrolledInOtherRole) {
+		return imported, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s is enrolled in another role; revoke it first", fingerprint))
+	}
+	imported.Fingerprint, imported.Label, imported.Added = fingerprint, label, added
+	return imported, err
+}
+
+// Revoke removes an enrolled key, of any role, and ends its connections.
+// The registry is published and installed before any connection is
+// touched, and the SSH server re-checks enrollment after every handshake,
+// so a connection authenticating during the revocation is refused rather
+// than registered after the pass. A revocation that took effect but is not
+// yet durable still ends the connections and is audited; the durability
+// failure is reported after that.
+func (s Service) Revoke(ctx adminserver.SessionContext, fingerprint string) (int, error) {
+	enrollment, revoked, err := s.Registry.RevokeAuthorizedKey(fingerprint)
+	if !revoked {
+		if errors.Is(err, clientregistry.ErrNotEnrolled) {
+			return 0, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s is not enrolled", fingerprint))
+		}
+		return 0, err
+	}
+	closed := s.endConnections(func(c Connections) { c.RevokeConnectionsForFingerprint(fingerprint) },
+		func(c Connections) int { return c.CloseConnectionsForFingerprint(fingerprint, "key revoked") })
+	s.audit(func(a AuditLogger) {
+		a.LogClientKeyRevokedContext(ctx, fingerprint, enrollment.Role, enrollment.Label, closed)
+	})
+	s.changed(protocol.EnrollmentChangeRevoked, fingerprint)
+	if err != nil {
+		s.warnf("%s key revoked: %s (closed %d connection(s)) but the registry write is not yet durable: %v", enrollment.Role, fingerprint, closed, err)
+		return closed, err
+	}
+	s.logf("%s key revoked: %s (closed %d connection(s))", enrollment.Role, fingerprint, closed)
+	return closed, nil
+}
+
+// RevokeAll removes every enrolled key, of every role, and ends every
+// connection: the emergency lever.
+func (s Service) RevokeAll(ctx adminserver.SessionContext) (int, int, error) {
+	removed, revoked, err := s.Registry.RevokeAllAuthorizedKeys()
+	if !revoked {
+		return 0, 0, err
+	}
+	closed := s.endConnections(func(c Connections) { c.RevokeAllConnections() },
+		func(c Connections) int { return c.CloseAllClientConnections("all enrolled keys revoked") })
+	for _, enrollment := range removed {
+		s.audit(func(a AuditLogger) {
+			a.LogClientKeyRevokedContext(ctx, enrollment.Fingerprint, enrollment.Role, enrollment.Label, 0)
+		})
+	}
+	s.changed(protocol.EnrollmentChangeRevokedAll, "")
+	if err != nil {
+		// A registry whose write failed before its rename still holds its
+		// keys, and one not yet durable can bring them back at a restart.
+		s.warnf("revoke-all removed %d key(s) and closed %d connection(s), but a registry write did not complete, so keys may still be enrolled or come back after a restart: %v", len(removed), closed, err)
+		return len(removed), closed, fmt.Errorf("revoked %d key(s), but a registry write did not complete, so keys may still be enrolled or come back after a restart: %w", len(removed), err)
+	}
+	s.logf("all enrolled keys revoked: %d key(s), closed %d connection(s)", len(removed), closed)
+	return len(removed), closed, nil
+}
+
+// endConnections flags the revoked connections under the store mutation
+// lock, so no mutation admitted after the revocation finds them unflagged
+// and one admitted before it has committed, then closes them outside the
+// lock: closing writes to the network.
+func (s Service) endConnections(flag func(Connections), closeConns func(Connections) int) int {
+	if s.Connections == nil {
+		return 0
+	}
+	s.MutationLock.Lock()
+	flag(s.Connections)
+	s.MutationLock.Unlock()
+	return closeConns(s.Connections)
+}
+
+func (s Service) audit(log func(AuditLogger)) {
+	if s.AuditLog != nil {
+		log(s.AuditLog)
+	}
+}
+
+func (s Service) changed(reason, fingerprint string) {
+	if s.Changed != nil {
+		s.Changed(reason, fingerprint)
+	}
 }
 
 func (s Service) now() time.Time {
@@ -116,5 +363,11 @@ func (s Service) now() time.Time {
 func (s Service) logf(format string, args ...interface{}) {
 	if s.Logf != nil {
 		s.Logf(format, args...)
+	}
+}
+
+func (s Service) warnf(format string, args ...interface{}) {
+	if s.Warnf != nil {
+		s.Warnf(format, args...)
 	}
 }

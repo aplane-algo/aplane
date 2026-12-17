@@ -5,6 +5,8 @@ package tui
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 // queueEnrollmentRequest shows an announced enrollment request, or queues it
@@ -96,9 +98,11 @@ func (m Model) handleClientEnrollmentPopupKeys(msg tea.KeyMsg) (tea.Model, tea.C
 
 	requestID := ""
 	fingerprint := ""
+	var role auth.Role
 	if m.enrollmentApproval.request != nil {
 		requestID = m.enrollmentApproval.request.ID
 		fingerprint = m.enrollmentApproval.request.SSHFingerprint
+		role = m.enrollmentApproval.request.Role
 	}
 
 	m, cmd, focus, _ := m.handleApprovalKeys(msg, m.enrollmentApproval.focus, requestID,
@@ -111,7 +115,7 @@ func (m Model) handleClientEnrollmentPopupKeys(msg tea.KeyMsg) (tea.Model, tea.C
 			}
 			answer := m.sendRejectEnrollmentCmd(fingerprint)
 			if approved {
-				answer = m.sendApproveEnrollmentCmd(fingerprint, "")
+				answer = m.sendApproveEnrollmentCmd(fingerprint, role)
 			}
 			m.markEnrollmentAnswered(fingerprint)
 			return m.leaveEnrollmentPopup(answer)

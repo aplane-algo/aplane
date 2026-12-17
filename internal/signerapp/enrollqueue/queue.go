@@ -21,11 +21,14 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 const (
-	// SchemaVersion is the on-disk document version.
-	SchemaVersion = 1
+	// SchemaVersion is the on-disk document version. Version 2 records each
+	// request's role.
+	SchemaVersion = 2
 	// MaxPending caps the queue. A client that finds it full is told so and
 	// may try again later; the operator can clear entries at any time.
 	MaxPending = 16
@@ -39,6 +42,10 @@ var (
 	ErrQueueFull = errors.New("enrollment queue is full")
 	// ErrNotPending reports a fingerprint with no pending request.
 	ErrNotPending = errors.New("no pending enrollment request for key")
+	// ErrRoleConflict reports a request for one role from a key whose
+	// request for another role is waiting: it waits until that one is
+	// rejected or lapses.
+	ErrRoleConflict = errors.New("a request for another role is waiting for this key")
 )
 
 // Entry is one pending request.
@@ -46,6 +53,8 @@ type Entry struct {
 	Key ssh.PublicKey
 	// Fingerprint is the SHA256 fingerprint of Key.
 	Fingerprint string
+	// Role is the role the key asked to be enrolled in.
+	Role auth.Role
 	// Label is the display label the client asked for.
 	Label string
 	// RemoteAddr is where the request came from.
@@ -67,6 +76,7 @@ type document struct {
 
 type document0 struct {
 	PublicKey   string    `json:"public_key"`
+	Role        auth.Role `json:"role"`
 	Label       string    `json:"label,omitempty"`
 	RemoteAddr  string    `json:"remote_addr,omitempty"`
 	RequestedAt time.Time `json:"requested_at"`
@@ -102,12 +112,16 @@ func Parse(data []byte, now time.Time) (*Queue, error) {
 		if raw.RequestedAt.IsZero() {
 			return nil, fmt.Errorf("enrollment queue: request %d: requested_at is required", i+1)
 		}
+		if !raw.Role.Known() {
+			return nil, fmt.Errorf("enrollment queue: request %d: unknown role %q", i+1, raw.Role)
+		}
 		if expired(raw.RequestedAt, now) {
 			continue
 		}
 		q.entries = append(q.entries, Entry{
 			Key:         key,
 			Fingerprint: fingerprint,
+			Role:        raw.Role,
 			Label:       strings.TrimSpace(raw.Label),
 			RemoteAddr:  strings.TrimSpace(raw.RemoteAddr),
 			RequestedAt: raw.RequestedAt,
@@ -156,25 +170,33 @@ func (q *Queue) Lookup(fingerprint string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// WithRequest records a request for key at now. A key that is already
-// waiting has its entry refreshed rather than duplicated, and does not count
-// against the cap; added reports whether the key was new to the queue.
-// Lapsed entries are dropped first.
-func (q *Queue) WithRequest(key ssh.PublicKey, label, remoteAddr string, now time.Time) (next *Queue, entry Entry, added bool, err error) {
+// WithRequest records a request for key to be enrolled in role at now. A
+// key that is already waiting for the same role has its entry refreshed
+// rather than duplicated, and does not count against the cap; added reports
+// whether the key was new to the queue. A key waiting for another role is
+// refused with ErrRoleConflict. Lapsed entries are dropped first.
+func (q *Queue) WithRequest(key ssh.PublicKey, role auth.Role, label, remoteAddr string, now time.Time) (next *Queue, entry Entry, added bool, err error) {
 	if key == nil {
 		return nil, Entry{}, false, fmt.Errorf("enrollment queue: key is required")
+	}
+	if !role.Known() {
+		return nil, Entry{}, false, fmt.Errorf("enrollment queue: unknown role %q", role)
 	}
 	out := q.Pruned(now)
 	fingerprint := ssh.FingerprintSHA256(key)
 	entry = Entry{
 		Key:         key,
 		Fingerprint: fingerprint,
+		Role:        role,
 		Label:       strings.TrimSpace(label),
 		RemoteAddr:  strings.TrimSpace(remoteAddr),
 		RequestedAt: now,
 	}
 	for i := range out.entries {
 		if out.entries[i].Fingerprint == fingerprint {
+			if out.entries[i].Role != role {
+				return nil, Entry{}, false, ErrRoleConflict
+			}
 			if entry.Label == "" {
 				entry.Label = out.entries[i].Label
 			}
@@ -231,6 +253,7 @@ func (q *Queue) Marshal() []byte {
 	for _, entry := range q.Entries() {
 		doc.Requests = append(doc.Requests, document0{
 			PublicKey:   strings.TrimSpace(string(ssh.MarshalAuthorizedKey(entry.Key))),
+			Role:        entry.Role,
 			Label:       entry.Label,
 			RemoteAddr:  entry.RemoteAddr,
 			RequestedAt: entry.RequestedAt.UTC(),

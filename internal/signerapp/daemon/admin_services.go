@@ -241,6 +241,7 @@ func (s signerAdminServices) EnrolledKeys() []protocol.EnrolledKeyInfo {
 	for _, entry := range entries {
 		out = append(out, protocol.EnrolledKeyInfo{
 			Fingerprint: entry.Fingerprint,
+			Role:        string(entry.Role),
 			Label:       entry.Label,
 			KeyType:     entry.Key.Type(),
 			Connected:   connected[entry.Fingerprint] > 0,
@@ -250,11 +251,11 @@ func (s signerAdminServices) EnrolledKeys() []protocol.EnrolledKeyInfo {
 }
 
 func (s signerAdminServices) RevokeEnrolledKey(ctx adminserver.SessionContext, fingerprint string) (int, error) {
-	return s.signer.RevokeClientKey(ctx, fingerprint)
+	return s.signer.enrollmentService().Revoke(ctx, fingerprint)
 }
 
 func (s signerAdminServices) RevokeAllEnrolledKeys(ctx adminserver.SessionContext) (int, int, error) {
-	return s.signer.RevokeAllClientKeys(ctx)
+	return s.signer.enrollmentService().RevokeAll(ctx)
 }
 
 func (s signerAdminServices) PendingEnrollments() []protocol.PendingEnrollmentInfo {
@@ -262,30 +263,33 @@ func (s signerAdminServices) PendingEnrollments() []protocol.PendingEnrollmentIn
 	if ir == nil {
 		return nil
 	}
+	generated := keysGeneratedBy(ir)
 	entries := ir.PendingEnrollments()
 	out := make([]protocol.PendingEnrollmentInfo, 0, len(entries))
 	for _, entry := range entries {
 		out = append(out, protocol.PendingEnrollmentInfo{
-			Fingerprint: entry.Fingerprint,
-			Label:       entry.Label,
-			KeyType:     entry.Key.Type(),
-			RemoteAddr:  entry.RemoteAddr,
-			RequestedAt: entry.RequestedAt.Unix(),
+			Fingerprint:   entry.Fingerprint,
+			Role:          string(entry.Role),
+			Label:         entry.Label,
+			KeyType:       entry.Key.Type(),
+			RemoteAddr:    entry.RemoteAddr,
+			RequestedAt:   entry.RequestedAt.Unix(),
+			GeneratedKeys: generatedKeyCount(generated, entry.Role, entry.Fingerprint),
 		})
 	}
 	return out
 }
 
-func (s signerAdminServices) ApproveEnrollment(ctx adminserver.SessionContext, fingerprint, label string) (string, error) {
-	return s.signer.ApproveClientEnrollment(ctx, fingerprint, label)
+func (s signerAdminServices) ApproveEnrollment(ctx adminserver.SessionContext, fingerprint string, role auth.Role, label string) (string, error) {
+	return s.signer.enrollmentService().Approve(ctx, fingerprint, role, label)
 }
 
 func (s signerAdminServices) RejectEnrollment(ctx adminserver.SessionContext, fingerprint string) error {
-	return s.signer.RejectClientEnrollment(ctx, fingerprint)
+	return s.signer.enrollmentService().Reject(ctx, fingerprint)
 }
 
 func (s signerAdminServices) ImportClientKey(ctx adminserver.SessionContext, publicKey, label string) (adminserver.ImportedClientKey, error) {
-	return s.signer.ImportClientKey(ctx, publicKey, label)
+	return s.signer.enrollmentService().ImportClient(ctx, publicKey, label)
 }
 
 // RecoverRotating runs the recovery of POST /admin/rotating/recover for an

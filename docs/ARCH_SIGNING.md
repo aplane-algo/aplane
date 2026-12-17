@@ -1499,8 +1499,10 @@ This is a coordinated breaking change: clients that call the removed routes
 receive `404` and must be upgraded with apsigner.
 
 The product-facing HTTP API is a single-signer API. A request is authenticated
-by the SSH connection it arrived on: the enrolled client key that authenticated
-that connection becomes the request's `client:<fingerprint>` principal, and
+by the SSH connection it arrived on: the enrolled key that authenticated
+that connection becomes the request's `client:<fingerprint>` principal (or
+`agent:<fingerprint>` for an agent's key, which reaches only `/status`,
+`/keys`, `/keytypes` and `/admin/generate`), and
 every authenticated handler uses the process-owned product runtime. HTTP requests and authorization
 resources carry no runtime or store selector. Status and audit fields identify
 request state and principals without a runtime ID.
@@ -1610,8 +1612,9 @@ Timeout behavior:
 
 Fixed runtime binding:
 
-- HTTP auth resolves the enrolled client key of the request's SSH connection
-  to a `client:<fingerprint>` principal; requests carry no credential, and the
+- HTTP auth resolves the enrolled key of the request's SSH connection to a
+  `client:<fingerprint>` or `agent:<fingerprint>` principal; requests carry no
+  credential, and the
   loopback listener answers only `/health`.
 - authenticated handlers use the process-owned product runtime; requests carry
   no runtime or store selector.

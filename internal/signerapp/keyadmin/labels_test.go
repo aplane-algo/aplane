@@ -21,7 +21,7 @@ import (
 	algomnemonic "github.com/algorand/go-algorand-sdk/v2/mnemonic"
 )
 
-const testClientPrincipal = auth.ClientPrincipalPrefix + "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
+var testClientPrincipal = auth.RoleClient.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")
 
 func adminProvenance(label string) keys.Provenance {
 	return keys.Provenance{Label: label, GeneratedBy: auth.SystemProductAdminPrincipalID}

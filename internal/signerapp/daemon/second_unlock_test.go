@@ -48,7 +48,7 @@ func signPaymentForTest(t *testing.T, server *Signer, address string) int {
 	}
 	fingerprint := enrollTestClient(t, server, "second-unlock-client")
 	r := httptest.NewRequest(http.MethodPost, "/sign", bytes.NewReader(reqJSON))
-	r = r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint}))
+	r = r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint, Role: auth.RoleClient}))
 	w := httptest.NewRecorder()
 	server.requireAuth(auth.ActionSignRequest, auth.Resource{Type: "transaction"}, server.handleSign)(w, r)
 	return w.Code

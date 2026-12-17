@@ -155,15 +155,15 @@ func TestEnrolledClientsListFailuresAreShown(t *testing.T) {
 	m, _ = update(t, m, ErrorMsg{ID: m.clients.pendingListID, Error: errors.New("queue unreadable")})
 	view := stripANSI(m.renderEnrolledClients())
 	if m.clients.loading || strings.Contains(view, "Loading") ||
-		!strings.Contains(view, "Enrolled client keys could not be listed: not authorized") ||
+		!strings.Contains(view, "Enrolled keys could not be listed: not authorized") ||
 		!strings.Contains(view, "Enrollment requests could not be listed: queue unreadable") ||
-		strings.Contains(view, "no enrolled client keys") || strings.Contains(view, "none. Clients request") {
+		strings.Contains(view, "no enrolled keys") || strings.Contains(view, "none. Clients request") {
 		t.Fatalf("list failures:\n%s", view)
 	}
 
 	m, _ = update(t, m, EnrolledKeysListMsg{})
 	m, _ = update(t, m, PendingEnrollmentsListMsg{})
-	if view = stripANSI(m.renderEnrolledClients()); strings.Contains(view, "could not be listed") || !strings.Contains(view, "no enrolled client keys") {
+	if view = stripANSI(m.renderEnrolledClients()); strings.Contains(view, "could not be listed") || !strings.Contains(view, "no enrolled keys") {
 		t.Fatalf("lists after the failures:\n%s", view)
 	}
 }

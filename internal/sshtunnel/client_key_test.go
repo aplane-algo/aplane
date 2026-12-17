@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 func mustSSHPublicKey(t *testing.T, key any) ssh.PublicKey {
@@ -87,7 +89,7 @@ func TestRSAClientKeyRefusedBeforeVerification(t *testing.T) {
 		return callback(conn, key)
 	}
 	setEnrollmentHooks(srv, EnrollmentHooks{
-		Request: func(ssh.PublicKey, string, string) (bool, error) { prompted = true; return true, nil },
+		Request: func(ssh.PublicKey, auth.Role, string, string) (bool, error) { prompted = true; return true, nil },
 	})
 	weak, err := rsa.GenerateKey(rand.Reader, 3072)
 	if err != nil {

@@ -6,6 +6,7 @@ package authz
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/auth"
@@ -129,7 +130,7 @@ func TestProductAllowedActionsCoverAuthenticatedHandlerActions(t *testing.T) {
 // admin set, and an empty or unknown role is denied.
 func TestClientRoleActions(t *testing.T) {
 	a := NewProductSingleAuthorizer()
-	client := auth.NewClientIdentity("SHA256:abc", "laptop")
+	client := auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:abc", "laptop", nil)
 	for _, action := range ClientAllowedActions() {
 		if err := a.Authorize(context.Background(), client, action, auth.Resource{}); err != nil {
 			t.Errorf("client denied %q: %v", action, err)
@@ -140,11 +141,11 @@ func TestClientRoleActions(t *testing.T) {
 			t.Errorf("client allowed %q: %v", action, err)
 		}
 	}
-	noRole := &auth.Identity{ID: auth.ClientPrincipalPrefix + "SHA256:abc", Type: "client"}
+	noRole := &auth.Identity{ID: auth.RoleClient.PrincipalID("SHA256:abc"), Type: "client"}
 	if err := a.Authorize(context.Background(), noRole, auth.ActionKeysView, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
 		t.Fatalf("client without a role allowed: %v", err)
 	}
-	unknownRole := auth.NewClientIdentity("SHA256:abc", "")
+	unknownRole := auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:abc", "", nil)
 	unknownRole.Role = "admin"
 	if err := a.Authorize(context.Background(), unknownRole, auth.ActionKeysView, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
 		t.Fatalf("client with an unknown role allowed: %v", err)
@@ -163,6 +164,53 @@ func TestClientAllowedActionsAreKnownAndNeverAdministrative(t *testing.T) {
 		case auth.ActionIdentityUnlock, auth.ActionIdentityPassphrase, auth.ActionKeysImport, auth.ActionKeysExport,
 			auth.ActionPolicyUpdate, auth.ActionSettingsUpdate, auth.ActionClientsEnroll, auth.ActionClientsRevoke, auth.ActionClientsView:
 			t.Errorf("client action set grants administrative action %q", action)
+		}
+	}
+}
+
+// An agent holds its four actions and nothing a client signs or reads beyond
+// them, and a principal whose prefix names one role is refused under another.
+func TestAgentRoleActions(t *testing.T) {
+	a := NewProductSingleAuthorizer()
+	agent := auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:abc", "builder", nil)
+	want := []auth.Action{auth.ActionIdentityView, auth.ActionKeysView, auth.ActionKeyTypesView, auth.ActionKeysGenerate}
+	if got := AgentAllowedActions(); !slices.Equal(got, want) {
+		t.Fatalf("AgentAllowedActions() = %v, want %v", got, want)
+	}
+	for _, action := range want {
+		if err := a.Authorize(context.Background(), agent, action, auth.Resource{}); err != nil {
+			t.Errorf("agent denied %q: %v", action, err)
+		}
+	}
+	for _, action := range []auth.Action{
+		auth.ActionSignRequest, auth.ActionSignComponent, auth.ActionSignAssemble, auth.ActionKeysDelete,
+		auth.ActionCosignersView, auth.ActionPolicyView, auth.ActionKeysImport, auth.ActionClientsEnroll,
+	} {
+		if err := a.Authorize(context.Background(), agent, action, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
+			t.Errorf("agent allowed %q: %v", action, err)
+		}
+	}
+	crossed := auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:abc", "", nil)
+	crossed.Role = auth.RoleClient
+	if err := a.Authorize(context.Background(), crossed, auth.ActionSignRequest, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("an agent principal with the client role allowed to sign: %v", err)
+	}
+	crossed = auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:abc", "", nil)
+	crossed.Role = auth.RoleAgent
+	if err := a.Authorize(context.Background(), crossed, auth.ActionKeysGenerate, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
+		t.Fatalf("a client principal with the agent role allowed: %v", err)
+	}
+}
+
+func TestAgentAllowedActionsAreKnownAndNeverAdministrative(t *testing.T) {
+	for _, action := range AgentAllowedActions() {
+		if !auth.IsKnownAction(action) {
+			t.Errorf("agent action %q is unknown", action)
+		}
+		switch action {
+		case auth.ActionIdentityUnlock, auth.ActionIdentityPassphrase, auth.ActionKeysImport, auth.ActionKeysExport,
+			auth.ActionPolicyUpdate, auth.ActionSettingsUpdate, auth.ActionClientsEnroll, auth.ActionClientsRevoke, auth.ActionClientsView:
+			t.Errorf("agent action set grants administrative action %q", action)
 		}
 	}
 }

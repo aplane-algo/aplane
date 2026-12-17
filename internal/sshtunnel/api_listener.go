@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net"
 	"sync"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 var (
@@ -89,7 +91,7 @@ func (apiListenerAddr) Network() string { return "ssh-channel" }
 func (apiListenerAddr) String() string  { return "api-channels" }
 
 // NewAPIConn builds the connection the SSH server hands to the API listener
-// for a channel opened by the enrolled key with the given fingerprint.
-func NewAPIConn(conn net.Conn, fingerprint string, remote, local net.Addr) *APIConn {
-	return &APIConn{Conn: conn, fingerprint: fingerprint, remote: remote, local: local}
+// for a channel opened on a connection with the given identity.
+func NewAPIConn(conn net.Conn, identity auth.ConnIdentity, remote, local net.Addr) *APIConn {
+	return &APIConn{Conn: conn, identity: identity, remote: remote, local: local}
 }

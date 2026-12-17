@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 )
 
@@ -450,35 +451,40 @@ func TestSettingChangeIntentAndChangedAuditCarrySessionAndValues(t *testing.T) {
 	}
 }
 
-func TestSSHSessionAuditUsesClientPrincipalAndSSHTransport(t *testing.T) {
+func TestSSHSessionAuditUsesTheRolePrincipalAndSSHTransport(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	a, err := NewAuditLogger(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.LogSSHSessionConnected("10.0.0.1:5000", "SHA256:fp1", true)
-	a.LogSSHSessionConnected("10.0.0.2:5001", "SHA256:fp2", false)
-	a.LogSSHSessionDisconnected("10.0.0.2:5001", "SHA256:fp2", false)
-	a.LogSSHSessionConnected("10.0.0.3:5002", "", false)
+	a.LogSSHSessionConnected("10.0.0.1:5000", "SHA256:fp1", auth.RoleClient)
+	a.LogSSHSessionConnected("10.0.0.2:5001", "SHA256:fp2", "")
+	a.LogSSHSessionDisconnected("10.0.0.2:5001", "SHA256:fp2", "")
+	a.LogSSHSessionConnected("10.0.0.3:5002", "", "")
+	a.LogSSHSessionConnected("10.0.0.4:5003", "SHA256:fp4", auth.RoleAgent)
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
 	entries := readAuditEntries(t, path)
-	if len(entries) != 4 {
-		t.Fatalf("got %d entries, want 4", len(entries))
+	if len(entries) != 5 {
+		t.Fatalf("got %d entries, want 5", len(entries))
 	}
 	if e := entries[0]; e.Principal != "client:SHA256:fp1" || e.RequesterPrincipal != "client:SHA256:fp1" ||
-		e.Transport != "ssh" || e.Reason != "ssh" || e.SSHFingerprint != "SHA256:fp1" {
+		e.Transport != "ssh" || e.Reason != "ssh" || e.SSHFingerprint != "SHA256:fp1" || e.Role != "client" {
 		t.Fatalf("enrolled ssh connect = %+v", e)
 	}
 	for i, event := range map[int]AuditEventType{1: AuditSessionConnected, 2: AuditSessionDisconnected} {
-		if e := entries[i]; e.Event != event || e.Principal != "" || e.RequesterPrincipal != "" ||
+		if e := entries[i]; e.Event != event || e.Principal != "" || e.RequesterPrincipal != "" || e.Role != "" ||
 			e.Transport != "ssh" || e.Reason != "ssh-enroll" || e.SSHFingerprint != "SHA256:fp2" {
 			t.Fatalf("enroll ssh entry %d = %+v, want %s with an empty principal and ssh-enroll", i, e, event)
 		}
 	}
 	if e := entries[3]; e.Principal != "" || e.RequesterPrincipal != "" || e.Transport != "ssh" {
 		t.Fatalf("empty-fingerprint ssh connect = %+v, want empty principal and ssh transport", e)
+	}
+	if e := entries[4]; e.Principal != "agent:SHA256:fp4" || e.RequesterPrincipal != "agent:SHA256:fp4" ||
+		e.Reason != "ssh" || e.Role != "agent" {
+		t.Fatalf("enrolled agent connect = %+v", e)
 	}
 }
 

@@ -175,6 +175,9 @@ type AuditEntry struct {
 	// key, or the key an enroll connection asks to have enrolled). CLIENT_*:
 	// the client key enrolled, asked for, rejected or revoked.
 	SSHFingerprint string `json:"ssh_fingerprint,omitempty"`
+	// SESSION_* for an enrolled key's SSH connection, and CLIENT_*: the role
+	// the key holds or asks for ("client", "agent").
+	Role string `json:"role,omitempty"`
 	// SIGN_APPROVED: the signed transaction's final fee in microAlgos (0 is
 	// written), and, when it was signed in a group, the final group ID
 	// (base64), every transaction ID of that group in order, and how many of
@@ -383,7 +386,7 @@ func normalizeEntry(entry AuditEntry) AuditEntry {
 		&entry.TxnAuth, &entry.TxnSender, &entry.TxnType, &entry.TxID,
 		&entry.RemoteAddr, &entry.PolicyRuleID, &entry.ApprovalSource, &entry.WitnessKeyID,
 		&entry.ArchiveSHA256, &entry.GenerationID, &entry.ParentGenerationID,
-		&entry.ManifestSHA256, &entry.LiveInventorySHA256, &entry.ClientLabel, &entry.SSHFingerprint,
+		&entry.ManifestSHA256, &entry.LiveInventorySHA256, &entry.ClientLabel, &entry.SSHFingerprint, &entry.Role,
 		&entry.ResultCode, &entry.ExpectedPolicySetSHA256, &entry.ExpectedSnapshotSHA256,
 		&entry.BasePolicySetSHA256, &entry.PolicySetSHA256, &entry.ASAAction,
 		&entry.Network, &entry.GenesisHash, &entry.GroupID,
@@ -1084,49 +1087,53 @@ func (a *AuditLogger) LogKeyReload(keyCount int) {
 }
 
 // sshSessionReason is an SSH session entry's reason: "ssh" for an enrolled
-// client's connection, "ssh-enroll" for an enroll connection, whose key is
-// not enrolled and which anyone who reaches the SSH port can open.
-func sshSessionReason(enrolled bool) string {
-	if enrolled {
+// key's connection, "ssh-enroll" for an enroll connection, whose key is not
+// enrolled and which anyone who reaches the SSH port can open.
+func sshSessionReason(role auth.Role) string {
+	if role != "" {
 		return "ssh"
 	}
 	return "ssh-enroll"
 }
 
-// sshSessionAuditFields attributes an SSH client connection event with
-// transport "ssh". Enrolled connections identify the client principal
-// ("client:<fingerprint>"); unenrolled enroll connections carry no principal
-// because anyone who can reach the SSH port can open one, and are identified
-// by ssh_fingerprint and reason "ssh-enroll".
-func sshSessionAuditFields(remoteAddr, sshFingerprint string, enrolled bool) AuditEntry {
+// sshSessionAuditFields attributes an SSH connection event with transport
+// "ssh". role is the role an enrolled key's connection was bound to, and
+// empty for an enroll connection. Enrolled connections identify the key's
+// principal ("client:<fingerprint>", "agent:<fingerprint>"); enroll
+// connections carry no principal because anyone who can reach the SSH port
+// can open one, and are identified by ssh_fingerprint and reason
+// "ssh-enroll".
+func sshSessionAuditFields(remoteAddr, sshFingerprint string, role auth.Role) AuditEntry {
 	principal := ""
-	if enrolled && sshFingerprint != "" {
-		principal = auth.ClientPrincipalPrefix + sshFingerprint
+	if role != "" && sshFingerprint != "" {
+		principal = role.PrincipalID(sshFingerprint)
 	}
 	return AuditEntry{
 		Principal:          principal,
 		RequesterPrincipal: principal,
 		Transport:          "ssh",
 		RemoteAddr:         remoteAddr,
-		Reason:             sshSessionReason(enrolled),
+		Reason:             sshSessionReason(role),
 		SSHFingerprint:     sshFingerprint,
+		Role:               string(role),
 	}
 }
 
-// LogSSHSessionConnected logs an SSH client connection opening. enrolled
-// says whether the key that opened it is enrolled. Anyone who reaches the SSH
-// port can open a connection of the other kind, so those are rate limited.
-func (a *AuditLogger) LogSSHSessionConnected(remoteAddr, sshFingerprint string, enrolled bool) {
+// LogSSHSessionConnected logs an SSH connection opening. role is the role
+// of the enrolled key that opened it, and empty for an enroll connection.
+// Anyone who reaches the SSH port can open an enroll connection, so those
+// are rate limited.
+func (a *AuditLogger) LogSSHSessionConnected(remoteAddr, sshFingerprint string, role auth.Role) {
 	if a == nil {
 		return
 	}
-	if !enrolled {
+	if role == "" {
 		if !a.enrollSessions.admit(a) {
 			return
 		}
 		a.enrollSessionsLogged.Store(remoteAddr, true)
 	}
-	entry := sshSessionAuditFields(remoteAddr, sshFingerprint, enrolled)
+	entry := sshSessionAuditFields(remoteAddr, sshFingerprint, role)
 	entry.Event = AuditSessionConnected
 	entry.Outcome = "connected"
 	a.Log(entry)
@@ -1143,17 +1150,17 @@ func (a *AuditLogger) LogSessionConnectedContext(ctx adminserver.SessionContext,
 	a.Log(entry)
 }
 
-// LogSSHSessionDisconnected logs an SSH client connection closing.
-func (a *AuditLogger) LogSSHSessionDisconnected(remoteAddr, sshFingerprint string, enrolled bool) {
+// LogSSHSessionDisconnected logs an SSH connection closing.
+func (a *AuditLogger) LogSSHSessionDisconnected(remoteAddr, sshFingerprint string, role auth.Role) {
 	if a == nil {
 		return
 	}
-	if !enrolled {
+	if role == "" {
 		if _, logged := a.enrollSessionsLogged.LoadAndDelete(remoteAddr); !logged {
 			return
 		}
 	}
-	entry := sshSessionAuditFields(remoteAddr, sshFingerprint, enrolled)
+	entry := sshSessionAuditFields(remoteAddr, sshFingerprint, role)
 	entry.Event = AuditSessionDisconnected
 	entry.Outcome = "disconnected"
 	a.Log(entry)
@@ -1231,13 +1238,14 @@ func (a *AuditLogger) LogSettingSaveErrorContext(ctx adminserver.SessionContext,
 	a.Log(entry)
 }
 
-// LogClientEnrollmentRequested logs that a client asked, over SSH, to be
-// enrolled; the request now waits for the operator. The requester is the
-// principal the key would become.
-func (a *AuditLogger) LogClientEnrollmentRequested(sshFingerprint, label, remoteAddr string) {
+// LogClientEnrollmentRequested logs that a key asked, over SSH, to be
+// enrolled in role; the request now waits for the operator. The requester
+// is the principal the key would become.
+func (a *AuditLogger) LogClientEnrollmentRequested(sshFingerprint string, role auth.Role, label, remoteAddr string) {
 	entry := AuditEntry{
-		Principal:          auth.ClientPrincipalPrefix + sshFingerprint,
-		RequesterPrincipal: auth.ClientPrincipalPrefix + sshFingerprint,
+		Principal:          role.PrincipalID(sshFingerprint),
+		RequesterPrincipal: role.PrincipalID(sshFingerprint),
+		Role:               string(role),
 	}
 	entry.Event = AuditClientEnrollmentRequested
 	entry.Outcome = "pending"
@@ -1247,11 +1255,12 @@ func (a *AuditLogger) LogClientEnrollmentRequested(sshFingerprint, label, remote
 	a.Log(entry)
 }
 
-// LogClientEnrolledContext logs that an admin session enrolled a client key,
-// by approving its request (remoteAddr is where the request came from) or
-// by importing it (remoteAddr empty).
-func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint, label, remoteAddr string) {
+// LogClientEnrolledContext logs that an admin session enrolled a key in
+// role, by approving its request (remoteAddr is where the request came
+// from) or by importing it (remoteAddr empty).
+func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string) {
 	entry := sessionAuditFields(ctx)
+	entry.Role = string(role)
 	entry.Event = AuditClientEnrolled
 	entry.Outcome = "enrolled"
 	entry.RemoteAddr = remoteAddr
@@ -1261,9 +1270,10 @@ func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, s
 }
 
 // LogClientEnrollmentRejectedContext logs that an admin session rejected a
-// waiting enrollment request.
-func (a *AuditLogger) LogClientEnrollmentRejectedContext(ctx adminserver.SessionContext, sshFingerprint, label string) {
+// waiting enrollment request for role.
+func (a *AuditLogger) LogClientEnrollmentRejectedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string) {
 	entry := sessionAuditFields(ctx)
+	entry.Role = string(role)
 	entry.Event = AuditClientEnrollmentRejected
 	entry.Outcome = "rejected"
 	entry.SSHFingerprint = sshFingerprint
@@ -1271,10 +1281,11 @@ func (a *AuditLogger) LogClientEnrollmentRejectedContext(ctx adminserver.Session
 	a.Log(entry)
 }
 
-// LogClientKeyRevokedContext logs that an admin session revoked an enrolled
-// client key, with the number of live connections that were closed.
-func (a *AuditLogger) LogClientKeyRevokedContext(ctx adminserver.SessionContext, sshFingerprint, label string, closedConnections int) {
+// LogClientKeyRevokedContext logs that an admin session revoked a key
+// enrolled in role, with the number of live connections that were closed.
+func (a *AuditLogger) LogClientKeyRevokedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string, closedConnections int) {
 	entry := sessionAuditFields(ctx)
+	entry.Role = string(role)
 	entry.Event = AuditClientKeyRevoked
 	entry.Outcome = "revoked"
 	entry.SSHFingerprint = sshFingerprint

@@ -599,7 +599,7 @@ aplane/
 │   │   ├── storemut/              # Signer-owned persistent mutation service
 │   │   ├── backupadmin/           # Signer-managed backup/restore admin workflows
 │   │   ├── rest/                  # Signer REST service layer
-│   │   ├── clientregistry/        # Enrolled client key registry (authorized_keys)
+│   │   ├── clientregistry/        # Enrolled-key registry format (authorized_keys, agent_keys)
 │   │   ├── enrollment/            # Client enrollment requests, approval, and audit
 │   │   ├── enrollqueue/           # Persisted pending-enrollment queue (pending_enrollments.json)
 │   │   └── templates/             # Template reload and state reporting
@@ -1022,8 +1022,9 @@ accept no runtime locator.
 
 Startup performs a no-follow check that rejects any direct `identities/`
 entry other than a real `default` directory before loading secrets or starting
-watchers. HTTP authentication maps the enrolled client key of the request's SSH connection to
-`client:<fingerprint>`. SSH accepts only `aplane` and `enroll`;
+watchers. HTTP authentication maps the enrolled key of the request's SSH connection to
+`client:<fingerprint>` or `agent:<fingerprint>`, by the registry that holds
+it. SSH accepts only `aplane` and `enroll`;
 an `aplane` connection must present an enrolled key, and every API channel it
 opens carries that key's identity.
 
@@ -1244,7 +1245,8 @@ Authorization is a separate concern through `auth.Authorizer`. Runtime code uses
 the explicit product action allowlist documented in
 [ARCH_SECURITY.md](ARCH_SECURITY.md). In product mode,
 admin credentials map to the reserved `system:product-admin` principal;
-enrolled API clients map to `client:<fingerprint>` with role `client`.
+enrolled API clients map to `client:<fingerprint>` with role `client`, and
+enrolled agents to `agent:<fingerprint>` with role `agent`.
 Each has an explicit action allowlist and reaches the one fixed product store;
 authentication does not bypass authorization.
 
@@ -1295,8 +1297,9 @@ admin idle timeout is enforced by `apadmin` as a disconnect; the signer applies
 
 ### Authentication
 
-- HTTP: connection auth. The enrolled client key that authenticated the SSH
-  connection becomes the request's `client:<fingerprint>` principal; requests
+- HTTP: connection auth. The enrolled key that authenticated the SSH
+  connection becomes the request's `client:<fingerprint>` or
+  `agent:<fingerprint>` principal, by the registry that holds it; requests
   carry no credential, and handlers use the one product runtime.
 - IPC: passphrase auth. The admin protocol has no runtime selector and
   binds to the product runtime after passphrase verification.
@@ -2609,10 +2612,13 @@ The repo uses:
   `policy_precedence`, `composition`, `approval_coordinator`,
   `approval_composition`, `session_ownership`,
   `bounded_cosigner`, `plugin_signing`,
-  `store_root_commit`, `enrollment_queue`, and `recovery_binding`, plus
+  `store_root_commit`, `enrollment_queue`, `connection_revocation`, and
+  `recovery_binding`, plus
   liveness configurations for `approval_coordinator` and expected-failure
   negative controls (outgoing-seal pinning for `store_root_commit`, durable
-  acknowledgement for `enrollment_queue`, pre-fix recovery binding for
+  acknowledgement for `enrollment_queue`, the handshake re-check, the
+  admission flag check and the flag at unregistration for
+  `connection_revocation`, pre-fix recovery binding for
   `recovery_binding`).
   `make formal-test-deep` uses `docs/formal/metrics_deep.json` for larger
   pre-release or scheduled bounds. Both targets run

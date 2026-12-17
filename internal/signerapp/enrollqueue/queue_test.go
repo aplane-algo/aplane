@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 )
 
@@ -36,26 +37,26 @@ var t0 = time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 func TestWithRequestAddsRefreshesAndCaps(t *testing.T) {
 	q := &Queue{}
 	key := testKey(t)
-	q, entry, added, err := q.WithRequest(key, " laptop ", "10.0.0.1:1", t0)
+	q, entry, added, err := q.WithRequest(key, auth.RoleClient, " laptop ", "10.0.0.1:1", t0)
 	if err != nil || !added || entry.Label != "laptop" || entry.Fingerprint != ssh.FingerprintSHA256(key) {
 		t.Fatalf("first request: %+v added=%v err=%v", entry, added, err)
 	}
 	// A repeat refreshes the entry, keeps the label when none is given, and
 	// does not duplicate it.
-	q, entry, added, err = q.WithRequest(key, "", "10.0.0.2:2", t0.Add(time.Minute))
+	q, entry, added, err = q.WithRequest(key, auth.RoleClient, "", "10.0.0.2:2", t0.Add(time.Minute))
 	if err != nil || added || q.Len() != 1 || entry.Label != "laptop" || entry.RemoteAddr != "10.0.0.2:2" || !entry.RequestedAt.Equal(t0.Add(time.Minute)) {
 		t.Fatalf("repeat request: %+v added=%v len=%d err=%v", entry, added, q.Len(), err)
 	}
 	for i := 1; i < MaxPending; i++ {
-		if q, _, _, err = q.WithRequest(testKey(t), "", "", t0.Add(time.Duration(i)*time.Second)); err != nil {
+		if q, _, _, err = q.WithRequest(testKey(t), auth.RoleClient, "", "", t0.Add(time.Duration(i)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, _, err := q.WithRequest(testKey(t), "", "", t0); !errors.Is(err, ErrQueueFull) {
+	if _, _, _, err := q.WithRequest(testKey(t), auth.RoleClient, "", "", t0); !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("over cap error = %v, want ErrQueueFull", err)
 	}
 	// A key already waiting is still accepted when the queue is full.
-	if _, _, added, err := q.WithRequest(key, "again", "", t0.Add(time.Hour)); err != nil || added {
+	if _, _, added, err := q.WithRequest(key, auth.RoleClient, "again", "", t0.Add(time.Hour)); err != nil || added {
 		t.Fatalf("refresh at cap: added=%v err=%v", added, err)
 	}
 }
@@ -63,12 +64,12 @@ func TestWithRequestAddsRefreshesAndCaps(t *testing.T) {
 func TestLapsedEntriesAreDropped(t *testing.T) {
 	q := &Queue{}
 	old := testKey(t)
-	q, _, _, _ = q.WithRequest(old, "", "", t0)
+	q, _, _, _ = q.WithRequest(old, auth.RoleClient, "", "", t0)
 	fresh := testKey(t)
 	later := t0.Add(TTL - time.Minute)
-	q, _, _, _ = q.WithRequest(fresh, "", "", later)
+	q, _, _, _ = q.WithRequest(fresh, auth.RoleClient, "", "", later)
 	// Adding at TTL past the old request prunes it.
-	q, _, _, err := q.WithRequest(testKey(t), "", "", t0.Add(TTL))
+	q, _, _, err := q.WithRequest(testKey(t), auth.RoleClient, "", "", t0.Add(TTL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func TestLapsedEntriesAreDropped(t *testing.T) {
 func TestWithoutFingerprint(t *testing.T) {
 	q := &Queue{}
 	key := testKey(t)
-	q, _, _, _ = q.WithRequest(key, "laptop", "", t0)
+	q, _, _, _ = q.WithRequest(key, auth.RoleClient, "laptop", "", t0)
 	next, entry, err := q.WithoutFingerprint(ssh.FingerprintSHA256(key))
 	if err != nil || entry.Label != "laptop" || next.Len() != 0 || q.Len() != 1 {
 		t.Fatalf("remove: entry=%+v next=%d orig=%d err=%v", entry, next.Len(), q.Len(), err)
@@ -99,8 +100,8 @@ func TestWithoutFingerprint(t *testing.T) {
 func TestMarshalParseRoundTripAndStrictness(t *testing.T) {
 	q := &Queue{}
 	a, b := testKey(t), testKey(t)
-	q, _, _, _ = q.WithRequest(b, "second", "10.0.0.2:2", t0.Add(time.Second))
-	q, _, _, _ = q.WithRequest(a, "first", "10.0.0.1:1", t0)
+	q, _, _, _ = q.WithRequest(b, auth.RoleClient, "second", "10.0.0.2:2", t0.Add(time.Second))
+	q, _, _, _ = q.WithRequest(a, auth.RoleClient, "first", "10.0.0.1:1", t0)
 	data := q.Marshal()
 	parsed, err := Parse(data, t0.Add(time.Minute))
 	if err != nil {
@@ -118,7 +119,9 @@ func TestMarshalParseRoundTripAndStrictness(t *testing.T) {
 	}
 	for name, bad := range map[string]string{
 		"unknown field":  strings.Replace(string(data), `"schema_version"`, `"extra": 1, "schema_version"`, 1),
-		"schema":         strings.Replace(string(data), `"schema_version": 1`, `"schema_version": 2`, 1),
+		"schema":         strings.Replace(string(data), `"schema_version": 2`, `"schema_version": 1`, 1),
+		"no role":        strings.Replace(string(data), `"role": "client",`, ``, 1),
+		"unknown role":   strings.Replace(string(data), `"role": "client"`, `"role": "admin"`, 1),
 		"bad key":        strings.Replace(string(data), "ssh-ed25519 ", "ssh-ed25519 nope", 1),
 		"duplicate":      strings.Replace(string(data), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(a))), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(b))), 1),
 		"zero timestamp": strings.Replace(string(data), t0.Format(time.RFC3339), "0001-01-01T00:00:00Z", 1),
@@ -142,7 +145,7 @@ func TestLoadAndPublish(t *testing.T) {
 		t.Fatalf("Load(missing) = %d, %v", q.Len(), err)
 	}
 	key := testKey(t)
-	q, _, _, _ = q.WithRequest(key, "laptop", "", t0)
+	q, _, _, _ = q.WithRequest(key, auth.RoleClient, "laptop", "", t0)
 	if err := Publish(path, q); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +171,7 @@ func TestLoadAndPublish(t *testing.T) {
 // A directory fsync failure after the rename is reported, not swallowed.
 func TestPublishReportsDirectorySyncFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), FileName)
-	q, _, _, _ := (&Queue{}).WithRequest(testKey(t), "laptop", "", t0)
+	q, _, _, _ := (&Queue{}).WithRequest(testKey(t), auth.RoleClient, "laptop", "", t0)
 	fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
 		if op == fsutil.OpDirSync {
 			return errors.New("injected dir sync failure")
@@ -182,5 +185,39 @@ func TestPublishReportsDirectorySyncFailure(t *testing.T) {
 	loaded, err := Load(path, t0)
 	if err != nil || loaded.Len() != 1 {
 		t.Fatalf("Load() after failed sync = %d, %v; the renamed file should be in place", loaded.Len(), err)
+	}
+}
+
+// A request keeps the role it was queued with: a repeat for the same role
+// refreshes it, and one for another role is refused until the first is
+// answered or lapses.
+func TestWithRequestKeepsTheRole(t *testing.T) {
+	q := &Queue{}
+	key := testKey(t)
+	q, entry, added, err := q.WithRequest(key, auth.RoleAgent, "builder", "10.0.0.1:1", t0)
+	if err != nil || !added || entry.Role != auth.RoleAgent {
+		t.Fatalf("agent request: %+v added=%v err=%v", entry, added, err)
+	}
+	if _, _, _, err := q.WithRequest(key, auth.RoleClient, "laptop", "10.0.0.1:1", t0.Add(time.Minute)); !errors.Is(err, ErrRoleConflict) {
+		t.Fatalf("client request for a waiting agent key: err = %v, want ErrRoleConflict", err)
+	}
+	q, entry, added, err = q.WithRequest(key, auth.RoleAgent, "", "10.0.0.2:2", t0.Add(time.Minute))
+	if err != nil || added || entry.Role != auth.RoleAgent || entry.Label != "builder" {
+		t.Fatalf("agent repeat: %+v added=%v err=%v", entry, added, err)
+	}
+	if _, _, _, err := q.WithRequest(testKey(t), auth.Role("admin"), "", "", t0); err == nil {
+		t.Fatal("a request for an unknown role was queued")
+	}
+	// Once the request lapses, the key may ask for another role.
+	q, entry, added, err = q.WithRequest(key, auth.RoleClient, "laptop", "", t0.Add(time.Minute+TTL))
+	if err != nil || !added || entry.Role != auth.RoleClient {
+		t.Fatalf("client request after the agent request lapsed: %+v added=%v err=%v", entry, added, err)
+	}
+	parsed, err := Parse(q.Marshal(), t0.Add(time.Minute+TTL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := parsed.Lookup(ssh.FingerprintSHA256(key)); !ok || got.Role != auth.RoleClient {
+		t.Fatalf("round trip = %+v, %v", got, ok)
 	}
 }

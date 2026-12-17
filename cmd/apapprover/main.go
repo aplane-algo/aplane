@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aplane-algo/aplane/internal/adminipc"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/clientlog"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -61,6 +62,8 @@ type decodedNotification struct {
 	request  *approvalRequest
 	canceled *protocol.SignRequestCanceledMessage
 	errMsg   *protocol.ErrorMessage
+	// notice is a line to show for a request this client does not answer.
+	notice string
 }
 
 // enrollmentOutcome is the signer's answer to an enrollment approval or
@@ -466,6 +469,8 @@ func (a *approver) handleNotification(notification transport.Notification) {
 		a.handleCanceled(decoded.canceled.ID, decoded.canceled.Reason)
 	case decoded.request != nil:
 		a.enqueue(*decoded.request)
+	case decoded.notice != "":
+		logInfof("%s", decoded.notice)
 	}
 }
 
@@ -535,6 +540,13 @@ func decodeNotification(notification transport.Notification) (decodedNotificatio
 		var req protocol.ClientEnrollmentRequestMessage
 		if err := json.Unmarshal(notification.Raw, &req); err != nil {
 			return decodedNotification{}, true, fmt.Errorf("malformed client enrollment request: %w", err)
+		}
+		// apapprover answers client requests only; approving another role is
+		// apadmin's, where the operator sees the role and what the key
+		// generated.
+		if req.Role != string(auth.RoleClient) {
+			return decodedNotification{notice: fmt.Sprintf("Enrollment request for %s as %s is waiting; answer it in apadmin",
+				termsafe.Line(req.SSHFingerprint), termsafe.Line(req.Role))}, true, nil
 		}
 		return decodedNotification{
 			request: &approvalRequest{
@@ -632,6 +644,7 @@ func buildApprovalResponse(req approvalRequest, approved bool, reason string) (i
 					ID:   req.enrollmentRequest.ID,
 				},
 				Fingerprint: req.enrollmentRequest.SSHFingerprint,
+				Role:        string(auth.RoleClient),
 			}, nil
 		}
 		return protocol.RejectEnrollmentMessage{

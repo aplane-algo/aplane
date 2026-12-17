@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 )
 
@@ -26,7 +27,7 @@ var unauthenticatedStreams = []struct {
 		func(e AuditEntry) bool { return e.Event == AuditAuthFailed }, AuditAuthFailuresSuppressed},
 	{"admin login", func(a *AuditLogger) { a.LogAdminLoginFailedContext(adminserver.SessionContext{}, "wrong passphrase") },
 		func(e AuditEntry) bool { return e.Event == AuditAdminLoginFailed }, AuditAdminLoginFailuresSuppressed},
-	{"enroll connection", func(a *AuditLogger) { a.LogSSHSessionConnected("192.0.2.1:1", "SHA256:unknown", false) },
+	{"enroll connection", func(a *AuditLogger) { a.LogSSHSessionConnected("192.0.2.1:1", "SHA256:unknown", "") },
 		func(e AuditEntry) bool { return e.Reason == "ssh-enroll" }, AuditEnrollSessionsSuppressed},
 }
 
@@ -54,8 +55,8 @@ func TestUnauthenticatedStreamsAreRateLimited(t *testing.T) {
 					other.write(logger)
 				}
 			}
-			logger.LogSSHSessionConnected("192.0.2.2:1", "SHA256:enrolled", true)
-			logger.LogSSHSessionDisconnected("192.0.2.2:1", "SHA256:enrolled", true)
+			logger.LogSSHSessionConnected("192.0.2.2:1", "SHA256:enrolled", auth.RoleClient)
+			logger.LogSSHSessionDisconnected("192.0.2.2:1", "SHA256:enrolled", auth.RoleClient)
 			if err := logger.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -106,16 +107,16 @@ func TestAnEnrollConnectionIsLoggedWholeOrNotAtAll(t *testing.T) {
 	remote := func(i int) string { return fmt.Sprintf("192.0.2.1:%d", i) }
 	const open = 2 * authFailureBurst
 	for i := range open {
-		logger.LogSSHSessionConnected(remote(i), "SHA256:unknown", false)
+		logger.LogSSHSessionConnected(remote(i), "SHA256:unknown", "")
 	}
 	now = now.Add(time.Hour)
 	for i := range open {
-		logger.LogSSHSessionDisconnected(remote(i), "SHA256:unknown", false)
+		logger.LogSSHSessionDisconnected(remote(i), "SHA256:unknown", "")
 	}
 	// The address of a connection that ended is free for another.
-	logger.LogSSHSessionConnected(remote(0), "SHA256:unknown", false)
-	logger.LogSSHSessionDisconnected(remote(0), "SHA256:unknown", false)
-	logger.LogSSHSessionDisconnected(remote(0), "SHA256:unknown", false)
+	logger.LogSSHSessionConnected(remote(0), "SHA256:unknown", "")
+	logger.LogSSHSessionDisconnected(remote(0), "SHA256:unknown", "")
+	logger.LogSSHSessionDisconnected(remote(0), "SHA256:unknown", "")
 	if err := logger.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -275,7 +275,10 @@ Every apshell connection to an apsigner, local or remote, is an SSH tunnel:
 
 SSH public-key authentication is the whole client authentication model. The
 normal SSH username is the fixed non-secret value `aplane`; the server accepts
-the connection only if the presented key is enrolled in the node's registry.
+the connection only if the presented key is enrolled in one of the node's
+registries, one per role: `authorized_keys` for clients and `agent_keys` for
+agents. A key holds at most one role, and the registry that holds it decides
+it; nothing the client sends names a role.
 
 **Authentication flow:**
 
@@ -285,27 +288,34 @@ Client                                               Server
   │  1. SSH connect (username=aplane, pubkey=KEY)         │
   │──────────────────────────────────────────────────────>│
   │                                                       │
-  │  2. Key type accepted? Fingerprint enrolled?          │
-  │     Enrollment re-checked after the handshake         │
+  │  2. Key type accepted? Enrolled, and in which role?   │
+  │     Enrollment in that role re-checked after the      │
+  │     handshake                                         │
   │<──────────────────────────────────────────────────────│
   │                                                       │
   │  3. SSH session established; the server records the   │
-  │     connection under the key's fingerprint            │
+  │     connection under the key's fingerprint and role   │
   │                                                       │
   │  4. direct-tcpip channels -> API connections carrying │
-  │     that fingerprint -> HTTP handlers                 │
+  │     that fingerprint, role and the connection's       │
+  │     revocation flag -> HTTP handlers                  │
 ```
 
-Keys are enrolled only by the operator: by approving a queued
-`enroll` request, or by importing a public key directly.
+Keys are enrolled only by the operator: by approving a queued `enroll` or
+`enroll-agent` request, or by importing a client's public key directly.
 
 **Key points:**
 - A key that is not enrolled fails the handshake with the standard SSH
   "unable to authenticate" error; the client surfaces this as
   `sshtunnel.ErrKeyNotEnrolled` and apshell tells the user to run
   `enroll`
-- Enrollment is re-checked against the installed registry after the handshake,
-  so a key revoked while its handshake was in flight is refused
+- The role is bound to the connection at the handshake, and enrollment in
+  that role is re-checked against the installed registries after it, under
+  the lock revocation finds connections under, so a key revoked or moved to
+  another role while its handshake was in flight is refused
+- Every request on the connection is authenticated again against the
+  registry of the connection's role, and refused once the connection's
+  revocation flag is set (see [Client Key Revocation](#client-key-revocation))
 - The server never carries session channels for `aplane`: port forwarding
   (`direct-tcpip` channels to loopback destinations) is the only service, so
   the key grants API access and nothing else
@@ -377,12 +387,13 @@ Logged information:
   `enroll` connection, so an `ssh-enroll` entry identifies no authenticated
   client and leaves `principal` and `requester_principal` empty
 - `ssh_fingerprint`: the SHA256 fingerprint of the client key that opened the
-  connection, the same form `client:<fingerprint>` principals and the
-  enrollment and revocation events use. Enrolled connections carry
-  `client:<fingerprint>` in `principal` and `requester_principal`; `enroll`
-  connections record only `ssh_fingerprint` and omit the principal fields
-  (`CLIENT_ENROLLMENT_REQUESTED` still names `client:<fingerprint>` for a
-  key when a new enrollment request is queued)
+  connection, the same form `client:<fingerprint>` and `agent:<fingerprint>`
+  principals and the enrollment and revocation events use. Enrolled
+  connections carry their role's principal, `client:<fingerprint>` or
+  `agent:<fingerprint>`, in `principal` and `requester_principal`, and the
+  role in `role`; `enroll` connections record only `ssh_fingerprint` and
+  omit the principal fields (`CLIENT_ENROLLMENT_REQUESTED` still names the
+  key's principal for the role it asks for when a new request is queued)
 
 **Note:** The SSH username is the fixed non-secret value `aplane`. The SSH auth-log
 callback records only remote address, authentication method, and outcome; it
@@ -417,8 +428,8 @@ endpoint:
 - SSH tunnel provides **transport security** and **client authentication**
 - HTTP requests carry no credential; the HTTP server authenticates each request
   by the identity of the API connection it arrived on
-- Authorization is still evaluated per request, against the client role's
-  explicit action allowlist
+- Authorization is still evaluated per request, against the explicit action
+  allowlist of the connection's role
 
 ### SSH Server Limits and Lifecycle
 
@@ -465,10 +476,12 @@ the server has started.
 
 ### Client Enrollment via SSH
 
-A client whose key is not yet enrolled asks the node to enroll it with the
-`enroll` command. The request is queued for the operator and
-answered at once; the client learns the outcome by connecting. Together
-with operator import of a public key (below), this is the whole bootstrap.
+A key that is not yet enrolled asks the node to enroll it, in a role: the
+`enroll` command asks for the client role (apshell's `enroll`), and
+`enroll-agent` for the agent role. The request is queued for the operator and
+answered at once; the key learns the outcome by connecting. Together with
+operator import of a client's public key (below), this is the whole
+bootstrap.
 
 ```
 ┌──────────┐                                          ┌────────────┐
@@ -479,7 +492,8 @@ with operator import of a public key (below), this is the whole bootstrap.
      │     any supported key)                               │
      │─────────────────────────────────────────────────────>│
      │                                                      │
-     │  2. exec "enroll [<label>]"                          │
+     │  2. exec "enroll [<label>]" (client role) or         │
+     │     "enroll-agent [<label>]" (agent role)            │
      │─────────────────────────────────────────────────────>│
      │                                                      │
      │  3. Request written to the pending queue             │
@@ -491,9 +505,9 @@ with operator import of a public key (below), this is the whole bootstrap.
      │     connected, otherwise at the next login or in     │
      │     the Enrolled Clients screen                      │
      │                                                      │
-     │  5. Operator approves: key written to the registry,  │
-     │     request removed from the queue; or rejects:      │
-     │     request removed                                  │
+     │  5. Operator approves in the role asked: key written │
+     │     to that role's registry, request removed from    │
+     │     the queue; or rejects: request removed           │
      │                                                      │
      │  6. Client connects as "aplane" with the same key    │
      │     (refused until the approval)                     │
@@ -508,19 +522,36 @@ with operator import of a public key (below), this is the whole bootstrap.
 - The SSH public key identifies the requesting client; the label is display
   information the client asked for, never authority. The operator may
   replace it when approving
+- The role is what the key asked for, and the operator approves that role
+  by name: an approval naming another role is refused, so an approval made
+  against a request that has since been replaced by one for another role is
+  never applied to it. A key holds one role at a time: a key another role's
+  registry holds is refused until the operator revokes it, and a key whose
+  request for one role waits cannot ask for another until that request is
+  answered or lapses
+- While the signer is unlocked, a request shows how many aplane keys on the
+  node the key generated in the role it asks for (`generated_by`), so an
+  operator approving a returning agent sees what it made before
 - The reply names the fingerprint of the key the server recorded; the client
   checks it against the key it authenticated with. `enrolled <fingerprint>`
   (exit 0) is answered instead when the key is already in the registry
-- Key enrollment is product-scoped under `identities/default/.ssh/authorized_keys`;
-  the queue sits beside it in `pending_enrollments.json`, and both are
-  written only by the daemon
+- Key enrollment is product-scoped under `identities/default/.ssh/`:
+  `authorized_keys` for clients and `agent_keys` for agents; the queue sits
+  beside them in `pending_enrollments.json`, and all three are written only
+  by the daemon
 - Audit: `CLIENT_ENROLLMENT_REQUESTED` when a new request is queued,
   `CLIENT_ENROLLED` or `CLIENT_ENROLLMENT_REJECTED` with the admin session's
-  attribution when the operator answers
+  attribution when the operator answers; each names the role in `role`
 - Refusals are reported as `ERROR: ...` lines on the session's standard
   output, as every reply is (nothing is written to stderr), with exit status 1:
-  `enrollment queue is full; ask the operator to clear it and try again`, or
-  `failed to record enrollment request` when the queue cannot be written
+  `enrollment queue is full; ask the operator to clear it and try again`,
+  `a request for another role is waiting for this key; ask the operator to
+  reject it, or wait for it to lapse`, `this key is enrolled in another role;
+  ask the operator to revoke it first`, or `failed to record enrollment
+  request` when the queue cannot be written
+- apapprover answers client requests only. It shows an agent's request as a
+  line saying it waits in apadmin, where the operator sees the role and the
+  key's generated count
 - Nothing is stored on the client: its key is its credential, and the node
   records the request and then the enrollment. A rejected or lapsed request
   is simply gone; the client's next `connect` is refused and it may request
@@ -530,8 +561,9 @@ with operator import of a public key (below), this is the whole bootstrap.
 
 1. client connects as `enroll` with any supported key
 2. server rejects every other username before SSH auth succeeds
-3. the exec request `enroll` or `enroll <label>` is accepted on that
-   connection, and any other command is refused: the exec request is
+3. the exec request `enroll`, `enroll <label>`, `enroll-agent` or
+   `enroll-agent <label>` is accepted on that connection, the verb naming
+   the role, and any other command is refused: the exec request is
    answered false and `ERROR: unknown command` is written, with no exit
    status. The label is optional; a label given must be, once trimmed, 1 to
    64 bytes of printable ASCII, 0x20 to 0x7E (`termsafe.PrintableASCII`).
@@ -545,13 +577,16 @@ with operator import of a public key (below), this is the whole bootstrap.
    session gives (`approve_enrollment`, `import_client_key`). Every screen
    shows a label as an ASCII Go string literal, so one stored or queued
    before the rule shows its other characters as `\u` escapes
-4. a key the registry already holds is answered `enrolled <fingerprint>`
-   with exit 0 and nothing is queued; like every success answer read from
-   the registry, it is given only once the registry is durable (a registry
-   left by an earlier failed write is re-published first, and the request
-   fails with `ERROR: failed to record enrollment request` if that fails)
-5. otherwise the server records the request (public key, label, remote
-   address, time) in `identities/default/.ssh/pending_enrollments.json`,
+4. a key the asked role's registry already holds is answered
+   `enrolled <fingerprint>` with exit 0 and nothing is queued; like every
+   success answer read from a registry, it is given only once that registry
+   is durable (a registry left by an earlier failed write is re-published
+   first, and the request fails with `ERROR: failed to record enrollment
+   request` if that fails). A key another role's registry holds, or whose
+   waiting request asks for another role, is refused (above) and nothing is
+   queued
+5. otherwise the server records the request (public key, role, label,
+   remote address, time) in `identities/default/.ssh/pending_enrollments.json`,
    written atomically and durably like the registry, and under the same
    rule for a write that fails after its rename: a request the file then
    holds is a queued request for the operator (audited, announced) and the
@@ -568,9 +603,11 @@ with operator import of a public key (below), this is the whole bootstrap.
 6. server replies `pending <fingerprint>` with exit 0; the client checks the
    fingerprint against the key it authenticated with and disconnects. Nothing
    is stored on the client
-7. later, an admin session approves (`approve_enrollment`: the key and label
-   are added to the registry under the publication rule, the entry is
-   removed, `CLIENT_ENROLLED` is audited) or rejects (`reject_enrollment`:
+7. later, an admin session approves (`approve_enrollment`, which names the
+   role and is refused with `invalid_request` unless it is the request's:
+   the key and label are added to that role's registry under the
+   publication rule, the entry is removed, `CLIENT_ENROLLED` is audited) or
+   rejects (`reject_enrollment`:
    the entry is removed, `CLIENT_ENROLLMENT_REJECTED` is audited). The audit
    event follows the change that took effect, not the command's outcome: a
    key that entered the live registry is audited as enrolled even when the
@@ -587,13 +624,25 @@ with operator import of a public key (below), this is the whole bootstrap.
 8. the client learns the outcome by connecting: an enrolled key is accepted,
    anything else is refused at the handshake
 
-**Pre-enrollment.** The operator can also enroll a key without a request
-from the client: the Enrolled Clients screen's import form and
+**One role per key.** No key is in two registries. A publish that adds a
+key to one role's registry, an approval or an import, first makes every other
+registry durable and then refuses a key another registry holds. Making the
+others durable first matters after a revocation from another role that
+applied but did not sync: a crash could bring that key back there, and the
+restart, which refuses registries that share a key, would not serve. A
+revocation adds no key and so waits on no other registry. This and the
+publication rule are machine-checked in
+[`formal/enrollment_queue.tla`](formal/enrollment_queue.tla) (EQ7, EQ8).
+
+**Pre-enrollment.** The operator can also enroll a client key without a
+request from the client: the Enrolled Clients screen's import form and
 `apadmin clients import <public-key-file|-> [--label <text>]` take one
 OpenSSH public-key line (its comment is the label unless one is given). The
 operator must verify the key's fingerprint with the client's owner through a
 channel they trust; the public key itself is not secret. A waiting request
-for the same key is cleared by the import.
+for the same key, for either role, is cleared by the import. Agents have no
+import: an agent key is enrolled only by approving its `enroll-agent`
+request.
 
 During enrollment, apshell displays the complete SHA256 fingerprint
 of the key that signed SSH authentication, including agent-selected keys.
@@ -606,8 +655,9 @@ public-key line; its comment is the label unless one is given). Imports reject
 authorized_keys options, including reserved `aplane-` options, and trailing key
 lines with `invalid_request`; unsupported restrictions are never silently
 discarded. The key type check is the same as for `enroll`, the
-write follows the publication rule, a waiting request for the same key is cleared, and
-`CLIENT_ENROLLED` is audited with an empty remote address.
+write follows the publication rule and the one-role rule, a waiting request
+for the same key is cleared, and `CLIENT_ENROLLED` is audited with an empty
+remote address and the client role.
 
 The publication rule both files follow (a write that fails after its rename
 is applied and audited but not acknowledged to the client until a sync
@@ -618,17 +668,18 @@ modeled in [`formal/enrollment_queue.tla`](formal/enrollment_queue.tla); see
 **Queue file.** The queue is loaded once at startup, like the registry, and a
 queue file the daemon cannot read completely refuses to serve. Waiting requests
 survive a daemon restart.
-The queue document has `schema_version: 1` and a `requests` array. Each request
-stores `public_key` (an OpenSSH line), optional `label` and `remote_addr`, and
-`requested_at` (a JSON timestamp). The parser and publication owner is
+The queue document has `schema_version: 2` and a `requests` array. Each request
+stores `public_key` (an OpenSSH line), `role` (`client` or `agent`), optional
+`label` and `remote_addr`, and `requested_at` (a JSON timestamp). The parser and publication owner is
 `internal/signerapp/enrollqueue`; the product runtime serializes queue and
 registry mutations under the same lock.
 
 **Limits.** `enroll` accepts any supported client key, so the
 flow is reachable without credentials, and the queue it writes to is bounded:
-- One queue entry per key: a repeated request refreshes the entry's
-  timestamp, remote address, and label (when given) rather than adding one,
-  and does not count against the cap
+- One queue entry per key: a repeated request for the same role refreshes
+  the entry's timestamp, remote address, and label (when given) rather than
+  adding one, and does not count against the cap; a request for another role
+  is refused while the entry waits
 - At most 16 keys may be waiting (`enrollqueue.MaxPending`); a further key is
   refused with `enrollment queue is full` until the operator approves or
   rejects an entry
@@ -670,11 +721,12 @@ flow is reachable without credentials, and the queue it writes to is bounded:
 
 ### Client Key Revocation
 
-The operator revokes an enrolled client key from the apadmin TUI Enrolled
-Clients screen (opened with `c` from the key list). The screen lists every
-enrolled key with its fingerprint, label, key type, and whether it is connected
-right now, and offers per-key revocation or, as the emergency lever,
-revocation of every key.
+The operator revokes an enrolled key, client or agent, from the apadmin TUI
+Enrolled Clients screen (opened with `c` from the key list) or with
+`apadmin clients revoke`. The screen lists every enrolled key under a heading
+for its role, with its fingerprint, label, key type, and whether it is
+connected right now, and offers per-key revocation or, as the emergency
+lever, revocation of every key of every role.
 
 ```
 ┌──────────┐      ┌──────────┐                     ┌────────────┐
@@ -685,8 +737,10 @@ revocation of every key.
      │───────────────────────────────────────────────────>│
      │                  │                                 │
      │                  │  2. Server removes the key from │
-     │                  │     authorized_keys (validated, │
-     │                  │     atomically published)       │
+     │                  │     its role's registry         │
+     │                  │     (validated, atomically      │
+     │                  │     published), then flags the  │
+     │                  │     key's connections           │
      │                  │                                 │
      │                  │  3. Server sends key-revoked@   │
      │                  │     aplane and closes the key's │
@@ -700,22 +754,45 @@ revocation of every key.
 ```
 
 **What happens on revocation** (`revoke_enrolled_key`, `revoke_all_enrolled_keys`):
-1. The registry is rewritten without the key, under the publication rule
-   (validate the full candidate, write atomically, install under one lock)
-2. Every SSH connection authenticated with that key receives the
-   `key-revoked@aplane` global request and is closed; the result reports how
-   many connections were closed
-3. A handshake that completed against the previous registry is re-checked
-   against the installed one and refused
-4. The `CLIENT_KEY_REVOKED` audit entry records the fingerprint, label, and
-   closed-connection count with the admin session's attribution; revoke-all
-   writes one entry per key with no count
+1. The registry that holds the key is rewritten without it, under the
+   publication rule (validate the full candidate, write atomically, install
+   under one lock); revoke-all empties every role's registry
+2. Under the store mutation lock, the revocation flag of every SSH
+   connection authenticated with that key is set (revoke-all: every
+   connection). The flag is never cleared
+3. Every such connection then receives the `key-revoked@aplane` global
+   request and is closed; the result reports how many connections were
+   closed
+4. A handshake that completed against the previous registry is re-checked
+   against the installed one, in the role it was bound to, and refused
+5. The `CLIENT_KEY_REVOKED` audit entry records the fingerprint, role,
+   label, and closed-connection count with the admin session's attribution;
+   revoke-all writes one entry per key with no count
 
-`sshtunnel.Server.CloseConnectionsForFingerprint(fingerprint, reason)` and
-`CloseAllClientConnections(reason)` close connections by key.
+A request already on a revoked connection meets the flag twice: the
+authenticator refuses a flagged connection, or one whose key its role's
+registry no longer holds, when the request arrives; and a store mutation
+(generation, deletion) checks the flag again under the store mutation lock
+before it changes anything (`keyadmin.Service.lockAdmittedMutation`). A
+mutation admitted before the flag was set commits before the revocation is
+answered; one after it is refused with HTTP 401 `unauthorized`, even if the
+key has been enrolled again since, because the flag belongs to the
+connection, not the key. A request can outlive its connection, since its
+handler runs on after the client goes, so the server sets a connection's
+flag as it stops tracking it: a mutation still in flight on a connection
+that has gone is refused at admission, revoked or not, rather than escape a
+later revocation's pass. A read authenticated just before the flag was set
+may still complete. The handshake re-check, the publish before the flag
+pass and the admission under the lock are machine-checked in
+[`formal/connection_revocation.tla`](formal/connection_revocation.tla); see
+[FORMAL_TLA_CONNECTION_REVOCATION_MODEL.md](FORMAL_TLA_CONNECTION_REVOCATION_MODEL.md).
+
+`sshtunnel.Server.RevokeConnectionsForFingerprint(fingerprint)` and
+`RevokeAllConnections()` set the flags; `CloseConnectionsForFingerprint(fingerprint, reason)`
+and `CloseAllClientConnections(reason)` close connections by key.
 
 **Client re-authorization:**
-- The client must run `enroll` again (same flow as initial enrollment), or the operator re-imports its public key
+- The client must run `enroll` again (same flow as initial enrollment), or the operator re-imports its public key; an agent runs `enroll-agent` again. A revoked key may ask for either role
 - The operator approves the new request from the apadmin TUI or `apadmin clients approve`, at any later time
 - If a client runs `enroll` while still connected to that node, the session is disconnected first
 - Once re-enrolled, the client can `connect` normally with the same key
@@ -824,12 +901,17 @@ The admin passphrase authenticates the reserved system principal:
 system:product-admin
 ```
 
-An enrolled client key authenticates a client principal named by the key's
-SHA256 fingerprint, with role `client`:
+An enrolled key authenticates a principal named by its role and the key's
+SHA256 fingerprint, with the role of the registry that holds it:
 
 ```text
-client:SHA256:<fingerprint>
+client:SHA256:<fingerprint>   (authorized_keys, role client)
+agent:SHA256:<fingerprint>    (agent_keys, role agent)
 ```
+
+The role table (`internal/auth/roles.go`) lists each role with its principal
+prefix; a further role is a row there and one in each table keyed by role:
+the registries, the enroll verbs and the authorizer's allowlists.
 
 `default` is not a principal. It names the product signing store directory in
 durable paths.
@@ -841,7 +923,8 @@ The one product store owns signer state:
 - encrypted key files
 - keystore metadata
 - product runtime config
-- enrolled client registry (`.ssh/authorized_keys`)
+- enrolled-key registries, one per role (`.ssh/authorized_keys` for
+  clients, `.ssh/agent_keys` for agents)
 - pending enrollment queue (`.ssh/pending_enrollments.json`)
 - approval coordinator
 - runtime lock/unlock state
@@ -888,10 +971,12 @@ The product mode is:
 ```text
 mode: product_single
 admin principal: system:product-admin
-client principals: client:<fingerprint>, role client
-authorization source: closed action allowlists (product admin, client role)
+enrolled-key principals: client:<fingerprint> (role client),
+                         agent:<fingerprint> (role agent)
+authorization source: closed action allowlists (product admin, one per role)
 identity/principal/group/grant management: no mutable management graph
-client enrollment UI: pending/enrolled lists, approve, reject, import, revoke
+enrollment UI: pending/enrolled lists by role, approve, reject, import
+               (clients), revoke
 ```
 
 The authorization path is:
@@ -899,17 +984,21 @@ The authorization path is:
 ```text
 credential
   -> authenticated product session or tunneled API connection
-  -> system:product-admin, or client:<fingerprint> with role client
-  -> explicit ProductAllowedActions or ClientAllowedActions membership
-     (resource type and ID are recorded for attribution only)
+  -> system:product-admin, or <role>:<fingerprint> with the role of the
+     registry that holds the key
+  -> explicit ProductAllowedActions, ClientAllowedActions or
+     AgentAllowedActions membership (resource type and ID are recorded for
+     attribution only)
 ```
 
 Important implications:
 
 - Logging in with `apadmin` authenticates against the product store, and the admin
   session authorizes as `system:product-admin`.
-- A tunneled HTTP request authorizes as the client principal of its
-  connection. `ClientAllowedActions` (`internal/authz`) grants only what the
+- A tunneled HTTP request authorizes as the principal of its connection,
+  whose role the registry holding its key assigned at the handshake; the
+  authorizer grants nothing unless the principal's prefix and the assigned
+  role agree. `ClientAllowedActions` (`internal/authz`) grants only what the
   authenticated HTTP routes expose: `identity.view`, `sign.request` (which
   also covers `/sign/rotating/prepare` and `/sign/rotating/sign`),
   `sign.component`, `sign.assemble`, `keys.view`, `keys.generate`,
@@ -918,6 +1007,11 @@ Important implications:
   use of `identity.view`: viewing status works while locked, but starting a
   recovery grant schedules seed-derived background computation, so it is
   gated like signing.
+- `AgentAllowedActions` grants `identity.view`, `keys.view`,
+  `keytypes.view`, and `keys.generate`: an agent reads public inventory and
+  generates aplane keys, recorded as its own (`generated_by`), and never
+  signs, deletes, starts a recovery, or administers. Every other route
+  answers an agent 403.
 - A known action is not automatically allowed. It must also appear in the
   explicit allowlist for that principal kind.
 
@@ -930,10 +1024,12 @@ HTTP requests are authenticated by their connection, then authorized:
 ```text
 SSH handshake with enrolled key
   -> direct-tcpip channel handed off as an API connection (sshtunnel.APIConn)
-  -> auth.ConnIdentity{KeyFingerprint} attached to the connection context
-  -> productAuthenticator looks the fingerprint up in the enrolled registry
-  -> client:<fingerprint> (role client)
-  -> ProductAuthorizer (ClientAllowedActions)
+  -> auth.ConnIdentity{KeyFingerprint, Role, Revocation} attached to the
+     connection context
+  -> productAuthenticator looks the fingerprint up in the registry of the
+     connection's role and refuses a flagged connection
+  -> <role>:<fingerprint> (role client or agent)
+  -> ProductAuthorizer (ClientAllowedActions or AgentAllowedActions)
   -> process-owned product runtime
   -> handler
 ```
@@ -1142,8 +1238,8 @@ boundary.
   not create ad hoc permissions.
 - Unknown principals must fail closed.
 - `system:product-admin` is reserved.
-- A client principal's role is assigned by the trusted authentication path,
-  never read from a request.
+- An enrolled key's role is assigned by the trusted authentication path,
+  from the registry that holds the key, never read from a request.
 
 ## Interface Architecture
 
@@ -1161,12 +1257,13 @@ type Authenticator interface {
 }
 
 type Identity struct {
-    ID             string            // "client:<fingerprint>" or "system:product-admin"
-    Type           string            // "client" or "system"
+    ID             string            // "client:<fingerprint>", "agent:<fingerprint>" or "system:product-admin"
+    Type           string            // "client", "agent" or "system"
     Method         string            // "ssh-key" or "ipc-passphrase"
-    Role           string            // assigned by the trusted auth path; selects permissions
-    KeyFingerprint string            // SHA256 fingerprint of the enrolled client key
+    Role           Role              // assigned by the trusted auth path; selects permissions
+    KeyFingerprint string            // SHA256 fingerprint of the enrolled key
     Label          string            // enrolled key's display label; never authority
+    Revocation     *Revocation       // the connection's revocation flag
     Metadata       map[string]string // Additional claims
 }
 ```
@@ -1174,17 +1271,19 @@ type Identity struct {
 **Implementation:**
 - `productAuthenticator` (`internal/signerapp/daemon/product_authenticator.go`)
   reads the `auth.ConnIdentity` the HTTP server attached to the connection
-  context, looks the fingerprint up in the enrolled-key registry, and returns
-  `client:<fingerprint>` with role `client`. A loopback connection carries no
-  identity and fails with `ErrNoCredentials`; an unenrolled fingerprint fails
-  with `ErrInvalidCredentials`
+  context, looks the fingerprint up in the registry of the connection's role,
+  and returns `<role>:<fingerprint>` with that role. A loopback connection
+  carries no identity and fails with `ErrNoCredentials`; a fingerprint that
+  registry no longer holds, or a connection whose revocation flag is set,
+  fails with `ErrInvalidCredentials`
 
 ### Authorizer Interface
 
 The authorization model separates the actor principal from the resource being
 acted on. Admin sessions over IPC authenticate the reserved
 `system:product-admin` principal; tunneled HTTP connections authenticate a
-`client:<fingerprint>` principal whose role grants only the client action set.
+`client:<fingerprint>` or `agent:<fingerprint>` principal whose role grants
+only that role's action set.
 
 ```go
 // internal/auth/authorizer.go
@@ -1749,10 +1848,10 @@ Store-management audit semantics:
   one oversized entry cannot hide rotating releases at unlock.
   Offline rescue, `apstore policy sign` and `apstore template repair` are
   not audited.
-- `CLIENT_ENROLLMENT_REQUESTED` is emitted when a new `enroll` request is queued (a repeat that refreshes an existing entry is not audited again); its principal and requester are `client:<fingerprint>`, and it carries the remote address and `client_label`
-- `CLIENT_ENROLLED` is emitted when an admin session enrolls a key, by approving its queued request or by importing the public key; it carries the key fingerprint, the `client_label` recorded, the request's remote address (empty for an import), and the admin session attribution
-- `CLIENT_ENROLLMENT_REJECTED` is emitted when an admin session rejects a queued request; it carries the fingerprint, `client_label`, and admin session attribution
-- `CLIENT_KEY_REVOKED` is emitted when an admin session revokes one enrolled key or every key; it carries the fingerprint, `client_label`, closed-connection count (single-key revocation only; revoke-all entries carry no count), and admin session attribution
+- `CLIENT_ENROLLMENT_REQUESTED` is emitted when a new `enroll` or `enroll-agent` request is queued (a repeat that refreshes an existing entry is not audited again); its principal and requester are the key's principal for the role asked, `client:<fingerprint>` or `agent:<fingerprint>`, and it carries the `role`, the remote address and `client_label`
+- `CLIENT_ENROLLED` is emitted when an admin session enrolls a key, by approving its queued request or by importing the public key; it carries the key fingerprint, the `role`, the `client_label` recorded, the request's remote address (empty for an import), and the admin session attribution
+- `CLIENT_ENROLLMENT_REJECTED` is emitted when an admin session rejects a queued request; it carries the fingerprint, the request's `role`, `client_label`, and admin session attribution
+- `CLIENT_KEY_REVOKED` is emitted when an admin session revokes one enrolled key or every key; it carries the fingerprint, the `role` it held, `client_label`, closed-connection count (single-key revocation only; revoke-all entries carry no count), and admin session attribution
 
 ### Auth Pipeline in Server
 
@@ -1830,7 +1929,7 @@ This pipeline keeps handler code behind the `Authorizer` interface.
 |----------|----------------|
 | Credential | Client SSH private key (Ed25519 or ECDSA for apshell; the node also accepts hardware-backed `sk-`); never transmitted |
 | Identity | SHA256 key fingerprint, attached to the API connection by the SSH server |
-| Registry | `identities/default/.ssh/authorized_keys`, daemon-written, strict parser, atomic publication |
+| Registry | `identities/default/.ssh/authorized_keys` (clients) and `agent_keys` (agents), daemon-written, strict parser, atomic publication, no key in two |
 | Transport security | Loopback REST listener answers only `/health`; every authenticated request arrives through an SSH tunnel |
 
 ### Passphrase Authentication (Admin Protocol)

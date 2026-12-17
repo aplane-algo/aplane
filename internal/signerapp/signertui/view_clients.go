@@ -7,15 +7,18 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
 // renderEnrolledClients lists the enrollment requests waiting for approval
-// and the enrolled client keys.
+// and the enrolled keys, each list under a heading per role.
 func (m Model) renderEnrolledClients() string {
 	var header strings.Builder
 	header.WriteString(titleStyle.Render("Enrolled Clients"))
@@ -36,15 +39,20 @@ func (m Model) renderEnrolledClients() string {
 		}
 		return rows
 	}
-	lines := []string{fmt.Sprintf("Waiting for approval (%d)", len(m.clients.pending))}
+	var lines []string
 	switch {
 	case m.clients.pendingListErr != "":
+		lines = append(lines, fmt.Sprintf("Waiting for approval (%d)", len(m.clients.pending)))
 		lines = append(lines, listFailed("Enrollment requests", m.clients.pendingListErr)...)
 	case len(m.clients.pending) == 0:
-		lines = append(lines, "  none. Clients request enrollment with: enroll")
+		lines = append(lines, "Waiting for approval (0)", "  none. Clients request enrollment with: enroll")
 	}
 	selectedLine := 0
+	pendingRole := roleHeadings(m.clients.pending, func(req protocol.PendingEnrollmentInfo) string { return req.Role })
 	for i, req := range m.clients.pending {
+		if heading, starts := pendingRole(i, "%s waiting for approval (%d)"); starts {
+			lines = append(lines, heading)
+		}
 		cursor := "  "
 		if i == m.clients.selected {
 			cursor = "> "
@@ -53,14 +61,19 @@ func (m Model) renderEnrolledClients() string {
 		lines = append(lines, strings.TrimRight(clientRow(cursor, req.Fingerprint, req.Label, labelWidth), " "))
 	}
 
-	lines = append(lines, "", fmt.Sprintf("Enrolled (%d)", len(m.clients.keys)))
+	lines = append(lines, "")
 	switch {
 	case m.clients.keysListErr != "":
-		lines = append(lines, listFailed("Enrolled client keys", m.clients.keysListErr)...)
+		lines = append(lines, fmt.Sprintf("Enrolled (%d)", len(m.clients.keys)))
+		lines = append(lines, listFailed("Enrolled keys", m.clients.keysListErr)...)
 	case len(m.clients.keys) == 0:
-		lines = append(lines, "  no enrolled client keys")
+		lines = append(lines, "Enrolled (0)", "  no enrolled keys")
 	}
+	enrolledRole := roleHeadings(m.clients.keys, func(key protocol.EnrolledKeyInfo) string { return key.Role })
 	for i, key := range m.clients.keys {
+		if heading, starts := enrolledRole(i, "Enrolled %s (%d)"); starts {
+			lines = append(lines, heading)
+		}
 		cursor := "  "
 		if i+len(m.clients.pending) == m.clients.selected {
 			cursor = "> "
@@ -88,6 +101,44 @@ func (m Model) renderEnrolledClients() string {
 
 	fixed := strings.Count(header.String(), "\n") + strings.Count(footer.String(), "\n")
 	return header.String() + m.listWindow(lines, selectedLine, fixed) + footer.String()
+}
+
+// byRole orders rows by role, in auth.Roles() order, keeping each role's
+// rows in the signer's order, so each role's rows sit under one heading.
+func byRole[T any](rows []T, role func(T) string) []T {
+	rank := func(row T) int {
+		for i, known := range auth.Roles() {
+			if string(known) == role(row) {
+				return i
+			}
+		}
+		return len(auth.Roles())
+	}
+	sorted := slices.Clone(rows)
+	slices.SortStableFunc(sorted, func(a, b T) int { return rank(a) - rank(b) })
+	return sorted
+}
+
+// roleHeadings returns, for the row at index i of rows ordered by byRole,
+// the heading that starts its role's rows, if it is the first of them:
+// format with the role's plural ("Clients" first in a heading, "clients"
+// after a word) and its row count.
+func roleHeadings[T any](rows []T, role func(T) string) func(i int, format string) (string, bool) {
+	counts := map[string]int{}
+	for _, row := range rows {
+		counts[role(row)]++
+	}
+	return func(i int, format string) (string, bool) {
+		current := role(rows[i])
+		if i > 0 && role(rows[i-1]) == current {
+			return "", false
+		}
+		plural := termsafe.Line(current) + "s"
+		if strings.HasPrefix(format, "%s") {
+			plural = strings.ToUpper(plural[:1]) + plural[1:]
+		}
+		return fmt.Sprintf(format, plural, counts[current]), true
+	}
 }
 
 // A fingerprint is compared by eye and approving acts on the selected row at
@@ -141,6 +192,7 @@ func (m Model) selectedClientDetails() []string {
 		req := m.clients.pending[selected]
 		addLabel(req.Label)
 		lines = append(lines, field("Key type", req.KeyType))
+		lines = append(lines, field("Generated", generatedKeysText(req.GeneratedKeys)))
 		if req.RemoteAddr != "" {
 			lines = append(lines, field("From", req.RemoteAddr))
 		}

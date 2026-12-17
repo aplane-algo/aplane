@@ -101,7 +101,7 @@ func TestEnrollmentPopupLabelCannotImitateAField(t *testing.T) {
 							t.Errorf("%s: line wider than the window: %q", name, line)
 						}
 					}
-					checkFieldRows(t, name, popupLines(view), `Label: "`, "Approving enrolls",
+					checkFieldRows(t, name, popupLines(view), `Label: "`, "Generated: ",
 						"Fingerprint: "+fingerprint, "Address: 203.0.113.9:51234")
 					if !strings.Contains(view, "REJECT") {
 						t.Errorf("%s: the buttons are not on screen:\n%s", name, view)

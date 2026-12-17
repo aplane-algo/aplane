@@ -156,16 +156,20 @@ Source: [FORMAL_PLUGIN_SIGNING_MODEL.md](FORMAL_PLUGIN_SIGNING_MODEL.md)
 
 ## Client Enrollment
 
-Source: [ARCH_SECURITY.md](ARCH_SECURITY.md) ("Client Enrollment via SSH"); machine-checked in [formal/enrollment_queue.tla](formal/enrollment_queue.tla).
+Source: [ARCH_SECURITY.md](ARCH_SECURITY.md) ("Client Enrollment via SSH", "Client Key Revocation"); machine-checked in [formal/enrollment_queue.tla](formal/enrollment_queue.tla) (EQ) and [formal/connection_revocation.tla](formal/connection_revocation.tla) (CR).
 
 | ID | Status | Property | Code anchor | Test anchor | Notes |
 |---|---|---|---|---|---|
-| EQ1 | implemented | No `pending` or `enrolled` answer is given on the strength of a registry or queue file whose last write did not complete its syncs | `internal/signerapp/productruntime/runtime.go::QueueEnrollment` (`::ensureRegistryDurableLocked`, `::ensureQueueDurableLocked`); `internal/signerapp/enrollment/service.go::Request` | `internal/signerapp/productruntime/client_registry_test.go::TestRegistryRetriesRequireSuccessfulSync`; `::TestQueueRetriesRequireSuccessfulSync`; `internal/signerapp/enrollment/service_test.go::TestServiceRequestAppliedNotDurableIsRecordedButRefused` | A late-failed queue write records the request and answers an error so the client retries; the retry is acknowledged only once a sync has succeeded. Machine-checked as `EQ1_NoAckFromUnsyncedFile` (history flag). |
-| EQ2 | implemented | A request answered `pending` survives a crash until the operator answers it or it lapses | `internal/signerapp/productruntime/runtime.go::publishQueueLocked`; `internal/signerapp/enrollqueue/store.go::Publish` | `internal/signerapp/enrollqueue/queue_test.go::TestLoadAndPublish`; `::TestPublishReportsDirectorySyncFailure`; `internal/signerapp/enrollment/service_test.go::TestServiceRequestAppliedNotDurableIsRecordedButRefused` | Machine-checked as `EQ2_PendingAckSurvivesCrash`; the negative control `enrollment_queue_negative.cfg` acknowledges on a late-failed write and must violate it. |
-| EQ3 | implemented | A key answered `enrolled` survives a crash until it is revoked | `internal/signerapp/productruntime/runtime.go::QueueEnrollment`; `::publishRegistryFileLocked` | `internal/signerapp/productruntime/client_registry_test.go::TestRegistryRetriesRequireSuccessfulSync`; `::TestRevokeAuthorizedKeyFailedPublishDoesNotRetainStaleAuthority` | The `already enrolled` answer is read from the registry only after it is durable. Machine-checked as `EQ3_EnrolledAckSurvivesCrash`. |
-| EQ4 | implemented | Every enrolled key is audited `CLIENT_ENROLLED`, including one whose registry write was applied but not durable | `internal/signerapp/daemon/server.go::ApproveClientEnrollment`; `::ImportClientKey`; `internal/signerapp/productruntime/runtime.go::ApproveEnrollment` | `internal/signerapp/productruntime/client_registry_test.go::TestApproveEnrollmentAppliedNotDurableReportsEnrollment`; `::TestImportClientKeyAppliedNotDurableClearsRequest`; `internal/signerapp/daemon/enrollment_test.go::TestEnrollmentRequestQueuesNotifiesAndApproves` | The `enrolled`/`added` result is reported separately from the durability error so the caller audits the authority change. Machine-checked as `EQ4_EnrolledKeysAudited`. |
-| EQ5 | implemented | The queue holds at most `MaxPending` keys; a repeated request refreshes its entry and does not count against the cap | `internal/signerapp/enrollqueue/queue.go::WithRequest` | `internal/signerapp/enrollqueue/queue_test.go::TestWithRequestAddsRefreshesAndCaps`; `internal/signerapp/enrollment/service_test.go::TestServiceRequestReportsFullQueueAndHidesOtherFailures` | Machine-checked as `EQ5_QueueBounded`. |
-| EQ6 | implemented | Rejecting never drops the request of a key that is already enrolled | `internal/signerapp/productruntime/runtime.go::RejectEnrollment` (`ErrAlreadyEnrolled`, after `ensureRegistryDurableLocked`) | `internal/signerapp/productruntime/client_registry_test.go::TestRejectEnrollmentRefusesEnrolledKey`; `internal/signerapp/productruntime/unreadable_after_failed_write_test.go::TestRejectWaitsForAnUnreadableRegistry`; `internal/signerapp/daemon/enrollment_test.go::TestRejectClientEnrollmentRefusesEnrolledKey` | The state arises when an approval's registry write applied but its queue write failed; the operator approves again or revokes. Machine-checked as `EQ6_RejectNeverStrandsEnrolledKey` (history flag). |
+| EQ1 | implemented | No `pending` or `enrolled` answer is given on the strength of a registry or queue file whose last write did not complete its syncs | `internal/signerapp/productruntime/runtime.go::QueueEnrollment` (`::ensureRegistryDurableLocked`, `::ensureQueueDurableLocked`); `internal/signerapp/enrollment/service.go::Request` | `internal/signerapp/productruntime/client_registry_test.go::TestRegistryRetriesRequireSuccessfulSync`; `::TestQueueRetriesRequireSuccessfulSync`; `internal/signerapp/enrollment/service_test.go::TestServiceRequestAppliedNotDurableIsRecordedButRefused` | A late-failed queue write records the request and answers an error so the client retries; the retry is acknowledged only once a sync has succeeded. Machine-checked as `EQ1_NoAckFromUnsyncedFile` (history flag). An operator's revocation answer follows the same rule, outside the model: "not enrolled" waits for every registry to be durable (`internal/signerapp/productruntime/runtime.go::RevokeAuthorizedKey`; `client_registry_test.go::TestRevokeRetryWaitsForTheRegistryToBeDurable`). |
+| EQ2 | implemented | A request answered `pending` survives a crash, for the role it asked for, until the operator answers it or it lapses | `internal/signerapp/productruntime/runtime.go::publishQueueLocked`; `internal/signerapp/enrollqueue/store.go::Publish` | `internal/signerapp/enrollqueue/queue_test.go::TestLoadAndPublish`; `::TestPublishReportsDirectorySyncFailure`; `internal/signerapp/enrollment/service_test.go::TestServiceRequestAppliedNotDurableIsRecordedButRefused`; `internal/signerapp/enrollqueue/queue_test.go::TestWithRequestKeepsTheRole` | A refresh keeps the request's role (`enrollqueue.ErrRoleConflict`), without which a key's `pending` for one role could stand for a request for another. Machine-checked as `EQ2_PendingAckSurvivesCrash`; the negative control `enrollment_queue_negative.cfg` acknowledges on a late-failed write and must violate it. |
+| EQ3 | implemented | A key answered `enrolled` in a role survives a crash in that role's registry until it is revoked | `internal/signerapp/productruntime/runtime.go::QueueEnrollment`; `::publishRegistryFileLocked` | `internal/signerapp/productruntime/client_registry_test.go::TestRegistryRetriesRequireSuccessfulSync`; `::TestRevokeAuthorizedKeyFailedPublishDoesNotRetainStaleAuthority` | The `already enrolled` answer is read from the registry only after it is durable. Machine-checked as `EQ3_EnrolledAckSurvivesCrash`. |
+| EQ4 | implemented | Every enrolled key is audited `CLIENT_ENROLLED` in its role, including one whose registry write was applied but not durable | `internal/signerapp/enrollment/service.go::Approve`; `::ImportClient`; `internal/signerapp/productruntime/runtime.go::ApproveEnrollment`; `::ImportClientKey` | `internal/signerapp/productruntime/client_registry_test.go::TestApproveEnrollmentAppliedNotDurableReportsEnrollment`; `::TestImportClientKeyAppliedNotDurableClearsRequest`; `internal/signerapp/daemon/enrollment_test.go::TestEnrollmentRequestQueuesNotifiesAndApproves` | The `enrolled`/`added` result is reported separately from the durability error so the caller audits the authority change. Machine-checked as `EQ4_EnrolledKeysAudited`. |
+| EQ5 | implemented | The queue holds at most `MaxPending` keys; a repeated request refreshes its entry and does not count against the cap | `internal/signerapp/enrollqueue/queue.go::WithRequest` | `internal/signerapp/enrollqueue/queue_test.go::TestWithRequestAddsRefreshesAndCaps`; `internal/signerapp/enrollment/service_test.go::TestServiceRequestExplainsRefusalsAndHidesOtherFailures` | Machine-checked as `EQ5_QueueBounded`. |
+| EQ6 | implemented | Rejecting never drops the request of a key its role's registry already holds | `internal/signerapp/productruntime/runtime.go::RejectEnrollment` (`ErrAlreadyEnrolled`, after `ensureRegistryDurableLocked`) | `internal/signerapp/productruntime/client_registry_test.go::TestRejectEnrollmentRefusesEnrolledKey`; `internal/signerapp/productruntime/unreadable_after_failed_write_test.go::TestRejectWaitsForAnUnreadableRegistry`; `internal/signerapp/daemon/enrollment_test.go::TestRejectEnrollmentRefusesEnrolledKey` | The state arises when an approval's registry write applied but its queue write failed; the operator approves again or revokes. Machine-checked as `EQ6_RejectNeverStrandsEnrolledKey` (history flag). |
+| EQ7 | implemented | No key is in two roles' registries, across a crash, so a restart never finds registries that disagree about a key's role | `internal/signerapp/productruntime/runtime.go::publishRegistryLocked` (an addition first makes every other registry durable, `::ensureRegistryDurableLocked`, then `::overlapping` refuses with `ErrEnrolledInOtherRole`); `::QueueEnrollment` (`::heldByOtherRoleLocked`); `::LoadRegistries` (refuses registries that share a key) | `internal/signerapp/productruntime/client_registry_test.go::TestEnrollmentWaitsForOtherRegistriesToBeDurable`; `::TestAKeyHoldsOneRole`; `::TestDisjointnessReadsTheOtherRegistrysCommitment`; `::TestLoadRegistriesRefusesAKeyInTwoRoles` | Machine-checked as `EQ7_RegistriesDisjoint`. The model found that an addition checked against another registry's live view could, after that registry's unsynced revocation and a crash, leave both holding the key; additions now wait for the other registries to sync. The request-time refusal gives the key a clear answer and is not what keeps the registries disjoint. |
+| EQ8 | implemented | An approval enrolls a key only in the role its request asks for | `internal/signerapp/productruntime/runtime.go::ApproveEnrollment` (`ErrRoleMismatch`); `internal/signerapp/enrollment/service.go::Approve` | `internal/signerapp/productruntime/client_registry_test.go::TestAKeyHoldsOneRole`; `internal/signerapp/enrollment/service_test.go::TestServiceApproveChecksTheRole` | The operator's approval names the role they saw; a request that has since been replaced by one for another role is refused rather than approved. Machine-checked as `EQ8_ApprovalKeepsRequestedRole` (history flag). |
+| CR1 | implemented | Once a revocation has run its flag pass, no store mutation is admitted on a connection the revoked enrollment authenticated | `internal/signerapp/enrollment/service.go::endConnections` (the flag pass under the store mutation lock, after the registry publish); `internal/sshtunnel/server.go::RevokeConnectionsForFingerprint`; `::RevokeAllConnections`; `::handleConnection` (the flag set as a connection is unregistered, so a request in flight on it is refused); `internal/signerapp/keyadmin/service.go::lockAdmittedMutation`; `internal/auth/roles.go::Revocation` | `internal/signerapp/enrollment/service_test.go::TestServiceRevokeFlagsUnderTheLockThenCloses`; `::TestServiceRevokeAllFlagsUnderTheLockThenCloses`; `internal/signerapp/keyadmin/service_test.go::TestRevokedConnectionIsRefusedAtMutationAdmission`; `internal/sshtunnel/api_handoff_test.go::TestRevokeConnectionsSetsTheFlagRequestsCarry`; `::TestUnregisteredConnectionIsFlagged` | Machine-checked as `CR1_NoAdmissionAfterRevocation` (history flag); the negative controls `connection_revocation_negative_flag.cfg` (admits on a flagged connection) and `connection_revocation_negative_unregister.cfg` (unregisters without the flag) must violate it. The authenticator's earlier check (`internal/signerapp/daemon/product_authenticator.go::Authenticate`) holds no lock and is left out of the model. |
+| CR2 | implemented | A tracked, unflagged connection's key is in the registry of the role the connection is bound to, unless a revocation of it is still running its flag pass | `internal/sshtunnel/server.go::handlePublicKeyAuth` (the role bound at the handshake); `::handleConnection` (`::stillEnrolledAs` under `sshConnsMu` before tracking); `internal/signerapp/enrollment/service.go::Revoke` (registry published before the flag pass) | `internal/sshtunnel/api_handoff_test.go::TestKeyRevokedDuringHandshakeIsRefused`; `::TestKeyMovedToAnotherRoleDuringHandshakeIsRefused`; `internal/signerapp/daemon/http_auth_test.go::TestProductAuthenticatorChecksTheConnectionsRoleAndFlag` | Machine-checked as `CR2_LiveConnectionsEnrolled`; the negative control `connection_revocation_negative_track.cfg` tracks without the re-check and must violate it. |
 
 ## Rotating Leaf Release
 
@@ -507,32 +511,71 @@ violates PS8.
 
 [formal/enrollment_queue.tla](formal/enrollment_queue.tla) (see
 [FORMAL_TLA_ENROLLMENT_QUEUE_MODEL.md](FORMAL_TLA_ENROLLMENT_QUEUE_MODEL.md))
-models the enrolled-key registry and the pending-enrollment queue under the
-applied-vs-durable publication rule: each write to either file completes,
-fails before its rename, or fails after it; the live view follows the file;
-a file left unsynced is re-published before the next operation; and a crash
-reverts an unsynced file to its durable content. Client requests, operator
-approve/reject/import/revoke, and request lapse interleave with those
-failures. TLC checked under `Keys = {k1, k2, k3}`, `MaxPending = 2` with key
-symmetry, 2,340 distinct states, depth 11, no counterexamples; the deep run
-with four keys and `MaxPending = 3` reaches 12,168 states at depth 15. The
-expected-failure [formal/enrollment_queue_negative.cfg](formal/enrollment_queue_negative.cfg)
+models the enrolled-key registries, one per role, and the
+pending-enrollment queue under the applied-vs-durable publication rule:
+each write to a file completes, fails before its rename, or fails after it;
+the live view follows the file; a file left unsynced is re-published before
+the next operation; and a crash reverts an unsynced file to its durable
+content. Requests for a role, operator approve/reject/import/revoke, and
+request lapse interleave with those failures. TLC checked under
+`Keys = {k1, k2, k3}`, the client and agent roles, and `MaxPending = 2` with
+key symmetry, 383,740 distinct states, depth 19, no counterexamples; the
+deep run with four keys and `MaxPending = 3` reaches 10,662,778 states at
+depth 25. The expected-failure
+[formal/enrollment_queue_negative.cfg](formal/enrollment_queue_negative.cfg)
 acknowledges a request on a late-failed write and must violate
-`EQ2_PendingAckSurvivesCrash` after 167 distinct states at depth 3.
+`EQ2_PendingAckSurvivesCrash` after 1,472 distinct states at depth 3.
 
 | Invariant | TLA+ predicate |
 |---|---|
 | EQ1 (no acknowledgement from an unsynced file) | `EQ1_NoAckFromUnsyncedFile` |
-| EQ2 (pending answer survives a crash) | `EQ2_PendingAckSurvivesCrash` |
-| EQ3 (enrolled answer survives a crash) | `EQ3_EnrolledAckSurvivesCrash` |
-| EQ4 (enrolled keys are audited) | `EQ4_EnrolledKeysAudited` |
+| EQ2 (pending answer survives a crash, in its role) | `EQ2_PendingAckSurvivesCrash` |
+| EQ3 (enrolled answer survives a crash, in its role) | `EQ3_EnrolledAckSurvivesCrash` |
+| EQ4 (enrolled keys are audited in their role) | `EQ4_EnrolledKeysAudited` |
 | EQ5 (queue bounded) | `EQ5_QueueBounded` |
-| EQ6 (reject refuses an enrolled key) | `EQ6_RejectNeverStrandsEnrolledKey` |
+| EQ6 (reject refuses a key its role holds) | `EQ6_RejectNeverStrandsEnrolledKey` |
+| EQ7 (registries disjoint, across a crash) | `EQ7_RegistriesDisjoint` |
+| EQ8 (approval keeps the requested role) | `EQ8_ApprovalKeepsRequestedRole` |
 
 Validated by mutation tests: dropping the `regSynced` guard on the
-`already enrolled` answer flips `ackedUnsynced` (EQ1) and, after a crash,
-violates EQ3; dropping the `k \notin reg` check in `Reject` flips
-`rejectedEnrolled` (EQ6).
+`already enrolled` answer flips `ackedUnsynced` (EQ1); dropping the
+enrollment check in `Reject` flips `rejectedEnrolled` (EQ6); dropping the
+role check in `Approve` flips `misroled` (EQ8); letting a refresh change its
+request's role violates EQ2; and dropping either conjunct of `AddableTo`,
+the other registries' sync or the overlap check, violates EQ7.
+
+### Connection revocation module
+
+[formal/connection_revocation.tla](formal/connection_revocation.tla) (see
+[FORMAL_TLA_CONNECTION_REVOCATION_MODEL.md](FORMAL_TLA_CONNECTION_REVOCATION_MODEL.md))
+models what revoking an enrolled key does to its live connections: the role
+bound at the handshake, the re-check under the connection lock before a
+connection is tracked, the registry publish before the flag pass, the flag
+pass under the store mutation lock, revoke-all's pass over every
+connection, and a store mutation's admission, which checks the flag under
+that lock. TLC checked under `Keys = {k1, k2, k3}` and the client and agent
+roles with key symmetry, 23,124 distinct states, depth 18, no
+counterexamples; the deep run with four keys reaches 250,265 states at
+depth 22. Three expected-failure configurations must keep failing:
+[formal/connection_revocation_negative_track.cfg](formal/connection_revocation_negative_track.cfg)
+tracks without the re-check and violates `CR2_LiveConnectionsEnrolled`
+after 295 distinct states at depth 5;
+[formal/connection_revocation_negative_flag.cfg](formal/connection_revocation_negative_flag.cfg)
+admits on a flagged connection and violates
+`CR1_NoAdmissionAfterRevocation` after 721 distinct states at depth 6; and
+[formal/connection_revocation_negative_unregister.cfg](formal/connection_revocation_negative_unregister.cfg)
+unregisters a connection without setting its flag, so a request in flight
+on it is admitted after the revocation, and violates
+`CR1_NoAdmissionAfterRevocation` after 1,604 distinct states at depth 7.
+
+| Invariant | TLA+ predicate |
+|---|---|
+| CR1 (no admission after a revocation's flag pass) | `CR1_NoAdmissionAfterRevocation` |
+| CR2 (live connections are enrolled in their role) | `CR2_LiveConnectionsEnrolled` |
+
+Validated by mutation tests: re-checking at tracking for any role rather
+than the connection's, running the flag pass before the registry publish,
+and a flag pass or revoke-all pass that flags nothing each violate CR2.
 
 ### Recovery binding module
 

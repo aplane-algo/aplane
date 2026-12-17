@@ -18,6 +18,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 func TestParseExecCommandRejectsOversizedLength(t *testing.T) {
@@ -53,26 +55,42 @@ func TestEnrollmentPublicKeyHandlesMissingPermissions(t *testing.T) {
 func TestParseEnrollmentCommand(t *testing.T) {
 	tests := []struct {
 		command string
+		role    auth.Role
 		label   string
 		ok      bool
 	}{
-		{"enroll", "", true},
-		{"enroll laptop", "laptop", true},
+		{"enroll", auth.RoleClient, "", true},
+		{"enroll laptop", auth.RoleClient, "laptop", true},
+		{"enroll-agent", auth.RoleAgent, "", true},
+		{"enroll-agent builder one", auth.RoleAgent, "builder one", true},
 		// The label is returned as sent; it is checked, and trimmed, when the
 		// request is admitted, which refuses it with a reason
 		// (validEnrollmentLabel).
-		{"enroll  padded label ", " padded label ", true},
-		{"enroll ", "", true},
-		{"enroll    ", "   ", true},
-		{"enrollx", "", false},
-		{"provision", "", false},
-		{"enroll bad\x1bescape", "bad\x1bescape", true},
-		{"enroll " + strings.Repeat("a", maxEnrollmentLabelBytes+1), strings.Repeat("a", maxEnrollmentLabelBytes+1), true},
+		{"enroll  padded label ", auth.RoleClient, " padded label ", true},
+		{"enroll ", auth.RoleClient, "", true},
+		{"enroll    ", auth.RoleClient, "   ", true},
+		{"enrollx", "", "", false},
+		{"enroll-agentx", "", "", false},
+		{"enroll-client", "", "", false},
+		{"enroll-admin", "", "", false},
+		{"provision", "", "", false},
+		{"enroll bad\x1bescape", auth.RoleClient, "bad\x1bescape", true},
+		{"enroll " + strings.Repeat("a", maxEnrollmentLabelBytes+1), auth.RoleClient, strings.Repeat("a", maxEnrollmentLabelBytes+1), true},
 	}
 	for _, tt := range tests {
-		label, ok := parseEnrollmentCommand(tt.command)
-		if ok != tt.ok || label != tt.label {
-			t.Fatalf("parseEnrollmentCommand(%q) = (%q, %v), want (%q, %v)", tt.command, label, ok, tt.label, tt.ok)
+		role, label, ok := parseEnrollmentCommand(tt.command)
+		if ok != tt.ok || role != tt.role || label != tt.label {
+			t.Fatalf("parseEnrollmentCommand(%q) = (%q, %q, %v), want (%q, %q, %v)", tt.command, role, label, ok, tt.role, tt.label, tt.ok)
+		}
+	}
+	// Every role has a verb, and every verb a role.
+	verbs := map[auth.Role]bool{}
+	for _, role := range enrollVerbs {
+		verbs[role] = true
+	}
+	for _, role := range auth.Roles() {
+		if !verbs[role] {
+			t.Errorf("role %q has no enroll verb", role)
 		}
 	}
 }
@@ -148,7 +166,7 @@ func setEnrollmentHooks(srv *Server, hooks EnrollmentHooks) {
 
 // pendingHook records requests and answers that they wait for the operator.
 func pendingHook(record *[]string) EnrollmentRequestFunc {
-	return func(key ssh.PublicKey, label, _ string) (bool, error) {
+	return func(key ssh.PublicKey, _ auth.Role, label, _ string) (bool, error) {
 		if record != nil {
 			*record = append(*record, ssh.FingerprintSHA256(key)+" "+label)
 		}
@@ -294,11 +312,32 @@ func TestEnrollment_Pending(t *testing.T) {
 	}
 }
 
+// The agent verb asks for the agent role, with its label.
+func TestEnrollment_AgentVerbAsksForTheAgentRole(t *testing.T) {
+	srv, _ := testServer(t)
+	var asked []string
+	setEnrollmentHooks(srv, EnrollmentHooks{Request: func(key ssh.PublicKey, role auth.Role, label, _ string) (bool, error) {
+		asked = append(asked, string(role)+" "+label)
+		return true, nil
+	}})
+	clientSigner, clientPub := generateClientKey(t)
+	output, exitCode, err := runEnrollmentSessionWithCommand(t, srv, clientSigner, "enroll-agent builder")
+	if err != nil || exitCode != 0 {
+		t.Fatalf("session = %q, exit %d, err %v", output, exitCode, err)
+	}
+	if want := "pending " + ssh.FingerprintSHA256(clientPub) + "\n"; output != want {
+		t.Errorf("output = %q, want %q", output, want)
+	}
+	if len(asked) != 1 || asked[0] != "agent builder" {
+		t.Errorf("requests = %q, want one agent request labeled builder", asked)
+	}
+}
+
 // A key the registry already holds is answered "enrolled" without a request.
 func TestEnrollment_AlreadyEnrolled(t *testing.T) {
 	srv, _ := testServer(t)
 	setEnrollmentHooks(srv, EnrollmentHooks{
-		Request: func(ssh.PublicKey, string, string) (bool, error) { return false, nil },
+		Request: func(ssh.PublicKey, auth.Role, string, string) (bool, error) { return false, nil },
 	})
 
 	clientSigner, clientPub := generateClientKey(t)
@@ -316,7 +355,7 @@ func TestEnrollment_AlreadyEnrolled(t *testing.T) {
 func TestEnrollment_Refused(t *testing.T) {
 	srv, _ := testServer(t)
 	setEnrollmentHooks(srv, EnrollmentHooks{
-		Request: func(ssh.PublicKey, string, string) (bool, error) {
+		Request: func(ssh.PublicKey, auth.Role, string, string) (bool, error) {
 			return false, fmt.Errorf("enrollment queue is full")
 		},
 	})
@@ -339,7 +378,7 @@ func TestEnrollment_Refused(t *testing.T) {
 func TestRequestEnrollmentReportsTheRefusalLine(t *testing.T) {
 	srv, dir := testServer(t)
 	setEnrollmentHooks(srv, EnrollmentHooks{
-		Request: func(ssh.PublicKey, string, string) (bool, error) {
+		Request: func(ssh.PublicKey, auth.Role, string, string) (bool, error) {
 			return false, fmt.Errorf("enrollment queue is full")
 		},
 	})

@@ -21,6 +21,8 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 func TestEnrollmentFingerprintMatchesApprovedKey(t *testing.T) {
@@ -29,7 +31,7 @@ func TestEnrollmentFingerprintMatchesApprovedKey(t *testing.T) {
 			srv, dir := testServer(t)
 			approval := make(chan string, 1)
 			setEnrollmentHooks(srv, EnrollmentHooks{
-				Request: func(key ssh.PublicKey, _, _ string) (bool, error) {
+				Request: func(key ssh.PublicKey, _ auth.Role, _, _ string) (bool, error) {
 					approval <- ssh.FingerprintSHA256(key)
 					return true, nil
 				},
@@ -241,7 +243,7 @@ func TestIdentityThatCannotBeCreatedIsAnError(t *testing.T) {
 		srv, srvDir := testServer(t)
 		offered := make(chan string, 1)
 		setEnrollmentHooks(srv, EnrollmentHooks{
-			Request: func(key ssh.PublicKey, _, _ string) (bool, error) {
+			Request: func(key ssh.PublicKey, _ auth.Role, _, _ string) (bool, error) {
 				offered <- ssh.FingerprintSHA256(key)
 				return true, nil
 			},

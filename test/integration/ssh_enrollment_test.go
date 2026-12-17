@@ -10,6 +10,9 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,7 +25,9 @@ import (
 	"github.com/aplane-algo/aplane/internal/engine/connect"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/enrollqueue"
+	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/internal/transport"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 
 	"golang.org/x/crypto/ssh"
@@ -517,6 +522,109 @@ func TestRequestEnrollmentQueueIsCapped(t *testing.T) {
 	}
 }
 
+// A key asks to be enrolled as an agent with enroll-agent. The request
+// carries its role, an approval naming the client role is refused, and the
+// approved key lands in agent_keys alone. Over its tunnel the agent lists
+// keys and generates one, recorded as its own, and may not sign. Revoking
+// it ends its tunnel and its access, and when the same key asks again the
+// request counts the key it generated.
+func TestAgentEnrollmentEndToEnd(t *testing.T) {
+	env := prepareFreshEnrollmentEnv(t, true)
+	signerd := harness.NewSignerHarness(t)
+	if err := signerd.Start(); err != nil {
+		t.Fatalf("failed to start signer: %v", err)
+	}
+	t.Cleanup(func() { _ = signerd.Stop() })
+
+	hostKey := mustLoadSSHPublicKey(t, filepath.Join(env.SignerDataDir, ".ssh", "ssh_host_key.pub"))
+	sshCfg := mustLoadClientSSHConfig(t)
+	keyPath := filepath.Join(t.TempDir(), "id_ed25519")
+	writeSSHIdentity(t, keyPath, keyPath+".pub")
+	fingerprint := mustClientKeyFingerprint(t, keyPath+".pub")
+	requestAsAgent := func() {
+		t.Helper()
+		client, err := dialEnrollmentClient(t, sshCfg.Host, sshCfg.Port, "enroll", mustLoadSSHSigner(t, keyPath), hostKey)
+		if err != nil {
+			t.Fatalf("dial enrollment: %v", err)
+		}
+		defer func() { _ = client.Close() }()
+		output, exitCode, err := runEnrollmentExec(t, client, "enroll-agent builder")
+		if err != nil || exitCode != 0 || output != "pending "+fingerprint+"\n" {
+			t.Fatalf("enroll-agent = %q, exit %d, err %v", output, exitCode, err)
+		}
+	}
+	requestAsAgent()
+
+	ipcClient := mustConnectIPCClient(t, signerd.GetWorkDir())
+	defer ipcClient.Close()
+	pending := mustListPendingEnrollmentsViaIPC(t, ipcClient)
+	if len(pending) != 1 || pending[0].Role != "agent" || pending[0].Label != "builder" ||
+		pending[0].GeneratedKeys == nil || *pending[0].GeneratedKeys != 0 {
+		t.Fatalf("pending = %+v, want one agent request that generated nothing", pending)
+	}
+	if refused := approveEnrollmentViaIPC(t, ipcClient, fingerprint, "client", ""); refused.Success || !strings.Contains(refused.Error, "as agent, not client") {
+		t.Fatalf("approval as client = %+v, want a refusal naming both roles", refused)
+	}
+	if approved := approveEnrollmentViaIPC(t, ipcClient, fingerprint, "agent", ""); !approved.Success || approved.Label != "builder" {
+		t.Fatalf("approval as agent = %+v", approved)
+	}
+	blob := mustClientKeyBlob(t, keyPath+".pub")
+	if data := readFileIfExists(t, filepath.Join(filepath.Dir(env.AuthorizedKeysPath), "agent_keys")); !strings.Contains(data, blob) {
+		t.Fatalf("agent_keys does not hold the key:\n%s", data)
+	}
+	if data := readFileIfExists(t, env.AuthorizedKeysPath); strings.Contains(data, blob) {
+		t.Fatalf("authorized_keys holds the agent key:\n%s", data)
+	}
+
+	tunnel := sshtunnel.NewClient(sshCfg.Host, sshCfg.Port, keyPath, sshCfg.KnownHostsPath)
+	if err := tunnel.ConnectWithKey(context.Background()); err != nil {
+		t.Fatalf("agent tunnel: %v", err)
+	}
+	defer func() { _ = tunnel.Close() }()
+	httpClient := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return tunnel.DialSignerAPI(ctx) },
+	}}
+	call := func(method, path, body string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(method, "http://signer"+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer func() { _ = resp.Body.Close() }()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	if status, body := call(http.MethodGet, "/keys", ""); status != http.StatusOK {
+		t.Fatalf("agent GET /keys = %d %s", status, body)
+	}
+	status, body := call(http.MethodPost, "/admin/generate", `{"key_type":"native.ed25519"}`)
+	var generated signerapi.AdminGenerateResponse
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &generated) != nil || generated.Address == "" {
+		t.Fatalf("agent POST /admin/generate = %d %s", status, body)
+	}
+	if status, body := call(http.MethodPost, "/sign", `{}`); status != http.StatusForbidden {
+		t.Fatalf("agent POST /sign = %d %s, want 403", status, body)
+	}
+
+	if closed := mustRevokeKeyViaIPC(t, ipcClient, fingerprint); closed != 1 {
+		t.Fatalf("revocation closed %d connections, want 1", closed)
+	}
+	if status, body := call(http.MethodGet, "/keys", ""); status == http.StatusOK {
+		t.Fatalf("agent GET /keys after revocation = %d %s", status, body)
+	}
+
+	requestAsAgent()
+	pending = mustListPendingEnrollmentsViaIPC(t, ipcClient)
+	if len(pending) != 1 || pending[0].GeneratedKeys == nil || *pending[0].GeneratedKeys != 1 {
+		t.Fatalf("pending after the agent generated a key = %+v, want it to count that key", pending)
+	}
+}
+
 // An operator can enroll a key without a request from the client.
 func TestImportClientKeyPreEnrolls(t *testing.T) {
 	env := prepareFreshEnrollmentEnv(t, true)
@@ -549,7 +657,7 @@ func TestImportClientKeyPreEnrolls(t *testing.T) {
 	// The batch listing authenticates read-only, so the inventory requests
 	// must be on the auth_only allowlist.
 	listing, err := apadmin.RunWithInput(os.Getenv("TEST_PASSPHRASE")+"\n", "clients", "list")
-	if err != nil || !strings.Contains(listing, "enrolled  "+want) || !strings.Contains(listing, "imported-laptop") {
+	if err != nil || !strings.Contains(listing, "enrolled  client  "+want) || !strings.Contains(listing, "imported-laptop") {
 		t.Fatalf("apadmin clients list: %v\noutput:\n%s", err, listing)
 	}
 
@@ -1174,20 +1282,28 @@ func mustListPendingEnrollmentsViaIPC(t *testing.T, ipcClient *transport.IPCClie
 	return result.Requests
 }
 
-// mustApproveEnrollmentViaIPC approves a waiting request and returns the
-// label recorded.
+// mustApproveEnrollmentViaIPC approves a waiting client request and returns
+// the label recorded.
 func mustApproveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, label string) string {
+	t.Helper()
+	result := approveEnrollmentViaIPC(t, ipcClient, fingerprint, "client", label)
+	if !result.Success {
+		t.Fatalf("approve-enrollment failed: %s", result.Error)
+	}
+	return result.Label
+}
+
+// approveEnrollmentViaIPC approves a waiting request as role and returns the
+// signer's answer.
+func approveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, role, label string) protocol.ApproveEnrollmentResultMessage {
 	t.Helper()
 	id := fmt.Sprintf("approve-%d", time.Now().UnixNano())
 	var result protocol.ApproveEnrollmentResultMessage
 	ipcRequest(t, ipcClient, protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: id},
-		Fingerprint: fingerprint, Label: label,
+		Fingerprint: fingerprint, Role: role, Label: label,
 	}, id, protocol.MsgTypeApproveEnrollmentResult, &result)
-	if !result.Success {
-		t.Fatalf("approve-enrollment failed: %s", result.Error)
-	}
-	return result.Label
+	return result
 }
 
 // mustSendRejectEnrollmentViaIPC rejects a request and returns the error

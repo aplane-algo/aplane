@@ -71,7 +71,7 @@ func TestBuildApprovalResponseForClientEnrollment(t *testing.T) {
 	if !ok {
 		t.Fatalf("response type = %T, want protocol.ApproveEnrollmentMessage", resp)
 	}
-	if approve.Type != protocol.MsgTypeApproveEnrollment || approve.ID != "enroll-1" || approve.Fingerprint != "SHA256:abc" {
+	if approve.Type != protocol.MsgTypeApproveEnrollment || approve.ID != "enroll-1" || approve.Fingerprint != "SHA256:abc" || approve.Role != "client" {
 		t.Fatalf("unexpected approval: %#v", approve)
 	}
 }
@@ -331,6 +331,7 @@ func TestDecodeNotificationClientEnrollmentRequest(t *testing.T) {
 	raw, err := protocol.MarshalAdminMessage(protocol.ClientEnrollmentRequestMessage{
 		BaseMessage:    protocol.BaseMessage{Type: protocol.MsgTypeClientEnrollmentRequest, ID: "token-1"},
 		SSHFingerprint: "fp",
+		Role:           "client",
 		RemoteAddr:     "127.0.0.1",
 	})
 	if err != nil {
@@ -352,6 +353,29 @@ func TestDecodeNotificationClientEnrollmentRequest(t *testing.T) {
 	}
 	if decoded.request.enrollmentRequest.ID != "token-1" {
 		t.Fatalf("decoded token request = %#v", decoded.request.enrollmentRequest)
+	}
+}
+
+// apapprover answers client requests only: an agent request is shown as a
+// line pointing to apadmin, never queued for an answer here.
+func TestDecodeNotificationLeavesAgentRequestsToApadmin(t *testing.T) {
+	raw, err := protocol.MarshalAdminMessage(protocol.ClientEnrollmentRequestMessage{
+		BaseMessage:    protocol.BaseMessage{Type: protocol.MsgTypeClientEnrollmentRequest, ID: "enroll-agent"},
+		SSHFingerprint: "SHA256:agent",
+		Role:           "agent",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, handled, err := decodeNotification(transport.Notification{
+		Base: protocol.BaseMessage{Type: protocol.MsgTypeClientEnrollmentRequest},
+		Raw:  raw,
+	})
+	if err != nil || !handled {
+		t.Fatalf("decodeNotification() = handled %v, err %v", handled, err)
+	}
+	if decoded.request != nil || !strings.Contains(decoded.notice, "SHA256:agent as agent") || !strings.Contains(decoded.notice, "apadmin") {
+		t.Fatalf("decoded = %#v, want a notice and no request", decoded)
 	}
 }
 

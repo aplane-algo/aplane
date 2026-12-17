@@ -2,13 +2,56 @@
 
 Entries are newest first and include pre-release development history. Older
 token, setup-file, and protocol-v5 entries describe behavior superseded by the
-enrolled-key model and current admin protocol v13; they are not current setup
+enrolled-key model and current admin protocol v14; they are not current setup
 instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Breaking: an enrolled key has a role, client or agent.** A key now asks
+  to be enrolled in a role, and the registry that holds it decides what it may
+  do. Clients are as before, in `authorized_keys`. Agents are new, in
+  `agent_keys` beside it: an agent's key reads the node's public inventory
+  (`/status`, `/keys`, `/keytypes`) and generates aplane keys, recorded as its
+  own (`generated_by` `agent:SHA256:…`), and every other route answers it 403.
+  An agent never signs, deletes, starts a recovery or administers.
+  - A key asks for the agent role with the SSH exec command `enroll-agent
+    [<label>]`; apshell's `enroll` asks for the client role, as before. A key
+    holds one role at a time: a key another role holds is refused until the
+    operator revokes it, and a key whose request for one role waits is refused
+    for the other until that request is answered or lapses. No key is in both
+    registries, and a start whose registries share a key refuses to serve.
+  - The admin protocol is version 14. `approve_enrollment` requires `role`,
+    the role the operator approved, and is refused unless it is the request's,
+    so an approval never applies to a request that changed since the operator
+    saw it. Enrollment requests and enrolled keys carry `role`, and a request
+    carries `generated_keys`, how many aplane keys the key has generated on
+    the node, absent while the signer is locked.
+  - `pending_enrollments.json` is `schema_version: 2`, with a `role` per
+    request; a version 1 queue fails to load.
+  - apadmin's Enrolled Clients screen lists requests and keys under a heading
+    per role, approves a row in its role, and shows a request's generated
+    count; an agent's popup says it is one. `apadmin clients approve` takes
+    `--role client|agent` (`client` when not given), and `clients list` prints
+    each row's role and a request's generated count. apapprover answers client
+    requests only and shows an agent's as a line pointing to apadmin.
+  - Revocation covers every role, and now also sets a flag on each of the
+    key's connections, under the lock key generation and deletion admit
+    under: a generation or deletion admitted after the revocation is refused
+    with 401 `unauthorized`, even if the key was enrolled again meanwhile.
+    A connection is flagged too when it ends, so a generation or deletion
+    still in flight when its client disconnects is refused rather than
+    completed.
+    The audit records each enrollment, rejection, revocation and SSH session
+    with its `role`, and the agent's principal is `agent:SHA256:…`.
+  - Fixed while modeling the roles: an enrollment checked against another
+    role's registry as it stood, not as it was durable, so after a revocation
+    from that role that applied but did not sync, a crash could leave both
+    registries holding the key. An enrollment now waits for the other
+    registries to sync. The enrollment model (`enrollment_queue.tla`) covers
+    roles, and a new one, `connection_revocation.tla`, covers what a
+    revocation does to live connections.
 - **Breaking: every new key records who wrote it, and may carry a label.**
   An aplane key now holds its provenance: `generated_by`, the principal that
   generated or imported it (`system:product-admin` for the admin,

@@ -164,8 +164,8 @@ DTOs and contract fixtures.
 | Policy | Signer identity | `default.json` plus `default.json.hmac`, and `policies/<selector>.json` plus `.json.hmac` per key with a policy of its own, on both node roles | `policyruntime.NodePolicy` (`Default` plus `Keys`), resolved per signing key by `PolicyFor(selector)` | live admin and offline rescue policy flows | `internal/policy`, `internal/signerapp/policyruntime`, `internal/signerapp/policyapply`, `internal/signerapp/admin`, `internal/signerapp/policycmd`, `cmd/apadmin` |
 | Source tokens | Selected generation, cosigner nodes only | `generations/<gen-id>/source_tokens/<selector>.enc` (`aplane.source-tokens.v2` in a `source-tokens` term envelope, each token with the binding of the destination it was set for), one per policy selector with tokens: a held cosigner key's Witness Key ID or `default`; archived with a deleted key under `deleted/source_tokens/`; a key's file travels with the key in a backup as `source_tokens/<selector>.apb` | immutable `sourcetokens.Index` keyed by selector and source, published at reload and after each token write, zeroed at lock; the external checks read it through `productruntime.Runtime.SourceTokenFor`, which returns a token only for the source its binding names | admin `source_token_set` (the token and the confirmed binding, in), `source_token_remove`, and `source_token_list` (names, set times, bindings, states and each source's destination); no message returns a token | `internal/sourcetokens`, `internal/signerapp/keyadmin`, `internal/signerapp/productruntime` |
 | Product authorization | Product single-operator model | reserved `system:product-admin` principal plus the source-defined known-action vocabulary and closed product allowlist | `auth.Authorizer` decisions | denial audit/error codes | `internal/auth`, `internal/authz` |
-| Enrolled client registry | Product signer | `identities/default/.ssh/authorized_keys` | `clientregistry.Registry` published into the product runtime | SSH auth, HTTP principal resolution, enrollment, revocation | `internal/signerapp/clientregistry`, `internal/signerapp/productruntime`, `internal/sshtunnel`, `internal/signerapp/enrollment` |
-| Pending enrollment queue | Product signer | `identities/default/.ssh/pending_enrollments.json` | bounded waiting requests, distinct from signing approvals | pending list and enrollment notifications | `internal/signerapp/enrollqueue`, `internal/signerapp/productruntime`, `internal/signerapp/enrollment` |
+| Enrolled-key registries | Product signer | `identities/default/.ssh/authorized_keys` (clients), `agent_keys` (agents) | one `clientregistry.Registry` per role, published into the product runtime; no key in two | SSH auth, HTTP principal resolution, enrollment, revocation | `internal/signerapp/clientregistry`, `internal/signerapp/productruntime`, `internal/sshtunnel`, `internal/signerapp/enrollment` |
+| Pending enrollment queue | Product signer | `identities/default/.ssh/pending_enrollments.json` (`schema_version: 2`, each request with its `role`) | bounded waiting requests, distinct from signing approvals | pending list and enrollment notifications | `internal/signerapp/enrollqueue`, `internal/signerapp/productruntime`, `internal/signerapp/enrollment` |
 | Admin session | Signer process | none | scalar `adminserver.SessionContext` ownership | admin IPC JSON envelope | `internal/signerapp/adminserver`, `internal/adminproto`, `internal/protocol` |
 | Sign request | Live signer runtime | none durable | approval coordinator pending request | `/sign`, `/sign/cancel`, admin `sign_request` | `internal/signerapp/approval`, `internal/signerapp/signing` |
 | Transaction plan/group | Request-scoped | caller transaction bytes | canonical planned group and mutation report | `/plan`, `/sign` | `internal/signerapp/signing`, `pkg/signerapi` |
@@ -289,6 +289,7 @@ identities/default/
   config.yaml
   unlock.yaml
   .ssh/authorized_keys
+  .ssh/agent_keys
   .ssh/pending_enrollments.json  # daemon-written enrollment queue
   cosigners/*.json
   stages/<address>.stages  # rotating stage tables; rebuildable cache, outside generations
@@ -566,7 +567,8 @@ The client's enrolled SSH key is its only credential; no token exists on
 either side. Enrollment is product-scoped:
 
 ```text
-identities/default/.ssh/authorized_keys
+identities/default/.ssh/authorized_keys   # client role
+identities/default/.ssh/agent_keys        # agent role
 ```
 
 The daemon is the registry's only writer: it validates a complete candidate,
@@ -1120,13 +1122,16 @@ can only return a signature that assembly or the on-chain LogicSig rejects.
 
 ### Client Enrollment Lifecycle
 
-1. Client connects over SSH as `enroll` and runs `enroll [<label>]`.
+1. Client connects over SSH as `enroll` and runs `enroll [<label>]` (client
+   role) or `enroll-agent [<label>]` (agent role).
 2. Server verifies the fixed enrollment username and key-only bootstrap path.
-3. Server records the request in `identities/default/.ssh/pending_enrollments.json`
-   (one entry per key, bounded), audits `CLIENT_ENROLLMENT_REQUESTED`, and
+3. Server records the request, with its role, in
+   `identities/default/.ssh/pending_enrollments.json` (one entry per key,
+   bounded; a key another role holds, or whose request for another role
+   waits, is refused), audits `CLIENT_ENROLLMENT_REQUESTED`, and
    announces it to a connected admin session.
 4. Server replies `pending <fingerprint>` over the SSH channel (or
-   `enrolled <fingerprint>` for a key already in the registry); the client
+   `enrolled <fingerprint>` for a key already in that role's registry); the client
    disconnects.
 5. Later, an admin session approves (`approve_enrollment`) or rejects
    (`reject_enrollment`) the request, or imports the public key directly
@@ -1194,7 +1199,7 @@ through `genstore.Mint`; no live signer store is being mutated.
 | Installed `.template` files | sensitive policy material | encrypted in the product store |
 | `default.json`, `policies/*.json` | safety-critical | authenticated by HMAC sidecars; `aplane.policy.v1` documents whose `role` must match the node |
 | `release.json` | provenance metadata | public installer/release stamp; not signing, policy, or trust authority |
-| Enrolled client registry | authoritative access list | `identities/default/.ssh/authorized_keys`, daemon-written; a key listed here authenticates as `client:<fingerprint>` |
+| Enrolled-key registries | authoritative access list | `identities/default/.ssh/authorized_keys` and `agent_keys`, daemon-written; a key listed in the first authenticates as `client:<fingerprint>`, in the second as `agent:<fingerprint>`, and no key is in both |
 | SSH private key | client secret | client-side private-key file (an SSH agent key only for a tunnel client given no identity file); the client's only credential |
 | Backup export passphrase | secret | protects `.apb` payloads |
 | Audit log | sensitive operational record | mode `0600`; append/rotate |
@@ -1362,7 +1367,7 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | Atomic store root | authoritative cryptographic and selection root | `identities/default/store-root.enc` | passphrase verification, selected generation, selection term, and term keys | `internal/crypto`, `internal/genstore`, `internal/keystore` | Schema `aplane.store-root.v1` containing an `aplane.keyring.v3` envelope and selection MAC; a passphrase change or generation commit replaces this one file atomically. |
 | Keystore marker | store format gate | `identities/default/.keystore` | none | `internal/crypto` | Static `{version: 6, layout: "store-root/v1", created}`; carries no authority; any other version fails closed. |
 | Term key session | runtime-only secret | unsealed from `store-root.enc`, resident only while unlocked | `keystore.KeySession`, `FileKeyStore` | `internal/keystore`, `internal/signerapp/runtime` | Zeroed on lock; not exposed on wire. |
-| Enrolled client registry | authoritative enrollment | `identities/default/.ssh/authorized_keys` | `clientregistry.Registry` installed in the product runtime | `internal/signerapp/clientregistry`, `internal/signerapp/productruntime`, `internal/sshtunnel`, `internal/signerapp/enrollment` | Daemon-written only; strict option-free parser, duplicates rejected; validated, atomically written, and installed under one lock. Enrollment writes after admin approval; revocation closes the key's SSH connections. |
+| Enrolled-key registries | authoritative enrollment | `identities/default/.ssh/authorized_keys` (clients), `agent_keys` (agents) | one `clientregistry.Registry` per role installed in the product runtime | `internal/signerapp/clientregistry`, `internal/signerapp/productruntime`, `internal/sshtunnel`, `internal/signerapp/enrollment` | Daemon-written only; strict option-free parser, duplicates rejected; validated, atomically written, and installed under one lock; no key in two registries, an addition waiting for the other registry to be durable. Enrollment writes after admin approval, in the role the request asks for; revocation flags and closes the key's SSH connections. |
 | Node default policy | authoritative safety policy | selected generation `default.json` plus `default.json.hmac`, on both node roles | `policyruntime.NodePolicy.Default` runtime snapshot | `internal/policy`, `internal/signerapp/policyruntime` | `aplane.policy.v1` document with `role` matching the node and `key` equal to `default`; seeded from the embedded default at initialize and rebuild; HMAC over exact bytes; missing document, mismatched sidecar, or decode failure fails the node closed. |
 | Per-key policy | authoritative safety policy | selected generation `policies/<selector>.json` plus `.json.hmac`, at most one pair per key, on both node roles | `policyruntime.NodePolicy.Keys[selector]`, resolved by `PolicyFor(selector)` | `internal/policy`, `internal/signerapp/policyruntime`, `internal/signerapp/signing` | `aplane.policy.v1` document whose signed `key` matches the file name (signing address on signer nodes, Witness Key ID on cosigner nodes); replaces the default wholesale for that key; cosigner documents carry no review or operator-default outcomes; any mismatched sidecar or decode failure fails the node closed. |
 | Policy sidecar | authoritative integrity metadata | selected generation `default.json.hmac`, `policies/<selector>.json.hmac`, and archived `deleted/policies/*.json.hmac` JSON | HMAC verification result | `internal/policy`, `internal/integritysidecar`, `internal/signerapp/policyapply`, `internal/storepass`, `cmd/apstore` | Security fields are `version`, `algorithm`, `key_id`, `integrity_term`, `hmac` (`integritysidecar.Header`); diagnostics such as `policy_sha256` and `signed_at_unix` are not trust inputs; passphrase rotation re-signs every policy sidecar. |
@@ -1468,10 +1473,10 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 |---|---|---|---|---|---|
 | Authorization action | source-defined authority | `internal/auth/authorizer.go` constants | authorizer known-action vocabulary | `internal/auth`, `internal/authz` | Unknown actions fail closed before action-allowlist matching. |
 | Authorization resource | request-scoped model | `auth.Resource` | target type/id | `internal/auth`, HTTP/admin adapters | No identity scoping; the runtime binding is fixed to `default`. |
-| Product action allowlist | source-defined authority | `internal/authz` explicit product action set | in-memory authorization decision | `internal/authz` | Known actions are not granted automatically; the admin principal and the `client` role each have a fixed action set; resources are not consulted. |
-| Authenticated HTTP principal | runtime-only | connection identity (`auth.ConnIdentity`) resolved against the enrolled registry | `auth.Identity` | `internal/auth`, `internal/signerapp/daemon/product_authenticator.go`, `internal/signerapp/daemon/http_auth.go` | The connection's enrolled key authenticates `client:<fingerprint>` with role `client`; runtime binding is independently fixed to `default`. |
+| Product action allowlist | source-defined authority | `internal/authz` explicit product action set | in-memory authorization decision | `internal/authz` | Known actions are not granted automatically; the admin principal and each enrolled-key role (`client`, `agent`) have a fixed action set; resources are not consulted. |
+| Authenticated HTTP principal | runtime-only | connection identity (`auth.ConnIdentity`) resolved against the enrolled registry | `auth.Identity` | `internal/auth`, `internal/signerapp/daemon/product_authenticator.go`, `internal/signerapp/daemon/http_auth.go` | The connection's enrolled key authenticates `client:<fingerprint>` with role `client` or `agent:<fingerprint>` with role `agent`, by the registry that holds it, refused once its connection's revocation flag is set; runtime binding is independently fixed to `default`. |
 | Admin session context | runtime-only | admin transport auth result | `adminserver.SessionContext` | `internal/signerapp/adminserver`, `internal/adminproto`, `internal/protocol` | Carries session ID, admin/requester/approver principals, auth method, and transport for attribution; approvals carry the approver principal. |
-| Client enrollment request | persisted queue entry | SSH key-only request | `identities/default/.ssh/pending_enrollments.json` (`internal/signerapp/enrollqueue`), announced as admin `client_enrollment_request` | `internal/sshtunnel`, `internal/signerapp/enrollment`, `internal/signerapp/enrollqueue` | Daemon-written, one entry per key, capped at 16, lapses after 7 days; the SSH acknowledgement is `pending <fingerprint>` and the registry is written on admin approval or direct public-key import. |
+| Client enrollment request | persisted queue entry | SSH key-only request for a role (`enroll` or `enroll-agent`) | `identities/default/.ssh/pending_enrollments.json` (`internal/signerapp/enrollqueue`, `schema_version: 2`, `role` per request), announced as admin `client_enrollment_request` | `internal/sshtunnel`, `internal/signerapp/enrollment`, `internal/signerapp/enrollqueue` | Daemon-written, one entry per key, for one role (a request for another role is refused while it waits), capped at 16, lapses after 7 days; the SSH acknowledgement is `pending <fingerprint>` and the role's registry is written on admin approval naming that role, or the client registry on direct public-key import. |
 
 ### HTTP Wire Models
 

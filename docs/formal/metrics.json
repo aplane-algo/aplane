@@ -99,15 +99,41 @@
   },
   {
     "spec": "enrollment_queue",
-    "distinct_states": 2216,
-    "depth": 11
+    "distinct_states": 383740,
+    "depth": 19
   },
   {
     "spec": "enrollment_queue",
     "cfg": "enrollment_queue_negative",
     "expected_invariant_violation": "EQ2_PendingAckSurvivesCrash",
-    "distinct_states": 167,
+    "distinct_states": 1472,
     "depth": 3
+  },
+  {
+    "spec": "connection_revocation",
+    "distinct_states": 23124,
+    "depth": 18
+  },
+  {
+    "spec": "connection_revocation",
+    "cfg": "connection_revocation_negative_track",
+    "expected_invariant_violation": "CR2_LiveConnectionsEnrolled",
+    "distinct_states": 295,
+    "depth": 5
+  },
+  {
+    "spec": "connection_revocation",
+    "cfg": "connection_revocation_negative_flag",
+    "expected_invariant_violation": "CR1_NoAdmissionAfterRevocation",
+    "distinct_states": 721,
+    "depth": 6
+  },
+  {
+    "spec": "connection_revocation",
+    "cfg": "connection_revocation_negative_unregister",
+    "expected_invariant_violation": "CR1_NoAdmissionAfterRevocation",
+    "distinct_states": 1604,
+    "depth": 7
   },
   {
     "spec": "recovery_binding",
