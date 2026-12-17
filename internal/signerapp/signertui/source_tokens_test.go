@@ -659,11 +659,17 @@ func TestEverySourceTokenFitsAtMinSize(t *testing.T) {
 				m.standalone = standalone
 				m.sourceTokens.status = sourceTokenRemovedNote
 				m = sizedForTest(t, m, MinWidth, MinHeight)
+				answer := []string{"Token removed.", "token at the service."}
+				if row.destination != nil && !m.destinationShownWhole(row.destination) {
+					// The answer to Enter on a destination shown in part.
+					m.sourceTokens.status, m.sourceTokens.error = "", sourceTokenShownInPartRefusal
+					answer = []string{sourceTokenShownInPartRefusal}
+				}
 				view := stripANSI(m.View())
 				if strings.Contains(view, "Panel lines") {
 					t.Fatalf("standalone %v, row %d: falls back to the panel scroller:\n%s", standalone, i, view)
 				}
-				wants := []string{"> " + row.name + " ", "Token removed.", "token at the service."}
+				wants := append([]string{"> " + row.name + " "}, answer...)
 				if row.destination != nil {
 					wants = append(wants, tt.wants...)
 				} else {
@@ -864,7 +870,7 @@ func TestSourceTokenFormSetsNoTokenForADestinationShownInPart(t *testing.T) {
 	m.sourceTokens.token = protocol.NewSensitiveBytes("pasted")
 	m, cmd := updateForTest(t, m, tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd != nil || m.sourceTokens.pendingAction != "" || len(m.sourceTokens.token) != 0 ||
-		!strings.Contains(m.sourceTokens.error, "apadmin source token set default screening") {
+		m.sourceTokens.error != sourceTokenShownInPartRefusal {
 		t.Fatalf("Enter: cmd %v, pending %q, token %q, error %q", cmd != nil, m.sourceTokens.pendingAction, m.sourceTokens.token, m.sourceTokens.error)
 	}
 }

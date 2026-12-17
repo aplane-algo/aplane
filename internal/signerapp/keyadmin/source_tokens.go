@@ -80,11 +80,12 @@ func (s Service) RemoveSourceToken(selector, source string) ([]sourcetokens.Entr
 
 // MaxListedSourceTokenSelectors bounds a listing of every selector. One
 // selector's listing holds at most eight tokens and eight sources, each
-// with its destination: about 12 KB at the longest the policy decoder
-// admits, so a page of this many fits one admin frame with a quarter of it
-// to spare (TestSourceTokenListingPageFitsOneAdminMessage). A listing of one
-// selector is always whole.
-const MaxListedSourceTokenSelectors = 256
+// with its destination: about 16 KB at the longest the policy decoder
+// admits, written in the characters JSON escapes, so a page of this many
+// fits one admin frame with half of it to spare
+// (TestSourceTokenListingPageFitsOneAdminMessage). A listing of one selector
+// is always whole.
+const MaxListedSourceTokenSelectors = 128
 
 // ListSourceTokens lists a cosigner node's tokens by source name and set
 // time, never by value.

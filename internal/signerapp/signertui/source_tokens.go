@@ -396,8 +396,7 @@ func (m Model) submitSourceToken() (tea.Model, tea.Cmd) {
 	}
 	if !m.destinationShownWhole(row.destination) {
 		m.clearSourceTokenInput()
-		st.status, st.error = "", "This destination is too long to show here. Set its token with apadmin source token set "+
-			terminalSafe(row.selector)+" "+terminalSafe(row.name)+", which shows all of it."
+		st.status, st.error = "", sourceTokenShownInPartRefusal
 		return m, nil
 	}
 	if len(st.token) == 0 {
@@ -515,8 +514,13 @@ func (m Model) renderSourceTokens() string {
 const sourceTokenDestinationLines = 5
 
 // sourceTokenShownInPartNote takes the token field's place for a
-// destination too long to show whole.
-const sourceTokenShownInPartNote = "Shown in part: set it with apadmin source token set."
+// destination too long to show whole, and sourceTokenShownInPartRefusal
+// answers Enter there. Each is one line at the minimum width, so the
+// destination above stays on screen.
+const (
+	sourceTokenShownInPartNote    = "Shown in part: set it with apadmin source token set."
+	sourceTokenShownInPartRefusal = "Not set: the destination is shown in part. Use apadmin source token set."
+)
 
 // sourceTokenDestinationView is where the selected source sends its token,
 // the destination a set binds the token to: its base URL, its header, its

@@ -31,6 +31,11 @@ func TestSourceTokenEntries(t *testing.T) {
 		{Source: "other", Destination: &adminproto.SourceTokenDestination{BaseURL: "https://other.example/api"}},
 		{Source: "screening", Binding: binding, Destination: &adminproto.SourceTokenDestination{BaseURL: "https://screen.example.com/api", Binding: binding}},
 	}})
+	// A policy published after the set moved the source: its row names
+	// another destination, whose base URL is not recorded as the token's.
+	logger.LogSourceTokenChangeResultContext(ctx, "set-moved", set, adminproto.SourceTokenChangeResult{Success: true, Tokens: []adminproto.SourceTokenInfo{
+		{Source: "screening", Binding: binding, Destination: &adminproto.SourceTokenDestination{BaseURL: "https://moved.example/api", Binding: strings.Repeat("cd", 32)}},
+	}})
 	logger.LogSourceTokenChangeResultContext(ctx, "rm-1", remove, adminproto.SourceTokenChangeResult{Success: true})
 	logger.LogSourceTokenChangeResultContext(ctx, "rm-2", remove,
 		adminproto.SourceTokenChangeResult{Code: "source_token_not_set", Error: "no token is set for this source"})
@@ -38,12 +43,13 @@ func TestSourceTokenEntries(t *testing.T) {
 		adminproto.SourceTokenChangeResult{Code: "source_token_destination_changed", Error: "the source's destination changed"})
 
 	entries := mutationEntries(t, path)
-	if len(entries) != 5 {
-		t.Fatalf("%d entries, want 5", len(entries))
+	if len(entries) != 6 {
+		t.Fatalf("%d entries, want 6", len(entries))
 	}
 	for i, want := range []struct{ event, outcome, action, selector, source, binding, baseURL string }{
 		{"SOURCE_TOKEN_CHANGE_INTENT", "requested", "set", "default", "screening", binding, ""},
 		{"SOURCE_TOKEN_SET", "succeeded", "set", "default", "screening", binding, "https://screen.example.com/api"},
+		{"SOURCE_TOKEN_SET", "succeeded", "set", "default", "screening", binding, ""},
 		{"SOURCE_TOKEN_REMOVED", "succeeded", "remove", "KEY1", "ops", "", ""},
 		{"SOURCE_TOKEN_CHANGE_FAILED", "failed", "remove", "KEY1", "ops", "", ""},
 		{"SOURCE_TOKEN_CHANGE_FAILED", "failed", "set", "default", "screening", binding, ""},
@@ -55,7 +61,7 @@ func TestSourceTokenEntries(t *testing.T) {
 			t.Fatalf("entry %d = %#v, want %+v", i, e, want)
 		}
 	}
-	if failed := entries[3]; failed["result_code"] != "source_token_not_set" || failed["reason"] != "no token is set for this source" {
+	if failed := entries[4]; failed["result_code"] != "source_token_not_set" || failed["reason"] != "no token is set for this source" {
 		t.Fatalf("failure entry = %#v", failed)
 	}
 	if entries[1]["reason"] != nil || entries[1]["result_code"] != nil {

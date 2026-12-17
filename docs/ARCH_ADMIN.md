@@ -944,7 +944,7 @@ destination or the document moves back.
   own document) and `tokens[]`. With a `selector`, the list holds it, and then
   `default` when it follows the node default. Without one, it holds every
   selector with a token or with a source that needs one, `default` first and
-  then the keys in order, at most 256, and `omitted` counts the rest.
+  then the keys in order, at most 128, and `omitted` counts the rest.
   `after`, which only a listing without a `selector` takes, pages it: the
   list starts with the first selector that comes after `after` in that order
   (it need not be listed itself), so a client that passes the last selector

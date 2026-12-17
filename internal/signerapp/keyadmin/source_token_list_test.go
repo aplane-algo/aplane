@@ -330,21 +330,22 @@ func TestPageSourceTokenSelectors(t *testing.T) {
 // TestSourceTokenListingPageFitsOneAdminMessage encodes the largest page a
 // listing of every selector can answer: MaxListedSourceTokenSelectors
 // selectors, each with eight sources that send a token, at the longest
-// destination the policy decoder admits, its characters ones JSON escapes,
-// and eight tokens left from sources the document no longer has.
+// destination the policy decoder admits, and eight tokens left from sources
+// the document no longer has. The admin encoder does not escape HTML, so the
+// characters that grow are a quote or a backslash, which it writes in two
+// bytes: the host and prefix are quotes.
 func TestSourceTokenListingPageFitsOneAdminMessage(t *testing.T) {
 	pins := make([]string, policy.MaxExternalTLSPins)
 	for i := range pins {
 		pins[i] = fmt.Sprintf("%q", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{byte(i + 1)}, 32)))
 	}
-	host := "https://a/"
-	baseURL := host + strings.Repeat("&", 512-len(host))
+	baseURL := "https://" + strings.Repeat(`"`, 512-len("https://"))
 	sources := make([]string, policy.MaxExternalSources)
 	checks := make([]string, policy.MaxExternalSources)
 	for i := range sources {
 		name := fmt.Sprintf("s%063d", i)
 		sources[i] = fmt.Sprintf(`%q: {"base_url": %q, "tls_spki_sha256": [%s], "token": {"header": %q, "prefix": %q}}`,
-			name, baseURL, strings.Join(pins, ","), strings.Repeat("&", 64), strings.Repeat("<", policy.MaxExternalTokenPrefix))
+			name, baseURL, strings.Join(pins, ","), strings.Repeat("&", 64), strings.Repeat(`"`, policy.MaxExternalTokenPrefix))
 		checks[i] = fmt.Sprintf(`{"id": "c%d", "source": %q, "scope": "movement", "networks": ["*"], "path": "/x/{destination}",
 			"require": [{"pointer": "/score", "op": "le", "number": "30"}]}`, i, name)
 	}

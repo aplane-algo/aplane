@@ -20,7 +20,9 @@ import (
 // to go, and SOURCE_TOKEN_SET records that destination's base URL, which
 // reads without the policy of the time. A set succeeds only when the
 // confirmed binding is the live one, so on SOURCE_TOKEN_SET it is the
-// stored binding too.
+// stored binding too. The result's rows are read after the store lock is
+// released, so a policy published since may name another destination; the
+// base URL is recorded only from a row whose destination is the bound one.
 
 // LogSourceTokenChangeIntentDurableContext records a source_token_set or
 // source_token_remove request before it runs.
@@ -42,7 +44,7 @@ func (a *AuditLogger) LogSourceTokenChangeResultContext(ctx adminserver.SessionC
 	case result.Success && change.Action == "set":
 		entry.Event, entry.Outcome = AuditSourceTokenSet, "succeeded"
 		for _, token := range result.Tokens {
-			if token.Source == change.Source && token.Destination != nil {
+			if token.Source == change.Source && token.Destination != nil && token.Destination.Binding == entry.TokenBinding {
 				entry.ExternalBaseURL = token.Destination.BaseURL
 			}
 		}

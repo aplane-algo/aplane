@@ -277,8 +277,8 @@ the retained history out of the log:
 - `reason` and `txn_details` are at most 8 KiB, which holds a signing
   rejection's violations for a full group; a longer one keeps its start and
   notes its original length.
-- A name or path (`archive`, `key_file`, `resource_id`, `cosigner_name`) is
-  at most 4096 bytes, so a real one is kept whole.
+- A name or path (`archive`, `key_file`, `resource_id`, `cosigner_name`,
+  `external_base_url`) is at most 4096 bytes, so a real one is kept whole.
 - Every other text field (addresses, transaction IDs, principals, digests,
   network names and so on) is at most 128 bytes. Real values are far
   shorter and are logged exactly; this only cuts what a malformed request
