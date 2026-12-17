@@ -1186,11 +1186,34 @@ pull request's head decides a merge. A run on `main` is never cancelled.
 | Job | Checks | Runs On |
 |-----|--------|---------|
 | **Lint** | gofmt, go vet, staticcheck, golangci-lint, deadcode, logging reachability | Every push/PR |
-| **Test** | Unit tests with race detector and coverage | After lint passes |
+| **Test** | Unit tests with race detector and coverage: on a pull request, only the packages its change can affect (below) | After lint passes |
 | **Contract** | Signer API contract fixtures | After lint passes |
 | **Formal Models** | TLC model checking (tla2tools v1.8.0) via `make formal-test` | After lint passes |
 | **Build** | Compile all packages | After lint passes |
 | **Security** | keyzero, keylog, insecurerand, seedphrase analyzers | After lint passes |
+
+#### Which Packages a Pull Request Tests
+
+A push to `main` runs the race tests over every package (`make
+race-cover-test`). A pull request runs them over only the packages its
+change can affect, which `scripts/test-packages.sh` picks from the change
+against the base it merges onto (`make race-cover-test TEST_BASE=HEAD^1` on
+the merge commit CI checks out):
+
+- each package with a changed Go file, and every package whose test binary
+  links one of them (`go list -test`);
+- for a changed doc, the packages that embed the docs and those whose tests
+  name the file;
+- always `test/arch`, which reads Go source and docs across the tree.
+
+Any other change, such as a script, the Makefile, `go.mod`, a workflow, or
+test data, can reach tests the import graph doesn't show, so it runs every
+package. Go source and `go.mod` of a nested module (`plugins/zerosignal`,
+`tools/xmssoracle`) select nothing beyond `test/arch`: their own jobs test
+them. A test that reads a file outside its package without naming it is
+missed on the pull request and caught by the full run on `main`. Coverage is
+uploaded from `main` only, since a pull request's partial run would read as a
+drop. To see what a branch would run: `scripts/test-packages.sh origin/main`.
 
 #### What Does NOT Run in CI
 
@@ -1227,7 +1250,8 @@ The CI workflow enforces these quality gates:
 
 # Test job (depends on lint)
 - go test -race -coverprofile=coverage.out -covermode=atomic (race detector and coverage enabled)
-- Coverage uploaded to Codecov
+  over every package on main, over the affected packages on a pull request
+- Coverage uploaded to Codecov from main
 - Integration tests EXCLUDED: grep -v '/test/integration'
 
 # Contract job (depends on lint)

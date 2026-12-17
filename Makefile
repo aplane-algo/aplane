@@ -644,8 +644,11 @@ staticcheck: compile-docassets
 # Under the race detector with coverage, the signing package's shape agreement
 # sweep outgrows go test's default 10-minute package limit (about 14 minutes
 # locally once the bounds overlay lands), so the limit is raised.
+# TEST_BASE, a revision, limits the run to the packages a change since it can
+# affect (scripts/test-packages.sh); CI sets it on pull requests.
 race-cover-test: compile-docassets
-	CGO_ENABLED=1 go test -race -timeout 45m -coverprofile=coverage.out -covermode=atomic $$(go list ./... | grep -v '/test/integration' | grep -v '/node_modules/' | grep -v '^github.com/aplane-algo/aplane/temp/')
+	pkgs="$$(scripts/test-packages.sh $(TEST_BASE))" && \
+		CGO_ENABLED=1 go test -race -timeout 45m -coverprofile=coverage.out -covermode=atomic $$pkgs
 
 # Compile every package without producing artifacts.
 build-check: compile-docassets
