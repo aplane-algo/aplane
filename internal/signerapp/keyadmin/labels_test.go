@@ -278,3 +278,29 @@ func recordOnDisk(t *testing.T, ir *productruntime.Runtime, address string) (lab
 	}
 	return info.Label, info.GeneratedBy
 }
+
+// Preparation runs generation's label checks, so a held or malformed label
+// is refused before the operator reviews the account rather than after.
+func TestPreparationRefusesTheLabelGenerationWould(t *testing.T) {
+	ctx := context.Background()
+	ir := setupProductRuntime(t)
+	svc := Service{Runtime: ir}
+
+	held, err := svc.GenerateKey(ctx, "native.ed25519", nil, adminProvenance("treasury"))
+	if err != nil {
+		t.Fatalf("GenerateKey() error = %v", err)
+	}
+	if _, err := svc.PrepareGenerateKey("native.ed25519", nil, "treasury"); err == nil ||
+		err.Kind != ErrorLabelInUse || !strings.Contains(err.Message, held.Address) {
+		t.Fatalf("PrepareGenerateKey(held label) error = %v, want label_in_use naming %s", err, held.Address)
+	}
+	if _, err := svc.PrepareGenerateKey("native.ed25519", nil, "Treasury"); err == nil || err.Kind != ErrorInvalidInput {
+		t.Fatalf("PrepareGenerateKey(malformed label) error = %v, want invalid input", err)
+	}
+	if _, err := svc.PrepareGenerateKey("native.ed25519", nil, "spare"); err != nil {
+		t.Fatalf("PrepareGenerateKey(free label) error = %v", err)
+	}
+	if n := ir.KeyCount(); n != 1 {
+		t.Fatalf("preparation left %d keys, want 1", n)
+	}
+}

@@ -49,7 +49,7 @@ func (m Model) handlePreparedGeneration(result PrepareGenerateResultMessage) (te
 	}
 	if result.Host == nil {
 		id := m.beginOperation(ViewGenerating)
-		return m, m.sendGenerateKeyCmd(result.KeyType, m.forms.pendingGenerateParams, id)
+		return m, m.sendGenerateKeyCmd(result.KeyType, m.forms.pendingGenerateParams, m.forms.generateLabel, id)
 	}
 	m.forms.review = &result
 	m.forms.reviewFocus = reviewFocusCancel
@@ -104,7 +104,7 @@ func (m Model) submitReviewedGeneration() (tea.Model, tea.Cmd) {
 	}
 	id := m.beginOperation(ViewGenerating)
 	m.forms.reviewedRequestID = id
-	return m, m.sendReviewedGenerateKeyCmd(*review, id)
+	return m, m.sendReviewedGenerateKeyCmd(*review, m.forms.generateLabel, id)
 }
 
 func (m Model) handleGenerateReviewDetailsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -263,7 +263,13 @@ func (m Model) renderGenerateReview() string {
 	}
 	profile := review.Host
 	var sb strings.Builder
-	sb.WriteString(titleStyle.Render("Review New Account"))
+	// The label rides on the title, as every other row is spoken for in the
+	// smallest window; the details show it whole.
+	title := "Review New Account"
+	if label := m.forms.generateLabel; label != "" {
+		title += ": " + ellipsizeMiddle(terminalSafe(label), reviewBodyWidth-len(title)-2)
+	}
+	sb.WriteString(titleStyle.Render(title))
 	sb.WriteString("\n\n")
 	sb.WriteString(reviewRow("Key type", displayKeyType(review.KeyType)+", fixed once created"))
 	sb.WriteString(reviewRow("Transfers", transfersLabel(profile)))
@@ -367,6 +373,7 @@ func (m Model) renderGenerateReviewDetails() string {
 	for _, warning := range review.Warnings {
 		field("Warning", wrapText(terminalSafe(warning), 64))
 	}
+	field("Label", m.forms.generateLabel)
 	if bounds := review.Host.Bounds; bounds != nil {
 		field("Policy", bounds.Layer3Policy)
 	}

@@ -59,6 +59,14 @@ type RestoreKeyInfo struct {
 	// SourceTokens names the sources the archive carries a token for under
 	// this cosigner key, sorted; never a token.
 	SourceTokens []string
+	// Label is the archived key's label, empty when it has none.
+	Label string
+	// LabelHeldBy and LabelHeldByOmitted are set by MarkLabelHolders:
+	// another key that holds Label, on the node or in the archive, the first
+	// in address order, and how many more hold it. One is named so a preview
+	// of the largest cosigner store still fits one admin frame.
+	LabelHeldBy        string
+	LabelHeldByOmitted int
 }
 
 // ResolveBackupKeysDir returns the credential directory in an extracted
@@ -253,7 +261,7 @@ func PreviewRestoreWithNodeRole(
 		preview.Keys = append(preview.Keys, RestoreKeyInfo{
 			Address: entry.Selector(), KeyType: entry.KeyType(), StageHint: entry.StageHint,
 			AlreadyExists: exists || destinationErr != nil, HasPolicy: entry.Policy != nil,
-			SourceTokens: entry.SourceTokenNames(),
+			SourceTokens: entry.SourceTokenNames(), Label: entry.Label(),
 		})
 		return nil
 	})

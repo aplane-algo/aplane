@@ -102,7 +102,7 @@ func (m Model) renderImportForm() string {
 	rows := make([]string, len(keyTypes))
 	for i, kt := range keyTypes {
 		switch {
-		case m.forms.importFocus == 0 && i == m.forms.importKeyType:
+		case m.forms.importFocus == keyImportFocusType && i == m.forms.importKeyType:
 			rows[i] = selectedStyle.Render("> " + kt)
 		case i == m.forms.importKeyType:
 			rows[i] = keyTypeStyle.Render("> " + kt)
@@ -118,9 +118,16 @@ func (m Model) renderImportForm() string {
 	sb.WriteString("Mnemonic Phrase:\n")
 	mnemonicInput := m.forms.importMnemonicInput
 	mnemonicInput.SetWidth(62)
-	mnemonicInput.SetHeight(4)
-	mnemonicInput.MaxHeight = 4
-	if m.forms.importFocus == 1 {
+	// An error takes two of the phrase box's rows and the blank line under
+	// the button, so a two-line refusal, such as a held label naming its key,
+	// stays in the smallest window.
+	phraseRows := 4
+	if m.forms.importError != "" {
+		phraseRows = 2
+	}
+	mnemonicInput.SetHeight(phraseRows)
+	mnemonicInput.MaxHeight = phraseRows
+	if m.forms.importFocus == keyImportFocusMnemonic {
 		_ = mnemonicInput.Focus()
 		sb.WriteString(inputStyle.Width(64).Render(mnemonicInput.View()))
 	} else {
@@ -141,19 +148,23 @@ func (m Model) renderImportForm() string {
 	} else {
 		sb.WriteString(subtitleStyle.Render(wordCountStr))
 	}
+	// The label shares the count's line: the form has no line to spare in
+	// the smallest window.
+	const labelGap = "    "
+	sb.WriteString(labelGap)
+	sb.WriteString(renderLabelField(m.forms.importLabel, m.forms.importFocus == keyImportFocusLabel,
+		m.popupBodyWidth(70)-len(wordCountStr)-len(labelGap)))
 	sb.WriteString("\n\n")
 
 	// Submit button
 	var importBtn string
-	if m.forms.importFocus == 2 {
+	if m.forms.importFocus == keyImportFocusButton {
 		importBtn = buttonActiveStyle.Render("IMPORT KEY")
 	} else {
 		importBtn = buttonInactiveStyle.Render("IMPORT KEY")
 	}
 	sb.WriteString(importBtn)
-	sb.WriteString("\n\n")
-
-	// Error message
+	sb.WriteString("\n")
 	if m.forms.importError != "" {
 		sb.WriteString(errorStyle.Render(terminalSafeLines(m.forms.importError)))
 		sb.WriteString("\n")
@@ -191,25 +202,33 @@ func (m Model) renderGenerateForm() string {
 	for i, id := range ids {
 		info, _ := findServerKeyType(id)
 		kt := displayKeyType(id) + deprecatedLabel(info.Deprecated)
-		if i == m.forms.generateKeyType {
+		switch {
+		case i == m.forms.generateKeyType && m.forms.generateLabelFocused:
+			rows[i] = keyTypeStyle.Render("> " + kt)
+		case i == m.forms.generateKeyType:
 			rows[i] = selectedStyle.Render("> " + kt)
-		} else {
+		default:
 			rows[i] = normalStyle.Render("  " + kt)
 		}
 		descriptions[i] = getKeyTypeSelectionLabel(id)
 	}
 
-	var errorLine string
+	// The label line, then any error, end the form. The line appears once
+	// Tab focuses it, so a form without a label keeps the list's rows.
+	var tail string
+	if m.forms.generateLabelFocused || m.forms.generateLabel != "" {
+		tail = renderLabelField(m.forms.generateLabel, m.forms.generateLabelFocused, m.popupBodyWidth(70)) + "\n\n"
+	}
 	if m.forms.generateError != "" {
-		errorLine = errorStyle.Render(terminalSafeLines(m.forms.generateError)) + "\n"
+		tail += errorStyle.Render(terminalSafeLines(m.forms.generateError)) + "\n"
 	}
 	selectedIndex := min(max(m.forms.generateKeyType, 0), max(len(descriptions)-1, 0))
-	footer := "\n\n" + errorLine
+	footer := "\n\n" + tail
 	if len(descriptions) > 0 {
 		// The box needs two more lines than the plain name; a window that
 		// can't spare them for one row of the list gets the plain name.
-		footer = "\n" + subtitleStyle.Render(descriptions[selectedIndex]) + "\n\n" + errorLine
-		boxed := "\n" + selectionDescriptionBox(descriptions, selectedIndex, m.popupBodyWidth(70)) + "\n\n" + errorLine
+		footer = "\n" + subtitleStyle.Render(descriptions[selectedIndex]) + "\n\n" + tail
+		boxed := "\n" + selectionDescriptionBox(descriptions, selectedIndex, m.popupBodyWidth(70)) + "\n\n" + tail
 		if available := m.popupContentHeight(); available <= 0 || wrappedHeight(header+"x\n"+boxed, m.popupBodyWidth(70)) <= available {
 			footer = boxed
 		}

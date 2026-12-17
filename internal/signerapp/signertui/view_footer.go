@@ -119,7 +119,10 @@ func (m Model) viewFooterText() string {
 	case ViewRestoreDisplay:
 		return "up/down: Select | Enter/Esc: Back"
 	case ViewGenerateForm:
-		return "up/down: Select | enter: Generate | t: Template | esc: Back"
+		if m.forms.generateLabelFocused {
+			return "tab: Key type | enter: Generate | esc: Back"
+		}
+		return "up/down: Select | tab: Label | enter: Generate | t: Template | esc: Back"
 	case ViewGenerateParams:
 		return m.parameterModalFooterText(getKeyTypeByIndex(m.forms.generateKeyType), "Generate")
 	case ViewCosignerPicker:

@@ -35,8 +35,11 @@ func previewStoreForTest(preview protocol.RestorePreviewMessage) (Store, *bytes.
 // skip, with the reason, and succeeds while anything is left to restore.
 func TestStoreRestorePreviewListsSkippedKeys(t *testing.T) {
 	store, stdout, stderr := previewStoreForTest(protocol.RestorePreviewMessage{
-		ArchivePath:    "backup.tar.gz",
-		Keys:           []protocol.RestoreKeyInfo{{Address: "GOODADDR", KeyType: "native.ed25519"}},
+		ArchivePath: "backup.tar.gz",
+		Keys: []protocol.RestoreKeyInfo{
+			{Address: "GOODADDR", KeyType: "native.ed25519"},
+			{Address: "HELDADDR", KeyType: "native.ed25519", Label: "cold", LabelHeldBy: "GOODADDR"},
+		},
 		Skipped:        []protocol.RestoreSkipped{{Selector: "BADADDR", Reason: "failed to parse backup credential"}},
 		SkippedOmitted: 3,
 	})
@@ -48,8 +51,13 @@ func TestStoreRestorePreviewListsSkippedKeys(t *testing.T) {
 			t.Fatalf("%q missing from stdout %q", want, stdout.String())
 		}
 	}
-	if !strings.Contains(stderr.String(), "4 key(s) cannot be restored on this node and would be skipped") {
-		t.Fatalf("stderr = %q", stderr.String())
+	if !strings.Contains(stdout.String(), "HELDADDR  native.ed25519  new  label: cold, also held by GOODADDR") {
+		t.Fatalf("held label missing from stdout %q", stdout.String())
+	}
+	for _, want := range []string{"4 key(s) cannot be restored on this node and would be skipped", "1 key(s) carry a label another key holds"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Fatalf("%q missing from stderr %q", want, stderr.String())
+		}
 	}
 }
 

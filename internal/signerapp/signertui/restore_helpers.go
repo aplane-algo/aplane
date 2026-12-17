@@ -76,6 +76,15 @@ func (m Model) restorePreviewRowCount() int {
 	return len(m.restore.previewKeys) + len(m.restore.previewSkipped)
 }
 
+// highlightedPreviewKey is the admitted key the preview cursor is on.
+func (m Model) highlightedPreviewKey() (RestoreKeyInfo, bool) {
+	i := m.restore.selectedKey
+	if i < 0 || i >= len(m.restore.previewKeys) {
+		return RestoreKeyInfo{}, false
+	}
+	return m.restore.previewKeys[i], true
+}
+
 // highlightedSkipped is the skipped key under the preview cursor, if any.
 func (m Model) highlightedSkipped() (RestoreSkipped, bool) {
 	i := m.restore.selectedKey - len(m.restore.previewKeys)

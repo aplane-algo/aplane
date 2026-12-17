@@ -52,3 +52,46 @@ func RestoreLabelConflicts(active storepaths.GenPaths, kr *crypto.Keyring, pendi
 	slices.SortFunc(conflicts, func(a, b LabelConflict) int { return cmp.Compare(a.Label, b.Label) })
 	return conflicts, nil
 }
+
+// MarkLabelHolders marks each previewed key whose label another key holds,
+// in the active generation or among the previewed keys. A key at the
+// previewed key's own address does not count, as the restore replaces it or
+// leaves it as it is. The marks are conservative: while the node's keys
+// stay as they were, a preview with none is followed by no label conflict
+// whatever the selection, while a marked key can still restore with the key
+// that holds its label replaced. The restore checks again.
+func (p *RestorePreview) MarkLabelHolders(active storepaths.GenPaths, kr *crypto.Keyring) error {
+	holders := make(map[string][]string)
+	for _, key := range p.Keys {
+		if key.Label != "" {
+			holders[key.Label] = append(holders[key.Label], key.Address)
+		}
+	}
+	if len(holders) == 0 {
+		return nil
+	}
+	held, err := keys.LabelHolders(active, kr, nil)
+	if err != nil {
+		// The preview that made p authenticated the archive.
+		return authenticatedArchiveError(err)
+	}
+	for label, selectors := range holders {
+		selectors = append(selectors, held[label]...)
+		slices.Sort(selectors)
+		holders[label] = slices.Compact(selectors)
+	}
+	for i := range p.Keys {
+		key := &p.Keys[i]
+		// Sorted and unique, and holding the key's own address once.
+		all := holders[key.Label]
+		if key.Label == "" || len(all) < 2 {
+			continue
+		}
+		key.LabelHeldBy = all[0]
+		if key.LabelHeldBy == key.Address {
+			key.LabelHeldBy = all[1]
+		}
+		key.LabelHeldByOmitted = len(all) - 2
+	}
+	return nil
+}

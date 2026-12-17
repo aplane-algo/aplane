@@ -333,6 +333,10 @@ func (m Model) beginGenerateWithCosignerReference(keyTypeIndex int, reference Co
 	m.forms.generateKeyType = keyTypeIndex
 	m.forms.generateFocus = 0
 	m.forms.generateError = ""
+	// This shortcut skips the Generate form and its label field, so a label
+	// left on an earlier form is not sent with it.
+	m.forms.generateLabel = ""
+	m.forms.generateLabelFocused = false
 	m = m.initGenericLSigParamsForKeyType(keyType)
 	paramIndex := -1
 	for index, name := range m.forms.genericLSigParamOrder {

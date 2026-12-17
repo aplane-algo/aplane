@@ -37,13 +37,21 @@ type PreparedGeneration struct {
 // PrepareGenerateKey runs generation's checks without generating anything, so
 // an operator can review the resolved request. It creates no key, changes no
 // store state, and returns nothing that can sign. Generation repeats every
-// check, so this result grants nothing.
-func (s Service) PrepareGenerateKey(keyType string, params map[string]string) (*PreparedGeneration, *Error) {
+// check, so this result grants nothing. label is the label the generation
+// would record; it is checked here so the operator learns of a held label
+// before the review rather than after it.
+func (s Service) PrepareGenerateKey(keyType string, params map[string]string, label string) (*PreparedGeneration, *Error) {
+	if err := checkLabel(label); err != nil {
+		return nil, err
+	}
 	unlockMutation, lockErr := s.lockUnlockedMutation()
 	if lockErr != nil {
 		return nil, lockErr
 	}
 	defer unlockMutation()
+	if err := checkLabelFree(s.Runtime, label); err != nil {
+		return nil, err
+	}
 	creation, resolveErr := s.resolveCreation(keyType, params)
 	if resolveErr != nil {
 		return nil, resolveErr

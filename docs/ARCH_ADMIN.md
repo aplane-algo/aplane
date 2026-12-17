@@ -448,7 +448,7 @@ interlocks.
 
 #### Key Management
 
-- `prepare_generate_key`: `key_type`, optional `parameters` -> `prepare_generate_result`: `success`, optional `key_type`, `base_key_type`, `parameters`, `fingerprint`, `review_fingerprint`, `boundary_digest`, `host`, `cosigner_key_id`, `warnings`, `code`, `error`. `base_key_type` names the spending key's signature base when the key type composes over one (a plain host is its own; a composed template names one), so the review can say whether that key is post-quantum. Local IPC only, under `keys.generate`. It runs generation's checks and reports the resolved request so apadmin can review it. It creates no key, changes no store state, and has no address, because the spending key does not exist yet. A reference name resolves to its public key in `parameters`, and `host` carries `rekey` (`refused` or `spending_key`), optional `rekey_list` (true when the account has a rekey-to list, whose entries are `parameters.rekey_to`: *only these* under `rekey: refused`, a rekey only to a listed address; *plus cosigned* under `rekey: spending_key` with `cosigner_required`, a listed address with the spending key alone and any other with the cosigner too; there is no root yet, because it depends on the spending key), `cosigner_required`, optional `cosigner_key_type` (the cosigner's key type, when there is one, so the review can say whether it is post-quantum), optional `cosigner_required_on` (the host paths guarded by the cosigner: `["spend"]`, `["spend", "spending_rekey"]`, or `["spending_rekey"]`), and `bounds` (present for a bounded host and absent for a plain one, which has no host rules: `spend_effects`, `max_fee` and `layer3_policy`). A reference name resolves to its type too: `parameters.cosigner_key_type` when the type is not the default, Falcon-1024. `warnings` is an optional list of strings, the signer's notes for the reviewer (today, a rekey-only cosigned account without a recipient list, a bounded fee limit below what the account's own transactions cost, a cosigner key this signer also holds as an account's key, and a rekey-to list that names the account's own Ed25519 cosigner's address); a warning refuses nothing and `success` stays true
+- `prepare_generate_key`: `key_type`, optional `parameters`, optional `label` -> `prepare_generate_result`: `success`, optional `key_type`, `base_key_type`, `parameters`, `fingerprint`, `review_fingerprint`, `boundary_digest`, `host`, `cosigner_key_id`, `warnings`, `code`, `error`. `base_key_type` names the spending key's signature base when the key type composes over one (a plain host is its own; a composed template names one), so the review can say whether that key is post-quantum. Local IPC only, under `keys.generate`. It runs generation's checks, the label's included, and reports the resolved request so apadmin can review it. It creates no key, changes no store state, and has no address, because the spending key does not exist yet. A reference name resolves to its public key in `parameters`, and `host` carries `rekey` (`refused` or `spending_key`), optional `rekey_list` (true when the account has a rekey-to list, whose entries are `parameters.rekey_to`: *only these* under `rekey: refused`, a rekey only to a listed address; *plus cosigned* under `rekey: spending_key` with `cosigner_required`, a listed address with the spending key alone and any other with the cosigner too; there is no root yet, because it depends on the spending key), `cosigner_required`, optional `cosigner_key_type` (the cosigner's key type, when there is one, so the review can say whether it is post-quantum), optional `cosigner_required_on` (the host paths guarded by the cosigner: `["spend"]`, `["spend", "spending_rekey"]`, or `["spending_rekey"]`), and `bounds` (present for a bounded host and absent for a plain one, which has no host rules: `spend_effects`, `max_fee` and `layer3_policy`). A reference name resolves to its type too: `parameters.cosigner_key_type` when the type is not the default, Falcon-1024. `warnings` is an optional list of strings, the signer's notes for the reviewer (today, a rekey-only cosigned account without a recipient list, a bounded fee limit below what the account's own transactions cost, a cosigner key this signer also holds as an account's key, and a rekey-to list that names the account's own Ed25519 cosigner's address); a warning refuses nothing and `success` stays true
 - `generate_key`: `key_type`, optional `label`, optional `expected_fingerprint`, optional `expected_boundary_digest`, optional `parameters`; accepted over IPC, but generated recovery material is not returned over the admin protocol. the rotating key types (such as `aplane.rotating-triple-wotsc.v1`) require the parameter `network` (a network the signer knows, or a base64 genesis hash). A LogicSig generation that cannot compile its TEAL answers `internal_error`: with no algod for TEAL compilation, the error says what to configure (a valid `networks.<network>.algod.server` for the network `teal_compile_network` names, then a restart); when algod does not answer within the signer's 15-second compile timer, it says so; the caller's deadline or cancellation, algod failing the compile, and any other failure say `key generation failed`. Over HTTP the first two are `503` `unavailable`
 - `generate_result`: `success`, optional `address`, `key_type`, `parameters`, `warnings`, `code`, `error`. `code` is `recovery_blocked` when the key was written but the reload after it entered recovery, for a content defect in the selected generation or a store root that no longer authenticates; `error` then names the cause, `address` and `key_type` name the key that was written, and the signer has pushed a `status` in recovery before the reply. `delete_result` and `import_result` answer the same way, `import_result` naming the imported key. Any key change whose reload fails was still written: its audit event is recorded before the reload, and a deletion removes the account's stage table either way. `warnings` is an optional list of strings, the signer's notes about the account it created, left out when there are none. They are the same kinds as `prepare_generate_result.warnings`, computed again at generation, so the list can differ from the review's when the signer's keys changed in between. A warning refused nothing and `success` stays true
 - `delete_key`: `address` -> `delete_result`: `success`, optional `code`, `error`
@@ -469,6 +469,16 @@ interlocks.
   instance it holds, is refused with `invalid_request`, and the key keeps its
   record; delete it first to write it again. A label locates a key and grants
   nothing. See [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#key-files).
+  `prepare_generate_key` refuses the label generation would, so apadmin
+  learns of a held label before its review rather than after it. In the
+  apadmin TUI, Tab on the Generate form moves to a label field whose label
+  goes with whichever request the form leads to, the review shows it, and
+  the import form has a label stop before its button. The Generate form
+  refuses a malformed label, or one a key on its list holds, before any
+  parameter or preset screen, which has no label field; the signer still
+  decides. Key Details show the label and `generated_by`, and the key list
+  filter matches labels. The cosigner reference shortcut to a new account
+  skips the Generate form and sends no label.
 - `keys_changed`: `key_count`
 
 Mnemonic import permits `native.ed25519` and `native.falcon1024` only. The plain
@@ -659,7 +669,16 @@ transaction type is one more entry in `fields` and needs no client change.
   `source_tokens[]`: the source names it has a token for, sorted, never a
   token. A preview lists the names of at most 4,096 tokens across its keys;
   a key whose names it leaves out reports how many in
-  `source_tokens_omitted` instead. Each entry of `skipped[]` is one it would skip, with
+  `source_tokens_omitted` instead. A key with a label reports it in
+  `label`; when another key holds that label, on the node or among the
+  previewed keys, `label_held_by` names the first in address order and
+  `label_held_by_omitted` counts the rest. A key at the previewed key's own
+  address does not count. The marks are conservative: a preview with no
+  `label_held_by` is followed by no `label_in_use` for any selection unless
+  the node's keys change in between (the restore checks again), while a
+  marked key can still restore with its label's holder replaced. One holder
+  is named so a preview of the largest cosigner store (8,192 keys) fits one
+  admin frame. Each entry of `skipped[]` is one it would skip, with
   `selector` and `reason`. A preview whose keys are all skipped still
   succeeds, so every reason is shown; restore refuses it. Preview never
   mutates the store and, like `list_backups`, is available in unlocked or
@@ -682,8 +701,8 @@ transaction type is one more entry in `fields` and needs no client change.
   restore (`restore_failed`); `skipped[]` then lists what was or would have
   been skipped. A restore that would leave a label on two keys, one on the
   node or two in the archive, is refused with `label_in_use`, naming the
-  label and its holders; a key the restore replaces does not count, and the
-  preview does not check. Archive-level failures (authentication, manifest and
+  label and its holders; a key the restore replaces does not count. The
+  preview marks such keys (`label_held_by`). Archive-level failures (authentication, manifest and
   structure, size limits, a member that does not read or decrypt, a
   duplicate selector, an address the archive lacks) refuse the whole
   restore, as in [ARCH_STORE.md](ARCH_STORE.md#live-direct-restore). When a

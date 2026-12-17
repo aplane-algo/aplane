@@ -110,7 +110,7 @@ func TestPrepareGenerateKeyDescribesTheAccountAndCreatesNothing(t *testing.T) {
 	ir, publicKey, keyID := setupPrepareTest(t, keyType, "prepare-describes")
 	service := Service{Runtime: ir}
 
-	prepared, err := service.PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference})
+	prepared, err := service.PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference}, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -138,7 +138,7 @@ func TestReviewedGenerationKeepsTheReviewedAuthority(t *testing.T) {
 	const keyType = "test.prepare-reviewed.v1"
 	ir, publicKey, _ := setupPrepareTest(t, keyType, "prepare-reviewed")
 	service := Service{Runtime: ir}
-	prepared, err := service.PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference})
+	prepared, err := service.PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference}, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -162,7 +162,7 @@ func TestReviewedGenerationRejectsAChangedDefinition(t *testing.T) {
 	const keyType = "test.prepare-changed.v1"
 	ir, _, _ := setupPrepareTest(t, keyType, "prepare-changed")
 	service := Service{Runtime: ir}
-	prepared, err := service.PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference})
+	prepared, err := service.PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference}, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -224,7 +224,7 @@ func TestPrepareGenerateKeyRefusesWhatGenerationRefuses(t *testing.T) {
 		{name: "unknown key type", key: "test.prepare-missing.v1", want: "invalid key type"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, prepareErr := service.PrepareGenerateKey(test.key, test.params)
+			_, prepareErr := service.PrepareGenerateKey(test.key, test.params, "")
 			if prepareErr == nil || prepareErr.Kind != ErrorInvalidInput || !strings.Contains(prepareErr.Message, test.want) {
 				t.Fatalf("PrepareGenerateKey() error = %#v, want %q", prepareErr, test.want)
 			}
@@ -241,7 +241,7 @@ func TestPrepareGenerateKeyRefusesWhatGenerationRefuses(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		_, err := service.PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: keyID})
+		_, err := service.PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: keyID}, "")
 		if err == nil || !strings.Contains(err.Message, "not enabled") {
 			t.Fatalf("PrepareGenerateKey() error = %#v", err)
 		}
@@ -252,7 +252,7 @@ func TestPrepareGenerateKeyRefusesWhatGenerationRefuses(t *testing.T) {
 func TestPrepareGenerateKeyAcceptsAStableWitnessKeyID(t *testing.T) {
 	const keyType = "test.prepare-witness-id.v1"
 	ir, publicKey, keyID := setupPrepareTest(t, keyType, "prepare-witness-id")
-	prepared, err := (Service{Runtime: ir}).PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: keyID})
+	prepared, err := (Service{Runtime: ir}).PrepareGenerateKey(keyType, map[string]string{cosignerrefs.ParamCosignerName: keyID}, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}

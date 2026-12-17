@@ -55,7 +55,7 @@ func TestCreationOnALockedSignerIsRefusedFirst(t *testing.T) {
 			if _, err := svc.GenerateKey(context.Background(), test.keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || err.Kind != ErrorLocked || !strings.Contains(err.Message, "signer is not unlocked") {
 				t.Fatalf("GenerateKey() error = %#v, want %q", err, "signer is not unlocked")
 			}
-			if _, err := svc.PrepareGenerateKey(test.keyType, nil); err == nil || err.Kind != ErrorLocked || !strings.Contains(err.Message, "signer is not unlocked") {
+			if _, err := svc.PrepareGenerateKey(test.keyType, nil, ""); err == nil || err.Kind != ErrorLocked || !strings.Contains(err.Message, "signer is not unlocked") {
 				t.Fatalf("PrepareGenerateKey() error = %#v, want %q", err, "signer is not unlocked")
 			}
 		})
