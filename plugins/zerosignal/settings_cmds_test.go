@@ -80,9 +80,9 @@ func TestAFollowUpThatNoLongerMatchesProposesAgain(t *testing.T) {
 		},
 		"other terms": func(_ *server, id string) executeParams { return confirmedZS(id, "cap", "2", "10") },
 		"settings changed since": func(srv *server, id string) executeParams {
-			tee := srv.execute(zsCmd("tee", "off"))
-			if r := srv.execute(confirmedZS(tee.Confirm.OperationID, "tee", "off")); !r.Success {
-				t.Fatalf("tee off: %+v", r)
+			tee := srv.execute(zsCmd("tee", "on"))
+			if r := srv.execute(confirmedZS(tee.Confirm.OperationID, "tee", "on")); !r.Success {
+				t.Fatalf("tee on: %+v", r)
 			}
 			return confirmedZS(id, "cap", "1", "10")
 		},
@@ -101,14 +101,17 @@ func TestAFollowUpThatNoLongerMatchesProposesAgain(t *testing.T) {
 	}
 }
 
-func TestTeeOffIsProposed(t *testing.T) {
+func TestTeeOnIsProposed(t *testing.T) {
 	srv := settingsServer(t)
-	got := srv.execute(zsCmd("tee", "off"))
-	if got.Confirm == nil || got.Confirm.Settings.TEERequired {
-		t.Fatalf("tee off = %+v", got)
+	if savedSettings(t, srv).TEERequired {
+		t.Fatal("a new payer requires TEE attestation; it should start without")
 	}
-	if same := srv.execute(zsCmd("tee", "on")); same.Confirm != nil || !same.Success {
-		t.Fatalf("tee on, already on = %+v", same)
+	got := srv.execute(zsCmd("tee", "on"))
+	if got.Confirm == nil || !got.Confirm.Settings.TEERequired {
+		t.Fatalf("tee on = %+v", got)
+	}
+	if same := srv.execute(zsCmd("tee", "off")); same.Confirm != nil || !same.Success {
+		t.Fatalf("tee off, already off = %+v", same)
 	}
 }
 

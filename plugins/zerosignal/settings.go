@@ -58,7 +58,7 @@ func defaultSettings(payer string) settings {
 		Payer:         payer,
 		Deployment:    deploymentMainnet,
 		Model:         defaultModel,
-		TEERequired:   true,
+		TEERequired:   false,
 		PerAskLimit:   defaultPerAskLimit,
 		DailyLimit:    defaultDailyLimit,
 		Revision:      1,

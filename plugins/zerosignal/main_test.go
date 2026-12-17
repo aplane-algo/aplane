@@ -109,7 +109,7 @@ func TestProviderStatusReportsTheSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The host's field names (internal/plugin/jsonrpc/complete.go).
-	want := `{"model":"gpt-oss-120b","settings_revision":"1","relay_required":true,"tee_required":true,` +
+	want := `{"model":"gpt-oss-120b","settings_revision":"1","relay_required":true,"tee_required":false,` +
 		`"payer":{"network":"mainnet","address":"` + payer + `","asset":"USDC","decimals":6,` +
 		`"per_ask_limit":"500000","daily_limit":"5000000","status_command":"zs status","recover_command":"zs recover"}}`
 	if got := string(got["2"].Result.(json.RawMessage)); got != want {
@@ -160,7 +160,7 @@ func TestZsCommands(t *testing.T) {
 		t.Fatalf("zs address: %+v", address)
 	}
 	status := decodeResult[executeResult](t, got["3"])
-	for _, want := range []string{payer, "gpt-oss-120b", "0.50 USDC per ask", "5.00 USDC per UTC day", "revision 1", "TEE attestation required", "ALGO:        unknown: could not reach mainnet: no network in tests", "Funding:     unknown"} {
+	for _, want := range []string{payer, "gpt-oss-120b", "0.50 USDC per ask", "5.00 USDC per UTC day", "revision 1", "TEE attestation not required", "ALGO:        unknown: could not reach mainnet: no network in tests", "Funding:     unknown"} {
 		if !strings.Contains(status.Message, want) {
 			t.Fatalf("zs status lacks %q:\n%s", want, status.Message)
 		}

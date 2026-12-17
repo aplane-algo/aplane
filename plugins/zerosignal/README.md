@@ -67,7 +67,8 @@ fees can spend no more.
   it again finishes. The payer's key stays, and `zs fund` funds it again.
 - `zs cap <per-ask> <per-day>`: change the spend caps, in USDC with at most
   six decimals; the per-ask cap may not exceed the daily one.
-- `zs tee on|off`: require TEE attestation for each turn, or not.
+- `zs tee on|off`: require TEE attestation for each turn, or not. A new
+  payer starts with it off.
 
 The host runs a provider's commands only for a person at the prompt. A
 settings command answers with a `confirm`: the status the change would

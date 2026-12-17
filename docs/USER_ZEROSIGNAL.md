@@ -28,8 +28,10 @@ day (5 USDC). `zs status` shows what today's asks count against the daily cap.
 
 What the model sees goes to a ZeroSignal node: your question, the tool
 descriptions, and every tool result the model asks for, such as balances
-and transaction details. By default each turn requires the node to prove
-it runs in a trusted execution environment (TEE). The plugin reads the
+and transaction details. A turn can require the node to prove it runs in
+a trusted execution environment (TEE), but that is off to start with, so a
+node without attestation may serve you and could read what you send;
+`zs tee on` turns the requirement on. The plugin reads the
 payer's balances and tickets from a public mainnet algod endpoint, whose
 operator learns the payer's address.
 
@@ -104,12 +106,12 @@ Change the limits or the TEE requirement with:
 
 ```
 zs cap 0.25 2
-zs tee off
+zs tee on
 ```
 
 Each asks you to confirm the change, and asks need your consent again
-after it. Turning the TEE requirement off lets nodes without attestation
-serve you; they could read what you send.
+after it. With the TEE requirement on, only nodes that prove they run in a
+TEE serve you; `zs tee off` turns it off again.
 
 ## When something goes wrong
 
