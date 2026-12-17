@@ -13,6 +13,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
+	"github.com/aplane-algo/aplane/internal/policy"
 )
 
 const (
@@ -21,6 +22,21 @@ const (
 )
 
 var testSetAt = time.Date(2026, 11, 21, 10, 30, 0, 0, time.UTC)
+
+// testSource is where the tests' tokens are set for, and testBinding its
+// binding: every token mustSet sets is bound to it.
+var testSource = policy.ExternalSourceV1{
+	BaseURL: "https://ops.example.com/v1",
+	Token:   &policy.ExternalTokenV1{Header: "Authorization", Prefix: "Bearer "},
+}
+
+var testBinding = func() policy.ExternalTokenBinding {
+	b, ok := testSource.TokenBinding()
+	if !ok {
+		panic("the test source takes no token")
+	}
+	return b
+}()
 
 func testKeyring(t *testing.T) *crypto.Keyring {
 	t.Helper()
@@ -34,7 +50,7 @@ func testKeyring(t *testing.T) *crypto.Keyring {
 
 func mustSet(t *testing.T, current *File, selector, source, value string) *File {
 	t.Helper()
-	next, err := SetToken(current, selector, source, []byte(value), testSetAt)
+	next, err := SetToken(current, selector, source, []byte(value), testBinding, testSetAt)
 	if err != nil {
 		t.Fatalf("SetToken(%s, %s) error = %v", selector, source, err)
 	}
@@ -48,9 +64,9 @@ func TestEncodeIsCanonicalAndDecodesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"format":"aplane.source-tokens.v1","selector":"` + testKeyID + `","tokens":{` +
-		`"ops":{"set_at":"2026-11-21T10:30:00Z","value":"abc"},` +
-		`"screening":{"set_at":"2026-11-21T10:30:00Z","value":"Bearer-\"quoted\"\\back"}}}`
+	want := `{"format":"aplane.source-tokens.v2","selector":"` + testKeyID + `","tokens":{` +
+		`"ops":{"binding":"` + testBinding.String() + `","set_at":"2026-11-21T10:30:00Z","value":"abc"},` +
+		`"screening":{"binding":"` + testBinding.String() + `","set_at":"2026-11-21T10:30:00Z","value":"Bearer-\"quoted\"\\back"}}}`
 	if string(encoded) != want {
 		t.Fatalf("Encode() =\n%s\nwant\n%s", encoded, want)
 	}
@@ -64,7 +80,7 @@ func TestEncodeIsCanonicalAndDecodesBack(t *testing.T) {
 	if got := string(decoded.Tokens["screening"].Value); got != `Bearer-"quoted"\back` {
 		t.Fatalf("decoded screening token = %q", got)
 	}
-	if got := decoded.Listing(); len(got) != 2 || got[0].Source != "ops" || got[1].Source != "screening" || !got[0].SetAt.Equal(testSetAt) {
+	if got := decoded.Listing(); len(got) != 2 || got[0].Source != "ops" || got[1].Source != "screening" || !got[0].SetAt.Equal(testSetAt) || got[0].Binding != testBinding {
 		t.Fatalf("Listing() = %+v", got)
 	}
 }
@@ -72,35 +88,45 @@ func TestEncodeIsCanonicalAndDecodesBack(t *testing.T) {
 // Decode accepts only what Encode writes, and its errors never quote a token.
 func TestDecodeRefusesAnythingButCanonicalForm(t *testing.T) {
 	const secret = "s3cret-token"
-	head := `{"format":"aplane.source-tokens.v1","selector":"` + testKeyID + `","tokens":{`
-	entry := `"ops":{"set_at":"2026-11-21T10:30:00Z","value":"` + secret + `"}`
+	head := `{"format":"aplane.source-tokens.v2","selector":"` + testKeyID + `","tokens":{`
+	bound := `"ops":{"binding":"` + testBinding.String() + `",`
+	entry := bound + `"set_at":"2026-11-21T10:30:00Z","value":"` + secret + `"}`
+	if _, err := Decode([]byte(head+entry+`}}`), testKeyID); err != nil {
+		t.Fatalf("Decode(the canonical file the cases vary) error = %v", err)
+	}
 	tests := map[string]string{
 		"unknown member":           head + entry + `},"extra":1}`,
-		"unknown token member":     head + `"ops":{"set_at":"2026-11-21T10:30:00Z","value":"` + secret + `","note":"x"}}}`,
-		"misspelled member case":   `{"Format":"aplane.source-tokens.v1","selector":"` + testKeyID + `","tokens":{` + entry + `}}`,
+		"unknown token member":     head + bound + `"set_at":"2026-11-21T10:30:00Z","value":"` + secret + `","note":"x"}}}`,
+		"misspelled member case":   `{"Format":"aplane.source-tokens.v2","selector":"` + testKeyID + `","tokens":{` + entry + `}}`,
 		"duplicate source":         head + entry + `,` + entry + `}}`,
-		"duplicate member":         `{"format":"aplane.source-tokens.v1","format":"aplane.source-tokens.v1","selector":"` + testKeyID + `","tokens":{` + entry + `}}`,
+		"duplicate member":         `{"format":"aplane.source-tokens.v2","format":"aplane.source-tokens.v2","selector":"` + testKeyID + `","tokens":{` + entry + `}}`,
 		"whitespace":               head + entry + `} }`,
-		"member order":             `{"selector":"` + testKeyID + `","format":"aplane.source-tokens.v1","tokens":{` + entry + `}}`,
-		"another format":           strings.Replace(head, "v1", "v2", 1) + entry + `}}`,
+		"member order":             `{"selector":"` + testKeyID + `","format":"aplane.source-tokens.v2","tokens":{` + entry + `}}`,
+		"the earlier format":       strings.Replace(head, "v2", "v1", 1) + entry + `}}`,
+		"another format":           strings.Replace(head, "v2", "v3", 1) + entry + `}}`,
+		"binding missing":          head + `"ops":{"set_at":"2026-11-21T10:30:00Z","value":"` + secret + `"}}}`,
+		"binding uppercase":        head + `"ops":{"binding":"` + strings.ToUpper(testBinding.String()) + `","set_at":"2026-11-21T10:30:00Z","value":"` + secret + `"}}}`,
+		"binding short":            head + `"ops":{"binding":"` + testBinding.String()[:62] + `","set_at":"2026-11-21T10:30:00Z","value":"` + secret + `"}}}`,
+		"binding not a string":     head + `"ops":{"binding":1,"set_at":"2026-11-21T10:30:00Z","value":"` + secret + `"}}}`,
+		"binding after set_at":     head + `"ops":{"set_at":"2026-11-21T10:30:00Z","binding":"` + testBinding.String() + `","value":"` + secret + `"}}}`,
 		"another selector":         strings.Replace(head, testKeyID, otherTestKeyID, 1) + entry + `}}`,
 		"no tokens":                head + `}}`,
-		"unicode escape":           head + `"ops":{"set_at":"2026-11-21T10:30:00Z","value":"s3cret\u002dtoken"}}}`,
-		"control character":        head + `"ops":{"set_at":"2026-11-21T10:30:00Z","value":"s3cret\ttoken"}}}`,
-		"space in token":           head + `"ops":{"set_at":"2026-11-21T10:30:00Z","value":"s3cret token"}}}`,
-		"empty token":              head + `"ops":{"set_at":"2026-11-21T10:30:00Z","value":""}}}`,
-		"token not a string":       head + `"ops":{"set_at":"2026-11-21T10:30:00Z","value":12345}}}`,
-		"fractional set_at":        head + `"ops":{"set_at":"2026-11-21T10:30:00.5Z","value":"` + secret + `"}}}`,
-		"offset set_at":            head + `"ops":{"set_at":"2026-11-21T10:30:00+00:00","value":"` + secret + `"}}}`,
-		"bad source name":          head + `"Ops":{"set_at":"2026-11-21T10:30:00Z","value":"` + secret + `"}}}`,
+		"unicode escape":           head + bound + `"set_at":"2026-11-21T10:30:00Z","value":"s3cret\u002dtoken"}}}`,
+		"control character":        head + bound + `"set_at":"2026-11-21T10:30:00Z","value":"s3cret\ttoken"}}}`,
+		"space in token":           head + bound + `"set_at":"2026-11-21T10:30:00Z","value":"s3cret token"}}}`,
+		"empty token":              head + bound + `"set_at":"2026-11-21T10:30:00Z","value":""}}}`,
+		"token not a string":       head + bound + `"set_at":"2026-11-21T10:30:00Z","value":12345}}}`,
+		"fractional set_at":        head + bound + `"set_at":"2026-11-21T10:30:00.5Z","value":"` + secret + `"}}}`,
+		"offset set_at":            head + bound + `"set_at":"2026-11-21T10:30:00+00:00","value":"` + secret + `"}}}`,
+		"bad source name":          head + `"Ops":{"binding":"` + testBinding.String() + `","set_at":"2026-11-21T10:30:00Z","value":"` + secret + `"}}}`,
 		"truncated":                head + entry,
 		"trailing data":            head + entry + `}}x`,
 		"not json":                 secret,
 		"tokens not an object":     head[:len(head)-1] + `"` + secret + `"}`,
 		"nine tokens":              head + nineEntries(secret) + `}}`,
-		"set_at missing":           head + `"ops":{"value":"` + secret + `"}}}`,
-		"token value missing":      head + `"ops":{"set_at":"2026-11-21T10:30:00Z"}}}`,
-		"escaped solidus in token": head + `"ops":{"set_at":"2026-11-21T10:30:00Z","value":"s3cret\/token"}}}`,
+		"set_at missing":           head + bound + `"value":"` + secret + `"}}}`,
+		"token value missing":      head + bound + `"set_at":"2026-11-21T10:30:00Z"}}}`,
+		"escaped solidus in token": head + bound + `"set_at":"2026-11-21T10:30:00Z","value":"s3cret\/token"}}}`,
 	}
 	for name, plaintext := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -118,7 +144,7 @@ func TestDecodeRefusesAnythingButCanonicalForm(t *testing.T) {
 func nineEntries(secret string) string {
 	entries := make([]string, MaxTokens+1)
 	for i := range entries {
-		entries[i] = fmt.Sprintf(`"s%d":{"set_at":"2026-11-21T10:30:00Z","value":"%s"}`, i, secret)
+		entries[i] = fmt.Sprintf(`"s%d":{"binding":"%s","set_at":"2026-11-21T10:30:00Z","value":"%s"}`, i, testBinding, secret)
 	}
 	return strings.Join(entries, ",")
 }
@@ -166,14 +192,14 @@ func TestSetTokenRules(t *testing.T) {
 			if tt.current != nil {
 				before = string(tt.current.Tokens["s0"].Value)
 			}
-			next, err := SetToken(tt.current, tt.selector, tt.source, tt.value, testSetAt)
+			next, err := SetToken(tt.current, tt.selector, tt.source, tt.value, testBinding, testSetAt)
 			switch {
 			case tt.wantErr == nil:
 				if err != nil {
 					t.Fatalf("SetToken() error = %v", err)
 				}
-				if got := next.Tokens[tt.source].Value; !bytes.Equal(got, tt.value) {
-					t.Fatalf("token = %q, want %q", got, tt.value)
+				if got := next.Tokens[tt.source]; !bytes.Equal(got.Value, tt.value) || got.Binding != testBinding {
+					t.Fatalf("token = %q bound to %s, want %q bound to %s", got.Value, got.Binding, tt.value, testBinding)
 				}
 			case err == nil:
 				t.Fatal("SetToken() accepted it")
@@ -344,5 +370,33 @@ func TestDecodeSealableAcceptsWhatSealAccepts(t *testing.T) {
 	}
 	if _, err := DecodeSealable([]byte(`{"format":"aplane.source-tokens.v1"}`), testKeyID); err == nil {
 		t.Fatal("DecodeSealable accepted a file Decode refuses")
+	}
+}
+
+// shortTokenBytes is the longest token every one of eight may have, under the
+// longest source names, and still seal: the documented promise beside one
+// token of MaxTokenBytes.
+const shortTokenBytes = 160
+
+// The 4 KiB sealed limit, with each token's binding, still holds eight short
+// tokens under the longest source names, or a token of MaxTokenBytes; a
+// combination over it is refused as ErrFileTooLarge.
+func TestSealedLimitHoldsEightShortTokensOrOneLongOne(t *testing.T) {
+	kr := testKeyring(t)
+	name := func(i int) string { return fmt.Sprintf("%d", i) + strings.Repeat("s", MaxSourceNameBytes-1) }
+	var eight *File
+	for i := range MaxTokens {
+		eight = mustSet(t, eight, testKeyID, name(i), strings.Repeat("x", shortTokenBytes))
+	}
+	if _, err := Seal(eight, kr); err != nil {
+		t.Fatalf("Seal(eight tokens of %d bytes) error = %v", shortTokenBytes, err)
+	}
+	long := mustSet(t, nil, testKeyID, name(0), strings.Repeat("x", MaxTokenBytes))
+	if _, err := Seal(long, kr); err != nil {
+		t.Fatalf("Seal(one token of %d bytes) error = %v", MaxTokenBytes, err)
+	}
+	over := mustSet(t, eight, testKeyID, name(0), strings.Repeat("x", MaxTokenBytes))
+	if _, err := Seal(over, kr); !errors.Is(err, ErrFileTooLarge) {
+		t.Fatalf("Seal(seven short tokens and a long one) error = %v, want ErrFileTooLarge", err)
 	}
 }

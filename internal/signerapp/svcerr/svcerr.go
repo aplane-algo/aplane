@@ -47,6 +47,13 @@ const (
 	// KindSourceTokenNotSet is admin-only: a source with no token, which is
 	// not a missing key. Its value is the IPC code.
 	KindSourceTokenNotSet Kind = protocol.ErrCodeSourceTokenNotSet
+	// KindSourceTokenDestinationChanged is admin-only: a token set whose
+	// confirmed destination the selector's document no longer sends the
+	// source's token to. Its value is the IPC code.
+	KindSourceTokenDestinationChanged Kind = protocol.ErrCodeSourceTokenDestinationChanged
+	// KindSourceTokenFileFull is admin-only: a token set the selector's
+	// token file has no room for. Its value is the IPC code.
+	KindSourceTokenFileFull Kind = protocol.ErrCodeSourceTokenFileFull
 )
 
 // HTTPStatus maps a kind to its HTTP status. Unknown kinds map to 500.
@@ -91,6 +98,10 @@ func (k Kind) IPCCode() string {
 		return protocol.ErrCodeKeyNotFound
 	case KindSourceTokenNotSet:
 		return protocol.ErrCodeSourceTokenNotSet
+	case KindSourceTokenDestinationChanged:
+		return protocol.ErrCodeSourceTokenDestinationChanged
+	case KindSourceTokenFileFull:
+		return protocol.ErrCodeSourceTokenFileFull
 	default:
 		return protocol.ErrCodeInternal
 	}

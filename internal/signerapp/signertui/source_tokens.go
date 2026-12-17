@@ -6,6 +6,7 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/secretbuf"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
@@ -22,7 +24,10 @@ import (
 // removes a source's token. The tokens belong to the governing document's
 // selector: the key's own document, or the node default the key follows. Stored
 // tokens that belong to none of the sources are shown after them and can be
-// removed.
+// removed. The form shows where the selected source sends its token, and a
+// set is bound to that destination: the signer refuses it if the document
+// has since sent the source's token elsewhere, and the form then reads the
+// sources again.
 // The typed token is held only in the form's buffer, which is zeroed on
 // every way out of the form, and sent through secretCmd; no reply carries a
 // token back.
@@ -32,6 +37,9 @@ const (
 	sourceTokenSetLabel    = "token set"
 	sourceTokenNeededLabel = "token needed"
 	sourceNoTokenLabel     = "no token"
+	// sourceTokenElsewhereLabel is a token set for another destination than
+	// the one the source now sends to: it is not sent.
+	sourceTokenElsewhereLabel = "token elsewhere"
 	// sourceTokenUnusedLabel is a stored token the governing document has no
 	// source for, and sourceTokenUnusedKeyLabel one stored under a key that
 	// follows the node default.
@@ -41,6 +49,13 @@ const (
 
 // sourceTokenRemovedNote follows a successful remove.
 const sourceTokenRemovedNote = "Token removed. Earlier generations and backups keep a copy; revoke the token at the service."
+
+// sourceTokenLabelWidth is the widest label.
+const sourceTokenLabelWidth = len(sourceTokenElsewhereLabel)
+
+// sourceTokenDestinationChangedNote answers a set the signer refused because
+// the source now sends its token elsewhere; the form reads the sources again.
+const sourceTokenDestinationChangedNote = "The source's destination changed since it was shown. Check the destination below and set the token again."
 
 // sourceTokenNoneSelected answers Enter and Ctrl+R while no row is selected.
 const sourceTokenNoneSelected = "No source is selected."
@@ -53,8 +68,12 @@ type sourceTokenRow struct {
 	// selector is whose token the row is, the one a set or remove names.
 	selector string
 	// declared is set for a source of the governing document. A token is set
-	// only for one of those; any other can only be removed.
+	// only for one of those that takes a token; any other can only be
+	// removed.
 	declared bool
+	// destination is where a declared source sends its token, nil for one
+	// that takes none. A set carries its binding.
+	destination *protocol.SourceTokenDestination
 	// hasToken is set when a token is stored for the source, whether or
 	// not the document's source takes one.
 	hasToken bool
@@ -123,12 +142,12 @@ func (m Model) sendSourceTokenListCmd(selector, id string) tea.Cmd {
 	})
 }
 
-func (m Model) sendSourceTokenSetCmd(selector, source string, token []byte, id string) tea.Cmd {
+func (m Model) sendSourceTokenSetCmd(selector, source, binding string, token []byte, id string) tea.Cmd {
 	return secretCmd(token, func(p []byte) tea.Cmd {
 		return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 			return c.sendMessage(protocol.SourceTokenSetMessage{
 				BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSourceTokenSet, ID: id},
-				Selector:    selector, Source: source, Token: protocol.SensitiveBytes(p),
+				Selector:    selector, Source: source, Binding: binding, Token: protocol.SensitiveBytes(p),
 			})
 		})
 	})
@@ -174,9 +193,12 @@ func sourceTokenRows(governing, leftover protocol.SourceTokenSelector) []sourceT
 			if token.Source != name {
 				continue
 			}
+			row.destination = token.Destination
 			switch token.State {
 			case protocol.SourceTokenInUse:
 				row.label, row.hasToken = sourceTokenSetLabel, true
+			case protocol.SourceTokenBoundElsewhere:
+				row.label, row.hasToken = sourceTokenElsewhereLabel, true
 			case protocol.SourceTokenNeeded:
 				row.label = sourceTokenNeededLabel
 			case protocol.SourceTokenUnused:
@@ -236,8 +258,11 @@ func (m Model) handleSourceTokenList(msg sourceTokenListMsg) (tea.Model, tea.Cmd
 		return m, nil
 	}
 	st.listError = ""
+	// What was typed was typed for the destination shown before; the
+	// listing may show another.
+	m.clearSourceTokenInput()
 	st.governing, st.leftover = sourceTokenListings(st.key, msg.Selectors)
-	st.rows = sourceTokenRows(st.governing, st.leftover)
+	st.refreshRows()
 	return m, nil
 }
 
@@ -250,6 +275,11 @@ func (m Model) handleSourceTokenChange(msg sourceTokenChangeMsg) (tea.Model, tea
 	st.pendingAction, st.requestID = "", ""
 	if !msg.Success {
 		st.error = terminalSafe(msg.Error)
+		if msg.Code == protocol.ErrCodeSourceTokenDestinationChanged {
+			st.error = sourceTokenDestinationChangedNote
+			st.listID = clockRequestID("source-tokens")
+			return m, m.sendSourceTokenListCmd(st.key, st.listID)
+		}
 		return m, nil
 	}
 	st.error = ""
@@ -319,6 +349,9 @@ func (m Model) handleSourceTokensKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyBackspace, tea.KeyCtrlH:
 		st.token = secretbuf.TrimRune(st.token)
 	default:
+		if row, ok := st.selectedRow(); ok && row.destination != nil && !m.destinationShownWhole(row.destination) {
+			return m, nil // the form sets no token for it, so it takes none
+		}
 		keyinput.EachRune(msg, func(r rune) { st.token = secretbuf.AppendRune(st.token, r) })
 	}
 	return m, nil
@@ -356,13 +389,23 @@ func (m Model) submitSourceToken() (tea.Model, tea.Cmd) {
 		st.status, st.error = "", "No check uses this token. Press Ctrl+R to remove it."
 		return m, nil
 	}
+	if row.destination == nil {
+		m.clearSourceTokenInput()
+		st.status, st.error = "", "This source sends no token."
+		return m, nil
+	}
+	if !m.destinationShownWhole(row.destination) {
+		m.clearSourceTokenInput()
+		st.status, st.error = "", sourceTokenShownInPartRefusal
+		return m, nil
+	}
 	if len(st.token) == 0 {
 		st.status, st.error = "", "Enter the token for "+terminalSafe(row.name)
 		return m, nil
 	}
 	st.requestID = clockRequestID("source-token-set")
 	st.pendingAction, st.status, st.error = "set", "", ""
-	send := m.sendSourceTokenSetCmd(row.selector, row.name, st.token, st.requestID)
+	send := m.sendSourceTokenSetCmd(row.selector, row.name, row.destination.Binding, st.token, st.requestID)
 	m.clearSourceTokenInput()
 	return m, send
 }
@@ -429,7 +472,7 @@ func (m Model) renderSourceTokens() string {
 	for _, row := range st.rows {
 		nameWidth = max(nameWidth, utf8.RuneCountInString(terminalSafe(row.name)))
 	}
-	nameWidth = min(nameWidth, max(1, width-4-len(sourceTokenNeededLabel)))
+	nameWidth = min(nameWidth, max(1, width-4-sourceTokenLabelWidth))
 	lines := make([]string, len(st.rows))
 	for i, row := range st.rows {
 		name := ellipsize(terminalSafe(row.name), nameWidth)
@@ -441,9 +484,18 @@ func (m Model) renderSourceTokens() string {
 	if len(st.rows) > 0 {
 		footer.WriteString("\n")
 	}
-	if st.pendingAction != "" {
+	shownInPart := false
+	if row, ok := st.selectedRow(); ok && row.destination != nil {
+		view, whole := sourceTokenDestinationView(row.destination, width)
+		footer.WriteString(view)
+		shownInPart = !whole
+	}
+	switch {
+	case st.pendingAction != "":
 		footer.WriteString("Saving…\n")
-	} else {
+	case shownInPart:
+		footer.WriteString(sourceTokenShownInPartNote + "\n")
+	default:
 		footer.WriteString("Token: " + keyinput.Masked(st.token) + "\n")
 	}
 	switch {
@@ -454,4 +506,58 @@ func (m Model) renderSourceTokens() string {
 	}
 	body := m.fitSelectionList(header.String(), lines, st.selected, footer.String(), sourceTokensPopupWidth)
 	return m.renderPopup(sourceTokensPopupWidth, body)
+}
+
+// sourceTokenDestinationLines is the most lines the selected source's
+// destination takes, so it fits beside the list, the token field and the
+// answer at the minimum window size whatever the document holds.
+const sourceTokenDestinationLines = 5
+
+// sourceTokenShownInPartNote takes the token field's place for a
+// destination too long to show whole, and sourceTokenShownInPartRefusal
+// answers Enter there. Each is one line at the minimum width, so the
+// destination above stays on screen.
+const (
+	sourceTokenShownInPartNote    = "Shown in part: set it with apadmin source token set."
+	sourceTokenShownInPartRefusal = "Not set: the destination is shown in part. Use apadmin source token set."
+)
+
+// sourceTokenDestinationView is where the selected source sends its token,
+// the destination a set binds the token to: its base URL, its header, its
+// prefix, quoted so its spaces show, and each TLS pin, every field whole
+// and in ASCII, as apadmin source token list prints them, so a lookalike
+// letter shows escaped; wrapped to width. whole is false when that takes
+// more than sourceTokenDestinationLines lines: the view is then its first
+// lines, and the form sets no token for the source, since the operator
+// could not see all that the token would be bound to.
+func sourceTokenDestinationView(d *protocol.SourceTokenDestination, width int) (view string, whole bool) {
+	var lines []string
+	add := func(line string) { // line is ASCII: its length is its width
+		for len(line) > width {
+			lines = append(lines, line[:width])
+			line = line[width:]
+		}
+		lines = append(lines, line)
+	}
+	add("Sends to: " + termsafe.ASCII(d.BaseURL))
+	add("Header: " + termsafe.ASCII(d.Header))
+	add("Prefix: " + strconv.QuoteToASCII(d.Prefix))
+	if len(d.TLSPins) == 0 {
+		add("TLS pins: none (the system's trust roots)")
+	}
+	for _, pin := range d.TLSPins {
+		add("TLS pin: " + termsafe.ASCII(pin))
+	}
+	whole = len(lines) <= sourceTokenDestinationLines
+	if !whole {
+		lines = append(lines[:sourceTokenDestinationLines-1], "...")
+	}
+	return strings.Join(lines, "\n") + "\n", whole
+}
+
+// destinationShownWhole reports whether the form shows all of d, which it
+// must to set a token bound to it.
+func (m Model) destinationShownWhole(d *protocol.SourceTokenDestination) bool {
+	_, whole := sourceTokenDestinationView(d, m.popupBodyWidth(sourceTokensPopupWidth))
+	return whole
 }

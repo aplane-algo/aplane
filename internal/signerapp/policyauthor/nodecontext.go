@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/asaset"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policyadmission"
 	"github.com/aplane-algo/aplane/internal/policycontext"
 )
@@ -32,18 +33,18 @@ type NodeContext struct {
 	ExportedAt time.Time
 	// Path is the context file it was read from.
 	Path string
-	// SourceTokens names, for every selector that had a token at the
-	// export, the sources it had one for: a selector it does not list had
-	// none. nil when the export recorded no names, and then nothing is said
-	// of tokens.
-	SourceTokens map[string][]string
+	// SourceTokens is, for every selector that had a token at the export,
+	// the binding of each token it had, by source name: a selector it does
+	// not list had none. nil when the export recorded no tokens, and then
+	// nothing is said of tokens.
+	SourceTokens policy.ExternalTokenBindings
 }
 
-// sourceTokenNames returns the source names selector had a token for at the
-// export, and known: false when the export recorded no names. A selector
-// the recorded names do not list, with or without a document at the export,
-// had none, known.
-func (n *NodeContext) sourceTokenNames(selector string) ([]string, bool) {
+// sourceTokenBindings returns the bindings of selector's tokens at the
+// export, and known: false when the export recorded no tokens. A selector
+// the recorded tokens do not list, with or without a document at the
+// export, had none, known.
+func (n *NodeContext) sourceTokenBindings(selector string) (map[string]policy.ExternalTokenBinding, bool) {
 	if n == nil || n.SourceTokens == nil {
 		return nil, false
 	}
@@ -245,18 +246,18 @@ func (w *Workspace) checkAdmission(f *File) {
 }
 
 // checkSourceTokens warns of each source f's document declares a token for
-// that its selector had none of at the export. It says nothing unless the
-// export positively knows the selector's names: which tokens are set is not
-// in the files.
+// that its selector had none of at the export, or had one set for another
+// destination. It says nothing unless the export positively knows the
+// selector's tokens: which tokens are set is not in the files.
 func (w *Workspace) checkSourceTokens(f *File) {
 	if w.Node == nil || f.Role != w.Node.Context.Role() {
 		return
 	}
-	names, known := w.Node.sourceTokenNames(f.Document.Key)
+	bindings, known := w.Node.sourceTokenBindings(f.Document.Key)
 	if !known {
 		return
 	}
-	for _, a := range f.Document.MissingTokenAdvisories(names) {
+	for _, a := range f.Document.MissingTokenAdvisories(bindings) {
 		w.Problems = append(w.Problems, Problem{Path: f.Path, Pointer: a.Pointer, Severity: SeverityWarning, RuleID: a.RuleID, Message: a.Message})
 	}
 }

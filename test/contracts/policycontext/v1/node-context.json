@@ -1,5 +1,5 @@
 {
-  "format": "aplane.policy-node-context.v1",
+  "format": "aplane.policy-node-context.v2",
   "exported_at": "2026-11-01T11:30:45Z",
   "role": "signer",
   "rules_version": 1,

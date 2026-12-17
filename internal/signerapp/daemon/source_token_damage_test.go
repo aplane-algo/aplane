@@ -56,9 +56,10 @@ func unlockIntoRecovery(t *testing.T, server *Signer) {
 // unlock, and a recovery-mode restore with replace_existing replaces it with
 // the archived one; the node then unlocks cleanly and serves the token.
 func TestADamagedKeyTokenFileEntersRecoveryAndRestoreRepairsIt(t *testing.T) {
-	server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDefaultWithSources(t))
+	server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDocumentWithSources(t, policy.DefaultKey))
 	defer cleanup()
 	key := generateTestKey(t, server, witness.Falcon1024V1)
+	giveKeyItsOwnDocument(t, server, key)
 	setTokenForBackupTest(t, server, key, "tok-archived")
 	archivePath := backupForTokenTest(t, server)
 
@@ -90,7 +91,7 @@ func TestADamagedKeyTokenFileEntersRecoveryAndRestoreRepairsIt(t *testing.T) {
 // apstore source token discard does, with the daemon stopped) the node
 // unlocks and its sources have no token.
 func TestADamagedDefaultTokenFileEntersRecoveryUntilDiscarded(t *testing.T) {
-	server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDefaultWithSources(t))
+	server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDocumentWithSources(t, policy.DefaultKey))
 	defer cleanup()
 	setTokenForBackupTest(t, server, policy.DefaultKey, "tok-default")
 

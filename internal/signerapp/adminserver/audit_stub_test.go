@@ -82,11 +82,11 @@ func (a *stubAudit) LogPolicyPresetDeleteResultContext(ctx SessionContext, _ str
 	a.record("LogPolicyPresetDeleteResultContext", ctx)
 }
 
-func (a *stubAudit) LogSourceTokenChangeIntentDurableContext(ctx SessionContext, _ string, _ string, _ string, _ string) error {
+func (a *stubAudit) LogSourceTokenChangeIntentDurableContext(ctx SessionContext, _ string, _ SourceTokenChange) error {
 	return a.intent("LogSourceTokenChangeIntentDurableContext", ctx)
 }
 
-func (a *stubAudit) LogSourceTokenChangeResultContext(ctx SessionContext, _ string, _ string, _ string, _ string, _ adminproto.SourceTokenChangeResult) {
+func (a *stubAudit) LogSourceTokenChangeResultContext(ctx SessionContext, _ string, _ SourceTokenChange, _ adminproto.SourceTokenChangeResult) {
 	a.record("LogSourceTokenChangeResultContext", ctx)
 }
 

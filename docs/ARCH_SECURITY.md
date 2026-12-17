@@ -1714,12 +1714,18 @@ Store-management audit semantics:
   the same rule: a durable `SOURCE_TOKEN_CHANGE_INTENT` after
   authorization, then one outcome, `SOURCE_TOKEN_SET`,
   `SOURCE_TOKEN_REMOVED` or `SOURCE_TOKEN_CHANGE_FAILED`. Each records
-  `source_token_action`, `policy_selector` and `external_source`; no audit
-  method takes the token, so no entry can carry it. The refusal for a
+  `source_token_action`, `policy_selector` and `external_source`. A set's
+  entries also record `token_binding`, the binding of the destination the
+  request confirmed (only a well-formed one, since the request supplies it),
+  and `SOURCE_TOKEN_SET` the destination's `external_base_url`, so the log
+  says where each token was authorized to go without the policy of the
+  time; a set succeeds only for the live binding, so there it is the stored
+  one too. No audit method takes the token, so no entry can carry it. The refusal for a
   missing audit log does not name rescue, which has no token commands.
 - every audit entry is normalized before it is written (`normalizeEntry`,
   in `Log` and `logDurable`): `reason` and `txn_details` are cut to 8 KiB,
-  a name or path (`archive`, `key_file`, `resource_id`, `cosigner_name`) to
+  a name or path (`archive`, `key_file`, `resource_id`, `cosigner_name`,
+  `external_base_url`) to
   4096 bytes, every other string field to 128 bytes, and every list to 64 members of
   128 bytes, with `*_omitted` counts. This covers paths that log before
   validating, such as signing requests (`SIGN_REQUEST` and `PLAN_REQUEST`
@@ -2569,6 +2575,24 @@ A token's custody:
   file is ([ARCH_STORE.md](ARCH_STORE.md#source-token-files)). It is
   re-encrypted with the store on a passphrase change, and sealed again under
   the current term when restore, rollback or rebuild writes it.
+- **Where it is sent.** A token is bound to the destination its set
+  confirmed: the source's `base_url` as written, its `tls_pins`, its token
+  `header` and its `prefix`, digested into a binding
+  (`policy.ExternalSourceV1.TokenBinding`) that the token file keeps beside
+  the token. A lookup sends the token only when that binding matches the
+  source the request's captured document defines; otherwise it refuses with
+  `token_not_set` and sends nothing. So a policy change that points a source
+  elsewhere does not take its token along, and an admin session, which can
+  replace a token but never read one, cannot read one out by sending it to a
+  server of its own either: the token goes only where a set put it. A set
+  carries the binding the operator was shown, and the signer compares it
+  with the live policy's under the store mutation lock, so a policy apply
+  between the look and the set is refused
+  (`source_token_destination_changed`). apadmin shows the destination and
+  asks before it reads the token; the TUI shows it beside the token field; a
+  token read from stdin needs `--binding`, which `apadmin source token list
+  SELECTOR` prints. The binding is no secret and does not authenticate the
+  source: TLS and the pins do that.
 - **In memory.** Only while the keyring is open, in an immutable token
   index a reload decrypts. The node holds it while it is unlocked; an unlock
   request on a node already unlocked reloads nothing, so it neither replaces
@@ -2583,7 +2607,8 @@ A token's custody:
 - **Over the admin protocol.** It travels in one message,
   `source_token_set`, as a sensitive value the server zeroes after use. No
   admin message returns it, and no response, audit entry, log line or error
-  carries it; `source_token_list` reports names, set times and states. The
+  carries it; `source_token_list` reports names, set times, bindings and
+  states, and where each source sends its token. The
   three messages require `policy.update` and are not open to `auth_only`
   sessions. apadmin reads it from a no-echo prompt or stdin, never from the
   command line.
@@ -2596,7 +2621,8 @@ A token's custody:
   names and no missing-token warning, as on a locked node. The server asks
   the authorizer about `policy.update` for this without making it a request,
   so a session without it is not audited as denied. An export of a cosigner
-  records token names only when its session could read them.
+  records which sources have a token, and each one's binding, only when its
+  session could read them.
 - **In backups.** A backup carries each cosigner key's tokens with the key,
   encrypted under the export passphrase the requesting session supplies
   ([ARCH_STORE.md](ARCH_STORE.md#export-and-archive-shape)); the node

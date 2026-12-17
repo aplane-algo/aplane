@@ -34,6 +34,12 @@ func Field(name, value string, width int) string {
 	return clip(name+strings.Join(head, "")+fieldCut, width)
 }
 
+// ASCII is s as printable ASCII, every other character escaped as Go
+// escapes it (\u0430, \x1b), whole. Text that only reads like other text,
+// such as a host with a Cyrillic letter for a Latin one, then shows the
+// difference.
+func ASCII(s string) string { return strings.Join(asciiPieces(s), "") }
+
 // QuotedField is the field row name and value, the value as an ASCII Go
 // string literal (strconv.QuoteToASCII), for text the client chose, such as
 // a label. A value too long is cut in the middle by cutting the text and

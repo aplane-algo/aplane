@@ -5,11 +5,10 @@ package sourcetokens
 
 import (
 	"bytes"
-	"maps"
-	"slices"
 	"sync"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/policy"
 )
 
 // Index is an immutable snapshot of a node's tokens, keyed by policy
@@ -22,7 +21,7 @@ import (
 // has released.
 type Index struct {
 	// tokens is by selector, then by source name.
-	tokens map[string]map[string][]byte
+	tokens map[string]map[string]indexedToken
 
 	mu      sync.Mutex
 	readers int
@@ -30,10 +29,16 @@ type Index struct {
 	zeroed  bool
 }
 
+// indexedToken is one token's value and the binding it was set with.
+type indexedToken struct {
+	value   []byte
+	binding policy.ExternalTokenBinding
+}
+
 // NewIndex builds an index from decoded token files. It copies their tokens:
 // the caller still zeroes the files.
 func NewIndex(files []*File) *Index {
-	x := &Index{tokens: map[string]map[string][]byte{}}
+	x := &Index{tokens: map[string]map[string]indexedToken{}}
 	for _, f := range files {
 		x.put(f)
 	}
@@ -41,9 +46,9 @@ func NewIndex(files []*File) *Index {
 }
 
 func (x *Index) put(f *File) {
-	sources := make(map[string][]byte, len(f.Tokens))
+	sources := make(map[string]indexedToken, len(f.Tokens))
 	for source, token := range f.Tokens {
-		sources[source] = bytes.Clone(token.Value)
+		sources[source] = indexedToken{value: bytes.Clone(token.Value), binding: token.Binding}
 	}
 	x.tokens[f.Selector] = sources
 }
@@ -52,14 +57,14 @@ func (x *Index) put(f *File) {
 // replaced by f's (none when f is nil). x is unchanged and must not be
 // retired meanwhile, which the Holder's lock guarantees.
 func (x *Index) withSelector(selector string, f *File) *Index {
-	next := &Index{tokens: make(map[string]map[string][]byte, len(x.tokens))}
+	next := &Index{tokens: make(map[string]map[string]indexedToken, len(x.tokens))}
 	for other, sources := range x.tokens {
 		if other == selector {
 			continue
 		}
-		copied := make(map[string][]byte, len(sources))
-		for source, value := range sources {
-			copied[source] = bytes.Clone(value)
+		copied := make(map[string]indexedToken, len(sources))
+		for source, token := range sources {
+			copied[source] = indexedToken{value: bytes.Clone(token.value), binding: token.binding}
 		}
 		next.tokens[other] = copied
 	}
@@ -69,31 +74,38 @@ func (x *Index) withSelector(selector string, f *File) *Index {
 	return next
 }
 
-// TokenFor returns the token set for source under selector, and false when
-// none is set. The caller holds a reader of x (Holder.Acquire). The token is
-// returned as a Go string, which cannot be zeroed: the external check places
-// it in a request header, where it stays until the request is garbage
-// collected. Zeroing covers the index, not those copies.
-func (x *Index) TokenFor(selector, source string) (string, bool) {
-	if x == nil {
+// TokenFor returns the token set under selector for the source named name,
+// whose definition is source, and false when none is set or the one set was
+// bound to another destination: a token goes only where it was set for. The
+// caller holds a reader of x (Holder.Acquire). The token is returned as a Go
+// string, which cannot be zeroed: the external check places it in a request
+// header, where it stays until the request is garbage collected. Zeroing
+// covers the index, not those copies.
+func (x *Index) TokenFor(selector, name string, source policy.ExternalSourceV1) (string, bool) {
+	binding, takesToken := source.TokenBinding()
+	if x == nil || !takesToken {
 		return "", false
 	}
-	value, ok := x.tokens[selector][source]
-	if !ok {
+	token, ok := x.tokens[selector][name]
+	if !ok || token.binding != binding {
 		return "", false
 	}
-	return string(value), true
+	return string(token.value), true
 }
 
-// NamesFor returns the source names selector has a token for, sorted, and
-// known: false only for a nil index, as a locked node has, which does not
-// know which tokens are set. A selector without tokens in a published index
-// has none, known. The caller holds a reader of x.
-func (x *Index) NamesFor(selector string) ([]string, bool) {
+// BindingsFor returns the binding of each token selector holds, by source
+// name, and known: false only for a nil index, as a locked node has, which
+// does not know which tokens are set. A selector without tokens in a
+// published index has none, known. The caller holds a reader of x.
+func (x *Index) BindingsFor(selector string) (map[string]policy.ExternalTokenBinding, bool) {
 	if x == nil {
 		return nil, false
 	}
-	return slices.Sorted(maps.Keys(x.tokens[selector])), true
+	out := make(map[string]policy.ExternalTokenBinding, len(x.tokens[selector]))
+	for name, token := range x.tokens[selector] {
+		out[name] = token.binding
+	}
+	return out, true
 }
 
 func (x *Index) acquire() {
@@ -135,8 +147,8 @@ func (x *Index) zeroLocked() {
 		return
 	}
 	for _, sources := range x.tokens {
-		for _, value := range sources {
-			crypto.ZeroBytes(value)
+		for _, token := range sources {
+			crypto.ZeroBytes(token.value)
 		}
 	}
 	x.zeroed = true
@@ -203,19 +215,19 @@ func (h *Holder) Acquire() (*Index, func()) {
 	return x, func() { once.Do(x.release) }
 }
 
-// NamesFor reads the source names selector has a token for from the current
+// BindingsFor reads the bindings of selector's tokens from the current
 // index, holding a reader while it does. known is false with no current
 // index, as on a locked node: which tokens are set is not known.
-func (h *Holder) NamesFor(selector string) (names []string, known bool) {
+func (h *Holder) BindingsFor(selector string) (bindings map[string]policy.ExternalTokenBinding, known bool) {
 	x, release := h.Acquire()
 	defer release()
-	return x.NamesFor(selector)
+	return x.BindingsFor(selector)
 }
 
 // TokenFor reads one token from the current index, holding a reader for the
 // lookup. It has the shape externalcheck.TokenFor expects.
-func (h *Holder) TokenFor(selector, source string) (string, bool) {
+func (h *Holder) TokenFor(selector, name string, source policy.ExternalSourceV1) (string, bool) {
 	x, release := h.Acquire()
 	defer release()
-	return x.TokenFor(selector, source)
+	return x.TokenFor(selector, name, source)
 }

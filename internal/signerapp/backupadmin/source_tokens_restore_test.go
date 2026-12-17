@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	"github.com/aplane-algo/aplane/internal/sourcetokens"
@@ -24,7 +25,7 @@ import (
 
 func sourceTokensForRestoreTest(t *testing.T, selector, value string) *sourcetokens.File {
 	t.Helper()
-	f, err := sourcetokens.SetToken(nil, selector, "screening", []byte(value), time.Unix(1_700_000_000, 0))
+	f, err := sourcetokens.SetToken(nil, selector, "screening", []byte(value), policy.ExternalTokenBinding{}, time.Unix(1_700_000_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

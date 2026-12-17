@@ -117,7 +117,7 @@ func requireTokenFilesHold(t *testing.T, server *Signer, selector, want string) 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, ok := onDisk.TokenFor(selector, "screening")
+	got, ok := onDisk.TokenFor(selector, "screening", screeningSource(t))
 	if (want == "") == ok || got != want {
 		t.Fatalf("the token files of %s hold %q, %v; want %q", selector, got, ok, want)
 	}
@@ -144,7 +144,7 @@ func TestATokenChangeBesideASecondUnlockStands(t *testing.T) {
 		{name: "set", before: "", after: "tok-set-2e90"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDefaultWithSources(t))
+			server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDocumentWithSources(t, policy.DefaultKey))
 			defer cleanup()
 			ir := server.productRuntime()
 			key := generateTestKey(t, server, witness.Falcon1024V1)
@@ -159,7 +159,7 @@ func TestATokenChangeBesideASecondUnlockStands(t *testing.T) {
 					})
 				} else {
 					result = server.adminServices().keyApp().SetSourceToken(adminproto.SetSourceTokenRequest{
-						Selector: policy.DefaultKey, Source: "screening", Token: []byte(tc.after),
+						Selector: policy.DefaultKey, Source: "screening", Binding: screeningBinding(t), Token: []byte(tc.after),
 					})
 				}
 				if !result.Success {

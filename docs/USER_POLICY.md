@@ -846,12 +846,13 @@ appolicy test policy/               # re-run the saved cases in policy/.appolicy
   removed `--signer-data` flag is refused with a pointer to the export.
 
   A cosigner export also lists, for every key with a token and for the
-  default, the sources it had a token for (names only, never a token), a
-  key that has no document of its own yet included; a key it does not list
-  had none. check then warns of a source that takes a token its document's
-  key had none of (`external_check:token_not_set`), since every lookup to it
-  would refuse, so a new document written for a key from the export is
-  checked against the tokens that key already has. The default's tokens
+  default, the sources it had a token for and the destination each was set
+  for (as a binding, never a token), a key that has no document of its own
+  yet included; a key it does not list had none. check then warns of a
+  source that takes a token its document's key had none of, or had one for
+  another base URL, pins, header or prefix (`external_check:token_not_set`),
+  since every lookup to it would refuse, so a new document written for a key
+  from the export is checked against the tokens that key already has. The default's tokens
   serve only the default document. Without a node context, or from an export
   that lists no token names (a signer, a session without `policy.update`, or
   a rescue that could not read a token file), check says nothing about
@@ -1835,14 +1836,19 @@ with `external_check:screen-destination:token_not_set`. Set it:
 apadmin source token set MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ screening
 ```
 
-apadmin prompts `Enter the token for source screening:` without echoing what
-you type, then prints
-`token set for source screening on MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ`. A script
-passes `--token-stdin` and writes the token to apadmin's stdin; a token is
-never a command-line argument (see
-[USER_COMMANDS.md](USER_COMMANDS.md#apadmin-source-token)). You can also set
-the token before applying the document; `set` then warns that no source of
-the key's current document takes it. Check the result:
+apadmin shows where the document sends the token, the base URL, TLS pins,
+header and prefix, and asks `Set a token for this destination? [y/N]:`.
+Answer `y` once that is the service the token is for. It then prompts
+`Enter the token for source screening:` without echoing what you type, and
+prints `token set for source screening on MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ`. The
+token is bound to that destination: should a later document send
+`screening` anywhere else, the cosigner stops sending the token, and the
+checks refuse with `token_not_set` until you set it again for the new
+destination. A script passes `--binding`, the binding `apadmin source token
+list` prints for the source, and `--token-stdin`, and writes the token to
+apadmin's stdin; a token is never a command-line argument (see
+[USER_COMMANDS.md](USER_COMMANDS.md#apadmin-source-token)). The token can be
+set only once the document that sends it is applied. Check the result:
 
 ```bash
 apadmin source token list MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ
@@ -1851,12 +1857,21 @@ apadmin source token list MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ
 ```text
 SELECTOR                                              SOURCE     SET                   STATE
 MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ  screening  2026-11-21T09:30:12Z  in use
+
+MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ screening:
+  base URL  https://screen.example.com/api
+  TLS pins  none (the system's trust roots)
+  header    Authorization
+  prefix    "Bearer "
+  binding   9f2e8d5973cff5f52185bcae6b4049a9703cc19e470ecc61661627c3aab73bb7
 ```
 
-`in use` means a source of the document takes the token and one is set,
-`needed` that a source takes one and none is set, and `unused` that a token
-is set that no source of the document takes. `ops` takes no token, so it
-has no row. No command shows a token's value.
+`in use` means a source of the document takes the token and one is set for
+where the document sends it, `set for another destination` that one was set
+before the document moved the source, so it is not sent, `needed` that a
+source takes one and none is set, and `unused` that a token is set that no
+source of the document takes. `ops` takes no token, so it has no row. No
+command shows a token's value.
 
 ### What a refusal looks like
 
@@ -1894,7 +1909,7 @@ counted in a `COSIGNER_REJECTIONS_SUPPRESSED` record instead (see
 |---------|-----------------------|
 | `external_check:<id>` | A rule of the check does not hold for the answer, or the answer does not echo the request ID |
 | `external_check:<id>:unavailable` | The lookup failed: a timeout, no connection, a redirect, a status other than 200, an answer too large or not strict JSON, a certificate or pin that does not match; also a node that cannot run checks |
-| `external_check:<id>:token_not_set` | The source takes a token and the document's selector has none; nothing was sent |
+| `external_check:<id>:token_not_set` | The source takes a token and the document's selector has none, or has one set for another base URL, pins, header or prefix; nothing was sent |
 | `external_check:<id>:missing_fact` | What the check runs on lacks a fact it uses, such as `amount` on a close-out; nothing was sent |
 | `external_check:<id>:too_many_lookups` | The request needs more than 32 lookups; nothing was sent |
 
@@ -2209,7 +2224,7 @@ Before relying on a policy:
 | `export --key K` fails with `policy_document_not_found` | The key has no policy of its own; it follows the default, which `export` without `--key` returns. |
 | `check`, `diff` or `apply` fails with `policy_export_stale` | The files come from an export the node has moved on from: its policy, ASA set or network map changed since. Export again with `export --all` into a new directory and copy your edited files into it, or run `diff --no-node-context FILE` to review against the live node and `apply --no-node-context FILE` when the diff shows only your edits (in the TUI, load a copy from outside the export). See [Exporting the whole policy](#exporting-the-whole-policy). |
 | A cosigner key rejects every request | It has no file and follows the deny-all default; give it one with `apadmin policy template --key <WitnessKeyID>`, edited and applied. |
-| A cosigned request is refused with `external_check:<id>:token_not_set` | The check's source takes a token and none is set for the document that governs the key; a key on the node default uses the tokens of `default`. Set it with `apadmin source token set`; see [External checks](#external-checks). |
+| A cosigned request is refused with `external_check:<id>:token_not_set` | The check's source takes a token and none is set for the document that governs the key, or the token was set before the document moved the source to another base URL, pins, header or prefix (`apadmin source token list <key>` shows it `set for another destination`); a key on the node default uses the tokens of `default`. Set it with `apadmin source token set`; see [External checks](#external-checks). |
 | A cosigned request is refused with `external_check:<id>:unavailable` | The check's lookup failed. The cosigner's audit log says how: a timeout, a status, an answer that is not strict JSON, a certificate or pin that does not match. |
 | A request is rejected with `transaction_type:<type>` | The governing document's `transaction_types` rejects that type, directly or through `*`. |
 | A transfer is rejected unexpectedly | `"on_no_route": "reject"`, a blocked destination, close/clawback denial, or a stricter matching route threshold. |

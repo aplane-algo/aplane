@@ -19,6 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/keystore"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signerruntime "github.com/aplane-algo/aplane/internal/signerapp/runtime"
@@ -460,6 +461,19 @@ func TestAStoreChangeLandsBeforeOrAfterAWholeUnlock(t *testing.T) {
 	}
 }
 
+// reconcileTokenSource is where the recovery tests' token is bound, so a
+// lookup that misses finds no index, not another destination.
+var reconcileTokenSource = policy.ExternalSourceV1{BaseURL: "https://screening.example", Token: &policy.ExternalTokenV1{Header: "Authorization"}}
+
+func reconcileTokenBinding(t *testing.T) policy.ExternalTokenBinding {
+	t.Helper()
+	binding, ok := reconcileTokenSource.TokenBinding()
+	if !ok {
+		t.Fatal("the source takes no token")
+	}
+	return binding
+}
+
 // An unlock begun in recovery whose load fails without touching the keyring
 // leaves recovery the keyring it had. The real load fails that way when the
 // store root does not open at its start, after the passphrase check passed
@@ -474,7 +488,7 @@ func TestAFailedReloadThatKeepsTheKeyringLeavesRecoveryItsKeyring(t *testing.T) 
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
 	ir := server.productRuntime()
-	file, err := sourcetokens.SetToken(nil, sourcetokens.DefaultSelector, "screening", []byte("tok-live"), time.Unix(1_785_200_000, 0))
+	file, err := sourcetokens.SetToken(nil, sourcetokens.DefaultSelector, "screening", []byte("tok-live"), reconcileTokenBinding(t), time.Unix(1_785_200_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +517,7 @@ func TestAFailedReloadThatKeepsTheKeyringLeavesRecoveryItsKeyring(t *testing.T) 
 	if err := ir.WithKeyring(func(*crypto.Keyring) error { return nil }); err != nil {
 		t.Fatalf("recovery's keyring is closed: %v", err)
 	}
-	if _, ok := ir.SourceTokenFor(sourcetokens.DefaultSelector, "screening"); ok {
+	if _, ok := ir.SourceTokenFor(sourcetokens.DefaultSelector, "screening", reconcileTokenSource); ok {
 		t.Fatal("recovery serves a source token, want its view to hold none")
 	}
 }
@@ -530,7 +544,7 @@ func TestAFailedUnlockLoadInRecoveryLeavesRecoveryAKeyring(t *testing.T) {
 	defer cleanup()
 	ir := server.productRuntime()
 	defer ir.StopKeyWatcher()
-	file, err := sourcetokens.SetToken(nil, sourcetokens.DefaultSelector, "screening", []byte("tok-kept"), time.Unix(1_785_200_000, 0))
+	file, err := sourcetokens.SetToken(nil, sourcetokens.DefaultSelector, "screening", []byte("tok-kept"), reconcileTokenBinding(t), time.Unix(1_785_200_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +571,7 @@ func TestAFailedUnlockLoadInRecoveryLeavesRecoveryAKeyring(t *testing.T) {
 	if active, err := ir.ActivePaths(); err != nil || active.GenerationID() != before.GenerationID() {
 		t.Fatalf("ActivePaths() = %v, %v; want the generation %s recovery was bound to", active.GenerationID(), err, before.GenerationID())
 	}
-	if _, ok := ir.SourceTokenFor(sourcetokens.DefaultSelector, "screening"); ok {
+	if _, ok := ir.SourceTokenFor(sourcetokens.DefaultSelector, "screening", reconcileTokenSource); ok {
 		t.Fatal("recovery serves a source token, want its view to hold none")
 	}
 

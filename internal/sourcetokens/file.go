@@ -5,7 +5,7 @@
 // policy documents' external sources authenticate with. One encrypted file
 // per policy selector holds that selector's tokens by source name, in the
 // selected generation's source_tokens/ namespace. This package defines the
-// file's plaintext schema (aplane.source-tokens.v1), its limits, how it is
+// file's plaintext schema (aplane.source-tokens.v2), its limits, how it is
 // sealed under the store's term and read and written in a generation, and
 // the immutable runtime index the external checks read tokens from.
 //
@@ -30,7 +30,7 @@ import (
 
 const (
 	// Format names the plaintext schema of a source token file.
-	Format = "aplane.source-tokens.v1"
+	Format = "aplane.source-tokens.v2"
 	// DefaultSelector names the node default document's token file.
 	DefaultSelector = storepaths.SourceTokensDefaultSelector
 	// MaxTokens is the most tokens one selector holds.
@@ -42,7 +42,8 @@ const (
 	MaxTokenBytes = 1024
 	// MaxFileBytes is the largest encrypted token file. It keeps token files
 	// within the supported store size: at 8,192 keys they take at most
-	// 32 MiB. Eight tokens fit only when they are short.
+	// 32 MiB. Eight tokens fit only when they are short: each also carries
+	// its binding's 64 hex characters.
 	MaxFileBytes = 4096
 )
 
@@ -58,11 +59,14 @@ var (
 	ErrInvalidToken = errors.New("invalid source token")
 )
 
-// Token is one source's token and when it was set.
+// Token is one source's token, where it may be sent, and when it was set.
 type Token struct {
 	// Value is the token, 1 to MaxTokenBytes of visible ASCII. It is owned
 	// by the File that holds it and zeroed with it.
 	Value []byte
+	// Binding is the destination the token was set for: it is sent only to
+	// a source with this binding (policy.ExternalSourceV1.TokenBinding).
+	Binding policy.ExternalTokenBinding
 	// SetAt is when the token was set, in UTC to the second.
 	SetAt time.Time
 }
@@ -76,8 +80,9 @@ type File struct {
 
 // Entry describes one token without its value.
 type Entry struct {
-	Source string
-	SetAt  time.Time
+	Source  string
+	Binding policy.ExternalTokenBinding
+	SetAt   time.Time
 }
 
 // Listing returns the file's tokens by source name, sorted, without values.
@@ -88,7 +93,8 @@ func (f *File) Listing() []Entry {
 	}
 	out := make([]Entry, 0, len(f.Tokens))
 	for _, source := range slices.Sorted(maps.Keys(f.Tokens)) {
-		out = append(out, Entry{Source: source, SetAt: f.Tokens[source].SetAt})
+		token := f.Tokens[source]
+		out = append(out, Entry{Source: source, Binding: token.Binding, SetAt: token.SetAt})
 	}
 	return out
 }
@@ -107,7 +113,7 @@ func (f *File) Zero() {
 func (f *File) clone() *File {
 	out := &File{Selector: f.Selector, Tokens: make(map[string]Token, len(f.Tokens))}
 	for source, token := range f.Tokens {
-		out.Tokens[source] = Token{Value: bytes.Clone(token.Value), SetAt: token.SetAt}
+		out.Tokens[source] = Token{Value: bytes.Clone(token.Value), Binding: token.Binding, SetAt: token.SetAt}
 	}
 	return out
 }
@@ -152,12 +158,12 @@ func ValidateTokenValue(value []byte) error {
 	return nil
 }
 
-// SetToken returns a copy of current with value set as source's token at
-// setAt, replacing any token source had. current may be nil when selector has
-// no file yet. The copy owns its own token bytes: the caller still zeroes
-// value and current. It does not check the encrypted size, which only
-// sealing knows; Seal does.
-func SetToken(current *File, selector, source string, value []byte, setAt time.Time) (*File, error) {
+// SetToken returns a copy of current with value set as source's token,
+// bound to binding, at setAt, replacing any token source had. current may be
+// nil when selector has no file yet. The copy owns its own token bytes: the
+// caller still zeroes value and current. It does not check the encrypted
+// size, which only sealing knows; Seal does.
+func SetToken(current *File, selector, source string, value []byte, binding policy.ExternalTokenBinding, setAt time.Time) (*File, error) {
 	if err := ValidateSelector(selector); err != nil {
 		return nil, err
 	}
@@ -181,7 +187,7 @@ func SetToken(current *File, selector, source string, value []byte, setAt time.T
 	if old, ok := next.Tokens[source]; ok {
 		crypto.ZeroBytes(old.Value)
 	}
-	next.Tokens[source] = Token{Value: bytes.Clone(value), SetAt: setAt.UTC().Truncate(time.Second)}
+	next.Tokens[source] = Token{Value: bytes.Clone(value), Binding: binding, SetAt: setAt.UTC().Truncate(time.Second)}
 	return next, nil
 }
 
@@ -282,7 +288,7 @@ func Encode(f *File) ([]byte, error) {
 	size := len(head) + len("}}")
 	for i, source := range sources {
 		token := f.Tokens[source]
-		size += len(tokenHead(source, token.SetAt)) + escapedLen(token.Value) + len(`"}`)
+		size += len(tokenHead(source, token)) + escapedLen(token.Value) + len(`"}`)
 		if i > 0 {
 			size++
 		}
@@ -294,15 +300,15 @@ func Encode(f *File) ([]byte, error) {
 			out = append(out, ',')
 		}
 		token := f.Tokens[source]
-		out = append(out, tokenHead(source, token.SetAt)...)
+		out = append(out, tokenHead(source, token)...)
 		out = appendEscaped(out, token.Value)
 		out = append(out, `"}`...)
 	}
 	return append(out, "}}"...), nil
 }
 
-func tokenHead(source string, setAt time.Time) string {
-	return `"` + source + `":{"set_at":"` + setAt.UTC().Format(time.RFC3339) + `","value":"`
+func tokenHead(source string, token Token) string {
+	return `"` + source + `":{"binding":"` + token.Binding.String() + `","set_at":"` + token.SetAt.UTC().Format(time.RFC3339) + `","value":"`
 }
 
 func escapedLen(value []byte) int {
@@ -418,8 +424,9 @@ type wireFile struct {
 }
 
 type wireToken struct {
-	SetAt string      `json:"set_at"`
-	Value secretValue `json:"value"`
+	Binding string      `json:"binding"`
+	SetAt   string      `json:"set_at"`
+	Value   secretValue `json:"value"`
 }
 
 func (w *wireFile) zero() {
@@ -429,6 +436,10 @@ func (w *wireFile) zero() {
 }
 
 func (w wireToken) decode(source string) (Token, error) {
+	binding, err := policy.ParseExternalTokenBinding(w.Binding)
+	if err != nil {
+		return Token{}, fmt.Errorf("source %q: binding: %w", source, err)
+	}
 	setAt, err := time.Parse(time.RFC3339, w.SetAt)
 	if err != nil || setAt.Location() != time.UTC || setAt.Format(time.RFC3339) != w.SetAt {
 		return Token{}, fmt.Errorf("source %q: set_at %q is not an RFC 3339 UTC time to the second", source, w.SetAt)
@@ -437,7 +448,7 @@ func (w wireToken) decode(source string) (Token, error) {
 	if err != nil {
 		return Token{}, fmt.Errorf("source %q: %w", source, err)
 	}
-	return Token{Value: value, SetAt: setAt}, nil
+	return Token{Value: value, Binding: binding, SetAt: setAt}, nil
 }
 
 // secretValue is a token's JSON string as the decoder read it, quotes and

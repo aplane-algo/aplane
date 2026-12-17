@@ -254,7 +254,7 @@ func TestCosignerExternalChecksTokenClearedBySessionEndAnswersLocked(t *testing.
 		g.svc.KeyUse = func(ctx context.Context) (context.Context, func()) { return ctx, func() {} }
 		g.svc.ExternalChecks = &externalcheck.Runner{
 			Fetcher: &externalcheck.Fetcher{},
-			Tokens:  func(string, string) (string, bool) { return "", false },
+			Tokens:  func(string, string, policy.ExternalSourceV1) (string, bool) { return "", false },
 		}
 		return g
 	}

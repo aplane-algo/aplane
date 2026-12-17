@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
@@ -90,11 +91,11 @@ func (b onlineBackend) Document(_ context.Context, key, expectedSnapshot string)
 	}, err
 }
 
-// SourceTokenNames reads the node's whole source token listing, a page at a
-// time. It needs policy.update; a session without it is refused, and then
-// the names are not known.
-func (b onlineBackend) SourceTokenNames(context.Context) (map[string][]string, error) {
-	var gathered apadminapp.SourceTokenNames
+// SourceTokenBindings reads the node's whole source token listing, a page
+// at a time. It needs policy.update; a session without it is refused, and
+// then the tokens are not known.
+func (b onlineBackend) SourceTokenBindings(context.Context) (policy.ExternalTokenBindings, error) {
+	var gathered apadminapp.SourceTokenBindings
 	after := ""
 	for {
 		var msg protocol.SourceTokenListResultMessage
@@ -109,7 +110,7 @@ func (b onlineBackend) SourceTokenNames(context.Context) (map[string][]string, e
 			return nil, err
 		}
 		if done {
-			return gathered.Names(), nil
+			return gathered.Bindings(), nil
 		}
 		after = next
 	}

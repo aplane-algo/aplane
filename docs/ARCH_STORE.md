@@ -1699,16 +1699,20 @@ reads and writes, and the runtime index.
 - **Encryption.** The file is a term envelope of class `source-tokens`
   whose selector is the policy selector, so a file renamed to another
   selector fails to open.
-- **Plaintext.** `aplane.source-tokens.v1`, canonical compact JSON:
-  `{"format":"aplane.source-tokens.v1","selector":"<selector>","tokens":{"<source>":{"set_at":"<RFC 3339 UTC>","value":"<token>"}}}`,
+- **Plaintext.** `aplane.source-tokens.v2`, canonical compact JSON:
+  `{"format":"aplane.source-tokens.v2","selector":"<selector>","tokens":{"<source>":{"binding":"<64 hex>","set_at":"<RFC 3339 UTC>","value":"<token>"}}}`,
   sources sorted, with `\"` and `\\` the only escapes. A reader refuses
-  anything else, a duplicate or unknown member included. `set_at` records
-  when each token was set, to the second.
+  anything else, a duplicate or unknown member, an earlier format and a
+  binding that is not 64 lowercase hex characters included. `binding` is the
+  destination the token was set for (see [ARCH_SECURITY.md](ARCH_SECURITY.md#external-source-tokens));
+  `set_at` records when it was set, to the second.
 - **Limits.** At most 8 tokens. A source name follows the policy document
   rule (`^[a-z0-9][a-z0-9_-]*$`, at most 64 characters). A token is 1 to
   1,024 bytes of visible ASCII (0x21 to 0x7E). The encrypted file is at most
   4 KiB; a set that would exceed it, under the current term or any later
-  one, is refused.
+  one, is refused with `source_token_file_full`. With each token's binding
+  in it, eight tokens of 160 bytes fit under the longest source names, and
+  two of 1,024 bytes.
 - **Role and selector.** Token files exist only on cosigner nodes; one on a
   signer node is a role conflict. Candidate validation refuses a file whose
   selector is neither `default` nor a cosigner key the generation holds.
@@ -1716,13 +1720,18 @@ reads and writes, and the runtime index.
 - **Writing.** Setting or removing a token is an in-place, durable write of
   the selected generation (temp file, fsync, rename, directory fsync) under
   the store mutation lock, on an unlocked cosigner node; it mints no
-  generation. Setting needs `default` or a held cosigner key. Removing the
-  last token deletes the file; nothing is archived. The admin messages
-  `source_token_set`, `source_token_remove` and `source_token_list` drive
-  them ([ARCH_ADMIN.md](ARCH_ADMIN.md)); a listing reads the files, names and
-  set times only, and zeroes what it decrypts.
+  generation. Setting needs `default` or a held cosigner key with a document
+  of its own, a source that document defines with a token, and the binding
+  the operator confirmed, which must be that source's binding in the live
+  policy when the lock is held. Removing the last token deletes the file;
+  nothing is archived. The admin messages `source_token_set`,
+  `source_token_remove` and `source_token_list` drive them
+  ([ARCH_ADMIN.md](ARCH_ADMIN.md)); a listing reads the files, names, set
+  times and bindings only, and zeroes what it decrypts.
 - **Runtime index.** Reload decrypts every token file into an immutable
-  index keyed by selector and source, published with the policy. A set or
+  index keyed by selector and source, each token with its binding,
+  published with the policy. A lookup returns a token only for the source
+  its binding names: the source the request's captured document defines. A set or
   remove publishes a new index once its write is durable; a write whose
   durability is uncertain publishes what the file then holds. A replaced
   index is zeroed when its last reader has released, never while one may
@@ -2444,7 +2453,7 @@ admission:
 - required destination runtime/provider support
 - its archived policy decoding as that key's document for the destination role
 - its archived source tokens decoding as that cosigner key's token file
-  (`aplane.source-tokens.v1`, its selector the credential's Witness Key ID,
+  (`aplane.source-tokens.v2`, its selector the credential's Witness Key ID,
   within the token limits) small enough to seal within 4 KiB under any term;
   only a cosigner credential, which only a cosigner node admits, has them
 

@@ -30,6 +30,8 @@ var codeWireValues = map[string]string{
 	"ErrCodeSignerLocked":                       "signer_locked",
 	"ErrCodeKeyNotFound":                        "key_not_found",
 	"ErrCodeSourceTokenNotSet":                  "source_token_not_set",
+	"ErrCodeSourceTokenDestinationChanged":      "source_token_destination_changed",
+	"ErrCodeSourceTokenFileFull":                "source_token_file_full",
 	"ErrCodeNodeFailClosed":                     "node_fail_closed",
 	"ErrCodeLoginTimeout":                       "login_timeout",
 	"ErrCodeInternal":                           "internal_error",

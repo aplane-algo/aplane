@@ -153,10 +153,12 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 }
 
 // Pinned so a change of the version is a deliberate edit, made by the rule in
-// docs/ARCH_ADMIN.md ("Transport notes"). 11 nested the bounds in prepare_generate_result's host.
-func TestAdminProtocolVersionIsV11(t *testing.T) {
-	if AdminProtocolVersion != 11 {
-		t.Fatalf("AdminProtocolVersion = %d, want 11", AdminProtocolVersion)
+// docs/ARCH_ADMIN.md ("Transport notes"). 12 bound source tokens to their
+// destination: source_token_set carries the binding, and the listing
+// carries each token's binding and each source's destination.
+func TestAdminProtocolVersionIsV12(t *testing.T) {
+	if AdminProtocolVersion != 12 {
+		t.Fatalf("AdminProtocolVersion = %d, want 12", AdminProtocolVersion)
 	}
 }
 
@@ -1411,7 +1413,7 @@ func TestAdminPassphraseMessagesKeepStringJSONShape(t *testing.T) {
 	}{
 		{
 			name:       "auth",
-			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":11}`),
+			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":12}`),
 			msg:        &AuthMessage{},
 			fieldNames: []string{"passphrase"},
 			values:     []string{"auth-secret"},

@@ -414,8 +414,9 @@ func TestExternalCheckAdvisories(t *testing.T) {
 	}
 }
 
-// A source that takes a token is reported when the selector's names lack
-// it; one that takes none never is, and the plain advisories never say it.
+// A source that takes a token is reported when the selector has none for it,
+// or has one bound to another destination; one that takes none never is, and
+// the plain advisories never say it.
 func TestMissingTokenAdvisories(t *testing.T) {
 	doc, err := decodeExternalDoc(t, externalFixture(t))
 	if err != nil {
@@ -426,7 +427,15 @@ func TestMissingTokenAdvisories(t *testing.T) {
 			t.Fatalf("Advisories() reports a token without knowing any: %+v", a)
 		}
 	}
-	got := doc.MissingTokenAdvisories([]string{"screening", "unrelated"})
+	bindingOf := func(name string) ExternalTokenBinding {
+		b, ok := doc.ExternalSources[name].TokenBinding()
+		if !ok {
+			t.Fatalf("source %s takes no token", name)
+		}
+		return b
+	}
+	screening, treasury := bindingOf("screening"), bindingOf("treasury")
+	got := doc.MissingTokenAdvisories(map[string]ExternalTokenBinding{"screening": screening, "unrelated": {7}})
 	if len(got) != 1 || got[0].RuleID != ConfigAdvisoryExternalTokenNotSet || got[0].Pointer != "/external_sources/treasury/token" ||
 		got[0].Message != "source treasury takes a token and "+externalFixtureKey+" has none set, so every lookup to it refuses; set one with apadmin source token set "+externalFixtureKey+" treasury" {
 		t.Fatalf("MissingTokenAdvisories() = %+v", got)
@@ -434,8 +443,14 @@ func TestMissingTokenAdvisories(t *testing.T) {
 	if got := doc.MissingTokenAdvisories(nil); len(got) != 2 || got[0].Pointer != "/external_sources/screening/token" {
 		t.Fatalf("MissingTokenAdvisories(none) = %+v", got)
 	}
-	if got := doc.MissingTokenAdvisories([]string{"screening", "treasury"}); len(got) != 0 {
+	if got := doc.MissingTokenAdvisories(map[string]ExternalTokenBinding{"screening": screening, "treasury": treasury}); len(got) != 0 {
 		t.Fatalf("MissingTokenAdvisories(all) = %+v", got)
+	}
+	// A token set for where treasury no longer sends it is reported too.
+	got = doc.MissingTokenAdvisories(map[string]ExternalTokenBinding{"screening": screening, "treasury": screening})
+	if len(got) != 1 || got[0].Pointer != "/external_sources/treasury/token" ||
+		!strings.Contains(got[0].Message, "was set for another base_url, TLS pins, header or prefix") {
+		t.Fatalf("MissingTokenAdvisories(treasury elsewhere) = %+v", got)
 	}
 }
 

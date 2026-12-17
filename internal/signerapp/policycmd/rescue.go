@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyapply"
@@ -113,11 +114,11 @@ func finishRescue(runErr error, normalize func() error) error {
 type offlineBackend struct {
 	env     policyapply.Env
 	current *policyruntime.NodePolicy
-	// tokenNames are the sources every selector with a token has one for,
+	// tokenBindings are the bindings of every token by selector and source,
 	// read from the token files; nil when they are not known. tokenNote
 	// says, when it is set, that a token file could not be read.
-	tokenNames map[string][]string
-	tokenNote  string
+	tokenBindings policy.ExternalTokenBindings
+	tokenNote     string
 }
 
 func newOfflineBackend(dataDir string, paths storepaths.Paths, kr *crypto.Keyring) (*offlineBackend, error) {
@@ -153,21 +154,22 @@ func (b *offlineBackend) reload() error {
 	// Rescue unlocked the store, so it reads which sources have a token from
 	// the token files themselves, for the missing-token advisory.
 	if b.env.Role == noderole.RoleCosigner {
-		b.tokenNames, b.tokenNote = readSourceTokenNames(active, b.env.Keyring)
-		b.env.SourceTokens = policyapply.SourceTokenNamesOf(b.tokenNames)
+		b.tokenBindings, b.tokenNote = readSourceTokenBindings(active, b.env.Keyring)
+		b.env.SourceTokens = policyapply.SourceTokenBindingsOf(b.tokenBindings)
 	}
 	b.env.HeldKeys, err = policyapply.HeldPolicyKeysInGeneration(b.env.Role, active)
 	return err
 }
 
-// readSourceTokenNames reads which sources have a token, by selector, for the
-// missing-token advisory. Rescue exists for damaged stores and the names only
-// feed an advisory, so this never fails a rescue: when any token file cannot
-// be read, no names are known, as on a locked node, and note says which
-// selectors' files could not be read (never what they hold) and how a
-// damaged one, or an entry that is no token file, is removed.
-func readSourceTokenNames(active storepaths.GenPaths, kr *crypto.Keyring) (map[string][]string, string) {
-	const unknown = "so source token names are not known and no missing-token warning is given"
+// readSourceTokenBindings reads the binding of every token, by selector and
+// source, for the missing-token advisory. Rescue exists for damaged stores
+// and the bindings only feed an advisory, so this never fails a rescue: when
+// any token file cannot be read, no tokens are known, as on a locked node,
+// and note says which selectors' files could not be read (never what they
+// hold) and how a damaged one, or an entry that is no token file, is
+// removed.
+func readSourceTokenBindings(active storepaths.GenPaths, kr *crypto.Keyring) (policy.ExternalTokenBindings, string) {
+	const unknown = "so source tokens are not known and no missing-token warning is given"
 	selectors, err := sourcetokens.Selectors(active)
 	var stray *sourcetokens.UnsupportedEntryError
 	switch {
@@ -178,7 +180,7 @@ func readSourceTokenNames(active storepaths.GenPaths, kr *crypto.Keyring) (map[s
 	case err != nil:
 		return nil, fmt.Sprintf("the source token directory could not be read (%v), %s", err, unknown)
 	}
-	names := make(map[string][]string, len(selectors))
+	bindings := make(policy.ExternalTokenBindings, len(selectors))
 	var unreadable []string
 	for _, selector := range selectors {
 		f, ok, err := sourcetokens.ReadFile(active, selector, kr)
@@ -187,14 +189,15 @@ func readSourceTokenNames(active storepaths.GenPaths, kr *crypto.Keyring) (map[s
 			continue
 		}
 		if ok {
+			bindings[selector] = map[string]policy.ExternalTokenBinding{}
 			for _, entry := range f.Listing() {
-				names[selector] = append(names[selector], entry.Source)
+				bindings[selector][entry.Source] = entry.Binding
 			}
 			f.Zero()
 		}
 	}
 	if len(unreadable) == 0 {
-		return names, ""
+		return bindings, ""
 	}
 	which := unreadable[0]
 	if more := len(unreadable) - 1; more > 0 {
@@ -221,10 +224,10 @@ func (b *offlineBackend) Document(_ context.Context, key, expectedSnapshot strin
 	return policyapply.Document(b.current, key), nil
 }
 
-// SourceTokenNames are the names read from the token files: nil, not known,
-// on a signer and when a token file could not be read.
-func (b *offlineBackend) SourceTokenNames(context.Context) (map[string][]string, error) {
-	return b.tokenNames, nil
+// SourceTokenBindings are the bindings read from the token files: nil, not
+// known, on a signer and when a token file could not be read.
+func (b *offlineBackend) SourceTokenBindings(context.Context) (policy.ExternalTokenBindings, error) {
+	return b.tokenBindings, nil
 }
 
 func (b *offlineBackend) Check(_ context.Context, req adminproto.CheckPolicyRequest) (adminproto.CheckPolicyResult, error) {

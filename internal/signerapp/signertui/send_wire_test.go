@@ -27,7 +27,7 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		cmd  func(Model) tea.Cmd
 		want string
 	}{
-		{"auth", func(m Model) tea.Cmd { return m.sendAuthCmd([]byte("pass")) }, `{"kind":"request","type":"auth","id":"auth-T","passphrase":"pass","protocol_version":11}`},
+		{"auth", func(m Model) tea.Cmd { return m.sendAuthCmd([]byte("pass")) }, `{"kind":"request","type":"auth","id":"auth-T","passphrase":"pass","protocol_version":12}`},
 		{"unlock", func(m Model) tea.Cmd { return m.sendUnlockCmd([]byte("pass")) }, `{"kind":"request","type":"unlock","id":"unlock-T","passphrase":"pass"}`},
 		{"lock", func(m Model) tea.Cmd { return m.sendLockIdentityCmd("why") }, `{"kind":"request","type":"lock_identity","id":"lock-T","reason":"why"}`},
 		{"sign approve", func(m Model) tea.Cmd { return m.sendSignResponseCmd("sign-1", true) }, `{"kind":"request","type":"sign_response","id":"sign-1","approved":true}`},
@@ -87,8 +87,8 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		{"apply policy", func(m Model) tea.Cmd { return m.sendApplyPolicyCmd(doc, "set", "snap", "apply-1") }, `{"kind":"request","type":"apply_policy","id":"apply-1","documents":[{"key":"default","document":"{\"schema\":\"aplane.policy.v1\"}"}],"expected_policy_set_sha256":"set","expected_snapshot_sha256":"snap"}`},
 		{"list source tokens", func(m Model) tea.Cmd { return m.sendSourceTokenListCmd("default", "tokens-1") }, `{"kind":"request","type":"source_token_list","id":"tokens-1","selector":"default"}`},
 		{"set source token", func(m Model) tea.Cmd {
-			return m.sendSourceTokenSetCmd("default", "screening", []byte("tok"), "tokens-2")
-		}, `{"kind":"request","type":"source_token_set","id":"tokens-2","selector":"default","source":"screening","token":"tok"}`},
+			return m.sendSourceTokenSetCmd("default", "screening", "b1nd", []byte("tok"), "tokens-2")
+		}, `{"kind":"request","type":"source_token_set","id":"tokens-2","selector":"default","source":"screening","binding":"b1nd","token":"tok"}`},
 		{"remove source token", func(m Model) tea.Cmd { return m.sendSourceTokenRemoveCmd("default", "screening", "tokens-3") }, `{"kind":"request","type":"source_token_remove","id":"tokens-3","selector":"default","source":"screening"}`},
 		{"delete backup", func(m Model) tea.Cmd { return m.sendDeleteBackupCmd("del-b-1", "a.tar.gz") }, `{"kind":"request","type":"delete_backup","id":"del-b-1","archive_path":"a.tar.gz"}`},
 		{"commit backup import", func(m Model) tea.Cmd {

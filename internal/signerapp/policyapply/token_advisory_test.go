@@ -47,19 +47,35 @@ func tokenWarnings(problems []adminproto.PolicyProblem) []string {
 	return out
 }
 
+// externalChecksBinding is the binding of one of the fixture's sources that
+// take a token; the fixture's key does not change it.
+func externalChecksBinding(t *testing.T, source string) policy.ExternalTokenBinding {
+	t.Helper()
+	doc, err := policy.DecodePolicyV1([]byte(externalChecksDocument(t, policy.DefaultKey)), policy.DefaultKey, noderole.RoleCosigner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, ok := doc.ExternalSources[source].TokenBinding()
+	if !ok {
+		t.Fatalf("source %s takes no token", source)
+	}
+	return binding
+}
+
 // A check warns, never refuses, for each source the document declares a
-// token for that its selector has none of, checked against the selector's
-// own token names.
+// token for that its selector has none of, or has one set for another
+// destination, checked against the selector's own tokens.
 func TestCheckWarnsOfASourceTokenTheSelectorLacks(t *testing.T) {
 	key := manyWitnessKeyIDs(1)[0]
+	screening, treasury := externalChecksBinding(t, "screening"), externalChecksBinding(t, "treasury")
 	current := &policyruntime.NodePolicy{Role: noderole.RoleCosigner, Documents: []policy.StoredDocument{cosignerDefaultDoc()}}
 	req := adminproto.CheckPolicyRequest{Documents: []adminproto.PolicyDocument{
 		{Key: policy.DefaultKey, Document: externalChecksDocument(t, policy.DefaultKey)},
 		{Key: key, Document: externalChecksDocument(t, key)},
 	}}
-	env := Env{Role: noderole.RoleCosigner, HeldKeys: map[string]bool{key: true}, SourceTokens: SourceTokenNamesOf(map[string][]string{
-		policy.DefaultKey: {"screening", "unrelated"},
-		key:               {"treasury"},
+	env := Env{Role: noderole.RoleCosigner, HeldKeys: map[string]bool{key: true}, SourceTokens: SourceTokenBindingsOf(policy.ExternalTokenBindings{
+		policy.DefaultKey: {"screening": screening, "unrelated": {9}},
+		key:               {"treasury": treasury, "screening": treasury},
 	})}
 	result := Check(env, current, req)
 	if !result.Success || !result.Valid {
@@ -68,14 +84,15 @@ func TestCheckWarnsOfASourceTokenTheSelectorLacks(t *testing.T) {
 	got := tokenWarnings(result.Warnings)
 	want := []string{
 		"default /external_sources/treasury/token source treasury takes a token and default has none set, so every lookup to it refuses; set one with apadmin source token set default treasury",
-		key + " /external_sources/screening/token source screening takes a token and " + key + " has none set, so every lookup to it refuses; set one with apadmin source token set " + key + " screening",
+		key + " /external_sources/screening/token source screening takes a token and the token " + key + " has was set for another base_url, TLS pins, header or prefix, so every lookup to it refuses; set one with apadmin source token set " + key + " screening",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("token warnings:\n got %q\nwant %q", got, want)
 	}
 
 	// Every token set: no warning. No token knowledge: none either.
-	env.SourceTokens = SourceTokenNamesOf(map[string][]string{policy.DefaultKey: {"screening", "treasury"}, key: {"screening", "treasury"}})
+	both := map[string]policy.ExternalTokenBinding{"screening": screening, "treasury": treasury}
+	env.SourceTokens = SourceTokenBindingsOf(policy.ExternalTokenBindings{policy.DefaultKey: both, key: both})
 	if got := tokenWarnings(Check(env, current, req).Warnings); len(got) != 0 {
 		t.Fatalf("token warnings with every token set: %q", got)
 	}
@@ -83,8 +100,8 @@ func TestCheckWarnsOfASourceTokenTheSelectorLacks(t *testing.T) {
 	if got := tokenWarnings(Check(env, current, req).Warnings); len(got) != 0 {
 		t.Fatalf("token warnings without token knowledge: %q", got)
 	}
-	// A lookup that does not know a selector's names says nothing of it.
-	env.SourceTokens = func(string) ([]string, bool) { return nil, false }
+	// A lookup that does not know a selector's tokens says nothing of it.
+	env.SourceTokens = func(string) (map[string]policy.ExternalTokenBinding, bool) { return nil, false }
 	if got := tokenWarnings(Check(env, current, req).Warnings); len(got) != 0 {
 		t.Fatalf("token warnings from a lookup that does not know: %q", got)
 	}

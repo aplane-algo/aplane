@@ -162,10 +162,10 @@ CLI limitation on deleted-archive pruning.
 | `POLICY_PRESET_UPDATE_SUCCEEDED` | The preset change committed, or changed nothing (`changed: false`) |
 | `POLICY_PRESET_UPDATE_FAILED` | The change was refused or failed before committing |
 | `POLICY_PRESET_UPDATE_COMMIT_UNCERTAIN` | As for a policy apply |
-| `SOURCE_TOKEN_CHANGE_INTENT` | A `source_token_set` or `source_token_remove` request was received; written and fsynced before the change runs, with `source_token_action`, `policy_selector` and `external_source` |
-| `SOURCE_TOKEN_SET` | A source's token was set |
+| `SOURCE_TOKEN_CHANGE_INTENT` | A `source_token_set` or `source_token_remove` request was received; written and fsynced before the change runs, with `source_token_action`, `policy_selector` and `external_source`, and for a set `token_binding`, the binding of the destination it confirmed |
+| `SOURCE_TOKEN_SET` | A source's token was set, with `token_binding` and `external_base_url`: where the token was set to go |
 | `SOURCE_TOKEN_REMOVED` | A source's token was removed |
-| `SOURCE_TOKEN_CHANGE_FAILED` | The token change was refused or failed |
+| `SOURCE_TOKEN_CHANGE_FAILED` | The token change was refused or failed; a set's carries the `token_binding` it confirmed |
 
 Each change writes one intent and then one outcome, both with the admin
 session's attribution and the request ID as `operation_id`. Entries name
@@ -277,8 +277,8 @@ the retained history out of the log:
 - `reason` and `txn_details` are at most 8 KiB, which holds a signing
   rejection's violations for a full group; a longer one keeps its start and
   notes its original length.
-- A name or path (`archive`, `key_file`, `resource_id`, `cosigner_name`) is
-  at most 4096 bytes, so a real one is kept whole.
+- A name or path (`archive`, `key_file`, `resource_id`, `cosigner_name`,
+  `external_base_url`) is at most 4096 bytes, so a real one is kept whole.
 - Every other text field (addresses, transaction IDs, principals, digests,
   network names and so on) is at most 128 bytes. Real values are far
   shorter and are logged exactly; this only cuts what a malformed request

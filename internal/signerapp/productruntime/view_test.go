@@ -32,7 +32,8 @@ import (
 // viewTokens is a token index holding token for the default selector.
 func viewTokens(t *testing.T, token string) *sourcetokens.Index {
 	t.Helper()
-	file, err := sourcetokens.SetToken(nil, sourcetokens.DefaultSelector, "screening", []byte(token), time.Unix(1_785_200_000, 0))
+	binding, _ := sourceTokenTestSource.TokenBinding()
+	file, err := sourcetokens.SetToken(nil, sourcetokens.DefaultSelector, "screening", []byte(token), binding, time.Unix(1_785_200_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestTheFailureRuleDecidesWhatAFailedBuildLeaves(t *testing.T) {
 				binding = map[string]string{bound.GenerationID(): "bound", moved.GenerationID(): "moved"}[active.GenerationID()]
 			}
 			policy := map[*policyruntime.NodePolicy]string{nil: "none", p0: "kept", p1: "new"}[ir.NodePolicy()]
-			token, ok := ir.sourceTokens.TokenFor(sourcetokens.DefaultSelector, "screening")
+			token, ok := ir.sourceTokens.TokenFor(sourcetokens.DefaultSelector, "screening", sourceTokenTestSource)
 			if !ok {
 				token = "none"
 			}
@@ -159,7 +160,7 @@ func TestTheFailureRuleDecidesWhatAFailedBuildLeaves(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("\n got: %s\nwant: %s", got, tc.want)
 			}
-			if value, _ := built.TokenFor(sourcetokens.DefaultSelector, "screening"); value == "tok-built" {
+			if value, _ := built.TokenFor(sourcetokens.DefaultSelector, "screening", sourceTokenTestSource); value == "tok-built" {
 				t.Fatal("the build's token index was not zeroed")
 			}
 			// The stage tables close on any install, so none serves the
@@ -317,7 +318,7 @@ func TestALockDuringABuildReturnsOnlyAfterTheBuildIsZeroed(t *testing.T) {
 	}
 	close(release)
 	<-locked
-	if value, _ := built.TokenFor(sourcetokens.DefaultSelector, "screening"); value == "tok-built" {
+	if value, _ := built.TokenFor(sourcetokens.DefaultSelector, "screening", sourceTokenTestSource); value == "tok-built" {
 		t.Fatal("the lock returned with the build's token index still in memory")
 	}
 	<-reloaded
@@ -541,7 +542,7 @@ func TestAnUnlockWhoseBuildFailsInstallsNothing(t *testing.T) {
 	if got := registry.registered(); len(got) != 0 {
 		t.Fatalf("the failed unlock registered %v", got)
 	}
-	if value, _ := built.TokenFor(sourcetokens.DefaultSelector, "screening"); value == "tok-built" {
+	if value, _ := built.TokenFor(sourcetokens.DefaultSelector, "screening", sourceTokenTestSource); value == "tok-built" {
 		t.Fatal("the build's token index was not zeroed")
 	}
 	if opened == nil || opened.CurrentTerm() != 0 {
@@ -617,7 +618,7 @@ func TestAnUnlockThatLosesToALockLeavesNothingButItsPolicy(t *testing.T) {
 	if err := ir.WithKeyring(func(*crypto.Keyring) error { return nil }); err == nil {
 		t.Fatal("the losing unlock left a keyring")
 	}
-	if _, ok := ir.sourceTokens.TokenFor(sourcetokens.DefaultSelector, "screening"); ok {
+	if _, ok := ir.sourceTokens.TokenFor(sourcetokens.DefaultSelector, "screening", sourceTokenTestSource); ok {
 		t.Fatal("the losing unlock left a token index")
 	}
 	if ir.NodePolicy() != policy {
@@ -765,7 +766,7 @@ func TestLockDuringInDoubtBuildSuppressesRecoveryHookAndLeavesSignerLocked(t *te
 	if err := ir.WithKeyring(func(*crypto.Keyring) error { return nil }); err == nil {
 		t.Fatal("locked signer still holds a keyring")
 	}
-	if _, ok := ir.sourceTokens.TokenFor(sourcetokens.DefaultSelector, "screening"); ok {
+	if _, ok := ir.sourceTokens.TokenFor(sourcetokens.DefaultSelector, "screening", sourceTokenTestSource); ok {
 		t.Fatal("locked signer still holds a source token index")
 	}
 }

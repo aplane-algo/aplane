@@ -58,26 +58,25 @@ type Env struct {
 	// built from Config, so callers that hold the node's resolver pass it
 	// and the context has one source.
 	Networks apconfig.GenesisHashNetworkResolver
-	// SourceTokens looks up the source names a policy selector has a token
-	// for: the live token index on a live check, for a session that may
-	// read token names (policy.update), and the token files on a rescue.
-	// nil, or a lookup that does not know, skips the missing-token
-	// advisory.
-	SourceTokens SourceTokenNames
+	// SourceTokens looks up the bindings of a policy selector's tokens: the
+	// live token index on a live check, for a session that may read token
+	// names (policy.update), and the token files on a rescue. nil, or a
+	// lookup that does not know, skips the missing-token advisory.
+	SourceTokens SourceTokenBindings
 }
 
-// SourceTokenNames returns the source names selector has a token for, and
-// known: false when which tokens selector has is not known.
-type SourceTokenNames func(selector string) (names []string, known bool)
+// SourceTokenBindings returns the binding of each token selector holds, by
+// source name, and known: false when which tokens selector has is not known.
+type SourceTokenBindings func(selector string) (bindings map[string]policy.ExternalTokenBinding, known bool)
 
-// SourceTokenNamesOf looks names up in a map of every selector with a token:
-// a selector it does not list has none. A nil map knows nothing, and gives a
-// nil lookup.
-func SourceTokenNamesOf(names map[string][]string) SourceTokenNames {
-	if names == nil {
+// SourceTokenBindingsOf looks bindings up in those of every selector with a
+// token: a selector it does not list has none. A nil map knows nothing, and
+// gives a nil lookup.
+func SourceTokenBindingsOf(all policy.ExternalTokenBindings) SourceTokenBindings {
+	if all == nil {
 		return nil
 	}
-	return func(selector string) ([]string, bool) { return names[selector], true }
+	return func(selector string) (map[string]policy.ExternalTokenBinding, bool) { return all[selector], true }
 }
 
 // Error is a policy request failure with a stable result code.
@@ -366,8 +365,8 @@ func advisoryWarnings(env Env, doc adminproto.PolicyDocument) []adminproto.Polic
 	}
 	advisories := decoded.Advisories()
 	if env.SourceTokens != nil {
-		if names, known := env.SourceTokens(doc.Key); known {
-			advisories = append(advisories, decoded.MissingTokenAdvisories(names)...)
+		if bindings, known := env.SourceTokens(doc.Key); known {
+			advisories = append(advisories, decoded.MissingTokenAdvisories(bindings)...)
 		}
 	}
 	out := make([]adminproto.PolicyProblem, 0, len(advisories))

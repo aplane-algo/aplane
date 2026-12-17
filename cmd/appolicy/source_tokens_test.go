@@ -22,10 +22,25 @@ import (
 // screening and treasury sources take a token and ops takes none.
 const tokenFixtureKey = "MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ"
 
+// fixtureBinding is the binding of one of the external checks fixture's
+// sources that take a token.
+func fixtureBinding(t *testing.T, source string) policy.ExternalTokenBinding {
+	t.Helper()
+	doc, err := policy.DecodePolicyV1(fixture(t, externalFixture), tokenFixtureKey, noderole.RoleCosigner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, ok := doc.ExternalSources[source].TokenBinding()
+	if !ok {
+		t.Fatalf("source %s takes no token", source)
+	}
+	return binding
+}
+
 // writeCosignerExport writes, into dir, the external checks fixture and the
 // context of the cosigner node it was exported from, with the built-in
-// networks. names are the token names the export recorded; nil records none.
-func writeCosignerExport(t *testing.T, dir string, names map[string][]string) string {
+// networks. tokens are the tokens the export recorded; nil records none.
+func writeCosignerExport(t *testing.T, dir string, tokens policy.ExternalTokenBindings) string {
 	t.Helper()
 	doc := put(t, dir, "cosigner.json", fixture(t, externalFixture))
 	ctx, err := policycontext.New(noderole.RoleCosigner, apconfig.DefaultGenesisHashNetworkResolver(), asaset.Empty())
@@ -39,8 +54,8 @@ func writeCosignerExport(t *testing.T, dir string, names map[string][]string) st
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names != nil {
-		if err := export.RecordSourceTokens(names); err != nil {
+	if tokens != nil {
+		if err := export.RecordSourceTokens(tokens); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,11 +82,13 @@ func tokenAdvisories(report checkReport) []string {
 }
 
 // check warns of a source that takes a token the export's node did not have
-// for the document's key, and only when the export recorded the node's token
-// names: without them, or without an export, it says nothing of tokens.
+// for the document's key, or had for another destination, and only when the
+// export recorded the node's tokens: without them, or without an export, it
+// says nothing of tokens.
 func TestCheckWarnsOfATokenTheExportLacks(t *testing.T) {
+	screening, treasury := fixtureBinding(t, "screening"), fixtureBinding(t, "treasury")
 	dir := t.TempDir()
-	doc := writeCosignerExport(t, dir, map[string][]string{tokenFixtureKey: {"screening"}, policy.DefaultKey: {"treasury"}})
+	doc := writeCosignerExport(t, dir, policy.ExternalTokenBindings{tokenFixtureKey: {"screening": screening}, policy.DefaultKey: {"treasury": treasury}})
 	code, report := checkJSON(t, doc)
 	if code != exitOK || report.Errors != 0 {
 		t.Fatalf("check: exit %d, %+v", code, report)
@@ -86,22 +103,27 @@ func TestCheckWarnsOfATokenTheExportLacks(t *testing.T) {
 	}
 
 	// Every token the document needs: no advisory.
-	all := writeCosignerExport(t, t.TempDir(), map[string][]string{tokenFixtureKey: {"screening", "treasury"}})
+	all := writeCosignerExport(t, t.TempDir(), policy.ExternalTokenBindings{tokenFixtureKey: {"screening": screening, "treasury": treasury}})
 	if _, report := checkJSON(t, all); len(tokenAdvisories(report)) != 0 {
 		t.Fatalf("token advisories with every token set: %v", tokenAdvisories(report))
 	}
+	// Treasury's token set for another destination: it is left unsent.
+	elsewhere := writeCosignerExport(t, t.TempDir(), policy.ExternalTokenBindings{tokenFixtureKey: {"screening": screening, "treasury": screening}})
+	if _, report := checkJSON(t, elsewhere); strings.Join(tokenAdvisories(report), ",") != "warning /external_sources/treasury/token" {
+		t.Fatalf("token advisories with treasury's token set elsewhere: %v", tokenAdvisories(report))
+	}
 	// None set: both sources that take one.
-	none := writeCosignerExport(t, t.TempDir(), map[string][]string{})
+	none := writeCosignerExport(t, t.TempDir(), policy.ExternalTokenBindings{})
 	if _, report := checkJSON(t, none); strings.Join(tokenAdvisories(report), ",") != "warning /external_sources/screening/token,warning /external_sources/treasury/token" {
 		t.Fatalf("token advisories with no token set: %v", tokenAdvisories(report))
 	}
-	// An export that recorded no names, and a file from no export, say
+	// An export that recorded no tokens, and a file from no export, say
 	// nothing of tokens.
 	unrecorded := writeCosignerExport(t, t.TempDir(), nil)
 	bare := put(t, t.TempDir(), "cosigner.json", fixture(t, externalFixture))
 	for _, path := range []string{unrecorded, bare} {
 		if _, report := checkJSON(t, path); len(tokenAdvisories(report)) != 0 {
-			t.Fatalf("%s: token advisories without recorded names: %v", path, tokenAdvisories(report))
+			t.Fatalf("%s: token advisories without recorded tokens: %v", path, tokenAdvisories(report))
 		}
 	}
 }

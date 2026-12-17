@@ -152,8 +152,8 @@ type Audit interface {
 	LogPolicyPresetSaveResultContext(ctx SessionContext, operationID string, req adminproto.SavePolicyPresetRequest, result adminproto.SavePolicyPresetResult)
 	LogPolicyPresetDeleteResultContext(ctx SessionContext, operationID string, req adminproto.DeletePolicyPresetRequest, result adminproto.DeletePolicyPresetResult)
 	// Neither source token method takes the token.
-	LogSourceTokenChangeIntentDurableContext(ctx SessionContext, operationID, action, selector, source string) error
-	LogSourceTokenChangeResultContext(ctx SessionContext, operationID, action, selector, source string, result adminproto.SourceTokenChangeResult)
+	LogSourceTokenChangeIntentDurableContext(ctx SessionContext, operationID string, change SourceTokenChange) error
+	LogSourceTokenChangeResultContext(ctx SessionContext, operationID string, change SourceTokenChange, result adminproto.SourceTokenChangeResult)
 	LogCosignerReferenceChangedContext(ctx SessionContext, action, name, componentKey string, success bool)
 	LogKeyTypeChangedContext(ctx SessionContext, change KeyTypeChange)
 
@@ -175,6 +175,16 @@ type Audit interface {
 	LogGenerationAbandonedDiscardContext(ctx SessionContext, operationID string, result adminproto.DiscardAbandonedGenerationsResult)
 	LogDeletedArchivePruneIntentDurableContext(ctx SessionContext, operationID string, entries []string) error
 	LogDeletedArchivePruneContext(ctx SessionContext, operationID string, result adminproto.PruneDeletedArchiveResult)
+}
+
+// SourceTokenChange is a source token change as its audit entries name it:
+// set or remove, the selector and source, and, for a set, the binding of
+// the destination the request confirmed, as the request gave it.
+type SourceTokenChange struct {
+	Action   string // set or remove
+	Selector string
+	Source   string
+	Binding  string
 }
 
 // KeyTypeChange is what a command that changes the key types the node offers

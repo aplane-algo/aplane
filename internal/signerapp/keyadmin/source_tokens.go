@@ -4,6 +4,7 @@
 package keyadmin
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -21,20 +22,48 @@ import (
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
 
+// errDestinationChanged refuses a token set whose confirmed destination is
+// not where the selector's document now sends the source's token.
+var errDestinationChanged = errors.New("the source's destination changed since it was confirmed; list the selector's tokens and confirm it again")
+
 // SetSourceToken sets token as source's token for a cosigner policy
 // selector: a cosigner key the node holds, or "default" for the node default
 // document. It replaces any token source had. The token is copied; the
 // caller zeroes its own buffer.
+//
+// The token is bound to binding, the destination the operator confirmed,
+// and is set only if the selector's own document, as the runtime published
+// it, sends source's token there: binding is checked under the store
+// mutation lock, which a policy change also takes, so a source that changed
+// since the operator confirmed it is never bound.
 //
 // The change is an in-place write of the selected generation's
 // source_tokens/<selector>.enc, as key generation and deletion are: no
 // generation is minted. It runs under the store mutation lock on an unlocked
 // cosigner node, and the token index is published once the write is
 // durable. The result lists the selector's tokens without their values.
-func (s Service) SetSourceToken(selector, source string, token []byte) ([]sourcetokens.Entry, *Error) {
+func (s Service) SetSourceToken(selector, source, binding string, token []byte) ([]sourcetokens.Entry, *Error) {
 	setAt := time.Now()
 	return s.changeSourceTokens(selector, true, func(current *sourcetokens.File) (*sourcetokens.File, error) {
-		return sourcetokens.SetToken(current, selector, source, token, setAt)
+		confirmed, err := policy.ParseExternalTokenBinding(binding)
+		if err != nil {
+			return nil, err
+		}
+		// A source the document does not send a token to leaves nothing to
+		// bind the token to. source is not yet validated (SetToken does
+		// that), so it is quoted.
+		doc := selectorDocument(s.Runtime.NodePolicy(), selector)
+		if doc == nil {
+			return nil, fmt.Errorf("%s has no policy document of its own: its checks send the tokens of %s", selector, sourcetokens.DefaultSelector)
+		}
+		active, takesToken := doc.ExternalSources[source].TokenBinding()
+		switch {
+		case !takesToken:
+			return nil, fmt.Errorf("no source %q of the policy document for %s takes a token", source, selector)
+		case active != confirmed:
+			return nil, errDestinationChanged
+		}
+		return sourcetokens.SetToken(current, selector, source, token, active, setAt)
 	})
 }
 
@@ -50,10 +79,13 @@ func (s Service) RemoveSourceToken(selector, source string) ([]sourcetokens.Entr
 }
 
 // MaxListedSourceTokenSelectors bounds a listing of every selector. One
-// selector's listing holds at most eight tokens and eight sources, a few
-// kilobytes, so this many fit one admin frame with room to spare. A listing
-// of one selector is always whole.
-const MaxListedSourceTokenSelectors = 512
+// selector's listing holds at most eight tokens and eight sources, each
+// with its destination: about 16 KB at the longest the policy decoder
+// admits, written in the characters JSON escapes, so a page of this many
+// fits one admin frame with half of it to spare
+// (TestSourceTokenListingPageFitsOneAdminMessage). A listing of one selector
+// is always whole.
+const MaxListedSourceTokenSelectors = 128
 
 // ListSourceTokens lists a cosigner node's tokens by source name and set
 // time, never by value.
@@ -68,9 +100,13 @@ const MaxListedSourceTokenSelectors = 512
 // caller that passes the last selector of each page reads every selector.
 //
 // A selector's tokens serve the policy document keyed by it: a token is in
-// use when a source of that document takes a token by its name, and unused
-// otherwise; a source that takes a token the selector lacks is listed as
-// needed. It reads the token files of the selected generation under the store
+// use when a source of that document takes a token by its name and sends it
+// where the token was set for, bound elsewhere when that source sends it
+// somewhere else, and unused when no source takes it; a source that takes a
+// token the selector lacks is listed as needed. Each row of a source that
+// takes a token carries where the document sends it.
+//
+// It reads the token files of the selected generation under the store
 // mutation lock, beside the policy the runtime published from that
 // generation, and zeroes every token it decrypts.
 func (s Service) ListSourceTokens(selector, after string) ([]adminproto.SourceTokenSelector, int, *Error) {
@@ -211,14 +247,24 @@ func pageSourceTokenSelectors(order []string, listed func(string) bool, after st
 	return page, omitted
 }
 
+// selectorDocument is the policy document keyed by selector, whose sources
+// the selector's tokens serve, and nil when it has none: a key that follows
+// the node default, or no published policy.
+func selectorDocument(np *policyruntime.NodePolicy, selector string) *policy.Config {
+	if np == nil {
+		return nil
+	}
+	if selector == sourcetokens.DefaultSelector {
+		return np.Default
+	}
+	return np.Keys[selector]
+}
+
 // takesAToken reports whether a source of the document selector's tokens
 // serve takes a token: the node default for "default", the key's own
 // document otherwise, and none for a key that follows the node default.
 func takesAToken(np *policyruntime.NodePolicy, selector string) bool {
-	doc := np.Keys[selector]
-	if selector == sourcetokens.DefaultSelector {
-		doc = np.Default
-	}
+	doc := selectorDocument(np, selector)
 	if doc == nil {
 		return false
 	}
@@ -234,12 +280,7 @@ func takesAToken(np *policyruntime.NodePolicy, selector string) bool {
 // it: the node default for "default", the key's own document otherwise, and
 // none for a key that follows the node default.
 func sourceTokenListing(np *policyruntime.NodePolicy, selector string, entries []sourcetokens.Entry) adminproto.SourceTokenSelector {
-	var doc *policy.Config
-	if selector == sourcetokens.DefaultSelector {
-		doc = np.Default
-	} else {
-		doc = np.Keys[selector]
-	}
+	doc := selectorDocument(np, selector)
 	listing := adminproto.SourceTokenSelector{Selector: selector, Policy: adminproto.SourceTokenPolicyDefault}
 	if doc != nil || selector == sourcetokens.DefaultSelector {
 		listing.Policy = adminproto.SourceTokenPolicyOwn
@@ -254,22 +295,28 @@ func sourceTokenListing(np *policyruntime.NodePolicy, selector string, entries [
 }
 
 // sourceTokenRows is each token set, in use when a source takes a token by
-// its name and unused otherwise, and each source that takes a token none
-// is set for, needed; sorted by source name.
+// its name and sends it where the token was set for, bound elsewhere when
+// that source sends it elsewhere, and unused when no source takes it; and
+// each source that takes a token none is set for, needed. Sorted by source
+// name.
 func sourceTokenRows(sources map[string]policy.ExternalSourceV1, entries []sourcetokens.Entry) []adminproto.SourceTokenInfo {
 	rows := make([]adminproto.SourceTokenInfo, 0, len(entries)+len(sources))
 	set := make(map[string]bool, len(entries))
 	for _, entry := range entries {
 		set[entry.Source] = true
-		state := adminproto.SourceTokenUnused
-		if source, ok := sources[entry.Source]; ok && source.Token != nil {
-			state = adminproto.SourceTokenInUse
+		row := adminproto.SourceTokenInfo{Source: entry.Source, SetAt: entry.SetAt, Binding: entry.Binding.String(), State: adminproto.SourceTokenUnused}
+		if destination, binding, ok := sourceTokenDestination(sources[entry.Source]); ok {
+			row.Destination = destination
+			row.State = adminproto.SourceTokenBoundElsewhere
+			if binding == entry.Binding {
+				row.State = adminproto.SourceTokenInUse
+			}
 		}
-		rows = append(rows, adminproto.SourceTokenInfo{Source: entry.Source, SetAt: entry.SetAt, State: state})
+		rows = append(rows, row)
 	}
 	for name, source := range sources {
-		if source.Token != nil && !set[name] {
-			rows = append(rows, adminproto.SourceTokenInfo{Source: name, State: adminproto.SourceTokenNeeded})
+		if destination, _, ok := sourceTokenDestination(source); ok && !set[name] {
+			rows = append(rows, adminproto.SourceTokenInfo{Source: name, State: adminproto.SourceTokenNeeded, Destination: destination})
 		}
 	}
 	slices.SortFunc(rows, func(a, b adminproto.SourceTokenInfo) int { return strings.Compare(a.Source, b.Source) })
@@ -279,6 +326,28 @@ func sourceTokenRows(sources map[string]policy.ExternalSourceV1, entries []sourc
 // sourceTokenChange is a pure change of one selector's token file: nil in,
 // for a selector without one, and nil out, to delete it.
 type sourceTokenChange func(current *sourcetokens.File) (*sourcetokens.File, error)
+
+// sourceTokenDestination is where source sends its token, and its binding,
+// and false for a source that takes no token: the zero source, for a name
+// the document does not define, among them.
+func sourceTokenDestination(source policy.ExternalSourceV1) (*adminproto.SourceTokenDestination, policy.ExternalTokenBinding, bool) {
+	binding, ok := source.TokenBinding()
+	if !ok {
+		return nil, binding, false
+	}
+	pins := make([]string, 0, len(source.TLSPins))
+	for _, pin := range source.TLSPins {
+		pins = append(pins, base64.StdEncoding.EncodeToString(pin[:]))
+	}
+	slices.Sort(pins)
+	return &adminproto.SourceTokenDestination{
+		BaseURL: source.BaseURL,
+		TLSPins: pins,
+		Header:  source.Token.Header,
+		Prefix:  source.Token.Prefix,
+		Binding: binding.String(),
+	}, binding, true
+}
 
 // sourceTokenRefusal is the change itself refused (a token or name outside
 // the rules, a token past the cap, a source with no token to remove), as
@@ -376,7 +445,11 @@ func sourceTokenError(selector string, err error) *Error {
 		return &Error{Kind: ErrorLocked, Message: "signer is locked"}
 	case errors.As(err, &refusal) && errors.Is(err, sourcetokens.ErrTokenNotSet):
 		return &Error{Kind: ErrorSourceTokenNotSet, Message: err.Error()}
-	case errors.As(err, &refusal), errors.Is(err, sourcetokens.ErrFileTooLarge):
+	case errors.As(err, &refusal) && errors.Is(err, errDestinationChanged):
+		return &Error{Kind: ErrorSourceTokenDestinationChanged, Message: err.Error()}
+	case errors.Is(err, sourcetokens.ErrFileTooLarge), errors.As(err, &refusal) && errors.Is(err, sourcetokens.ErrTooManyTokens):
+		return &Error{Kind: ErrorSourceTokenFileFull, Message: err.Error()}
+	case errors.As(err, &refusal):
 		return &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 	default:
 		return &Error{Kind: ErrorInternal, Message: fmt.Sprintf("changing the source tokens of %s failed: %v", selector, err)}
@@ -386,7 +459,7 @@ func sourceTokenError(selector string, err error) *Error {
 // SetSourceToken sets a source token for an admin session. The request's
 // token is copied; the adapter zeroes its own buffer.
 func (s IPCService) SetSourceToken(req adminproto.SetSourceTokenRequest) adminproto.SourceTokenChangeResult {
-	entries, err := s.Service.SetSourceToken(req.Selector, req.Source, req.Token)
+	entries, err := s.Service.SetSourceToken(req.Selector, req.Source, req.Binding, req.Token)
 	return s.Service.sourceTokenChangeResult(req.Selector, req.Source, entries, err)
 }
 

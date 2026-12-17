@@ -78,12 +78,12 @@ type fakeOnlineSession struct {
 	contextSet string
 	// context, when set, is the full context served instead of digests alone.
 	context *protocol.PolicyContextMessage
-	// tokens, when set, are the source names each selector with a token
-	// has one for, served by source_token_list as an unlocked cosigner node
+	// tokens, when set, are the bindings of each selector's tokens by
+	// source, served by source_token_list as an unlocked cosigner node
 	// does, tokenPage selectors a page (all when 0); nil answers as a
 	// locked node. tokensDenied refuses the listing as a session without
 	// policy.update is refused. tokenLists counts the listing requests.
-	tokens       map[string][]string
+	tokens       policy.ExternalTokenBindings
 	tokenPage    int
 	tokensDenied bool
 	tokenLists   int
@@ -208,8 +208,10 @@ func (f *fakeOnlineSession) sourceTokenList(request protocol.SourceTokenListMess
 			break
 		}
 		listing := protocol.SourceTokenSelector{Selector: key, Policy: protocol.SourceTokenPolicyOwn}
-		for _, source := range f.tokens[key] {
-			listing.Tokens = append(listing.Tokens, protocol.SourceTokenInfo{Source: source, SetAt: "2026-11-01T00:00:00Z", State: protocol.SourceTokenInUse})
+		for _, source := range slices.Sorted(maps.Keys(f.tokens[key])) {
+			listing.Tokens = append(listing.Tokens, protocol.SourceTokenInfo{
+				Source: source, SetAt: "2026-11-01T00:00:00Z", Binding: f.tokens[key][source].String(), State: protocol.SourceTokenInUse,
+			})
 		}
 		reply.Selectors = append(reply.Selectors, listing)
 	}

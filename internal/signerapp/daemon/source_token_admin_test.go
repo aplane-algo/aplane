@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -19,7 +20,9 @@ import (
 
 // cosignerDefaultWithSources is the external checks contract fixture as the
 // node default: screening and treasury take a token, ops takes none.
-func cosignerDefaultWithSources(t *testing.T) string {
+// cosignerDocumentWithSources is a cosigner document for key whose sources
+// take tokens: screening, which its checks use, and treasury.
+func cosignerDocumentWithSources(t *testing.T, key string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "test", "contracts", "policy", "v1", "cosigner_key_external_checks.json"))
 	if err != nil {
@@ -29,7 +32,7 @@ func cosignerDefaultWithSources(t *testing.T) string {
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	doc["key"] = policy.DefaultKey
+	doc["key"] = key
 	out, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +44,7 @@ func cosignerDefaultWithSources(t *testing.T) string {
 // runtime index and the store, and no response or audit entry carries it.
 func TestSourceTokenMessagesThroughTheDaemon(t *testing.T) {
 	const secret = "tok-daemon-9c1e"
-	server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDefaultWithSources(t))
+	server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDocumentWithSources(t, policy.DefaultKey))
 	defer cleanup()
 	ir := server.productRuntime()
 	ipcServer := &IPCServer{signer: server}
@@ -50,10 +53,10 @@ func TestSourceTokenMessagesThroughTheDaemon(t *testing.T) {
 
 	set := protocol.SourceTokenSetMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSourceTokenSet, ID: "set-1"},
-		Selector:    policy.DefaultKey, Source: "screening", Token: protocol.NewSensitiveBytes(secret),
+		Selector:    policy.DefaultKey, Source: "screening", Binding: screeningBinding(t), Token: protocol.NewSensitiveBytes(secret),
 	}
 	dispatchIPCMessage(t, session, set)
-	if got, ok := ir.SourceTokenFor(policy.DefaultKey, "screening"); !ok || got != secret {
+	if got, ok := ir.SourceTokenFor(policy.DefaultKey, "screening", screeningSource(t)); !ok || got != secret {
 		t.Fatalf("SourceTokenFor() = %q, %v", got, ok)
 	}
 	dispatchIPCMessage(t, session, protocol.SourceTokenListMessage{
@@ -63,7 +66,7 @@ func TestSourceTokenMessagesThroughTheDaemon(t *testing.T) {
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSourceTokenRemove, ID: "rm-1"},
 		Selector:    policy.DefaultKey, Source: "screening",
 	})
-	if _, ok := ir.SourceTokenFor(policy.DefaultKey, "screening"); ok {
+	if _, ok := ir.SourceTokenFor(policy.DefaultKey, "screening", screeningSource(t)); ok {
 		t.Fatal("a removed token is still served")
 	}
 
@@ -86,6 +89,15 @@ func TestSourceTokenMessagesThroughTheDaemon(t *testing.T) {
 	for _, token := range listing["tokens"].([]any) {
 		row := token.(map[string]any)
 		states = append(states, row["source"].(string)+"="+row["state"].(string))
+		// Each source that takes a token says where it sends it; a set
+		// token carries the binding it was set with.
+		destination, _ := row["destination"].(map[string]any)
+		if destination == nil || destination["base_url"] == "" || destination["binding"] == "" {
+			t.Fatalf("%s has no destination: %#v", row["source"], row)
+		}
+		if row["source"] == "screening" && (row["binding"] != screeningBinding(t) || destination["binding"] != row["binding"]) {
+			t.Fatalf("screening's row = %#v", row)
+		}
 	}
 	if listing["selector"] != "default" || listing["policy"] != "own" || strings.Join(states, " ") != "screening=in_use treasury=needed" {
 		t.Fatalf("listing = %#v", listing)
@@ -110,6 +122,19 @@ func TestSourceTokenMessagesThroughTheDaemon(t *testing.T) {
 	if strings.Join(events, " ") != "SOURCE_TOKEN_CHANGE_INTENT SOURCE_TOKEN_SET SOURCE_TOKEN_CHANGE_INTENT SOURCE_TOKEN_REMOVED" {
 		t.Fatalf("events = %v", events)
 	}
+	// The set's entries record where the token was authorized to go; the
+	// remove's record no destination.
+	for i, want := range []struct{ binding, baseURL any }{
+		{screeningBinding(t), nil},
+		{screeningBinding(t), screeningSource(t).BaseURL},
+		{nil, nil},
+		{nil, nil},
+	} {
+		if entries[i]["token_binding"] != want.binding || entries[i]["external_base_url"] != want.baseURL {
+			t.Fatalf("%s entry records binding %v and base URL %v, want %v and %v", events[i],
+				entries[i]["token_binding"], entries[i]["external_base_url"], want.binding, want.baseURL)
+		}
+	}
 }
 
 // A live check through an admin session warns, against the live token index,
@@ -117,11 +142,12 @@ func TestSourceTokenMessagesThroughTheDaemon(t *testing.T) {
 // of: the session has policy.update, the authorization that reads token
 // names. The service alone, asked without that, names no token.
 func TestLivePolicyCheckWarnsOfAMissingSourceToken(t *testing.T) {
-	doc := cosignerDefaultWithSources(t)
+	doc := cosignerDocumentWithSources(t, policy.DefaultKey)
 	server, cleanup := setupTestNode(t, noderole.RoleCosigner, doc)
 	defer cleanup()
 	keys := server.adminServices().keyApp()
-	if result := keys.SetSourceToken(adminproto.SetSourceTokenRequest{Selector: policy.DefaultKey, Source: "screening", Token: []byte("tok-live")}); !result.Success {
+	if result := keys.SetSourceToken(adminproto.SetSourceTokenRequest{Selector: policy.DefaultKey, Source: "screening",
+		Binding: screeningBinding(t), Token: []byte("tok-live")}); !result.Success {
 		t.Fatalf("SetSourceToken() = %+v", result)
 	}
 	recorder := &ipcJSONRecorderConn{}
@@ -155,5 +181,81 @@ func TestLivePolicyCheckWarnsOfAMissingSourceToken(t *testing.T) {
 		if strings.HasSuffix(w.Pointer, "/token") {
 			t.Fatalf("a check not told the session may read token names warned at %s", w.Pointer)
 		}
+	}
+}
+
+// screeningAt is the test default document with screening's base_url set to
+// baseURL.
+func screeningAt(t *testing.T, baseURL string) string {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(cosignerDocumentWithSources(t, policy.DefaultKey)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["external_sources"].(map[string]any)["screening"].(map[string]any)["base_url"] = baseURL
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// applyDefault applies doc as the node default and returns its screening
+// source as the live policy now defines it.
+func applyDefault(t *testing.T, server *Signer, doc string) policy.ExternalSourceV1 {
+	t.Helper()
+	app := server.adminServices().adminApp()
+	result := app.ApplyPolicy(adminproto.ApplyPolicyRequest{
+		Documents:               []adminproto.PolicyDocument{{Key: policy.DefaultKey, Document: doc}},
+		ExpectedPolicySetSHA256: app.GetPolicy().PolicySetSHA256,
+		ExpectedSnapshotSHA256:  app.GetPolicyContext().SnapshotSHA256,
+	})
+	if !result.Success {
+		t.Fatalf("ApplyPolicy() = %+v", result)
+	}
+	return server.productRuntime().NodePolicy().Default.ExternalSources["screening"]
+}
+
+// A token keeps the destination it was set for through a restart: a
+// document that moves its source to B leaves it unsent, the listing says it
+// is set elsewhere, and once the document moves the source back to A, after
+// the node has locked and unlocked from its files, A's token is sent at A
+// again.
+func TestATokenSetForAWorksAtAAgainAfterARestart(t *testing.T) {
+	const secret = "tok-at-a-41c7"
+	server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDocumentWithSources(t, policy.DefaultKey))
+	defer cleanup()
+	ir := server.productRuntime()
+	atA := screeningSource(t)
+	setTokenForBackupTest(t, server, policy.DefaultKey, secret)
+
+	atB := applyDefault(t, server, screeningAt(t, "https://screen-b.example.com/api"))
+	if _, ok := ir.SourceTokenFor(policy.DefaultKey, "screening", atB); ok {
+		t.Fatal("A's token is served for B")
+	}
+	listing := server.adminServices().keyApp().ListSourceTokens(adminproto.ListSourceTokensRequest{Selector: policy.DefaultKey})
+	if !listing.Success || len(listing.Selectors) != 1 {
+		t.Fatalf("ListSourceTokens() = %+v", listing)
+	}
+	for _, row := range listing.Selectors[0].Tokens {
+		if row.Source == "screening" && (row.State != adminproto.SourceTokenBoundElsewhere || row.Destination == nil ||
+			row.Destination.BaseURL != "https://screen-b.example.com/api" || row.Binding != screeningBinding(t)) {
+			t.Fatalf("screening's row after the move = %+v", row)
+		}
+	}
+
+	ir.Lock()
+	if success, _, errMsg, _ := server.adminServices().UnlockIdentity(context.Background(), testPassphrase); !success {
+		t.Fatalf("UnlockIdentity() failed: %s", errMsg)
+	}
+	if _, ok := ir.SourceTokenFor(policy.DefaultKey, "screening", atB); ok {
+		t.Fatal("after the restart A's token is served for B")
+	}
+	back := applyDefault(t, server, cosignerDocumentWithSources(t, policy.DefaultKey))
+	if back.BaseURL != atA.BaseURL {
+		t.Fatalf("the document did not move back: %q", back.BaseURL)
+	}
+	if got, ok := ir.SourceTokenFor(policy.DefaultKey, "screening", back); !ok || got != secret {
+		t.Fatalf("SourceTokenFor(A) after the restart = %q, %v; want A's token", got, ok)
 	}
 }

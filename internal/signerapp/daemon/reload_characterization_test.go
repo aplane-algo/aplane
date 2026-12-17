@@ -635,7 +635,7 @@ func TestWhatAFailedReloadLeavesBehind(t *testing.T) {
 func TestAFailedReconcileLeavesRecoveryNoSourceTokens(t *testing.T) {
 	for _, fault := range reloadFaults {
 		t.Run(fault.name, func(t *testing.T) {
-			server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDefaultWithSources(t))
+			server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDocumentWithSources(t, policy.DefaultKey))
 			t.Cleanup(cleanup)
 			ir := server.productRuntime()
 			t.Cleanup(ir.StopKeyWatcher)

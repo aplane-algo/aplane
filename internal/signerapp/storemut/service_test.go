@@ -258,7 +258,7 @@ func TestDeleteCosignerKeyRefusesWhenArchiveCannotHoldItsPolicy(t *testing.T) {
 
 func writeTestSourceTokens(t *testing.T, active utilkeys.GenPaths, kr *crypto.Keyring, selector string) {
 	t.Helper()
-	f, err := sourcetokens.SetToken(nil, selector, "screening", []byte("token-value"), time.Unix(1700000000, 0))
+	f, err := sourcetokens.SetToken(nil, selector, "screening", []byte("token-value"), policy.ExternalTokenBinding{}, time.Unix(1700000000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

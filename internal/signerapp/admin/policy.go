@@ -65,7 +65,7 @@ func (s Service) CheckPolicy(req adminproto.CheckPolicyRequest) adminproto.Check
 	env := s.policyEnv(nil)
 	env.ASASet = set
 	if req.SourceTokensReadable && s.Runtime.NodeRole() == noderole.RoleCosigner {
-		env.SourceTokens = s.Runtime.SourceTokenNamesFor
+		env.SourceTokens = s.Runtime.SourceTokenBindingsFor
 	}
 	return policyapply.Check(env, current, req)
 }

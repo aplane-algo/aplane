@@ -979,8 +979,9 @@ JSON answers must satisfy rules the document states, run only on a request
 the policy would sign. They only refuse, and any lookup that fails refuses
 the request. A source that declares a token is sent the one set for the
 document's selector with `apadmin source token set`, kept encrypted with the
-cosigner key; a check on a source whose token is not set refuses with
-`token_not_set`. See
+cosigner key and bound to the destination it was set for; a check on a
+source whose token is not set, or was set for another destination, refuses
+with `token_not_set`. See
 [ARCH_POLICY.md](ARCH_POLICY.md#external-sources-and-checks).
 
 See [ARCH_POLICY.md](ARCH_POLICY.md) for the rule inventory, domain-specific

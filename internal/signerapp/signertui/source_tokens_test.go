@@ -4,6 +4,7 @@
 package tui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -20,6 +21,14 @@ import (
 
 var sourceTokensTestKey = witness.DeriveID(witness.Falcon1024V1, []byte("source tokens test key"))
 
+// tokenDestination is where the tests' documents send name's token, bound as
+// the signer binds it.
+func tokenDestination(name string) *protocol.SourceTokenDestination {
+	source := policy.ExternalSourceV1{BaseURL: "https://" + name + ".example/api", Token: &policy.ExternalTokenV1{Header: "Authorization", Prefix: "Bearer "}}
+	binding, _ := source.TokenBinding()
+	return &protocol.SourceTokenDestination{BaseURL: source.BaseURL, Header: "Authorization", Prefix: "Bearer ", Binding: binding.String()}
+}
+
 // sourceTokensListing is a cosigner key's reply: the key follows the node
 // default, whose document names three sources.
 func sourceTokensListing(id string) sourceTokenListMsg {
@@ -31,8 +40,8 @@ func sourceTokensListing(id string) sourceTokenListMsg {
 				{Source: "stale", SetAt: "2026-11-20T00:00:00Z", State: protocol.SourceTokenUnused},
 			}},
 			{Selector: "default", Policy: protocol.SourceTokenPolicyOwn, Sources: []string{"ops", "screening", "treasury"}, Tokens: []protocol.SourceTokenInfo{
-				{Source: "screening", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenInUse},
-				{Source: "treasury", State: protocol.SourceTokenNeeded},
+				{Source: "screening", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenInUse, Destination: tokenDestination("screening")},
+				{Source: "treasury", State: protocol.SourceTokenNeeded, Destination: tokenDestination("treasury")},
 			}},
 		},
 	}
@@ -64,8 +73,8 @@ func sourceTokensFormModel() Model {
 		governing: protocol.SourceTokenSelector{Selector: "default", Policy: protocol.SourceTokenPolicyOwn,
 			Sources: []string{"ops", "screening", "treasury"},
 			Tokens: []protocol.SourceTokenInfo{
-				{Source: "screening", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenInUse},
-				{Source: "treasury", State: protocol.SourceTokenNeeded},
+				{Source: "screening", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenInUse, Destination: tokenDestination("screening")},
+				{Source: "treasury", State: protocol.SourceTokenNeeded, Destination: tokenDestination("treasury")},
 			}}}
 	m.sourceTokens.rows = sourceTokenRows(m.sourceTokens.governing, m.sourceTokens.leftover)
 	return m
@@ -279,7 +288,7 @@ func TestSourceTokenFormRemovesAndSaysRemovingDoesNotRevoke(t *testing.T) {
 }
 
 func TestSourceTokenFormShowsTheServersRefusal(t *testing.T) {
-	m := sourceTokensFormModel()
+	m := selectSourceToken(t, sourceTokensFormModel(), 2)
 	m.sourceTokens.token = protocol.NewSensitiveBytes("tok")
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = next.(Model)
@@ -292,7 +301,7 @@ func TestSourceTokenFormShowsTheServersRefusal(t *testing.T) {
 		t.Fatalf("refusal = %q", m.sourceTokens.error)
 	}
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if got := next.(Model).sourceTokens.error; got != "Enter the token for ops" {
+	if got := next.(Model).sourceTokens.error; got != "Enter the token for treasury" {
 		t.Fatalf("Enter with nothing typed: %q", got)
 	}
 }
@@ -337,14 +346,13 @@ func TestSourceTokenViewsFitAtMinSize(t *testing.T) {
 	details, id := sourceTokensDetailsModel(t)
 	next, _ := details.Update(sourceTokenListMsg{BaseMessage: protocol.BaseMessage{ID: id}, Success: true, Selectors: []protocol.SourceTokenSelector{
 		{Selector: sourceTokensTestKey, Policy: protocol.SourceTokenPolicyOwn, Sources: sources, Tokens: []protocol.SourceTokenInfo{
-			{Source: "screening-primary", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenInUse},
-			{Source: "treasury-allowances", State: protocol.SourceTokenNeeded},
-			{Source: "sanctions-list", State: protocol.SourceTokenNeeded},
+			{Source: "screening-primary", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenInUse, Destination: tokenDestination("screening-primary")},
+			{Source: "treasury-allowances", State: protocol.SourceTokenNeeded, Destination: tokenDestination("treasury-allowances")},
+			{Source: "sanctions-list", State: protocol.SourceTokenNeeded, Destination: tokenDestination("sanctions-list")},
 		}},
 	}})
 	details = next.(Model)
-	form := details
-	form.viewState = ViewSourceTokens
+	form, _ := updateForTest(t, details, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'o'}})
 	form.sourceTokens.token = protocol.NewSensitiveBytes("abcdef")
 	form.sourceTokens.status = sourceTokenRemovedNote
 
@@ -354,7 +362,7 @@ func TestSourceTokenViewsFitAtMinSize(t *testing.T) {
 		want  []string
 	}{
 		{"key details", details, []string{"Sources: screening-primary token set, treasury-allowances token needed, ops-switch no token, sanctions-list token needed"}},
-		{"form", form, []string{"Source Tokens", "Policy: this key's own", "> screening-primary    token set", "treasury-allowances  token needed", "Token: ******", "revoke the token at the service"}},
+		{"form", form, []string{"Source Tokens", "Policy: this key's own", "> screening-primary    token set", "treasury-allowances  token needed", "Sends to: https://screening-primary.example/api", `Prefix: "Bearer "`, "Token: ******", "revoke the token at the service"}},
 	} {
 		for _, standalone := range []bool{false, true} {
 			tt.model.standalone = standalone
@@ -392,7 +400,7 @@ func sourceTokensWithUnused(t *testing.T) Model {
 		}},
 		{Selector: "default", Policy: protocol.SourceTokenPolicyOwn, Sources: []string{"ops", "screening"}, Tokens: []protocol.SourceTokenInfo{
 			{Source: "removed", SetAt: "2026-11-18T00:00:00Z", State: protocol.SourceTokenUnused},
-			{Source: "screening", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenInUse},
+			{Source: "screening", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenInUse, Destination: tokenDestination("screening")},
 		}},
 	}})
 	m = next.(Model)
@@ -493,7 +501,7 @@ func TestUnusedSourceTokensAreShownAndRemovable(t *testing.T) {
 	}
 
 	// A token set on the default keeps the key's leftovers.
-	m = sourceTokensWithUnused(t)
+	m = selectSourceToken(t, sourceTokensWithUnused(t), 1)
 	client, written := wireClient(t)
 	m.adminClient = client
 	m.sourceTokens.token = protocol.NewSensitiveBytes("tok")
@@ -502,14 +510,14 @@ func TestUnusedSourceTokensAreShownAndRemovable(t *testing.T) {
 		t.Fatalf("Enter on a source of the policy sent nothing: %+v", m.sourceTokens)
 	}
 	var set protocol.SourceTokenSetMessage
-	if err := json.Unmarshal([]byte(written(cmd)), &set); err != nil || set.Selector != "default" || set.Source != "ops" {
-		t.Fatalf("Enter sent a token for %s of %s, %v", set.Source, set.Selector, err)
+	if err := json.Unmarshal([]byte(written(cmd)), &set); err != nil || set.Selector != "default" || set.Source != "screening" ||
+		set.Binding != tokenDestination("screening").Binding {
+		t.Fatalf("Enter sent a token for %s of %s bound to %q, %v", set.Source, set.Selector, set.Binding, err)
 	}
 	m, _ = updateForTest(t, m, sourceTokenChangeMsg{BaseMessage: protocol.BaseMessage{ID: m.sourceTokens.requestID},
-		Success: true, Selector: "default", Source: "ops", Tokens: []protocol.SourceTokenInfo{
-			{Source: "ops", State: protocol.SourceTokenUnused},
+		Success: true, Selector: "default", Source: "screening", Tokens: []protocol.SourceTokenInfo{
 			{Source: "removed", State: protocol.SourceTokenUnused},
-			{Source: "screening", State: protocol.SourceTokenInUse},
+			{Source: "screening", State: protocol.SourceTokenInUse, Destination: tokenDestination("screening")},
 		}})
 	if got := sourceTokenRowText(m); got != all {
 		t.Fatalf("rows after the set = %q, want %q", got, all)
@@ -593,13 +601,31 @@ func TestSourceTokenReplyWithOtherChanges(t *testing.T) {
 	}
 }
 
-// With the most tokens a form can show, the selected row, the token field and
-// the answer stay on screen at the minimum size.
+// widestDestination is the most a document can put in a destination: the
+// longest base URL, the most pins, the longest header and prefix.
+func widestDestination() *protocol.SourceTokenDestination {
+	d := &protocol.SourceTokenDestination{
+		BaseURL: "https://" + strings.Repeat("h", 60) + ".example/" + strings.Repeat("p", 512-len("https://")-60-len(".example/")),
+		Header:  strings.Repeat("X", 64),
+		Prefix:  strings.Repeat("P", 31) + " ",
+		Binding: strings.Repeat("ab", 32),
+	}
+	for i := range policy.MaxExternalTLSPins {
+		d.TLSPins = append(d.TLSPins, fmt.Sprintf("%c%s=", 'A'+i, strings.Repeat("Q", 42)))
+	}
+	return d
+}
+
+// With the most tokens a form can show, each with the widest destination,
+// the selected row, its destination, the token field and the answer stay on
+// screen at the minimum size.
 func TestEverySourceTokenFitsAtMinSize(t *testing.T) {
 	governing := protocol.SourceTokenSelector{Selector: "default", Policy: protocol.SourceTokenPolicyOwn}
 	leftover := protocol.SourceTokenSelector{Selector: sourceTokensTestKey, Policy: protocol.SourceTokenPolicyDefault}
 	for i := range policy.MaxExternalSources {
-		governing.Sources = append(governing.Sources, fmt.Sprintf("source-%d", i))
+		name := fmt.Sprintf("source-%d", i)
+		governing.Sources = append(governing.Sources, name)
+		governing.Tokens = append(governing.Tokens, protocol.SourceTokenInfo{Source: name, State: protocol.SourceTokenNeeded, Destination: widestDestination()})
 	}
 	for i := range sourcetokens.MaxTokens {
 		governing.Tokens = append(governing.Tokens, protocol.SourceTokenInfo{Source: fmt.Sprintf("removed-%d", i), State: protocol.SourceTokenUnused})
@@ -613,19 +639,46 @@ func TestEverySourceTokenFitsAtMinSize(t *testing.T) {
 	if len(rows) != policy.MaxExternalSources+2*sourcetokens.MaxTokens {
 		t.Fatalf("%d rows", len(rows))
 	}
-	for _, standalone := range []bool{false, true} {
-		for i, row := range rows {
-			m := selectSourceToken(t, m, i)
-			m.standalone = standalone
-			m.sourceTokens.status = sourceTokenRemovedNote
-			m = sizedForTest(t, m, MinWidth, MinHeight)
-			view := stripANSI(m.View())
-			if strings.Contains(view, "Panel lines") {
-				t.Fatalf("standalone %v, row %d: falls back to the panel scroller:\n%s", standalone, i, view)
+	width := sizedForTest(t, m, MinWidth, MinHeight).popupBodyWidth(sourceTokensPopupWidth)
+	whole := fullestWholeDestination(width)
+	for _, tt := range []struct {
+		destination *protocol.SourceTokenDestination
+		wants       []string
+	}{
+		{widestDestination(), []string{"Sends to: https://hhhh", "  ...  ", sourceTokenShownInPartNote}},
+		{whole, []string{"Sends to: https://wwww", "wwww/tail  ", "Header: Authorization", `Prefix: "Bearer "`, "TLS pin: " + whole.TLSPins[0], "TLS pin: " + whole.TLSPins[1], "Token: "}},
+	} {
+		for i := range m.sourceTokens.rows {
+			if m.sourceTokens.rows[i].destination != nil {
+				m.sourceTokens.rows[i].destination = tt.destination
 			}
-			for _, want := range []string{"> " + row.name + " ", "Token: ", "Token removed.", "token at the service."} {
-				if !strings.Contains(view, want) {
-					t.Fatalf("standalone %v, row %d: %q is off screen:\n%s", standalone, i, want, view)
+		}
+		for _, standalone := range []bool{false, true} {
+			for i, row := range m.sourceTokens.rows {
+				m := selectSourceToken(t, m, i)
+				m.standalone = standalone
+				m.sourceTokens.status = sourceTokenRemovedNote
+				m = sizedForTest(t, m, MinWidth, MinHeight)
+				answer := []string{"Token removed.", "token at the service."}
+				if row.destination != nil && !m.destinationShownWhole(row.destination) {
+					// The answer to Enter on a destination shown in part.
+					m.sourceTokens.status, m.sourceTokens.error = "", sourceTokenShownInPartRefusal
+					answer = []string{sourceTokenShownInPartRefusal}
+				}
+				view := stripANSI(m.View())
+				if strings.Contains(view, "Panel lines") {
+					t.Fatalf("standalone %v, row %d: falls back to the panel scroller:\n%s", standalone, i, view)
+				}
+				wants := append([]string{"> " + row.name + " "}, answer...)
+				if row.destination != nil {
+					wants = append(wants, tt.wants...)
+				} else {
+					wants = append(wants, "Token: ")
+				}
+				for _, want := range wants {
+					if !strings.Contains(view, want) {
+						t.Fatalf("standalone %v, row %d: %q is off screen:\n%s", standalone, i, want, view)
+					}
 				}
 			}
 		}
@@ -725,5 +778,151 @@ func TestUnusedSourceTokenLabelsFitOneRow(t *testing.T) {
 		if !found {
 			t.Errorf("%q is not on its source's row:\n%s", label, view)
 		}
+	}
+}
+
+// The form shows where the selected source sends its token, the destination
+// its set is bound to, and nothing for a source that sends none. A token set
+// for another destination is labelled so, and setting it again binds it to
+// the destination shown.
+func TestSourceTokenFormShowsTheDestination(t *testing.T) {
+	m := sourceTokensFormModel()
+	m.sourceTokens.governing.Tokens[0].State = protocol.SourceTokenBoundElsewhere
+	m.sourceTokens.rows = sourceTokenRows(m.sourceTokens.governing, m.sourceTokens.leftover)
+	if view := stripANSI(m.renderSourceTokens()); strings.Contains(view, "Sends to:") {
+		t.Fatalf("ops, which sends no token, shows a destination:\n%s", view)
+	}
+	m = selectSourceToken(t, m, 1)
+	if got := sourceTokenRowText(m); got != "ops no token, screening token elsewhere, treasury token needed" {
+		t.Fatalf("rows = %q", got)
+	}
+	view := strings.Join(strings.Fields(stripANSI(m.renderSourceTokens())), " ")
+	for _, want := range []string{"Sends to: https://screening.example/api", "Header: Authorization", `Prefix: "Bearer "`, "TLS pins: none (the system's trust roots)"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("%q missing from:\n%s", want, view)
+		}
+	}
+	client, written := wireClient(t)
+	m.adminClient = client
+	m.sourceTokens.token = protocol.NewSensitiveBytes("tok")
+	m, cmd := updateForTest(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	var set protocol.SourceTokenSetMessage
+	if err := json.Unmarshal([]byte(written(cmd)), &set); err != nil || set.Source != "screening" || set.Binding != tokenDestination("screening").Binding {
+		t.Fatalf("Enter sent %+v, %v", set, err)
+	}
+	if m.sourceTokens.pendingAction != "set" {
+		t.Fatalf("pending %q", m.sourceTokens.pendingAction)
+	}
+
+	// Every field is shown whole and in ASCII: each pin on its line, and a
+	// host with a letter that only looks Latin with that letter escaped.
+	d := *tokenDestination("screening")
+	d.BaseURL = "https://screening.ex\u0430mple/api"
+	d.TLSPins = []string{"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="}
+	got, whole := sourceTokenDestinationView(&d, 58)
+	want := "Sends to: https://screening.ex\\u0430mple/api\n" +
+		"Header: Authorization\n" +
+		"Prefix: \"Bearer \"\n" +
+		"TLS pin: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n" +
+		"TLS pin: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\n"
+	if got != want || !whole {
+		t.Fatalf("destination = %q, whole %v; want %q", got, whole, want)
+	}
+}
+
+// fullestWholeDestination is as much as a destination with two pins can
+// hold and still be shown whole at width: a base URL that fills its line.
+func fullestWholeDestination(width int) *protocol.SourceTokenDestination {
+	return &protocol.SourceTokenDestination{
+		BaseURL: "https://" + strings.Repeat("w", width-len("Sends to: https://")-len("/tail")) + "/tail",
+		Header:  "Authorization",
+		Prefix:  "Bearer ",
+		TLSPins: []string{"A" + strings.Repeat("Q", 42) + "=", "B" + strings.Repeat("Q", 42) + "="},
+		Binding: strings.Repeat("cd", 32),
+	}
+}
+
+// A destination too long to show whole takes no token in the form: what is
+// typed is not kept, Enter sends nothing and names the command that shows
+// all of it, and the token field says so. One that fits is set as any.
+func TestSourceTokenFormSetsNoTokenForADestinationShownInPart(t *testing.T) {
+	m := sizedForTest(t, sourceTokensFormModel(), MinWidth, MinHeight)
+	width := m.popupBodyWidth(sourceTokensPopupWidth)
+	if _, whole := sourceTokenDestinationView(fullestWholeDestination(width), width); !whole {
+		t.Fatal("the fullest whole destination is not shown whole")
+	}
+	long := fullestWholeDestination(width)
+	long.TLSPins = append(long.TLSPins, "C"+strings.Repeat("Q", 42)+"=")
+	m.sourceTokens.governing.Tokens[0].Destination = long
+	m.sourceTokens.rows = sourceTokenRows(m.sourceTokens.governing, m.sourceTokens.leftover)
+	m = selectSourceToken(t, m, 1)
+	if row, _ := m.sourceTokens.selectedRow(); row.destination != long {
+		t.Fatalf("selected %+v", row)
+	}
+	m, _ = updateForTest(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("secret")})
+	if len(m.sourceTokens.token) != 0 {
+		t.Fatalf("typed %q for a destination shown in part", m.sourceTokens.token)
+	}
+	view := stripANSI(m.renderSourceTokens())
+	if !strings.Contains(view, sourceTokenShownInPartNote) || strings.Contains(view, "Token: ") || !strings.Contains(view, "  ...  ") {
+		t.Fatalf("view:\n%s", view)
+	}
+	m.sourceTokens.token = protocol.NewSensitiveBytes("pasted")
+	m, cmd := updateForTest(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil || m.sourceTokens.pendingAction != "" || len(m.sourceTokens.token) != 0 ||
+		m.sourceTokens.error != sourceTokenShownInPartRefusal {
+		t.Fatalf("Enter: cmd %v, pending %q, token %q, error %q", cmd != nil, m.sourceTokens.pendingAction, m.sourceTokens.token, m.sourceTokens.error)
+	}
+}
+
+// A set the signer refuses because the source now sends its token elsewhere
+// says so and reads the sources again; the new listing shows the new
+// destination, with the selection where it was, and the next set is bound to
+// it.
+func TestSourceTokenDestinationChangedReadsTheSourcesAgain(t *testing.T) {
+	m := selectSourceToken(t, sourceTokensFormModel(), 1)
+	m.sourceTokens.token = protocol.NewSensitiveBytes("tok")
+	m, _ = updateForTest(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	client, written := wireClient(t)
+	m.adminClient = client
+	m, cmd := updateForTest(t, m, sourceTokenChangeMsg{BaseMessage: protocol.BaseMessage{ID: m.sourceTokens.requestID},
+		Code: protocol.ErrCodeSourceTokenDestinationChanged, Error: "the destination changed"})
+	if m.sourceTokens.error != sourceTokenDestinationChangedNote || m.sourceTokens.listID == "" || m.sourceTokens.pendingAction != "" {
+		t.Fatalf("after the refusal: %+v", m.sourceTokens)
+	}
+	var list protocol.SourceTokenListMessage
+	if err := json.Unmarshal([]byte(written(cmd)), &list); err != nil || list.Type != protocol.MsgTypeSourceTokenList || list.Selector != sourceTokensTestKey {
+		t.Fatalf("the refusal sent %+v, %v", list, err)
+	}
+
+	// A token typed before the new listing arrives was typed for the
+	// destination shown then, and is dropped with it.
+	m.sourceTokens.token = protocol.NewSensitiveBytes("typed-before")
+	typed := m.sourceTokens.token
+	moved := tokenDestination("screening-moved")
+	m, _ = updateForTest(t, m, sourceTokenListMsg{BaseMessage: protocol.BaseMessage{ID: m.sourceTokens.listID}, Success: true, Selectors: []protocol.SourceTokenSelector{
+		{Selector: sourceTokensTestKey, Policy: protocol.SourceTokenPolicyDefault},
+		{Selector: "default", Policy: protocol.SourceTokenPolicyOwn, Sources: []string{"ops", "screening", "treasury"}, Tokens: []protocol.SourceTokenInfo{
+			{Source: "screening", SetAt: "2026-11-21T01:00:00Z", State: protocol.SourceTokenBoundElsewhere, Destination: moved},
+		}},
+	}})
+	if len(m.sourceTokens.token) != 0 || !bytes.Equal(typed, make([]byte, len(typed))) {
+		t.Fatalf("the token typed before the listing survives it: %q, %q", m.sourceTokens.token, typed)
+	}
+	row, ok := m.sourceTokens.selectedRow()
+	if !ok || row.name != "screening" || row.destination == nil || row.destination.Binding != moved.Binding || row.label != sourceTokenElsewhereLabel {
+		t.Fatalf("after the listing: row %+v, %v", row, ok)
+	}
+	view := strings.Join(strings.Fields(stripANSI(m.renderSourceTokens())), " ")
+	if !strings.Contains(view, "Sends to: https://screening-moved.example/api") || !strings.Contains(view, "destination changed since it was shown") {
+		t.Fatalf("the new destination or the note is missing:\n%s", view)
+	}
+	client, written = wireClient(t)
+	m.adminClient = client
+	m.sourceTokens.token = protocol.NewSensitiveBytes("tok")
+	_, cmd = updateForTest(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	var set protocol.SourceTokenSetMessage
+	if err := json.Unmarshal([]byte(written(cmd)), &set); err != nil || set.Binding != moved.Binding {
+		t.Fatalf("the second set sent %+v, %v", set, err)
 	}
 }

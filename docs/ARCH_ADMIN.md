@@ -98,7 +98,7 @@ Transport notes:
   same-UID local mode may use `<data_dir>/aplane.sock`, and custom private
   managed stores require an explicit IPC path so an unreadable selected root
   cannot silently retarget a client to the singleton system signer,
-- the admin protocol version is the single integer 11
+- the admin protocol version is the single integer 12
   (`protocol.AdminProtocolVersion`); clients send it in
   `auth.protocol_version`, and the server refuses any other value, a
   missing one included, during authentication; apadmin, apapprover and
@@ -894,19 +894,43 @@ authorization of `apply_policy`, reading as well as changing, and none is
 open to `auth_only` sessions. No message returns a token: an admin session
 can replace a token but never read one.
 
-- token info: `source`, optional `set_at` (RFC 3339 UTC; absent for a needed
-  token), and `state`: `in_use` (a source of the selector's document takes a
-  token, and one is set), `unused` (a token is set that no source of the
-  selector's document takes), or `needed` (a source takes a token, and none
-  is set; every lookup to it refuses with `token_not_set`).
-- `source_token_set`: `selector`, `source`, `token` ->
+A token is bound to its destination: the source's `base_url` as written, its
+`tls_pins`, its token `header` and its `prefix`, which the binding digests
+(`policy.ExternalSourceV1.TokenBinding`, SHA-256 over
+`aplane.source-token-binding.v1` and those fields, the pins sorted). A set
+names the binding it was shown, and the signer stores it beside the token. A
+check sends a token only where its binding matches the source the request's
+captured document defines, so a document that moves a source's
+`base_url`, pins, header or prefix stops its token being sent, and a lookup
+refuses with `token_not_set` until the token is set again for the new
+destination or the document moves back.
+
+- token info: `source`, optional `set_at` (RFC 3339 UTC) and `binding` (the
+  binding the token was set with), both absent for a needed token; optional
+  `destination`, where a source of the selector's document that takes a
+  token sends it: `base_url`, `tls_pins[]` (standard base64, sorted),
+  `header`, `prefix` and `binding`; and `state`: `in_use` (a source of the
+  selector's document takes a token, and one is set for its destination),
+  `bound_elsewhere` (a token is set for the source, but for another
+  destination: it is not sent), `unused` (a token is set that no source of
+  the selector's document takes), or `needed` (a source takes a token, and
+  none is set; every lookup to it refuses with `token_not_set`).
+- `source_token_set`: `selector`, `source`, `binding`, `token` ->
   `source_token_set_result`: `success`, `selector`, `source`, `tokens[]` (the
   selector's token info after the change), optional `code`, optional
   `error`. The token is 1 to 1024 bytes of visible ASCII and replaces any the
   source had; the selector must be `default` or a cosigner key the node
-  holds. The request carries the token as a sensitive value: the server
-  zeroes its copy once the service has taken it, whether or not the change
-  runs, and puts it in no response, audit entry, log line or error.
+  holds that has a document of its own, and the source one that document
+  defines with a token. `binding` is the destination the operator was shown,
+  64 lowercase hex characters; it is compared, under the store mutation lock,
+  with the binding of the source the live policy defines, and a set whose
+  source has moved since is refused with
+  `source_token_destination_changed`. A set that would leave the selector's
+  file over its eight tokens or its size cap is refused with
+  `source_token_file_full`. The request carries the token as a sensitive
+  value: the server zeroes its copy once the service has taken it, whether
+  or not the change runs, and puts it in no response, audit entry, log line
+  or error.
 - `source_token_remove`: `selector`, `source` -> `source_token_remove_result`:
   the same fields. Removing the last token deletes the selector's file;
   nothing is archived. Generations minted while the token was set keep their
@@ -920,7 +944,7 @@ can replace a token but never read one.
   own document) and `tokens[]`. With a `selector`, the list holds it, and then
   `default` when it follows the node default. Without one, it holds every
   selector with a token or with a source that needs one, `default` first and
-  then the keys in order, at most 512, and `omitted` counts the rest.
+  then the keys in order, at most 128, and `omitted` counts the rest.
   `after`, which only a listing without a `selector` takes, pages it: the
   list starts with the first selector that comes after `after` in that order
   (it need not be listed itself), so a client that passes the last selector
@@ -937,7 +961,9 @@ token index is published once the write is durable. List reads the token
 files under the same lock and zeroes every token it decrypts. All three
 need an unlocked cosigner node: a signer node refuses them with
 `invalid_request`, a locked node with `signer_locked`, a key the node does
-not hold with `key_not_found`, and a source with no token to remove with
+not hold with `key_not_found`, a set for a key without a document of its own
+or for a source its document does not send a token to with
+`invalid_request`, and a source with no token to remove with
 `source_token_not_set`.
 
 Policy selection semantics:
@@ -1165,6 +1191,8 @@ error-message codes are defined in `internal/protocol/error_codes.go`:
 - `unknown_message_type`
 - `key_not_found`
 - `source_token_not_set`
+- `source_token_destination_changed`
+- `source_token_file_full`
 - `node_fail_closed`
 - `login_timeout`
 - `internal_error`
@@ -1582,16 +1610,28 @@ identifies the current screen. The enum has families for:
   On a cosigner node, Key Details for a cosigner key asks `source_token_list`
   for the key and shows one `Sources:` line: each source of the document that
   governs the key (its own, or the node default it follows) with `token
-  set`, `token needed` or `no token`. After them come the stored tokens that
+  set`, `token elsewhere` (set for another destination, so not sent),
+  `token needed` or `no token`. After them come the stored tokens that
   belong to none of those sources: `unused`, under that document's selector,
   and `unused (key)`, under the selector of a key that follows the node
-  default. `o` opens `ViewSourceTokens`, which sets the selected source's
-  token (typed masked, Enter) or removes it (`ctrl+r`); an unused one can only
-  be removed, and then nothing is selected until the operator moves to a row.
+  default. `o` opens `ViewSourceTokens`, which shows where the selected
+  source sends its token (base URL, header, prefix and each TLS pin, whole,
+  in ASCII with every other character escaped, wrapped to the popup), sets
+  its token (typed masked, Enter) bound to that destination, or removes it
+  (`ctrl+r`). A destination longer than five lines is shown in part, with
+  `...`, and the form sets no token for it: it takes no typed token, Enter
+  names `apadmin source token set`, which shows the destination whole, and
+  the token field says so; a binding is never sent for a destination the
+  operator could not see all of. A set the signer refuses with
+  `source_token_destination_changed` says so and reads the sources again, so
+  the new destination is on screen before the next Enter. A source that sends
+  no token cannot be given one; an unused token can only be removed, and then
+  nothing is selected until the operator moves to a row.
   Every printable key is part of the token, so the form's commands
   are Enter, `ctrl+r`, the arrows, Tab and `Esc`; the typed token is zeroed on
-  every way out of the form, on lock, on recovery and on disconnect, and after
-  a remove the form says that earlier generations and backups keep a copy.
+  every way out of the form, on lock, on recovery, on disconnect and when the
+  sources are read again (it was typed for the destination shown before), and
+  after a remove the form says that earlier generations and backups keep a copy.
 - Approval popups (`ViewSigningPopup`, `ViewClientEnrollmentPopup`)
 - Enrolled clients (`ViewEnrolledClients`, opened with `c` from the key
   list): the enrollment requests waiting for approval (`a` approve, `x`
@@ -1888,12 +1928,13 @@ uses. That writer checks the context against its own digests, then
 (`policyexport.Write`) creates a new directory, or uses an empty one, and
 writes each document's exact bytes as `default.json` or `<key>.json` (the key
 checked as a policy selector) and the node's context as
-`.appolicy/node.json` (`aplane.policy-node-context.v1`), files mode 0600 and
+`.appolicy/node.json` (`aplane.policy-node-context.v2`), files mode 0600 and
 directories 0700. When the node is a cosigner, the export then reads the
-whole `source_token_list`, a page at a time (`apadminapp.SourceTokenNames`),
+whole `source_token_list`, a page at a time (`apadminapp.SourceTokenBindings`),
 and the context file records, beside its digests, the sources every
-selector with a token has one for, a key without a document of its own
-included, for appolicy's missing-token warning. When the listing is refused
+selector with a token has one for and the binding each was set with, a key
+without a document of its own included, for appolicy's missing-token
+warning, which also warns of a token set for another destination. When the listing is refused
 (a session without `policy.update`) or fails, the context file records none
 and the export says so. No reply tells a client its actions, so the export
 asks regardless, and a refused listing is audited as one authorization

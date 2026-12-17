@@ -64,7 +64,7 @@ func (r reported) write(dir string, docs []Document) ([]string, error) {
 	return r.writeWithTokens(dir, docs, nil)
 }
 
-func (r reported) writeWithTokens(dir string, docs []Document, tokens map[string][]string) ([]string, error) {
+func (r reported) writeWithTokens(dir string, docs []Document, tokens policy.ExternalTokenBindings) ([]string, error) {
 	return Write(dir, docs, r.ctx, r.set, r.snapshot, tokens, exportTime)
 }
 

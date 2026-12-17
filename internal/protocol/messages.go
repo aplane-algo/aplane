@@ -21,7 +21,7 @@ const (
 // in auth.protocol_version and the server accepts only this exact value:
 // apadmin, apapprover and apsigner ship together, so there is no skew to
 // tolerate. docs/ARCH_ADMIN.md ("Transport notes") says which changes bump it.
-const AdminProtocolVersion = 11
+const AdminProtocolVersion = 12
 
 // Admin protocol message type constants
 const (
@@ -1828,8 +1828,13 @@ type DeletePolicyPresetResultMessage struct {
 // Source token states, as the source token results report them.
 const (
 	// SourceTokenInUse: a source of the selector's document takes a token,
-	// and one is set.
+	// and one is set for its destination.
 	SourceTokenInUse = "in_use"
+	// SourceTokenBoundElsewhere: a source of the selector's document takes
+	// a token, and the one set was set for another destination (base URL,
+	// TLS pins, header or prefix). It is never sent there: every lookup to
+	// the source refuses until a token is set for where it now points.
+	SourceTokenBoundElsewhere = "bound_elsewhere"
 	// SourceTokenUnused: a token is set that no source of the selector's
 	// document takes.
 	SourceTokenUnused = "unused"
@@ -1851,12 +1856,17 @@ const (
 )
 
 // SourceTokenSetMessage sets source's token for a cosigner policy selector
-// (a Witness Key ID, or "default"), replacing any it had. Zero Token after
-// use: no message returns it.
+// (a Witness Key ID, or "default"), replacing any it had. Binding is the
+// destination the operator confirmed, the binding of a listing row's
+// Destination: the server refuses the set, with
+// source_token_destination_changed, unless the selector's active document
+// still sends the source's token there. Zero Token after use: no message
+// returns it.
 type SourceTokenSetMessage struct {
 	BaseMessage
 	Selector string         `json:"selector"`
 	Source   string         `json:"source"`
+	Binding  string         `json:"binding"`
 	Token    SensitiveBytes `json:"token"`
 }
 
@@ -1915,9 +1925,28 @@ type SourceTokenSelector struct {
 }
 
 // SourceTokenInfo describes one token, or one a source needs, without its
-// value. SetAt is the RFC 3339 UTC time it was set, empty for a needed one.
+// value. SetAt is the RFC 3339 UTC time it was set, and Binding the
+// destination it was set for, both empty for a needed one. Destination is
+// where the selector's document sends the source's token, absent when no
+// source of it takes one by this name.
 type SourceTokenInfo struct {
-	Source string `json:"source"`
-	SetAt  string `json:"set_at,omitempty"`
-	State  string `json:"state"`
+	Source      string                  `json:"source"`
+	SetAt       string                  `json:"set_at,omitempty"`
+	Binding     string                  `json:"binding,omitempty"`
+	State       string                  `json:"state"`
+	Destination *SourceTokenDestination `json:"destination,omitempty"`
+}
+
+// SourceTokenDestination is where a source sends its token, the four fields
+// its binding covers, as the document writes them: the base URL, path
+// included; the TLS pins, sorted, each the padded standard base64 of a
+// SHA-256; the header; and the prefix, trailing spaces kept. Binding is
+// their digest (aplane.source-token-binding.v1), lowercase hex: what a
+// source_token_set for the source carries.
+type SourceTokenDestination struct {
+	BaseURL string   `json:"base_url"`
+	TLSPins []string `json:"tls_pins,omitempty"`
+	Header  string   `json:"header"`
+	Prefix  string   `json:"prefix"`
+	Binding string   `json:"binding"`
 }

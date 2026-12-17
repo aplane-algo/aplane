@@ -1314,7 +1314,7 @@ documents name:
 
 ```text
 apadmin source token set <selector> <source>
-apadmin source token set <selector> <source> --token-stdin
+apadmin source token set <selector> <source> --binding <hex> [--token-stdin]
 apadmin source token remove <selector> <source>
 apadmin source token list [<selector>]
 ```
@@ -1324,18 +1324,50 @@ selector is the policy document the token serves: `default` for the node
 default, or a cosigner key's Witness Key ID for a key with a document of its
 own. A key that follows the node default uses the tokens of `default`.
 
-`set` prompts for the token on the terminal without echoing it, and replaces
-any token the source had. With `--token-stdin` it reads the token from stdin
-instead, with one trailing line break removed; the store passphrase then
-comes from `APSIGNER_PASSPHRASE` or a controlling terminal, as with
+A token is bound to its destination: the source's base URL, TLS pins, token
+header and prefix, as the selector's document defines them when the token is
+set. The cosigner sends it only there. If the document later moves the
+source anywhere else, the token is not sent, and the source's checks refuse
+with `token_not_set` until you set the token again for the new destination
+(or the document moves back).
+
+`set` shows where the source sends its token and asks you to confirm before
+it prompts for the token, on the terminal without echoing it. It replaces
+any token the source had. Every field is shown whole and in ASCII: any other
+character is escaped, so a host with a letter that only looks like the one
+you expect, such as a Cyrillic `а`, reads `\u0430`:
+
+```text
+Source screening of default sends its token to:
+  base URL  https://screen.example.com/api
+  TLS pins  none (the system's trust roots)
+  header    Authorization
+  prefix    "Bearer "
+  binding   9f2e8d5973cff5f52185bcae6b4049a9703cc19e470ecc61661627c3aab73bb7
+Set a token for this destination? [y/N]:
+```
+
+`--binding` names the destination instead of confirming it at the prompt:
+the binding `apadmin source token list <selector>` prints for the source,
+64 lowercase hex characters; anything else is a usage error, before a token
+is read. `--token-stdin` reads the token from stdin, with one trailing line break
+removed, and needs `--binding`, since a token on stdin leaves no prompt to
+confirm the destination at; the store passphrase then comes from
+`APSIGNER_PASSPHRASE` or a controlling terminal, as with
 `cosigner import -`. A token is never a command-line argument. It is 1 to
-1024 bytes of visible ASCII, and a selector holds at most eight. `set` warns
-when no source of the selector's document takes a token by that name.
+1024 bytes of visible ASCII, and a selector holds at most eight (fewer when
+they are long: a selector's file is at most 4 KiB). The source must be one
+the selector's own document defines with a token; a key that follows the
+node default has no tokens of its own to set. If the document moved the
+source between the listing (or the prompt) and the set, the set is refused
+with `source_token_destination_changed`: look again and set it for the new
+destination.
 
 ```bash
+binding=9f2e8d5973cff5f52185bcae6b4049a9703cc19e470ecc61661627c3aab73bb7
 printf '%s' "$SCREENING_TOKEN" | \
   APSIGNER_PASSPHRASE="$APSIGNER_PASSPHRASE" \
-  apadmin -d "$COSIGNER_DATA" source token set default screening --token-stdin
+  apadmin -d "$COSIGNER_DATA" source token set default screening --binding "$binding" --token-stdin
 ```
 
 `remove` deletes the source's token. Removing a token does not revoke it:
@@ -1351,10 +1383,26 @@ default   screening  2026-11-21T01:12:46Z  in use
 default   treasury   -                     needed
 ```
 
-`in use` is a token a source of the selector's document takes; `unused` is a
-token no source of it takes; `needed` is a source that takes a token none is
-set for, so every lookup to it refuses with `token_not_set`. With a selector
-that follows the node default, the list also shows the rows of `default`.
+`in use` is a token a source of the selector's document takes, set for where
+it sends it; `set for another destination` is a token set for the source
+before the document moved it, which is not sent; `unused` is a token no
+source of it takes; `needed` is a source that takes a token none is set for.
+A source whose token is needed or set for another destination refuses every
+lookup with `token_not_set`. With a selector that follows the node default,
+the list also shows the rows of `default`. With a selector, the list then
+prints where each source that takes a token sends it, `default`'s too for a
+key that follows it, shown as `set` shows it, with the binding `--binding`
+takes:
+
+```text
+default screening:
+  base URL  https://screen.example.com/api
+  TLS pins  none (the system's trust roots)
+  header    Authorization
+  prefix    "Bearer "
+  binding   9f2e8d5973cff5f52185bcae6b4049a9703cc19e470ecc61661627c3aab73bb7
+```
+
 No command shows a token's value.
 
 Exit status is 0 on success, 2 for a usage error, and 1 or higher when the
@@ -1362,7 +1410,10 @@ signer refuses or the command fails.
 
 In the apadmin TUI, Key Details for a cosigner key shows its sources with
 their token state, and any stored token that belongs to none of them; `o` sets
-or removes a token.
+or removes a token, and shows where the selected source sends it, as `set`
+does. A destination too long to show whole there (more than five lines: a
+long base URL, or more than two pins) can't be set from the TUI; set it with
+`apadmin source token set`, which shows all of it.
 
 ---
 
