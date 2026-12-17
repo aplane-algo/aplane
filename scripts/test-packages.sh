@@ -6,9 +6,11 @@
 # one of them, and test/arch, which reads Go source and docs across the tree.
 # A change to a doc adds the packages embedding the docs and the packages
 # whose tests name the file; only those packages' own tests read it, so the
-# packages importing them are not added. Any other change, such as a
-# script, the Makefile, go.mod or test data, can reach tests the import graph
-# does not show, so it prints every package. Go source and go.mod files of a nested
+# packages importing them are not added. A Markdown file outside docs/, such
+# as a binary's README, adds the packages whose tests name it and any package
+# that embeds it; test/arch's tree walks read the rest. Any other change, such
+# as a script, the Makefile, go.mod or test data, can reach tests the import
+# graph does not show, so it prints every package. Go source and go.mod files of a nested
 # module (plugins/zerosignal, tools/xmssoracle) affect none of these packages:
 # their own CI jobs test them.
 set -euo pipefail
@@ -35,10 +37,26 @@ fi
 
 changed="$(git diff --name-only --no-renames "$BASE...HEAD")"
 
-declare -A package_of_dir
-while IFS='|' read -r dir path; do
-    package_of_dir["${dir#"$ROOT_DIR"/}"]="$path"
-done < <(go list -f '{{.Dir}}|{{.ImportPath}}' ./...)
+# embedded_by maps each file a package embeds, its own tests' embeds
+# included, to that package.
+declare -A package_of_dir embedded_by
+while IFS='|' read -r dir path embeds; do
+    dir="${dir#"$ROOT_DIR"/}"
+    package_of_dir["$dir"]="$path"
+    for embed in $embeds; do
+        embedded_by["$dir/$embed"]="$path"
+    done
+done < <(go list -f '{{.Dir}}|{{.ImportPath}}|{{join .EmbedFiles " "}} {{join .TestEmbedFiles " "}} {{join .XTestEmbedFiles " "}}' ./...)
+
+# add_readers adds the packages whose tests name file.
+add_readers() {
+    local name test_file dir
+    name="$(basename "$1")"
+    while IFS= read -r test_file; do
+        dir="$(dirname "${test_file#./}")"
+        [ -z "${package_of_dir[$dir]:-}" ] || readers+=("${package_of_dir[$dir]}")
+    done < <(grep -rlF --include='*_test.go' -- "$name" . || true)
+}
 
 # nested_module succeeds when path lies in a Go module other than the root.
 nested_module() {
@@ -58,11 +76,11 @@ while IFS= read -r file; do
     case "$file" in
         docs/*)
             seeds+=("$MODULE/internal/docassets")
-            name="$(basename "$file")"
-            while IFS= read -r test_file; do
-                dir="$(dirname "${test_file#./}")"
-                [ -z "${package_of_dir[$dir]:-}" ] || readers+=("${package_of_dir[$dir]}")
-            done < <(grep -rlF --include='*_test.go' -- "$name" . || true)
+            add_readers "$file"
+            ;;
+        *.md)
+            [ -z "${embedded_by[$file]:-}" ] || seeds+=("${embedded_by[$file]}")
+            add_readers "$file"
             ;;
         *.go|*/go.mod|*/go.sum)
             if nested_module "$file"; then
