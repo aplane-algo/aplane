@@ -76,6 +76,9 @@ const (
 	// ErrCodeSourceTokenFileFull refuses a token set the selector's token
 	// file has no room for: eight tokens, or a sealed file over 4 KiB.
 	ErrCodeSourceTokenFileFull = "source_token_file_full"
+	// ErrCodeLabelInUse refuses a key write whose label another aplane key
+	// on the node already holds.
+	ErrCodeLabelInUse = "label_in_use"
 )
 
 // Stable machine-readable result codes carried by admin result messages.

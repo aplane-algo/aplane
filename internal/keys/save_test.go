@@ -8,12 +8,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
-	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
+	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/fsutil"
@@ -35,7 +37,7 @@ func TestSavePayloadEncrypted(t *testing.T) {
 		t.Fatalf("Selector() error = %v", err)
 	}
 
-	result, err := SaveNewPayload(paths, payload, false, cryptotest.Keyring(t, masterKey))
+	result, err := SaveNewPayload(paths, payload, false, Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, cryptotest.Keyring(t, masterKey))
 	if err != nil {
 		t.Fatalf("SaveNewPayload() error = %v", err)
 	}
@@ -84,7 +86,7 @@ func TestSavePayloadWritesWitnessPublicMetadata(t *testing.T) {
 		t.Fatalf("Selector() error = %v", err)
 	}
 
-	result, err := SaveNewPayload(paths, payload, false, cryptotest.Keyring(t, masterKey))
+	result, err := SaveNewPayload(paths, payload, false, Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, cryptotest.Keyring(t, masterKey))
 	if err != nil {
 		t.Fatalf("SaveNewPayload() error = %v", err)
 	}
@@ -128,7 +130,7 @@ func TestSavePayloadRejectsEmptyMasterKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %v", err)
 	}
-	result, err := SaveNewPayload(storepaths.NewPaths(t.TempDir()), NewEd25519Payload(publicKey, privateKey), false, nil)
+	result, err := SaveNewPayload(storepaths.NewPaths(t.TempDir()), NewEd25519Payload(publicKey, privateKey), false, Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, nil)
 	if result != nil {
 		t.Fatalf("SaveNewPayload() result = %#v, want nil", result)
 	}
@@ -145,7 +147,7 @@ func TestSavePayloadDirectoryCreation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %v", err)
 	}
-	if _, err := SaveNewPayload(paths, NewEd25519Payload(publicKey, privateKey), false, cryptotest.Keyring(t, masterKey)); err != nil {
+	if _, err := SaveNewPayload(paths, NewEd25519Payload(publicKey, privateKey), false, Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, cryptotest.Keyring(t, masterKey)); err != nil {
 		t.Fatalf("SaveNewPayload() error = %v, keys dir should be created automatically", err)
 	}
 	info, err := os.Stat(activeKeysDirForTest(t, paths))
@@ -189,7 +191,7 @@ func TestSavePayloadRefusesCosignerCredentialPastCap(t *testing.T) {
 	}
 	publicKey, privateKey := canonicalFalconComponentPair(t, 0x41)
 	payload := NewWitnessPayload(witness.Falcon1024V1, publicKey, privateKey)
-	if _, err := SaveNewPayload(paths, payload, false, cryptotest.Keyring(t, masterKey)); !errors.Is(err, ErrCosignerCredentialLimit) {
+	if _, err := SaveNewPayload(paths, payload, false, Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, cryptotest.Keyring(t, masterKey)); !errors.Is(err, ErrCosignerCredentialLimit) {
 		t.Fatalf("SaveNewPayload(past the cap) error = %v, want ErrCosignerCredentialLimit", err)
 	}
 	selector, _ := payload.Selector()

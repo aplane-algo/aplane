@@ -5,15 +5,17 @@ package templatelibrary
 
 import (
 	"bytes"
-	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
-	"github.com/aplane-algo/aplane/internal/fsutil"
-	"github.com/aplane-algo/aplane/internal/genstore"
-	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
+	"github.com/aplane-algo/aplane/internal/fsutil"
+	"github.com/aplane-algo/aplane/internal/genstore"
+	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 	sdkcrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
@@ -657,7 +659,7 @@ func TestDeactivateCompiledProviderRejectsKeyTypeInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer payload.ZeroSecrets()
-	if _, err := apkeys.SaveNewPayload(paths, payload, false, cryptotest.Keyring(t, masterKey)); err != nil {
+	if _, err := apkeys.SaveNewPayload(paths, payload, false, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, cryptotest.Keyring(t, masterKey)); err != nil {
 		t.Fatalf("SaveNewPayload() error = %v", err)
 	}
 
@@ -1133,7 +1135,7 @@ func writeTemplateKeyInUse(t *testing.T, paths storepaths.Paths, keyType string,
 	if err := payload.SetLogicSigOpcodeProfile(lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := apkeys.SaveNewPayload(paths, payload, false, cryptotest.Keyring(t, masterKey)); err != nil {
+	if _, err := apkeys.SaveNewPayload(paths, payload, false, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, cryptotest.Keyring(t, masterKey)); err != nil {
 		t.Fatalf("SaveNewPayload() error = %v", err)
 	}
 }

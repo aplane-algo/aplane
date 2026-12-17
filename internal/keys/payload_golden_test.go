@@ -44,27 +44,24 @@ func goldenNativeFalconPayload(t *testing.T) *Payload {
 	return NewNativeFalcon1024Payload(publicKey[:], privateKey[:], bytes.Repeat([]byte{0x22}, nativefalcon1024.RecoveryEntropySize))
 }
 
-// TestMarshalPayloadGoldenBytes pins the exact bytes MarshalPayload writes for
-// every key category, above all those that carry private_key or
-// recovery_entropy. A key file's encrypted payload is these bytes, so they
-// must not change. The digests were taken from the encoder that held both
-// fields as hex strings; the unsalted LogicSig ones were retaken when
-// salt_counter was retired, and differ only by that line. native_pq's was
-// retaken when native Falcon key files dropped pq_scheme and pq_address_salt
-// and moved to format_version 1; keystest's
-// TestPreChangeNativeFalconKeyJSONIsTheEarlierEncoding pins the earlier bytes.
-func TestMarshalPayloadGoldenBytes(t *testing.T) {
+// goldenPayload is one payload of a category and shape, with the digest of
+// its canonical encoding.
+type goldenPayload struct {
+	name    string
+	payload *Payload
+	digest  string
+}
+
+// goldenPayloads returns one payload of each category and shape, generic,
+// rotating and witness credentials included.
+func goldenPayloads(t *testing.T) []goldenPayload {
 	registerGoldenTestCodecs()
 	edPublic, edPrivate := canonicalEd25519Pair(t, 0x11)
 	componentPublic, componentPrivate := canonicalFalconComponentPair(t, 0x12)
 	bytecode := canonicalOffCurveBytecode(t)
 	profile, _ := rotatingkey.Lookup(rotatingkey.RotatingTripleXmssV1)
 
-	tests := []struct {
-		name    string
-		payload *Payload
-		digest  string
-	}{
+	return []goldenPayload{
 		{"ed25519", NewEd25519Payload(edPublic, edPrivate), "dfe26933e31766049a81244f06d9c0d169d2731405237c27de6aa5c8ee371962"},
 		{"native_pq", goldenNativeFalconPayload(t), "5cc5db000ecf2e9c97efad7924e4ef7fe0ba943d5ab46aedf94c6263d2866443"},
 		{"witness", NewWitnessPayload(witness.Falcon1024V1, componentPublic, componentPrivate), "d6e494aa574e43ba93dc1be7994fee193d6d57277bfaa5d0f7cf1e711a43d70f"},
@@ -88,7 +85,20 @@ func TestMarshalPayloadGoldenBytes(t *testing.T) {
 			"#pragma version 8\nint 1", nil, "1:test",
 		), false), "84466423aeaa8a91576ea96da7eae114c015cb8a2481686930a6786e6f963d9d"},
 	}
-	for _, tt := range tests {
+}
+
+// TestMarshalPayloadGoldenBytes pins the exact bytes MarshalPayload writes for
+// every key category, above all those that carry private_key or
+// recovery_entropy. A key file's encrypted payload is these bytes, so they
+// must not change. The digests were taken from the encoder that held both
+// fields as hex strings; the unsalted LogicSig ones were retaken when
+// salt_counter was retired, and differ only by that line. native_pq's was
+// retaken when native Falcon key files dropped pq_scheme and pq_address_salt
+// and moved to format_version 1; keystest's
+// TestPreChangeNativeFalconKeyJSONIsTheEarlierEncoding pins the earlier bytes.
+// A key without a label or generated_by encodes as it did before they existed.
+func TestMarshalPayloadGoldenBytes(t *testing.T) {
+	for _, tt := range goldenPayloads(t) {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.payload.CreatedAt = canonicalTestTime
 			defer tt.payload.ZeroSecrets()

@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/signingargs"
 
@@ -29,7 +30,7 @@ type GenericLSigGenerator struct {
 	AuditLog  AuditLogger
 }
 
-func (g GenericLSigGenerator) GenerateContext(ctx context.Context, ir *productruntime.Runtime, keyType string, parameters map[string]string) (string, error) {
+func (g GenericLSigGenerator) GenerateContext(ctx context.Context, ir *productruntime.Runtime, keyType string, parameters map[string]string, provenance keys.Provenance) (string, error) {
 	template, err := genericlsig.GetOrError(keyType)
 	if err != nil {
 		return "", fmt.Errorf("%w: unknown generic lsig type: %s", errBadRequest, keyType)
@@ -87,7 +88,7 @@ func (g GenericLSigGenerator) GenerateContext(ctx context.Context, ir *productru
 		return "", fmt.Errorf("%w: invalid LogicSig opcode profile: %v", errBadRequest, err)
 	}
 	if err := ir.WithKeyring(func(mk *crypto.Keyring) error {
-		return mut.SaveGenericLSig(keyType, parameters, bytecode, salted.CompilerAutoSalted, tealSource, signingArgs, opcodeProfile, mk)
+		return mut.SaveGenericLSig(keyType, parameters, bytecode, salted.CompilerAutoSalted, tealSource, signingArgs, opcodeProfile, provenance, mk)
 	}); err != nil {
 		if errors.Is(err, keystore.ErrStoreLocked) {
 			return "", err

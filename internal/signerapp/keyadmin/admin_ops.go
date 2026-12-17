@@ -11,6 +11,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
+	"github.com/aplane-algo/aplane/internal/keys"
 
 	"github.com/aplane-algo/aplane/internal/keyclass"
 	"github.com/aplane-algo/aplane/internal/keymgmt"
@@ -42,6 +43,8 @@ func (s Service) ListKeys() ([]adminproto.KeyInfo, *Error) {
 			keysList = append(keysList, adminproto.KeyInfo{
 				Address:                  addr,
 				KeyType:                  info.Type,
+				Label:                    info.Label,
+				GeneratedBy:              info.GeneratedBy,
 				TemplateProvenanceStatus: templateProvenanceStatus,
 				TemplateProvenanceNote:   templateProvenanceNote,
 			})
@@ -112,7 +115,7 @@ func keyDetailsParameters(parameters map[string]string, metadata *hostmeta.Metad
 // zeroes it after the call. The key generators and algosdk take the phrase as
 // a string, so an import that passes the checks below leaves one string copy
 // that cannot be zeroed (see "Residual Copies" in ARCH_SECURITY.md).
-func (s Service) ImportKey(ctx context.Context, keyType string, mnemonic []byte, params map[string]string) (*keymgmt.ImportResult, *Error) {
+func (s Service) ImportKey(ctx context.Context, keyType string, mnemonic []byte, params map[string]string, provenance keys.Provenance) (*keymgmt.ImportResult, *Error) {
 	ir := s.Runtime
 	keyType = keytypecatalog.Canonicalize(keyType)
 	if ir == nil {
@@ -121,12 +124,18 @@ func (s Service) ImportKey(ctx context.Context, keyType string, mnemonic []byte,
 	if roleErr := keyclass.ValidateKeyTypeAllowedForNodeRole(ir.NodeRole(), keyType); roleErr != nil {
 		return nil, &Error{Kind: ErrorInvalidInput, Message: roleErr.Error()}
 	}
+	if err := checkLabel(provenance.Label); err != nil {
+		return nil, err
+	}
 
 	unlockMutation, lockErr := s.lockUnlockedMutation()
 	if lockErr != nil {
 		return nil, lockErr
 	}
 	defer unlockMutation()
+	if err := checkLabelFree(ir, provenance.Label); err != nil {
+		return nil, err
+	}
 	activeKeyPaths, activeErr := ir.ActiveKeyPaths()
 	if activeErr != nil {
 		return nil, mapGenerateError(activeErr)
@@ -149,7 +158,7 @@ func (s Service) ImportKey(ctx context.Context, keyType string, mnemonic []byte,
 	var importResult *keymgmt.ImportResult
 	err := ir.WithKeyring(func(mk *crypto.Keyring) error {
 		var importErr error
-		importResult, importErr = mut.ImportKeyFromMnemonicWithActivatedContext(ctx, keyType, string(mnemonic), mk, params, activated)
+		importResult, importErr = mut.ImportKeyFromMnemonicWithActivatedContext(ctx, keyType, string(mnemonic), mk, params, activated, provenance)
 		return importErr
 	})
 	if err != nil {

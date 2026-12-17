@@ -125,6 +125,8 @@ type KeyScanInfo struct {
 	TemplateFingerprint string
 	ValidRekeyTarget    bool   // recorded in the aplane key at creation
 	CreatedAt           string // RFC 3339 creation timestamp
+	Label               string // the key's label, if it has one
+	GeneratedBy         string // the principal that wrote the key, if recorded
 }
 
 // KeyScanWarningCode classifies a key file skipped during directory scan.
@@ -381,6 +383,8 @@ func scanKeysDirectory(active storepaths.GenPaths, excluded map[string]bool, dec
 			TemplateFingerprint: payload.TemplateFingerprint,
 			ValidRekeyTarget:    payload.ValidRekeyTarget,
 			CreatedAt:           payload.CreatedAt.UTC().Format(time.RFC3339),
+			Label:               payload.Label,
+			GeneratedBy:         payload.GeneratedBy,
 		}
 	}
 

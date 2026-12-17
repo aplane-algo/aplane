@@ -11,6 +11,7 @@ import (
 
 	"github.com/algorand/falcon"
 	algomnemonic "github.com/algorand/go-algorand-sdk/v2/mnemonic"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
 	"github.com/aplane-algo/aplane/internal/keys"
 	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
@@ -43,7 +44,7 @@ func TestNativeFalconGenerateAndRecover(t *testing.T) {
 		entropy[i] = byte(i)
 	}
 	gen := &NativeFalcon1024Generator{}
-	result, err := gen.GenerateFromSeed(context.Background(), paths, entropy, cryptotest.Keyring(t, testMasterKey), nativefalcon1024.KeyType, nil)
+	result, err := gen.GenerateFromSeed(context.Background(), paths, entropy, cryptotest.Keyring(t, testMasterKey), nativefalcon1024.KeyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestNativeFalconGenerateRandomKeepsRecoverableEntropy(t *testing.T) {
 	defer cleanup()
 	gen := &NativeFalcon1024Generator{}
 	kr := cryptotest.Keyring(t, testMasterKey)
-	result, err := gen.GenerateRandom(context.Background(), paths, kr, nativefalcon1024.KeyType, nil)
+	result, err := gen.GenerateRandom(context.Background(), paths, kr, nativefalcon1024.KeyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestNativeFalconGenerateRandomKeepsRecoverableEntropy(t *testing.T) {
 	}
 	otherPaths, otherCleanup := setupTestKeystore(t)
 	defer otherCleanup()
-	recovered, err := gen.GenerateFromMnemonic(context.Background(), otherPaths, words, kr, nativefalcon1024.KeyType, nil)
+	recovered, err := gen.GenerateFromMnemonic(context.Background(), otherPaths, words, kr, nativefalcon1024.KeyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatal(err)
 	}

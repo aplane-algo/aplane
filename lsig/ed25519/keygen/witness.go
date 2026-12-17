@@ -13,6 +13,7 @@ import (
 
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
 	internalkeygen "github.com/aplane-algo/aplane/internal/keygen"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypecatalog"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	sigverify "github.com/aplane-algo/aplane/internal/sigconstruction/verify"
@@ -29,21 +30,21 @@ func (g *WitnessEd25519Generator) RoutingFamily() string {
 	return witness.Ed25519V1
 }
 
-func (g *WitnessEd25519Generator) GenerateFromSeed(_ context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, _ map[string]string) (*internalkeygen.GenerationResult, error) {
+func (g *WitnessEd25519Generator) GenerateFromSeed(_ context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, _ map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	if keyType != witness.Ed25519V1 {
 		return nil, fmt.Errorf("Ed25519 witness generator only supports keyType %q, got %q", witness.Ed25519V1, keyType)
 	}
 	if len(seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("invalid seed size for Ed25519 witness: expected %d bytes, got %d", ed25519.SeedSize, len(seed))
 	}
-	return saveFromSeed(paths, seed, kr)
+	return saveFromSeed(paths, seed, provenance, kr)
 }
 
-func (g *WitnessEd25519Generator) GenerateFromMnemonic(_ context.Context, _ storepaths.Paths, _ string, _ *securecrypto.Keyring, keyType string, _ map[string]string) (*internalkeygen.GenerationResult, error) {
+func (g *WitnessEd25519Generator) GenerateFromMnemonic(_ context.Context, _ storepaths.Paths, _ string, _ *securecrypto.Keyring, keyType string, _ map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	return nil, fmt.Errorf("mnemonic import not supported for key type: %s", keyType)
 }
 
-func (g *WitnessEd25519Generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, _ map[string]string) (*internalkeygen.GenerationResult, error) {
+func (g *WitnessEd25519Generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, _ map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	if keyType != witness.Ed25519V1 {
 		return nil, fmt.Errorf("Ed25519 witness generator only supports keyType %q, got %q", witness.Ed25519V1, keyType)
 	}
@@ -52,16 +53,16 @@ func (g *WitnessEd25519Generator) GenerateRandom(_ context.Context, paths storep
 	if _, err := rand.Read(seed); err != nil {
 		return nil, fmt.Errorf("failed to generate witness key seed: %w", err)
 	}
-	return saveFromSeed(paths, seed, kr)
+	return saveFromSeed(paths, seed, provenance, kr)
 }
 
 // saveFromSeed derives the keypair from seed and saves it; the private key
 // is zeroed once saved.
-func saveFromSeed(paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring) (*internalkeygen.GenerationResult, error) {
+func saveFromSeed(paths storepaths.Paths, seed []byte, provenance keys.Provenance, kr *securecrypto.Keyring) (*internalkeygen.GenerationResult, error) {
 	privateKey := ed25519.NewKeyFromSeed(seed)
 	defer securecrypto.ZeroBytes(privateKey)
 	publicKey := append([]byte(nil), privateKey.Public().(ed25519.PublicKey)...)
-	return internalkeygen.SaveWitnessKey(paths, witness.Ed25519V1, publicKey, privateKey, kr)
+	return internalkeygen.SaveWitnessKey(paths, witness.Ed25519V1, publicKey, privateKey, provenance, kr)
 }
 
 // validateWitnessPair verifies an Ed25519 witness keypair with a fixed,

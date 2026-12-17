@@ -54,6 +54,9 @@ const (
 	// KindSourceTokenFileFull is admin-only: a token set the selector's
 	// token file has no room for. Its value is the IPC code.
 	KindSourceTokenFileFull Kind = protocol.ErrCodeSourceTokenFileFull
+	// KindLabelInUse is admin-only: a key write whose label another aplane
+	// key on the node holds. Its value is the IPC code.
+	KindLabelInUse Kind = protocol.ErrCodeLabelInUse
 )
 
 // HTTPStatus maps a kind to its HTTP status. Unknown kinds map to 500.
@@ -102,6 +105,8 @@ func (k Kind) IPCCode() string {
 		return protocol.ErrCodeSourceTokenDestinationChanged
 	case KindSourceTokenFileFull:
 		return protocol.ErrCodeSourceTokenFileFull
+	case KindLabelInUse:
+		return protocol.ErrCodeLabelInUse
 	default:
 		return protocol.ErrCodeInternal
 	}

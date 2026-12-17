@@ -249,6 +249,10 @@ type KeyPublicMetadata struct {
 	// TemplateFingerprint is the fingerprint of the template the key was made
 	// with, empty when it recorded none.
 	TemplateFingerprint string
+	// Label and GeneratedBy are the key's recorded provenance: its label, if
+	// it has one, and the principal ID that wrote it, if recorded.
+	Label       string
+	GeneratedBy string
 }
 
 // Config is the construction parameters for the product Runtime.
@@ -1393,6 +1397,8 @@ func keyMetadataOf(summaries map[string]keystore.SigningSummary, publicKeys map[
 			SigningArgs:         summary.SigningArgs,
 			ValidRekeyTarget:    summary.ValidRekeyTarget,
 			TemplateFingerprint: summary.TemplateFingerprint,
+			Label:               summary.Label,
+			GeneratedBy:         summary.GeneratedBy,
 		}
 	}
 	return metadata

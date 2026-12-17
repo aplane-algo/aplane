@@ -13,8 +13,10 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
@@ -146,7 +148,7 @@ func TestReviewedGenerationKeepsTheReviewedAuthority(t *testing.T) {
 	}
 	importPrepareReference(t, ir, prepareTestReference, 0x62)
 
-	result, err := service.GenerateReviewedKey(context.Background(), keyType, prepared.Parameters, ReviewedValues{Fingerprint: prepared.ReviewFingerprint})
+	result, err := service.GenerateReviewedKey(context.Background(), keyType, prepared.Parameters, ReviewedValues{Fingerprint: prepared.ReviewFingerprint}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateReviewedKey() error = %#v", err)
 	}
@@ -166,14 +168,14 @@ func TestReviewedGenerationRejectsAChangedDefinition(t *testing.T) {
 	}
 
 	stale := "1:" + strings.Repeat("0", 64)
-	_, err = service.GenerateReviewedKey(context.Background(), keyType, prepared.Parameters, ReviewedValues{Fingerprint: stale})
+	_, err = service.GenerateReviewedKey(context.Background(), keyType, prepared.Parameters, ReviewedValues{Fingerprint: stale}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "changed after this request was reviewed") {
 		t.Fatalf("GenerateReviewedKey(stale) error = %#v", err)
 	}
 	assertNoKeys(t, service)
 
 	// A direct request names no expected fingerprint and is judged on its own.
-	if _, err := service.GenerateKey(context.Background(), keyType, prepared.Parameters); err != nil {
+	if _, err := service.GenerateKey(context.Background(), keyType, prepared.Parameters, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil {
 		t.Fatalf("GenerateKey() error = %#v", err)
 	}
 }
@@ -188,13 +190,13 @@ func TestIPCServiceAppliesTheExpectedFingerprint(t *testing.T) {
 	if !prepared.Success || prepared.CosignerKeyID == "" || prepared.Host == nil || !prepared.Host.CosignerRequired {
 		t.Fatalf("PrepareGenerateKey() = %+v", prepared)
 	}
-	stale := service.GenerateKey(context.Background(), adminproto.GenerateKeyRequest{
+	stale := service.GenerateKey(context.Background(), adminproto.GenerateKeyRequest{Principal: auth.SystemProductAdminPrincipalID,
 		KeyType: keyType, Parameters: prepared.Parameters, ExpectedFingerprint: "1:" + strings.Repeat("0", 64),
 	})
 	if stale.Success || !strings.Contains(stale.Error, "changed after this request was reviewed") {
 		t.Fatalf("GenerateKey(stale) = %+v", stale)
 	}
-	current := service.GenerateKey(context.Background(), adminproto.GenerateKeyRequest{
+	current := service.GenerateKey(context.Background(), adminproto.GenerateKeyRequest{Principal: auth.SystemProductAdminPrincipalID,
 		KeyType: keyType, Parameters: prepared.Parameters, ExpectedFingerprint: prepared.ReviewFingerprint,
 	})
 	if !current.Success {
@@ -226,7 +228,7 @@ func TestPrepareGenerateKeyRefusesWhatGenerationRefuses(t *testing.T) {
 			if prepareErr == nil || prepareErr.Kind != ErrorInvalidInput || !strings.Contains(prepareErr.Message, test.want) {
 				t.Fatalf("PrepareGenerateKey() error = %#v, want %q", prepareErr, test.want)
 			}
-			_, generateErr := service.GenerateKey(context.Background(), test.key, test.params)
+			_, generateErr := service.GenerateKey(context.Background(), test.key, test.params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if generateErr == nil || generateErr.Message != prepareErr.Message {
 				t.Fatalf("GenerateKey() error = %#v, want the same as preparation %#v", generateErr, prepareErr)
 			}

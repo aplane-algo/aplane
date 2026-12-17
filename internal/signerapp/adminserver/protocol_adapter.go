@@ -933,7 +933,8 @@ func ProtocolKeyInfos(keys []adminproto.KeyInfo) []protocol.AdminKeyInfo {
 		out[i] = protocol.AdminKeyInfo{
 			Address:                  key.Address,
 			KeyType:                  key.KeyType,
-			Name:                     key.Name,
+			Label:                    key.Label,
+			GeneratedBy:              key.GeneratedBy,
 			TemplateProvenanceStatus: key.TemplateProvenanceStatus,
 			TemplateProvenanceNote:   key.TemplateProvenanceNote,
 		}

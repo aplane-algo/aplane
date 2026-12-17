@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/keystore"
@@ -203,7 +204,7 @@ func TestALockDuringAReloadPublishesAndTellsTheSessionNothing(t *testing.T) {
 		waitForState(t, ir, signerruntime.SignerStateLocked)
 		stateInReload = ir.GetState()
 	}})
-	result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519"})
+	result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{Principal: auth.SystemProductAdminPrincipalID, KeyType: "native.ed25519"})
 	<-lockDone
 
 	if stateInReload != signerruntime.SignerStateLocked {

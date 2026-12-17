@@ -157,7 +157,7 @@ func keyTypeEnabledForGeneration(keyType string, activated map[string]bool) bool
 // GenerateKeyWithActivatedContext creates a new random key of keyType, which
 // must be explicitly specified (e.g., "native.ed25519", "aplane.falcon1024.v1"). kr
 // is the derived encryption key from the keystore (not raw passphrase).
-func GenerateKeyWithActivatedContext(ctx context.Context, paths storepaths.Paths, keyType string, kr *crypto.Keyring, params map[string]string, activated []string) (*GenerateResult, error) {
+func GenerateKeyWithActivatedContext(ctx context.Context, paths storepaths.Paths, keyType string, kr *crypto.Keyring, params map[string]string, activated []string, provenance keys.Provenance) (*GenerateResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -175,7 +175,7 @@ func GenerateKeyWithActivatedContext(ctx context.Context, paths storepaths.Paths
 		return nil, fmt.Errorf("failed to get generator: %w", err)
 	}
 
-	genResult, err := generator.GenerateRandom(ctx, paths, kr, keyType, params)
+	genResult, err := generator.GenerateRandom(ctx, paths, kr, keyType, params, provenance)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate key: %w", err)
 	}
@@ -192,7 +192,7 @@ func GenerateKeyWithActivatedContext(ctx context.Context, paths storepaths.Paths
 
 // ImportKeyWithActivatedContext imports a key from a mnemonic phrase. kr is
 // the derived encryption key from the keystore (not raw passphrase).
-func ImportKeyWithActivatedContext(ctx context.Context, paths storepaths.Paths, keyType string, mnemonicStr string, kr *crypto.Keyring, params map[string]string, activated []string) (*ImportResult, error) {
+func ImportKeyWithActivatedContext(ctx context.Context, paths storepaths.Paths, keyType string, mnemonicStr string, kr *crypto.Keyring, params map[string]string, activated []string, provenance keys.Provenance) (*ImportResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -210,7 +210,7 @@ func ImportKeyWithActivatedContext(ctx context.Context, paths storepaths.Paths, 
 		return nil, fmt.Errorf("failed to get generator: %w", err)
 	}
 
-	genResult, err := generator.GenerateFromMnemonic(ctx, paths, mnemonicStr, kr, keyType, params)
+	genResult, err := generator.GenerateFromMnemonic(ctx, paths, mnemonicStr, kr, keyType, params, provenance)
 	if err != nil {
 		return nil, fmt.Errorf("failed to import key: %w", err)
 	}
@@ -285,6 +285,9 @@ type KeyFileInfo struct {
 	Host *hostmeta.Metadata
 	// DisplayTEAL is the stored TEAL source of a generic LogicSig, or empty.
 	DisplayTEAL string
+	// Label and GeneratedBy are the key's recorded provenance.
+	Label       string
+	GeneratedBy string
 }
 
 // DetectKeyInfoFromFileWithKeyring reads a managed credential and returns
@@ -326,5 +329,7 @@ func parseKeyFileInfo(data []byte) (*KeyFileInfo, error) {
 		TemplateFingerprint: payload.TemplateFingerprint,
 		Host:                payload.Host,
 		DisplayTEAL:         payload.TEALSource,
+		Label:               payload.Label,
+		GeneratedBy:         payload.GeneratedBy,
 	}, nil
 }

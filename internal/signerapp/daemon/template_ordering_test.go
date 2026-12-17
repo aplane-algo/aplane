@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/keystore/keystoretest"
 
@@ -71,7 +72,7 @@ teal: |
 		if profileErr := payload.SetLogicSigOpcodeProfile(lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), false); profileErr != nil {
 			return profileErr
 		}
-		result, saveErr := keys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, masterKey)
+		result, saveErr := keys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, masterKey)
 		if saveErr == nil && result.Address != address {
 			return fmt.Errorf("saved address %s does not match expected %s", result.Address, address)
 		}

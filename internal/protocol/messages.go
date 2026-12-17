@@ -21,7 +21,7 @@ const (
 // in auth.protocol_version and the server accepts only this exact value:
 // apadmin, apapprover and apsigner ship together, so there is no skew to
 // tolerate. docs/ARCH_ADMIN.md ("Transport notes") says which changes bump it.
-const AdminProtocolVersion = 12
+const AdminProtocolVersion = 13
 
 // Admin protocol message type constants
 const (
@@ -792,12 +792,13 @@ type ListKeysMessage struct {
 // AdminKeyInfo is the thin per-key entry in the admin transport wire protocol.
 // It is intentionally NOT pkg/signerapi.KeyInfo (the richer HTTP inventory shape
 // carrying signing_flow, logic_sig_resources, signing_args, and flags): the admin TUI only
-// needs address, key type, name, and template provenance. Do not add HTTP-only
+// needs address, key type, provenance, and template provenance. Do not add HTTP-only
 // fields here; extend the HTTP KeyInfo instead. See docs/ARCH_ADMIN.md.
 type AdminKeyInfo struct {
 	Address                  string `json:"address"`
 	KeyType                  string `json:"key_type"` // Full versioned type: "native.ed25519", "aplane.falcon1024.v1", etc.
-	Name                     string `json:"name,omitempty"`
+	Label                    string `json:"label,omitempty"`
+	GeneratedBy              string `json:"generated_by,omitempty"`
 	TemplateProvenanceStatus string `json:"template_provenance_status,omitempty"`
 	TemplateProvenanceNote   string `json:"template_provenance_note,omitempty"`
 }
@@ -870,7 +871,9 @@ type PrepareGenerateResultMessage struct {
 type GenerateKeyMessage struct {
 	BaseMessage
 	KeyType string `json:"key_type"` // Versioned key type: "native.ed25519", "aplane.falcon1024.v1", "aplane.htlc.v1", etc.
-	Name    string `json:"name,omitempty"`
+	// Label, when set, is the new key's label (keys.ValidLabel); no other
+	// key on the node may hold it.
+	Label string `json:"label,omitempty"`
 	// The Expected fields come from prepare_generate_result. Generation rejects
 	// the request if the definition has changed since it was reviewed.
 	ExpectedFingerprint    string            `json:"expected_fingerprint,omitempty"`
@@ -962,6 +965,8 @@ type ImportKeyMessage struct {
 	KeyType    string            `json:"key_type"` // Versioned key type: "native.ed25519", "aplane.falcon1024.v1", etc.
 	Mnemonic   SensitiveBytes    `json:"mnemonic"` // The recovery phrase
 	Parameters map[string]string `json:"parameters,omitempty"`
+	// Label is as for GenerateKeyMessage.
+	Label string `json:"label,omitempty"`
 }
 
 // ImportResultMessage contains the result of key import

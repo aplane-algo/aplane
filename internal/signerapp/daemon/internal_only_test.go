@@ -8,8 +8,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/keygen"
+	"github.com/aplane-algo/aplane/internal/keys"
 )
 
 // Build a pre-existing credential through internal derivation, without reopening
@@ -22,7 +24,7 @@ func existingFalconCredentialForTest(t *testing.T, server *Signer) string {
 	}
 	var address string
 	err = server.productRuntime().WithKeyring(func(kr *crypto.Keyring) error {
-		result, err := generator.GenerateFromSeed(context.Background(), mustActiveKeyPaths(t, server), bytes.Repeat([]byte{0x42}, 64), kr, "aplane.falcon1024.v1", nil)
+		result, err := generator.GenerateFromSeed(context.Background(), mustActiveKeyPaths(t, server), bytes.Repeat([]byte{0x42}, 64), kr, "aplane.falcon1024.v1", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		if err == nil {
 			address = result.Address
 		}

@@ -6,12 +6,15 @@ package rest
 import (
 	"context"
 
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	"github.com/aplane-algo/aplane/internal/signerapp/svcerr"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-func (s Service) AdminGenerate(ctx context.Context, ir *productruntime.Runtime, req signerapi.AdminGenerateRequest) (signerapi.AdminGenerateResponse, *svcerr.Error) {
+// AdminGenerate generates a key for the authenticated caller principal, which
+// the key records as generated_by.
+func (s Service) AdminGenerate(ctx context.Context, ir *productruntime.Runtime, principal string, req signerapi.AdminGenerateRequest) (signerapi.AdminGenerateResponse, *svcerr.Error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -19,7 +22,7 @@ func (s Service) AdminGenerate(ctx context.Context, ir *productruntime.Runtime, 
 		return signerapi.AdminGenerateResponse{}, err
 	}
 
-	result, err := s.Deps.KeyAdmin.GenerateKey(ctx, req.KeyType, req.Parameters)
+	result, err := s.Deps.KeyAdmin.GenerateKey(ctx, req.KeyType, req.Parameters, keys.Provenance{GeneratedBy: principal})
 	if err != nil {
 		return signerapi.AdminGenerateResponse{}, sanitizeKeyAdminError(err, "key generation failed")
 	}

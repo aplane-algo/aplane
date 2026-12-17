@@ -79,6 +79,14 @@ func (e *CredentialEntry) KeyType() string {
 	return e.credential.payload.KeyType
 }
 
+// Label is the credential's label, empty when it has none.
+func (e *CredentialEntry) Label() string {
+	if e.credential == nil {
+		return ""
+	}
+	return e.credential.payload.Label
+}
+
 // keyJSON is the canonical credential, nil once it was cleared.
 func (e *CredentialEntry) keyJSON() []byte {
 	if e.credential == nil {

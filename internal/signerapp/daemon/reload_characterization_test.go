@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
@@ -359,14 +360,14 @@ var reloadCallers = []reloadCaller{
 	{
 		name: "key generation",
 		run: func(_ *testing.T, server *Signer) string {
-			result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519"})
+			result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{Principal: auth.SystemProductAdminPrincipalID, KeyType: "native.ed25519"})
 			return fmt.Sprintf("success=%v code=%s", result.Success, result.Code)
 		},
 	},
 	{
 		name: "key import",
 		run: func(_ *testing.T, server *Signer) string {
-			result := server.adminServices().keyApp().ImportKey(context.Background(), adminproto.ImportKeyRequest{
+			result := server.adminServices().keyApp().ImportKey(context.Background(), adminproto.ImportKeyRequest{Principal: auth.SystemProductAdminPrincipalID,
 				KeyType: "native.ed25519", Mnemonic: []byte(testImportMnemonic),
 			})
 			return fmt.Sprintf("success=%v code=%s", result.Success, result.Code)

@@ -8,6 +8,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"github.com/aplane-algo/aplane/internal/keys"
@@ -30,7 +31,7 @@ func TestCosignerFalcon1024GenerateRandomScansAndLoads(t *testing.T) {
 	paths = genstoretest.BindActive(t, paths, active)
 
 	g := &WitnessFalcon1024Generator{}
-	result, err := g.GenerateRandom(context.Background(), paths, kr, witness.Falcon1024V1, nil)
+	result, err := g.GenerateRandom(context.Background(), paths, kr, witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateRandom() error = %v", err)
 	}
@@ -78,7 +79,7 @@ func TestCosignerFalcon1024GenerateRandomScansAndLoads(t *testing.T) {
 
 func TestWitnessFalcon1024GeneratorRejectsWrongKeyType(t *testing.T) {
 	g := &WitnessFalcon1024Generator{}
-	_, err := g.GenerateRandom(context.Background(), storepaths.NewPaths(t.TempDir()), nil, "native.ed25519", nil)
+	_, err := g.GenerateRandom(context.Background(), storepaths.NewPaths(t.TempDir()), nil, "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil {
 		t.Fatal("GenerateRandom() error = nil, want wrong key type rejection")
 	}

@@ -8,12 +8,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/aplane-algo/aplane/internal/crypto"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/crypto"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/genericlsig"
@@ -437,7 +439,7 @@ func TestIPCDeactivateKeyTypeRejectsProviderInUse(t *testing.T) {
 		if profileErr := payload.SetLogicSigOpcodeProfile(lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), false); profileErr != nil {
 			return profileErr
 		}
-		_, saveErr := apkeys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, masterKey)
+		_, saveErr := apkeys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, masterKey)
 		return saveErr
 	}); err != nil {
 		t.Fatalf("SaveNewPayload() error = %v", err)

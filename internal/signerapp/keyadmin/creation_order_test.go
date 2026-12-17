@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/noderole"
 )
@@ -27,7 +29,7 @@ func TestImportKeyRefusesALogicSigTypeWhateverItsParameters(t *testing.T) {
 		if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{KeyType: keyType, Source: keytypestate.SourceCompiled, State: state}); err != nil {
 			t.Fatal(err)
 		}
-		result, err := svc.ImportKey(context.Background(), keyType, []byte("invalid phrase"), bad)
+		result, err := svc.ImportKey(context.Background(), keyType, []byte("invalid phrase"), bad, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		if result != nil || err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, want) {
 			t.Fatalf("ImportKey(%s, %s, bad parameters) = %v, %#v, want %q", keyType, state, result, err, want)
 		}
@@ -50,7 +52,7 @@ func TestCreationOnALockedSignerIsRefusedFirst(t *testing.T) {
 			ir := setupProductRuntimeWithRole(t, test.role)
 			ir.Lock()
 			svc := Service{Runtime: ir}
-			if _, err := svc.GenerateKey(context.Background(), test.keyType, nil); err == nil || err.Kind != ErrorLocked || !strings.Contains(err.Message, "signer is not unlocked") {
+			if _, err := svc.GenerateKey(context.Background(), test.keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || err.Kind != ErrorLocked || !strings.Contains(err.Message, "signer is not unlocked") {
 				t.Fatalf("GenerateKey() error = %#v, want %q", err, "signer is not unlocked")
 			}
 			if _, err := svc.PrepareGenerateKey(test.keyType, nil); err == nil || err.Kind != ErrorLocked || !strings.Contains(err.Message, "signer is not unlocked") {

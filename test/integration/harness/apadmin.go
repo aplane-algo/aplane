@@ -321,9 +321,42 @@ func (v *ApAdminHarness) ImportKey(mnemonic string) (string, error) {
 }
 
 // ImportFundingKey imports TEST_FUNDING_MNEMONIC using its fixed integration
-// contract: the funding account is always protocol-native Falcon-1024.
+// contract: the funding account is always protocol-native Falcon-1024. Tests
+// that run on the shared signer data import it in turn, and a signer refuses
+// to import a key it holds, so one that holds it already is left as it is.
 func (v *ApAdminHarness) ImportFundingKey(mnemonic string) (string, error) {
+	address, err := NativeFundingAddressFromMnemonic(mnemonic)
+	if err != nil {
+		return "", err
+	}
+	held, err := v.holdsKey(address)
+	if err != nil {
+		return "", err
+	}
+	if held {
+		return address, nil
+	}
 	return v.ImportKeyWithType(nativefalcon1024.KeyType, mnemonic)
+}
+
+// holdsKey reports whether the signer holds address's aplane key.
+func (v *ApAdminHarness) holdsKey(address string) (bool, error) {
+	response, err := v.ipcRequest(protocol.ListKeysMessage{
+		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListKeys, ID: fmt.Sprintf("list-%d", time.Now().UnixNano())},
+	})
+	if err != nil {
+		return false, err
+	}
+	var listed protocol.KeysListMessage
+	if err := json.Unmarshal(response, &listed); err != nil {
+		return false, fmt.Errorf("failed to parse keys list: %w", err)
+	}
+	for _, key := range listed.Keys {
+		if key.Address == address {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ImportKeyWithType imports a key of the specified type from mnemonic using test mode.

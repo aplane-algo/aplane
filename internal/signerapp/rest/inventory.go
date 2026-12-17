@@ -57,6 +57,8 @@ func (s Service) BuildKeyInfoList(ir *productruntime.Runtime) []signerapi.KeyInf
 			// The value the aplane key recorded at creation, not the key
 			// type's current declaration (that is /keytypes').
 			ValidRekeyTarget: metadata.ValidRekeyTarget,
+			Label:            metadata.Label,
+			GeneratedBy:      metadata.GeneratedBy,
 		}
 		keyInfo.LogicSigResources = publicLogicSigResourceProfile(metadata.LogicSigResources)
 		if rotatingkey.IsRotatingKeyType(keyType) {

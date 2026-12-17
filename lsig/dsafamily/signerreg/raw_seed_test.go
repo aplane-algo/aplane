@@ -8,7 +8,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/mnemonic/bip39impl"
 	"github.com/aplane-algo/aplane/internal/signing"
 )
@@ -39,7 +41,7 @@ func TestRawSeedGeneratorDrawsAndZeroesItsSeed(t *testing.T) {
 	generator := NewRawSeedLogicSigGenerator(rawSeedFamily, map[string]LogicSigKeygenOps{"aplane.falcon1024.v1": spy}, 48)
 	keyring := cryptotest.Keyring(t, testMasterKey)
 	for range 2 {
-		if _, err := generator.GenerateRandom(context.Background(), paths, keyring, "aplane.falcon1024.v1", nil); err != nil {
+		if _, err := generator.GenerateRandom(context.Background(), paths, keyring, "aplane.falcon1024.v1", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil {
 			t.Fatalf("GenerateRandom() error = %v", err)
 		}
 	}
@@ -51,7 +53,7 @@ func TestRawSeedGeneratorDrawsAndZeroesItsSeed(t *testing.T) {
 			t.Fatal("the seed was not zeroed after generation")
 		}
 	}
-	if _, err := generator.GenerateFromMnemonic(context.Background(), paths, "any words", keyring, "aplane.falcon1024.v1", nil); err == nil {
+	if _, err := generator.GenerateFromMnemonic(context.Background(), paths, "any words", keyring, "aplane.falcon1024.v1", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("a family with no mnemonic generated from words")
 	}
 }

@@ -13,9 +13,11 @@ import (
 
 // KeyInfo is the admin-domain view of a key listed over the admin protocol.
 type KeyInfo struct {
-	Address                  string
-	KeyType                  string
-	Name                     string
+	Address string
+	KeyType string
+	// Label and GeneratedBy are the key's recorded provenance.
+	Label                    string
+	GeneratedBy              string
 	TemplateProvenanceStatus string
 	TemplateProvenanceNote   string
 }
@@ -722,8 +724,12 @@ type PrepareGenerateKeyResult struct {
 // GenerateKeyRequest is the admin-domain request to generate a key.
 // The Expected fields are optional and come from a prepared review.
 type GenerateKeyRequest struct {
-	KeyType                string
-	Name                   string
+	KeyType string
+	Label   string
+	// Principal is the principal ID the session authenticated, which the
+	// key records as generated_by. The server sets it from its own identity,
+	// never from the request.
+	Principal              string
 	Parameters             map[string]string
 	ExpectedFingerprint    string
 	ExpectedBoundaryDigest string
@@ -773,6 +779,9 @@ type ImportKeyRequest struct {
 	KeyType    string
 	Mnemonic   []byte
 	Parameters map[string]string
+	Label      string
+	// Principal is as for GenerateKeyRequest.
+	Principal string
 }
 
 // ImportKeyResult is the admin-domain result of key import.

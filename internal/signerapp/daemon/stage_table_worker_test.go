@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/crypto/rotatinghybrid"
@@ -108,7 +109,7 @@ func installRotatingKey(t *testing.T, server *Signer) (types.Address, *coresigni
 		t.Fatal(err)
 	}
 	if err := ir.WithKeyring(func(kr *crypto.Keyring) error {
-		_, err := keys.SaveNewPayload(active, payload, false, kr)
+		_, err := keys.SaveNewPayload(active, payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr)
 		return err
 	}); err != nil {
 		t.Fatal(err)

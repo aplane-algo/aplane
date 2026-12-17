@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
@@ -55,7 +57,7 @@ func TestGenericLogicSigKeyRecordsValidRekeyTarget(t *testing.T) {
 			keyType := registerRekeyTargetTemplate(t, family, declared)
 			salted := lsigsalttest.OffCurve(t, []byte{0x06, 0x81, 0x01, 0x00, byte(i)}, 3)
 			if err := New(paths).SaveGenericLSig(keyType, nil, salted.Bytecode, false, "int 1", nil,
-				lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), kr); err != nil {
+				lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr); err != nil {
 				t.Fatalf("SaveGenericLSig() error = %v", err)
 			}
 			address := salted.Address.String()
@@ -111,7 +113,7 @@ teal: |
 			defer cleanup()
 			salted := lsigsalttest.OffCurve(t, []byte{0x06, 0x81, 0x01, 0x00, byte(0x40 + i)}, 3)
 			err := New(paths).SaveGenericLSig(keyType, nil, salted.Bytecode, false, "int 1", nil,
-				lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), kr)
+				lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr)
 			if err == nil || !strings.Contains(err.Error(), "valid_rekey_target declaration does not resolve") {
 				t.Fatalf("SaveGenericLSig() error = %v, want an unresolved declaration", err)
 			}

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/noderole"
@@ -223,7 +224,7 @@ func TestAuditRecordsAValidTargetRefusalAtThePositionItNames(t *testing.T) {
 	if err := server.productRuntime().WithKeyring(func(kr *crypto.Keyring) error {
 		payload := apkeys.NewEd25519Payload(held.PublicKey, held.PrivateKey)
 		defer payload.ZeroSecrets()
-		_, err := apkeys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, kr)
+		_, err := apkeys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr)
 		return err
 	}); err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
@@ -196,7 +197,7 @@ func saveAndReload(t *testing.T, ir *productruntime.Runtime, payloads ...*keys.P
 	t.Helper()
 	if err := ir.WithKeyring(func(mk *crypto.Keyring) error {
 		for _, payload := range payloads {
-			if _, err := keys.SaveNewPayload(ir.KeyPaths(), payload, false, mk); err != nil {
+			if _, err := keys.SaveNewPayload(ir.KeyPaths(), payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, mk); err != nil {
 				return err
 			}
 		}

@@ -56,6 +56,10 @@ type Payload struct {
 	// here, never from the live key type registry.
 	ValidRekeyTarget bool
 	CreatedAt        time.Time
+	// Label and GeneratedBy are the key's provenance (Provenance), recorded
+	// when it was written and kept by backups and restores.
+	Label       string
+	GeneratedBy string
 }
 
 // payloadWire is the canonical JSON DTO for decrypted payload version 1.
@@ -82,6 +86,8 @@ type payloadWire struct {
 	GenesisHashHex         string                          `json:"genesis_hash,omitempty"`
 	ValidRekeyTarget       bool                            `json:"valid_rekey_target,omitempty"`
 	CreatedAt              string                          `json:"created_at"`
+	Label                  string                          `json:"label,omitempty"`
+	GeneratedBy            string                          `json:"generated_by,omitempty"`
 }
 
 // zeroSecrets clears the wire value's private key and recovery entropy.
@@ -352,6 +358,8 @@ func MarshalPayload(payload *Payload) ([]byte, error) {
 		GenesisHashHex:         hex.EncodeToString(payload.GenesisHash),
 		ValidRekeyTarget:       payload.ValidRekeyTarget,
 		CreatedAt:              payload.CreatedAt.UTC().Format(time.RFC3339),
+		Label:                  payload.Label,
+		GeneratedBy:            payload.GeneratedBy,
 	}
 	defer wire.zeroSecrets()
 	encoded, err := json.MarshalIndent(wire, "", "  ")
@@ -381,6 +389,9 @@ func (p *Payload) validate(verifyRecovery bool) error {
 	}
 	if p.CreatedAt.IsZero() || p.CreatedAt.Location() != time.UTC || !p.CreatedAt.Equal(p.CreatedAt.Truncate(time.Second)) {
 		return incompatibleKeyFormat("created_at must be a whole-second UTC timestamp")
+	}
+	if err := validateProvenance(p.Label, p.GeneratedBy); err != nil {
+		return err
 	}
 	if err := validateSigningArgs(p.SigningArgs); err != nil {
 		return incompatibleKeyFormat("invalid signing_args: %v", err)
@@ -570,6 +581,8 @@ func payloadFromWire(wire payloadWire) (*Payload, error) {
 		GenesisHash:            genesisHash,
 		ValidRekeyTarget:       wire.ValidRekeyTarget,
 		CreatedAt:              createdAt,
+		Label:                  wire.Label,
+		GeneratedBy:            wire.GeneratedBy,
 	}, nil
 }
 

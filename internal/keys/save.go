@@ -4,6 +4,7 @@
 package keys
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -16,28 +17,35 @@ import (
 // SaveNewPayload validates and saves a new aplane key record under the
 // selector derived from its authoritative key material. validRekeyTarget is
 // its key type's valid_rekey_target declaration as resolved now
-// (lsigprovider.ValidRekeyTarget), which the record keeps from then on. It is
-// a required argument so that no creation path can record a value by
-// omission. Every key creation path saves through here; a path that carries an
-// existing record (backup, restore, copy) writes the record it holds.
-func SaveNewPayload(paths storepaths.Paths, payload *Payload, validRekeyTarget bool, kr *crypto.Keyring) (*ImportKeyResult, error) {
+// (lsigprovider.ValidRekeyTarget), which the record keeps from then on, and
+// provenance is its label and the principal that wrote it. Both are required
+// arguments so that no creation path can record a value by omission. Every key
+// creation path saves through here; a path that carries an existing record
+// (backup, restore, copy) writes the record it holds.
+func SaveNewPayload(paths storepaths.Paths, payload *Payload, validRekeyTarget bool, provenance Provenance, kr *crypto.Keyring) (*ImportKeyResult, error) {
 	active, err := genstore.Resolve(paths)
 	if err != nil {
 		return nil, err
 	}
-	return SaveNewPayloadActive(active, payload, validRekeyTarget, kr)
+	return SaveNewPayloadActive(active, payload, validRekeyTarget, provenance, kr)
 }
 
 // SaveNewPayloadActive is SaveNewPayload against an active generation the
 // caller already resolved, once for the whole operation.
-func SaveNewPayloadActive(active storepaths.GenPaths, payload *Payload, validRekeyTarget bool, kr *crypto.Keyring) (*ImportKeyResult, error) {
+func SaveNewPayloadActive(active storepaths.GenPaths, payload *Payload, validRekeyTarget bool, provenance Provenance, kr *crypto.Keyring) (*ImportKeyResult, error) {
 	if kr == nil {
 		return nil, fmt.Errorf("an open keyring is required to save a key file")
 	}
 	if payload == nil {
 		return nil, fmt.Errorf("key payload is required")
 	}
+	// MarshalPayload validates both values; a principal is what only a new
+	// key must have.
+	if provenance.GeneratedBy == "" {
+		return nil, errNoProvenance
+	}
 	payload.ValidRekeyTarget = validRekeyTarget
+	payload.Label, payload.GeneratedBy = provenance.Label, provenance.GeneratedBy
 	selector, err := payload.Selector()
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive canonical key selector: %w", err)
@@ -65,8 +73,15 @@ func SaveNewPayloadActive(active storepaths.GenPaths, payload *Payload, validRek
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive canonical managed credential path: %w", err)
 	}
+	// A key the generation holds keeps its record: writing it again would
+	// replace who generated it and its label.
+	if _, err := os.Lstat(privateFile); err == nil {
+		return nil, fmt.Errorf("%w: %s", ErrManagedCredentialExists, selector)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("check for an existing key file: %w", err)
+	}
 	if payload.Category == CategoryWitness {
-		if err := requireCosignerCredentialCapacity(active, privateFile); err != nil {
+		if err := requireCosignerCredentialCapacity(active); err != nil {
 			return nil, err
 		}
 	}
@@ -87,11 +102,8 @@ func SaveNewPayloadActive(active storepaths.GenPaths, payload *Payload, validRek
 }
 
 // requireCosignerCredentialCapacity refuses a new cosigner credential once
-// the store holds MaxCosignerCredentials. Rewriting an existing one is allowed.
-func requireCosignerCredentialCapacity(active storepaths.GenPaths, privateFile string) error {
-	if _, err := os.Lstat(privateFile); err == nil {
-		return nil
-	}
+// the store holds MaxCosignerCredentials.
+func requireCosignerCredentialCapacity(active storepaths.GenPaths) error {
 	count, err := CountCosignerCredentials(active.KeysDir())
 	if err != nil {
 		return err

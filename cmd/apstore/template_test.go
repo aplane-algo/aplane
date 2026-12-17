@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/genstore"
@@ -83,7 +84,7 @@ func withDamagedTemplateStore(t *testing.T, fn func(passphrase []byte, installed
 			if err := payload.SetLogicSigOpcodeProfile(lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), false); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := keys.SaveNewPayload(bound, payload, false, kr); err != nil {
+			if _, err := keys.SaveNewPayload(bound, payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr); err != nil {
 				t.Fatal(err)
 			}
 		}

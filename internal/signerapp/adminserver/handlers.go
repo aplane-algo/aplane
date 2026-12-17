@@ -823,7 +823,8 @@ func (s *Session) HandleGenerateKey(msg *protocol.GenerateKeyMessage) {
 	}
 	gen := s.keyServices.GenerateKey(s.auditContext(), adminproto.GenerateKeyRequest{
 		KeyType:                msg.KeyType,
-		Name:                   msg.Name,
+		Label:                  msg.Label,
+		Principal:              s.SessionContext().AdminPrincipal.ID,
 		Parameters:             msg.Parameters,
 		ExpectedFingerprint:    msg.ExpectedFingerprint,
 		ExpectedBoundaryDigest: msg.ExpectedBoundaryDigest,
@@ -906,6 +907,8 @@ func (s *Session) HandleImportKey(msg *protocol.ImportKeyMessage) {
 		KeyType:    msg.KeyType,
 		Mnemonic:   msg.Mnemonic,
 		Parameters: msg.Parameters,
+		Label:      msg.Label,
+		Principal:  s.SessionContext().AdminPrincipal.ID,
 	})
 	_ = s.WriteJSON(ProtocolImportResultMessage(msg.ID, imp))
 }

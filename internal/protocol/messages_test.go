@@ -153,12 +153,12 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 }
 
 // Pinned so a change of the version is a deliberate edit, made by the rule in
-// docs/ARCH_ADMIN.md ("Transport notes"). 12 bound source tokens to their
-// destination: source_token_set carries the binding, and the listing
-// carries each token's binding and each source's destination.
-func TestAdminProtocolVersionIsV12(t *testing.T) {
-	if AdminProtocolVersion != 12 {
-		t.Fatalf("AdminProtocolVersion = %d, want 12", AdminProtocolVersion)
+// docs/ARCH_ADMIN.md ("Transport notes"). 13 gave keys their provenance:
+// generate_key's name became label, import_key takes a label, and the key
+// list carries each key's label and generated_by.
+func TestAdminProtocolVersionIsV13(t *testing.T) {
+	if AdminProtocolVersion != 13 {
+		t.Fatalf("AdminProtocolVersion = %d, want 13", AdminProtocolVersion)
 	}
 }
 
@@ -988,7 +988,8 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				Keys: []AdminKeyInfo{{
 					Address:                  "ADDR1",
 					KeyType:                  "native.ed25519",
-					Name:                     "treasury",
+					Label:                    "treasury",
+					GeneratedBy:              "system:product-admin",
 					TemplateProvenanceStatus: "conflict",
 					TemplateProvenanceNote:   "changed",
 				}},
@@ -1000,7 +1001,8 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 					map[string]any{
 						"address":                    "ADDR1",
 						"key_type":                   "native.ed25519",
-						"name":                       "treasury",
+						"label":                      "treasury",
+						"generated_by":               "system:product-admin",
 						"template_provenance_status": "conflict",
 						"template_provenance_note":   "changed",
 					},
@@ -1413,7 +1415,7 @@ func TestAdminPassphraseMessagesKeepStringJSONShape(t *testing.T) {
 	}{
 		{
 			name:       "auth",
-			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":12}`),
+			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":13}`),
 			msg:        &AuthMessage{},
 			fieldNames: []string{"passphrase"},
 			values:     []string{"auth-secret"},

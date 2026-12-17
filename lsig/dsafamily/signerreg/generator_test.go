@@ -10,14 +10,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
-	"github.com/aplane-algo/aplane/internal/genstore"
-	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
+	"github.com/aplane-algo/aplane/internal/genstore"
+	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
@@ -240,7 +242,7 @@ func TestGenerateFromSeed(t *testing.T) {
 	}
 
 	// Generate first key
-	result1, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result1, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed failed: %v", err)
 	}
@@ -270,7 +272,7 @@ func TestGenerateFromSeed(t *testing.T) {
 	}
 
 	// Generate second key with same seed (determinism test)
-	result2, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result2, err := generator.GenerateFromSeed(context.Background(), genstoretest.MintFirst(t, utilkeys.NewPaths(t.TempDir())), seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("Second GenerateFromSeed failed: %v", err)
 	}
@@ -298,7 +300,7 @@ func TestGenerateFromSeedPersistsBoundedMetadataAfterDerivation(t *testing.T) {
 	for i := range seed {
 		seed[i] = byte(i + 1)
 	}
-	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), keyType, nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), keyType, nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed() error = %v", err)
 	}
@@ -353,7 +355,7 @@ func TestGenerateRecordsTheAccountsOwnFingerprint(t *testing.T) {
 
 	generator := NewLogicSigGenerator("generator-per-key", map[string]LogicSigKeygenOps{perKeyGeneratorKeyType: &testFalcon1024V1{}})
 	seed := make([]byte, 64)
-	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), perKeyGeneratorKeyType, nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), perKeyGeneratorKeyType, nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed() error = %v", err)
 	}
@@ -382,7 +384,7 @@ func TestGenerateRecordsAnUnsaltedProgram(t *testing.T) {
 	registerTestCatalogEntry(perKeyGeneratorKeyType, "generator-per-key")
 
 	generator := NewLogicSigGenerator("generator-per-key", map[string]LogicSigKeygenOps{perKeyGeneratorKeyType: &testFalcon1024V1{}})
-	result, err := generator.GenerateFromSeed(context.Background(), paths, make([]byte, 64), cryptotest.Keyring(t, testMasterKey), perKeyGeneratorKeyType, nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, make([]byte, 64), cryptotest.Keyring(t, testMasterKey), perKeyGeneratorKeyType, nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed() error = %v", err)
 	}
@@ -427,8 +429,8 @@ func TestGenerateKeyFileIsUnchanged(t *testing.T) {
 		dsa  logicsigdsa.LogicSigDSA
 		want string
 	}{
-		{"unsalted", &perKeyGeneratorDSA{}, "09620bc71a4ec0164d93ad1b5b868f88815fc17963e8a845b12576563c6992c9"},
-		{"auto-salted", &autoSaltedGeneratorDSA{program: autoSalted}, "1ae8ba18a651814a31ec024d7261f8f5663137707cd51279863c00a7ae9b7c0a"},
+		{"unsalted", &perKeyGeneratorDSA{}, "f0acaa46b9dc2e5655d80f22566bf0cbffe1463f45dae6a055d8c0e2bdac907e"},
+		{"auto-salted", &autoSaltedGeneratorDSA{program: autoSalted}, "e08472cf7262acebc47ff947e1650c423c9ffb180d327b5d9d1a39266f8dd6d1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			paths, cleanup := setupTestKeystore(t)
@@ -439,7 +441,7 @@ func TestGenerateKeyFileIsUnchanged(t *testing.T) {
 			registerTestCatalogEntry(keyType, "generator-per-key")
 
 			generator := NewLogicSigGenerator("generator-per-key", map[string]LogicSigKeygenOps{keyType: &testFalcon1024V1{}})
-			result, err := generator.GenerateFromSeed(context.Background(), paths, bytes.Repeat([]byte{0x42}, 64), cryptotest.Keyring(t, testMasterKey), keyType, nil)
+			result, err := generator.GenerateFromSeed(context.Background(), paths, bytes.Repeat([]byte{0x42}, 64), cryptotest.Keyring(t, testMasterKey), keyType, nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if err != nil {
 				t.Fatalf("GenerateFromSeed() error = %v", err)
 			}
@@ -465,7 +467,7 @@ func TestGenerateFromSeedWithEncryption(t *testing.T) {
 	seed := make([]byte, 64)
 	masterKey := testMasterKey
 
-	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, masterKey), "aplane.falcon1024.v1", nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, masterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed with encryption failed: %v", err)
 	}
@@ -502,7 +504,7 @@ func TestGenerateFromSeedDifferentSizes(t *testing.T) {
 		seed64[i] = byte(i)
 	}
 
-	result, err := generator.GenerateFromSeed(context.Background(), paths, seed64, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, seed64, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Errorf("64-byte seed should work: %v", err)
 	}
@@ -527,7 +529,7 @@ func TestGenerateFromMnemonic(t *testing.T) {
 	// Use a known BIP-39 test mnemonic (24 words)
 	testMnemonic := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
 
-	result, err := generator.GenerateFromMnemonic(context.Background(), paths, testMnemonic, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result, err := generator.GenerateFromMnemonic(context.Background(), paths, testMnemonic, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromMnemonic failed: %v", err)
 	}
@@ -548,7 +550,7 @@ func TestGenerateFromMnemonic(t *testing.T) {
 	}
 
 	// Verify determinism: same mnemonic should produce same address
-	result2, err := generator.GenerateFromMnemonic(context.Background(), paths, testMnemonic, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result2, err := generator.GenerateFromMnemonic(context.Background(), genstoretest.MintFirst(t, utilkeys.NewPaths(t.TempDir())), testMnemonic, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("Second GenerateFromMnemonic failed: %v", err)
 	}
@@ -586,7 +588,7 @@ func TestGenerateFromMnemonicInvalid(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := generator.GenerateFromMnemonic(context.Background(), paths, tt.mnemonic, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+			_, err := generator.GenerateFromMnemonic(context.Background(), paths, tt.mnemonic, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if err == nil {
 				t.Error("Expected error for invalid mnemonic")
 			}
@@ -601,7 +603,7 @@ func TestGenerateRandom(t *testing.T) {
 
 	generator := newTestGenerator()
 
-	result, err := generator.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result, err := generator.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateRandom failed: %v", err)
 	}
@@ -649,7 +651,7 @@ func TestGenerateRandomUniqueness(t *testing.T) {
 	iterations := 5
 
 	for i := 0; i < iterations; i++ {
-		result, err := generator.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+		result, err := generator.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		if err != nil {
 			t.Fatalf("GenerateRandom iteration %d failed: %v", i, err)
 		}
@@ -674,7 +676,7 @@ func TestPublicKeyFormat(t *testing.T) {
 	generator := newTestGenerator()
 	seed := make([]byte, 64)
 
-	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed failed: %v", err)
 	}
@@ -705,7 +707,7 @@ func TestKeysDirectoryCreation(t *testing.T) {
 	seed := make([]byte, 64)
 
 	// An uninitialized store (no generation) refuses key generation.
-	if _, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil); err == nil {
+	if _, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("GenerateFromSeed succeeded on an uninitialized store")
 	}
 }
@@ -718,7 +720,7 @@ func TestKeyFileNaming(t *testing.T) {
 	generator := newTestGenerator()
 	seed := make([]byte, 64)
 
-	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed failed: %v", err)
 	}
@@ -742,7 +744,7 @@ func TestLSigBytecodeGeneration(t *testing.T) {
 	generator := newTestGenerator()
 	seed := make([]byte, 64)
 
-	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed failed: %v", err)
 	}
@@ -801,13 +803,13 @@ func TestMnemonicRoundTrip(t *testing.T) {
 	defer crypto.ZeroBytes(seed)
 	defer crypto.ZeroBytes(entropy)
 
-	result1, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result1, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed failed: %v", err)
 	}
 
 	// Regenerate from mnemonic
-	result2, err := generator.GenerateFromMnemonic(context.Background(), paths, words, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil)
+	result2, err := generator.GenerateFromMnemonic(context.Background(), genstoretest.MintFirst(t, utilkeys.NewPaths(t.TempDir())), words, cryptotest.Keyring(t, testMasterKey), "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromMnemonic failed: %v", err)
 	}
@@ -879,7 +881,7 @@ func TestGenerateFromSeedFailsWhenTEALGenerationFails(t *testing.T) {
 	for i := range seed {
 		seed[i] = byte(i + 7)
 	}
-	_, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), keyType, nil)
+	_, err := generator.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), keyType, nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || !strings.Contains(err.Error(), "template render failed") {
 		t.Fatalf("GenerateFromSeed() error = %v, want the TEAL generation failure", err)
 	}

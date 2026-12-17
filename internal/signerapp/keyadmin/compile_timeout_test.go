@@ -13,7 +13,9 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 )
@@ -91,8 +93,8 @@ func TestGenerationWithAHungAlgodReleasesTheMutationLock(t *testing.T) {
 					TEALCompileNetwork: "testnet",
 					Algod:              apconfig.AlgodConfig{"testnet": {Server: algodURL}},
 				}}
-				svc.GenerateGenericLSig = func(ctx context.Context, keyType string, params map[string]string) (string, error) {
-					return generator.GenerateContext(ctx, svc.Runtime, keyType, params)
+				svc.GenerateGenericLSig = func(ctx context.Context, keyType string, params map[string]string, _ keys.Provenance) (string, error) {
+					return generator.GenerateContext(ctx, svc.Runtime, keyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 				}
 			},
 		},
@@ -128,7 +130,7 @@ func TestGenerationWithAHungAlgodReleasesTheMutationLock(t *testing.T) {
 					}
 					done := make(chan *Error, 1)
 					go func() {
-						_, err := svc.GenerateKey(ctx, path.keyType, path.params)
+						_, err := svc.GenerateKey(ctx, path.keyType, path.params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 						done <- err
 					}()
 					var err *Error

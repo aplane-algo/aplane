@@ -9,7 +9,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/lsig/composeddsa"
 )
@@ -98,7 +100,7 @@ func TestCreationResolvesTheTemplateInForceUnderTheLock(t *testing.T) {
 	// The review of the earlier template no longer matches the one in force.
 	lock = &changingLock{change: func() { replacePrepareTemplate(t, keyType, family, "30000") }}
 	_, genErr := Service{Runtime: ir, MutationLock: lock}.GenerateReviewedKey(context.Background(), keyType, after.Parameters,
-		ReviewedValues{Fingerprint: after.ReviewFingerprint})
+		ReviewedValues{Fingerprint: after.ReviewFingerprint}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if genErr == nil || genErr.Kind != ErrorInvalidInput || !strings.Contains(genErr.Message, "changed after this request was reviewed") {
 		t.Fatalf("GenerateReviewedKey() across a template change error = %#v, want the changed-definition refusal", genErr)
 	}

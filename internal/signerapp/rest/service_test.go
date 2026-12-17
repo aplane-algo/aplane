@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
@@ -348,7 +349,7 @@ func TestServiceKeysAndAdminMutations(t *testing.T) {
 	ir := setupProductRuntime(t, true)
 	svc := Service{Deps: Dependencies{KeyAdmin: keyadmin.Service{Runtime: ir}}}
 
-	genResp, genErr := svc.AdminGenerate(context.Background(), ir, signerapi.AdminGenerateRequest{KeyType: "native.ed25519"})
+	genResp, genErr := svc.AdminGenerate(context.Background(), ir, auth.SystemProductAdminPrincipalID, signerapi.AdminGenerateRequest{KeyType: "native.ed25519"})
 	if genErr != nil {
 		t.Fatalf("AdminGenerate error = %v, want nil", genErr)
 	}
@@ -369,9 +370,51 @@ func TestServiceKeysAndAdminMutations(t *testing.T) {
 	if keysResp.Keys[0].AuthorizationKind != string(algorithm.AuthorizationEd25519) {
 		t.Fatalf("Keys authorization kind = %q, want %q", keysResp.Keys[0].AuthorizationKind, algorithm.AuthorizationEd25519)
 	}
+	if got := keysResp.Keys[0]; got.GeneratedBy != auth.SystemProductAdminPrincipalID || got.Label != "" {
+		t.Fatalf("Keys provenance = %q, %q; want the generating principal and no label", got.Label, got.GeneratedBy)
+	}
 
 	if delErr := svc.AdminDelete(context.Background(), ir, genResp.Address); delErr != nil {
 		t.Fatalf("AdminDelete error = %v, want nil", delErr)
+	}
+}
+
+// /keys carries each key's label and generated_by, and leaves out what a key
+// does not have.
+func TestKeysCarryProvenance(t *testing.T) {
+	ir := setupProductRuntime(t, true)
+	admin := keyadmin.Service{Runtime: ir}
+	client := auth.ClientPrincipalPrefix + "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
+	labeled, err := admin.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{Label: "treasury", GeneratedBy: client})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlabeled, err := admin.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, keysErr := (Service{}).Keys(ir)
+	if keysErr != nil {
+		t.Fatal(keysErr)
+	}
+	want := map[string]string{
+		labeled.Address:   `"label":"treasury","generated_by":"` + client + `"`,
+		unlabeled.Address: `"generated_by":"` + auth.SystemProductAdminPrincipalID + `"`,
+	}
+	for _, key := range resp.Keys {
+		encoded, err := json.Marshal(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(encoded), want[key.Address]) {
+			t.Fatalf("/keys entry %s lacks %s", encoded, want[key.Address])
+		}
+		if key.Address == unlabeled.Address && strings.Contains(string(encoded), `"label"`) {
+			t.Fatalf("/keys entry %s carries an empty label", encoded)
+		}
+	}
+	if len(resp.Keys) != 2 {
+		t.Fatalf("/keys listed %d keys, want 2", len(resp.Keys))
 	}
 }
 
@@ -418,7 +461,7 @@ func TestServiceComponentKeyGenerateAndInventoryProjection(t *testing.T) {
 	ir := setupProductRuntimeWithRole(t, true, noderole.RoleCosigner)
 	svc := Service{Deps: Dependencies{KeyAdmin: keyadmin.Service{Runtime: ir}}}
 
-	genResp, genErr := svc.AdminGenerate(context.Background(), ir, signerapi.AdminGenerateRequest{KeyType: witness.Falcon1024V1})
+	genResp, genErr := svc.AdminGenerate(context.Background(), ir, auth.SystemProductAdminPrincipalID, signerapi.AdminGenerateRequest{KeyType: witness.Falcon1024V1})
 	if genErr != nil {
 		t.Fatalf("AdminGenerate(component) error = %v, want nil", genErr)
 	}
@@ -1251,7 +1294,7 @@ func TestServiceLockedAndInternalErrors(t *testing.T) {
 
 	svc = Service{
 		Deps: Dependencies{
-			KeyAdmin: keyadmin.Service{Runtime: ir, GenerateGenericLSig: func(context.Context, string, map[string]string) (string, error) {
+			KeyAdmin: keyadmin.Service{Runtime: ir, GenerateGenericLSig: func(context.Context, string, map[string]string, keys.Provenance) (string, error) {
 				return "", errors.New("boom")
 			}},
 		},
@@ -1264,7 +1307,7 @@ func TestServiceLockedAndInternalErrors(t *testing.T) {
 		t.Fatalf("SaveTemplateActive(rest generic template) error = %v", err)
 	}
 	writeTemplateStateForRestTest(t, ir.KeyPaths(), restGenericErrorKeyType, templatespec.TemplateTypeGeneric, keytypestate.StateEnabled)
-	_, genErr := svc.AdminGenerate(context.Background(), ir, signerapi.AdminGenerateRequest{KeyType: restGenericErrorKeyType})
+	_, genErr := svc.AdminGenerate(context.Background(), ir, auth.SystemProductAdminPrincipalID, signerapi.AdminGenerateRequest{KeyType: restGenericErrorKeyType})
 	if genErr == nil || genErr.HTTPStatus() != 500 || genErr.Message != "key generation failed" {
 		t.Fatalf("AdminGenerate(internal) = %#v, want 500 key generation failed", genErr)
 	}

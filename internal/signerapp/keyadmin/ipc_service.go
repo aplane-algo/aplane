@@ -33,7 +33,7 @@ func (s IPCService) GenerateKey(ctx context.Context, req adminproto.GenerateKeyR
 	genResult, err := s.Service.GenerateReviewedKey(ctx, req.KeyType, req.Parameters, ReviewedValues{
 		Fingerprint:    req.ExpectedFingerprint,
 		BoundaryDigest: req.ExpectedBoundaryDigest,
-	})
+	}, keys.Provenance{Label: req.Label, GeneratedBy: req.Principal})
 	ipcResult := ProjectGenerateIPC(genResult, err)
 	if ipcResult.Success {
 		s.logGenerateKey(genResult)
@@ -51,7 +51,7 @@ func (s IPCService) DeleteKey(ctx context.Context, req adminproto.DeleteKeyReque
 }
 
 func (s IPCService) ImportKey(ctx context.Context, req adminproto.ImportKeyRequest) adminproto.ImportKeyResult {
-	importResult, err := s.Service.ImportKey(ctx, req.KeyType, req.Mnemonic, req.Parameters)
+	importResult, err := s.Service.ImportKey(ctx, req.KeyType, req.Mnemonic, req.Parameters, keys.Provenance{Label: req.Label, GeneratedBy: req.Principal})
 	ipcResult := ProjectImportIPC(importResult, err)
 	if ipcResult.Success {
 		s.logf("imported %s key via IPC: %s", importResult.KeyType, importResult.Address)

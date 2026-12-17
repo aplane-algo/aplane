@@ -31,7 +31,7 @@ type generator struct {
 
 func (g generator) RoutingFamily() string { return g.family }
 
-func (g generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr *crypto.Keyring, keyType string, params map[string]string) (*keygen.GenerationResult, error) {
+func (g generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr *crypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*keygen.GenerationResult, error) {
 	if keyType != g.keyType {
 		return nil, fmt.Errorf("unsupported rotating key type %q", keyType)
 	}
@@ -51,7 +51,7 @@ func (g generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr 
 		return nil, err
 	}
 	defer payload.ZeroSecrets()
-	saved, err := keygen.SaveNewKey(paths, payload, kr)
+	saved, err := keygen.SaveNewKey(paths, payload, provenance, kr)
 	if err != nil {
 		return nil, err
 	}
@@ -62,11 +62,11 @@ func (g generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr 
 	}, nil
 }
 
-func (generator) GenerateFromSeed(context.Context, storepaths.Paths, []byte, *crypto.Keyring, string, map[string]string) (*keygen.GenerationResult, error) {
+func (generator) GenerateFromSeed(context.Context, storepaths.Paths, []byte, *crypto.Keyring, string, map[string]string, keys.Provenance) (*keygen.GenerationResult, error) {
 	return nil, fmt.Errorf("rotating accounts cannot be generated from a raw seed")
 }
 
-func (generator) GenerateFromMnemonic(context.Context, storepaths.Paths, string, *crypto.Keyring, string, map[string]string) (*keygen.GenerationResult, error) {
+func (generator) GenerateFromMnemonic(context.Context, storepaths.Paths, string, *crypto.Keyring, string, map[string]string, keys.Provenance) (*keygen.GenerationResult, error) {
 	return nil, fmt.Errorf("rotating accounts cannot yet be generated from a mnemonic")
 }
 

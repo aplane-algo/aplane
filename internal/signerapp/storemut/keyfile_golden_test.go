@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"github.com/aplane-algo/aplane/internal/keys"
@@ -23,7 +24,8 @@ var createdAtField = regexp.MustCompile(`"created_at": "[^"]*"`)
 // SaveGenericLSig writes the same key file bytes, apart from created_at, for an
 // unsalted and an auto-salted program. The digests were taken before the
 // payload constructors lost their salt counter parameter; the unsalted one was
-// retaken when salt_counter was retired, and differs only by that line.
+// retaken when salt_counter was retired, and both when every new key began
+// recording generated_by, and differ only by those lines.
 func TestSaveGenericLSigKeyFilesAreUnchanged(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -32,8 +34,8 @@ func TestSaveGenericLSigKeyFilesAreUnchanged(t *testing.T) {
 		autoSalted bool
 		want       string
 	}{
-		{name: "unsalted", program: []byte{0x06, 0x81, 0x01, 0x00}, offset: 3, want: "05b25fa85fa1bfc959e3db3cac549560814a3d67fff20612ec73bf00d31af64b"},
-		{name: "auto-salted", program: []byte{13, 0x81, 0}, offset: 2, autoSalted: true, want: "88d9fe93c13e6fa7e36330a79465c317a6ce19dacc911a303b17745747db1614"},
+		{name: "unsalted", program: []byte{0x06, 0x81, 0x01, 0x00}, offset: 3, want: "519a9dcd5c8083bc75198a9ad566066a6eebe31a6f8c552c23056739093b88d9"},
+		{name: "auto-salted", program: []byte{13, 0x81, 0}, offset: 2, autoSalted: true, want: "3239daa998621d641822eaa78a0eccdd94cc62b298d2ac911da73bee5efb2299"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			paths, masterKey, cleanup := setupKeystore(t)
@@ -41,7 +43,7 @@ func TestSaveGenericLSigKeyFilesAreUnchanged(t *testing.T) {
 			salted := lsigsalttest.OffCurve(t, test.program, test.offset)
 			keyType := registerRekeyTargetTemplate(t, "key-file-golden", true)
 			if err := New(paths).SaveGenericLSig(keyType, map[string]string{"unlock_round": "123"}, salted.Bytecode, test.autoSalted,
-				"#pragma version 10\nint 1\nreturn", nil, lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), masterKey); err != nil {
+				"#pragma version 10\nint 1\nreturn", nil, lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, masterKey); err != nil {
 				t.Fatalf("SaveGenericLSig() error = %v", err)
 			}
 			keyPath := keystest.AccountKeyFilePath(genstoretest.Active(t, paths), salted.Address.String())

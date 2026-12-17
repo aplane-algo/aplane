@@ -89,19 +89,19 @@ func (s *Service) DeleteKey(address, keyFile string) (*keymgmt.DeleteResult, err
 
 // GenerateKeyWithActivatedContext creates and persists a key type using the
 // product store's activated compiled key type set.
-func (s *Service) GenerateKeyWithActivatedContext(ctx context.Context, keyType string, kr *crypto.Keyring, params map[string]string, activated []string) (*keymgmt.GenerateResult, error) {
-	return keymgmt.GenerateKeyWithActivatedContext(ctx, s.keyPaths, keyType, kr, params, activated)
+func (s *Service) GenerateKeyWithActivatedContext(ctx context.Context, keyType string, kr *crypto.Keyring, params map[string]string, activated []string, provenance keys.Provenance) (*keymgmt.GenerateResult, error) {
+	return keymgmt.GenerateKeyWithActivatedContext(ctx, s.keyPaths, keyType, kr, params, activated, provenance)
 }
 
 // ImportKeyFromMnemonicWithActivatedContext imports and persists a standard key
 // using the product store's activated compiled key type set.
-func (s *Service) ImportKeyFromMnemonicWithActivatedContext(ctx context.Context, keyType, mnemonic string, kr *crypto.Keyring, params map[string]string, activated []string) (*keymgmt.ImportResult, error) {
-	return keymgmt.ImportKeyWithActivatedContext(ctx, s.keyPaths, keyType, mnemonic, kr, params, activated)
+func (s *Service) ImportKeyFromMnemonicWithActivatedContext(ctx context.Context, keyType, mnemonic string, kr *crypto.Keyring, params map[string]string, activated []string, provenance keys.Provenance) (*keymgmt.ImportResult, error) {
+	return keymgmt.ImportKeyWithActivatedContext(ctx, s.keyPaths, keyType, mnemonic, kr, params, activated, provenance)
 }
 
 // SaveGenericLSig persists a generated generic LogicSig key file. A program
 // the compiler did not auto-salt is unsalted, and records no lsig_derivation.
-func (s *Service) SaveGenericLSig(keyType string, parameters map[string]string, bytecode []byte, compilerAutoSalted bool, tealSource string, signingArgs []keys.StoredSigningArg, opcodeProfile lsigresource.OpcodeProfile, kr *crypto.Keyring) error {
+func (s *Service) SaveGenericLSig(keyType string, parameters map[string]string, bytecode []byte, compilerAutoSalted bool, tealSource string, signingArgs []keys.StoredSigningArg, opcodeProfile lsigresource.OpcodeProfile, provenance keys.Provenance, kr *crypto.Keyring) error {
 	var payload *keys.Payload
 	if compilerAutoSalted {
 		payload = keys.NewAutoSaltedGenericLSigPayload(
@@ -117,6 +117,6 @@ func (s *Service) SaveGenericLSig(keyType string, parameters map[string]string, 
 	if err := payload.SetLogicSigOpcodeProfile(opcodeProfile, false); err != nil {
 		return err
 	}
-	_, err := keygen.SaveNewKey(s.keyPaths, payload, kr)
+	_, err := keygen.SaveNewKey(s.keyPaths, payload, provenance, kr)
 	return err
 }

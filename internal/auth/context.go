@@ -3,7 +3,12 @@
 
 package auth
 
-import "context"
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"strings"
+)
 
 // contextKey is an unexported type for context keys in this package.
 type contextKey struct{}
@@ -28,6 +33,30 @@ const SystemProductAdminPrincipalID = "system:product-admin"
 // ClientPrincipalPrefix prefixes the principal ID of an enrolled client. The
 // rest of the ID is the SHA256 fingerprint of the client's SSH key.
 const ClientPrincipalPrefix = "client:"
+
+// ValidPrincipalID reports whether id names a principal this signer issues:
+// the product admin, or an enrolled key's prefix and SHA256 fingerprint.
+// Stored attributions, such as the principal that wrote an aplane key, are
+// checked with it.
+func ValidPrincipalID(id string) bool {
+	if id == SystemProductAdminPrincipalID {
+		return true
+	}
+	fingerprint, ok := strings.CutPrefix(id, ClientPrincipalPrefix)
+	return ok && ValidKeyFingerprint(fingerprint)
+}
+
+// ValidKeyFingerprint reports whether fingerprint is an SSH SHA256 key
+// fingerprint as ssh.FingerprintSHA256 writes it: "SHA256:" and the unpadded
+// base64 of 32 bytes.
+func ValidKeyFingerprint(fingerprint string) bool {
+	digest, ok := strings.CutPrefix(fingerprint, "SHA256:")
+	if !ok || len(digest) != base64.RawStdEncoding.EncodedLen(sha256.Size) {
+		return false
+	}
+	decoded, err := base64.RawStdEncoding.Strict().DecodeString(digest)
+	return err == nil && len(decoded) == sha256.Size
+}
 
 // Roles select an identity's permissions. The role is assigned by the
 // trusted authentication path, never read from a request.

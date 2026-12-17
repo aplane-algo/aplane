@@ -49,6 +49,9 @@ type SigningSummary struct {
 	LogicSigResources   *lsigresource.Profile
 	// ValidRekeyTarget is the value the aplane key recorded at creation.
 	ValidRekeyTarget bool
+	// Label and GeneratedBy are the key's recorded provenance.
+	Label       string
+	GeneratedBy string
 }
 
 // NewFileKeyStore creates a file store holding no keyring, binding or keys
@@ -372,6 +375,8 @@ func (c Contents) SigningSummaries() map[string]SigningSummary {
 			Host:                hostmeta.Clone(v.Host),
 			TemplateFingerprint: v.TemplateFingerprint,
 			ValidRekeyTarget:    v.ValidRekeyTarget,
+			Label:               v.Label,
+			GeneratedBy:         v.GeneratedBy,
 		}
 		if v.LogicSigResources != nil {
 			cloned := v.LogicSigResources.Clone()
