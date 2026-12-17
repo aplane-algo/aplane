@@ -3,7 +3,11 @@
 
 package daemon
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+)
 
 func (fs *Signer) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -18,7 +22,23 @@ func (fs *Signer) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, fs.restService().Status(ir))
+	status := fs.restService().Status(ir)
+	// requireAuth admitted an enrolled key, whose identity names its role.
+	status.Role = string(auth.IdentityFromContext(r.Context()).Role)
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (fs *Signer) handleCosigners(w http.ResponseWriter, r *http.Request) {
+	ir, ok := requireMethodAndRuntime(fs, w, r, http.MethodGet)
+	if !ok {
+		return
+	}
+	result, err := fs.restService().Cosigners(ir)
+	if err != nil {
+		writeServiceErrorJSON(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (fs *Signer) handleKeys(w http.ResponseWriter, r *http.Request) {

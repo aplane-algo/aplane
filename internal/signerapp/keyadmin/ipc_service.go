@@ -24,8 +24,8 @@ func (s IPCService) GetKeyDetails(req adminproto.GetKeyDetailsRequest) adminprot
 	return ProjectKeyDetailsIPC(s.Service.GetKeyDetails(req.Address))
 }
 
-func (s IPCService) PrepareGenerateKey(req adminproto.PrepareGenerateKeyRequest) adminproto.PrepareGenerateKeyResult {
-	prepared, err := s.Service.PrepareGenerateKey(req.KeyType, req.Parameters, req.Label)
+func (s IPCService) PrepareGenerateKey(ctx context.Context, req adminproto.PrepareGenerateKeyRequest) adminproto.PrepareGenerateKeyResult {
+	prepared, err := s.Service.PrepareGenerateKey(ctx, req.KeyType, req.Parameters, req.Label)
 	return ProjectPrepareGenerateIPC(prepared, err)
 }
 

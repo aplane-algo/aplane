@@ -168,6 +168,8 @@ func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
 		{"admin_generate_request_generic.json", assertContractRoundTrip[AdminGenerateRequest]},
 		{"admin_generate_response_generic.json", assertContractRoundTrip[AdminGenerateResponse]},
 		{"admin_generate_response_component.json", assertContractRoundTrip[AdminGenerateResponse]},
+		{"admin_generate_prepare_response_plain_host.json", assertContractRoundTrip[AdminGeneratePrepareResponse]},
+		{"cosigners_response.json", assertContractRoundTrip[CosignersResponse]},
 		{"admin_delete_response_success.json", assertContractRoundTrip[AdminDeleteResponse]},
 		{"cancel_sign_request.json", assertContractRoundTrip[CancelSignRequest]},
 		{"cancel_sign_response_not_found.json", assertContractRoundTrip[CancelSignResponse]},
@@ -295,6 +297,7 @@ func signerAPIErrorCodes(t *testing.T) []string {
 		ErrCodeRotatingStageChanged,
 		ErrCodeRotatingWindowNotCurrent,
 		ErrCodeRekeyTargetNotValid,
+		ErrCodeLabelInUse,
 	}
 }
 

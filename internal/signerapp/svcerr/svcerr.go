@@ -35,6 +35,7 @@ const (
 	KindRotatingStageChanged     Kind = signerapi.ErrCodeRotatingStageChanged
 	KindRotatingWindowNotCurrent Kind = signerapi.ErrCodeRotatingWindowNotCurrent
 	KindRekeyTargetNotValid      Kind = signerapi.ErrCodeRekeyTargetNotValid
+	KindLabelInUse               Kind = signerapi.ErrCodeLabelInUse
 
 	// KindInvalidPassphrase is admin-only: no HTTP route takes a passphrase,
 	// so it has no HTTP code or status, and its value is the IPC code.
@@ -54,9 +55,6 @@ const (
 	// KindSourceTokenFileFull is admin-only: a token set the selector's
 	// token file has no room for. Its value is the IPC code.
 	KindSourceTokenFileFull Kind = protocol.ErrCodeSourceTokenFileFull
-	// KindLabelInUse is admin-only: a key write whose label another aplane
-	// key on the node holds. Its value is the IPC code.
-	KindLabelInUse Kind = protocol.ErrCodeLabelInUse
 )
 
 // HTTPStatus maps a kind to its HTTP status. Unknown kinds map to 500.
@@ -64,7 +62,7 @@ func (k Kind) HTTPStatus() int {
 	switch k {
 	case KindBadRequest, KindCosignerRequired, KindRekeyTargetNotListed, KindRotatingSigningRequired:
 		return http.StatusBadRequest
-	case KindRotatingStageUnproven, KindRotatingStageChanged, KindRotatingWindowNotCurrent:
+	case KindRotatingStageUnproven, KindRotatingStageChanged, KindRotatingWindowNotCurrent, KindLabelInUse:
 		return http.StatusConflict
 	case KindUnauthorized:
 		return http.StatusUnauthorized

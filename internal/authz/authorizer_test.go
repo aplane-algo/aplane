@@ -168,12 +168,13 @@ func TestClientAllowedActionsAreKnownAndNeverAdministrative(t *testing.T) {
 	}
 }
 
-// An agent holds its four actions and nothing a client signs or reads beyond
+// An agent holds its five actions and nothing a client signs or reads beyond
 // them, and a principal whose prefix names one role is refused under another.
+// Cosigner references are an agent's to read, not a client's.
 func TestAgentRoleActions(t *testing.T) {
 	a := NewProductSingleAuthorizer()
 	agent := auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:abc", "builder", nil)
-	want := []auth.Action{auth.ActionIdentityView, auth.ActionKeysView, auth.ActionKeyTypesView, auth.ActionKeysGenerate}
+	want := []auth.Action{auth.ActionIdentityView, auth.ActionKeysView, auth.ActionKeyTypesView, auth.ActionCosignersView, auth.ActionKeysGenerate}
 	if got := AgentAllowedActions(); !slices.Equal(got, want) {
 		t.Fatalf("AgentAllowedActions() = %v, want %v", got, want)
 	}
@@ -184,11 +185,15 @@ func TestAgentRoleActions(t *testing.T) {
 	}
 	for _, action := range []auth.Action{
 		auth.ActionSignRequest, auth.ActionSignComponent, auth.ActionSignAssemble, auth.ActionKeysDelete,
-		auth.ActionCosignersView, auth.ActionPolicyView, auth.ActionKeysImport, auth.ActionClientsEnroll,
+		auth.ActionPolicyView, auth.ActionKeysImport, auth.ActionClientsEnroll,
 	} {
 		if err := a.Authorize(context.Background(), agent, action, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
 			t.Errorf("agent allowed %q: %v", action, err)
 		}
+	}
+	client := auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:def", "", nil)
+	if err := a.Authorize(context.Background(), client, auth.ActionCosignersView, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("client allowed %q: %v", auth.ActionCosignersView, err)
 	}
 	crossed := auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:abc", "", nil)
 	crossed.Role = auth.RoleClient

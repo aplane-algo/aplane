@@ -9,11 +9,32 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Agents generate under their own rules, and two routes are new.**
+  - An agent's `POST /admin/generate` needs a `label`, and names a cosigner
+    only by the Witness Key ID of a reference the operator imported, in the
+    `cosigner` parameter: a `cosigner_public_key` or a reference name is
+    refused with 400 `bad_request`. Under the store's mutation lock the ID
+    resolves to the reference, and the account must embed that reference's
+    key and type and no other cosigner, so the operator's reference review
+    covers every cosigner an agent's account embeds. A `cosigner` on a key
+    type that takes none is refused, not ignored.
+  - Any caller's generation may give a `label`; one another aplane key on
+    the node holds is refused with 409 and the new code `label_in_use`.
+  - `POST /admin/generate/prepare` previews a generation for clients and
+    agents: the normalized parameters, the host contract with a cosigner's
+    Witness Key ID, and the warnings, under the caller's rules. It creates
+    nothing.
+  - `GET /cosigners`, for agents only (`cosigners.view`), lists the imported
+    cosigner references by name, type and Witness Key ID, used or not.
+  - `/status` carries `role`, the caller's (`client` or `agent`).
+  - The SDKs follow in Go, Python and TypeScript: `label` on generation, the
+    key's `label` and `generated_by`, the status `role`, the new response
+    types and the `label_in_use` code.
 - **Breaking: an enrolled key has a role, client or agent.** A key now asks
   to be enrolled in a role, and the registry that holds it decides what it may
   do. Clients are as before, in `authorized_keys`. Agents are new, in
   `agent_keys` beside it: an agent's key reads the node's public inventory
-  (`/status`, `/keys`, `/keytypes`) and generates aplane keys, recorded as its
+  (`/status`, `/keys`, `/keytypes`, `/cosigners`) and generates aplane keys, recorded as its
   own (`generated_by` `agent:SHA256:…`), and every other route answers it 403.
   An agent never signs, deletes, starts a recovery or administers.
   - A key asks for the agent role with the SSH exec command `enroll-agent

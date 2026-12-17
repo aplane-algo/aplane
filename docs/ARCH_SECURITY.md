@@ -138,14 +138,16 @@ Clients should:
 - `GET /status` - Return signer status, keyset revision, and approval timing metadata
 - `GET /keys` - List available signing keys
 - `GET /keytypes` - List available key types and creation parameters
+- `GET /cosigners` - List the imported cosigner references (agents only)
 - `POST /admin/generate` - Generate new keys
+- `POST /admin/generate/prepare` - Preview a generation without generating
 - `DELETE /admin/keys` - Delete keys
 - `POST /admin/rotating/recover` - Start or cancel a rotating account's stage recovery
 
 **Request Size Limits:**
 - JSON POST endpoints (`/sign`, `/sign/component`, `/sign/assemble`,
   `/sign/cancel`, `/sign/rotating/prepare`, `/sign/rotating/sign`, `/plan`,
-  `/admin/generate`, and `/admin/rotating/recover`) enforce a 5 MB request body limit
+  `/admin/generate`, `/admin/generate/prepare`, and `/admin/rotating/recover`) enforce a 5 MB request body limit
 - Oversized requests receive HTTP 413 (Payload Too Large)
 - All authentication error responses use JSON format (not text/plain)
 
@@ -1008,10 +1010,24 @@ Important implications:
   recovery grant schedules seed-derived background computation, so it is
   gated like signing.
 - `AgentAllowedActions` grants `identity.view`, `keys.view`,
-  `keytypes.view`, and `keys.generate`: an agent reads public inventory and
-  generates aplane keys, recorded as its own (`generated_by`), and never
-  signs, deletes, starts a recovery, or administers. Every other route
-  answers an agent 403.
+  `keytypes.view`, `cosigners.view`, and `keys.generate`: an agent reads
+  public inventory, the cosigner references by name included (`/cosigners`,
+  which a client is refused; a client still sees Witness Key IDs among a
+  cosigned key type's `/keytypes` choices), and generates aplane keys,
+  recorded as its own
+  (`generated_by`), and never signs, deletes, starts a recovery, or
+  administers. Every other route answers an agent 403.
+- An agent's generation and its preparation follow the agent rules
+  (`internal/signerapp/keyadmin`, `agent.go`), read from the role the
+  trusted authentication path assigned, not from the transport: it gives a
+  label, and it names a cosigner only by the Witness Key ID of a reference
+  the operator imported, never by a public key or a reference name. Under
+  the mutation lock the ID resolves to the reference, and the account
+  resolution chose must embed that reference's key and type and no other
+  cosigner, whatever the provider did with the parameters. A cosigner named
+  on a key type that takes none is refused, not ignored, and an agent is not
+  told which reference files are not valid. The operator's reference review
+  thereby covers every cosigner an agent's account embeds.
 - A known action is not automatically allowed. It must also appear in the
   explicit allowlist for that principal kind.
 
@@ -1107,7 +1123,7 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `keys.export` | Explicitly reveal a native key's mnemonic over local IPC | `key` | Yes |
 | `keys.delete` | Delete a key, in the TUI, with `apadmin key delete`, or over HTTP | `key` | Yes |
 | `keys.recover` | Start or cancel a rotating account's stage recovery: a bounded search that derives stage addresses into the signer's own cache and never signs. Over HTTP or as `apadmin rotate recover` | `key` | Yes to start; a cancel answers while locked |
-| `cosigners.view` | List/show public cosigner references and export public witness metadata | `cosigner_references`, `cosigner_reference`, `cosigner_public` | No |
+| `cosigners.view` | List/show public cosigner references and export public witness metadata; over HTTP, an agent's `GET /cosigners` | `cosigner_references`, `cosigner_reference`, `cosigner_public`, `cosigners` | No |
 | `cosigners.manage` | Import or remove signer-owned public cosigner references | `cosigner_reference` | Yes |
 | `generations.view` | Inspect current/retained generations, quarantine, and selected deleted-archive usage | `generations`, `deleted_archive` | No; runtime must be unlocked or authenticated recovery |
 | `identity.generation.quarantine.prune` | Irreversibly delete explicitly selected non-authoritative quarantined generation publications after durable audit | `generation_quarantine` | Yes; recovery-admin state is allowed |
@@ -1161,7 +1177,8 @@ Enforced callsites:
 
 - `internal/signerapp/daemon/http_runtime.go` wraps HTTP `/sign`,
   `/sign/component`, `/sign/assemble`, `/sign/rotating/prepare`, `/sign/rotating/sign`, `/sign/cancel`, `/plan`,
-  `/status`, `/keys`, `/keytypes`, `/admin/generate`, and `/admin/keys` with
+  `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
+  `/admin/generate/prepare`, `/admin/keys`, and `/admin/rotating/recover` with
   `requireAuth`.
 - `internal/signerapp/daemon/http_auth.go` calls `Authorizer.Authorize` after
   authentication and before the handler executes.
@@ -1879,7 +1896,9 @@ mux.HandleFunc("/plan", server.requireAuth(auth.ActionSignRequest, auth.Resource
 mux.HandleFunc("/status", server.requireAuth(auth.ActionIdentityView, auth.Resource{Type: "identity"}, server.handleStatus))
 mux.HandleFunc("/keys", server.requireAuth(auth.ActionKeysView, auth.Resource{Type: "keys"}, server.handleKeys))
 mux.HandleFunc("/keytypes", server.requireAuth(auth.ActionKeyTypesView, auth.Resource{Type: "keytypes"}, server.handleKeyTypes))
+mux.HandleFunc("/cosigners", server.requireAuth(auth.ActionCosignersView, auth.Resource{Type: "cosigners"}, server.handleCosigners))
 mux.HandleFunc("/admin/generate", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGenerate))
+mux.HandleFunc("/admin/generate/prepare", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGeneratePrepare))
 mux.HandleFunc("/admin/keys", server.requireAuth(auth.ActionKeysDelete, auth.Resource{Type: "key"}, server.handleAdminDelete))
 ```
 

@@ -182,7 +182,7 @@ func TestInvalidReasonsAreBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = ResolveCreationParamsForComponents(paths, "test.cosigned.v1", []string{witness.Falcon1024V1}, map[string]string{ParamCosignerName: other})
+	_, _, err = ResolveCreationParamsForComponents(paths, "test.cosigned.v1", []string{witness.Falcon1024V1}, map[string]string{ParamCosignerName: other})
 	if err == nil || len(err.Error()) > 500 {
 		t.Fatalf("selection error is %d bytes, want it bounded", len(err.Error()))
 	}

@@ -280,7 +280,7 @@ func (s *stubServices) ListKeys() ([]adminproto.KeyInfo, error) {
 func (s *stubServices) GetKeyDetails(req adminproto.GetKeyDetailsRequest) adminproto.GetKeyDetailsResult {
 	return adminproto.GetKeyDetailsResult{}
 }
-func (s *stubServices) PrepareGenerateKey(req adminproto.PrepareGenerateKeyRequest) adminproto.PrepareGenerateKeyResult {
+func (s *stubServices) PrepareGenerateKey(_ context.Context, req adminproto.PrepareGenerateKeyRequest) adminproto.PrepareGenerateKeyResult {
 	s.prepareGenerateCalls++
 	s.lastPrepareGenerate = req
 	return s.prepareGenerateResult

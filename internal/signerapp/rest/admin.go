@@ -22,7 +22,7 @@ func (s Service) AdminGenerate(ctx context.Context, ir *productruntime.Runtime, 
 		return signerapi.AdminGenerateResponse{}, err
 	}
 
-	result, err := s.Deps.KeyAdmin.GenerateKey(ctx, req.KeyType, req.Parameters, keys.Provenance{GeneratedBy: principal})
+	result, err := s.Deps.KeyAdmin.GenerateKey(ctx, req.KeyType, req.Parameters, keys.Provenance{GeneratedBy: principal, Label: req.Label})
 	if err != nil {
 		return signerapi.AdminGenerateResponse{}, sanitizeKeyAdminError(err, "key generation failed")
 	}
@@ -34,6 +34,29 @@ func (s Service) AdminGenerate(ctx context.Context, ir *productruntime.Runtime, 
 		IsWitnessKey: result.IsWitnessKey,
 		Parameters:   result.Parameters,
 		Warnings:     result.Warnings,
+	}, nil
+}
+
+// AdminGeneratePrepare runs generation's checks for req without generating
+// anything, under the rules ctx's caller generates under.
+func (s Service) AdminGeneratePrepare(ctx context.Context, ir *productruntime.Runtime, req signerapi.AdminGenerateRequest) (signerapi.AdminGeneratePrepareResponse, *svcerr.Error) {
+	if err := ensureRuntimeUnlocked(ir); err != nil {
+		return signerapi.AdminGeneratePrepareResponse{}, err
+	}
+	prepared, err := s.Deps.KeyAdmin.PrepareGenerateKey(ctx, req.KeyType, req.Parameters, req.Label)
+	if err != nil {
+		return signerapi.AdminGeneratePrepareResponse{}, sanitizeKeyAdminError(err, "generation preparation failed")
+	}
+	host := hostInfo(prepared.Host)
+	if host != nil && host.Cosigner != nil {
+		// The definition's contract has no key; the request supplies it.
+		host.Cosigner.ComponentKeyID = prepared.CosignerKeyID
+	}
+	return signerapi.AdminGeneratePrepareResponse{
+		KeyType:    prepared.KeyType,
+		Parameters: prepared.Parameters,
+		Host:       host,
+		Warnings:   prepared.Warnings,
 	}, nil
 }
 

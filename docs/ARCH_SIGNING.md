@@ -1502,7 +1502,8 @@ The product-facing HTTP API is a single-signer API. A request is authenticated
 by the SSH connection it arrived on: the enrolled key that authenticated
 that connection becomes the request's `client:<fingerprint>` principal (or
 `agent:<fingerprint>` for an agent's key, which reaches only `/status`,
-`/keys`, `/keytypes` and `/admin/generate`), and
+`/keys`, `/keytypes`, `/cosigners`, `/admin/generate` and
+`/admin/generate/prepare`), and
 every authenticated handler uses the process-owned product runtime. HTTP requests and authorization
 resources carry no runtime or store selector. Status and audit fields identify
 request state and principals without a runtime ID.
@@ -1515,6 +1516,7 @@ request state and principals without a runtime ID.
 | `GET` | `/status` | yes | no |
 | `GET` | `/keys` | yes | yes |
 | `GET` | `/keytypes` | yes | no (while locked, the built-in key types only; see below) |
+| `GET` | `/cosigners` | yes (agents only) | yes |
 | `POST` | `/sign` | yes | yes |
 | `POST` | `/sign/component` | yes | yes |
 | `POST` | `/sign/assemble` | yes | yes |
@@ -1523,6 +1525,7 @@ request state and principals without a runtime ID.
 | `POST` | `/sign/cancel` | yes | no |
 | `POST` | `/plan` | yes | yes |
 | `POST` | `/admin/generate` | yes | yes |
+| `POST` | `/admin/generate/prepare` | yes | yes |
 | `DELETE` | `/admin/keys` | yes | yes |
 | `POST` | `/admin/rotating/recover` | yes | to start; a cancel answers while locked |
 
@@ -1571,6 +1574,7 @@ The stable wire-contract `code` values that SDK clients branch on are defined in
 | `rotating_stage_unproven` | the signer has not yet found the rotating account's live stage; its background scan continues and a retry usually succeeds | `409` |
 | `rotating_stage_changed` | the account's authorizer moved between prepare and sign; no signature was released, rebuild and prepare again | `409` |
 | `rekey_target_not_valid` | in a request that reaches the signer's gates, a transaction at any position of the group, whether this signer signs it or not (passthrough, foreign and contextual positions included), rekeys an account, its own address included, to an address this signer holds an aplane key for that records it is not a valid rekey target, a held rotating account included; the message names that position; refused under every `rekeys` setting before policy; nothing was signed | `403` |
+| `label_in_use` | a generation, or its preparation, whose label another aplane key on the node holds; a generation whose reply was lost may hold it, so read `/keys` before choosing another label | `409` |
 | `rotating_window_not_current` | the rotating spend's validity window is not acceptable at the round the signer read (`first_valid` more than 2 rounds ahead, or fewer than 10 rounds before `last_valid`); this attempt released no signature, rebuild the validity rounds and prepare again | `409` |
 
 An empty `code` means the failure had no specific classification. New codes
@@ -2494,6 +2498,8 @@ stored provenance was available. These fields do not change `/sign` behavior.
 `/status` response:
 
 - `node_role`: optional signer node role (`signer` or `cosigner`); omitted when unset
+- `role`: the caller's role, the role its SSH key is enrolled in (`client` or
+  `agent`)
 - `build_version`: apsigner build string for skew diagnosis
 - `state`: runtime state (`locked`, `unlocked`, `recovery`, or `unknown`)
 - `signer_locked`: false exactly when the signer can sign
@@ -2600,8 +2606,28 @@ stored metadata resolve the provider and any composed template's base primitive.
 
 `/admin/generate`:
 
-- request has `key_type`, optional `parameters`
+- request has `key_type`, optional `parameters`, and optional `label`: the
+  key's label, unique on the node (`409` `label_in_use` when another aplane
+  key holds it). The key records the label and the caller's principal
+  (`generated_by`), which `/keys` reports
 - no `name` field
+- an agent's request follows the agent rules (`400` `bad_request` otherwise):
+  - it gives a `label`
+  - it names a cosigner only by the Witness Key ID of an imported reference,
+    in the `cosigner` parameter. A `cosigner_public_key`, or a reference
+    name, is refused. A `cosigner_key_type` that contradicts the reference
+    is refused, as it is for any caller
+  - the signer resolves the ID against its references under the store's
+    mutation lock, which reference changes also take, and refuses the
+    request unless the account resolution chose embeds that reference's key
+    and type, and no other cosigner
+  - a `cosigner` on a key type that takes none is refused, not ignored
+  - when no valid reference has the ID and some reference files are not
+    valid, an agent is told so, not which files or why: `/cosigners` leaves
+    them out
+- a request from a connection whose key was revoked is refused with `401`
+  `unauthorized` at admission, under the mutation lock, even when the key has
+  been enrolled again since
 - response has `address`, optional `public_key_hex`, `key_type`, optional
   `is_witness_key`, optional `parameters`, and
   optional `warnings`: a list of strings, the signer's advice about the account it
@@ -2624,6 +2650,30 @@ stored metadata resolve the provider and any composed template's base primitive.
 
   No reply carries algod's error, the endpoint or the token, and no key is
   written
+
+`/admin/generate/prepare`:
+
+- request is `/admin/generate`'s, judged under the same rules for the caller's
+  role, the agent rules and the label check included
+- creates nothing, changes no store state, and grants nothing: generation
+  repeats every check
+- response has `key_type`, optional `parameters` (normalized, with a
+  cosigner's Witness Key ID resolved to the reference's public key), optional
+  `host` (the account's host contract; a cosigner's `component_key_id` is its
+  Witness Key ID, and fields set only from the final program are absent), and
+  optional `warnings`. No address: it depends on a spending key that does not
+  exist yet
+- open to clients and agents (`keys.generate`)
+
+`/cosigners`:
+
+- `GET`; agents only (`cosigners.view`), `403` for a client
+- response has `cosigners`: every valid cosigner reference the operator
+  imported, whether or not an account uses it, each with `name`,
+  `component_key_type` and `component_key_id` (its Witness Key ID, as
+  `host.cosigner.component_key_id` carries it for an account that embeds
+  the key). A reference file that is not valid is left out
+- answers on a locked signer, as `/keytypes` does
 
 `/admin/keys`:
 
