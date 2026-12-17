@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/genstore"
@@ -282,7 +283,7 @@ func countBuilds(server *Signer) (all, fromPassphrase *atomic.Int32) {
 func plantKey(t *testing.T, server *Signer, payload *apkeys.Payload) {
 	t.Helper()
 	if err := server.productRuntime().WithKeyring(func(kr *crypto.Keyring) error {
-		_, saveErr := apkeys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, kr)
+		_, saveErr := apkeys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr)
 		return saveErr
 	}); err != nil {
 		t.Fatalf("SaveNewPayload(%s) error = %v", payload.Category, err)
@@ -587,7 +588,7 @@ teal: |
 			if err := payload.SetLogicSigOpcodeProfile(lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), false); err != nil {
 				return err
 			}
-			saved, saveErr := apkeys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, kr)
+			saved, saveErr := apkeys.SaveNewPayload(mustActiveKeyPaths(t, server), payload, false, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr)
 			if saveErr != nil {
 				return saveErr
 			}

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"github.com/aplane-algo/aplane/internal/keys"
@@ -33,7 +34,7 @@ func TestWitnessEd25519GenerateRandomScansAndLoads(t *testing.T) {
 	paths = genstoretest.BindActive(t, paths, active)
 
 	g := &WitnessEd25519Generator{}
-	result, err := g.GenerateRandom(context.Background(), paths, kr, witness.Ed25519V1, nil)
+	result, err := g.GenerateRandom(context.Background(), paths, kr, witness.Ed25519V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateRandom() error = %v", err)
 	}
@@ -99,7 +100,7 @@ func TestWitnessEd25519GenerateFromSeed(t *testing.T) {
 
 	g := &WitnessEd25519Generator{}
 	seed := bytes.Repeat([]byte{7}, ed25519.SeedSize)
-	result, err := g.GenerateFromSeed(context.Background(), paths, seed, kr, witness.Ed25519V1, nil)
+	result, err := g.GenerateFromSeed(context.Background(), paths, seed, kr, witness.Ed25519V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed() error = %v", err)
 	}
@@ -107,13 +108,13 @@ func TestWitnessEd25519GenerateFromSeed(t *testing.T) {
 	if result.PublicKeyHex != hex.EncodeToString(want) {
 		t.Fatalf("PublicKeyHex = %s, want %x", result.PublicKeyHex, want)
 	}
-	if _, err := g.GenerateFromSeed(context.Background(), paths, seed[:31], kr, witness.Ed25519V1, nil); err == nil {
+	if _, err := g.GenerateFromSeed(context.Background(), paths, seed[:31], kr, witness.Ed25519V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("GenerateFromSeed() accepted a 31-byte seed")
 	}
-	if _, err := g.GenerateFromSeed(context.Background(), paths, seed, kr, witness.Falcon1024V1, nil); err == nil {
+	if _, err := g.GenerateFromSeed(context.Background(), paths, seed, kr, witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("GenerateFromSeed() accepted another key type")
 	}
-	if _, err := g.GenerateRandom(context.Background(), paths, kr, "native.ed25519", nil); err == nil {
+	if _, err := g.GenerateRandom(context.Background(), paths, kr, "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("GenerateRandom() accepted another key type")
 	}
 }

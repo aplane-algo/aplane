@@ -561,6 +561,14 @@ type KeyInfo struct {
 	// back to it included, under every rekeys policy setting (code
 	// rekey_target_not_valid); the rekeys setting does not read it.
 	ValidRekeyTarget bool `json:"valid_rekey_target"`
+	// Label is the key's label, if it was given one. A label locates a key;
+	// only its address identifies it. Two keys with one label come only from
+	// a direct write into the store, and both are listed.
+	Label string `json:"label,omitempty"`
+	// GeneratedBy is the principal ID that generated or imported the key on
+	// a node (for example "system:product-admin"), absent for a key written
+	// before keys recorded it. A restore keeps the archived value.
+	GeneratedBy string `json:"generated_by,omitempty"`
 }
 
 // KeysResponse is the response from the /keys endpoint.

@@ -11,6 +11,7 @@ import (
 
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
 	internalkeygen "github.com/aplane-algo/aplane/internal/keygen"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypecatalog"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	sigverify "github.com/aplane-algo/aplane/internal/sigconstruction/verify"
@@ -30,7 +31,7 @@ func (g *WitnessFalcon1024Generator) RoutingFamily() string {
 	return witness.Falcon1024V1
 }
 
-func (g *WitnessFalcon1024Generator) GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, params map[string]string) (*internalkeygen.GenerationResult, error) {
+func (g *WitnessFalcon1024Generator) GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	_ = ctx
 	_ = params
 	if keyType != witness.Falcon1024V1 {
@@ -46,10 +47,10 @@ func (g *WitnessFalcon1024Generator) GenerateFromSeed(ctx context.Context, paths
 	}
 	defer securecrypto.ZeroBytes(privateKey)
 
-	return internalkeygen.SaveWitnessKey(paths, keyType, publicKey, privateKey, kr)
+	return internalkeygen.SaveWitnessKey(paths, keyType, publicKey, privateKey, provenance, kr)
 }
 
-func (g *WitnessFalcon1024Generator) GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, mnemonic string, kr *securecrypto.Keyring, keyType string, params map[string]string) (*internalkeygen.GenerationResult, error) {
+func (g *WitnessFalcon1024Generator) GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, mnemonic string, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	_ = ctx
 	_ = paths
 	_ = mnemonic
@@ -58,7 +59,7 @@ func (g *WitnessFalcon1024Generator) GenerateFromMnemonic(ctx context.Context, p
 	return nil, fmt.Errorf("mnemonic import not supported for key type: %s", keyType)
 }
 
-func (g *WitnessFalcon1024Generator) GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string) (*internalkeygen.GenerationResult, error) {
+func (g *WitnessFalcon1024Generator) GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	_ = ctx
 	_ = params
 	if keyType != witness.Falcon1024V1 {
@@ -77,7 +78,7 @@ func (g *WitnessFalcon1024Generator) GenerateRandom(ctx context.Context, paths s
 	}
 	defer securecrypto.ZeroBytes(privateKey)
 
-	return internalkeygen.SaveWitnessKey(paths, keyType, publicKey, privateKey, kr)
+	return internalkeygen.SaveWitnessKey(paths, keyType, publicKey, privateKey, provenance, kr)
 }
 
 // validateWitnessPair verifies a Falcon-1024 witness keypair with a fixed,

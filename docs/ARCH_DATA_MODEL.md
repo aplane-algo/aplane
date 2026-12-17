@@ -371,7 +371,25 @@ Durable signing metadata includes:
   `rekey_target_not_valid` invariant and `/keys` read it from the key, never
   from the live key type registry, and every path that carries an existing
   record (backup, restore, copy) carries it unchanged,
-- creation parameters and timestamps.
+- creation parameters and timestamps,
+- optional `label` and `generated_by` on every category, the key's provenance.
+  `label` (`[a-z][a-z0-9_-]{0,63}`, `keys.ValidLabel`) locates a key; it
+  grants nothing. `generated_by` is the principal ID that generated or imported
+  the key on this node: `system:product-admin` for the admin, `client:SHA256:…`
+  for an enrolled client. Every new key records `generated_by`
+  (`keys.SaveNewPayload` refuses one without it); a key written before
+  provenance existed has neither field, and that absence matches no principal,
+  the admin included. A backup, restore or copy carries both unchanged, and a
+  key is written once: a save refuses a selector the generation holds, so a
+  re-import or a regenerated LogicSig instance cannot rewrite who generated
+  it. Labels are unique per node by admission: generation, import and restore
+  refuse a label another key holds (`label_in_use`), each under the store
+  mutation lock, against the active generation itself (`keys.LabelHolders`),
+  not the runtime's published index, which a reload that failed after a write
+  may not have refreshed. Store validation and reload never check labels, so
+  a duplicate written into the store by hand loads, and the writers go on
+  refusing that label. An offline rebuild (`apstore rebuild`) carries an
+  archive as it is, duplicates included.
 
 The full field set is `payloadWire` in `internal/keys/payload_codec.go`.
 

@@ -15,7 +15,9 @@ import (
 	"testing"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore/keystoretest"
 	"github.com/aplane-algo/aplane/internal/witness"
 
@@ -61,11 +63,11 @@ func prepareThenGenerate(t *testing.T, service Service, params map[string]string
 		t.Fatalf("the IPC projection carries %q, the preparation %q", projected.Warnings, review.Warnings)
 	}
 	generated, err := service.GenerateReviewedKey(context.Background(), plainHostKeyType, review.Parameters,
-		ReviewedValues{Fingerprint: review.ReviewFingerprint, BoundaryDigest: review.BoundaryDigest})
+		ReviewedValues{Fingerprint: review.ReviewFingerprint, BoundaryDigest: review.BoundaryDigest}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateReviewedKey() error = %#v", err)
 	}
-	direct, err := service.GenerateKey(context.Background(), plainHostKeyType, params)
+	direct, err := service.GenerateKey(context.Background(), plainHostKeyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %#v", err)
 	}
@@ -204,7 +206,7 @@ func TestAHeldCosignerKeyAndALowFeeLimitBothWarn(t *testing.T) {
 func generateHeldFalconKey(t *testing.T, ir *productruntime.Runtime, service Service) (selector, publicKeyHex string) {
 	t.Helper()
 	nativefalcon1024signerreg.RegisterSigner()
-	held, err := service.GenerateKey(context.Background(), "native.falcon1024", nil)
+	held, err := service.GenerateKey(context.Background(), "native.falcon1024", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey(falcon1024) error = %#v", err)
 	}
@@ -244,7 +246,7 @@ func setupRotatingHolder(t *testing.T) (*productruntime.Runtime, Service) {
 
 func generateRotating(t *testing.T, service Service) *GenerateResult {
 	t.Helper()
-	rotating, err := service.GenerateKey(context.Background(), rotatingTestKeyType, map[string]string{rotatingkey.RotatingNetworkParameter: "testnet"})
+	rotating, err := service.GenerateKey(context.Background(), rotatingTestKeyType, map[string]string{rotatingkey.RotatingNetworkParameter: "testnet"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey(%s) error = %#v", rotatingTestKeyType, err)
 	}
@@ -278,7 +280,7 @@ func TestRekeyListRefusesARotatingAccountThisSignerHolds(t *testing.T) {
 	}
 	// A native account: the compile mock gives every Falcon LogicSig account one
 	// address, and this one must stay held while those come and go.
-	plain, err := service.GenerateKey(context.Background(), "native.ed25519", nil)
+	plain, err := service.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey(ed25519) error = %#v", err)
 	}
@@ -324,7 +326,7 @@ func TestRekeyListRefusesARotatingAccountThisSignerHolds(t *testing.T) {
 					t.Fatalf("PrepareGenerateKey() error = %#v", prepareErr)
 				}
 				generated, generateErr := service.GenerateReviewedKey(context.Background(), boundedHostKeyType, prepared.Parameters,
-					ReviewedValues{Fingerprint: prepared.ReviewFingerprint, BoundaryDigest: prepared.BoundaryDigest})
+					ReviewedValues{Fingerprint: prepared.ReviewFingerprint, BoundaryDigest: prepared.BoundaryDigest}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 				if generateErr != nil {
 					t.Fatalf("GenerateReviewedKey() error = %#v", generateErr)
 				}
@@ -336,14 +338,14 @@ func TestRekeyListRefusesARotatingAccountThisSignerHolds(t *testing.T) {
 			if prepareErr == nil || prepareErr.Kind != ErrorInvalidInput || prepareErr.Message != want {
 				t.Fatalf("PrepareGenerateKey() error = %#v, want %q", prepareErr, want)
 			}
-			if _, generateErr := service.GenerateKey(context.Background(), boundedHostKeyType, test.params); generateErr == nil ||
+			if _, generateErr := service.GenerateKey(context.Background(), boundedHostKeyType, test.params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); generateErr == nil ||
 				generateErr.Kind != ErrorInvalidInput || generateErr.Message != want {
 				t.Fatalf("GenerateKey() error = %#v, want %q", generateErr, want)
 			}
 			// A review made before the signer held the account doesn't carry it past
 			// generation: the reviewed call is checked like any other.
 			if _, generateErr := service.GenerateReviewedKey(context.Background(), boundedHostKeyType, test.params,
-				ReviewedValues{Fingerprint: "1:" + strings.Repeat("0", 64), BoundaryDigest: strings.Repeat("0", 64)}); generateErr == nil ||
+				ReviewedValues{Fingerprint: "1:" + strings.Repeat("0", 64), BoundaryDigest: strings.Repeat("0", 64)}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); generateErr == nil ||
 				generateErr.Kind != ErrorInvalidInput || generateErr.Message != want {
 				t.Fatalf("GenerateReviewedKey() error = %#v, want %q", generateErr, want)
 			}
@@ -386,7 +388,7 @@ func TestAStoredRekeyListNamingAHeldRotatingAccountStillLoads(t *testing.T) {
 	params := generalParams(boundary.RekeyOnlyThese)
 	params[boundary.ParameterRekeyTo] = rotating.Address
 	// Not held: the address says nothing about its type, so it is taken.
-	listed, err := service.GenerateKey(context.Background(), boundedHostKeyType, params)
+	listed, err := service.GenerateKey(context.Background(), boundedHostKeyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey(list naming a rotating account held elsewhere) error = %#v", err)
 	}
@@ -491,7 +493,7 @@ func TestGenerationWarningsAreThoseOfTheKeysHeldAtGeneration(t *testing.T) {
 			generate := func(review *PreparedGeneration) []string {
 				t.Helper()
 				generated, err := service.GenerateReviewedKey(context.Background(), plainHostKeyType, review.Parameters,
-					ReviewedValues{Fingerprint: review.ReviewFingerprint, BoundaryDigest: review.BoundaryDigest})
+					ReviewedValues{Fingerprint: review.ReviewFingerprint, BoundaryDigest: review.BoundaryDigest}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 				if err != nil {
 					t.Fatalf("GenerateReviewedKey() error = %#v", err)
 				}
@@ -548,7 +550,7 @@ func TestAReviewMadeBeforeTheRotatingAccountWasHeldIsRefusedAtGeneration(t *test
 	putBack()
 	want := "rekey_to: " + rotatingkey.RekeyTargetRefusal(rotating.Address)
 	generated, err := service.GenerateReviewedKey(context.Background(), boundedHostKeyType, review.Parameters,
-		ReviewedValues{Fingerprint: review.ReviewFingerprint, BoundaryDigest: review.BoundaryDigest})
+		ReviewedValues{Fingerprint: review.ReviewFingerprint, BoundaryDigest: review.BoundaryDigest}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || err.Kind != ErrorInvalidInput || err.Message != want {
 		t.Fatalf("GenerateReviewedKey() = %+v, %#v; want %q", generated, err, want)
 	}
@@ -571,8 +573,8 @@ func TestHeldKeyChecksComeAfterTheLockAndTheGenerationChecks(t *testing.T) {
 	bogus := ReviewedValues{Fingerprint: "1:" + strings.Repeat("0", 64), BoundaryDigest: strings.Repeat("0", 64)}
 	attempt := func() map[string]*Error {
 		_, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, params())
-		_, generateErr := service.GenerateKey(context.Background(), boundedHostKeyType, params())
-		_, reviewedErr := service.GenerateReviewedKey(context.Background(), boundedHostKeyType, params(), bogus)
+		_, generateErr := service.GenerateKey(context.Background(), boundedHostKeyType, params(), keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
+		_, reviewedErr := service.GenerateReviewedKey(context.Background(), boundedHostKeyType, params(), bogus, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		return map[string]*Error{"PrepareGenerateKey": prepareErr, "GenerateKey": generateErr, "GenerateReviewedKey": reviewedErr}
 	}
 	expect := func(t *testing.T, kind ErrorKind, contains string) {

@@ -29,15 +29,15 @@ type Generator interface {
 
 	// GenerateFromSeed generates a key from a deterministic seed.
 	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "native.ed25519").
-	GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *crypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error)
+	GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *crypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error)
 
 	// GenerateFromMnemonic generates a key from mnemonic words.
 	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "native.ed25519").
-	GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, mnemonic string, kr *crypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error)
+	GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, mnemonic string, kr *crypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error)
 
 	// GenerateRandom generates a new random key.
 	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "native.ed25519").
-	GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *crypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error)
+	GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *crypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error)
 }
 
 // ErrInvalidParams marks key-generation failures caused by invalid

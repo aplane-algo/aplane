@@ -2444,6 +2444,11 @@ warning does not establish that no leaf was reused.
   from its key type's declaration then (always present). When it is false, the
   signer refuses a rekey of any account to this address, the account's own
   included, under every `rekeys` setting (`rekey_target_not_valid`)
+- optional `label` and `generated_by`: the key's provenance as its record
+  holds it (see [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#key-files)). A label
+  locates a key and grants nothing; `generated_by` is the principal ID that
+  generated or imported the key. A key written before provenance existed has
+  neither. Older SDKs ignore both, as they ignore any field they do not know
 - optional `is_witness_key`: cosigner-key rows set it and use `address` as
   the Witness Key ID, not as an Algorand spending address.
   Witness Key IDs are always 52-character uppercase base32

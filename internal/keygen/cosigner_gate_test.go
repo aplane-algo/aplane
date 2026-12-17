@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/keys"
 
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -20,15 +21,15 @@ type registryTestGenerator struct {
 
 func (g *registryTestGenerator) RoutingFamily() string { return g.family }
 
-func (g *registryTestGenerator) GenerateFromSeed(context.Context, storepaths.Paths, []byte, *crypto.Keyring, string, map[string]string) (*GenerationResult, error) {
+func (g *registryTestGenerator) GenerateFromSeed(context.Context, storepaths.Paths, []byte, *crypto.Keyring, string, map[string]string, keys.Provenance) (*GenerationResult, error) {
 	return nil, nil
 }
 
-func (g *registryTestGenerator) GenerateFromMnemonic(context.Context, storepaths.Paths, string, *crypto.Keyring, string, map[string]string) (*GenerationResult, error) {
+func (g *registryTestGenerator) GenerateFromMnemonic(context.Context, storepaths.Paths, string, *crypto.Keyring, string, map[string]string, keys.Provenance) (*GenerationResult, error) {
 	return nil, nil
 }
 
-func (g *registryTestGenerator) GenerateRandom(context.Context, storepaths.Paths, *crypto.Keyring, string, map[string]string) (*GenerationResult, error) {
+func (g *registryTestGenerator) GenerateRandom(context.Context, storepaths.Paths, *crypto.Keyring, string, map[string]string, keys.Provenance) (*GenerationResult, error) {
 	return nil, nil
 }
 

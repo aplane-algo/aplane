@@ -12,8 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/fsutil"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -29,7 +31,7 @@ func cosignerWithKey(t *testing.T) (Service, string) {
 	t.Helper()
 	ir := setupProductRuntimeWithRole(t, noderole.RoleCosigner)
 	svc := Service{Runtime: ir, MutationLock: &recordingLock{}}
-	result, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil)
+	result, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey(cosigner) error = %#v", err)
 	}
@@ -403,7 +405,7 @@ func TestSetSourceTokenRefusesADestinationThatIsNotTheLiveOne(t *testing.T) {
 		})
 	}
 
-	other, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil)
+	other, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %#v", err)
 	}

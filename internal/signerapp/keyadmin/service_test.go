@@ -15,13 +15,16 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 	sdkcrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/crypto"
@@ -35,6 +38,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
+	"github.com/aplane-algo/aplane/internal/lsigsalt"
 	"github.com/aplane-algo/aplane/internal/lsigsalt/lsigsalttest"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
@@ -177,7 +181,7 @@ func TestServiceGenerateKeyEd25519(t *testing.T) {
 	audit := &auditRecorder{}
 	svc := Service{AuditLog: audit, Runtime: ir}
 
-	result, err := svc.GenerateKey(context.Background(), "native.ed25519", nil)
+	result, err := svc.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %#v", err)
 	}
@@ -212,7 +216,7 @@ func TestServiceGenerateKeyCosignerComponent(t *testing.T) {
 			audit := &auditRecorder{}
 			svc := Service{AuditLog: audit, Runtime: ir}
 
-			result, err := svc.GenerateKey(context.Background(), keyType, nil)
+			result, err := svc.GenerateKey(context.Background(), keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if err != nil {
 				t.Fatalf("GenerateKey(component) error = %#v", err)
 			}
@@ -304,7 +308,7 @@ teal: |
 
 	result, svcErr := (Service{Runtime: ir}).GenerateKey(context.Background(), keyType, map[string]string{
 		cosignerrefs.ParamCosignerName: "bounded-cosigner",
-	})
+	}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if svcErr != nil {
 		t.Fatalf("GenerateKey() error = %#v", svcErr)
 	}
@@ -327,7 +331,7 @@ teal: |
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, svcErr = (Service{Runtime: ir}).GenerateKey(context.Background(), keyType, map[string]string{cosignerrefs.ParamCosignerName: unknown})
+	_, svcErr = (Service{Runtime: ir}).GenerateKey(context.Background(), keyType, map[string]string{cosignerrefs.ParamCosignerName: unknown}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if svcErr == nil || svcErr.Kind != ErrorInvalidInput || !strings.Contains(svcErr.Message, `"stray.json": unsupported schema "wrong"`) ||
 		strings.Contains(svcErr.Message, ir.KeyPaths().CosignerRefsDir()) {
 		t.Fatalf("GenerateKey(unknown Witness Key ID) error = %#v, want the stray file named by its file name", svcErr)
@@ -338,7 +342,7 @@ func TestServiceGenerateKeyRejectsKeyTypeDisallowedByNodeRole(t *testing.T) {
 	ir := setupProductRuntime(t)
 	svc := Service{Runtime: ir}
 
-	result, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil)
+	result, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if result != nil {
 		t.Fatalf("GenerateKey(component in signer node) result = %#v, want nil", result)
 	}
@@ -348,7 +352,7 @@ func TestServiceGenerateKeyRejectsKeyTypeDisallowedByNodeRole(t *testing.T) {
 
 	ir = setupProductRuntimeWithRole(t, noderole.RoleCosigner)
 	svc.Runtime = ir
-	result, err = svc.GenerateKey(context.Background(), "native.ed25519", nil)
+	result, err = svc.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if result != nil {
 		t.Fatalf("GenerateKey(ed25519 in cosigner node) result = %#v, want nil", result)
 	}
@@ -365,7 +369,7 @@ func TestServiceGenerateKeyUsesMutationLock(t *testing.T) {
 		MutationLock: lock,
 	}
 
-	if _, err := svc.GenerateKey(context.Background(), "native.ed25519", nil); err != nil {
+	if _, err := svc.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil {
 		t.Fatalf("GenerateKey() error = %#v", err)
 	}
 	if lock.locks != 1 || lock.unlocks != 1 || lock.held {
@@ -377,7 +381,7 @@ func TestServiceGenerateKeyRequiresKeyType(t *testing.T) {
 	ir := setupProductRuntime(t)
 	svc := Service{Runtime: ir}
 
-	result, err := svc.GenerateKey(context.Background(), "", nil)
+	result, err := svc.GenerateKey(context.Background(), "", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if result != nil {
 		t.Fatalf("GenerateKey() result = %#v, want nil", result)
 	}
@@ -390,7 +394,7 @@ func TestServiceGenerateKeyRejectsLibraryProviderBeforeActivation(t *testing.T) 
 	ir := setupProductRuntime(t)
 	svc := Service{Runtime: ir}
 
-	result, err := svc.GenerateKey(context.Background(), "aplane.ed25519.v1", nil)
+	result, err := svc.GenerateKey(context.Background(), "aplane.ed25519.v1", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if result != nil {
 		t.Fatalf("GenerateKey() result = %#v, want nil", result)
 	}
@@ -416,7 +420,7 @@ func TestServiceGenerateKeyRereadsActivationAfterDeactivation(t *testing.T) {
 		t.Fatalf("Delete() error = %v", err)
 	}
 
-	result, genErr := svc.GenerateKey(context.Background(), keyType, nil)
+	result, genErr := svc.GenerateKey(context.Background(), keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if result != nil {
 		t.Fatalf("GenerateKey() result = %#v, want nil", result)
 	}
@@ -456,11 +460,11 @@ teal: |
 	lsigprovider.RegisterIfAbsent(generictemplate.NewYAMLTemplate(spec))
 
 	called := false
-	svc.GenerateGenericLSig = func(context.Context, string, map[string]string) (string, error) {
+	svc.GenerateGenericLSig = func(context.Context, string, map[string]string, keys.Provenance) (string, error) {
 		called = true
 		return "ADDR", nil
 	}
-	result, genErr := svc.GenerateKey(context.Background(), keyType, nil)
+	result, genErr := svc.GenerateKey(context.Background(), keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if result != nil {
 		t.Fatalf("GenerateKey() result = %#v, want nil", result)
 	}
@@ -477,7 +481,7 @@ func TestServiceDeleteKeyRemovesKeyAndAudits(t *testing.T) {
 	audit := &auditRecorder{}
 	svc := Service{AuditLog: audit, Runtime: ir}
 
-	genResult, genErr := svc.GenerateKey(context.Background(), "native.ed25519", nil)
+	genResult, genErr := svc.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if genErr != nil {
 		t.Fatalf("GenerateKey() error = %#v", genErr)
 	}
@@ -511,7 +515,7 @@ func TestServiceDeleteKeyRemovesCosignerComponentKey(t *testing.T) {
 	ir := setupProductRuntimeWithRole(t, noderole.RoleCosigner)
 	svc := Service{Runtime: ir}
 
-	genResult, genErr := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil)
+	genResult, genErr := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if genErr != nil {
 		t.Fatalf("GenerateKey(component) error = %#v", genErr)
 	}
@@ -567,7 +571,7 @@ func TestServiceKeyInventoryReportsTemplateProvenanceWarningsOnly(t *testing.T) 
 		t.Fatal(err)
 	}
 	if err := ir.WithKeyring(func(mk *crypto.Keyring) error {
-		result, saveErr := keys.SaveNewPayload(ir.KeyPaths(), payload, false, mk)
+		result, saveErr := keys.SaveNewPayload(ir.KeyPaths(), payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, mk)
 		if saveErr == nil && result.Address != address {
 			return fmt.Errorf("saved address %s does not match expected %s", result.Address, address)
 		}
@@ -625,7 +629,7 @@ func TestServiceGenerateKeyGenericPassesThroughSuccessAndErrors(t *testing.T) {
 	installServiceGenericTemplate(t, ir)
 	svc := Service{Runtime: ir}
 
-	svc.GenerateGenericLSig = func(_ context.Context, keyType string, params map[string]string) (string, error) {
+	svc.GenerateGenericLSig = func(_ context.Context, keyType string, params map[string]string, _ keys.Provenance) (string, error) {
 		if keyType != serviceGenericKeyType {
 			t.Fatalf("keyType = %q, want %s", keyType, serviceGenericKeyType)
 		}
@@ -635,7 +639,7 @@ func TestServiceGenerateKeyGenericPassesThroughSuccessAndErrors(t *testing.T) {
 		return "ADDR", nil
 	}
 
-	result, err := svc.GenerateKey(context.Background(), serviceGenericKeyType, map[string]string{"owner": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"})
+	result, err := svc.GenerateKey(context.Background(), serviceGenericKeyType, map[string]string{"owner": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey(generic) error = %#v", err)
 	}
@@ -643,10 +647,10 @@ func TestServiceGenerateKeyGenericPassesThroughSuccessAndErrors(t *testing.T) {
 		t.Fatalf("GenerateKey(generic) = %#v, want address ADDR keyType %s", result, serviceGenericKeyType)
 	}
 
-	svc.GenerateGenericLSig = func(context.Context, string, map[string]string) (string, error) {
+	svc.GenerateGenericLSig = func(context.Context, string, map[string]string, keys.Provenance) (string, error) {
 		return "", errors.New("boom")
 	}
-	if result, err := svc.GenerateKey(context.Background(), serviceGenericKeyType, map[string]string{"owner": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"}); result != nil || err == nil || err.Kind != ErrorInternal {
+	if result, err := svc.GenerateKey(context.Background(), serviceGenericKeyType, map[string]string{"owner": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); result != nil || err == nil || err.Kind != ErrorInternal {
 		t.Fatalf("GenerateKey(generic error) = (%#v, %#v), want internal error", result, err)
 	}
 }
@@ -660,10 +664,10 @@ func TestServicePlainHostsCreateOnlyOnceEnabledAndTakeNoMnemonic(t *testing.T) {
 	t.Run("aplane.falcon1024.v1 by default", func(t *testing.T) {
 		ir := setupProductRuntime(t)
 		svc := Service{Runtime: ir, AuditLog: &auditRecorder{}}
-		if result, err := svc.GenerateKey(context.Background(), "aplane.falcon1024.v1", nil); err != nil || result == nil {
+		if result, err := svc.GenerateKey(context.Background(), "aplane.falcon1024.v1", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil || result == nil {
 			t.Fatalf("GenerateKey(aplane.falcon1024.v1) = %v, %v", result, err)
 		}
-		if result, err := svc.ImportKey(context.Background(), "aplane.falcon1024.v1", []byte("invalid phrase"), nil); result != nil || err == nil || !strings.Contains(err.Message, "mnemonic import not supported") {
+		if result, err := svc.ImportKey(context.Background(), "aplane.falcon1024.v1", []byte("invalid phrase"), nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); result != nil || err == nil || !strings.Contains(err.Message, "mnemonic import not supported") {
 			t.Fatalf("ImportKey(aplane.falcon1024.v1) = %v, %v", result, err)
 		}
 	})
@@ -679,7 +683,7 @@ func TestServicePlainHostsCreateOnlyOnceEnabledAndTakeNoMnemonic(t *testing.T) {
 				if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{KeyType: keyType, Source: keytypestate.SourceCompiled, State: state}); err != nil {
 					t.Fatal(err)
 				}
-				result, err := svc.GenerateKey(context.Background(), keyType, nil)
+				result, err := svc.GenerateKey(context.Background(), keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 				switch state {
 				case keytypestate.StateEnabled:
 					if err != nil || result == nil {
@@ -690,7 +694,7 @@ func TestServicePlainHostsCreateOnlyOnceEnabledAndTakeNoMnemonic(t *testing.T) {
 						t.Fatalf("GenerateKey(%s, disabled) = %v, %v", keyType, result, err)
 					}
 				}
-				if result, err := svc.ImportKey(context.Background(), keyType, []byte("invalid phrase"), nil); result != nil || err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, importRefusal) {
+				if result, err := svc.ImportKey(context.Background(), keyType, []byte("invalid phrase"), nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); result != nil || err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, importRefusal) {
 					t.Fatalf("ImportKey(%s, %s) = %v, %v", keyType, state, result, err)
 				}
 			}
@@ -708,7 +712,7 @@ func TestServiceImportKeyRejectsKeyTypeDisallowedByNodeRole(t *testing.T) {
 	svc := Service{Runtime: ir}
 	mnemonic := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
 
-	result, err := svc.ImportKey(context.Background(), "aplane.falcon1024.v1", []byte(mnemonic), nil)
+	result, err := svc.ImportKey(context.Background(), "aplane.falcon1024.v1", []byte(mnemonic), nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if result != nil {
 		t.Fatalf("ImportKey(disallowed node role) result = %#v, want nil", result)
 	}
@@ -723,7 +727,7 @@ func TestServiceImportKeyLockedReturnsLockedError(t *testing.T) {
 	svc := Service{Runtime: ir}
 	mnemonic := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
 
-	result, err := svc.ImportKey(context.Background(), "aplane.falcon1024.v1", []byte(mnemonic), nil)
+	result, err := svc.ImportKey(context.Background(), "aplane.falcon1024.v1", []byte(mnemonic), nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if result != nil {
 		t.Fatalf("ImportKey(locked) result = %#v, want nil", result)
 	}
@@ -791,16 +795,46 @@ teal: |
 func configureFalconCompileMock(t *testing.T) {
 	t.Helper()
 	program := lsigsalttest.OffCurve(t, []byte{13, 0x81, 0}, 2)
-	client, err := algod.MakeClientWithTransport("http://mock-algod", "", nil, falconCompileMockTransport{bytecode: program.Bytecode, hash: program.Address.String()})
+	client, err := algod.MakeClientWithTransport("http://mock-algod", "", nil, newCompileMock(t, program))
 	if err != nil {
 		t.Fatalf("MakeClientWithTransport() error = %v", err)
 	}
 	lsigprovider.ConfigureAlgodClient(client)
 }
 
+// falconCompileMockTransport answers algod's compile as algod does in the
+// one way generation relies on: each distinct TEAL source compiles to a
+// program of its own, so two keys get two addresses. The first source gets
+// first, the program a test that compiles once expects; each later one a
+// variant of it, off the curve as a compiled program must be.
 type falconCompileMockTransport struct {
-	bytecode []byte
-	hash     string
+	t     testing.TB
+	first lsigsalt.FindResult
+	mu    *sync.Mutex
+	// programs is each source compiled so far, by source.
+	programs map[string]lsigsalt.FindResult
+}
+
+func newCompileMock(t testing.TB, first lsigsalt.FindResult) falconCompileMockTransport {
+	return falconCompileMockTransport{t: t, first: first, mu: &sync.Mutex{}, programs: make(map[string]lsigsalt.FindResult)}
+}
+
+// compiled is the program source compiles to: the nth source's is first with
+// n in its pushint's varint and the last byte chosen off the curve.
+func (m falconCompileMockTransport) compiled(source []byte) lsigsalt.FindResult {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if program, ok := m.programs[string(source)]; ok {
+		return program
+	}
+	program := m.first
+	if n := len(m.programs); n > 0 {
+		base := m.first.Bytecode[:len(m.first.Bytecode)-1]
+		variant := append(slices.Clone(base), 0x80|byte(n&0x7f), 0x80|byte(n>>7&0x7f), 0)
+		program = lsigsalttest.OffCurve(m.t, variant, len(variant)-1)
+	}
+	m.programs[string(source)] = program
+	return program
 }
 
 func (m falconCompileMockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -812,10 +846,12 @@ func (m falconCompileMockTransport) RoundTrip(req *http.Request) (*http.Response
 			Request:    req,
 		}, nil
 	}
-	if _, err := io.ReadAll(req.Body); err != nil {
+	source, err := io.ReadAll(req.Body)
+	if err != nil {
 		return nil, err
 	}
-	body := []byte(`{"result":"` + base64.StdEncoding.EncodeToString(m.bytecode) + `","hash":"` + m.hash + `"}`)
+	program := m.compiled(source)
+	body := []byte(`{"result":"` + base64.StdEncoding.EncodeToString(program.Bytecode) + `","hash":"` + program.Address.String() + `"}`)
 	return &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"application/json"}},
@@ -861,7 +897,7 @@ func TestServiceKeyInventoryComparesAccountDefinition(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := ir.WithKeyring(func(mk *crypto.Keyring) error {
-				_, saveErr := keys.SaveNewPayload(ir.KeyPaths(), payload, false, mk)
+				_, saveErr := keys.SaveNewPayload(ir.KeyPaths(), payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, mk)
 				return saveErr
 			}); err != nil {
 				t.Fatalf("write key file error = %v", err)
@@ -895,13 +931,13 @@ func TestServiceGenerateKeyResolvesThroughInstance(t *testing.T) {
 	t.Cleanup(func() { lsigprovider.Unregister(keyType) })
 	svc := Service{AuditLog: &auditRecorder{}, Runtime: ir}
 
-	_, err := svc.GenerateKey(context.Background(), keyType, map[string]string{"shape": "other"})
+	_, err := svc.GenerateKey(context.Background(), keyType, map[string]string{"shape": "other"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "unknown shape") {
 		t.Fatalf("GenerateKey(unknown shape) error = %#v", err)
 	}
 	// A cosigner the parameters ask for is resolved before the instance, and an
 	// unknown reference never falls back to an account without one.
-	_, err = svc.GenerateKey(context.Background(), keyType, map[string]string{"shape": "list", "cosigner": "missing"})
+	_, err = svc.GenerateKey(context.Background(), keyType, map[string]string{"shape": "list", "cosigner": "missing"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "not found") {
 		t.Fatalf("GenerateKey(unknown cosigner) error = %#v", err)
 	}
@@ -925,7 +961,7 @@ func TestServiceAsksTheCreationAdvisorOnce(t *testing.T) {
 			return err
 		},
 		"GenerateKey": func(params map[string]string) *Error {
-			_, err := svc.GenerateKey(context.Background(), keyType, params)
+			_, err := svc.GenerateKey(context.Background(), keyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			return err
 		},
 	}
@@ -1025,7 +1061,7 @@ func TestServiceDeleteKeyRemovesStageTable(t *testing.T) {
 	ir := setupProductRuntime(t)
 	svc := Service{AuditLog: &auditRecorder{}, Runtime: ir}
 
-	genResult, genErr := svc.GenerateKey(context.Background(), "native.ed25519", nil)
+	genResult, genErr := svc.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if genErr != nil {
 		t.Fatalf("GenerateKey() error = %#v", genErr)
 	}
@@ -1078,20 +1114,20 @@ func TestServiceRefusesTheDisabledPlainHostAndKeepsNativeDefaults(t *testing.T) 
 	mnemonic := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
 
 	cosigned := map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused, hostmeta.CosignerPublicKeyParameter: strings.Repeat("41", hostmeta.DefaultCosignerPublicKeySize)}
-	if _, err := svc.GenerateKey(context.Background(), "aplane.ed25519.v1", cosigned); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, want) {
+	if _, err := svc.GenerateKey(context.Background(), "aplane.ed25519.v1", cosigned, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, want) {
 		t.Fatalf("GenerateKey(aplane.ed25519.v1) before enabling = %#v, want %q", err, want)
 	}
-	if _, err := svc.ImportKey(context.Background(), "aplane.ed25519.v1", []byte(mnemonic), nil); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, want) {
+	if _, err := svc.ImportKey(context.Background(), "aplane.ed25519.v1", []byte(mnemonic), nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, want) {
 		t.Fatalf("ImportKey(aplane.ed25519.v1) before enabling = %#v, want %q", err, want)
 	}
-	if result, err := svc.GenerateKey(context.Background(), "aplane.falcon1024.v1", cosigned); err != nil || result.Address == "" {
+	if result, err := svc.GenerateKey(context.Background(), "aplane.falcon1024.v1", cosigned, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil || result.Address == "" {
 		t.Fatalf("GenerateKey(aplane.falcon1024.v1) on a new runtime = %+v, %#v; want the Falcon plain host enabled by default", result, err)
 	}
-	if _, err := svc.GenerateKey(context.Background(), "example.unknown.v1", nil); err == nil || err.Message != "invalid key type: example.unknown.v1" {
+	if _, err := svc.GenerateKey(context.Background(), "example.unknown.v1", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || err.Message != "invalid key type: example.unknown.v1" {
 		t.Fatalf("GenerateKey(unknown) = %#v, want the invalid key type refusal", err)
 	}
 	for _, native := range []string{"native.ed25519", "native.falcon1024"} {
-		if result, err := svc.GenerateKey(context.Background(), native, nil); err != nil || result.Address == "" {
+		if result, err := svc.GenerateKey(context.Background(), native, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil || result.Address == "" {
 			t.Fatalf("GenerateKey(%s) on a new runtime = %+v, %#v; want the native key type enabled by default", native, result, err)
 		}
 	}

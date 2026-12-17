@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/lsig/clientreg"
@@ -23,7 +24,7 @@ func TestDSALogicSigKeyRecordsValidRekeyTarget(t *testing.T) {
 	for i := range seed {
 		seed[i] = byte(i + 7)
 	}
-	result, err := newTestGenerator().GenerateFromSeed(context.Background(), paths, seed, kr, "aplane.falcon1024.v1", nil)
+	result, err := newTestGenerator().GenerateFromSeed(context.Background(), paths, seed, kr, "aplane.falcon1024.v1", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed() error = %v", err)
 	}

@@ -10,6 +10,7 @@ import (
 
 	algocrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
@@ -33,7 +34,7 @@ func TestNativeKeysRecordValidRekeyTarget(t *testing.T) {
 		{"native.ed25519", &Ed25519Generator{}},
 		{nativefalcon1024.KeyType, &NativeFalcon1024Generator{}},
 	} {
-		result, err := tc.gen.GenerateRandom(context.Background(), paths, kr, tc.keyType, nil)
+		result, err := tc.gen.GenerateRandom(context.Background(), paths, kr, tc.keyType, nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		if err != nil {
 			t.Fatalf("%s: GenerateRandom() error = %v", tc.keyType, err)
 		}
@@ -62,7 +63,7 @@ func TestSaveNewKeyFailsForAnUnresolvedKeyType(t *testing.T) {
 	payload := apkeys.NewEd25519Payload(account.PublicKey, account.PrivateKey)
 	defer payload.ZeroSecrets()
 	payload.KeyType = "test.rekey-target-unregistered.v1"
-	if result, err := SaveNewKey(paths, payload, kr); err == nil || result != nil || !strings.Contains(err.Error(), "does not resolve") {
+	if result, err := SaveNewKey(paths, payload, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr); err == nil || result != nil || !strings.Contains(err.Error(), "does not resolve") {
 		t.Fatalf("SaveNewKey() = %+v, %v; want an unresolved declaration", result, err)
 	}
 	scanned := keystest.ScanKeys(t, paths, kr)

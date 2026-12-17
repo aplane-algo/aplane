@@ -1404,10 +1404,16 @@ func TestRekeyedAccountRejectsMissingAuthAddress(t *testing.T) {
 		t.Fatalf("failed to fund rekeyed account: %v", err)
 	}
 
+	// authDeleted is whether the test got as far as deleting the auth key,
+	// which cleanup then imports again; a signer refuses to import a key it
+	// holds.
+	authDeleted := false
 	t.Cleanup(func() {
 		apadmin.StopUnlockBackground()
-		if _, err := apadmin.ImportKey(authMnemonic); err != nil {
-			t.Fatalf("failed to restore auth account for cleanup: %v", err)
+		if authDeleted {
+			if _, err := apadmin.ImportKey(authMnemonic); err != nil {
+				t.Fatalf("failed to restore auth account for cleanup: %v", err)
+			}
 		}
 		if !waitForKey(t, signerd.GetURL(), authAddr, 10*time.Second) {
 			t.Fatalf("signer did not reload restored auth key %s", authAddr)
@@ -1439,6 +1445,7 @@ func TestRekeyedAccountRejectsMissingAuthAddress(t *testing.T) {
 	if err := apadmin.DeleteKey(authAddr); err != nil {
 		t.Fatalf("failed to delete auth key from signer: %v", err)
 	}
+	authDeleted = true
 	if !waitForKeyMissing(t, signerd.GetURL(), authAddr, 10*time.Second) {
 		t.Fatalf("signer still reports deleted auth key %s", authAddr)
 	}

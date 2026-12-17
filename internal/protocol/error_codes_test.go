@@ -32,6 +32,7 @@ var codeWireValues = map[string]string{
 	"ErrCodeSourceTokenNotSet":                  "source_token_not_set",
 	"ErrCodeSourceTokenDestinationChanged":      "source_token_destination_changed",
 	"ErrCodeSourceTokenFileFull":                "source_token_file_full",
+	"ErrCodeLabelInUse":                         "label_in_use",
 	"ErrCodeNodeFailClosed":                     "node_fail_closed",
 	"ErrCodeLoginTimeout":                       "login_timeout",
 	"ErrCodeInternal":                           "internal_error",

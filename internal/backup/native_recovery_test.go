@@ -8,6 +8,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
 	"github.com/aplane-algo/aplane/internal/keygen"
@@ -27,7 +28,7 @@ func TestNativeFalconBackupPreservesRecoveryEntropy(t *testing.T) {
 	for i := range entropy {
 		entropy[i] = byte(i)
 	}
-	generated, err := (&keygen.NativeFalcon1024Generator{}).GenerateFromSeed(context.Background(), source, entropy, kr, "native.falcon1024", nil)
+	generated, err := (&keygen.NativeFalcon1024Generator{}).GenerateFromSeed(context.Background(), source, entropy, kr, "native.falcon1024", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatal(err)
 	}

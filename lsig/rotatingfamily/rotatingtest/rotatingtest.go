@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/crypto/rotatinghybrid"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
@@ -261,7 +262,7 @@ func testScan(t *testing.T, s Scheme) {
 	payload, address := FixedPayload(t, s)
 	paths, kr := newStore(t)
 	// A rotating key type declares valid_rekey_target false.
-	if _, err := keys.SaveNewPayload(paths, payload, false, kr); err != nil {
+	if _, err := keys.SaveNewPayload(paths, payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr); err != nil {
 		t.Fatal(err)
 	}
 	scanned := keystest.ScanKeys(t, paths, kr)
@@ -301,10 +302,10 @@ func testGenerator(t *testing.T, s Scheme) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := gen.GenerateRandom(ctx, paths, kr, s.KeyType, map[string]string{}); !errors.Is(err, keygen.ErrInvalidParams) {
+	if _, err := gen.GenerateRandom(ctx, paths, kr, s.KeyType, map[string]string{}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); !errors.Is(err, keygen.ErrInvalidParams) {
 		t.Fatalf("missing network: err = %v", err)
 	}
-	result, err := gen.GenerateRandom(ctx, paths, kr, s.KeyType, map[string]string{"network": "testnet"})
+	result, err := gen.GenerateRandom(ctx, paths, kr, s.KeyType, map[string]string{"network": "testnet"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,17 +347,17 @@ func testGenerator(t *testing.T, s Scheme) {
 	if address != result.Address {
 		t.Fatalf("generated account %s is not the stored seed's account on testnet, %s", result.Address, address)
 	}
-	if _, err := gen.GenerateRandom(ctx, paths, kr, "aplane.rotating-hybrid.v1", map[string]string{"network": "testnet"}); err == nil {
+	if _, err := gen.GenerateRandom(ctx, paths, kr, "aplane.rotating-hybrid.v1", map[string]string{"network": "testnet"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("generator accepted a retired rotating key type")
 	}
-	if _, err := gen.GenerateFromSeed(ctx, paths, seed[:], kr, s.KeyType, nil); err == nil {
+	if _, err := gen.GenerateFromSeed(ctx, paths, seed[:], kr, s.KeyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("generation from a raw seed accepted")
 	}
 	words, _, err := rotatinghybrid.NewMnemonic()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gen.GenerateFromMnemonic(ctx, paths, strings.Join(words, " "), kr, s.KeyType, map[string]string{"network": "testnet"}); err == nil {
+	if _, err := gen.GenerateFromMnemonic(ctx, paths, strings.Join(words, " "), kr, s.KeyType, map[string]string{"network": "testnet"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("generation from a mnemonic accepted")
 	}
 }

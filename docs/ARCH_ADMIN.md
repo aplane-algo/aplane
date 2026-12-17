@@ -98,7 +98,7 @@ Transport notes:
   same-UID local mode may use `<data_dir>/aplane.sock`, and custom private
   managed stores require an explicit IPC path so an unreadable selected root
   cannot silently retarget a client to the singleton system signer,
-- the admin protocol version is the single integer 12
+- the admin protocol version is the single integer 13
   (`protocol.AdminProtocolVersion`); clients send it in
   `auth.protocol_version`, and the server refuses any other value, a
   missing one included, during authentication; apadmin, apapprover and
@@ -449,15 +449,26 @@ interlocks.
 #### Key Management
 
 - `prepare_generate_key`: `key_type`, optional `parameters` -> `prepare_generate_result`: `success`, optional `key_type`, `base_key_type`, `parameters`, `fingerprint`, `review_fingerprint`, `boundary_digest`, `host`, `cosigner_key_id`, `warnings`, `code`, `error`. `base_key_type` names the spending key's signature base when the key type composes over one (a plain host is its own; a composed template names one), so the review can say whether that key is post-quantum. Local IPC only, under `keys.generate`. It runs generation's checks and reports the resolved request so apadmin can review it. It creates no key, changes no store state, and has no address, because the spending key does not exist yet. A reference name resolves to its public key in `parameters`, and `host` carries `rekey` (`refused` or `spending_key`), optional `rekey_list` (true when the account has a rekey-to list, whose entries are `parameters.rekey_to`: *only these* under `rekey: refused`, a rekey only to a listed address; *plus cosigned* under `rekey: spending_key` with `cosigner_required`, a listed address with the spending key alone and any other with the cosigner too; there is no root yet, because it depends on the spending key), `cosigner_required`, optional `cosigner_key_type` (the cosigner's key type, when there is one, so the review can say whether it is post-quantum), optional `cosigner_required_on` (the host paths guarded by the cosigner: `["spend"]`, `["spend", "spending_rekey"]`, or `["spending_rekey"]`), and `bounds` (present for a bounded host and absent for a plain one, which has no host rules: `spend_effects`, `max_fee` and `layer3_policy`). A reference name resolves to its type too: `parameters.cosigner_key_type` when the type is not the default, Falcon-1024. `warnings` is an optional list of strings, the signer's notes for the reviewer (today, a rekey-only cosigned account without a recipient list, a bounded fee limit below what the account's own transactions cost, a cosigner key this signer also holds as an account's key, and a rekey-to list that names the account's own Ed25519 cosigner's address); a warning refuses nothing and `success` stays true
-- `generate_key`: `key_type`, optional `name`, optional `expected_fingerprint`, optional `expected_boundary_digest`, optional `parameters`; accepted over IPC, but generated recovery material is not returned over the admin protocol. the rotating key types (such as `aplane.rotating-triple-wotsc.v1`) require the parameter `network` (a network the signer knows, or a base64 genesis hash). A LogicSig generation that cannot compile its TEAL answers `internal_error`: with no algod for TEAL compilation, the error says what to configure (a valid `networks.<network>.algod.server` for the network `teal_compile_network` names, then a restart); when algod does not answer within the signer's 15-second compile timer, it says so; the caller's deadline or cancellation, algod failing the compile, and any other failure say `key generation failed`. Over HTTP the first two are `503` `unavailable`
+- `generate_key`: `key_type`, optional `label`, optional `expected_fingerprint`, optional `expected_boundary_digest`, optional `parameters`; accepted over IPC, but generated recovery material is not returned over the admin protocol. the rotating key types (such as `aplane.rotating-triple-wotsc.v1`) require the parameter `network` (a network the signer knows, or a base64 genesis hash). A LogicSig generation that cannot compile its TEAL answers `internal_error`: with no algod for TEAL compilation, the error says what to configure (a valid `networks.<network>.algod.server` for the network `teal_compile_network` names, then a restart); when algod does not answer within the signer's 15-second compile timer, it says so; the caller's deadline or cancellation, algod failing the compile, and any other failure say `key generation failed`. Over HTTP the first two are `503` `unavailable`
 - `generate_result`: `success`, optional `address`, `key_type`, `parameters`, `warnings`, `code`, `error`. `code` is `recovery_blocked` when the key was written but the reload after it entered recovery, for a content defect in the selected generation or a store root that no longer authenticates; `error` then names the cause, `address` and `key_type` name the key that was written, and the signer has pushed a `status` in recovery before the reply. `delete_result` and `import_result` answer the same way, `import_result` naming the imported key. Any key change whose reload fails was still written: its audit event is recorded before the reload, and a deletion removes the account's stage table either way. `warnings` is an optional list of strings, the signer's notes about the account it created, left out when there are none. They are the same kinds as `prepare_generate_result.warnings`, computed again at generation, so the list can differ from the review's when the signer's keys changed in between. A warning refused nothing and `success` stays true
 - `delete_key`: `address` -> `delete_result`: `success`, optional `code`, `error`
 - `rotating_recover`: `account`, `action` (`start` or `cancel`), and for a start optional `stage`, `window`, `max_stages`, `timeout_seconds` -> `rotating_recover_result`: `success`, optional `account`, `action`, `grant_id`, `recovery`, `code`, `error`. It is the recovery of [`POST /admin/rotating/recover`](ARCH_SIGNING.md#rotating-accounts-rotating1) over IPC, with the same defaults, limits and checks, authorized as `keys.recover` on the account. It is the one change an `auth_only` session may make: a grant lives only while the signer stays unlocked, and the end of an owning session locks the signer under `lock_on_disconnect`, so apadmin sends it from an `auth_only` session, which never unlocks the signer and whose end never locks it, as an HTTP request's never does. `recovery` is the account's `signerapi.RotatingRecoveryStatus` after the request, left out of a refusal. A start while the signer is locked or in recovery answers `signer_locked`, one that a lock or unlock overtook `internal_error` with a message to retry, and a request the grant rules refuse `invalid_request`, as does a node role that refuses recovery; a cancel runs whatever the lock state. `ROTATING_RECOVERY` names the admin session
 - `export_key`: `address`, `passphrase` -> `export_result`: `success`, `address`, `key_type`, `mnemonic`, `word_count`, optional `code` and `error`. `native.ed25519` and `native.falcon1024` only, on authenticated local IPC with an unlocked healthy store and fresh passphrase verification. A session not on the local IPC socket gets `authorization_denied`, as for `import_key` and `prepare_generate_key`: the server that accepts a connection states its origin, and these run only for a local one. Other key classes return `forbidden`. Every native key is eligible, since every native Falcon-1024 credential keeps its recovery entropy. Successful responses contain 25 words. The signer sends a successful `export_result` while it still holds the key for use and audits `KEY_EXPORTED` with outcome `released` only once that write succeeded; a failed write is audited as a failure. apadmin key details offers `m` for a native key type (`native.ed25519`, `native.falcon1024`) and no other; the phrase stays visible for two minutes from reveal and clears on dismissal, lock, or session end. This is an explicit export operation; generate responses still omit recovery material.
-- `import_key`: `key_type`, `mnemonic`, optional `parameters` -> `import_result`: `success`, optional `address`, `key_type`, `code`, `error`; accepted only over local IPC because it carries recovery material
+- `import_key`: `key_type`, `mnemonic`, optional `label`, optional `parameters` -> `import_result`: `success`, optional `address`, `key_type`, `code`, `error`; accepted only over local IPC because it carries recovery material
 - `get_key_details`: `address` -> `key_details`: `success`, optional `address`, `key_type`, `parameters`, optional `public_key_hex`, `display_teal`, `code`, `error`
 - `key_details` may include optional `template_provenance_status` and `template_provenance_note`; these are informational comparisons between the key's stored template fingerprint provenance and the registered local definition, and do not gate signing. The fingerprint covers behavior and a YAML template's `valid_rekey_target`. A stored fingerprint that is not byte-identical to the registered one, another version prefix or no prefix included, is a `conflict`; `unavailable` means no registered definition or fingerprint could be resolved to compare it with
-- `keys_list`: `keys`, where each key has `address`, `key_type`, optional `name`, optional `template_provenance_status`, optional `template_provenance_note`
+- `keys_list`: `keys`, where each key has `address`, `key_type`, optional `label`, optional `generated_by`, optional `template_provenance_status`, optional `template_provenance_note`
+- Key provenance: `generate_key` and `import_key` take an optional `label`
+  (`[a-z][a-z0-9_-]{0,63}`; anything else is `invalid_request`), and a label
+  another key on the node holds is refused with `label_in_use`, naming the
+  holders, under the store mutation lock and before anything is written. The
+  new key records `generated_by`, the principal of the admin session that
+  asked: the server fills it from the session's authenticated principal, never
+  from the message, so the logic holds for any admin transport. A key is
+  written once: importing a key the node holds, or generating a LogicSig
+  instance it holds, is refused with `invalid_request`, and the key keeps its
+  record; delete it first to write it again. A label locates a key and grants
+  nothing. See [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#key-files).
 - `keys_changed`: `key_count`
 
 Mnemonic import permits `native.ed25519` and `native.falcon1024` only. The plain
@@ -669,7 +680,10 @@ transaction type is one more entry in `fields` and needs no client change.
   needs `replace_existing`, as a differing per-key policy does. A selection in `addresses[]` that names a skipped credential
   is refused, never narrowed, and so is a restore with nothing left to
   restore (`restore_failed`); `skipped[]` then lists what was or would have
-  been skipped. Archive-level failures (authentication, manifest and
+  been skipped. A restore that would leave a label on two keys, one on the
+  node or two in the archive, is refused with `label_in_use`, naming the
+  label and its holders; a key the restore replaces does not count, and the
+  preview does not check. Archive-level failures (authentication, manifest and
   structure, size limits, a member that does not read or decrypt, a
   duplicate selector, an address the archive lacks) refuse the whole
   restore, as in [ARCH_STORE.md](ARCH_STORE.md#live-direct-restore). When a
@@ -1193,6 +1207,7 @@ error-message codes are defined in `internal/protocol/error_codes.go`:
 - `source_token_not_set`
 - `source_token_destination_changed`
 - `source_token_file_full`
+- `label_in_use`
 - `node_fail_closed`
 - `login_timeout`
 - `internal_error`

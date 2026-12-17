@@ -28,7 +28,7 @@ func (g *Ed25519Generator) RoutingFamily() string {
 
 // GenerateFromSeed generates an Ed25519 key from a deterministic seed.
 // keyType must be algorithm.Ed25519KeyType.
-func (g *Ed25519Generator) GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error) {
+func (g *Ed25519Generator) GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
 	_ = ctx
 	_ = params
 	if keyType != algorithm.Ed25519KeyType {
@@ -46,7 +46,7 @@ func (g *Ed25519Generator) GenerateFromSeed(ctx context.Context, paths storepath
 	publicKey := privateKey.Public().(ed25519.PublicKey)
 
 	// Save key files
-	keyFiles, err := saveEd25519Keys(paths, publicKey, privateKey, kr)
+	keyFiles, err := saveEd25519Keys(paths, publicKey, privateKey, provenance, kr)
 	if err != nil {
 		return nil, fmt.Errorf("failed to save keys: %w", err)
 	}
@@ -61,7 +61,7 @@ func (g *Ed25519Generator) GenerateFromSeed(ctx context.Context, paths storepath
 
 // GenerateFromMnemonic generates an Ed25519 key from Algorand mnemonic words.
 // keyType must be algorithm.Ed25519KeyType.
-func (g *Ed25519Generator) GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, mnemonicStr string, kr *securecrypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error) {
+func (g *Ed25519Generator) GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, mnemonicStr string, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
 	_ = params
 	if keyType != algorithm.Ed25519KeyType {
 		return nil, fmt.Errorf("ed25519 generator only supports key type %q, got %q", algorithm.Ed25519KeyType, keyType)
@@ -78,13 +78,13 @@ func (g *Ed25519Generator) GenerateFromMnemonic(ctx context.Context, paths store
 	seed := append([]byte(nil), privateKey[:32]...)
 	defer securecrypto.ZeroBytes(seed)
 
-	return g.GenerateFromSeed(ctx, paths, seed, kr, keyType, nil)
+	return g.GenerateFromSeed(ctx, paths, seed, kr, keyType, nil, provenance)
 }
 
 // GenerateRandom generates a new random Ed25519 key. The key file keeps the
 // private key; the recovery phrase is derived from it only when exported.
 // keyType must be algorithm.Ed25519KeyType.
-func (g *Ed25519Generator) GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string) (*GenerationResult, error) {
+func (g *Ed25519Generator) GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
 	_ = ctx
 	_ = params
 	if keyType != algorithm.Ed25519KeyType {
@@ -96,7 +96,7 @@ func (g *Ed25519Generator) GenerateRandom(ctx context.Context, paths storepaths.
 	defer securecrypto.ZeroBytes(account.PrivateKey)
 
 	// Save key files
-	keyFiles, err := saveEd25519Keys(paths, account.PublicKey, account.PrivateKey, kr)
+	keyFiles, err := saveEd25519Keys(paths, account.PublicKey, account.PrivateKey, provenance, kr)
 	if err != nil {
 		return nil, fmt.Errorf("failed to save keys: %w", err)
 	}
@@ -110,10 +110,10 @@ func (g *Ed25519Generator) GenerateRandom(ctx context.Context, paths storepaths.
 }
 
 // saveEd25519Keys saves an Ed25519 key under its payload-derived address.
-func saveEd25519Keys(paths storepaths.Paths, publicKey []byte, privateKey []byte, kr *securecrypto.Keyring) (*keys.ImportKeyResult, error) {
+func saveEd25519Keys(paths storepaths.Paths, publicKey []byte, privateKey []byte, provenance keys.Provenance, kr *securecrypto.Keyring) (*keys.ImportKeyResult, error) {
 	payload := keys.NewEd25519Payload(publicKey, privateKey)
 	defer payload.ZeroSecrets()
-	return SaveNewKey(paths, payload, kr)
+	return SaveNewKey(paths, payload, provenance, kr)
 }
 
 var registerEd25519GeneratorOnce sync.Once

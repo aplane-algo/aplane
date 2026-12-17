@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
@@ -248,6 +249,15 @@ func (r *restoreRun) loadAndCommit(masterKey *crypto.Keyring) error {
 			return recoveryRefusal(opts, repaired, set.Skipped, validateErr)
 		}
 	}
+	// After the recovery check, which answers for a damaged destination
+	// first: the label scan reads the same destination.
+	labelConflicts, labelErr := backup.RestoreLabelConflicts(current, masterKey, classification.Pending)
+	if labelErr != nil {
+		return fmt.Errorf("read the labels the node holds: %w", labelErr)
+	}
+	if len(labelConflicts) > 0 {
+		return restoreFailure(protocol.ErrCodeLabelInUse, "%s", describeLabelConflicts(labelConflicts))
+	}
 	return r.commit(current, set, classification, masterKey)
 }
 
@@ -457,4 +467,19 @@ func projectRestoreConflicts(conflicts []backup.RestoreConflict) ([]adminproto.R
 		}
 	}
 	return result, omitted
+}
+
+// describeLabelConflicts names the first labels a restore would leave on
+// more than one key, with their holders.
+func describeLabelConflicts(conflicts []backup.LabelConflict) string {
+	const shown = 3
+	parts := make([]string, 0, shown)
+	for _, conflict := range conflicts[:min(len(conflicts), shown)] {
+		parts = append(parts, fmt.Sprintf("label %q would be held by %s", conflict.Label, strings.Join(conflict.Selectors, ", ")))
+	}
+	message := "restore refused: " + strings.Join(parts, "; ")
+	if len(conflicts) > shown {
+		message += fmt.Sprintf("; and %d more", len(conflicts)-shown)
+	}
+	return message + "; restore a selection without them"
 }

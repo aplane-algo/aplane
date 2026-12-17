@@ -15,7 +15,9 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
@@ -77,8 +79,8 @@ func genericAlgod(url string) func(t *testing.T, svc *Service) {
 			config.Algod = apconfig.AlgodConfig{"testnet": {Server: url}}
 		}
 		generator := GenericLSigGenerator{Config: config}
-		svc.GenerateGenericLSig = func(ctx context.Context, keyType string, params map[string]string) (string, error) {
-			return generator.GenerateContext(ctx, svc.Runtime, keyType, params)
+		svc.GenerateGenericLSig = func(ctx context.Context, keyType string, params map[string]string, _ keys.Provenance) (string, error) {
+			return generator.GenerateContext(ctx, svc.Runtime, keyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		}
 	}
 }
@@ -141,7 +143,7 @@ func TestGenerationFailureRepliesOverIPC(t *testing.T) {
 				defer time.AfterFunc(100*time.Millisecond, cancel).Stop()
 			}
 
-			reply := IPCService{Service: svc}.GenerateKey(ctx, adminproto.GenerateKeyRequest{KeyType: c.keyType, Parameters: c.params})
+			reply := IPCService{Service: svc}.GenerateKey(ctx, adminproto.GenerateKeyRequest{Principal: auth.SystemProductAdminPrincipalID, KeyType: c.keyType, Parameters: c.params})
 			if reply.Success || reply.Code != protocol.ErrCodeInternal || reply.Error != c.want {
 				t.Fatalf("reply = success %v, code %q, error %q; want internal_error %q", reply.Success, reply.Code, reply.Error, c.want)
 			}
@@ -159,7 +161,7 @@ func TestGenerationSucceedsOverIPCWithACompiler(t *testing.T) {
 	configureFalconCompileMock(t)
 	t.Cleanup(func() { lsigprovider.ConfigureAlgodClient(nil) })
 	svc := Service{Runtime: setupProductRuntime(t)}
-	reply := IPCService{Service: svc}.GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "aplane.falcon1024.v1"})
+	reply := IPCService{Service: svc}.GenerateKey(context.Background(), adminproto.GenerateKeyRequest{Principal: auth.SystemProductAdminPrincipalID, KeyType: "aplane.falcon1024.v1"})
 	if !reply.Success || reply.Address == "" {
 		t.Fatalf("reply = success %v, code %q, error %q; want an account", reply.Success, reply.Code, reply.Error)
 	}
@@ -191,7 +193,7 @@ func TestGenericGenerationWithoutAlgodCarriesTheSentinel(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := c.generator.GenerateContext(context.Background(), setupProductRuntime(t), serviceGenericKeyType, owner)
+			_, err := c.generator.GenerateContext(context.Background(), setupProductRuntime(t), serviceGenericKeyType, owner, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if !errors.Is(err, lsigprovider.ErrAlgodNotConfigured) {
 				t.Fatalf("GenerateContext() error = %v, want lsigprovider.ErrAlgodNotConfigured", err)
 			}

@@ -2,13 +2,38 @@
 
 Entries are newest first and include pre-release development history. Older
 token, setup-file, and protocol-v5 entries describe behavior superseded by the
-enrolled-key model and current admin protocol v12; they are not current setup
+enrolled-key model and current admin protocol v13; they are not current setup
 instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Breaking: every new key records who wrote it, and may carry a label.**
+  An aplane key now holds its provenance: `generated_by`, the principal that
+  generated or imported it (`system:product-admin` for the admin,
+  `client:SHA256:…` for an enrolled client generating over HTTP), and an
+  optional `label`, lowercase letters, digits, `-` and `_`, up to 64 bytes,
+  starting with a letter. A label locates a key; it grants nothing. Keys
+  written before this release have neither, and nothing reads that absence as
+  the admin's.
+  - Labels are unique per node: generation, import and restore refuse a label
+    another key holds with `label_in_use`, naming the keys that hold it. A
+    restore is refused when it would leave a label on two keys, whether the
+    other key is on the node or in the same restore; a key the restore
+    replaces does not count. A duplicate written into the store by hand still
+    loads, and the writers go on refusing that label.
+  - `/keys` and the admin key list carry `label` and `generated_by`. SDKs
+    ignore both until they expose them.
+  - A backup, restore or copy carries both fields unchanged.
+  - A key is written once. Importing a key the node already holds, or
+    generating a LogicSig instance it already holds (same template and
+    parameters), is refused with `invalid_request`, and the key keeps its
+    record. Before, either rewrote the key file. Delete the key first to
+    write it again.
+  - The admin protocol is version 13: `generate_key` takes `label` in place
+    of the unused `name`, `import_key` takes `label`, and the key list
+    carries `label` and `generated_by` in place of `name`.
 - **Breaking: a source token is sent only where it was set for.** A cosigner
   now binds each external source token to its destination: the source's
   `base_url` as written, its `tls_pins`, its token `header` and its
@@ -36,9 +61,8 @@ before it was renamed `enroll`.
     destination's `external_base_url`.
   - `apadmin policy apply` and `check`, a rescue and `appolicy check` warn of
     a token the document would leave unsent.
-  - The admin protocol is version 12: `source_token_set` takes a `binding`,
-    and the listing carries each token's binding and each source's
-    destination.
+  - In the admin protocol, `source_token_set` takes a `binding`, and the
+    listing carries each token's binding and each source's destination.
 - **Install fresh: source token files and policy exports change format.**
   The token file is `aplane.source-tokens.v2`, with each token's binding.
   A cosigner store from an earlier release that holds source tokens fails

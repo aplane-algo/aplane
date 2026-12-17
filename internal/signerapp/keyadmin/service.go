@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/keys"
 
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/genericlsig"
@@ -53,6 +54,7 @@ const (
 	ErrorSourceTokenNotSet             = svcerr.KindSourceTokenNotSet
 	ErrorSourceTokenDestinationChanged = svcerr.KindSourceTokenDestinationChanged
 	ErrorSourceTokenFileFull           = svcerr.KindSourceTokenFileFull
+	ErrorLabelInUse                    = svcerr.KindLabelInUse
 	ErrorInternal                      = svcerr.KindInternal
 	ErrorUnavailable                   = svcerr.KindUnavailable
 )
@@ -97,7 +99,7 @@ type Service struct {
 	NetworkGenesisHashes func() map[string]string
 }
 
-type GenerateGenericLSigFunc func(ctx context.Context, keyType string, params map[string]string) (string, error)
+type GenerateGenericLSigFunc func(ctx context.Context, keyType string, params map[string]string, provenance keys.Provenance) (string, error)
 
 // resolvedCreation is a creation request after its references are resolved and
 // its instance selected.
@@ -179,19 +181,26 @@ type ReviewedValues struct {
 }
 
 // GenerateKey creates a key with no prior review. See GenerateReviewedKey.
-func (s Service) GenerateKey(ctx context.Context, keyType string, params map[string]string) (*GenerateResult, *Error) {
-	return s.GenerateReviewedKey(ctx, keyType, params, ReviewedValues{})
+func (s Service) GenerateKey(ctx context.Context, keyType string, params map[string]string, provenance keys.Provenance) (*GenerateResult, *Error) {
+	return s.GenerateReviewedKey(ctx, keyType, params, ReviewedValues{}, provenance)
 }
 
-// GenerateReviewedKey creates a key. A mismatch with reviewed means the definition
-// or the resolved request changed after the operator reviewed it.
-func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params map[string]string, reviewed ReviewedValues) (*GenerateResult, *Error) {
+// GenerateReviewedKey creates a key that records provenance. A mismatch with
+// reviewed means the definition or the resolved request changed after the
+// operator reviewed it.
+func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params map[string]string, reviewed ReviewedValues, provenance keys.Provenance) (*GenerateResult, *Error) {
 	ir := s.Runtime
+	if err := checkLabel(provenance.Label); err != nil {
+		return nil, err
+	}
 	unlockMutation, lockErr := s.lockUnlockedMutation()
 	if lockErr != nil {
 		return nil, lockErr
 	}
 	defer unlockMutation()
+	if err := checkLabelFree(ir, provenance.Label); err != nil {
+		return nil, err
+	}
 	creation, resolveErr := s.resolveCreation(keyType, params)
 	if resolveErr != nil {
 		return nil, resolveErr
@@ -229,7 +238,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 		if s.GenerateGenericLSig == nil {
 			return nil, &Error{Kind: ErrorInternal, Message: "generic lsig generator not configured"}
 		}
-		address, err := s.GenerateGenericLSig(compileCtx, keyType, params)
+		address, err := s.GenerateGenericLSig(compileCtx, keyType, params, provenance)
 		if err != nil && address == "" {
 			return nil, mapCompileError(compileCtx, err)
 		}
@@ -251,7 +260,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 	var genResult *keymgmt.GenerateResult
 	err := ir.WithKeyring(func(mk *crypto.Keyring) error {
 		var genErr error
-		genResult, genErr = mut.GenerateKeyWithActivatedContext(compileCtx, keyType, mk, params, activated)
+		genResult, genErr = mut.GenerateKeyWithActivatedContext(compileCtx, keyType, mk, params, activated, provenance)
 		return genErr
 	})
 	if err != nil {
@@ -625,6 +634,11 @@ func mapGenerateError(err error) *Error {
 	}
 	if errors.Is(err, keygen.ErrInvalidParams) {
 		return &Error{Kind: ErrorInvalidInput, Message: err.Error()}
+	}
+	if errors.Is(err, keys.ErrManagedCredentialExists) {
+		// No advice to delete it: after a write whose reload failed, the
+		// key is on disk but not yet in the index a delete reads.
+		return &Error{Kind: ErrorInvalidInput, Message: "a key is written once, and the node already holds this one: " + err.Error()}
 	}
 	if errors.Is(err, errBadRequest) {
 		return &Error{Kind: ErrorInvalidInput, Message: strings.TrimPrefix(err.Error(), errBadRequest.Error()+": ")}

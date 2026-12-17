@@ -7,6 +7,8 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/aplane-algo/aplane/internal/auth"
+
 	signeraudit "github.com/aplane-algo/aplane/internal/signerapp/audit"
 
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -19,7 +21,10 @@ func (fs *Signer) handleAdminGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response, err := fs.restService().AdminGenerate(keyMutationAuditContext(r), ir, req)
+	// decodeAuthenticatedJSONRequest refused a request without a principal;
+	// the key records this one as generated_by.
+	principal := auth.IdentityFromContext(r.Context()).ID
+	response, err := fs.restService().AdminGenerate(keyMutationAuditContext(r), ir, principal, req)
 	if err != nil {
 		writeServiceErrorJSON(w, err)
 		return

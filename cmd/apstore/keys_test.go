@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/keygen"
 	"github.com/aplane-algo/aplane/internal/keymgmt"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
 	falcon1024keygen "github.com/aplane-algo/aplane/lsig/falcon1024/keygen"
@@ -21,7 +23,7 @@ import (
 func TestCmdKeysListShowsIdentityKeyInventory(t *testing.T) {
 	withPolicyCommandStore(t, func(_ string, passphrase []byte) {
 		activePaths, kr := deriveTestStore(t, passphrase)
-		edResult, err := keymgmt.GenerateKeyWithActivatedContext(context.Background(), activePaths, "native.ed25519", kr, nil, nil)
+		edResult, err := keymgmt.GenerateKeyWithActivatedContext(context.Background(), activePaths, "native.ed25519", kr, nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		if err != nil {
 			t.Fatalf("GenerateKey(ed25519) error = %v", err)
 		}
@@ -63,7 +65,7 @@ func generateTestCosignerComponentKey(t *testing.T, passphrase []byte) (*keygen.
 	t.Helper()
 	activePaths, kr := deriveTestStore(t, passphrase)
 	generator := &falcon1024keygen.WitnessFalcon1024Generator{}
-	result, err := generator.GenerateRandom(context.Background(), activePaths, kr, witness.Falcon1024V1, nil)
+	result, err := generator.GenerateRandom(context.Background(), activePaths, kr, witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateRandom(cosigner-falcon1024) error = %v", err)
 	}

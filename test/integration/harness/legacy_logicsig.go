@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/backup"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"github.com/aplane-algo/aplane/internal/keygen"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/storepaths"
@@ -75,7 +77,7 @@ func (v *ApAdminHarness) RestoreLegacyLogicSig(keyType string, seed []byte) (str
 	if err != nil {
 		return "", err
 	}
-	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, kr, keyType, nil)
+	result, err := generator.GenerateFromSeed(context.Background(), paths, seed, kr, keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		return "", err
 	}

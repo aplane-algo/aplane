@@ -9,6 +9,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/keys"
 )
 
 // A key write queued behind a generation commit must recheck the runtime
@@ -31,7 +34,7 @@ func TestQueuedKeyWriteRefusesAfterRecovery(t *testing.T) {
 	done := make(chan outcome, 1)
 	mu.Lock() // a generation commit holds the lock
 	go func() {
-		result, err := svc.GenerateKey(context.Background(), "native.ed25519", nil)
+		result, err := svc.GenerateKey(context.Background(), "native.ed25519", nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		done <- outcome{result, err}
 	}()
 	time.Sleep(50 * time.Millisecond) // let the request queue on the lock

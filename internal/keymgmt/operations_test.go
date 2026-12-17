@@ -16,6 +16,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 	algocrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
 	algomnemonic "github.com/algorand/go-algorand-sdk/v2/mnemonic"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/cosigner/keytypes"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
@@ -43,12 +44,12 @@ func TestGenerateKeyRejectsMissingAndInvalidType(t *testing.T) {
 	paths = genstoretest.MintFirst(t, paths)
 	paths = genstoretest.MintFirst(t, paths)
 
-	_, err := GenerateKeyWithActivatedContext(context.Background(), paths, "", nil, nil, nil)
+	_, err := GenerateKeyWithActivatedContext(context.Background(), paths, "", nil, nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || !strings.Contains(err.Error(), "key type must be specified") {
 		t.Fatalf("GenerateKey(empty) error = %v, want missing key type", err)
 	}
 
-	_, err = GenerateKeyWithActivatedContext(context.Background(), paths, "not-a-real-key-type", nil, nil, nil)
+	_, err = GenerateKeyWithActivatedContext(context.Background(), paths, "not-a-real-key-type", nil, nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || !strings.Contains(err.Error(), "invalid key type") {
 		t.Fatalf("GenerateKey(invalid) error = %v, want invalid key type", err)
 	}
@@ -59,7 +60,7 @@ func TestImportKeyRejectsInvalidType(t *testing.T) {
 	paths = genstoretest.MintFirst(t, paths)
 	paths = genstoretest.MintFirst(t, paths)
 
-	_, err := ImportKeyWithActivatedContext(context.Background(), paths, "not-a-real-key-type", "mnemonic words here", nil, nil, nil)
+	_, err := ImportKeyWithActivatedContext(context.Background(), paths, "not-a-real-key-type", "mnemonic words here", nil, nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || !strings.Contains(err.Error(), "invalid key type") {
 		t.Fatalf("ImportKey(invalid) error = %v, want invalid key type", err)
 	}
@@ -93,7 +94,7 @@ func TestImportKeyRejectsValidButNonImportableType(t *testing.T) {
 	paths = genstoretest.MintFirst(t, paths)
 
 	keyType := "aplane.falcon1024.v1"
-	_, err := ImportKeyWithActivatedContext(context.Background(), paths, keyType, "mnemonic words here", nil, nil, []string{keyType})
+	_, err := ImportKeyWithActivatedContext(context.Background(), paths, keyType, "mnemonic words here", nil, nil, []string{keyType}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err == nil || !strings.Contains(err.Error(), "mnemonic import not supported") {
 		t.Fatalf("ImportKeyWithActivatedContext(%s) error = %v, want mnemonic import unsupported", keyType, err)
 	}
@@ -110,7 +111,7 @@ func TestImportKeyRestoresCanonicalPathWhenExistingKeyIsNonCanonical(t *testing.
 	if err != nil {
 		t.Fatalf("FromPrivateKey() error = %v", err)
 	}
-	first, err := ImportKeyWithActivatedContext(context.Background(), paths, "native.ed25519", words, cryptotest.Keyring(t, masterKey), nil, nil)
+	first, err := ImportKeyWithActivatedContext(context.Background(), paths, "native.ed25519", words, cryptotest.Keyring(t, masterKey), nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("ImportKey(first) error = %v", err)
 	}
@@ -119,7 +120,7 @@ func TestImportKeyRestoresCanonicalPathWhenExistingKeyIsNonCanonical(t *testing.
 		t.Fatalf("Rename(%q, %q) error = %v", first.KeyFile, duplicatePath, err)
 	}
 
-	second, err := ImportKeyWithActivatedContext(context.Background(), paths, "native.ed25519", words, cryptotest.Keyring(t, masterKey), nil, nil)
+	second, err := ImportKeyWithActivatedContext(context.Background(), paths, "native.ed25519", words, cryptotest.Keyring(t, masterKey), nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("ImportKey(second) error = %v", err)
 	}
@@ -233,7 +234,7 @@ func TestGenerateKeyPlainHostPersistsSigningMetadata(t *testing.T) {
 					keytypes.ParameterCosignerPublicKey: tt.cosignerPublicKey,
 					"rekey_authority":                   "spending_key",
 				},
-				[]string{tt.keyType},
+				[]string{tt.keyType}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID},
 			)
 			if err != nil {
 				t.Fatalf("GenerateKey(plain host) error = %v", err)
@@ -301,7 +302,7 @@ func TestGenerateKeyCosignerComponent(t *testing.T) {
 			paths = genstoretest.MintFirst(t, paths)
 			masterKey := []byte("0123456789abcdef0123456789abcdef")
 
-			result, err := GenerateKeyWithActivatedContext(context.Background(), paths, keyType, cryptotest.Keyring(t, masterKey), nil, nil)
+			result, err := GenerateKeyWithActivatedContext(context.Background(), paths, keyType, cryptotest.Keyring(t, masterKey), nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if err != nil {
 				t.Fatalf("GenerateKey(component) error = %v", err)
 			}

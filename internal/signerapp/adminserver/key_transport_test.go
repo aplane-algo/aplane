@@ -256,3 +256,29 @@ func TestSessionImportZeroesMnemonicAfterUse(t *testing.T) {
 		t.Fatalf("refused import left the phrase as %q", []byte(refused.Mnemonic))
 	}
 }
+
+// Generate and import take the key's generated_by from the session's
+// authenticated principal, whatever it is, and its label from the message:
+// the handlers adapt the transport, and the principal is never wire input.
+func TestKeyWritesRecordTheSessionsPrincipal(t *testing.T) {
+	const principal = auth.ClientPrincipalPrefix + "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
+	session, _, svc := newKeyTransportTestSession()
+	session.Bind(&auth.Identity{ID: principal, Type: "test", Method: "test"}, session.BoundRuntime())
+	session.HandleGenerateKey(&protocol.GenerateKeyMessage{
+		BaseMessage: protocol.BaseMessage{ID: "generate", Type: protocol.MsgTypeGenerateKey},
+		KeyType:     "native.ed25519",
+		Label:       "treasury",
+	})
+	session.HandleImportKey(&protocol.ImportKeyMessage{
+		BaseMessage: protocol.BaseMessage{ID: "import", Type: protocol.MsgTypeImportKey},
+		KeyType:     "native.ed25519",
+		Mnemonic:    protocol.NewSensitiveBytes("mnemonic words"),
+		Label:       "cold",
+	})
+	if got := svc.lastGenerateKey; got.Principal != principal || got.Label != "treasury" {
+		t.Fatalf("generate request principal %q label %q, want %s and treasury", got.Principal, got.Label, principal)
+	}
+	if got := svc.lastImportKey; got.Principal != principal || got.Label != "cold" {
+		t.Fatalf("import request principal %q label %q, want %s and cold", got.Principal, got.Label, principal)
+	}
+}

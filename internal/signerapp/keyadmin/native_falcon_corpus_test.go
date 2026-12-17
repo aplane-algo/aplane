@@ -13,7 +13,9 @@ import (
 
 	algomnemonic "github.com/algorand/go-algorand-sdk/v2/mnemonic"
 	"github.com/algorand/go-algorand-sdk/v2/types"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/signing"
 	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	nativefalcon1024signerops "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerops"
@@ -67,7 +69,7 @@ func TestNativeFalconCorpusKeepsItsSaltAndAddressAndExports(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		imported, importErr := svc.ImportKey(context.Background(), nativefalcon1024.KeyType, []byte(words), nil)
+		imported, importErr := svc.ImportKey(context.Background(), nativefalcon1024.KeyType, []byte(words), nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		if importErr != nil {
 			t.Fatal(importErr)
 		}

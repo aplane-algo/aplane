@@ -5,14 +5,16 @@ package keytypestate
 
 import (
 	"errors"
-	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
-	"github.com/aplane-algo/aplane/internal/genstore"
-	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
+	"github.com/aplane-algo/aplane/internal/genstore"
+	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
@@ -164,7 +166,7 @@ func TestRequireUnusedRejectsKeyTypeInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer payload.ZeroSecrets()
-	if _, err := apkeys.SaveNewPayload(paths, payload, false, cryptotest.Keyring(t, masterKey)); err != nil {
+	if _, err := apkeys.SaveNewPayload(paths, payload, false, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, cryptotest.Keyring(t, masterKey)); err != nil {
 		t.Fatalf("SaveNewPayload() error = %v", err)
 	}
 
@@ -209,7 +211,7 @@ func TestRequireUnusedRefusesAnUnreadableKeyFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer payload.ZeroSecrets()
-			if _, err := apkeys.SaveNewPayload(paths, payload, false, kr); err != nil {
+			if _, err := apkeys.SaveNewPayload(paths, payload, false, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr); err != nil {
 				t.Fatal(err)
 			}
 			if err := RequireUnused(paths, "custom-v1", kr); !errors.Is(err, ErrKeyTypeInUse) {

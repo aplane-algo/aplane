@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/signerapp/keyadmin"
 )
 
@@ -18,6 +19,6 @@ func (fs *Signer) genericLSigGenerator() keyadmin.GenericLSigGenerator {
 	}
 }
 
-func (fs *Signer) generateGenericLSig(ctx context.Context, keyType string, parameters map[string]string) (string, error) {
-	return fs.genericLSigGenerator().GenerateContext(ctx, fs.productRuntime(), keyType, parameters)
+func (fs *Signer) generateGenericLSig(ctx context.Context, keyType string, parameters map[string]string, provenance keys.Provenance) (string, error) {
+	return fs.genericLSigGenerator().GenerateContext(ctx, fs.productRuntime(), keyType, parameters, provenance)
 }

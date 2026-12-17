@@ -9,13 +9,15 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
-	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
-	"github.com/aplane-algo/aplane/internal/genstore"
-	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/crypto/cryptotest"
+	"github.com/aplane-algo/aplane/internal/genstore"
+	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 
 	algocrypto "github.com/aplane-algo/aplane/internal/crypto"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
@@ -71,7 +73,7 @@ func TestGenerateFromSeed(t *testing.T) {
 	masterKey := testMasterKey
 
 	// Generate key from seed
-	result, err := gen.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, masterKey), "native.ed25519", nil)
+	result, err := gen.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, masterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromSeed failed: %v", err)
 	}
@@ -96,7 +98,7 @@ func TestGenerateFromSeed(t *testing.T) {
 	}
 
 	// Verify determinism: same seed should produce same keys
-	result2, err := gen.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, masterKey), "native.ed25519", nil)
+	result2, err := gen.GenerateFromSeed(context.Background(), genstoretest.MintFirst(t, utilpaths.NewPaths(t.TempDir())), seed, cryptotest.Keyring(t, masterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("Second GenerateFromSeed failed: %v", err)
 	}
@@ -114,7 +116,7 @@ func TestGenerateFromSeed(t *testing.T) {
 		differentSeed[i] = byte(255 - i)
 	}
 
-	result3, err := gen.GenerateFromSeed(context.Background(), paths, differentSeed, cryptotest.Keyring(t, masterKey), "native.ed25519", nil)
+	result3, err := gen.GenerateFromSeed(context.Background(), paths, differentSeed, cryptotest.Keyring(t, masterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("Third GenerateFromSeed failed: %v", err)
 	}
@@ -144,7 +146,7 @@ func TestGenerateFromSeedInvalidSize(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			seed := make([]byte, tt.seedSize)
-			_, err := gen.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil)
+			_, err := gen.GenerateFromSeed(context.Background(), paths, seed, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if err == nil {
 				t.Errorf("Expected error for seed size %d, got nil", tt.seedSize)
 			}
@@ -169,7 +171,7 @@ func TestGenerateFromMnemonic(t *testing.T) {
 	masterKey := testMasterKey
 
 	// Generate key from mnemonic
-	result, err := gen.GenerateFromMnemonic(context.Background(), paths, testMnemonic, cryptotest.Keyring(t, masterKey), "native.ed25519", nil)
+	result, err := gen.GenerateFromMnemonic(context.Background(), paths, testMnemonic, cryptotest.Keyring(t, masterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateFromMnemonic failed: %v", err)
 	}
@@ -183,7 +185,7 @@ func TestGenerateFromMnemonic(t *testing.T) {
 	}
 
 	// Verify determinism: same mnemonic should produce same address
-	result2, err := gen.GenerateFromMnemonic(context.Background(), paths, testMnemonic, cryptotest.Keyring(t, masterKey), "native.ed25519", nil)
+	result2, err := gen.GenerateFromMnemonic(context.Background(), genstoretest.MintFirst(t, utilpaths.NewPaths(t.TempDir())), testMnemonic, cryptotest.Keyring(t, masterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("Second GenerateFromMnemonic failed: %v", err)
 	}
@@ -228,7 +230,7 @@ func TestGenerateFromMnemonicInvalid(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := gen.GenerateFromMnemonic(context.Background(), paths, tt.mnemonic, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil)
+			_, err := gen.GenerateFromMnemonic(context.Background(), paths, tt.mnemonic, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if err == nil {
 				t.Error("Expected error for invalid mnemonic, got nil")
 			}
@@ -263,7 +265,7 @@ func TestGenerateRandom(t *testing.T) {
 	masterKey := testMasterKey
 
 	// Generate random key
-	result, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, masterKey), "native.ed25519", nil)
+	result, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, masterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateRandom failed: %v", err)
 	}
@@ -285,7 +287,7 @@ func TestGenerateRandom(t *testing.T) {
 	if len(strings.Fields(words)) != 25 {
 		t.Errorf("Mnemonic should have 25 words, got %d", len(strings.Fields(words)))
 	}
-	result2, err := gen.GenerateFromMnemonic(context.Background(), paths, words, cryptotest.Keyring(t, masterKey), "native.ed25519", nil)
+	result2, err := gen.GenerateFromMnemonic(context.Background(), genstoretest.MintFirst(t, utilpaths.NewPaths(t.TempDir())), words, cryptotest.Keyring(t, masterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("Failed to regenerate from mnemonic: %v", err)
 	}
@@ -298,7 +300,7 @@ func TestGenerateRandom(t *testing.T) {
 	}
 
 	// Verify randomness: generate another key and ensure it's different
-	result3, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, masterKey), "native.ed25519", nil)
+	result3, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, masterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("Second GenerateRandom failed: %v", err)
 	}
@@ -344,7 +346,7 @@ func TestSaveEd25519KeysWithEncryption(t *testing.T) {
 
 		account.PublicKey,
 		account.PrivateKey,
-		cryptotest.Keyring(t, masterKey),
+		apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, cryptotest.Keyring(t, masterKey),
 	)
 	if err != nil {
 		t.Fatalf("saveEd25519Keys failed: %v", err)
@@ -407,7 +409,7 @@ func TestSaveEd25519KeysRejectsEmptyMasterKey(t *testing.T) {
 
 		account.PublicKey,
 		account.PrivateKey,
-		nil,
+		apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, nil,
 	)
 	if keyFiles != nil {
 		t.Fatalf("saveEd25519Keys result = %#v, want nil", keyFiles)
@@ -425,7 +427,7 @@ func TestKeyFilePermissions(t *testing.T) {
 	gen := &Ed25519Generator{}
 
 	// Generate random key
-	result, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil)
+	result, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateRandom failed: %v", err)
 	}
@@ -455,7 +457,7 @@ func TestKeysDirectoryCreation(t *testing.T) {
 	// only ever land inside the committed generation.
 	_ = os.RemoveAll("identities")
 	paths := utilpaths.NewPaths(".")
-	if _, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil); err == nil {
+	if _, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil {
 		t.Fatal("GenerateRandom succeeded on an uninitialized store")
 	}
 
@@ -468,7 +470,7 @@ func TestAddressFormat(t *testing.T) {
 
 	gen := &Ed25519Generator{}
 
-	result, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil)
+	result, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateRandom failed: %v", err)
 	}
@@ -502,7 +504,7 @@ func TestPublicKeyHexFormat(t *testing.T) {
 
 	gen := &Ed25519Generator{}
 
-	result, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil)
+	result, err := gen.GenerateRandom(context.Background(), paths, cryptotest.Keyring(t, testMasterKey), "native.ed25519", nil, apkeys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateRandom failed: %v", err)
 	}

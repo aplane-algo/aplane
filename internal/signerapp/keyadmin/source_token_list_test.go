@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
@@ -82,7 +84,7 @@ func listingStates(listing adminproto.SourceTokenSelector) string {
 // policy, and listed under the policy that replaced it.
 func TestListSourceTokensReportsInUseElsewhereUnusedAndNeeded(t *testing.T) {
 	svc, keyID := cosignerWithKey(t)
-	other, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil)
+	other, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey(second cosigner) error = %#v", err)
 	}
@@ -253,7 +255,7 @@ func TestSourceTokenChangeResultListsStatesWithoutValues(t *testing.T) {
 // order), and omitted counts what is left after the page.
 func TestListSourceTokensPagesAfterASelector(t *testing.T) {
 	svc, keyID := cosignerWithKey(t)
-	other, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil)
+	other, err := svc.GenerateKey(context.Background(), witness.Falcon1024V1, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey(second cosigner) error = %#v", err)
 	}

@@ -7,6 +7,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	"github.com/aplane-algo/aplane/internal/signerapp/keyadmin"
@@ -34,7 +36,7 @@ func testRotatingKeyGenerationIsOptIn(t *testing.T, keyType string) {
 	req := signerapi.AdminGenerateRequest{KeyType: keyType, Parameters: map[string]string{"network": "testnet"}}
 
 	// Library key types are hidden and refused until enabled.
-	if _, err := svc.AdminGenerate(ctx, ir, req); err == nil {
+	if _, err := svc.AdminGenerate(ctx, ir, auth.SystemProductAdminPrincipalID, req); err == nil {
 		t.Fatal("rotating key generated before the key type was enabled")
 	}
 	if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
@@ -71,12 +73,12 @@ func testRotatingKeyGenerationIsOptIn(t *testing.T, keyType string) {
 	for _, params := range []map[string]string{nil, {"network": "nowhere"}, {"network": "testnet", "extra": "1"}} {
 		bad := req
 		bad.Parameters = params
-		if _, err := svc.AdminGenerate(ctx, ir, bad); err == nil {
+		if _, err := svc.AdminGenerate(ctx, ir, auth.SystemProductAdminPrincipalID, bad); err == nil {
 			t.Fatalf("generation accepted parameters %v", params)
 		}
 	}
 
-	resp, genErr := svc.Deps.KeyAdmin.GenerateKey(ctx, req.KeyType, req.Parameters)
+	resp, genErr := svc.Deps.KeyAdmin.GenerateKey(ctx, req.KeyType, req.Parameters, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if genErr != nil {
 		t.Fatal(genErr)
 	}
@@ -95,7 +97,7 @@ func testRotatingKeyGenerationIsOptIn(t *testing.T, keyType string) {
 	}
 
 	// A configured network name resolves to its genesis hash.
-	local, localErr := svc.Deps.KeyAdmin.GenerateKey(ctx, req.KeyType, map[string]string{"network": "localnet"})
+	local, localErr := svc.Deps.KeyAdmin.GenerateKey(ctx, req.KeyType, map[string]string{"network": "localnet"}, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if localErr != nil {
 		t.Fatalf("generate on configured network localnet: %v", localErr)
 	}

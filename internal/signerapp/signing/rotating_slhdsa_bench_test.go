@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto/rotatinghybrid"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"github.com/aplane-algo/aplane/internal/keys"
@@ -51,7 +52,7 @@ func slhDiskFixture(b *testing.B) (*rotatingFixture, *keystore.FileKeyStore) {
 	}
 	defer payload.ZeroSecrets()
 	// A rotating key type declares valid_rekey_target false.
-	if _, err := keys.SaveNewPayloadActive(active, payload, false, kr); err != nil {
+	if _, err := keys.SaveNewPayloadActive(active, payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, kr); err != nil {
 		b.Fatal(err)
 	}
 	store := keystore.NewFileKeyStore()

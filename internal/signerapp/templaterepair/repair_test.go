@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/genstore"
@@ -160,7 +161,7 @@ func (f *fixture) addKey(keyType, templateFingerprint string) {
 	if err := payload.SetLogicSigOpcodeProfile(lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling), false); err != nil {
 		f.t.Fatal(err)
 	}
-	if _, err := keys.SaveNewPayloadActive(f.opts.Current, payload, false, f.opts.Keyring); err != nil {
+	if _, err := keys.SaveNewPayloadActive(f.opts.Current, payload, false, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, f.opts.Keyring); err != nil {
 		f.t.Fatalf("SaveNewPayloadActive() error = %v", err)
 	}
 }

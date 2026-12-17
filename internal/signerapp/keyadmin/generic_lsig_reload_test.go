@@ -11,8 +11,10 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/lsigsalt/lsigsalttest"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
@@ -24,19 +26,19 @@ import (
 // program whose address is off the curve.
 func wireGenericGenerator(t *testing.T, svc *Service) {
 	t.Helper()
-	program := lsigsalttest.OffCurve(t, []byte{8, 0x81, 0}, 2)
+	compiler := newCompileMock(t, lsigsalttest.OffCurve(t, []byte{8, 0x81, 0}, 2))
 	generator := GenericLSigGenerator{
 		Config: &serverconfig.ServerConfig{
 			TEALCompileNetwork: "testnet",
 			Algod:              apconfig.AlgodConfig{"testnet": {Server: "http://mock-algod"}},
 		},
 		MakeAlgod: func(string, string) (*algod.Client, error) {
-			return algod.MakeClientWithTransport("http://mock-algod", "", nil, falconCompileMockTransport{bytecode: program.Bytecode, hash: program.Address.String()})
+			return algod.MakeClientWithTransport("http://mock-algod", "", nil, compiler)
 		},
 		AuditLog: svc.AuditLog,
 	}
-	svc.GenerateGenericLSig = func(ctx context.Context, keyType string, params map[string]string) (string, error) {
-		return generator.GenerateContext(ctx, svc.Runtime, keyType, params)
+	svc.GenerateGenericLSig = func(ctx context.Context, keyType string, params map[string]string, provenance keys.Provenance) (string, error) {
+		return generator.GenerateContext(ctx, svc.Runtime, keyType, params, provenance)
 	}
 }
 
@@ -77,7 +79,7 @@ func TestAGenericLogicSigGenerationAnswersItsReload(t *testing.T) {
 				}, productruntime.ReloadEffects{})
 			}
 
-			result, svcErr := svc.GenerateKey(context.Background(), serviceGenericKeyType, owner)
+			result, svcErr := svc.GenerateKey(context.Background(), serviceGenericKeyType, owner, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 			if result == nil || result.Address == "" || result.KeyType != serviceGenericKeyType {
 				t.Fatalf("GenerateKey() = %#v, %#v; want the written key's address beside any answer", result, svcErr)
 			}

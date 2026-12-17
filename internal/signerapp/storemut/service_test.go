@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
@@ -89,7 +90,7 @@ func TestGenerateKeyCreatesPersistedKey(t *testing.T) {
 	defer cleanup()
 
 	svc := New(paths)
-	result, err := svc.GenerateKeyWithActivatedContext(context.Background(), "native.ed25519", masterKey, nil, nil)
+	result, err := svc.GenerateKeyWithActivatedContext(context.Background(), "native.ed25519", masterKey, nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %v", err)
 	}
@@ -112,7 +113,7 @@ func TestImportKeyFromMnemonicCreatesPersistedKey(t *testing.T) {
 	defer cleanup()
 
 	svc := New(paths)
-	result, err := svc.ImportKeyFromMnemonicWithActivatedContext(context.Background(), "native.ed25519", testMnemonic, masterKey, nil, nil)
+	result, err := svc.ImportKeyFromMnemonicWithActivatedContext(context.Background(), "native.ed25519", testMnemonic, masterKey, nil, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 	if err != nil {
 		t.Fatalf("ImportKeyFromMnemonic() error = %v", err)
 	}
@@ -146,7 +147,7 @@ func TestSaveGenericLSigCreatesPersistedKeyFile(t *testing.T) {
 		"#pragma version 10\nint 1\nreturn",
 		nil,
 		lsigresource.DefaultOpcodeProfile(lsigresource.SingleTransactionOpcodeCeiling),
-		masterKey,
+		keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}, masterKey,
 	)
 	if err != nil {
 		t.Fatalf("SaveGenericLSig() error = %v", err)

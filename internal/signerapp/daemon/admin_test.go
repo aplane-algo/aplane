@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -20,7 +21,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/keystore/keystoretest"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
-	"github.com/aplane-algo/aplane/internal/productmode"
 	signeraudit "github.com/aplane-algo/aplane/internal/signerapp/audit"
 
 	"github.com/aplane-algo/aplane/internal/serverconfig"
@@ -171,8 +171,12 @@ func serverConfigForTest() *serverconfig.ServerConfig {
 }
 
 // requestWithIdentity creates an HTTP request with an authenticated identity in the context.
+// testClientPrincipal is an enrolled client's principal ID, which a key the
+// test generates over HTTP records as generated_by.
+const testClientPrincipal = auth.ClientPrincipalPrefix + "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
 func requestWithIdentity(method, url string, body []byte) *http.Request {
-	return requestWithIdentityID(method, url, body, productmode.IdentityID)
+	return requestWithIdentityID(method, url, body, testClientPrincipal)
 }
 
 func requestWithIdentityID(method, url string, body []byte, identityID string) *http.Request {
@@ -234,7 +238,10 @@ func configureMockAlgod(t *testing.T, server *Signer) (cleanup func()) {
 		if bytes.Contains(source, []byte("#pragma version 13")) {
 			version = 13
 		}
-		program := lsigsalttest.OffCurve(t, append([]byte{version, 0x81, 0}, make([]byte, 32)...), 2)
+		// Each source compiles to a program of its own, as on algod, so two
+		// keys get two addresses.
+		digest := sha256.Sum256(source)
+		program := lsigsalttest.OffCurve(t, append([]byte{version, 0x81, 0}, digest[:]...), 2)
 		body, err := json.Marshal(map[string]interface{}{
 			"hash":   program.Address.String(),
 			"result": base64.StdEncoding.EncodeToString(program.Bytecode),
@@ -858,7 +865,7 @@ func TestAdminGenerateDoesNotUsePrincipalAsRuntimeSelector(t *testing.T) {
 
 	reqBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	w := httptest.NewRecorder()
-	r := requestWithIdentityID(http.MethodPost, "/admin/generate", reqBody, "other-identity")
+	r := requestWithIdentityID(http.MethodPost, "/admin/generate", reqBody, auth.ClientPrincipalPrefix+"SHA256:wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww")
 	server.handleAdminGenerate(w, r)
 
 	if w.Code != http.StatusOK {
@@ -1118,7 +1125,7 @@ func reloadKeysForTest(server *Signer) error {
 func TestAdminKeyMutationsAttributedToRequestingClient(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
-	const client = "client:SHA256:attributiontest"
+	const client = auth.ClientPrincipalPrefix + "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
 
 	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
@@ -1130,6 +1137,9 @@ func TestAdminKeyMutationsAttributedToRequestingClient(t *testing.T) {
 	decodeResponse(t, genW, &genResp)
 	if err := reloadKeysForTest(server); err != nil {
 		t.Fatalf("Failed to reload keys: %v", err)
+	}
+	if got := server.productRuntime().KeyIndexSnapshot().KeyMetadata[genResp.Address].GeneratedBy; got != client {
+		t.Fatalf("the key records generated_by %q, want the client %q", got, client)
 	}
 	delW := httptest.NewRecorder()
 	server.handleAdminDelete(delW, requestWithIdentityID(http.MethodDelete, "/admin/keys?address="+genResp.Address, nil, client))
