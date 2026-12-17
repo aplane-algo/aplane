@@ -76,6 +76,9 @@ Batch commands use the same local IPC transport as the TUI:
 ./apadmin generations list
 ./apadmin source token set default screening
 ./apadmin source token list
+./apadmin key delete ADDRESS
+./apadmin rotate recover ADDRESS --stage 418
+./apadmin rotate recover ADDRESS cancel
 ```
 
 Online policy commands use the same local IPC transport as the main TUI.

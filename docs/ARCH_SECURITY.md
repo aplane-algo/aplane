@@ -1009,8 +1009,8 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `keys.generate` | Generate a key | `key` | Yes |
 | `keys.import` | Import a key | `key` | Yes |
 | `keys.export` | Explicitly reveal a native key's mnemonic over local IPC | `key` | Yes |
-| `keys.delete` | Delete a key | `key` | Yes |
-| `keys.recover` | Start or cancel a rotating account's stage recovery: a bounded search that derives stage addresses into the signer's own cache and never signs | `key` | Yes to start; a cancel answers while locked |
+| `keys.delete` | Delete a key, in the TUI, with `apadmin key delete`, or over HTTP | `key` | Yes |
+| `keys.recover` | Start or cancel a rotating account's stage recovery: a bounded search that derives stage addresses into the signer's own cache and never signs. Over HTTP or as `apadmin rotate recover` | `key` | Yes to start; a cancel answers while locked |
 | `cosigners.view` | List/show public cosigner references and export public witness metadata | `cosigner_references`, `cosigner_reference`, `cosigner_public` | No |
 | `cosigners.manage` | Import or remove signer-owned public cosigner references | `cosigner_reference` | Yes |
 | `generations.view` | Inspect current/retained generations, quarantine, and selected deleted-archive usage | `generations`, `deleted_archive` | No; runtime must be unlocked or authenticated recovery |
@@ -1629,7 +1629,8 @@ Store-management audit semantics:
   session responsible for the signer with no owner left, when
   `lock_on_disconnect` is set and the signer was not locked already, with
   reason `lock_on_disconnect`
-- An `auth_only` session, which reads and never owns the signer, writes
+- An `auth_only` session, which reads, may start or cancel a rotating
+  recovery grant, and never owns the signer, writes
   `SESSION_CONNECTED` and `SESSION_DISCONNECTED` with reason `auth_only`. An
   owner another session displaces writes `SESSION_DISCONNECTED` with reason
   `displaced`. On shutdown the IPC server ends every admin session, owner,

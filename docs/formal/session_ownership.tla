@@ -41,9 +41,10 @@ The code's mechanism, modeled here exactly:
 Scope note (`auth_only`, introduced in admin protocol 4.4 and retained in
 protocol 5): AuthSucceed models the controlling `auth` message, which unlocks
 and enters the ownership lifecycle. The `auth_only` message verifies the
-passphrase and binds a server-enforced public-read observer without authorizing
-or invoking identity.unlock. It never enters the active-owner slot and cannot
-replace an owner or run owner disconnect cleanup. It therefore changes none of
+passphrase and binds a server-enforced observer without authorizing or
+invoking identity.unlock; it reads, and may start or cancel a rotating
+recovery grant, runtime state outside this model. It never enters the
+active-owner slot and cannot replace an owner or run owner disconnect cleanup. It therefore changes none of
 this model's ownership or lock-state variables; its lifecycle and dispatch
 allowlist are pinned by Go tests rather than represented as an AuthSucceed
 variant.

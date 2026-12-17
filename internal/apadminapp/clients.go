@@ -31,7 +31,7 @@ func parseClients(args []string) (catalogCommand, error) {
 		if len(args) != 1 {
 			return catalogCommand{}, errors.New("usage: apadmin clients list")
 		}
-		return readOnlyCommand(Catalog.listClients), nil
+		return observerCommand(Catalog.listClients), nil
 	case "approve":
 		fingerprint, label, err := parseClientsFingerprintArgs("approve", args[1:], true)
 		if err != nil {

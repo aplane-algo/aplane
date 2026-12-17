@@ -711,6 +711,22 @@ func ProtocolGenerateResultMessage(id string, result adminproto.GenerateKeyResul
 	}
 }
 
+// ProtocolRotatingRecoverResultMessage projects a recovery request's outcome
+// onto the wire. A refusal carries no recovery status.
+func ProtocolRotatingRecoverResultMessage(id string, result adminproto.RotatingRecoverResult) protocol.RotatingRecoverResultMessage {
+	msg := protocol.RotatingRecoverResultMessage{
+		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRotatingRecoverResult, ID: id},
+		Success:     result.Success,
+		Code:        result.Code,
+		Error:       result.Error,
+	}
+	if result.Success {
+		recovery := result.Response.Recovery
+		msg.Account, msg.Action, msg.GrantID, msg.Recovery = result.Response.Account, result.Response.Action, result.Response.GrantID, &recovery
+	}
+	return msg
+}
+
 func ProtocolDeleteResultMessage(id string, result adminproto.DeleteKeyResult) protocol.DeleteResultMessage {
 	return protocol.DeleteResultMessage{
 		BaseMessage: protocol.BaseMessage{

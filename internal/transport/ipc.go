@@ -148,8 +148,9 @@ func (c *IPCClient) Authenticate(passphrase []byte, timeout time.Duration) error
 }
 
 // AuthenticateOnly verifies and binds the admin session without transitioning
-// a locked identity to unlocked. It is intended for bound-runtime reads; it
-// creates a server-enforced, non-owning public-read session capability.
+// a locked identity to unlocked. It creates a server-enforced, non-owning
+// observer session: public reads, and a rotating recovery grant's start or
+// cancel, which must outlive the session.
 func (c *IPCClient) AuthenticateOnly(passphrase []byte, timeout time.Duration) error {
 	return authenticateWithMode(c, passphrase, timeout, true)
 }

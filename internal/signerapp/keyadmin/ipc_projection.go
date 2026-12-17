@@ -9,7 +9,6 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/keymgmt"
-	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
 // ProjectGenerateIPC omits recovery material. Native mnemonic export is a
@@ -20,7 +19,7 @@ func ProjectGenerateIPC(result *GenerateResult, err *Error) adminproto.GenerateK
 	if err != nil {
 		failed := adminproto.GenerateKeyResult{
 			Success: false,
-			Code:    ipcCodeForErrorKind(err),
+			Code:    err.Kind.IPCCode(),
 			Error:   err.Message,
 		}
 		if result != nil {
@@ -41,7 +40,7 @@ func ProjectGenerateIPC(result *GenerateResult, err *Error) adminproto.GenerateK
 // ProjectPrepareGenerateIPC maps a prepared request to the admin-domain result.
 func ProjectPrepareGenerateIPC(prepared *PreparedGeneration, err *Error) adminproto.PrepareGenerateKeyResult {
 	if err != nil {
-		return adminproto.PrepareGenerateKeyResult{Code: ipcCodeForErrorKind(err), Error: err.Message}
+		return adminproto.PrepareGenerateKeyResult{Code: err.Kind.IPCCode(), Error: err.Message}
 	}
 	result := adminproto.PrepareGenerateKeyResult{
 		Success:           true,
@@ -83,7 +82,7 @@ func ProjectDeleteIPC(err *Error) adminproto.DeleteKeyResult {
 	if err != nil {
 		return adminproto.DeleteKeyResult{
 			Success: false,
-			Code:    ipcCodeForErrorKind(err),
+			Code:    err.Kind.IPCCode(),
 			Error:   deleteIPCMessage(err),
 		}
 	}
@@ -102,7 +101,7 @@ func ProjectKeyDetailsIPC(result *adminproto.GetKeyDetailsResult, err *Error) ad
 	if err != nil {
 		return adminproto.GetKeyDetailsResult{
 			Success: false,
-			Code:    ipcCodeForErrorKind(err),
+			Code:    err.Kind.IPCCode(),
 			Error:   err.Message,
 		}
 	}
@@ -117,7 +116,7 @@ func ProjectImportIPC(result *keymgmt.ImportResult, err *Error) adminproto.Impor
 	if err != nil {
 		failed := adminproto.ImportKeyResult{
 			Success: false,
-			Code:    ipcCodeForErrorKind(err),
+			Code:    err.Kind.IPCCode(),
 			Error:   err.Message,
 		}
 		if result != nil {
@@ -129,25 +128,6 @@ func ProjectImportIPC(result *keymgmt.ImportResult, err *Error) adminproto.Impor
 		Success: true,
 		Address: result.Address,
 		KeyType: result.KeyType,
-	}
-}
-
-func ipcCodeForErrorKind(err *Error) string {
-	switch err.Kind {
-	case ErrorInvalidInput:
-		return protocol.ErrCodeInvalidRequest
-	case ErrorInvalidPassphrase:
-		return protocol.ErrCodeInvalidPassphrase
-	case ErrorLocked:
-		return protocol.ErrCodeSignerLocked
-	case ErrorRecoveryBlocked:
-		return protocol.ResultCodeRecoveryBlocked
-	case ErrorNotFound:
-		return protocol.ErrCodeKeyNotFound
-	case ErrorSourceTokenNotSet:
-		return protocol.ErrCodeSourceTokenNotSet
-	default:
-		return protocol.ErrCodeInternal
 	}
 }
 

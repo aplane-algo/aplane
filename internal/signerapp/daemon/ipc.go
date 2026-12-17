@@ -388,7 +388,8 @@ func (s *IPCServer) handleRegisteredClient(session *adminserver.Session, displac
 		return
 	}
 	if session.AuthenticatedOnly() {
-		// auth_only sessions are bounded, server-enforced public-read observers.
+		// auth_only sessions are bounded, server-enforced observers: public reads
+		// and a rotating recovery grant's start or cancel (authOnlyDispatchTypes).
 		// They never occupy or replace the active owner slot, receive approval
 		// notifications, fail pending approvals, or run lock-on-disconnect cleanup.
 		s.clearPendingSession(session)

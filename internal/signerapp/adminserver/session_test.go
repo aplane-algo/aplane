@@ -20,6 +20,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 type queueConn struct {
@@ -149,6 +150,9 @@ type stubServices struct {
 	getPolicyResult        adminproto.PolicyView
 	checkPolicyResult      adminproto.CheckPolicyResult
 	applyPolicyResult      adminproto.ApplyPolicyResult
+	recoverCalls           []signerapi.RotatingRecoverRequest
+	recoverCtx             context.Context
+	recoverResult          adminproto.RotatingRecoverResult
 }
 
 func (s *stubServices) ProductRuntime() *productruntime.Runtime { return s.runtime }
@@ -192,6 +196,11 @@ func (s *stubServices) ApproveEnrollment(SessionContext, string, string) (string
 func (s *stubServices) RejectEnrollment(SessionContext, string) error { return nil }
 func (s *stubServices) ImportClientKey(SessionContext, string, string) (ImportedClientKey, error) {
 	return ImportedClientKey{}, nil
+}
+func (s *stubServices) RecoverRotating(ctx context.Context, req signerapi.RotatingRecoverRequest) adminproto.RotatingRecoverResult {
+	s.recoverCalls = append(s.recoverCalls, req)
+	s.recoverCtx = ctx
+	return s.recoverResult
 }
 func (s *stubServices) BuildAdminSettings() adminproto.AdminSettings {
 	return adminproto.AdminSettings{}
@@ -537,7 +546,7 @@ func TestSessionAuthenticateOnlyKeepsLockedRuntimeLocked(t *testing.T) {
 	}
 }
 
-func TestAuthOnlyDispatchRejectsMutationAndPinsPublicReadAllowlist(t *testing.T) {
+func TestAuthOnlyDispatchRejectsMutationAndPinsItsAllowlist(t *testing.T) {
 	wantAllowed := map[string]bool{
 		protocol.MsgTypeGetAdminSettings:       true,
 		protocol.MsgTypeListCosignerReferences: true,
@@ -546,6 +555,7 @@ func TestAuthOnlyDispatchRejectsMutationAndPinsPublicReadAllowlist(t *testing.T)
 		protocol.MsgTypeListGenerations:        true,
 		protocol.MsgTypeListEnrolledKeys:       true,
 		protocol.MsgTypeListPendingEnrollments: true,
+		protocol.MsgTypeRotatingRecover:        true,
 	}
 	if len(authOnlyDispatchTypes) != len(wantAllowed) {
 		t.Fatalf("auth_only allowlist size = %d, want %d", len(authOnlyDispatchTypes), len(wantAllowed))

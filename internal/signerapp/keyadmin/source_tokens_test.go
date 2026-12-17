@@ -222,7 +222,7 @@ func TestRemoveSourceTokenDeletesTheLastTokensFile(t *testing.T) {
 		t.Fatalf("RemoveSourceToken(again) error = %#v, want no token set", svcErr)
 	}
 	// On the wire it is its own code, not a missing key.
-	if got := ipcCodeForErrorKind(&Error{Kind: ErrorSourceTokenNotSet}); got != protocol.ErrCodeSourceTokenNotSet {
+	if got := ErrorSourceTokenNotSet.IPCCode(); got != protocol.ErrCodeSourceTokenNotSet {
 		t.Fatalf("wire code = %q, want %q", got, protocol.ErrCodeSourceTokenNotSet)
 	}
 	listing, svcErr = svc.RemoveSourceToken(keyID, "screening")

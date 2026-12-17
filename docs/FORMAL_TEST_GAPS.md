@@ -75,7 +75,8 @@ current v6.0 surface. `auth_only`
 `internal/transport/protocol_flow.go` `authenticateWithMode` with `only`) verifies the
 passphrase and binds the session runtime but never authorizes or invokes
 `identity.unlock`; `apadmin`'s read-only cosigner, generation-inventory, and
-endpoint-settings reads use it. `session_ownership.tla`'s `AuthSucceed`
+endpoint-settings reads use it, and so does `apadmin rotate recover`, whose
+grant must outlive the session. `session_ownership.tla`'s `AuthSucceed`
 couples authentication to `unlocked' = TRUE`, so it now models the `auth`
 message only.
 
@@ -85,7 +86,8 @@ not promote or replace an active owner, receive approval notifications, fail
 pending approvals, or run lock-on-disconnect cleanup. Because it changes none
 of the model's ownership or lock-state variables, adding it as an
 `AuthSucceed` variant would add a stuttering actor rather than widen the SO1/SO2
-state space. Daemon lifecycle tests pin non-displacement and lock preservation;
+state space. Daemon lifecycle tests pin non-displacement and lock preservation
+(`TestRotatingRecoverGrantOutlivesAnAuthOnlySession` among them);
 adminserver tests pin the explicit server-side request allowlist.
 
 The related non-blocking `store_busy` result

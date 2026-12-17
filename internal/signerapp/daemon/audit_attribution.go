@@ -42,8 +42,8 @@ func (fs *Signer) signingRequest(r *http.Request, supplied string) (string, sign
 }
 
 // connectionService is the REST service for a call that is not a signing
-// request (rotating prepare and recovery): its entries are attributed to the
-// connection that sent it and name no request.
+// request (rotating prepare): its entries are attributed to the connection
+// that sent it and name no request.
 func (fs *Signer) connectionService(r *http.Request) signerrest.Service {
 	return fs.restServiceWithSigningAudit(fs.signingAuditLogger(signingAuditAttributionFromRequest(r)))
 }
@@ -137,9 +137,11 @@ func (l *signingAuditLogger) LogRotatingRelease(account, txid string, stage, las
 	return l.log.LogRotatingReleaseAttributed(l.attribution, account, txid, stage, lastValid, tree, index)
 }
 
-// LogRotatingRecovery records an operator's recovery request.
-func (l *signingAuditLogger) LogRotatingRecovery(_ context.Context, account, action string, grantID uint64, detail string) {
-	l.log.LogRotatingRecoveryAttributed(l.attribution, account, action, grantID, detail)
+// LogRotatingRecovery records an operator's recovery request. Its
+// attribution comes from ctx, not the logger, because two transports reach
+// it: an HTTP client's request and an apadmin session.
+func (l *signingAuditLogger) LogRotatingRecovery(ctx context.Context, account, action string, grantID uint64, detail string) {
+	l.log.LogRotatingRecovery(ctx, account, action, grantID, detail)
 }
 
 func (l *signingAuditLogger) RecordApprovalResponse(response signerapproval.SignResponse) {

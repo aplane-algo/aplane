@@ -400,7 +400,7 @@ func (s IPCService) RemoveSourceToken(req adminproto.RemoveSourceTokenRequest) a
 func (s IPCService) ListSourceTokens(req adminproto.ListSourceTokensRequest) adminproto.ListSourceTokensResult {
 	selectors, omitted, err := s.Service.ListSourceTokens(req.Selector, req.After)
 	if err != nil {
-		return adminproto.ListSourceTokensResult{Code: ipcCodeForErrorKind(err), Error: err.Message}
+		return adminproto.ListSourceTokensResult{Code: err.Kind.IPCCode(), Error: err.Message}
 	}
 	return adminproto.ListSourceTokensResult{Success: true, Selectors: selectors, Omitted: omitted}
 }
@@ -409,7 +409,7 @@ func (s IPCService) ListSourceTokens(req adminproto.ListSourceTokensRequest) adm
 // it, each with its state against the policy the runtime now holds.
 func (s Service) sourceTokenChangeResult(selector, source string, entries []sourcetokens.Entry, err *Error) adminproto.SourceTokenChangeResult {
 	if err != nil {
-		return adminproto.SourceTokenChangeResult{Selector: selector, Source: source, Code: ipcCodeForErrorKind(err), Error: err.Message}
+		return adminproto.SourceTokenChangeResult{Selector: selector, Source: source, Code: err.Kind.IPCCode(), Error: err.Message}
 	}
 	np := s.Runtime.NodePolicy()
 	if np == nil {

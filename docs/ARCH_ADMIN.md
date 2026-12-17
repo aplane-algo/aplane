@@ -147,10 +147,10 @@ Source: `internal/protocol/messages.go`. Unsupported client messages yield a gen
 Client to Server:
 
 - `auth` (pre-auth handshake response to `auth_required`; verifies, binds, and unlocks before authenticated dispatch)
-- `auth_only` (pre-auth handshake response intended for bound-runtime reads;
-  verifies and binds without changing locked state, creates a non-owning
-  observer session, and is restricted by a server-enforced public-read
-  request allowlist)
+- `auth_only` (pre-auth handshake response for work that must not own the
+  signer; verifies and binds without changing locked state, creates a non-owning
+  observer session, and is restricted by a server-enforced request
+  allowlist: public reads and `rotating_recover`)
 - `unlock`
 - `lock_identity`
 - `change_store_passphrase`
@@ -181,6 +181,7 @@ Client to Server:
 - `export_key`
 - `import_key`
 - `get_key_details`
+- `rotating_recover`
 
 Server to Client:
 
@@ -192,6 +193,7 @@ Server to Client:
 - `import_result`
 - `key_details`
 - `keys_changed`
+- `rotating_recover_result`
 
 #### Key Type Templates
 
@@ -439,7 +441,8 @@ start and end are audited, as `SESSION_CONNECTED` and `SESSION_DISCONNECTED`
 with reason `auth_only`. The server permits only
 `get_admin_settings`, cosigner-reference list/get/public-export, generation
 inventory, and enrolled-client inventory (`list_enrolled_keys`,
-`list_pending_enrollments`) requests; those requests still pass through their
+`list_pending_enrollments`) requests, and `rotating_recover`, whose grant must
+outlive the session (see its entry below); those requests still pass through their
 ordinary principal/action authorization checks and locked/unlocked/recovery-state
 interlocks.
 
@@ -449,6 +452,7 @@ interlocks.
 - `generate_key`: `key_type`, optional `name`, optional `expected_fingerprint`, optional `expected_boundary_digest`, optional `parameters`; accepted over IPC, but generated recovery material is not returned over the admin protocol. the rotating key types (such as `aplane.rotating-triple-wotsc.v1`) require the parameter `network` (a network the signer knows, or a base64 genesis hash). A LogicSig generation that cannot compile its TEAL answers `internal_error`: with no algod for TEAL compilation, the error says what to configure (a valid `networks.<network>.algod.server` for the network `teal_compile_network` names, then a restart); when algod does not answer within the signer's 15-second compile timer, it says so; the caller's deadline or cancellation, algod failing the compile, and any other failure say `key generation failed`. Over HTTP the first two are `503` `unavailable`
 - `generate_result`: `success`, optional `address`, `key_type`, `parameters`, `warnings`, `code`, `error`. `code` is `recovery_blocked` when the key was written but the reload after it entered recovery, for a content defect in the selected generation or a store root that no longer authenticates; `error` then names the cause, `address` and `key_type` name the key that was written, and the signer has pushed a `status` in recovery before the reply. `delete_result` and `import_result` answer the same way, `import_result` naming the imported key. Any key change whose reload fails was still written: its audit event is recorded before the reload, and a deletion removes the account's stage table either way. `warnings` is an optional list of strings, the signer's notes about the account it created, left out when there are none. They are the same kinds as `prepare_generate_result.warnings`, computed again at generation, so the list can differ from the review's when the signer's keys changed in between. A warning refused nothing and `success` stays true
 - `delete_key`: `address` -> `delete_result`: `success`, optional `code`, `error`
+- `rotating_recover`: `account`, `action` (`start` or `cancel`), and for a start optional `stage`, `window`, `max_stages`, `timeout_seconds` -> `rotating_recover_result`: `success`, optional `account`, `action`, `grant_id`, `recovery`, `code`, `error`. It is the recovery of [`POST /admin/rotating/recover`](ARCH_SIGNING.md#rotating-accounts-rotating1) over IPC, with the same defaults, limits and checks, authorized as `keys.recover` on the account. It is the one change an `auth_only` session may make: a grant lives only while the signer stays unlocked, and the end of an owning session locks the signer under `lock_on_disconnect`, so apadmin sends it from an `auth_only` session, which never unlocks the signer and whose end never locks it, as an HTTP request's never does. `recovery` is the account's `signerapi.RotatingRecoveryStatus` after the request, left out of a refusal. A start while the signer is locked or in recovery answers `signer_locked`, one that a lock or unlock overtook `internal_error` with a message to retry, and a request the grant rules refuse `invalid_request`, as does a node role that refuses recovery; a cancel runs whatever the lock state. `ROTATING_RECOVERY` names the admin session
 - `export_key`: `address`, `passphrase` -> `export_result`: `success`, `address`, `key_type`, `mnemonic`, `word_count`, optional `code` and `error`. `native.ed25519` and `native.falcon1024` only, on authenticated local IPC with an unlocked healthy store and fresh passphrase verification. A session not on the local IPC socket gets `authorization_denied`, as for `import_key` and `prepare_generate_key`: the server that accepts a connection states its origin, and these run only for a local one. Other key classes return `forbidden`. Every native key is eligible, since every native Falcon-1024 credential keeps its recovery entropy. Successful responses contain 25 words. The signer sends a successful `export_result` while it still holds the key for use and audits `KEY_EXPORTED` with outcome `released` only once that write succeeded; a failed write is audited as a failure. apadmin key details offers `m` for a native key type (`native.ed25519`, `native.falcon1024`) and no other; the phrase stays visible for two minutes from reveal and clears on dismissal, lock, or session end. This is an explicit export operation; generate responses still omit recovery material.
 - `import_key`: `key_type`, `mnemonic`, optional `parameters` -> `import_result`: `success`, optional `address`, `key_type`, `code`, `error`; accepted only over local IPC because it carries recovery material
 - `get_key_details`: `address` -> `key_details`: `success`, optional `address`, `key_type`, `parameters`, optional `public_key_hex`, `display_teal`, `code`, `error`
@@ -1200,7 +1204,8 @@ signer; the session cannot resume administrative work in-process.
 | Auth handshake | yes | yes | yes | yes | no |
 | Displacement negotiation | yes | automatic | automatic | automatic | no |
 | Unlock | yes | no | yes | no | no |
-| Key management | yes | no | partial | no | no |
+| Key management | yes | deletion (`key delete`) | generate, import | no | no |
+| Rotating stage recovery | no | yes (`rotate recover`) | no | no | no |
 | Managed backup/restore | yes | yes (`backup`, `restore`, `changepass`) | no | no | no |
 | Signing approval | yes | no | no | yes | no |
 | Client enrollment approval | yes | yes (`clients`) | no | yes | no |
@@ -1216,7 +1221,7 @@ signer; the session cannot resume administrative work in-process.
 `displace_confirm` without asking the operator; only the TUI asks first.
 `apadmin` batch commands are the production subcommands defined in
 `cmd/apadmin/command_catalog.go` and implemented in `internal/apadminapp`; they
-are distinct from test mode. Key generate/import/delete and unlock are available
+are distinct from test mode. Key generate/import and unlock are available
 non-interactively only in test mode.
 `appass` edits config offline; it is outside the live IPC surface.
 

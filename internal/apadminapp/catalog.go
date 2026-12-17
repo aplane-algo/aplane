@@ -94,8 +94,8 @@ type catalogCommand struct {
 	run        func(Catalog) error
 }
 
-func readOnlyCommand(run func(Catalog) error) catalogCommand {
-	return catalogCommand{mode: AuthReadOnly, run: run}
+func observerCommand(run func(Catalog) error) catalogCommand {
+	return catalogCommand{mode: AuthObserve, run: run}
 }
 
 func unlockedCommand(run func(Catalog) error) catalogCommand {
@@ -105,7 +105,7 @@ func unlockedCommand(run func(Catalog) error) catalogCommand {
 // CatalogCommands names every command Run accepts. cmd/apadmin routes each of
 // them; a test keeps the two lists in step.
 var CatalogCommands = []string{
-	"template", "keytype", "cosigner", "asa", "clients", "endpoint", "generations", "archive", "source",
+	"template", "keytype", "cosigner", "asa", "clients", "endpoint", "generations", "archive", "source", "key", "rotate",
 }
 
 // parseCatalogCommand is the one grammar of the catalog commands.
@@ -131,6 +131,10 @@ func parseCatalogCommand(command string, args []string) (catalogCommand, error) 
 		return parseArchive(args)
 	case "source":
 		return parseSource(args)
+	case "key":
+		return parseKey(args)
+	case "rotate":
+		return parseRotate(args)
 	}
 	return catalogCommand{}, fmt.Errorf("unknown apadmin command %q", command)
 }
@@ -230,18 +234,18 @@ func parseCosigner(args []string) (catalogCommand, error) {
 			return catalogCommand{}, errors.New("usage: apadmin cosigner export <cosigner-key-id> [output-json]")
 		}
 		exportArgs := args[1:]
-		return readOnlyCommand(func(c Catalog) error { return c.exportCosigner(exportArgs) }), nil
+		return observerCommand(func(c Catalog) error { return c.exportCosigner(exportArgs) }), nil
 	case "list":
 		if len(args) != 1 {
 			return catalogCommand{}, errors.New("usage: apadmin cosigner list")
 		}
-		return readOnlyCommand(Catalog.listCosigners), nil
+		return observerCommand(Catalog.listCosigners), nil
 	case "show":
 		if len(args) != 2 {
 			return catalogCommand{}, errors.New("usage: apadmin cosigner show <name>")
 		}
 		name := args[1]
-		return readOnlyCommand(func(c Catalog) error { return c.showCosigner(name) }), nil
+		return observerCommand(func(c Catalog) error { return c.showCosigner(name) }), nil
 	case "import":
 		// The public key envelope's path, "-" for stdin, and the cosigner's
 		// name.
@@ -277,7 +281,7 @@ func parseEndpoint(args []string) (catalogCommand, error) {
 	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 		return catalogCommand{}, errors.New(endpointExportUsage)
 	}
-	return readOnlyCommand(func(c Catalog) error { return c.exportEndpoint(*host, *endpointURL, *outPath) }), nil
+	return observerCommand(func(c Catalog) error { return c.exportEndpoint(*host, *endpointURL, *outPath) }), nil
 }
 
 const generationsUsage = "usage: apadmin generations <list|prune|discard>"
@@ -291,7 +295,7 @@ func parseGenerations(args []string) (catalogCommand, error) {
 	switch args[0] {
 	case "list":
 		if len(args) == 1 {
-			return readOnlyCommand(Catalog.listGenerations), nil
+			return observerCommand(Catalog.listGenerations), nil
 		}
 	case "prune":
 		confirm, ids, err := parseConfirmedList("generations prune", "<generation-id> [generation-id...]", args[1:])

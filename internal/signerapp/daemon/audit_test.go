@@ -582,8 +582,10 @@ func TestAuditKeyMutationAttributionFromContext(t *testing.T) {
 	}
 }
 
-// The signing service's recovery entries reach the log with the requester's
-// attribution, the grant in grant_id and the service's detail in reason.
+// The signing service's recovery entries name whoever the request context
+// says sent them: the HTTP client, through the context its handler passes,
+// or the apadmin session. The grant goes in grant_id and the service's detail
+// in reason.
 func TestSigningAuditLoggerRecordsRotatingRecovery(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	logger, err := NewAuditLogger(path)
@@ -591,17 +593,27 @@ func TestSigningAuditLoggerRecordsRotatingRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = logger.Close() }()
-	r := requestWithIdentityID(http.MethodPost, "/rotating/recover", nil, "alice")
+	r := requestWithIdentityID(http.MethodPost, "/admin/rotating/recover", nil, "alice")
 	audit := &signingAuditLogger{log: logger, attribution: signingAuditAttributionFromRequest(r)}
+	session := adminserver.SessionContext{
+		SessionID:      "sess-1",
+		Origin:         adminserver.OriginLocal,
+		AdminPrincipal: adminserver.SessionPrincipal{ID: "system:product-admin"},
+	}
 
-	audit.LogRotatingRecovery(context.Background(), "ACCT", "cancel", 7, "cancelled")
+	audit.LogRotatingRecovery(keyMutationAuditContext(r), "ACCT", "cancel", 7, "cancelled")
+	audit.LogRotatingRecovery(adminserver.WithSessionContext(context.Background(), session), "ACCT", "start", 8, "max_stages 4, timeout 1m0s")
 
 	entries := readAuditEntries(t, path)
-	if len(entries) != 1 {
+	if len(entries) != 2 {
 		t.Fatalf("entries = %#v", entries)
 	}
-	if e := entries[0]; e.Event != signeraudit.AuditRotatingRecovery || e.RequesterPrincipal != "alice" ||
+	if e := entries[0]; e.Event != signeraudit.AuditRotatingRecovery || e.RequesterPrincipal != "alice" || e.Transport != auditTransportHTTP ||
 		e.TxnAuth != "ACCT" || e.Outcome != "cancel" || e.GrantID != 7 || e.Reason != "cancelled" {
-		t.Fatalf("entry = %#v", e)
+		t.Fatalf("HTTP entry = %#v", e)
+	}
+	if e := entries[1]; e.Event != signeraudit.AuditRotatingRecovery || e.Principal != "system:product-admin" || e.AdminSessionID != "sess-1" ||
+		e.Transport != "ipc" || e.Outcome != "start" || e.GrantID != 8 || e.Reason != "max_stages 4, timeout 1m0s" {
+		t.Fatalf("session entry = %#v", e)
 	}
 }

@@ -30,7 +30,8 @@ var refusedInRecovery = []string{
 // locked while the signer is in recovery. Several are then refused by their
 // service: a policy apply, an ASA set change, a policy preset request and a
 // source token request each require an unlocked signer under the store
-// mutation lock.
+// mutation lock, and rotating_recover refuses a start unless the signer is
+// unlocked but runs a cancel, as its HTTP route does.
 //
 // Of these, the requests that read what a reload publishes are:
 //   - get_policy, get_policy_context, get_policy_document and check_policy,
@@ -58,7 +59,7 @@ var answeredInRecovery = []string{
 	"lookup_asa", "preview_restore", "prune_deleted_archive", "prune_generation_quarantine",
 	"read_backup_chunk", "reconcile_store", "reject_enrollment", "remove_asa",
 	"restore_backup", "revoke_all_enrolled_keys", "revoke_enrolled_key", "rollback_restore",
-	"save_policy_preset", "sign_response", "source_token_list", "source_token_remove",
+	"rotating_recover", "save_policy_preset", "sign_response", "source_token_list", "source_token_remove",
 	"source_token_set", "unlock", "update_admin_setting",
 }
 

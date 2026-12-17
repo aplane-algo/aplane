@@ -168,33 +168,6 @@ func (c *testModeClient) ImportKeyWithParams(keyType, mnemonic string, params ma
 	return result.Address, nil
 }
 
-// DeleteKey deletes a key.
-func (c *testModeClient) DeleteKey(address string) error {
-	msg := protocol.DeleteKeyMessage{
-		BaseMessage: protocol.BaseMessage{
-			Type: protocol.MsgTypeDeleteKey,
-			ID:   fmt.Sprintf("del-%d", time.Now().UnixNano()),
-		},
-		Address: address,
-	}
-
-	response, err := c.request(msg, 30*time.Second)
-	if err != nil {
-		return err
-	}
-
-	var result protocol.DeleteResultMessage
-	if err := json.Unmarshal(response, &result); err != nil {
-		return fmt.Errorf("failed to parse delete result: %w", err)
-	}
-
-	if !result.Success {
-		return fmt.Errorf("delete failed: %s", result.Error)
-	}
-
-	return nil
-}
-
 // runTestMode runs apadmin in test mode against the resolved local IPC
 // socket.
 func runTestMode(ipcPath string, args []string) {
@@ -255,8 +228,6 @@ func executeTestCommand(client *testModeClient, args []string) {
 		runTestGenerate(client, cmdArgs)
 	case testModeImportCommand:
 		runTestImport(client, cmdArgs)
-	case testModeDeleteCommand:
-		runTestDelete(client, cmdArgs)
 	case testModeUnlockCommand:
 		runTestUnlock(cmdArgs)
 	default:
@@ -347,21 +318,6 @@ func runTestImport(client *testModeClient, args []string) {
 	fmt.Printf("Imported %s key: %s\n", keyType, address)
 }
 
-func runTestDelete(client *testModeClient, args []string) {
-	if len(args) < 1 {
-		logErrorf("usage: apadmin --test delete <address>")
-		os.Exit(1)
-	}
-
-	address := args[0]
-	if err := client.DeleteKey(address); err != nil {
-		logErrorf("%v", err)
-		os.Exit(1)
-	}
-
-	fmt.Printf("Deleted key: %s\n", address)
-}
-
 func runTestUnlock(args []string) {
 	// --wait keeps the connection open.
 	wait := false
@@ -387,7 +343,6 @@ Commands:
   list                              List all keys
   generate <key-type>               Generate a new key (native.ed25519, native.falcon1024, or an enabled library key type)
   import <key-type> <mnemonic>      Import key from mnemonic
-  delete <address>                  Delete a key
   unlock                            Unlock the signer (uses TEST_PASSPHRASE)
 
 Environment variables:

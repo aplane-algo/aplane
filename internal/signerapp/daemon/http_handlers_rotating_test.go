@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/config"
+	signeraudit "github.com/aplane-algo/aplane/internal/signerapp/audit"
 	signersigning "github.com/aplane-algo/aplane/internal/signerapp/signing"
 	"github.com/aplane-algo/aplane/lsig/rotatingtriplewotsc/signerops"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -26,8 +29,12 @@ func recoverRequest(t *testing.T, req signerapi.RotatingRecoverRequest) *http.Re
 	if err != nil {
 		t.Fatal(err)
 	}
-	return requestWithIdentity(http.MethodPost, "/admin/rotating/recover", body)
+	return requestWithIdentityID(http.MethodPost, "/admin/rotating/recover", body, recoverClientID)
 }
+
+// recoverClientID is the client the recovery requests come from, so an entry
+// attributed to the product admin instead shows.
+const recoverClientID = "client-recover"
 
 func TestHandleRotatingRecoverStartsCancelsAndNeedsUnlockToStart(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
@@ -41,6 +48,13 @@ func TestHandleRotatingRecoverStartsCancelsAndNeedsUnlockToStart(t *testing.T) {
 	server.makeAlgod = func(serverURL, token string) (*algod.Client, error) {
 		return algod.MakeClientWithTransport(serverURL, token, nil, node.transport())
 	}
+	auditPath := filepath.Join(t.TempDir(), "audit.log")
+	logger, err := NewAuditLogger(auditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = logger.Close() }()
+	server.auditLog = logger
 	account, secret := installRotatingKey(t, server)
 	acct := account.String()
 
@@ -111,6 +125,21 @@ func TestHandleRotatingRecoverStartsCancelsAndNeedsUnlockToStart(t *testing.T) {
 	server.handleRotatingRecover(w, recoverRequest(t, signerapi.RotatingRecoverRequest{Account: acct, Action: "cancel"}))
 	if w.Code != http.StatusOK {
 		t.Fatalf("locked cancel: %d %s", w.Code, w.Body.String())
+	}
+
+	// Each request the service took is audited as the client that sent it.
+	var recorded []string
+	for _, e := range readAuditEntries(t, auditPath) {
+		if e.Event != signeraudit.AuditRotatingRecovery {
+			continue
+		}
+		if e.RequesterPrincipal != recoverClientID || e.Transport != auditTransportHTTP || e.AdminSessionID != "" || e.TxnAuth != acct {
+			t.Errorf("entry not attributed to the client: %#v", e)
+		}
+		recorded = append(recorded, e.Outcome)
+	}
+	if want := []string{signerapi.RotatingRecoverActionStart, signerapi.RotatingRecoverActionCancel, signerapi.RotatingRecoverActionCancel}; !slices.Equal(recorded, want) {
+		t.Fatalf("recovery entries = %v, want %v", recorded, want)
 	}
 }
 

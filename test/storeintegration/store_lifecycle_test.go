@@ -91,7 +91,7 @@ func TestStorePassphraseRotationPreservesSigningAndPriorGeneration(t *testing.T)
 	address := mustGenerateEd25519(t, env)
 	mustWaitForAddresses(t, env, address)
 	archive := mustCreateAndExportBackup(t, env, exportPass)
-	if output, err := env.runApadmin("--test", "delete", address); err != nil {
+	if output, err := env.runApadminBatch("", "key", "delete", "--confirm", address); err != nil {
 		t.Fatalf("delete rotation fixture credential: %v\n%s", err, output)
 	}
 	mustImportAndApplyBackup(t, env, archive, exportPass)

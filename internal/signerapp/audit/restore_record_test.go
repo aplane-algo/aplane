@@ -198,7 +198,7 @@ func TestTypedFieldRecordShapes(t *testing.T) {
 		{
 			name: "rotating recovery with a grant",
 			log: func(a *AuditLogger) {
-				a.LogRotatingRecoveryAttributed(Attribution{}, "ACCT", "cancel", 7, "cancelled")
+				a.LogRotatingRecovery(context.Background(), "ACCT", "cancel", 7, "cancelled")
 			},
 			want: map[string]any{
 				"event": string(AuditRotatingRecovery), "outcome": "cancel", "txn_auth": "ACCT",
@@ -208,7 +208,7 @@ func TestTypedFieldRecordShapes(t *testing.T) {
 		{
 			name: "rotating recovery without one",
 			log: func(a *AuditLogger) {
-				a.LogRotatingRecoveryAttributed(Attribution{}, "ACCT", "cancel", 0, "nothing to cancel")
+				a.LogRotatingRecovery(context.Background(), "ACCT", "cancel", 0, "nothing to cancel")
 			},
 			want: map[string]any{
 				"event": string(AuditRotatingRecovery), "outcome": "cancel", "txn_auth": "ACCT",
