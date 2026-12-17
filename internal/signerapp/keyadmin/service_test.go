@@ -957,7 +957,7 @@ func TestServiceAsksTheCreationAdvisorOnce(t *testing.T) {
 	params := map[string]string{"shape": "list"}
 	requests := map[string]func(map[string]string) *Error{
 		"PrepareGenerateKey": func(params map[string]string) *Error {
-			_, err := svc.PrepareGenerateKey(keyType, params)
+			_, err := svc.PrepareGenerateKey(keyType, params, "")
 			return err
 		},
 		"GenerateKey": func(params map[string]string) *Error {

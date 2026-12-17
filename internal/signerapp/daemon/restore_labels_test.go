@@ -73,6 +73,28 @@ func TestRestoreKeepsProvenanceAndRefusesAHeldLabel(t *testing.T) {
 	deleteKey(treasury)
 	deleteKey(cold)
 	holder := generate("treasury", auth.SystemProductAdminPrincipalID)
+
+	// The preview warns of the conflict the restore would refuse.
+	previewRecorder := &ipcJSONRecorderConn{}
+	dispatchIPCMessage(t, newBoundTestSession(ipcServer, previewRecorder, ir), protocol.PreviewRestoreMessage{
+		BaseMessage:      protocol.BaseMessage{Type: protocol.MsgTypePreviewRestore, ID: "preview-labels"},
+		ArchivePath:      filepath.Base(archivePath),
+		ExportPassphrase: protocol.NewSensitiveBytes("export-passphrase"),
+	})
+	previewed := map[string]map[string]any{}
+	listed, _ := previewRecorder.messages(t)[0]["keys"].([]any)
+	for _, item := range listed {
+		key, _ := item.(map[string]any)
+		address, _ := key["address"].(string)
+		previewed[address] = key
+	}
+	if key := previewed[treasury]; key["label"] != "treasury" || key["label_held_by"] != holder {
+		t.Fatalf("preview of a key whose label another key holds = %#v, want label treasury held by %s", key, holder)
+	}
+	if key := previewed[cold]; key["label"] != "cold" || key["label_held_by"] != nil {
+		t.Fatalf("preview of a key whose label is free = %#v, want label cold and no holder", key)
+	}
+
 	refused := restore(treasury)
 	if refused["success"] == true || refused["code"] != protocol.ErrCodeLabelInUse {
 		t.Fatalf("restore of a key whose label another key holds = %#v, want label_in_use", refused)

@@ -495,7 +495,7 @@ func TestNewImportMnemonicInputIsMultiline(t *testing.T) {
 func TestHandleImportFormKeys_MnemonicCursorEditing(t *testing.T) {
 	input := newImportMnemonicInput()
 	_ = input.Focus()
-	m := Model{forms: formsState{importFocus: 1, importMnemonicInput: input}}
+	m := Model{forms: formsState{importFocus: keyImportFocusMnemonic, importMnemonicInput: input}}
 
 	m = applyImportKeys(t, m, keyRunes("alpha beta gamma"))
 	for i := 0; i < len("gamma"); i++ {

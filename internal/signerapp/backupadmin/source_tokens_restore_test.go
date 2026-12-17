@@ -262,3 +262,11 @@ func TestPreviewBoundsTheSourceNamesItLists(t *testing.T) {
 			listed, last, maxReportedSourceTokenNames, len(names))
 	}
 }
+
+// The preview's projection carries each key's label and its holder marks.
+func TestPreviewProjectsLabelMarks(t *testing.T) {
+	out := projectRestoreKeyInfos([]backup.RestoreKeyInfo{{Address: "KEY", Label: "cold", LabelHeldBy: "HOLDER", LabelHeldByOmitted: 2}})
+	if got := out[0]; got.Label != "cold" || got.LabelHeldBy != "HOLDER" || got.LabelHeldByOmitted != 2 {
+		t.Fatalf("projected %+v", got)
+	}
+}

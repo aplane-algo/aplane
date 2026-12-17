@@ -429,8 +429,8 @@ func TestCustomPolicyIsLabelledAsCustom(t *testing.T) {
 func TestReviewedRequestCarriesTheResolvedValues(t *testing.T) {
 	prepared := preparedAccount(hostmeta.Layer3PolicyMerkleAllowlist, boundary.RekeyRefused, true, 2)
 	prepared.Parameters[hostmeta.CosignerPublicKeyParameter] = "resolved"
-	message := reviewedGenerateMessage(prepared, "id")
-	if message.Parameters[hostmeta.CosignerPublicKeyParameter] != "resolved" {
+	message := reviewedGenerateMessage(prepared, "cold", "id")
+	if message.Parameters[hostmeta.CosignerPublicKeyParameter] != "resolved" || message.Label != "cold" {
 		t.Fatalf("parameters = %v", message.Parameters)
 	}
 	if message.ExpectedFingerprint != prepared.ReviewFingerprint || message.ExpectedBoundaryDigest != prepared.BoundaryDigest {

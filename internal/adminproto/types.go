@@ -233,6 +233,12 @@ type RestoreKeyInfo struct {
 	// SourceTokensOmitted counts this key's names it left out.
 	SourceTokens        []string
 	SourceTokensOmitted int
+	// Label is the archived key's label. LabelHeldBy names another key that
+	// holds it, on the node or in the archive, and LabelHeldByOmitted counts
+	// the rest; see backup.RestorePreview.MarkLabelHolders.
+	Label              string
+	LabelHeldBy        string
+	LabelHeldByOmitted int
 }
 
 type PreviewRestoreRequest struct {
@@ -682,6 +688,7 @@ type ApplyPolicyResult struct {
 type PrepareGenerateKeyRequest struct {
 	KeyType    string
 	Parameters map[string]string
+	Label      string
 }
 
 // PreparedHostBounds is what a prepared bounded host enforces on a spend.

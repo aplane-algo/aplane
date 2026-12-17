@@ -158,8 +158,9 @@ func TestPrepareGenerateKeyOverIPC(t *testing.T) {
 		BaseMessage: protocol.BaseMessage{ID: "prepare-ipc", Type: protocol.MsgTypePrepareGenerateKey},
 		KeyType:     "test.bounded.v1",
 		Parameters:  map[string]string{"cosigner": "ops"},
+		Label:       "treasury",
 	})
-	if svc.prepareGenerateCalls != 1 || svc.lastPrepareGenerate.Parameters["cosigner"] != "ops" {
+	if svc.prepareGenerateCalls != 1 || svc.lastPrepareGenerate.Parameters["cosigner"] != "ops" || svc.lastPrepareGenerate.Label != "treasury" {
 		t.Fatalf("prepare calls = %d request = %+v", svc.prepareGenerateCalls, svc.lastPrepareGenerate)
 	}
 	var msg protocol.PrepareGenerateResultMessage

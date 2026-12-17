@@ -516,6 +516,12 @@ does a restore with nothing left to restore. Use `--replace-existing` only when
 you explicitly intend to replace a different or unreadable destination
 credential.
 
+A key's label and `generated_by` travel with it. Labels are unique per node,
+so a restore that would leave a label on two keys is refused. `restore
+preview` shows each key's label and marks one that another key holds, on this
+node or in the archive (`label: cold, also held by ADDRESS`); restore a
+selection without it, or first delete the key that holds the label.
+
 The core ownership rule is:
 
 > Backup restores credential authority. A key brings its own policy if it has

@@ -649,6 +649,13 @@ func (m Model) handleKeyDetailsMsg(msg KeyDetailsMsg) (tea.Model, tea.Cmd) {
 		m.details.templateProvenanceStatus = msg.TemplateProvenanceStatus
 		m.details.templateProvenanceNote = msg.TemplateProvenanceNote
 		m.details.policyLabel = msg.PolicyLabel
+		m.details.label, m.details.generatedBy = "", ""
+		for _, key := range m.keylist.keys {
+			if key.Address == msg.Address {
+				m.details.label, m.details.generatedBy = key.Label, key.GeneratedBy
+				break
+			}
+		}
 		m.details.scrollOffset = 0 // Reset scroll on open
 		m.viewState = ViewKeyDetails
 		return m, m.requestSourceTokens()

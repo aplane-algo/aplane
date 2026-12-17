@@ -429,6 +429,9 @@ func protocolRestoreKeyInfos(items []adminproto.RestoreKeyInfo) []protocol.Resto
 			StageHint:     item.StageHint, StageHintRound: item.StageHintRound,
 			SourceTokens:        item.SourceTokens,
 			SourceTokensOmitted: item.SourceTokensOmitted,
+			Label:               item.Label,
+			LabelHeldBy:         item.LabelHeldBy,
+			LabelHeldByOmitted:  item.LabelHeldByOmitted,
 		}
 	}
 	return out

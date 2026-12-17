@@ -50,7 +50,7 @@ func TestPlainHostCreatesWhatTheRequestAsks(t *testing.T) {
 	prepared, prepareErr := service.PrepareGenerateKey(plainHostKeyType, map[string]string{
 		boundary.ParameterRekeyAuthority: boundary.RekeyOnlyThese,
 		boundary.ParameterRekeyTo:        listedTarget.String(),
-	})
+	}, "")
 	if prepareErr != nil {
 		t.Fatalf("PrepareGenerateKey(only these, no cosigner) error = %#v", prepareErr)
 	}
@@ -85,7 +85,7 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 		}
 		return params
 	}
-	unnamed, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request(""))
+	unnamed, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request(""), "")
 	if prepareErr != nil {
 		t.Fatalf("PrepareGenerateKey(no max_fee) error = %#v", prepareErr)
 	}
@@ -101,7 +101,7 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 		{"one minimum fee", "1000", 1_000, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			prepared, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request(test.maxFee))
+			prepared, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request(test.maxFee), "")
 			if prepareErr != nil {
 				t.Fatalf("PrepareGenerateKey() error = %#v", prepareErr)
 			}
@@ -176,13 +176,13 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 		})
 	}
 	// The preparation's warnings are its own: changing them changes no later one.
-	first, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request("0"))
+	first, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request("0"), "")
 	if prepareErr != nil || len(first.Warnings) != 1 {
 		t.Fatalf("PrepareGenerateKey(max_fee=0) = %+v, %#v", first, prepareErr)
 	}
 	kept := first.Warnings[0]
 	first.Warnings[0] = "changed"
-	if second, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request("0")); prepareErr != nil || len(second.Warnings) != 1 || second.Warnings[0] != kept {
+	if second, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request("0"), ""); prepareErr != nil || len(second.Warnings) != 1 || second.Warnings[0] != kept {
 		t.Fatalf("a second preparation = %+v, %#v", second, prepareErr)
 	}
 	// An account with no bounds, and the plain program, have no limit to warn of.
@@ -194,7 +194,7 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 	}
 	// What the provider refuses is still refused, with no warning in its place.
 	for _, bad := range []string{"abc", "-1", "1.5", "010", "18446744073709551616"} {
-		if _, err := service.PrepareGenerateKey(plainHostKeyType, request(bad)); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "max_fee must be a whole number") {
+		if _, err := service.PrepareGenerateKey(plainHostKeyType, request(bad), ""); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "max_fee must be a whole number") {
 			t.Fatalf("PrepareGenerateKey(max_fee=%s) error = %#v", bad, err)
 		}
 		if _, err := service.GenerateKey(context.Background(), plainHostKeyType, request(bad), keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "max_fee must be a whole number") {
@@ -204,14 +204,14 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 	// The largest limit is the largest whole number every client reads exactly.
 	for _, bad := range []string{"9007199254740992", "18446744073709551615"} {
 		want := "max_fee " + bad + " is above 9007199254740991, the largest value every client reads exactly"
-		if _, err := service.PrepareGenerateKey(plainHostKeyType, request(bad)); err == nil || err.Kind != ErrorInvalidInput || err.Message != want {
+		if _, err := service.PrepareGenerateKey(plainHostKeyType, request(bad), ""); err == nil || err.Kind != ErrorInvalidInput || err.Message != want {
 			t.Fatalf("PrepareGenerateKey(max_fee=%s) error = %#v", bad, err)
 		}
 		if _, err := service.GenerateKey(context.Background(), plainHostKeyType, request(bad), keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || err.Kind != ErrorInvalidInput || err.Message != want {
 			t.Fatalf("GenerateKey(max_fee=%s) error = %#v", bad, err)
 		}
 	}
-	largest, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request("9007199254740991"))
+	largest, prepareErr := service.PrepareGenerateKey(plainHostKeyType, request("9007199254740991"), "")
 	if prepareErr != nil || largest.Host == nil || largest.Host.FeeCeiling() == nil || *largest.Host.FeeCeiling() != hostmeta.MaxFeeLimit || len(largest.Warnings) != 0 {
 		t.Fatalf("PrepareGenerateKey(largest max_fee) = %+v, %#v", largest, prepareErr)
 	}
@@ -220,7 +220,7 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 		t.Fatalf("GenerateKey(largest max_fee) error = %#v, warnings = %q", err, warningsOf(generated))
 	}
 	withoutBounds := map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey, boundary.ParameterMaxFee: "20000"}
-	if _, err := service.PrepareGenerateKey(plainHostKeyType, withoutBounds); err == nil || !strings.Contains(err.Message, "spend_effects is required") {
+	if _, err := service.PrepareGenerateKey(plainHostKeyType, withoutBounds, ""); err == nil || !strings.Contains(err.Message, "spend_effects is required") {
 		t.Fatalf("PrepareGenerateKey(max_fee without transfer kinds) error = %#v", err)
 	}
 }
@@ -241,7 +241,7 @@ func TestPlainHostGeneratesFromAReview(t *testing.T) {
 		boundary.ParameterRekeyAuthority: boundary.RekeyPlusCosigned,
 		boundary.ParameterRekeyTo:        listedTarget.String(),
 	}
-	prepared, err := service.PrepareGenerateKey(plainHostKeyType, params)
+	prepared, err := service.PrepareGenerateKey(plainHostKeyType, params, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -297,21 +297,21 @@ func TestGenerationRequirementsGovernPlainHosts(t *testing.T) {
 		"an uncosigned plain host": uncosigned,
 		"a rekey-only plain host":  rekeyOnly,
 	} {
-		if _, err := service.PrepareGenerateKey(plainHostKeyType, params); err == nil || !strings.Contains(err.Message, "require_cosigner") {
+		if _, err := service.PrepareGenerateKey(plainHostKeyType, params, ""); err == nil || !strings.Contains(err.Message, "require_cosigner") {
 			t.Fatalf("%s: PrepareGenerateKey() error = %#v", name, err)
 		}
 		if _, err := service.GenerateKey(context.Background(), plainHostKeyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || !strings.Contains(err.Message, "require_cosigner") {
 			t.Fatalf("%s: GenerateKey() error = %#v", name, err)
 		}
 	}
-	if _, err := service.PrepareGenerateKey(plainHostKeyType, cosigned); err != nil {
+	if _, err := service.PrepareGenerateKey(plainHostKeyType, cosigned, ""); err != nil {
 		t.Fatalf("a cosigned plain host: PrepareGenerateKey() error = %#v", err)
 	}
 
 	// Without require_cosigner, a rekey-only plain host prepares with its
 	// required_on and creation warning projected over IPC.
 	ir.Config().SetGenerationRequirements(false, false)
-	prepared, prepErr := service.PrepareGenerateKey(plainHostKeyType, rekeyOnly)
+	prepared, prepErr := service.PrepareGenerateKey(plainHostKeyType, rekeyOnly, "")
 	if prepErr != nil {
 		t.Fatalf("PrepareGenerateKey(rekey_only plain host) error = %#v", prepErr)
 	}
@@ -325,7 +325,7 @@ func TestGenerationRequirementsGovernPlainHosts(t *testing.T) {
 
 	// Every plain host spends anywhere, so none is contained.
 	ir.Config().SetGenerationRequirements(true, false)
-	if _, err := service.PrepareGenerateKey(plainHostKeyType, cosigned); err == nil || !strings.Contains(err.Message, "require_contained") {
+	if _, err := service.PrepareGenerateKey(plainHostKeyType, cosigned, ""); err == nil || !strings.Contains(err.Message, "require_contained") {
 		t.Fatalf("contained: PrepareGenerateKey() error = %#v", err)
 	}
 	assertNoKeys(t, service)
@@ -350,7 +350,7 @@ func TestGenerationRequirementsGovernTheHashBasedPlainHosts(t *testing.T) {
 				setting             string
 			}{{true, false, "require_contained"}, {false, true, "require_cosigner"}} {
 				ir.Config().SetGenerationRequirements(requirement.contained, requirement.cosigner)
-				if _, err := service.PrepareGenerateKey(keyType, nil); err == nil || !strings.Contains(err.Message, requirement.setting) {
+				if _, err := service.PrepareGenerateKey(keyType, nil, ""); err == nil || !strings.Contains(err.Message, requirement.setting) {
 					t.Fatalf("%s: PrepareGenerateKey() error = %#v", requirement.setting, err)
 				}
 				if _, err := service.GenerateKey(context.Background(), keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || !strings.Contains(err.Message, requirement.setting) {
@@ -405,7 +405,7 @@ func TestGenerationRequirementsGovernGroupSigning(t *testing.T) {
 			name                string
 		}{{true, false, "require_contained"}, {false, true, "require_cosigner"}} {
 			ir.Config().SetGenerationRequirements(setting.contained, setting.cosigner)
-			if _, err := service.PrepareGenerateKey(keyType, nil); err == nil || !strings.Contains(err.Message, setting.name) {
+			if _, err := service.PrepareGenerateKey(keyType, nil, ""); err == nil || !strings.Contains(err.Message, setting.name) {
 				t.Fatalf("%s under %s: PrepareGenerateKey() error = %#v", keyType, setting.name, err)
 			}
 			if _, err := service.GenerateKey(context.Background(), keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || !strings.Contains(err.Message, setting.name) {
@@ -433,7 +433,7 @@ func TestGroupSigningPlainHosts(t *testing.T) {
 			t.Fatal(err)
 		}
 		unknown := map[string]string{"bogus": "1"}
-		if _, err := service.PrepareGenerateKey(keyType, unknown); err == nil || err.Kind != ErrorInvalidInput {
+		if _, err := service.PrepareGenerateKey(keyType, unknown, ""); err == nil || err.Kind != ErrorInvalidInput {
 			t.Fatalf("%s: PrepareGenerateKey(unknown) error = %#v, want invalid input", keyType, err)
 		}
 		if _, err := service.GenerateKey(context.Background(), keyType, unknown, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || err.Kind != ErrorInvalidInput {
@@ -441,7 +441,7 @@ func TestGroupSigningPlainHosts(t *testing.T) {
 		}
 
 		cosigned := map[string]string{cosignerrefs.ParamCosignerName: prepareTestReference, boundary.ParameterRekeyAuthority: boundary.RekeyRefused}
-		if _, err := service.PrepareGenerateKey(keyType, cosigned); err != nil {
+		if _, err := service.PrepareGenerateKey(keyType, cosigned, ""); err != nil {
 			t.Fatalf("%s: PrepareGenerateKey(cosigned) error = %#v", keyType, err)
 		}
 		cosignedKey, err := service.GenerateKey(context.Background(), keyType, cosigned, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
@@ -494,7 +494,7 @@ func TestDeprecatedKeyTypeGeneratesWithAWarning(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		prepared, err := service.PrepareGenerateKey(keyType, params)
+		prepared, err := service.PrepareGenerateKey(keyType, params, "")
 		if err != nil || !warns(prepared.Warnings, keyType) {
 			t.Fatalf("%s: PrepareGenerateKey() = %+v, %#v; want a deprecation warning", keyType, prepared, err)
 		}

@@ -144,9 +144,19 @@ func (m Model) handleImportDisplayKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// Focus positions on the key import form.
+const (
+	keyImportFocusType = iota
+	keyImportFocusMnemonic
+	keyImportFocusLabel
+	keyImportFocusButton
+	keyImportFocusCount
+)
+
 // handleImportFormKeys handles keyboard input on import form
 func (m Model) handleImportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.forms.importFocus == 1 {
+	switch m.forms.importFocus {
+	case keyImportFocusMnemonic:
 		switch msg.String() {
 		case "esc":
 			m.clearImportMnemonic()
@@ -154,9 +164,9 @@ func (m Model) handleImportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.viewState = ViewKeyList
 			return m, nil
 		case "tab":
-			return m.setImportFocus(2)
+			return m.setImportFocus(keyImportFocusLabel)
 		case "shift+tab":
-			return m.setImportFocus(0)
+			return m.setImportFocus(keyImportFocusType)
 		case "enter":
 			return m.submitImport()
 		}
@@ -168,6 +178,17 @@ func (m Model) handleImportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.forms.importMnemonicInput, cmd = m.forms.importMnemonicInput.Update(msg)
 		m.forms.importError = ""
 		return m, cmd
+	case keyImportFocusLabel:
+		switch msg.String() {
+		case "esc", "tab", "shift+tab", "enter":
+			// As on the other fields.
+		default:
+			if edited, handled := editLabelField(m.forms.importLabel, msg); handled {
+				m.forms.importLabel = edited
+				m.forms.importError = ""
+			}
+			return m, nil
+		}
 	}
 
 	switch msg.String() {
@@ -179,40 +200,36 @@ func (m Model) handleImportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "tab":
-		// Cycle through fields
-		return m.setImportFocus((m.forms.importFocus + 1) % 3)
+		return m.setImportFocus((m.forms.importFocus + 1) % keyImportFocusCount)
 
 	case "shift+tab":
-		// Cycle backwards through fields
-		return m.setImportFocus((m.forms.importFocus + 2) % 3)
+		return m.setImportFocus((m.forms.importFocus + keyImportFocusCount - 1) % keyImportFocusCount)
 
 	case "up", "k":
-		// In key type field, switch to previous type
-		if m.forms.importFocus == 0 && m.forms.importKeyType > 0 {
+		if m.forms.importFocus == keyImportFocusType && m.forms.importKeyType > 0 {
 			m.forms.importKeyType--
 		}
 		return m, nil
 
 	case "down", "j":
-		// In key type field, switch to next type (dynamic bounds)
-		if m.forms.importFocus == 0 && m.forms.importKeyType < len(importKeyTypeIDs())-1 {
+		// Dynamic bounds: the list is the signer's.
+		if m.forms.importFocus == keyImportFocusType && m.forms.importKeyType < len(importKeyTypeIDs())-1 {
 			m.forms.importKeyType++
 		}
 		return m, nil
 
 	case "enter":
-		if m.forms.importFocus == 2 {
+		switch m.forms.importFocus {
+		case keyImportFocusType:
+			return m.setImportFocus(keyImportFocusMnemonic)
+		case keyImportFocusLabel, keyImportFocusButton:
 			return m.submitImport()
-		}
-		// In key type field, move to next field
-		if m.forms.importFocus == 0 {
-			return m.setImportFocus(1)
 		}
 		return m, nil
 
 	case " ":
-		// Space submits on the button; the mnemonic field takes it above.
-		if m.forms.importFocus == 2 {
+		// Space submits on the button; the text fields take it above.
+		if m.forms.importFocus == keyImportFocusButton {
 			return m.submitImport()
 		}
 	}
@@ -222,7 +239,7 @@ func (m Model) handleImportFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) setImportFocus(focus int) (tea.Model, tea.Cmd) {
 	m.forms.importFocus = focus
-	if m.forms.importFocus == 1 {
+	if m.forms.importFocus == keyImportFocusMnemonic {
 		return m, m.forms.importMnemonicInput.Focus()
 	}
 	m.forms.importMnemonicInput.Blur()
@@ -259,14 +276,14 @@ func (m Model) submitImport() (tea.Model, tea.Cmd) {
 	}
 
 	id := m.beginOperation(ViewImporting)
-	return m, m.sendImportKeyCmd(keyType, mnemonic, nil, id)
+	return m, m.sendImportKeyCmd(keyType, mnemonic, nil, m.forms.importLabel, id)
 }
 
 // handleImportParamsKeys handles keyboard input on parameter input modal for import.
 func (m Model) handleImportParamsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	mnemonic := m.importMnemonic()
 	submitFn := func(keyType string, params map[string]string, id string) tea.Cmd {
-		return m.sendImportKeyCmd(keyType, mnemonic, params, id)
+		return m.sendImportKeyCmd(keyType, mnemonic, params, m.forms.importLabel, id)
 	}
 	m, cmd, errStr := m.handleParamModalKeys(msg, getImportKeyTypeByIndex(m.forms.importKeyType), ViewImportForm, ViewImporting, submitFn)
 	if errStr != "" || m.viewState == ViewImporting || m.viewState == ViewImportForm {
@@ -278,7 +295,26 @@ func (m Model) handleImportParamsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // handleGenerateFormKeys handles keyboard input on key type selection form.
 // This is a clean selection screen - parameter input happens in ViewGenerateParams.
 func (m Model) handleGenerateFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.forms.generateLabelFocused {
+		switch msg.String() {
+		case "tab", "shift+tab", "up":
+			m.forms.generateLabelFocused = false
+			return m, nil
+		case "enter", "esc":
+			// As on the list.
+		default:
+			if edited, handled := editLabelField(m.forms.generateLabel, msg); handled {
+				m.forms.generateLabel = edited
+				m.forms.generateError = ""
+			}
+			return m, nil
+		}
+	}
 	switch msg.String() {
+	case "tab", "shift+tab":
+		m.forms.generateLabelFocused = true
+		return m, nil
+
 	case "esc":
 		// Cancel and return to key list
 		m.forms.generateError = ""
@@ -322,6 +358,11 @@ func (m Model) handleGenerateFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.forms.generateError = "Choose a key type first."
 			return m, nil
 		}
+		if refusal := m.generateLabelRefusal(); refusal != "" {
+			m.forms.generateError = refusal
+			m.forms.generateLabelFocused = true
+			return m, nil
+		}
 		keyType := getKeyTypeByIndex(m.forms.generateKeyType)
 		if keyType == "" {
 			m.forms.generateError = "Invalid key type selected"
@@ -357,7 +398,7 @@ func (m Model) handleGenerateFormKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// For non-parameterized keys, generate immediately
 		m.forms.generateError = ""
 		id := m.beginOperation(ViewGenerating)
-		return m, m.sendGenerateKeyCmd(keyType, nil, id)
+		return m, m.sendGenerateKeyCmd(keyType, nil, m.forms.generateLabel, id)
 	}
 
 	return m, nil
@@ -401,7 +442,7 @@ func (m Model) handleGenerateParamsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	submitFn := func(keyType string, params map[string]string, id string) tea.Cmd {
-		return m.sendPrepareGenerateKeyCmd(keyType, params, id)
+		return m.sendPrepareGenerateKeyCmd(keyType, params, m.forms.generateLabel, id)
 	}
 	escView := ViewGenerateForm
 	if m.forms.boundaryPreset != nil {

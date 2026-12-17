@@ -473,6 +473,14 @@ type RestoreKeyInfo struct {
 	// key's names it left out.
 	SourceTokens        []string `json:"source_tokens,omitempty"`
 	SourceTokensOmitted int      `json:"source_tokens_omitted,omitempty"`
+	// Label is the archived key's label. label_held_by names another key
+	// that holds it, on the node or in the archive, the first in address
+	// order, and label_held_by_omitted counts the rest. A preview with no
+	// label_held_by is followed by no label_in_use for any selection unless
+	// the node's keys change in between.
+	Label              string `json:"label,omitempty"`
+	LabelHeldBy        string `json:"label_held_by,omitempty"`
+	LabelHeldByOmitted int    `json:"label_held_by_omitted,omitempty"`
 }
 
 // RestoreSkipped is an archived credential the restore skips because the
@@ -815,6 +823,9 @@ type PrepareGenerateKeyMessage struct {
 	BaseMessage
 	KeyType    string            `json:"key_type"`
 	Parameters map[string]string `json:"parameters,omitempty"`
+	// Label is as for GenerateKeyMessage, so the label generation would
+	// refuse is refused before the review.
+	Label string `json:"label,omitempty"`
 }
 
 // PreparedHostBounds is what a prepared bounded host enforces on a spend.

@@ -157,7 +157,10 @@ func (s Service) PreviewRestore(req adminproto.PreviewRestoreRequest) adminproto
 		var previewErr error
 		tried = true
 		preview, previewErr = backup.PreviewRestoreWithNodeRole(bound, archivePath, passphraseBytes, ir.NodeRole())
-		return previewErr
+		if previewErr != nil {
+			return previewErr
+		}
+		return preview.MarkLabelHolders(active, masterKey)
 	})
 	if err != nil {
 		// As for a restore, only an attempt that read the archive with the
@@ -201,6 +204,8 @@ func projectRestoreKeyInfos(items []backup.RestoreKeyInfo) []adminproto.RestoreK
 			KeyType:       item.KeyType,
 			AlreadyExists: item.AlreadyExists,
 			HasPolicy:     item.HasPolicy,
+			Label:         item.Label,
+			LabelHeldBy:   item.LabelHeldBy, LabelHeldByOmitted: item.LabelHeldByOmitted,
 		}
 		if len(item.SourceTokens) <= names {
 			out[i].SourceTokens = item.SourceTokens

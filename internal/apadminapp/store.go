@@ -558,12 +558,16 @@ func (s Store) renderRestorePreview(result protocol.RestorePreviewMessage) {
 	if result.ArchivePath != "" {
 		s.info("restore preview: %s", result.ArchivePath)
 	}
+	labelsHeld := 0
 	for _, key := range result.Keys {
 		status := "new"
 		if key.AlreadyExists {
 			status = "exists"
 		}
-		_, _ = fmt.Fprintf(s.Streams.Stdout, "  %s  %s  %s%s\n", escaped([]any{key.Address, key.KeyType, status, restorePreviewTokens(key)})...)
+		if key.LabelHeldBy != "" {
+			labelsHeld++
+		}
+		_, _ = fmt.Fprintf(s.Streams.Stdout, "  %s  %s  %s%s%s\n", escaped([]any{key.Address, key.KeyType, status, restorePreviewLabel(key), restorePreviewTokens(key)})...)
 	}
 	for _, skipped := range result.Skipped {
 		_, _ = fmt.Fprintf(s.Streams.Stdout, "  %s  skipped: %s\n", escaped([]any{skipped.Selector, skipped.Reason})...)
@@ -573,6 +577,24 @@ func (s Store) renderRestorePreview(result protocol.RestorePreviewMessage) {
 	}
 	if len(result.Skipped) > 0 {
 		s.warn("%d key(s) cannot be restored on this node and would be skipped", len(result.Skipped)+result.SkippedOmitted)
+	}
+	if labelsHeld > 0 {
+		s.warn("%d key(s) carry a label another key holds; a restore that leaves a label on two keys is refused", labelsHeld)
+	}
+}
+
+// restorePreviewLabel gives an archived key's label and, when another key
+// holds it, on this node or in the archive, names the first such key.
+func restorePreviewLabel(key protocol.RestoreKeyInfo) string {
+	switch {
+	case key.Label == "":
+		return ""
+	case key.LabelHeldBy == "":
+		return "  label: " + key.Label
+	case key.LabelHeldByOmitted > 0:
+		return fmt.Sprintf("  label: %s, also held by %s and %d more", key.Label, key.LabelHeldBy, key.LabelHeldByOmitted)
+	default:
+		return fmt.Sprintf("  label: %s, also held by %s", key.Label, key.LabelHeldBy)
 	}
 }
 

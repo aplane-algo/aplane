@@ -38,8 +38,8 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		{"import client key", func(m Model) tea.Cmd { return m.sendImportClientKeyCmd("ssh-ed25519 AAAA", "label") }, `{"kind":"request","type":"import_client_key","id":"import-client-T","public_key":"ssh-ed25519 AAAA","label":"label"}`},
 		{"displace confirm", func(m Model) tea.Cmd { return m.sendDisplaceConfirmCmd() }, `{"kind":"request","type":"displace_confirm","id":""}`},
 		{"list keys", func(m Model) tea.Cmd { return m.sendListKeysCmd() }, `{"kind":"request","type":"list_keys","id":"list-T"}`},
-		{"generate", func(m Model) tea.Cmd { return m.sendGenerateKeyCmd("kt", map[string]string{"a": "b"}, "gen-1") }, `{"kind":"request","type":"generate_key","id":"gen-1","key_type":"kt","parameters":{"a":"b"}}`},
-		{"generate no params", func(m Model) tea.Cmd { return m.sendGenerateKeyCmd("kt", nil, "gen-2") }, `{"kind":"request","type":"generate_key","id":"gen-2","key_type":"kt"}`},
+		{"generate", func(m Model) tea.Cmd { return m.sendGenerateKeyCmd("kt", map[string]string{"a": "b"}, "cold", "gen-1") }, `{"kind":"request","type":"generate_key","id":"gen-1","key_type":"kt","label":"cold","parameters":{"a":"b"}}`},
+		{"generate no params", func(m Model) tea.Cmd { return m.sendGenerateKeyCmd("kt", nil, "", "gen-2") }, `{"kind":"request","type":"generate_key","id":"gen-2","key_type":"kt"}`},
 		{"backup", func(m Model) tea.Cmd { return m.sendBackupCmd([]byte("pass"), "backup-1") }, `{"kind":"request","type":"backup","id":"backup-1","export_passphrase":"pass"}`},
 		{"list backups", func(m Model) tea.Cmd { return m.sendListBackupsCmd() }, `{"kind":"request","type":"list_backups","id":"list-backups-T"}`},
 		{"preview restore", func(m Model) tea.Cmd { return m.sendPreviewRestoreCmd("a.tar.gz", []byte("pass"), "preview-1") }, `{"kind":"request","type":"preview_restore","id":"preview-1","archive_path":"a.tar.gz","export_passphrase":"pass"}`},
@@ -51,20 +51,22 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		}, `{"kind":"request","type":"restore_backup","id":"restore-2","archive_path":"a.tar.gz","export_passphrase":"pass"}`},
 		{"rollback", func(m Model) tea.Cmd { return m.sendRollbackRestoreCmd("rollback-1") }, `{"kind":"request","type":"rollback_restore","id":"rollback-1"}`},
 		{"reconcile", func(m Model) tea.Cmd { return m.sendReconcileStoreCmd("reconcile-1") }, `{"kind":"request","type":"reconcile_store","id":"reconcile-1"}`},
-		{"prepare generate", func(m Model) tea.Cmd { return m.sendPrepareGenerateKeyCmd("kt", map[string]string{"a": "b"}, "prep-1") }, `{"kind":"request","type":"prepare_generate_key","id":"prep-1","key_type":"kt","parameters":{"a":"b"}}`},
+		{"prepare generate", func(m Model) tea.Cmd {
+			return m.sendPrepareGenerateKeyCmd("kt", map[string]string{"a": "b"}, "cold", "prep-1")
+		}, `{"kind":"request","type":"prepare_generate_key","id":"prep-1","key_type":"kt","parameters":{"a":"b"},"label":"cold"}`},
 		{"reviewed generate", func(m Model) tea.Cmd {
 			return m.sendReviewedGenerateKeyCmd(PrepareGenerateResultMessage{
 				KeyType: "kt", Parameters: map[string]string{"a": "b"}, ReviewFingerprint: "fpr", BoundaryDigest: "dig",
-			}, "gen-3")
-		}, `{"kind":"request","type":"generate_key","id":"gen-3","key_type":"kt","expected_fingerprint":"fpr","expected_boundary_digest":"dig","parameters":{"a":"b"}}`},
+			}, "cold", "gen-3")
+		}, `{"kind":"request","type":"generate_key","id":"gen-3","key_type":"kt","label":"cold","expected_fingerprint":"fpr","expected_boundary_digest":"dig","parameters":{"a":"b"}}`},
 		{"delete key", func(m Model) tea.Cmd { return m.sendDeleteKeyCmd("ADDR", "del-1") }, `{"kind":"request","type":"delete_key","id":"del-1","address":"ADDR"}`},
 		{"list enrolled", func(m Model) tea.Cmd { return m.sendListEnrolledKeysCmd("enrolled-1") }, `{"kind":"request","type":"list_enrolled_keys","id":"enrolled-1"}`},
 		{"revoke", func(m Model) tea.Cmd { return m.sendRevokeEnrolledKeyCmd("fp") }, `{"kind":"request","type":"revoke_enrolled_key","id":"revoke-T","fingerprint":"fp"}`},
 		{"revoke all", func(m Model) tea.Cmd { return m.sendRevokeAllEnrolledKeysCmd() }, `{"kind":"request","type":"revoke_all_enrolled_keys","id":"revoke-all-T"}`},
-		{"import key", func(m Model) tea.Cmd { return m.sendImportKeyCmd("kt", "word word", nil, "import-1") }, `{"kind":"request","type":"import_key","id":"import-1","key_type":"kt","mnemonic":"word word"}`},
+		{"import key", func(m Model) tea.Cmd { return m.sendImportKeyCmd("kt", "word word", nil, "", "import-1") }, `{"kind":"request","type":"import_key","id":"import-1","key_type":"kt","mnemonic":"word word"}`},
 		{"import key params", func(m Model) tea.Cmd {
-			return m.sendImportKeyCmd("kt", "word word", map[string]string{"a": "b"}, "import-2")
-		}, `{"kind":"request","type":"import_key","id":"import-2","key_type":"kt","mnemonic":"word word","parameters":{"a":"b"}}`},
+			return m.sendImportKeyCmd("kt", "word word", map[string]string{"a": "b"}, "cold", "import-2")
+		}, `{"kind":"request","type":"import_key","id":"import-2","key_type":"kt","mnemonic":"word word","parameters":{"a":"b"},"label":"cold"}`},
 		{"get settings", func(m Model) tea.Cmd { return m.sendGetAdminSettingsCmd() }, `{"kind":"request","type":"get_admin_settings","id":"admin-T"}`},
 		{"update setting", func(m Model) tea.Cmd { return m.sendUpdateAdminSettingCmd("k", "v") }, `{"kind":"request","type":"update_admin_setting","id":"admin-set-T","key":"k","value":"v"}`},
 		{"key details", func(m Model) tea.Cmd { return m.sendGetKeyDetailsCmd("ADDR", "details-1") }, `{"kind":"request","type":"get_key_details","id":"details-1","address":"ADDR"}`},

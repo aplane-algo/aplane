@@ -149,7 +149,7 @@ func (m Model) generateStandard() (tea.Model, tea.Cmd) {
 	m = m.endBoundaryFlow()
 	m.forms.genericLSigParams = nil
 	id := m.beginOperation(ViewGenerating)
-	return m, m.sendGenerateKeyCmd(keyType, nil, id)
+	return m, m.sendGenerateKeyCmd(keyType, nil, m.forms.generateLabel, id)
 }
 
 func (m Model) boundaryFileRowSelected() bool {
@@ -169,7 +169,7 @@ func (m Model) submitBoundaryFile() (tea.Model, tea.Cmd) {
 	m.forms.genericLSigParams = nil
 	m.forms.pendingGenerateParams = params
 	id := m.beginOperation(ViewGenerating)
-	return m, m.sendPrepareGenerateKeyCmd(m.forms.boundaryKeyType, params, id)
+	return m, m.sendPrepareGenerateKeyCmd(m.forms.boundaryKeyType, params, m.forms.generateLabel, id)
 }
 
 func (m Model) renderBoundaryPreset() string {

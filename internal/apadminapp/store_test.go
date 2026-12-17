@@ -371,6 +371,21 @@ func TestStoreRestoreApplyArguments(t *testing.T) {
 	}
 }
 
+// A preview line gives an archived key's label and names the first other key
+// that holds it.
+func TestRestorePreviewLabelNamesAHolder(t *testing.T) {
+	for key, want := range map[*protocol.RestoreKeyInfo]string{
+		{Label: "cold"}:                                               "  label: cold",
+		{Label: "cold", LabelHeldBy: "HOLDER"}:                        "  label: cold, also held by HOLDER",
+		{Label: "cold", LabelHeldBy: "HOLDER", LabelHeldByOmitted: 2}: "  label: cold, also held by HOLDER and 2 more",
+		{}: "",
+	} {
+		if got := restorePreviewLabel(*key); got != want {
+			t.Fatalf("restorePreviewLabel(%+v) = %q, want %q", *key, got, want)
+		}
+	}
+}
+
 // A preview line names the sources an archived cosigner key carries a token
 // for, or says how many names the preview left out, and never shows more.
 func TestRestorePreviewTokensNamesSourcesOnly(t *testing.T) {

@@ -209,6 +209,8 @@ func TestGenerateAccountFromReferencePreselectsCosigner(t *testing.T) {
 		cosigner: cosignerState{detailsName: "lab", references: []CosignerReferenceInfo{{
 			Name: "lab", ComponentKey: testWitnessID1, KeyType: "witness.v1",
 		}}},
+		// Left by an earlier Generate form; this shortcut has no label field.
+		forms: formsState{generateLabel: "stale", generateLabelFocused: true},
 	}
 
 	nextModel, cmd := m.handleCosignerReferenceDetailsKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
@@ -224,6 +226,10 @@ func TestGenerateAccountFromReferencePreselectsCosigner(t *testing.T) {
 	}
 	if !next.cosigner.generateFromManager {
 		t.Fatal("manager generation continuation was not recorded")
+	}
+	if next.forms.generateLabel != "" || next.forms.generateLabelFocused {
+		t.Fatalf("label = %q focused %v, want none: the shortcut skips the Generate form",
+			next.forms.generateLabel, next.forms.generateLabelFocused)
 	}
 
 	nextModel, _ = next.handleGenerateParamsKeys(tea.KeyMsg{Type: tea.KeyEsc})

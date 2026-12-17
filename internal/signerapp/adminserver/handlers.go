@@ -809,6 +809,7 @@ func (s *Session) HandlePrepareGenerateKey(msg *protocol.PrepareGenerateKeyMessa
 	result := s.keyServices.PrepareGenerateKey(adminproto.PrepareGenerateKeyRequest{
 		KeyType:    msg.KeyType,
 		Parameters: msg.Parameters,
+		Label:      msg.Label,
 	})
 	_ = s.WriteJSON(ProtocolPrepareGenerateResultMessage(msg.ID, result))
 }

@@ -34,6 +34,16 @@ before it was renamed `enroll`.
   - The admin protocol is version 13: `generate_key` takes `label` in place
     of the unused `name`, `import_key` takes `label`, and the key list
     carries `label` and `generated_by` in place of `name`.
+  - apadmin takes a label: Tab on the Generate form reaches a label field,
+    used by every generation the form leads to and shown on the review, and
+    the import form has a label field before its button. Key Details show the
+    label and who generated the key, and the key list filter matches labels.
+    `prepare_generate_key` takes the label too, so a held one is refused
+    before the review.
+  - A restore preview, in the TUI and `apadmin restore preview`, shows each
+    archived key's label and marks one that another key holds, on the node or
+    in the archive (`label_held_by` on the wire). A preview with no mark is
+    followed by no `label_in_use` unless the node's keys change in between.
 - **Breaking: a source token is sent only where it was set for.** A cosigner
   now binds each external source token to its destination: the source's
   `base_url` as written, its `tls_pins`, its token `header` and its

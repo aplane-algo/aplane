@@ -125,6 +125,8 @@ func signerRuntimeStateFromWire(state string) signerRuntimeState {
 type KeyInfo struct {
 	Address                  string
 	KeyType                  string // Full versioned type: "native.ed25519", "aplane.falcon1024.v1", etc.
+	Label                    string
+	GeneratedBy              string
 	TemplateProvenanceStatus string
 	TemplateProvenanceNote   string
 }
@@ -291,16 +293,22 @@ type formsState struct {
 	importKeyType       int // index into the import key-type list
 	importMnemonicInput textarea.Model
 	importError         string
-	importFocus         int // 0 = key type, 1 = mnemonic input, 2 = submit button
-	importedAddress     string
-	importedKeyType     string
+	importFocus         int // a keyImportFocus position
+	// importLabel is the label the imported key records.
+	importLabel     string
+	importedAddress string
+	importedKeyType string
 
 	generateKeyType int // index into key type list
 	// generateNeedsChoice is set when a new key-type list dropped the type the
 	// Generate cursor named. Enter is refused until the operator moves the cursor,
 	// so a repeated Enter can't act on whatever type now sits at that position.
-	generateNeedsChoice       bool
-	generateError             string
+	generateNeedsChoice bool
+	generateError       string
+	// generateLabel is the label the new key records, entered on the
+	// Generate form and sent with whichever request the form leads to.
+	generateLabel             string
+	generateLabelFocused      bool
 	generateFocus             int // 0 = key type, then dynamic params, then generate button
 	generateParamScrollOffset int
 
@@ -470,7 +478,11 @@ type keyDetailsState struct {
 	templateProvenanceStatus string
 	templateProvenanceNote   string
 	policyLabel              string
-	status                   string
+	// label and generatedBy are the key's provenance from the key list. A
+	// key is written once, so the list's entry for the address is exact.
+	label       string
+	generatedBy string
+	status      string
 }
 
 // libraryState is the KeyType Library browser, install confirm flow, and the

@@ -451,6 +451,8 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 			keys = append(keys, KeyInfo{
 				Address:                  k.Address,
 				KeyType:                  k.KeyType,
+				Label:                    k.Label,
+				GeneratedBy:              k.GeneratedBy,
 				TemplateProvenanceStatus: k.TemplateProvenanceStatus,
 				TemplateProvenanceNote:   k.TemplateProvenanceNote,
 			})
@@ -1051,13 +1053,14 @@ func (m Model) sendListKeysCmd() tea.Cmd {
 
 // sendGenerateKeyCmd returns a tea.Cmd that sends a generate key request.
 // params holds the creation parameters of a parameterized key type, such as a
-// generic LogicSig, and is nil for any other.
-func (m Model) sendGenerateKeyCmd(keyType string, params map[string]string, id string) tea.Cmd {
+// generic LogicSig, and is nil for any other; label is empty for none.
+func (m Model) sendGenerateKeyCmd(keyType string, params map[string]string, label, id string) tea.Cmd {
 	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 		return c.sendMessage(GenerateKeyMessage{
 			BaseMessage: BaseMessage{Type: MsgTypeGenerateKey, ID: id},
 			KeyType:     keyType,
 			Parameters:  params,
+			Label:       label,
 		})
 	})
 }
@@ -1134,30 +1137,35 @@ func (m Model) sendReconcileStoreCmd(id string) tea.Cmd {
 }
 
 // sendPrepareGenerateKeyCmd asks what a generation request would create.
-func (m Model) sendPrepareGenerateKeyCmd(keyType string, params map[string]string, id string) tea.Cmd {
+// The label goes with the preparation, so a held one is refused before the
+// review.
+func (m Model) sendPrepareGenerateKeyCmd(keyType string, params map[string]string, label, id string) tea.Cmd {
 	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 		return c.sendMessage(PrepareGenerateKeyMessage{
 			BaseMessage: BaseMessage{Type: MsgTypePrepareGenerateKey, ID: id},
 			KeyType:     keyType,
 			Parameters:  params,
+			Label:       label,
 		})
 	})
 }
 
-// reviewedGenerateMessage carries the resolved values, not the original request.
-func reviewedGenerateMessage(review PrepareGenerateResultMessage, id string) GenerateKeyMessage {
+// reviewedGenerateMessage carries the resolved values, not the original
+// request, with the label the review showed.
+func reviewedGenerateMessage(review PrepareGenerateResultMessage, label, id string) GenerateKeyMessage {
 	return GenerateKeyMessage{
 		BaseMessage:            BaseMessage{Type: MsgTypeGenerateKey, ID: id},
 		KeyType:                review.KeyType,
 		Parameters:             review.Parameters,
+		Label:                  label,
 		ExpectedFingerprint:    review.ReviewFingerprint,
 		ExpectedBoundaryDigest: review.BoundaryDigest,
 	}
 }
 
 // sendReviewedGenerateKeyCmd generates the account an operator reviewed.
-func (m Model) sendReviewedGenerateKeyCmd(review PrepareGenerateResultMessage, id string) tea.Cmd {
-	return operationCmd(m.adminClient, id, func(c *IPCClient) error { return c.sendMessage(reviewedGenerateMessage(review, id)) })
+func (m Model) sendReviewedGenerateKeyCmd(review PrepareGenerateResultMessage, label, id string) tea.Cmd {
+	return operationCmd(m.adminClient, id, func(c *IPCClient) error { return c.sendMessage(reviewedGenerateMessage(review, label, id)) })
 }
 
 // sendDeleteKeyCmd returns a tea.Cmd that sends a delete key request
@@ -1192,15 +1200,16 @@ func (m Model) sendRevokeAllEnrolledKeysCmd() tea.Cmd {
 }
 
 // sendImportKeyCmd returns a tea.Cmd that sends an import request; params is
-// nil for a key type that takes none. The message's copy of the phrase is
-// zeroed once sent.
-func (m Model) sendImportKeyCmd(keyType, mnemonic string, params map[string]string, id string) tea.Cmd {
+// nil for a key type that takes none, and label empty for none. The
+// message's copy of the phrase is zeroed once sent.
+func (m Model) sendImportKeyCmd(keyType, mnemonic string, params map[string]string, label, id string) tea.Cmd {
 	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 		msg := ImportKeyMessage{
 			BaseMessage: BaseMessage{Type: MsgTypeImportKey, ID: id},
 			KeyType:     keyType,
 			Mnemonic:    SensitiveBytes(mnemonic),
 			Parameters:  params,
+			Label:       label,
 		}
 		defer msg.Mnemonic.Zero()
 		return c.sendMessage(msg)

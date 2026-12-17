@@ -55,7 +55,7 @@ func cosignedRequest(cosignerPublicKeyHex, maxFee string) map[string]string {
 // generates the same request unreviewed, returning each one's warnings.
 func prepareThenGenerate(t *testing.T, service Service, params map[string]string) (prepared, reviewed, unreviewed []string) {
 	t.Helper()
-	review, prepareErr := service.PrepareGenerateKey(plainHostKeyType, params)
+	review, prepareErr := service.PrepareGenerateKey(plainHostKeyType, params, "")
 	if prepareErr != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", prepareErr)
 	}
@@ -160,7 +160,7 @@ func TestACosignerKeyThisSignerHoldsIsAllowedWithAWarning(t *testing.T) {
 		params := cosignedRequest("", "")
 		delete(params, hostmeta.CosignerPublicKeyParameter)
 		params[boundary.ParameterCosigner] = prepareTestReference
-		prepared, prepareErr := service.PrepareGenerateKey(plainHostKeyType, params)
+		prepared, prepareErr := service.PrepareGenerateKey(plainHostKeyType, params, "")
 		if prepareErr != nil || len(prepared.Warnings) != 0 {
 			t.Fatalf("PrepareGenerateKey(reference) = %q, %#v; want no warning", warningsOfPrepared(prepared), prepareErr)
 		}
@@ -170,7 +170,7 @@ func TestACosignerKeyThisSignerHoldsIsAllowedWithAWarning(t *testing.T) {
 	t.Run("no cosigner", func(t *testing.T) {
 		params := cosignedRequest("", "")
 		delete(params, hostmeta.CosignerPublicKeyParameter)
-		prepared, prepareErr := service.PrepareGenerateKey(plainHostKeyType, params)
+		prepared, prepareErr := service.PrepareGenerateKey(plainHostKeyType, params, "")
 		if prepareErr != nil || len(prepared.Warnings) != 0 {
 			t.Fatalf("PrepareGenerateKey(no cosigner) = %q, %#v; want no warning", warningsOfPrepared(prepared), prepareErr)
 		}
@@ -192,7 +192,7 @@ func TestAHeldCosignerKeyAndALowFeeLimitBothWarn(t *testing.T) {
 		}
 	}
 	for range 5 {
-		again, prepareErr := service.PrepareGenerateKey(plainHostKeyType, cosignedRequest(heldHex, "0"))
+		again, prepareErr := service.PrepareGenerateKey(plainHostKeyType, cosignedRequest(heldHex, "0"), "")
 		if prepareErr != nil || !slices.Equal(again.Warnings, prepared) {
 			t.Fatalf("a later preparation = %q, %#v; want %q", warningsOfPrepared(again), prepareErr, prepared)
 		}
@@ -297,7 +297,7 @@ func TestRekeyListRefusesARotatingAccountThisSignerHolds(t *testing.T) {
 	}
 
 	// An address has one spelling, so no other form of it reaches the lookup.
-	if _, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, request(boundary.RekeyOnlyThese, strings.ToLower(rotating.Address))); prepareErr == nil {
+	if _, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, request(boundary.RekeyOnlyThese, strings.ToLower(rotating.Address)), ""); prepareErr == nil {
 		t.Fatal("a lower-case address was taken as a rekey-to entry")
 	}
 
@@ -320,7 +320,7 @@ func TestRekeyListRefusesARotatingAccountThisSignerHolds(t *testing.T) {
 		{"held and not held together", request(boundary.RekeyOnlyThese, unknown+","+plain.Address), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			prepared, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, test.params)
+			prepared, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, test.params, "")
 			if !test.refused {
 				if prepareErr != nil {
 					t.Fatalf("PrepareGenerateKey() error = %#v", prepareErr)
@@ -426,7 +426,7 @@ func TestAStoredRekeyListNamingAHeldRotatingAccountStillLoads(t *testing.T) {
 	}
 
 	want := "rekey_to: " + rotatingkey.RekeyTargetRefusal(rotating.Address)
-	if _, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, params); prepareErr == nil || prepareErr.Message != want {
+	if _, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, params, ""); prepareErr == nil || prepareErr.Message != want {
 		t.Fatalf("PrepareGenerateKey() error = %#v, want %q", prepareErr, want)
 	}
 }
@@ -483,7 +483,7 @@ func TestGenerationWarningsAreThoseOfTheKeysHeldAtGeneration(t *testing.T) {
 			params := cosignedRequest(heldHex, test.maxFee)
 			var fee []string
 			if test.feeWarning {
-				quiet, prepareErr := service.PrepareGenerateKey(plainHostKeyType, cosignedRequest(heldHex, test.maxFee))
+				quiet, prepareErr := service.PrepareGenerateKey(plainHostKeyType, cosignedRequest(heldHex, test.maxFee), "")
 				if prepareErr != nil || len(quiet.Warnings) != 2 || !strings.HasPrefix(quiet.Warnings[0], "Fee limit 0 is too low to pay alone. ") {
 					t.Fatalf("PrepareGenerateKey() = %q, %#v", warningsOfPrepared(quiet), prepareErr)
 				}
@@ -510,7 +510,7 @@ func TestGenerationWarningsAreThoseOfTheKeysHeldAtGeneration(t *testing.T) {
 			// Reviewed while the signer did not hold the key, generated once it does:
 			// the warning is new since the review.
 			putBack := takeOutOfStore(t, ir, held)
-			review, prepareErr := service.PrepareGenerateKey(plainHostKeyType, params)
+			review, prepareErr := service.PrepareGenerateKey(plainHostKeyType, params, "")
 			if prepareErr != nil || !slices.Equal(review.Warnings, fee) {
 				t.Fatalf("PrepareGenerateKey(key not held) = %q, %#v; want %q", warningsOfPrepared(review), prepareErr, fee)
 			}
@@ -521,7 +521,7 @@ func TestGenerationWarningsAreThoseOfTheKeysHeldAtGeneration(t *testing.T) {
 
 			// Reviewed while the signer held the key, generated once it doesn't: the
 			// review's warning no longer applies.
-			review, prepareErr = service.PrepareGenerateKey(plainHostKeyType, params)
+			review, prepareErr = service.PrepareGenerateKey(plainHostKeyType, params, "")
 			if prepareErr != nil || !slices.Equal(review.Warnings, withCosigner) {
 				t.Fatalf("PrepareGenerateKey(key held) = %q, %#v; want %q", warningsOfPrepared(review), prepareErr, withCosigner)
 			}
@@ -543,7 +543,7 @@ func TestAReviewMadeBeforeTheRotatingAccountWasHeldIsRefusedAtGeneration(t *test
 	params[boundary.ParameterRekeyTo] = rotating.Address
 
 	putBack := takeOutOfStore(t, ir, rotating.Address)
-	review, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, params)
+	review, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, params, "")
 	if prepareErr != nil {
 		t.Fatalf("PrepareGenerateKey(rotating account not held) error = %#v", prepareErr)
 	}
@@ -572,7 +572,7 @@ func TestHeldKeyChecksComeAfterTheLockAndTheGenerationChecks(t *testing.T) {
 	rotatingRefusal := "rekey_to: " + rotatingkey.RekeyTargetRefusal(rotating.Address)
 	bogus := ReviewedValues{Fingerprint: "1:" + strings.Repeat("0", 64), BoundaryDigest: strings.Repeat("0", 64)}
 	attempt := func() map[string]*Error {
-		_, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, params())
+		_, prepareErr := service.PrepareGenerateKey(boundedHostKeyType, params(), "")
 		_, generateErr := service.GenerateKey(context.Background(), boundedHostKeyType, params(), keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		_, reviewedErr := service.GenerateReviewedKey(context.Background(), boundedHostKeyType, params(), bogus, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
 		return map[string]*Error{"PrepareGenerateKey": prepareErr, "GenerateKey": generateErr, "GenerateReviewedKey": reviewedErr}

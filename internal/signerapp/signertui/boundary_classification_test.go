@@ -199,7 +199,7 @@ func TestBoundaryFileGoesToTheClassifiedType(t *testing.T) {
 		}
 	}()
 
-	m := Model{adminClient: client, forms: formsState{boundaryKeyType: secondPerKeyType, boundaryFile: path}}
+	m := Model{adminClient: client, forms: formsState{boundaryKeyType: secondPerKeyType, boundaryFile: path, generateLabel: "cold"}}
 	next, cmd := m.submitBoundaryFile()
 	if got := next.(Model); got.forms.generateError != "" || cmd == nil {
 		t.Fatalf("error = %q", got.forms.generateError)
@@ -211,8 +211,8 @@ func TestBoundaryFileGoesToTheClassifiedType(t *testing.T) {
 		if err := json.Unmarshal(line, &request); err != nil {
 			t.Fatal(err)
 		}
-		if request.KeyType != secondPerKeyType {
-			t.Fatalf("request key type = %q", request.KeyType)
+		if request.KeyType != secondPerKeyType || request.Label != "cold" {
+			t.Fatalf("request key type = %q, label = %q", request.KeyType, request.Label)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out reading the prepare request")

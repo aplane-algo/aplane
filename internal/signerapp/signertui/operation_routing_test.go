@@ -195,7 +195,7 @@ func TestPlainImportRunsAsAnOperation(t *testing.T) {
 	}
 	input := newImportMnemonicInput()
 	input.SetValue(strings.Join(words, " "))
-	m := Model{viewState: ViewImportForm, connectionState: ConnectionConnected, forms: formsState{importFocus: 2, importMnemonicInput: input}}
+	m := Model{viewState: ViewImportForm, connectionState: ConnectionConnected, forms: formsState{importFocus: keyImportFocusButton, importMnemonicInput: input}}
 	next, cmd := m.handleImportFormKeys(tea.KeyMsg{Type: tea.KeyEnter})
 	importing := next.(Model)
 	id := sentRequest(cmd, "imp")

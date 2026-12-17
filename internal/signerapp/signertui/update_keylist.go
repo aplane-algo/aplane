@@ -110,6 +110,8 @@ func (m Model) handleKeyListKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.forms.generateFocus = 0 // Start on key type selection
 		m.forms.generateKeyType = 0
 		m.forms.generateError = ""
+		m.forms.generateLabel = ""
+		m.forms.generateLabelFocused = false
 		m.forms.generateParamScrollOffset = 0 // Reset scroll
 		m.viewState = ViewGenerateForm
 		return m, tea.Batch(
@@ -120,7 +122,8 @@ func (m Model) handleKeyListKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "i":
 		// Import key
-		m.forms.importFocus = 0 // Start on key type selection
+		m.forms.importFocus = keyImportFocusType
+		m.forms.importLabel = ""
 		m.forms.importKeyType = 0
 		m.clearImportMnemonic()
 		m.forms.importError = ""

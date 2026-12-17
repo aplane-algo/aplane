@@ -173,6 +173,11 @@ func (m Model) restorePreviewFooter() string {
 			"Skipped: "+ellipsize(terminalSafe(skipped.Reason), restoreSkippedReasonWidth), width)))
 		sb.WriteString("\n")
 	}
+	if key, ok := m.highlightedPreviewKey(); ok && key.Label != "" {
+		sb.WriteString("\n")
+		sb.WriteString(restorePreviewLabelLine(key, m.popupBodyWidth(restorePreviewPopupWidth)))
+		sb.WriteString("\n")
+	}
 
 	sb.WriteString("\n")
 	sb.WriteString(restoreActionButton(
@@ -428,6 +433,10 @@ func restorePreviewFlags(key RestoreKeyInfo) string {
 	if key.HasPolicy {
 		suffix += "  +policy"
 	}
+	if key.LabelHeldBy != "" {
+		// Another key holds its label; the footer names it.
+		suffix += "  label held"
+	}
 	if len(key.SourceTokens) > 0 || key.SourceTokensOmitted > 0 {
 		suffix += "  +tokens"
 	}
@@ -438,4 +447,19 @@ func restorePreviewFlags(key RestoreKeyInfo) string {
 // supplies.
 func restorePreviewAddress(key RestoreKeyInfo, width int) string {
 	return formatKeyAddress(terminalSafe(key.Address), key.KeyType, width, !key.AlreadyExists)
+}
+
+// restorePreviewLabelLine gives the highlighted key's label and, when another
+// key holds it, on this node or in the archive, names the first such key: a
+// restore that leaves the label on two keys is refused.
+func restorePreviewLabelLine(key RestoreKeyInfo, width int) string {
+	line := "Label: " + terminalSafe(key.Label)
+	if key.LabelHeldBy == "" {
+		return subtitleStyle.Render(line)
+	}
+	line += ", also held by " + terminalSafe(key.LabelHeldBy)
+	if key.LabelHeldByOmitted > 0 {
+		line += fmt.Sprintf(" and %d more", key.LabelHeldByOmitted)
+	}
+	return warningStyle.Render(wrapPlainText(line, width))
 }
