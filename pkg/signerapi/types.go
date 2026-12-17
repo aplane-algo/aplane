@@ -331,7 +331,10 @@ type HealthResponse struct {
 
 // StatusResponse is the response from the /status endpoint.
 type StatusResponse struct {
-	NodeRole            string   `json:"node_role,omitempty"`
+	NodeRole string `json:"node_role,omitempty"`
+	// Role is the caller's role: the role its SSH key is enrolled in, client
+	// or agent.
+	Role                string   `json:"role,omitempty"`
 	BuildVersion        string   `json:"build_version"`
 	State               string   `json:"state"`
 	SignerLocked        bool     `json:"signer_locked"`
@@ -576,10 +579,14 @@ type KeysResponse struct {
 	Keys []KeyInfo `json:"keys"`
 }
 
-// AdminGenerateRequest is the request payload for POST /admin/generate.
+// AdminGenerateRequest is the request payload for POST /admin/generate and
+// POST /admin/generate/prepare.
 type AdminGenerateRequest struct {
 	KeyType    string            `json:"key_type"`
 	Parameters map[string]string `json:"parameters,omitempty"`
+	// Label is the label the key records, unique on the node
+	// (ErrCodeLabelInUse). An agent's generation requires one.
+	Label string `json:"label,omitempty"`
 }
 
 // AdminGenerateResponse is the response from POST /admin/generate.
@@ -593,6 +600,40 @@ type AdminGenerateResponse struct {
 	// fee limit below what the account's own transactions cost. They refused
 	// nothing.
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+// AdminGeneratePrepareResponse is the response from POST
+// /admin/generate/prepare: the account the request would create, resolved and
+// checked as POST /admin/generate does it, without creating anything. It has
+// no address, which depends on a spending key that does not exist yet, and it
+// grants nothing: generation repeats every check.
+type AdminGeneratePrepareResponse struct {
+	KeyType string `json:"key_type"`
+	// Parameters are the normalized creation values, with a cosigner named
+	// by its Witness Key ID resolved to the reference's public key.
+	Parameters map[string]string `json:"parameters,omitempty"`
+	// Host is the account's host contract, nil for a key type without one.
+	// A cosigner's component_key_id is its Witness Key ID; fields set only
+	// from the final program are absent.
+	Host     *HostInfo `json:"host,omitempty"`
+	Warnings []string  `json:"warnings,omitempty"`
+}
+
+// CosignerReferenceInfo is a cosigner reference the operator imported: a
+// name for a cosigner's witness key. A generation names a cosigner by its
+// Witness Key ID; an agent's must.
+type CosignerReferenceInfo struct {
+	Name             string `json:"name"`
+	ComponentKeyType string `json:"component_key_type"`
+	// ComponentKeyID is the Witness Key ID, as HostCosignerInfo carries it
+	// for an account that embeds the key.
+	ComponentKeyID string `json:"component_key_id"`
+}
+
+// CosignersResponse is the response from GET /cosigners: every valid cosigner
+// reference, whether or not an account uses it.
+type CosignersResponse struct {
+	Cosigners []CosignerReferenceInfo `json:"cosigners"`
 }
 
 // AdminDeleteResponse is the response from DELETE /admin/keys: an empty

@@ -957,7 +957,7 @@ func TestServiceAsksTheCreationAdvisorOnce(t *testing.T) {
 	params := map[string]string{"shape": "list"}
 	requests := map[string]func(map[string]string) *Error{
 		"PrepareGenerateKey": func(params map[string]string) *Error {
-			_, err := svc.PrepareGenerateKey(keyType, params, "")
+			_, err := svc.PrepareGenerateKey(context.Background(), keyType, params, "")
 			return err
 		},
 		"GenerateKey": func(params map[string]string) *Error {
@@ -1156,14 +1156,16 @@ func TestRevokedConnectionIsRefusedAtMutationAdmission(t *testing.T) {
 	svc := Service{Runtime: ir, MutationLock: &lock.recordingLock}
 	ctx := auth.ContextWithIdentity(context.Background(),
 		auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ", "", flag))
-	provenance := keys.Provenance{GeneratedBy: auth.RoleAgent.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")}
+	provenance := func(label string) keys.Provenance {
+		return keys.Provenance{GeneratedBy: auth.RoleAgent.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"), Label: label}
+	}
 
-	kept, err := svc.GenerateKey(ctx, "native.ed25519", nil, provenance)
+	kept, err := svc.GenerateKey(ctx, "native.ed25519", nil, provenance("kept"))
 	if err != nil {
 		t.Fatalf("GenerateKey() on an unflagged connection = %#v", err)
 	}
 	svc.MutationLock = lock
-	if _, err := svc.GenerateKey(ctx, "native.ed25519", nil, provenance); err == nil || err.Kind != ErrorUnauthorized {
+	if _, err := svc.GenerateKey(ctx, "native.ed25519", nil, provenance("refused")); err == nil || err.Kind != ErrorUnauthorized {
 		t.Fatalf("GenerateKey() once the revocation took the lock = %#v, want unauthorized", err)
 	}
 	if _, err := svc.DeleteKey(ctx, kept.Address); err == nil || err.Kind != ErrorUnauthorized {

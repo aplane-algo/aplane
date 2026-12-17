@@ -25,7 +25,8 @@ const (
 // roles is the role table: each role an enrolled key can hold, with the
 // prefix of its principal IDs. A new role is a row here and one in each
 // table keyed by Role: the registries, the enroll verbs and the
-// authorizer's allowlists.
+// authorizer's allowlists. A role granted keys.generate also decides
+// whether keyadmin's agent generation rules bind it (agentCaller).
 var roles = []struct {
 	role   Role
 	prefix string

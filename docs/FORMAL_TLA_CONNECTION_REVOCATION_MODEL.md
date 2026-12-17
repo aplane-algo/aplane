@@ -161,4 +161,11 @@ harness asserts those expectations.
   `internal/signerapp/keyadmin/service_test.go`
   (`TestRevokedConnectionIsRefusedAtMutationAdmission`), and
   `internal/signerapp/daemon/http_auth_test.go`
-  (`TestProductAuthenticatorChecksTheConnectionsRoleAndFlag`).
+  (`TestProductAuthenticatorChecksTheConnectionsRoleAndFlag`). End to end,
+  `test/integration/agent_generation_test.go`
+  (`TestRevokedAgentsPausedGenerationFails`) pauses an agent's generation
+  before admission, revokes its key or every key, re-enrolls it, and
+  finishes the request: it never completes, and a fresh generation takes
+  its label. The pause is in the request body, so the connection's end
+  refuses it before admission; the flag that refuses a request reaching
+  admission is pinned by the keyadmin test.

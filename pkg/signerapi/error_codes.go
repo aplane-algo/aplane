@@ -58,4 +58,9 @@ const (
 	// is not a valid rekey target, a held rotating account included. It is a
 	// signer check under every rekeys policy setting; nothing was signed.
 	ErrCodeRekeyTargetNotValid = "rekey_target_not_valid"
+
+	// ErrCodeLabelInUse refuses a generation whose label another aplane key
+	// on the node holds. A generation whose reply was lost may hold it: read
+	// /keys before choosing another.
+	ErrCodeLabelInUse = "label_in_use"
 )

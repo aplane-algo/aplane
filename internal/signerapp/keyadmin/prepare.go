@@ -4,6 +4,7 @@
 package keyadmin
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 
@@ -39,10 +40,17 @@ type PreparedGeneration struct {
 // store state, and returns nothing that can sign. Generation repeats every
 // check, so this result grants nothing. label is the label the generation
 // would record; it is checked here so the operator learns of a held label
-// before the review rather than after it.
-func (s Service) PrepareGenerateKey(keyType string, params map[string]string, label string) (*PreparedGeneration, *Error) {
+// before the review rather than after it. An agent's request is judged under
+// the agent rules, as its generation would be.
+func (s Service) PrepareGenerateKey(ctx context.Context, keyType string, params map[string]string, label string) (*PreparedGeneration, *Error) {
 	if err := checkLabel(label); err != nil {
 		return nil, err
+	}
+	agent := agentCaller(ctx)
+	if agent {
+		if err := checkAgentRequest(label, params); err != nil {
+			return nil, err
+		}
 	}
 	unlockMutation, lockErr := s.lockUnlockedMutation()
 	if lockErr != nil {
@@ -52,7 +60,7 @@ func (s Service) PrepareGenerateKey(keyType string, params map[string]string, la
 	if err := checkLabelFree(s.Runtime, label); err != nil {
 		return nil, err
 	}
-	creation, resolveErr := s.resolveCreation(keyType, params)
+	creation, resolveErr := s.resolveCreation(keyType, params, agent)
 	if resolveErr != nil {
 		return nil, resolveErr
 	}

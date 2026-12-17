@@ -143,6 +143,7 @@ func strictBodyEndpoints(server *Signer) []struct {
 		{"/sign/rotating/prepare", server.handleRotatingPrepare},
 		{"/sign/rotating/sign", server.handleRotatingSign},
 		{"/admin/generate", server.handleAdminGenerate},
+		{"/admin/generate/prepare", server.handleAdminGeneratePrepare},
 		{"/admin/rotating/recover", server.handleRotatingRecover},
 	}
 }

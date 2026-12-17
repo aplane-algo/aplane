@@ -122,9 +122,10 @@ type resolvedCreation struct {
 
 // resolveCreation runs the checks generation and preparation share, so a
 // reviewed request cannot be judged differently from the one that follows it.
-// The caller holds the mutation lock, which template changes also take, so
-// the instance it selects is the one every later check judges.
-func (s Service) resolveCreation(keyType string, params map[string]string) (*resolvedCreation, *Error) {
+// The caller holds the mutation lock, which template changes and cosigner
+// reference changes also take, so the instance it selects, and the reference
+// an agent's cosigner resolves to, are the ones every later check judges.
+func (s Service) resolveCreation(keyType string, params map[string]string, agent bool) (*resolvedCreation, *Error) {
 	ir := s.Runtime
 	keyType = keytypecatalog.Canonicalize(keyType)
 	if ir == nil {
@@ -146,15 +147,12 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 		warnings = append(warnings, fmt.Sprintf("%s is deprecated.", keyType))
 	}
 	provider := lsigprovider.Get(keyType)
+	params, ref, refErr := s.resolveCosignerReference(keyType, provider, params, agent)
+	if refErr != nil {
+		return nil, refErr
+	}
 	if provider == nil {
 		return &resolvedCreation{keyType: keyType, params: params, warnings: warnings}, nil
-	}
-	if components, ok := lsigprovider.CosignerComponentKeyTypes(provider, params); ok {
-		resolved, err := cosignerrefs.ResolveCreationParamsForComponents(ir.KeyPaths(), keyType, components, params)
-		if err != nil {
-			return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
-		}
-		params = resolved
 	}
 	_, perKey := provider.(lsigprovider.InstanceResolver)
 	// Canonicalize at the admin boundary so persisted params and API responses
@@ -162,6 +160,11 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 	instance, err := lsigprovider.ResolveInstance(provider, params)
 	if err != nil {
 		return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
+	}
+	if agent {
+		if err := checkAgentCosigner(instance, ref); err != nil {
+			return nil, err
+		}
 	}
 	params = instance.Values
 	if advisor, ok := provider.(lsigprovider.CreationAdvisor); ok {
@@ -172,6 +175,34 @@ func (s Service) resolveCreation(keyType string, params map[string]string) (*res
 		warnings = append(warnings, advice...)
 	}
 	return &resolvedCreation{keyType: keyType, params: params, provider: provider, instance: instance, warnings: warnings, perKey: perKey}, nil
+}
+
+// resolveCosignerReference replaces a cosigner the request names, by
+// reference or Witness Key ID, with the reference's key, for a key type that
+// takes a cosigner, and returns the reference. An agent's named cosigner must
+// resolve: on a key type that takes none it is refused rather than ignored,
+// and a reference file that is not valid is not described to it, as
+// /cosigners leaves such files out.
+func (s Service) resolveCosignerReference(keyType string, provider lsigprovider.LSigProvider, params map[string]string, agent bool) (map[string]string, *cosignerrefs.Record, *Error) {
+	var components []string
+	takesCosigner := false
+	if provider != nil {
+		components, takesCosigner = lsigprovider.CosignerComponentKeyTypes(provider, params)
+	}
+	if !takesCosigner {
+		if _, named := params[cosignerrefs.ParamCosignerName]; agent && named {
+			return nil, nil, &Error{Kind: ErrorInvalidInput, Message: fmt.Sprintf("%s takes no cosigner", keyType)}
+		}
+		return params, nil, nil
+	}
+	resolved, ref, err := cosignerrefs.ResolveCreationParamsForComponents(s.Runtime.KeyPaths(), keyType, components, params)
+	switch {
+	case err != nil && agent && errors.Is(err, cosignerrefs.ErrInvalidRecord):
+		return nil, nil, &Error{Kind: ErrorInvalidInput, Message: "no valid cosigner reference has the Witness Key ID the request names; some reference files are not valid, which the operator can see"}
+	case err != nil:
+		return nil, nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
+	}
+	return resolved, ref, nil
 }
 
 // ReviewedValues are what PrepareGenerateKey returned for the request an operator
@@ -195,6 +226,12 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 	if err := checkLabel(provenance.Label); err != nil {
 		return nil, err
 	}
+	agent := agentCaller(ctx)
+	if agent {
+		if err := checkAgentRequest(provenance.Label, params); err != nil {
+			return nil, err
+		}
+	}
 	unlockMutation, lockErr := s.lockAdmittedMutation(ctx)
 	if lockErr != nil {
 		return nil, lockErr
@@ -203,7 +240,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 	if err := checkLabelFree(ir, provenance.Label); err != nil {
 		return nil, err
 	}
-	creation, resolveErr := s.resolveCreation(keyType, params)
+	creation, resolveErr := s.resolveCreation(keyType, params, agent)
 	if resolveErr != nil {
 		return nil, resolveErr
 	}

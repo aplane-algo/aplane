@@ -27,6 +27,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/keytypemeta"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signersigning "github.com/aplane-algo/aplane/internal/signerapp/signing"
+	"github.com/aplane-algo/aplane/internal/signerapp/svcerr"
 	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -484,6 +485,30 @@ func (s Service) KeyTypes(ir *productruntime.Runtime) (*signerapi.KeyTypesRespon
 		return nil, &signersigning.ServiceError{Kind: signersigning.ErrorInternal, Message: "failed to read key type activations or cosigner references"}
 	}
 	return &signerapi.KeyTypesResponse{KeyTypes: keyTypes}, nil
+}
+
+// Cosigners lists the cosigner references the operator imported, by name,
+// type and Witness Key ID. They are public and product-level, so a locked
+// signer answers, as the key type list built from them does. A reference
+// file that is not valid is left out and reported, as that list does: it
+// names no key a generation could resolve.
+func (s Service) Cosigners(ir *productruntime.Runtime) (*signerapi.CosignersResponse, *svcerr.Error) {
+	if ir == nil {
+		return nil, &svcerr.Error{Kind: svcerr.KindInternal, Message: "product runtime is nil"}
+	}
+	refs, invalid, err := cosignerrefs.List(ir.KeyPaths())
+	if err != nil {
+		s.warnf("cosigner reference list failed: %v", err)
+		return nil, &svcerr.Error{Kind: svcerr.KindInternal, Message: "failed to read cosigner references"}
+	}
+	if s.Deps.ReportInvalidCosignerReferences != nil {
+		s.Deps.ReportInvalidCosignerReferences(invalid)
+	}
+	response := &signerapi.CosignersResponse{Cosigners: make([]signerapi.CosignerReferenceInfo, len(refs))}
+	for i, ref := range refs {
+		response.Cosigners[i] = signerapi.CosignerReferenceInfo{Name: ref.Name, ComponentKeyType: ref.KeyType, ComponentKeyID: ref.ComponentKey}
+	}
+	return response, nil
 }
 
 // networkNames returns the networks the signer knows, sorted, for the

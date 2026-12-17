@@ -62,6 +62,14 @@ func TestHandlersEnforceTheirMethod(t *testing.T) {
 			wantBody:   "Method not allowed",
 		},
 		{
+			name: "admin generate prepare requires POST",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handleAdminGeneratePrepare(w, requestWithIdentity(http.MethodGet, "/admin/generate/prepare", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
 			name: "admin delete requires DELETE",
 			call: func(w *httptest.ResponseRecorder) {
 				server.handleAdminDelete(w, requestWithIdentity(http.MethodPost, "/admin/keys?address=TEST", nil))
@@ -97,6 +105,14 @@ func TestHandlersEnforceTheirMethod(t *testing.T) {
 			name: "keytypes requires GET",
 			call: func(w *httptest.ResponseRecorder) {
 				server.handleKeyTypes(w, requestWithIdentity(http.MethodPost, "/keytypes", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
+			name: "cosigners requires GET",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handleCosigners(w, requestWithIdentity(http.MethodPost, "/cosigners", nil))
 			},
 			wantStatus: http.StatusMethodNotAllowed,
 			wantBody:   "Method not allowed",

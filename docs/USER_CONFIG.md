@@ -1260,7 +1260,9 @@ compromised.
 | `GET /status` | Required |
 | `GET /keys` | Required |
 | `GET /keytypes` | Required |
+| `GET /cosigners` | Required (agents only) |
 | `POST /admin/generate` | Required |
+| `POST /admin/generate/prepare` | Required |
 | `DELETE /admin/keys` | Required |
 | `GET /health` | Not required (public health check) |
 

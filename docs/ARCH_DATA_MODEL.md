@@ -958,7 +958,8 @@ Primary projections:
 - `StatusResponse`,
 - `HealthResponse`,
 - `CancelSignRequest`, `CancelSignResponse`,
-- admin generate/delete DTOs,
+- admin generate, generate-prepare and delete DTOs,
+- `CosignersResponse` / `CosignerReferenceInfo`,
 - `ErrorResponse`.
 
 HTTP authentication resolves the connection's enrolled client key to a

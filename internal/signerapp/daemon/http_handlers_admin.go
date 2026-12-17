@@ -32,6 +32,21 @@ func (fs *Signer) handleAdminGenerate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
+// handleAdminGeneratePrepare handles POST /admin/generate/prepare: generation's
+// checks, under the caller's rules, without generating anything.
+func (fs *Signer) handleAdminGeneratePrepare(w http.ResponseWriter, r *http.Request) {
+	ir, req, ok := decodeAuthenticatedJSONRequest[signerapi.AdminGenerateRequest](fs, w, r, http.MethodPost)
+	if !ok {
+		return
+	}
+	response, err := fs.restService().AdminGeneratePrepare(r.Context(), ir, req)
+	if err != nil {
+		writeServiceErrorJSON(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 // handleAdminDelete handles DELETE /admin/keys for key deletion via REST.
 func (fs *Signer) handleAdminDelete(w http.ResponseWriter, r *http.Request) {
 	ir, ok := requireMethodAndRuntime(fs, w, r, http.MethodDelete)

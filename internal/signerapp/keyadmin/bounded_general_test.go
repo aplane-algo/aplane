@@ -61,7 +61,7 @@ func generalParams(rekey string) map[string]string {
 func TestGeneralProviderGeneratesFromAReview(t *testing.T) {
 	ir, service := setupGeneralProvider(t)
 	params := generalParams(boundary.RekeySpendingKey)
-	prepared, err := service.PrepareGenerateKey(boundedHostKeyType, params, "")
+	prepared, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -118,7 +118,7 @@ func TestGeneralProviderGeneratesFromAReview(t *testing.T) {
 func TestGeneralProviderRejectsAChangedReview(t *testing.T) {
 	_, service := setupGeneralProvider(t)
 	params := generalParams(boundary.RekeyOnlyThese)
-	prepared, err := service.PrepareGenerateKey(boundedHostKeyType, params, "")
+	prepared, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -195,7 +195,7 @@ func TestGenerationRequirements(t *testing.T) {
 			ir.Config().SetGenerationRequirements(test.requireContained, test.requireCosigner)
 			t.Cleanup(func() { ir.Config().SetGenerationRequirements(false, false) })
 			for _, params := range test.rejected {
-				if _, err := service.PrepareGenerateKey(boundedHostKeyType, params, ""); err == nil || !strings.Contains(err.Message, test.want) {
+				if _, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, ""); err == nil || !strings.Contains(err.Message, test.want) {
 					t.Fatalf("PrepareGenerateKey() error = %#v", err)
 				}
 				if _, err := service.GenerateKey(context.Background(), boundedHostKeyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || !strings.Contains(err.Message, test.want) {
@@ -203,7 +203,7 @@ func TestGenerationRequirements(t *testing.T) {
 				}
 			}
 			for _, params := range test.accepted {
-				if _, err := service.PrepareGenerateKey(boundedHostKeyType, params, ""); err != nil {
+				if _, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, ""); err != nil {
 					t.Fatalf("PrepareGenerateKey() error = %#v", err)
 				}
 			}
@@ -221,7 +221,7 @@ func TestBoundsRefuseAnUnlockRound(t *testing.T) {
 	delete(alone, boundary.ParameterRecipients)
 	alone["unlock_round"] = "100"
 	for name, params := range map[string]map[string]string{"allowlist and unlock round": listed, "unlock round alone": alone} {
-		if _, err := service.PrepareGenerateKey(boundedHostKeyType, params, ""); err == nil || !strings.Contains(err.Message, "unknown parameter") {
+		if _, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, ""); err == nil || !strings.Contains(err.Message, "unknown parameter") {
 			t.Fatalf("%s: PrepareGenerateKey() error = %#v", name, err)
 		}
 		if _, err := service.GenerateKey(context.Background(), boundedHostKeyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || !strings.Contains(err.Message, "unknown parameter") {
@@ -233,7 +233,7 @@ func TestBoundsRefuseAnUnlockRound(t *testing.T) {
 
 func TestGenerationRequirementIsRecheckedAfterReview(t *testing.T) {
 	ir, service := setupGeneralProvider(t)
-	prepared, err := service.PrepareGenerateKey(boundedHostKeyType, generalParams(boundary.RekeySpendingKey), "")
+	prepared, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, generalParams(boundary.RekeySpendingKey), "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -263,7 +263,7 @@ func TestCosignerReferenceResolvesBeforeTheShapeIsChosen(t *testing.T) {
 	publicKey, keyID := importPrepareReference(t, ir, prepareTestReference, 0x61)
 	params := generalParams(boundary.RekeyPlusCosigned)
 	params[cosignerrefs.ParamCosignerName] = prepareTestReference // plus cosigned needs the cosigner
-	prepared, err := service.PrepareGenerateKey(boundedHostKeyType, params, "")
+	prepared, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -275,11 +275,11 @@ func TestCosignerReferenceResolvesBeforeTheShapeIsChosen(t *testing.T) {
 	}
 
 	params[cosignerrefs.ParamCosignerName] = "missing"
-	if _, err := service.PrepareGenerateKey(boundedHostKeyType, params, ""); err == nil {
+	if _, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, ""); err == nil {
 		t.Fatal("an unknown reference fell through")
 	}
 	params[cosignerrefs.ParamCosignerName] = ""
-	if _, err := service.PrepareGenerateKey(boundedHostKeyType, params, ""); err == nil {
+	if _, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, ""); err == nil {
 		t.Fatal("an explicitly empty reference selected an account with no cosigner")
 	}
 }
@@ -290,7 +290,7 @@ func TestCosignerReferenceResolvesBeforeTheShapeIsChosen(t *testing.T) {
 func TestGeneralProviderGeneratesAnOnlyTheseAccount(t *testing.T) {
 	ir, service := setupGeneralProvider(t)
 	params := generalParams(boundary.RekeyOnlyThese)
-	prepared, err := service.PrepareGenerateKey(boundedHostKeyType, params, "")
+	prepared, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, "")
 	if err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
@@ -361,7 +361,7 @@ func TestRekeyListTakesAnyAddress(t *testing.T) {
 	params := generalParams(boundary.RekeyPlusCosigned)
 	params[hostmeta.CosignerPublicKeyParameter] = hex.EncodeToString(ownCosigner)
 	params[boundary.ParameterRekeyTo] = listedTarget.String() + "," + referenceAddress.String() + "," + ownCosignerAddress.String()
-	if _, err := service.PrepareGenerateKey(boundedHostKeyType, params, ""); err != nil {
+	if _, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, ""); err != nil {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
 }

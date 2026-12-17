@@ -806,7 +806,7 @@ func (s *Session) HandlePrepareGenerateKey(msg *protocol.PrepareGenerateKeyMessa
 	if !s.requireLocal(msg.ID, auth.ActionKeysGenerate, resource, "generation preparation is only available on local AP Admin") {
 		return
 	}
-	result := s.keyServices.PrepareGenerateKey(adminproto.PrepareGenerateKeyRequest{
+	result := s.keyServices.PrepareGenerateKey(s.auditContext(), adminproto.PrepareGenerateKeyRequest{
 		KeyType:    msg.KeyType,
 		Parameters: msg.Parameters,
 		Label:      msg.Label,
