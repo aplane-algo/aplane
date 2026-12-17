@@ -1830,7 +1830,12 @@ The question is the rest of the line, taken as typed: apostrophes and `#`
 are part of it. Each command or script the model runs is shown before it
 runs, with its output after, and commands keep their usual prompts, which
 only you can answer; the documents it reads are not shown. The ask ends with
-the model's answer, or with why it stopped. Ctrl-C cancels it. The ask shows
+the model's answer, or with why it stopped. You can't reply to the answer:
+the next ask starts afresh, without this one. So the model doesn't ask you
+to confirm a clear request, it carries it out, with commands' prompts and
+your signer's policy as the checks. When something it needs is missing or
+ambiguous, it changes nothing and says what's missing, so you can ask again
+with it. Ctrl-C cancels it. The ask shows
 no charges: the provider's own commands (for ZeroSignal, `zs status` and
 `zs recover`) show what it spent and recover unfinished payments, including
 for a paid model turn that was cancelled or failed.
