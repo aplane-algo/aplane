@@ -372,14 +372,14 @@ func TestListWindowShowsARowForAMarkerItDoesNotNeed(t *testing.T) {
 		t.Errorf("at the bottom: %d rows (middle %d), above %v, below %v", rows, middle, above, below)
 	}
 
-	// Standalone the settings scroll; in a pane they all fit. The gap under
-	// the title is the same either way.
-	gap := func(standalone bool) int {
+	// At the minimum size the settings scroll; in a taller pane they all
+	// fit. The gap under the title is the same either way.
+	gap := func(standalone bool, height int, wantScroll bool) int {
 		m := sizedForTest(t, Model{viewState: ViewAdminPanel, standalone: standalone, connectionState: ConnectionConnected,
-			admin: adminPanelState{editingRow: -1, settings: &AdminSettings{PassphraseMethod: "none", Theme: "auto"}}}, MinWidth, MinHeight)
+			admin: adminPanelState{editingRow: -1, settings: &AdminSettings{PassphraseMethod: "none", Theme: "auto"}}}, MinWidth, height)
 		view := stripANSI(m.View())
-		if scrolls := strings.Contains(view, "▼"); scrolls != standalone {
-			t.Fatalf("standalone %v: the settings scroll: %v:\n%s", standalone, scrolls, view)
+		if scrolls := strings.Contains(view, "▼"); scrolls != wantScroll {
+			t.Fatalf("standalone %v at height %d: the settings scroll: %v:\n%s", standalone, height, scrolls, view)
 		}
 		title, first := -1, -1
 		for i, line := range strings.Split(view, "\n") {
@@ -392,8 +392,8 @@ func TestListWindowShowsARowForAMarkerItDoesNotNeed(t *testing.T) {
 		}
 		return first - title
 	}
-	if pane, standalone := gap(false), gap(true); standalone != pane {
-		t.Errorf("the settings start %d rows under the title when they scroll, %d when they fit", standalone, pane)
+	if fits, scrolls := gap(false, MinHeight+4, false), gap(true, MinHeight, true); scrolls != fits {
+		t.Errorf("the settings start %d rows under the title when they scroll, %d when they fit", scrolls, fits)
 	}
 }
 

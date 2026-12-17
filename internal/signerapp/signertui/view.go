@@ -462,6 +462,8 @@ func (m Model) renderViewContent() string {
 		content = m.renderDisplaceConfirm()
 	case ViewAdminPanel:
 		content = m.renderAdminPanel()
+	case ViewAgentChangesConfirm:
+		content = m.renderAgentChangesConfirm()
 	case ViewPolicies:
 		content = m.renderPolicies()
 	case ViewPolicyDocument:
@@ -484,6 +486,8 @@ func (m Model) renderViewContent() string {
 		content = m.renderBackupDeleteConfirm()
 	case ViewBackupUndoConfirm:
 		content = m.renderBackupUndoConfirm()
+	case ViewRollbackDelegationConfirm:
+		content = m.renderRollbackDelegationConfirm()
 	case ViewBackupExport:
 		content = m.renderBackupExport()
 	case ViewBackupImport:

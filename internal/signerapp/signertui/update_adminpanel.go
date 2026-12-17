@@ -108,6 +108,9 @@ func (m Model) activateAdminRow(row adminRow) (tea.Model, tea.Cmd) {
 		}
 		return m, m.sendUpdateAdminSettingCmd(row.key, newValue)
 	}
+	if row.key == adminproto.AdminSettingAgentChanges {
+		return m.activateAgentChanges(row)
+	}
 	if row.choices != nil {
 		// Cycle to next choice
 		return m, m.sendUpdateAdminSettingCmd(row.key, nextChoice(row.value, row.choices))
@@ -116,6 +119,20 @@ func (m Model) activateAdminRow(row adminRow) (tea.Model, tea.Cmd) {
 	m.admin.editingRow = m.admin.selectedRow
 	m.admin.editValue = row.value
 	return m, nil
+}
+
+// activateAgentChanges switches agent_changes: to direct through a
+// confirmation of what it reaches, back to review at once. Review in effect
+// but not saved is re-sent, which the signer takes as a retry of its save.
+func (m Model) activateAgentChanges(row adminRow) (tea.Model, tea.Cmd) {
+	switch {
+	case m.settingUnsaved(row.key):
+		return m, m.sendUpdateAdminSettingCmd(row.key, row.value)
+	case row.value == adminproto.AgentChangesReview:
+		return m.openAgentChangesConfirm()
+	default:
+		return m, m.sendUpdateAdminSettingCmd(row.key, adminproto.AgentChangesReview)
+	}
 }
 
 func validateAdminSettingValue(key, value string) error {

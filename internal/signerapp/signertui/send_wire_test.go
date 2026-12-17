@@ -29,7 +29,7 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		cmd  func(Model) tea.Cmd
 		want string
 	}{
-		{"auth", func(m Model) tea.Cmd { return m.sendAuthCmd([]byte("pass")) }, `{"kind":"request","type":"auth","id":"auth-T","passphrase":"pass","protocol_version":14}`},
+		{"auth", func(m Model) tea.Cmd { return m.sendAuthCmd([]byte("pass")) }, `{"kind":"request","type":"auth","id":"auth-T","passphrase":"pass","protocol_version":15}`},
 		{"unlock", func(m Model) tea.Cmd { return m.sendUnlockCmd([]byte("pass")) }, `{"kind":"request","type":"unlock","id":"unlock-T","passphrase":"pass"}`},
 		{"lock", func(m Model) tea.Cmd { return m.sendLockIdentityCmd("why") }, `{"kind":"request","type":"lock_identity","id":"lock-T","reason":"why"}`},
 		{"sign approve", func(m Model) tea.Cmd { return m.sendSignResponseCmd("sign-1", true) }, `{"kind":"request","type":"sign_response","id":"sign-1","approved":true}`},
@@ -46,12 +46,13 @@ func TestSendCommandsWriteTheirMessages(t *testing.T) {
 		{"list backups", func(m Model) tea.Cmd { return m.sendListBackupsCmd() }, `{"kind":"request","type":"list_backups","id":"list-backups-T"}`},
 		{"preview restore", func(m Model) tea.Cmd { return m.sendPreviewRestoreCmd("a.tar.gz", []byte("pass"), "preview-1") }, `{"kind":"request","type":"preview_restore","id":"preview-1","archive_path":"a.tar.gz","export_passphrase":"pass"}`},
 		{"restore", func(m Model) tea.Cmd {
-			return m.sendRestoreBackupCmd("a.tar.gz", []string{"ADDR1", "ADDR2"}, []byte("pass"), true, "restore-1")
-		}, `{"kind":"request","type":"restore_backup","id":"restore-1","archive_path":"a.tar.gz","addresses":["ADDR1","ADDR2"],"export_passphrase":"pass","replace_existing":true}`},
+			return m.sendRestoreBackupCmd("a.tar.gz", []string{"ADDR1", "ADDR2"}, []byte("pass"), true, "DIGEST", "restore-1")
+		}, `{"kind":"request","type":"restore_backup","id":"restore-1","archive_path":"a.tar.gz","addresses":["ADDR1","ADDR2"],"export_passphrase":"pass","replace_existing":true,"delegation_digest":"DIGEST"}`},
 		{"restore no addresses", func(m Model) tea.Cmd {
-			return m.sendRestoreBackupCmd("a.tar.gz", nil, []byte("pass"), false, "restore-2")
+			return m.sendRestoreBackupCmd("a.tar.gz", nil, []byte("pass"), false, "", "restore-2")
 		}, `{"kind":"request","type":"restore_backup","id":"restore-2","archive_path":"a.tar.gz","export_passphrase":"pass"}`},
-		{"rollback", func(m Model) tea.Cmd { return m.sendRollbackRestoreCmd("rollback-1") }, `{"kind":"request","type":"rollback_restore","id":"rollback-1"}`},
+		{"rollback", func(m Model) tea.Cmd { return m.sendRollbackRestoreCmd("rollback-1", "") }, `{"kind":"request","type":"rollback_restore","id":"rollback-1"}`},
+		{"confirmed rollback", func(m Model) tea.Cmd { return m.sendRollbackRestoreCmd("rollback-2", "DIGEST") }, `{"kind":"request","type":"rollback_restore","id":"rollback-2","delegation_digest":"DIGEST"}`},
 		{"reconcile", func(m Model) tea.Cmd { return m.sendReconcileStoreCmd("reconcile-1") }, `{"kind":"request","type":"reconcile_store","id":"reconcile-1"}`},
 		{"prepare generate", func(m Model) tea.Cmd {
 			return m.sendPrepareGenerateKeyCmd("kt", map[string]string{"a": "b"}, "cold", "prep-1")

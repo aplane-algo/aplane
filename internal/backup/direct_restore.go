@@ -87,6 +87,15 @@ func (e *CredentialEntry) Label() string {
 	return e.credential.payload.Label
 }
 
+// GeneratedBy is the principal ID the credential records as having generated
+// or imported its key.
+func (e *CredentialEntry) GeneratedBy() string {
+	if e.credential == nil {
+		return ""
+	}
+	return e.credential.payload.GeneratedBy
+}
+
 // keyJSON is the canonical credential, nil once it was cleared.
 func (e *CredentialEntry) keyJSON() []byte {
 	if e.credential == nil {
@@ -697,13 +706,25 @@ func classifyRestorePolicy(active storepaths.GenPaths, role noderole.Role, entry
 }
 
 func openCanonicalDestination(path string, entry CredentialEntry, kr *crypto.Keyring) ([]byte, error) {
+	payload, err := openDestinationPayload(path, entry.Selector(), entry.Category(), kr)
+	if err != nil {
+		return nil, err
+	}
+	defer payload.ZeroSecrets()
+	return keys.MarshalPayload(payload)
+}
+
+// openDestinationPayload opens the destination credential at path, the one
+// for selector and category, and checks that it is that credential. The
+// caller clears the payload's secrets.
+func openDestinationPayload(path, selector, category string, kr *crypto.Keyring) (*keys.Payload, error) {
 	// #nosec G304 -- path is returned by the managed-credential destination
 	// resolver from a validated selector and category, never accepted raw.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	ctx, err := keys.CredentialContext(entry.Selector(), entry.Category())
+	ctx, err := keys.CredentialContext(selector, category)
 	if err != nil {
 		return nil, err
 	}
@@ -716,15 +737,15 @@ func openCanonicalDestination(path string, entry CredentialEntry, kr *crypto.Key
 	if err != nil {
 		return nil, err
 	}
-	defer payload.ZeroSecrets()
-	selector, err := payload.Selector()
-	if err != nil {
-		return nil, err
-	}
-	if selector != entry.Selector() || payload.Category != entry.Category() {
+	parsedSelector, err := payload.Selector()
+	if err != nil || parsedSelector != selector || payload.Category != category {
+		payload.ZeroSecrets()
+		if err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("existing credential metadata does not match its destination")
 	}
-	return keys.MarshalPayload(payload)
+	return payload, nil
 }
 
 func fileSHA256BestEffort(path string) string {

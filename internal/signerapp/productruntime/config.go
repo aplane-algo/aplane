@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
@@ -32,6 +33,8 @@ type RuntimeConfig struct {
 	requireContained bool
 	requireCosigner  bool
 
+	agentChanges AgentChanges
+
 	// unsaved holds the settings whose value here is ahead of the saved
 	// file: a restrictive value published before a save that did not
 	// complete. Memory only: a restart loads the saved value, so it starts
@@ -43,6 +46,29 @@ type RuntimeConfig struct {
 // client detects the terminal's background.
 const DefaultTheme = "auto"
 
+// AgentChanges is how an enrolled agent's policy changes take effect on this
+// node: filed for the operator's review, or applied at once. It is part of
+// what a restore that gives an agent management of keys confirms.
+type AgentChanges string
+
+const (
+	// AgentChangesReview files an agent's change for review. It is the
+	// default and the restrictive value.
+	AgentChangesReview AgentChanges = adminproto.AgentChangesReview
+	// AgentChangesDirect applies an agent's change at once, for every
+	// enrolled agent, present and future.
+	AgentChangesDirect AgentChanges = adminproto.AgentChangesDirect
+)
+
+// ParseAgentChanges accepts exactly "review" or "direct".
+func ParseAgentChanges(value string) (AgentChanges, error) {
+	switch mode := AgentChanges(value); mode {
+	case AgentChangesReview, AgentChangesDirect:
+		return mode, nil
+	}
+	return "", fmt.Errorf("invalid agent_changes %q (must be review or direct)", value)
+}
+
 // EffectiveConfig contains the concrete product runtime settings. It is also
 // the process-level defaults a StoredConfig applies over.
 type EffectiveConfig struct {
@@ -53,6 +79,7 @@ type EffectiveConfig struct {
 	RequireContained bool
 	RequireCosigner  bool
 	Theme            string
+	AgentChanges     AgentChanges
 }
 
 // StoredConfig is the persisted product runtime configuration overlay. A nil
@@ -75,6 +102,8 @@ type StoredConfig struct {
 	// enabled expert templates.
 	RequireContained *bool `yaml:"require_contained,omitempty"`
 	RequireCosigner  *bool `yaml:"require_cosigner,omitempty"`
+	// AgentChanges is review or direct; empty is review.
+	AgentChanges string `yaml:"agent_changes,omitempty"`
 }
 
 // NewRuntimeConfig creates runtime settings from the process config.
@@ -88,7 +117,22 @@ func NewRuntimeConfig(userAutoApprove, lockOnDisconnect bool, sessionTimeout, ap
 		sessionTimeout:   sessionTimeout,
 		approvalWait:     approvalWait,
 		theme:            DefaultTheme,
+		agentChanges:     AgentChangesReview,
 	}
+}
+
+// AgentChanges returns how an enrolled agent's policy changes take effect.
+func (c *RuntimeConfig) AgentChanges() AgentChanges {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.agentChanges
+}
+
+// SetAgentChanges updates how an enrolled agent's policy changes take effect.
+func (c *RuntimeConfig) SetAgentChanges(v AgentChanges) {
+	c.mu.Lock()
+	c.agentChanges = v
+	c.mu.Unlock()
 }
 
 // Theme returns the signer-admin UI theme the admin clients apply.
@@ -294,6 +338,14 @@ func (c *StoredConfig) Apply(defaults EffectiveConfig) (EffectiveConfig, error) 
 
 	if c.Theme != "" {
 		effective.Theme = c.Theme
+	}
+
+	if c.AgentChanges != "" {
+		mode, err := ParseAgentChanges(c.AgentChanges)
+		if err != nil {
+			return EffectiveConfig{}, fmt.Errorf("invalid runtime config: %w", err)
+		}
+		effective.AgentChanges = mode
 	}
 
 	if c.PassphraseTimeout != "" {

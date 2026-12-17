@@ -50,9 +50,11 @@ Each line is a JSON object with the following fields:
 | `archive_sha256` | string | SHA-256 digest of a backup/restore archive |
 | `skipped_keys` | string[] | On a restore outcome, a restore preview or a backup import: the archived keys the node cannot admit, which the restore skipped (or would skip, or, on a refusal for them, would have skipped), selectors only, at most 64 |
 | `skipped_keys_omitted` | int | Keys left out of `skipped_keys` |
+| `delegated_keys` | string[] | On a restore or rollback outcome: each key it gives to an agent enrolled on the node, as `<selector> agent:<fingerprint>`, at most 64. Given on success and on `result_code` `recovery_blocked`, perhaps given on `restore_rollback_failed`, not given on any other refusal |
+| `delegated_keys_omitted` | int | Keys left out of `delegated_keys` |
 | `replace_existing` | bool | Whether a credential restore was authorized to replace existing entries |
 | `operation_id` | string | Durable restore operation identifier, or the request ID of a policy, ASA set or policy preset change, or the ID of a signing or planning request (the client's `request_id` when it sent one, else a random ID the signer minted; see [Signing](#signing)) |
-| `result_code` | string | Result code of a failed or uncertain policy, ASA set or policy preset change, and of a failed unlock, reconcile, backup deletion or key type change |
+| `result_code` | string | Result code of a failed or uncertain policy, ASA set or policy preset change, and of a failed unlock, reconcile, backup deletion, key type change, credential restore or restore rollback |
 | `changed` | bool | On a succeeded policy, ASA set or policy preset change: whether it minted a generation (`false` is written, for a policy apply that changed nothing, a preset saved again unchanged, or a clear of no presets). On a `KEY_TYPE_CHANGED`: whether the store changed, left out of a failure that does not say |
 | `key_type_action`, `key_type` | string | On a `KEY_TYPE_CHANGED`: `install`, `import`, `remove`, `activate` or `deactivate`, and the key type. `key_type` is also the key's type on `KEY_GENERATED`, `KEY_IMPORTED` and `KEY_EXPORTED` |
 | `setting`, `old_value`, `new_value` | string | On `SETTING_CHANGE_INTENT` and `SETTING_CHANGED`: the setting, the value it had and the value it was given. On `SETTING_SAVE_ERROR`: the setting and, in `new_value`, the value that could not be saved |
@@ -129,8 +131,10 @@ Fields are omitted when empty.
 | `KEY_TYPE_CHANGED` | A template was installed, imported or removed, or a key type activated or deactivated (`key_type_action`), or could not be (`outcome` `failed`) |
 
 Credential restore entries may include `archive_sha256`, `operation_id`,
-`replace_existing`, `key_count` (the keys restored), and `skipped_keys`, in
-addition to normal session/principal/transport attribution. The intent also
+`replace_existing`, `key_count` (the keys restored), `skipped_keys`, and
+`delegated_keys`, in addition to normal session/principal/transport
+attribution. A `CREDENTIAL_RESTORE_ROLLBACK` entry carries `delegated_keys`
+too. The intent also
 names the archive as requested, in `archive`.
 
 ### Generation and Deleted-Archive Maintenance

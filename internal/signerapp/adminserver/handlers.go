@@ -563,6 +563,7 @@ func (s *Session) HandleRestoreBackup(msg *protocol.RestoreBackupMessage) {
 		Addresses:        append([]string(nil), msg.Addresses...),
 		ExportPassphrase: exportPassphrase,
 		ReplaceExisting:  msg.ReplaceExisting,
+		DelegationDigest: msg.DelegationDigest,
 	})
 	s.audit.LogCredentialRestoreContext(s.SessionContext(), result)
 	_ = s.WriteJSON(ProtocolRestoreBackupResultMessage(msg.ID, result))
@@ -576,7 +577,8 @@ func (s *Session) HandleRollbackRestore(msg *protocol.RollbackRestoreMessage) {
 		return
 	}
 	result := s.backupServices.RollbackRestore(adminproto.RollbackRestoreRequest{
-		OperationID: msg.ID,
+		OperationID:      msg.ID,
+		DelegationDigest: msg.DelegationDigest,
 	})
 	s.audit.LogCredentialRestoreRollbackContext(s.SessionContext(), result)
 	_ = s.WriteJSON(ProtocolRollbackRestoreResultMessage(msg.ID, result))

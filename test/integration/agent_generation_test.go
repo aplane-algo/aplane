@@ -37,6 +37,7 @@ type agentNode struct {
 	hostKey     ssh.PublicKey
 	keyPath     string
 	fingerprint string
+	workDir     string // the signer's data directory
 }
 
 func startAgentNode(t *testing.T) *agentNode {
@@ -59,6 +60,7 @@ func startAgentNode(t *testing.T) *agentNode {
 		hostKey:     mustLoadSSHPublicKey(t, filepath.Join(env.SignerDataDir, ".ssh", "ssh_host_key.pub")),
 		keyPath:     keyPath,
 		fingerprint: mustClientKeyFingerprint(t, keyPath+".pub"),
+		workDir:     signerd.GetWorkDir(),
 	}
 }
 

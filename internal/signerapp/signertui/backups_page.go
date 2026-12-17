@@ -315,7 +315,7 @@ func (m Model) sendBackupUndo() (tea.Model, tea.Cmd) {
 	m.restore.recoveryError = ""
 	m.restore.progressLabel = "Undoing Latest Restore"
 	m.viewState = ViewRestoring
-	return m, m.sendRollbackRestoreCmd(m.beginRestoreRequest("rollback-restore"))
+	return m, m.sendRollbackRestoreCmd(m.beginRestoreRequest("rollback-restore"), "")
 }
 
 // handleRefusedBackupUndo returns a refused undo to the Backups page. It

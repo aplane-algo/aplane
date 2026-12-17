@@ -2409,15 +2409,18 @@ reason.
 
 The current admin protocol exposes a direct credential restore:
 
-- `restore_backup`: archive path, optional selectors, export passphrase, and
-  optional `replace_existing`
+- `restore_backup`: archive path, optional selectors, export passphrase,
+  optional `replace_existing`, and the delegation digest of what it gives to
+  enrolled agents ([Restore delegation](#restore-delegation))
 - `restore_backup_result`: operation ID, archive SHA-256, resulting
   generation, restored/identical/conflicting credentials, the credentials it
   skipped with the reason (`skipped`), the keys whose archived policy was
   installed (`policies_restored`), the keys whose archived source tokens
-  were installed (`source_tokens_restored`), key count, stable code, and error
+  were installed (`source_tokens_restored`), the keys it gives to enrolled
+  agents (`delegated`), key count, stable code, and error
 - `rollback_restore`: rolls back only the latest clean, rollback-eligible
-  credential restore
+  credential restore; it confirms the keys it gives to enrolled agents as a
+  restore does ([Restore delegation](#restore-delegation))
 - `reconcile_store`: validates/reconciles the visible generation and exits
   recovery mode only when the store is clean
 
@@ -2541,6 +2544,58 @@ destination conflict rule above) or the destination's default policy when it
 does not. No source default-policy comparison or unattended-signing
 acknowledgement is part of restore. The operator is responsible for the
 policy under which restored authority runs.
+
+### Restore delegation
+
+A restored credential keeps the provenance it was archived with, so a key an
+agent generated still records `agent:<fingerprint>` as `generated_by`, and
+an agent manages the keys whose credentials record it. A restore therefore
+gives a key to an agent when the credential it writes records an agent
+enrolled on the node and the node has no readable credential for the key
+that records the same principal: an absent or unreadable destination, or one
+recording another principal, gives the key, and an identical one gives
+nothing. A credential that records an agent not enrolled here, a client, or
+an admin gives nothing.
+
+The preview marks each key given with the agent's fingerprint
+(`delegates_to`) and reports the node's `agent_changes` mode, which governs
+how an agent's changes take effect. A restore that gives keys confirms them
+with the delegation digest of its selection
+(`adminproto.RestoreDelegationDigest`): the keys given, each with its agent,
+and the mode. Under the store mutation lock, after the conflict and label
+checks and before the mint, the restore lists what it gives now by the same
+rule and refuses a `delegation_digest` other than that list's, an omitted
+one included, with `restore_delegation_mismatch`; a restore that gives
+nothing needs no digest.
+
+A rollback writes the credentials of the generation before the restore it
+undoes, so undoing a restore that took a key from an agent gives the key
+back. It is checked the same way, against the current generation, under
+the lock and before the mint. It has no preview, so its refusal reports the
+keys, the mode and their digest, and a rollback that sends that digest back
+proceeds unless either changed.
+
+The agents counted are the ones the agent registry stands committed to: a
+failed registry write's intended registry counts while the file can't be
+read, since the file becomes it again without the store mutation lock. The
+registries load before the admin listener starts. An enrollment approval
+and an `agent_changes` update publish under the store mutation lock, so
+neither lands between the check and the mint. A revocation publishes the
+registry before it takes the lock, so a restore it overtakes still names the
+key as given to the agent it checked, which no longer holds it. A
+revocation whose registry write did not become durable can come undone at a
+restart, and the agent then manages every key that records it again, keys
+restored meanwhile without a digest included. The restore
+and rollback audit records name the keys (`delegated_keys`). Machine-checked
+as RB5 in [formal/recovery_binding.tla](formal/recovery_binding.tla).
+
+Keys can also come to record an agent before it is enrolled: restored while
+it was not, or rebuilt offline with `apstore rebuild`. Neither needs a
+digest, since no enrolled agent is given them; enrolling the agent gives
+them. Its enrollment request counts the keys on the node that record it
+(`generated_keys`) while the signer is unlocked, but the approval is not
+bound to that count: keys that come to record the agent after the request
+was read go to it unconfirmed.
 
 ### Offline rebuild
 

@@ -49,39 +49,41 @@ const (
 	ViewGenerateReview  // Reviews a bounded account before generating it
 	ViewGenerateReviewDetails
 	ViewImportForm
-	ViewImportParams        // Parameter input modal for DSA hybrids with params
-	ViewImporting           // Loading state while importing
-	ViewImportDisplay       // Shows import success confirmation
-	ViewBackupConfirm       // Confirm export passphrase and create managed backup
-	ViewBackingUp           // Loading state while creating backup
-	ViewBackupDisplay       // Shows created backup archive path
-	ViewBackups             // Backups page: the signer's backup repository
-	ViewBackupDeleteConfirm // Confirm deleting one backup
-	ViewBackupUndoConfirm   // Confirm undoing the latest restore
-	ViewBackupExport        // Export one backup to a local directory
-	ViewBackupImport        // Import a local archive into the repository
-	ViewRestorePassphrase   // Enter export passphrase before previewing restore metadata
-	ViewRestorePreview      // Select keys to restore from a backup archive
-	ViewRestoring           // Loading state while restoring backup keys
-	ViewRestoreDisplay      // Shows backup restore result
-	ViewDeleteConfirm       // Delete confirmation dialog
-	ViewDeleting            // Loading state while deleting
-	ViewEnrolledClients     // Enrolled client keys with per-key revocation
-	ViewRevokeClientConfirm // Client key revocation confirmation dialog
-	ViewImportClientKey     // Pre-enroll a client public key from a file
-	ViewLockConfirm         // Manual signer lock confirmation dialog
-	ViewDisplaceConfirm     // Confirmation modal for displacing existing client
-	ViewAdminPanel          // Admin control panel
-	ViewPolicies            // Read-only list of the node's policy documents
-	ViewPolicyDocument      // Read-only view of one policy document
-	ViewPolicyApplyForm     // File path prompt for loading a policy file
-	ViewPolicyApplyReview   // Diff review and confirmation before a policy apply
-	ViewPolicyEdit          // In-place editor for one policy document: the form, or its JSON
-	ViewPolicyPresetPick    // Starting-text choice before editing a policy
-	ViewPolicyPresetSource  // What a new node preset starts from
-	ViewPolicyPresetName    // Name prompt when a new node preset is saved
-	ViewPolicyExportForm    // Directory prompt for exporting the active policy
-	ViewTemplateLibrary     // Browse optional KeyType Library entries
+	ViewImportParams              // Parameter input modal for DSA hybrids with params
+	ViewImporting                 // Loading state while importing
+	ViewImportDisplay             // Shows import success confirmation
+	ViewBackupConfirm             // Confirm export passphrase and create managed backup
+	ViewBackingUp                 // Loading state while creating backup
+	ViewBackupDisplay             // Shows created backup archive path
+	ViewBackups                   // Backups page: the signer's backup repository
+	ViewBackupDeleteConfirm       // Confirm deleting one backup
+	ViewBackupUndoConfirm         // Confirm undoing the latest restore
+	ViewRollbackDelegationConfirm // Confirms the keys an undo gives to agents
+	ViewBackupExport              // Export one backup to a local directory
+	ViewBackupImport              // Import a local archive into the repository
+	ViewRestorePassphrase         // Enter export passphrase before previewing restore metadata
+	ViewRestorePreview            // Select keys to restore from a backup archive
+	ViewRestoring                 // Loading state while restoring backup keys
+	ViewRestoreDisplay            // Shows backup restore result
+	ViewDeleteConfirm             // Delete confirmation dialog
+	ViewDeleting                  // Loading state while deleting
+	ViewEnrolledClients           // Enrolled client keys with per-key revocation
+	ViewRevokeClientConfirm       // Client key revocation confirmation dialog
+	ViewImportClientKey           // Pre-enroll a client public key from a file
+	ViewLockConfirm               // Manual signer lock confirmation dialog
+	ViewDisplaceConfirm           // Confirmation modal for displacing existing client
+	ViewAdminPanel                // Admin control panel
+	ViewAgentChangesConfirm       // Confirms switching agent_changes to direct
+	ViewPolicies                  // Read-only list of the node's policy documents
+	ViewPolicyDocument            // Read-only view of one policy document
+	ViewPolicyApplyForm           // File path prompt for loading a policy file
+	ViewPolicyApplyReview         // Diff review and confirmation before a policy apply
+	ViewPolicyEdit                // In-place editor for one policy document: the form, or its JSON
+	ViewPolicyPresetPick          // Starting-text choice before editing a policy
+	ViewPolicyPresetSource        // What a new node preset starts from
+	ViewPolicyPresetName          // Name prompt when a new node preset is saved
+	ViewPolicyExportForm          // Directory prompt for exporting the active policy
+	ViewTemplateLibrary           // Browse optional KeyType Library entries
 	ViewTemplateInstallConfirm
 	ViewTemplateInstalling
 	ViewLibraryTemplateDetails // Full-screen view of a library entry's source (YAML or synthesized parameters)
@@ -239,12 +241,18 @@ type backupState struct {
 
 // restoreState is the backup browse/preview/restore flow.
 type restoreState struct {
-	backups             []BackupInfo
-	backupsLoaded       bool
-	backupsListErr      string // why the last list failed; a list that arrives clears it
-	selectedBackup      int
-	archivePath         string
-	archiveCreatedAt    int64 // sealed creation time from the preview
+	backups          []BackupInfo
+	backupsLoaded    bool
+	backupsListErr   string // why the last list failed; a list that arrives clears it
+	selectedBackup   int
+	archivePath      string
+	archiveCreatedAt int64 // sealed creation time from the preview
+	// agentChanges is the node's agent_changes mode the preview reported,
+	// which a restore that gives keys to agents confirms with them.
+	agentChanges string
+	// rollbackConfirm is what an undo refused for the keys it gives to
+	// agents reported, for the operator to confirm.
+	rollbackConfirm     rollbackDelegationConfirm
 	passphrase          []byte
 	passphraseError     string
 	previewing          bool
@@ -426,6 +434,7 @@ type adminPanelState struct {
 	// panel, for the last update result that left its setting in effect
 	// without a completed save.
 	settingWarning settingResultWarning
+	agentConfirm   agentChangesConfirm
 }
 
 // settingResultWarning is the status-line text for the signer's reason an
@@ -791,6 +800,7 @@ type DeleteResultMsg struct {
 
 // EnrolledKeysListMsg carries the enrolled client keys.
 type EnrolledKeysListMsg struct {
+	ID   string
 	Keys []protocol.EnrolledKeyInfo
 }
 
@@ -863,6 +873,7 @@ type RestorePreviewMsg struct {
 	ID               string
 	ArchivePath      string
 	ArchiveCreatedAt int64
+	AgentChanges     string
 	Keys             []RestoreKeyInfo
 	Skipped          []RestoreSkipped
 	SkippedOmitted   int
@@ -935,6 +946,7 @@ type AdminSettings struct {
 	EndpointAdvertiseURL string
 	EndpointDisplayURL   string
 	Theme                string
+	AgentChanges         string
 	// UnsavedSettings are the settings the signer holds in effect but not
 	// saved; the panel's warning is drawn from them.
 	UnsavedSettings []string

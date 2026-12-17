@@ -249,6 +249,9 @@ func (m Model) handleFailure(id string, err error) (Model, tea.Cmd) {
 	if next, ok := m.failPendingClientsList(id, err); ok {
 		return next, nil
 	}
+	if next, ok := m.failAgentChangesRead(id, err); ok {
+		return next, nil
+	}
 	if next, ok := m.failOperationInProgress(id, err); ok {
 		return next, nil
 	}
@@ -379,6 +382,7 @@ func (m Model) handleRestorePreviewMsg(msg RestorePreviewMsg) (tea.Model, tea.Cm
 	m.lastError = ""
 	m.restore.archivePath = msg.ArchivePath
 	m.restore.archiveCreatedAt = msg.ArchiveCreatedAt
+	m.restore.agentChanges = msg.AgentChanges
 	m.restore.previewKeys = msg.Keys
 	m.restore.previewSkipped = msg.Skipped
 	m.restore.previewSkipOmitted = msg.SkippedOmitted
@@ -402,6 +406,17 @@ func (m Model) handleRestoreBackupResultMsg(msg RestoreBackupResultMsg) (tea.Mod
 			"%d credential conflict(s). Re-enter the export passphrase and press Enter to confirm replacement.",
 			len(msg.Result.Conflicts)+msg.Result.ConflictsOmitted,
 		)
+		m.viewState = ViewRestorePassphrase
+		return m, nil
+	}
+	if !msg.Result.Success && msg.Result.Code == protocol.ResultCodeRestoreDelegationMismatch {
+		// What the preview showed is out of date; a new preview shows what
+		// the restore would now do.
+		m.clearRestorePassphrase()
+		m.restore.replaceExisting = false
+		m.restore.replaceConflicts = nil
+		m.restore.replaceConflictsOmitted = 0
+		m.restore.passphraseError = "The keys this restore gives to enrolled agents, or agent_changes, changed since the preview. Re-enter the export passphrase to preview it again."
 		m.viewState = ViewRestorePassphrase
 		return m, nil
 	}
@@ -461,6 +476,9 @@ func (m Model) handleRestoreBackupResultMsg(msg RestoreBackupResultMsg) (tea.Mod
 func (m Model) handleRollbackRestoreResultMsg(msg RollbackRestoreResultMsg) (tea.Model, tea.Cmd) {
 	if m.signerKnownLocked() {
 		return m.recordLateRollback(msg.Result), nil
+	}
+	if msg.Result.Code == protocol.ResultCodeRestoreDelegationMismatch && msg.Result.DelegationDigest != "" {
+		return m.openRollbackDelegationConfirm(msg.Result), nil
 	}
 	if !msg.Result.Success {
 		if next, cmd, ok := m.handleRefusedBackupUndo(msg.Result); ok {

@@ -40,6 +40,28 @@ KeepNeedsBoundSelection to FALSE: a failed reload after a commit keeps the
 superseded generation's view, and the binding is behind the root outside a
 mutation (RB4_BindingFollowsRoot).
 
+A restore, or a rollback of one, is the root-changing mutation that can
+give keys to agents: a credential it writes that records an agent enrolled
+on the node as its generator, over none naming that agent, gives the agent
+management of the key. The operator confirms what it gives with the
+delegation digest a preview reports (a rollback's refusal reports it), over
+the keys given, each with its agent, and the node's agent_changes mode; no
+delegation has no digest. Enrolled means what the agent registry stands
+committed to. Three guards keep a restore
+from giving more than was confirmed:
+
+  RestoreChecksDelegation the restore compares the digest it was sent with
+                          the one it computes, under the store mutation
+                          lock, before it commits.
+  ApprovalUnderLock       an enrollment approval publishes the agent it
+                          enrolls under the same lock, so no agent appears
+                          between the check and the commit.
+  ModeChangeUnderLock     an agent_changes update publishes under the same
+                          lock, so the mode cannot change there either.
+
+All three are TRUE in the code, and each has a negative control that sets
+it alone to FALSE and violates RB5_RestoreDelegatesOnlyWhatWasConfirmed.
+
 Code anchors:
   - CommitRoot/BeginReload/Build/ReloadSucceed/ReloadFail/ReloadKeep
     transcribe internal/signerapp/admin/policy.go ApplyPolicy,
@@ -61,16 +83,42 @@ Code anchors:
     internal/signerapp/signing/service.go).
   - RootDamaged/RootRepaired stand for a store-root.enc that stops or
     resumes authenticating (operator restore of a foreign or damaged file).
+  - Preview transcribes internal/signerapp/backupadmin/service.go
+    PreviewRestore over internal/backup/restore_delegation.go
+    MarkDelegations, under the keyring but not the mutation lock, and a
+    rollback refused with restore_delegation_mismatch, which reports the
+    digest and changes nothing; CheckRestore and CommitRestore transcribe
+    internal/signerapp/backupadmin/direct_restore.go loadAndCommit
+    (RestoreDelegations and checkDelegations, then commit) and
+    direct_rollback.go RollbackRestore (rollbackDelegations and the digest
+    comparison, then Mint), with the digest
+    internal/adminproto/restore_delegation.go RestoreDelegationDigest and
+    the agents productruntime.Runtime.CommittedFingerprints.
+  - Enroll transcribes internal/signerapp/enrollment/service.go Approve
+    over productruntime.Runtime.ApproveEnrollment; Revoke transcribes
+    enrollment.Service.Revoke and RevokeAll, which publish the registry
+    before they take the lock. SetMode transcribes
+    internal/signerapp/admin/service.go updateAdminSettingLocked for
+    agent_changes.
 
 See FORMAL_TLA_RECOVERY_BINDING_MODEL.md for the prose companion.
 ***************************************************************************)
 
-CONSTANTS RecoveryBindsSelection, KeepNeedsBoundSelection, MaintenanceReadsRoot, RecoveryBeforeRelease
+CONSTANTS RecoveryBindsSelection, KeepNeedsBoundSelection, MaintenanceReadsRoot, RecoveryBeforeRelease,
+          RestoreChecksDelegation, ApprovalUnderLock, ModeChangeUnderLock
 
 Old == "old"
 New == "new"
 None == "none"
 Gens == {Old, New}
+
+Modes == {"review", "direct"}
+\* A delegation digest, abstracted: the archived key's agent is the only
+\* one, so a digest is the mode it was taken under, or NoDigest when the
+\* restore gives nothing.
+NoDigest == "nodigest"
+Digests == Modes \cup {NoDigest}
+DigestOf(agentEnrolled, m) == IF agentEnrolled THEN m ELSE NoDigest
 
 VARIABLES
     root,             \* the generation store-root.enc selects
@@ -83,11 +131,19 @@ VARIABLES
     phase,            \* "idle" | "committed" | "built" | "failed"
     recovery,         \* the runtime is in recovery: signing and key writes refused
     maintainedStale,  \* history flag: maintenance acted on a generation other than root
-    servedStale       \* history flag: a request was served from a stale cache
+    servedStale,      \* history flag: a request was served from a stale cache
                       \* after the mutation lock was released
+    enrolled,         \* the agent that generated the archived key is enrolled
+    mode,             \* the node's agent_changes mode
+    previewed,        \* the digests the operator's previews have shown
+    sent,             \* the digest the restore in progress was sent
+    delegatedUnconfirmed \* history flag: a restore gave a key to an agent
+                      \* other than as the digest it was sent confirmed
 
 vars == <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery,
-          maintainedStale, servedStale>>
+          maintainedStale, servedStale, enrolled, mode, previewed, sent,
+          delegatedUnconfirmed>>
+restoreVars == <<enrolled, mode, previewed, sent, delegatedUnconfirmed>>
 
 Init ==
     /\ root = Old
@@ -100,13 +156,19 @@ Init ==
     /\ recovery = FALSE
     /\ maintainedStale = FALSE
     /\ servedStale = FALSE
+    /\ enrolled = FALSE
+    /\ mode = "review"
+    /\ previewed = {}
+    /\ sent = NoDigest
+    /\ delegatedUnconfirmed = FALSE
 
 ----------------------------------------------------------------------------
 (* Mutations: commit then reload, under the store mutation lock *)
 
-\* CommitRoot is a root-changing operation (policy apply, restore, rollback)
-\* taking the lock and committing the new generation as the root selection.
-\* The commit itself is store_root_commit.tla; here it is one step.
+\* CommitRoot is a root-changing operation other than a restore or its
+\* rollback (policy apply, the ASA set, the policy presets) taking the lock and
+\* committing the new generation as the root selection. The commit itself
+\* is store_root_commit.tla; here it is one step.
 CommitRoot ==
     /\ ~lockHeld
     /\ phase = "idle"
@@ -116,6 +178,35 @@ CommitRoot ==
     /\ root' = New
     /\ phase' = "committed"
     /\ UNCHANGED <<rootAuth, bound, cacheGen, built, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
+
+\* CheckRestore is a restore or rollback taking the lock with the digest it
+\* was sent: one a preview showed, or none. With RestoreChecksDelegation it goes on
+\* only when that is the digest of what it gives now.
+CheckRestore ==
+    /\ ~lockHeld
+    /\ phase = "idle"
+    /\ rootAuth
+    /\ root = Old
+    /\ \E d \in previewed \cup {NoDigest}:
+          /\ RestoreChecksDelegation => d = DigestOf(enrolled, mode)
+          /\ sent' = d
+    /\ lockHeld' = TRUE
+    /\ phase' = "checked"
+    /\ UNCHANGED <<root, rootAuth, bound, cacheGen, built, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED <<enrolled, mode, previewed, delegatedUnconfirmed>>
+
+\* CommitRestore commits the restore's generation, still under the lock.
+\* The key it writes goes to the agent if the agent is enrolled now, under
+\* the mode in effect now; the flag records a delegation other than the
+\* one the sent digest confirmed.
+CommitRestore ==
+    /\ phase = "checked"
+    /\ root' = New
+    /\ phase' = "committed"
+    /\ delegatedUnconfirmed' = (delegatedUnconfirmed \/ (enrolled /\ sent # DigestOf(TRUE, mode)))
+    /\ UNCHANGED <<rootAuth, bound, cacheGen, lockHeld, built, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED <<enrolled, mode, previewed, sent>>
 
 \* BeginReload is a reload with no commit: the recovery reconcile, the
 \* watcher's reload, or an in-place write's. It runs under the same lock.
@@ -125,6 +216,7 @@ BeginReload ==
     /\ lockHeld' = TRUE
     /\ phase' = "committed"
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, built, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
 
 \* Build is the reload's build: it reads the root once and authenticates
 \* what it selects, and installs nothing. The binding stays where it is
@@ -134,6 +226,7 @@ Build ==
     /\ built' = IF rootAuth THEN root ELSE None
     /\ phase' = "built"
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
 
 \* ReloadSucceed: the selected generation validates and scans, and the whole
 \* view is published: the binding and the key cache follow the root,
@@ -147,6 +240,7 @@ ReloadSucceed ==
     /\ lockHeld' = FALSE
     /\ phase' = "idle"
     /\ UNCHANGED <<root, rootAuth, built, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
 
 \* ReloadFail: the build failed, or the store is in doubt, and recovery's
 \* view is published: with RecoveryBindsSelection it is bound to the build's
@@ -164,6 +258,7 @@ ReloadFail ==
        THEN recovery' = TRUE /\ phase' = "idle"
        ELSE recovery' = recovery /\ phase' = "failed"
     /\ UNCHANGED <<root, rootAuth, cacheGen, built, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
 
 \* ReloadKeep: a build that failed for a reason that is not a defect of the
 \* selected generation, on a store not in doubt, keeps the view in service
@@ -176,12 +271,14 @@ ReloadKeep ==
     /\ lockHeld' = FALSE
     /\ phase' = "idle"
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, built, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
 
 EnterRecoveryLate ==
     /\ phase = "failed"
     /\ recovery' = TRUE
     /\ phase' = "idle"
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
 
 ----------------------------------------------------------------------------
 (* What runs against which generation *)
@@ -195,6 +292,7 @@ Serve ==
     /\ ~recovery
     /\ servedStale' = (servedStale \/ (~lockHeld /\ cacheGen # root))
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale>>
+    /\ UNCHANGED restoreVars
 
 \* Maintain is deleted-archive list or prune. With MaintenanceReadsRoot it
 \* authenticates the root itself and errors (no action) when the root does
@@ -207,6 +305,7 @@ Maintain ==
        IN  /\ IF MaintenanceReadsRoot THEN rootAuth ELSE bound # None
            /\ maintainedStale' = (maintainedStale \/ target # root)
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, servedStale>>
+    /\ UNCHANGED restoreVars
 
 ----------------------------------------------------------------------------
 (* Root authentication *)
@@ -216,18 +315,58 @@ RootDamaged ==
     /\ rootAuth
     /\ rootAuth' = FALSE
     /\ UNCHANGED <<root, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
 
 RootRepaired ==
     /\ ~lockHeld
     /\ ~rootAuth
     /\ rootAuth' = TRUE
     /\ UNCHANGED <<root, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED restoreVars
+
+----------------------------------------------------------------------------
+(* What a restore gives: previews, enrollment and the agent_changes mode *)
+
+\* Preview is a restore preview, or a rollback refused for what it gives:
+\* each shows what it would give now, and the digest of it, and changes
+\* nothing. A preview holds the keyring, not the mutation lock.
+Preview ==
+    /\ previewed' = previewed \cup {DigestOf(enrolled, mode)}
+    /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED <<enrolled, mode, sent, delegatedUnconfirmed>>
+
+\* Enroll is an approval of the agent's enrollment request, publishing it in
+\* one step under the mutation lock (ApprovalUnderLock).
+Enroll ==
+    /\ ~enrolled
+    /\ ApprovalUnderLock => ~lockHeld
+    /\ enrolled' = TRUE
+    /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED <<mode, previewed, sent, delegatedUnconfirmed>>
+
+\* Revoke publishes the registry without the agent before it takes the
+\* lock: a restore it overtakes gives the key to no one.
+Revoke ==
+    /\ enrolled
+    /\ enrolled' = FALSE
+    /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED <<mode, previewed, sent, delegatedUnconfirmed>>
+
+\* SetMode is an agent_changes update, either way, publishing in one step
+\* under the mutation lock (ModeChangeUnderLock).
+SetMode ==
+    /\ ModeChangeUnderLock => ~lockHeld
+    /\ mode' = IF mode = "review" THEN "direct" ELSE "review"
+    /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
+    /\ UNCHANGED <<enrolled, previewed, sent, delegatedUnconfirmed>>
 
 ----------------------------------------------------------------------------
 (* Next and Spec *)
 
 Next ==
     \/ CommitRoot
+    \/ CheckRestore
+    \/ CommitRestore
     \/ BeginReload
     \/ Build
     \/ ReloadSucceed
@@ -238,6 +377,10 @@ Next ==
     \/ Maintain
     \/ RootDamaged
     \/ RootRepaired
+    \/ Preview
+    \/ Enroll
+    \/ Revoke
+    \/ SetMode
 
 Spec == Init /\ [][Next]_vars
 
@@ -251,11 +394,16 @@ TypeOK ==
     /\ cacheGen \in Gens
     /\ lockHeld \in BOOLEAN
     /\ built \in Gens \cup {None}
-    /\ phase \in {"idle", "committed", "built", "failed"}
+    /\ phase \in {"idle", "checked", "committed", "built", "failed"}
     /\ recovery \in BOOLEAN
     /\ maintainedStale \in BOOLEAN
     /\ servedStale \in BOOLEAN
-    /\ lockHeld <=> phase \in {"committed", "built"}
+    /\ enrolled \in BOOLEAN
+    /\ mode \in Modes
+    /\ previewed \subseteq Digests
+    /\ sent \in Digests
+    /\ delegatedUnconfirmed \in BOOLEAN
+    /\ lockHeld <=> phase \in {"checked", "committed", "built"}
 
 \* RB1: recovery maintenance acts only on the generation the root selects.
 RB1_MaintenanceFollowsRoot == ~maintainedStale
@@ -271,11 +419,17 @@ RB3_StaleCacheImpliesRecoveryOrMutation == cacheGen # root => (recovery \/ lockH
 \* RB4: outside a mutation, a binding is the root's generation.
 RB4_BindingFollowsRoot == (~lockHeld /\ phase = "idle" /\ bound # None) => bound = root
 
+\* RB5: a restore or rollback gives a key to an agent only as a preview the
+\* operator confirmed showed it: to that agent, under the agent_changes mode
+\* in effect when it commits.
+RB5_RestoreDelegatesOnlyWhatWasConfirmed == ~delegatedUnconfirmed
+
 Safety ==
     /\ TypeOK
     /\ RB1_MaintenanceFollowsRoot
     /\ RB2_NoStaleServiceAfterMutation
     /\ RB3_StaleCacheImpliesRecoveryOrMutation
     /\ RB4_BindingFollowsRoot
+    /\ RB5_RestoreDelegatesOnlyWhatWasConfirmed
 
 =============================================================================

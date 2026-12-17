@@ -1028,6 +1028,19 @@ Important implications:
   on a key type that takes none is refused, not ignored, and an agent is not
   told which reference files are not valid. The operator's reference review
   thereby covers every cosigner an agent's account embeds.
+- A restore or rollback gives an enrolled agent a key only with the
+  operator's confirmation: one that writes a credential recording an
+  enrolled agent, over none recording it, needs the delegation digest of
+  what it gives, which covers those keys and the `agent_changes` mode; a
+  restore takes it from its preview, a rollback from its own refusal.
+  Keys that come to record an agent while it is not enrolled need no
+  digest, and the agent manages them once enrolled. Its enrollment request
+  counts them while the signer is unlocked, but the approval is not bound
+  to that count ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)). `agent_changes`
+  (`review` by default, or `direct`) says how a change an agent files takes
+  effect; switching to `direct` is a permissive setting change, audited
+  before it is saved, and apadmin shows the enrolled agents and the keys
+  following the node default before it sends it.
 - A known action is not automatically allowed. It must also appear in the
   explicit allowlist for that principal kind.
 
@@ -1403,6 +1416,14 @@ Audit entries carry attribution fields:
 - `skipped_keys`: the archived keys a restore, its preview, or an import
   names as skipped because the node cannot admit them, selectors only and
   bounded like the other lists (`skipped_keys_omitted` counts the rest)
+- `delegated_keys`: on a credential restore or `CREDENTIAL_RESTORE_ROLLBACK`
+  outcome, each key it gives to an agent enrolled on the node, as
+  `<selector> agent:<fingerprint>`
+  ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)): given on success
+  and on `result_code` `recovery_blocked`, perhaps given on
+  `restore_rollback_failed` (the commit is uncertain, or landed and its
+  reload failed), not given on any other refusal. Bounded the same way
+  (`delegated_keys_omitted`)
 - `witness_key_id`: public witness authority affected by a cosigner-reference mutation
 - `client_label`: display label of the key in enrollment and revocation events
 - `closed_connections`: live connections closed by a key revocation
@@ -1705,14 +1726,16 @@ Backup-audit semantics:
   first generation-store write. It records the operation ID, the archive
   (`archive`) and `replace_existing`; durable-write failure aborts with no store mutation.
 - `CREDENTIAL_RESTORE_SUCCEEDED` and `CREDENTIAL_RESTORE_FAILED` carry the
-  available archive SHA-256, operation ID, replacement option, and key count.
+  available archive SHA-256, operation ID, replacement option, and key count,
+  and name the keys the restore gives to enrolled agents (`delegated_keys`);
+  a failure carries its `result_code`.
 - `CREDENTIAL_RESTORE_COMMIT_UNCERTAIN` distinguishes a store-root
   replacement that may have landed but could not be confirmed (visible but
   not confirmed durable, or not readable back); signing stays
   recovery-blocked until reconciliation confirms the root and reloads the
   visible generation.
 - `CREDENTIAL_RESTORE_ROLLBACK` records explicit rollback success or failure.
-  Failed attempts use `outcome:"failed"` and `reason`, with `generation_id`
+  Failed attempts use `outcome:"failed"`, `result_code` and `reason`, with `generation_id`
   when the rollback committed one; a rollback whose root commit could not be
   confirmed uses `outcome:"commit_uncertain"`.
 
@@ -1765,15 +1788,16 @@ Store-management audit semantics:
   their direction (see [Writable Settings](ARCH_ADMIN.md#writable-settings)):
   - a non-restrictive update (turning `user_auto_approve` on, turning
     `require_contained`, `require_cosigner`, or `lock_on_disconnect` off,
-    changing `passphrase_timeout` or `theme`, or re-saving an unchanged
-    value) writes a durable `SETTING_CHANGE_INTENT` (`outcome:"requested"`,
+    setting `agent_changes` to `direct`, changing `passphrase_timeout` or
+    `theme`, or re-saving an unchanged value) writes a durable `SETTING_CHANGE_INTENT` (`outcome:"requested"`,
     with `setting`, `old_value` and `new_value`) after validation and before
     touching the file or memory. A missing audit log refuses the update with
     `audit_unavailable` and a failed write refuses it with
     `audit_write_failed`
-  - a restrictive update (`user_auto_approve` turned off, or
+  - a restrictive update (`user_auto_approve` turned off,
     `require_contained`, `require_cosigner`, or `lock_on_disconnect` turned
-    on, or retrying an unsaved restrictive value) publishes and saves without
+    on, `agent_changes` set to `review`, or retrying an unsaved restrictive
+    value) publishes and saves without
     waiting on the audit log, so an audit failure never blocks locking down
   - every saved update, either direction, emits a best-effort
     `SETTING_CHANGED` (`outcome:"changed"`, with `setting`, `old_value` and

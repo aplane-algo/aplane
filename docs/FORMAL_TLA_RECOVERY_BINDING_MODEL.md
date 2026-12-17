@@ -1,14 +1,21 @@
 # Recovery Binding Machine-Checkable Model
 
 > Status: TLC checked over the full finite state space; the recorded positive
-> run generated 52 distinct reachable states at depth 11 with no
+> run generated 2,784 distinct reachable states at depth 19 with no
 > counterexamples. The expected-failure negative control
 > (`recovery_binding_negative.cfg`, `RecoveryBindsSelection = FALSE` and
 > `MaintenanceReadsRoot = FALSE`) violates `RB1_MaintenanceFollowsRoot` after
-> 15 distinct states at depth 5, and the second
+> 65 distinct states at depth 5, and the second
 > (`recovery_binding_negative_keep.cfg`, `KeepNeedsBoundSelection = FALSE`)
-> violates `RB4_BindingFollowsRoot` after 10 distinct states at depth 4. Each
-> must keep producing that exact counterexample.
+> violates `RB4_BindingFollowsRoot` after 29 distinct states at depth 4. The
+> three restore delegation controls violate
+> `RB5_RestoreDelegatesOnlyWhatWasConfirmed`:
+> `recovery_binding_negative_delegation.cfg` (`RestoreChecksDelegation =
+> FALSE`) after 51 distinct states at depth 4,
+> `recovery_binding_negative_approval.cfg` (`ApprovalUnderLock = FALSE`)
+> after 35 at depth 4, and `recovery_binding_negative_mode.cfg`
+> (`ModeChangeUnderLock = FALSE`) after 220 at depth 6. Each must keep
+> producing that exact counterexample.
 
 This model picks up where [the store-root commit
 model](FORMAL_TLA_STORE_ROOT_COMMIT_MODEL.md) leaves off. That model says how
@@ -19,7 +26,9 @@ it installs any of it, and then publishes it, publishes recovery's view of
 it, or keeps the view in service (the failure rule,
 `productruntime.Runtime.reloadView`). The model follows the keystore's cached binding, the key cache the signer
 serves from, and the generation that recovery maintenance (deleted-archive
-list and prune) operates on.
+list and prune) operates on. It also follows what a restore gives to the
+agents enrolled on the node, which the operator confirms with the delegation
+digest of the restore's preview.
 
 The spec lives at [formal/recovery_binding.tla](formal/recovery_binding.tla).
 
@@ -31,6 +40,7 @@ The spec lives at [formal/recovery_binding.tla](formal/recovery_binding.tla).
 | RB2 | Once a mutation has released the store lock, no signing request or key write is served from a key cache behind the root | `RB2_NoStaleServiceAfterMutation` |
 | RB3 | A key cache behind the root means the runtime is mid-mutation or in recovery | `RB3_StaleCacheImpliesRecoveryOrMutation` |
 | RB4 | Outside a mutation, the keystore's binding is the root's generation | `RB4_BindingFollowsRoot` |
+| RB5 | A restore or rollback gives a key to an enrolled agent only as the digest it was sent confirms: to that agent, under the `agent_changes` mode in effect when it commits | `RB5_RestoreDelegatesOnlyWhatWasConfirmed` |
 
 ## What TLC actually verifies
 
@@ -43,8 +53,8 @@ The transitions transcribe the post-commit reload and the recovery paths:
   confirm/remove mint in `internal/signerapp/admin/asaset.go`
   (`mutateASASet`), the policy preset save/delete mint in
   `internal/signerapp/admin/policypresets.go` (`mutatePolicyPresets`), the
-  restore and rollback paths in
-  `internal/signerapp/backupadmin`, and the recovery reconcile in
+  rollback path in `internal/signerapp/backupadmin`, and the recovery
+  reconcile in
   `internal/signerapp/daemon/admin_services.go`. `BeginReload` also stands
   for the reloads with no commit that run on an unlocked signer: the
   watcher's (`productruntime.Runtime.reloadFromWatcher`) and an in-place
@@ -120,8 +130,37 @@ The transitions transcribe the post-commit reload and the recovery paths:
   reading the archive while a mutation holds the lock.
 - `RootDamaged` and `RootRepaired` stand for a `store-root.enc` that stops or
   resumes authenticating.
+- A restore is `CheckRestore` then `CommitRestore`,
+  `internal/signerapp/backupadmin/direct_restore.go` `loadAndCommit`: under
+  the store mutation lock, after its conflict and label checks, it lists
+  the keys it gives to enrolled agents (`backup.RestoreDelegations`), reads
+  the `agent_changes` mode, and compares their digest
+  (`adminproto.RestoreDelegationDigest`) with the one it was sent
+  (`checkDelegations`, `RestoreChecksDelegation`), refusing a difference
+  with `restore_delegation_mismatch` before it mints. The digest it was sent
+  is one a preview showed or none. A rollback is the same two steps,
+  `direct_rollback.go` `RollbackRestore`: under the lock it lists what
+  writing its source generation's credentials gives (`rollbackDelegations`,
+  by the same rule) and compares their digest before it mints. `Preview` is
+  `backupadmin.Service.PreviewRestore`, which marks the same keys by the
+  same rule under the keyring but not the lock, and a rollback refused for
+  what it gives, which reports the digest and changes nothing. The agents
+  counted are `productruntime.Runtime.CommittedFingerprints`: what the
+  agent registry stands committed to, a failed write's intended registry
+  included, which the file becomes again without the lock; `enrolled` is
+  that. The registries load before the admin listener starts. After
+  `CommitRestore` the restore or rollback reloads as `CommitRoot` does.
+- `Enroll` is an enrollment approval,
+  `internal/signerapp/enrollment/service.go` `Approve`, which publishes the
+  agent under the store mutation lock (`ApprovalUnderLock`). `Revoke` is
+  `Revoke` or `RevokeAll`, which publish the registry before they take the
+  lock: one that overtakes a checked restore makes it give the key to no
+  one, which RB5 allows. `SetMode` is an `agent_changes` update,
+  `internal/signerapp/admin/service.go` `updateAdminSettingLocked`, which
+  publishes under the same lock (`ModeChangeUnderLock`).
 
-The four constants are the four guards the code has, confirmed by mutation:
+The first four constants are the reload's guards and the last three the
+restore delegation's, confirmed by mutation:
 
 | Mutation | Result |
 |---|---|
@@ -131,6 +170,9 @@ The four constants are the four guards the code has, confirmed by mutation:
 | `RecoveryBeforeRelease = FALSE` alone | RB2 and RB3 fail: a request is served from the stale cache between lock release and recovery entry |
 | `RecoveryBindsSelection` and `MaintenanceReadsRoot` `FALSE` (negative control) | RB1 fails in five steps: commit, build, reload fails with the binding left, prune acts on the old generation |
 | `KeepNeedsBoundSelection = FALSE` (negative control) | RB4 fails in four steps: commit, build, the view is kept |
+| `RestoreChecksDelegation = FALSE` alone (negative control) | RB5 fails in four steps: the agent is enrolled, a restore sent no digest goes on, and commits giving the key to the agent; RB1 to RB4 hold |
+| `ApprovalUnderLock = FALSE` alone (negative control) | RB5 fails in four steps: a restore checks that it gives nothing, the agent is enrolled, the restore commits giving it the key; RB1 to RB4 hold |
+| `ModeChangeUnderLock = FALSE` alone (negative control) | RB5 fails in six steps: the agent is enrolled, a preview shows the key given under review, the restore checks that digest, the mode becomes direct, the restore commits; RB1 to RB4 hold |
 
 The negative control is the code before commit `b0e51275` and reproduces
 the bug that commit fixed. The harness (`scripts/run-formal-tests.py`)
@@ -138,9 +180,16 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
 
 ## Modeling choices and limits
 
-- One commit, from `old` to `new`; later mutations are reloads. The root
-  commit protocol, publication durability, and quarantine are
-  `store_root_commit.tla` and are not repeated here.
+- One commit, from `old` to `new`; later mutations are reloads. A restore
+  is that commit or no commit happens by it. The root commit protocol,
+  publication durability, and quarantine are `store_root_commit.tla` and
+  are not repeated here.
+- One archived key and one agent, so a delegation digest is the mode it was
+  taken under, or none. The destination's credential, which decides whether
+  the key is given (one naming the same agent gives nothing), is held fixed:
+  every key write takes the store mutation lock, so none lands between the
+  check and the commit. What the mode lets an agent do is outside the
+  model; here it is only part of what the operator confirms.
 - Signing is gated by the runtime state, not by the store mutation lock, so
   during a mutation a request may still be served from the key cache of the
   generation last scanned. That window is the accepted cost of a non-atomic
@@ -175,9 +224,9 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   `exitRecoveryIfReconciled` rescan (a model-extension candidate); every
   invariant it checks still holds, and the code's path is one of the runs the
   model allows.
-- `CommitRoot` stands for policy apply, the ASA set, the policy presets,
-  restore, and rollback,
-  and also for a commit whose outcome is uncertain: the candidate is visible
+- `CommitRoot` stands for policy apply, the ASA set and the policy
+  presets, and `CommitRestore` for restore and rollback; each also stands for a
+  commit whose outcome is uncertain: the candidate is visible
   but not confirmed durable, or the root cannot be read back or matches
   neither the old record nor the candidate (`genstore.RootCommitUncertain`).
   `genstore.Mint` classifies these as `Uncertain` itself (`MintOutcomeOf`),
@@ -239,20 +288,30 @@ java -jar tla2tools.jar -config docs/formal/recovery_binding_negative.cfg \
   docs/formal/recovery_binding.tla
 java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_keep.cfg \
   docs/formal/recovery_binding.tla
+java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_delegation.cfg \
+  docs/formal/recovery_binding.tla
+java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_approval.cfg \
+  docs/formal/recovery_binding.tla
+java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_mode.cfg \
+  docs/formal/recovery_binding.tla
 ```
 
 The negative runs are expected to fail with an `RB1_MaintenanceFollowsRoot`
-and an `RB4_BindingFollowsRoot` counterexample; the make harness asserts
+counterexample, an `RB4_BindingFollowsRoot` one, and three
+`RB5_RestoreDelegatesOnlyWhatWasConfirmed` ones; the make harness asserts
 those expectations.
 
 ## Linking back
 
 - Architecture: [ARCH_STORE.md](ARCH_STORE.md#generations) (reload binding
-  and recovery maintenance) and [ARCH_STORE.md](ARCH_STORE.md#ownership-and-access).
+  and recovery maintenance), [ARCH_STORE.md](ARCH_STORE.md#ownership-and-access)
+  and [ARCH_STORE.md](ARCH_STORE.md#restore-delegation).
 - Traceability: the Recovery Binding section and the Recovery binding
   module section in [FORMAL_TRACEABILITY.md](FORMAL_TRACEABILITY.md).
 - Concrete tests: `internal/signerapp/productruntime/view_test.go`,
   `internal/signerapp/daemon/reload_characterization_test.go`,
   `internal/signerapp/daemon/build_test.go`,
-  `internal/signerapp/daemon/archive_selection_test.go`, and
-  `internal/signerapp/admin/policy_test.go`.
+  `internal/signerapp/daemon/archive_selection_test.go`,
+  `internal/signerapp/admin/policy_test.go`,
+  `internal/signerapp/backupadmin/restore_delegation_test.go`, and
+  `internal/signerapp/enrollment/service_test.go`.

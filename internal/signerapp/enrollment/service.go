@@ -81,9 +81,10 @@ type Service struct {
 	Registry Registry
 	// Connections is the SSH server's, or nil when it isn't running.
 	Connections Connections
-	// MutationLock is the store mutation lock. A revocation sets its
-	// connections' flags under it, the lock under which a mutation's
-	// admission checks the flag of the connection its request came on.
+	// MutationLock is the store mutation lock, and is required. A revocation
+	// sets its connections' flags under it, the lock under which a
+	// mutation's admission checks the flag of the connection its request
+	// came on, and an approval publishes the registry under it.
 	MutationLock sync.Locker
 	// Notify tells a connected operator about a new request. It may be nil
 	// and must not block.
@@ -166,7 +167,12 @@ func (s Service) Approve(ctx adminserver.SessionContext, fingerprint string, rol
 	if err != nil {
 		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
 	}
+	// The registry is published under the store mutation lock, so a restore
+	// that decides which enrolled agents it gives keys to mints before any
+	// agent this approval enrolls exists, or sees it.
+	s.MutationLock.Lock()
 	entry, enrolled, cleared, err := s.Registry.ApproveEnrollment(fingerprint, role, label)
+	s.MutationLock.Unlock()
 	if enrolled {
 		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr) })
 		if err != nil {

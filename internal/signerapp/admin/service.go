@@ -88,6 +88,7 @@ func (s Service) BuildAdminSettings() adminproto.AdminSettings {
 		UserAutoApprove:      icfg.UserAutoApprove(),
 		RequireContained:     requireContained,
 		RequireCosigner:      requireCosigner,
+		AgentChanges:         string(icfg.AgentChanges()),
 		LockOnDisconnect:     lockOnDisconnect,
 		PassphraseTimeout:    timeoutStr,
 		PassphraseMethod:     passphraseMethod,
@@ -241,6 +242,21 @@ func (s Service) parseAdminSetting(icfg *productruntime.RuntimeConfig, req admin
 			newValue:  formatSessionTimeout(duration),
 			saveValue: req.Value,
 			publish:   func() { icfg.SetSessionTimeout(duration) },
+		}, nil
+	case adminproto.AdminSettingAgentChanges:
+		v, err := productruntime.ParseAgentChanges(req.Value)
+		if err != nil {
+			return parsedAdminSetting{}, protocol.WithCode(protocol.ErrCodeInvalidRequest, err)
+		}
+		cur := icfg.AgentChanges()
+		return parsedAdminSetting{
+			oldValue:  string(cur),
+			newValue:  string(v),
+			saveValue: string(v),
+			publish:   func() { icfg.SetAgentChanges(v) },
+			// review is the restrictive value: it takes back what direct
+			// delegates to every enrolled agent.
+			restrictive: restricts(true, v == productruntime.AgentChangesReview, cur == productruntime.AgentChangesReview, unsaved),
 		}, nil
 	case adminproto.AdminSettingTheme:
 		v := strings.ToLower(req.Value)

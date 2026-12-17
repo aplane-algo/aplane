@@ -156,9 +156,9 @@ For live managed backup and restore operations, use `apadmin` on the signer mach
 ./apadmin -d /path/to/signer-data backup list
 ./apadmin -d /path/to/signer-data backup export aplane-backup-YYYYMMDD-HHMMSS.nnnnnnnnn.tar.gz /mnt/usb
 ./apadmin -d /path/to/signer-data backup import /mnt/usb/aplane-backup.tar.gz
-./apadmin -d /path/to/signer-data restore preview aplane-backup.tar.gz
-./apadmin -d /path/to/signer-data restore apply aplane-backup.tar.gz
-./apadmin -d /path/to/signer-data restore rollback
+./apadmin -d /path/to/signer-data restore preview aplane-backup.tar.gz [--address ADDRESS ...]
+./apadmin -d /path/to/signer-data restore apply aplane-backup.tar.gz [--address ADDRESS ...] [--delegation-digest HEX]
+./apadmin -d /path/to/signer-data restore rollback [--delegation-digest HEX]
 ./apadmin -d /path/to/signer-data restore reconcile
 ```
 
@@ -174,8 +174,18 @@ the archive export passphrase, preview the contained keys, select keys to
 restore, then confirm the direct restore. Enable replacement only for listed
 destination conflicts you intend to replace. The complete archive is
 authenticated and validated before one generation commits the credentials;
-there is no recovered-batch or source-policy review step. Restored credentials
-use the destination's current policy and configuration.
+there is no recovered-batch or source-policy review step. A restored key
+brings its own policy if the archive carries one; otherwise the destination's
+default governs it.
+
+A restore that gives keys to agents enrolled on the node (keys an agent
+generated, restored where the node does not already hold them as that
+agent's) is refused without the delegation digest from a preview of the same
+selection. `restore preview` prints it, with the node's `agent_changes` mode;
+pass it to `restore apply --delegation-digest`. The TUI confirms the same
+keys beside its Restore button. A `restore rollback` that gives keys back
+to agents is refused once with the keys, the mode and their digest; run it
+again with `--delegation-digest`. The TUI's undo asks to confirm them.
 
 `apadmin` imports external archives into the daemon-owned backup locker before
 restoring them. It does not perform offline recovery. With the daemon stopped,

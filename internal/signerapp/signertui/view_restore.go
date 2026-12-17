@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/keyinput"
 )
 
@@ -176,6 +177,23 @@ func (m Model) restorePreviewFooter() string {
 	if key, ok := m.highlightedPreviewKey(); ok && key.Label != "" {
 		sb.WriteString("\n")
 		sb.WriteString(restorePreviewLabelLine(key, m.popupBodyWidth(restorePreviewPopupWidth)))
+		sb.WriteString("\n")
+	}
+	if key, ok := m.highlightedPreviewKey(); ok && key.DelegatesTo != "" {
+		sb.WriteString(warningStyle.Render(wrapPlainText("Given to agent "+terminalSafe(key.DelegatesTo), m.popupBodyWidth(restorePreviewPopupWidth))))
+		sb.WriteString("\n")
+	}
+	// An empty selection restores nothing here, where for the batch command
+	// it means every key.
+	given := 0
+	if selected := m.selectedRestoreAddresses(); len(selected) > 0 {
+		given = len(apadminapp.RestoreDelegations(m.restore.previewKeys, selected))
+	}
+	if given > 0 {
+		sb.WriteString("\n")
+		sb.WriteString(warningStyle.Render(wrapPlainText(fmt.Sprintf(
+			"Gives %d selected key(s) to enrolled agents; agent_changes: %s", given, terminalSafe(m.restore.agentChanges)),
+			m.popupBodyWidth(restorePreviewPopupWidth))))
 		sb.WriteString("\n")
 	}
 
@@ -439,6 +457,10 @@ func restorePreviewFlags(key RestoreKeyInfo) string {
 	}
 	if len(key.SourceTokens) > 0 || key.SourceTokensOmitted > 0 {
 		suffix += "  +tokens"
+	}
+	if key.DelegatesTo != "" {
+		// The restore gives the key to an enrolled agent; the footer names it.
+		suffix += "  agent"
 	}
 	return suffix
 }

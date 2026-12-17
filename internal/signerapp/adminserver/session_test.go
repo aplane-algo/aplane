@@ -752,7 +752,7 @@ func TestSessionAuthenticateRejectsOldVersionBeforeUnknownField(t *testing.T) {
 	if err := json.Unmarshal(conn.writes[1], &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Success || result.Code != protocol.ErrCodeInvalidAuthMessage || result.Error != "admin protocol version mismatch: client=4 server=14" {
+	if result.Success || result.Code != protocol.ErrCodeInvalidAuthMessage || result.Error != "admin protocol version mismatch: client=4 server=15" {
 		t.Fatalf("auth result = %+v, want version-first rejection", result)
 	}
 }
@@ -1091,10 +1091,10 @@ func TestSessionAuthenticateAdminProtocolVersionRule(t *testing.T) {
 		version string // the auth frame's protocol_version, or "" for none
 		wantErr string // "" when the frame authenticates
 	}{
-		{name: "current", version: `14`},
-		{name: "older", version: `13`, wantErr: "admin protocol version mismatch: client=13 server=14"},
-		{name: "newer", version: `15`, wantErr: "admin protocol version mismatch: client=15 server=14"},
-		{name: "missing", wantErr: "admin protocol version mismatch: client=0 server=14"},
+		{name: "current", version: `15`},
+		{name: "older", version: `14`, wantErr: "admin protocol version mismatch: client=14 server=15"},
+		{name: "newer", version: `16`, wantErr: "admin protocol version mismatch: client=16 server=15"},
+		{name: "missing", wantErr: "admin protocol version mismatch: client=0 server=15"},
 		{name: "major and minor", version: `{"major":9,"minor":0}`, wantErr: "invalid auth message format"},
 	}
 	for _, tt := range tests {

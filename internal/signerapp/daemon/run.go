@@ -228,6 +228,20 @@ func Run(dataDir string) int {
 	for _, role := range auth.Roles() {
 		logInfof("%s authentication: enrolled SSH keys in %s", role, ir.RegistryPath(role))
 	}
+	// Registries the daemon cannot read completely, or that enroll one key
+	// in two roles, refuse to serve rather than serving with partial or
+	// ambiguous authority; the same goes for the queue of requests waiting
+	// on the operator, which the daemon alone writes. Both load before the
+	// admin listener starts, so no admin operation reads them unloaded: a
+	// restore would otherwise find no agent enrolled.
+	if err := ir.LoadRegistries(); err != nil {
+		logErrorf("enrolled key registries: %v", err)
+		return 1
+	}
+	if err := ir.LoadEnrollmentQueue(); err != nil {
+		logErrorf("enrollment queue: %v", err)
+		return 1
+	}
 
 	// Configure algod client on all DSA providers that need it (for TEAL compilation)
 	configureAlgodOnDSAs(&config)

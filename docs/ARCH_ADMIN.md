@@ -98,7 +98,7 @@ Transport notes:
   same-UID local mode may use `<data_dir>/aplane.sock`, and custom private
   managed stores require an explicit IPC path so an unreadable selected root
   cannot silently retarget a client to the singleton system signer,
-- the admin protocol version is the single integer 14
+- the admin protocol version is the single integer 15
   (`protocol.AdminProtocolVersion`); clients send it in
   `auth.protocol_version`, and the server refuses any other value, a
   missing one included, during authentication; apadmin, apapprover and
@@ -678,19 +678,42 @@ transaction type is one more entry in `fields` and needs no client change.
   the node's keys change in between (the restore checks again), while a
   marked key can still restore with its label's holder replaced. One holder
   is named so a preview of the largest cosigner store (8,192 keys) fits one
-  admin frame. Each entry of `skipped[]` is one it would skip, with
+  admin frame. A key the restore would give to an agent enrolled on the node
+  reports the agent's fingerprint in `delegates_to`, by the rule in
+  [ARCH_STORE.md](ARCH_STORE.md#restore-delegation), and the preview reports
+  the node's `agent_changes` mode, which a restore of such keys confirms with
+  them. Each entry of `skipped[]` is one it would skip, with
   `selector` and `reason`. A preview whose keys are all skipped still
   succeeds, so every reason is shown; restore refuses it. Preview never
   mutates the store and, like `list_backups`, is available in unlocked or
   recovery state.
 - `restore_backup`: `archive_path`, optional `addresses[]`, sensitive
-  `export_passphrase`, optional `replace_existing` ->
-  `restore_backup_result`: `success`, operation ID, archive SHA-256,
-  generation ID, `restored[]`, `restored_omitted`, `identical[]`,
-  `identical_omitted`, `conflicts[]`, `conflicts_omitted`, `skipped[]`,
-  `skipped_omitted`, `key_count`, optional `policies_restored[]`, optional
+  `export_passphrase`, optional `replace_existing`, optional
+  `delegation_digest` -> `restore_backup_result`: `success`, operation ID,
+  archive SHA-256, generation ID, `restored[]`, `restored_omitted`,
+  `identical[]`, `identical_omitted`, `conflicts[]`, `conflicts_omitted`,
+  `skipped[]`, `skipped_omitted`, `delegated[]` (`selector`, `fingerprint`),
+  `delegated_omitted`, `key_count`, optional `policies_restored[]`, optional
   `source_tokens_restored[]` (the cosigner keys whose archived source tokens
-  were installed), `code`, `error`. The server
+  were installed), `code`, `error`. A restore that gives keys to agents
+  enrolled on the node carries `delegation_digest`, the digest of those
+  keys, each with its agent, and of the node's `agent_changes` mode, as a
+  preview of the same selection reported them. Under the store mutation
+  lock, after its conflict and label checks, the server computes the digest
+  of what the restore gives now and refuses any other value, an omitted one
+  included, with `restore_delegation_mismatch` before it writes anything.
+  A restore that gives no key to an agent needs no digest; one that would
+  still write keys refuses a digest it was sent, which confirmed keys it no
+  longer gives, while one that leaves every key as it is succeeds without
+  looking. Every outcome after the check lists the keys in `delegated[]`:
+  given on success and on `recovery_blocked` (the commit landed, but the
+  signer stayed in recovery), perhaps given on `restore_rollback_failed`
+  (the commit landed, or its outcome is unknown), and not given on any
+  other refusal.
+  The digest
+  (`adminproto.RestoreDelegationDigest`) is the lowercase hex SHA-256 of the
+  JSON `{"version":"aplane.restore-delegation.v1","agent_changes":MODE,"delegations":[[SELECTOR,FINGERPRINT],...]}`,
+  the pairs sorted by selector, then fingerprint. The server
   admits each selected credential, skips one it cannot admit (with its
   archived policy and source tokens) and lists it in `skipped[]` with
   `selector` and `reason`, then publishes the admitted ones as one
@@ -713,8 +736,8 @@ transaction type is one more entry in `fields` and needs no client change.
   recovery no-op whose in-lock reload fails).
 - A reply's credential lists are bounded so it fits one admin frame
   whatever the archive holds: `skipped[]` in a preview, restore or import
-  result, and `restored[]`, `identical[]` and `conflicts[]` in a restore
-  result, each list at most 64, and the matching `*_omitted` field counts
+  result, and `restored[]`, `identical[]`, `conflicts[]` and `delegated[]`
+  in a restore result, each list at most 64, and the matching `*_omitted` field counts
   the rest. A skipped `selector` is cut at 128 bytes, and a skip or conflict
   `reason`, and the skip reason a refusal quotes, at 1 KiB; an archive entry
   name a refusal quotes is cut at 512 bytes. A cut ends `…(N bytes)`. A
@@ -723,10 +746,19 @@ transaction type is one more entry in `fields` and needs no client change.
   preview's source names are bounded as above. A failure's text names an archive
   member by its path in the archive, never by where the daemon extracted
   it, on preview, restore and import alike.
-- `rollback_restore` -> `rollback_restore_result`: `success`, operation
-  ID, generation ID, key count, `code`, `error`. It applies only to the
-  current clean rollback-eligible `credential-restore` generation; a rollback
-  generation is not eligible for another rollback. If the rollback committed
+- `rollback_restore`: optional `delegation_digest` ->
+  `rollback_restore_result`: `success`, operation ID, generation ID, key
+  count, `delegated[]`, `delegated_omitted`, `agent_changes`,
+  `delegation_digest`, `code`, `error`. It applies only to the current clean
+  rollback-eligible `credential-restore` generation; a rollback generation
+  is not eligible for another rollback. A rollback writes the source
+  generation's credentials, so it gives keys to enrolled agents by the same
+  rule as a restore and is checked the same way, under the store mutation
+  lock before it mints. With no preview to take the digest from, a refused
+  rollback reports it: `restore_delegation_mismatch` with the keys in
+  `delegated[]`, the mode in `agent_changes`, and the digest that confirms
+  both in `delegation_digest`, for the operator to send back. `delegated[]`
+  lists the keys on every outcome after the check, as a restore's does. If the rollback committed
   and the post-rollback recovery-exit rescan still leaves the signer in
   recovery mode, it answers `success: false` with `code: "recovery_blocked"`
   and the committed rollback generation stays selected.
@@ -753,7 +785,7 @@ transaction type is one more entry in `fields` and needs no client change.
 
 #### Admin and Policy Settings
 
-- `admin_settings`: `user_auto_approve`, optional `require_contained` and `require_cosigner`, `lock_on_disconnect`, `passphrase_timeout`, `passphrase_method`, optional `node_role`, optional `ssh_listen_address`, optional `ssh_port`, `ssh_fingerprint`, `ssh_clients`, `signer_port`, `teal_compile_network`, optional `endpoint_advertise_url`, optional `endpoint_display_url`, `theme`, optional `unsaved_settings` (the settings in effect but not saved, which a restart reverts, in key order; see Writable Settings)
+- `admin_settings`: `user_auto_approve`, optional `require_contained` and `require_cosigner`, `lock_on_disconnect`, `passphrase_timeout`, `passphrase_method`, optional `node_role`, optional `ssh_listen_address`, optional `ssh_port`, `ssh_fingerprint`, `ssh_clients`, `signer_port`, `teal_compile_network`, optional `endpoint_advertise_url`, optional `endpoint_display_url`, `theme`, `agent_changes`, optional `unsaved_settings` (the settings in effect but not saved, which a restart reverts, in key order; see Writable Settings)
 - `update_admin_setting`: `key`, `value` (string-typed on wire)
 - `update_admin_setting_result`: `success`, `key`, optional `value`, `code`, `error`; `success:false` with `code:"applied_not_saved"` means a restrictive value is in effect but was not saved, so a restart loads the old value; `code:"audit_unavailable"` or `code:"audit_write_failed"` means a non-restrictive update was refused because its durable `SETTING_CHANGE_INTENT` audit entry could not be recorded (see Writable Settings)
 
@@ -1084,11 +1116,19 @@ Writable admin settings:
 - `theme` (`auto`, `dark` or `light`; `auto` when none is saved): the
   signer-admin UI theme. apadmin and apconsole apply it once connected and
   detect the terminal's background before that.
+- `agent_changes` (`review` or `direct`; `review` when none is saved): how a
+  change an enrolled agent files takes effect, held for the operator's
+  review or at once. A restore that gives keys to agents confirms the mode
+  with them ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)); the update
+  publishes under the store mutation lock, so no restore's check and commit
+  straddle it. apadmin asks before it switches to `direct`, listing the
+  enrolled agents and the keys that follow the node default policy.
 
 `update_admin_setting` validates the value before anything changes. The
 boolean settings (`user_auto_approve`, `lock_on_disconnect`,
-`require_contained`, `require_cosigner`) accept exactly `true` or `false`;
-any other value is refused with `code:"invalid_request"`. A valid value is
+`require_contained`, `require_cosigner`) accept exactly `true` or `false`,
+and `agent_changes` exactly `review` or `direct`; any other value is refused
+with `code:"invalid_request"`. A valid value is
 saved durably to `identities/default/config.yaml`, `theme` included. The
 signer never writes the process-global root `config.yaml`, so its comments
 and key order stay as the operator wrote them.
@@ -1103,9 +1143,9 @@ the file.
 
 When an update takes effect depends on the change's direction:
 
-- Restrictive: `user_auto_approve` turned off, or `require_contained`,
-  `require_cosigner` or `lock_on_disconnect` turned on, from the value in
-  effect; or a request for the value in effect while that value is unsaved
+- Restrictive: `user_auto_approve` turned off, `require_contained`,
+  `require_cosigner` or `lock_on_disconnect` turned on, or `agent_changes`
+  set to `review`, from the value in effect; or a request for the value in effect while that value is unsaved
   (below), which tries the save again. The value takes effect before the
   save, so a hung or slow disk cannot keep the old, more permissive value in
   effect, and it stays in effect whatever the save does. It never blocks on
@@ -1237,7 +1277,9 @@ sent as `internal_error`, never classified from its text.
 
 Specific admin result messages may define additional stable result-local codes,
 including `key_type_in_use` for template disable/removal or compiled-provider disable,
-`restore_rate_limited` for managed restore preview/restore throttling, and
+`restore_rate_limited` for managed restore preview/restore throttling,
+`restore_delegation_mismatch` for a restore or rollback whose
+`delegation_digest` does not confirm what it gives to enrolled agents, and
 `applied_not_saved` for a restrictive setting change that is in effect but
 whose save failed before its file replaced the old one. The Go
 source of truth for these result-local codes is `internal/protocol`, the policy
@@ -1887,6 +1929,9 @@ signer settings and status:
 - `lock_on_disconnect`
 - `passphrase_timeout`
 - Color theme
+- `agent_changes`; switching to `direct` opens a confirmation that lists the
+  enrolled agents and the keys following the node default, read when it
+  opens, and sends nothing until both reads have answered
 - `require_contained` and `require_cosigner`, on signer nodes
 - Admin transport, node role, passphrase unlock method, and TEAL compile network
 - A `Policy defaults` row that opens Policy Defaults

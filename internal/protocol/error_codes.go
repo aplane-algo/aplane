@@ -99,17 +99,21 @@ const (
 	ResultCodeRestoreRateLimited       = "restore_rate_limited"
 	ResultCodeRestoreFailed            = "restore_failed"
 	ResultCodeRestoreConflict          = "restore_conflict"
-	ResultCodeRestoreRollbackFailed    = "restore_rollback_failed"
-	ResultCodeRestoreRollbackRefused   = "restore_rollback_refused"
-	ResultCodeRestoreRollbackDiverged  = "restore_rollback_diverged"
-	ResultCodeRestoreAuditFailed       = "restore_audit_failed"
-	ResultCodeQuarantinePruneFailed    = "quarantine_prune_failed"
-	ResultCodeAbandonedDiscardFailed   = "abandoned_discard_failed"
-	ResultCodeAbandonedAuditFailed     = "abandoned_discard_audit_failed"
-	ResultCodeQuarantineAuditFailed    = "quarantine_audit_failed"
-	ResultCodeArchiveListFailed        = "archive_list_failed"
-	ResultCodeArchivePruneFailed       = "archive_prune_failed"
-	ResultCodeArchiveAuditFailed       = "archive_audit_failed"
+	// ResultCodeRestoreDelegationMismatch refuses a restore whose keys given
+	// to enrolled agents, or the node's agent_changes mode, differ from what
+	// its delegation_digest confirmed, an omitted one confirming none.
+	ResultCodeRestoreDelegationMismatch = "restore_delegation_mismatch"
+	ResultCodeRestoreRollbackFailed     = "restore_rollback_failed"
+	ResultCodeRestoreRollbackRefused    = "restore_rollback_refused"
+	ResultCodeRestoreRollbackDiverged   = "restore_rollback_diverged"
+	ResultCodeRestoreAuditFailed        = "restore_audit_failed"
+	ResultCodeQuarantinePruneFailed     = "quarantine_prune_failed"
+	ResultCodeAbandonedDiscardFailed    = "abandoned_discard_failed"
+	ResultCodeAbandonedAuditFailed      = "abandoned_discard_audit_failed"
+	ResultCodeQuarantineAuditFailed     = "quarantine_audit_failed"
+	ResultCodeArchiveListFailed         = "archive_list_failed"
+	ResultCodeArchivePruneFailed        = "archive_prune_failed"
+	ResultCodeArchiveAuditFailed        = "archive_audit_failed"
 	// ResultCodeAuditUnavailable refuses a policy or ASA set change because
 	// the daemon has no audit log (it could not be opened at startup);
 	// ResultCodeAuditWriteFailed because the request's intent could not be

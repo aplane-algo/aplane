@@ -160,12 +160,18 @@ type AuditEntry struct {
 	// SkippedKeys names the archived credentials a restore or its preview
 	// skips because the node cannot admit them.
 	SkippedKeys []string `json:"skipped_keys,omitempty"`
+	// DelegatedKeys names each key a restore or rollback gives to an agent
+	// enrolled on the node, as "<selector> agent:<fingerprint>": given on
+	// success and on result_code recovery_blocked, perhaps given on
+	// restore_rollback_failed, and not given on any other refusal.
+	DelegatedKeys []string `json:"delegated_keys,omitempty"`
 	// GenerationIDsOmitted, ArchiveEntriesOmitted and SkippedKeysOmitted
 	// count the members left out of a list longer than an entry holds: the
 	// list is then a sample, and the omitted names are not recorded anywhere.
 	GenerationIDsOmitted  int    `json:"generation_ids_omitted,omitempty"`
 	ArchiveEntriesOmitted int    `json:"archive_entries_omitted,omitempty"`
 	SkippedKeysOmitted    int    `json:"skipped_keys_omitted,omitempty"`
+	DelegatedKeysOmitted  int    `json:"delegated_keys_omitted,omitempty"`
 	GroupTxIDsOmitted     int    `json:"group_txids_omitted,omitempty"`
 	SuppressedCount       int    `json:"suppressed_count,omitempty"` // *_SUPPRESSED: what was not logged individually
 	ClientLabel           string `json:"client_label,omitempty"`     // CLIENT_ENROLLED / CLIENT_KEY_REVOKED: display label of the key
@@ -411,10 +417,13 @@ func normalizeEntry(entry AuditEntry) AuditEntry {
 	if entry.ArchiveEntries, omitted = boundList(entry.ArchiveEntries); omitted > 0 {
 		entry.ArchiveEntriesOmitted = omitted
 	}
-	// A result already lists at most 64 skipped keys and counts the rest,
-	// so what the bound leaves out adds to that count.
+	// A result already lists at most 64 skipped or delegated keys and counts
+	// the rest, so what the bound leaves out adds to that count.
 	if entry.SkippedKeys, omitted = boundList(entry.SkippedKeys); omitted > 0 {
 		entry.SkippedKeysOmitted += omitted
+	}
+	if entry.DelegatedKeys, omitted = boundList(entry.DelegatedKeys); omitted > 0 {
+		entry.DelegatedKeysOmitted += omitted
 	}
 	if entry.PolicyUpdates, omitted = boundList(entry.PolicyUpdates); omitted > 0 {
 		entry.PolicyUpdatesOmitted = omitted
@@ -1432,6 +1441,17 @@ func skippedSelectors(skipped []adminproto.RestoreSkipped) []string {
 	return out
 }
 
+func delegatedKeys(delegated []adminproto.RestoreDelegation) []string {
+	if len(delegated) == 0 {
+		return nil
+	}
+	out := make([]string, len(delegated))
+	for i, delegation := range delegated {
+		out[i] = delegation.Selector + " " + auth.RoleAgent.PrincipalID(delegation.Fingerprint)
+	}
+	return out
+}
+
 func (a *AuditLogger) LogBackupRestorePreviewFailedContext(ctx adminserver.SessionContext, reason string) {
 	entry := sessionAuditFields(ctx)
 	entry.Event = AuditBackupRestorePreviewFailed
@@ -1465,6 +1485,7 @@ func (a *AuditLogger) LogCredentialRestoreContext(
 	entry.ArchiveSHA256 = result.ArchiveSHA256
 	entry.KeyCount = len(result.Restored) + result.RestoredOmitted
 	entry.SkippedKeys, entry.SkippedKeysOmitted = skippedSelectors(result.Skipped), result.SkippedOmitted
+	entry.DelegatedKeys, entry.DelegatedKeysOmitted = delegatedKeys(result.Delegated), result.DelegatedOmitted
 	if !result.Success {
 		if result.CommitUncertain {
 			entry.Event = AuditCredentialRestoreUncertain
@@ -1472,7 +1493,7 @@ func (a *AuditLogger) LogCredentialRestoreContext(
 			entry.Event = AuditCredentialRestoreFailed
 		}
 		entry.Outcome = "failed"
-		entry.Reason = result.Error
+		entry.ResultCode, entry.Reason = result.Code, result.Error
 	}
 	a.Log(entry)
 }
@@ -1487,13 +1508,14 @@ func (a *AuditLogger) LogCredentialRestoreRollbackContext(
 	entry.OperationID = result.OperationID
 	entry.KeyCount = result.KeyCount
 	entry.GenerationID = result.GenerationID
+	entry.DelegatedKeys, entry.DelegatedKeysOmitted = delegatedKeys(result.Delegated), result.DelegatedOmitted
 	if !result.Success {
 		entry.Outcome = "failed"
 		if result.CommitUncertain {
 			// The rollback may have committed as its generation.
 			entry.Outcome = "commit_uncertain"
 		}
-		entry.Reason = result.Error
+		entry.ResultCode, entry.Reason = result.Code, result.Error
 	}
 	a.Log(entry)
 }

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/backup"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -272,6 +273,49 @@ func TestStoreRestoreRollbackDefaultsToCancellation(t *testing.T) {
 	}
 }
 
+// A rollback refused for the keys it gives to agents names them and gives
+// the digest its refusal reported; a rollback with --delegation-digest sends
+// it.
+func TestStoreRestoreRollbackConfirmsTheKeysItGivesToAgents(t *testing.T) {
+	var sent []string
+	requester := &fakeRequester{handle: func(message, result any) error {
+		request := message.(protocol.RollbackRestoreMessage)
+		sent = append(sent, request.DelegationDigest)
+		reply := protocol.RollbackRestoreResultMessage{
+			Delegated: []protocol.RestoreDelegation{{Selector: "ADDR", Fingerprint: "SHA256:agent"}}, DelegatedOmitted: 2,
+		}
+		if request.DelegationDigest == "" {
+			reply.Code, reply.Error = protocol.ResultCodeRestoreDelegationMismatch, "rollback refused"
+			reply.AgentChanges, reply.DelegationDigest = "direct", "abc123"
+		} else {
+			reply.Success, reply.GenerationID = true, "gen-3"
+		}
+		*result.(*protocol.RollbackRestoreResultMessage) = reply
+		return nil
+	}}
+	var stderr bytes.Buffer
+	store := Store{Client: requester, Streams: Streams{Stderr: &stderr}, Confirm: func(string) bool { return true }}
+	err := store.RunRestore([]string{"rollback"})
+	out := stderr.String()
+	if code := protocol.CodeForError(err); code != protocol.ResultCodeRestoreDelegationMismatch ||
+		!strings.Contains(out, "would give ADDR to agent SHA256:agent") || !strings.Contains(out, "3 key(s) to enrolled agents, under agent_changes direct") ||
+		!strings.Contains(out, "add --delegation-digest abc123") {
+		t.Fatalf("rollback without a digest = %v (code %q):\n%s", err, code, out)
+	}
+	stderr.Reset()
+	if err := store.RunRestore([]string{"rollback", "--delegation-digest", "abc123"}); err != nil || !strings.Contains(stderr.String(), "gave ADDR to agent SHA256:agent") {
+		t.Fatalf("rollback with the digest = %v:\n%s", err, stderr.String())
+	}
+	if len(sent) != 2 || sent[0] != "" || sent[1] != "abc123" {
+		t.Fatalf("digests sent = %q", sent)
+	}
+	for _, args := range [][]string{{"rollback", "--delegation-digest"}, {"rollback", "--address", "A"}, {"rollback", "x"}} {
+		if _, err := StoreAuthMode("restore", args); fmt.Sprint(err) != restoreRollbackUsage {
+			t.Fatalf("StoreAuthMode(restore %q) = %v, want the rollback usage", args, err)
+		}
+	}
+}
+
 func TestStoreChangePassphraseCopiesSecretsAndPreservesCommittedWarning(t *testing.T) {
 	current := []byte("current")
 	next := []byte("next")
@@ -337,6 +381,7 @@ func TestStoreRestoreApplyArguments(t *testing.T) {
 		err       string
 		addresses []string
 		replace   bool
+		digest    string
 	}{
 		{args: []string{"apply"}, err: restoreApplyUsage},
 		{args: []string{"apply", "b"}},
@@ -345,6 +390,8 @@ func TestStoreRestoreApplyArguments(t *testing.T) {
 		{args: []string{"apply", "b", "--address", "A", "--replace-existing", "--address", "B"}, addresses: []string{"A", "B"}, replace: true},
 		{args: []string{"apply", "b", "--address", "--replace-existing"}, addresses: []string{"--replace-existing"}},
 		{args: []string{"apply", "b", "--replace-existing", "--replace-existing"}, replace: true},
+		{args: []string{"apply", "b", "--delegation-digest"}, err: restoreApplyUsage},
+		{args: []string{"apply", "b", "--address", "A", "--delegation-digest", "D"}, addresses: []string{"A"}, digest: "D"},
 	}
 	for _, tt := range tests {
 		_, err := StoreAuthMode("restore", tt.args)
@@ -365,9 +412,55 @@ func TestStoreRestoreApplyArguments(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || sent.ArchivePath != "b" || !reflect.DeepEqual(sent.Addresses, tt.addresses) || sent.ReplaceExisting != tt.replace {
-			t.Fatalf("RunRestore(%q) = %v, sent %q %#v %v", tt.args, err, sent.ArchivePath, sent.Addresses, sent.ReplaceExisting)
+		if err != nil || sent.ArchivePath != "b" || !reflect.DeepEqual(sent.Addresses, tt.addresses) || sent.ReplaceExisting != tt.replace || sent.DelegationDigest != tt.digest {
+			t.Fatalf("RunRestore(%q) = %v, sent %q %#v %v %q", tt.args, err, sent.ArchivePath, sent.Addresses, sent.ReplaceExisting, sent.DelegationDigest)
 		}
+	}
+}
+
+// A preview names the agent each key goes to and, when the selection its
+// --address options name gives any key to an agent, the mode and the digest
+// a restore of that selection carries; a selection that gives none has none.
+func TestStoreRestorePreviewGivesTheSelectionsDelegationDigest(t *testing.T) {
+	const agent = "SHA256:agent"
+	keys := []protocol.RestoreKeyInfo{{Address: "A", DelegatesTo: agent}, {Address: "B", DelegatesTo: agent}, {Address: "C"}}
+	for _, tt := range []struct {
+		args []string
+		want []adminproto.RestoreDelegation
+	}{
+		{[]string{"preview", "b"}, []adminproto.RestoreDelegation{{Selector: "A", Fingerprint: agent}, {Selector: "B", Fingerprint: agent}}},
+		{[]string{"preview", "b", "--address", "A", "--address", "C"}, []adminproto.RestoreDelegation{{Selector: "A", Fingerprint: agent}}},
+		{[]string{"preview", "b", "--address", "C"}, nil},
+	} {
+		var stdout, stderr strings.Builder
+		requester := &fakeRequester{handle: func(_, result any) error {
+			*result.(*protocol.RestorePreviewMessage) = protocol.RestorePreviewMessage{AgentChanges: "direct", Keys: keys}
+			return nil
+		}}
+		store := Store{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &stderr}, ReadSecret: func(string) ([]byte, error) { return []byte("s"), nil }}
+		if err := store.RunRestore(tt.args); err != nil {
+			t.Fatalf("RunRestore(%q) = %v", tt.args, err)
+		}
+		out := stdout.String() + stderr.String()
+		if !strings.Contains(out, "A  ") || !strings.Contains(out, "given to agent "+agent) {
+			t.Fatalf("RunRestore(%q) does not name the agents:\n%s", tt.args, out)
+		}
+		digest := adminproto.RestoreDelegationDigest("direct", tt.want)
+		if tt.want == nil {
+			if strings.Contains(out, "--delegation-digest") {
+				t.Fatalf("RunRestore(%q) gives a digest for a selection that gives no key to an agent:\n%s", tt.args, out)
+			}
+			continue
+		}
+		if !strings.Contains(out, "--delegation-digest "+digest) || !strings.Contains(out, "agent_changes direct") {
+			t.Fatalf("RunRestore(%q) does not give the selection's digest %s:\n%s", tt.args, digest, out)
+		}
+	}
+	if _, err := StoreAuthMode("restore", []string{"preview", "b", "--address"}); fmt.Sprint(err) != restorePreviewUsage {
+		t.Fatalf("a preview --address without a value = %v", err)
+	}
+	if _, err := StoreAuthMode("restore", []string{"preview", "b", "--replace-existing"}); fmt.Sprint(err) != "unknown restore preview option: --replace-existing" {
+		t.Fatalf("a preview with an apply option = %v", err)
 	}
 }
 
@@ -396,6 +489,26 @@ func TestRestorePreviewTokensNamesSourcesOnly(t *testing.T) {
 	} {
 		if got := restorePreviewTokens(*key); got != want {
 			t.Fatalf("restorePreviewTokens(%+v) = %q, want %q", *key, got, want)
+		}
+	}
+}
+
+// An outcome names the keys as given once the commit landed, recovery_blocked
+// included; perhaps given when the commit landed or its outcome is unknown;
+// and not given on a refusal.
+func TestDelegationVerbSaysWhatTheOutcomeDid(t *testing.T) {
+	for _, tc := range []struct {
+		success    bool
+		code, want string
+	}{
+		{true, "", "gave"},
+		{false, protocol.ResultCodeRecoveryBlocked, "gave"},
+		{false, protocol.ResultCodeRestoreRollbackFailed, "may have given"},
+		{false, protocol.ResultCodeRestoreDelegationMismatch, "would give"},
+		{false, protocol.ResultCodeRestoreFailed, "would give"},
+	} {
+		if got := delegationVerb(tc.success, tc.code); got != tc.want {
+			t.Errorf("delegationVerb(%v, %q) = %q, want %q", tc.success, tc.code, got, tc.want)
 		}
 	}
 }
