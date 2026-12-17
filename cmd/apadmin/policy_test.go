@@ -135,7 +135,6 @@ func TestProductionAndTestmodeCommandCatalogsAreDisjoint(t *testing.T) {
 		testModeListCommand,
 		testModeGenerateCommand,
 		testModeImportCommand,
-		testModeDeleteCommand,
 		testModeUnlockCommand,
 	}
 	for _, command := range testModeCommandNames {

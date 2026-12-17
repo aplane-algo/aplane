@@ -9,6 +9,16 @@ before it was renamed `enroll`.
 
 ## This release is upgradable from version 0.56.0 and above
 
+- **apadmin deletes keys and searches for a rotating account's stage from
+  the command line.** `apadmin key delete [--confirm] <address>...` deletes
+  keys without the TUI, asking once unless `--confirm` is given.
+  `apadmin rotate recover` starts or cancels a rotating account's stage
+  search, as apshell's `rotate recover` does, through the new
+  `rotating_recover` admin message, and prints the account's recovery status.
+  It neither unlocks nor locks the signer, so the search runs until it ends or
+  the signer locks. Its `ROTATING_RECOVERY` entry names the apadmin session.
+  apshell keeps both commands for now.
+
 - **apadmin's backup import chooses the file first.** The first page takes
   the archive's path, typed or chosen with ctrl+o, and checks the file; the
   second shows that file, which can no longer be changed, and takes the

@@ -101,9 +101,10 @@ The restored spec passes.
   `auth_only` (`adminserver/session.go` `AuthenticateOutcome`,
   `transport/protocol_flow.go` `authenticateWithMode` with `only`), which verifies the
   passphrase and binds the runtime without authorizing or invoking
-  `identity.unlock`. It is a non-owning, authenticated read-only observer:
-  it does not enter or replace the active-owner slot and does not run owner
-  disconnect cleanup. It therefore changes none of this model's variables;
+  `identity.unlock`. It is a non-owning, authenticated observer, which
+  reads and may start or cancel a rotating recovery grant (runtime state
+  outside this model): it does not enter or replace the active-owner slot
+  and does not run owner disconnect cleanup. It therefore changes none of this model's variables;
   its lifecycle and request allowlist are pinned by Go tests and documented in
   [FORMAL_TEST_GAPS.md](FORMAL_TEST_GAPS.md).
 

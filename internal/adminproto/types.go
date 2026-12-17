@@ -757,6 +757,15 @@ type DeleteKeyResult struct {
 	Error   string
 }
 
+// RotatingRecoverResult is a rotating recovery request's outcome: the
+// signer's response, or a refusal's code and message.
+type RotatingRecoverResult struct {
+	Success  bool
+	Response signerapi.RotatingRecoverResponse
+	Code     string
+	Error    string
+}
+
 // ImportKeyRequest is the admin-domain request to import a key. The caller
 // owns Mnemonic and zeroes it once ImportKey returns; the service keeps no
 // reference to it.

@@ -907,13 +907,14 @@ func (a *AuditLogger) LogRotatingReleaseAttributed(attr Attribution, account, tx
 	return a.logDurable(entry)
 }
 
-// LogRotatingRecoveryAttributed records an operator's request to start or
-// cancel a stage recovery grant for a rotating account. Recovery derives
-// stage addresses into the signer's cache and never signs, so the entry is
+// LogRotatingRecovery records an operator's request to start or cancel a
+// stage recovery grant for a rotating account, attributed to whoever ctx
+// says sent it: an HTTP client or an admin session. Recovery derives stage
+// addresses into the signer's cache and never signs, so the entry is
 // informational: Outcome is the action, GrantID the grant, and Reason
 // describes it: a started grant's budget, or what a cancel did.
-func (a *AuditLogger) LogRotatingRecoveryAttributed(attr Attribution, account, action string, grantID uint64, detail string) {
-	entry := attr.entry(false)
+func (a *AuditLogger) LogRotatingRecovery(ctx context.Context, account, action string, grantID uint64, detail string) {
+	entry := contextAuditFields(ctx)
 	entry.Event = AuditRotatingRecovery
 	entry.Outcome = action
 	entry.TxnAuth = account

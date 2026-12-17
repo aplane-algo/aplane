@@ -72,6 +72,7 @@ func allDispatchRequestSamples() map[string]any {
 		protocol.MsgTypePrepareGenerateKey:          protocol.PrepareGenerateKeyMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypePrepareGenerateKey, ID: "r"}},
 		protocol.MsgTypeGenerateKey:                 protocol.GenerateKeyMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeGenerateKey, ID: "r"}},
 		protocol.MsgTypeDeleteKey:                   protocol.DeleteKeyMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeDeleteKey, ID: "r"}},
+		protocol.MsgTypeRotatingRecover:             protocol.RotatingRecoverMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRotatingRecover, ID: "r"}},
 		protocol.MsgTypeExportKey:                   protocol.ExportKeyMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeExportKey, ID: "r"}},
 		protocol.MsgTypeImportKey:                   protocol.ImportKeyMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeImportKey, ID: "r"}},
 		protocol.MsgTypeListLibraryTemplates:        protocol.ListLibraryTemplatesMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListLibraryTemplates, ID: "r"}},

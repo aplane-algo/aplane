@@ -32,7 +32,8 @@ func (fs *Signer) handleRotatingRecover(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	result, err := fs.connectionService(r).RecoverRotating(keyMutationAuditContext(r), ir, req)
+	// The recovery entry is attributed from the context, not the service's logger.
+	result, err := fs.restService().RecoverRotating(keyMutationAuditContext(r), ir, req)
 	if err != nil {
 		writeServiceErrorJSON(w, err)
 		return

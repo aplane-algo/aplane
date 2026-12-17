@@ -7,6 +7,8 @@
 // This is the single source of truth for the wire protocol.
 package protocol
 
+import "github.com/aplane-algo/aplane/pkg/signerapi"
+
 type MessageKind string
 
 const (
@@ -102,6 +104,8 @@ const (
 	MsgTypeImportResult          = "import_result"
 	MsgTypeGetKeyDetails         = "get_key_details"
 	MsgTypeKeyDetails            = "key_details"
+	MsgTypeRotatingRecover       = "rotating_recover"        // Client → server: start or cancel a rotating account's stage recovery
+	MsgTypeRotatingRecoverResult = "rotating_recover_result" // Server → client: the grant and the account's recovery status
 
 	// Template library and key type metadata message types
 	MsgTypeListLibraryTemplates          = "list_library_templates"
@@ -900,6 +904,35 @@ type DeleteResultMessage struct {
 	Success bool   `json:"success"`
 	Code    string `json:"code,omitempty"`
 	Error   string `json:"error,omitempty"`
+}
+
+// RotatingRecoverMessage starts or cancels an operator's search for a
+// rotating account's live stage. Action is "start" or "cancel"; the other
+// fields shape a start, with the defaults and limits of
+// signerapi.RotatingRecoverRequest.
+type RotatingRecoverMessage struct {
+	BaseMessage
+	Account        string  `json:"account"`
+	Action         string  `json:"action"`
+	Stage          *uint64 `json:"stage,omitempty"`
+	Window         uint64  `json:"window,omitempty"`
+	MaxStages      uint64  `json:"max_stages,omitempty"`
+	TimeoutSeconds int64   `json:"timeout_seconds,omitempty"`
+}
+
+// RotatingRecoverResultMessage reports the grant started or cancelled
+// (GrantID 0 for a cancel that found nothing running) and the account's
+// recovery status after the request. A refusal carries Code and Error and no
+// status.
+type RotatingRecoverResultMessage struct {
+	BaseMessage
+	Success  bool                              `json:"success"`
+	Account  string                            `json:"account,omitempty"`
+	Action   string                            `json:"action,omitempty"`
+	GrantID  uint64                            `json:"grant_id,omitempty"`
+	Recovery *signerapi.RotatingRecoveryStatus `json:"recovery,omitempty"`
+	Code     string                            `json:"code,omitempty"`
+	Error    string                            `json:"error,omitempty"`
 }
 
 // ExportKeyMessage requests native-key mnemonic export over local IPC.

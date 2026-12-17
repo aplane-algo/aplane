@@ -11,6 +11,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 // SendStatus writes the current signer status for the bound identity.
@@ -839,6 +840,21 @@ func (s *Session) HandleDeleteKey(msg *protocol.DeleteKeyMessage) {
 	}
 	del := s.keyServices.DeleteKey(s.auditContext(), adminproto.DeleteKeyRequest{Address: msg.Address})
 	_ = s.WriteJSON(ProtocolDeleteResultMessage(msg.ID, del))
+}
+
+// HandleRotatingRecover starts or cancels an operator's recovery grant for a
+// rotating account. The service refuses a start while the signer is locked;
+// a cancel runs either way. It is open to auth_only sessions
+// (authOnlyDispatchTypes).
+func (s *Session) HandleRotatingRecover(msg *protocol.RotatingRecoverMessage) {
+	if !s.authorize(msg.ID, auth.ActionKeysRecover, auth.Resource{Type: "key", ID: msg.Account}) {
+		return
+	}
+	result := s.productServices.RecoverRotating(s.auditContext(), signerapi.RotatingRecoverRequest{
+		Account: msg.Account, Action: msg.Action, Stage: msg.Stage, Window: msg.Window,
+		MaxStages: msg.MaxStages, TimeoutSeconds: msg.TimeoutSeconds,
+	})
+	_ = s.WriteJSON(ProtocolRotatingRecoverResultMessage(msg.ID, result))
 }
 
 func (s *Session) HandleExportKey(msg *protocol.ExportKeyMessage) {

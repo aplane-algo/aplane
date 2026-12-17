@@ -69,6 +69,33 @@ func (k Kind) HTTPStatus() int {
 	}
 }
 
+// IPCCode maps a kind to its admin protocol code. An admin service's NotFound
+// is a missing key. Kinds with no admin code of their own map to
+// internal_error, Unavailable among them: its message says what to retry.
+func (k Kind) IPCCode() string {
+	switch k {
+	case KindBadRequest:
+		return protocol.ErrCodeInvalidRequest
+	case KindInvalidPassphrase:
+		return protocol.ErrCodeInvalidPassphrase
+	case KindLocked:
+		return protocol.ErrCodeSignerLocked
+	case KindForbidden:
+		// A node role that refuses the operation. authorization_denied is the
+		// session's identity being denied, with an audit entry of its own; a
+		// role refusal answers as the admin services' others do.
+		return protocol.ErrCodeInvalidRequest
+	case KindRecoveryBlocked:
+		return protocol.ResultCodeRecoveryBlocked
+	case KindNotFound:
+		return protocol.ErrCodeKeyNotFound
+	case KindSourceTokenNotSet:
+		return protocol.ErrCodeSourceTokenNotSet
+	default:
+		return protocol.ErrCodeInternal
+	}
+}
+
 // Error is a kinded service error.
 type Error struct {
 	Kind    Kind

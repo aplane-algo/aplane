@@ -17,11 +17,12 @@ const (
 	generationsSubcommand = "generations"
 	archiveSubcommand     = "archive"
 	sourceSubcommand      = "source"
+	keySubcommand         = "key"
+	rotateSubcommand      = "rotate"
 
 	testModeListCommand     = "list"
 	testModeGenerateCommand = "generate"
 	testModeImportCommand   = "import"
-	testModeDeleteCommand   = "delete"
 	testModeUnlockCommand   = "unlock"
 )
 
@@ -49,6 +50,8 @@ var productionSubcommands = map[string]productionCommandKind{
 	generationsSubcommand: productionCatalog,
 	archiveSubcommand:     productionCatalog,
 	sourceSubcommand:      productionCatalog,
+	keySubcommand:         productionCatalog,
+	rotateSubcommand:      productionCatalog,
 }
 
 // classifyProductionSubcommand returns the kind of the production command

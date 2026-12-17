@@ -131,6 +131,7 @@ var dispatchTable = map[string]dispatchFunc{
 	protocol.MsgTypePrepareGenerateKey: typed("prepare generate key", (*Session).HandlePrepareGenerateKey),
 	protocol.MsgTypeGenerateKey:        typed("generate key", (*Session).HandleGenerateKey),
 	protocol.MsgTypeDeleteKey:          typed("delete key", (*Session).HandleDeleteKey),
+	protocol.MsgTypeRotatingRecover:    typed("rotating recover", (*Session).HandleRotatingRecover),
 	protocol.MsgTypeExportKey:          typed("export key", (*Session).HandleExportKey),
 	protocol.MsgTypeImportKey:          typed("import key", (*Session).HandleImportKey),
 
@@ -153,6 +154,11 @@ var dispatchTable = map[string]dispatchFunc{
 // sessions authenticated with auth_only. Keep this list explicit: adding a
 // normal admin request to dispatchTable must not silently make it available to
 // a non-owning observer session.
+//
+// rotating_recover is the one change on it. A recovery grant lives only while
+// the signer stays unlocked, so it belongs in a session whose end never locks
+// the signer, as the HTTP route's requests never do; it changes neither
+// ownership nor lock state, and still needs keys.recover.
 var authOnlyDispatchTypes = map[string]bool{
 	protocol.MsgTypeGetAdminSettings:       true,
 	protocol.MsgTypeListCosignerReferences: true,
@@ -161,6 +167,7 @@ var authOnlyDispatchTypes = map[string]bool{
 	protocol.MsgTypeListGenerations:        true,
 	protocol.MsgTypeListEnrolledKeys:       true,
 	protocol.MsgTypeListPendingEnrollments: true,
+	protocol.MsgTypeRotatingRecover:        true,
 }
 
 // Dispatch answers one admin frame read after login. A frame that is not an

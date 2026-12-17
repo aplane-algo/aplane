@@ -23,10 +23,12 @@ const (
 type AuthMode uint8
 
 const (
-	// AuthReadOnly authenticates with auth_only and does not unlock. The server
-	// treats it as a non-owning observer and enforces an explicit public-read
-	// request allowlist.
-	AuthReadOnly AuthMode = iota
+	// AuthObserve authenticates with auth_only and does not unlock. The server
+	// treats it as a non-owning observer and enforces an explicit request
+	// allowlist: public reads, and the start or cancel of a rotating recovery
+	// grant, which lives only while the signer stays unlocked and so must not
+	// run in a session whose end can lock it.
+	AuthObserve AuthMode = iota
 	// AuthUnlock authenticates normally and unlocks only when status reports a
 	// locked runtime.
 	AuthUnlock
@@ -72,7 +74,7 @@ func Open(session Session, passphrase []byte, mode AuthMode) (*Client, error) {
 	}()
 
 	switch mode {
-	case AuthReadOnly:
+	case AuthObserve:
 		if err := session.AuthenticateOnly(passphrase, DefaultTimeout); err != nil {
 			return nil, fmt.Errorf("authenticate admin session: %w", err)
 		}

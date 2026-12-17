@@ -576,9 +576,13 @@ func (v *ApAdminHarness) ExportKeyWithPassphrase(address, passphrase string) (*p
 	return &result, nil
 }
 
-// DeleteKey deletes a key using apadmin test mode
+// DeleteKey deletes a key with apadmin key delete.
 func (v *ApAdminHarness) DeleteKey(address string) error {
-	_, err := v.Run("--test", "delete", address)
+	passphrase, err := v.testPassphrase()
+	if err != nil {
+		return err
+	}
+	_, err = v.runWithEnv([]string{"APSIGNER_PASSPHRASE=" + passphrase}, "", "key", "delete", "--confirm", address)
 	return err
 }
 

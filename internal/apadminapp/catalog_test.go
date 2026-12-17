@@ -60,21 +60,21 @@ func (f *fakeRequester) requestWithTimeout(message, result any, timeout time.Dur
 	return f.handle(message, result)
 }
 
-func TestCatalogAuthModePinsPublicReads(t *testing.T) {
-	readOnly := [][]string{
+func TestCatalogAuthModePinsObservers(t *testing.T) {
+	observers := [][]string{
 		{"cosigner", "export", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
 		{"cosigner", "list"},
 		{"cosigner", "show", "lab"},
 		{"endpoint", "export", "--host", "127.0.0.1"},
 		{"generations", "list"},
 	}
-	for _, command := range readOnly {
+	for _, command := range observers {
 		mode, err := CatalogAuthMode(command[0], command[1:])
 		if err != nil {
 			t.Fatalf("CatalogAuthMode(%v) error = %v", command, err)
 		}
-		if mode != AuthReadOnly {
-			t.Fatalf("CatalogAuthMode(%v) = %v, want read-only", command, mode)
+		if mode != AuthObserve {
+			t.Fatalf("CatalogAuthMode(%v) = %v, want observe", command, mode)
 		}
 	}
 

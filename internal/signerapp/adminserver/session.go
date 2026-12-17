@@ -350,7 +350,7 @@ func (s *Session) BoundRuntime() *productruntime.Runtime {
 
 // AuthenticatedOnly reports whether the session authenticated without unlock
 // authority. Such sessions are non-owning observers and may dispatch only the
-// explicit public-read request allowlist.
+// explicit request allowlist, authOnlyDispatchTypes.
 func (s *Session) AuthenticatedOnly() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

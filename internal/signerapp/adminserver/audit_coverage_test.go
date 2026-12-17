@@ -124,6 +124,7 @@ var auditedByService = map[string]string{
 	protocol.MsgTypeDeleteKey:             "signerapp/keyadmin",
 	protocol.MsgTypeExportKey:             "signerapp/keyadmin",
 	protocol.MsgTypeImportKey:             "signerapp/keyadmin",
+	protocol.MsgTypeRotatingRecover:       "signerapp/signing",
 	protocol.MsgTypeSignResponse:          "signerapp/signing",
 }
 

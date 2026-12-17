@@ -122,6 +122,8 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 		MsgTypeSourceTokenRemoveResult,
 		MsgTypeSourceTokenList,
 		MsgTypeSourceTokenListResult,
+		MsgTypeRotatingRecover,
+		MsgTypeRotatingRecoverResult,
 		MsgTypeListCosignerReferences,
 		MsgTypeCosignerReferencesList,
 		MsgTypeGetCosignerReference,

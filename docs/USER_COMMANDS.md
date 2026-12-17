@@ -246,6 +246,8 @@ signer searches in the background, `rotate status` shows the progress, and
 `cancel` stops it. No transaction is sent and nothing on chain changes. If
 the account was not advanced but handed to another key, the search cannot
 succeed; delete the key after confirming that independently.
+[`apadmin rotate recover`](#apadmin-rotate-recover) sends the same request
+from the signer's machine.
 
 Ordinary single-transaction commands from a rotating account, such as `send`,
 also rotate it. The account must be the only transaction sent, and its
@@ -1361,6 +1363,43 @@ signer refuses or the command fails.
 In the apadmin TUI, Key Details for a cosigner key shows its sources with
 their token state, and any stored token that belongs to none of them; `o` sets
 or removes a token.
+
+---
+
+### apadmin key delete
+
+Delete keys without the TUI:
+
+```text
+apadmin key delete [--confirm] <address> [address...]
+```
+
+Each key moves into the selected generation's deleted archive, as a deletion
+in the TUI does; `apadmin archive list` shows it there. Without `--confirm`,
+apadmin asks once for all the addresses. It deletes them in order and stops at
+the first refusal, saying how many it deleted before it. A refusal can come
+after its key was archived, when the reload that follows fails, so check
+`apadmin archive list` for the address it stopped at.
+
+---
+
+### apadmin rotate recover
+
+Ask the signer to search for a rotating account's live stage:
+
+```text
+apadmin rotate recover <address> [--stage N] [--window W] [--max-stages M] [--timeout SECONDS]
+apadmin rotate recover <address> cancel
+```
+
+It is the same request as apshell's `rotate recover`, with the same options,
+defaults and limits, and it is audited as `ROTATING_RECOVERY` under the apadmin
+session. It prints the grant it started or cancelled and the account's
+recovery status. `rotate status` in apshell shows the search's progress.
+
+It neither unlocks nor locks the signer. A start needs a signer that is already
+unlocked: by unlock.yaml, or by an apadmin TUI or apapprover, which must stay
+open, since a lock ends the search. A cancel works whatever the lock state.
 
 ---
 
