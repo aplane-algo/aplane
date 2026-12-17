@@ -220,6 +220,9 @@ func (m Model) settlePolicySnapshot() (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handlePolicyLoaded(msg PolicyLoadedMsg) (tea.Model, tea.Cmd) {
+	if next, ok := m.takeAgentChangesPolicy(msg); ok {
+		return next, nil
+	}
 	if isKeyListPolicyRead(msg.Policy.ID) {
 		return m.handleKeyListPolicy(msg), nil
 	}

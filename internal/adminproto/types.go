@@ -43,6 +43,9 @@ type AdminSettings struct {
 	// aplane.leansphincs-beta.v1), only.
 	RequireContained bool
 	RequireCosigner  bool
+	// AgentChanges is how an enrolled agent's policy changes take effect:
+	// review or direct.
+	AgentChanges string
 	// UnsavedSettings are the settings whose value in effect is ahead of
 	// identities/default/config.yaml: a restrictive value whose save did not
 	// complete. A restart loads the saved value.
@@ -56,6 +59,14 @@ const (
 	AdminSettingLockOnDisconnect  = "lock_on_disconnect"
 	AdminSettingPassphraseTimeout = "passphrase_timeout"
 	AdminSettingTheme             = "theme"
+	AdminSettingAgentChanges      = "agent_changes"
+)
+
+// The agent_changes values: an enrolled agent's changes are filed for the
+// operator's review, or take effect at once.
+const (
+	AgentChangesReview = "review"
+	AgentChangesDirect = "direct"
 )
 
 // SignerLockedNotification is the admin-domain notification emitted when the signer locks.
@@ -239,6 +250,10 @@ type RestoreKeyInfo struct {
 	Label              string
 	LabelHeldBy        string
 	LabelHeldByOmitted int
+	// DelegatesTo is the fingerprint of the agent enrolled on the node that
+	// restoring this key gives management of it to, empty when it gives
+	// none.
+	DelegatesTo string
 }
 
 type PreviewRestoreRequest struct {
@@ -249,11 +264,14 @@ type PreviewRestoreRequest struct {
 type RestorePreviewResult struct {
 	ArchivePath      string
 	ArchiveCreatedAt int64
-	Keys             []RestoreKeyInfo
-	Skipped          []RestoreSkipped
-	SkippedOmitted   int
-	Code             string
-	Error            string
+	// AgentChanges is the node's agent_changes mode, which a restore that
+	// gives keys to agents confirms with them (RestoreDelegationDigest).
+	AgentChanges   string
+	Keys           []RestoreKeyInfo
+	Skipped        []RestoreSkipped
+	SkippedOmitted int
+	Code           string
+	Error          string
 }
 
 // RestoreCredential identifies one complete managed credential selected from
@@ -293,6 +311,11 @@ type RestoreBackupRequest struct {
 	Addresses        []string
 	ExportPassphrase []byte
 	ReplaceExisting  bool
+	// DelegationDigest is RestoreDelegationDigest of the delegations and
+	// agent_changes mode the operator confirmed for this selection, from
+	// its preview; empty when the restore is expected to give no key to an
+	// agent.
+	DelegationDigest string
 }
 
 // RestoreBackupResult describes one direct credential restore transaction.
@@ -324,15 +347,25 @@ type RestoreBackupResult struct {
 	// tokens were.
 	PoliciesRestored     []string
 	SourceTokensRestored []string
-	KeyCount             int
-	Code                 string
-	Error                string
+	// Delegated lists the keys the restore gives to enrolled agents: given
+	// on success and on recovery_blocked, perhaps given on
+	// restore_rollback_failed, and not given on any other refusal. It lists
+	// at most 64, and DelegatedOmitted counts the rest.
+	Delegated        []RestoreDelegation
+	DelegatedOmitted int
+	KeyCount         int
+	Code             string
+	Error            string
 }
 
 // RollbackRestoreRequest identifies an authenticated request to reconstruct
 // the sealed parent of the latest clean credential restore.
 type RollbackRestoreRequest struct {
 	OperationID string
+	// DelegationDigest confirms the keys the rollback gives to enrolled
+	// agents, and the agent_changes mode, as its restore_delegation_mismatch
+	// refusal reported them; empty when it gives none.
+	DelegationDigest string
 }
 
 type RollbackRestoreResult struct {
@@ -345,8 +378,16 @@ type RollbackRestoreResult struct {
 	// (genstore.RootCommitUncertain). It is not projected onto the admin
 	// protocol.
 	CommitUncertain bool
-	Code            string
-	Error           string
+	// Delegated lists the keys the rollback gives to enrolled agents, as a
+	// restore's result does. On a restore_delegation_mismatch refusal,
+	// AgentChanges is the mode in force and DelegationDigest the digest
+	// that confirms both, for the operator to send back.
+	Delegated        []RestoreDelegation
+	DelegatedOmitted int
+	AgentChanges     string
+	DelegationDigest string
+	Code             string
+	Error            string
 }
 
 type ReconcileStoreResult struct {

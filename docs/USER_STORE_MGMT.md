@@ -522,6 +522,30 @@ preview` shows each key's label and marks one that another key holds, on this
 node or in the archive (`label: cold, also held by ADDRESS`); restore a
 selection without it, or first delete the key that holds the label.
 
+#### Keys a restore gives to agents
+
+An agent manages the keys whose `generated_by` names it. A key an agent
+generated keeps that provenance in a backup, so restoring it on a node where
+the agent is enrolled gives the agent the key, unless this node already
+holds the key recorded as the agent's. Restoring a key over your own copy of
+it is one way that happens. `restore preview` marks each such key
+(`given to agent SHA256:...`), and for the selection you name with
+`--address` (every key without it) prints the node's `agent_changes` mode
+and the digest that confirms them:
+
+```bash
+./apadmin restore preview aplane-backup.tar.gz --address ADDRESS
+./apadmin restore apply aplane-backup.tar.gz --address ADDRESS --delegation-digest HEX
+```
+
+A restore that gives keys to agents is refused without the digest of its own
+selection, and so is one whose agents or mode changed after the preview: an
+agent enrolled since, or `agent_changes` switched. Preview again and use the
+new digest. A restore that gives no key to an agent needs no digest. apadmin's
+Backups page does the same: the preview flags each such key `agent`, names the
+agent of the highlighted one, and counts the selected ones with the mode
+beside the Restore button.
+
 The core ownership rule is:
 
 > Backup restores credential authority. A key brings its own policy if it has
@@ -604,6 +628,15 @@ restores credentials, key types, and the per-key policies the restore
 installed; the node default stays in effect. A restore
 performed from recovery mode is not rollback-eligible because its damaged
 parent must not be promoted back into service.
+
+A rollback that gives keys back to agents enrolled on the node, such as one
+undoing a restore that replaced an agent's key with your own copy, is
+confirmed like a restore that gives them (see
+[Keys a restore gives to agents](#keys-a-restore-gives-to-agents)). It has
+no preview, so the first attempt is refused: it names the keys, the agents
+and the `agent_changes` mode, and prints the digest that confirms them. Run
+`restore rollback --delegation-digest HEX` with it to proceed. apadmin's undo
+asks you to confirm the same keys.
 
 **Note:** `apadmin restore` operates on archives in the managed backup locker;
 it does not restore directly from extracted directories. The export passphrase
@@ -895,9 +928,9 @@ From the key details view:
 ./apadmin backup delete <backup-id|name>
 
 # Restore keys
-./apadmin restore preview <backup-id|name>
-./apadmin restore apply <backup-id|name> [--address ADDRESS ...] [--replace-existing]
-./apadmin restore rollback
+./apadmin restore preview <backup-id|name> [--address ADDRESS ...]
+./apadmin restore apply <backup-id|name> [--address ADDRESS ...] [--replace-existing] [--delegation-digest HEX]
+./apadmin restore rollback [--delegation-digest HEX]
 ./apadmin restore reconcile
 
 # Rescue rebuild when no product keystore exists

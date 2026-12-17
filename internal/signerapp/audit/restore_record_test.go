@@ -26,8 +26,9 @@ func restoreRecordForTest(t *testing.T, result adminproto.RestoreBackupResult) m
 }
 
 // A restore record names the operation, the archive, how many credentials it
-// restored, listed or not, and the ones it skipped; a failed one carries the error as its
-// reason, and still names what it skipped.
+// restored, listed or not, the ones it skipped, and the ones it gives to
+// agents; a failed one carries the error as its reason, and still names what
+// it skipped and what it would have given.
 func TestCredentialRestoreRecordShape(t *testing.T) {
 	restored := []adminproto.RestoreCredential{{Selector: "ADDR1"}, {Selector: "ADDR2"}}
 	for _, tc := range []struct {
@@ -42,11 +43,41 @@ func TestCredentialRestoreRecordShape(t *testing.T) {
 				Restored: restored, RestoredOmitted: 3, Identical: []adminproto.RestoreCredential{{Selector: "ADDR3"}}, PoliciesRestored: []string{"ADDR1"},
 				Skipped:        []adminproto.RestoreSkipped{{Selector: "BAD1", Reason: "refused"}, {Selector: "BAD2", Reason: "refused"}},
 				SkippedOmitted: 5,
+				Delegated:      []adminproto.RestoreDelegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}},
 			},
 			want: map[string]any{
 				"event": string(AuditCredentialRestoreSuccess), "outcome": "restored",
 				"operation_id": "restore-1", "archive_sha256": "abc", "key_count": float64(5),
 				"skipped_keys": []any{"BAD1", "BAD2"}, "skipped_keys_omitted": float64(5),
+				"delegated_keys": []any{"ADDR1 agent:SHA256:abc"},
+			},
+		},
+		{
+			name: "refused for its delegations",
+			result: adminproto.RestoreBackupResult{
+				OperationID: "restore-3", Code: "restore_delegation_mismatch", Error: "restore refused",
+				Delegated: []adminproto.RestoreDelegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}}, DelegatedOmitted: 2,
+			},
+			want: map[string]any{
+				"event": string(AuditCredentialRestoreFailed), "outcome": "failed",
+				"operation_id": "restore-3", "result_code": "restore_delegation_mismatch", "reason": "restore refused",
+				"delegated_keys": []any{"ADDR1 agent:SHA256:abc"}, "delegated_keys_omitted": float64(2),
+			},
+		},
+		{
+			// Committed, so the keys were given, though the signer stayed in
+			// recovery: the code tells it from a refusal.
+			name: "committed but left in recovery",
+			result: adminproto.RestoreBackupResult{
+				OperationID: "restore-4", GenerationID: "gen-4", Code: "recovery_blocked", Error: "restore committed as generation gen-4, but signer stayed in recovery mode",
+				Restored:  restored,
+				Delegated: []adminproto.RestoreDelegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}},
+			},
+			want: map[string]any{
+				"event": string(AuditCredentialRestoreFailed), "outcome": "failed", "key_count": float64(2),
+				"operation_id": "restore-4", "result_code": "recovery_blocked",
+				"reason":         "restore committed as generation gen-4, but signer stayed in recovery mode",
+				"delegated_keys": []any{"ADDR1 agent:SHA256:abc"},
 			},
 		},
 		{
@@ -56,13 +87,50 @@ func TestCredentialRestoreRecordShape(t *testing.T) {
 				Skipped: []adminproto.RestoreSkipped{{Selector: "BAD", Reason: "refused"}},
 			},
 			want: map[string]any{
-				"event": string(AuditCredentialRestoreFailed), "outcome": "failed",
+				"event": string(AuditCredentialRestoreFailed), "outcome": "failed", "result_code": "restore_failed",
 				"operation_id": "restore-2", "reason": "selected credential cannot be restored: BAD: refused",
 				"skipped_keys": []any{"BAD"},
 			},
 		},
 	} {
 		if got := restoreRecordForTest(t, tc.result); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s: record = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A rollback record names the keys the rollback gives to agents, as a
+// restore's does, whether it rolled back or was refused for them.
+func TestCredentialRestoreRollbackRecordNamesTheKeysItGives(t *testing.T) {
+	delegated := []adminproto.RestoreDelegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}}
+	for _, tc := range []struct {
+		name   string
+		result adminproto.RollbackRestoreResult
+		want   map[string]any
+	}{
+		{
+			name:   "rolled back",
+			result: adminproto.RollbackRestoreResult{Success: true, OperationID: "rollback-1", GenerationID: "gen-3", KeyCount: 2, Delegated: delegated},
+			want: map[string]any{
+				"event": string(AuditCredentialRestoreRollback), "outcome": "rolled_back", "operation_id": "rollback-1",
+				"generation_id": "gen-3", "key_count": float64(2), "delegated_keys": []any{"ADDR1 agent:SHA256:abc"},
+			},
+		},
+		{
+			name: "refused for its delegations",
+			result: adminproto.RollbackRestoreResult{
+				OperationID: "rollback-2", Delegated: delegated, DelegatedOmitted: 1, AgentChanges: "review",
+				DelegationDigest: "digest", Code: "restore_delegation_mismatch", Error: "rollback refused",
+			},
+			want: map[string]any{
+				"event": string(AuditCredentialRestoreRollback), "outcome": "failed", "operation_id": "rollback-2",
+				"result_code": "restore_delegation_mismatch", "reason": "rollback refused",
+				"delegated_keys": []any{"ADDR1 agent:SHA256:abc"}, "delegated_keys_omitted": float64(1),
+			},
+		},
+	} {
+		got := recordForTest(t, func(a *AuditLogger) { a.LogCredentialRestoreRollbackContext(adminserver.SessionContext{}, tc.result) })
+		if !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("%s: record = %v, want %v", tc.name, got, tc.want)
 		}
 	}

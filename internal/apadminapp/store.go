@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,8 +19,10 @@ import (
 )
 
 const (
-	backupImportUsage = "usage: apadmin backup import <archive-path>"
-	restoreApplyUsage = "usage: apadmin restore apply <backup-id|name> [--address ADDRESS ...] [--replace-existing]"
+	backupImportUsage    = "usage: apadmin backup import <archive-path>"
+	restorePreviewUsage  = "usage: apadmin restore preview <backup-id|name> [--address ADDRESS ...]"
+	restoreApplyUsage    = "usage: apadmin restore apply <backup-id|name> [--address ADDRESS ...] [--replace-existing] [--delegation-digest HEX]"
+	restoreRollbackUsage = "usage: apadmin restore rollback [--delegation-digest HEX]"
 )
 
 // Store runs daemon-owned backup, restore, and passphrase workflows. Secret
@@ -113,15 +116,17 @@ func validateRestoreArgs(args []string) error {
 	}
 	switch args[0] {
 	case "preview":
-		if len(args) != 2 {
-			return fmt.Errorf("usage: apadmin restore preview <backup-id|name>")
-		}
+		_, err := parseRestorePreview(args)
+		return err
 	case "apply":
 		_, err := parseRestoreApply(args)
 		return err
-	case "rollback", "reconcile":
+	case "rollback":
+		_, err := parseRestoreRollback(args)
+		return err
+	case "reconcile":
 		if len(args) != 1 {
-			return fmt.Errorf("usage: apadmin restore %s", args[0])
+			return fmt.Errorf("usage: apadmin restore reconcile")
 		}
 	default:
 		return fmt.Errorf("usage: apadmin restore <preview|apply|rollback|reconcile>")
@@ -129,15 +134,43 @@ func validateRestoreArgs(args []string) error {
 	return nil
 }
 
+// restorePreview is a restore preview command line: the backup and the
+// addresses a restore of it would select, none meaning every key.
+type restorePreview struct {
+	name      string
+	addresses []string
+}
+
+// parseRestorePreview parses "preview <backup-id|name> [--address ADDRESS
+// ...]".
+func parseRestorePreview(args []string) (restorePreview, error) {
+	if len(args) < 2 {
+		return restorePreview{}, errors.New(restorePreviewUsage)
+	}
+	preview := restorePreview{name: args[1]}
+	for i := 2; i < len(args); i++ {
+		if args[i] != "--address" {
+			return restorePreview{}, fmt.Errorf("unknown restore preview option: %s", args[i])
+		}
+		if i+1 >= len(args) {
+			return restorePreview{}, errors.New(restorePreviewUsage)
+		}
+		preview.addresses = append(preview.addresses, args[i+1])
+		i++
+	}
+	return preview, nil
+}
+
 // restoreApply is a restore apply command line: the backup and the options.
 type restoreApply struct {
-	name            string
-	addresses       []string
-	replaceExisting bool
+	name             string
+	addresses        []string
+	replaceExisting  bool
+	delegationDigest string
 }
 
 // parseRestoreApply parses "apply <backup-id|name> [--address ADDRESS ...]
-// [--replace-existing]".
+// [--replace-existing] [--delegation-digest HEX]".
 func parseRestoreApply(args []string) (restoreApply, error) {
 	if len(args) < 2 {
 		return restoreApply{}, errors.New(restoreApplyUsage)
@@ -147,17 +180,34 @@ func parseRestoreApply(args []string) (restoreApply, error) {
 		switch args[i] {
 		case "--replace-existing":
 			apply.replaceExisting = true
-		case "--address":
+		case "--address", "--delegation-digest":
 			if i+1 >= len(args) {
 				return restoreApply{}, errors.New(restoreApplyUsage)
 			}
-			apply.addresses = append(apply.addresses, args[i+1])
+			if args[i] == "--address" {
+				apply.addresses = append(apply.addresses, args[i+1])
+			} else {
+				apply.delegationDigest = args[i+1]
+			}
 			i++
 		default:
 			return restoreApply{}, fmt.Errorf("unknown restore apply option: %s", args[i])
 		}
 	}
 	return apply, nil
+}
+
+// parseRestoreRollback returns the delegation digest a rollback command
+// line confirms, empty when it gives none.
+func parseRestoreRollback(args []string) (string, error) {
+	switch {
+	case len(args) == 1:
+		return "", nil
+	case len(args) == 3 && args[1] == "--delegation-digest":
+		return args[2], nil
+	default:
+		return "", errors.New(restoreRollbackUsage)
+	}
 }
 
 // RunBackup executes one validated managed-backup command.
@@ -441,12 +491,16 @@ func (s Store) RunRestore(args []string) error {
 	}
 	switch args[0] {
 	case "preview":
+		preview, err := parseRestorePreview(args)
+		if err != nil {
+			return err
+		}
 		secret, err := s.ReadSecret("Enter export passphrase (to decrypt backup files): ")
 		if err != nil {
 			return err
 		}
 		defer crypto.ZeroBytes(secret)
-		return s.restorePreview(args[1], secret)
+		return s.restorePreview(preview, secret)
 	case "apply":
 		apply, err := parseRestoreApply(args)
 		if err != nil {
@@ -454,7 +508,11 @@ func (s Store) RunRestore(args []string) error {
 		}
 		return s.restoreApplyBackup(apply)
 	case "rollback":
-		return s.restoreRollback()
+		digest, err := parseRestoreRollback(args)
+		if err != nil {
+			return err
+		}
+		return s.restoreRollback(digest)
 	case "reconcile":
 		return s.restoreReconcile()
 	default:
@@ -462,11 +520,11 @@ func (s Store) RunRestore(args []string) error {
 	}
 }
 
-func (s Store) restorePreview(name string, secret []byte) error {
+func (s Store) restorePreview(preview restorePreview, secret []byte) error {
 	var result protocol.RestorePreviewMessage
 	if err := s.Client.Request(protocol.PreviewRestoreMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypePreviewRestore, ID: s.requestID("restore-preview")},
-		ArchivePath: name, ExportPassphrase: protocol.SensitiveBytes(secret),
+		ArchivePath: preview.name, ExportPassphrase: protocol.SensitiveBytes(secret),
 	}, &result); err != nil {
 		return err
 	}
@@ -477,7 +535,33 @@ func (s Store) restorePreview(name string, secret []byte) error {
 	if len(result.Keys) == 0 {
 		return fmt.Errorf("nothing to restore: every key in the backup would be skipped")
 	}
+	delegations := RestoreDelegations(result.Keys, preview.addresses)
+	if len(delegations) > 0 {
+		s.warn("restoring %s gives %d key(s) to enrolled agents, under agent_changes %s", restoreSelection(preview.addresses), len(delegations), result.AgentChanges)
+		s.info("to restore the same selection, add --delegation-digest %s", adminproto.RestoreDelegationDigest(result.AgentChanges, delegations))
+	}
 	return nil
+}
+
+// RestoreDelegations lists the keys of a preview, of those addresses when
+// any are named, that a restore gives to enrolled agents: what a restore of
+// that selection confirms with its delegation digest.
+func RestoreDelegations(keys []protocol.RestoreKeyInfo, addresses []string) []adminproto.RestoreDelegation {
+	var out []adminproto.RestoreDelegation
+	for _, key := range keys {
+		if key.DelegatesTo == "" || (len(addresses) > 0 && !slices.Contains(addresses, key.Address)) {
+			continue
+		}
+		out = append(out, adminproto.RestoreDelegation{Selector: key.Address, Fingerprint: key.DelegatesTo})
+	}
+	return out
+}
+
+func restoreSelection(addresses []string) string {
+	if len(addresses) == 0 {
+		return "every key"
+	}
+	return fmt.Sprintf("the %d selected address(es)", len(addresses))
 }
 
 func (s Store) restoreApplyBackup(apply restoreApply) error {
@@ -491,6 +575,7 @@ func (s Store) restoreApplyBackup(apply restoreApply) error {
 	if err := s.Client.Request(protocol.RestoreBackupMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRestoreBackup, ID: s.requestID("restore")},
 		ArchivePath: apply.name, Addresses: apply.addresses, ExportPassphrase: protocol.SensitiveBytes(secret), ReplaceExisting: apply.replaceExisting,
+		DelegationDigest: apply.delegationDigest,
 	}, &result); err != nil {
 		return err
 	}
@@ -507,8 +592,10 @@ func (s Store) restoreApplyBackup(apply restoreApply) error {
 		if result.ConflictsOmitted > 0 {
 			s.warn("and %d more credential conflict(s) not listed", result.ConflictsOmitted)
 		}
+		s.renderDelegated(delegationVerb(false, result.Code), result.Delegated, result.DelegatedOmitted)
 		return resultError("credential restore failed", result.Code, result.Error)
 	}
+	s.renderDelegated(delegationVerb(true, result.Code), result.Delegated, result.DelegatedOmitted)
 	s.info("restored %d credential(s); %d already identical; %d skipped",
 		len(result.Restored)+result.RestoredOmitted, len(result.Identical)+result.IdenticalOmitted, len(result.Skipped)+result.SkippedOmitted)
 	if len(result.PoliciesRestored) > 0 {
@@ -523,17 +610,51 @@ func (s Store) restoreApplyBackup(apply restoreApply) error {
 	return nil
 }
 
-func (s Store) restoreRollback() error {
+// delegationVerb says what a restore or rollback outcome did with the keys
+// it gives to enrolled agents. recovery_blocked comes after a commit that
+// left the signer in recovery, so the keys were given;
+// restore_rollback_failed comes after the commit, or when its outcome is
+// unknown, so they may have been.
+func delegationVerb(success bool, code string) string {
+	switch {
+	case success, code == protocol.ResultCodeRecoveryBlocked:
+		return "gave"
+	case code == protocol.ResultCodeRestoreRollbackFailed:
+		return "may have given"
+	default:
+		return "would give"
+	}
+}
+
+// renderDelegated names the keys a restore or rollback gives to enrolled
+// agents.
+func (s Store) renderDelegated(verb string, delegated []protocol.RestoreDelegation, omitted int) {
+	for _, delegation := range delegated {
+		s.warn("%s %s to agent %s", verb, delegation.Selector, delegation.Fingerprint)
+	}
+	if omitted > 0 {
+		s.warn("and %d more key(s) given to agents not listed", omitted)
+	}
+}
+
+func (s Store) restoreRollback(delegationDigest string) error {
 	if !s.Confirm("Roll back the latest clean credential restore? [y/N]: ") {
 		return fmt.Errorf("rollback cancelled")
 	}
 	var result protocol.RollbackRestoreResultMessage
 	if err := s.Client.Request(protocol.RollbackRestoreMessage{
-		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestore, ID: s.requestID("restore-rollback")},
+		BaseMessage:      protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestore, ID: s.requestID("restore-rollback")},
+		DelegationDigest: delegationDigest,
 	}, &result); err != nil {
 		return err
 	}
+	s.renderDelegated(delegationVerb(result.Success, result.Code), result.Delegated, result.DelegatedOmitted)
 	if !result.Success {
+		if result.Code == protocol.ResultCodeRestoreDelegationMismatch && result.DelegationDigest != "" {
+			s.warn("the rollback gives %d key(s) to enrolled agents, under agent_changes %s",
+				len(result.Delegated)+result.DelegatedOmitted, result.AgentChanges)
+			s.info("to roll back giving them, add --delegation-digest %s", result.DelegationDigest)
+		}
 		return resultError("credential restore rollback failed", result.Code, result.Error)
 	}
 	s.info("rolled back latest credential restore into generation %s", result.GenerationID)
@@ -567,7 +688,7 @@ func (s Store) renderRestorePreview(result protocol.RestorePreviewMessage) {
 		if key.LabelHeldBy != "" {
 			labelsHeld++
 		}
-		_, _ = fmt.Fprintf(s.Streams.Stdout, "  %s  %s  %s%s%s\n", escaped([]any{key.Address, key.KeyType, status, restorePreviewLabel(key), restorePreviewTokens(key)})...)
+		_, _ = fmt.Fprintf(s.Streams.Stdout, "  %s  %s  %s%s%s%s\n", escaped([]any{key.Address, key.KeyType, status, restorePreviewLabel(key), restorePreviewTokens(key), restorePreviewDelegation(key)})...)
 	}
 	for _, skipped := range result.Skipped {
 		_, _ = fmt.Fprintf(s.Streams.Stdout, "  %s  skipped: %s\n", escaped([]any{skipped.Selector, skipped.Reason})...)
@@ -596,6 +717,15 @@ func restorePreviewLabel(key protocol.RestoreKeyInfo) string {
 	default:
 		return fmt.Sprintf("  label: %s, also held by %s", key.Label, key.LabelHeldBy)
 	}
+}
+
+// restorePreviewDelegation names the enrolled agent a restore gives the key
+// to.
+func restorePreviewDelegation(key protocol.RestoreKeyInfo) string {
+	if key.DelegatesTo == "" {
+		return ""
+	}
+	return "  given to agent " + key.DelegatesTo
 }
 
 // restorePreviewTokens names the sources an archived cosigner key carries a

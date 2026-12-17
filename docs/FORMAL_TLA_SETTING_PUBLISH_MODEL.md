@@ -15,9 +15,9 @@
 A writable signer setting lives in two places: the value in effect, which a
 signing request reads from memory, and the file, which the next start loads.
 This model asks when a change takes effect relative to its save, for a
-boolean setting with a restrictive value (`require_contained`,
+setting with two values, one of them restrictive (`require_contained`,
 `require_cosigner` and `lock_on_disconnect`: true; `user_auto_approve`:
-false).
+false; `agent_changes`: `review`, over `direct`).
 
 The spec lives at [formal/setting_publish.tla](formal/setting_publish.tla).
 

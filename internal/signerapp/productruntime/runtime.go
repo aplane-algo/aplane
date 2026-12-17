@@ -948,6 +948,23 @@ func (ir *Runtime) EnrolledKey(role auth.Role, fingerprint string) (clientregist
 	return clientregistry.Entry{}, false
 }
 
+// CommittedFingerprints returns the fingerprints role's registry stands
+// committed to, read at once. A failed write's intended registry counts
+// while the file can't be read, though its placeholder view refuses every
+// key meanwhile: the registry becomes the intended one without the store
+// mutation lock, so a check under that lock must already count it.
+func (ir *Runtime) CommittedFingerprints(role auth.Role) map[string]bool {
+	ir.clientsMu.RLock()
+	defer ir.clientsMu.RUnlock()
+	fingerprints := make(map[string]bool)
+	if rr := ir.registries[role]; rr != nil {
+		for _, entry := range rr.committed().Entries() {
+			fingerprints[entry.Fingerprint] = true
+		}
+	}
+	return fingerprints
+}
+
 // EnrolledKeys returns the enrolled keys of every role, in role-table order
 // and registry order within a role.
 func (ir *Runtime) EnrolledKeys() []Enrollment {

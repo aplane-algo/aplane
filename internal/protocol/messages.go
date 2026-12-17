@@ -21,7 +21,7 @@ const (
 // in auth.protocol_version and the server accepts only this exact value:
 // apadmin, apapprover and apsigner ship together, so there is no skew to
 // tolerate. docs/ARCH_ADMIN.md ("Transport notes") says which changes bump it.
-const AdminProtocolVersion = 14
+const AdminProtocolVersion = 15
 
 // Admin protocol message type constants
 const (
@@ -481,6 +481,9 @@ type RestoreKeyInfo struct {
 	Label              string `json:"label,omitempty"`
 	LabelHeldBy        string `json:"label_held_by,omitempty"`
 	LabelHeldByOmitted int    `json:"label_held_by_omitted,omitempty"`
+	// DelegatesTo is the fingerprint of the agent enrolled on the node that
+	// restoring this key gives management of it to.
+	DelegatesTo string `json:"delegates_to,omitempty"`
 }
 
 // RestoreSkipped is an archived credential the restore skips because the
@@ -496,12 +499,15 @@ type RestorePreviewMessage struct {
 	BaseMessage
 	ArchivePath string `json:"archive_path,omitempty"`
 	// ArchiveCreatedAt is the creation time from the authenticated manifest.
-	ArchiveCreatedAt int64            `json:"archive_created_at,omitempty"`
-	Keys             []RestoreKeyInfo `json:"keys,omitempty"`
-	Skipped          []RestoreSkipped `json:"skipped,omitempty"`
-	SkippedOmitted   int              `json:"skipped_omitted,omitempty"`
-	Code             string           `json:"code,omitempty"`
-	Error            string           `json:"error,omitempty"`
+	ArchiveCreatedAt int64 `json:"archive_created_at,omitempty"`
+	// AgentChanges is the node's agent_changes mode, part of what a restore
+	// that gives keys to agents confirms.
+	AgentChanges   string           `json:"agent_changes,omitempty"`
+	Keys           []RestoreKeyInfo `json:"keys,omitempty"`
+	Skipped        []RestoreSkipped `json:"skipped,omitempty"`
+	SkippedOmitted int              `json:"skipped_omitted,omitempty"`
+	Code           string           `json:"code,omitempty"`
+	Error          string           `json:"error,omitempty"`
 }
 
 type RestoreCredential struct {
@@ -526,6 +532,16 @@ type RestoreBackupMessage struct {
 	Addresses        []string       `json:"addresses,omitempty"`
 	ExportPassphrase SensitiveBytes `json:"export_passphrase"`
 	ReplaceExisting  bool           `json:"replace_existing,omitempty"`
+	// DelegationDigest confirms the keys the restore gives to enrolled
+	// agents and the agent_changes mode, as the preview of the same
+	// selection showed them; omitted when it gives none.
+	DelegationDigest string `json:"delegation_digest,omitempty"`
+}
+
+// RestoreDelegation is a key a restore gives to an enrolled agent.
+type RestoreDelegation struct {
+	Selector    string `json:"selector"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 type RestoreBackupResultMessage struct {
@@ -551,13 +567,23 @@ type RestoreBackupResultMessage struct {
 	// tokens were.
 	PoliciesRestored     []string `json:"policies_restored,omitempty"`
 	SourceTokensRestored []string `json:"source_tokens_restored,omitempty"`
-	KeyCount             int      `json:"key_count,omitempty"`
-	Code                 string   `json:"code,omitempty"`
-	Error                string   `json:"error,omitempty"`
+	// Delegated lists the keys the restore gives to enrolled agents: given
+	// on success and on recovery_blocked, perhaps given on
+	// restore_rollback_failed, and not given on any other refusal. At most
+	// 64; delegated_omitted counts the rest.
+	Delegated        []RestoreDelegation `json:"delegated,omitempty"`
+	DelegatedOmitted int                 `json:"delegated_omitted,omitempty"`
+	KeyCount         int                 `json:"key_count,omitempty"`
+	Code             string              `json:"code,omitempty"`
+	Error            string              `json:"error,omitempty"`
 }
 
 type RollbackRestoreMessage struct {
 	BaseMessage
+	// DelegationDigest confirms the keys the rollback gives to enrolled
+	// agents and the agent_changes mode, as a restore_delegation_mismatch
+	// refusal reported them.
+	DelegationDigest string `json:"delegation_digest,omitempty"`
 }
 
 type RollbackRestoreResultMessage struct {
@@ -566,8 +592,15 @@ type RollbackRestoreResultMessage struct {
 	OperationID  string `json:"operation_id,omitempty"`
 	GenerationID string `json:"generation_id,omitempty"`
 	KeyCount     int    `json:"key_count,omitempty"`
-	Code         string `json:"code,omitempty"`
-	Error        string `json:"error,omitempty"`
+	// Delegated lists the keys the rollback gives to enrolled agents, as a
+	// restore's result does. A restore_delegation_mismatch refusal adds the
+	// agent_changes mode in force and the delegation_digest confirming both.
+	Delegated        []RestoreDelegation `json:"delegated,omitempty"`
+	DelegatedOmitted int                 `json:"delegated_omitted,omitempty"`
+	AgentChanges     string              `json:"agent_changes,omitempty"`
+	DelegationDigest string              `json:"delegation_digest,omitempty"`
+	Code             string              `json:"code,omitempty"`
+	Error            string              `json:"error,omitempty"`
 }
 
 type ReconcileStoreMessage struct {
@@ -1301,8 +1334,11 @@ type AdminSettingsMessage struct {
 	// These restrict new accounts of the per-key types, the plain hosts
 	// (aplane.falcon1024.v1, aplane.ed25519.v1, aplane.slhdsa128s.v1,
 	// aplane.leansphincs-beta.v1), only.
-	RequireContained     bool   `json:"require_contained,omitempty"`
-	RequireCosigner      bool   `json:"require_cosigner,omitempty"`
+	RequireContained bool `json:"require_contained,omitempty"`
+	RequireCosigner  bool `json:"require_cosigner,omitempty"`
+	// AgentChanges is how an enrolled agent's policy changes take effect:
+	// review or direct.
+	AgentChanges         string `json:"agent_changes"`
 	LockOnDisconnect     bool   `json:"lock_on_disconnect"`
 	PassphraseTimeout    string `json:"passphrase_timeout"`
 	PassphraseMethod     string `json:"passphrase_method"`

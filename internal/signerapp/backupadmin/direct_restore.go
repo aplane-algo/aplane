@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/backup"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
@@ -258,7 +259,47 @@ func (r *restoreRun) loadAndCommit(masterKey *crypto.Keyring) error {
 	if len(labelConflicts) > 0 {
 		return restoreFailure(protocol.ErrCodeLabelInUse, "%s", describeLabelConflicts(labelConflicts))
 	}
+	// Under the store mutation lock, which an enrollment approval and an
+	// agent_changes update also take, so the agents and the mode checked
+	// here are the ones in effect when the generation is minted. Every
+	// outcome from here on names the keys: refused, given, or perhaps given
+	// when the commit's outcome is unknown.
+	delegated := projectDelegations(backup.RestoreDelegations(current, masterKey, classification.Pending, ir.CommittedFingerprints(auth.RoleAgent)))
+	result.Delegated, result.DelegatedOmitted = reported(delegated)
+	if err := checkDelegations(req.DelegationDigest, string(ir.Config().AgentChanges()), delegated); err != nil {
+		return err
+	}
 	return r.commit(current, set, classification, masterKey)
+}
+
+// checkDelegations refuses a restore whose keys given to enrolled agents,
+// with the agent_changes mode, are not the ones the request's digest
+// confirmed; an omitted digest confirms that it gives none.
+func checkDelegations(confirmed, agentChanges string, delegated []adminproto.RestoreDelegation) error {
+	if adminproto.RestoreDelegationDigest(agentChanges, delegated) == confirmed {
+		return nil
+	}
+	switch {
+	case confirmed == "":
+		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
+			"restore refused: it gives %d key(s) to enrolled agents, %s to %s first, with agent_changes %s; confirm them with the delegation digest from a preview of the same selection",
+			len(delegated), delegated[0].Selector, delegated[0].Fingerprint, agentChanges)
+	case len(delegated) == 0:
+		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
+			"restore refused: it no longer gives any key to an enrolled agent, unlike the preview its delegation digest confirmed; preview it again")
+	default:
+		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
+			"restore refused: the %d key(s) it gives to enrolled agents, or agent_changes (now %s), differ from the preview its delegation digest confirmed; preview it again",
+			len(delegated), agentChanges)
+	}
+}
+
+func projectDelegations(delegated []backup.Delegation) []adminproto.RestoreDelegation {
+	out := make([]adminproto.RestoreDelegation, len(delegated))
+	for i, delegation := range delegated {
+		out[i] = adminproto.RestoreDelegation{Selector: delegation.Selector, Fingerprint: delegation.Fingerprint}
+	}
+	return out
 }
 
 // recoveryRefusal explains a recovery restore refused for destination damage

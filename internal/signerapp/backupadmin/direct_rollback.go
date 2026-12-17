@@ -9,12 +9,25 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/storevalidate"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
+
+// rollbackDelegationRefusal refuses a rollback whose request did not
+// confirm the keys it gives to enrolled agents and the mode.
+func rollbackDelegationRefusal(mode string, delegated []adminproto.RestoreDelegation) error {
+	if len(delegated) == 0 {
+		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
+			"rollback refused: it no longer gives any key to an enrolled agent, unlike what its delegation digest confirmed; roll back without one")
+	}
+	return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
+		"rollback refused: it gives %d key(s) to enrolled agents, %s to %s first, with agent_changes %s; confirm them with the delegation digest this refusal reports",
+		len(delegated), delegated[0].Selector, delegated[0].Fingerprint, mode)
+}
 
 func restoreFailure(code, format string, args ...any) error {
 	return &restoreRollbackError{code: code, err: fmt.Errorf(format, args...)}
@@ -93,6 +106,21 @@ func (s Service) RollbackRestore(
 			source, err := loadRollbackGenerationSource(target, masterKey)
 			if err != nil {
 				return err
+			}
+			// A rollback writes credentials as a restore does, so it gives
+			// keys to enrolled agents only as one does: with the operator's
+			// confirmation of them and the agent_changes mode, checked
+			// under the store mutation lock. With no preview to confirm, the
+			// refusal reports what the confirmation covers.
+			delegated, err := rollbackDelegations(source, current, masterKey, ir.CommittedFingerprints(auth.RoleAgent))
+			if err != nil {
+				return err
+			}
+			result.Delegated, result.DelegatedOmitted = reported(delegated)
+			mode := string(ir.Config().AgentChanges())
+			if digest := adminproto.RestoreDelegationDigest(mode, delegated); digest != req.DelegationDigest {
+				result.AgentChanges, result.DelegationDigest = mode, digest
+				return rollbackDelegationRefusal(mode, delegated)
 			}
 
 			generationID, err = genstore.NewGenerationID(time.Now())

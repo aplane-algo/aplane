@@ -2,12 +2,50 @@
 
 Entries are newest first and include pre-release development history. Older
 token, setup-file, and protocol-v5 entries describe behavior superseded by the
-enrolled-key model and current admin protocol v14; they are not current setup
+enrolled-key model and current admin protocol v15; they are not current setup
 instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
 ## This release is new-install only
+
+- **A restore that gives keys to agents needs the operator's confirmation,
+  and the new `agent_changes` setting says how agents' changes take
+  effect.** Admin protocol v15.
+  - A restore gives a key to an agent when the credential it writes records
+    an agent enrolled on the node (`generated_by` `agent:<fingerprint>`) and
+    the node has no readable credential for the key recording the same
+    agent. `restore_preview` marks each such key (`delegates_to`) and reports
+    the node's `agent_changes` mode; `restore_backup` must then carry the
+    preview's `delegation_digest`, over those keys and the mode. The signer
+    checks it under the store mutation lock before it writes anything and
+    refuses a missing or different digest with the new code
+    `restore_delegation_mismatch`, naming the keys in `delegated[]`. Every
+    outcome after the check, and the restore audit record
+    (`delegated_keys`), name the keys.
+  - `rollback_restore` is checked the same way, since undoing a restore can
+    give a key back to an agent. It takes an optional `delegation_digest`;
+    with no preview, its refusal reports the keys, the mode
+    (`agent_changes`) and the digest to send back (`delegation_digest`).
+    `apadmin restore rollback --delegation-digest`, and the TUI's undo asks
+    to confirm them.
+  - `apadmin restore preview` takes `--address` and prints the digest of
+    that selection; `apadmin restore apply` takes `--delegation-digest`. The
+    Backups page flags each such key and confirms them beside the Restore
+    button.
+  - `agent_changes` (`review` by default, or `direct`) is a writable admin
+    setting, saved in `identities/default/config.yaml` and reported in
+    `admin_settings`. `review` is the restrictive value. apadmin's Settings
+    panel lists the enrolled agents and the keys following the node default
+    before it switches to `direct`. Agents cannot file changes yet; the mode
+    is in place for when they can.
+  - An enrollment approval now publishes under the store mutation lock, so
+    no agent appears between a restore's check and its commit, and the
+    daemon loads the enrollment registries and queue before its admin
+    listener starts. The check counts what the agent registry stands
+    committed to, including a failed write's intended registry. The formal
+    model `recovery_binding.tla` checks this as RB5, with a negative control
+    for each of the three guards.
 
 - **Agents generate under their own rules, and two routes are new.**
   - An agent's `POST /admin/generate` needs a `label`, and names a cosigner

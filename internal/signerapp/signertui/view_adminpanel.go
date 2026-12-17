@@ -37,6 +37,7 @@ func (m Model) adminRows() []adminRow {
 		{section: "User-Editable", label: "Lock-on-disconnect", key: adminproto.AdminSettingLockOnDisconnect, value: boolStr(s.LockOnDisconnect), editable: isPromptMode, isBool: true},
 		{section: "User-Editable", label: "Passphrase timeout", key: adminproto.AdminSettingPassphraseTimeout, value: s.PassphraseTimeout, editable: isPromptMode, isBool: false},
 		{section: "User-Editable", label: "Color theme", key: adminproto.AdminSettingTheme, value: themeDisplay(s.Theme), editable: true, choices: []string{"auto", "dark", "light"}},
+		{section: "User-Editable", label: "Agent changes", key: adminproto.AdminSettingAgentChanges, value: s.AgentChanges, editable: true, choices: []string{"review", "direct"}},
 	}
 	if !m.isCosignerNode() {
 		// A cosigner node holds no accounts to restrict.

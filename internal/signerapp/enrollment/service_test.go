@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -257,7 +258,7 @@ func TestServiceApproveChecksTheRole(t *testing.T) {
 		}
 		return entry, true, true, nil
 	}}
-	svc := Service{Registry: registry, AuditLog: audit}
+	svc := Service{Registry: registry, MutationLock: &sync.Mutex{}, AuditLog: audit}
 	ctx := adminserver.SessionContext{}
 
 	for _, role := range []auth.Role{"", "admin"} {
@@ -359,4 +360,39 @@ func TestServiceRejectAuditsTheRequestsRole(t *testing.T) {
 	if len(audit.events) != 1 || audit.events[0] != "rejected agent SHA256:a" {
 		t.Fatalf("audit = %v", audit.events)
 	}
+}
+
+// An approval publishes the registry under the store mutation lock: while a
+// store mutation holds it, such as a restore between deciding which enrolled
+// agents it gives keys to and minting, the approval waits.
+func TestApprovalPublishesUnderTheMutationLock(t *testing.T) {
+	fp := ssh.FingerprintSHA256(testKey(t))
+	var lock sync.Mutex
+	published := make(chan struct{}, 1)
+	registry := &fakeRegistry{approve: func(string, auth.Role, string) (enrollqueue.Entry, bool, bool, error) {
+		if lock.TryLock() {
+			lock.Unlock()
+			t.Error("the registry was published without the mutation lock held")
+		}
+		published <- struct{}{}
+		return enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleAgent}, true, true, nil
+	}}
+	svc := Service{Registry: registry, MutationLock: &lock}
+
+	lock.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.Approve(adminserver.SessionContext{}, fp, auth.RoleAgent, "")
+		done <- err
+	}()
+	select {
+	case <-published:
+		t.Fatal("the approval published while a mutation held the lock")
+	case <-time.After(100 * time.Millisecond):
+	}
+	lock.Unlock()
+	if err := <-done; err != nil {
+		t.Fatalf("Approve() = %v", err)
+	}
+	<-published
 }

@@ -67,6 +67,11 @@ type RestoreKeyInfo struct {
 	// of the largest cosigner store still fits one admin frame.
 	LabelHeldBy        string
 	LabelHeldByOmitted int
+	// DelegatesTo is set by MarkDelegations: the fingerprint of the agent
+	// enrolled on the node that restoring this key gives it to.
+	DelegatesTo string
+
+	category, generatedBy string
 }
 
 // ResolveBackupKeysDir returns the credential directory in an extracted
@@ -262,6 +267,7 @@ func PreviewRestoreWithNodeRole(
 			Address: entry.Selector(), KeyType: entry.KeyType(), StageHint: entry.StageHint,
 			AlreadyExists: exists || destinationErr != nil, HasPolicy: entry.Policy != nil,
 			SourceTokens: entry.SourceTokenNames(), Label: entry.Label(),
+			category: entry.Category(), generatedBy: entry.GeneratedBy(),
 		})
 		return nil
 	})

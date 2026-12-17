@@ -88,6 +88,7 @@ func BuildProductRuntime(opts ProductBuildOptions, hooks ProductBuildHooks) (*pr
 		SessionTimeout:   opts.DefaultSessionTimeout,
 		ApprovalWait:     defaultApprovalWait,
 		Theme:            productruntime.DefaultTheme,
+		AgentChanges:     productruntime.AgentChangesReview,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve product config: %w", err)
@@ -124,6 +125,7 @@ func BuildProductRuntime(opts ProductBuildOptions, hooks ProductBuildHooks) (*pr
 
 	ir.Config().SetGenerationRequirements(effectiveCfg.RequireContained, effectiveCfg.RequireCosigner)
 	ir.Config().SetTheme(effectiveCfg.Theme)
+	ir.Config().SetAgentChanges(effectiveCfg.AgentChanges)
 	WireReloadFunc(ir, opts, hooks)
 	WireApprovalCoordinator(ir, hooks)
 	return ir, nil

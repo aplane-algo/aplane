@@ -106,6 +106,9 @@ func (m Model) handlePendingEnrollmentsList(msg PendingEnrollmentsListMsg) (tea.
 }
 
 func (m Model) handleEnrolledKeysList(msg EnrolledKeysListMsg) (tea.Model, tea.Cmd) {
+	if next, ok := m.takeAgentChangesAgents(msg); ok {
+		return next, nil
+	}
 	m.clients.keys = byRole(msg.Keys, func(key protocol.EnrolledKeyInfo) string { return key.Role })
 	m.clients.loading = false
 	m.clients.keysListErr = ""

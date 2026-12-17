@@ -440,8 +440,9 @@ func (c settingChange) name() string {
 }
 
 // settingChanges is every writable setting in each direction. Only the four
-// boolean settings the signer enforces are ever restrictive: only the admin
-// client enforces passphrase_timeout, so a shorter one is not.
+// boolean settings the signer enforces, and agent_changes back to review, are
+// ever restrictive: only the admin client enforces passphrase_timeout, so a
+// shorter one is not.
 func settingChanges() []settingChange {
 	return []settingChange{
 		{adminproto.AdminSettingUserAutoApprove, "true", "false", true},
@@ -457,6 +458,8 @@ func settingChanges() []settingChange {
 		{adminproto.AdminSettingPassphraseTimeout, "15m", "30m", false},
 		{adminproto.AdminSettingPassphraseTimeout, "15m", "0", false},
 		{adminproto.AdminSettingTheme, "auto", "dark", false},
+		{adminproto.AdminSettingAgentChanges, "direct", "review", true},
+		{adminproto.AdminSettingAgentChanges, "review", "direct", false},
 	}
 }
 
@@ -497,6 +500,8 @@ func liveSetting(t *testing.T, svc Service, ir *productruntime.Runtime, key stri
 		return cfg.SessionTimeout().String()
 	case adminproto.AdminSettingTheme:
 		return cfg.Theme()
+	case adminproto.AdminSettingAgentChanges:
+		return string(cfg.AgentChanges())
 	}
 	t.Fatalf("no live reader for %s", key)
 	return ""
@@ -528,6 +533,8 @@ func storedSetting(t *testing.T, dataDir, key string) string {
 		return normalSetting(t, key, stored.PassphraseTimeout)
 	case adminproto.AdminSettingTheme:
 		return stored.Theme
+	case adminproto.AdminSettingAgentChanges:
+		return stored.AgentChanges
 	}
 	t.Fatalf("no stored reader for %s", key)
 	return ""

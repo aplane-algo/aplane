@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/backup"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/genstore"
@@ -119,66 +121,112 @@ func populateRollbackGeneration(
 			!strings.HasPrefix(entry.Path, "source_tokens/") {
 			continue
 		}
-		memberPath := filepath.Join(
-			source.gen.Dir(),
-			filepath.FromSlash(entry.Path),
-		)
-		memberBytes, _, err := fsutil.ReadRegularFile(memberPath)
-		if err != nil {
-			return fmt.Errorf("read rollback source %s: %w", entry.Path, err)
-		}
-		if err := genstore.VerifyBytesAgainstSeal(
-			source.seal,
-			entry.Path,
-			memberBytes,
-		); err != nil {
-			return fmt.Errorf("verify rollback source %s: %w", entry.Path, err)
-		}
-
-		ctx, encrypted, err := rollbackMemberContext(entry)
+		data, ctx, encrypted, err := readRollbackMember(source, entry, kr)
 		if err != nil {
 			return err
 		}
-		output := memberBytes
-		zeroOutput := false
-		var plaintext []byte
+		output := data
 		if encrypted {
-			if source.anchor != nil {
-				plaintext, err = genstore.OpenAnchoredEnvelopeBytes(
-					source.gen,
-					*source.anchor,
-					source.sealBytes,
-					source.manifestBytes,
-					entry.Path,
-					memberBytes,
-					ctx,
-					kr,
-				)
-			} else {
-				plaintext, err = kr.Open(memberBytes, ctx)
-			}
-			if err != nil {
-				return fmt.Errorf("open rollback source %s: %w", entry.Path, err)
-			}
-			output, err = kr.Seal(plaintext, ctx)
-			crypto.ZeroBytes(plaintext)
+			output, err = kr.Seal(data, ctx)
+			crypto.ZeroBytes(data)
 			if err != nil {
 				return fmt.Errorf("seal rollback source %s: %w", entry.Path, err)
 			}
-			zeroOutput = true
 		}
 		target := filepath.Join(staged.Dir(), filepath.FromSlash(entry.Path))
-		if err := fsutil.WriteFileDurable(target, output); err != nil {
-			if zeroOutput {
-				crypto.ZeroBytes(output)
-			}
-			return fmt.Errorf("write rollback member %s: %w", entry.Path, err)
-		}
-		if zeroOutput {
+		writeErr := fsutil.WriteFileDurable(target, output)
+		if encrypted {
 			crypto.ZeroBytes(output)
+		}
+		if writeErr != nil {
+			return fmt.Errorf("write rollback member %s: %w", entry.Path, writeErr)
 		}
 	}
 	return nil
+}
+
+// readRollbackMember reads one source member and checks it against the
+// seal. An encrypted member is returned opened, with encrypted set and the
+// context it was sealed under; the caller zeroes it.
+func readRollbackMember(
+	source *rollbackGenerationSource,
+	entry genstore.InventoryEntry,
+	kr *crypto.Keyring,
+) (data []byte, ctx crypto.ObjectContext, encrypted bool, err error) {
+	memberBytes, _, err := fsutil.ReadRegularFile(filepath.Join(source.gen.Dir(), filepath.FromSlash(entry.Path)))
+	if err != nil {
+		return nil, ctx, false, fmt.Errorf("read rollback source %s: %w", entry.Path, err)
+	}
+	if err := genstore.VerifyBytesAgainstSeal(source.seal, entry.Path, memberBytes); err != nil {
+		return nil, ctx, false, fmt.Errorf("verify rollback source %s: %w", entry.Path, err)
+	}
+	ctx, encrypted, err = rollbackMemberContext(entry)
+	if err != nil {
+		return nil, ctx, false, err
+	}
+	if !encrypted {
+		return memberBytes, ctx, false, nil
+	}
+	if source.anchor != nil {
+		data, err = genstore.OpenAnchoredEnvelopeBytes(
+			source.gen,
+			*source.anchor,
+			source.sealBytes,
+			source.manifestBytes,
+			entry.Path,
+			memberBytes,
+			ctx,
+			kr,
+		)
+	} else {
+		data, err = kr.Open(memberBytes, ctx)
+	}
+	if err != nil {
+		return nil, ctx, true, fmt.Errorf("open rollback source %s: %w", entry.Path, err)
+	}
+	return data, ctx, true, nil
+}
+
+// rollbackDelegations lists the source's credentials whose rollback gives an
+// agent enrolled on the node its key, by the rule a restore applies against
+// current: the rollback writes each of them.
+func rollbackDelegations(
+	source *rollbackGenerationSource,
+	current storepaths.GenPaths,
+	kr *crypto.Keyring,
+	agents map[string]bool,
+) ([]adminproto.RestoreDelegation, error) {
+	var delegated []adminproto.RestoreDelegation
+	for _, entry := range source.seal.Inventory {
+		if !strings.HasPrefix(entry.Path, "keys/") {
+			continue
+		}
+		plaintext, _, encrypted, err := readRollbackMember(source, entry, kr)
+		if err != nil {
+			return nil, err
+		}
+		if !encrypted {
+			// A witness key's public metadata, which no principal generated.
+			continue
+		}
+		// Read back from the authenticated store, so the full admission
+		// check, a Falcon-1024 key generation per native key, is not needed.
+		payload, err := keys.ParseStoredPayload(plaintext)
+		crypto.ZeroBytes(plaintext)
+		if err != nil {
+			return nil, fmt.Errorf("parse rollback source %s: %w", entry.Path, err)
+		}
+		selector, err := payload.Selector()
+		category, generatedBy := payload.Category, payload.GeneratedBy
+		payload.ZeroSecrets()
+		if err != nil {
+			return nil, fmt.Errorf("parse rollback source %s: %w", entry.Path, err)
+		}
+		if fingerprint := backup.DelegatedAgent(current, kr, selector, category, generatedBy, agents); fingerprint != "" {
+			delegated = append(delegated, adminproto.RestoreDelegation{Selector: selector, Fingerprint: fingerprint})
+		}
+	}
+	return delegated, nil
 }
 
 // restoreRollbackPolicy copies one seal-verified key policy document into

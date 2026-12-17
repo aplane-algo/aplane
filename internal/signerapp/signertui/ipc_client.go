@@ -505,6 +505,7 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 			ID:               preview.ID,
 			ArchivePath:      preview.ArchivePath,
 			ArchiveCreatedAt: preview.ArchiveCreatedAt,
+			AgentChanges:     preview.AgentChanges,
 			Keys:             preview.Keys,
 			Skipped:          preview.Skipped,
 			SkippedOmitted:   preview.SkippedOmitted,
@@ -529,7 +530,7 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 		}
 	}),
 	MsgTypeEnrolledKeysList: decodeAs(func(list EnrolledKeysListMessage) tea.Msg {
-		return EnrolledKeysListMsg{Keys: list.Keys}
+		return EnrolledKeysListMsg{ID: list.ID, Keys: list.Keys}
 	}),
 	MsgTypePendingEnrollmentsList: decodeAs(func(list PendingEnrollmentsListMessage) tea.Msg {
 		return PendingEnrollmentsListMsg{Requests: list.Requests}
@@ -750,6 +751,7 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 				EndpointAdvertiseURL: settings.EndpointAdvertiseURL,
 				EndpointDisplayURL:   settings.EndpointDisplayURL,
 				Theme:                settings.Theme,
+				AgentChanges:         settings.AgentChanges,
 				UnsavedSettings:      settings.UnsavedSettings,
 			},
 		}
@@ -1114,6 +1116,7 @@ func (m Model) sendRestoreBackupCmd(
 	addresses []string,
 	exportPassphrase []byte,
 	replaceExisting bool,
+	delegationDigest string,
 	id string,
 ) tea.Cmd {
 	selectedAddresses := append([]string(nil), addresses...)
@@ -1125,14 +1128,17 @@ func (m Model) sendRestoreBackupCmd(
 				Addresses:        selectedAddresses,
 				ExportPassphrase: SensitiveBytes(p),
 				ReplaceExisting:  replaceExisting,
+				DelegationDigest: delegationDigest,
 			})
 		})
 	})
 }
 
-func (m Model) sendRollbackRestoreCmd(id string) tea.Cmd {
+// sendRollbackRestoreCmd undoes the latest restore, confirming with
+// delegationDigest the keys it gives to agents, as a refusal reported them.
+func (m Model) sendRollbackRestoreCmd(id, delegationDigest string) tea.Cmd {
 	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
-		return c.sendMessage(RollbackRestoreMessage{BaseMessage: BaseMessage{Type: MsgTypeRollbackRestore, ID: id}})
+		return c.sendMessage(RollbackRestoreMessage{BaseMessage: BaseMessage{Type: MsgTypeRollbackRestore, ID: id}, DelegationDigest: delegationDigest})
 	})
 }
 

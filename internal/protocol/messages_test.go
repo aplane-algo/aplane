@@ -153,12 +153,12 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 }
 
 // Pinned so a change of the version is a deliberate edit, made by the rule in
-// docs/ARCH_ADMIN.md ("Transport notes"). 14 added the agent role:
-// approve_enrollment must name the role it approves, and enrollment requests
-// and enrolled keys carry their role.
-func TestAdminProtocolVersionIsV14(t *testing.T) {
-	if AdminProtocolVersion != 14 {
-		t.Fatalf("AdminProtocolVersion = %d, want 14", AdminProtocolVersion)
+// docs/ARCH_ADMIN.md ("Transport notes"). 15 added restore delegation: a
+// restore that gives keys to enrolled agents must carry the delegation_digest
+// of its preview.
+func TestAdminProtocolVersionIsV15(t *testing.T) {
+	if AdminProtocolVersion != 15 {
+		t.Fatalf("AdminProtocolVersion = %d, want 15", AdminProtocolVersion)
 	}
 }
 
@@ -433,6 +433,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				EndpointAdvertiseURL: "ssh://signer.example:1127",
 				EndpointDisplayURL:   "ssh://192.168.1.42:1127",
 				Theme:                "dark",
+				AgentChanges:         "review",
 			},
 			wantMap: map[string]any{
 				"type":                   MsgTypeAdminSettings,
@@ -451,6 +452,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				"endpoint_advertise_url": "ssh://signer.example:1127",
 				"endpoint_display_url":   "ssh://192.168.1.42:1127",
 				"theme":                  "dark",
+				"agent_changes":          "review",
 			},
 		},
 		{
@@ -1420,7 +1422,7 @@ func TestAdminPassphraseMessagesKeepStringJSONShape(t *testing.T) {
 	}{
 		{
 			name:       "auth",
-			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":14}`),
+			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":15}`),
 			msg:        &AuthMessage{},
 			fieldNames: []string{"passphrase"},
 			values:     []string{"auth-secret"},

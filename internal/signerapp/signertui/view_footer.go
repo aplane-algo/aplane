@@ -98,7 +98,7 @@ func (m Model) viewFooterText() string {
 			return ""
 		}
 		return "left/right/tab: Focus | enter/space: Select | y: Delete | n/esc: Cancel"
-	case ViewBackupUndoConfirm:
+	case ViewBackupUndoConfirm, ViewRollbackDelegationConfirm:
 		return "left/right/tab: Focus | enter/space: Select | y: Undo | n/esc: Cancel"
 	case ViewBackupExport:
 		return m.backupExportFooterText()
@@ -175,6 +175,8 @@ func (m Model) viewFooterText() string {
 		return "left/right/tab: Focus | enter/space: Select | y: Proceed | n/esc: Cancel"
 	case ViewAdminPanel:
 		return "p: Policy defaults | k: KeyTypes | l: Lock | esc: Back"
+	case ViewAgentChangesConfirm:
+		return "left/right/tab: Focus | enter/space: Select | y: Switch | n/esc: Cancel"
 	case ViewPolicies, ViewPolicyDocument:
 		return m.policiesFooterText()
 	case ViewPolicyApplyForm, ViewPolicyApplyReview:

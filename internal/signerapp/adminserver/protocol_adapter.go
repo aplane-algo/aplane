@@ -294,6 +294,7 @@ func ProtocolRestorePreviewMessage(id string, result adminproto.RestorePreviewRe
 		},
 		ArchivePath:      publicFileName(result.ArchivePath),
 		ArchiveCreatedAt: result.ArchiveCreatedAt,
+		AgentChanges:     result.AgentChanges,
 		Keys:             protocolRestoreKeyInfos(result.Keys),
 		Skipped:          protocolRestoreSkipped(result.Skipped),
 		SkippedOmitted:   result.SkippedOmitted,
@@ -319,6 +320,8 @@ func ProtocolRestoreBackupResultMessage(id string, result adminproto.RestoreBack
 		SkippedOmitted:       result.SkippedOmitted,
 		PoliciesRestored:     result.PoliciesRestored,
 		SourceTokensRestored: result.SourceTokensRestored,
+		Delegated:            protocolRestoreDelegations(result.Delegated),
+		DelegatedOmitted:     result.DelegatedOmitted,
 		KeyCount:             result.KeyCount,
 		Code:                 result.Code,
 		Error:                result.Error,
@@ -327,13 +330,17 @@ func ProtocolRestoreBackupResultMessage(id string, result adminproto.RestoreBack
 
 func ProtocolRollbackRestoreResultMessage(id string, result adminproto.RollbackRestoreResult) protocol.RollbackRestoreResultMessage {
 	return protocol.RollbackRestoreResultMessage{
-		BaseMessage:  protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestoreResult, ID: id},
-		Success:      result.Success,
-		OperationID:  result.OperationID,
-		GenerationID: result.GenerationID,
-		KeyCount:     result.KeyCount,
-		Code:         result.Code,
-		Error:        result.Error,
+		BaseMessage:      protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestoreResult, ID: id},
+		Success:          result.Success,
+		OperationID:      result.OperationID,
+		GenerationID:     result.GenerationID,
+		KeyCount:         result.KeyCount,
+		Delegated:        protocolRestoreDelegations(result.Delegated),
+		DelegatedOmitted: result.DelegatedOmitted,
+		AgentChanges:     result.AgentChanges,
+		DelegationDigest: result.DelegationDigest,
+		Code:             result.Code,
+		Error:            result.Error,
 	}
 }
 
@@ -432,7 +439,19 @@ func protocolRestoreKeyInfos(items []adminproto.RestoreKeyInfo) []protocol.Resto
 			Label:               item.Label,
 			LabelHeldBy:         item.LabelHeldBy,
 			LabelHeldByOmitted:  item.LabelHeldByOmitted,
+			DelegatesTo:         item.DelegatesTo,
 		}
+	}
+	return out
+}
+
+func protocolRestoreDelegations(items []adminproto.RestoreDelegation) []protocol.RestoreDelegation {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]protocol.RestoreDelegation, len(items))
+	for i, item := range items {
+		out[i] = protocol.RestoreDelegation{Selector: item.Selector, Fingerprint: item.Fingerprint}
 	}
 	return out
 }
@@ -454,6 +473,7 @@ func ProtocolAdminSettingsMessage(requestID string, settings adminproto.AdminSet
 		UserAutoApprove:      settings.UserAutoApprove,
 		RequireContained:     settings.RequireContained,
 		RequireCosigner:      settings.RequireCosigner,
+		AgentChanges:         settings.AgentChanges,
 		LockOnDisconnect:     settings.LockOnDisconnect,
 		PassphraseTimeout:    settings.PassphraseTimeout,
 		PassphraseMethod:     settings.PassphraseMethod,

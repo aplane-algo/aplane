@@ -48,6 +48,7 @@ var codeWireValues = map[string]string{
 	"ResultCodeRestoreRateLimited":              "restore_rate_limited",
 	"ResultCodeRestoreFailed":                   "restore_failed",
 	"ResultCodeRestoreConflict":                 "restore_conflict",
+	"ResultCodeRestoreDelegationMismatch":       "restore_delegation_mismatch",
 	"ResultCodeRestoreRollbackFailed":           "restore_rollback_failed",
 	"ResultCodeRestoreRollbackRefused":          "restore_rollback_refused",
 	"ResultCodeRestoreRollbackDiverged":         "restore_rollback_diverged",

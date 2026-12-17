@@ -68,6 +68,13 @@ func (m *Model) clearSessionSecrets(keepActiveImport bool) {
 }
 
 func (m *Model) applySignerLockedState() {
+	// An undo whose confirmation is open has no request in flight, so no
+	// outcome will come back to the Backups page; one in flight keeps the
+	// flag for its late reply.
+	if m.viewState == ViewRollbackDelegationConfirm {
+		m.backups.undoPending = false
+	}
+	m.restore.rollbackConfirm = rollbackDelegationConfirm{}
 	m.clearSessionSecrets(false)
 	m.clearPendingApprovals()
 	m.manualLock = manualLockState{returnView: ViewKeyList}

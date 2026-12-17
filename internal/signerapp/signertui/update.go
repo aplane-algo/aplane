@@ -567,6 +567,8 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleBackupDeleteConfirmKeys(msg)
 	case ViewBackupUndoConfirm:
 		return m.handleBackupUndoConfirmKeys(msg)
+	case ViewRollbackDelegationConfirm:
+		return m.handleRollbackDelegationConfirmKeys(msg)
 	case ViewBackupExport:
 		return m.handleBackupExportKeys(msg)
 	case ViewBackupImport:
@@ -635,6 +637,8 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleTEALFullDisplayKeys(msg)
 	case ViewAdminPanel:
 		return m.handleAdminPanelKeys(msg)
+	case ViewAgentChangesConfirm:
+		return m.handleAgentChangesConfirmKeys(msg)
 	case ViewPolicies:
 		return m.handlePoliciesKeys(msg)
 	case ViewPolicyDocument:
@@ -715,6 +719,7 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewBackups,
 		ViewBackupDeleteConfirm,
 		ViewBackupUndoConfirm,
+		ViewRollbackDelegationConfirm,
 		ViewBackupExport,
 		ViewBackupImport,
 		ViewRestorePassphrase,
@@ -725,6 +730,7 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewImportClientKey,
 		ViewLockConfirm,
 		ViewDisplaceConfirm,
+		ViewAgentChangesConfirm,
 		ViewPolicyApplyForm,
 		ViewPolicyExportForm,
 		ViewPolicyPresetName,

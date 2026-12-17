@@ -194,7 +194,7 @@ func TestSecretCommandsZeroTheirCopyWhenNotConnected(t *testing.T) {
 		{"backup", func(p []byte) tea.Cmd { return m.sendBackupCmd(p, "backup-1") }},
 		{"preview restore", func(p []byte) tea.Cmd { return m.sendPreviewRestoreCmd("backup.tar.gz", p, "preview-1") }},
 		{"restore", func(p []byte) tea.Cmd {
-			return m.sendRestoreBackupCmd("backup.tar.gz", []string{"ADDR"}, p, false, "restore-1")
+			return m.sendRestoreBackupCmd("backup.tar.gz", []string{"ADDR"}, p, false, "", "restore-1")
 		}},
 		{"commit backup import", func(p []byte) tea.Cmd {
 			return m.sendCommitBackupImportCmd("commit-1", "upload-1", "backup.tar.gz", 10, "checksum", p)

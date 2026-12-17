@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -63,19 +62,6 @@ func startSSHRuntime(server *Signer, listenAddress string, port int, hostKeyPath
 	}
 
 	productRuntime := server.productRuntime()
-	// Registries the daemon cannot read completely, or that enroll one key
-	// in two roles, refuse to serve rather than serving with partial or
-	// ambiguous authority; the same goes for the queue of requests waiting
-	// on the operator, which the daemon alone writes.
-	if err := productRuntime.LoadRegistries(); err != nil {
-		sshCancel()
-		return nil, fmt.Errorf("enrolled key registries: %w", err)
-	}
-	if err := productRuntime.LoadEnrollmentQueue(); err != nil {
-		sshCancel()
-		return nil, fmt.Errorf("enrollment queue: %w", err)
-	}
-
 	sshServer.SetProductHooks(sshtunnel.ProductHooks{EnrolledRole: productRuntime.EnrolledRole})
 	if server.apiListener != nil {
 		sshServer.SetAPIHandoff(server.apiListener.Handoff)
