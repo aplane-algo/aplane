@@ -95,7 +95,13 @@ jobs:
     needs: lint
     runs-on: ubuntu-latest
     steps:
+      # A pull request's run tests only the packages its change can affect
+      # (scripts/test-packages.sh), against the base it merges onto: the
+      # first parent of the merge commit checked out. A push to main tests
+      # every package.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
@@ -107,9 +113,13 @@ jobs:
         run: make compile-docassets
 
       - name: Run tests
-        run: make race-cover-test
+        env:
+          TEST_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: make race-cover-test TEST_BASE="$TEST_BASE"
 
+      # Coverage from a pull request's partial run would read as a drop.
       - name: Upload coverage
+        if: github.event_name != 'pull_request'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: coverage.out
