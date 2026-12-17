@@ -170,6 +170,7 @@ func TestNormalizeEntryBoundsEveryStringField(t *testing.T) {
 	bounds := map[string]int{
 		"Reason": maxEntryReason, "TxnDetails": maxEntryReason,
 		"Archive": maxAuditName, "KeyFile": maxAuditName, "ResourceID": maxAuditName, "CosignerName": maxAuditName,
+		"ExternalBaseURL": maxAuditName,
 	}
 	got := reflect.ValueOf(normalizeEntry(entry))
 	for i := 0; i < got.NumField(); i++ {

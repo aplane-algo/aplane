@@ -68,6 +68,14 @@ const (
 	ErrCodeNodeFailClosed       = "node_fail_closed"
 	ErrCodeLoginTimeout         = "login_timeout"
 	ErrCodeInternal             = "internal_error"
+
+	// ErrCodeSourceTokenDestinationChanged refuses a token set whose
+	// confirmed destination is no longer the one the selector's document
+	// sends the source's token to.
+	ErrCodeSourceTokenDestinationChanged = "source_token_destination_changed"
+	// ErrCodeSourceTokenFileFull refuses a token set the selector's token
+	// file has no room for: eight tokens, or a sealed file over 4 KiB.
+	ErrCodeSourceTokenFileFull = "source_token_file_full"
 )
 
 // Stable machine-readable result codes carried by admin result messages.

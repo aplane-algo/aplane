@@ -223,6 +223,8 @@ type AuditEntry struct {
 	SourceTokenAction string `json:"source_token_action,omitempty"`
 	PolicySelector    string `json:"policy_selector,omitempty"`
 	ExternalSource    string `json:"external_source,omitempty"`
+	TokenBinding      string `json:"token_binding,omitempty"`
+	ExternalBaseURL   string `json:"external_base_url,omitempty"`
 	// KEY_TYPE_CHANGED: install, import, remove, activate or deactivate, and
 	// the key type. KEY_GENERATED, KEY_IMPORTED and KEY_EXPORTED: the key's
 	// type.
@@ -385,7 +387,7 @@ func normalizeEntry(entry AuditEntry) AuditEntry {
 		&entry.ResultCode, &entry.ExpectedPolicySetSHA256, &entry.ExpectedSnapshotSHA256,
 		&entry.BasePolicySetSHA256, &entry.PolicySetSHA256, &entry.ASAAction,
 		&entry.Network, &entry.GenesisHash, &entry.GroupID,
-		&entry.SourceTokenAction, &entry.PolicySelector, &entry.ExternalSource,
+		&entry.SourceTokenAction, &entry.PolicySelector, &entry.ExternalSource, &entry.TokenBinding,
 		&entry.KeyTypeAction, &entry.KeyType,
 		&entry.Setting, &entry.OldValue, &entry.NewValue,
 		&entry.AuthorizationAction, &entry.ResourceType, &entry.CosignerAction,
@@ -393,7 +395,7 @@ func normalizeEntry(entry AuditEntry) AuditEntry {
 	} {
 		*field = boundText(*field, maxAuditField)
 	}
-	for _, field := range []*string{&entry.Archive, &entry.KeyFile, &entry.ResourceID, &entry.CosignerName} {
+	for _, field := range []*string{&entry.Archive, &entry.KeyFile, &entry.ResourceID, &entry.CosignerName, &entry.ExternalBaseURL} {
 		*field = boundText(*field, maxAuditName)
 	}
 	var omitted int
@@ -429,8 +431,8 @@ func normalizeEntry(entry AuditEntry) AuditEntry {
 const maxEntryReason = 8 * 1024
 
 // maxAuditName bounds a name or path an entry takes from a request or the
-// store: a backup, a key file, a cosigner reference or an authorization
-// resource. Nothing caps those at 128 bytes, and reason, where they were,
+// store: a backup, a key file, a cosigner reference, an authorization
+// resource or a source's base URL. Nothing caps those at 128 bytes, and reason, where they were,
 // kept them whole, so they get Linux's PATH_MAX.
 const maxAuditName = 4096
 

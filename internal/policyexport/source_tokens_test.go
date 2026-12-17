@@ -30,21 +30,21 @@ func readExport(t *testing.T, paths []string) *Selected {
 	return selected
 }
 
-// A cosigner export records the source names every selector with a token has
-// one for, a key without a document of its own included; a selector it does
-// not list had none. Without names it records none, and then nothing is
+// A cosigner export records the binding of every token by selector and
+// source, a key without a document of its own included; a selector it does
+// not list had none. Without tokens it records none, and then nothing is
 // known of tokens.
-func TestWriteRecordsTheSourceTokenNamesOfEverySelector(t *testing.T) {
+func TestWriteRecordsTheSourceTokensOfEverySelector(t *testing.T) {
 	def, key := exportDoc(policy.DefaultKey, "{}"), exportDoc(exportTestKey, "{\"k\":1}")
 	view := contextView(t, exportSet(def, key))
 
 	paths, err := view.writeWithTokens(filepath.Join(t.TempDir(), "export"), []Document{def, key},
-		map[string][]string{exportTestKey: {"treasury", "screening"}, followerKey: {"ops"}})
+		policy.ExternalTokenBindings{exportTestKey: {"treasury": {2}, "screening": {1}}, followerKey: {"ops": {3}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	export := readExport(t, paths).Export
-	if fmt.Sprint(export.SourceTokens) != fmt.Sprint(map[string][]string{exportTestKey: {"screening", "treasury"}, followerKey: {"ops"}}) {
+	if fmt.Sprint(export.SourceTokens) != fmt.Sprint(policy.ExternalTokenBindings{exportTestKey: {"screening": {1}, "treasury": {2}}, followerKey: {"ops": {3}}}) {
 		t.Fatalf("SourceTokens = %v", export.SourceTokens)
 	}
 
@@ -53,17 +53,17 @@ func TestWriteRecordsTheSourceTokenNamesOfEverySelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	if export := readExport(t, paths).Export; export.SourceTokens != nil {
-		t.Fatalf("an export without names recorded %v", export.SourceTokens)
+		t.Fatalf("an export without tokens recorded %v", export.SourceTokens)
 	}
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(paths[0]), ContextDir, ContextFile))
 	if err != nil || strings.Contains(string(data), "source_tokens") {
-		t.Fatalf("context file of an export without names:\n%s (%v)", data, err)
+		t.Fatalf("context file of an export without tokens:\n%s (%v)", data, err)
 	}
 }
 
 // A signer has no source tokens: its export records none, and one given
-// names is refused.
-func TestASignerExportRecordsNoSourceTokenNames(t *testing.T) {
+// tokens is refused.
+func TestASignerExportRecordsNoSourceTokens(t *testing.T) {
 	ctx, err := policycontext.New(noderole.RoleSigner, apconfig.DefaultGenesisHashNetworkResolver(), asaset.Empty())
 	if err != nil {
 		t.Fatal(err)
@@ -79,19 +79,19 @@ func TestASignerExportRecordsNoSourceTokenNames(t *testing.T) {
 		t.Fatalf("a signer export recorded %v", got)
 	}
 	if _, err := Write(filepath.Join(t.TempDir(), "export"), []Document{def}, ctx, set, snapshot,
-		map[string][]string{policy.DefaultKey: {"ops"}}, exportTime); err == nil {
-		t.Fatal("a signer export recorded source token names")
+		policy.ExternalTokenBindings{policy.DefaultKey: {"ops": {}}}, exportTime); err == nil {
+		t.Fatal("a signer export recorded source tokens")
 	}
 }
 
-// Token names sit beside the digests: an export whose recorded names differ
-// from the node's tokens now is still the node's snapshot, so a token set or
+// Tokens sit beside the digests: an export whose recorded tokens differ from
+// the node's tokens now is still the node's snapshot, so a token set or
 // removed after the export does not make an apply from it stale.
-func TestSourceTokenNamesDoNotMakeAnExportStale(t *testing.T) {
+func TestSourceTokensDoNotMakeAnExportStale(t *testing.T) {
 	def, key := exportDoc(policy.DefaultKey, "{}"), exportDoc(exportTestKey, "{\"k\":1}")
 	view := contextView(t, exportSet(def, key))
 	var exports [][]string
-	for _, tokens := range []map[string][]string{{exportTestKey: {"screening"}}, {policy.DefaultKey: {"ops"}}, {}, nil} {
+	for _, tokens := range []policy.ExternalTokenBindings{{exportTestKey: {"screening": {1}}}, {policy.DefaultKey: {"ops": {2}}}, {}, nil} {
 		paths, err := view.writeWithTokens(filepath.Join(t.TempDir(), "export"), []Document{def, key}, tokens)
 		if err != nil {
 			t.Fatal(err)

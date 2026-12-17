@@ -1045,11 +1045,13 @@ type RemoveASAResult struct {
 	Error           string
 }
 
-// SetSourceTokenRequest sets Source's token for a cosigner policy selector.
-// The service copies Token; the caller zeroes it.
+// SetSourceTokenRequest sets Source's token for a cosigner policy selector,
+// bound to Binding, the lowercase hex of the destination the operator
+// confirmed. The service copies Token; the caller zeroes it.
 type SetSourceTokenRequest struct {
 	Selector string
 	Source   string
+	Binding  string
 	Token    []byte
 }
 
@@ -1101,20 +1103,35 @@ type SourceTokenSelector struct {
 // Source token states and selector policies: the wire values, named here for
 // the services that produce them.
 const (
-	SourceTokenInUse         = protocol.SourceTokenInUse
-	SourceTokenUnused        = protocol.SourceTokenUnused
-	SourceTokenNeeded        = protocol.SourceTokenNeeded
-	SourceTokenPolicyOwn     = protocol.SourceTokenPolicyOwn
-	SourceTokenPolicyDefault = protocol.SourceTokenPolicyDefault
+	SourceTokenInUse          = protocol.SourceTokenInUse
+	SourceTokenBoundElsewhere = protocol.SourceTokenBoundElsewhere
+	SourceTokenUnused         = protocol.SourceTokenUnused
+	SourceTokenNeeded         = protocol.SourceTokenNeeded
+	SourceTokenPolicyOwn      = protocol.SourceTokenPolicyOwn
+	SourceTokenPolicyDefault  = protocol.SourceTokenPolicyDefault
 )
 
 // SourceTokenInfo is one token, or one a source needs, without its value.
-// SetAt is zero for a needed one. State is SourceTokenInUse,
-// SourceTokenUnused or SourceTokenNeeded.
+// SetAt is zero and Binding empty for a needed one. State is
+// SourceTokenInUse, SourceTokenBoundElsewhere, SourceTokenUnused or
+// SourceTokenNeeded. Destination is where the selector's document sends the
+// source's token, nil when no source of it takes one by this name.
 type SourceTokenInfo struct {
-	Source string
-	SetAt  time.Time
-	State  string
+	Source      string
+	SetAt       time.Time
+	Binding     string
+	State       string
+	Destination *SourceTokenDestination
+}
+
+// SourceTokenDestination is where a source sends its token, and the binding
+// of the four: protocol.SourceTokenDestination.
+type SourceTokenDestination struct {
+	BaseURL string
+	TLSPins []string
+	Header  string
+	Prefix  string
+	Binding string
 }
 
 // PolicyNetwork is one network token and the chain it names on the node.

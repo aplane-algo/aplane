@@ -54,7 +54,7 @@ func zeroed(kr *crypto.Keyring) bool { return kr != nil && kr.CurrentTerm() == 0
 
 // tokenZeroed reports whether ix, a build's token index, has been zeroed.
 func tokenZeroed(ix *sourcetokens.Index, token string) bool {
-	value, _ := ix.TokenFor(sourcetokens.DefaultSelector, "screening")
+	value, _ := ix.TokenFor(sourcetokens.DefaultSelector, "screening", sourceTokenTestSource)
 	return value != token
 }
 

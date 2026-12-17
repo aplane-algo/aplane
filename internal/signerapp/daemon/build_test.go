@@ -29,6 +29,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signerruntime "github.com/aplane-algo/aplane/internal/signerapp/runtime"
@@ -108,7 +109,7 @@ func writeTokenEntry(t *testing.T, server *Signer, name string) {
 // which fails the node closed, and not a content defect.
 func TestTheBuildClassifiesTheSourceTokens(t *testing.T) {
 	t.Run("damaged on a cosigner", func(t *testing.T) {
-		server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDefaultWithSources(t))
+		server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDocumentWithSources(t, policy.DefaultKey))
 		t.Cleanup(cleanup)
 		t.Cleanup(server.productRuntime().StopKeyWatcher)
 		writeTokenEntry(t, server, "notes.txt")
@@ -348,7 +349,7 @@ func TestReloadAndUnlockFailClosedOnConflictingKeyType(t *testing.T) {
 		{
 			name: "spending key on a cosigner",
 			setup: func(t *testing.T) *Signer {
-				server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDefaultWithSources(t))
+				server, cleanup := setupTestNode(t, noderole.RoleCosigner, cosignerDocumentWithSources(t, policy.DefaultKey))
 				t.Cleanup(cleanup)
 				t.Cleanup(server.productRuntime().StopKeyWatcher)
 				plantWitnessKey(t, server)

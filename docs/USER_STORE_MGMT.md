@@ -532,7 +532,10 @@ with no file of its own follows the destination's default.
 A cosigner key's source tokens travel the same way: the backup carries them
 encrypted under the export passphrase, `restore preview` names the sources
 each key has a token for (never a token), and restore writes them with the
-key, so the restored key's external checks can authenticate at once. A
+key, so the restored key's external checks can authenticate at once. Each
+token keeps the destination it was set for, so it is sent only while the
+key's document on the destination sends that source to the same base URL,
+pins, header and prefix. A
 destination that already holds different tokens for that key, or a token file
 that no longer decrypts, is a conflict that `--replace-existing` replaces;
 identical tokens are left as they are, and a destination's tokens are kept

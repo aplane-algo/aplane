@@ -302,7 +302,7 @@ func exportAll(ctx context.Context, backend Backend, streams Streams, dir string
 		}
 		docs = append(docs, policyexport.Document{Key: info.Key, Document: doc.Document, SHA256: info.SHA256})
 	}
-	tokens := exportSourceTokenNames(ctx, backend, pctx, streams)
+	tokens := exportSourceTokenBindings(ctx, backend, pctx, streams)
 	paths, err := apadminapp.WritePolicyExport(dir, docs, pctx, tokens, time.Now())
 	if err != nil {
 		if len(paths) > 0 {
@@ -314,20 +314,20 @@ func exportAll(ctx context.Context, backend Backend, streams Streams, dir string
 	return nil
 }
 
-// exportSourceTokenNames reads, on a cosigner, the source names every
-// selector with a token has one for, for the export to record. When the node
-// cannot say, the export records none and says so in one line: appolicy
-// check then gives no missing-token warning for it.
-func exportSourceTokenNames(ctx context.Context, backend Backend, pctx adminproto.PolicyContextView, streams Streams) map[string][]string {
+// exportSourceTokenBindings reads, on a cosigner, the binding of every token
+// by selector and source, for the export to record. When the node cannot
+// say, the export records none and says so in one line: appolicy check then
+// gives no missing-token warning for it.
+func exportSourceTokenBindings(ctx context.Context, backend Backend, pctx adminproto.PolicyContextView, streams Streams) policy.ExternalTokenBindings {
 	if pctx.NodeRole != string(noderole.RoleCosigner) {
 		return nil
 	}
-	names, err := backend.SourceTokenNames(ctx)
+	bindings, err := backend.SourceTokenBindings(ctx)
 	if err != nil {
-		_, _ = fmt.Fprintf(streams.Stderr, "note: the export records no source token names, so appolicy check gives no missing-token warning from it: %v\n", err)
+		_, _ = fmt.Fprintf(streams.Stderr, "note: the export records no source tokens, so appolicy check gives no missing-token warning from it: %v\n", err)
 		return nil
 	}
-	return names
+	return bindings
 }
 
 // selectExport finds the export context the files come from, unless the

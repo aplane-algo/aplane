@@ -13,6 +13,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/signerapp/storevalidate"
 	"github.com/aplane-algo/aplane/internal/sourcetokens"
@@ -65,7 +66,7 @@ func newTokenStore(t *testing.T, role noderole.Role) tokenStore {
 
 func (s tokenStore) setToken(t *testing.T, selector string) {
 	t.Helper()
-	f, err := sourcetokens.SetToken(nil, selector, "screening", []byte("token-value"), time.Unix(1_785_200_000, 0))
+	f, err := sourcetokens.SetToken(nil, selector, "screening", []byte("token-value"), policy.ExternalTokenBinding{}, time.Unix(1_785_200_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

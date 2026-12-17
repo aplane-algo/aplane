@@ -7,19 +7,27 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-const sourceTokenUsage = "usage: apadmin source token <set SELECTOR SOURCE [--token-stdin] | remove SELECTOR SOURCE | list [SELECTOR]>"
+const sourceTokenUsage = "usage: apadmin source token <set SELECTOR SOURCE [--binding HEX] [--token-stdin] | remove SELECTOR SOURCE | list [SELECTOR]>"
 
 // tokenStdinFlag reads the token from stdin instead of prompting for it. A
 // token is never a command-line argument, which would put it in the process
 // list.
 const tokenStdinFlag = "--token-stdin"
+
+// bindingFlag names the destination the token is for, as the binding apadmin
+// source token list SELECTOR shows, instead of confirming it at a prompt.
+// --token-stdin needs it: stdin then carries the token, and nothing is left
+// to answer a prompt with.
+const bindingFlag = "--binding"
 
 // maxTokenInput bounds what --token-stdin reads. The signer refuses a token
 // over 1024 bytes; this only keeps a wrong file from being read whole.
@@ -32,6 +40,7 @@ type sourceTokenCommand struct {
 	verb       string
 	selector   string
 	source     string
+	binding    string
 	tokenStdin bool
 }
 
@@ -53,15 +62,30 @@ func parseSourceTokenCommand(args []string) (sourceTokenCommand, error) {
 	}
 	cmd := sourceTokenCommand{verb: args[1]}
 	var operands []string
-	for _, arg := range args[2:] {
-		if arg == tokenStdinFlag && cmd.verb == "set" && !cmd.tokenStdin {
+	rest := args[2:]
+	for i := 0; i < len(rest); i++ {
+		arg := rest[i]
+		switch {
+		case arg == tokenStdinFlag && cmd.verb == "set" && !cmd.tokenStdin:
 			cmd.tokenStdin = true
-			continue
-		}
-		if strings.HasPrefix(arg, "-") {
+		case arg == bindingFlag && cmd.verb == "set" && cmd.binding == "" && i+1 < len(rest) && rest[i+1] != "":
+			i++
+			cmd.binding = rest[i]
+		case strings.HasPrefix(arg, "-"):
 			return sourceTokenCommand{}, errors.New(sourceTokenUsage)
+		default:
+			operands = append(operands, arg)
 		}
-		operands = append(operands, arg)
+	}
+	if cmd.tokenStdin && cmd.binding == "" {
+		return sourceTokenCommand{}, fmt.Errorf("%s needs %s: stdin carries the token, so the destination cannot be confirmed at a prompt; apadmin source token list SELECTOR shows each source's binding", tokenStdinFlag, bindingFlag)
+	}
+	// The signer checks the binding too; one that cannot be a binding (a
+	// flag taken as its value, say) is refused here, before a token is read.
+	if cmd.binding != "" {
+		if _, err := policy.ParseExternalTokenBinding(cmd.binding); err != nil {
+			return sourceTokenCommand{}, fmt.Errorf("%s: %w", bindingFlag, err)
+		}
 	}
 	switch {
 	case cmd.verb == "list" && len(operands) <= 1:
@@ -87,7 +111,23 @@ func (c Catalog) runSourceToken(cmd sourceTokenCommand) error {
 	}
 }
 
+// setSourceToken sets a token for the destination the operator confirmed:
+// the one --binding names, or the one the selector's document now sends the
+// source's token to, shown and confirmed at a prompt. The signer sets it
+// only if that is still where the document sends it.
 func (c Catalog) setSourceToken(cmd sourceTokenCommand) error {
+	binding := cmd.binding
+	if binding == "" {
+		destination, err := c.sourceTokenDestination(cmd.selector, cmd.source)
+		if err != nil {
+			return err
+		}
+		writeDestination(c.Streams.Stderr, fmt.Sprintf("Source %s of %s sends its token to:", cmd.source, cmd.selector), destination)
+		if !c.Confirm("Set a token for this destination? [y/N]: ") {
+			return errors.New("source token set cancelled")
+		}
+		binding = destination.Binding
+	}
 	var token []byte
 	var err error
 	if cmd.tokenStdin {
@@ -102,7 +142,7 @@ func (c Catalog) setSourceToken(cmd sourceTokenCommand) error {
 	var result protocol.SourceTokenChangeResultMessage
 	if err := c.Client.Request(protocol.SourceTokenSetMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSourceTokenSet, ID: c.requestID("source-token-set")},
-		Selector:    cmd.selector, Source: cmd.source, Token: protocol.SensitiveBytes(token),
+		Selector:    cmd.selector, Source: cmd.source, Binding: binding, Token: protocol.SensitiveBytes(token),
 	}, &result); err != nil {
 		return err
 	}
@@ -110,12 +150,58 @@ func (c Catalog) setSourceToken(cmd sourceTokenCommand) error {
 		return resultError("source token set failed", result.Code, result.Error)
 	}
 	c.info("token set for source %s on %s", cmd.source, cmd.selector)
-	for _, row := range result.Tokens {
-		if row.Source == cmd.source && row.State == protocol.SourceTokenUnused {
-			c.warn("no source %s of the policy document for %s takes a token, so this token is unused", cmd.source, cmd.selector)
+	return nil
+}
+
+// sourceTokenDestination is where selector's own document sends source's
+// token, from a listing of the selector.
+func (c Catalog) sourceTokenDestination(selector, source string) (*protocol.SourceTokenDestination, error) {
+	var result protocol.SourceTokenListResultMessage
+	if err := c.Client.Request(protocol.SourceTokenListMessage{
+		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSourceTokenList, ID: c.requestID("source-token-list")},
+		Selector:    selector,
+	}, &result); err != nil {
+		return nil, err
+	}
+	if !result.Success {
+		return nil, resultError("source token list failed", result.Code, result.Error)
+	}
+	for _, listing := range result.Selectors {
+		if listing.Selector != selector {
+			continue
+		}
+		if listing.Policy == protocol.SourceTokenPolicyDefault {
+			return nil, fmt.Errorf("%s follows the node default, whose checks send the tokens of default; set the token on default", termsafe.Line(selector))
+		}
+		for _, token := range listing.Tokens {
+			if token.Source == source && token.Destination != nil {
+				return token.Destination, nil
+			}
 		}
 	}
-	return nil
+	return nil, fmt.Errorf("no source %s of the policy document for %s takes a token", termsafe.Line(source), termsafe.Line(selector))
+}
+
+// writeDestination prints where a source sends its token, under title: the
+// four fields its binding covers, the prefix quoted so its spaces show, and
+// the binding. Each is printed whole and in ASCII, every other character
+// escaped, so a host with a letter that only looks like the expected one
+// shows it.
+func writeDestination(w io.Writer, title string, d *protocol.SourceTokenDestination) {
+	pins := "none (the system's trust roots)"
+	if len(d.TLSPins) > 0 {
+		pins = strings.Join(d.TLSPins, " ")
+	}
+	_, _ = fmt.Fprintln(w, termsafe.Line(title))
+	for _, field := range [][2]string{
+		{"base URL", termsafe.ASCII(d.BaseURL)},
+		{"TLS pins", termsafe.ASCII(pins)},
+		{"header", termsafe.ASCII(d.Header)},
+		{"prefix", strconv.QuoteToASCII(d.Prefix)},
+		{"binding", termsafe.ASCII(d.Binding)},
+	} {
+		_, _ = fmt.Fprintf(w, "  %-9s %s\n", field[0], field[1])
+	}
 }
 
 func (c Catalog) removeSourceToken(cmd sourceTokenCommand) error {
@@ -162,6 +248,11 @@ func (c Catalog) listSourceTokens(selector string) error {
 		after = next
 	}
 	rows := [][]string{{"SELECTOR", "SOURCE", "SET", "STATE"}}
+	type destination struct {
+		selector string
+		token    protocol.SourceTokenInfo
+	}
+	var destinations []destination
 	for _, listing := range listings {
 		if listing.Selector == selector && listing.Policy == protocol.SourceTokenPolicyDefault {
 			c.info("%s follows the node default, whose checks use the tokens of default", selector)
@@ -172,12 +263,22 @@ func (c Catalog) listSourceTokens(selector string) error {
 				set = "-"
 			}
 			rows = append(rows, []string{listing.Selector, token.Source, set, sourceTokenStateLabel(token.State)})
+			if selector != "" && token.Destination != nil {
+				destinations = append(destinations, destination{listing.Selector, token})
+			}
 		}
 	}
 	if len(rows) == 1 {
 		c.info("no source tokens are set or needed")
-	} else {
-		writeTable(c.Streams.Stdout, rows)
+		return nil
+	}
+	writeTable(c.Streams.Stdout, rows)
+	// A listing of one selector also says where each source that serves it
+	// sends its token, with the binding a set's --binding names: default's
+	// too, for a key that follows the node default.
+	for _, d := range destinations {
+		_, _ = fmt.Fprintln(c.Streams.Stdout)
+		writeDestination(c.Streams.Stdout, fmt.Sprintf("%s %s:", d.selector, d.token.Source), d.token.Destination)
 	}
 	return nil
 }
@@ -186,6 +287,8 @@ func sourceTokenStateLabel(state string) string {
 	switch state {
 	case protocol.SourceTokenInUse:
 		return "in use"
+	case protocol.SourceTokenBoundElsewhere:
+		return "set for another destination"
 	case protocol.SourceTokenUnused:
 		return "unused"
 	case protocol.SourceTokenNeeded:

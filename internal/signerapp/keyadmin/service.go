@@ -44,15 +44,17 @@ type (
 )
 
 const (
-	ErrorInvalidInput      = svcerr.KindBadRequest
-	ErrorInvalidPassphrase = svcerr.KindInvalidPassphrase
-	ErrorLocked            = svcerr.KindLocked
-	ErrorNotFound          = svcerr.KindNotFound
-	ErrorCacheRefresh      = svcerr.KindCacheRefresh
-	ErrorRecoveryBlocked   = svcerr.KindRecoveryBlocked
-	ErrorSourceTokenNotSet = svcerr.KindSourceTokenNotSet
-	ErrorInternal          = svcerr.KindInternal
-	ErrorUnavailable       = svcerr.KindUnavailable
+	ErrorInvalidInput                  = svcerr.KindBadRequest
+	ErrorInvalidPassphrase             = svcerr.KindInvalidPassphrase
+	ErrorLocked                        = svcerr.KindLocked
+	ErrorNotFound                      = svcerr.KindNotFound
+	ErrorCacheRefresh                  = svcerr.KindCacheRefresh
+	ErrorRecoveryBlocked               = svcerr.KindRecoveryBlocked
+	ErrorSourceTokenNotSet             = svcerr.KindSourceTokenNotSet
+	ErrorSourceTokenDestinationChanged = svcerr.KindSourceTokenDestinationChanged
+	ErrorSourceTokenFileFull           = svcerr.KindSourceTokenFileFull
+	ErrorInternal                      = svcerr.KindInternal
+	ErrorUnavailable                   = svcerr.KindUnavailable
 )
 
 type GenerateResult struct {

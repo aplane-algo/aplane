@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/sourcetokens"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
@@ -30,7 +31,7 @@ func activeStoreForTokenTest(t *testing.T, root string, passphrase []byte) (stor
 
 func tokenFileForApstoreTest(t *testing.T, selector, token string) *sourcetokens.File {
 	t.Helper()
-	f, err := sourcetokens.SetToken(nil, selector, "screening", []byte(token), time.Unix(1_700_000_000, 0))
+	f, err := sourcetokens.SetToken(nil, selector, "screening", []byte(token), policy.ExternalTokenBinding{}, time.Unix(1_700_000_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +67,8 @@ func TestCmdSourceTokenDiscardRemovesADamagedTokenFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the tokens still fail to load: %v", err)
 		}
-		if _, ok := index.TokenFor(sourcetokens.DefaultSelector, "screening"); ok {
-			t.Fatal("the discarded selector still has a token")
+		if bindings, _ := index.BindingsFor(sourcetokens.DefaultSelector); len(bindings) != 0 {
+			t.Fatalf("the discarded selector still has tokens: %v", bindings)
 		}
 	})
 }

@@ -226,20 +226,22 @@ func TestSigningServiceReadsSourceTokensFromTheRuntimeIndex(t *testing.T) {
 	if !ok || runner.Tokens == nil {
 		t.Fatalf("ExternalChecks = %#v, want a runner that reads tokens", svc.ExternalChecks)
 	}
-	if _, ok := runner.Tokens(keyID, "screening"); ok {
+	screening := policy.ExternalSourceV1{BaseURL: "https://screening.example", Token: &policy.ExternalTokenV1{Header: "Authorization"}}
+	binding, _ := screening.TokenBinding()
+	if _, ok := runner.Tokens(keyID, "screening", screening); ok {
 		t.Fatal("a token was found before any was published")
 	}
-	f, err := sourcetokens.SetToken(nil, keyID, "screening", []byte("token-value"), time.Unix(1_785_200_000, 0))
+	f, err := sourcetokens.SetToken(nil, keyID, "screening", []byte("token-value"), binding, time.Unix(1_785_200_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Zero()
 	ir.PublishSourceTokens(sourcetokens.NewIndex([]*sourcetokens.File{f}))
-	if got, ok := runner.Tokens(keyID, "screening"); !ok || got != "token-value" {
+	if got, ok := runner.Tokens(keyID, "screening", screening); !ok || got != "token-value" {
 		t.Fatalf("Tokens() = %q, %v; want the token published after the service was built", got, ok)
 	}
 	ir.Lock()
-	if _, ok := runner.Tokens(keyID, "screening"); ok {
+	if _, ok := runner.Tokens(keyID, "screening", screening); ok {
 		t.Fatal("a token was found after the signer locked")
 	}
 }
@@ -290,43 +292,12 @@ func TestCosignerExternalCheckDuringRecoveryReloadAnswersLocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	componentKey, err := witness.ID(witness.Ed25519V1, bytes.Repeat([]byte{0xab}, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := types.Address{25}.String()
-	allowed := types.Address{26}.String()
-	doc := policytest.MustDocument(noderole.RoleCosigner, policy.DefaultKey, fmt.Sprintf(`{
-		"transfer_policy": {
-			"routes": [{
-				"id": "allow_test",
-				"networks": ["testnet"],
-				"sources": [%q],
-				"assets": ["algo"],
-				"destinations": [%q]
-			}]
-		},
-		"external_sources": {
-			"screening": {
-				"base_url": "https://127.0.0.1:1",
-				"token": {"header": "Authorization", "prefix": "Bearer "}
-			}
-		},
-		"external_checks": [{
-			"id": "screen",
-			"source": "screening",
-			"scope": "movement",
-			"networks": ["*"],
-			"path": "/screen/{destination}",
-			"require": [{"pointer": "/score", "op": "le", "number": "30"}]
-		}]
-	}`, source, allowed))
-	np, err := policyruntime.Compile(noderole.RoleCosigner, server.config, []policy.StoredDocument{{Key: policy.DefaultKey, Bytes: []byte(doc)}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	np := screeningCosignerPolicy(t, server, "https://127.0.0.1:1")
 	ir.SetVerifiedPolicyState(np, nil, nil)
-	tokFile, err := sourcetokens.SetToken(nil, policy.DefaultKey, "screening", []byte("live-token"), time.Unix(1_785_200_000, 0))
+	// The token is bound to where the document sends it, so only recovery
+	// keeps the lookup from finding it.
+	binding, _ := np.Default.ExternalSources["screening"].TokenBinding()
+	tokFile, err := sourcetokens.SetToken(nil, policy.DefaultKey, "screening", []byte("live-token"), binding, time.Unix(1_785_200_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,15 +316,78 @@ func TestCosignerExternalCheckDuringRecoveryReloadAnswersLocked(t *testing.T) {
 	runner := svc.ExternalChecks.(*externalcheck.Runner)
 	baseTokens := runner.Tokens
 	var tokenLookups atomic.Int32
-	runner.Tokens = func(selector, sourceName string) (string, bool) {
+	runner.Tokens = func(selector, sourceName string, source policy.ExternalSourceV1) (string, bool) {
 		tokenLookups.Add(1)
 		// Enter recovery via Reload right before reading the token, hitting
 		// the window where recovery clears sourceTokens while the external
 		// check holds its key use.
 		_, _ = ir.Reload()
-		return baseTokens(selector, sourceName)
+		return baseTokens(selector, sourceName, source)
 	}
 
+	req := screeningComponentRequest(t, "cmp-recovery-token-race")
+	_, signErr := svc.SignComponentsWithContext(context.Background(), req, ir.SnapshotKeySession())
+	if tokenLookups.Load() != 1 {
+		t.Fatalf("token lookups = %d, want 1 (external check did not reach token lookup; err=%#v)", tokenLookups.Load(), signErr)
+	}
+	if signErr == nil || signErr.Kind != signersigning.ErrorLocked {
+		t.Fatalf("SignComponentsWithContext() error = %#v, want locked", signErr)
+	}
+	if !ir.IsRecovery() {
+		t.Fatalf("state = %v, want recovery", ir.GetState())
+	}
+	if audit.rejections.Load() != 0 {
+		t.Fatalf("cosigner policy rejection audits = %d, want 0", audit.rejections.Load())
+	}
+}
+
+// screeningCosignerPolicy is a cosigner node default whose movement check
+// "screen" looks up the screening source at baseURL with a token, for a
+// payment from address 25 to address 26 on testnet.
+func screeningCosignerPolicy(t *testing.T, server *Signer, baseURL string) *policyruntime.NodePolicy {
+	t.Helper()
+	source := types.Address{25}.String()
+	allowed := types.Address{26}.String()
+	doc := policytest.MustDocument(noderole.RoleCosigner, policy.DefaultKey, fmt.Sprintf(`{
+		"transfer_policy": {
+			"routes": [{
+				"id": "allow_test",
+				"networks": ["testnet"],
+				"sources": [%q],
+				"assets": ["algo"],
+				"destinations": [%q]
+			}]
+		},
+		"external_sources": {
+			"screening": {
+				"base_url": %q,
+				"token": {"header": "Authorization", "prefix": "Bearer "}
+			}
+		},
+		"external_checks": [{
+			"id": "screen",
+			"source": "screening",
+			"scope": "movement",
+			"networks": ["*"],
+			"path": "/screen/{destination}",
+			"require": [{"pointer": "/score", "op": "le", "number": "30"}]
+		}]
+	}`, source, allowed, baseURL))
+	np, err := policyruntime.Compile(noderole.RoleCosigner, server.config, []policy.StoredDocument{{Key: policy.DefaultKey, Bytes: []byte(doc)}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return np
+}
+
+// screeningComponentRequest asks a cosigner component for a payment the
+// screening policy's check covers.
+func screeningComponentRequest(t *testing.T, requestID string) signerapi.ComponentRequest {
+	t.Helper()
+	componentKey, err := witness.ID(witness.Ed25519V1, bytes.Repeat([]byte{0xab}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	rawGenHash, err := base64.StdEncoding.DecodeString(testnetGenesisB64)
 	if err != nil {
 		t.Fatal(err)
@@ -375,8 +409,8 @@ func TestCosignerExternalCheckDuringRecoveryReloadAnswersLocked(t *testing.T) {
 			Amount:   1,
 		},
 	}
-	req := signerapi.ComponentRequest{
-		RequestID:     "cmp-recovery-token-race",
+	return signerapi.ComponentRequest{
+		RequestID:     requestID,
 		GroupBytesHex: []string{txnutil.EncodeWithPrefixHex(txn)},
 		Targets: []signerapi.ComponentTarget{{
 			TargetIndex:  0,
@@ -384,17 +418,68 @@ func TestCosignerExternalCheckDuringRecoveryReloadAnswersLocked(t *testing.T) {
 			ComponentKey: componentKey,
 		}},
 	}
-	_, signErr := svc.SignComponentsWithContext(context.Background(), req, ir.SnapshotKeySession())
-	if tokenLookups.Load() != 1 {
-		t.Fatalf("token lookups = %d, want 1 (external check did not reach token lookup; err=%#v)", tokenLookups.Load(), signErr)
+}
+
+// A request holds the policy it started with. One paused at its token
+// lookup while the policy moves the source to B and its token is replaced
+// with one set for B is not given that token: it was set for another
+// destination than the request's A, so the check refuses with
+// token_not_set and nothing is sent. Equality decides, so the token set for
+// A again serves a request that holds A.
+func TestAPausedExternalCheckGetsNoTokenSetForAnotherDestination(t *testing.T) {
+	server := characterizedSigner(t)
+	ir := server.productRuntime()
+	atA := screeningCosignerPolicy(t, server, "https://127.0.0.1:1")
+	atB := screeningCosignerPolicy(t, server, "https://127.0.0.1:2")
+	index := func(np *policyruntime.NodePolicy, token string) *sourcetokens.Index {
+		t.Helper()
+		binding, _ := np.Default.ExternalSources["screening"].TokenBinding()
+		f, err := sourcetokens.SetToken(nil, policy.DefaultKey, "screening", []byte(token), binding, time.Unix(1_785_200_000, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(f.Zero)
+		return sourcetokens.NewIndex([]*sourcetokens.File{f})
 	}
-	if signErr == nil || signErr.Kind != signersigning.ErrorLocked {
-		t.Fatalf("SignComponentsWithContext() error = %#v, want locked", signErr)
+	ir.SetVerifiedPolicyState(atA, nil, nil)
+	ir.PublishSourceTokens(index(atA, "tok-a"))
+
+	svc := server.newSigningServiceWithAudit(ir, &rejectCountingAudit{signingAudit: &signingAuditLogger{log: server.auditLog}})
+	svc.HoldsCosignerKey = func(string) bool { return true }
+	runner := svc.ExternalChecks.(*externalcheck.Runner)
+	baseTokens := runner.Tokens
+	var handed []string
+	runner.Tokens = func(selector, sourceName string, source policy.ExternalSourceV1) (string, bool) {
+		// The pause: the policy moves the source and the token is replaced
+		// for the new destination before this lookup reads the index.
+		ir.SetVerifiedPolicyState(atB, nil, nil)
+		ir.PublishSourceTokens(index(atB, "tok-b"))
+		token, ok := baseTokens(selector, sourceName, source)
+		if ok {
+			handed = append(handed, token)
+		}
+		return token, ok
 	}
-	if !ir.IsRecovery() {
-		t.Fatalf("state = %v, want recovery", ir.GetState())
+	_, signErr := svc.SignComponentsWithContext(context.Background(), screeningComponentRequest(t, "cmp-paused-token"), ir.SnapshotKeySession())
+	if len(handed) != 0 {
+		t.Fatalf("the request holding A was handed %q", handed)
 	}
-	if audit.rejections.Load() != 0 {
-		t.Fatalf("cosigner policy rejection audits = %d, want 0", audit.rejections.Load())
+	if signErr == nil || signErr.Kind != signersigning.ErrorForbidden || !strings.Contains(signErr.Message, "external_check:screen:token_not_set") {
+		t.Fatalf("SignComponentsWithContext() error = %#v, want a token_not_set refusal", signErr)
+	}
+
+	// Back at A: a request that holds A is handed the token set for A.
+	ir.SetVerifiedPolicyState(atA, nil, nil)
+	ir.PublishSourceTokens(index(atA, "tok-a"))
+	runner.Tokens = func(selector, sourceName string, source policy.ExternalSourceV1) (string, bool) {
+		token, ok := baseTokens(selector, sourceName, source)
+		if ok {
+			handed = append(handed, token)
+		}
+		return token, ok
+	}
+	_, _ = svc.SignComponentsWithContext(context.Background(), screeningComponentRequest(t, "cmp-back-at-a"), ir.SnapshotKeySession())
+	if len(handed) != 1 || handed[0] != "tok-a" {
+		t.Fatalf("back at A the request was handed %q, want the token set for A", handed)
 	}
 }

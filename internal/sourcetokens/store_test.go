@@ -176,11 +176,11 @@ func TestLoadIndexHoldsEverySelectorsTokens(t *testing.T) {
 		{testKeyID, "ops", "token-of-" + testKeyID[:4]},
 		{DefaultSelector, "ops", "default-token"},
 	} {
-		if got, ok := x.TokenFor(want.selector, want.source); !ok || got != want.token {
+		if got, ok := x.TokenFor(want.selector, want.source, testSource); !ok || got != want.token {
 			t.Fatalf("TokenFor(%s, %s) = %q, %v", want.selector, want.source, got, ok)
 		}
 	}
-	if _, ok := x.TokenFor(otherTestKeyID, "ops"); ok {
+	if _, ok := x.TokenFor(otherTestKeyID, "ops", testSource); ok {
 		t.Fatal("TokenFor() found a token for a selector with none")
 	}
 }

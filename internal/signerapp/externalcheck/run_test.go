@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/sourcetokens"
 )
 
 // source is a stub REST source: it answers each path with the JSON given for
@@ -118,7 +119,7 @@ func TestRunTokens(t *testing.T) {
 	// No token: refused before any connection is made.
 	for name, tokens := range map[string]TokenFor{
 		"no token store":          nil,
-		"no token for the source": func(string, string) (string, bool) { return "", false },
+		"no token for the source": func(string, string, policy.ExternalSourceV1) (string, bool) { return "", false },
 	} {
 		_, refusal := (&Runner{Fetcher: &Fetcher{}, Tokens: tokens}).Run(context.Background(), cfg, req)
 		if refusal == nil || refusal.RuleID() != "external_check:switch:token_not_set" || refusal.Detail != "no token set" {
@@ -129,10 +130,14 @@ func TestRunTokens(t *testing.T) {
 		t.Fatalf("%d requests reached the source without a token, want none", got)
 	}
 
-	// The token is looked up under the governing document's key.
+	// The token is looked up under the governing document's key, for the
+	// source as the request's own policy defines it.
 	var asked []string
-	tokens := func(selector, name string) (string, bool) {
+	tokens := func(selector, name string, source policy.ExternalSourceV1) (string, bool) {
 		asked = append(asked, selector+"/"+name)
+		if source.BaseURL != cfg.ExternalSources["s"].BaseURL || source.Token != cfg.ExternalSources["s"].Token {
+			t.Errorf("token asked for source %+v, not the request's own", source)
+		}
 		return "s3cret", true
 	}
 	if _, refusal := (&Runner{Fetcher: &Fetcher{}, Tokens: tokens}).Run(context.Background(), cfg, req); refusal != nil {
@@ -144,6 +149,75 @@ func TestRunTokens(t *testing.T) {
 	if strings.Contains((&Refusal{CheckID: "c", Detail: "x"}).AuditReason(), "s3cret") {
 		t.Fatal("unreachable")
 	}
+}
+
+// A token is sent only where it was set for. A document that moves the
+// source elsewhere gets no token there, before any connection. A request
+// that holds a policy sending the source to A, while the index holds a
+// token set for B, as after a replacement made while it ran, is never sent
+// that token, and refuses as a missing token would (the daemon's
+// TestAPausedExternalCheckGetsNoTokenSetForAnotherDestination pauses a real
+// request at its lookup). A destination that is the one a token was set for
+// gets it.
+func TestRunSendsATokenOnlyWhereItWasSetFor(t *testing.T) {
+	srcA := newSource(t, map[string]string{"/switch": `{"enabled": true}`})
+	srcB := newSource(t, map[string]string{"/switch": `{"enabled": true}`})
+	const token = `, "token": {"header": "X-Api-Key"}`
+	cfgA := compileChecks(t, srcA.sources(token), "["+switchCheck+"]")
+	cfgB := compileChecks(t, srcB.sources(token), "["+switchCheck+"]")
+	req := requestOf(payment(addr(1), addr(2), 5))
+	bound := func(cfg *policy.Config, value string) *sourcetokens.Index {
+		binding, ok := cfg.ExternalSources["s"].TokenBinding()
+		if !ok {
+			t.Fatal("the source takes no token")
+		}
+		f, err := sourcetokens.SetToken(nil, testWitnessKey, "s", []byte(value), binding, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Zero()
+		return sourcetokens.NewIndex([]*sourcetokens.File{f})
+	}
+	var h sourcetokens.Holder
+	runner := &Runner{Fetcher: &Fetcher{}, Tokens: h.TokenFor}
+
+	h.Publish(bound(cfgA, "token-for-a"))
+	if _, refusal := runner.Run(context.Background(), cfgA, req); refusal != nil {
+		t.Fatalf("Run(A, token for A) refusal = %s", refusal.AuditReason())
+	}
+	// The document moves the source to B and the token stays set for A: B
+	// gets none, and no connection is made to it.
+	if _, refusal := runner.Run(context.Background(), cfgB, req); refusal == nil || refusal.RuleID() != "external_check:switch:token_not_set" {
+		t.Fatalf("Run(B, token for A) refusal = %+v, want token_not_set", refusal)
+	}
+	if got := srcB.hits.Load(); got != 0 {
+		t.Fatalf("B was reached %d times with a token set for A", got)
+	}
+	// The token is replaced with one set for B while a request holding A's
+	// policy runs: A gets no token.
+	h.Publish(bound(cfgB, "token-for-b"))
+	_, refusal := runner.Run(context.Background(), cfgA, req)
+	if refusal == nil || refusal.RuleID() != "external_check:switch:token_not_set" || refusal.Detail != "no token set" {
+		t.Fatalf("Run(A, token for B) refusal = %+v, want token_not_set", refusal)
+	}
+	if _, refusal := runner.Run(context.Background(), cfgB, req); refusal != nil {
+		t.Fatalf("Run(B, token for B) refusal = %s", refusal.AuditReason())
+	}
+	// A's token, set again for A, works at A again.
+	h.Publish(bound(cfgA, "token-for-a"))
+	if _, refusal := runner.Run(context.Background(), cfgA, req); refusal != nil {
+		t.Fatalf("Run(A, token for A again) refusal = %s", refusal.AuditReason())
+	}
+	srcA.mu.Lock()
+	gotA := slices.Clone(srcA.tokens)
+	srcA.mu.Unlock()
+	srcB.mu.Lock()
+	gotB := slices.Clone(srcB.tokens)
+	srcB.mu.Unlock()
+	if !slices.Equal(gotA, []string{"token-for-a", "token-for-a"}) || !slices.Equal(gotB, []string{"token-for-b"}) {
+		t.Fatalf("A received %v and B %v", gotA, gotB)
+	}
+	h.Clear()
 }
 
 // Two checks that render the same request share one lookup, and each keeps

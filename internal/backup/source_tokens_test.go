@@ -23,6 +23,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/sourcetokens"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
@@ -38,7 +39,7 @@ func sourceTokenFileForBackupTest(t *testing.T, selector string, tokens map[stri
 	t.Helper()
 	var f *sourcetokens.File
 	for _, source := range slices.Sorted(maps.Keys(tokens)) {
-		next, err := sourcetokens.SetToken(f, selector, source, []byte(tokens[source]), timeForBackupTest())
+		next, err := sourcetokens.SetToken(f, selector, source, []byte(tokens[source]), policy.ExternalTokenBinding{}, timeForBackupTest())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -533,5 +534,12 @@ func TestSourceTokensFollowTheirCredentialsRoleRule(t *testing.T) {
 	if !errors.As(err, &refusal) || len(refusal.Skipped) != 1 || refusal.Skipped[0].Selector != selector ||
 		!strings.Contains(refusal.Skipped[0].Reason, "role-forbidden") {
 		t.Fatalf("LoadRebuildSet(signer) error = %v, want the cosigner key skipped as role-forbidden", err)
+	}
+}
+
+// The README every backup carries names the format its token files are in.
+func TestReadmeNamesTheSourceTokenFormat(t *testing.T) {
+	if !strings.Contains(strings.Join(strings.Fields(ReadmeContent), " "), "("+sourcetokens.Format+")") {
+		t.Fatalf("the backup README does not name %s", sourcetokens.Format)
 	}
 }

@@ -590,8 +590,8 @@ func TestGenerationDamagePublishesTheVerifiedPolicy(t *testing.T) {
 			if np, set := ir.PolicyState(); np == nil || set == nil || np.Default == nil {
 				t.Fatalf("PolicyState() = %v, %v; want the verified policy published", np, set)
 			}
-			if names, known := ir.SourceTokenNamesFor(policy.DefaultKey); known {
-				t.Fatalf("SourceTokenNamesFor() = %v, known; want no token index", names)
+			if bindings, known := ir.SourceTokenBindingsFor(policy.DefaultKey); known {
+				t.Fatalf("SourceTokenBindingsFor() = %v, known; want no token index", bindings)
 			}
 		})
 	}

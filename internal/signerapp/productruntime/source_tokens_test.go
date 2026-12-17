@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/sourcetokens"
 )
 
@@ -19,12 +20,28 @@ import (
 
 const sourceTokenTestKeyID = "MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ"
 
-func sourceTokenIndex(t *testing.T, token string) *sourcetokens.Index {
+// sourceTokenTestSource is the source the tests' tokens are set for.
+var sourceTokenTestSource = policy.ExternalSourceV1{
+	BaseURL: "https://screen.example.com/api",
+	Token:   &policy.ExternalTokenV1{Header: "Authorization", Prefix: "Bearer "},
+}
+
+func sourceTokenTestFile(t *testing.T, token string) *sourcetokens.File {
 	t.Helper()
-	f, err := sourcetokens.SetToken(nil, sourceTokenTestKeyID, "screening", []byte(token), time.Unix(1_785_200_000, 0))
+	binding, ok := sourceTokenTestSource.TokenBinding()
+	if !ok {
+		t.Fatal("the test source takes no token")
+	}
+	f, err := sourcetokens.SetToken(nil, sourceTokenTestKeyID, "screening", []byte(token), binding, time.Unix(1_785_200_000, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return f
+}
+
+func sourceTokenIndex(t *testing.T, token string) *sourcetokens.Index {
+	t.Helper()
+	f := sourceTokenTestFile(t, token)
 	defer f.Zero()
 	return sourcetokens.NewIndex([]*sourcetokens.File{f})
 }
@@ -33,7 +50,7 @@ func sourceTokenIndex(t *testing.T, token string) *sourcetokens.Index {
 // the operation that zeroed it returned.
 func requireZeroed(t *testing.T, x *sourcetokens.Index, what string) {
 	t.Helper()
-	got, ok := x.TokenFor(sourceTokenTestKeyID, "screening")
+	got, ok := x.TokenFor(sourceTokenTestKeyID, "screening", sourceTokenTestSource)
 	if !ok || strings.Trim(got, "\x00") != "" {
 		t.Fatalf("%s: the index still holds %q, want it zeroed", what, got)
 	}
@@ -47,7 +64,7 @@ func TestLockZeroesTheSourceTokenIndexAfterTheDrain(t *testing.T) {
 
 	// An external check step: a key use, then the token read inside it.
 	stepCtx, release := ir.KeyUseContext(context.Background())
-	if got, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening"); !ok || got != "token-value" {
+	if got, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening", sourceTokenTestSource); !ok || got != "token-value" {
 		t.Fatalf("SourceTokenFor() = %q, %v", got, ok)
 	}
 	lockDone := lockAsync(ir)
@@ -59,14 +76,14 @@ func TestLockZeroesTheSourceTokenIndexAfterTheDrain(t *testing.T) {
 		t.Fatal("Lock returned while the external check step held its key use")
 	case <-time.After(50 * time.Millisecond):
 	}
-	if got, ok := index.TokenFor(sourceTokenTestKeyID, "screening"); !ok || got != "token-value" {
+	if got, ok := index.TokenFor(sourceTokenTestKeyID, "screening", sourceTokenTestSource); !ok || got != "token-value" {
 		t.Fatalf("the index was cleared under a registered key use: %q, %v", got, ok)
 	}
 
 	release()
 	waitClosed(t, lockDone, "Lock to return after the step released")
 	requireZeroed(t, index, "after the lock")
-	if _, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening"); ok {
+	if _, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening", sourceTokenTestSource); ok {
 		t.Fatal("SourceTokenFor() found a token while locked")
 	}
 }
@@ -81,15 +98,12 @@ func TestReplaceSourceTokensPublishesOnlyInItsSession(t *testing.T) {
 	if !unlocked {
 		t.Fatal("not unlocked")
 	}
-	f, err := sourcetokens.SetToken(nil, sourceTokenTestKeyID, "screening", []byte("second"), time.Unix(1_785_200_000, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := sourceTokenTestFile(t, "second")
 	defer f.Zero()
 	if !ir.ReplaceSourceTokens(generation, sourceTokenTestKeyID, f) {
 		t.Fatal("ReplaceSourceTokens() refused in its own session")
 	}
-	if got, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening"); !ok || got != "second" {
+	if got, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening", sourceTokenTestSource); !ok || got != "second" {
 		t.Fatalf("SourceTokenFor() after the replace = %q, %v", got, ok)
 	}
 
@@ -97,7 +111,7 @@ func TestReplaceSourceTokensPublishesOnlyInItsSession(t *testing.T) {
 	if ir.ReplaceSourceTokens(generation, sourceTokenTestKeyID, f) {
 		t.Fatal("ReplaceSourceTokens() published while locked")
 	}
-	if _, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening"); ok {
+	if _, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening", sourceTokenTestSource); ok {
 		t.Fatal("a refused replace left an index while locked")
 	}
 	ir.SetUnlocked()
@@ -116,7 +130,7 @@ func TestDestroyZeroesTheSourceTokenIndex(t *testing.T) {
 	ir.PublishSourceTokens(index)
 	ir.Destroy()
 	requireZeroed(t, index, "after Destroy")
-	if _, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening"); ok {
+	if _, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening", sourceTokenTestSource); ok {
 		t.Fatal("SourceTokenFor() found a token after Destroy")
 	}
 }
@@ -136,7 +150,7 @@ func TestAFailedReloadWithAPassphraseLeavesNoSourceTokens(t *testing.T) {
 		t.Fatal("ReloadWithPassphrase() succeeded")
 	}
 	requireZeroed(t, built, "after the failed reload")
-	if _, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening"); ok {
+	if _, ok := ir.SourceTokenFor(sourceTokenTestKeyID, "screening", sourceTokenTestSource); ok {
 		t.Fatal("SourceTokenFor() found a token after a failed reload")
 	}
 	if err := ir.WithKeyring(func(*crypto.Keyring) error { return nil }); err == nil {

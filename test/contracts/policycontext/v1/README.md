@@ -29,7 +29,7 @@ go test ./internal/policycontext -run TestDigestFixtures -update-digests
 
 ## Node context file
 
-`node-context.json` pins the `aplane.policy-node-context.v1` file an export
+`node-context.json` pins the `aplane.policy-node-context.v2` file an export
 writes as `.appolicy/node.json` beside the policy documents
 (`policycontext.Export`). It holds:
 
@@ -47,9 +47,11 @@ writes as `.appolicy/node.json` beside the policy documents
   selector that had a token at the export, sorted by `key` and each listed
   once, whether or not the selector had a document of its own (a key that
   follows the node default may have tokens), each a `key` (`default` or a
-  Witness Key ID) and `sources`, the names (sorted, each once, 1 to 8) of the
-  sources it had a token for. At most 8,193 entries: every key the cosigner
-  cap allows and the default. A selector it does not list had none, so an
+  Witness Key ID) and `tokens`, one per source it had a token for (sorted by
+  `source`, each once, 1 to 8), each a `source` name and the `binding` the
+  token was set with (64 lowercase hex characters: the destination it is
+  sent to, see `docs/ARCH_SECURITY.md`). At most 8,193 entries: every key the
+  cosigner cap allows and the default. A selector it does not list had none, so an
   empty list says no selector had a token. It is present only when the
   export read the node's whole token listing (`source_token_list`, which
   needs `policy.update`); absent, the export says nothing of tokens.
@@ -58,17 +60,20 @@ writes as `.appolicy/node.json` beside the policy documents
 
 `source_tokens` is not part of `context_sha256` or `snapshot_sha256`. A token
 is not policy: setting or removing one after an export must not make an
-apply from that export stale, so the names sit beside the digests. No digest
+apply from that export stale, so the tokens sit beside the digests. No digest
 catches a hand edit to them; appolicy uses them only for its missing-token
-warning.
+warning, which also names a token set for another destination than the
+file's source.
 
 A reader recomputes every digest from the file's own contents and refuses a
 file whose digests do not match, an unknown field, another format or rules
 version, a network token listed twice, two network tokens naming one chain, or a
 `source_tokens` that is on a signer export, lists keys out of order, twice
 or past the bound, a key no cosigner document can have, a key with no
-names, or a name that is not a source name, out of order, twice, or past
-the eighth. The file is
+tokens, a name that is not a source name, out of order, twice, or past the
+eighth, or a binding that is not 64 lowercase hex characters. An export of
+the earlier format, `aplane.policy-node-context.v1`, is refused: export the
+node again. The file is
 an offline copy, not an authority: the digests catch damage and hand edits,
 and an apply still checks the node's live snapshot. To re-record after an
 intended format change, which is a contract change:

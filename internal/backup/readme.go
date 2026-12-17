@@ -37,8 +37,8 @@ A key's own policy travels with it: policies/<key>.apb holds the
 key's exact v1 policy document in the same encryption envelope, and restore
 installs it with the key. A cosigner key's source tokens travel the same
 way: source_tokens/<key>.apb holds the tokens its policy's external sources
-authenticate with (aplane.source-tokens.v1), and restore writes them with the
-key. Anyone with this backup and its export passphrase can read them. Backups
+authenticate with, each bound to the destination it was set for
+(aplane.source-tokens.v2), and restore writes them with the key. Anyone with this backup and its export passphrase can read them. Backups
 do not contain the node's default policy or the node default's source tokens,
 approval settings, network mappings, templates, endpoints, algod tokens, or
 operator config.

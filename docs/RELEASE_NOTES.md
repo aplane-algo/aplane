@@ -2,12 +2,52 @@
 
 Entries are newest first and include pre-release development history. Older
 token, setup-file, and protocol-v5 entries describe behavior superseded by the
-enrolled-key model and current admin protocol v11; they are not current setup
+enrolled-key model and current admin protocol v12; they are not current setup
 instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
-## This release is upgradable from version 0.56.0 and above
+## This release is new-install only
+
+- **Breaking: a source token is sent only where it was set for.** A cosigner
+  now binds each external source token to its destination: the source's
+  `base_url` as written, its `tls_pins`, its token `header` and its
+  `prefix`. A policy change that moves any of them leaves the token unsent,
+  and the source's checks refuse with `token_not_set` until the token is set
+  again for the new destination, or the document moves the source back. So a
+  policy change can no longer send a token, which no admin session can
+  read, to a server it chose.
+  - `apadmin source token set` shows where the source sends its token and
+    asks before it reads the token. `--binding` names the destination
+    instead, as the binding `apadmin source token list <selector>` prints;
+    `--token-stdin` needs it. A set whose source moved since it was shown is
+    refused with `source_token_destination_changed`, and one that would
+    overfill the selector's file with `source_token_file_full`.
+  - A token is set only for a source the selector's own document defines
+    with a token: not before the document is applied, and not under a key
+    that follows the node default.
+  - `apadmin source token list` shows `set for another destination` for a
+    token the document has moved away from, and, for one selector, where
+    each source sends its token. Destinations print whole and in ASCII, so a
+    lookalike host shows escaped. apadmin's token form shows the selected
+    source's destination and `token elsewhere`; a destination too long to
+    show there whole is set with `apadmin source token set`.
+  - A set's audit entries record `token_binding`, and `SOURCE_TOKEN_SET` the
+    destination's `external_base_url`.
+  - `apadmin policy apply` and `check`, a rescue and `appolicy check` warn of
+    a token the document would leave unsent.
+  - The admin protocol is version 12: `source_token_set` takes a `binding`,
+    and the listing carries each token's binding and each source's
+    destination.
+- **Install fresh: source token files and policy exports change format.**
+  The token file is `aplane.source-tokens.v2`, with each token's binding.
+  A cosigner store from an earlier release that holds source tokens fails
+  its unlock into recovery, and a backup from one that carries a key's
+  tokens does not restore. A policy export is
+  `aplane.policy-node-context.v2`, recording each token's binding, and
+  appolicy refuses an export from an earlier release: export the node
+  again. A signer node, and a cosigner without source tokens, is not
+  affected by the token change.
 
 - **apadmin deletes keys and searches for a rotating account's stage from
   the command line.** `apadmin key delete [--confirm] <address>...` deletes

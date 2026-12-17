@@ -19,15 +19,16 @@ import (
 )
 
 // publishTokens publishes, as an unlocked node's reload does, an index with
-// tokens for selector's sources.
-func publishTokens(t *testing.T, svc Service, selector string, sources ...string) {
+// a token for each of selector's sources, bound as bound gives.
+func publishTokens(t *testing.T, svc Service, selector string, bound map[string]policy.ExternalTokenBinding) {
 	t.Helper()
 	var f *sourcetokens.File
-	for _, source := range sources {
-		next, err := sourcetokens.SetToken(f, selector, source, []byte("tok-"+source), time.Unix(1_700_000_000, 0))
+	for source, binding := range bound {
+		next, err := sourcetokens.SetToken(f, selector, source, []byte("tok-"+source), binding, time.Unix(1_700_000_000, 0))
 		if err != nil {
 			t.Fatal(err)
 		}
+		f.Zero()
 		f = next
 	}
 	var files []*sourcetokens.File
@@ -42,7 +43,7 @@ func publishTokens(t *testing.T, svc Service, selector string, sources ...string
 // token names are read with source_token_list, at policy.update.
 func TestPolicyDocumentNamesNoSourceToken(t *testing.T) {
 	svc, _ := setupPolicyAdmin(t, noderole.RoleCosigner)
-	publishTokens(t, svc, policy.DefaultKey, "treasury", "screening")
+	publishTokens(t, svc, policy.DefaultKey, map[string]policy.ExternalTokenBinding{"treasury": {}, "screening": {}})
 	doc := svc.GetPolicyDocumentAt(adminproto.GetPolicyDocumentRequest{Key: policy.DefaultKey})
 	if !doc.Success {
 		t.Fatalf("GetPolicyDocumentAt() = %+v", doc)
@@ -56,10 +57,10 @@ func TestPolicyDocumentNamesNoSourceToken(t *testing.T) {
 	}
 }
 
-// A check warns of a missing token only for a session that may read token
-// names (policy.update), and only while the node knows its tokens: a locked
-// node cannot tell, and a session with policy.view alone is told nothing of
-// them.
+// A check warns of a missing token, or one set for another destination, only
+// for a session that may read token names (policy.update), and only while the
+// node knows its tokens: a locked node cannot tell, and a session with
+// policy.view alone is told nothing of them.
 func TestCheckPolicyWarnsOfNoTokenWhileTokensAreUnknown(t *testing.T) {
 	svc, _ := setupPolicyAdmin(t, noderole.RoleCosigner)
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "test", "contracts", "policy", "v1", "cosigner_key_external_checks.json"))
@@ -72,6 +73,14 @@ func TestCheckPolicyWarnsOfNoTokenWhileTokensAreUnknown(t *testing.T) {
 	}
 	doc["key"] = policy.DefaultKey
 	text, _ := json.Marshal(doc)
+	decoded, err := policy.DecodePolicyV1(text, policy.DefaultKey, noderole.RoleCosigner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	screening, ok := decoded.ExternalSources["screening"].TokenBinding()
+	if !ok {
+		t.Fatal("screening takes no token")
+	}
 	req := adminproto.CheckPolicyRequest{Documents: []adminproto.PolicyDocument{{Key: policy.DefaultKey, Document: string(text)}}, SourceTokensReadable: true}
 	tokenWarnings := func() []string {
 		t.Helper()
@@ -85,14 +94,20 @@ func TestCheckPolicyWarnsOfNoTokenWhileTokensAreUnknown(t *testing.T) {
 				out = append(out, w.Pointer)
 			}
 		}
+		slices.Sort(out)
 		return out
 	}
 	if got := tokenWarnings(); len(got) != 0 {
 		t.Fatalf("token warnings while tokens are unknown: %v", got)
 	}
-	publishTokens(t, svc, policy.DefaultKey, "screening")
+	publishTokens(t, svc, policy.DefaultKey, map[string]policy.ExternalTokenBinding{"screening": screening})
 	if got := tokenWarnings(); !slices.Equal(got, []string{"/external_sources/treasury/token"}) {
 		t.Fatalf("token warnings while unlocked = %v", got)
+	}
+	// A token set for where screening no longer sends it is left unsent.
+	publishTokens(t, svc, policy.DefaultKey, map[string]policy.ExternalTokenBinding{"screening": {1}})
+	if got := tokenWarnings(); !slices.Equal(got, []string{"/external_sources/screening/token", "/external_sources/treasury/token"}) {
+		t.Fatalf("token warnings with screening's token set elsewhere = %v", got)
 	}
 	req.SourceTokensReadable = false
 	if got := tokenWarnings(); len(got) != 0 {

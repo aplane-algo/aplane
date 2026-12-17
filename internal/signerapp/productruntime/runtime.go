@@ -28,6 +28,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/clientregistry"
 	"github.com/aplane-algo/aplane/internal/signerapp/enrollqueue"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyruntime"
@@ -402,13 +403,15 @@ func (ir *Runtime) ReplaceSourceTokens(generation uint64, selector string, f *so
 	})
 }
 
-// SourceTokenFor returns the token set for source under a cosigner policy
-// selector (a Witness Key ID, or "default"), and false when none is set or
-// the signer is locked. It is not gated on the signer's state: its one
-// caller, the external check step, holds a key use, which only an unlocked
-// signer grants, and a step a lock or a recovery overtakes must end as
-// locked, not as a missing token. It reads the index published at the time of the
-// call, holding a reader for the lookup, and is safe for concurrent use. The
+// SourceTokenFor returns the token set under a cosigner policy selector (a
+// Witness Key ID, or "default") for the source named name, defined as source
+// in the request's own policy, and false when none is set, the one set was
+// bound to another destination, or the signer is locked. It is not gated on
+// the signer's state: its one caller, the external check step, holds a key
+// use, which only an unlocked signer grants, and a step a lock or a
+// recovery overtakes must end as locked, not as a missing token. It reads
+// the index published at the time of the call, holding a reader for the
+// lookup, and is safe for concurrent use. The
 // external check step calls it inside its key use, so a lock cannot clear
 // the index while a lookup reads it. It has the shape of
 // externalcheck.TokenFor.
@@ -416,21 +419,22 @@ func (ir *Runtime) ReplaceSourceTokens(generation uint64, selector string, f *so
 // The token comes back as a Go string, which cannot be zeroed: the check
 // puts it in a request header, and that copy lasts until the request is
 // garbage collected. Zeroing at lock covers the index, not those copies.
-func (ir *Runtime) SourceTokenFor(selector, source string) (string, bool) {
-	return ir.sourceTokens.TokenFor(selector, source)
+func (ir *Runtime) SourceTokenFor(selector, name string, source policy.ExternalSourceV1) (string, bool) {
+	return ir.sourceTokens.TokenFor(selector, name, source)
 }
 
-// SourceTokenNamesFor returns the source names one cosigner policy selector
-// has a token for, from the index published at the time of the call: the
-// live tokens a policy check's missing-token advisory checks a document
-// against. known is false unless the signer is unlocked, whatever the index
-// holds: a lock clears it only once its key users have drained, and a store
-// in doubt enters recovery before the build whose install clears it.
-func (ir *Runtime) SourceTokenNamesFor(selector string) (names []string, known bool) {
+// SourceTokenBindingsFor returns the bindings of one cosigner policy
+// selector's tokens by source name, from the index published at the time of
+// the call: the live tokens a policy check's missing-token advisory checks a
+// document against. known is false unless the signer is unlocked, whatever
+// the index holds: a lock clears it only once its key users have drained,
+// and a store in doubt enters recovery before the build whose install
+// clears it.
+func (ir *Runtime) SourceTokenBindingsFor(selector string) (bindings map[string]policy.ExternalTokenBinding, known bool) {
 	if !ir.IsUnlocked() {
 		return nil, false
 	}
-	return ir.sourceTokens.NamesFor(selector)
+	return ir.sourceTokens.BindingsFor(selector)
 }
 
 // StatusAlerts are every alert a status report carries for this identity:

@@ -88,7 +88,7 @@ func TestCatalogPassphraseReservesStdinForEveryImportSpelling(t *testing.T) {
 		{name: "clients label equals first", command: "clients", args: []string{"import", "--label=ops", "-"}, wantReserved: true},
 		{name: "clients after double dash", command: "clients", args: []string{"import", "--", "-"}, wantReserved: true},
 		{name: "cosigner", command: "cosigner", args: []string{"import", "-", "lab"}, wantReserved: true},
-		{name: "source token from stdin", command: "source", args: []string{"token", "set", "default", "screening", "--token-stdin"}, wantReserved: true},
+		{name: "source token from stdin", command: "source", args: []string{"token", "set", "default", "screening", "--binding", strings.Repeat("ab", 32), "--token-stdin"}, wantReserved: true},
 		{name: "source token prompted", command: "source", args: []string{"token", "set", "default", "screening"}},
 		{name: "clients from file", command: "clients", args: []string{"import", "--label", "ops", "client.pub"}},
 		{name: "cosigner named dash", command: "cosigner", args: []string{"import", "cosigner.json", "-"}},

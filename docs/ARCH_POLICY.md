@@ -718,7 +718,8 @@ could not be judged:
 - `unavailable`: the lookup failed, or the node cannot run checks;
 - `missing_fact`: the unit lacks a fact the check uses;
 - `token_not_set`: the source declares a token and the document's selector
-  has none set for it (`apadmin source token set` sets one);
+  has none set for it, or one set for another destination: another
+  `base_url`, pins, header or prefix (`apadmin source token set` sets one);
 - `too_many_lookups`: the request would need more than 32 lookups.
 
 See [External Sources and Checks](#external-sources-and-checks).
@@ -834,7 +835,7 @@ Consequences:
   node's own decoder and advisories, and never talks to a node or writes a
   store. For files from an export (`apadmin policy export --all`) it reads
   the node context the export wrote, `.appolicy/node.json`
-  (`aplane.policy-node-context.v1`, selected by `internal/policyexport`), and
+  (`aplane.policy-node-context.v2`, selected by `internal/policyexport`), and
   checks admission against it, as errors; otherwise against the built-in
   networks and assets, as warnings. It uses the exported networks and ASA
   table exactly, never merging newer built-ins into them, and never reads a
@@ -860,12 +861,13 @@ Consequences:
   rendered request) and `failures`; both fields are optional, so the format
   keeps its name. An export of a cosigner records, beside the context and
   outside its digests, the source names every selector with a token has one
-  for, a key that follows the node default and has no document of its own
-  included (`source_tokens` in `.appolicy/node.json`, read from the node's
-  `source_token_list`, a page at a time, which needs `policy.update`). A
-  selector it does not list had none. `appolicy check` then reports
-  `external_check:token_not_set` for a source that takes a token its
-  selector lacked at the export; from an export that recorded no names (a
+  for and the binding each was set with, a key that follows the node default
+  and has no document of its own included (`source_tokens` in
+  `.appolicy/node.json`, read from the node's `source_token_list`, a page at
+  a time, which needs `policy.update`). A selector it does not list had
+  none. `appolicy check` then reports `external_check:token_not_set` for a
+  source that takes a token its selector lacked at the export, or held for
+  another destination than the file's; from an export that recorded no names (a
   signer, a session without `policy.update`, a rescue that could not read a
   token file) it reports nothing about tokens. Since the names are not digested, a token set or removed
   after the export does not make `apadmin policy apply` refuse the export as
@@ -1205,12 +1207,18 @@ refuses the request.
 selector holds: the document's key, `default` for the node default. Tokens
 are set with `apadmin source token set` and kept encrypted in the store with
 the key, never in a document (see
-[ARCH_STORE.md](ARCH_STORE.md#source-token-files)). A check on a source that
-declares a token the selector has none of refuses with
-`external_check:<id>:token_not_set`, and a live check or apply by a session
-with `policy.update`, a rescue, and `appolicy check` against an export that
-recorded the node's token names warn of it
-(`external_check:token_not_set`, see [Advisories](#advisories)). Which
+[ARCH_STORE.md](ARCH_STORE.md#source-token-files)). Each token is bound to
+the destination it was set for: the source's `base_url` as written, its
+`tls_pins`, its token `header` and its `prefix`. A change of any of them
+leaves the token unsent until it is set again for the new destination or
+the document moves back (see
+[ARCH_SECURITY.md](ARCH_SECURITY.md#external-source-tokens)). A check on a
+source that declares a token the selector has none of, or one bound to
+another destination, refuses with `external_check:<id>:token_not_set`, and a
+live check or apply by a session with `policy.update`, a rescue, and
+`appolicy check` against an export that recorded the node's tokens warn of
+it (`external_check:token_not_set`, see [Advisories](#advisories)): an apply
+that moves a source names the token it leaves behind. Which
 sources have a token is readable only at `policy.update`
 ([ARCH_ADMIN.md](ARCH_ADMIN.md)). A node that
 cannot run checks at all refuses with `external_check:<id>:unavailable`.
@@ -1508,7 +1516,7 @@ would change to resolve it:
 | `external_check:fact_absent_for_covered_units` | A check uses a fact some of the units it covers never have, so it refuses every one of them: `amount` on a close-out kind, `asset_source` on a kind other than `clawback`, or `rekey_to`, which only a rekey has |
 | `external_check:network_without_route` | A check names a network no route covers, so no transfer there reaches it |
 | `external_check:plain_http_source` | A source is reached over plain `http://` on loopback; its answers and any token are not encrypted |
-| `external_check:token_not_set` | A source declares a `token` and the document's selector has none set, so every lookup to it refuses. Only a live `apadmin policy check` and `apply` by a session with `policy.update` (against the token index, while unlocked), `apadmin policy rescue` (against the token files, when every one can be read), and `appolicy check` (against the token names an export of the node recorded, for every selector with a token) report it, at `/external_sources/<name>/token`; the document alone does not say which tokens are set |
+| `external_check:token_not_set` | A source declares a `token` and the document's selector has none set, or one set for another `base_url`, pins, header or prefix, so every lookup to it refuses. Only a live `apadmin policy check` and `apply` by a session with `policy.update` (against the token index, while unlocked), `apadmin policy rescue` (against the token files, when every one can be read), and `appolicy check` (against the tokens and bindings an export of the node recorded, for every selector with a token) report it, at `/external_sources/<name>/token`; the document alone does not say which tokens are set |
 
 ## Embedded Defaults
 
@@ -2138,8 +2146,8 @@ Implementation source of truth:
   set) and the context and snapshot digests.
 - `internal/policyadmission`: the admission rules for submitted documents.
 - `internal/policyexport`: `apadmin policy export --all` and the node
-  context file (`aplane.policy-node-context.v1`) appolicy reads, with the
-  token names of a cosigner export.
+  context file (`aplane.policy-node-context.v2`) appolicy reads, with the
+  tokens and their bindings of a cosigner export.
 - `internal/signerapp/externalcheck`: the external check plan, fetcher,
   judge and runner; `offline.go` holds what appolicy judges with offline
   (`JudgeOffline`, `FailureOf`).

@@ -21,16 +21,16 @@ import (
 
 const testSourceToken = "tok-secret-7f3a"
 
-func (a *mutationAudit) LogSourceTokenChangeIntentDurableContext(ctx SessionContext, id, action, selector, source string) error {
+func (a *mutationAudit) LogSourceTokenChangeIntentDurableContext(ctx SessionContext, id string, change SourceTokenChange) error {
 	if a.intentErr != nil {
 		return a.intentErr
 	}
-	a.note(fmt.Sprintf("token-intent:%s:%s:%s:%s", action, selector, source, id), ctx)
+	a.note(fmt.Sprintf("token-intent:%s:%s:%s:%s:%s", change.Action, change.Selector, change.Source, change.Binding, id), ctx)
 	return nil
 }
 
-func (a *mutationAudit) LogSourceTokenChangeResultContext(ctx SessionContext, id, action, selector, source string, result adminproto.SourceTokenChangeResult) {
-	a.note(fmt.Sprintf("token-result:%s:%s:%s:%s", action, selector, source, id), ctx)
+func (a *mutationAudit) LogSourceTokenChangeResultContext(ctx SessionContext, id string, change SourceTokenChange, result adminproto.SourceTokenChangeResult) {
+	a.note(fmt.Sprintf("token-result:%s:%s:%s:%s:%s", change.Action, change.Selector, change.Source, change.Binding, id), ctx)
 	a.results = append(a.results, result)
 }
 
@@ -46,9 +46,12 @@ func boundSourceTokenSession(svc *stubServices, audit Audit) (*Session, *recordi
 func setTokenMessage(id string) *protocol.SourceTokenSetMessage {
 	return &protocol.SourceTokenSetMessage{
 		BaseMessage: protocol.BaseMessage{ID: id, Type: protocol.MsgTypeSourceTokenSet},
-		Selector:    "default", Source: "screening", Token: protocol.NewSensitiveBytes(testSourceToken),
+		Selector:    "default", Source: "screening", Binding: testSourceTokenBinding, Token: protocol.NewSensitiveBytes(testSourceToken),
 	}
 }
+
+// testSourceTokenBinding is the binding setTokenMessage confirms.
+var testSourceTokenBinding = strings.Repeat("ab", 32)
 
 func isZeroedToken(b []byte) bool { return len(b) > 0 && bytes.Equal(b, make([]byte, len(b))) }
 
@@ -156,8 +159,8 @@ func TestSourceTokenChangesRecordIntentThenOneOutcome(t *testing.T) {
 		BaseMessage: protocol.BaseMessage{ID: "rm-1", Type: protocol.MsgTypeSourceTokenRemove}, Selector: "default", Source: "ops",
 	})
 	want := []string{
-		"token-intent:set:default:screening:set-1", "token-result:set:default:screening:set-1",
-		"token-intent:remove:default:ops:rm-1", "token-result:remove:default:ops:rm-1",
+		"token-intent:set:default:screening:" + testSourceTokenBinding + ":set-1", "token-result:set:default:screening:" + testSourceTokenBinding + ":set-1",
+		"token-intent:remove:default:ops::rm-1", "token-result:remove:default:ops::rm-1",
 	}
 	if strings.Join(audit.events, " ") != strings.Join(want, " ") {
 		t.Fatalf("audit order:\n got %v\nwant %v", audit.events, want)

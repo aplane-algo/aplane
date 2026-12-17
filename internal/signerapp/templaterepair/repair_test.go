@@ -26,6 +26,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/lsigsalt/lsigsalttest"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/signerapp/storevalidate"
 	"github.com/aplane-algo/aplane/internal/signerapp/templaterepair"
@@ -491,7 +492,7 @@ func TestRepairRefusalsChangeNothing(t *testing.T) {
 func TestRepairSeesSourceTokenDamage(t *testing.T) {
 	const absentKey = "MYJZE3UF7G4JXR5STMQK5TSL5FNE7PE224BSKLZ2H4AJWJIPBEBQ"
 	tokenFile := func(t *testing.T, f *fixture, selector string) {
-		file, err := sourcetokens.SetToken(nil, selector, "screening", []byte("tok-repair"), time.Unix(1_785_200_000, 0))
+		file, err := sourcetokens.SetToken(nil, selector, "screening", []byte("tok-repair"), policy.ExternalTokenBinding{}, time.Unix(1_785_200_000, 0))
 		if err != nil {
 			t.Fatal(err)
 		}

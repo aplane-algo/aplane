@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/keyinput"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policyexport"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	tea "github.com/charmbracelet/bubbletea"
@@ -51,9 +52,9 @@ type policyExportState struct {
 	// waiting for; responses to any other request are not the export's.
 	pendingID string
 	// listingTokens is set while the token listing is read into tokens.
-	// tokenNote, when set, says why no token names were recorded.
+	// tokenNote, when set, says why no source tokens were recorded.
 	listingTokens bool
-	tokens        apadminapp.SourceTokenNames
+	tokens        apadminapp.SourceTokenBindings
 	tokenNote     string
 }
 
@@ -187,7 +188,7 @@ func (m Model) handlePolicyExportDocumentLoaded(msg PolicyDocumentLoadedMsg) (te
 		return m.fetchNextPolicyExportDocument()
 	}
 	if export.context.NodeRole == string(noderole.RoleCosigner) {
-		export.tokens = apadminapp.SourceTokenNames{}
+		export.tokens = apadminapp.SourceTokenBindings{}
 		return m.fetchPolicyExportSourceTokens("")
 	}
 	return m.writePolicyExport(nil)
@@ -198,7 +199,7 @@ func (m Model) handlePolicyExportDocumentLoaded(msg PolicyDocumentLoadedMsg) (te
 func (m Model) fetchPolicyExportSourceTokens(after string) (tea.Model, tea.Cmd) {
 	export := &m.policies.export
 	export.listingTokens = true
-	export.busy = "Reading source token names..."
+	export.busy = "Reading source tokens..."
 	export.pendingID = newRequestID("policy-export-tokens")
 	id := export.pendingID
 	return m, operationCmd(m.adminClient, id, func(c *IPCClient) error {
@@ -224,30 +225,30 @@ func (m Model) handlePolicyExportSourceTokens(msg sourceTokenListMsg) (tea.Model
 		next, cmd := m.writePolicyExportWithoutTokens(err)
 		return next, cmd, true
 	case done:
-		next, cmd := m.writePolicyExport(export.tokens.Names())
+		next, cmd := m.writePolicyExport(export.tokens.Bindings())
 		return next, cmd, true
 	}
 	next, cmd := m.fetchPolicyExportSourceTokens(after)
 	return next, cmd, true
 }
 
-// writePolicyExportWithoutTokens writes the export with no token names, as
+// writePolicyExportWithoutTokens writes the export with no source tokens, as
 // when the node refused the listing, and keeps why for the result.
 func (m Model) writePolicyExportWithoutTokens(err error) (tea.Model, tea.Cmd) {
-	m.policies.export.tokenNote = "No source token names were recorded (" + err.Error() + "), so appolicy check gives no missing-token warning from this export."
+	m.policies.export.tokenNote = "No source tokens were recorded (" + err.Error() + "), so appolicy check gives no missing-token warning from this export."
 	return m.writePolicyExport(nil)
 }
 
 // writePolicyExport writes the fetched documents with tokens, the token
-// names to record (nil for none).
-func (m Model) writePolicyExport(tokens map[string][]string) (tea.Model, tea.Cmd) {
+// bindings to record (nil for none).
+func (m Model) writePolicyExport(tokens policy.ExternalTokenBindings) (tea.Model, tea.Cmd) {
 	export := &m.policies.export
 	export.listingTokens = false
 	export.busy = "Writing policy files..."
 	return m, writePolicyExportCmd(export.path, export.docs, export.context, tokens)
 }
 
-func writePolicyExportCmd(dir string, docs []policyexport.Document, context adminproto.PolicyContextView, tokens map[string][]string) tea.Cmd {
+func writePolicyExportCmd(dir string, docs []policyexport.Document, context adminproto.PolicyContextView, tokens policy.ExternalTokenBindings) tea.Cmd {
 	return func() tea.Msg {
 		paths, err := apadminapp.WritePolicyExport(dir, docs, context, tokens, time.Now())
 		return PolicyExportWrittenMsg{Dir: dir, Paths: paths, Err: err}

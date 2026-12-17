@@ -19,9 +19,10 @@ const (
 	MaxInFlightPerRequest = 4
 )
 
-// TokenFor returns the token set for a source under a policy selector, and
-// false when none is set.
-type TokenFor func(selector, source string) (string, bool)
+// TokenFor returns the token set under a policy selector for the source
+// named name, whose definition is source, and false when none is set or the
+// one set was bound to another destination than source's.
+type TokenFor func(selector, name string, source policy.ExternalSourceV1) (string, bool)
 
 // Runner runs a document's checks for a request.
 type Runner struct {
@@ -43,8 +44,9 @@ type Summary struct {
 // Run plans, fetches and judges cfg's checks for req. It returns nil when
 // every check passes for every unit it applies to, and the first refusal
 // otherwise. A source that declares a token the governing document's selector
-// lacks refuses before any connection is made. ctx should end when the
-// request is canceled and when the node locks.
+// lacks, or holds bound to another destination than cfg's source, refuses
+// before any connection is made. ctx should end when the request is canceled
+// and when the node locks.
 func (r *Runner) Run(ctx context.Context, cfg *policy.Config, req Request) (*Summary, *Refusal) {
 	plan, refusal := BuildPlan(cfg.ExternalChecks, cfg.ExternalSources, req)
 	if refusal != nil {
@@ -57,7 +59,7 @@ func (r *Runner) Run(ctx context.Context, cfg *policy.Config, req Request) (*Sum
 		}
 		token, ok := "", false
 		if r.Tokens != nil {
-			token, ok = r.Tokens(cfg.DocumentKey, lookup.SourceName)
+			token, ok = r.Tokens(cfg.DocumentKey, lookup.SourceName, lookup.Source)
 		}
 		if !ok {
 			return nil, r.lookupRefusal(plan, i, policy.ExternalCheckTokenNotSetOutcome, errNoToken.Error())

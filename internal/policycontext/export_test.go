@@ -136,7 +136,14 @@ func TestParseExportRefusesWhatItCannotTrust(t *testing.T) {
 		data []byte
 		want string
 	}{
-		"another format":      {edit(func(f map[string]any) { f["format"] = "aplane.policy-node-context.v2" }), "format"},
+		"the earlier format": {edit(func(f map[string]any) { f["format"] = "aplane.policy-node-context.v1" }), "format"},
+		// A cosigner export of the earlier format named its tokens in a
+		// member this one does not have; the format is what it is refused by.
+		"the earlier format's tokens": {edit(func(f map[string]any) {
+			f["format"] = "aplane.policy-node-context.v1"
+			f["source_tokens"] = []any{map[string]any{"key": "default", "sources": []any{"screening"}}}
+		}), `format "aplane.policy-node-context.v1"`},
+		"another format":      {edit(func(f map[string]any) { f["format"] = "aplane.policy-node-context.v3" }), "format"},
 		"newer rules":         {edit(func(f map[string]any) { f["rules_version"] = 2 }), "rules version 2"},
 		"an unknown field":    {edit(func(f map[string]any) { f["extra"] = true }), "unknown field"},
 		"data after it":       {append(append([]byte(nil), data...), []byte("{}")...), "data after"},

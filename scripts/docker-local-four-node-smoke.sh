@@ -2577,12 +2577,32 @@ expect_source_token_state() {
         || die "apadmin source token list does not show the $EXTERNAL_SOURCE_NAME token as '$want'"
 }
 
-# set_external_source_token sets the token through apadmin, read from stdin.
+# external_source_binding prints the binding apadmin source token list shows
+# for the stub source: where its document sends the token, which a set read
+# from stdin names, as nothing can be confirmed at a prompt.
+external_source_binding() {
+    local out binding
+    if ! out="$(cosigner_admin "source token list $COSIGNER_COMPONENT_KEY")"; then
+        printf '%s\n' "$out" >&2
+        die "apadmin source token list failed"
+    fi
+    binding="$(awk -v head="$COSIGNER_COMPONENT_KEY $EXTERNAL_SOURCE_NAME:" \
+        '$0 == head { found = 1; next } found && $1 == "binding" { print $2; exit }' <<<"$out")"
+    if ! [[ "$binding" =~ ^[0-9a-f]{64}$ ]]; then
+        printf '%s\n' "$out" >&2
+        die "apadmin source token list shows no binding for $EXTERNAL_SOURCE_NAME"
+    fi
+    printf '%s' "$binding"
+}
+
+# set_external_source_token sets the token through apadmin, read from stdin,
+# bound to the destination the listing shows.
 set_external_source_token() {
-    local out
+    local out binding
+    binding="$(external_source_binding)"
     if ! out="$(printf '%s' "$EXTERNAL_SOURCE_TOKEN" | docker exec -i --user "$TEST_USER" "$COSIGNER_CONTAINER" bash -lc \
         ". /home/$TEST_USER/aplane/apenv.sh && APSIGNER_PASSPHRASE='$TEST_PASSPHRASE' \
-        apadmin -d '$COSIGNER_DATA_DIR' source token set '$COSIGNER_COMPONENT_KEY' '$EXTERNAL_SOURCE_NAME' --token-stdin 2>&1")"; then
+        apadmin -d '$COSIGNER_DATA_DIR' source token set '$COSIGNER_COMPONENT_KEY' '$EXTERNAL_SOURCE_NAME' --binding '$binding' --token-stdin 2>&1")"; then
         printf '%s\n' "$out" >&2
         die "apadmin source token set failed"
     fi

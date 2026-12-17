@@ -5,6 +5,7 @@ package tui
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -198,9 +199,12 @@ func TestSecretCommandsZeroTheirCopyWhenNotConnected(t *testing.T) {
 		{"commit backup import", func(p []byte) tea.Cmd {
 			return m.sendCommitBackupImportCmd("commit-1", "upload-1", "backup.tar.gz", 10, "checksum", p)
 		}},
-		{"source token set", func(p []byte) tea.Cmd { return m.sendSourceTokenSetCmd("default", "screening", p, "token-1") }},
+		{"source token set", func(p []byte) tea.Cmd {
+			return m.sendSourceTokenSetCmd("default", "screening", strings.Repeat("ab", 32), p, "token-1")
+		}},
 		{"source token form", func(p []byte) tea.Cmd {
 			m := sourceTokensFormModel()
+			m.sourceTokens.selected = 1 // screening, which takes a token
 			m.sourceTokens.token = append([]byte(nil), p...)
 			_, cmd := m.handleSourceTokensKeys(tea.KeyMsg{Type: tea.KeyEnter})
 			return cmd

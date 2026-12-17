@@ -22,21 +22,21 @@ import (
 
 // ExportFormat is the format of the context file an export writes beside the
 // policy documents it exported.
-const ExportFormat = "aplane.policy-node-context.v1"
+const ExportFormat = "aplane.policy-node-context.v2"
 
 // MaxExportBytes bounds a context file. Its asset table is bounded by the
 // ASA set file (1 MiB of confirmations), its manifest by the node's document
-// cap (8,192 keys and the default), and its source token names by
+// cap (8,192 keys and the default), and its source token bindings by
 // MaxSourceTokenSelectors and MaxSourceTokenNames, so even at every limit a
-// file is well under this.
-const MaxExportBytes = 16 << 20
+// file is well under this: about 16 MiB, nearly all of it bindings.
+const MaxExportBytes = 32 << 20
 
-// MaxSourceTokenNames is the most source names an export records for one
-// selector: a selector's token file holds at most 8 tokens.
+// MaxSourceTokenNames is the most tokens an export records for one
+// selector: a selector's token file holds at most 8.
 const MaxSourceTokenNames = 8
 
-// MaxSourceTokenSelectors is the most selectors an export records token
-// names for: a cosigner holds at most 8,192 keys (keys.MaxCosignerCredentials),
+// MaxSourceTokenSelectors is the most selectors an export records tokens
+// for: a cosigner holds at most 8,192 keys (keys.MaxCosignerCredentials),
 // each a selector, and the node default is one more.
 const MaxSourceTokenSelectors = 8192 + 1
 
@@ -48,15 +48,16 @@ type Export struct {
 	ExportedAt time.Time
 	Context    *Context
 	Baseline   Baseline
-	// SourceTokens names, for every selector of a cosigner that had a token
-	// at export, whether or not it had a document of its own, the sources
-	// it had one for, sorted. A selector it does not list had none. It is
-	// nil when the export recorded no names (a signer, or a cosigner whose
-	// tokens the export could not read), and then nothing is known of
-	// tokens. The names sit beside the context and the baseline and are in
-	// neither digest: a token is not policy, so one set after the export
-	// does not make the export stale.
-	SourceTokens map[string][]string
+	// SourceTokens is, for every selector of a cosigner that had a token at
+	// export, whether or not it had a document of its own, the binding of
+	// each token it had, by source name: enough to say which sources a
+	// document would leave without a token, never a token's value. A
+	// selector it does not list had none. It is nil when the export recorded
+	// no tokens (a signer, or a cosigner whose tokens the export could not
+	// read), and then nothing is known of tokens. The bindings sit beside
+	// the context and the baseline and are in neither digest: a token is not
+	// policy, so one set after the export does not make the export stale.
+	SourceTokens policy.ExternalTokenBindings
 }
 
 // Baseline is the node's policy documents at export, by digest, with the
@@ -86,55 +87,38 @@ func NewExport(ctx *Context, docs []policy.DocumentDigest, at time.Time) (*Expor
 	return &Export{ExportedAt: at.UTC().Truncate(time.Second), Context: ctx, Baseline: baseline}, nil
 }
 
-// RecordSourceTokens records names, the source names every selector with a
-// token has a token for, by selector: the whole of a cosigner's tokens, so a
-// selector it does not list is recorded as having none. A selector listed
-// with no names is left out. Only a cosigner export records them, and each
+// RecordSourceTokens records the bindings of every token a cosigner holds,
+// by selector and source name: the whole of its tokens, so a selector it
+// does not list is recorded as having none. A selector listed with no
+// tokens is left out. Only a cosigner export records them, and each
 // selector must be one a cosigner document can be keyed by, with at most
-// MaxSourceTokenNames valid source names.
-func (e *Export) RecordSourceTokens(names map[string][]string) error {
+// MaxSourceTokenNames tokens under valid source names.
+func (e *Export) RecordSourceTokens(all policy.ExternalTokenBindings) error {
 	if e.Context.Role() != noderole.RoleCosigner {
-		return fmt.Errorf("only a cosigner export records source token names, not a %s one", e.Context.Role())
+		return fmt.Errorf("only a cosigner export records source tokens, not a %s one", e.Context.Role())
 	}
-	recorded := make(map[string][]string, len(names))
-	for selector, list := range names {
-		if len(list) == 0 {
+	recorded := make(policy.ExternalTokenBindings, len(all))
+	for selector, tokens := range all {
+		if len(tokens) == 0 {
 			continue
 		}
 		if err := policy.ValidateDocumentKey(e.Context.Role(), selector); err != nil {
 			return fmt.Errorf("source tokens: %w", err)
 		}
-		sorted := append([]string(nil), list...)
-		sort.Strings(sorted)
-		if err := validateSourceTokenNames(selector, sorted); err != nil {
-			return err
+		if len(tokens) > MaxSourceTokenNames {
+			return fmt.Errorf("source tokens of %s: %d tokens, at most %d", selector, len(tokens), MaxSourceTokenNames)
 		}
-		recorded[selector] = sorted
+		for name := range tokens {
+			if !policy.IsExternalSourceName(name) {
+				return fmt.Errorf("source tokens of %s: %q is not a source name", selector, name)
+			}
+		}
+		recorded[selector] = maps.Clone(tokens)
 	}
 	if len(recorded) > MaxSourceTokenSelectors {
 		return fmt.Errorf("source tokens: %d selectors, at most %d", len(recorded), MaxSourceTokenSelectors)
 	}
 	e.SourceTokens = recorded
-	return nil
-}
-
-// validateSourceTokenNames checks one selector's recorded names: 1 to
-// MaxSourceTokenNames valid source names, sorted and distinct.
-func validateSourceTokenNames(key string, names []string) error {
-	if len(names) == 0 {
-		return fmt.Errorf("source tokens of %s: no names; a selector without tokens is not listed", key)
-	}
-	if len(names) > MaxSourceTokenNames {
-		return fmt.Errorf("source tokens of %s: %d names, at most %d", key, len(names), MaxSourceTokenNames)
-	}
-	for i, name := range names {
-		if !policy.IsExternalSourceName(name) {
-			return fmt.Errorf("source tokens of %s: %q is not a source name", key, name)
-		}
-		if i > 0 && names[i-1] >= name {
-			return fmt.Errorf("source tokens of %s must be sorted and listed once", key)
-		}
-	}
 	return nil
 }
 
@@ -163,7 +147,7 @@ func newBaseline(ctx *Context, docs []policy.DocumentDigest) (Baseline, error) {
 	return Baseline{Documents: sorted, PolicySetSHA256: set, SnapshotSHA256: SnapshotSHA256(ctx.SHA256(), set)}, nil
 }
 
-type exportFileV1 struct {
+type exportFile struct {
 	Format        string          `json:"format"`
 	ExportedAt    string          `json:"exported_at"`
 	Role          string          `json:"role"`
@@ -172,15 +156,22 @@ type exportFileV1 struct {
 	Assets        []exportAsset   `json:"assets"`
 	ContextSHA256 string          `json:"context_sha256"`
 	Baseline      exportBaseline  `json:"baseline"`
-	// SourceTokens is absent when the export recorded no names, else it has
+	// SourceTokens is absent when the export recorded no tokens, else it has
 	// one entry per selector that had a token, sorted by key: possibly none,
 	// written as an empty list.
 	SourceTokens *[]exportSourceTokens `json:"source_tokens,omitempty"`
 }
 
+// exportSourceTokens is one selector's tokens, sorted by source name.
 type exportSourceTokens struct {
-	Key     string   `json:"key"`
-	Sources []string `json:"sources"`
+	Key    string              `json:"key"`
+	Tokens []exportSourceToken `json:"tokens"`
+}
+
+// exportSourceToken is one token's source name and binding, never its value.
+type exportSourceToken struct {
+	Source  string `json:"source"`
+	Binding string `json:"binding"`
 }
 
 type exportNetwork struct {
@@ -211,7 +202,7 @@ type exportDocument struct {
 // Marshal encodes the export as indented JSON, networks sorted by token and
 // assets by chain and ID, so equal exports encode alike.
 func (e *Export) Marshal() ([]byte, error) {
-	f := exportFileV1{
+	f := exportFile{
 		Format:        ExportFormat,
 		ExportedAt:    e.ExportedAt.UTC().Format(time.RFC3339),
 		Role:          string(e.Context.Role()),
@@ -241,7 +232,11 @@ func (e *Export) Marshal() ([]byte, error) {
 	if e.SourceTokens != nil {
 		entries := make([]exportSourceTokens, 0, len(e.SourceTokens))
 		for _, key := range slices.Sorted(maps.Keys(e.SourceTokens)) {
-			entries = append(entries, exportSourceTokens{Key: key, Sources: append([]string{}, e.SourceTokens[key]...)})
+			entry := exportSourceTokens{Key: key, Tokens: []exportSourceToken{}}
+			for _, source := range slices.Sorted(maps.Keys(e.SourceTokens[key])) {
+				entry.Tokens = append(entry.Tokens, exportSourceToken{Source: source, Binding: e.SourceTokens[key][source].String()})
+			}
+			entries = append(entries, entry)
 		}
 		f.SourceTokens = &entries
 	}
@@ -261,7 +256,18 @@ func ParseExport(data []byte) (*Export, error) {
 	if len(data) > MaxExportBytes {
 		return nil, fmt.Errorf("context file is %d bytes, more than %d", len(data), MaxExportBytes)
 	}
-	var f exportFileV1
+	// The format is read first, so a file of another format is refused as
+	// that, not by the first field this one does not know.
+	var format struct {
+		Format string `json:"format"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&format); err != nil {
+		return nil, fmt.Errorf("context file: %w", err)
+	}
+	if format.Format != ExportFormat {
+		return nil, fmt.Errorf("context file format %q is not %s", format.Format, ExportFormat)
+	}
+	var f exportFile
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&f); err != nil {
@@ -269,9 +275,6 @@ func ParseExport(data []byte) (*Export, error) {
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("context file: data after the context")
-	}
-	if f.Format != ExportFormat {
-		return nil, fmt.Errorf("context file format %q is not %s", f.Format, ExportFormat)
 	}
 	if f.RulesVersion != AdmissionRulesVersion {
 		return nil, fmt.Errorf("context file uses admission rules version %d; this release supports %d", f.RulesVersion, AdmissionRulesVersion)
@@ -339,28 +342,45 @@ func ParseExport(data []byte) (*Export, error) {
 	return e, nil
 }
 
-// parseSourceTokens reads the file's source token names, when it has them:
-// on a cosigner export only, one entry per selector that had a token, sorted
-// by key, each listed once and with at least one name.
+// parseSourceTokens reads the file's source token bindings, when it has
+// them: one entry per selector that had a token, sorted by key, each listed
+// once and with at least one token, its tokens sorted by source name and
+// each listed once. RecordSourceTokens checks the role, the counts and the
+// names.
 func (e *Export) parseSourceTokens(entries *[]exportSourceTokens) error {
 	if entries == nil {
 		return nil
 	}
-	if len(*entries) > MaxSourceTokenSelectors {
-		return fmt.Errorf("source_tokens lists %d selectors, at most %d", len(*entries), MaxSourceTokenSelectors)
-	}
-	names := make(map[string][]string, len(*entries))
+	all := make(policy.ExternalTokenBindings, len(*entries))
 	for i, entry := range *entries {
 		if i > 0 && (*entries)[i-1].Key >= entry.Key {
 			return fmt.Errorf("source_tokens must be sorted by key and list each key once (%s)", entry.Key)
 		}
-		if entry.Sources == nil {
-			return fmt.Errorf("source_tokens entry %s has no sources list", entry.Key)
-		}
-		if err := validateSourceTokenNames(entry.Key, entry.Sources); err != nil {
+		tokens, err := parseSelectorTokens(entry)
+		if err != nil {
 			return err
 		}
-		names[entry.Key] = entry.Sources
+		all[entry.Key] = tokens
 	}
-	return e.RecordSourceTokens(names)
+	return e.RecordSourceTokens(all)
+}
+
+// parseSelectorTokens reads one selector's tokens: at least one, sorted by
+// source name, each listed once, each with a valid binding.
+func parseSelectorTokens(entry exportSourceTokens) (map[string]policy.ExternalTokenBinding, error) {
+	if len(entry.Tokens) == 0 {
+		return nil, fmt.Errorf("source tokens of %s: none; a selector without tokens is not listed", entry.Key)
+	}
+	tokens := make(map[string]policy.ExternalTokenBinding, len(entry.Tokens))
+	for i, token := range entry.Tokens {
+		if i > 0 && entry.Tokens[i-1].Source >= token.Source {
+			return nil, fmt.Errorf("source tokens of %s must be sorted by source and list each once", entry.Key)
+		}
+		binding, err := policy.ParseExternalTokenBinding(token.Binding)
+		if err != nil {
+			return nil, fmt.Errorf("source tokens of %s, source %q: %w", entry.Key, token.Source, err)
+		}
+		tokens[token.Source] = binding
+	}
+	return tokens, nil
 }

@@ -74,7 +74,7 @@ func runExport(t *testing.T, m Model, dir string, docs map[string]string) (Model
 // the export reads after the documents a selector a page, names the sources
 // every selector in tokens has a token for; nil tokens is a node that will
 // not say.
-func runExportWithTokens(t *testing.T, m Model, dir string, docs map[string]string, tokens map[string][]string) (Model, tea.Cmd) {
+func runExportWithTokens(t *testing.T, m Model, dir string, docs map[string]string, tokens policy.ExternalTokenBindings) (Model, tea.Cmd) {
 	t.Helper()
 	next, _ := m.handlePoliciesKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
 	m = next.(Model)
@@ -88,7 +88,7 @@ func runExportWithTokens(t *testing.T, m Model, dir string, docs map[string]stri
 
 // answerExport answers each request of the export in progress as
 // runExportWithTokens does, and returns the model and the write command.
-func answerExport(t *testing.T, m Model, docs map[string]string, tokens map[string][]string) (Model, tea.Cmd) {
+func answerExport(t *testing.T, m Model, docs map[string]string, tokens policy.ExternalTokenBindings) (Model, tea.Cmd) {
 	t.Helper()
 	var next tea.Model
 	var cmd tea.Cmd
@@ -102,8 +102,9 @@ func answerExport(t *testing.T, m Model, docs map[string]string, tokens map[stri
 				reply.Success = true
 				if len(selectors) > 0 {
 					listing := protocol.SourceTokenSelector{Selector: selectors[0]}
-					for _, source := range tokens[selectors[0]] {
-						listing.Tokens = append(listing.Tokens, protocol.SourceTokenInfo{Source: source, State: protocol.SourceTokenInUse})
+					for _, source := range slices.Sorted(maps.Keys(tokens[selectors[0]])) {
+						listing.Tokens = append(listing.Tokens, protocol.SourceTokenInfo{Source: source,
+							Binding: tokens[selectors[0]][source].String(), State: protocol.SourceTokenInUse})
 					}
 					reply.Selectors, selectors = []protocol.SourceTokenSelector{listing}, selectors[1:]
 				}
@@ -161,11 +162,14 @@ func TestPolicyExportWritesEveryDocument(t *testing.T) {
 // The export reads the node's whole token listing, a page at a time, and
 // records the sources every selector has a token for, a key without a
 // document of its own included.
-func TestPolicyExportRecordsSourceTokenNames(t *testing.T) {
+func TestPolicyExportRecordsSourceTokens(t *testing.T) {
 	docs := map[string]string{policy.DefaultKey: "{\"key\": \"default\"}\n", policyViewKeyA: "{\"key\": \"" + policyViewKeyA + "\"}\n"}
 	m := exportPoliciesModel(t, docs, policy.DefaultKey, policyViewKeyA)
 	dir := filepath.Join(t.TempDir(), "export")
-	tokens := map[string][]string{policyViewKeyA: {"screening"}, exportFollowerKey: {"ops"}}
+	tokens := policy.ExternalTokenBindings{
+		policyViewKeyA:    {"screening": policy.ExternalTokenBinding{1}},
+		exportFollowerKey: {"ops": policy.ExternalTokenBinding{2}},
+	}
 	m, write := runExportWithTokens(t, m, dir, docs, tokens)
 	written := write().(PolicyExportWrittenMsg)
 	if written.Err != nil {
@@ -176,10 +180,10 @@ func TestPolicyExportRecordsSourceTokenNames(t *testing.T) {
 		t.Fatalf("Discover() = %v, %v", selected, err)
 	}
 	if got := fmt.Sprint(selected.Export.SourceTokens); got != fmt.Sprint(tokens) {
-		t.Fatalf("recorded names = %v", got)
+		t.Fatalf("recorded tokens = %v", got)
 	}
 	next, _ := m.handlePolicyExportWritten(written)
-	if status := next.(Model).policies.status; strings.Contains(status, "No source token names") {
+	if status := next.(Model).policies.status; strings.Contains(status, "No source tokens") {
 		t.Fatalf("status = %q", status)
 	}
 }
@@ -187,7 +191,7 @@ func TestPolicyExportRecordsSourceTokenNames(t *testing.T) {
 // A node that will not name its tokens, as for a session without
 // policy.update, still gets its documents exported; the export records no
 // names and says so.
-func TestPolicyExportWithoutTokenNamesSaysSo(t *testing.T) {
+func TestPolicyExportWithoutTokensSaysSo(t *testing.T) {
 	docs := map[string]string{policy.DefaultKey: "{}\n"}
 	for name, refuse := range map[string]func(m Model) (tea.Model, tea.Cmd){
 		"a refused listing": func(m Model) (tea.Model, tea.Cmd) {
@@ -229,7 +233,7 @@ func TestPolicyExportWithoutTokenNamesSaysSo(t *testing.T) {
 				t.Fatal(written.Err)
 			}
 			next, _ = m.handlePolicyExportWritten(written)
-			if status := next.(Model).policies.status; !strings.Contains(status, "No source token names were recorded") {
+			if status := next.(Model).policies.status; !strings.Contains(status, "No source tokens were recorded") {
 				t.Fatalf("status = %q", status)
 			}
 			selected, err := policyexport.Discover([]string{filepath.Join(dir, policy.DefaultKey+".json")}, "")
@@ -264,9 +268,9 @@ func TestPolicyExportRetryDropsTheEarlierAttemptsTokenNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, _ = m.handlePolicyExportFormKeys(tea.KeyMsg{Type: tea.KeyEnter})
-	m, write = answerExport(t, next.(Model), docs, map[string][]string{})
+	m, write = answerExport(t, next.(Model), docs, policy.ExternalTokenBindings{})
 	next, _ = m.handlePolicyExportWritten(write().(PolicyExportWrittenMsg))
-	if status := next.(Model).policies.status; !strings.Contains(status, "Exported 1 policy document(s)") || strings.Contains(status, "No source token names") {
+	if status := next.(Model).policies.status; !strings.Contains(status, "Exported 1 policy document(s)") || strings.Contains(status, "No source tokens") {
 		t.Fatalf("the retry: status = %q", status)
 	}
 }

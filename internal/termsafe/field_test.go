@@ -98,3 +98,19 @@ func TestQuotedFieldHeadGetsMostOfTheRoom(t *testing.T) {
 		}
 	}
 }
+
+// ASCII escapes, whole, every character that is not printable ASCII, so a
+// lookalike letter shows as what it is.
+func TestASCIIEscapesLookalikes(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://example.com/v1":       "https://example.com/v1",
+		"https://ex\u0430mple.com/v1":  `https://ex\u0430mple.com/v1`,
+		"https://a.com\u2024evil.net/": `https://a.com\u2024evil.net/`,
+		"tab\there\x1b[2J":             `tab\there\x1b[2J`,
+		"\xff":                         `\xff`,
+	} {
+		if got := ASCII(in); got != want || !PrintableASCII(got) {
+			t.Errorf("ASCII(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -16,16 +16,18 @@ import (
 // its own.
 func TestIPCCodeIsTheAdminContract(t *testing.T) {
 	for kind, want := range map[Kind]string{
-		KindBadRequest:        protocol.ErrCodeInvalidRequest,
-		KindForbidden:         protocol.ErrCodeInvalidRequest,
-		KindInvalidPassphrase: protocol.ErrCodeInvalidPassphrase,
-		KindLocked:            protocol.ErrCodeSignerLocked,
-		KindRecoveryBlocked:   protocol.ResultCodeRecoveryBlocked,
-		KindNotFound:          protocol.ErrCodeKeyNotFound,
-		KindSourceTokenNotSet: protocol.ErrCodeSourceTokenNotSet,
-		KindUnavailable:       protocol.ErrCodeInternal,
-		KindCacheRefresh:      protocol.ErrCodeInternal,
-		KindInternal:          protocol.ErrCodeInternal,
+		KindBadRequest:                    protocol.ErrCodeInvalidRequest,
+		KindForbidden:                     protocol.ErrCodeInvalidRequest,
+		KindInvalidPassphrase:             protocol.ErrCodeInvalidPassphrase,
+		KindLocked:                        protocol.ErrCodeSignerLocked,
+		KindRecoveryBlocked:               protocol.ResultCodeRecoveryBlocked,
+		KindNotFound:                      protocol.ErrCodeKeyNotFound,
+		KindSourceTokenNotSet:             protocol.ErrCodeSourceTokenNotSet,
+		KindSourceTokenDestinationChanged: protocol.ErrCodeSourceTokenDestinationChanged,
+		KindSourceTokenFileFull:           protocol.ErrCodeSourceTokenFileFull,
+		KindUnavailable:                   protocol.ErrCodeInternal,
+		KindCacheRefresh:                  protocol.ErrCodeInternal,
+		KindInternal:                      protocol.ErrCodeInternal,
 	} {
 		if got := kind.IPCCode(); got != want {
 			t.Errorf("%s.IPCCode() = %q, want %q", kind, got, want)

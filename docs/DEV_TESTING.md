@@ -884,8 +884,10 @@ external checks against a stub source on the cosigner container's loopback:
 a few lines of the Python standard library the image already has, which
 answers 401 to a request without its token, answers each path with JSON the
 script writes, can hang, and echoes `X-Aplane-Request-Id` for a check's
-`echo_pointer`. The token is set with `apadmin source token set
---token-stdin`. The plain host's 0 ALGO self-send then:
+`echo_pointer`. The token is set with `apadmin source token set --binding
+<hex> --token-stdin`, the binding read from the destination `apadmin source
+token list <key>` prints for the stub source. The plain host's 0 ALGO
+self-send then:
 
 - passes, and confirms on chain;
 - is refused by a rule: apshell's error names `external_check:<id>` and not
