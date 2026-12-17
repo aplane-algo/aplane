@@ -1204,6 +1204,8 @@ the merge commit CI checks out):
   links one of them (`go list -test`);
 - for a changed doc, the packages that embed the docs and those whose tests
   name the file;
+- for a changed Markdown file outside `docs/`, such as a binary's README, the
+  packages whose tests name it and any package that embeds it;
 - always `test/arch`, which reads Go source and docs across the tree.
 
 Any other change, such as a script, the Makefile, `go.mod`, a workflow, or
