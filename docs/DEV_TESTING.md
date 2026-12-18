@@ -1198,7 +1198,7 @@ pull request's head decides a merge. A run on `main` is never cancelled.
 | Job | Checks | Runs On |
 |-----|--------|---------|
 | **Lint** | gofmt, go vet, staticcheck, golangci-lint, deadcode, logging reachability | Every push/PR |
-| **Test** | Unit tests with race detector and coverage: on a pull request, only the packages its change can affect (below) | After lint passes |
+| **Test** | Unit tests with race detector and coverage: on a pull request, only the packages its change can affect (below). Split across three parallel shard jobs (`TEST_SHARD=I/3`, below); this job passes only when every shard passes | After lint passes |
 | **Contract** | Signer API contract fixtures (SDK and agent) | After lint passes |
 | **Formal Models** | TLC model checking (tla2tools v1.8.0) via `make formal-test`, split across three parallel shard jobs (`FORMAL_SHARD=I/3`); this job passes only when every shard passes | After lint passes |
 | **Build** | Compile all packages | After lint passes |
@@ -1228,6 +1228,48 @@ them. A test that reads a file outside its package without naming it is
 missed on the pull request and caught by the full run on `main`. Coverage is
 uploaded from `main` only, since a pull request's partial run would read as a
 drop. To see what a branch would run: `scripts/test-packages.sh origin/main`.
+
+#### How the Race Tests Are Split
+
+`scripts/run-race-tests.py` runs the race tests, whole or as one shard of
+several. CI runs three shards as parallel jobs (`make race-cover-test
+TEST_SHARD=I/3`), each over its share of the selection above, and the
+required **Test** check passes only when every shard passes. Without
+`TEST_SHARD`, `make race-cover-test` runs the whole selection as one run.
+
+- **The signing package** (`internal/signerapp/signing`) runs about half an
+  hour under the race detector, almost all of it on one CPU, since its tests
+  are sequential. Its top-level tests (`go test -list`) are dealt out across
+  the shards, and each shard runs its share with `-run '^(...)$'` beside its
+  share of the other packages.
+- **Every other package** goes to one shard whole.
+- **The split** weighs each package and each signing test by the run time
+  recorded in `scripts/race-test-durations.json`, heaviest first to the
+  lightest shard so far, so every shard computes the same split. A package or
+  test with no recorded time weighs the median of those recorded, so a new
+  one still lands in a shard. Each shard checks that every selected package
+  and signing test is in exactly one shard's share before it starts, and
+  `scripts/test-run-race-tests.py`, run by the Lint job, tests the split.
+- **Durations:** when the shards' times drift apart, rerecord them from a
+  full race run on four CPUs, as CI's runners have, with `-count=1`, since a
+  cached result records no time:
+
+  ```bash
+  GOMAXPROCS=4 CGO_ENABLED=1 go test -race -timeout 45m -covermode=atomic -count=1 -json \
+      $(scripts/test-packages.sh) > race.json
+  python3 -I scripts/run-race-tests.py record race.json
+  ```
+
+- **Coverage:** on `main` each shard keeps its profile as an artifact, and
+  the **Coverage** job merges them, summing the counts of the signing
+  package's blocks that several shards ran, and uploads the result to
+  Codecov.
+- **Cost:** the split trades runner minutes for wall time. Each shard job
+  sets up Go and builds its own test binaries, the signing package's in every
+  shard, so the three shards take a few runner minutes more than one job
+  would: run locally on four CPUs, 9.7, 10.6 and 10.2 minutes against 27.9
+  for the whole run, 2.6 minutes more. The **Test** job adds a few seconds,
+  and the **Coverage** job on `main` about a minute.
 
 #### What Does NOT Run in CI
 
@@ -1262,10 +1304,11 @@ The CI workflow enforces these quality gates:
 - staticcheck 2025.1.1 (extended checks)
 - golangci-lint v2.8.0 (comprehensive linting)
 
-# Test job (depends on lint)
-- go test -race -coverprofile=coverage.out -covermode=atomic (race detector and coverage enabled)
-  over every package on main, over the affected packages on a pull request
-- Coverage uploaded to Codecov from main
+# Test job (depends on the Test (I/3) shards, which depend on lint)
+- go test -race -coverprofile -covermode=atomic (race detector and coverage enabled)
+  over every package on main, over the affected packages on a pull request,
+  split across the shards by scripts/run-race-tests.py
+- Coverage merged from the shards and uploaded to Codecov from main (Coverage job)
 - Integration tests EXCLUDED: grep -v '/test/integration'
 
 # Contract job (depends on lint)

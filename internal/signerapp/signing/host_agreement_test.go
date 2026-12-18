@@ -182,24 +182,37 @@ func agAddress(b byte) types.Address {
 	return a
 }
 
+// agTags holds each tag agTag has computed. The sweeps ask for the same twenty
+// thousand or so tags millions of times, and under the race detector hashing
+// them anew took about half the mutant search's time.
+var agTags sync.Map
+
 // agTag is the modeled signature: a valid signature by key over data is this tag,
-// and anything else is invalid. The two fixed keys are named rather than hashed,
+// and anything else is invalid. The fixed keys are named rather than hashed,
 // which keeps millions of runs cheap; any other key is hashed in full.
 func agTag(key, data []byte) []byte {
-	var id []byte
+	var id string
 	switch {
 	case bytes.Equal(key, agSpendingKey):
-		id = []byte("spending")
+		id = "spending"
+	case bytes.Equal(key, agEd25519SpendingKey):
+		id = "ed25519-spending"
+	case bytes.Equal(key, agSLHDSASpendingKey):
+		id = "slhdsa-spending"
 	case bytes.Equal(key, agCosignerKey):
-		id = []byte("cosigner")
+		id = "cosigner"
 	case bytes.Equal(key, agEd25519CosignerKey):
-		id = []byte("ed25519-cosigner")
+		id = "ed25519-cosigner"
 	default:
 		sum := sha256.Sum256(key)
-		id = sum[:]
+		id = string(sum[:])
 	}
-	input := append(append([]byte("aplane-o4-signature/"), id...), '/')
-	sum := sha256.Sum256(append(input, data...))
+	input := "aplane-o4-signature/" + id + "/" + string(data)
+	tag, ok := agTags.Load(input)
+	if !ok {
+		tag, _ = agTags.LoadOrStore(input, sha256.Sum256([]byte(input)))
+	}
+	sum := tag.([sha256.Size]byte)
 	return sum[:]
 }
 

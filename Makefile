@@ -640,15 +640,14 @@ staticcheck: compile-docassets
 	@staticcheck $$(go list ./... | grep -v '/node_modules/' | grep -v '^github.com/aplane-algo/aplane/temp/')
 	@echo "✓ staticcheck clean"
 
-# CI race + coverage run; excludes integration packages from the coverage set.
-# Under the race detector with coverage, the signing package's shape agreement
-# sweep outgrows go test's default 10-minute package limit (about 14 minutes
-# locally once the bounds overlay lands), so the limit is raised.
+# CI race + coverage run (scripts/run-race-tests.py), writing coverage.out;
+# excludes integration packages from the coverage set.
 # TEST_BASE, a revision, limits the run to the packages a change since it can
 # affect (scripts/test-packages.sh); CI sets it on pull requests.
+# TEST_SHARD=I/N runs only shard I of N, as CI's parallel Test jobs do.
 race-cover-test: compile-docassets
 	pkgs="$$(scripts/test-packages.sh $(TEST_BASE))" && \
-		CGO_ENABLED=1 go test -race -timeout 45m -coverprofile=coverage.out -covermode=atomic $$pkgs
+		python3 -I scripts/run-race-tests.py run $(if $(TEST_SHARD),--shard $(TEST_SHARD)) $$pkgs
 
 # Compile every package without producing artifacts.
 build-check: compile-docassets
