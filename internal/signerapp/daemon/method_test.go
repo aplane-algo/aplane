@@ -118,6 +118,38 @@ func TestHandlersEnforceTheirMethod(t *testing.T) {
 			wantBody:   "Method not allowed",
 		},
 		{
+			name: "policy context requires GET",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handlePolicyContext(w, requestWithIdentity(http.MethodPost, "/policy/context", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
+			name: "policy default requires GET",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handlePolicyDefault(w, requestWithIdentity(http.MethodPost, "/policy/default", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
+			name: "policy key requires GET",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handlePolicyKey(w, requestWithIdentity(http.MethodPost, "/policy/keys/AAAA", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
+			name: "asset lookup requires POST",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handleAssetLookup(w, requestWithIdentity(http.MethodGet, "/assets/lookup", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
 			name: "health requires GET",
 			call: func(w *httptest.ResponseRecorder) {
 				server.handleHealth(w, httptest.NewRequest(http.MethodPost, "/health", nil))

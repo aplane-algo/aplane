@@ -9,6 +9,26 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Agents read policy.** Four routes, open to agents only
+  (`policy.view`, which clients do not hold over HTTP):
+  - `GET /policy/context`: the node role, rules version, networks, ASA
+    table, and the context, policy-set and snapshot digests.
+  - `GET /policy/default` and `GET /policy/keys/{selector}`: the governing
+    document, its `source` (`own` or `default`) and digest. A `snapshot`
+    query parameter pins the read; a moved snapshot is refused with 409 and
+    the new code `policy_snapshot_changed`. An agent reads the policy only of
+    keys it generated: any other is 403 `forbidden`.
+  - `POST /assets/lookup`: one observation of an asset the node's ASA set
+    could add, through the node's algod, its `total` a decimal string. An
+    asset the set already has is refused with 409 and the new code
+    `asset_in_set`, one the algod does not have with 404 `not_found`. Each
+    principal makes at most 20 lookups a minute, refused ones included;
+    past that, 429 and the new code `rate_limited`.
+  - `/status` reports the node's `agent_changes` mode.
+  - The admin protocol's `lookup_asa` answers `not_found` for an asset the
+    node's algod does not have (it was `lookup_failed`), and its read ends
+    with the admin session.
+
 - **A restore that gives keys to agents needs the operator's confirmation,
   and the new `agent_changes` setting says how agents' changes take
   effect.** Admin protocol v15.

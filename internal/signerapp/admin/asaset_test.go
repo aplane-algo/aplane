@@ -142,7 +142,7 @@ func setupUnpublishedASAAdmin(t *testing.T) (Service, *productruntime.Runtime, *
 
 func confirmASA9(t *testing.T, svc Service) adminproto.AddASAResult {
 	t.Helper()
-	looked := svc.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
+	looked := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
 	if !looked.Success || looked.Asset.UnitName != "XYZ" || looked.Asset.Clawback != asaTestCreator || looked.Asset.GenesisHash != asaTestChain {
 		t.Fatalf("LookupASA() = %+v", looked)
 	}
@@ -217,7 +217,7 @@ func TestASASetChangeDuringAnUnlockInFlightIsRefused(t *testing.T) {
 func TestUncertainASASetCommitBeforeASecondUnlockIsReconciledByIt(t *testing.T) {
 	svc, ir, _, _ := setupUnpublishedASAAdmin(t)
 	ir.SetUnlocked()
-	looked := svc.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
+	looked := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
 	if !looked.Success {
 		t.Fatalf("LookupASA() = %+v", looked)
 	}
@@ -241,7 +241,7 @@ func TestUncertainASASetCommitBeforeASecondUnlockIsReconciledByIt(t *testing.T) 
 func TestASASetChangeEntersRecoveryBeforeReleasingTheLock(t *testing.T) {
 	t.Run("add with uncertain commit", func(t *testing.T) {
 		svc, ir, _ := setupASAAdmin(t)
-		looked := svc.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
+		looked := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
 		if !looked.Success {
 			t.Fatalf("LookupASA() = %+v", looked)
 		}
@@ -271,7 +271,7 @@ func TestASASetChangeEntersRecoveryBeforeReleasingTheLock(t *testing.T) {
 
 	t.Run("add with failed post-commit reload", func(t *testing.T) {
 		svc, ir, _ := setupASAAdmin(t)
-		looked := svc.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
+		looked := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
 		if !looked.Success {
 			t.Fatalf("LookupASA() = %+v", looked)
 		}
@@ -337,13 +337,13 @@ func TestASASetChangeEntersRecoveryBeforeReleasingTheLock(t *testing.T) {
 
 func confirmASA9Again(t *testing.T, svc Service) adminproto.LookupASAResult {
 	t.Helper()
-	return svc.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
+	return svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
 }
 
 func TestAddASARefusesWhatChangedOrCannotBeConfirmed(t *testing.T) {
 	svc, ir, chain := setupASAAdmin(t)
 	before := currentGeneration(t, svc, ir)
-	looked := svc.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
+	looked := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
 	if !looked.Success {
 		t.Fatal(looked)
 	}
@@ -364,13 +364,13 @@ func TestAddASARefusesWhatChangedOrCannotBeConfirmed(t *testing.T) {
 	if got := svc.AddASA(adminproto.AddASARequest{Confirmed: wrongChain}); got.Code != "confirmation_stale" {
 		t.Fatalf("AddASA() for another chain = %+v", got)
 	}
-	if got := svc.LookupASA(adminproto.LookupASARequest{Network: "nowhere", AssetID: 9}); got.Code != "unknown_network" {
+	if got := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "nowhere", AssetID: 9}); got.Code != "unknown_network" {
 		t.Fatalf("LookupASA(unknown network) = %+v", got)
 	}
-	if got := svc.LookupASA(adminproto.LookupASARequest{Network: "mainnet", AssetID: 31566704}); got.Code != "asa_builtin" {
+	if got := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "mainnet", AssetID: 31566704}); got.Code != "asa_builtin" {
 		t.Fatalf("LookupASA(built-in USDC) = %+v", got)
 	}
-	if got := svc.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 10}); got.Code != "lookup_failed" {
+	if got := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 10}); got.Code != "lookup_failed" {
 		t.Fatalf("LookupASA(missing asset) = %+v", got)
 	}
 	if currentGeneration(t, svc, ir) != before {
@@ -470,7 +470,7 @@ func TestASASetRequiresLoadedState(t *testing.T) {
 	if got := svc.ListASASet(); got.Code != "policy_unavailable" {
 		t.Fatalf("ListASASet() before load = %+v", got)
 	}
-	if got := svc.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 9}); got.Code != "policy_unavailable" {
+	if got := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9}); got.Code != "policy_unavailable" {
 		t.Fatalf("LookupASA() before load = %+v", got)
 	}
 }

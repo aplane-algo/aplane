@@ -139,6 +139,10 @@ Clients should:
 - `GET /keys` - List available signing keys
 - `GET /keytypes` - List available key types and creation parameters
 - `GET /cosigners` - List the imported cosigner references (agents only)
+- `GET /policy/context` - The node's policy context and digests (agents only)
+- `GET /policy/default` - The node default policy document (agents only)
+- `GET /policy/keys/{selector}` - The document governing a key the agent generated (agents only)
+- `POST /assets/lookup` - Observe an asset the node's ASA set could add, rate-bounded (agents only)
 - `POST /admin/generate` - Generate new keys
 - `POST /admin/generate/prepare` - Preview a generation without generating
 - `DELETE /admin/keys` - Delete keys
@@ -1010,13 +1014,18 @@ Important implications:
   recovery grant schedules seed-derived background computation, so it is
   gated like signing.
 - `AgentAllowedActions` grants `identity.view`, `keys.view`,
-  `keytypes.view`, `cosigners.view`, and `keys.generate`: an agent reads
-  public inventory, the cosigner references by name included (`/cosigners`,
-  which a client is refused; a client still sees Witness Key IDs among a
-  cosigned key type's `/keytypes` choices), and generates aplane keys,
-  recorded as its own
-  (`generated_by`), and never signs, deletes, starts a recovery, or
-  administers. Every other route answers an agent 403.
+  `keytypes.view`, `cosigners.view`, `keys.generate`, and `policy.view`: an
+  agent reads public inventory, the cosigner references by name included
+  (`/cosigners`, which a client is refused; a client still sees Witness Key
+  IDs among a cosigned key type's `/keytypes` choices), generates aplane
+  keys, recorded as its own (`generated_by`), and reads policy: the node's
+  policy context, the default, and the governing document of each key it
+  generated (`/policy/...`), and observes assets the ASA set could add
+  (`/assets/lookup`, at most 20 a minute per principal, since each may read the
+  network). A key read checks the recorded `generated_by` against the
+  agent's principal (`internal/signerapp/rest`, `policy.go`); a client
+  holds no `policy.view` over HTTP. An agent never signs, deletes, starts a
+  recovery, or administers. Every other route answers an agent 403.
 - An agent's generation and its preparation follow the agent rules
   (`internal/signerapp/keyadmin`, `agent.go`), read from the role the
   trusted authentication path assigned, not from the transport: it gives a
@@ -1148,7 +1157,7 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `templates.view` | List template library | `templates` | Yes |
 | `templates.install` | Install a template | `template` | Yes |
 | `templates.remove` | Remove an installed template | `template` | Yes |
-| `policy.view` | View signer policy | `policy`, `asa_set`, `policy_presets` | No |
+| `policy.view` | View signer policy; over HTTP, an agent's `/policy/...` reads and `POST /assets/lookup` | `policy`, `asa_set`, `policy_presets`, `asset` | No |
 | `policy.update` | Update signer policy, the ASA set and the policy presets; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy`) | `policy`, `asa_set`, `policy_presets`, `source_tokens` | No |
 | `settings.view` | View admin settings | `settings` | No |
 | `settings.update` | Update admin settings | `settings` | No |
@@ -1190,9 +1199,10 @@ Enforced callsites:
 
 - `internal/signerapp/daemon/http_runtime.go` wraps HTTP `/sign`,
   `/sign/component`, `/sign/assemble`, `/sign/rotating/prepare`, `/sign/rotating/sign`, `/sign/cancel`, `/plan`,
-  `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
-  `/admin/generate/prepare`, `/admin/keys`, and `/admin/rotating/recover` with
-  `requireAuth`.
+  `/status`, `/keys`, `/keytypes`, `/cosigners`, `/policy/context`,
+  `/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`,
+  `/admin/generate`, `/admin/generate/prepare`, `/admin/keys`, and
+  `/admin/rotating/recover` with `requireAuth`.
 - `internal/signerapp/daemon/http_auth.go` calls `Authorizer.Authorize` after
   authentication and before the handler executes.
 - `internal/signerapp/adminserver/session.go` gates auth-time unlock through
@@ -1921,6 +1931,10 @@ mux.HandleFunc("/status", server.requireAuth(auth.ActionIdentityView, auth.Resou
 mux.HandleFunc("/keys", server.requireAuth(auth.ActionKeysView, auth.Resource{Type: "keys"}, server.handleKeys))
 mux.HandleFunc("/keytypes", server.requireAuth(auth.ActionKeyTypesView, auth.Resource{Type: "keytypes"}, server.handleKeyTypes))
 mux.HandleFunc("/cosigners", server.requireAuth(auth.ActionCosignersView, auth.Resource{Type: "cosigners"}, server.handleCosigners))
+mux.HandleFunc("/policy/context", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "policy"}, server.handlePolicyContext))
+mux.HandleFunc("/policy/default", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "policy"}, server.handlePolicyDefault))
+mux.HandleFunc("/policy/keys/{selector}", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "policy"}, server.handlePolicyKey))
+mux.HandleFunc("/assets/lookup", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "asset"}, server.handleAssetLookup))
 mux.HandleFunc("/admin/generate", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGenerate))
 mux.HandleFunc("/admin/generate/prepare", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGeneratePrepare))
 mux.HandleFunc("/admin/keys", server.requireAuth(auth.ActionKeysDelete, auth.Resource{Type: "key"}, server.handleAdminDelete))

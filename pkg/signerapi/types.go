@@ -334,7 +334,10 @@ type StatusResponse struct {
 	NodeRole string `json:"node_role,omitempty"`
 	// Role is the caller's role: the role its SSH key is enrolled in, client
 	// or agent.
-	Role                string   `json:"role,omitempty"`
+	Role string `json:"role,omitempty"`
+	// AgentChanges is how an agent's changes take effect on this node:
+	// "review" (the operator approves each) or "direct".
+	AgentChanges        string   `json:"agent_changes,omitempty"`
 	BuildVersion        string   `json:"build_version"`
 	State               string   `json:"state"`
 	SignerLocked        bool     `json:"signer_locked"`

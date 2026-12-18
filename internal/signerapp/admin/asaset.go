@@ -20,6 +20,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/chainread"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyapply"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyruntime"
 	"github.com/aplane-algo/aplane/internal/signerapp/storevalidate"
@@ -78,7 +79,9 @@ func (s Service) ListASASet() adminproto.ListASASetResult {
 }
 
 // LookupASA reads an asset for the operator to confirm. Nothing is stored.
-func (s Service) LookupASA(req adminproto.LookupASARequest) adminproto.LookupASAResult {
+// The read ends when ctx does, or at asaLookupTimeout. An asset the node's
+// algod does not have is not_found.
+func (s Service) LookupASA(ctx context.Context, req adminproto.LookupASARequest) adminproto.LookupASAResult {
 	_, set := s.Runtime.PolicyState()
 	if set == nil {
 		return adminproto.LookupASAResult{Code: protocol.ResultCodePolicyUnavailable, Error: "policy is not loaded; unlock the signer, or reconcile the store in recovery"}
@@ -91,7 +94,10 @@ func (s Service) LookupASA(req adminproto.LookupASARequest) adminproto.LookupASA
 	if err := addableIdentity(id, set); err != nil {
 		return adminproto.LookupASAResult{Code: asaCode(err, protocol.ResultCodeASALookupFailed), Error: err.Error()}
 	}
-	obs, err := s.observe(req.Network, genesis, req.AssetID)
+	obs, err := s.observe(ctx, req.Network, genesis, req.AssetID)
+	if errors.Is(err, chainread.ErrAssetNotFound) {
+		return adminproto.LookupASAResult{Code: protocol.ResultCodeNotFound, Error: err.Error()}
+	}
 	if err != nil {
 		return adminproto.LookupASAResult{Code: protocol.ResultCodeASALookupFailed, Error: err.Error()}
 	}
@@ -111,7 +117,7 @@ func (s Service) AddASA(req adminproto.AddASARequest) adminproto.AddASAResult {
 	}
 	// The second read happens before the store lock: network I/O is never
 	// done while holding it.
-	current, err := s.observe(confirmed.Network, genesis, confirmed.AssetID)
+	current, err := s.observe(context.Background(), confirmed.Network, genesis, confirmed.AssetID)
 	if err != nil {
 		return adminproto.AddASAResult{Code: protocol.ResultCodeASALookupFailed, Error: err.Error()}
 	}
@@ -294,11 +300,11 @@ func (s Service) mintGeneration(active storepaths.GenPaths, operation, idPrefix 
 }
 
 // observe reads an asset from the node's algod for network.
-func (s Service) observe(network string, genesis asaset.GenesisHash, assetID uint64) (adminproto.ASAObservation, error) {
+func (s Service) observe(ctx context.Context, network string, genesis asaset.GenesisHash, assetID uint64) (adminproto.ASAObservation, error) {
 	if assetID == 0 {
 		return adminproto.ASAObservation{}, errors.New("asset ID must be positive")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), asaLookupTimeout)
+	ctx, cancel := context.WithTimeout(ctx, asaLookupTimeout)
 	defer cancel()
 	params, err := s.ASAChain.ReadAsset(ctx, genesis[:], assetID)
 	if err != nil {

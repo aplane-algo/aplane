@@ -170,6 +170,11 @@ func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
 		{"admin_generate_response_component.json", assertContractRoundTrip[AdminGenerateResponse]},
 		{"admin_generate_prepare_response_plain_host.json", assertContractRoundTrip[AdminGeneratePrepareResponse]},
 		{"cosigners_response.json", assertContractRoundTrip[CosignersResponse]},
+		{"policy_context_response.json", assertContractRoundTrip[PolicyContextResponse]},
+		{"policy_document_response_default.json", assertContractRoundTrip[PolicyDocumentResponse]},
+		{"policy_document_response_own.json", assertContractRoundTrip[PolicyDocumentResponse]},
+		{"asset_lookup_request.json", assertContractRoundTrip[AssetLookupRequest]},
+		{"asset_lookup_response.json", assertContractRoundTrip[AssetLookupResponse]},
 		{"admin_delete_response_success.json", assertContractRoundTrip[AdminDeleteResponse]},
 		{"cancel_sign_request.json", assertContractRoundTrip[CancelSignRequest]},
 		{"cancel_sign_response_not_found.json", assertContractRoundTrip[CancelSignResponse]},
@@ -191,7 +196,7 @@ func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSignerAPIRotatingRequestFixturesValidate(t *testing.T) {
+func TestSignerAPIRequestFixturesValidate(t *testing.T) {
 	var prepare RotatingPrepareRequest
 	readContractMetadata(t, "rotating_prepare_request.json", &prepare)
 	if err := prepare.Validate(); err != nil {
@@ -206,6 +211,11 @@ func TestSignerAPIRotatingRequestFixturesValidate(t *testing.T) {
 	readContractMetadata(t, "rotating_recover_request.json", &recover)
 	if err := recover.Validate(); err != nil {
 		t.Fatalf("rotating_recover_request.json: Validate() = %v", err)
+	}
+	var lookup AssetLookupRequest
+	readContractMetadata(t, "asset_lookup_request.json", &lookup)
+	if err := lookup.Validate(); err != nil {
+		t.Fatalf("asset_lookup_request.json: Validate() = %v", err)
 	}
 	for name, r := range map[string]RotatingPrepareRequest{
 		"no account": {TxnBytesHex: "00"},
@@ -298,6 +308,9 @@ func signerAPIErrorCodes(t *testing.T) []string {
 		ErrCodeRotatingWindowNotCurrent,
 		ErrCodeRekeyTargetNotValid,
 		ErrCodeLabelInUse,
+		ErrCodePolicySnapshotChanged,
+		ErrCodeAssetInSet,
+		ErrCodeRateLimited,
 	}
 }
 

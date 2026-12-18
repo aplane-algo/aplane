@@ -8,6 +8,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/keystore"
+	signeradmin "github.com/aplane-algo/aplane/internal/signerapp/admin"
 	"github.com/aplane-algo/aplane/internal/signerapp/keyadmin"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signersigning "github.com/aplane-algo/aplane/internal/signerapp/signing"
@@ -27,7 +28,12 @@ type Dependencies struct {
 	PlanGroup         func(signerapi.GroupSignRequest) (*signersigning.PlanResult, *signersigning.ServiceError)
 	EncodeTxnHex      func(types.Transaction) string
 	KeyAdmin          keyadmin.Service
-	StoreHealth       *StoreHealthCache // optional; bounds the health and status endpoints' store inspection
+	// Policy answers the policy reads and asset lookups of an agent's
+	// routes.
+	Policy signeradmin.Service
+	// AssetLookups bounds each principal's asset lookups.
+	AssetLookups *AssetLookupBudget
+	StoreHealth  *StoreHealthCache // optional; bounds the health and status endpoints' store inspection
 	// NetworkGenesisHashes lists the networks the signer knows; rotating key
 	// generation offers their names. Optional.
 	NetworkGenesisHashes func() map[string]string

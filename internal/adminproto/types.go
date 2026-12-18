@@ -1221,6 +1221,15 @@ type GetPolicyDocumentRequest struct {
 	ExpectedSnapshotSHA256 string
 }
 
+// GoverningPolicyDocumentResult is the document that governs one key:
+// Source is PolicyKeyOwn for its own document, PolicyKeyDefault for the node
+// default. SnapshotSHA256 is the snapshot it was read at.
+type GoverningPolicyDocumentResult struct {
+	PolicyDocumentResult
+	Source         string
+	SnapshotSHA256 string
+}
+
 // ExportKeyRequest requires fresh authentication even on an unlocked session.
 type ExportKeyRequest struct {
 	Address    string

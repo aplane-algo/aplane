@@ -46,6 +46,7 @@ func TestReadEndpointJSONShapes(t *testing.T) {
 			wantStatus: http.StatusOK,
 			want: map[string]any{
 				"node_role":             "signer",
+				"agent_changes":         "review",
 				"build_version":         version.String(),
 				"state":                 "unlocked",
 				"signer_locked":         false,

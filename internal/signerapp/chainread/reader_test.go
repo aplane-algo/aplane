@@ -244,15 +244,24 @@ func TestReadAssetFromTheVerifiedNode(t *testing.T) {
 	}
 }
 
+// A read fails closed, and an asset the checked node does not have is told
+// apart from a node that could not answer.
 func TestReadAssetFailsClosed(t *testing.T) {
-	for name, node := range map[string]fakeNode{
-		"node on another network": {genesis: make([]byte, 32), assetIndex: 42, asset: map[string]any{"creator": types.Address{3}.String()}},
-		"no such asset":           {genesis: testnetGenesis},
+	for name, tc := range map[string]struct {
+		node fakeNode
+		want error
+	}{
+		"node on another network": {fakeNode{genesis: make([]byte, 32), assetIndex: 42, asset: map[string]any{"creator": types.Address{3}.String()}}, ErrUnavailable},
+		"no such asset":           {fakeNode{genesis: testnetGenesis}, ErrAssetNotFound},
 	} {
 		t.Run(name, func(t *testing.T) {
-			node := node
-			if _, err := readerFor(node.serve(t)).ReadAsset(context.Background(), testnetGenesis, 42); !errors.Is(err, ErrUnavailable) {
-				t.Fatalf("ReadAsset() error = %v, want ErrUnavailable", err)
+			node := tc.node
+			_, err := readerFor(node.serve(t)).ReadAsset(context.Background(), testnetGenesis, 42)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("ReadAsset() error = %v, want %v", err, tc.want)
+			}
+			if tc.want == ErrAssetNotFound && errors.Is(err, ErrUnavailable) {
+				t.Fatalf("ReadAsset() error = %v, also ErrUnavailable", err)
 			}
 		})
 	}

@@ -63,4 +63,17 @@ const (
 	// on the node holds. A generation whose reply was lost may hold it: read
 	// /keys before choosing another.
 	ErrCodeLabelInUse = "label_in_use"
+
+	// ErrCodePolicySnapshotChanged refuses a policy read that named a
+	// snapshot the node has moved on from: its policy, ASA set or network
+	// mapping changed. Read the context again.
+	ErrCodePolicySnapshotChanged = "policy_snapshot_changed"
+
+	// ErrCodeAssetInSet refuses a lookup of an asset the node's ASA set
+	// already has, built in or added: there is nothing to add.
+	ErrCodeAssetInSet = "asset_in_set"
+
+	// ErrCodeRateLimited refuses a request over the caller's budget for
+	// that operation. Retry later.
+	ErrCodeRateLimited = "rate_limited"
 )

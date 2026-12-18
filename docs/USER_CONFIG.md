@@ -1262,6 +1262,10 @@ compromised.
 | `GET /keys` | Required |
 | `GET /keytypes` | Required |
 | `GET /cosigners` | Required (agents only) |
+| `GET /policy/context` | Required (agents only) |
+| `GET /policy/default` | Required (agents only) |
+| `GET /policy/keys/{selector}` | Required (agents only) |
+| `POST /assets/lookup` | Required (agents only) |
 | `POST /admin/generate` | Required |
 | `POST /admin/generate/prepare` | Required |
 | `DELETE /admin/keys` | Required |
