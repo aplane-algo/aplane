@@ -130,14 +130,6 @@ jobs:
           TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: make race-cover-test TEST_BASE="$TEST_BASE" TEST_SHARD="$TEST_SHARD"
 
-      # Coverage from a pull request's partial run would read as a drop.
-      - name: Keep the coverage profile
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: coverage-${{ matrix.shard }}
-          path: coverage.out
-
   # A skipped job reports success to a required check, so this runs always and
   # passes only when every shard passed.
   test:
@@ -150,31 +142,6 @@ jobs:
         env:
           SHARDS: ${{ needs.test-shard.result }}
         run: test "$SHARDS" = success
-
-  # Shards that ran tests of one package each count its blocks, so their
-  # profiles are merged into one before upload.
-  coverage:
-    name: Coverage
-    needs: test-shard
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Fetch the shards' profiles
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: coverage-*
-          path: shards
-
-      - name: Merge the profiles
-        run: python3 -I scripts/run-race-tests.py merge shards/*/coverage.out > coverage.out
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          files: coverage.out
-          fail_ci_if_error: false
 
   contract:
     name: API Contract

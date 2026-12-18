@@ -1225,9 +1225,8 @@ test data, can reach tests the import graph doesn't show, so it runs every
 package. Go source and `go.mod` of a nested module (`plugins/zerosignal`,
 `tools/xmssoracle`) select nothing beyond `test/arch`: their own jobs test
 them. A test that reads a file outside its package without naming it is
-missed on the pull request and caught by the full run on `main`. Coverage is
-uploaded from `main` only, since a pull request's partial run would read as a
-drop. To see what a branch would run: `scripts/test-packages.sh origin/main`.
+missed on the pull request and caught by the full run on `main`. To see what
+a branch would run: `scripts/test-packages.sh origin/main`.
 
 #### How the Race Tests Are Split
 
@@ -1260,16 +1259,11 @@ required **Test** check passes only when every shard passes. Without
   python3 -I scripts/run-race-tests.py record race.json
   ```
 
-- **Coverage:** on `main` each shard keeps its profile as an artifact, and
-  the **Coverage** job merges them, summing the counts of the signing
-  package's blocks that several shards ran, and uploads the result to
-  Codecov.
 - **Cost:** the split trades runner minutes for wall time. Each shard job
   sets up Go and builds its own test binaries, the signing package's in every
   shard, so the three shards take a few runner minutes more than one job
   would: run locally on four CPUs, 9.7, 10.6 and 10.2 minutes against 27.9
-  for the whole run, 2.6 minutes more. The **Test** job adds a few seconds,
-  and the **Coverage** job on `main` about a minute.
+  for the whole run, 2.6 minutes more. The **Test** job adds a few seconds.
 
 #### What Does NOT Run in CI
 
@@ -1308,7 +1302,6 @@ The CI workflow enforces these quality gates:
 - go test -race -coverprofile -covermode=atomic (race detector and coverage enabled)
   over every package on main, over the affected packages on a pull request,
   split across the shards by scripts/run-race-tests.py
-- Coverage merged from the shards and uploaded to Codecov from main (Coverage job)
 - Integration tests EXCLUDED: grep -v '/test/integration'
 
 # Contract job (depends on lint)

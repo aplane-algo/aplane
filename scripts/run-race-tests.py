@@ -3,13 +3,11 @@
 
 Usage:
   scripts/run-race-tests.py run [--shard I/N] PACKAGE...
-  scripts/run-race-tests.py merge PROFILE...      # merged profile to stdout
   scripts/run-race-tests.py record GO_TEST_JSON
 
 `make race-cover-test` runs `run` over the packages scripts/test-packages.sh
 selects and leaves the coverage profile in coverage.out. CI splits the run
-across parallel jobs, `run --shard I/N` in each, and `merge` joins their
-profiles for upload.
+across parallel jobs, `run --shard I/N` in each.
 
 The signing package runs far longer than any other under the race detector,
 and nearly all of it on one CPU, since its tests are sequential. So with more
@@ -134,8 +132,8 @@ def list_tests(package: str) -> list[str]:
 def merge(paths: list[Path]) -> str:
     """Merge coverage profiles, summing the counts of a block found in several.
 
-    Shards running tests of one package each count that package's blocks; a
-    package run whole appears in one profile only.
+    A shard's signing share and its other packages write separate profiles,
+    joined into coverage.out.
     """
     counts: dict[str, int] = {}
     for path in paths:
@@ -233,17 +231,12 @@ def main() -> None:
     run_command.add_argument("--shard", type=parse_shard, default=(1, 1), metavar="I/N",
                              help="run only shard I of N")
     run_command.add_argument("packages", nargs="+")
-    merge_command = commands.add_parser("merge", help="print the merge of coverage profiles")
-    merge_command.add_argument("profiles", nargs="+", type=Path)
     record_command = commands.add_parser("record", help="rewrite the durations file")
     record_command.add_argument("output", type=Path, help="go test -json output of a race run")
     args = parser.parse_args()
     if args.command == "run":
         sys.exit(run(args.packages, *args.shard))
-    if args.command == "merge":
-        sys.stdout.write(merge(args.profiles))
-    else:
-        record(args.output)
+    record(args.output)
 
 
 if __name__ == "__main__":
