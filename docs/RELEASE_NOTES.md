@@ -9,6 +9,97 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Agents propose assets for the ASA set.** `POST /changes` takes kind
+  `asset`: a `network` and an `asset_id`, and nothing the agent observed.
+  - **Filing:** the node reads the asset from its own algod, outside the
+    store mutation lock, and files what it read. The change's content
+    digest covers the observation.
+    - **Refusals:** an asset already in the set is `409 asset_in_set`.
+      One the algod lacks is `404 not_found`. A network remapped while the
+      asset was being read is `409 policy_snapshot_changed`.
+    - **Limits:** an agent proposes a given asset once at a time
+      (`409 change_conflict`), and an asset filing counts against both
+      the filing and the asset-lookup budgets.
+  - **Approval:** the node reads the asset again first.
+    - A field that changed, or a destroyed asset, ends the change `stale`
+      and names what moved.
+    - A failed read refuses the approval with `lookup_failed` and leaves
+      the change pending.
+    - Otherwise the asset is added to the ASA set in one generation.
+  - **Staleness:** an asset change goes stale only when its own asset
+    joins the set. Applying one changes the policy snapshot, so every
+    pending policy change goes stale.
+  - **Review:** apadmin shows the asset's chain, ID, name, unit, decimals,
+    total, URL, creator and control addresses, and flags name and unit
+    collisions with the built-in assets, the operator's entries and other
+    open proposals, ignoring case. The chain's text is escaped ASCII-only
+    wherever it is shown.
+  - `change_queue.tla` now models the change kinds with a base per kind,
+    and its new negative control drops an asset change's own base check.
+
+- **apadmin has a Changes pane.** `a` on the key list opens it.
+  - **Layout:** changes are grouped by agent, with its full fingerprint
+    and label, open changes first and ended ones as dimmed receipts.
+    The review is the text `apadmin changes show` prints.
+  - **Approve:** the operator confirms the change ID and its whole content
+    digest. Each approval is its own commit, and at most two changes are
+    approved in one run, stopping at the first that is not applied.
+  - **Reject:** takes an optional reason of up to 256 bytes, which the
+    agent reads.
+  - **`changes_changed`:** a new content-free admin notification, sent to
+    the owner session whenever the queue changes, keeps the pane current.
+    Batch login now skips notifications that arrive before the status.
+  - **Escaping:** a change review is ASCII-only in the TUI and in batch
+    output, with every agent- or node-supplied string escaped.
+    - The policy pagers hard-wrap long words and start continuation rows
+      with `| `.
+    - Policy diffs (`apadmin policy apply/diff`, the TUI's apply review
+      and `appolicy`) quote free-text values ASCII-only.
+    - Plain ASCII prints as before.
+  - `apadmin changes show` fails, with no approve line, when it cannot
+    compare the documents with the node's policy.
+
+- **Agents file policy changes for the operator's review.**
+  - **Agent routes:** `POST /changes`, `GET /changes`,
+    `GET /changes/{id}` and `DELETE /changes/{id}`, for agents only
+    (`changes.propose`).
+  - **What a change is:** documents for the node default or for keys the
+    agent generated, filed against the policy base the agent read from
+    `/policy/context`. A base the node has moved from makes the change
+    `stale`.
+  - **Effect:** none until the operator approves it, under
+    `agent_changes: direct` too. A repeated `request_id` replays the
+    change it filed.
+  - **New codes:** `policy_invalid`, `no_change`, `change_conflict`,
+    `change_queue_full` and `change_not_pending`, in
+    `test/contracts/agentapi/`.
+  - **The queue** is `identities/default/pending_changes.json`, outside the
+    generation tree and never in a backup.
+    - **Limits:** 16 changes and 8 MiB open per agent, and 64 and 32 MiB
+      per node.
+    - **Rate:** 30 filings and withdrawals a minute per agent.
+    - **Lapse:** pending changes and receipts lapse after 7 days.
+    - **States:** `pending`, `applying`, `applied`, `failed`, `unknown`,
+      `rejected`, `withdrawn`, `expired`, `stale` and `revoked`.
+  - **Operator commands:** the new admin messages `list_changes`,
+    `get_change_review`, `get_change_document`, `approve_change` and
+    `reject_change` back `apadmin changes list|show|approve|reject`. The
+    admin protocol stays at v15, additions only.
+  - **Approval** runs under the store mutation lock. It checks the content
+    digest, the agent's enrollment and key ownership, and the base. It then
+    reserves the change durably, writes a durable audit intent, and
+    commits a generation carrying the operation ID `change-<id>`.
+    - Every unlock resolves a change an interrupted approval left
+      `applying`, from the store's lineage.
+  - **Revocation:** revoking an agent retires its pending changes, and an
+    agent key's enrollment approval first retires any left from a lost
+    retirement.
+  - **An unreadable queue:** it refuses every change request, and every
+    agent enrollment, until `apstore changes discard` removes it with the
+    daemon stopped. Signing never depends on the queue.
+  - `change_queue.tla` models the queue, with eight invariants and their
+    negative controls.
+
 - **The SDKs are for spender clients: signing and account inventory.** The
   agent-only routes (`/cosigners`, `/policy/context`, `/policy/default`,
   `/policy/keys/{selector}`, `/assets/lookup`) leave the Go, Python and
