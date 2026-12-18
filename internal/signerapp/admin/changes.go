@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/auth"
+	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
@@ -54,60 +56,70 @@ func KeyOwnership(ir *productruntime.Runtime, identity *auth.Identity, selector 
 // FileChange files an agent's proposal for the operator's review. Under the
 // store mutation lock it admits the caller (unlocked, not in recovery, its
 // connection not revoked, its key still enrolled), returns the change a
-// repeated request ID filed, and otherwise judges the proposal: every key
-// the node default or one the caller generated, the base the node's
-// current one, the documents valid, and the change not a no-op. Pending
-// changes whose base the node has moved from are marked stale first, so a
-// stale proposal never blocks a fresh one. A filing written but not durable
-// fails with its change, and a retry with the same request ID returns it
-// once the queue is durable, whatever the node's policy is by then. Under
-// agent_changes direct, a proposal still waits for review.
+// repeated request ID filed, and otherwise judges the proposal: for
+// policies, every key the node default or one the caller generated, the
+// base the node's current one, the documents valid, and the change not a
+// no-op; for an asset, see fileAssetChange. Pending changes whose base the
+// node has moved from are marked stale first, so a stale proposal never
+// blocks a fresh one. A filing written but not durable fails with its
+// change, and a retry with the same request ID returns it once the queue is
+// durable, whatever the node's policy is by then. Under agent_changes
+// direct, a proposal still waits for review.
 func (s Service) FileChange(ctx context.Context, req adminproto.FileChangeRequest) adminproto.ChangeResult {
 	identity := auth.IdentityFromContext(ctx)
 	if identity == nil {
 		return changeFailure(protocol.ErrCodeInternal, "request has no identity")
 	}
+	filing := changequeue.Filing{Filer: identity.ID, RequestID: req.RequestID, Kind: changequeue.Kind(req.Kind)}
+	if filing.Kind == changequeue.KindAsset {
+		return s.fileAssetChange(ctx, identity, filing, req.Asset)
+	}
 	// The HTTP request was validated where it entered; the queue enforces
 	// the same shape again as its own invariant, whoever calls it.
-	change := changequeue.PolicyChange{
+	change := &changequeue.PolicyChange{
 		BasePolicySetSHA256: req.BasePolicySetSHA256,
 		BaseSnapshotSHA256:  req.BaseSnapshotSHA256,
 	}
 	for _, doc := range req.Documents {
 		change.Documents = append(change.Documents, changequeue.PolicyDocument{Key: doc.Key, Document: doc.Document})
 	}
+	filing.Policies = change
 	var result adminproto.ChangeResult
 	_ = s.Deps.WithStoreMutation(func() error {
-		result = s.fileChangeLocked(ctx, identity, req.RequestID, changequeue.Kind(req.Kind), change)
+		result = s.filePolicyChangeLocked(ctx, identity, filing)
 		return nil
 	})
 	return result
 }
 
-func (s Service) fileChangeLocked(ctx context.Context, identity *auth.Identity, requestID string, kind changequeue.Kind, change changequeue.PolicyChange) adminproto.ChangeResult {
+func (s Service) filePolicyChangeLocked(ctx context.Context, identity *auth.Identity, filing changequeue.Filing) adminproto.ChangeResult {
 	if refusal := s.admitAgentLocked(identity); refusal != nil {
 		return *refusal
 	}
-	now := s.now()
-	digest := changequeue.ContentDigest(kind, change)
-	if replay, done := s.replayFilingLocked(identity.ID, requestID, digest, now); done {
+	if replay, done := s.replayFilingLocked(filing, s.now()); done {
 		return replay
 	}
-	if refusal := s.checkProposal(identity, change); refusal != nil {
+	if refusal := s.checkProposal(identity, *filing.Policies); refusal != nil {
 		return *refusal
 	}
+	return s.fileChangeLocked(ctx, filing)
+}
+
+// fileChangeLocked files a proposal judged admissible, with the store
+// mutation lock held, first marking stale every pending change whose base
+// the node has moved from.
+func (s Service) fileChangeLocked(ctx context.Context, filing changequeue.Filing) adminproto.ChangeResult {
 	base, err := s.currentBase()
 	if err != nil {
 		return changeFailure(protocol.ResultCodePolicyUnavailable, "the node's policy cannot be read now")
 	}
+	now := s.now()
+	filing.ID = changequeue.NewID()
 	var filed changequeue.Record
 	var stale []changequeue.Record
 	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
 		q, stale = markStale(q, base, now)
-		next, rec, err := q.File(changequeue.Filing{
-			ID: changequeue.NewID(), Filer: identity.ID, RequestID: requestID,
-			Kind: kind, Policies: change,
-		}, now)
+		next, rec, err := q.File(filing, now)
 		filed = rec
 		return next, err
 	})
@@ -124,19 +136,132 @@ func (s Service) fileChangeLocked(ctx context.Context, identity *auth.Identity, 
 	return adminproto.ChangeResult{Success: true, Change: changeSummary(filed, base, "")}
 }
 
+// fileAssetChange files an agent's proposal to add an asset to the ASA set,
+// in three steps, so the store mutation lock is never held across network
+// I/O. Under the lock it admits the caller, resolves the network to the
+// chain it names now (unknown_network), and answers a retry from its
+// request ID, matched on the chain and asset, so a retry never reads the
+// chain. Without the lock it reads the asset from the node's algod, under
+// the request's context, refusing an asset already in the set as
+// LookupASA does. Under the lock again it admits and answers a retry
+// again, checks the network still names the chain and the asset is still
+// addable, and files the observation it read.
+func (s Service) fileAssetChange(ctx context.Context, identity *auth.Identity, filing changequeue.Filing, req adminproto.LookupASARequest) adminproto.ChangeResult {
+	var result adminproto.ChangeResult
+	done := true
+	_ = s.Deps.WithStoreMutation(func() error {
+		if refusal := s.admitAgentLocked(identity); refusal != nil {
+			result = *refusal
+			return nil
+		}
+		genesis, err := s.chainFor(req.Network)
+		if err != nil {
+			result = changeFailure(protocol.ResultCodeASAUnknownNetwork, err.Error())
+			return nil
+		}
+		filing.Asset = &changequeue.AssetChange{Network: req.Network, GenesisHash: genesis.String(), AssetID: req.AssetID}
+		result, done = s.replayFilingLocked(filing, s.now())
+		return nil
+	})
+	if done {
+		return result
+	}
+	looked := s.LookupASA(ctx, req)
+	if !looked.Success {
+		return assetLookupFailure(looked.Code, looked.Error)
+	}
+	if looked.Asset.GenesisHash != filing.Asset.GenesisHash {
+		return changeFailure(protocol.ResultCodePolicySnapshotChanged, fmt.Sprintf("network %q changed while the asset was read; file it again", req.Network))
+	}
+	filing.Asset.ObservedAt = s.now()
+	filing.Asset.Observation = queueObservation(looked.Asset)
+	_ = s.Deps.WithStoreMutation(func() error {
+		if refusal := s.admitAgentLocked(identity); refusal != nil {
+			result = *refusal
+			return nil
+		}
+		if replay, done := s.replayFilingLocked(filing, s.now()); done {
+			result = replay
+			return nil
+		}
+		if refusal := s.checkAssetProposal(*filing.Asset); refusal != nil {
+			result = *refusal
+			return nil
+		}
+		result = s.fileChangeLocked(ctx, filing)
+		return nil
+	})
+	return result
+}
+
+// assetLookupFailure is a failed lookup as an asset filing answers it: a
+// failed read keeps only its code, since its detail names the node's algod.
+func assetLookupFailure(code, message string) adminproto.ChangeResult {
+	switch code {
+	case protocol.ResultCodeNotFound:
+		message = "the node's algod has no such asset"
+	case protocol.ResultCodeASALookupFailed:
+		message = "the node could not read the asset"
+	}
+	return changeFailure(code, message)
+}
+
+// checkAssetProposal judges an asset proposal with the store mutation lock
+// held: its network still names the chain it was read on, and the asset
+// is still one the set can add.
+func (s Service) checkAssetProposal(asset changequeue.AssetChange) *adminproto.ChangeResult {
+	_, set := s.Runtime.PolicyState()
+	if set == nil {
+		refusal := changeFailure(protocol.ResultCodePolicyUnavailable, "the node's policy cannot be read now")
+		return &refusal
+	}
+	genesis, err := s.chainFor(asset.Network)
+	if err != nil || genesis.String() != asset.GenesisHash {
+		refusal := changeFailure(protocol.ResultCodePolicySnapshotChanged, fmt.Sprintf("network %q changed while the asset was read; file it again", asset.Network))
+		return &refusal
+	}
+	if err := addableIdentity(asaset.Identity{Genesis: genesis, AssetID: asset.AssetID}, set); err != nil {
+		refusal := changeFailure(asaCode(err, protocol.ResultCodeASAAlreadyConfirmed), err.Error())
+		return &refusal
+	}
+	return nil
+}
+
+// queueObservation is what the queue keeps of an observation: the asset's
+// fields, without the identity the change names.
+func queueObservation(o adminproto.ASAObservation) *changequeue.AssetObservation {
+	return &changequeue.AssetObservation{
+		Name: o.Name, UnitName: o.UnitName, Decimals: o.Decimals, Total: o.Total,
+		DefaultFrozen: o.DefaultFrozen, URL: o.URL, Creator: o.Creator,
+		Manager: o.Manager, Reserve: o.Reserve, Freeze: o.Freeze, Clawback: o.Clawback,
+	}
+}
+
+// adminObservation is an asset change's observation as the admin surface
+// shows it, with the identity the change names.
+func adminObservation(a changequeue.AssetChange) adminproto.ASAObservation {
+	out := adminproto.ASAObservation{Network: a.Network, GenesisHash: a.GenesisHash, AssetID: a.AssetID}
+	if o := a.Observation; o != nil {
+		out.Name, out.UnitName, out.Decimals, out.Total = o.Name, o.UnitName, o.Decimals, o.Total
+		out.DefaultFrozen, out.URL, out.Creator = o.DefaultFrozen, o.URL, o.Creator
+		out.Manager, out.Reserve, out.Freeze, out.Clawback = o.Manager, o.Reserve, o.Freeze, o.Clawback
+	}
+	return out
+}
+
 // replayFilingLocked answers a retried filing with the change its request
 // ID filed; done is false when the request ID is new. The queue is read
 // through an update, which first writes again a queue an earlier write left
 // not durable, so a replay answers only once its change is durable.
-func (s Service) replayFilingLocked(filer, requestID, digest string, now time.Time) (result adminproto.ChangeResult, done bool) {
-	if requestID == "" {
+func (s Service) replayFilingLocked(filing changequeue.Filing, now time.Time) (result adminproto.ChangeResult, done bool) {
+	if filing.RequestID == "" {
 		return adminproto.ChangeResult{}, false
 	}
 	var rec changequeue.Record
 	var found bool
 	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
 		var err error
-		rec, found, err = q.Replay(filer, requestID, digest)
+		rec, found, err = q.Replay(filing)
 		return q, err
 	})
 	if err != nil && !errors.Is(err, productruntime.ErrAppliedNotDurable) {
@@ -148,7 +273,7 @@ func (s Service) replayFilingLocked(filer, requestID, digest string, now time.Ti
 		return adminproto.ChangeResult{}, false
 	case err != nil:
 		result = changeFailure(protocol.ResultCodeChangeNotDurable, "the change was filed but is not yet durable; retry with the same request ID")
-		result.Change = changeSummary(rec, policyBase{}, "")
+		result.Change = changeSummary(rec, nodeBase{}, "")
 		return result, true
 	}
 	base, _ := s.currentBase()
@@ -233,7 +358,12 @@ func (s Service) GetOwnChange(ctx context.Context, id string) adminproto.ChangeR
 		return changeFailure(protocol.ResultCodeNotFound, "no such change")
 	}
 	base, _ := s.currentBase()
-	return adminproto.ChangeResult{Success: true, Change: changeSummary(rec, base, ""), Documents: changeDocuments(rec)}
+	result := adminproto.ChangeResult{Success: true, Change: changeSummary(rec, base, ""), Documents: changeDocuments(rec)}
+	if rec.Asset != nil && rec.Asset.Observation != nil {
+		observation := adminObservation(*rec.Asset)
+		result.Observation, result.ObservedAt = &observation, rec.Asset.ObservedAt
+	}
+	return result
 }
 
 // WithdrawChange ends one of the caller's pending changes.
@@ -316,38 +446,81 @@ func (s Service) principalEnrolled(principal string) bool {
 	return enrolled
 }
 
-// policyBase is the node's current base: its policy set and snapshot.
-type policyBase struct {
+// nodeBase is what the node judges its pending changes against now: its
+// policy set and snapshot, which a policies change was filed on, and the
+// network naming each chain and its ASA set, which an asset change names
+// its asset in.
+type nodeBase struct {
 	set, snapshot string
+	networks      map[asaset.GenesisHash]string
+	assets        *asaset.Set
 }
 
 // currentBase reads the node's base. It is empty when the policy can't be
 // read, and then no change reads as stale.
-func (s Service) currentBase() (policyBase, error) {
+func (s Service) currentBase() (nodeBase, error) {
 	current, set := s.Runtime.PolicyState()
 	if current == nil {
-		return policyBase{}, fmt.Errorf("policy is not loaded")
+		return nodeBase{}, fmt.Errorf("policy is not loaded")
 	}
 	env := s.policyEnv(nil)
 	env.ASASet = set
 	_, snapshot, err := policyapply.Snapshot(env, current)
 	if err != nil {
-		return policyBase{}, err
+		return nodeBase{}, err
 	}
-	return policyBase{set: current.SetSHA256(), snapshot: snapshot}, nil
+	return newNodeBase(current.SetSHA256(), snapshot, env.Networks, set), nil
 }
 
-// matches reports whether a change's base is b.
-func (b policyBase) matches(change *changequeue.PolicyChange) bool {
-	return change != nil && b.set != "" && strings.EqualFold(change.BasePolicySetSHA256, b.set) &&
-		strings.EqualFold(change.BaseSnapshotSHA256, b.snapshot)
+func newNodeBase(policySet, snapshot string, networks apconfig.GenesisHashNetworkResolver, set *asaset.Set) nodeBase {
+	if set == nil {
+		set = asaset.Empty()
+	}
+	return nodeBase{set: policySet, snapshot: snapshot, networks: chainTokens(networks), assets: set}
+}
+
+// stale reports whether rec, pending, is on a base the node has moved from:
+// a policies change filed on another policy set or snapshot, or an asset
+// change whose network names another chain now, or whose asset the set
+// can no longer add. Each kind is judged by its own base, so a change of
+// one kind never makes another stale unless it moves that base: an
+// approved asset changes the snapshot every policies change was filed on.
+func (b nodeBase) stale(rec changequeue.Record) bool {
+	if b.set == "" || rec.State != changequeue.StatePending {
+		return false
+	}
+	switch rec.Kind {
+	case changequeue.KindPolicies:
+		return rec.Policies == nil || !strings.EqualFold(rec.Policies.BasePolicySetSHA256, b.set) ||
+			!strings.EqualFold(rec.Policies.BaseSnapshotSHA256, b.snapshot)
+	case changequeue.KindAsset:
+		return b.assetMoved(rec.Asset) != ""
+	}
+	return true
+}
+
+// assetMoved says how an asset change's base moved: its network names
+// another chain, or the asset is built in or confirmed now. It is empty
+// when the base is where the change was filed.
+func (b nodeBase) assetMoved(asset *changequeue.AssetChange) string {
+	if asset == nil {
+		return "the change names no asset"
+	}
+	genesis, err := asaset.ParseGenesisHash(asset.GenesisHash)
+	if err != nil || b.networks[genesis] != asset.Network {
+		return fmt.Sprintf("network %q no longer names the chain the asset was read on", asset.Network)
+	}
+	if err := addableIdentity(asaset.Identity{Genesis: genesis, AssetID: asset.AssetID}, b.assets); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // markStale ends every pending change whose base is not b.
-func markStale(q *changequeue.Queue, b policyBase, now time.Time) (*changequeue.Queue, []changequeue.Record) {
+func markStale(q *changequeue.Queue, b nodeBase, now time.Time) (*changequeue.Queue, []changequeue.Record) {
 	var stale []changequeue.Record
 	for _, rec := range q.Records() {
-		if rec.State != changequeue.StatePending || b.matches(rec.Policies) {
+		if !b.stale(rec) {
 			continue
 		}
 		next, ended, err := q.MarkStale(rec.ID, now)
@@ -399,18 +572,24 @@ func (s Service) listChanges(req adminproto.ListChangesRequest, include func(cha
 	return result
 }
 
-func changeSummary(rec changequeue.Record, base policyBase, filerLabel string) adminproto.ChangeSummary {
+func changeSummary(rec changequeue.Record, base nodeBase, filerLabel string) adminproto.ChangeSummary {
 	summary := adminproto.ChangeSummary{
 		ID: rec.ID, Filer: rec.Filer, FilerLabel: filerLabel, RequestID: rec.RequestID,
 		Kind: string(rec.Kind), State: string(rec.State), Keys: slices.Clone(rec.Keys),
 		ContentSHA256: rec.ContentSHA256, CreatedAt: rec.CreatedAt, ExpiresAt: rec.ExpiresAt,
 		StateChangedAt: rec.StateChangedAt, GenerationID: rec.GenerationID, Reason: rec.Reason,
+		Stale: base.stale(rec),
 	}
 	if rec.Policies != nil {
 		summary.BasePolicySetSHA256 = rec.Policies.BasePolicySetSHA256
 		summary.BaseSnapshotSHA256 = rec.Policies.BaseSnapshotSHA256
 	}
-	summary.Stale = rec.State == changequeue.StatePending && base.set != "" && !base.matches(rec.Policies)
+	if a := rec.Asset; a != nil {
+		summary.Asset = &adminproto.ChangeAsset{Network: a.Network, GenesisHash: a.GenesisHash, AssetID: a.AssetID}
+		if a.Observation != nil {
+			summary.Asset.UnitName = a.Observation.UnitName
+		}
+	}
 	return summary
 }
 
@@ -438,8 +617,8 @@ func changeQueueFailure(err error) adminproto.ChangeResult {
 		return changeFailure(protocol.ResultCodeNotFound, "no such change")
 	case errors.Is(err, changequeue.ErrNotPending), errors.Is(err, changequeue.ErrNotApplying):
 		return changeFailure(protocol.ResultCodeChangeNotPending, "the change is no longer pending")
-	case errors.Is(err, changequeue.ErrKeyConflict):
-		return changeFailure(protocol.ResultCodeChangeConflict, "a pending change of this agent already names one of the keys; withdraw it first")
+	case errors.Is(err, changequeue.ErrTargetConflict):
+		return changeFailure(protocol.ResultCodeChangeConflict, "a pending change of this agent already names one of the keys, or the asset; withdraw it first")
 	case errors.Is(err, changequeue.ErrRequestConflict):
 		return changeFailure(protocol.ResultCodeChangeConflict, "the request ID was already used for a different change")
 	case errors.Is(err, changequeue.ErrFilerFull):

@@ -146,12 +146,13 @@ func confirmASA9(t *testing.T, svc Service) adminproto.AddASAResult {
 	if !looked.Success || looked.Asset.UnitName != "XYZ" || looked.Asset.Clawback != asaTestCreator || looked.Asset.GenesisHash != asaTestChain {
 		t.Fatalf("LookupASA() = %+v", looked)
 	}
-	return svc.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset})
+	return svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset})
 }
 
 func TestAddASAMintsAndReloads(t *testing.T) {
 	svc, ir, _ := setupASAAdmin(t)
 	before := currentGeneration(t, svc, ir)
+	earlier := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
 	added := confirmASA9(t, svc)
 	if !added.Success || added.GenerationID == "" || added.Asset.UnitName != "XYZ" || added.Asset.Network != "private-dev" {
 		t.Fatalf("AddASA() = %+v", added)
@@ -176,6 +177,12 @@ func TestAddASAMintsAndReloads(t *testing.T) {
 	again := confirmASA9Again(t, svc)
 	if again.Code != "asa_already_confirmed" || currentGeneration(t, svc, ir) != added.GenerationID {
 		t.Fatalf("second add = %+v", again)
+	}
+	// A confirmation read before the add, as a second operator's, is
+	// refused under the store mutation lock, where the set is read again.
+	late := svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: earlier.Asset})
+	if late.Code != "asa_already_confirmed" || currentGeneration(t, svc, ir) != added.GenerationID {
+		t.Fatalf("add of a confirmation read before the first = %+v", late)
 	}
 }
 
@@ -225,7 +232,7 @@ func TestUncertainASASetCommitBeforeASecondUnlockIsReconciledByIt(t *testing.T) 
 	var result adminproto.AddASAResult
 	loads, reconciledIn, err := secondUnlockMeeting(t, svc, ir, func() {
 		defer failIdentityDirSync(svc)()
-		result = svc.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset})
+		result = svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset})
 	})
 
 	if result.Success || !result.CommitUncertain || result.Code != "asa_commit_uncertain" {
@@ -249,7 +256,7 @@ func TestASASetChangeEntersRecoveryBeforeReleasingTheLock(t *testing.T) {
 		svc.Deps = deps
 		defer failIdentityDirSync(svc)()
 
-		result := svc.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset})
+		result := svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset})
 		if result.Success || !result.CommitUncertain || result.Code != "asa_commit_uncertain" {
 			t.Fatalf("AddASA(uncertain) = %+v, want asa_commit_uncertain", result)
 		}
@@ -260,7 +267,7 @@ func TestASASetChangeEntersRecoveryBeforeReleasingTheLock(t *testing.T) {
 			t.Fatal("runtime is not in recovery after an uncertain ASA commit")
 		}
 		stuck := currentGeneration(t, svc, ir)
-		again := svc.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset})
+		again := svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset})
 		if again.Success || again.Code != protocol.ResultCodeRecoveryBlocked || again.CommitUncertain {
 			t.Fatalf("AddASA() in recovery = %+v, want recovery_blocked", again)
 		}
@@ -279,7 +286,7 @@ func TestASASetChangeEntersRecoveryBeforeReleasingTheLock(t *testing.T) {
 		deps := &recordingMutationDeps{Deps: svc.Deps, ir: ir}
 		svc.Deps = deps
 
-		result := svc.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset})
+		result := svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset})
 		if result.Success || !result.CommitUncertain || result.Code != "asa_reload_failed" {
 			t.Fatalf("AddASA(reload failed) = %+v, want asa_reload_failed", result)
 		}
@@ -293,7 +300,7 @@ func TestASASetChangeEntersRecoveryBeforeReleasingTheLock(t *testing.T) {
 			t.Fatal("runtime is not in recovery after a failed ASA post-commit reload")
 		}
 		stuck := currentGeneration(t, svc, ir)
-		again := svc.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset})
+		again := svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset})
 		if again.Success || again.Code != protocol.ResultCodeRecoveryBlocked || again.CommitUncertain {
 			t.Fatalf("AddASA() in recovery = %+v, want recovery_blocked", again)
 		}
@@ -349,19 +356,19 @@ func TestAddASARefusesWhatChangedOrCannotBeConfirmed(t *testing.T) {
 	}
 	// The clawback address moves between the confirmation and the add.
 	chain.beforeRead = func(reads int, p *models.AssetParams) { p.Clawback = "" }
-	if got := svc.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset}); got.Code != "confirmation_stale" {
+	if got := svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset}); got.Code != "confirmation_stale" {
 		t.Fatalf("AddASA() after a change = %+v", got)
 	}
 	chain.beforeRead = nil
 	// A confirmation edited by the client is refused the same way.
 	edited := looked.Asset
 	edited.Decimals = 6
-	if got := svc.AddASA(adminproto.AddASARequest{Confirmed: edited}); got.Code != "confirmation_stale" {
+	if got := svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: edited}); got.Code != "confirmation_stale" {
 		t.Fatalf("AddASA() of an edited confirmation = %+v", got)
 	}
 	wrongChain := looked.Asset
 	wrongChain.GenesisHash = apconfig.AlgorandTestnetGenesisHash
-	if got := svc.AddASA(adminproto.AddASARequest{Confirmed: wrongChain}); got.Code != "confirmation_stale" {
+	if got := svc.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: wrongChain}); got.Code != "confirmation_stale" {
 		t.Fatalf("AddASA() for another chain = %+v", got)
 	}
 	if got := svc.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "nowhere", AssetID: 9}); got.Code != "unknown_network" {

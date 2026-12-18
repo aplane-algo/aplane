@@ -285,10 +285,10 @@ approval workflow from becoming durable permission to sign later.
 A restart reconstructs runtime state from the authenticated store. Live sign
 requests are not a persistent work queue. Client enrollment requests are
 different: the pending enrollment queue is durable so an operator can approve
-them later, and so is the change queue of the policy changes agents file for
-review. Audit records describe releases and operational events; rotating
-release records also rebuild advisory alerts. They do not replace chain state
-or credential authority.
+them later, and so is the change queue of the policy and asset changes agents
+file for review. Audit records describe releases and operational events;
+rotating release records also rebuild advisory alerts. They do not replace
+chain state or credential authority.
 
 For a generation commit, failure before root replacement leaves the previous
 selection authoritative. A replacement whose durability cannot be confirmed
@@ -603,7 +603,7 @@ aplane/
 │   │   ├── clientregistry/        # Enrolled-key registry format (authorized_keys, agent_keys)
 │   │   ├── enrollment/            # Client enrollment requests, approval, and audit
 │   │   ├── enrollqueue/           # Persisted pending-enrollment queue (pending_enrollments.json)
-│   │   ├── changequeue/           # Agents' policy changes awaiting review (pending_changes.json)
+│   │   ├── changequeue/           # Agents' policy and asset changes awaiting review (pending_changes.json)
 │   │   └── templates/             # Template reload and state reporting
 │   ├── adminproto/                # Admin service vocabulary and framed server connection
 │   ├── protocol/                  # IPC/admin wire message definitions

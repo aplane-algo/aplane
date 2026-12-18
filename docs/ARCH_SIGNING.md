@@ -1593,11 +1593,11 @@ The stable wire-contract `code` values that clients branch on are defined in
 | `policy_snapshot_changed` | a policy read pinned to a `snapshot` the node's policy has moved on from; read `/policy/context` again | `409` |
 | `policy_invalid` | a proposed change whose documents the node's admission refuses; the message names up to 8 problems | `422` |
 | `no_change` | a proposed change that leaves the node's policy as it is | `409` |
-| `change_conflict` | a request ID used before for a different change, or a key a pending change of the same agent already names | `409` |
+| `change_conflict` | a request ID used before for a different change, or a key or an asset a pending change of the same agent already names | `409` |
 | `change_not_pending` | a withdrawal of a change that is no longer pending | `409` |
 | `change_queue_full` | the agent has 16 changes or 8 MiB of documents open, or the node 64 or 32 MiB; withdraw one or wait for review | `429` |
-| `asset_in_set` | an asset lookup for an asset the node's ASA set already has, built in or confirmed; nothing was read | `409` |
-| `rate_limited` | the caller is past a budget: 20 asset lookups, or 30 change filings and withdrawals, a minute; try again when the minute is over | `429` |
+| `asset_in_set` | an asset lookup or asset change for an asset the node's ASA set already has, built in or confirmed; nothing was read | `409` |
+| `rate_limited` | the caller is past a budget: 20 asset lookups, or 30 change filings and withdrawals, a minute, an asset change counting against both; try again when the minute is over | `429` |
 | `rotating_window_not_current` | the rotating spend's validity window is not acceptable at the round the signer read (`first_valid` more than 2 rounds ahead, or fewer than 10 rounds before `last_valid`); this attempt released no signature, rebuild the validity rounds and prepare again | `409` |
 
 An empty `code` means the failure had no specific classification. New codes
@@ -2749,48 +2749,71 @@ stored metadata resolve the provider and any composed template's base primitive.
 `/changes`, `/changes/{id}`:
 
 - agents only (`changes.propose`), `403` for a client; a locked signer
-  answers `403 locked`. An agent proposes a policy change for the
-  operator's review, and reads and withdraws its own. It never sees
-  another agent's change: one names as `404 not_found`. A proposal is
-  applied only when the operator approves it (see `approve_change` in
-  [ARCH_ADMIN.md](ARCH_ADMIN.md)), under `agent_changes: direct` too
+  answers `403 locked`. An agent proposes a policy change, or an asset to
+  add to the ASA set, for the operator's review, and reads and withdraws
+  its own. It never sees another agent's change: one names as `404
+  not_found`. A proposal is applied only when the operator approves it (see
+  `approve_change` in [ARCH_ADMIN.md](ARCH_ADMIN.md)), under
+  `agent_changes: direct` too
 - `POST /changes` files a change. The request has `request_id` (optional,
-  at most 128 of `A-Z a-z 0-9 . _ : -`), `kind` (`policies`, the only kind)
-  and `policies`: `base_policy_set_sha256` and `base_snapshot_sha256`, the
-  base the agent read from `/policy/context`, and `documents[]`, 1 to 64,
-  each with `selector` (`default`, or a key the agent generated) and
-  `document`, the whole new text. Filing admits the connection under the
-  store mutation lock (not revoked, the key still enrolled, the signer
-  unlocked and not in recovery; `401 unauthorized` for a revoked key) and
-  judges the proposal there: every selector the default or a key the agent
-  generated (`403 forbidden`; `404 not_found` for a key the node does not
-  hold), the base the node's current one (`409 policy_snapshot_changed`),
-  the documents valid as the node would admit them, the policy set they
-  leave within its size limit included (`422 policy_invalid`), and a
-  change (`409 no_change`). Answers `201` with the filed `change`; a
-  repeated `request_id` with the same content answers `200` with the
-  change it filed and `replayed: true`, whatever the node's policy is by
-  then, and with other content `409 change_conflict`. A filing written but
-  not durable answers `503 unavailable`; a retry with the same
+  at most 128 of `A-Z a-z 0-9 . _ : -`), `kind` (`policies` or `asset`),
+  and exactly the content its kind names (`400 bad_request` otherwise). For
+  kind `policies`, `policies`: `base_policy_set_sha256` and
+  `base_snapshot_sha256`, the base the agent read from `/policy/context`,
+  and `documents[]`, 1 to 64, each with `selector` (`default`, or a key the
+  agent generated) and `document`, the whole new text. Filing admits the
+  connection under the store mutation lock (not revoked, the key still
+  enrolled, the signer unlocked and not in recovery; `401 unauthorized` for
+  a revoked key) and judges the proposal there: every selector the default
+  or a key the agent generated (`403 forbidden`; `404 not_found` for a key
+  the node does not hold), the base the node's current one (`409
+  policy_snapshot_changed`), the documents valid as the node would admit
+  them, the policy set they leave within its size limit included (`422
+  policy_invalid`), and a change (`409 no_change`). Answers `201` with the
+  filed `change`; a repeated `request_id` with the same content answers
+  `200` with the change it filed and `replayed: true`, whatever the node's
+  policy is by then, and with other content `409 change_conflict`. A filing
+  written but not durable answers `503 unavailable`; a retry with the same
   `request_id` returns the change once the queue is durable. An agent has
-  at most 16 changes and 8 MiB of documents open (`429
-  change_queue_full`), and the node 64 and 32 MiB. Filing first marks
-  stale every pending change whose base the node has moved from
+  at most 16 changes and 8 MiB of documents open (`429 change_queue_full`),
+  and the node 64 and 32 MiB. Filing first marks stale every pending change
+  whose base the node has moved from
+- for kind `asset`, `asset`: `network` and `asset_id`, checked as
+  `/assets/lookup` checks them; the node never takes an observation from
+  an agent, and a request carrying one is `400 bad_request`. Under the
+  store mutation lock the filing admits the connection, resolves the
+  network to its chain (`400 bad_request` for one the node does not know)
+  and answers a repeated `request_id` from the change it filed, matched on
+  the chain and the asset (`409 change_conflict` for another), without
+  reading the chain again. Without the lock it reads the asset from the
+  node's algod as `/assets/lookup` does, with its refusals: `409
+  asset_in_set`, `404 not_found`, `503 unavailable`. Under the lock again
+  it checks the network still names the chain (`409
+  policy_snapshot_changed` otherwise) and the asset is still addable, and
+  files what it read. An agent proposes an asset once at a time (`409
+  change_conflict`); other agents may propose it as well. Approving an
+  asset changes the ASA set, which the snapshot of every pending policy
+  change digests, so each of those reads `stale` once it is applied
 - a change has `id` (`chg-` and 16 hex digits), `request_id`, `kind`,
-  `state`, `selectors`, `content_sha256` (the digest of its kind, base and
-  documents an approval names), `created_at`, `expires_at` (7 days on),
-  `state_changed_at`, `stale` (a pending change whose base the node has
-  moved from: no approval applies it), `generation_id` once applied,
-  `reason` (the operator's on a rejection, or why an application failed:
-  a fixed text, naming the code where the node had one, never the node's
-  error),
-  and `policies` while it is open on `GET /changes/{id}` only. States:
-  `pending`, `applying`, `applied`, `failed`, `unknown` (the store's
-  lineage cannot tell whether an interrupted approval's commit landed),
-  `rejected`, `withdrawn`, `expired`, `stale` and `revoked` (its agent's
-  key was revoked). A change that ends drops its documents; the node keeps
-  its receipt 7 days, at most 128 of each agent's and 1,024 in all, the
-  oldest dropped first
+  `state`, `selectors` (a policies change's keys; `[]` for an asset),
+  `content_sha256` (the digest of its kind and content an approval names: a
+  policies change's base and documents, or an asset change's network,
+  chain, ID and every field the node observed, not when), `created_at`,
+  `expires_at` (7 days on), `state_changed_at`, `stale` (a pending change
+  whose base the node has moved from: no approval applies it),
+  `generation_id` once applied, `reason` (the operator's on a rejection, or
+  why an application failed: a fixed text, naming the code where the node
+  had one, never the node's error), `asset` for an asset change (`network`,
+  `genesis_hash`, `asset_id`, receipts included), and its content while it
+  is open on `GET /changes/{id}` only: `policies`, or the asset's
+  `observed_at` and `observation` (the `/assets/lookup` shape, `total` a
+  decimal string), what the approval reads again and must find unchanged.
+  States: `pending`, `applying`, `applied`, `failed`, `unknown` (the
+  store's lineage cannot tell whether an interrupted approval's commit
+  landed), `rejected`, `withdrawn`, `expired`, `stale` and `revoked` (its
+  agent's key was revoked). A change that ends drops its documents or
+  observation; the node keeps its receipt 7 days, at most 128 of each
+  agent's and 1,024 in all, the oldest dropped first
 - `GET /changes` lists the agent's changes newest first, `limit` 1 to 100
   (50 by default) and `cursor` the `next_cursor` a page gave; `GET
   /changes/{id}` reads one; `DELETE /changes/{id}` withdraws a pending one
@@ -2799,7 +2822,8 @@ stored metadata resolve the provider and any composed template's base primitive.
   node writes the queue again before its next change
 - each principal makes at most 30 filings and withdrawals a minute,
   counted as asset lookups are; past that `POST` and `DELETE` answer `429
-  rate_limited` without taking the store mutation lock
+  rate_limited` without taking the store mutation lock. An asset filing,
+  which may read the network, also counts as an asset lookup
 - the queue is `identities/default/pending_changes.json`, outside the
   generation tree and never in a backup (see [ARCH_STORE.md](ARCH_STORE.md))
 

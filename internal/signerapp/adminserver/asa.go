@@ -44,7 +44,7 @@ func (s *Session) HandleAddASA(msg *protocol.AddASAMessage) {
 		_ = s.WriteJSON(protocol.AddASAResultMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeAddASAResult, ID: msg.ID}, Code: code, Error: refusal})
 		return
 	}
-	result := s.settingsServices.AddASA(req)
+	result := s.settingsServices.AddASA(s.Context(), req)
 	s.audit.LogASASetAddResultContext(s.SessionContext(), msg.ID, req, result)
 	_ = s.WriteJSON(protocol.AddASAResultMessage{
 		BaseMessage:     protocol.BaseMessage{Type: protocol.MsgTypeAddASAResult, ID: msg.ID},

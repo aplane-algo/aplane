@@ -1222,8 +1222,9 @@ apshell prints.
 
 ### apadmin changes
 
-Review the policy changes enrolled agents filed. A change takes effect only
-when you approve it, under `agent_changes: direct` too:
+Review the changes enrolled agents filed: policy documents, or an asset to
+add to the node's ASA set. A change takes effect only when you approve it,
+under `agent_changes: direct` too:
 
 ```text
 apadmin changes list
@@ -1234,25 +1235,37 @@ apadmin changes reject <change-id> [--reason <text>]
 
 `list` prints every change, newest first, with its state, the agent that
 filed it (its label, or its principal once its key is gone), the keys it
-names, and the generation it was applied as or the reason it ended. `show`
+names or the asset it proposes (network, ID and unit), and the generation
+it was applied as or the reason it ended. `show`
 renders one change against the node's policy now, as `policy apply`
 previews a file: each proposed document's changes against the document
 governing its key, marked tightened, loosened or changed (a new default
 names the held keys it would govern), the external sources the documents
 send requests to, and what the node says of them (errors, advisories, and
-the coverage they leave). It ends with the
+the coverage they leave). For an asset change it shows the asset as the
+node's algod reported it when the agent filed it (chain, numeric ID, name,
+unit, decimals, total in base units, URL, and the creator, manager,
+reserve, freeze and clawback addresses, `none` when empty), with a warning
+for each asset whose name or unit reads the same on any chain: a built-in,
+one in the ASA set, or one another change proposes. It ends with the
 `approve` line to run, naming the change's content digest, when the change
 can be approved; when the documents cannot be compared with the node's
 policy it fails, saying why, and prints no `approve` line. `approve` applies
 the change as one generation commit, only if its content is still the
 digest named and the node's policy has not moved since the agent filed it; a
-change whose base moved is marked stale, and the agent files it again.
+change whose base moved is marked stale, and the agent files it again. An
+asset change is read again from the node's algod first: if any field has
+changed since the agent filed it, or the asset is gone, the change is
+marked stale and `approve` names what changed; if the read fails, the
+change stays pending to approve again. An approved asset changes the
+policy context every pending policy change was filed on, so those become
+stale; approve policy changes first.
 `reject` ends a pending change; the agent reads the reason, at most 256
 bytes. All four take an unlocked session. `show` prints ASCII, and the
 diff's arrow: any other character, a lookalike letter in a URL's host for
 one, is printed escaped (`\u0430`). In the TUI, `a` on the key list opens
 the Changes pane, which shows the same review and can approve up to two
-marked changes in turn.
+marked changes in turn, policy changes before asset changes.
 
 ---
 

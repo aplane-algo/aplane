@@ -87,16 +87,18 @@ the plaintext template library, and the root node-role document are not
 generational.
 
 The change queue (`pending_changes.json`, `internal/signerapp/changequeue`)
-holds the policy changes enrolled agents filed and their receipts. It is
-neither a generation's content nor in a backup: a change takes effect only
-as the generation its approval mints, which records the change's operation
-ID (`change-<id>`), so the store's lineage, not the queue, is the record of
-what was applied. The daemon writes it as it writes the enrollment queue
-(atomically and durably, re-publishing one not yet durable before its next
-change, never writing over a file it could not read). A file it cannot read
-at startup refuses every change request, and the enrollment of any agent
-key, until `apstore changes discard` deletes it with the daemon stopped; an
-approval whose commit landed stands.
+holds the changes enrolled agents filed, policy documents or an asset to add
+to the ASA set with what the node observed of it at filing, and their
+receipts. It is neither a generation's content nor in a backup: a change
+takes effect only as the generation its approval mints, which records the
+change's operation ID (`change-<id>`) under its kind's operation
+(`policy-apply`, or `asa-set-update` for an asset), so the store's lineage,
+not the queue, is the record of what was applied. The daemon writes it as it
+writes the enrollment queue (atomically and durably, re-publishing one not
+yet durable before its next change, never writing over a file it could not
+read). A file it cannot read at startup refuses every change request, and
+the enrollment of any agent key, until `apstore changes discard` deletes it
+with the daemon stopped; an approval whose commit landed stands.
 
 `quarantine/` is non-authoritative. Normal resolution, signing, historical
 reads, successor construction, and rollback never search it.

@@ -51,24 +51,25 @@ The transitions transcribe the post-commit reload and the recovery paths:
   `store_root_commit.tla`, collapsed to one step here). They stand for
   `ApplyPolicy` in `internal/signerapp/admin/policy.go`, an agent's change
   the operator approves (`ApproveChange` in
-  `internal/signerapp/admin/changes_approve.go`, which commits through the
-  same `commitAndReload`; what the change queue records of it is
-  `change_queue.tla`), the ASA set
-  confirm/remove mint in `internal/signerapp/admin/asaset.go`
-  (`mutateASASet`), the policy preset save/delete mint in
+  `internal/signerapp/admin/changes_approve.go`, which commits a policies
+  change through the same `commitAndReload` and an asset change through
+  `commitAssetChangeLocked`, over `mutateASASetLocked`; what the change
+  queue records of it is `change_queue.tla`), the ASA set confirm/remove
+  mint in `internal/signerapp/admin/asaset.go` (`mutateASASet`, over
+  `mutateASASetLocked`), the policy preset save/delete mint in
   `internal/signerapp/admin/policypresets.go` (`mutatePolicyPresets`), the
   rollback path in `internal/signerapp/backupadmin`, and the recovery
-  reconcile in
-  `internal/signerapp/daemon/admin_services.go`. `BeginReload` also stands
-  for the reloads with no commit that run on an unlocked signer: the
-  watcher's (`productruntime.Runtime.reloadFromWatcher`) and an in-place
-  write's (key generation and deletion in `internal/signerapp/keyadmin`,
-  template administration in `internal/signerapp/templateadmin`), each under
-  the store mutation lock. Restore and rollback write a
-  restored cosigner key's source token file inside their mint, beside its
-  credential and per-key policy, so the token file is one more member of the
-  generation they commit and the reload that follows publishes it; the
-  transition and its guard order are unchanged.
+  reconcile in `internal/signerapp/daemon/admin_services.go`.
+  `BeginReload` also stands for the reloads with no commit that run on an
+  unlocked signer: the watcher's
+  (`productruntime.Runtime.reloadFromWatcher`) and an in-place write's
+  (key generation and deletion in `internal/signerapp/keyadmin`, template
+  administration in `internal/signerapp/templateadmin`), each under the
+  store mutation lock. Restore and rollback write a restored cosigner
+  key's source token file inside their mint, beside its credential and
+  per-key policy, so the token file is one more member of the generation
+  they commit and the reload that follows publishes it; the transition and
+  its guard order are unchanged.
 - The offline template repair (`internal/signerapp/templaterepair`, run by
   `apstore template repair`) is outside `Next`: it commits with no runtime.
   apstore's exclusive store lock refuses a running signer, so no binding or
@@ -83,54 +84,54 @@ The transitions transcribe the post-commit reload and the recovery paths:
   (`genstore.AuthenticateStoreRootSelection`), before anything that can
   fail, and installs nothing. The binding moves only when a view is
   published. A root that no longer authenticates gives no selection.
-- `ReloadSucceed` publishes the whole view (`publishLocked`): the binding and
-  the key cache follow the root's generation, and a reconcile lifts
+- `ReloadSucceed` publishes the whole view (`publishLocked`): the binding
+  and the key cache follow the root's generation, and a reconcile lifts
   recovery. `ReloadFail` publishes recovery's view
   (`installRecoveryViewLocked`): bound to the build's selection, or to
   nothing (`RecoveryBindsSelection`), with no keys, and with
   `RecoveryBeforeRelease` it enters recovery in the same step the lock is
   released. `ReloadKeep` keeps the view in service, which the failure rule
-  allows only while the root still selects the generation the view is bound
-  to (`KeepNeedsBoundSelection`, `rootMoved`): a failure that is not a
-  defect of the selected generation, on a store not in doubt. After a commit
-  the root has moved, so every failure is `ReloadFail`. That is
+  allows only while the root still selects the generation the view is
+  bound to (`KeepNeedsBoundSelection`, `rootMoved`): a failure that is not
+  a defect of the selected generation, on a store not in doubt. After a
+  commit the root has moved, so every failure is `ReloadFail`. That is
   `productruntime.Runtime.FollowCommit`, which policy apply, an approved
   agent change, the ASA set, the policy presets, restore and rollback call
-  once their `WithKeyring` callback has returned,
-  inside their `WithStoreMutation`; the recovery reconcile,
-  `productruntime.Runtime.Reconcile`, enters recovery itself on any failure
-  (it once did so only after `ReconcileStore` had released the lock). An
-  approved change then records its outcome in the change queue under the
-  same lock, or returns the change to pending if `commitAndReload` refused
-  it with nothing committed (the signer locked since the approval was
-  admitted); after an uncertain commit, which enters recovery, it writes
-  nothing and leaves the change applying for the reconcile. None of these
-  writes a generation or moves a binding (`change_queue.tla`). The reconcile's store step
+  once their `WithKeyring` callback has returned, inside their
+  `WithStoreMutation`; the recovery reconcile,
+  `productruntime.Runtime.Reconcile`, enters recovery itself on any
+  failure (it once did so only after `ReconcileStore` had released the
+  lock). An approved change then records its outcome in the change queue
+  under the same lock, or returns the change to pending if
+  `commitAndReload` or `mutateASASetLocked` refused it with nothing
+  committed (the signer locked since the approval was admitted); after an
+  uncertain commit, which enters recovery, it writes nothing and leaves
+  the change applying for the reconcile. None of these writes a generation
+  or moves a binding (`change_queue.tla`). The reconcile's store step
   (`daemon/admin_services.go::reconcileGenerationsLocked`) ends, after the
   root authenticates, with resolving the changes an interrupted approval
-  left applying; that step reads the lineage, writes only the change queue,
-  and never fails, so it adds no failure to the reconcile and publishes
-  nothing.
-  A reload with no commit that finds a content defect in the selected
-  generation (a failed validation, or two key files that resolve to one
-  address) enters recovery itself, in `productruntime.Runtime.Reload`,
-  before its caller releases the lock; it once published an empty key
-  snapshot and left the signer unlocked.
-  Policy apply, an approved agent change, the ASA set change and the policy
-  preset change commit only on an unlocked signer,
-  and restore, rollback and the recovery reconcile run only on one unlocked
-  or in recovery, each checked under the lock, as the watcher's reload and
-  the in-place writes run only on one unlocked: a lock that landed while the
-  request waited for the lock leaves the keyring open until its cleanup has
-  run, and a commit there whose reload failed would call `SetRecovery` on a
-  locked signer, which does nothing. A second unlock of an unlocked signer answers from
-  the session and loads nothing (KU6 in
-  [the key-use model](FORMAL_TLA_KEY_USE_LOCK_MODEL.md)), so it rebinds
-  nothing. One that found the signer locked or in recovery holds the store
-  mutation lock from its state read to its publish, as every entry into
-  recovery does, so it never publishes over a recovery entered after it
-  began, and its fence (`PublishUnlocked`) compares the session generation,
-  which every entry into recovery moves, as well (KU5).
+  left applying; that step reads the lineage, writes only the change
+  queue, and never fails, so it adds no failure to the reconcile and
+  publishes nothing. A reload with no commit that finds a content defect
+  in the selected generation (a failed validation, or two key files that
+  resolve to one address) enters recovery itself, in
+  `productruntime.Runtime.Reload`, before its caller releases the lock; it
+  once published an empty key snapshot and left the signer unlocked.
+  Policy apply, an approved agent change, the ASA set change and the
+  policy preset change commit only on an unlocked signer, and restore,
+  rollback and the recovery reconcile run only on one unlocked or in
+  recovery, each checked under the lock, as the watcher's reload and the
+  in-place writes run only on one unlocked: a lock that landed while the
+  request waited for the lock leaves the keyring open until its cleanup
+  has run, and a commit there whose reload failed would call `SetRecovery`
+  on a locked signer, which does nothing. A second unlock of an unlocked
+  signer answers from the session and loads nothing (KU6 in [the key-use
+  model](FORMAL_TLA_KEY_USE_LOCK_MODEL.md)), so it rebinds nothing. One
+  that found the signer locked or in recovery holds the store mutation
+  lock from its state read to its publish, as every entry into recovery
+  does, so it never publishes over a recovery entered after it began, and
+  its fence (`PublishUnlocked`) compares the session generation, which
+  every entry into recovery moves, as well (KU5).
 - `Serve` is a signing request or key write, gated by the runtime state
   (`IsUnlocked`; recovery is a distinct state that refuses both). A key write
   is an in-place write of the selected generation that mints nothing: key
@@ -240,29 +241,31 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   invariant it checks still holds, and the code's path is one of the runs the
   model allows.
 - `CommitRoot` stands for policy apply, an approved agent change, the ASA
-  set and the policy presets, and `CommitRestore` for restore and rollback;
-  each also stands for a
-  commit whose outcome is uncertain: the candidate is visible
-  but not confirmed durable, or the root cannot be read back or matches
-  neither the old record nor the candidate (`genstore.RootCommitUncertain`).
-  `genstore.Mint` classifies these as `Uncertain` itself (`MintOutcomeOf`),
-  and a caller treats any mint failure but `NotCommitted` as one it cannot
-  vouch for; `FollowCommit` enters recovery before its build, since the
-  caller cannot tell whether the root moved, and publishes recovery's view
-  of what the build found after it. Policy apply, an approved agent change,
-  the ASA set change and the policy preset change are refused unless the
-  runtime is unlocked (`admin/policy.go::commitAndReload`,
-  `admin/changes_approve.go::approveChangeLocked`, `admin/asaset.go::mutateASASet`,
-  `admin/policypresets.go::mutatePolicyPresets`), so
-  only restore and rollback commit from recovery. A refused mutation never
-  takes `CommitRoot`, a run the model already has. The offline template
-  repair, outside `Next`, repairs a store whose unlock entered recovery,
-  and an uncertain repair is settled by the next unlock. A passphrase change
-  withdraws signing up front (`BeginStoreMaintenance`) and a failure leaves
-  the runtime locked rather than in recovery; locked refuses signing as
-  recovery does, so RB2 and RB3 hold for it in substance. The same holds for
-  a lock that lands during any mutation: `SetRecovery` does nothing on a
-  locked signer, whose keys the lock cleared, and it stays locked.
+  set and the policy presets, and `CommitRestore` for restore and
+  rollback; each also stands for a commit whose outcome is uncertain: the
+  candidate is visible but not confirmed durable, or the root cannot be
+  read back or matches neither the old record nor the candidate
+  (`genstore.RootCommitUncertain`). `genstore.Mint` classifies these as
+  `Uncertain` itself (`MintOutcomeOf`), and a caller treats any mint
+  failure but `NotCommitted` as one it cannot vouch for; `FollowCommit`
+  enters recovery before its build, since the caller cannot tell whether
+  the root moved, and publishes recovery's view of what the build found
+  after it. Policy apply, an approved agent change, the ASA set change and
+  the policy preset change are refused unless the runtime is unlocked
+  (`admin/policy.go::commitAndReload`,
+  `admin/changes_approve.go::approveChangeLocked`,
+  `admin/asaset.go::mutateASASetLocked`,
+  `admin/policypresets.go::mutatePolicyPresets`), so only restore and
+  rollback commit from recovery. A refused mutation never takes
+  `CommitRoot`, a run the model already has. The offline template repair,
+  outside `Next`, repairs a store whose unlock entered recovery, and an
+  uncertain repair is settled by the next unlock. A passphrase change
+  withdraws signing up front (`BeginStoreMaintenance`) and a failure
+  leaves the runtime locked rather than in recovery; locked refuses
+  signing as recovery does, so RB2 and RB3 hold for it in substance. The
+  same holds for a lock that lands during any mutation: `SetRecovery` does
+  nothing on a locked signer, whose keys the lock cleared, and it stays
+  locked.
 - The offline `apstore` tools (`rebuild`, `policy sign`, `generations
   prune`, `source token discard`) run only with the daemon stopped, under the
   exclusive store lock, so there is no runtime key cache for them to leave

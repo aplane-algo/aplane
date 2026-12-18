@@ -28,6 +28,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/aplane-algo/aplane/internal/asaset"
 )
 
 const (
@@ -38,7 +40,8 @@ const (
 	MaxOpenPerFiler = 16
 	// MaxOpen caps the proposals open on the node.
 	MaxOpen = 64
-	// MaxOpenContentBytes caps the document bytes of the open proposals.
+	// MaxOpenContentBytes caps the content bytes of the open proposals: a
+	// policies change's document bytes, an asset change's encoded length.
 	MaxOpenContentBytes = 32 << 20
 	// MaxOpenContentBytesPerFiler caps one agent's share of them, so no
 	// agent fills the node's queue on its own.
@@ -100,8 +103,12 @@ func (s State) Open() bool {
 // Kind is what a proposal changes.
 type Kind string
 
-// KindPolicies replaces policy documents.
-const KindPolicies Kind = "policies"
+const (
+	// KindPolicies replaces policy documents.
+	KindPolicies Kind = "policies"
+	// KindAsset adds an asset to the node's ASA set.
+	KindAsset Kind = "asset"
+)
 
 var (
 	// ErrInvalidFiling reports a filing the queue cannot hold as given.
@@ -116,9 +123,9 @@ var (
 	// ErrRequestConflict reports a request ID the agent already used for
 	// different content.
 	ErrRequestConflict = errors.New("the request ID was already used for a different change")
-	// ErrKeyConflict reports a proposal naming a key one of the agent's
-	// pending proposals already names.
-	ErrKeyConflict = errors.New("a pending change of this agent already names the key")
+	// ErrTargetConflict reports a proposal naming what one of the agent's
+	// pending proposals already names: a key, or an asset.
+	ErrTargetConflict = errors.New("a pending change of this agent already names its target")
 	// ErrFilerFull reports an agent at MaxOpenPerFiler.
 	ErrFilerFull = errors.New("the agent has too many changes open")
 	// ErrFilerContentFull reports an agent whose open documents would pass
@@ -142,29 +149,60 @@ type PolicyChange struct {
 	Documents           []PolicyDocument `json:"documents"`
 }
 
-func (c PolicyChange) contentBytes() int {
-	n := 0
-	for _, doc := range c.Documents {
-		n += len(doc.Document)
-	}
-	return n
+// AssetObservation is what the node's algod reported of an asset when the
+// change was filed. An approval reads the asset again and adds it only if
+// every field is unchanged.
+type AssetObservation struct {
+	Name          string `json:"name"`
+	UnitName      string `json:"unit_name"`
+	Decimals      uint64 `json:"decimals"`
+	Total         uint64 `json:"total"`
+	DefaultFrozen bool   `json:"default_frozen"`
+	URL           string `json:"url"`
+	Creator       string `json:"creator"`
+	Manager       string `json:"manager"`
+	Reserve       string `json:"reserve"`
+	Freeze        string `json:"freeze"`
+	Clawback      string `json:"clawback"`
+}
+
+// AssetChange is a proposal of kind asset: an asset for the node's ASA set,
+// named by the network token the agent gave, the chain it named then and
+// the asset ID, with what the node's algod reported of it at ObservedAt.
+// The node reads the asset itself; it never takes an observation from an
+// agent. A receipt keeps the identity and drops the observation.
+type AssetChange struct {
+	Network     string            `json:"network"`
+	GenesisHash string            `json:"genesis_hash"`
+	AssetID     uint64            `json:"asset_id"`
+	ObservedAt  time.Time         `json:"observed_at,omitzero"`
+	Observation *AssetObservation `json:"observation,omitempty"`
+}
+
+// sameAsset reports whether a and b name the same asset on the same chain.
+func (a AssetChange) sameAsset(b AssetChange) bool {
+	return a.GenesisHash == b.GenesisHash && a.AssetID == b.AssetID
 }
 
 // Record is one proposal or receipt. Content is kept only while the
-// proposal is open; a receipt keeps its keys and content digest.
+// proposal is open; a receipt keeps its target (its keys, or its asset's
+// identity) and its content digest.
 type Record struct {
 	ID        string
 	Filer     string
 	RequestID string
 	Kind      Kind
-	// Keys are the selectors the proposal names, sorted.
+	// Keys are the selectors a proposal of kind policies names, sorted.
 	Keys           []string
 	CreatedAt      time.Time
 	ExpiresAt      time.Time
 	State          State
 	StateChangedAt time.Time
 	// Policies is the content of an open proposal of kind policies.
-	Policies      *PolicyChange
+	Policies *PolicyChange
+	// Asset is the asset a proposal of kind asset names, receipts
+	// included, with its observation while it is open.
+	Asset         *AssetChange
 	ContentSHA256 string
 	// OperationID is the identity the commit carries into the generation
 	// it mints, so an interrupted application can be resolved.
@@ -185,7 +223,44 @@ func (r Record) clone() Record {
 		p.Documents = slices.Clone(p.Documents)
 		r.Policies = &p
 	}
+	if r.Asset != nil {
+		a := *r.Asset
+		if a.Observation != nil {
+			o := *a.Observation
+			a.Observation = &o
+		}
+		r.Asset = &a
+	}
 	return r
+}
+
+// contentBytes is what an open proposal's content counts against the
+// limits: a policies change's document bytes, an asset change's encoded
+// length.
+func (r Record) contentBytes() int {
+	switch {
+	case r.Policies != nil:
+		n := 0
+		for _, doc := range r.Policies.Documents {
+			n += len(doc.Document)
+		}
+		return n
+	case r.Asset != nil:
+		return len(mustMarshal(r.Asset))
+	}
+	return 0
+}
+
+// sharesTarget reports whether two proposals name the same thing: a key
+// both policies changes name, or the same asset.
+func (r Record) sharesTarget(other Record) bool {
+	switch {
+	case r.Kind != other.Kind:
+		return false
+	case r.Asset != nil && other.Asset != nil:
+		return r.Asset.sameAsset(*other.Asset)
+	}
+	return sharesKey(r.Keys, other.Keys)
 }
 
 // Queue is a parsed, validated queue ordered oldest first. The zero value is
@@ -239,51 +314,89 @@ func OperationIDFor(id string) string {
 	return operationIDPrefix + id
 }
 
-// ContentDigest returns the digest an approval names: SHA-256 over a
-// versioned encoding of the kind, the base digests and the documents in
-// key order. Base digests are compared without regard to case.
-func ContentDigest(kind Kind, change PolicyChange) string {
-	docs := slices.Clone(change.Documents)
-	sort.Slice(docs, func(i, j int) bool { return docs[i].Key < docs[j].Key })
-	if docs == nil {
-		docs = []PolicyDocument{}
-	}
-	encoded, err := json.Marshal(struct {
-		Tag                 string           `json:"tag"`
-		Kind                Kind             `json:"kind"`
-		BasePolicySetSHA256 string           `json:"base_policy_set_sha256"`
-		BaseSnapshotSHA256  string           `json:"base_snapshot_sha256"`
-		Documents           []PolicyDocument `json:"documents"`
-	}{contentDigestTag, kind, strings.ToLower(change.BasePolicySetSHA256), strings.ToLower(change.BaseSnapshotSHA256), docs})
-	if err != nil {
-		// Only our own fixed types are marshaled.
-		panic(err)
+// contentDigest returns the digest an approval names: SHA-256 over a
+// versioned encoding of the kind and its content. A policies change
+// encodes its base digests, compared without regard to case, and its
+// documents in key order; an asset change its network, chain, asset ID
+// and every observed field, but not when it was observed, which is
+// evidence only.
+func contentDigest(kind Kind, policies *PolicyChange, asset *AssetChange) string {
+	var encoded []byte
+	switch {
+	case policies != nil:
+		docs := slices.Clone(policies.Documents)
+		sort.Slice(docs, func(i, j int) bool { return docs[i].Key < docs[j].Key })
+		if docs == nil {
+			docs = []PolicyDocument{}
+		}
+		encoded = mustMarshal(struct {
+			Tag                 string           `json:"tag"`
+			Kind                Kind             `json:"kind"`
+			BasePolicySetSHA256 string           `json:"base_policy_set_sha256"`
+			BaseSnapshotSHA256  string           `json:"base_snapshot_sha256"`
+			Documents           []PolicyDocument `json:"documents"`
+		}{contentDigestTag, kind, strings.ToLower(policies.BasePolicySetSHA256), strings.ToLower(policies.BaseSnapshotSHA256), docs})
+	case asset != nil:
+		var observed AssetObservation
+		if asset.Observation != nil {
+			observed = *asset.Observation
+		}
+		encoded = mustMarshal(struct {
+			Tag         string           `json:"tag"`
+			Kind        Kind             `json:"kind"`
+			Network     string           `json:"network"`
+			GenesisHash string           `json:"genesis_hash"`
+			AssetID     uint64           `json:"asset_id"`
+			Observation AssetObservation `json:"observation"`
+		}{contentDigestTag, kind, asset.Network, asset.GenesisHash, asset.AssetID, observed})
 	}
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
 }
 
-// Filing is what an agent submits.
+// mustMarshal encodes one of this package's own fixed types.
+func mustMarshal(v any) []byte {
+	encoded, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return encoded
+}
+
+// Filing is what an agent submits: its content is exactly the field its
+// kind names.
 type Filing struct {
 	ID        string
 	Filer     string
 	RequestID string
 	Kind      Kind
-	Policies  PolicyChange
+	Policies  *PolicyChange
+	Asset     *AssetChange
 }
 
-// Replay returns the change filer filed under requestID, which a retry of
-// that request gets back. found is false when there is none, and
-// ErrRequestConflict reports one filed with content other than digest's.
-func (q *Queue) Replay(filer, requestID, digest string) (rec Record, found bool, err error) {
-	if requestID == "" {
+// Replay returns the change f's filer filed under f's request ID, which a
+// retry of that request gets back. found is false when there is none, and
+// ErrRequestConflict reports one filed with other content. A policies
+// change matches on its content digest; an asset change on its kind,
+// chain and asset ID, since the observation in its digest can move
+// between attempts, and so a retry never reads the chain.
+func (q *Queue) Replay(f Filing) (rec Record, found bool, err error) {
+	if f.RequestID == "" {
 		return Record{}, false, nil
 	}
 	for _, existing := range q.records {
-		if existing.Filer != filer || existing.RequestID != requestID {
+		if existing.Filer != f.Filer || existing.RequestID != f.RequestID {
 			continue
 		}
-		if existing.ContentSHA256 != digest {
+		var same bool
+		switch {
+		case existing.Kind != f.Kind:
+		case f.Asset != nil:
+			same = existing.Asset != nil && existing.Asset.sameAsset(*f.Asset)
+		default:
+			same = existing.ContentSHA256 == contentDigest(f.Kind, f.Policies, f.Asset)
+		}
+		if !same {
 			return Record{}, false, ErrRequestConflict
 		}
 		return existing.clone(), true, nil
@@ -292,15 +405,36 @@ func (q *Queue) Replay(filer, requestID, digest string) (rec Record, found bool,
 }
 
 // File records a new pending proposal at now. Its request ID must be new
-// for the filer (Replay answers a retry), it must not name a key one of the
+// for the filer (Replay answers a retry), it must not name what one of the
 // filer's pending proposals names, and it must fit the limits.
 func (q *Queue) File(f Filing, now time.Time) (next *Queue, rec Record, err error) {
 	if err := validateFiling(f); err != nil {
 		return nil, Record{}, err
 	}
-	digest := ContentDigest(f.Kind, f.Policies)
-	keys := policyKeys(f.Policies)
-	size := f.Policies.contentBytes()
+	rec = Record{
+		ID:             f.ID,
+		Filer:          f.Filer,
+		RequestID:      f.RequestID,
+		Kind:           f.Kind,
+		CreatedAt:      now,
+		ExpiresAt:      now.Add(TTL),
+		State:          StatePending,
+		StateChangedAt: now,
+		Asset:          f.Asset,
+		ContentSHA256:  contentDigest(f.Kind, f.Policies, f.Asset),
+		OperationID:    OperationIDFor(f.ID),
+	}
+	if f.Policies != nil {
+		change := *f.Policies
+		change.BasePolicySetSHA256 = strings.ToLower(change.BasePolicySetSHA256)
+		change.BaseSnapshotSHA256 = strings.ToLower(change.BaseSnapshotSHA256)
+		change.Documents = slices.Clone(change.Documents)
+		sort.Slice(change.Documents, func(i, j int) bool { return change.Documents[i].Key < change.Documents[j].Key })
+		rec.Policies = &change
+		rec.Keys = policyKeys(change)
+	}
+	rec = rec.clone()
+	size := rec.contentBytes()
 	filerOpen, open, contentBytes, filerBytes := 0, 0, size, size
 	for _, existing := range q.records {
 		switch {
@@ -312,14 +446,14 @@ func (q *Queue) File(f Filing, now time.Time) (next *Queue, rec Record, err erro
 			continue
 		}
 		open++
-		contentBytes += existing.Policies.contentBytes()
+		contentBytes += existing.contentBytes()
 		if existing.Filer != f.Filer {
 			continue
 		}
 		filerOpen++
-		filerBytes += existing.Policies.contentBytes()
-		if existing.State == StatePending && sharesKey(existing.Keys, keys) {
-			return nil, Record{}, ErrKeyConflict
+		filerBytes += existing.contentBytes()
+		if existing.State == StatePending && existing.sharesTarget(rec) {
+			return nil, Record{}, ErrTargetConflict
 		}
 	}
 	switch {
@@ -329,25 +463,6 @@ func (q *Queue) File(f Filing, now time.Time) (next *Queue, rec Record, err erro
 		return nil, Record{}, ErrFilerContentFull
 	case open >= MaxOpen, contentBytes > MaxOpenContentBytes:
 		return nil, Record{}, ErrQueueFull
-	}
-	change := f.Policies
-	change.BasePolicySetSHA256 = strings.ToLower(change.BasePolicySetSHA256)
-	change.BaseSnapshotSHA256 = strings.ToLower(change.BaseSnapshotSHA256)
-	change.Documents = slices.Clone(change.Documents)
-	sort.Slice(change.Documents, func(i, j int) bool { return change.Documents[i].Key < change.Documents[j].Key })
-	rec = Record{
-		ID:             f.ID,
-		Filer:          f.Filer,
-		RequestID:      f.RequestID,
-		Kind:           f.Kind,
-		Keys:           keys,
-		CreatedAt:      now,
-		ExpiresAt:      now.Add(TTL),
-		State:          StatePending,
-		StateChangedAt: now,
-		Policies:       &change,
-		ContentSHA256:  digest,
-		OperationID:    OperationIDFor(f.ID),
 	}
 	next = q.clone()
 	next.records = append(next.records, rec)
@@ -364,13 +479,59 @@ func validateFiling(f Filing) error {
 		err = fmt.Errorf("the filer is required")
 	case !ValidRequestID(f.RequestID):
 		err = fmt.Errorf("invalid request ID")
-	case f.Kind != KindPolicies:
-		err = fmt.Errorf("unknown kind %q", f.Kind)
 	default:
-		err = validatePolicyChange(f.Policies)
+		err = validateContent(f.Kind, f.Policies, f.Asset, true)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidFiling, err)
+	}
+	return nil
+}
+
+// validateContent checks that a change of kind holds exactly the content
+// its kind names: whole while the change is open, and for an ended asset
+// change the asset's identity only.
+func validateContent(kind Kind, policies *PolicyChange, asset *AssetChange, open bool) error {
+	switch kind {
+	case KindPolicies:
+		switch {
+		case asset != nil:
+			return fmt.Errorf("a %s change names no asset", kind)
+		case !open && policies != nil:
+			return fmt.Errorf("an ended change keeps no content")
+		case !open:
+			return nil
+		case policies == nil:
+			return fmt.Errorf("a %s change holds its documents", kind)
+		}
+		return validatePolicyChange(*policies)
+	case KindAsset:
+		if policies != nil {
+			return fmt.Errorf("a %s change holds no documents", kind)
+		}
+		if asset == nil {
+			return fmt.Errorf("a %s change names its asset", kind)
+		}
+		return validateAssetChange(*asset, open)
+	}
+	return fmt.Errorf("unknown kind %q", kind)
+}
+
+func validateAssetChange(c AssetChange, open bool) error {
+	if c.Network == "" {
+		return fmt.Errorf("an asset change names its network")
+	}
+	if _, err := asaset.ParseGenesisHash(c.GenesisHash); err != nil {
+		return err
+	}
+	if c.AssetID == 0 {
+		return fmt.Errorf("an asset change names a positive asset ID")
+	}
+	switch {
+	case open && (c.Observation == nil || c.ObservedAt.IsZero()):
+		return fmt.Errorf("an open asset change holds the node's observation and its time")
+	case !open && (c.Observation != nil || !c.ObservedAt.IsZero()):
+		return fmt.Errorf("an ended change keeps no content")
 	}
 	return nil
 }
@@ -604,12 +765,16 @@ func notInState(from State) error {
 	return ErrNotPending
 }
 
-// end moves rec to state at now; a proposal that ends drops its content.
+// end moves rec to state at now; a proposal that ends drops its content,
+// keeping its target.
 func end(rec *Record, state State, now time.Time) {
 	rec.State = state
 	rec.StateChangedAt = now
 	if !state.Open() {
 		rec.Policies = nil
+		if rec.Asset != nil {
+			rec.Asset = &AssetChange{Network: rec.Asset.Network, GenesisHash: rec.Asset.GenesisHash, AssetID: rec.Asset.AssetID}
+		}
 	}
 }
 

@@ -27,7 +27,7 @@ var (
 
 func filing(filer, requestID string, keys ...string) Filing {
 	f := Filing{ID: NewID(), Filer: filer, RequestID: requestID, Kind: KindPolicies,
-		Policies: PolicyChange{BasePolicySetSHA256: baseSet, BaseSnapshotSHA256: baseSnapshot}}
+		Policies: &PolicyChange{BasePolicySetSHA256: baseSet, BaseSnapshotSHA256: baseSnapshot}}
 	for _, key := range keys {
 		f.Policies.Documents = append(f.Policies.Documents, PolicyDocument{Key: key, Document: `{"for":"` + key + `"}`})
 	}
@@ -59,8 +59,8 @@ func TestFileRecordsAPendingProposal(t *testing.T) {
 	if rec.Policies.BasePolicySetSHA256 != baseSet || rec.Policies.Documents[0].Key != "KEYA" {
 		t.Fatalf("content not normalized: %+v", rec.Policies)
 	}
-	if rec.ContentSHA256 != ContentDigest(KindPolicies, f.Policies) {
-		t.Fatal("content digest differs from ContentDigest")
+	if rec.ContentSHA256 != contentDigest(KindPolicies, f.Policies, nil) {
+		t.Fatal("content digest differs from contentDigest")
 	}
 	if got, ok := next.Lookup(rec.ID); !ok || got.ContentSHA256 != rec.ContentSHA256 {
 		t.Fatalf("Lookup = %+v %v", got, ok)
@@ -69,9 +69,9 @@ func TestFileRecordsAPendingProposal(t *testing.T) {
 
 func TestContentDigestBindsEverythingButOrderAndCase(t *testing.T) {
 	a := filing(agentA, "", "KEYA", "KEYB").Policies
-	reordered := PolicyChange{BasePolicySetSHA256: strings.ToUpper(a.BasePolicySetSHA256),
+	reordered := &PolicyChange{BasePolicySetSHA256: strings.ToUpper(a.BasePolicySetSHA256),
 		BaseSnapshotSHA256: a.BaseSnapshotSHA256, Documents: []PolicyDocument{a.Documents[1], a.Documents[0]}}
-	if ContentDigest(KindPolicies, a) != ContentDigest(KindPolicies, reordered) {
+	if contentDigest(KindPolicies, a, nil) != contentDigest(KindPolicies, reordered, nil) {
 		t.Fatal("document order or digest case changed the content digest")
 	}
 	for name, mutate := range map[string]func(*PolicyChange){
@@ -82,8 +82,8 @@ func TestContentDigestBindsEverythingButOrderAndCase(t *testing.T) {
 		"extra":         func(c *PolicyChange) { c.Documents = append(c.Documents, PolicyDocument{Key: "KEYC"}) },
 	} {
 		changed := filing(agentA, "", "KEYA", "KEYB").Policies
-		mutate(&changed)
-		if ContentDigest(KindPolicies, changed) == ContentDigest(KindPolicies, a) {
+		mutate(changed)
+		if contentDigest(KindPolicies, changed, nil) == contentDigest(KindPolicies, a, nil) {
 			t.Errorf("%s: the content digest did not change", name)
 		}
 	}
@@ -91,14 +91,15 @@ func TestContentDigestBindsEverythingButOrderAndCase(t *testing.T) {
 
 func TestReplayAnswersARequestIDAndRefusesItsReuse(t *testing.T) {
 	f := filing(agentA, "req-1", "KEYA")
-	digest := ContentDigest(KindPolicies, f.Policies)
 	q, rec := mustFile(t, &Queue{}, f, t0)
-	if got, found, err := q.Replay(agentA, "req-1", digest); err != nil || !found || got.ID != rec.ID {
+	if got, found, err := q.Replay(f); err != nil || !found || got.ID != rec.ID {
 		t.Fatalf("replay: %+v found=%v err=%v", got, found, err)
 	}
-	other := ContentDigest(KindPolicies, filing(agentA, "req-1", "KEYB").Policies)
-	if _, _, err := q.Replay(agentA, "req-1", other); !errors.Is(err, ErrRequestConflict) {
+	if _, _, err := q.Replay(filing(agentA, "req-1", "KEYB")); !errors.Is(err, ErrRequestConflict) {
 		t.Fatalf("reused request ID: err = %v", err)
+	}
+	if _, _, err := q.Replay(assetFiling(agentA, "req-1", 7)); !errors.Is(err, ErrRequestConflict) {
+		t.Fatalf("reused request ID for another kind: err = %v", err)
 	}
 	// File refuses a request ID the filer used, whatever its content, so a
 	// caller that skipped Replay cannot file twice.
@@ -106,25 +107,29 @@ func TestReplayAnswersARequestIDAndRefusesItsReuse(t *testing.T) {
 		t.Fatalf("File with a used request ID: err = %v", err)
 	}
 	// Request IDs are the filer's own, and none means no replay.
-	if _, found, err := q.Replay(agentB, "req-1", digest); err != nil || found {
+	theirs := f
+	theirs.Filer = agentB
+	if _, found, err := q.Replay(theirs); err != nil || found {
 		t.Fatalf("another agent's request ID: found=%v err=%v", found, err)
 	}
 	if _, _, err := q.File(filing(agentB, "req-1", "KEYB"), t0); err != nil {
 		t.Fatalf("another agent's request ID: %v", err)
 	}
-	if _, found, err := q.Replay(agentA, "", digest); err != nil || found {
+	unnamed := f
+	unnamed.RequestID = ""
+	if _, found, err := q.Replay(unnamed); err != nil || found {
 		t.Fatalf("no request ID: found=%v err=%v", found, err)
 	}
 	// A receipt still answers its request ID.
 	q, _, _ = q.Withdraw(rec.ID, agentA, t0)
-	if got, found, err := q.Replay(agentA, "req-1", digest); err != nil || !found || got.State != StateWithdrawn {
+	if got, found, err := q.Replay(f); err != nil || !found || got.State != StateWithdrawn {
 		t.Fatalf("replay of a receipt: %+v found=%v err=%v", got, found, err)
 	}
 }
 
 func TestFileRefusesAKeyTheFilersPendingProposalNames(t *testing.T) {
 	q, rec := mustFile(t, &Queue{}, filing(agentA, "", "KEYA", "KEYB"), t0)
-	if _, _, err := q.File(filing(agentA, "", "KEYB", "KEYC"), t0); !errors.Is(err, ErrKeyConflict) {
+	if _, _, err := q.File(filing(agentA, "", "KEYB", "KEYC"), t0); !errors.Is(err, ErrTargetConflict) {
 		t.Fatalf("overlapping key: err = %v", err)
 	}
 	if _, _, err := q.File(filing(agentB, "", "KEYB"), t0); err != nil {

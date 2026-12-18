@@ -21,12 +21,13 @@ type recordDoc struct {
 	Filer                string        `json:"filer"`
 	RequestID            string        `json:"request_id,omitempty"`
 	Kind                 Kind          `json:"kind"`
-	Keys                 []string      `json:"keys"`
+	Keys                 []string      `json:"keys,omitempty"`
 	CreatedAt            time.Time     `json:"created_at"`
 	ExpiresAt            time.Time     `json:"expires_at"`
 	State                State         `json:"state"`
 	StateChangedAt       time.Time     `json:"state_changed_at"`
 	Policies             *PolicyChange `json:"policies,omitempty"`
+	Asset                *AssetChange  `json:"asset,omitempty"`
 	ContentSHA256        string        `json:"content_sha256"`
 	OperationID          string        `json:"operation_id"`
 	ReservedGenerationID string        `json:"reserved_generation_id,omitempty"`
@@ -86,8 +87,6 @@ func validateRecord(rec Record) error {
 		return fmt.Errorf("the filer is required")
 	case !ValidRequestID(rec.RequestID):
 		return fmt.Errorf("invalid request ID")
-	case rec.Kind != KindPolicies:
-		return fmt.Errorf("unknown kind %q", rec.Kind)
 	case !rec.State.Known():
 		return fmt.Errorf("unknown state %q", rec.State)
 	case rec.CreatedAt.IsZero() || rec.StateChangedAt.IsZero():
@@ -98,32 +97,28 @@ func validateRecord(rec Record) error {
 		return fmt.Errorf("operation_id must be %s", OperationIDFor(rec.ID))
 	case !validDigest(rec.ContentSHA256):
 		return fmt.Errorf("content_sha256 must be SHA-256 hex")
-	case len(rec.Keys) == 0 || !slices.IsSorted(rec.Keys) || len(slices.Compact(slices.Clone(rec.Keys))) != len(rec.Keys):
-		return fmt.Errorf("keys must be sorted, unique and not empty")
 	}
-	if err := validateContent(rec); err != nil {
+	if err := validateRecordContent(rec); err != nil {
 		return err
 	}
 	return validateOutcome(rec)
 }
 
-func validateContent(rec Record) error {
-	if !rec.State.Open() {
-		if rec.Policies != nil {
-			return fmt.Errorf("a %s change keeps no content", rec.State)
-		}
-		return nil
-	}
-	if rec.Policies == nil {
-		return fmt.Errorf("a %s change keeps its content", rec.State)
-	}
-	if err := validatePolicyChange(*rec.Policies); err != nil {
+// validateRecordContent checks a record's content against its kind and
+// state: a policies change names its keys, and an open change's content
+// is the content its digest names.
+func validateRecordContent(rec Record) error {
+	if err := validateContent(rec.Kind, rec.Policies, rec.Asset, rec.State.Open()); err != nil {
 		return err
 	}
-	if !slices.Equal(policyKeys(*rec.Policies), rec.Keys) {
+	switch {
+	case rec.Kind != KindPolicies && rec.Keys != nil:
+		return fmt.Errorf("a %s change names no keys", rec.Kind)
+	case rec.Kind == KindPolicies && (len(rec.Keys) == 0 || !slices.IsSorted(rec.Keys) || len(slices.Compact(slices.Clone(rec.Keys))) != len(rec.Keys)):
+		return fmt.Errorf("keys must be sorted, unique and not empty")
+	case rec.Policies != nil && !slices.Equal(policyKeys(*rec.Policies), rec.Keys):
 		return fmt.Errorf("keys do not match the documents")
-	}
-	if ContentDigest(rec.Kind, *rec.Policies) != rec.ContentSHA256 {
+	case rec.State.Open() && contentDigest(rec.Kind, rec.Policies, rec.Asset) != rec.ContentSHA256:
 		return fmt.Errorf("content_sha256 does not match the content")
 	}
 	return nil
@@ -154,6 +149,9 @@ func (q *Queue) Marshal() []byte {
 		rec.CreatedAt = rec.CreatedAt.UTC()
 		rec.ExpiresAt = rec.ExpiresAt.UTC()
 		rec.StateChangedAt = rec.StateChangedAt.UTC()
+		if rec.Asset != nil {
+			rec.Asset.ObservedAt = rec.Asset.ObservedAt.UTC()
+		}
 		doc.Changes = append(doc.Changes, recordDoc(rec))
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")

@@ -263,7 +263,7 @@ func (s Service) mutatePolicyPresets(generationID *string, uncertain *bool, chan
 				return err
 			}
 			minted = true
-			id, mintErr := s.mintGeneration(active, PolicyPresetOperation, "policy-preset-", kr, func(staged storepaths.GenPaths, now time.Time) error {
+			id, mintErr := s.mintGeneration(active, PolicyPresetOperation, "policy-preset-", "", kr, func(staged storepaths.GenPaths, now time.Time) error {
 				return policypresetstore.Write(staged, next, kr, now)
 			})
 			*generationID = id

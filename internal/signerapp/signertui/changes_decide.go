@@ -5,6 +5,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -38,8 +39,8 @@ const approvalMarks = 2
 // changeApproval is one change an approval names, and its outcome once the
 // node answered.
 type changeApproval struct {
-	id, digest, agent string
-	result            *protocol.ApproveChangeResultMessage
+	id, digest, agent, kind string
+	result                  *protocol.ApproveChangeResultMessage
 	// failure is why its request failed before the node answered it.
 	failure string
 }
@@ -64,10 +65,31 @@ type changeApprovalState struct {
 	returnView ViewState
 }
 
+// approvalEffect is what approving a change of kind does, as the review and
+// the confirmation say it.
+func approvalEffect(kind string) string {
+	if kind == string(changequeue.KindAsset) {
+		return "The node reads the asset again and, if nothing changed, adds it to its ASA set."
+	}
+	return "The node applies its documents and activates them immediately."
+}
+
+// approvalRank orders the changes one approval names: an asset added to the
+// ASA set changes the policy context every pending policy change was filed
+// on, which makes those stale, so policy changes go first.
+func approvalRank(change protocol.ChangeSummaryWire) int {
+	if change.Kind == string(changequeue.KindAsset) {
+		return 1
+	}
+	return 0
+}
+
 func (m Model) openChangeApprove(changes []protocol.ChangeSummaryWire, returnView ViewState) (tea.Model, tea.Cmd) {
+	changes = slices.Clone(changes)
+	slices.SortStableFunc(changes, func(a, b protocol.ChangeSummaryWire) int { return approvalRank(a) - approvalRank(b) })
 	entries := make([]changeApproval, 0, len(changes))
 	for _, change := range changes {
-		entries = append(entries, changeApproval{id: change.ID, digest: change.ContentSHA256, agent: change.FilerLabel})
+		entries = append(entries, changeApproval{id: change.ID, digest: change.ContentSHA256, agent: change.FilerLabel, kind: change.Kind})
 	}
 	m.changes.approve = changeApprovalState{entries: entries, returnView: returnView}
 	m.viewState = ViewChangeApprove
@@ -280,8 +302,11 @@ func (m Model) renderChangeApprove() string {
 	}
 	sb.WriteString("\n\n")
 	if !a.started {
-		text := "The node applies the change's documents and activates them immediately."
-		if n > 1 {
+		var text string
+		switch n {
+		case 1:
+			text = approvalEffect(a.entries[0].kind)
+		default:
 			text = "The node applies each change in this order, as its own commit, and stops at the first that does not apply."
 		}
 		sb.WriteString(wrapPlainText(text, width))

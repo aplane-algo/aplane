@@ -9,8 +9,9 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
-// The changes enrolled agents file are policy proposals, so reviewing them
-// takes policy.view and deciding them policy.update. A decision is recorded
+// The changes enrolled agents file are proposals to the node's policy or
+// its ASA set, so reviewing them takes policy.view and deciding them
+// policy.update, as the operator's own changes do. A decision is recorded
 // by the admin service, under the store mutation lock where the change's
 // state moves: see signerapp/admin/changes_approve.go.
 
@@ -59,6 +60,17 @@ func (s *Session) HandleGetChangeReview(msg *protocol.GetChangeReviewMessage) {
 			Key: src.Key, Name: src.Name, BaseURL: src.BaseURL, TakesToken: src.TakesToken,
 			TokenHeader: src.TokenHeader, TokenPrefix: src.TokenPrefix, TLSPins: src.TLSPins,
 		})
+	}
+	if a := result.Asset; a != nil {
+		out.Asset = &protocol.ChangeAssetReviewWire{
+			Network: a.Network, GenesisHash: a.GenesisHash, AssetID: a.AssetID,
+			ObservedAt: a.ObservedAt.UTC(), Observation: protocolASAObservation(a.Observation),
+		}
+		for _, c := range a.Collisions {
+			out.Asset.Collisions = append(out.Asset.Collisions, protocol.ChangeAssetCollisionWire{
+				Field: c.Field, Origin: c.Origin, Network: c.Network, GenesisHash: c.GenesisHash, AssetID: c.AssetID, Change: c.Change,
+			})
+		}
 	}
 	_ = s.WriteJSON(out)
 }
@@ -120,11 +132,15 @@ func protocolChangeSummary(c adminproto.ChangeSummary) protocol.ChangeSummaryWir
 	if keys == nil {
 		keys = []string{}
 	}
-	return protocol.ChangeSummaryWire{
+	out := protocol.ChangeSummaryWire{
 		ID: c.ID, Filer: c.Filer, FilerLabel: c.FilerLabel, RequestID: c.RequestID, Kind: c.Kind,
 		State: c.State, Keys: keys, ContentSHA256: c.ContentSHA256,
 		BasePolicySetSHA256: c.BasePolicySetSHA256, BaseSnapshotSHA256: c.BaseSnapshotSHA256,
 		CreatedAt: c.CreatedAt.UTC(), ExpiresAt: c.ExpiresAt.UTC(), StateChangedAt: c.StateChangedAt.UTC(),
 		GenerationID: c.GenerationID, Reason: c.Reason, Stale: c.Stale,
 	}
+	if a := c.Asset; a != nil {
+		out.Asset = &protocol.ChangeAssetWire{Network: a.Network, GenesisHash: a.GenesisHash, AssetID: a.AssetID, UnitName: a.UnitName}
+	}
+	return out
 }

@@ -236,7 +236,7 @@ func (s *stubServices) ListASASet() adminproto.ListASASetResult {
 func (s *stubServices) LookupASA(_ context.Context, req adminproto.LookupASARequest) adminproto.LookupASAResult {
 	return adminproto.LookupASAResult{}
 }
-func (s *stubServices) AddASA(req adminproto.AddASARequest) adminproto.AddASAResult {
+func (s *stubServices) AddASA(_ context.Context, req adminproto.AddASARequest) adminproto.AddASAResult {
 	s.addASACalls++
 	return s.addASAResult
 }

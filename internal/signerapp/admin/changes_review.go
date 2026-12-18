@@ -6,8 +6,10 @@ package admin
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
@@ -33,13 +35,15 @@ func (s Service) filerLabel(principal string) string {
 	return entry.Label
 }
 
-// ReviewChange gives the operator what the node says of one change now: its
-// documents, what the node would say of them if they were applied now (their
-// problems, advisories, the coverage they leave, and on a cosigner whose
-// session may read token names the tokens they would leave unsent), and the
-// external sources they send requests to. The admin client compares each
-// document with the one governing its key, as it does a file it applies.
-// An ended change is summarized only.
+// ReviewChange gives the operator what the node says of one change now. For
+// a policies change: its documents, what the node would say of them if they
+// were applied now (their problems, advisories, the coverage they leave,
+// and on a cosigner whose session may read token names the tokens they
+// would leave unsent), and the external sources they send requests to; the
+// admin client compares each document with the one governing its key, as
+// it does a file it applies. For an asset change: what the node observed
+// of the asset at filing, and the assets whose name or unit reads the
+// same (reviewAsset). An ended change is summarized only.
 func (s Service) ReviewChange(req adminproto.ChangeReviewRequest) adminproto.ChangeReviewResult {
 	q, err := s.Runtime.Changes(s.now())
 	if err != nil {
@@ -63,10 +67,14 @@ func (s Service) ReviewChange(req adminproto.ChangeReviewRequest) adminproto.Cha
 	if err != nil {
 		return adminproto.ChangeReviewResult{Code: protocol.ResultCodePolicyContextUnavailable, Error: err.Error()}
 	}
-	base := policyBase{set: current.SetSHA256(), snapshot: snapshot}
+	base := newNodeBase(current.SetSHA256(), snapshot, env.Networks, set)
 	result := adminproto.ChangeReviewResult{
 		Success: true, Change: changeSummary(rec, base, s.filerLabel(rec.Filer)),
 		CurrentPolicySetSHA256: base.set, CurrentSnapshotSHA256: base.snapshot,
+	}
+	if rec.Asset != nil && rec.Asset.Observation != nil {
+		reviewAsset(&result, rec, base, q)
+		return result
 	}
 	docs := changeDocuments(rec)
 	if len(docs) == 0 {
@@ -86,6 +94,71 @@ func (s Service) ReviewChange(req adminproto.ChangeReviewRequest) adminproto.Cha
 		result.ExternalSources = append(result.ExternalSources, externalSources(env.Role, doc)...)
 	}
 	return result
+}
+
+// reviewAsset adds an open asset change's review to result: the chain the
+// change names, under the token that names it now, what the node observed
+// of the asset at filing, and the assets whose name or unit reads the same.
+// The review reads no chain: the approval's read decides. A base that has
+// moved from the change is an error, since approving it marks it stale.
+func reviewAsset(result *adminproto.ChangeReviewResult, rec changequeue.Record, base nodeBase, q *changequeue.Queue) {
+	asset := *rec.Asset
+	review := &adminproto.ChangeAssetReview{
+		GenesisHash: asset.GenesisHash, AssetID: asset.AssetID,
+		ObservedAt: asset.ObservedAt, Observation: adminObservation(asset),
+	}
+	if genesis, err := asaset.ParseGenesisHash(asset.GenesisHash); err == nil {
+		review.Network = base.networks[genesis]
+	}
+	if moved := base.assetMoved(rec.Asset); moved != "" {
+		result.Errors = append(result.Errors, adminproto.PolicyProblem{Message: moved})
+	}
+	for _, known := range asaset.Builtins() {
+		review.Collisions = appendCollisions(review.Collisions, asset, known.Identity, known.Name, known.UnitName, adminproto.CollisionOriginBuiltin, "", base.networks)
+	}
+	for _, entry := range base.assets.Entries() {
+		review.Collisions = appendCollisions(review.Collisions, asset, entry.Identity, entry.Name, entry.UnitName, adminproto.CollisionOriginOperator, "", base.networks)
+	}
+	for _, other := range q.Records() {
+		if other.ID == rec.ID || !other.State.Open() || other.Asset == nil || other.Asset.Observation == nil {
+			continue
+		}
+		genesis, err := asaset.ParseGenesisHash(other.Asset.GenesisHash)
+		if err != nil {
+			continue
+		}
+		id := asaset.Identity{Genesis: genesis, AssetID: other.Asset.AssetID}
+		review.Collisions = appendCollisions(review.Collisions, asset, id, other.Asset.Observation.Name, other.Asset.Observation.UnitName, adminproto.CollisionOriginProposed, other.ID, base.networks)
+	}
+	result.Asset = review
+}
+
+// appendCollisions adds the collisions of the asset known as id, name and
+// unit with the proposed asset: its name or unit read the same, trimmed
+// and without regard to case, on any chain. An empty value collides with
+// nothing, and the proposed asset itself only as another change proposes
+// it.
+func appendCollisions(out []adminproto.ChangeAssetCollision, proposed changequeue.AssetChange, id asaset.Identity, name, unit, origin, change string, networks map[asaset.GenesisHash]string) []adminproto.ChangeAssetCollision {
+	if change == "" && id.Genesis.String() == proposed.GenesisHash && id.AssetID == proposed.AssetID {
+		return out
+	}
+	collision := adminproto.ChangeAssetCollision{
+		Origin: origin, Network: networks[id.Genesis], GenesisHash: id.Genesis.String(), AssetID: id.AssetID, Change: change,
+	}
+	if sameText(name, proposed.Observation.Name) {
+		collision.Field = adminproto.CollisionFieldName
+		out = append(out, collision)
+	}
+	if sameText(unit, proposed.Observation.UnitName) {
+		collision.Field = adminproto.CollisionFieldUnit
+		out = append(out, collision)
+	}
+	return out
+}
+
+func sameText(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	return a != "" && strings.EqualFold(a, b)
 }
 
 // externalSources lists the external sources doc sends requests to. A
