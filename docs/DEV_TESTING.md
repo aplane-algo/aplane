@@ -744,6 +744,14 @@ What it verifies, for each of the two fixture directories:
 - every committed contract fixture is accounted for by that directory's fixture manifest, and `SHA256SUMS` matches the directory,
 - every error-code constant in `pkg/signerapi/error_codes.go` is in exactly one directory's `error_codes.json`, with its classification in the same directory's `error_code_classifications.json`.
 
+For the agent fixtures it also runs the in-repo client against them
+(`TestSignerAPIContractAgentRoutesThroughClient` in `internal/signerclient`):
+an `httptest` server answers each route the agent calls with its fixture and
+success status, `201` for a new change included, and checks the method, path,
+query and request body the client sends against the request fixtures; the
+client must decode each answer into its DTO without dropping or renaming a
+field. Every agentapi fixture must be served or sent there.
+
 The contract fixtures live under:
 
 ```text

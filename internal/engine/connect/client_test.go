@@ -36,8 +36,8 @@ func TestConnectionStateSignerClientErrorsWhenDisconnected(t *testing.T) {
 	if _, err := state.GetSignerStatusWithContext(t.Context()); err == nil || !strings.Contains(err.Error(), "not connected to Signer") {
 		t.Fatalf("GetSignerStatusWithContext() error = %v, want not connected", err)
 	}
-	if _, err := state.AdminGenerateWithContext(t.Context(), "native.ed25519", nil); err == nil || !strings.Contains(err.Error(), "not connected to Signer") {
-		t.Fatalf("AdminGenerateWithContext() error = %v, want not connected", err)
+	if _, err := state.AdminGenerate(t.Context(), signerapi.AdminGenerateRequest{KeyType: "native.ed25519"}); err == nil || !strings.Contains(err.Error(), "not connected to Signer") {
+		t.Fatalf("AdminGenerate() error = %v, want not connected", err)
 	}
 	if _, err := state.RequestComponentsWithContext(t.Context(), signerapi.ComponentRequest{}); err == nil || !strings.Contains(err.Error(), "not connected to Signer") {
 		t.Fatalf("RequestComponentsWithContext() error = %v, want not connected", err)
@@ -123,9 +123,9 @@ func TestConnectionStateClientWrappersCallSignerEndpoints(t *testing.T) {
 	if err != nil || identity.KeysetRevision != 2 {
 		t.Fatalf("GetSignerStatusWithContext() = (%+v, %v), want revision=2 nil", identity, err)
 	}
-	gen, err := state.AdminGenerateWithContext(t.Context(), "native.ed25519", nil)
+	gen, err := state.AdminGenerate(t.Context(), signerapi.AdminGenerateRequest{KeyType: "native.ed25519"})
 	if err != nil || gen.Address != "ADDR2" {
-		t.Fatalf("AdminGenerateWithContext() = (%+v, %v), want ADDR2 nil", gen, err)
+		t.Fatalf("AdminGenerate() = (%+v, %v), want ADDR2 nil", gen, err)
 	}
 	if err := state.AdminDeleteKeyWithContext(t.Context(), "ADDR2"); err != nil {
 		t.Fatalf("AdminDeleteKeyWithContext() = %v, want nil", err)

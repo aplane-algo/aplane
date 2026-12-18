@@ -88,10 +88,6 @@ func (e *Core) GetSignerStatusWithContext(ctx context.Context) (*signerapi.Statu
 	return e.Connection.GetSignerStatusWithContext(ctx)
 }
 
-func (e *Core) AdminGenerateWithContext(ctx context.Context, keyType string, params map[string]string) (*signerapi.AdminGenerateResponse, error) {
-	return e.Connection.AdminGenerateWithContext(ctx, keyType, params)
-}
-
 func (e *Core) AdminDeleteKeyWithContext(ctx context.Context, address string) error {
 	return e.Connection.AdminDeleteKeyWithContext(ctx, address)
 }

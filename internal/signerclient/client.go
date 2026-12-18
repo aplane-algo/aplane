@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,9 +50,10 @@ type KeysResult struct {
 // endpoint after the HTTP request itself succeeded.
 var ErrInvalidResponse = errors.New("invalid signer response")
 
-// HTTPStatusError preserves non-success signer HTTP status codes and the
-// machine-readable error code for callers that need to distinguish
-// auth/lock/config/server failures without matching message text.
+// HTTPStatusError is a signer answer whose status the call does not accept,
+// a non-2xx or a success status its route does not answer. It keeps the
+// status and the error body's machine-readable code, so callers tell
+// auth/lock/config/server failures apart without matching message text.
 type HTTPStatusError struct {
 	StatusCode int
 	Code       string // stable wire code from ErrorResponse
@@ -86,8 +88,8 @@ func (e *HTTPStatusError) IsDenial() bool {
 	return false
 }
 
-// httpStatusError reads a non-2xx response body into a typed error carrying
-// status, wire code, and human-readable message.
+// httpStatusError reads the body of an answer the call does not accept into
+// a typed error carrying status, wire code, and human-readable message.
 func httpStatusError(resp *http.Response) *HTTPStatusError {
 	code, message := readErrorResponseParts(resp)
 	return &HTTPStatusError{StatusCode: resp.StatusCode, Code: code, Message: message}
@@ -166,13 +168,24 @@ func withDefaultTimeout(ctx context.Context, timeout time.Duration) (context.Con
 	return context.WithTimeout(ctx, timeout)
 }
 
+// The success statuses a call accepts. Any other answer, another 2xx
+// included, is an *HTTPStatusError, so a call decodes only the body its
+// route answers on success.
+var (
+	answersOK = []int{http.StatusOK}
+	// answersFiled are POST /changes': 201 for a new change, 200 for a
+	// request ID that returned the change it filed before.
+	answersFiled = []int{http.StatusCreated, http.StatusOK}
+)
+
 // doJSON performs one JSON request/response round-trip against a signer
 // endpoint: build the request (with body when non-nil), apply the endpoint
-// timeout, send, map non-2xx to *HTTPStatusError, and decode the body into T.
-// failMsg labels transport-level failures for the endpoint.
+// timeout, send, map any status outside accept to *HTTPStatusError, and
+// decode the body into T. failMsg labels transport-level failures for the
+// endpoint.
 // Endpoints with bespoke status handling (locked /keys results, cancel
 // wording, the /sign approval watcher) intentionally do not use it.
-func doJSON[T any](c *Client, ctx context.Context, method, path string, body any, timeout time.Duration, failMsg string) (*T, error) {
+func doJSON[T any](c *Client, ctx context.Context, method, path string, body any, accept []int, timeout time.Duration, failMsg string) (*T, error) {
 	var bodyReader io.Reader
 	if body != nil {
 		jsonBody, err := json.Marshal(body)
@@ -203,7 +216,7 @@ func doJSON[T any](c *Client, ctx context.Context, method, path string, body any
 		}
 	}()
 
-	if resp.StatusCode != http.StatusOK {
+	if !slices.Contains(accept, resp.StatusCode) {
 		return nil, httpStatusError(resp)
 	}
 
@@ -294,7 +307,7 @@ type statusAnswer struct {
 // from Signer. An answer without signer_locked reads as locked, so nothing
 // treats a signer as able to sign on a field it did not send.
 func (c *Client) GetStatusWithContext(ctx context.Context) (*signerapi.StatusResponse, error) {
-	answer, err := doJSON[statusAnswer](c, ctx, "GET", "/status", nil, statusTimeout, "failed to get signer status")
+	answer, err := doJSON[statusAnswer](c, ctx, "GET", "/status", nil, answersOK, statusTimeout, "failed to get signer status")
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +326,7 @@ func (c *Client) RequestGroupPlanWithContext(ctx context.Context, requests []sig
 		return nil, fmt.Errorf("invalid group plan request: %w", err)
 	}
 
-	return doJSON[signerapi.GroupPlanResponse](c, ctx, "POST", "/plan", groupReq, groupPlanTimeout, "failed to make request to Signer")
+	return doJSON[signerapi.GroupPlanResponse](c, ctx, "POST", "/plan", groupReq, answersOK, groupPlanTimeout, "failed to make request to Signer")
 }
 
 // RequestGroupSignWithContext sends transactions to the /sign endpoint for group signing.
@@ -444,7 +457,7 @@ func (c *Client) RequestAssembleWithContext(ctx context.Context, reqBody signera
 	if err := reqBody.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid assembly request: %w", err)
 	}
-	result, err := doJSON[signerapi.AssemblyResponse](c, ctx, "POST", "/sign/assemble", reqBody, cosignedAssemblyTimeout, "failed to make request to Signer")
+	result, err := doJSON[signerapi.AssemblyResponse](c, ctx, "POST", "/sign/assemble", reqBody, answersOK, cosignedAssemblyTimeout, "failed to make request to Signer")
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +483,7 @@ func (c *Client) RequestComponentsWithContext(ctx context.Context, reqBody signe
 	}
 	var result signerapi.ComponentResponse
 	if reqBody.TargetKind() == signerapi.ComponentTargetKindCosigner {
-		response, err := doJSON[signerapi.ComponentResponse](c, ctx, "POST", "/sign/component", reqBody, componentSignTimeout, "failed to make request to Signer")
+		response, err := doJSON[signerapi.ComponentResponse](c, ctx, "POST", "/sign/component", reqBody, answersOK, componentSignTimeout, "failed to make request to Signer")
 		if err != nil {
 			return nil, err
 		}
@@ -599,20 +612,25 @@ func (c *Client) GetKeysWithContext(ctx context.Context) (*KeysResult, error) {
 	return &KeysResult{KeysResponse: keysResp}, nil
 }
 
-// AdminGenerateWithContext requests key generation from Signer.
-func (c *Client) AdminGenerateWithContext(ctx context.Context, keyType string, params map[string]string) (*signerapi.AdminGenerateResponse, error) {
-	reqBody := signerapi.AdminGenerateRequest{
-		KeyType:    keyType,
-		Parameters: params,
-	}
+// AdminGenerate asks Signer to generate a key of the request's type and
+// parameters. The key records the request's label, unique on the node; an
+// agent's generation must give one.
+func (c *Client) AdminGenerate(ctx context.Context, req signerapi.AdminGenerateRequest) (*signerapi.AdminGenerateResponse, error) {
+	return doJSON[signerapi.AdminGenerateResponse](c, ctx, http.MethodPost, "/admin/generate", req, answersOK, mutationTimeout, "failed to generate key")
+}
 
-	return doJSON[signerapi.AdminGenerateResponse](c, ctx, "POST", "/admin/generate", reqBody, mutationTimeout, "failed to generate key")
+// AdminGeneratePrepare runs a generation's checks, the label's included,
+// without generating anything (POST /admin/generate/prepare). It waits on
+// the store's mutation lock as a generation does, so it takes a mutation's
+// deadline.
+func (c *Client) AdminGeneratePrepare(ctx context.Context, req signerapi.AdminGenerateRequest) (*signerapi.AdminGeneratePrepareResponse, error) {
+	return doJSON[signerapi.AdminGeneratePrepareResponse](c, ctx, http.MethodPost, "/admin/generate/prepare", req, answersOK, mutationTimeout, "failed to prepare generation")
 }
 
 // AdminDeleteKeyWithContext requests key deletion from Signer.
 func (c *Client) AdminDeleteKeyWithContext(ctx context.Context, address string) error {
 	path := "/admin/keys?" + url.Values{"address": []string{address}}.Encode()
-	_, err := doJSON[signerapi.AdminDeleteResponse](c, ctx, "DELETE", path, nil, mutationTimeout, "failed to delete key")
+	_, err := doJSON[signerapi.AdminDeleteResponse](c, ctx, "DELETE", path, nil, answersOK, mutationTimeout, "failed to delete key")
 	return err
 }
 
@@ -623,10 +641,10 @@ func (c *Client) RotatingRecoverWithContext(ctx context.Context, req signerapi.R
 	if err := req.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid rotating recover request: %w", err)
 	}
-	return doJSON[signerapi.RotatingRecoverResponse](c, ctx, "POST", "/admin/rotating/recover", req, mutationTimeout, "failed to request rotating recovery")
+	return doJSON[signerapi.RotatingRecoverResponse](c, ctx, "POST", "/admin/rotating/recover", req, answersOK, mutationTimeout, "failed to request rotating recovery")
 }
 
 // GetKeyTypesWithContext fetches available key types from Signer.
 func (c *Client) GetKeyTypesWithContext(ctx context.Context) (*signerapi.KeyTypesResponse, error) {
-	return doJSON[signerapi.KeyTypesResponse](c, ctx, "GET", "/keytypes", nil, inventoryTimeout, "failed to get key types")
+	return doJSON[signerapi.KeyTypesResponse](c, ctx, "GET", "/keytypes", nil, answersOK, inventoryTimeout, "failed to get key types")
 }

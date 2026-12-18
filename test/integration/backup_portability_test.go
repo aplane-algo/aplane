@@ -742,7 +742,7 @@ func mustAdminGenerateKeyNoCleanup(t *testing.T, signerClient *signerclient.Clie
 		}
 		address = restored
 	} else {
-		resp, err := signerClient.AdminGenerateWithContext(context.Background(), keyType, params)
+		resp, err := signerClient.AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: keyType, Parameters: params})
 		if err != nil {
 			t.Fatalf("failed to generate %s via admin API: %v", keyType, err)
 		}

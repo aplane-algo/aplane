@@ -448,35 +448,52 @@ func TestGetKeyTypes_ServerError(t *testing.T) {
 
 // --- AdminGenerate ---
 
-func TestAdminGenerate_Success(t *testing.T) {
-	resp := signerapi.AdminGenerateResponse{
-		Address: "NEWADDR123",
-		KeyType: "native.ed25519",
+// Generation and its preparation send the whole request, the label
+// included.
+func TestAdminGenerateSendsLabel(t *testing.T) {
+	want := signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Parameters: map[string]string{"p": "v"}, Label: "vault-hot"}
+	answers := map[string]any{
+		"/admin/generate":         signerapi.AdminGenerateResponse{Address: "NEWADDR123", KeyType: "native.ed25519"},
+		"/admin/generate/prepare": signerapi.AdminGeneratePrepareResponse{KeyType: "native.ed25519"},
 	}
+	var sent []string
 	c := newTestClient(t, func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path != "/admin/generate" || req.Method != "POST" {
-			t.Errorf("request = %s %s, want POST /admin/generate", req.Method, req.URL.Path)
+		answer, ok := answers[req.URL.Path]
+		if !ok || req.Method != http.MethodPost {
+			t.Fatalf("request = %s %s, want POST to a generation route", req.Method, req.URL.Path)
 		}
-		return mockResponse(200, jsonBody(t, resp)), nil
+		var got signerapi.AdminGenerateRequest
+		if err := json.NewDecoder(req.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Label != want.Label || got.KeyType != want.KeyType || got.Parameters["p"] != "v" {
+			t.Errorf("%s request = %+v, want %+v", req.URL.Path, got, want)
+		}
+		sent = append(sent, req.URL.Path)
+		return mockResponse(200, jsonBody(t, answer)), nil
 	})
 
-	got, err := c.AdminGenerateWithContext(context.Background(), "native.ed25519", nil)
-	if err != nil {
-		t.Fatalf("AdminGenerate() error = %v", err)
+	got, err := c.AdminGenerate(context.Background(), want)
+	if err != nil || got.Address != "NEWADDR123" {
+		t.Fatalf("AdminGenerate() = (%+v, %v), want NEWADDR123", got, err)
 	}
-	if got.Address != "NEWADDR123" {
-		t.Errorf("Address = %q, want %q", got.Address, "NEWADDR123")
+	if _, err := c.AdminGeneratePrepare(context.Background(), want); err != nil {
+		t.Fatalf("AdminGeneratePrepare() error = %v", err)
+	}
+	if len(sent) != 2 {
+		t.Fatalf("sent %v, want generate and prepare", sent)
 	}
 }
 
 func TestAdminGenerate_ServerError(t *testing.T) {
 	c := newTestClient(t, func(req *http.Request) (*http.Response, error) {
-		return mockResponse(500, `server error`), nil
+		return mockResponse(409, `{"error":"label held","code":"label_in_use"}`), nil
 	})
 
-	_, err := c.AdminGenerateWithContext(context.Background(), "native.ed25519", nil)
-	if err == nil {
-		t.Fatal("expected error for 500")
+	_, err := c.AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "vault-hot"})
+	var statusErr *HTTPStatusError
+	if !errors.As(err, &statusErr) || statusErr.Code != signerapi.ErrCodeLabelInUse {
+		t.Fatalf("AdminGenerate() error = %v, want label_in_use", err)
 	}
 }
 

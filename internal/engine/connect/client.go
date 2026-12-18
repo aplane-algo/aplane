@@ -48,12 +48,12 @@ func (s *ConnectionState) GetSignerStatusWithContext(ctx context.Context) (*sign
 	return client.GetStatusWithContext(ctx)
 }
 
-func (s *ConnectionState) AdminGenerateWithContext(ctx context.Context, keyType string, params map[string]string) (*signerapi.AdminGenerateResponse, error) {
+func (s *ConnectionState) AdminGenerate(ctx context.Context, req signerapi.AdminGenerateRequest) (*signerapi.AdminGenerateResponse, error) {
 	client, err := s.signerClient()
 	if err != nil {
 		return nil, err
 	}
-	return client.AdminGenerateWithContext(ctx, keyType, params)
+	return client.AdminGenerate(ctx, req)
 }
 
 func (s *ConnectionState) AdminDeleteKeyWithContext(ctx context.Context, address string) error {

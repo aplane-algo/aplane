@@ -335,7 +335,10 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 		"/sign/rotating/prepare":  func() any { return &signerapi.RotatingPrepareRequest{} },
 		"/sign/rotating/sign":     func() any { return &signerapi.RotatingSignRequest{} },
 		"/admin/generate":         func() any { return &signerapi.AdminGenerateRequest{} },
+		"/admin/generate/prepare": func() any { return &signerapi.AdminGenerateRequest{} },
 		"/admin/rotating/recover": func() any { return &signerapi.RotatingRecoverRequest{} },
+		"/assets/lookup":          func() any { return &signerapi.AssetLookupRequest{} },
+		"/changes":                func() any { return &signerapi.FileChangeRequest{} },
 	}
 	var mu sync.Mutex
 	decoded := map[string]int{}
@@ -429,7 +432,31 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 			return err
 		},
 		func() error {
-			_, err := client.AdminGenerateWithContext(ctx, "aplane.ed25519.v1", map[string]string{"p": "v"})
+			_, err := client.AdminGenerate(ctx, signerapi.AdminGenerateRequest{KeyType: "aplane.ed25519.v1", Parameters: map[string]string{"p": "v"}, Label: "hot"})
+			return err
+		},
+		func() error {
+			_, err := client.AdminGeneratePrepare(ctx, signerapi.AdminGenerateRequest{KeyType: "aplane.ed25519.v1", Parameters: map[string]string{"p": "v"}, Label: "hot"})
+			return err
+		},
+		func() error {
+			_, err := client.LookupAsset(ctx, signerapi.AssetLookupRequest{Network: "testnet", AssetID: 7})
+			return err
+		},
+		func() error {
+			_, err := client.FileChange(ctx, signerapi.FileChangeRequest{
+				RequestID: "req-7", Kind: signerapi.ChangeKindPolicies,
+				Policies: &signerapi.PolicyChangeContent{
+					BasePolicySetSHA256: strings.Repeat("1", 64), BaseSnapshotSHA256: strings.Repeat("2", 64),
+					Documents: []signerapi.PolicyChangeDocument{{Selector: "default", Document: "{}"}},
+				},
+			})
+			return err
+		},
+		func() error {
+			_, err := client.FileChange(ctx, signerapi.FileChangeRequest{
+				RequestID: "req-8", Kind: signerapi.ChangeKindAsset, Asset: &signerapi.AssetChangeRequest{Network: "testnet", AssetID: 7},
+			})
 			return err
 		},
 		func() error {
