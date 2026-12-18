@@ -83,6 +83,11 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypeDiscardAbandonedGenerations,
 		MsgTypeListDeletedArchive,
 		MsgTypePruneDeletedArchive,
+		MsgTypeListChanges,
+		MsgTypeGetChangeReview,
+		MsgTypeGetChangeDocument,
+		MsgTypeApproveChange,
+		MsgTypeRejectChange,
 		MsgTypeDisplaceConfirm:
 		return MessageKindRequest, true
 	case MsgTypeAuthResult,
@@ -154,7 +159,12 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypePruneGenerationQuarantineResult,
 		MsgTypeDiscardAbandonedGenerationsResult,
 		MsgTypeDeletedArchiveList,
-		MsgTypePruneDeletedArchiveResult:
+		MsgTypePruneDeletedArchiveResult,
+		MsgTypeChangesList,
+		MsgTypeChangeReview,
+		MsgTypeChangeDocument,
+		MsgTypeApproveChangeResult,
+		MsgTypeRejectChangeResult:
 		return MessageKindResponse, true
 	case MsgTypeAuthRequired,
 		MsgTypeStatus,

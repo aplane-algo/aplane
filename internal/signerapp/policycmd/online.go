@@ -28,11 +28,24 @@ type OnlineRunner struct {
 // Run runs a validated command that needs the node. apadmin validates the
 // command and answers the forms that need none (Command.NeedsNoNode) itself.
 func (r OnlineRunner) Run(ctx context.Context, command Command, streams Streams) error {
+	streams = streams.normalized()
+	return r.withBackend(streams, command.readsStdin(), func(backend onlineBackend) error {
+		if command.Verb == VerbPreset {
+			return runPreset(command, streams, backend)
+		}
+		return run(ctx, command, streams, backend)
+	})
+}
+
+// withBackend opens an unlocked session, runs work on it and closes it.
+// readsStdin says the command's own input is on stdin, so the passphrase
+// cannot be.
+func (r OnlineRunner) withBackend(streams Streams, readsStdin bool, work func(onlineBackend) error) error {
 	if r.Session == nil {
 		return fmt.Errorf("admin policy session is required")
 	}
 	streams = streams.normalized()
-	passphrase, err := ReadPassphrase(streams.Stdin, streams.Stderr, command.readsStdin())
+	passphrase, err := ReadPassphrase(streams.Stdin, streams.Stderr, readsStdin)
 	if err != nil {
 		return err
 	}
@@ -45,10 +58,7 @@ func (r OnlineRunner) Run(ctx context.Context, command Command, streams Streams)
 	if err := authenticateAndUnlock(r.Session, passphrase); err != nil {
 		return err
 	}
-	if command.Verb == VerbPreset {
-		return runPreset(command, streams, onlineBackend{session: r.Session})
-	}
-	return run(ctx, command, streams, onlineBackend{session: r.Session})
+	return work(onlineBackend{session: r.Session})
 }
 
 // onlineBackend sends policy requests to the daemon.

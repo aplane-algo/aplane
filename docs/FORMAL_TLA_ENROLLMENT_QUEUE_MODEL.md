@@ -63,7 +63,12 @@ and the packages around it:
 - `Approve`, `Reject`, `Import`, and `Revoke` are `ApproveEnrollment`,
   `RejectEnrollment`, `ImportClientKey`, and `RevokeAuthorizedKey`. An
   approval names the role the operator approved and is refused unless it is
-  the request's (`ErrRoleMismatch`). Approval publishes the registry before
+  the request's (`ErrRoleMismatch`). Before it, in the same hold of the
+  store mutation lock, `enrollment.Service.Approve` ends an agent key's
+  earlier changes durably (`change_queue.tla`'s `Enroll`) and refuses the
+  approval if it cannot, the change queue damaged included; that refusal
+  moves no document here, so it is no step of this model. A client key's
+  approval never reads the change queue. Approval publishes the registry before
   the queue; a key that reached the live registry is audited whether or not
   the write was durable, and only an early registry failure leaves the
   request untouched. A publish that adds a key first makes every other

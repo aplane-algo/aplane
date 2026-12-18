@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package protocol
+
+import "time"
+
+// Change review message types: the operator's view of the changes enrolled
+// agents filed for review, and the decisions on them. Reading takes
+// policy.view and deciding policy.update.
+const (
+	MsgTypeListChanges         = "list_changes"          // Client → server: a page of the node's changes, newest first
+	MsgTypeChangesList         = "changes_list"          // Server → client: the page
+	MsgTypeGetChangeReview     = "get_change_review"     // Client → server: one change's review
+	MsgTypeChangeReview        = "change_review"         // Server → client: the change rendered against the node now
+	MsgTypeGetChangeDocument   = "get_change_document"   // Client → server: one document of an open change
+	MsgTypeChangeDocument      = "change_document"       // Server → client: the document's exact text
+	MsgTypeApproveChange       = "approve_change"        // Client → server: apply a pending change, naming its content digest
+	MsgTypeApproveChangeResult = "approve_change_result" // Server → client: the change's outcome
+	MsgTypeRejectChange        = "reject_change"         // Client → server: reject a pending change with a reason
+	MsgTypeRejectChangeResult  = "reject_change_result"  // Server → client: the rejected change
+)
+
+// ChangeSummaryWire is one change without its documents.
+type ChangeSummaryWire struct {
+	ID                  string    `json:"id"`
+	Filer               string    `json:"filer"`
+	FilerLabel          string    `json:"filer_label,omitempty"`
+	RequestID           string    `json:"request_id,omitempty"`
+	Kind                string    `json:"kind"`
+	State               string    `json:"state"`
+	Keys                []string  `json:"keys"`
+	ContentSHA256       string    `json:"content_sha256"`
+	BasePolicySetSHA256 string    `json:"base_policy_set_sha256,omitempty"`
+	BaseSnapshotSHA256  string    `json:"base_snapshot_sha256,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
+	ExpiresAt           time.Time `json:"expires_at"`
+	StateChangedAt      time.Time `json:"state_changed_at"`
+	GenerationID        string    `json:"generation_id,omitempty"`
+	Reason              string    `json:"reason,omitempty"`
+	Stale               bool      `json:"stale,omitempty"`
+}
+
+type ListChangesMessage struct {
+	BaseMessage
+	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
+}
+
+type ChangesListMessage struct {
+	BaseMessage
+	Success    bool                `json:"success"`
+	Changes    []ChangeSummaryWire `json:"changes"`
+	NextCursor string              `json:"next_cursor,omitempty"`
+	Code       string              `json:"code,omitempty"`
+	Error      string              `json:"error,omitempty"`
+}
+
+type GetChangeReviewMessage struct {
+	BaseMessage
+	ChangeID string `json:"change_id"`
+}
+
+// ChangeDocumentReviewWire names one proposed document.
+type ChangeDocumentReviewWire struct {
+	Key      string `json:"key"`
+	KeyLabel string `json:"key_label,omitempty"`
+	SHA256   string `json:"sha256"`
+	Size     int    `json:"size"`
+}
+
+// ChangeExternalSourceWire is one external source a proposed document sends
+// requests to.
+type ChangeExternalSourceWire struct {
+	Key         string   `json:"key"`
+	Name        string   `json:"name"`
+	BaseURL     string   `json:"base_url"`
+	TakesToken  bool     `json:"takes_token,omitempty"`
+	TokenHeader string   `json:"token_header,omitempty"`
+	TokenPrefix string   `json:"token_prefix,omitempty"`
+	TLSPins     []string `json:"tls_pins,omitempty"`
+}
+
+type ChangeReviewMessage struct {
+	BaseMessage
+	Success                bool                       `json:"success"`
+	Change                 ChangeSummaryWire          `json:"change"`
+	CurrentPolicySetSHA256 string                     `json:"current_policy_set_sha256,omitempty"`
+	CurrentSnapshotSHA256  string                     `json:"current_snapshot_sha256,omitempty"`
+	Documents              []ChangeDocumentReviewWire `json:"documents,omitempty"`
+	Errors                 []PolicyProblemWire        `json:"errors,omitempty"`
+	Warnings               []PolicyProblemWire        `json:"warnings,omitempty"`
+	ExternalSources        []ChangeExternalSourceWire `json:"external_sources,omitempty"`
+	Code                   string                     `json:"code,omitempty"`
+	Error                  string                     `json:"error,omitempty"`
+}
+
+type GetChangeDocumentMessage struct {
+	BaseMessage
+	ChangeID string `json:"change_id"`
+	Key      string `json:"key"`
+}
+
+type ChangeDocumentMessage struct {
+	BaseMessage
+	Success  bool   `json:"success"`
+	Key      string `json:"key,omitempty"`
+	Document string `json:"document,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+	Code     string `json:"code,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// ApproveChangeMessage applies a pending change. ContentSHA256 is the
+// digest the review showed; a change whose content differs is refused.
+type ApproveChangeMessage struct {
+	BaseMessage
+	ChangeID      string `json:"change_id"`
+	ContentSHA256 string `json:"content_sha256"`
+}
+
+type ApproveChangeResultMessage struct {
+	BaseMessage
+	Success         bool              `json:"success"`
+	Change          ChangeSummaryWire `json:"change"`
+	GenerationID    string            `json:"generation_id,omitempty"`
+	PolicySetSHA256 string            `json:"policy_set_sha256,omitempty"`
+	CommitUncertain bool              `json:"commit_uncertain,omitempty"`
+	ReceiptError    string            `json:"receipt_error,omitempty"`
+	Code            string            `json:"code,omitempty"`
+	Error           string            `json:"error,omitempty"`
+}
+
+// RejectChangeMessage rejects a pending change. Reason, at most 256 bytes,
+// is public: the agent that filed the change reads it.
+type RejectChangeMessage struct {
+	BaseMessage
+	ChangeID string `json:"change_id"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+type RejectChangeResultMessage struct {
+	BaseMessage
+	Success bool              `json:"success"`
+	Change  ChangeSummaryWire `json:"change"`
+	Code    string            `json:"code,omitempty"`
+	Error   string            `json:"error,omitempty"`
+}

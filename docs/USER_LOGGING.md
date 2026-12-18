@@ -196,6 +196,30 @@ outcome, after a crash, is not proof that the change failed: the store's
 generation records say what committed. Offline `apadmin policy rescue` and
 `apstore policy sign` run without the daemon and write no audit entries.
 
+### Agent Changes
+
+An enrolled agent's policy change moves through the change queue; each
+transition is one entry naming the change by `change_id`, the agent as
+`requester_principal`, the selectors it names as `policy_updates`, and its
+`content_sha256`, never a document.
+
+| Event | Description |
+|-------|-------------|
+| `CHANGE_FILED` | An agent filed a change for review, with its base as `base_policy_set_sha256` and `expected_snapshot_sha256` |
+| `CHANGE_WITHDRAWN` | Its agent withdrew a pending change |
+| `CHANGE_REJECTED` | The operator rejected it, with the reason the agent reads |
+| `CHANGE_EXPIRED` | A pending change lapsed after 7 days; the node's entry |
+| `CHANGE_STALE` | The node's policy moved from the change's base, so no approval applies it; the node's entry |
+| `CHANGE_REVOKED` | Its agent's key was revoked, or is being enrolled again |
+| `CHANGE_APPLY_INTENT` | The operator approved it; written and fsynced before the commit, with `operation_id` (`change-<id>`, which the generation it mints records) and `parent_generation_id`, the generation it was reserved at |
+| `CHANGE_APPLIED` | It was committed as `generation_id` |
+| `CHANGE_APPLY_FAILED` | It was not committed, with `result_code` and `reason` |
+| `CHANGE_APPLY_UNKNOWN` | The store's lineage cannot tell whether an interrupted approval's commit landed |
+| `CHANGE_RELEASED` | The node refused an approval for its own state before committing (no durable reservation or intent, or a lock since it was admitted), with `result_code` and `reason`; the change is pending again |
+
+An approval the daemon stopped inside leaves an intent with no outcome; the
+next unlock reads the outcome from the store's lineage and writes it then.
+
 ### Signing
 
 | Event | Description |

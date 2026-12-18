@@ -12,6 +12,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	signeradmin "github.com/aplane-algo/aplane/internal/signerapp/admin"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	"github.com/aplane-algo/aplane/internal/signerapp/svcerr"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -90,19 +91,17 @@ func (s Service) governingDocument(selector, snapshot string) (*signerapi.Policy
 }
 
 // checkPolicyReader refuses a read of a key the node does not hold, and an
-// agent the policy of a key it did not generate: the key's recorded
-// generated_by must be the agent's principal. /keys names every key's
-// generator, so a refusal reveals nothing.
+// agent the policy of a key it did not generate (KeyOwnership).
 func checkPolicyReader(ctx context.Context, ir *productruntime.Runtime, selector string) *svcerr.Error {
 	identity := auth.IdentityFromContext(ctx)
 	if identity == nil {
 		return &svcerr.Error{Kind: svcerr.KindInternal, Message: "request has no identity"}
 	}
-	metadata, held := ir.KeyIndexSnapshot().KeyMetadata[selector]
+	held, owned := signeradmin.KeyOwnership(ir, identity, selector)
 	if !held {
 		return &svcerr.Error{Kind: svcerr.KindNotFound, Message: "the node holds no such key"}
 	}
-	if identity.Role == auth.RoleAgent && metadata.GeneratedBy != identity.ID {
+	if !owned {
 		return &svcerr.Error{Kind: svcerr.KindForbidden, Message: "an agent reads the policy only of keys it generated"}
 	}
 	return nil
@@ -124,7 +123,7 @@ func (s Service) AssetLookup(ctx context.Context, ir *productruntime.Runtime, re
 	if identity == nil {
 		return nil, &svcerr.Error{Kind: svcerr.KindInternal, Message: "request has no identity"}
 	}
-	if !s.Deps.AssetLookups.Allow(identity.ID) {
+	if !s.Deps.Budgets.AllowAssetLookup(identity.ID) {
 		return nil, &svcerr.Error{Kind: svcerr.KindRateLimited, Message: "too many asset lookups; try again in a minute"}
 	}
 	result := s.Deps.Policy.LookupASA(ctx, adminproto.LookupASARequest{Network: req.Network, AssetID: req.AssetID})

@@ -11,6 +11,7 @@ package enrollment
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -45,6 +46,15 @@ type Registry interface {
 	ImportClientKey(key ssh.PublicKey, label string) (added, cleared bool, err error)
 	RevokeAuthorizedKey(fingerprint string) (productruntime.Enrollment, bool, error)
 	RevokeAllAuthorizedKeys() ([]productruntime.Enrollment, bool, error)
+}
+
+// ChangeRetirer ends the changes an enrolled key filed for review.
+type ChangeRetirer interface {
+	// RetireUnenrolledChangesLocked ends every pending change principal
+	// filed, unless principal's key is enrolled, and reports an error
+	// unless the queue is durable with them ended, or principal is not one
+	// that files changes. The caller holds the store mutation lock.
+	RetireUnenrolledChangesLocked(ctx context.Context, principal string) error
 }
 
 // Connections is the SSH server's hold on live connections. Revoking a
@@ -86,6 +96,9 @@ type Service struct {
 	// mutation's admission checks the flag of the connection its request
 	// came on, and an approval publishes the registry under it.
 	MutationLock sync.Locker
+	// Changes ends a revoked key's pending changes, and those a key filed
+	// before it is enrolled again. It may be nil, in tests.
+	Changes ChangeRetirer
 	// Notify tells a connected operator about a new request. It may be nil
 	// and must not block.
 	Notify func(req Request)
@@ -171,6 +184,13 @@ func (s Service) Approve(ctx adminserver.SessionContext, fingerprint string, rol
 	// that decides which enrolled agents it gives keys to mints before any
 	// agent this approval enrolls exists, or sees it.
 	s.MutationLock.Lock()
+	// A key enrolled again must not find pending the changes it filed
+	// before its revocation, should their retirement then not have become
+	// durable: they are ended, durably, before it is enrolled.
+	if err := s.retireChangesLocked(ctx, role.PrincipalID(fingerprint)); err != nil {
+		s.MutationLock.Unlock()
+		return "", fmt.Errorf("the key's earlier changes could not be ended, so it was not enrolled; repair the cause and retry the approval: %w", err)
+	}
 	entry, enrolled, cleared, err := s.Registry.ApproveEnrollment(fingerprint, role, label)
 	s.MutationLock.Unlock()
 	if enrolled {
@@ -294,7 +314,8 @@ func (s Service) Revoke(ctx adminserver.SessionContext, fingerprint string) (int
 		}
 		return 0, err
 	}
-	closed := s.endConnections(func(c Connections) { c.RevokeConnectionsForFingerprint(fingerprint) },
+	closed := s.endConnections(ctx, []string{enrollment.Role.PrincipalID(fingerprint)},
+		func(c Connections) { c.RevokeConnectionsForFingerprint(fingerprint) },
 		func(c Connections) int { return c.CloseConnectionsForFingerprint(fingerprint, "key revoked") })
 	s.audit(func(a AuditLogger) {
 		a.LogClientKeyRevokedContext(ctx, fingerprint, enrollment.Role, enrollment.Label, closed)
@@ -315,7 +336,11 @@ func (s Service) RevokeAll(ctx adminserver.SessionContext) (int, int, error) {
 	if !revoked {
 		return 0, 0, err
 	}
-	closed := s.endConnections(func(c Connections) { c.RevokeAllConnections() },
+	principals := make([]string, 0, len(removed))
+	for _, enrollment := range removed {
+		principals = append(principals, enrollment.Role.PrincipalID(enrollment.Fingerprint))
+	}
+	closed := s.endConnections(ctx, principals, func(c Connections) { c.RevokeAllConnections() },
 		func(c Connections) int { return c.CloseAllClientConnections("all enrolled keys revoked") })
 	for _, enrollment := range removed {
 		s.audit(func(a AuditLogger) {
@@ -336,15 +361,33 @@ func (s Service) RevokeAll(ctx adminserver.SessionContext) (int, int, error) {
 // endConnections flags the revoked connections under the store mutation
 // lock, so no mutation admitted after the revocation finds them unflagged
 // and one admitted before it has committed, then closes them outside the
-// lock: closing writes to the network.
-func (s Service) endConnections(flag func(Connections), closeConns func(Connections) int) int {
+// lock: closing writes to the network. Under the same hold it ends the
+// revoked principals' pending changes: a filing admitted before the flags
+// has landed by then, and none is admitted after. A retirement that does
+// not complete leaves changes an approval refuses, since their filer is
+// not enrolled, and the key's next enrollment retires them first.
+func (s Service) endConnections(ctx adminserver.SessionContext, principals []string, flag func(Connections), closeConns func(Connections) int) int {
+	s.MutationLock.Lock()
+	if s.Connections != nil {
+		flag(s.Connections)
+	}
+	for _, principal := range principals {
+		if err := s.retireChangesLocked(ctx, principal); err != nil {
+			s.warnf("the pending changes of %s were not ended: %v", principal, err)
+		}
+	}
+	s.MutationLock.Unlock()
 	if s.Connections == nil {
 		return 0
 	}
-	s.MutationLock.Lock()
-	flag(s.Connections)
-	s.MutationLock.Unlock()
 	return closeConns(s.Connections)
+}
+
+func (s Service) retireChangesLocked(ctx adminserver.SessionContext, principal string) error {
+	if s.Changes == nil {
+		return nil
+	}
+	return s.Changes.RetireUnenrolledChangesLocked(adminserver.WithSessionContext(context.Background(), ctx), principal)
 }
 
 func (s Service) audit(log func(AuditLogger)) {

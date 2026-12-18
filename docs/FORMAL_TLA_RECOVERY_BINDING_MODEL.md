@@ -49,7 +49,11 @@ The transitions transcribe the post-commit reload and the recovery paths:
 - `CommitRoot` and `BeginReload` take the store mutation lock; the first
   also moves the root selection (the commit itself is
   `store_root_commit.tla`, collapsed to one step here). They stand for
-  `ApplyPolicy` in `internal/signerapp/admin/policy.go`, the ASA set
+  `ApplyPolicy` in `internal/signerapp/admin/policy.go`, an agent's change
+  the operator approves (`ApproveChange` in
+  `internal/signerapp/admin/changes_approve.go`, which commits through the
+  same `commitAndReload`; what the change queue records of it is
+  `change_queue.tla`), the ASA set
   confirm/remove mint in `internal/signerapp/admin/asaset.go`
   (`mutateASASet`), the policy preset save/delete mint in
   `internal/signerapp/admin/policypresets.go` (`mutatePolicyPresets`), the
@@ -90,19 +94,30 @@ The transitions transcribe the post-commit reload and the recovery paths:
   to (`KeepNeedsBoundSelection`, `rootMoved`): a failure that is not a
   defect of the selected generation, on a store not in doubt. After a commit
   the root has moved, so every failure is `ReloadFail`. That is
-  `productruntime.Runtime.FollowCommit`, which policy apply, the ASA set,
-  the policy presets, restore and rollback call once their `WithKeyring`
-  callback has returned,
+  `productruntime.Runtime.FollowCommit`, which policy apply, an approved
+  agent change, the ASA set, the policy presets, restore and rollback call
+  once their `WithKeyring` callback has returned,
   inside their `WithStoreMutation`; the recovery reconcile,
   `productruntime.Runtime.Reconcile`, enters recovery itself on any failure
-  (it once did so only after `ReconcileStore` had released the lock).
+  (it once did so only after `ReconcileStore` had released the lock). An
+  approved change then records its outcome in the change queue under the
+  same lock, or returns the change to pending if `commitAndReload` refused
+  it with nothing committed (the signer locked since the approval was
+  admitted); after an uncertain commit, which enters recovery, it writes
+  nothing and leaves the change applying for the reconcile. None of these
+  writes a generation or moves a binding (`change_queue.tla`). The reconcile's store step
+  (`daemon/admin_services.go::reconcileGenerationsLocked`) ends, after the
+  root authenticates, with resolving the changes an interrupted approval
+  left applying; that step reads the lineage, writes only the change queue,
+  and never fails, so it adds no failure to the reconcile and publishes
+  nothing.
   A reload with no commit that finds a content defect in the selected
   generation (a failed validation, or two key files that resolve to one
   address) enters recovery itself, in `productruntime.Runtime.Reload`,
   before its caller releases the lock; it once published an empty key
   snapshot and left the signer unlocked.
-  Policy apply, the ASA set change and the policy preset change commit only
-  on an unlocked signer,
+  Policy apply, an approved agent change, the ASA set change and the policy
+  preset change commit only on an unlocked signer,
   and restore, rollback and the recovery reconcile run only on one unlocked
   or in recovery, each checked under the lock, as the watcher's reload and
   the in-place writes run only on one unlocked: a lock that landed while the
@@ -224,8 +239,9 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   `exitRecoveryIfReconciled` rescan (a model-extension candidate); every
   invariant it checks still holds, and the code's path is one of the runs the
   model allows.
-- `CommitRoot` stands for policy apply, the ASA set and the policy
-  presets, and `CommitRestore` for restore and rollback; each also stands for a
+- `CommitRoot` stands for policy apply, an approved agent change, the ASA
+  set and the policy presets, and `CommitRestore` for restore and rollback;
+  each also stands for a
   commit whose outcome is uncertain: the candidate is visible
   but not confirmed durable, or the root cannot be read back or matches
   neither the old record nor the candidate (`genstore.RootCommitUncertain`).
@@ -233,9 +249,10 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   and a caller treats any mint failure but `NotCommitted` as one it cannot
   vouch for; `FollowCommit` enters recovery before its build, since the
   caller cannot tell whether the root moved, and publishes recovery's view
-  of what the build found after it. Policy apply, the ASA set change and the
-  policy preset change are refused unless the runtime is unlocked
-  (`admin/policy.go::commitAndReload`, `admin/asaset.go::mutateASASet`,
+  of what the build found after it. Policy apply, an approved agent change,
+  the ASA set change and the policy preset change are refused unless the
+  runtime is unlocked (`admin/policy.go::commitAndReload`,
+  `admin/changes_approve.go::approveChangeLocked`, `admin/asaset.go::mutateASASet`,
   `admin/policypresets.go::mutatePolicyPresets`), so
   only restore and rollback commit from recovery. A refused mutation never
   takes `CommitRoot`, a run the model already has. The offline template

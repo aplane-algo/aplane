@@ -12,35 +12,44 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// Each principal has its own budget, and a window that has ended starts
-// again from nothing.
-func TestAssetLookupBudgetIsPerPrincipalAndWindow(t *testing.T) {
+// Each principal has its own budget of each kind, and a window that has
+// ended starts again from nothing.
+func TestAgentBudgetsArePerPrincipalKindAndWindow(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	var budget AssetLookupBudget
-	budget.now = func() time.Time { return now }
+	var budgets AgentBudgets
+	budgets.now = func() time.Time { return now }
 
 	for i := 0; i < assetLookupsPerWindow; i++ {
-		if !budget.Allow("agent:a") {
+		if !budgets.AllowAssetLookup("agent:a") {
 			t.Fatalf("lookup %d refused within the budget", i+1)
 		}
 	}
-	if budget.Allow("agent:a") {
+	if budgets.AllowAssetLookup("agent:a") {
 		t.Fatal("a lookup past the budget allowed")
 	}
-	if !budget.Allow("agent:b") {
+	if !budgets.AllowAssetLookup("agent:b") {
 		t.Fatal("another principal refused for the first one's lookups")
 	}
+	for i := 0; i < changeWritesPerWindow; i++ {
+		if !budgets.AllowChangeWrite("agent:a") {
+			t.Fatalf("change write %d refused within its budget, charged for lookups", i+1)
+		}
+	}
+	if budgets.AllowChangeWrite("agent:a") {
+		t.Fatal("a change write past the budget allowed")
+	}
 
-	now = now.Add(assetLookupWindow - time.Second)
-	if budget.Allow("agent:a") {
-		t.Fatal("a lookup allowed before the window ended")
+	now = now.Add(budgetPeriod - time.Second)
+	if budgets.AllowAssetLookup("agent:a") || budgets.AllowChangeWrite("agent:a") {
+		t.Fatal("a request allowed before the window ended")
 	}
 	now = now.Add(time.Second)
-	if !budget.Allow("agent:a") {
-		t.Fatal("a lookup refused after the window ended")
+	if !budgets.AllowAssetLookup("agent:a") || !budgets.AllowChangeWrite("agent:a") {
+		t.Fatal("a request refused after the window ended")
 	}
-	if len(budget.used) != 1 {
-		t.Fatalf("budget holds %d principals, want only the one active in this window", len(budget.used))
+	if len(budgets.assetLookups) != 1 || len(budgets.changeWrites) != 1 {
+		t.Fatalf("budgets hold %d and %d principals, want only the one active in this window",
+			len(budgets.assetLookups), len(budgets.changeWrites))
 	}
 }
 

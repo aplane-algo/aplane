@@ -146,6 +146,7 @@ func strictBodyEndpoints(server *Signer) []struct {
 		{"/admin/generate/prepare", server.handleAdminGeneratePrepare},
 		{"/admin/rotating/recover", server.handleRotatingRecover},
 		{"/assets/lookup", server.handleAssetLookup},
+		{"/changes", server.handleChanges},
 	}
 }
 
@@ -293,6 +294,7 @@ func TestRequestContractFixturesDecodeStrictly(t *testing.T) {
 		"signerapi/rotating_recover_request.json":            func() any { return &signerapi.RotatingRecoverRequest{} },
 		"signerapi/admin_generate_request_generic.json":      func() any { return &signerapi.AdminGenerateRequest{} },
 		"agentapi/asset_lookup_request.json":                 func() any { return &signerapi.AssetLookupRequest{} },
+		"agentapi/change_file_request.json":                  func() any { return &signerapi.FileChangeRequest{} },
 	}
 	contracts := filepath.Join("..", "..", "..", "test", "contracts")
 	for _, suite := range []string{"signerapi", "agentapi"} {

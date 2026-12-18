@@ -73,6 +73,7 @@ routing, client enrollment, or approval prompts.
     .ssh/authorized_keys    # enrolled client keys; daemon-written registry
     .ssh/agent_keys         # enrolled agent keys; daemon-written registry
     .ssh/pending_enrollments.json # persisted requests awaiting admin approval
+    pending_changes.json    # agents' changes awaiting review, and their receipts; daemon-written
     passphrase              # plaintext appass-file helper artifact, mode 0600
     passphrase.cred         # systemd-creds helper artifact, mode 0600
     cosigners/<name>.json
@@ -81,8 +82,21 @@ routing, client enrollment, or approval prompts.
 The generation boundary includes all mutable state whose confidentiality or
 integrity depends on a keyring term. Process and product configuration,
 unlock helpers, SSH state including the enrolled-client registry and pending
-enrollment queue, cosigner references, backups, the plaintext template
-library, and the root node-role document are not generational.
+enrollment queue, the agents' change queue, cosigner references, backups,
+the plaintext template library, and the root node-role document are not
+generational.
+
+The change queue (`pending_changes.json`, `internal/signerapp/changequeue`)
+holds the policy changes enrolled agents filed and their receipts. It is
+neither a generation's content nor in a backup: a change takes effect only
+as the generation its approval mints, which records the change's operation
+ID (`change-<id>`), so the store's lineage, not the queue, is the record of
+what was applied. The daemon writes it as it writes the enrollment queue
+(atomically and durably, re-publishing one not yet durable before its next
+change, never writing over a file it could not read). A file it cannot read
+at startup refuses every change request, and the enrollment of any agent
+key, until `apstore changes discard` deletes it with the daemon stopped; an
+approval whose commit landed stands.
 
 `quarantine/` is non-authoritative. Normal resolution, signing, historical
 reads, successor construction, and rollback never search it.
@@ -247,6 +261,7 @@ aggregate has no identity ID or selectable runtime registry.
 | `apstore keys list` | Offline credential inventory for recovery diagnostics |
 | `apstore template repair` | Offline repair of template record defects (re-pin or drop), committed as a `template-repair` generation; its preview takes the same exclusive store lock |
 | `apstore source token discard` | Offline deletion, without reading it, of one selector's source token file that keeps reload in recovery |
+| `apstore changes discard` | Offline deletion, without reading it, of a change queue the daemon cannot read |
 | `appass` | Offline root/service-owner mutation of startup credentials and `unlock.yaml` |
 
 Offline mutations require a stopped daemon, exclusive store lock, no-follow

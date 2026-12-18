@@ -60,6 +60,16 @@ func (p Paths) ProductDir() string {
 	return p.productDir
 }
 
+// ChangeQueueName is the agents' change queue in the product directory,
+// outside the generation tree.
+const ChangeQueueName = "pending_changes.json"
+
+// ChangeQueuePath is the agents' change queue: daemon state, which apstore
+// only ever deletes.
+func (p Paths) ChangeQueuePath() string {
+	return filepath.Join(p.productDir, ChangeQueueName)
+}
+
 // ProductBackupsDir is the one managed backup namespace at backups/default.
 func (p Paths) ProductBackupsDir() string {
 	return p.productBackups

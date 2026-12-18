@@ -31,9 +31,9 @@ type Dependencies struct {
 	// Policy answers the policy reads and asset lookups of an agent's
 	// routes.
 	Policy signeradmin.Service
-	// AssetLookups bounds each principal's asset lookups.
-	AssetLookups *AssetLookupBudget
-	StoreHealth  *StoreHealthCache // optional; bounds the health and status endpoints' store inspection
+	// Budgets bounds each principal's asset lookups and change writes.
+	Budgets     *AgentBudgets
+	StoreHealth *StoreHealthCache // optional; bounds the health and status endpoints' store inspection
 	// NetworkGenesisHashes lists the networks the signer knows; rotating key
 	// generation offers their names. Optional.
 	NetworkGenesisHashes func() map[string]string

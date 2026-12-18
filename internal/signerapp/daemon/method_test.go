@@ -150,6 +150,22 @@ func TestHandlersEnforceTheirMethod(t *testing.T) {
 			wantBody:   "Method not allowed",
 		},
 		{
+			name: "changes takes GET or POST",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handleChanges(w, requestWithIdentity(http.MethodDelete, "/changes", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
+			name: "a change takes GET or DELETE",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handleChange(w, requestWithIdentity(http.MethodPost, "/changes/chg-0000000000000000", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
 			name: "health requires GET",
 			call: func(w *httptest.ResponseRecorder) {
 				server.handleHealth(w, httptest.NewRequest(http.MethodPost, "/health", nil))

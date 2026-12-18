@@ -136,6 +136,67 @@
     "depth": 7
   },
   {
+    "spec": "change_queue",
+    "distinct_states": 3033738,
+    "depth": 26
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_reserve",
+    "expected_invariant_violation": "CQ2_CommitFollowsDurableReservationAndIntent",
+    "distinct_states": 108,
+    "depth": 4
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_base",
+    "expected_invariant_violation": "CQ3_CommitOnFiledBase",
+    "distinct_states": 2958,
+    "depth": 6
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_filer",
+    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersEnrollment",
+    "distinct_states": 185,
+    "depth": 4
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_reenroll",
+    "expected_invariant_violation": "CQ6_ReservedOnlyUnderTheFilersEnrollment",
+    "distinct_states": 882,
+    "depth": 5
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_resolve",
+    "expected_invariant_violation": "CQ5_FailedOnlyIfCommitDidNotLand",
+    "distinct_states": 18872,
+    "depth": 8
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_uncertain",
+    "expected_invariant_violation": "CQ4_AppliedOnlyIfLineageHoldsOp",
+    "distinct_states": 6743,
+    "depth": 7
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_release",
+    "expected_invariant_violation": "CQ1_OneGenerationPerOperation",
+    "distinct_states": 48378,
+    "depth": 9
+  },
+  {
+    "spec": "change_queue",
+    "cfg": "change_queue_negative_replay",
+    "expected_invariant_violation": "CQ8_AnsweredFilingIsDurable",
+    "distinct_states": 44,
+    "depth": 3
+  },
+  {
     "spec": "recovery_binding",
     "distinct_states": 2784,
     "depth": 19

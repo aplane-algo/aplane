@@ -285,7 +285,8 @@ approval workflow from becoming durable permission to sign later.
 A restart reconstructs runtime state from the authenticated store. Live sign
 requests are not a persistent work queue. Client enrollment requests are
 different: the pending enrollment queue is durable so an operator can approve
-them later. Audit records describe releases and operational events; rotating
+them later, and so is the change queue of the policy changes agents file for
+review. Audit records describe releases and operational events; rotating
 release records also rebuild advisory alerts. They do not replace chain state
 or credential authority.
 
@@ -602,6 +603,7 @@ aplane/
 │   │   ├── clientregistry/        # Enrolled-key registry format (authorized_keys, agent_keys)
 │   │   ├── enrollment/            # Client enrollment requests, approval, and audit
 │   │   ├── enrollqueue/           # Persisted pending-enrollment queue (pending_enrollments.json)
+│   │   ├── changequeue/           # Agents' policy changes awaiting review (pending_changes.json)
 │   │   └── templates/             # Template reload and state reporting
 │   ├── adminproto/                # Admin service vocabulary and framed server connection
 │   ├── protocol/                  # IPC/admin wire message definitions
@@ -1040,7 +1042,8 @@ The runtime enforces these single-product invariants:
 - template/provider registration is process-global and
   `internal/lsigprovider.registerMu` has no per-owner reference counts;
 - one product runtime owns the watcher, approval coordinator, enrolled-client
-  registry, pending enrollment queue, runtime settings, and lock state;
+  registry, pending enrollment queue, change queue, runtime settings, and
+  lock state;
 - SSH uses the fixed usernames `aplane` and `enroll` and carries no
   store or runtime identifier;
 - audit records attribute actors through principal and session fields and carry
@@ -1478,6 +1481,7 @@ The key indexes are authoritative runtime indexes of what the server believes is
 | `Runtime.stateMu` | Signer locked/unlocked state |
 | `Coordinator.pendingRequestsLock` | Pending sign approvals |
 | `productruntime.Runtime.clientsMu` | Enrolled-client registry and pending enrollment queue together, so an approval is one step |
+| `productruntime.Runtime.changesMu` | The change queue and whether its last write is durable; every write to it is also under the store mutation lock |
 | `adminproto.StreamAdminConn.writeMu` | Serializes outbound framed messages for each admin connection |
 | `adminserver.SessionManager.mu` | Process-wide admin session registration/displacement |
 | `AuditLogger.mu` | Audit file writes |
@@ -2712,7 +2716,7 @@ Verification expectations remain:
 - IPC notifications and request/response message shapes remain compatible with `apadmin` and `apapprover`,
 - client enrollment and revocation remain compatible with the SSH client flow,
 - plugin discovery precedence and manifest validation remain unchanged unless explicitly versioned,
-- on-disk compatibility is checked for `store-root.enc`, `.keystore`, `.key`, `.cos`, `.template`, `config.yaml`, `audit.log`, the enrolled-client registry, and the pending enrollment queue.
+- on-disk compatibility is checked for `store-root.enc`, `.keystore`, `.key`, `.cos`, `.template`, `config.yaml`, `audit.log`, the enrolled-client registry, the pending enrollment queue, and the change queue.
 - client endpoint compatibility is checked for `endpoints.yaml`,
   endpoint handoff envelopes, and public cosigner
   reference records when those surfaces change.

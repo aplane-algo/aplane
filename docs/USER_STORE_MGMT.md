@@ -608,6 +608,21 @@ no audit record, so keep the terminal output. Start and unlock the daemon
 again; the selector's sources refuse with `token_not_set` until you set their
 tokens again.
 
+The agents' change queue (`identities/default/pending_changes.json`) is not
+part of the store's generations: a queue the daemon cannot read does not stop
+it starting, but every agent's change and every change review is refused
+with `change_queue_unavailable`, and no agent key can be enrolled, until it
+is gone. Stop the daemon and discard it:
+
+```bash
+./apstore changes discard
+```
+
+It deletes the queue without reading it and asks first (`--yes` answers for
+unattended runs). Every change waiting for review and every receipt is lost,
+and agents file their changes again; an approval whose commit landed stands,
+since the generation it minted records the change's operation ID.
+
 A reload failure after restore publication enters recovery mode and blocks
 signing. The operator reconciles, repairs, or requests an eligible explicit
 rollback; the daemon does not automatically select the parent. Uncertain

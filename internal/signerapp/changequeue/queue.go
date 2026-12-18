@@ -1,0 +1,647 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+// Package changequeue holds the changes agents propose for an operator's
+// review, and the receipts of what became of them.
+//
+// An agent files a proposal; it waits, pending, until the operator approves
+// it (the node reserves it, commits it and records the outcome), rejects it,
+// or it ends some other way: the agent withdraws it, its base moves, its
+// agent is revoked, or it lapses. A proposal that has ended stays as a
+// receipt for a while so its agent can learn what became of it.
+//
+// The queue is persisted beside the product's runtime settings, outside the
+// generation tree, so backups and restores never carry it. Its writers are
+// enrolled agents, so it is bounded: per agent, per node, by content size
+// and by lifetime.
+package changequeue
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	// SchemaVersion is the on-disk document version.
+	SchemaVersion = 1
+	// MaxOpenPerFiler caps the proposals one agent has open (pending or
+	// being applied).
+	MaxOpenPerFiler = 16
+	// MaxOpen caps the proposals open on the node.
+	MaxOpen = 64
+	// MaxOpenContentBytes caps the document bytes of the open proposals.
+	MaxOpenContentBytes = 32 << 20
+	// MaxOpenContentBytesPerFiler caps one agent's share of them, so no
+	// agent fills the node's queue on its own.
+	MaxOpenContentBytesPerFiler = 8 << 20
+	// TTL is how long a proposal waits for review before it lapses.
+	TTL = 7 * 24 * time.Hour
+	// ReceiptTTL is how long a receipt is kept after its proposal ended.
+	ReceiptTTL = 7 * 24 * time.Hour
+	// MaxReceipts caps the receipts kept; the oldest go first.
+	MaxReceipts = 1024
+	// MaxReceiptsPerFiler caps one agent's receipts, its oldest first, so
+	// an agent that files and withdraws in a loop drops only its own.
+	MaxReceiptsPerFiler = 128
+	// MaxReasonBytes bounds a recorded reason.
+	MaxReasonBytes = 256
+	// MaxRequestIDLength bounds an agent's request ID.
+	MaxRequestIDLength = 128
+	// MaxDocuments bounds the documents one change names, so its review fits
+	// one admin message.
+	MaxDocuments = 64
+
+	idPrefix          = "chg-"
+	operationIDPrefix = "change-"
+	contentDigestTag  = "aplane.change-content.v1"
+)
+
+// State is where a proposal stands.
+type State string
+
+const (
+	StatePending   State = "pending"
+	StateApplying  State = "applying"
+	StateApplied   State = "applied"
+	StateFailed    State = "failed"
+	StateUnknown   State = "unknown"
+	StateRejected  State = "rejected"
+	StateWithdrawn State = "withdrawn"
+	StateExpired   State = "expired"
+	StateStale     State = "stale"
+	StateRevoked   State = "revoked"
+)
+
+// Known reports whether s is a state this package records.
+func (s State) Known() bool {
+	switch s {
+	case StatePending, StateApplying, StateApplied, StateFailed, StateUnknown,
+		StateRejected, StateWithdrawn, StateExpired, StateStale, StateRevoked:
+		return true
+	}
+	return false
+}
+
+// Open reports whether a proposal in state s has not ended: it is waiting
+// for review or being applied.
+func (s State) Open() bool {
+	return s == StatePending || s == StateApplying
+}
+
+// Kind is what a proposal changes.
+type Kind string
+
+// KindPolicies replaces policy documents.
+const KindPolicies Kind = "policies"
+
+var (
+	// ErrInvalidFiling reports a filing the queue cannot hold as given.
+	ErrInvalidFiling = errors.New("invalid change")
+	// ErrNotFound reports an ID the queue does not hold, or one that belongs
+	// to another agent.
+	ErrNotFound = errors.New("no such change")
+	// ErrNotPending reports a change that is no longer waiting for review.
+	ErrNotPending = errors.New("the change is not pending")
+	// ErrNotApplying reports a change that is not being applied.
+	ErrNotApplying = errors.New("the change is not being applied")
+	// ErrRequestConflict reports a request ID the agent already used for
+	// different content.
+	ErrRequestConflict = errors.New("the request ID was already used for a different change")
+	// ErrKeyConflict reports a proposal naming a key one of the agent's
+	// pending proposals already names.
+	ErrKeyConflict = errors.New("a pending change of this agent already names the key")
+	// ErrFilerFull reports an agent at MaxOpenPerFiler.
+	ErrFilerFull = errors.New("the agent has too many changes open")
+	// ErrFilerContentFull reports an agent whose open documents would pass
+	// MaxOpenContentBytesPerFiler.
+	ErrFilerContentFull = errors.New("the agent's open changes hold too many document bytes")
+	// ErrQueueFull reports a node at MaxOpen or MaxOpenContentBytes.
+	ErrQueueFull = errors.New("the change queue is full")
+)
+
+// PolicyDocument is one proposed policy document.
+type PolicyDocument struct {
+	Key      string `json:"key"`
+	Document string `json:"document"`
+}
+
+// PolicyChange is a proposal of kind policies: documents to put in place
+// of the current ones, judged against the base the agent read.
+type PolicyChange struct {
+	BasePolicySetSHA256 string           `json:"base_policy_set_sha256"`
+	BaseSnapshotSHA256  string           `json:"base_snapshot_sha256"`
+	Documents           []PolicyDocument `json:"documents"`
+}
+
+func (c PolicyChange) contentBytes() int {
+	n := 0
+	for _, doc := range c.Documents {
+		n += len(doc.Document)
+	}
+	return n
+}
+
+// Record is one proposal or receipt. Content is kept only while the
+// proposal is open; a receipt keeps its keys and content digest.
+type Record struct {
+	ID        string
+	Filer     string
+	RequestID string
+	Kind      Kind
+	// Keys are the selectors the proposal names, sorted.
+	Keys           []string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	State          State
+	StateChangedAt time.Time
+	// Policies is the content of an open proposal of kind policies.
+	Policies      *PolicyChange
+	ContentSHA256 string
+	// OperationID is the identity the commit carries into the generation
+	// it mints, so an interrupted application can be resolved.
+	OperationID string
+	// ReservedGenerationID is the generation that was current when the
+	// proposal was reserved for application.
+	ReservedGenerationID string
+	// GenerationID is the generation an applied proposal minted.
+	GenerationID string
+	DecidedBy    string
+	Reason       string
+}
+
+func (r Record) clone() Record {
+	r.Keys = slices.Clone(r.Keys)
+	if r.Policies != nil {
+		p := *r.Policies
+		p.Documents = slices.Clone(p.Documents)
+		r.Policies = &p
+	}
+	return r
+}
+
+// Queue is a parsed, validated queue ordered oldest first. The zero value is
+// empty. Queues are values: transitions return a new queue.
+type Queue struct {
+	records []Record
+}
+
+// NewID returns a fresh change ID.
+func NewID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(fmt.Sprintf("changequeue: crypto/rand failed: %v", err))
+	}
+	return idPrefix + hex.EncodeToString(b[:])
+}
+
+// ValidID reports whether id has the form NewID gives.
+func ValidID(id string) bool {
+	rest, ok := strings.CutPrefix(id, idPrefix)
+	if !ok || len(rest) != 16 {
+		return false
+	}
+	for _, c := range rest {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidRequestID reports whether id is a usable agent request ID: at most
+// MaxRequestIDLength characters from [A-Za-z0-9._:-]. Empty means none.
+func ValidRequestID(id string) bool {
+	if len(id) > MaxRequestIDLength {
+		return false
+	}
+	for _, c := range id {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			c == '.', c == '_', c == ':', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// OperationIDFor returns the operation ID a change's commit carries.
+func OperationIDFor(id string) string {
+	return operationIDPrefix + id
+}
+
+// ContentDigest returns the digest an approval names: SHA-256 over a
+// versioned encoding of the kind, the base digests and the documents in
+// key order. Base digests are compared without regard to case.
+func ContentDigest(kind Kind, change PolicyChange) string {
+	docs := slices.Clone(change.Documents)
+	sort.Slice(docs, func(i, j int) bool { return docs[i].Key < docs[j].Key })
+	if docs == nil {
+		docs = []PolicyDocument{}
+	}
+	encoded, err := json.Marshal(struct {
+		Tag                 string           `json:"tag"`
+		Kind                Kind             `json:"kind"`
+		BasePolicySetSHA256 string           `json:"base_policy_set_sha256"`
+		BaseSnapshotSHA256  string           `json:"base_snapshot_sha256"`
+		Documents           []PolicyDocument `json:"documents"`
+	}{contentDigestTag, kind, strings.ToLower(change.BasePolicySetSHA256), strings.ToLower(change.BaseSnapshotSHA256), docs})
+	if err != nil {
+		// Only our own fixed types are marshaled.
+		panic(err)
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:])
+}
+
+// Filing is what an agent submits.
+type Filing struct {
+	ID        string
+	Filer     string
+	RequestID string
+	Kind      Kind
+	Policies  PolicyChange
+}
+
+// Replay returns the change filer filed under requestID, which a retry of
+// that request gets back. found is false when there is none, and
+// ErrRequestConflict reports one filed with content other than digest's.
+func (q *Queue) Replay(filer, requestID, digest string) (rec Record, found bool, err error) {
+	if requestID == "" {
+		return Record{}, false, nil
+	}
+	for _, existing := range q.records {
+		if existing.Filer != filer || existing.RequestID != requestID {
+			continue
+		}
+		if existing.ContentSHA256 != digest {
+			return Record{}, false, ErrRequestConflict
+		}
+		return existing.clone(), true, nil
+	}
+	return Record{}, false, nil
+}
+
+// File records a new pending proposal at now. Its request ID must be new
+// for the filer (Replay answers a retry), it must not name a key one of the
+// filer's pending proposals names, and it must fit the limits.
+func (q *Queue) File(f Filing, now time.Time) (next *Queue, rec Record, err error) {
+	if err := validateFiling(f); err != nil {
+		return nil, Record{}, err
+	}
+	digest := ContentDigest(f.Kind, f.Policies)
+	keys := policyKeys(f.Policies)
+	size := f.Policies.contentBytes()
+	filerOpen, open, contentBytes, filerBytes := 0, 0, size, size
+	for _, existing := range q.records {
+		switch {
+		case existing.ID == f.ID:
+			return nil, Record{}, fmt.Errorf("change queue: duplicate change ID %s", f.ID)
+		case f.RequestID != "" && existing.Filer == f.Filer && existing.RequestID == f.RequestID:
+			return nil, Record{}, ErrRequestConflict
+		case !existing.State.Open():
+			continue
+		}
+		open++
+		contentBytes += existing.Policies.contentBytes()
+		if existing.Filer != f.Filer {
+			continue
+		}
+		filerOpen++
+		filerBytes += existing.Policies.contentBytes()
+		if existing.State == StatePending && sharesKey(existing.Keys, keys) {
+			return nil, Record{}, ErrKeyConflict
+		}
+	}
+	switch {
+	case filerOpen >= MaxOpenPerFiler:
+		return nil, Record{}, ErrFilerFull
+	case filerBytes > MaxOpenContentBytesPerFiler:
+		return nil, Record{}, ErrFilerContentFull
+	case open >= MaxOpen, contentBytes > MaxOpenContentBytes:
+		return nil, Record{}, ErrQueueFull
+	}
+	change := f.Policies
+	change.BasePolicySetSHA256 = strings.ToLower(change.BasePolicySetSHA256)
+	change.BaseSnapshotSHA256 = strings.ToLower(change.BaseSnapshotSHA256)
+	change.Documents = slices.Clone(change.Documents)
+	sort.Slice(change.Documents, func(i, j int) bool { return change.Documents[i].Key < change.Documents[j].Key })
+	rec = Record{
+		ID:             f.ID,
+		Filer:          f.Filer,
+		RequestID:      f.RequestID,
+		Kind:           f.Kind,
+		Keys:           keys,
+		CreatedAt:      now,
+		ExpiresAt:      now.Add(TTL),
+		State:          StatePending,
+		StateChangedAt: now,
+		Policies:       &change,
+		ContentSHA256:  digest,
+		OperationID:    OperationIDFor(f.ID),
+	}
+	next = q.clone()
+	next.records = append(next.records, rec)
+	next.sortRecords()
+	return next, rec.clone(), nil
+}
+
+func validateFiling(f Filing) error {
+	var err error
+	switch {
+	case !ValidID(f.ID):
+		err = fmt.Errorf("invalid change ID %q", f.ID)
+	case f.Filer == "":
+		err = fmt.Errorf("the filer is required")
+	case !ValidRequestID(f.RequestID):
+		err = fmt.Errorf("invalid request ID")
+	case f.Kind != KindPolicies:
+		err = fmt.Errorf("unknown kind %q", f.Kind)
+	default:
+		err = validatePolicyChange(f.Policies)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidFiling, err)
+	}
+	return nil
+}
+
+func validatePolicyChange(c PolicyChange) error {
+	if !validDigest(c.BasePolicySetSHA256) || !validDigest(c.BaseSnapshotSHA256) {
+		return fmt.Errorf("base digests must be SHA-256 hex")
+	}
+	if len(c.Documents) == 0 || len(c.Documents) > MaxDocuments {
+		return fmt.Errorf("a change names 1 to %d documents", MaxDocuments)
+	}
+	seen := map[string]bool{}
+	for _, doc := range c.Documents {
+		if doc.Key == "" {
+			return fmt.Errorf("a document's key is required")
+		}
+		if seen[doc.Key] {
+			return fmt.Errorf("the document for %s is listed twice", doc.Key)
+		}
+		seen[doc.Key] = true
+	}
+	return nil
+}
+
+func validDigest(s string) bool {
+	if len(s) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+func policyKeys(c PolicyChange) []string {
+	keys := make([]string, 0, len(c.Documents))
+	for _, doc := range c.Documents {
+		keys = append(keys, doc.Key)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func sharesKey(a, b []string) bool {
+	for _, key := range a {
+		if slices.Contains(b, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// Lookup returns the record with id.
+func (q *Queue) Lookup(id string) (Record, bool) {
+	if q == nil {
+		return Record{}, false
+	}
+	for _, rec := range q.records {
+		if rec.ID == id {
+			return rec.clone(), true
+		}
+	}
+	return Record{}, false
+}
+
+// Records returns every record, oldest first.
+func (q *Queue) Records() []Record {
+	if q == nil {
+		return nil
+	}
+	out := make([]Record, len(q.records))
+	for i, rec := range q.records {
+		out[i] = rec.clone()
+	}
+	return out
+}
+
+// Withdraw ends filer's pending proposal id at now.
+func (q *Queue) Withdraw(id, filer string, now time.Time) (*Queue, Record, error) {
+	return q.transition(id, filer, StatePending, StateWithdrawn, now, nil)
+}
+
+// Reject ends pending proposal id at now with the operator's reason.
+func (q *Queue) Reject(id, decidedBy, reason string, now time.Time) (*Queue, Record, error) {
+	return q.transition(id, "", StatePending, StateRejected, now, func(rec *Record) {
+		rec.DecidedBy = decidedBy
+		rec.Reason = boundReason(reason)
+	})
+}
+
+// MarkStale ends pending proposal id at now because its base moved.
+func (q *Queue) MarkStale(id string, now time.Time) (*Queue, Record, error) {
+	return q.transition(id, "", StatePending, StateStale, now, nil)
+}
+
+// Reserve marks pending proposal id as being applied, recording the
+// generation current at the reservation.
+func (q *Queue) Reserve(id, decidedBy, reservedGenerationID string, now time.Time) (*Queue, Record, error) {
+	if reservedGenerationID == "" {
+		return nil, Record{}, fmt.Errorf("change queue: the reserved generation is required")
+	}
+	return q.transition(id, "", StatePending, StateApplying, now, func(rec *Record) {
+		rec.DecidedBy = decidedBy
+		rec.ReservedGenerationID = reservedGenerationID
+	})
+}
+
+// Release returns reserved proposal id to pending at now, for an approval
+// the node refused before committing anything, so the operator may approve
+// it again.
+func (q *Queue) Release(id string, now time.Time) (*Queue, Record, error) {
+	return q.transition(id, "", StateApplying, StatePending, now, func(rec *Record) {
+		rec.DecidedBy = ""
+		rec.ReservedGenerationID = ""
+	})
+}
+
+// Finish records the outcome of applying proposal id: applied with the
+// generation it minted, or failed or unknown with a reason.
+func (q *Queue) Finish(id string, outcome State, generationID, reason string, now time.Time) (*Queue, Record, error) {
+	switch outcome {
+	case StateApplied:
+		if generationID == "" {
+			return nil, Record{}, fmt.Errorf("change queue: an applied change records its generation")
+		}
+	case StateFailed, StateUnknown:
+	default:
+		return nil, Record{}, fmt.Errorf("change queue: %q is not an application outcome", outcome)
+	}
+	return q.transition(id, "", StateApplying, outcome, now, func(rec *Record) {
+		rec.GenerationID = generationID
+		rec.Reason = boundReason(reason)
+	})
+}
+
+// Retire ends every pending proposal of filer at now, as its agent was
+// revoked, and returns the records it ended.
+func (q *Queue) Retire(filer string, now time.Time) (*Queue, []Record) {
+	next := q.clone()
+	var retired []Record
+	for i := range next.records {
+		rec := &next.records[i]
+		if rec.Filer != filer || rec.State != StatePending {
+			continue
+		}
+		end(rec, StateRevoked, now)
+		retired = append(retired, rec.clone())
+	}
+	return next, retired
+}
+
+// Advance returns the queue as of now: pending proposals whose time ran out
+// become expired receipts, and receipts past ReceiptTTL, or beyond
+// MaxReceipts, are dropped. It returns the records it expired.
+func (q *Queue) Advance(now time.Time) (*Queue, []Record) {
+	next := q.clone()
+	var expired []Record
+	for i := range next.records {
+		rec := &next.records[i]
+		if rec.State == StatePending && !now.Before(rec.ExpiresAt) {
+			// Stamped at its deadline, not the reader's clock, so every
+			// reader sees the same receipt, aging from when the change lapsed.
+			end(rec, StateExpired, rec.ExpiresAt)
+			expired = append(expired, rec.clone())
+		}
+	}
+	next.records = slices.DeleteFunc(next.records, func(rec Record) bool {
+		return !rec.State.Open() && !now.Before(rec.StateChangedAt.Add(ReceiptTTL))
+	})
+	next.capReceipts()
+	return next, expired
+}
+
+// capReceipts keeps each filer's newest MaxReceiptsPerFiler receipts, and
+// of those the node's newest MaxReceipts.
+func (q *Queue) capReceipts() {
+	var receipts []int
+	for i, rec := range q.records {
+		if !rec.State.Open() {
+			receipts = append(receipts, i)
+		}
+	}
+	sort.SliceStable(receipts, func(a, b int) bool {
+		return q.records[receipts[a]].StateChangedAt.After(q.records[receipts[b]].StateChangedAt)
+	})
+	drop := map[int]bool{}
+	total, perFiler := 0, map[string]int{}
+	for _, i := range receipts {
+		filer := q.records[i].Filer
+		if perFiler[filer] >= MaxReceiptsPerFiler || total >= MaxReceipts {
+			drop[i] = true
+			continue
+		}
+		perFiler[filer]++
+		total++
+	}
+	if len(drop) == 0 {
+		return
+	}
+	kept := q.records[:0:0]
+	for i, rec := range q.records {
+		if !drop[i] {
+			kept = append(kept, rec)
+		}
+	}
+	q.records = kept
+}
+
+func (q *Queue) transition(id, filer string, from, to State, now time.Time, mutate func(*Record)) (*Queue, Record, error) {
+	next := q.clone()
+	for i := range next.records {
+		rec := &next.records[i]
+		// Another agent's change reads as absent, whatever its state.
+		if rec.ID != id || (filer != "" && rec.Filer != filer) {
+			continue
+		}
+		if rec.State != from {
+			return nil, Record{}, notInState(from)
+		}
+		if mutate != nil {
+			mutate(rec)
+		}
+		end(rec, to, now)
+		return next, rec.clone(), nil
+	}
+	return nil, Record{}, ErrNotFound
+}
+
+func notInState(from State) error {
+	if from == StateApplying {
+		return ErrNotApplying
+	}
+	return ErrNotPending
+}
+
+// end moves rec to state at now; a proposal that ends drops its content.
+func end(rec *Record, state State, now time.Time) {
+	rec.State = state
+	rec.StateChangedAt = now
+	if !state.Open() {
+		rec.Policies = nil
+	}
+}
+
+func boundReason(reason string) string {
+	reason = strings.Join(strings.Fields(strings.ToValidUTF8(reason, "\uFFFD")), " ")
+	if len(reason) <= MaxReasonBytes {
+		return reason
+	}
+	cut := MaxReasonBytes
+	for cut > 0 && !utf8.RuneStart(reason[cut]) {
+		cut--
+	}
+	return reason[:cut]
+}
+
+func (q *Queue) clone() *Queue {
+	out := &Queue{}
+	if q != nil {
+		out.records = make([]Record, len(q.records))
+		for i, rec := range q.records {
+			out.records[i] = rec.clone()
+		}
+	}
+	return out
+}
+
+func (q *Queue) sortRecords() {
+	sort.SliceStable(q.records, func(i, j int) bool {
+		a, b := q.records[i], q.records[j]
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.Before(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
+}

@@ -98,6 +98,11 @@ var dispatchTable = map[string]dispatchFunc{
 	protocol.MsgTypeGetPolicyPreset:    typed("get policy preset", (*Session).HandleGetPolicyPreset),
 	protocol.MsgTypeSavePolicyPreset:   typed("save policy preset", (*Session).HandleSavePolicyPreset),
 	protocol.MsgTypeDeletePolicyPreset: typed("delete policy preset", (*Session).HandleDeletePolicyPreset),
+	protocol.MsgTypeListChanges:        typed("list changes", (*Session).HandleListChanges),
+	protocol.MsgTypeGetChangeReview:    typed("get change review", (*Session).HandleGetChangeReview),
+	protocol.MsgTypeGetChangeDocument:  typed("get change document", (*Session).HandleGetChangeDocument),
+	protocol.MsgTypeApproveChange:      typed("approve change", (*Session).HandleApproveChange),
+	protocol.MsgTypeRejectChange:       typed("reject change", (*Session).HandleRejectChange),
 
 	protocol.MsgTypeSourceTokenSet:    typed("source token set", (*Session).HandleSetSourceToken),
 	protocol.MsgTypeSourceTokenRemove: typed("source token remove", (*Session).HandleRemoveSourceToken),

@@ -77,7 +77,7 @@ func parseClientsFingerprintArgs(verb string, args []string, flagNames ...string
 	for _, name := range flagNames {
 		usage += fmt.Sprintf(" [--%s <%s>]", name, clientsFlagValue[name])
 	}
-	positional, flags, err := splitClientsFlags(args, flagNames...)
+	positional, flags, err := SplitFlags(args, flagNames...)
 	if err != nil || len(positional) != 1 {
 		return "", nil, fmt.Errorf("%s", usage)
 	}
@@ -93,21 +93,22 @@ var clientsFlagValue = map[string]string{"role": "client|agent", "label": "text"
 
 func parseClientsImportArgs(args []string) (path, label string, err error) {
 	const usage = "usage: apadmin clients import <public-key-file|-> [--label <text>]"
-	positional, flags, err := splitClientsFlags(args, "label")
+	positional, flags, err := SplitFlags(args, "label")
 	if err != nil || len(positional) != 1 {
 		return "", "", fmt.Errorf("%s", usage)
 	}
 	return positional[0], flags["label"], nil
 }
 
-// splitClientsFlags separates the optional flags named from the positional
-// arguments of a clients verb, returning each flag's trimmed value. A flag
+// SplitFlags separates the optional flags named from the positional
+// arguments of a batch verb (clients, changes), returning each flag's
+// trimmed value. A flag
 // is accepted before or after the positional argument, as the documented
 // forms show it, which the standard flag package does not allow since it
 // stops at the first positional. "--name <value>", "--name=<value>", and
 // the single-dash spellings are all accepted; "--" ends flag parsing. Any
 // other flag is an error, as is a repeated flag or one without a value.
-func splitClientsFlags(args []string, names ...string) (positional []string, flags map[string]string, err error) {
+func SplitFlags(args []string, names ...string) (positional []string, flags map[string]string, err error) {
 	flags = map[string]string{}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]

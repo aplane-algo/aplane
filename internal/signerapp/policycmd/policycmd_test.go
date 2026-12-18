@@ -93,6 +93,14 @@ type fakeOnlineSession struct {
 	presetBusy    int // store_busy answers to give preset reads first
 	presetSaves   []protocol.SavePolicyPresetMessage
 	presetDeletes []protocol.DeletePolicyPresetMessage
+	// The change queue: list pages by cursor, the one change's review, its
+	// documents by key, and the approval's answer. changeRequests records
+	// every change request received.
+	changePages    map[string]protocol.ChangesListMessage
+	changeReview   protocol.ChangeReviewMessage
+	changeDocs     map[string]string
+	approveResult  protocol.ApproveChangeResultMessage
+	changeRequests []any
 }
 
 // builtinContext is the context of a node of role with the built-in
@@ -282,6 +290,10 @@ func (f *fakeOnlineSession) SendAndReceive(message interface{}, _ time.Duration)
 		}
 		reply.BaseMessage = protocol.BaseMessage{Type: protocol.MsgTypeApplyPolicyResult, ID: request.ID}
 		return protocol.MarshalAdminMessage(reply)
+	case protocol.ListChangesMessage, protocol.GetChangeReviewMessage, protocol.GetChangeDocumentMessage,
+		protocol.ApproveChangeMessage, protocol.RejectChangeMessage:
+		f.changeRequests = append(f.changeRequests, request)
+		return f.changeReply(request)
 	default:
 		return nil, errors.New("unexpected request")
 	}

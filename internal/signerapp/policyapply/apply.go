@@ -448,11 +448,15 @@ func Commit(env Env, req adminproto.ApplyPolicyRequest) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	operationID := req.OperationID
+	if operationID == "" {
+		operationID = "policy-" + generationID
+	}
 	_, mintErr := genstore.Mint(env.KeyPaths, genstore.MintRequest{
 		GenerationID: generationID,
 		Parent:       active.GenerationID(),
 		Operation:    Operation,
-		OperationID:  "policy-" + generationID,
+		OperationID:  operationID,
 		CreatedAt:    now,
 		Integrity:    env.Keyring,
 		Apply: func(staged storepaths.GenPaths) error {

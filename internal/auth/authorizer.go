@@ -52,6 +52,7 @@ const (
 	ActionTemplatesRemove            Action = "templates.remove"
 	ActionPolicyView                 Action = "policy.view"
 	ActionPolicyUpdate               Action = "policy.update"
+	ActionChangesPropose             Action = "changes.propose"
 	ActionSettingsView               Action = "settings.view"
 	ActionSettingsUpdate             Action = "settings.update"
 	ActionClientsView                Action = "clients.view"
@@ -91,6 +92,7 @@ var knownActions = map[Action]struct{}{
 	ActionTemplatesRemove:            {},
 	ActionPolicyView:                 {},
 	ActionPolicyUpdate:               {},
+	ActionChangesPropose:             {},
 	ActionSettingsView:               {},
 	ActionSettingsUpdate:             {},
 	ActionClientsView:                {},

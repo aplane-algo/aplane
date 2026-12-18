@@ -194,7 +194,11 @@ waits for it; KU2 and KU3 cover that case.
 - `Reconcile` transcribes `unlockHeld` for an attempt that found the signer
   locked or in recovery: the store root opened with the passphrase, the
   check of the reading (`LostToLock`), and the reconcile with the keyring
-  that opening gave. An attempt that lost stops there with nothing to
+  that opening gave. The reconcile's last step reads the lineage with that
+  keyring to resolve an interrupted approval's change
+  (`admin.Service.ResolveApplyingChanges`, `change_queue.tla`) and writes
+  the change queue; it is no key use, never fails, and publishes nothing to
+  the runtime. An attempt that lost stops there with nothing to
   clear; a reconcile that fails checks `LostToLock` before building for the
   recovery end, so a lost attempt builds nothing. `Load` is the
   second check, the build on the keyring that opening gave, the attempt's

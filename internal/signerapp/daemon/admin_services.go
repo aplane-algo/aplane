@@ -170,7 +170,8 @@ func failedUnlock(err error) (bool, int, string, string) {
 
 // reconcileGenerationsLocked reconciles the store root with an open keyring:
 // it authenticates the root, quarantines what it does not select, and
-// validates the selected generation fail-closed. The caller holds the store
+// validates the selected generation fail-closed; then it resolves the
+// changes an interrupted approval left applying. The caller holds the store
 // mutation lock, across the reload and state change that follow: an unlock
 // request, with the keyring its passphrase opened, or a reconcile.
 func (s signerAdminServices) reconcileGenerationsLocked(ir *productruntime.Runtime, kr *crypto.Keyring) error {
@@ -208,8 +209,14 @@ func (s signerAdminServices) reconcileGenerationsLocked(ir *productruntime.Runti
 	for _, staging := range report.DiscardedStaging {
 		logInfof("discarded generation staging residue %s", staging)
 	}
-	_, err = genstore.ResolveStoreRootWithKeyring(ir.KeyPaths(), kr)
-	return err
+	if _, err := genstore.ResolveStoreRootWithKeyring(ir.KeyPaths(), kr); err != nil {
+		return err
+	}
+	// With the root authenticated and the store reconciled, the lineage
+	// tells how an approval the process stopped inside ended. This never
+	// fails: a change it cannot resolve now stays applying.
+	s.adminApp().ResolveApplyingChanges(kr)
+	return nil
 }
 
 func unlockFailureCode(err error) string {
@@ -791,6 +798,9 @@ func (s signerAdminServices) adminApp() signeradmin.Service {
 		Runtime:  s.ProductRuntime(),
 		ASAChain: signerASAChain(s),
 		Audit:    optionalAuditLog[signeradmin.SettingAudit](s.signer.auditLog),
+		// The queue's transitions are recorded with the identity the request
+		// context carries, over either transport.
+		ChangeAudit: optionalAuditLog[signeradmin.ChangeAudit](s.signer.auditLog),
 	}
 }
 

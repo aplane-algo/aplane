@@ -18,6 +18,7 @@ contracts; these models cover narrower security-critical transitions.
 | `store_root_commit.tla` | atomic generation/key-authority commit, exact-input promotion, crash classification, and quarantine |
 | `enrollment_queue.tla` | enrollment registries, one per role, and the queue under the applied-vs-durable publication rule; one role per key, across crashes |
 | `connection_revocation.tla` | what revoking an enrolled key does to its live connections: the role bound at the handshake, the re-check before tracking, the flag pass after the registry publish, and admission under the store mutation lock |
+| `change_queue.tla` | the agents' change queue: filing on the current base and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage, and retirement at revocation and before re-enrollment, across failed writes and crashes |
 | `recovery_binding.tla` | which generation the runtime binds, serves, and maintains after a failed post-commit reload |
 | `rotating_leaf_release.tla` | one-time leaf choice for a rotating leaf-family stage: release memory, audit restore after unlock, and the status-pass clear |
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
@@ -1298,3 +1299,48 @@ enrolled" without re-publishing a registry its first attempt left unsynced,
 against the rule the model takes, that every operation first re-publishes;
 the answer now waits for every registry to be durable
 (`TestRevokeRetryWaitsForTheRegistryToBeDurable`).
+
+Changed 2026-12-18: a new module, `change_queue.tla`, for the agents' change
+queue (step D2). It models filing on the current base and the replay of a
+retried filing; the operator's approval under the store mutation lock (a
+durable reservation, then a durable audit intent, then a commit carrying
+the change's operation ID with the active generation as parent, then the
+outcome, or a release to pending when the node refuses before any commit:
+a reservation not durable, an intent not written, or the signer locked
+since the approval was admitted); resolution of a change an
+interrupted approval left applying from the store's lineage
+(`genstore.FindOperation`) at unlock, at the recovery reconcile and before
+each approval; the store root's uncertain commits and recovery; offline
+pruning; and the agent registry's revocation (registry first, then a
+best-effort retirement under the lock) and re-enrollment (a durable
+retirement first, refused on a damaged queue). The queue, the root and the
+registry are each written applied-vs-durable, with a crash anywhere. Eight
+invariants: one generation per operation ID (CQ1), a commit only after a
+durable reservation and intent (CQ2), on the filed base (CQ3), applied
+only if the lineage holds the operation (CQ4), failed only if the commit
+did not land (CQ5), a reservation only under the filer's enrollment (CQ6,
+over a ghost enrollment epoch), an unlocked signer's root durable (CQ7),
+and a filing answered as filed only once durable (CQ8). Eight negative
+controls each turn one guard off. Writing the model found that the code
+did not keep CQ4: after an uncertain commit, `finishApprovalLocked` read
+the lineage of a root whose durability is unknown and recorded the change
+applied, and a crash could then take the root back (OQ1 in the
+companion). The code now leaves the change applying for the reconcile,
+which syncs the root first, as the positive configuration models, and
+`change_queue_negative_uncertain.cfg` keeps the earlier code as a
+negative control.
+The approval's enrollment check, documented as layered, is load-bearing:
+the revocation's retirement is best effort, and the filer control fails
+without the check. The release control shows why `refusedBeforeCommit`
+releases only a refusal with nothing minted. Under mutation the filing's filer check, revocation's retirement, the
+walk's order and the commit's own unlocked check are not load-bearing for
+the queue; the enrollment's durable retirement, the reconcile's root sync,
+recovery after an uncertain commit, and the durable reservation are. Normal
+run: 3,033,738 states at depth 26 (one agent, two changes, two
+generations after the first); deep: 15,869,409 at depth 31 (two agents
+under symmetry). The approval is a new store-commit caller of
+`recovery_binding.tla` through the unchanged `commitAndReload`, and
+`admin.Service.admitAgentLocked` a second admission site of
+`connection_revocation.tla`'s `Admit`; both are anchored, with no guard
+order changed. Negative-control counts depend on the worker count, unlike
+a full run's: record them from the runner's single worker.

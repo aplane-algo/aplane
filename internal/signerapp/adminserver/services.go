@@ -76,6 +76,13 @@ type SettingsServices interface {
 	GetPolicyPreset(req adminproto.GetPolicyPresetRequest) adminproto.GetPolicyPresetResult
 	SavePolicyPreset(req adminproto.SavePolicyPresetRequest) adminproto.SavePolicyPresetResult
 	DeletePolicyPreset(req adminproto.DeletePolicyPresetRequest) adminproto.DeletePolicyPresetResult
+	ListChanges(req adminproto.ListChangesRequest) adminproto.ListChangesResult
+	ReviewChange(req adminproto.ChangeReviewRequest) adminproto.ChangeReviewResult
+	ChangeDocument(req adminproto.ChangeDocumentRequest) adminproto.PolicyDocumentResult
+	// ApproveChange and RejectChange record their transitions themselves,
+	// with the identity ctx carries.
+	ApproveChange(ctx context.Context, req adminproto.ApproveChangeRequest) adminproto.ApproveChangeResult
+	RejectChange(ctx context.Context, req adminproto.RejectChangeRequest) adminproto.ChangeResult
 }
 
 type KeyServices interface {

@@ -63,7 +63,10 @@ type Service struct {
 	// setting changes (audit_unavailable) while still allowing restrictive
 	// changes so an audit failure never blocks locking down.
 	Audit SettingAudit
-	// Now is the clock for ASA set changes; nil is time.Now.
+	// ChangeAudit records the change queue's transitions. A nil ChangeAudit
+	// refuses approvals (audit_unavailable) and records nothing else.
+	ChangeAudit ChangeAudit
+	// Now is the clock for ASA set and change queue changes; nil is time.Now.
 	Now func() time.Time
 }
 

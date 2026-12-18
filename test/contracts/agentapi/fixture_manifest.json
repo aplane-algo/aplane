@@ -3,6 +3,12 @@
   "fixtures": [
     "asset_lookup_request.json",
     "asset_lookup_response.json",
+    "change_file_request.json",
+    "change_list_response.json",
+    "change_list_response_stale.json",
+    "change_response_filed.json",
+    "change_response_open.json",
+    "change_response_rejected.json",
     "cosigners_response.json",
     "policy_context_response.json",
     "policy_document_response_default.json",
