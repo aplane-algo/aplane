@@ -36,6 +36,9 @@ const (
 	KindRotatingWindowNotCurrent Kind = signerapi.ErrCodeRotatingWindowNotCurrent
 	KindRekeyTargetNotValid      Kind = signerapi.ErrCodeRekeyTargetNotValid
 	KindLabelInUse               Kind = signerapi.ErrCodeLabelInUse
+	KindPolicySnapshotChanged    Kind = signerapi.ErrCodePolicySnapshotChanged
+	KindAssetInSet               Kind = signerapi.ErrCodeAssetInSet
+	KindRateLimited              Kind = signerapi.ErrCodeRateLimited
 
 	// KindInvalidPassphrase is admin-only: no HTTP route takes a passphrase,
 	// so it has no HTTP code or status, and its value is the IPC code.
@@ -62,8 +65,11 @@ func (k Kind) HTTPStatus() int {
 	switch k {
 	case KindBadRequest, KindCosignerRequired, KindRekeyTargetNotListed, KindRotatingSigningRequired:
 		return http.StatusBadRequest
-	case KindRotatingStageUnproven, KindRotatingStageChanged, KindRotatingWindowNotCurrent, KindLabelInUse:
+	case KindRotatingStageUnproven, KindRotatingStageChanged, KindRotatingWindowNotCurrent, KindLabelInUse,
+		KindPolicySnapshotChanged, KindAssetInSet:
 		return http.StatusConflict
+	case KindRateLimited:
+		return http.StatusTooManyRequests
 	case KindUnauthorized:
 		return http.StatusUnauthorized
 	case KindForbidden, KindLocked, KindRekeyTargetNotValid:

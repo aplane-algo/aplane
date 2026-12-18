@@ -24,7 +24,7 @@ func (s *Session) HandleLookupASA(msg *protocol.LookupASAMessage) {
 	if !s.authorize(msg.ID, auth.ActionPolicyView, auth.Resource{Type: "asa_set"}) {
 		return
 	}
-	result := s.settingsServices.LookupASA(adminproto.LookupASARequest{Network: msg.Network, AssetID: msg.AssetID})
+	result := s.settingsServices.LookupASA(s.Context(), adminproto.LookupASARequest{Network: msg.Network, AssetID: msg.AssetID})
 	_ = s.WriteJSON(protocol.LookupASAResultMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeLookupASAResult, ID: msg.ID},
 		Success:     result.Success,

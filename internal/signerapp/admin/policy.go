@@ -6,14 +6,18 @@ package admin
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/noderole"
+	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyapply"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyruntime"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 )
 
@@ -28,18 +32,54 @@ func (s Service) GetPolicy() adminproto.PolicyView {
 // reads token names with source_token_list, which needs policy.update.
 func (s Service) GetPolicyDocumentAt(req adminproto.GetPolicyDocumentRequest) adminproto.PolicyDocumentResult {
 	np, set := s.Runtime.PolicyState()
+	// Without an expected snapshot the read neither computes the digest nor
+	// fails when it can't be computed; snapshotAt compares only when one is
+	// set.
 	if req.ExpectedSnapshotSHA256 != "" && np != nil {
-		env := s.policyEnv(nil)
-		env.ASASet = set
-		_, snapshot, err := policyapply.Snapshot(env, np)
-		if err != nil {
-			return adminproto.PolicyDocumentResult{Key: req.Key, Code: protocol.ResultCodePolicyContextUnavailable, Error: err.Error()}
-		}
-		if snapshot != req.ExpectedSnapshotSHA256 {
-			return adminproto.PolicyDocumentResult{Key: req.Key, Code: protocol.ResultCodePolicySnapshotChanged, Error: "the node's policy or its context changed since the snapshot; read it again"}
+		if _, refused := s.snapshotAt(np, set, req); refused != nil {
+			return *refused
 		}
 	}
 	return policyapply.Document(np, req.Key)
+}
+
+// GetGoverningPolicyDocument returns the document that governs req.Key: its
+// own, or else the node default, with the snapshot it was read at, from one
+// read of the policy. It refuses as GetPolicyDocumentAt does when
+// ExpectedSnapshotSHA256 names another snapshot.
+func (s Service) GetGoverningPolicyDocument(req adminproto.GetPolicyDocumentRequest) adminproto.GoverningPolicyDocumentResult {
+	np, set := s.Runtime.PolicyState()
+	if np == nil {
+		return adminproto.GoverningPolicyDocumentResult{PolicyDocumentResult: policyapply.Document(np, req.Key)}
+	}
+	snapshot, refused := s.snapshotAt(np, set, req)
+	if refused != nil {
+		return adminproto.GoverningPolicyDocumentResult{PolicyDocumentResult: *refused}
+	}
+	source := adminproto.PolicyKeyOwn
+	doc := policyapply.Document(np, req.Key)
+	if req.Key == policy.DefaultKey {
+		source = adminproto.PolicyKeyDefault
+	} else if doc.Code == protocol.ResultCodePolicyDocumentNotFound {
+		source = adminproto.PolicyKeyDefault
+		doc = policyapply.Document(np, policy.DefaultKey)
+	}
+	return adminproto.GoverningPolicyDocumentResult{PolicyDocumentResult: doc, Source: source, SnapshotSHA256: snapshot}
+}
+
+// snapshotAt returns np's snapshot digest with the ASA set it was read with,
+// and a refusal when the digest can't be computed or req names another.
+func (s Service) snapshotAt(np *policyruntime.NodePolicy, set *asaset.Set, req adminproto.GetPolicyDocumentRequest) (string, *adminproto.PolicyDocumentResult) {
+	env := s.policyEnv(nil)
+	env.ASASet = set
+	_, snapshot, err := policyapply.Snapshot(env, np)
+	if err != nil {
+		return "", &adminproto.PolicyDocumentResult{Key: req.Key, Code: protocol.ResultCodePolicyContextUnavailable, Error: err.Error()}
+	}
+	if req.ExpectedSnapshotSHA256 != "" && !strings.EqualFold(snapshot, req.ExpectedSnapshotSHA256) {
+		return "", &adminproto.PolicyDocumentResult{Key: req.Key, Code: protocol.ResultCodePolicySnapshotChanged, Error: "the node's policy or its context changed since the snapshot; read it again"}
+	}
+	return snapshot, nil
 }
 
 // GetPolicyContext returns the node's policy context with its digests,

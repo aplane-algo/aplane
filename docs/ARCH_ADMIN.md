@@ -865,7 +865,9 @@ policy context, so `list_asa_set` and `lookup_asa` require `policy.view` and
 - `lookup_asa`: `network`, `asset_id` -> `lookup_asa_result`: `success`,
   `asset` (an observation), optional `code`, optional `error`. The daemon
   reads the asset from the network's configured algod after checking that
-  node's genesis hash; nothing is stored.
+  node's genesis hash, for at most 15 seconds and no longer than the session
+  lasts; nothing is stored. An asset that node answers it does not have is
+  `not_found`; any other failed read is `lookup_failed`.
 - `add_asa`: `confirmed` (the observation the operator confirmed) ->
   `add_asa_result`: `success`, `asset` (asset info), optional
   `generation_id`, optional `commit_uncertain`, optional `code`, optional

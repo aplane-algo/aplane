@@ -960,6 +960,9 @@ Primary projections:
 - `CancelSignRequest`, `CancelSignResponse`,
 - admin generate, generate-prepare and delete DTOs,
 - `CosignersResponse` / `CosignerReferenceInfo`,
+- `PolicyContextResponse` / `PolicyNetwork` / `PolicyAsset`,
+  `PolicyDocumentResponse`, `AssetLookupRequest`, `AssetLookupResponse` /
+  `AssetObservation` (an agent's policy reads),
 - `ErrorResponse`.
 
 HTTP authentication resolves the connection's enrolled client key to a

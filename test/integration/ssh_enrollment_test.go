@@ -522,7 +522,8 @@ func TestRequestEnrollmentQueueIsCapped(t *testing.T) {
 // A key asks to be enrolled as an agent with enroll-agent. The request
 // carries its role, an approval naming the client role is refused, and the
 // approved key lands in agent_keys alone. Over its tunnel the agent lists
-// keys and generates one, recorded as its own, and may not sign. Revoking
+// keys, generates one, recorded as its own, reads the policy that governs
+// it, and may not sign. Revoking
 // it ends its tunnel and its access, and when the same key asks again the
 // request counts the key it generated.
 func TestAgentEnrollmentEndToEnd(t *testing.T) {
@@ -552,8 +553,8 @@ func TestAgentEnrollmentEndToEnd(t *testing.T) {
 	api := node.connect()
 	status, body := api.call(http.MethodGet, "/status", "")
 	var signerStatus signerapi.StatusResponse
-	if status != http.StatusOK || json.Unmarshal([]byte(body), &signerStatus) != nil || signerStatus.Role != "agent" {
-		t.Fatalf("agent GET /status = %d %s, want role agent", status, body)
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &signerStatus) != nil || signerStatus.Role != "agent" || signerStatus.AgentChanges != "review" {
+		t.Fatalf("agent GET /status = %d %s, want role agent under review", status, body)
 	}
 	if status, body := api.call(http.MethodGet, "/cosigners", ""); status != http.StatusOK {
 		t.Fatalf("agent GET /cosigners = %d %s", status, body)
@@ -568,6 +569,16 @@ func TestAgentEnrollmentEndToEnd(t *testing.T) {
 	}
 	if held := api.keysLabelled("builder-1"); len(held) != 1 || held[0].Address != generated.Address || held[0].GeneratedBy != "agent:"+node.fingerprint {
 		t.Fatalf("keys labelled builder-1 = %+v, want the agent's key", held)
+	}
+	status, body = api.call(http.MethodGet, "/policy/context", "")
+	var policyContext signerapi.PolicyContextResponse
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &policyContext) != nil || policyContext.SnapshotSHA256 == "" {
+		t.Fatalf("agent GET /policy/context = %d %s", status, body)
+	}
+	status, body = api.call(http.MethodGet, "/policy/keys/"+generated.Address+"?snapshot="+policyContext.SnapshotSHA256, "")
+	var governing signerapi.PolicyDocumentResponse
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &governing) != nil || governing.Source != signerapi.PolicySourceDefault || governing.Document == "" {
+		t.Fatalf("agent GET /policy/keys/<its key> = %d %s, want the default", status, body)
 	}
 	if status, body := api.call(http.MethodPost, "/sign", `{}`); status != http.StatusForbidden {
 		t.Fatalf("agent POST /sign = %d %s, want 403", status, body)

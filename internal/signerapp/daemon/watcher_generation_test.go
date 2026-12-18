@@ -117,7 +117,7 @@ func TestEveryGenerationCommitMovesTheKeyWatcher(t *testing.T) {
 			return applySignerPolicyDoc(t, server, policytest.Signer(t, policy.DefaultKey, `{"max_fee_microalgos":"4321"}`)).Success
 		}},
 		{"add an ASA", true, func(t *testing.T) bool {
-			looked := settings.LookupASA(adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
+			looked := settings.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
 			return settings.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset}).Success
 		}},
 		{"remove an ASA", true, func(t *testing.T) bool {

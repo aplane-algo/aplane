@@ -33,12 +33,17 @@ import (
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
+	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
 // ErrUnavailable reports that the chain could not be read safely.
 var ErrUnavailable = errors.New("chain read unavailable")
+
+// ErrAssetNotFound is a read of an asset the node, its genesis hash
+// checked, answers it does not have.
+var ErrAssetNotFound = errors.New("asset not found")
 
 // AccountView is one read of an account's authorization state.
 type AccountView struct {
@@ -182,6 +187,10 @@ func (r Reader) ReadAsset(ctx context.Context, genesisHash []byte, assetID uint6
 		return models.AssetParams{}, err
 	}
 	asset, err := client.GetAssetByID(assetID).Do(ctx)
+	var missing common.NotFound
+	if errors.As(err, &missing) {
+		return models.AssetParams{}, fmt.Errorf("%w: asset %d", ErrAssetNotFound, assetID)
+	}
 	if err != nil {
 		return models.AssetParams{}, fmt.Errorf("%w: read asset %d: %w", ErrUnavailable, assetID, err)
 	}

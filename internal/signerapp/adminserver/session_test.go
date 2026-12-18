@@ -231,7 +231,7 @@ func (s *stubServices) ApplyPolicy(req adminproto.ApplyPolicyRequest) adminproto
 func (s *stubServices) ListASASet() adminproto.ListASASetResult {
 	return adminproto.ListASASetResult{}
 }
-func (s *stubServices) LookupASA(req adminproto.LookupASARequest) adminproto.LookupASAResult {
+func (s *stubServices) LookupASA(_ context.Context, req adminproto.LookupASARequest) adminproto.LookupASAResult {
 	return adminproto.LookupASAResult{}
 }
 func (s *stubServices) AddASA(req adminproto.AddASARequest) adminproto.AddASAResult {

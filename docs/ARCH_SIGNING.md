@@ -1502,8 +1502,9 @@ The product-facing HTTP API is a single-signer API. A request is authenticated
 by the SSH connection it arrived on: the enrolled key that authenticated
 that connection becomes the request's `client:<fingerprint>` principal (or
 `agent:<fingerprint>` for an agent's key, which reaches only `/status`,
-`/keys`, `/keytypes`, `/cosigners`, `/admin/generate` and
-`/admin/generate/prepare`), and
+`/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
+`/admin/generate/prepare`, the policy reads under `/policy/` and
+`/assets/lookup`), and
 every authenticated handler uses the process-owned product runtime. HTTP requests and authorization
 resources carry no runtime or store selector. Status and audit fields identify
 request state and principals without a runtime ID.
@@ -1517,6 +1518,10 @@ request state and principals without a runtime ID.
 | `GET` | `/keys` | yes | yes |
 | `GET` | `/keytypes` | yes | no (while locked, the built-in key types only; see below) |
 | `GET` | `/cosigners` | yes (agents only) | yes |
+| `GET` | `/policy/context` | yes (agents only) | yes |
+| `GET` | `/policy/default` | yes (agents only) | yes |
+| `GET` | `/policy/keys/{selector}` | yes (agents only) | yes |
+| `POST` | `/assets/lookup` | yes (agents only) | yes |
 | `POST` | `/sign` | yes | yes |
 | `POST` | `/sign/component` | yes | yes |
 | `POST` | `/sign/assemble` | yes | yes |
@@ -1575,6 +1580,9 @@ The stable wire-contract `code` values that SDK clients branch on are defined in
 | `rotating_stage_changed` | the account's authorizer moved between prepare and sign; no signature was released, rebuild and prepare again | `409` |
 | `rekey_target_not_valid` | in a request that reaches the signer's gates, a transaction at any position of the group, whether this signer signs it or not (passthrough, foreign and contextual positions included), rekeys an account, its own address included, to an address this signer holds an aplane key for that records it is not a valid rekey target, a held rotating account included; the message names that position; refused under every `rekeys` setting before policy; nothing was signed | `403` |
 | `label_in_use` | a generation, or its preparation, whose label another aplane key on the node holds; a generation whose reply was lost may hold it, so read `/keys` before choosing another label | `409` |
+| `policy_snapshot_changed` | a policy read pinned to a `snapshot` the node's policy has moved on from; read `/policy/context` again | `409` |
+| `asset_in_set` | an asset lookup for an asset the node's ASA set already has, built in or confirmed; nothing was read | `409` |
+| `rate_limited` | the caller's asset lookups are past their budget (20 a minute); try again when the minute is over | `429` |
 | `rotating_window_not_current` | the rotating spend's validity window is not acceptable at the round the signer read (`first_valid` more than 2 rounds ahead, or fewer than 10 rounds before `last_valid`); this attempt released no signature, rebuild the validity rounds and prepare again | `409` |
 
 An empty `code` means the failure had no specific classification. New codes
@@ -2500,6 +2508,9 @@ stored provenance was available. These fields do not change `/sign` behavior.
 - `node_role`: optional signer node role (`signer` or `cosigner`); omitted when unset
 - `role`: the caller's role, the role its SSH key is enrolled in (`client` or
   `agent`)
+- `agent_changes`: the node's `agent_changes` setting (`review` or
+  `direct`), how a change an enrolled agent files takes effect. It is a
+  setting, not policy, so it is reported while the signer is locked too
 - `build_version`: apsigner build string for skew diagnosis
 - `state`: runtime state (`locked`, `unlocked`, `recovery`, or `unknown`)
 - `signer_locked`: false exactly when the signer can sign
@@ -2674,6 +2685,63 @@ stored metadata resolve the provider and any composed template's base primitive.
   `host.cosigner.component_key_id` carries it for an account that embeds
   the key). A reference file that is not valid is left out
 - answers on a locked signer, as `/keytypes` does
+
+`/policy/context`, `/policy/default`, `/policy/keys/{selector}`:
+
+- `GET`; agents only (`policy.view`), `403` for a client; a locked signer
+  answers `403 locked`. They let an agent see what a policy change it
+  proposes would be judged against. They give no source token or token
+  binding, no file path, and no warning about another key; the default and
+  a key's document are given whole, so on a cosigner an agent sees each
+  external source's `base_url`, check paths and token header, but never a
+  token. Error messages are fixed text, without store detail
+- `/policy/context` has `node_role`, `rules_version`, `networks[]` (each
+  `network` and base64 `genesis_hash`), `assets[]` (the node's effective ASA
+  table: each `genesis_hash`, `asset_id`, `name`, `unit_name`, `decimals`,
+  `origin` (`builtin` or `operator`), and `network` when a token names the
+  genesis hash), and the digests a change names as its base:
+  `context_sha256`, `policy_set_sha256` and `snapshot_sha256`
+  (`admin.Service.GetPolicyContext`, the same values `policy_context` gives
+  the admin protocol)
+- `/policy/default` and `/policy/keys/{selector}` have `selector`, `source`
+  (`own`: the key's own document; `default`: the node default, which governs
+  a key with no document of its own), `document` (the exact stored text),
+  `sha256` (of the document) and `snapshot_sha256`, all read from one state
+  of the node's policy. A `snapshot` query parameter, a SHA-256 digest in
+  hex of either case (anything else is `400 bad_request`), pins the read:
+  when the node's policy snapshot is no longer that digest the read is
+  refused with `409 policy_snapshot_changed`, so a read and a later change
+  can name the same base
+- `/policy/keys/{selector}` names a key the node holds (an address on a
+  signer, a Witness Key ID on a cosigner), otherwise `404 not_found`
+  (`default` included: the default has its own route). An agent reads only
+  the keys whose `generated_by` is its own principal; any other, a client's
+  or another agent's, is `403 forbidden`. `/keys` already names each key's
+  generator, so the refusal reveals nothing
+
+`/assets/lookup`:
+
+- `POST`; agents only (`policy.view`), `403` for a client; a locked signer
+  answers `403 locked` and reads nothing
+- request has `network` and `asset_id`, both required (`400 bad_request`);
+  a network the node has no genesis hash for is `400 bad_request`
+- response has `asset`: one observation of the asset through the node's own
+  algod for that network, with `network`, `genesis_hash`, `asset_id`,
+  `name`, `unit_name`, `decimals`, `total` (a decimal string: totals reach
+  2^64-1), `default_frozen`, `url`, `creator`, `manager`, `reserve`,
+  `freeze` and `clawback` (`admin.Service.LookupASA`). The read lasts at
+  most 15 seconds and ends when the request does. An asset the node's ASA
+  set already has, built in or confirmed, is `409 asset_in_set` and is not
+  read; one the algod answers it does not have is `404 not_found`; any other
+  failed read, a network with no algod configured included, is `503
+  unavailable` with a fixed message that names nothing of the node's algod.
+  The node keeps nothing: the observation is the agent's to show, and the
+  node never takes one back from an agent
+- each principal makes at most 20 lookups a minute, counted from its first in
+  the window; every lookup that passes the request checks counts, one the
+  signer then refuses included. Past that the route answers `429
+  rate_limited` without reading the network. The budget is in memory and
+  starts over when the signer restarts
 
 `/admin/keys`:
 
