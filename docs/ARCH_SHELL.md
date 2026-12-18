@@ -673,13 +673,28 @@ command that connects, or apconsole quitting during its startup connect,
 ends it; the connection it makes has its own lifetime, which `Disconnect`
 ends.
 
+The transport and the lifetime belong to `internal/sshtunnel`, beside the SSH
+client, so that every client binary that connects over SSH uses the same ones.
+`internal/engine/connect` keeps apshell's signer connection, tunnel lifecycle
+and signer-facing HTTP (`ConnectWithTunnel`, `ConnectCosignerWithSSH`, the
+enrollment request) and calls them.
+`sshtunnel.NewHTTPTransport(client, authority)` dials nothing but `authority`,
+the placeholder host the signer client's requests name, opening an SSH channel
+to the node's REST API for each connection; it closes an idle connection after
+90 seconds, before the node's HTTP server does at 120, since a POST sent on a
+connection the server is closing is not retried. `sshtunnel.NewConnectionLifetime(ctx)` gives the SSH
+connection a context that ends with `ctx` until setup is detached, and after
+that only when its owner cancels it (`Disconnect`, or a cosigner connection's
+cleanup). A cosigner connection (`ConnectCosignerWithSSH`) uses both the same
+way.
+
 ```go
 result, err := engine.ConnectWithTunnel(
     ctx,         // the connecting command's context
     target,      // display label, e.g. "host.example.com (ssh:1127)"
     host,        // "host.example.com"
     sshPort,     // 1127
-    identityFile,    // SSH private key path (optional, uses agent if empty); the enrolled key is the credential
+    identityFile,    // SSH private key path (optional, uses agent if empty; created if missing); the enrolled key is the credential
     knownHostsPath,  // known_hosts file for SSH verification
     hostKeyApproval, // TOFU callback for unknown SSH host keys
     onDisconnect,    // optional lifecycle callback
@@ -698,12 +713,17 @@ target := engine.GetConnectionTarget()
 // Disconnect
 engine.Disconnect()
 
-// Ask the node to enroll this client's key; returns at once with the key's
-// SHA256 fingerprint and whether the request now waits for the operator
-// (Pending) or the key was already enrolled
+// Ask the node to enroll this client's key in the client role; returns at
+// once with the key's SHA256 fingerprint and whether the request now waits
+// for the operator (Pending) or the key was already enrolled
 result, err := engine.RequestEnrollmentWithContext(ctx, host, sshPort, identityFile,
     knownHostsPath, label, hostKeyApproval, onEnrollmentStart)
 ```
+
+apshell always enrolls in the client role: `RequestEnrollmentWithContext`
+calls `sshtunnel.Client.RequestEnrollment` with `auth.RoleClient`, which sends
+that role's `enroll` verb (see "Client Enrollment via SSH" in
+[ARCH_SECURITY.md](ARCH_SECURITY.md)).
 
 ### Cache Management API
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
@@ -87,7 +88,7 @@ func (s *ConnectionState) ConnectWithTunnel(
 		}
 	})
 
-	sshCtx, cancelSSH, detachSetup := newSSHLifetime(ctx)
+	sshCtx, cancelSSH, detachSetup := sshtunnel.NewConnectionLifetime(ctx)
 	if err := client.ConnectWithKey(sshCtx); err != nil {
 		_ = detachSetup()
 		cancelSSH()
@@ -104,7 +105,7 @@ func (s *ConnectionState) ConnectWithTunnel(
 	}
 
 	signerClient := signerclient.NewSignerClient("http://" + signerSSHHTTPAuthority)
-	signerClient.Client = &http.Client{Transport: newSSHHTTPTransport(client, signerSSHHTTPAuthority)}
+	signerClient.Client = &http.Client{Transport: sshtunnel.NewHTTPTransport(client, signerSSHHTTPAuthority)}
 	keysResp, err := signerClient.GetKeysWithContext(ctx)
 	if err != nil {
 		failed()
@@ -189,7 +190,9 @@ func (s *ConnectionState) RequestEnrollmentWithContext(
 	client.SetHostKeyApprovalHandler(hostKeyApproval)
 	client.SetIdentityCreatedCallback(s.IdentityCreatedHandler())
 	client.SetEnrollmentStartCallback(onEnrollmentStart)
-	result, err := client.RequestEnrollment(ctx, label)
+	// apshell is a client: it enrolls in the client role, at a signer and at
+	// a cosigner alike.
+	result, err := client.RequestEnrollment(ctx, auth.RoleClient, label)
 	if err != nil {
 		return EnrollmentResult{}, fmt.Errorf("enrollment request failed: %w", err)
 	}

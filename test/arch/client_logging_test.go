@@ -41,6 +41,7 @@ var scopedOutputPaths = []string{
 	"internal/signerclient/",
 	"internal/signing/",
 	"internal/sshtunnel/client.go",
+	"internal/sshtunnel/client_http.go",
 	"internal/sshtunnel/identity.go",
 	"internal/transport/",
 }

@@ -105,6 +105,22 @@ the verified key fingerprint. A request carries no credential of its own.
   place, which could enroll a key never meant for aplane. The tunnel client
   uses an SSH agent only when it is given no identity file, which a
   configured endpoint always has
+- `install.sh` makes the default client identity with `ssh-keygen`. An
+  identity file the tunnel client creates on first use, and a host key the
+  signer creates at start, are written by the same code
+  (`sshtunnel.CreateIdentityKey`): a new Ed25519 key, mode 0600 (its
+  directory made 0700 when missing), created with `O_EXCL` so an existing
+  file (perhaps a key a node enrolled) is never replaced, synced before it is
+  closed and removed if the write fails, and the PEM zeroed once written. A
+  leading `~` in a client's identity path is the home directory, for creating,
+  reading and connecting alike; the host key path is used as written
+- A client may require its identity file (`sshtunnel.Client.RequireIdentityFile`),
+  for a key that an explicit step creates and enrolls in one role. Then a
+  missing file, or none configured, fails connecting and enrolling with
+  `sshtunnel.ErrNoIdentityKey`, and a file that is there but unreadable,
+  unparsable or encrypted (`sshtunnel.ErrIdentityKeyEncrypted`) fails with its
+  own error: nothing is created and no SSH agent is consulted, so the client
+  never offers, or asks to enroll, a key it did not make for that purpose
 - Enrolled once per node, either by an operator approving the client's
   `enroll` request or by the operator importing the public key;
   the node records it in `identities/default/.ssh/authorized_keys`
@@ -488,6 +504,12 @@ A key that is not yet enrolled asks the node to enroll it, in a role: the
 answered at once; the key learns the outcome by connecting. Together with
 operator import of a client's public key (below), this is the whole
 bootstrap.
+
+The client side is `sshtunnel.Client.RequestEnrollment`, which takes the role
+to ask for and sends that role's verb from the table the server reads the
+command with (`enrollVerbs`, one verb per role), so client and server cannot
+disagree on a verb. A role with no verb is refused before anything is
+connected or created. apshell always asks for the client role.
 
 ```
 ┌──────────┐                                          ┌────────────┐

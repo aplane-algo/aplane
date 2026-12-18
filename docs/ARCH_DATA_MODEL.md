@@ -1129,7 +1129,8 @@ can only return a signature that assembly or the on-chain LogicSig rejects.
 ### Client Enrollment Lifecycle
 
 1. Client connects over SSH as `enroll` and runs `enroll [<label>]` (client
-   role) or `enroll-agent [<label>]` (agent role).
+   role) or `enroll-agent [<label>]` (agent role): `sshtunnel.Client.RequestEnrollment`
+   takes the role and sends its verb from the server's own verb table.
 2. Server verifies the fixed enrollment username and key-only bootstrap path.
 3. Server records the request, with its role, in
    `identities/default/.ssh/pending_enrollments.json` (one entry per key,
@@ -1431,7 +1432,7 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | Endpoint alias | local identifier | map key under `endpoints` | endpoint lookup by alias | `internal/config`, `internal/apshellapp` | ASCII letters, digits, `.`, `_`, `-`; aliases are local, not exported. |
 | Endpoint record | authoritative routing record | `endpoints.<alias>` | endpoint connection profile | `internal/config`, `internal/engine/connect` | `ssh://` URL; identity file and known hosts resolve relative to `APCLIENT_DATA`; unknown keys, the retired `signer_port`, `local_port`, and `token_file` among them, fail the load. |
 | Live cosigner inventory | routing metadata | authenticated `/keys` responses | operation-scoped route snapshot | `internal/engine/cosigned` | Keyed by embedded public key hex; never persisted and not ownership proof. |
-| Client SSH identity | client secret | `.ssh/id_ed25519` (endpoint `identity_file`); an SSH agent key only for a tunnel client given no identity file | SSH tunnel private key | `internal/sshtunnel`, `internal/engine/connect` | The client's only credential; enrolled per node through `enroll` (operator approval later) or operator import. Created on first use; a failure to create it is an error, not a switch to the agent's keys. |
+| Client SSH identity | client secret | `.ssh/id_ed25519` (endpoint `identity_file`); an SSH agent key only for a tunnel client given no identity file | SSH tunnel private key | `internal/sshtunnel`, `internal/engine/connect` | The client's only credential; enrolled per node through `enroll` (operator approval later) or operator import. Made by `install.sh` with `ssh-keygen`, or on first use by `sshtunnel.CreateIdentityKey` (Ed25519, mode 0600, never over an existing file, removed if the write fails); a failure to create it is an error, not a switch to the agent's keys. A client that sets `RequireIdentityFile` neither creates it nor uses an agent: a missing file is `ErrNoIdentityKey`. |
 | Known hosts | trust store | `.ssh/known_hosts` or endpoint override | SSH host-key verification | `internal/sshtunnel`, `internal/clientenroll`, `cmd/apconsole` | Host trust is not imported through endpoint envelope. |
 | Client mutation lock | local coordination | `.apclient.lock` | cache/config mutation serialization | `internal/clientdata` (lock ownership), used by `internal/clientstate` and `internal/config` | Prevents concurrent local writers from corrupting client state. |
 | MCP config | client config | `.mcp.json`, `.codex/config.toml` | installed MCP command registration | installer, `cmd/apshell` | Installer preserves existing files and writes `.aplane-installer.new` templates when needed. |

@@ -23,6 +23,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/aplane-algo/aplane/internal/auth"
 )
 
 func TestKeepaliveStopSignalStopIsConcurrentSafe(t *testing.T) {
@@ -92,33 +94,6 @@ func TestClientResetCloseSignalAllowsReuseAfterClose(t *testing.T) {
 	case <-ch:
 		t.Fatal("close signal remained closed after reset")
 	default:
-	}
-}
-
-func TestGenerateIdentityKeyDoesNotOverwriteExistingFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "id_ed25519")
-	original := []byte("existing key")
-	if err := os.WriteFile(path, original, 0o644); err != nil {
-		t.Fatalf("WriteFile(existing) error = %v", err)
-	}
-	client := NewClient("example.com", 22, path, filepath.Join(t.TempDir(), "known_hosts"))
-
-	if _, err := client.generateIdentityKey(path); err == nil {
-		t.Fatal("generateIdentityKey(existing) error = nil, want create-new failure")
-	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile(existing) error = %v", err)
-	}
-	if string(got) != string(original) {
-		t.Fatalf("existing key overwritten: got %q, want %q", got, original)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("Stat(existing) error = %v", err)
-	}
-	if info.Mode().Perm() != 0o644 {
-		t.Fatalf("existing key mode = %04o, want 0644 unchanged", info.Mode().Perm())
 	}
 }
 
@@ -532,7 +507,7 @@ func TestRequestEnrollmentRejectsOversizedReplyWithoutHanging(t *testing.T) {
 			defer cancel()
 			result := make(chan error, 1)
 			go func() {
-				_, err := NewClient(host, port, identityPath, knownHostsPath).RequestEnrollment(ctx, "")
+				_, err := NewClient(host, port, identityPath, knownHostsPath).RequestEnrollment(ctx, auth.RoleClient, "")
 				result <- err
 			}()
 			select {
@@ -561,7 +536,7 @@ func TestRequestEnrollmentReadsAReplyOfExactlyTheCap(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	_, err := NewClient(host, port, identityPath, knownHostsPath).RequestEnrollment(ctx, "")
+	_, err := NewClient(host, port, identityPath, knownHostsPath).RequestEnrollment(ctx, auth.RoleClient, "")
 	if err == nil || !strings.Contains(err.Error(), "unexpected enrollment response") {
 		t.Fatalf("RequestEnrollment() error = %v, want the reply read and refused as unexpected", err)
 	}
@@ -581,7 +556,7 @@ func TestRequestEnrollmentRefusesAServerThatSkipsKeyAuthentication(t *testing.T)
 	client := NewClient(host, port, identityPath, knownHostsPath)
 	started := false
 	client.SetEnrollmentStartCallback(func(string) { started = true })
-	result, err := client.RequestEnrollment(ctx, "")
+	result, err := client.RequestEnrollment(ctx, auth.RoleClient, "")
 	if err == nil || !strings.Contains(err.Error(), "did not authenticate this client's SSH key") {
 		t.Fatalf("RequestEnrollment() = (%+v, %v), want a refusal", result, err)
 	}
@@ -603,7 +578,7 @@ func TestRequestEnrollmentEscapesExitSignalText(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	_, err := NewClient(host, port, identityPath, knownHostsPath).RequestEnrollment(ctx, "")
+	_, err := NewClient(host, port, identityPath, knownHostsPath).RequestEnrollment(ctx, auth.RoleClient, "")
 	if err == nil {
 		t.Fatal("RequestEnrollment() error = nil, want the exit signal")
 	}
@@ -628,7 +603,7 @@ func TestRequestEnrollmentEscapesServerErrorWithoutDoubleQuoting(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client := NewClient(host, port, identityPath, knownHostsPath)
-	_, err := client.RequestEnrollment(ctx, "")
+	_, err := client.RequestEnrollment(ctx, auth.RoleClient, "")
 	if err == nil {
 		t.Fatal("RequestEnrollment() error = nil, want server error")
 	}
@@ -656,7 +631,7 @@ func TestRequestEnrollmentEscapesMismatchedFingerprint(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client := NewClient(host, port, identityPath, knownHostsPath)
-	_, err := client.RequestEnrollment(ctx, "")
+	_, err := client.RequestEnrollment(ctx, auth.RoleClient, "")
 	if err == nil {
 		t.Fatal("RequestEnrollment() error = nil, want fingerprint mismatch")
 	}

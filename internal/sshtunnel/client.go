@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 	"golang.org/x/crypto/ssh"
@@ -106,6 +107,7 @@ type Client struct {
 	sshClient *ssh.Client
 
 	identityFile      string
+	identityRequired  bool // RequireIdentityFile: no created identity, no SSH agent
 	knownHostsPath    string
 	hostKeyApproval   HostKeyApprovalHandler // Callback for TOFU host key approval
 	onEnrollmentStart func(string)
@@ -170,6 +172,20 @@ func (c *Client) SetIdentityCreatedCallback(callback func(IdentityCreated)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.onIdentityCreated = callback
+}
+
+// RequireIdentityFile makes the identity file the client's only credential:
+// when it is missing, or none is configured, connecting and enrolling fail
+// with ErrNoIdentityKey. By default a missing file is created and a client
+// with no identity file offers the SSH agent's keys. It exists for a client
+// whose key an explicit step creates and enrolls in one role (apagent's init
+// and enroll): such a client must never offer, or ask a node to enroll, a key
+// it did not make for that purpose, one created by accident at a mistyped
+// path or held by the user's SSH agent.
+func (c *Client) RequireIdentityFile() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.identityRequired = true
 }
 
 // SetHostKeyApprovalHandler sets a callback for TOFU host key approval.
@@ -259,14 +275,24 @@ func (c *Client) ConnectWithKey(ctx context.Context) error {
 // identity file is the key the node enrolled, so failing to create it is an
 // error, never a switch to the agent's keys, which would offer (and could
 // enroll) a key the user never meant for aplane. When another process
-// created the file first, the key it wrote is used.
+// created the file first, the key it wrote is used. Under
+// RequireIdentityFile the file must exist and nothing else is used.
 func (c *Client) authMethod(onSigned func(string)) (ssh.AuthMethod, net.Conn, error) {
+	c.mu.Lock()
+	identityRequired := c.identityRequired
+	c.mu.Unlock()
 	if c.identityFile == "" {
+		if identityRequired {
+			return nil, nil, fmt.Errorf("%w: no identity file is configured", ErrNoIdentityKey)
+		}
 		return c.agentAuthMethod(onSigned)
 	}
 	identityPath := expandUserPath(c.identityFile)
 	keyData, err := readKeyFile(identityPath)
 	if os.IsNotExist(err) {
+		if identityRequired {
+			return nil, nil, fmt.Errorf("%w: %s", ErrNoIdentityKey, identityPath)
+		}
 		signer, genErr := c.generateIdentityKey(identityPath)
 		if genErr == nil {
 			return ssh.PublicKeys(observeAuthSigner(signer, onSigned)), nil, nil
@@ -284,35 +310,18 @@ func (c *Client) authMethod(onSigned func(string)) (ssh.AuthMethod, net.Conn, er
 	signer, err := ssh.ParsePrivateKey(keyData)
 	if err != nil {
 		if _, ok := err.(*ssh.PassphraseMissingError); ok {
-			return nil, nil, fmt.Errorf("the SSH key at %s is encrypted, so apshell can't use it; "+
-				"point the endpoint's identity_file at an unencrypted key", identityPath)
+			return nil, nil, fmt.Errorf("%w: %s; use an unencrypted key", ErrIdentityKeyEncrypted, identityPath)
 		}
 		return nil, nil, fmt.Errorf("failed to parse SSH identity file %s: %w", identityPath, err)
 	}
 	return ssh.PublicKeys(observeAuthSigner(signer, onSigned)), nil, nil
 }
 
-// generateIdentityKey creates a new Ed25519 key pair and saves it to the specified path.
-// Returns the signer for immediate use. ReadIdentityPublicKey gets the public key.
 func (c *Client) generateIdentityKey(path string) (ssh.Signer, error) {
-	pemBytes, signer, err := newEd25519KeyPEM()
+	signer, err := createKeyFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer crypto.ZeroBytes(pemBytes)
-
-	// Ensure directory exists
-	dir := filepath.Dir(path)
-	if dir != "." && dir != "" {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return nil, fmt.Errorf("failed to create directory: %w", err)
-		}
-	}
-
-	if err := writeNewKeyFile(path, pemBytes); err != nil {
-		return nil, fmt.Errorf("failed to write private key: %w", err)
-	}
-
 	c.announceIdentityCreated(IdentityCreated{Path: path, Fingerprint: ssh.FingerprintSHA256(signer.PublicKey())})
 
 	return signer, nil
@@ -571,14 +580,19 @@ type EnrollmentResult struct {
 }
 
 // RequestEnrollment connects as the enrollment user and asks the node to
-// enroll this client's key, with an optional display label. It is a one-shot
-// operation: connect, submit, receive the answer, disconnect. The request is
-// recorded for the operator to approve later; the client learns the outcome
-// by connecting. No credential is returned: the key is the credential.
-func (c *Client) RequestEnrollment(ctx context.Context, label string) (EnrollmentResult, error) {
+// enroll this client's key in role, with an optional display label. It is a
+// one-shot operation: connect, submit, receive the answer, disconnect. The
+// request is recorded for the operator to approve later; the client learns
+// the outcome by connecting. No credential is returned: the key is the
+// credential.
+func (c *Client) RequestEnrollment(ctx context.Context, role auth.Role, label string) (EnrollmentResult, error) {
 	var none EnrollmentResult
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	command, ok := enrollmentCommandLine(role, label)
+	if !ok {
+		return none, fmt.Errorf("%w: %q", errUnknownEnrollmentRole, role)
 	}
 	// The label is checked as it is sent, so a client refuses what the
 	// server would.
@@ -644,7 +658,7 @@ func (c *Client) RequestEnrollment(ctx context.Context, label string) (Enrollmen
 		return none, fmt.Errorf("failed to create stdout pipe: %w", err)
 	}
 
-	if err := session.Start(enrollmentCommandLine(label)); err != nil {
+	if err := session.Start(command); err != nil {
 		if ctx.Err() != nil {
 			return none, ctx.Err()
 		}
@@ -734,16 +748,23 @@ func safeEnrollmentText(s string) string {
 	return b.String() + "..."
 }
 
-// clientEnrollVerb is the exec command that asks for the client role, the
-// one this client enrolls in; enrollVerbs maps it.
-const clientEnrollVerb = "enroll"
+// errUnknownEnrollmentRole refuses an enrollment request for a role that no
+// verb in enrollVerbs asks for.
+var errUnknownEnrollmentRole = errors.New("no enrollment command asks for this role")
 
-// enrollmentCommandLine renders the exec command for an enrollment request.
-func enrollmentCommandLine(label string) string {
-	if label == "" {
-		return clientEnrollVerb
+// enrollmentCommandLine renders the exec command that asks for role: its verb
+// in enrollVerbs, the table the server reads the command with, then the label
+// if there is one. It reports false for a role with no verb.
+func enrollmentCommandLine(role auth.Role, label string) (string, bool) {
+	for verb, verbRole := range enrollVerbs {
+		if verbRole == role {
+			if label == "" {
+				return verb, true
+			}
+			return verb + " " + label, true
+		}
 	}
-	return clientEnrollVerb + " " + label
+	return "", false
 }
 
 // monitorConnection monitors the SSH connection and detects when it dies

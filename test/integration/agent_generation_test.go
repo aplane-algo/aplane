@@ -17,8 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
@@ -34,7 +33,6 @@ type agentNode struct {
 	env         *sshEnrollmentEnv
 	ipc         *transport.IPCClient
 	sshCfg      config.ClientEndpointSSH
-	hostKey     ssh.PublicKey
 	keyPath     string
 	fingerprint string
 	workDir     string // the signer's data directory
@@ -57,24 +55,21 @@ func startAgentNode(t *testing.T) *agentNode {
 		env:         env,
 		ipc:         ipcClient,
 		sshCfg:      mustLoadClientSSHConfig(t),
-		hostKey:     mustLoadSSHPublicKey(t, filepath.Join(env.SignerDataDir, ".ssh", "ssh_host_key.pub")),
 		keyPath:     keyPath,
 		fingerprint: mustClientKeyFingerprint(t, keyPath+".pub"),
 		workDir:     signerd.GetWorkDir(),
 	}
 }
 
-// request asks for the agent role with the SSH exec command.
+// request asks for the agent role with the key file alone, as an agent
+// client does.
 func (n *agentNode) request(label string) {
 	n.t.Helper()
-	client, err := dialEnrollmentClient(n.t, n.sshCfg.Host, n.sshCfg.Port, "enroll", mustLoadSSHSigner(n.t, n.keyPath), n.hostKey)
-	if err != nil {
-		n.t.Fatalf("dial enrollment: %v", err)
-	}
-	defer func() { _ = client.Close() }()
-	output, exitCode, err := runEnrollmentExec(n.t, client, "enroll-agent "+label)
-	if err != nil || exitCode != 0 || output != "pending "+n.fingerprint+"\n" {
-		n.t.Fatalf("enroll-agent = %q, exit %d, err %v", output, exitCode, err)
+	client := sshtunnel.NewClient(n.sshCfg.Host, n.sshCfg.Port, n.keyPath, n.sshCfg.KnownHostsPath)
+	client.RequireIdentityFile()
+	result, err := client.RequestEnrollment(context.Background(), auth.RoleAgent, label)
+	if err != nil || !result.Pending || result.Fingerprint != n.fingerprint {
+		n.t.Fatalf("agent enrollment request = %+v, %v; want pending for %s", result, err, n.fingerprint)
 	}
 }
 
@@ -94,21 +89,28 @@ type agentAPI struct {
 	http   *http.Client
 }
 
+// agentAPIAuthority is the host an agent's requests name; the transport
+// carries them over the tunnel and dials nothing else.
+const agentAPIAuthority = "signer.aplane.invalid:80"
+
+// connect opens the agent's tunnel as an agent client does: with its key file
+// alone, and HTTP over the SSH transport every client binary shares.
 func (n *agentNode) connect() *agentAPI {
 	n.t.Helper()
 	tunnel := sshtunnel.NewClient(n.sshCfg.Host, n.sshCfg.Port, n.keyPath, n.sshCfg.KnownHostsPath)
+	tunnel.RequireIdentityFile()
 	if err := tunnel.ConnectWithKey(context.Background()); err != nil {
 		n.t.Fatalf("agent tunnel: %v", err)
 	}
 	n.t.Cleanup(func() { _ = tunnel.Close() })
-	return &agentAPI{t: n.t, tunnel: tunnel, http: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return tunnel.DialSignerAPI(ctx) },
-	}}}
+	transport := sshtunnel.NewHTTPTransport(tunnel, agentAPIAuthority)
+	n.t.Cleanup(transport.CloseIdleConnections)
+	return &agentAPI{t: n.t, tunnel: tunnel, http: &http.Client{Timeout: 30 * time.Second, Transport: transport}}
 }
 
 func (a *agentAPI) call(method, path, body string) (int, string) {
 	a.t.Helper()
-	req, err := http.NewRequest(method, "http://signer"+path, strings.NewReader(body))
+	req, err := http.NewRequest(method, "http://"+agentAPIAuthority+path, strings.NewReader(body))
 	if err != nil {
 		a.t.Fatal(err)
 	}

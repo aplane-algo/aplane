@@ -5,16 +5,12 @@ package sshtunnel
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/binary"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,10 +47,12 @@ const (
 
 // enrollVerbs maps each exec command an enrollment connection may run to
 // the role it asks for; an optional label follows the command, separated by
-// a space. Only a role here can be asked for by an unauthenticated key.
+// a space. Only a role here can be asked for by an unauthenticated key. The
+// client sends the verb of the role it asks for from this table
+// (enrollmentCommandLine), so each role has exactly one verb.
 var enrollVerbs = map[string]auth.Role{
-	clientEnrollVerb: auth.RoleClient,
-	"enroll-agent":   auth.RoleAgent,
+	"enroll":       auth.RoleClient,
+	"enroll-agent": auth.RoleAgent,
 }
 
 // isClosedConnError returns true if the error is due to use of a closed connection
@@ -469,75 +467,11 @@ func loadOrGenerateHostKey(path string) (ssh.Signer, error) {
 		return nil, fmt.Errorf("failed to read host key %s: %w", path, err)
 	}
 
-	// Generate Ed25519 key and persist it
-	pemBytes, signer, err := newEd25519KeyPEM()
+	signer, err := createKeyFile(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create host key %s: %w", path, err)
 	}
-	defer crypto.ZeroBytes(pemBytes)
-
-	dir := filepath.Dir(path)
-	if dir != "." && dir != "" {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return nil, fmt.Errorf("failed to create host key directory %s: %w", dir, err)
-		}
-	}
-
-	if err := writeNewKeyFile(path, pemBytes); err != nil {
-		return nil, fmt.Errorf("failed to write host key %s: %w", path, err)
-	}
-
 	return signer, nil
-}
-
-// Private key file I/O and key generation. Tests replace them to watch the
-// private key bytes aplane holds.
-var (
-	readKeyFile        = os.ReadFile
-	writeNewKeyFile    = writeNewPrivateKeyFile
-	generateEd25519Key = ed25519.GenerateKey
-)
-
-// newEd25519KeyPEM generates an Ed25519 key and returns it as an OpenSSH PEM
-// file, with a signer parsed from that file. The raw key and the marshalled
-// block are zeroed before it returns; the caller writes the PEM and then
-// zeroes it. The signer holds x/crypto/ssh's own copy of the key, apart from
-// every buffer zeroed here.
-func newEd25519KeyPEM() ([]byte, ssh.Signer, error) {
-	_, privateKey, err := generateEd25519Key(rand.Reader)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to generate Ed25519 key: %w", err)
-	}
-	defer crypto.ZeroBytes(privateKey)
-
-	block, err := ssh.MarshalPrivateKey(privateKey, "")
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to encode private key: %w", err)
-	}
-	defer crypto.ZeroBytes(block.Bytes)
-	pemBytes := pem.EncodeToMemory(block)
-
-	signer, err := ssh.ParsePrivateKey(pemBytes)
-	if err != nil {
-		crypto.ZeroBytes(pemBytes)
-		return nil, nil, fmt.Errorf("failed to create signer: %w", err)
-	}
-	return pemBytes, signer, nil
-}
-
-func writeNewPrivateKeyFile(path string, pemBytes []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(pemBytes); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return nil
 }
 
 // handlePublicKeyAuth decides key eligibility; SSH then verifies possession,
