@@ -8,11 +8,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -24,6 +28,19 @@ const (
 	contractErrorClassificationsFileName = "error_code_classifications.json"
 	contractFixtureSchemaVersion         = 1
 )
+
+// contractSuite names a fixture directory under test/contracts. The signer
+// API suite is the contract the SDK repository mirrors byte for byte; the agent
+// API suite pins the agent-only routes, whose one consumer is apagent, and is
+// never copied to the SDKs.
+type contractSuite string
+
+const (
+	signerAPIContract contractSuite = "signerapi"
+	agentAPIContract  contractSuite = "agentapi"
+)
+
+var contractSuites = []contractSuite{signerAPIContract, agentAPIContract}
 
 type contractFixtureManifest struct {
 	SchemaVersion int      `json:"schema_version"`
@@ -40,44 +57,45 @@ type contractErrorClassificationsFixture struct {
 	Classifications map[string]string `json:"classifications"`
 }
 
-func contractFixturePath(t *testing.T, name string) string {
+func (s contractSuite) dir(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("failed to resolve test file path")
 	}
-	return filepath.Join(filepath.Dir(file), "..", "..", "test", "contracts", "signerapi", name)
+	return filepath.Join(filepath.Dir(file), "..", "..", "test", "contracts", string(s))
 }
 
-func contractFixtureDir(t *testing.T) string {
+func (s contractSuite) path(t *testing.T, name string) string {
 	t.Helper()
-	return filepath.Dir(contractFixturePath(t, "README.md"))
+	return filepath.Join(s.dir(t), name)
 }
 
-func expectedContractFixtureNames(t *testing.T) []string {
+func (s contractSuite) expectedFixtureNames(t *testing.T) []string {
 	t.Helper()
 	var manifest contractFixtureManifest
-	readContractMetadata(t, contractFixtureManifestName, &manifest)
+	s.readMetadata(t, contractFixtureManifestName, &manifest)
+	label := string(s) + "/" + contractFixtureManifestName
 	if manifest.SchemaVersion != contractFixtureSchemaVersion {
-		t.Fatalf("%s schema_version = %d, want %d", contractFixtureManifestName, manifest.SchemaVersion, contractFixtureSchemaVersion)
+		t.Fatalf("%s schema_version = %d, want %d", label, manifest.SchemaVersion, contractFixtureSchemaVersion)
 	}
-	names := sortedUniqueStrings(t, contractFixtureManifestName, manifest.Fixtures)
+	names := sortedUniqueStrings(t, label, manifest.Fixtures)
 	for _, name := range names {
 		if !strings.HasSuffix(name, ".json") {
-			t.Fatalf("%s contains non-json fixture %q", contractFixtureManifestName, name)
+			t.Fatalf("%s contains non-json fixture %q", label, name)
 		}
 		if isContractMetadataFile(name) {
-			t.Fatalf("%s must list API payload fixtures only, not metadata file %q", contractFixtureManifestName, name)
+			t.Fatalf("%s must list API payload fixtures only, not metadata file %q", label, name)
 		}
 	}
 	return names
 }
 
-func committedContractFixtureNames(t *testing.T) []string {
+func (s contractSuite) committedFixtureNames(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(contractFixtureDir(t))
+	entries, err := os.ReadDir(s.dir(t))
 	if err != nil {
-		t.Fatalf("read contract fixture dir: %v", err)
+		t.Fatalf("read %s contract fixture dir: %v", s, err)
 	}
 	var names []string
 	for _, entry := range entries {
@@ -98,20 +116,20 @@ func isContractMetadataFile(name string) bool {
 	}
 }
 
-func readContractMetadata(t *testing.T, name string, out any) {
+func (s contractSuite) readMetadata(t *testing.T, name string, out any) {
 	t.Helper()
-	raw, err := os.ReadFile(contractFixturePath(t, name))
+	raw, err := os.ReadFile(s.path(t, name))
 	if err != nil {
-		t.Fatalf("read contract metadata %s: %v", name, err)
+		t.Fatalf("read contract metadata %s/%s: %v", s, name, err)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		t.Fatalf("unmarshal contract metadata %s: %v", name, err)
+		t.Fatalf("unmarshal contract metadata %s/%s: %v", s, name, err)
 	}
 }
 
-func assertContractRoundTrip[T any](t *testing.T, name string) {
+func assertContractRoundTrip[T any](t *testing.T, suite contractSuite, name string) {
 	t.Helper()
-	raw, err := os.ReadFile(contractFixturePath(t, name))
+	raw, err := os.ReadFile(suite.path(t, name))
 	if err != nil {
 		t.Fatalf("read fixture %s: %v", name, err)
 	}
@@ -139,81 +157,96 @@ func assertContractRoundTrip[T any](t *testing.T, name string) {
 	}
 }
 
+type contractRoundTrip struct {
+	name string
+	run  func(*testing.T, contractSuite, string)
+}
+
+// Every fixture a suite's manifest lists must round-trip, so each suite's
+// table names exactly its manifest.
 func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
-	tests := []struct {
-		name string
-		run  func(*testing.T, string)
-	}{
-		{"group_sign_request_mixed.json", assertContractRoundTrip[GroupSignRequest]},
-		{"group_sign_request_native_pq.json", assertContractRoundTrip[GroupSignRequest]},
-		{"group_sign_request_passthrough_lsig.json", assertContractRoundTrip[GroupSignRequest]},
-		{"group_sign_response_mutated.json", assertContractRoundTrip[GroupSignResponse]},
-		{"assembly_request_mixed.json", assertContractRoundTrip[AssemblyRequest]},
-		{"assembly_response.json", assertContractRoundTrip[AssemblyResponse]},
-		{"group_plan_response_mutated.json", assertContractRoundTrip[GroupPlanResponse]},
-		{"error_response.json", assertContractRoundTrip[ErrorResponse]},
-		{"keys_response_plain_host.json", assertContractRoundTrip[KeysResponse]},
-		{"keys_response_bounded.json", assertContractRoundTrip[KeysResponse]},
-		{"keys_response_generic.json", assertContractRoundTrip[KeysResponse]},
-		{"keys_response_component.json", assertContractRoundTrip[KeysResponse]},
-		{"keys_response_rotating_wotsc.json", assertContractRoundTrip[KeysResponse]},
-		{"keys_response_rotating_xmss.json", assertContractRoundTrip[KeysResponse]},
-		{"rotating_prepare_request.json", assertContractRoundTrip[RotatingPrepareRequest]},
-		{"rotating_prepare_response.json", assertContractRoundTrip[RotatingPrepareResponse]},
-		{"rotating_sign_request.json", assertContractRoundTrip[RotatingSignRequest]},
-		{"rotating_sign_response.json", assertContractRoundTrip[RotatingSignResponse]},
-		{"keytypes_response_full.json", assertContractRoundTrip[KeyTypesResponse]},
-		{"keytypes_response_bounded.json", assertContractRoundTrip[KeyTypesResponse]},
-		{"keytypes_response_per_key.json", assertContractRoundTrip[KeyTypesResponse]},
-		{"admin_generate_request_generic.json", assertContractRoundTrip[AdminGenerateRequest]},
-		{"admin_generate_response_generic.json", assertContractRoundTrip[AdminGenerateResponse]},
-		{"admin_generate_response_component.json", assertContractRoundTrip[AdminGenerateResponse]},
-		{"admin_generate_prepare_response_plain_host.json", assertContractRoundTrip[AdminGeneratePrepareResponse]},
-		{"cosigners_response.json", assertContractRoundTrip[CosignersResponse]},
-		{"policy_context_response.json", assertContractRoundTrip[PolicyContextResponse]},
-		{"policy_document_response_default.json", assertContractRoundTrip[PolicyDocumentResponse]},
-		{"policy_document_response_own.json", assertContractRoundTrip[PolicyDocumentResponse]},
-		{"asset_lookup_request.json", assertContractRoundTrip[AssetLookupRequest]},
-		{"asset_lookup_response.json", assertContractRoundTrip[AssetLookupResponse]},
-		{"admin_delete_response_success.json", assertContractRoundTrip[AdminDeleteResponse]},
-		{"cancel_sign_request.json", assertContractRoundTrip[CancelSignRequest]},
-		{"cancel_sign_response_not_found.json", assertContractRoundTrip[CancelSignResponse]},
-		{"cancel_sign_response_success.json", assertContractRoundTrip[CancelSignResponse]},
-		{"component_request.json", assertContractRoundTrip[ComponentRequest]},
-		{"component_response.json", assertContractRoundTrip[ComponentResponse]},
-		{"health_response_ready.json", assertContractRoundTrip[HealthResponse]},
-		{"status_response_ready.json", assertContractRoundTrip[StatusResponse]},
-		{"status_response_rotating.json", assertContractRoundTrip[StatusResponse]},
-		{"rotating_recover_request.json", assertContractRoundTrip[RotatingRecoverRequest]},
-		{"rotating_recover_response.json", assertContractRoundTrip[RotatingRecoverResponse]},
-		{"rotating_recover_response_lookup.json", assertContractRoundTrip[RotatingRecoverResponse]},
+	roundTrips := map[contractSuite][]contractRoundTrip{
+		signerAPIContract: {
+			{"group_sign_request_mixed.json", assertContractRoundTrip[GroupSignRequest]},
+			{"group_sign_request_native_pq.json", assertContractRoundTrip[GroupSignRequest]},
+			{"group_sign_request_passthrough_lsig.json", assertContractRoundTrip[GroupSignRequest]},
+			{"group_sign_response_mutated.json", assertContractRoundTrip[GroupSignResponse]},
+			{"assembly_request_mixed.json", assertContractRoundTrip[AssemblyRequest]},
+			{"assembly_response.json", assertContractRoundTrip[AssemblyResponse]},
+			{"group_plan_response_mutated.json", assertContractRoundTrip[GroupPlanResponse]},
+			{"error_response.json", assertContractRoundTrip[ErrorResponse]},
+			{"keys_response_plain_host.json", assertContractRoundTrip[KeysResponse]},
+			{"keys_response_bounded.json", assertContractRoundTrip[KeysResponse]},
+			{"keys_response_generic.json", assertContractRoundTrip[KeysResponse]},
+			{"keys_response_component.json", assertContractRoundTrip[KeysResponse]},
+			{"keys_response_rotating_wotsc.json", assertContractRoundTrip[KeysResponse]},
+			{"keys_response_rotating_xmss.json", assertContractRoundTrip[KeysResponse]},
+			{"rotating_prepare_request.json", assertContractRoundTrip[RotatingPrepareRequest]},
+			{"rotating_prepare_response.json", assertContractRoundTrip[RotatingPrepareResponse]},
+			{"rotating_sign_request.json", assertContractRoundTrip[RotatingSignRequest]},
+			{"rotating_sign_response.json", assertContractRoundTrip[RotatingSignResponse]},
+			{"keytypes_response_full.json", assertContractRoundTrip[KeyTypesResponse]},
+			{"keytypes_response_bounded.json", assertContractRoundTrip[KeyTypesResponse]},
+			{"keytypes_response_per_key.json", assertContractRoundTrip[KeyTypesResponse]},
+			{"admin_generate_request_generic.json", assertContractRoundTrip[AdminGenerateRequest]},
+			{"admin_generate_response_generic.json", assertContractRoundTrip[AdminGenerateResponse]},
+			{"admin_generate_response_component.json", assertContractRoundTrip[AdminGenerateResponse]},
+			{"admin_generate_prepare_response_plain_host.json", assertContractRoundTrip[AdminGeneratePrepareResponse]},
+			{"admin_delete_response_success.json", assertContractRoundTrip[AdminDeleteResponse]},
+			{"cancel_sign_request.json", assertContractRoundTrip[CancelSignRequest]},
+			{"cancel_sign_response_not_found.json", assertContractRoundTrip[CancelSignResponse]},
+			{"cancel_sign_response_success.json", assertContractRoundTrip[CancelSignResponse]},
+			{"component_request.json", assertContractRoundTrip[ComponentRequest]},
+			{"component_response.json", assertContractRoundTrip[ComponentResponse]},
+			{"health_response_ready.json", assertContractRoundTrip[HealthResponse]},
+			{"status_response_ready.json", assertContractRoundTrip[StatusResponse]},
+			{"status_response_rotating.json", assertContractRoundTrip[StatusResponse]},
+			{"rotating_recover_request.json", assertContractRoundTrip[RotatingRecoverRequest]},
+			{"rotating_recover_response.json", assertContractRoundTrip[RotatingRecoverResponse]},
+			{"rotating_recover_response_lookup.json", assertContractRoundTrip[RotatingRecoverResponse]},
+		},
+		agentAPIContract: {
+			{"cosigners_response.json", assertContractRoundTrip[CosignersResponse]},
+			{"policy_context_response.json", assertContractRoundTrip[PolicyContextResponse]},
+			{"policy_document_response_default.json", assertContractRoundTrip[PolicyDocumentResponse]},
+			{"policy_document_response_own.json", assertContractRoundTrip[PolicyDocumentResponse]},
+			{"asset_lookup_request.json", assertContractRoundTrip[AssetLookupRequest]},
+			{"asset_lookup_response.json", assertContractRoundTrip[AssetLookupResponse]},
+		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tt.run(t, tt.name)
+	for _, suite := range contractSuites {
+		t.Run(string(suite), func(t *testing.T) {
+			var names []string
+			for _, tt := range roundTrips[suite] {
+				names = append(names, tt.name)
+				t.Run(tt.name, func(t *testing.T) {
+					tt.run(t, suite, tt.name)
+				})
+			}
+			assertStringSetEqual(t, string(suite)+" round-trip fixtures", suite.expectedFixtureNames(t), names)
 		})
 	}
 }
 
 func TestSignerAPIRequestFixturesValidate(t *testing.T) {
 	var prepare RotatingPrepareRequest
-	readContractMetadata(t, "rotating_prepare_request.json", &prepare)
+	signerAPIContract.readMetadata(t, "rotating_prepare_request.json", &prepare)
 	if err := prepare.Validate(); err != nil {
 		t.Fatalf("rotating_prepare_request.json: Validate() = %v", err)
 	}
 	var sign RotatingSignRequest
-	readContractMetadata(t, "rotating_sign_request.json", &sign)
+	signerAPIContract.readMetadata(t, "rotating_sign_request.json", &sign)
 	if err := sign.Validate(); err != nil {
 		t.Fatalf("rotating_sign_request.json: Validate() = %v", err)
 	}
 	var recover RotatingRecoverRequest
-	readContractMetadata(t, "rotating_recover_request.json", &recover)
+	signerAPIContract.readMetadata(t, "rotating_recover_request.json", &recover)
 	if err := recover.Validate(); err != nil {
 		t.Fatalf("rotating_recover_request.json: Validate() = %v", err)
 	}
 	var lookup AssetLookupRequest
-	readContractMetadata(t, "asset_lookup_request.json", &lookup)
+	agentAPIContract.readMetadata(t, "asset_lookup_request.json", &lookup)
 	if err := lookup.Validate(); err != nil {
 		t.Fatalf("asset_lookup_request.json: Validate() = %v", err)
 	}
@@ -232,86 +265,144 @@ func TestSignerAPIRequestFixturesValidate(t *testing.T) {
 
 func TestSignerAPIComponentRequestFixtureValidates(t *testing.T) {
 	var request ComponentRequest
-	readContractMetadata(t, "component_request.json", &request)
+	signerAPIContract.readMetadata(t, "component_request.json", &request)
 	if err := request.Validate(); err != nil {
 		t.Fatalf("component_request.json does not satisfy its wire validator: %v", err)
 	}
 }
 
 func TestSignerAPIContractFixtureManifest(t *testing.T) {
-	expected := expectedContractFixtureNames(t)
-	if got := committedContractFixtureNames(t); !reflect.DeepEqual(got, expected) {
-		t.Fatalf("contract fixture manifest mismatch\nwant: %#v\n got: %#v", expected, got)
-	}
-	for _, name := range expected {
-		raw, err := os.ReadFile(contractFixturePath(t, name))
-		if err != nil {
-			t.Fatalf("read fixture %s: %v", name, err)
-		}
-		var value any
-		if err := json.Unmarshal(raw, &value); err != nil {
-			t.Fatalf("fixture %s is not valid JSON: %v", name, err)
-		}
+	for _, suite := range contractSuites {
+		t.Run(string(suite), func(t *testing.T) {
+			expected := suite.expectedFixtureNames(t)
+			if got := suite.committedFixtureNames(t); !reflect.DeepEqual(got, expected) {
+				t.Fatalf("%s contract fixture manifest mismatch\nwant: %#v\n got: %#v", suite, expected, got)
+			}
+			for _, name := range expected {
+				raw, err := os.ReadFile(suite.path(t, name))
+				if err != nil {
+					t.Fatalf("read fixture %s/%s: %v", suite, name, err)
+				}
+				var value any
+				if err := json.Unmarshal(raw, &value); err != nil {
+					t.Fatalf("fixture %s/%s is not valid JSON: %v", suite, name, err)
+				}
+			}
+		})
 	}
 }
 
+// Every error-code constant belongs to exactly one set: the shared set in
+// signerapi, which the SDKs mirror, or the agent routes' set in agentapi.
 func TestSignerAPIContractErrorCodes(t *testing.T) {
-	var fixture contractErrorCodesFixture
-	readContractMetadata(t, contractErrorCodesFixtureName, &fixture)
-	if fixture.SchemaVersion != contractFixtureSchemaVersion {
-		t.Fatalf("%s schema_version = %d, want %d", contractErrorCodesFixtureName, fixture.SchemaVersion, contractFixtureSchemaVersion)
+	owner := map[string]contractSuite{}
+	for _, suite := range contractSuites {
+		for _, code := range suite.errorCodes(t) {
+			if other, ok := owner[code]; ok {
+				t.Fatalf("error code %q is in both %s and %s", code, other, suite)
+			}
+			owner[code] = suite
+		}
 	}
-	assertStringSetEqual(t, "signer API error codes", signerAPIErrorCodes(t), fixture.Codes)
+	for _, code := range errorCodeConstants(t) {
+		if _, ok := owner[code]; !ok {
+			t.Errorf("error code constant %q is in neither %s nor %s", code, signerAPIContract, agentAPIContract)
+		}
+		delete(owner, code)
+	}
+	for code, suite := range owner {
+		t.Errorf("%s/%s lists %q, which error_codes.go does not declare", suite, contractErrorCodesFixtureName, code)
+	}
 }
 
+// Each set classifies exactly its own codes.
 func TestSignerAPIContractErrorClassifications(t *testing.T) {
-	var fixture contractErrorClassificationsFixture
-	readContractMetadata(t, contractErrorClassificationsFileName, &fixture)
-	if fixture.SchemaVersion != contractFixtureSchemaVersion {
-		t.Fatalf("%s schema_version = %d, want %d", contractErrorClassificationsFileName, fixture.SchemaVersion, contractFixtureSchemaVersion)
+	for _, suite := range contractSuites {
+		t.Run(string(suite), func(t *testing.T) {
+			var fixture contractErrorClassificationsFixture
+			suite.readMetadata(t, contractErrorClassificationsFileName, &fixture)
+			label := string(suite) + "/" + contractErrorClassificationsFileName
+			if fixture.SchemaVersion != contractFixtureSchemaVersion {
+				t.Fatalf("%s schema_version = %d, want %d", label, fixture.SchemaVersion, contractFixtureSchemaVersion)
+			}
+			var classifiedCodes []string
+			for code, class := range fixture.Classifications {
+				if strings.TrimSpace(class) == "" {
+					t.Fatalf("%s has empty classification for code %q", label, code)
+				}
+				classifiedCodes = append(classifiedCodes, code)
+			}
+			assertStringSetEqual(t, label, suite.errorCodes(t), classifiedCodes)
+		})
 	}
-
-	var classifiedCodes []string
-	for code, class := range fixture.Classifications {
-		if strings.TrimSpace(class) == "" {
-			t.Fatalf("%s has empty classification for code %q", contractErrorClassificationsFileName, code)
-		}
-		classifiedCodes = append(classifiedCodes, code)
-	}
-	assertStringSetEqual(t, "signer API error classifications", signerAPIErrorCodes(t), classifiedCodes)
 }
 
 func TestSignerAPIContractHashManifest(t *testing.T) {
-	want := readContractHashManifest(t)
-	got := computeContractHashes(t)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("contract fixture hash manifest mismatch\nwant: %#v\n got: %#v", want, got)
+	for _, suite := range contractSuites {
+		t.Run(string(suite), func(t *testing.T) {
+			want := suite.readHashManifest(t)
+			got := suite.computeHashes(t)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s contract fixture hash manifest mismatch\nwant: %#v\n got: %#v", suite, want, got)
+			}
+		})
 	}
 }
 
-func signerAPIErrorCodes(t *testing.T) []string {
+func (s contractSuite) errorCodes(t *testing.T) []string {
 	t.Helper()
-	return []string{
-		ErrCodeBadRequest,
-		ErrCodeUnauthorized,
-		ErrCodeForbidden,
-		ErrCodeLocked,
-		ErrCodeNotFound,
-		ErrCodeUnavailable,
-		ErrCodeCacheRefresh,
-		ErrCodeInternal,
-		ErrCodeCosignerRequired,
-		ErrCodeRekeyTargetNotListed,
-		ErrCodeRotatingSigningRequired,
-		ErrCodeRotatingStageUnproven,
-		ErrCodeRotatingStageChanged,
-		ErrCodeRotatingWindowNotCurrent,
-		ErrCodeRekeyTargetNotValid,
-		ErrCodeLabelInUse,
-		ErrCodePolicySnapshotChanged,
-		ErrCodeAssetInSet,
-		ErrCodeRateLimited,
+	var fixture contractErrorCodesFixture
+	s.readMetadata(t, contractErrorCodesFixtureName, &fixture)
+	label := string(s) + "/" + contractErrorCodesFixtureName
+	if fixture.SchemaVersion != contractFixtureSchemaVersion {
+		t.Fatalf("%s schema_version = %d, want %d", label, fixture.SchemaVersion, contractFixtureSchemaVersion)
 	}
+	return sortedUniqueStrings(t, label, fixture.Codes)
+}
+
+// errorCodeConstants reads the value of every ErrCode constant declared in
+// error_codes.go, so a constant added there joins the set check unasked.
+func errorCodeConstants(t *testing.T) []string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("failed to resolve test file path")
+	}
+	parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join(filepath.Dir(file), "error_codes.go"), nil, 0)
+	if err != nil {
+		t.Fatalf("parse error_codes.go: %v", err)
+	}
+	var codes []string
+	for _, decl := range parsed.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			value := spec.(*ast.ValueSpec)
+			for i, name := range value.Names {
+				if !strings.HasPrefix(name.Name, "ErrCode") {
+					continue
+				}
+				var lit *ast.BasicLit
+				if i < len(value.Values) {
+					lit, _ = value.Values[i].(*ast.BasicLit)
+				}
+				if lit == nil || lit.Kind != token.STRING {
+					t.Fatalf("error_codes.go: %s is not a string literal", name.Name)
+				}
+				code, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					t.Fatalf("error_codes.go: %s: %v", name.Name, err)
+				}
+				codes = append(codes, code)
+			}
+		}
+	}
+	if len(codes) == 0 {
+		t.Fatal("error_codes.go declares no ErrCode constants")
+	}
+	return codes
 }
 
 func assertStringSetEqual(t *testing.T, label string, want, got []string) {
@@ -340,9 +431,9 @@ func sortedUniqueStrings(t *testing.T, label string, values []string) []string {
 	return out
 }
 
-func readContractHashManifest(t *testing.T) map[string]string {
+func (s contractSuite) readHashManifest(t *testing.T) map[string]string {
 	t.Helper()
-	file, err := os.Open(contractFixturePath(t, contractFixtureHashManifestName))
+	file, err := os.Open(s.path(t, contractFixtureHashManifestName))
 	if err != nil {
 		t.Fatalf("open %s: %v", contractFixtureHashManifestName, err)
 	}
@@ -387,20 +478,20 @@ func readContractHashManifest(t *testing.T) map[string]string {
 	return hashes
 }
 
-func computeContractHashes(t *testing.T) map[string]string {
+func (s contractSuite) computeHashes(t *testing.T) map[string]string {
 	t.Helper()
-	entries, err := os.ReadDir(contractFixtureDir(t))
+	entries, err := os.ReadDir(s.dir(t))
 	if err != nil {
-		t.Fatalf("read contract fixture dir: %v", err)
+		t.Fatalf("read %s contract fixture dir: %v", s, err)
 	}
 	hashes := map[string]string{}
 	for _, entry := range entries {
 		if entry.IsDir() || entry.Name() == contractFixtureHashManifestName {
 			continue
 		}
-		raw, err := os.ReadFile(contractFixturePath(t, entry.Name()))
+		raw, err := os.ReadFile(s.path(t, entry.Name()))
 		if err != nil {
-			t.Fatalf("read contract fixture file %s: %v", entry.Name(), err)
+			t.Fatalf("read contract fixture file %s/%s: %v", s, entry.Name(), err)
 		}
 		sum := sha256.Sum256(raw)
 		hashes[entry.Name()] = hex.EncodeToString(sum[:])

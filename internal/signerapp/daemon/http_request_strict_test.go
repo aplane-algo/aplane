@@ -278,35 +278,38 @@ func fillEveryField(t *testing.T, v reflect.Value) {
 	}
 }
 
-// The request fixtures pin the SDKs' request shapes; each decodes strictly.
+// The request fixtures pin the request shapes of the SDKs (signerapi) and of
+// the agent routes (agentapi); each decodes strictly.
 func TestRequestContractFixturesDecodeStrictly(t *testing.T) {
 	fixtures := map[string]func() any{
-		"group_sign_request_mixed.json":            func() any { return &signerapi.GroupSignRequest{} },
-		"group_sign_request_native_pq.json":        func() any { return &signerapi.GroupSignRequest{} },
-		"group_sign_request_passthrough_lsig.json": func() any { return &signerapi.GroupSignRequest{} },
-		"assembly_request_mixed.json":              func() any { return &signerapi.AssemblyRequest{} },
-		"component_request.json":                   func() any { return &signerapi.ComponentRequest{} },
-		"cancel_sign_request.json":                 func() any { return &signerapi.CancelSignRequest{} },
-		"rotating_prepare_request.json":            func() any { return &signerapi.RotatingPrepareRequest{} },
-		"rotating_sign_request.json":               func() any { return &signerapi.RotatingSignRequest{} },
-		"rotating_recover_request.json":            func() any { return &signerapi.RotatingRecoverRequest{} },
-		"admin_generate_request_generic.json":      func() any { return &signerapi.AdminGenerateRequest{} },
-		"asset_lookup_request.json":                func() any { return &signerapi.AssetLookupRequest{} },
+		"signerapi/group_sign_request_mixed.json":            func() any { return &signerapi.GroupSignRequest{} },
+		"signerapi/group_sign_request_native_pq.json":        func() any { return &signerapi.GroupSignRequest{} },
+		"signerapi/group_sign_request_passthrough_lsig.json": func() any { return &signerapi.GroupSignRequest{} },
+		"signerapi/assembly_request_mixed.json":              func() any { return &signerapi.AssemblyRequest{} },
+		"signerapi/component_request.json":                   func() any { return &signerapi.ComponentRequest{} },
+		"signerapi/cancel_sign_request.json":                 func() any { return &signerapi.CancelSignRequest{} },
+		"signerapi/rotating_prepare_request.json":            func() any { return &signerapi.RotatingPrepareRequest{} },
+		"signerapi/rotating_sign_request.json":               func() any { return &signerapi.RotatingSignRequest{} },
+		"signerapi/rotating_recover_request.json":            func() any { return &signerapi.RotatingRecoverRequest{} },
+		"signerapi/admin_generate_request_generic.json":      func() any { return &signerapi.AdminGenerateRequest{} },
+		"agentapi/asset_lookup_request.json":                 func() any { return &signerapi.AssetLookupRequest{} },
 	}
-	dir := filepath.Join("..", "..", "..", "test", "contracts", "signerapi")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if strings.Contains(entry.Name(), "_request") {
-			if _, ok := fixtures[entry.Name()]; !ok {
-				t.Fatalf("request fixture %s is not checked here", entry.Name())
+	contracts := filepath.Join("..", "..", "..", "test", "contracts")
+	for _, suite := range []string{"signerapi", "agentapi"} {
+		entries, err := os.ReadDir(filepath.Join(contracts, suite))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.Contains(entry.Name(), "_request") {
+				if _, ok := fixtures[suite+"/"+entry.Name()]; !ok {
+					t.Fatalf("request fixture %s/%s is not checked here", suite, entry.Name())
+				}
 			}
 		}
 	}
 	for name, newValue := range fixtures {
-		raw, err := os.ReadFile(filepath.Join(dir, name))
+		raw, err := os.ReadFile(filepath.Join(contracts, filepath.FromSlash(name)))
 		if err != nil {
 			t.Fatal(err)
 		}

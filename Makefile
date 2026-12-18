@@ -668,8 +668,10 @@ unit-test: compile-docassets
 	@echo "Running unit tests..."
 	@go test $$(go list ./... | grep -v '/test/integration' | grep -v '/node_modules/' | grep -v '^github.com/aplane-algo/aplane/temp/' | grep -v '^apshell$$')
 
+# Both fixture sets: test/contracts/signerapi, the contract the SDK repo mirrors,
+# and test/contracts/agentapi, the agent routes' contract, tested here only.
 contract-test:
-	@echo "Running signer API contract tests..."
+	@echo "Running signer API contract tests (SDK and agent fixtures)..."
 	@echo "== Go signer API =="
 	go test -v -run 'TestSignerAPIContract' ./pkg/signerapi
 
@@ -1089,7 +1091,7 @@ help:
 	@echo "  make formal-copy-sync-check - Verify copied TLA operators are in sync"
 	@echo "  make race-test       - Run tests with race detector (slower, catches data races)"
 	@echo "  make unit-test       - Run unit tests only (excludes integration tests)"
-	@echo "  make contract-test   - Run signer API golden fixture tests"
+	@echo "  make contract-test   - Run signer API golden fixture tests (SDK and agent)"
 	@echo "  make store-lifecycle-test - Run network-independent blank-store lifecycle tests"
 	@echo "  make store-capacity-test - Measure the deleted-archive release capacity contract"
 	@echo "  make store-crash-test - Run deterministic store crash/recovery tests"

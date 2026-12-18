@@ -79,13 +79,15 @@ func TestCosignerCatalogSubtractionDoesNotRegrow(t *testing.T) {
 		}
 	}
 
-	manifest, err := os.ReadFile(filepath.Join(root, "test", "contracts", "signerapi", "fixture_manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, fixture := range []string{"admin_sync_cosigners_request.json", "admin_sync_cosigners_response.json"} {
-		if strings.Contains(string(manifest), fixture) {
-			t.Errorf("contract manifest contains retired fixture %q", fixture)
+	for _, suite := range []string{"signerapi", "agentapi"} {
+		manifest, err := os.ReadFile(filepath.Join(root, "test", "contracts", suite, "fixture_manifest.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fixture := range []string{"admin_sync_cosigners_request.json", "admin_sync_cosigners_response.json"} {
+			if strings.Contains(string(manifest), fixture) {
+				t.Errorf("%s contract manifest contains retired fixture %q", suite, fixture)
+			}
 		}
 	}
 }

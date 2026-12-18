@@ -930,10 +930,13 @@ The repo includes:
   owned by `internal/testcheckpoint/`
 
 The Go, TypeScript, and Python SDKs live in the separate MIT-licensed
-`aplane-algo/aplanesdk` repository. This repo owns the signer HTTP API DTOs in
-`pkg/signerapi` and the golden fixtures in `test/contracts/signerapi/` that the
-SDK repo consumes for compatibility testing. In-repo callers import
-`pkg/signerapi` directly; there is no internal alias layer.
+`aplane-algo/aplanesdk` repository. The SDKs are for spender clients:
+transaction signing and account inventory. This repo owns the signer HTTP API
+DTOs in `pkg/signerapi` and the golden fixtures in `test/contracts/signerapi/`
+that the SDK repo mirrors for compatibility testing. The agent-only routes are
+not in the SDKs: apagent, which ships from this repo, uses `pkg/signerapi`
+directly, and their fixtures are in `test/contracts/agentapi/`. In-repo
+callers import `pkg/signerapi` directly; there is no internal alias layer.
 `pkg/signerapi/error_codes.go` remains the sole error-code source.
 The SDK client shape, the SDK-native prep layer, the AlgoKit Utils adapters,
 and the cosigned prepared-signing sequence are specified in
@@ -2594,8 +2597,9 @@ The repo uses:
   exercises the exact deleted-archive warning threshold and records its copy,
   re-encryption, seal, and retained-disk costs,
 - analysis tools for security properties,
-- signer API and SDK contract tests backed by JSON fixtures in `test/contracts/signerapi/`.
-  These fixtures pin SDK-exposed HTTP DTOs. SDK package tests are owned by the external
+- signer API and SDK contract tests backed by JSON fixtures in `test/contracts/signerapi/`
+  and `test/contracts/agentapi/`. The first pins SDK-exposed HTTP DTOs; the second pins
+  the agent-only routes, which are not in the SDKs. SDK package tests are owned by the external
   `aplane-algo/aplanesdk` repository; that repository also owns cross-language
   prepared-request parity fixtures for the SDK prep layer. `/status` is
   SDK-facing because clients use `keyset_revision` for refresh decisions and
