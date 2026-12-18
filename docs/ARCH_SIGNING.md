@@ -1489,6 +1489,11 @@ not an oversight; a client able to plan a rekey can find the list's members.
 > `/sign/cancel` lifecycle, the error model, and SDK contracts.
 
 This contract is consumed by `apshell`, the in-tree `internal/signerclient`, and external SDK clients in the `aplane-algo/aplanesdk` repo (Go, TypeScript, Python). It documents the request/response wire format, status codes, fixed runtime binding, the `/sign/cancel` lifecycle, the error model, and the SDK contracts.
+The SDKs are for spender clients: they cover transaction signing and account
+inventory, not the agent-only routes (`/cosigners`, `/policy/...`,
+`/assets/lookup`). Their one consumer is apagent, which ships from this
+repository and uses `pkg/signerapi` directly; their fixtures are in
+`test/contracts/agentapi/`.
 The DTO and error-code source of truth is `pkg/signerapi`, which in-repo
 callers import directly.
 
@@ -1559,7 +1564,7 @@ Transport behavior:
 
 Error codes:
 
-The stable wire-contract `code` values that SDK clients branch on are defined in
+The stable wire-contract `code` values that clients branch on are defined in
 `pkg/signerapi/error_codes.go`; their HTTP status mapping is owned by
 `internal/signerapp/svcerr` (`Kind.HTTPStatus()`):
 
@@ -1587,6 +1592,17 @@ The stable wire-contract `code` values that SDK clients branch on are defined in
 
 An empty `code` means the failure had no specific classification. New codes
 may be added; existing values must not change meaning.
+
+Each code belongs to one of two sets, each pinned by its own `error_codes.json`
+and `error_code_classifications.json`. The shared set, the codes any route may
+answer, is in `test/contracts/signerapi/` and the SDKs mirror it. The agent
+set, the codes only the agent-only routes answer (`policy_snapshot_changed`,
+`asset_in_set` and `rate_limited` today), is in `test/contracts/agentapi/` and
+is not part of the SDKs: a client is refused `403 forbidden` at those routes
+before any of them can arise. A new code that only agent routes answer joins
+the agent set. The contract tests require every constant in
+`pkg/signerapi/error_codes.go` to be in exactly one set, with its
+classification.
 
 Timeout behavior:
 
@@ -2882,6 +2898,14 @@ through an SSH tunnel authenticated with the client's enrolled SSH key;
 requests carry no auth header. SDK implementation and release publication are
 owned by the separate `aplane-algo/aplanesdk` repository.
 
+The SDKs are for spender clients. They cover transaction signing (`/plan`,
+`/sign`, the component, assembly and rotating requests, `/sign/cancel`) and
+account inventory (`/status`, `/keys`, `/keytypes`); they also still expose key
+generation and deletion. The agent-only routes (`/cosigners`, `/policy/context`,
+`/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`) and the error
+codes only they answer are not part of the SDKs: their one consumer is
+apagent, which ships from this repository and uses `pkg/signerapi` directly.
+
 Cross-SDK compatibility-bearing behavior:
 
 - the high-level signing calls return one list, one entry per signed
@@ -3048,14 +3072,24 @@ targets also run the SDK live signer integration suites through
 `test/run-sdk-integration.sh`; when unset, that bridge is skipped, and when set
 to a non-directory path, the make target fails before running SDK tests.
 
-Committed JSON golden fixtures for signer API contract tests live under
-`test/contracts/signerapi/` and round-trip through the public DTO structs in
-`pkg/signerapi`. These fixtures are compatibility source material for this
-repository and the external SDK repository: update them intentionally with any
-wire-contract change, not as generated test runtime state.
+Committed JSON golden fixtures for signer API contract tests live in two
+directories, and both round-trip through the public DTO structs in
+`pkg/signerapi`:
+
+- `test/contracts/signerapi/` is the SDK contract: signing and account
+  inventory, and the shared error codes. The external SDK repository mirrors
+  it byte for byte.
+- `test/contracts/agentapi/` is the agent-only routes' contract, with the
+  error codes only they answer. It is tested in this repository only and never
+  copied to the SDK repository.
+
+These fixtures are compatibility source material: update them intentionally
+with any wire-contract change, not as generated test runtime state.
 With an SDK checkout available,
 `make contract-sync-check APLANESDK_DIR=/path/to/aplanesdk` verifies that the
-copied fixture trees match. The normal in-repo `contract-test` target does not
+SDK's copy of `test/contracts/signerapi/` matches
+(`scripts/check-signerapi-contracts-sync.sh` diffs the whole directory). The
+normal in-repo `contract-test` target covers both directories but does not
 perform that cross-repository comparison.
 Cross-language SDK prep parity fixtures are owned in the external SDK
 repository because they exercise SDK transaction builders rather than signer

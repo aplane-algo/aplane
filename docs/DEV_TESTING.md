@@ -738,15 +738,17 @@ SDK package integration coverage are owned there.
 
 `make contract-test` runs the offline signer API compatibility suite. This is separate from both ordinary Go unit tests and integration tests.
 
-What it verifies:
+What it verifies, for each of the two fixture directories:
 
-- the committed signer API JSON fixtures decode and re-encode through `pkg/signerapi` without dropping or renaming fields,
-- every committed contract fixture is accounted for by the signer API fixture manifest.
+- the committed JSON fixtures decode and re-encode through `pkg/signerapi` without dropping or renaming fields, and every fixture its manifest lists has a round-trip,
+- every committed contract fixture is accounted for by that directory's fixture manifest, and `SHA256SUMS` matches the directory,
+- every error-code constant in `pkg/signerapi/error_codes.go` is in exactly one directory's `error_codes.json`, with its classification in the same directory's `error_code_classifications.json`.
 
 The contract fixtures live under:
 
 ```text
-test/contracts/signerapi/
+test/contracts/signerapi/   the SDK contract: signing, account inventory and the shared error codes; the SDK repo mirrors it byte for byte
+test/contracts/agentapi/    the agent-only routes and the error codes only they answer; tested here only, never copied to the SDKs
 ```
 
 These files are committed golden fixtures, not generated test state. Update them intentionally in the same change as any compatibility-bearing wire contract change.
@@ -790,7 +792,7 @@ The target prints a section header before each leg:
 Under the hood, it runs:
 
 ```bash
-go test -v -run 'TestSignerAPIContract(FixturesRoundTrip|FixtureManifest)' ./pkg/signerapi
+go test -v -run 'TestSignerAPIContract' ./pkg/signerapi
 ```
 
 Environment requirements:
@@ -1189,7 +1191,7 @@ pull request's head decides a merge. A run on `main` is never cancelled.
 |-----|--------|---------|
 | **Lint** | gofmt, go vet, staticcheck, golangci-lint, deadcode, logging reachability | Every push/PR |
 | **Test** | Unit tests with race detector and coverage: on a pull request, only the packages its change can affect (below) | After lint passes |
-| **Contract** | Signer API contract fixtures | After lint passes |
+| **Contract** | Signer API contract fixtures (SDK and agent) | After lint passes |
 | **Formal Models** | TLC model checking (tla2tools v1.8.0) via `make formal-test` | After lint passes |
 | **Build** | Compile all packages | After lint passes |
 | **Security** | keyzero, keylog, insecurerand, seedphrase analyzers | After lint passes |

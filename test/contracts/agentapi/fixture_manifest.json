@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    "asset_lookup_request.json",
+    "asset_lookup_response.json",
+    "cosigners_response.json",
+    "policy_context_response.json",
+    "policy_document_response_default.json",
+    "policy_document_response_own.json"
+  ]
+}

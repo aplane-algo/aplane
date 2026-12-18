@@ -99,7 +99,7 @@ For a current ownership map and source-of-truth files, prefer `docs/ARCH_OVERVIE
 
 ### Other Directories
 - `docs/`: Architecture and usage documentation
-- SDKs live in the separate [`aplane-algo/aplanesdk`](https://github.com/aplane-algo/aplanesdk) repo (Go, TypeScript, Python). This repo owns the HTTP DTOs in `pkg/signerapi/` and the contract fixtures in `test/contracts/signerapi/` that the SDK repo consumes.
+- SDKs live in the separate [`aplane-algo/aplanesdk`](https://github.com/aplane-algo/aplanesdk) repo (Go, TypeScript, Python). They cover spender clients: signing and account inventory. This repo owns the HTTP DTOs in `pkg/signerapi/` and the contract fixtures in `test/contracts/signerapi/` that the SDK repo mirrors. The agent-only routes are not in the SDKs; their fixtures and error codes are in `test/contracts/agentapi/`, tested here only.
 - `test/integration/`: Integration tests with test harness
 - `examples/`: JavaScript scripts and external plugin examples
 - `analysis/`: Security analysis tools (keyzero, keylog, insecurerand, seedphrase)

@@ -15,7 +15,7 @@
 
 | Contract | Owner |
 |---|---|
-| HTTP API wire shapes, status codes, `/sign/cancel` | [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract), [`test/contracts/signerapi/`](../test/contracts/signerapi/README.md) |
+| HTTP API wire shapes, status codes, `/sign/cancel` | [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract), [`test/contracts/signerapi/`](../test/contracts/signerapi/README.md) (the SDK contract: signing, account inventory and the shared error codes), [`test/contracts/agentapi/`](../test/contracts/agentapi/README.md) (the agent-only routes, apagent's, and the error codes only they answer; not in the SDKs) |
 | Error model | [ARCH_SIGNING.md](ARCH_SIGNING.md#error-model) |
 | SDK contracts | [ARCH_SIGNING.md](ARCH_SIGNING.md#sdk-contracts) |
 | Admin protocol, admin error codes, admin client capabilities | [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract) |

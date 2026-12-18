@@ -1296,7 +1296,8 @@ admin message, long-lived runtime object, or cross-package request model:
 3. Regenerate configuration documentation when documented config structs
    change.
 4. Update `test/contracts/signerapi/*.json` and all SDK projections when the
-   public HTTP shape changes.
+   public HTTP shape changes, or `test/contracts/agentapi/*.json` alone for an
+   agent-only route.
 5. Preserve explicit adapters between domain and boundary types.
 6. Add positive, malformed-input, and unknown-version tests at the authority
    boundary.
@@ -1592,7 +1593,8 @@ Use this index when a catalog entry points at an owning subsystem but does not
 name a test inline:
 
 - HTTP DTO and contract fixtures: `pkg/signerapi/types_contract_test.go`,
-  `pkg/signerapi/cosigner_test.go`, `test/contracts/signerapi/*.json`.
+  `pkg/signerapi/cosigner_test.go`, `test/contracts/signerapi/*.json`,
+  `test/contracts/agentapi/*.json`.
 - HTTP method/shape enforcement: `internal/signerapp/daemon/method_test.go`,
   `internal/signerapp/daemon/rest_shape_test.go`, `internal/signerclient/client_test.go`.
 - Endpoint registry and endpoint writes:

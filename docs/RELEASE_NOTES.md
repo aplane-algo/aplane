@@ -9,6 +9,17 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **The SDKs are for spender clients: signing and account inventory.** The
+  agent-only routes (`/cosigners`, `/policy/context`, `/policy/default`,
+  `/policy/keys/{selector}`, `/assets/lookup`) leave the Go, Python and
+  TypeScript SDKs, with the error codes only they answer
+  (`policy_snapshot_changed`, `asset_in_set`, `rate_limited`). Their one
+  consumer is apagent, which ships from this repository and uses
+  `pkg/signerapi` directly. Their contract fixtures and error codes move to
+  `test/contracts/agentapi/`, which is tested here and never copied to the
+  SDK repository; `test/contracts/signerapi/` stays the contract the SDKs
+  mirror. No wire behavior changes.
+
 - **Agents read policy.** Four routes, open to agents only
   (`policy.view`, which clients do not hold over HTTP):
   - `GET /policy/context`: the node role, rules version, networks, ASA
@@ -85,9 +96,9 @@ before it was renamed `enroll`.
   - `GET /cosigners`, for agents only (`cosigners.view`), lists the imported
     cosigner references by name, type and Witness Key ID, used or not.
   - `/status` carries `role`, the caller's (`client` or `agent`).
-  - The SDKs follow in Go, Python and TypeScript: `label` on generation, the
-    key's `label` and `generated_by`, the status `role`, the new response
-    types and the `label_in_use` code.
+  - The SDKs follow in Go, Python and TypeScript: `label` on generation, its
+    preparation, the key's `label` and `generated_by`, the status `role` and
+    the `label_in_use` code.
 - **Breaking: an enrolled key has a role, client or agent.** A key now asks
   to be enrolled in a role, and the registry that holds it decides what it may
   do. Clients are as before, in `authorized_keys`. Agents are new, in
