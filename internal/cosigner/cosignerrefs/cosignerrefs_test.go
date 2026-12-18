@@ -11,12 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 
 	"github.com/aplane-algo/aplane/internal/cosigner/keytypes"
+	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
 	falcon1024family "github.com/aplane-algo/aplane/lsig/falcon1024/family"
@@ -549,5 +551,131 @@ func TestListReportsEntriesItCannotRead(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	if _, _, err := List(paths); err == nil || !strings.HasPrefix(err.Error(), "failed to read cosigner reference directory: ") {
 		t.Fatalf("List() of an unreadable directory error = %v, want it to fail", err)
+	}
+}
+
+// A removal syncs the reference directory after the file goes, so a crash
+// never brings it back. A removal of a name that holds nothing removes
+// nothing but syncs the directory too, so a retry after a removal whose
+// sync failed is durable; with no directory there is nothing to sync.
+func TestRemoveIsDurable(t *testing.T) {
+	paths := storepaths.NewPaths(t.TempDir())
+	if _, err := Import(paths, "foo", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
+		t.Fatal(err)
+	}
+	var synced []string
+	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
+		if op == fsutil.OpDirSync {
+			synced = append(synced, path)
+		}
+		return nil
+	}
+	t.Cleanup(func() { fsutil.TestHook = nil })
+	if removal, err := Remove(paths, "foo"); err != nil || !removal.Removed {
+		t.Fatalf("Remove(foo) = %+v, %v", removal, err)
+	}
+	if !reflect.DeepEqual(synced, []string{paths.CosignerRefsDir()}) {
+		t.Fatalf("synced %v, want the reference directory", synced)
+	}
+	synced = nil
+	if removal, err := Remove(paths, "foo"); err != nil || removal.Removed || !reflect.DeepEqual(synced, []string{paths.CosignerRefsDir()}) {
+		t.Fatalf("Remove(foo) again = %+v, %v, synced %v", removal, err, synced)
+	}
+	if removal, err := Remove(storepaths.NewPaths(t.TempDir()), "foo"); err != nil || removal.Removed {
+		t.Fatalf("Remove(foo) with no reference directory = %+v, %v", removal, err)
+	}
+}
+
+// A removal whose directory sync fails has unlinked the file and reports
+// the failure; its retry finds nothing, and syncs the directory before it
+// reports success, so the removal is durable when the operator is told so.
+func TestARemovalRetrySyncsTheDirectory(t *testing.T) {
+	paths := storepaths.NewPaths(t.TempDir())
+	if _, err := Import(paths, "foo", testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))); err != nil {
+		t.Fatal(err)
+	}
+	fail, synced := true, 0
+	fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
+		if op != fsutil.OpDirSync {
+			return nil
+		}
+		if fail {
+			fail = false
+			return errors.New("injected directory sync failure")
+		}
+		synced++
+		return nil
+	}
+	t.Cleanup(func() { fsutil.TestHook = nil })
+	if removal, err := Remove(paths, "foo"); err == nil {
+		t.Fatalf("the removal whose sync failed = %+v", removal)
+	}
+	if _, err := os.Lstat(paths.CosignerRefPath("foo")); !os.IsNotExist(err) {
+		t.Fatalf("the file after the failed removal: %v", err)
+	}
+	if removal, err := Remove(paths, "foo"); err != nil || removal.Removed || synced != 1 {
+		t.Fatalf("the retry = %+v, %v, synced %d", removal, err, synced)
+	}
+}
+
+// An import whose directory sync fails has already renamed the record into
+// place; its retry finds the same reference there and syncs the directory
+// before reporting it imported, failing while the sync still fails.
+func TestAnImportRetrySyncsTheDirectory(t *testing.T) {
+	paths := storepaths.NewPaths(t.TempDir())
+	env := testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, 0xab))
+	renamed, fail, synced := false, 1, []string(nil)
+	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
+		if op == fsutil.OpRename {
+			renamed = true
+		}
+		if op != fsutil.OpDirSync || !renamed {
+			return nil
+		}
+		if fail > 0 {
+			fail--
+			return errors.New("injected directory sync failure")
+		}
+		synced = append(synced, path)
+		return nil
+	}
+	t.Cleanup(func() { fsutil.TestHook = nil })
+	if _, err := Import(paths, "foo", env); err == nil {
+		t.Fatal("the import whose sync failed succeeded")
+	}
+	if _, err := os.Lstat(paths.CosignerRefPath("foo")); err != nil {
+		t.Fatalf("the record after the failed import: %v", err)
+	}
+	fail = 1
+	if _, err := Import(paths, "foo", env); err == nil {
+		t.Fatal("a retry whose sync fails again succeeded")
+	}
+	rec, err := Import(paths, "foo", env)
+	if err != nil || rec == nil || !slices.Equal(synced, []string{paths.CosignerRefsDir()}) {
+		t.Fatalf("the retry = %+v, %v, synced %v", rec, err, synced)
+	}
+}
+
+// Every import syncs the product directory after making sure the reference
+// directory is there, before it writes the record: the first creates the
+// directory, and a later one finds it present but perhaps not durable.
+func TestImportSyncsTheReferenceDirectorysParent(t *testing.T) {
+	paths := storepaths.NewPaths(t.TempDir())
+	var trace []string
+	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
+		trace = append(trace, string(op)+" "+path)
+		return nil
+	}
+	t.Cleanup(func() { fsutil.TestHook = nil })
+	parent := "dir-sync " + filepath.Dir(paths.CosignerRefsDir())
+	for i, name := range []string{"foo", "bar"} {
+		trace = nil
+		if _, err := Import(paths, name, testExportJSON(t, witness.Falcon1024V1, bytesOfLen(falcon1024family.PublicKeySize, byte(i)))); err != nil {
+			t.Fatal(err)
+		}
+		synced, renamed := slices.Index(trace, parent), slices.Index(trace, "rename "+paths.CosignerRefPath(name))
+		if synced < 0 || renamed < 0 || synced > renamed {
+			t.Fatalf("import %s: %v", name, trace)
+		}
 	}
 }

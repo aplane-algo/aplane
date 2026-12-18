@@ -242,12 +242,7 @@ func Run(dataDir string) int {
 		logErrorf("enrollment queue: %v", err)
 		return 1
 	}
-	// The change queue holds agents' proposals, which signing never
-	// depends on: one that does not load leaves the node running with the
-	// queue refused until the operator discards it.
-	if err := ir.LoadChangeQueue(); err != nil {
-		logErrorf("change queue (agents' proposals are refused until it is discarded with apstore changes discard): %v", err)
-	}
+	server.loadChangeQueue()
 
 	// Configure algod client on all DSA providers that need it (for TEAL compilation)
 	configureAlgodOnDSAs(&config)
@@ -582,4 +577,26 @@ func configureAlgodOnDSAs(serverCfg *serverconfig.ServerConfig) {
 	}
 
 	lsigprovider.ConfigureAlgodClient(client)
+}
+
+// loadChangeQueue loads the change queue at startup. It holds agents'
+// proposals, which signing never depends on: one that does not load leaves
+// the node running with the queue refused until the operator discards it.
+// A reference change an interrupted approval left applying holds its name
+// until its outcome is recorded. That outcome is read from the name's file
+// with no keyring, so it is recorded here, before the unlock and the admin
+// listener, and a node that starts locked frees the name; a queue that did
+// not load is skipped.
+func (fs *Signer) loadChangeQueue() {
+	switch err := fs.productRuntime().LoadChangeQueue(); {
+	case errors.Is(err, productruntime.ErrChangeQueueNotSynced):
+		// Logged so the operator can see why the queue's writes are refused.
+		logWarnf("change queue: %v", err)
+	case err != nil:
+		logErrorf("change queue (agents' proposals are refused until it is discarded with apstore changes discard): %v", err)
+	}
+	_ = fs.withStoreMutation(func() error {
+		fs.adminServices().adminApp().ResolveApplyingChanges(nil)
+		return nil
+	})
 }

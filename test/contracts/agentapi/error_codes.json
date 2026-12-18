@@ -8,6 +8,7 @@
     "no_change",
     "change_conflict",
     "change_queue_full",
-    "change_not_pending"
+    "change_not_pending",
+    "reference_in_use"
   ]
 }

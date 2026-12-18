@@ -9,6 +9,45 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Agents propose cosigner references.** `POST /changes` takes kind
+  `reference`, on a signer node only; a cosigner node answers 403.
+  - **What it carries:** a `name` and the cosigner's public witness
+    document (`aplane.witness-key-public.v1`), as `apadmin cosigner import`
+    takes it. The name must already be in canonical reference form, at
+    most 64 characters.
+  - **Filing refusals:**
+    - The same key already under the name, or under another name, is
+      `409 no_change`. An agent names a cosigner it already has by its
+      Witness Key ID.
+    - Anything else under the name is `409` with the new code
+      `reference_in_use`.
+  - **Staleness:** a reference change goes stale only against its own name
+    or Witness Key ID. It mints no generation, and stales no policy or
+    asset change, nor they it.
+  - **Approval** needs `cosigners.manage` as well as `policy.update`,
+    decided under the store mutation lock on the record it applies.
+    Rejection needs `policy.update` only.
+    - The approval syncs the reference directory and reads the library
+      afresh. It reserves the change and writes a durable audit intent,
+      imports the reference, then reads the outcome back from the name's
+      file.
+    - An outcome that can't be read leaves the change `applying` with the
+      new code `reference_import_uncertain`. The next approval, reference
+      import or removal, unlock or restart resolves it.
+  - **The name is held** while its change is `applying`, or while the queue
+    holds a change for it and is not yet durable. The operator's import and
+    removal of that name are refused with the new code
+    `reference_name_held`.
+  - **Durability:** loading the queue at startup syncs its directory before
+    the queue counts as durable. `apadmin cosigner remove` is durable, and
+    every reference import syncs its parent directory.
+  - **Review:** shows the reference's name, key type and Witness Key ID.
+    The node's other references (`name_key_id`, `same_key_names`) are shown
+    only to a session holding `cosigners.view`.
+  - `change_queue.tla` adds the reference kind, a process restart, CQ9
+    (reference receipts agree with the file) and CQ10 (an approved asset
+    stales every pending policy change), with negative controls.
+
 - **Agents propose assets for the ASA set.** `POST /changes` takes kind
   `asset`: a `network` and an `asset_id`, and nothing the agent observed.
   - **Filing:** the node reads the asset from its own algod, outside the

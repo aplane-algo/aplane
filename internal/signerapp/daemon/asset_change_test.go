@@ -411,7 +411,7 @@ func TestAnInterruptedAssetApprovalIsResolvedFromTheLineage(t *testing.T) {
 	}
 	resolve := func() {
 		t.Helper()
-		if result := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: "chg-0000000000000000"}); result.Code != protocol.ResultCodeNotFound {
+		if result := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: "chg-0000000000000000"}, nil); result.Code != protocol.ResultCodeNotFound {
 			t.Fatalf("approval of no change = %+v", result)
 		}
 	}

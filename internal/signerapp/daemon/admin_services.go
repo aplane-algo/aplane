@@ -18,7 +18,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
-	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
 	apkeys "github.com/aplane-algo/aplane/internal/keys"
@@ -491,80 +490,6 @@ func (s signerTemplateServices) ListKeyTypes() adminproto.ListKeyTypesResult {
 	return adminproto.ListKeyTypesResult{KeyTypes: resp.KeyTypes}
 }
 
-func (s signerAdminServices) ListCosignerReferences() adminproto.ListCosignerReferencesResult {
-	ir := s.ProductRuntime()
-	var records []cosignerrefs.Record
-	var invalid []cosignerrefs.InvalidRecord
-	err := s.withStoreInspection(func() error {
-		var err error
-		records, invalid, err = cosignerrefs.List(ir.KeyPaths())
-		return err
-	})
-	if err != nil {
-		code, message := identityStoreInspectionError(err, protocol.ResultCodeListFailed)
-		return adminproto.ListCosignerReferencesResult{Code: code, Error: message}
-	}
-	result := adminproto.ListCosignerReferencesResult{References: make([]adminproto.CosignerReferenceInfo, len(records))}
-	for i := range records {
-		result.References[i] = adminCosignerReference(records[i])
-	}
-	for _, bad := range invalid {
-		result.Invalid = append(result.Invalid, adminproto.InvalidCosignerReference{
-			Path: bad.Path, Name: bad.Stem, Reason: bad.Reason, Removable: bad.Removable,
-		})
-	}
-	return result
-}
-
-func (s signerAdminServices) GetCosignerReference(req adminproto.GetCosignerReferenceRequest) adminproto.GetCosignerReferenceResult {
-	ir := s.ProductRuntime()
-	var record cosignerrefs.Record
-	var found bool
-	err := s.withStoreInspection(func() error {
-		var err error
-		record, found, err = cosignerrefs.Get(ir.KeyPaths(), req.Name)
-		return err
-	})
-	if err != nil {
-		code, message := identityStoreInspectionError(err, protocol.ResultCodeReadFailed)
-		return adminproto.GetCosignerReferenceResult{Code: code, Error: message}
-	}
-	if !found {
-		return adminproto.GetCosignerReferenceResult{Code: protocol.ResultCodeNotFound, Error: fmt.Sprintf("cosigner reference %q not found", req.Name)}
-	}
-	return adminproto.GetCosignerReferenceResult{Success: true, Reference: adminCosignerReference(record)}
-}
-
-func (s signerAdminServices) ImportCosignerReference(req adminproto.ImportCosignerReferenceRequest) adminproto.ImportCosignerReferenceResult {
-	ir := s.ProductRuntime()
-	var record *cosignerrefs.Record
-	err := s.withStoreMutation(func() error {
-		var err error
-		record, err = cosignerrefs.Import(ir.KeyPaths(), req.Name, []byte(req.EnvelopeJSON))
-		return err
-	})
-	if err != nil {
-		return adminproto.ImportCosignerReferenceResult{Code: protocol.ResultCodeImportFailed, Error: err.Error()}
-	}
-	return adminproto.ImportCosignerReferenceResult{Success: true, Reference: adminCosignerReference(*record)}
-}
-
-func (s signerAdminServices) RemoveCosignerReference(req adminproto.RemoveCosignerReferenceRequest) adminproto.RemoveCosignerReferenceResult {
-	ir := s.ProductRuntime()
-	var removal cosignerrefs.Removal
-	err := s.withStoreMutation(func() error {
-		var err error
-		removal, err = cosignerrefs.Remove(ir.KeyPaths(), req.Name)
-		return err
-	})
-	if err != nil {
-		return adminproto.RemoveCosignerReferenceResult{Name: req.Name, Code: protocol.ResultCodeRemoveFailed, Error: err.Error()}
-	}
-	return adminproto.RemoveCosignerReferenceResult{
-		Success: true, Name: req.Name, ComponentKey: removal.ComponentKey, Removed: removal.Removed, Path: removal.Path,
-	}
-}
-
 func (s signerAdminServices) ExportCosignerPublic(req adminproto.ExportCosignerPublicRequest) adminproto.ExportCosignerPublicResult {
 	ir := s.ProductRuntime()
 	componentKey, err := witness.NormalizeID(req.WitnessKeyID)
@@ -783,13 +708,6 @@ func identityStoreInspectionError(err error, fallbackCode string) (string, strin
 		return protocol.ResultCodeStoreBusy, err.Error()
 	}
 	return fallbackCode, err.Error()
-}
-
-func adminCosignerReference(record cosignerrefs.Record) adminproto.CosignerReferenceInfo {
-	return adminproto.CosignerReferenceInfo{
-		Schema: record.Schema, Name: record.Name, ComponentKey: record.ComponentKey, KeyType: record.KeyType,
-		PublicKeyHex: record.PublicKeyHex, ImportedAt: record.ImportedAt,
-	}
 }
 
 func (s signerAdminServices) adminApp() signeradmin.Service {

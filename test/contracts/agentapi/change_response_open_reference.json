@@ -1,0 +1,19 @@
+{
+  "change": {
+    "id": "chg-7e3f4a5b6c7d8e9f",
+    "request_id": "agent-7f3a-0003",
+    "kind": "reference",
+    "state": "pending",
+    "selectors": [],
+    "content_sha256": "4d1c0b9a8f7e6d5c4b3a29180f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6",
+    "created_at": "2026-12-18T12:00:00Z",
+    "expires_at": "2026-12-25T12:00:00Z",
+    "state_changed_at": "2026-12-18T12:00:00Z",
+    "reference": {
+      "name": "ops-cosigner",
+      "key_type": "aplane.witness-ed25519.v1",
+      "witness_key_id": "3MD3SK5FBFMBNDDGYU626MHSKJEIECTVACXLAKZRRIB2SGBSTYZQ",
+      "public_key_hex": "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29"
+    }
+  }
+}

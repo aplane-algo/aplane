@@ -88,6 +88,12 @@ func Import(paths storepaths.Paths, name string, data []byte) (*Record, error) {
 	}
 	if !missing {
 		if sameReferenceAuthority(existing, *record) {
+			// The file may be there by an import whose directory sync
+			// failed: sync it now, so the retry reports an import that is
+			// durable.
+			if err := fsutil.SyncDir(paths.CosignerRefsDir()); err != nil {
+				return nil, fmt.Errorf("failed to sync the cosigner reference directory: %w", err)
+			}
 			return &existing, nil
 		}
 		return nil, fmt.Errorf(
@@ -132,8 +138,15 @@ func putRecord(paths storepaths.Paths, rec Record) error {
 		return err
 	}
 	path := paths.CosignerRefPath(normalized.Name)
-	if err := fsutil.MkdirAllPrivate(filepath.Dir(path)); err != nil {
+	dir := filepath.Dir(path)
+	if err := fsutil.MkdirAllPrivate(dir); err != nil {
 		return fmt.Errorf("failed to create cosigner reference directory: %w", err)
+	}
+	// Synced on every write, not only the one that creates the directory:
+	// an earlier creation whose sync failed left it present but not
+	// durable, and a crash would take the record with it.
+	if err := fsutil.SyncDir(filepath.Dir(dir)); err != nil {
+		return fmt.Errorf("failed to sync the cosigner reference directory's parent: %w", err)
 	}
 	data, err := json.MarshalIndent(normalized, "", "  ")
 	if err != nil {
@@ -310,10 +323,11 @@ type Removal struct {
 	Path         string // the file deleted
 }
 
-// Remove deletes the reference named name. The name must be a reference name
-// exactly as listed: a near miss such as "Foo" would name the file of another
-// reference, "foo", so it is refused. A record that does not parse is removed
-// all the same, which is how the operator clears one the list reports.
+// Remove deletes the reference named name, durably. The name must be a
+// reference name exactly as listed: a near miss such as "Foo" would name the
+// file of another reference, "foo", so it is refused. A record that does not
+// parse is removed all the same, which is how the operator clears one the
+// list reports.
 func Remove(paths storepaths.Paths, name string) (Removal, error) {
 	canonical, err := NormalizeName(name)
 	if err != nil {
@@ -328,10 +342,19 @@ func Remove(paths storepaths.Paths, name string) (Removal, error) {
 		return Removal{}, err
 	}
 	path := paths.CosignerRefPath(name)
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
-			return Removal{}, nil
+	// Lstat, so a dangling symlink, which Get reads as absent, is removed.
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		// The file may be gone by a removal whose directory sync failed:
+		// sync it now, so the retry reports a removal that is durable.
+		if err := fsutil.SyncDir(filepath.Dir(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return Removal{}, fmt.Errorf("failed to sync the cosigner reference directory: %w", err)
 		}
+		return Removal{}, nil
+	}
+	// Durable, so a crash never brings back a reference the operator
+	// removed, and an agent's change for the name, whose outcome is read
+	// from the file alone, never finds it there again.
+	if err := fsutil.RemoveDurable(path); err != nil {
 		return Removal{}, fmt.Errorf("failed to remove cosigner reference %s: %w", name, err)
 	}
 	removal := Removal{Removed: true, Path: path}

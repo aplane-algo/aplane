@@ -4,8 +4,12 @@
 package productruntime
 
 import (
+	"bytes"
+	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +17,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
 	"github.com/aplane-algo/aplane/internal/storepaths"
+	"github.com/aplane-algo/aplane/internal/witness"
 )
 
 var changeTime = time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
@@ -243,4 +248,183 @@ func TestOnChangesFollowsEachInstalledQueue(t *testing.T) {
 		t.Fatal("the read did not republish the intended queue")
 	}
 	step("the read's republish", 3)
+}
+
+// fileReference files a reference change for name, durably, and returns
+// its ID.
+func fileReference(t *testing.T, ir *Runtime, name string) string {
+	t.Helper()
+	key := bytes.Repeat([]byte{0xab}, witness.Ed25519PublicKeySize)
+	id := changequeue.NewID()
+	if _, err := ir.UpdateChanges(changeTime, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		next, _, err := q.File(changequeue.Filing{ID: id, Filer: "agent:a", Kind: changequeue.KindReference,
+			Reference: &changequeue.ReferenceChange{Name: name, KeyType: witness.Ed25519V1,
+				WitnessKeyID: witness.DeriveID(witness.Ed25519V1, key), PublicKeyHex: hex.EncodeToString(key)}}, changeTime)
+		return next, err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// reserveReference reserves change id, as an approval does, or with
+// applied set records it applied.
+func reserveReference(ir *Runtime, id string, applied bool) error {
+	_, err := ir.UpdateChanges(changeTime, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		if applied {
+			next, _, err := q.Finish(id, changequeue.StateApplied, "", "", changeTime)
+			return next, err
+		}
+		next, _, err := q.Reserve(id, "operator", "", changeTime)
+		return next, err
+	})
+	return err
+}
+
+// A reference change holds its name while it is applying, and while the
+// queue's last write is not durable, since the durable file may still say
+// applying: then any reference record naming it holds it, the placeholder
+// an unreadable write leaves included. Each check first writes the queue
+// again, as an update would, so a sync that recovers frees the name. A
+// pending change, or one whose receipt is durable, holds nothing, nor does
+// a queue damaged at load; and no change holds its name from its own
+// approval.
+func TestReferenceNameHeldWhileTheQueueIsNotDurable(t *testing.T) {
+	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+	ops := fileReference(t, ir, "ops")
+	if ir.ReferenceNameHeld("ops", "") {
+		t.Fatal("a pending change holds its name")
+	}
+	lab := fileReference(t, ir, "lab")
+	if err := reserveReference(ir, lab, false); err != nil || !ir.ReferenceNameHeld("lab", "") || ir.ReferenceNameHeld("other", "") {
+		t.Fatalf("an applying change does not hold its name alone: %v", err)
+	}
+	if ir.ReferenceNameHeld("lab", lab) {
+		t.Fatal("an applying change holds its name from itself")
+	}
+	late := fileReference(t, ir, "late")
+	if err := reserveReference(ir, late, false); err != nil {
+		t.Fatal(err)
+	}
+
+	failing := true
+	fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
+		if failing && op == fsutil.OpDirSync {
+			return errors.New("injected dir sync failure")
+		}
+		return nil
+	}
+	t.Cleanup(func() { fsutil.TestHook = nil })
+	if err := reserveReference(ir, late, true); !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("a late receipt = %v", err)
+	}
+	if !ir.ReferenceNameHeld("late", "") || !ir.ReferenceNameHeld("ops", "") || ir.ReferenceNameHeld("other", "") {
+		t.Fatal("a queue not yet durable does not hold the names its reference changes name, and those alone")
+	}
+	if ir.ReferenceNameHeld("ops", ops) || !ir.ReferenceNameHeld("late", ops) {
+		t.Fatal("a pending change's own record holds its name from its approval, or frees another's")
+	}
+	failing = false
+	if ir.ReferenceNameHeld("late", "") || ir.ReferenceNameHeld("ops", "") || !ir.ReferenceNameHeld("lab", "") {
+		t.Fatal("a durable queue holds a name only while its change is applying")
+	}
+
+	hidden := fileReference(t, ir, "hidden")
+	failSyncAndCorrupt(t, ir.keyPaths.ChangeQueuePath())
+	if err := reserveReference(ir, hidden, false); !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("an unreadable write = %v", err)
+	}
+	if !ir.ReferenceNameHeld("hidden", "") || !ir.ReferenceNameHeld("late", "") {
+		t.Fatal("the placeholder hides the names the intended queue holds")
+	}
+
+	damaged := New(Config{KeyPaths: ir.keyPaths})
+	if err := damaged.LoadChangeQueue(); err == nil {
+		t.Fatal("the corrupt file loaded")
+	}
+	if damaged.ReferenceNameHeld("lab", "") {
+		t.Fatal("a queue damaged at load holds a name")
+	}
+}
+
+// A restarted runtime loads the queue file as the page cache holds it,
+// though a crash could still bring back the file its last write replaced,
+// whose directory sync failed: so the load syncs the directory, and until
+// a sync succeeds the queue is unsynced and holds its reference names. A
+// load whose sync succeeds frees them.
+func TestALoadedQueueCountsAsDurableOnlyOnceSynced(t *testing.T) {
+	paths := storepaths.NewPaths(t.TempDir())
+	ir := New(Config{KeyPaths: paths})
+	id := fileReference(t, ir, "ops")
+	if err := reserveReference(ir, id, false); err != nil {
+		t.Fatal(err)
+	}
+	failing := true
+	var synced []string
+	fsutil.TestHook = func(op fsutil.HookOp, path string) error {
+		if op != fsutil.OpDirSync {
+			return nil
+		}
+		if failing {
+			return errors.New("injected dir sync failure")
+		}
+		synced = append(synced, path)
+		return nil
+	}
+	t.Cleanup(func() { fsutil.TestHook = nil })
+	if err := reserveReference(ir, id, true); !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("the late receipt = %v", err)
+	}
+
+	restarted := New(Config{KeyPaths: paths})
+	if err := restarted.LoadChangeQueue(); !errors.Is(err, ErrChangeQueueNotSynced) {
+		t.Fatalf("a load whose sync failed = %v", err)
+	}
+	if !restarted.ReferenceNameHeld("ops", "") {
+		t.Fatal("a restart freed the name of a receipt never synced")
+	}
+	_, werr := restarted.UpdateChanges(changeTime, fileChange("agent:b"))
+	if werr == nil || errors.Is(werr, ErrAppliedNotDurable) || !strings.Contains(werr.Error(), "the load at startup") {
+		t.Fatalf("a write on a queue whose load sync failed = %v", werr)
+	}
+	failing = false
+	if restarted.ReferenceNameHeld("ops", "") {
+		t.Fatal("a sync that recovers did not free the name")
+	}
+
+	synced = nil
+	again := New(Config{KeyPaths: paths})
+	if err := again.LoadChangeQueue(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Dir(paths.ChangeQueuePath())}; !slices.Equal(synced, want) {
+		t.Fatalf("the load synced %v, want %v", synced, want)
+	}
+	q, err := again.Changes(changeTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := q.Lookup(id); rec.State != changequeue.StateApplied || again.ReferenceNameHeld("ops", "") {
+		t.Fatalf("after a synced load: %s, held %v", rec.State, again.ReferenceNameHeld("ops", ""))
+	}
+}
+
+// A store with no product directory has no queue file: the load has
+// nothing to sync and starts durable, so a hold check writes nothing.
+func TestALoadWithNoProductDirectoryIsDurable(t *testing.T) {
+	paths := storepaths.NewPaths(t.TempDir())
+	dir := filepath.Dir(paths.ChangeQueuePath())
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the product directory before the load: %v", err)
+	}
+	ir := New(Config{KeyPaths: paths})
+	if err := ir.LoadChangeQueue(); err != nil {
+		t.Fatal(err)
+	}
+	if ir.ReferenceNameHeld("ops", "") {
+		t.Fatal("an empty queue holds a name")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the hold check wrote the product directory: %v", err)
+	}
 }

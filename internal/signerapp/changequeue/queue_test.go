@@ -59,7 +59,7 @@ func TestFileRecordsAPendingProposal(t *testing.T) {
 	if rec.Policies.BasePolicySetSHA256 != baseSet || rec.Policies.Documents[0].Key != "KEYA" {
 		t.Fatalf("content not normalized: %+v", rec.Policies)
 	}
-	if rec.ContentSHA256 != contentDigest(KindPolicies, f.Policies, nil) {
+	if rec.ContentSHA256 != contentDigest(KindPolicies, f.Policies, nil, nil) {
 		t.Fatal("content digest differs from contentDigest")
 	}
 	if got, ok := next.Lookup(rec.ID); !ok || got.ContentSHA256 != rec.ContentSHA256 {
@@ -71,7 +71,7 @@ func TestContentDigestBindsEverythingButOrderAndCase(t *testing.T) {
 	a := filing(agentA, "", "KEYA", "KEYB").Policies
 	reordered := &PolicyChange{BasePolicySetSHA256: strings.ToUpper(a.BasePolicySetSHA256),
 		BaseSnapshotSHA256: a.BaseSnapshotSHA256, Documents: []PolicyDocument{a.Documents[1], a.Documents[0]}}
-	if contentDigest(KindPolicies, a, nil) != contentDigest(KindPolicies, reordered, nil) {
+	if contentDigest(KindPolicies, a, nil, nil) != contentDigest(KindPolicies, reordered, nil, nil) {
 		t.Fatal("document order or digest case changed the content digest")
 	}
 	for name, mutate := range map[string]func(*PolicyChange){
@@ -83,7 +83,7 @@ func TestContentDigestBindsEverythingButOrderAndCase(t *testing.T) {
 	} {
 		changed := filing(agentA, "", "KEYA", "KEYB").Policies
 		mutate(changed)
-		if contentDigest(KindPolicies, changed, nil) == contentDigest(KindPolicies, a, nil) {
+		if contentDigest(KindPolicies, changed, nil, nil) == contentDigest(KindPolicies, a, nil, nil) {
 			t.Errorf("%s: the content digest did not change", name)
 		}
 	}

@@ -25,7 +25,7 @@ import (
 func TestInvalidCosignerReferencesAreReportedAndLeftOut(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
-	svc := server.adminServices()
+	svc := server.adminServices().adminApp()
 
 	publicBytes := make([]byte, witnessPublicKeySizeForTest(t))
 	for i := range publicBytes {
@@ -66,7 +66,7 @@ func TestInvalidCosignerReferencesAreReportedAndLeftOut(t *testing.T) {
 	if !reflect.DeepEqual(listed.Invalid, want) {
 		t.Fatalf("ListCosignerReferences() invalid = %+v\nwant %+v", listed.Invalid, want)
 	}
-	if keyTypes := svc.templateServices().ListKeyTypes(); keyTypes.Error != "" || len(keyTypes.KeyTypes) == 0 {
+	if keyTypes := server.adminServices().templateServices().ListKeyTypes(); keyTypes.Error != "" || len(keyTypes.KeyTypes) == 0 {
 		t.Fatalf("ListKeyTypes() = %q %q with %d key types, want an answer", keyTypes.Code, keyTypes.Error, len(keyTypes.KeyTypes))
 	}
 

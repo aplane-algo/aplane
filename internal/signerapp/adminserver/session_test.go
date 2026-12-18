@@ -50,6 +50,13 @@ func (c *queueConn) Close() error       { return nil }
 type stubServices struct {
 	lastChangeReview adminproto.ChangeReviewRequest
 	changeDecisions  []string
+	// referenceChanges names each reference change's reference name, whose
+	// approval asks the session as the service does.
+	referenceChanges map[string]string
+	refListCalls     int
+	refImportCalls   int
+	refRemoveCalls   int
+	refListResult    adminproto.ListCosignerReferencesResult
 	exportResult     adminproto.ExportKeyResult
 	exportCalls      int
 	runtime          *productruntime.Runtime
@@ -268,7 +275,27 @@ func (s *stubServices) ReviewChange(req adminproto.ChangeReviewRequest) adminpro
 func (s *stubServices) ChangeDocument(req adminproto.ChangeDocumentRequest) adminproto.PolicyDocumentResult {
 	return adminproto.PolicyDocumentResult{}
 }
-func (s *stubServices) ApproveChange(_ context.Context, req adminproto.ApproveChangeRequest) adminproto.ApproveChangeResult {
+func (s *stubServices) ListCosignerReferences() adminproto.ListCosignerReferencesResult {
+	s.refListCalls++
+	return s.refListResult
+}
+func (*stubServices) GetCosignerReference(adminproto.GetCosignerReferenceRequest) adminproto.GetCosignerReferenceResult {
+	return adminproto.GetCosignerReferenceResult{}
+}
+func (s *stubServices) ImportCosignerReference(adminproto.ImportCosignerReferenceRequest) adminproto.ImportCosignerReferenceResult {
+	s.refImportCalls++
+	return adminproto.ImportCosignerReferenceResult{Success: true}
+}
+func (s *stubServices) RemoveCosignerReference(adminproto.RemoveCosignerReferenceRequest) adminproto.RemoveCosignerReferenceResult {
+	s.refRemoveCalls++
+	return adminproto.RemoveCosignerReferenceResult{Success: true}
+}
+func (s *stubServices) ApproveChange(_ context.Context, req adminproto.ApproveChangeRequest, authorize adminproto.ReferenceAuthorizer) adminproto.ApproveChangeResult {
+	if name, ok := s.referenceChanges[req.ID]; ok {
+		if !authorize(name) {
+			return adminproto.ApproveChangeResult{Code: protocol.ErrCodeAuthorizationDenied, Error: "authorization denied"}
+		}
+	}
 	s.changeDecisions = append(s.changeDecisions, "approve:"+req.ID+"@"+req.Principal)
 	return adminproto.ApproveChangeResult{}
 }

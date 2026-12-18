@@ -296,6 +296,7 @@ func TestRequestContractFixturesDecodeStrictly(t *testing.T) {
 		"agentapi/asset_lookup_request.json":                 func() any { return &signerapi.AssetLookupRequest{} },
 		"agentapi/change_file_request.json":                  func() any { return &signerapi.FileChangeRequest{} },
 		"agentapi/change_file_request_asset.json":            func() any { return &signerapi.FileChangeRequest{} },
+		"agentapi/change_file_request_reference.json":        func() any { return &signerapi.FileChangeRequest{} },
 	}
 	contracts := filepath.Join("..", "..", "..", "test", "contracts")
 	for _, suite := range []string{"signerapi", "agentapi"} {

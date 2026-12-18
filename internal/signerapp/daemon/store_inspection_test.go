@@ -16,47 +16,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
-func TestSignerAdminServicesOwnCosignerReferenceLifecycle(t *testing.T) {
-	server, cleanup := setupTestSigner(t)
-	defer cleanup()
-	svc := server.adminServices()
-
-	publicKey := strings.Repeat("ab", witnessPublicKeySizeForTest(t))
-	publicBytes := make([]byte, witnessPublicKeySizeForTest(t))
-	for i := range publicBytes {
-		publicBytes[i] = 0xab
-	}
-	witnessKeyID, err := witness.ID(witness.Falcon1024V1, publicBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	envelope, err := cosignerrefs.NewExportEnvelope(witnessKeyID, witness.Falcon1024V1, publicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(envelope)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	imported := svc.ImportCosignerReference(adminproto.ImportCosignerReferenceRequest{Name: "lab", EnvelopeJSON: string(raw)})
-	if !imported.Success || imported.Reference.Name != "lab" {
-		t.Fatalf("ImportCosignerReference() = %#v", imported)
-	}
-	listed := svc.ListCosignerReferences()
-	if listed.Error != "" || len(listed.References) != 1 || listed.References[0].ComponentKey != witnessKeyID {
-		t.Fatalf("ListCosignerReferences() = %#v", listed)
-	}
-	got := svc.GetCosignerReference(adminproto.GetCosignerReferenceRequest{Name: "lab"})
-	if !got.Success || got.Reference.PublicKeyHex != publicKey {
-		t.Fatalf("GetCosignerReference() = %#v", got)
-	}
-	removed := svc.RemoveCosignerReference(adminproto.RemoveCosignerReferenceRequest{Name: "lab"})
-	if !removed.Success || !removed.Removed || removed.ComponentKey != witnessKeyID {
-		t.Fatalf("RemoveCosignerReference() = %#v", removed)
-	}
-}
-
 func TestSignerAdminServicesExportsCosignerPublicFromAuthenticatedGeneration(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()

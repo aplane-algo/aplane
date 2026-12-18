@@ -25,15 +25,19 @@ const NodeDefaultName = "the node default"
 // Stale notes: what a change's review says of a pending change whose base
 // the node has moved from, by the change's kind (StaleChangeNote).
 const (
-	stalePoliciesNote = "the node's policy or its context changed since this change was filed: approving it is refused"
-	staleAssetNote    = "the asset's network or the node's ASA set changed since this change was filed: approving it is refused"
+	stalePoliciesNote  = "the node's policy or its context changed since this change was filed: approving it is refused"
+	staleAssetNote     = "the asset's network or the node's ASA set changed since this change was filed: approving it is refused"
+	staleReferenceNote = "the reference's name or its Witness Key ID is in use since this change was filed: approving it is refused"
 )
 
 // StaleChangeNote is what the review of a pending change of kind says when
 // its base has moved.
 func StaleChangeNote(kind string) string {
-	if kind == string(changequeue.KindAsset) {
+	switch kind {
+	case string(changequeue.KindAsset):
 		return staleAssetNote
+	case string(changequeue.KindReference):
+		return staleReferenceNote
 	}
 	return stalePoliciesNote
 }
@@ -180,8 +184,9 @@ func ProblemsFromWire(problems []protocol.PolicyProblemWire) []adminproto.Policy
 }
 
 // PrintChangeSummary writes a change's row, then its details each on a line
-// of its own: the agent's label, its target (the keys, or the asset and
-// the unit the node observed), and the outcome. A row is wider than a
+// of its own: the agent's label, its target (the keys, the asset and the
+// unit the node observed, or the reference's name and full Witness Key
+// ID), and the outcome. A row is wider than a
 // terminal, so a value on it could start a line that reads like another
 // change's row. Much of it is an agent's or an asset issuer's text: the
 // caller escapes what it writes for a terminal.
@@ -206,6 +211,11 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 		}
 		_, _ = fmt.Fprintln(w, line)
 	}
+	if r := change.Reference; r != nil {
+		// The node checked the name's and the ID's shape at filing and at
+		// load; they are escaped all the same, as every agent text is.
+		_, _ = fmt.Fprintf(w, "%sreference %s %s\n", changeIndent, asciiLine(r.Name), asciiLine(r.WitnessKeyID))
+	}
 	if change.GenerationID != "" {
 		_, _ = fmt.Fprintln(w, changeIndent+"generation "+change.GenerationID)
 	}
@@ -217,8 +227,9 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 // PrintChange writes a change's review: what the node says of it now, each
 // proposed document with its key's label, the documents compared with the
 // ones governing their keys (diffs, or diffErr, why they could not be), the
-// external sources it names, an asset change's asset (printAsset), and the
-// node's check of it. The caller escapes what it writes for a terminal
+// external sources it names, an asset change's asset (printAsset) or a
+// reference change's reference (printReference), and the node's check of
+// it. The caller escapes what it writes for a terminal
 // (EscapeChange). Text an agent or an asset's issuer wrote, or that may
 // quote it, is written in ASCII here already, the diffs' values quoted so
 // by the policy diff, so the only arrow the review keeps is a diff's own
@@ -233,6 +244,9 @@ func PrintChange(w io.Writer, review protocol.ChangeReviewMessage, diffs []Docum
 	}
 	if review.Asset != nil {
 		printAsset(w, *review.Asset)
+	}
+	if review.Reference != nil {
+		printReference(w, *review.Reference)
 	}
 	if len(review.Documents) > 0 {
 		_, _ = fmt.Fprintln(w)
@@ -298,6 +312,33 @@ func printAsset(w io.Writer, asset protocol.ChangeAssetReviewWire) {
 			other += ", in the node's ASA set"
 		}
 		_, _ = fmt.Fprintf(w, "warning: its %s reads as that of %s\n", asciiLine(c.Field), other)
+	}
+}
+
+// printReference writes what a reference change imports, the name and
+// the public witness key by its type and full Witness Key ID, then what
+// the name holds now and the other names already holding the key. The
+// node checked the agent's text for shape, and the library's names are
+// the operator's; both are escaped all the same.
+func printReference(w io.Writer, ref protocol.ChangeReferenceReviewWire) {
+	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintf(w, "cosigner reference %s\n", asciiLine(ref.Name))
+	_, _ = fmt.Fprintln(w, "  witness key id "+asciiLine(ref.WitnessKeyID))
+	_, _ = fmt.Fprintln(w, "  key type "+asciiLine(ref.KeyType))
+	// NameKeyID and SameKeyNames reach only a session that may view the
+	// node's references.
+	switch {
+	case ref.NameState == adminproto.ReferenceNameReference && ref.NameKeyID == "":
+		_, _ = fmt.Fprintln(w, "  the name holds a reference now")
+	case ref.NameState == adminproto.ReferenceNameReference:
+		_, _ = fmt.Fprintln(w, "  the name holds the reference "+asciiLine(ref.NameKeyID)+" now")
+	case ref.NameState == adminproto.ReferenceNameInvalid:
+		_, _ = fmt.Fprintln(w, "  the name holds an entry that is not a valid reference now")
+	default:
+		_, _ = fmt.Fprintln(w, "  the name is unused now")
+	}
+	for _, name := range ref.SameKeyNames {
+		_, _ = fmt.Fprintln(w, "  the node holds this Witness Key ID as the reference "+asciiLine(name))
 	}
 }
 

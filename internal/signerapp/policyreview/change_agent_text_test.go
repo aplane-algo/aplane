@@ -203,3 +203,60 @@ func TestPrintChangeRendersAnAsset(t *testing.T) {
 		t.Error("an asset change's stale note is a policy change's")
 	}
 }
+
+// A reference change's review names the reference and its full Witness Key
+// ID, what the name holds now and the other names holding the key. Every
+// value is escaped, though the node checks the agent's text for shape, so
+// even text no node would send starts no line of its own.
+func TestPrintChangeRendersAReference(t *testing.T) {
+	const id = "3MD3SK5FBFMBNDDGYU626MHSKJEIECTVACXLAKZRRIB2SGBSTYZQ"
+	arrow := string(rune(0x2192))
+	forged := "ops\nINJECTED " + arrow + "\x1b[2J\u202e"
+	review := protocol.ChangeReviewMessage{
+		Change: protocol.ChangeSummaryWire{ID: "chg-1", Kind: "reference", State: "pending", Stale: true,
+			Reference: &protocol.ChangeReferenceWire{Name: "ops-cosigner", KeyType: "aplane.witness-ed25519.v1", WitnessKeyID: id}},
+		Reference: &protocol.ChangeReferenceReviewWire{
+			Name: "ops-cosigner", KeyType: "aplane.witness-ed25519.v1", WitnessKeyID: id,
+			NameState: "reference", NameKeyID: "OTHER", SameKeyNames: []string{"lab", forged},
+		},
+	}
+	var sb strings.Builder
+	PrintChange(&sb, review, nil, nil)
+	got := sb.String()
+	for _, want := range []string{
+		"reference ops-cosigner " + id,
+		"cosigner reference ops-cosigner",
+		"  witness key id " + id,
+		"  key type aplane.witness-ed25519.v1",
+		"  the name holds the reference OTHER now",
+		"  the node holds this Witness Key ID as the reference lab",
+		staleReferenceNote,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q missing from:\n%s", want, got)
+		}
+	}
+	for _, state := range []struct{ state, want string }{
+		{"unused", "the name is unused now"},
+		{"invalid", "the name holds an entry that is not a valid reference now"},
+		{"reference", "the name holds a reference now"},
+	} {
+		var out strings.Builder
+		printReference(&out, protocol.ChangeReferenceReviewWire{Name: "n", NameState: state.state})
+		if !strings.Contains(out.String(), state.want) {
+			t.Errorf("name state %s: %q missing from:\n%s", state.state, state.want, out.String())
+		}
+	}
+
+	review.Change.Reference.Name, review.Reference.Name, review.Reference.KeyType = forged, forged, forged
+	sb.Reset()
+	PrintChange(&sb, review, nil, nil)
+	for _, line := range strings.Split(EscapeChange(sb.String()), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "INJECTED") || strings.Contains(line, arrow) || strings.ContainsAny(line, "\x1b\u202e") {
+			t.Errorf("an agent's text reaches the review raw: %q", line)
+		}
+	}
+	if StaleChangeNote("reference") == StaleChangeNote("policies") || StaleChangeNote("reference") == StaleChangeNote("asset") {
+		t.Error("a reference change's stale note is another kind's")
+	}
+}

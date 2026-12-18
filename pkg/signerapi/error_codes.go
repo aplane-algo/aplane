@@ -97,4 +97,9 @@ const (
 	// ErrCodeChangeNotPending refuses the withdrawal of a change that is no
 	// longer pending.
 	ErrCodeChangeNotPending = "change_not_pending"
+
+	// ErrCodeReferenceInUse refuses a reference change whose name the node
+	// already uses, for another key or for an entry that is not a valid
+	// reference.
+	ErrCodeReferenceInUse = "reference_in_use"
 )

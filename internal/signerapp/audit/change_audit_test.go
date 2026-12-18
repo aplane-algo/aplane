@@ -58,3 +58,47 @@ func TestChangeEntriesNameAnAssetChangesTarget(t *testing.T) {
 		t.Fatal("an entry carries the observation")
 	}
 }
+
+// A reference change's entries name its reference, by its name and
+// Witness Key ID, as an operator's import does, and never its public key;
+// an applied one names no generation.
+func TestChangeEntriesNameAReferenceChangesTarget(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	logger, err := NewAuditLogger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = logger.Close() }()
+	const id = "3MD3SK5FBFMBNDDGYU626MHSKJEIECTVACXLAKZRRIB2SGBSTYZQ"
+	key := strings.Repeat("3b", 32)
+	rec := changequeue.Record{
+		ID: "chg-1", Filer: "agent:SHA256:aaaa", Kind: changequeue.KindReference, State: changequeue.StatePending,
+		ContentSHA256: strings.Repeat("ab", 32), OperationID: "change-chg-1",
+		Reference: &changequeue.ReferenceChange{Name: "ops-cosigner", KeyType: "aplane.witness-ed25519.v1", WitnessKeyID: id, PublicKeyHex: key},
+	}
+	ctx := context.Background()
+	logger.LogChange(ctx, rec, "", "")
+	if err := logger.LogChangeApplyIntentDurable(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	rec.State = changequeue.StateApplied
+	logger.LogChange(ctx, rec, "", "")
+
+	entries := mutationEntries(t, path)
+	for i, entry := range entries {
+		if entry["cosigner_name"] != "ops-cosigner" || entry["witness_key_id"] != id || entry["policy_updates"] != nil ||
+			entry["generation_id"] != nil || entry["parent_generation_id"] != nil {
+			t.Fatalf("entry %d does not name the reference alone: %#v", i, entry)
+		}
+	}
+	if applied := entries[2]; applied["event"] != "CHANGE_APPLIED" {
+		t.Fatalf("applied: %#v", applied)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), key) {
+		t.Fatal("an entry carries the public key")
+	}
+}

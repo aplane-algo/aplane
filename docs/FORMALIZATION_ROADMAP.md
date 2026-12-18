@@ -18,7 +18,7 @@ contracts; these models cover narrower security-critical transitions.
 | `store_root_commit.tla` | atomic generation/key-authority commit, exact-input promotion, crash classification, and quarantine |
 | `enrollment_queue.tla` | enrollment registries, one per role, and the queue under the applied-vs-durable publication rule; one role per key, across crashes |
 | `connection_revocation.tla` | what revoking an enrolled key does to its live connections: the role bound at the handshake, the re-check before tracking, the flag pass after the registry publish, and admission under the store mutation lock |
-| `change_queue.tla` | the agents' change queue, of policy changes and asset changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage, and retirement at revocation and before re-enrollment, across failed writes and crashes |
+| `change_queue.tla` | the agents' change queue, of policy changes, asset changes and reference changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, or a reference change's import into the reference library, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage or the library's file, the reference name's hold until a receipt is durable, and retirement at revocation and before re-enrollment, across failed writes and crashes |
 | `recovery_binding.tla` | which generation the runtime binds, serves, and maintains after a failed post-commit reload |
 | `rotating_leaf_release.tla` | one-time leaf choice for a rotating leaf-family stage: release memory, audit restore after unlock, and the status-pass clear |
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
@@ -1396,3 +1396,102 @@ commit's addability check in `addASAEntry` fails
 `TestAddASAMintsAndReloads`, which now adds a confirmation read before the
 first add. The mutation table in the companion was recorded on the model
 before asset changes.
+
+Changed 2026-12-18: `change_queue.tla` gained reference changes (step D3b),
+a restart of the process alone, and the D3a spec review's finding as an
+invariant. A reference change names one of `Envelopes`, all for one name in
+the product's cosigner reference library; its base is the name's file
+(`lib`, with `libDurable` what a crash cannot take back), which no commit
+touches. `File` requires the name absent; `OffBase` is the name holding
+anything; the approval refuses a name another change's record holds
+(`ApprovalRespectsHold`; its own record never holds it, as
+`ReferenceNameHeld(name, rec.ID)` excludes it), syncs the library's
+directory (`ReserveSyncsLibrary`), and ends the change stale or reserves it
+with no generation (`ChecksRefBase`); `ImportRef` stands in for `Commit`
+and `RefFinish` reads the file back after the sync (`ResolveSyncsLibrary`)
+to record applied, failed or unknown; `ResolveRef` resolves applying
+reference changes from the file, needing no keyring, whenever the store
+mutation lock is free; `AdminImportRef` and `AdminRemoveRef` are the
+operator's direct import and removal on an unlocked signer, as their
+handlers require, which refuse a held name (`HoldsReferenceName`);
+`SyncLib` is any later sync of the directory, a retried removal's included.
+The name is held (`NameHeld`, the code's `ReferenceNameHeld`) while a
+reference change is applying or the queue's last write is not durable and a
+reference record names it. `Crash` is a power loss: it restores the file as
+last durable and keeps a reference record's kind. `Restart`, new, is a
+restart of the process alone: every file stays as the page cache holds it,
+the approval in flight and any revocation pass are lost, and the signer
+starts locked; the queue it loads counts as durable only once
+`LoadChangeQueue` has synced its directory (`LoadSyncsQueue`), else it
+stays not durable and the hold stands. The D3b review found the gap (a
+restart loaded a queue whose last write was late as durable, so the hold's
+second clause was gone; only every unlock's `ReconcileStoreRoot` sync of
+the same directory covered it, unrecorded), and the code now syncs at load.
+`Restart` runs only where references are on (`Restarts`), so the normal and
+deep runs keep their recorded state spaces; the normal configuration with
+`Restarts = TRUE`, run once by hand in the D3b review, holds `Safety` at
+43,899,472 states, depth 24, so asset changes are covered across a
+restart too. The lineage resolution,
+`Commit` and `CommitRefused` exclude reference changes, and so do CQ4 and
+CQ5; the new CQ9 (`CQ9_ReferenceReceiptMatchesImport`) says a reference
+receipt, live or durable, is applied only if the change's own import
+reached the durable library and failed only if it never did, over a new
+history flag, `refWrote`. CQ3 now also requires a reference import over an
+absent name. CQ10 (`CQ10_PolicyBaseFixesASASet`, Q8 of the D3 design,
+carried from the D3a spec review) says generations that serve one policy
+base hold one ASA set; its guard, `AssetCommitMovesPolicyBase`, is what
+`Commit` did before, so the normal and deep runs are unchanged. References
+are checked in a new configuration, `change_queue_refs.cfg` (one agent, two
+changes, each a policy change or a reference change with one of two
+envelopes, one generation after the first, one enrollment, no assets,
+agents and envelopes under `RefSymmetry`, restarts on): 2,771,528 states at
+depth 23, about six minutes on one worker, over the two million first
+budgeted, since the restart doubles it (1,384,038 at depth 24 without it).
+The normal and deep configurations have no envelopes and the refs
+configuration no assets, since each kind is judged by its own base and the
+kinds meet only in the queue's shared steps, which both explore; the
+companion records why. Every existing configuration keeps its count and
+depth: normal 17,852,207 at depth 26, reserve 300 at 4, base 15,553 at 6,
+assetbase 10,374 at 6, filer 398 at 4, reenroll 2,425 at 5, resolve 94,755
+at 8, uncertain 31,726 at 7, release 256,455 at 9, replay 102 at 3, and
+deep 170,421,774, run by hand on eight workers in about 55 minutes before
+the restart was added (the deep configuration's state space did not change
+with it). That run reported depth 31 against the recorded 30: a run on
+several workers can reach a state first by a longer path, so the depth it
+reports is never below the graph's and varies from run to run, and the
+graph's depth is at most 30; the entry keeps 30. New negative controls (one
+worker): assetpolicy, on the normal configuration, violates CQ10 after
+2,015 states at depth 5 (an asset change's commit keeping its parent's
+policy base, the review's mutation, which `Safety` as it stood did not
+observe); on the refs configuration, refbase violates CQ3 after 9,566 at
+depth 6 (CQ9 alone after 9,580 at depth 6), hold CQ9 after 31,412 at depth
+7, approvalhold CQ9 after 465,986 at depth 11, refreserve CQ9 after 31,501
+at depth 7, refsync CQ9 after 8,582 at depth 6, and loadsync CQ9 after
+396,252 at depth 10 (CQ8 alone after 4,319 at depth 5). A new deep
+configuration, `change_queue_refs_deep.cfg` (metrics_deep.json), has two
+agents filing a change each, the form of two reference changes for one name
+the code allows: 5,868,756 states at depth 25, about twelve minutes on one
+worker, as the deep runner uses; the approval-hold control on its bounds
+fails the same way (662,945 states at depth 11). With re-enrollment as well
+(`MaxEpoch` 2) it had not finished after ten minutes on eight workers,
+before restarts were added, and a reference change's retirement is the same
+step as any other kind's. Under mutation on the refs configuration, a crash
+that forgets a reference record's kind breaks CQ4; a hold without its
+clause for a queue that is not durable, or one counting only open records
+under it, breaks CQ9; a load whose failed sync is ignored breaks CQ8; the
+unlock's reconcile syncing the queue in place of the load holds, so that
+sync would also cover a restart, but only while the operator's import waits
+for the unlock (with both gone CQ9 fails), and it is not relied on; the
+operator's import and removal in any runtime state, and the approval's hold
+counting its own record, hold with the positive run's count; resolution
+only on an unlocked signer, a filing that does not check the name, and a
+stale ending that ignores the hold are not load-bearing; and with every
+removal durable the approval's library sync is not either, so it guards
+only a removal whose own sync failed, which `fsutil.RemoveDurable` still
+allows until a retry syncs it. No guard the spec needs is missing from the
+code: each of the six reference guards is a code check (`ReferenceNameHeld`
+in `referenceNameHeldLocked` and `referenceBaseLocked`, the
+`fsutil.SyncDir` before the fresh read, the sync in `referenceOutcome`, the
+fresh read itself, `LoadChangeQueue`'s directory sync), and
+`AssetCommitMovesPolicyBase` is the snapshot's digest of the ASA set
+(`TestApprovingAnAssetStalesPendingPolicyChanges`).

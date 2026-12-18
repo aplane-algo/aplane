@@ -23,23 +23,24 @@ const (
 
 // ChangeSummaryWire is one change without its documents.
 type ChangeSummaryWire struct {
-	ID                  string           `json:"id"`
-	Filer               string           `json:"filer"`
-	FilerLabel          string           `json:"filer_label,omitempty"`
-	RequestID           string           `json:"request_id,omitempty"`
-	Kind                string           `json:"kind"`
-	State               string           `json:"state"`
-	Keys                []string         `json:"keys"`
-	Asset               *ChangeAssetWire `json:"asset,omitempty"`
-	ContentSHA256       string           `json:"content_sha256"`
-	BasePolicySetSHA256 string           `json:"base_policy_set_sha256,omitempty"`
-	BaseSnapshotSHA256  string           `json:"base_snapshot_sha256,omitempty"`
-	CreatedAt           time.Time        `json:"created_at"`
-	ExpiresAt           time.Time        `json:"expires_at"`
-	StateChangedAt      time.Time        `json:"state_changed_at"`
-	GenerationID        string           `json:"generation_id,omitempty"`
-	Reason              string           `json:"reason,omitempty"`
-	Stale               bool             `json:"stale,omitempty"`
+	ID                  string               `json:"id"`
+	Filer               string               `json:"filer"`
+	FilerLabel          string               `json:"filer_label,omitempty"`
+	RequestID           string               `json:"request_id,omitempty"`
+	Kind                string               `json:"kind"`
+	State               string               `json:"state"`
+	Keys                []string             `json:"keys"`
+	Asset               *ChangeAssetWire     `json:"asset,omitempty"`
+	Reference           *ChangeReferenceWire `json:"reference,omitempty"`
+	ContentSHA256       string               `json:"content_sha256"`
+	BasePolicySetSHA256 string               `json:"base_policy_set_sha256,omitempty"`
+	BaseSnapshotSHA256  string               `json:"base_snapshot_sha256,omitempty"`
+	CreatedAt           time.Time            `json:"created_at"`
+	ExpiresAt           time.Time            `json:"expires_at"`
+	StateChangedAt      time.Time            `json:"state_changed_at"`
+	GenerationID        string               `json:"generation_id,omitempty"`
+	Reason              string               `json:"reason,omitempty"`
+	Stale               bool                 `json:"stale,omitempty"`
 }
 
 // ChangeAssetWire names an asset change's asset: the network the agent
@@ -50,6 +51,14 @@ type ChangeAssetWire struct {
 	GenesisHash string `json:"genesis_hash"`
 	AssetID     uint64 `json:"asset_id"`
 	UnitName    string `json:"unit_name,omitempty"`
+}
+
+// ChangeReferenceWire names a reference change's cosigner reference: the
+// name it imports, and the public witness key's type and Witness Key ID.
+type ChangeReferenceWire struct {
+	Name         string `json:"name"`
+	KeyType      string `json:"key_type"`
+	WitnessKeyID string `json:"witness_key_id"`
 }
 
 type ListChangesMessage struct {
@@ -103,6 +112,7 @@ type ChangeReviewMessage struct {
 	Warnings               []PolicyProblemWire        `json:"warnings,omitempty"`
 	ExternalSources        []ChangeExternalSourceWire `json:"external_sources,omitempty"`
 	Asset                  *ChangeAssetReviewWire     `json:"asset,omitempty"`
+	Reference              *ChangeReferenceReviewWire `json:"reference,omitempty"`
 	Code                   string                     `json:"code,omitempty"`
 	Error                  string                     `json:"error,omitempty"`
 }
@@ -118,6 +128,20 @@ type ChangeAssetReviewWire struct {
 	ObservedAt  time.Time                  `json:"observed_at"`
 	Observation ASAObservation             `json:"observation"`
 	Collisions  []ChangeAssetCollisionWire `json:"collisions,omitempty"`
+}
+
+// ChangeReferenceReviewWire is an open reference change's review: the name
+// and the public witness key it imports, with the full Witness Key ID,
+// what the name holds now (name_state unused, reference with its Witness
+// Key ID in name_key_id, or invalid), and the other names holding this
+// Witness Key ID already.
+type ChangeReferenceReviewWire struct {
+	Name         string   `json:"name"`
+	KeyType      string   `json:"key_type"`
+	WitnessKeyID string   `json:"witness_key_id"`
+	NameState    string   `json:"name_state"`
+	NameKeyID    string   `json:"name_key_id,omitempty"`
+	SameKeyNames []string `json:"same_key_names,omitempty"`
 }
 
 // ChangeAssetCollisionWire is an asset whose name or unit (field) reads as

@@ -1222,8 +1222,8 @@ apshell prints.
 
 ### apadmin changes
 
-Review the changes enrolled agents filed: policy documents, or an asset to
-add to the node's ASA set. A change takes effect only when you approve it,
+Review the changes enrolled agents filed: policy documents, an asset to
+add to the node's ASA set, or a cosigner reference to import. A change takes effect only when you approve it,
 under `agent_changes: direct` too:
 
 ```text
@@ -1235,8 +1235,9 @@ apadmin changes reject <change-id> [--reason <text>]
 
 `list` prints every change, newest first, with its state, the agent that
 filed it (its label, or its principal once its key is gone), the keys it
-names or the asset it proposes (network, ID and unit), and the generation
-it was applied as or the reason it ended. `show`
+names, the asset it proposes (network, ID and unit), or the reference
+(name and Witness Key ID), and the generation it was applied as or the
+reason it ended. `show`
 renders one change against the node's policy now, as `policy apply`
 previews a file: each proposed document's changes against the document
 governing its key, marked tightened, loosened or changed (a new default
@@ -1259,13 +1260,23 @@ changed since the agent filed it, or the asset is gone, the change is
 marked stale and `approve` names what changed; if the read fails, the
 change stays pending to approve again. An approved asset changes the
 policy context every pending policy change was filed on, so those become
-stale; approve policy changes first.
+stale; approve policy changes first. For a reference change `show` prints
+the name, Witness Key ID and key type, what the name holds now (nothing, a
+reference, or an entry that is not one), and any names already holding the
+same Witness Key ID. Approving one also needs the cosigner reference
+permission `apadmin cosigner import` takes; it imports the reference under
+its name, mints no generation, and stales no other change. A change whose
+name has been used, or whose key is now under another name, is marked
+stale. While an approved reference change's outcome is being recorded,
+`apadmin cosigner import` and `remove` refuse its name
+(`reference_name_held`); retry shortly.
 `reject` ends a pending change; the agent reads the reason, at most 256
 bytes. All four take an unlocked session. `show` prints ASCII, and the
 diff's arrow: any other character, a lookalike letter in a URL's host for
 one, is printed escaped (`\u0430`). In the TUI, `a` on the key list opens
 the Changes pane, which shows the same review and can approve up to two
-marked changes in turn, policy changes before asset changes.
+marked changes in turn, policy changes first, then reference changes,
+then asset changes.
 
 ---
 

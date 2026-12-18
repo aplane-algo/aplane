@@ -269,3 +269,49 @@ func TestChangesShowAndApproveAnAsset(t *testing.T) {
 		t.Fatalf("approve: %v\n%s", err, out)
 	}
 }
+
+// changes show prints a reference change's review, escaped, with the
+// command that approves it, and reads no document; approve names the
+// reference imported, and no generation, since an import mints none.
+func TestChangesShowAndApproveAReference(t *testing.T) {
+	onlineEnv(t)
+	session := newFakeSession("signer")
+	const id = "3MD3SK5FBFMBNDDGYU626MHSKJEIECTVACXLAKZRRIB2SGBSTYZQ"
+	change := protocol.ChangeSummaryWire{ID: "chg-1", Kind: "reference", State: "pending", ContentSHA256: "abc123",
+		Reference: &protocol.ChangeReferenceWire{Name: "ops\x1b[2J", KeyType: "aplane.witness-ed25519.v1", WitnessKeyID: id}}
+	session.changeReview = protocol.ChangeReviewMessage{Success: true, Change: change, Reference: &protocol.ChangeReferenceReviewWire{
+		Name: "ops\x1b[2J", KeyType: "aplane.witness-ed25519.v1", WitnessKeyID: id, NameState: "unused",
+	}}
+	out, _, err := runChangesCommand(t, session, "show", "chg-1")
+	if err != nil {
+		t.Fatalf("show: %v\n%s", err, out)
+	}
+	for _, want := range []string{"reference ops\\x1b[2J " + id, "  witness key id " + id, "  the name is unused now",
+		"approve with: apadmin changes approve chg-1 --sha256 abc123"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q missing from:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("show prints the agent's text raw:\n%s", out)
+	}
+	for _, request := range session.changeRequests {
+		if _, ok := request.(protocol.GetChangeDocumentMessage); ok {
+			t.Fatal("show read a document of a reference change")
+		}
+	}
+
+	change.Reference.Name = "ops-cosigner"
+	session.approveResult = protocol.ApproveChangeResultMessage{Success: true, Change: change}
+	out, _, err = runChangesCommand(t, session, "approve", "chg-1", "--sha256", "abc123")
+	if err != nil || !strings.Contains(out, "change chg-1 applied: reference ops-cosigner imported") || strings.Contains(out, "generation") {
+		t.Fatalf("approve: %v\n%s", err, out)
+	}
+	// A lookalike letter is printable, so only ASCII escaping shows it.
+	change.Reference.Name = "ops\u0430"
+	session.approveResult = protocol.ApproveChangeResultMessage{Success: true, Change: change}
+	out, _, err = runChangesCommand(t, session, "approve", "chg-1", "--sha256", "abc123")
+	if err != nil || strings.Contains(out, "\u0430") || !strings.Contains(out, `reference ops\u0430 imported`) {
+		t.Fatalf("approve of a lookalike name: %v\n%s", err, out)
+	}
+}

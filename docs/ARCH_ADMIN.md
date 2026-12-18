@@ -1062,26 +1062,36 @@ Policy selection semantics:
 #### Agent Change Review
 
 Enrolled agents file changes over HTTP (`POST /changes`, see
-[ARCH_SIGNING.md](ARCH_SIGNING.md)): policy documents (kind `policies`) or
-an asset to add to the ASA set (kind `asset`). None takes effect until the
+[ARCH_SIGNING.md](ARCH_SIGNING.md)): policy documents (kind `policies`), an
+asset to add to the ASA set (kind `asset`), or a cosigner reference to
+import, on a signer node (kind `reference`). None takes effect until the
 operator approves it here, under `agent_changes: direct` too. The queue is
 `identities/default/pending_changes.json` (`internal/signerapp/changequeue`):
 outside the generation tree, never in a backup, at most 16 changes and 8 MiB
 of content open per agent, 64 and 32 MiB per node, each pending change
 lapsing after 7 days, and receipts kept 7 days, at most 128 per agent and
 1,024 per node. Reading takes
-`policy.view` and deciding `policy.update`, on resource `change`; none is open
-to `auth_only` sessions. A queue the daemon cannot read at startup refuses
+`policy.view` and deciding `policy.update`, on resource `change`; approving
+a reference change also takes `cosigners.manage` on resource
+`cosigner_reference` with the reference's name, as the operator's own import
+does, asked by the approval under the store mutation lock of the record it
+applies (a refusal is an `approve_change_result` with `authorization_denied`,
+and the denial is audited), and rejecting one takes only `policy.update`.
+A review shows a reference change's `name_key_id` and `same_key_names` only
+to a session with `cosigners.view`. None is open to
+`auth_only` sessions. A queue the daemon cannot read at startup refuses
 every change request with `change_queue_unavailable` until `apstore changes
 discard` deletes it with the daemon stopped, and while it is unreadable an
 agent key is not enrolled again (see the last item below).
 
 - change summary: `id`, `filer` (the agent's principal), optional
   `filer_label` (its enrolled label, empty once the key is gone),
-  `request_id`, `kind` (`policies` or `asset`), `state`, `keys` (a policies
-  change's; empty for an asset), optional `asset` (an asset change's
-  `network`, `genesis_hash` and `asset_id`, receipts included, and while it
-  is open the `unit_name` the node observed), `content_sha256`,
+  `request_id`, `kind` (`policies`, `asset` or `reference`), `state`,
+  `keys` (a policies change's; empty for an asset or a reference),
+  optional `asset` (an asset change's `network`, `genesis_hash` and
+  `asset_id`, receipts included, and while it is open the `unit_name` the
+  node observed), optional `reference` (a reference change's `name`,
+  `key_type` and `witness_key_id`, receipts included), `content_sha256`,
   `base_policy_set_sha256`, `base_snapshot_sha256` (a policies change's),
   `created_at`, `expires_at`, `state_changed_at`, optional `generation_id`
   (once applied), `reason` (a rejection's, or why an application failed,
@@ -1089,7 +1099,9 @@ agent key is not enrolled again (see the last item below).
   error) and `stale` (a pending change whose base the node has moved from:
   for a policies change the policy set or snapshot it was filed on, for an
   asset change its network's chain, or an asset the set can no longer add
-  because it is built in or confirmed now). States are those of the HTTP
+  because it is built in or confirmed now, for a reference change a name
+  the node now uses or its Witness Key ID under another name). States are
+  those of the HTTP
   contract: `pending`, `applying`, `applied`, `failed`, `unknown`,
   `rejected`, `withdrawn`, `expired`, `stale`, `revoked`.
 - `list_changes`: optional `cursor`, optional `limit` (1 to 100, 50 by
@@ -1116,7 +1128,15 @@ agent key is not enrolled again (see the last item below).
   open change, named in `change`), `network`, `genesis_hash` and
   `asset_id`. The review reads no chain: the approval's read decides. An
   asset change whose base moved has an error, so it reads as not
-  approvable. An ended change has no content and is summarized only.
+  approvable. An open reference change's review has `reference`: `name`,
+  `key_type`, `witness_key_id`, `name_state` (`unused`, `reference` for a
+  valid reference under the name, with its `name_key_id`, or `invalid` for
+  an entry that is not one) and `same_key_names[]`, the names already
+  holding the Witness Key ID, those two for a session with
+  `cosigners.view` only; a used name or the ID under another name is an
+  error, which names no other reference, and a library the node cannot
+  read fails the review with `policy_unavailable`. An ended change has no content and is summarized
+  only.
   The daemon renders no comparison: the admin client reads each document
   with `get_change_document` and compares it with the document governing
   its key (`get_policy`, `get_policy_context`, `get_policy_document`
@@ -1145,14 +1165,30 @@ agent key is not enrolled again (see the last item below).
   it `stale`, refused with `confirmation_stale` naming the fields (the agent
   reads only the state); a read that fails refuses the approval with
   `lookup_failed`, nothing reserved, and the change stays pending. A
-  daemon without an audit log refuses it with `audit_unavailable`. It is
-  then reserved durably as `applying`, with the generation current now, and
-  a durable audit intent names it; only then is it committed, a policies
-  change as `apply_policy` commits and an asset change as `add_asa` does
+  reference change whose name another reference change holds (below; the
+  change's own record never holds it) is refused with
+  `reference_name_held` and stays pending; otherwise the
+  approval syncs the reference directory, so an absence it reads is
+  durable before the change is applying, reads the library afresh, and
+  marks the change `stale` with `reference_in_use` when the name is used or
+  its Witness Key ID is under another name. A daemon without an audit log
+  refuses it with `audit_unavailable`. It is
+  then reserved durably as `applying`, with the generation current now (a
+  reference change mints none and reserves none), and a durable audit
+  intent names it; only then is it committed, a policies change as
+  `apply_policy` commits and an asset change as `add_asa` does
   (`asa_commit_uncertain` and `asa_reload_failed` as there), with operation
   ID `change-<id>` in the generation it mints, and its outcome recorded:
   `applied` with `generation_id`, or `failed` with the code and the
-  operator's reason. An approval the node refuses for its own state before
+  operator's reason. A reference change is committed as
+  `import_cosigner_reference` imports, and its outcome is read back from
+  the name's file after syncing the product and reference directories:
+  the change's key under the name is `applied`, no file `failed`
+  (`import_failed`), and another key or an entry that is not a valid
+  reference `unknown`. An outcome that cannot be read leaves the change
+  `applying` with `reference_import_uncertain` (no `commit_uncertain`: the
+  store was not touched), read again at the next approval, cosigner
+  reference import or removal, unlock or restart. An approval the node refuses for its own state before
   anything is committed returns the change to `pending` (`CHANGE_RELEASED`)
   for the operator to approve again: a reservation not durable
   (`change_queue_unavailable`), an intent not written
@@ -1168,7 +1204,8 @@ agent key is not enrolled again (see the last item below).
   `unknown`. `receipt_error` says the queue could not record the outcome (or
   the return to pending) at all: the change stays `applying`, the commit
   stands if it landed, and the next approval or unlock records the outcome
-  from the lineage. Recovery is refused with `recovery_blocked` and a
+  from the lineage, or for a reference change from the reference's file
+  (also at the next cosigner reference import or removal, or restart). Recovery is refused with `recovery_blocked` and a
   runtime that is not unlocked with `signer_locked`.
 - `reject_change`: `change_id`, optional `reason` (at most 256 bytes, which
   the agent reads) -> `reject_change_result`: `success`, `change`, optional
@@ -1203,7 +1240,24 @@ agent key is not enrolled again (see the last item below).
   `list_changes`. There is no response to this notification.
 - Every unlock, and every reconcile, resolves the changes left `applying`
   from the lineage after the store root is authenticated, and never fails
-  the unlock over the queue. Revoking an agent's key retires its pending
+  the unlock over the queue. A reference change left `applying` is
+  resolved from its name's file instead, which needs no keyring: the
+  daemon does so at startup, before the unlock, and the operator's
+  `import_cosigner_reference` and `remove_cosigner_reference` do so first.
+  While a reference change for a name is `applying`, or the queue holds any
+  reference change for it and is not durable (its receipt may not be what
+  a restart would load), the name is held: those two requests refuse it
+  with `reference_name_held` and another change's approval for it waits,
+  so the name's file stays the change's outcome until the receipt is
+  durable. A queue the daemon loads at startup counts as durable only once
+  its directory is synced (a write whose sync failed before a restart may
+  still be in the page cache only); a store with no product directory has
+  nothing to sync. A failed sync is logged; until a sync succeeds the
+  queue holds its names, and the next write or check of a hold writes it
+  again, refused while the sync still fails. A queue the daemon could not
+  read at startup holds no name and is not synced; the unlock's sync of
+  the same directory, which the operator's import and removal wait for,
+  covers it. Revoking an agent's key retires its pending
   changes (`revoked`); approving an agent key's enrollment first retires,
   durably, any pending change it filed before a revocation whose retirement
   was lost, and refuses the approval if it cannot, a queue the daemon
@@ -1215,8 +1269,8 @@ agent key is not enrolled again (see the last item below).
 
 - `list_cosigner_references` -> `cosigner_references_list`: `references[]`, optional `code`, `error`; returns product-store public cosigner-reference records, and optional `invalid[]` (basename-only `path`, `name`, `reason`, `removable`) for each `.json` entry in the reference directory that is not a valid reference, an unreadable file, a directory and a dangling symlink included; `removable` says whether `remove_cosigner_reference` of `name` clears it, otherwise the entry has to be deleted by hand. Only a reference directory that cannot be read fails the list with `list_failed`. Read-only store inspection does not wait behind a store mutation; it returns retryable `store_busy` instead.
 - `get_cosigner_reference`: `name` -> `cosigner_reference`: `success`, optional `reference`, `code`, `error`
-- `import_cosigner_reference`: `name`, `envelope_json` -> `import_cosigner_reference_result`: `success`, optional `reference`, `code`, `error`; the server parses, validates, and durably publishes the public reference under the store mutation lock
-- `remove_cosigner_reference`: `name` -> `remove_cosigner_reference_result`: `success`, `name`, `removed`, optional basename-only `path` (the file removed), `code`, `error`; `name` must be a reference name exactly as listed, so a near miss such as `Foo` is refused rather than removing `foo`; a record that does not parse is removed too
+- `import_cosigner_reference`: `name`, `envelope_json` -> `import_cosigner_reference_result`: `success`, optional `reference`, `code`, `error`; the server parses, validates, and durably publishes the public reference under the store mutation lock, syncing the product directory that holds `cosigners/` before it writes; an import of the reference the name already holds writes nothing but syncs `cosigners/`, so a retry after an import whose sync failed makes it durable; a name an agent's reference change holds is refused with `reference_name_held` (see Agent Change Review)
+- `remove_cosigner_reference`: `name` -> `remove_cosigner_reference_result`: `success`, `name`, `removed`, optional basename-only `path` (the file removed), `code`, `error`; `name` must be a reference name exactly as listed, so a near miss such as `Foo` is refused rather than removing `foo`; a record that does not parse is removed too; the removal is durable (the directory is synced, also when the name holds nothing, so a retry after a removal whose sync failed makes it durable), and a held name is refused with `reference_name_held`
 - `export_cosigner_public`: `witness_key_id` -> `export_cosigner_public_result`: `success`, `witness_key_id`, `envelope_json`, `code`, `error`; only public witness metadata crosses the protocol
 - `list_generations` -> `generations_list`: current generation, sealed priors,
   bounded non-authoritative `quarantined[]` metadata, pending staging, retained
@@ -1454,7 +1508,9 @@ including `key_type_in_use` for template disable/removal or compiled-provider di
 `restore_delegation_mismatch` for a restore or rollback whose
 `delegation_digest` does not confirm what it gives to enrolled agents,
 `change_not_pending`, `change_content_mismatch`, `change_filer_not_enrolled`
-and `change_queue_unavailable` for change review, and
+and `change_queue_unavailable` for change review, `reference_in_use`,
+`reference_name_held` and `reference_import_uncertain` for reference changes
+and the cosigner references they hold, and
 `applied_not_saved` for a restrictive setting change that is in effect but
 whose save failed before its file replaced the old one. The Go
 source of truth for these result-local codes is `internal/protocol`, the policy
@@ -2032,12 +2088,14 @@ identifies the current screen. The enum has families for:
   a count when they do not fit) or, for an asset change, `asset`, its ID
   whole, and the unit the node observed in what room is left, so two assets
   claiming one unit never share a row (an ID wider than the row, more digits
-  than any asset a chain has made, keeps both its ends), and when a pending
+  than any asset a chain has made, keeps both its ends), or, for a
+  reference change, `reference` and its name, escaped, and when a pending
   change expires or how long ago an ended one ended. The selected change's
   details sit under the list: its agent's whole fingerprint and label (the
   agent's heading scrolls away above a long list), filing and expiry or end
-  times, its first two keys whole with their labels or its asset's ID,
-  network and unit, its generation and its reason. A label too long for its
+  times, its first two keys whole with their labels, its asset's ID,
+  network and unit, or its reference's name, Witness Key ID and key type,
+  its generation and its reason. A label too long for its
   row takes a row of its own, so the fingerprint or address beside it is
   never cut. The pane reads the whole queue, page by page, when it opens, on
   `r`, and on a `changes_changed` notification while it, one of its
@@ -2066,15 +2124,18 @@ identifies the current screen. The enum has families for:
   its buttons in the smallest window, standalone, under the tallest status
   bar (a third mark is refused with a status line); `a` opens the approval
   (`ViewChangeApprove`) of the marked changes in the order shown, policy
-  changes before asset changes (an approved asset changes the snapshot every
-  pending policy change was filed on, which makes those stale), or of the
-  selected change when none is marked. The confirmation lists every change
+  changes, then reference changes, then asset changes (an approved asset
+  changes the snapshot every pending policy change was filed on, which makes
+  those stale; a reference stales neither), or of the selected change when
+  none is marked. The confirmation lists every change
   it approves, each with its ID and whole content digest, and fixes the list
   when it opens: a change filed or marked while it is open does not join.
   Confirmed, it sends one `approve_change` at a time, each its own commit,
-  shows each outcome as it lands (`applied as <generation>`, `failed`,
-  `refused` or `returned to pending`, with the code, a `receipt_error`, or
-  `not sent` for a request that never reached the node), and stops at the
+  shows each outcome as it lands (`applied as <generation>`, `imported` for
+  a reference, `failed`, `refused` or `returned to pending`, `outcome
+  unknown` for a reference import that could not be read back, with the
+  code, a `receipt_error`, or `not sent` for a request that never reached
+  the node), and stops at the
   first that does not apply with its receipt recorded, leaving the rest `not
   approved`; its count includes a change applied whose receipt was not
   recorded. There is no way to approve every change at once. An approval

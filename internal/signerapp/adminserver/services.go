@@ -72,6 +72,10 @@ type SettingsServices interface {
 	LookupASA(ctx context.Context, req adminproto.LookupASARequest) adminproto.LookupASAResult
 	AddASA(ctx context.Context, req adminproto.AddASARequest) adminproto.AddASAResult
 	RemoveASA(req adminproto.RemoveASARequest) adminproto.RemoveASAResult
+	ListCosignerReferences() adminproto.ListCosignerReferencesResult
+	GetCosignerReference(req adminproto.GetCosignerReferenceRequest) adminproto.GetCosignerReferenceResult
+	ImportCosignerReference(req adminproto.ImportCosignerReferenceRequest) adminproto.ImportCosignerReferenceResult
+	RemoveCosignerReference(req adminproto.RemoveCosignerReferenceRequest) adminproto.RemoveCosignerReferenceResult
 	ListPolicyPresets() adminproto.ListPolicyPresetsResult
 	GetPolicyPreset(req adminproto.GetPolicyPresetRequest) adminproto.GetPolicyPresetResult
 	SavePolicyPreset(req adminproto.SavePolicyPresetRequest) adminproto.SavePolicyPresetResult
@@ -81,7 +85,7 @@ type SettingsServices interface {
 	ChangeDocument(req adminproto.ChangeDocumentRequest) adminproto.PolicyDocumentResult
 	// ApproveChange and RejectChange record their transitions themselves,
 	// with the identity ctx carries.
-	ApproveChange(ctx context.Context, req adminproto.ApproveChangeRequest) adminproto.ApproveChangeResult
+	ApproveChange(ctx context.Context, req adminproto.ApproveChangeRequest, authorize adminproto.ReferenceAuthorizer) adminproto.ApproveChangeResult
 	RejectChange(ctx context.Context, req adminproto.RejectChangeRequest) adminproto.ChangeResult
 }
 
@@ -128,10 +132,6 @@ type TemplateServices interface {
 }
 
 type StoreInspectionServices interface {
-	ListCosignerReferences() adminproto.ListCosignerReferencesResult
-	GetCosignerReference(req adminproto.GetCosignerReferenceRequest) adminproto.GetCosignerReferenceResult
-	ImportCosignerReference(req adminproto.ImportCosignerReferenceRequest) adminproto.ImportCosignerReferenceResult
-	RemoveCosignerReference(req adminproto.RemoveCosignerReferenceRequest) adminproto.RemoveCosignerReferenceResult
 	ExportCosignerPublic(req adminproto.ExportCosignerPublicRequest) adminproto.ExportCosignerPublicResult
 	ListGenerations() adminproto.GenerationInventory
 	PruneGenerationQuarantine(req adminproto.PruneGenerationQuarantineRequest) adminproto.PruneGenerationQuarantineResult
