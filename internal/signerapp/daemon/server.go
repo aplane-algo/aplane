@@ -58,6 +58,7 @@ type Signer struct {
 	stageFillBatch    int                            // Tests shrink the stage table worker's batch; 0 is the default
 	stageFillMaxDeriv int                            // Tests bound derivations per unresolved account per pass; 0 is one batch
 	invalidReferences invalidReferenceReport         // The cosigner reference entries key type lists last logged as left out
+	changes           changesNotifier                // Sends changes_changed off the change queue's writers
 }
 
 // ConfigSnapshot returns an independent copy of the process config. Nothing

@@ -464,6 +464,14 @@ func (m Model) renderViewContent() string {
 		content = m.renderAdminPanel()
 	case ViewAgentChangesConfirm:
 		content = m.renderAgentChangesConfirm()
+	case ViewChanges:
+		content = m.renderChanges()
+	case ViewChangeReview:
+		content = m.renderChangeReview()
+	case ViewChangeApprove:
+		content = m.renderChangeApprove()
+	case ViewChangeReject:
+		content = m.renderChangeReject()
 	case ViewPolicies:
 		content = m.renderPolicies()
 	case ViewPolicyDocument:
@@ -909,9 +917,49 @@ func wrapCutLines(text string, width, maxLines int) []string {
 	return append(head, strings.Join(words[tail:], " "))
 }
 
+// cutEscape is where the escape that a cut of s at cut would split starts,
+// or -1: Go's \uXXXX, \UXXXXXXXX and \xXX, or a backslash and one ASCII
+// character, read from the start of s, so an escaped backslash (\\) starts
+// none.
+func cutEscape(s string, cut int) int {
+	for i := 0; i < cut; i++ {
+		if s[i] != '\\' {
+			continue
+		}
+		n := escapeLen(s[i:])
+		if i+n > cut {
+			return i
+		}
+		i += n - 1
+	}
+	return -1
+}
+
+// escapeLen is the length of the escape s starts with, a backslash.
+func escapeLen(s string) int {
+	if len(s) < 2 || s[1] >= utf8.RuneSelf {
+		return 1
+	}
+	digits := map[byte]int{'u': 4, 'U': 8, 'x': 2}[s[1]]
+	if digits > 0 && len(s) >= 2+digits && isHex(s[2:2+digits]) {
+		return 2 + digits
+	}
+	return 2
+}
+
+func isHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", rune(s[i])) {
+			return false
+		}
+	}
+	return true
+}
+
 // breakWideWords breaks each word wider than width into pieces that fit. A
 // piece takes at least one character, so a character wider than width, such
-// as a two-column one at width 1, is a piece of its own.
+// as a two-column one at width 1, is a piece of its own. A piece ends
+// before an escape (\u0430, \x1b) it would cut, which then starts the next.
 func breakWideWords(words []string, width int) []string {
 	var out []string
 	for _, word := range words {
@@ -922,6 +970,9 @@ func breakWideWords(words []string, width int) []string {
 					break
 				}
 				cut = i
+			}
+			if start := cutEscape(word, cut); start > 0 {
+				cut = start
 			}
 			if cut == 0 {
 				_, cut = utf8.DecodeRuneInString(word)

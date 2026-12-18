@@ -433,112 +433,28 @@ func resultError(code, msg string) error {
 	return fmt.Errorf("%s (%s)", msg, code)
 }
 
-// diffChange compares each submitted document, and each removal, with the
-// document that governs its key now. A key without a document of its own is
-// compared with the node default; a removal is compared with the default in
-// force after the change, which is the submitted one when the same change
-// replaces it. A change to the default also lists the held keys it governs.
+// diffChange reads the documents a change is compared with and diffs it
+// with policyreview.DiffChange. Each is read against the reviewed snapshot:
+// a document that moved since is refused, so the diff shows the state the
+// apply will be checked against, rendered in that snapshot's context,
+// checked against its own digests.
 func diffChange(ctx context.Context, backend Backend, view adminproto.PolicyView, pctx adminproto.PolicyContextView, docs []adminproto.PolicyDocument, remove []string, names map[string]string) ([]policyreview.DocumentDiff, error) {
-	role, err := noderole.ParseRole(view.NodeRole)
-	if err != nil {
-		return nil, err
-	}
-	// The diff is rendered in the context of the reviewed snapshot, checked
-	// against its own digests: ASA amounts appear in the display units of
-	// the node's ASA set, beside their base units, and the apply names the
-	// same snapshot.
 	nodeContext, err := apadminapp.PolicyContextFromView(pctx)
 	if err != nil {
 		return nil, err
 	}
-	label := policyreview.ContextLabel(nodeContext)
-	snapshot := pctx.SnapshotSHA256
-	own := map[string]bool{}
-	for _, doc := range view.Documents {
-		own[doc.Key] = true
-	}
-	fetch := func(key string) (string, error) {
-		// Read against the reviewed snapshot: a document that moved since is
-		// refused, so the diff shows the state the apply will be checked
-		// against.
-		current, err := backend.Document(ctx, key, snapshot)
-		if err != nil {
-			return "", err
-		}
-		if !current.Success {
-			return "", resultError(current.Code, current.Error)
-		}
-		return current.Document, nil
-	}
-	activeDefault, err := fetch(policy.DefaultKey)
-	if err != nil {
-		return nil, err
-	}
-	nextDefault := activeDefault
-	var out []policyreview.DocumentDiff
-	for _, doc := range docs {
-		name := names[doc.Key]
-		if name == "" {
-			name = doc.Key
-		}
-		current, ownCurrent := activeDefault, false
-		if own[doc.Key] {
-			if current, err = fetch(doc.Key); err != nil {
-				return nil, err
-			}
-			ownCurrent = true
-		}
-		changes, identical, err := policyreview.DiffCandidate(role, doc.Key, current, doc.Document, ownCurrent, label)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		if doc.Key == policy.DefaultKey {
-			nextDefault = doc.Document
-			name += governedKeysNote(view, docs, remove)
-		}
-		out = append(out, policyreview.DocumentDiff{Label: name, Changes: changes, Identical: identical})
-	}
-	for _, key := range remove {
-		current, err := fetch(key)
+	current := map[string]string{}
+	for _, key := range policyreview.GoverningKeys(view, docs, remove) {
+		doc, err := backend.Document(ctx, key, pctx.SnapshotSHA256)
 		if err != nil {
 			return nil, err
 		}
-		changes, err := policyreview.DiffRemoval(role, key, current, nextDefault, label)
-		if err != nil {
-			return nil, err
+		if !doc.Success {
+			return nil, resultError(doc.Code, doc.Error)
 		}
-		out = append(out, policyreview.DocumentDiff{Label: key, Changes: changes})
+		current[key] = doc.Document
 	}
-	return out, nil
-}
-
-// governedKeysNote names the held keys a changed default reaches once the
-// whole change is applied: those on the default now that are not gaining a
-// document of their own in the same change, plus held keys losing theirs.
-func governedKeysNote(view adminproto.PolicyView, docs []adminproto.PolicyDocument, remove []string) string {
-	gaining := map[string]bool{}
-	for _, doc := range docs {
-		if doc.Key != policy.DefaultKey {
-			gaining[doc.Key] = true
-		}
-	}
-	removing := map[string]bool{}
-	for _, key := range remove {
-		removing[key] = true
-	}
-	var governed []string
-	for _, st := range view.Keys {
-		switch {
-		case st.Status == adminproto.PolicyKeyDefault && !gaining[st.Key]:
-			governed = append(governed, st.Key)
-		case st.Status == adminproto.PolicyKeyOwn && removing[st.Key] && !gaining[st.Key]:
-			governed = append(governed, st.Key)
-		}
-	}
-	if len(governed) == 0 {
-		return " (governs no held key; every held key has a policy of its own)"
-	}
-	return fmt.Sprintf(" (governs %d held key(s): %s)", len(governed), strings.Join(governed, ", "))
+	return policyreview.DiffChange(view, nodeContext, current, docs, remove, names)
 }
 
 func presetNamed(role noderole.Role, name string) bool {

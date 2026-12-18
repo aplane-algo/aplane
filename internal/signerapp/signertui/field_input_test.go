@@ -59,6 +59,7 @@ func textFields() map[string]textField {
 		"source token":             {sourceTokensFormModel(), func(m Model) string { return string(m.sourceTokens.token) }},
 		"admin setting":            {adminEdit, func(m Model) string { return m.admin.editValue }},
 		"key filter":               {keyFilter, func(m Model) string { return m.keylist.filterInput }},
+		"change reject reason":     {Model{viewState: ViewChangeReject}, func(m Model) string { return m.changes.reject.reason }},
 	}
 	for name, field := range fields {
 		field.m.connectionState = ConnectionConnected

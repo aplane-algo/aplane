@@ -337,6 +337,7 @@ func (fs *Signer) lifecyclePlan(ir *productruntime.Runtime, httpServer *http.Ser
 		},
 		Services: []signerstartup.LifecycleService{
 			stageTableWorkerService(fs),
+			changesNotifierService(fs),
 			{
 				Name: "IPC server",
 				Start: func(ctx context.Context, errs chan<- error) error {

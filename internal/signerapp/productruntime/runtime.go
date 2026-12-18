@@ -212,6 +212,8 @@ type Runtime struct {
 	changesUnsynced bool
 	changesIntended *changequeue.Queue
 	changesDamaged  bool
+	// onChanges is called after a different change queue is installed.
+	onChanges func()
 
 	// onLocked is called after lock cleanup completes (for IPC notification, etc).
 	onLocked func()
@@ -271,6 +273,10 @@ type Config struct {
 	// unlockconfig.UnlockConfig.Method); empty means "none".
 	UnlockMethod string
 	OnLocked     func() // Called after lock transition completes.
+	// OnChanges is called after a different change queue is installed,
+	// with the queue's lock released. An update calls it with the store
+	// mutation lock held, so it must not block.
+	OnChanges func()
 }
 
 // New creates a product Runtime in the locked state.
@@ -305,6 +311,7 @@ func New(cfg Config) *Runtime {
 		keyTypes:     make(map[string]string),
 		keyMetadata:  make(map[string]KeyPublicMetadata),
 		onLocked:     cfg.OnLocked,
+		onChanges:    cfg.OnChanges,
 	}
 	ir.keysetRev.Store(initialKeysetRevision())
 

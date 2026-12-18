@@ -198,8 +198,8 @@ func savePreset(name, file string, replace bool, streams Streams, backend online
 	if err := backend.roundTrip(req, protocol.MsgTypeSavePolicyPresetResult, &result); err != nil {
 		return err
 	}
-	policyreview.PrintProblems(streams.Stderr, "error", problemsFromWire(result.Errors), names)
-	policyreview.PrintProblems(streams.Stderr, "warning", problemsFromWire(result.Warnings), names)
+	policyreview.PrintProblems(streams.Stderr, "error", policyreview.ProblemsFromWire(result.Errors), names)
+	policyreview.PrintProblems(streams.Stderr, "warning", policyreview.ProblemsFromWire(result.Warnings), names)
 	if !result.Success {
 		return resultError(result.Code, result.Error)
 	}

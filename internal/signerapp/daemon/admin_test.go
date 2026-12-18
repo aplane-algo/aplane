@@ -152,6 +152,7 @@ func setupTestNodeWithUnlockMethod(t *testing.T, role noderole.Role, defaultPoli
 		KeyPaths:     keyPaths,
 		NodeRole:     role,
 		UnlockMethod: unlockMethod,
+		OnChanges:    server.productBuildHooks().NotifyChangesChanged,
 	})
 	server.runtime = ir
 	server.httpAuth = newProductAuthenticator(server.nodeFailState, ir)

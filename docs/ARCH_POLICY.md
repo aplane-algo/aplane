@@ -1811,7 +1811,10 @@ is marked `tightened`, `loosened`, or `changed`: raising or removing a
 threshold, clearing a `reject_*` flag, moving a type toward `allow`, adding
 a route, route term, or member of a set a route uses, relaxing a route-miss
 action, or removing a blocked destination loosens; the reverse tightens. A
-fee cap of `"0"` is compared as no cap, matching enforcement. ASA
+fee cap of `"0"` is compared as no cap, matching enforcement. Free text,
+a description or an external source's URL, is shown as an ASCII Go string
+literal (`%+q`), so it can carry no line break, lookalike letter or arrow:
+the only `→` on a line is the diff's own, between the two values. ASA
 thresholds are rendered in the node's context at the reviewed snapshot
 (`policy.DiffPolicyV1`, `policyreview.ContextLabel`): an asset its
 ASA set knows shows in display units with its base units, decimals, ID and

@@ -1242,12 +1242,17 @@ names the held keys it would govern), the external sources the documents
 send requests to, and what the node says of them (errors, advisories, and
 the coverage they leave). It ends with the
 `approve` line to run, naming the change's content digest, when the change
-can be approved. `approve` applies the change as one generation commit, only
-if its content is still the digest named and the node's policy has not moved
-since the agent filed it; a change whose base moved is marked stale, and the
-agent files it again. `reject` ends a pending change; the agent reads the
-reason, at most 256 bytes. All four take an unlocked session; an agent's text
-is printed escaped.
+can be approved; when the documents cannot be compared with the node's
+policy it fails, saying why, and prints no `approve` line. `approve` applies
+the change as one generation commit, only if its content is still the
+digest named and the node's policy has not moved since the agent filed it; a
+change whose base moved is marked stale, and the agent files it again.
+`reject` ends a pending change; the agent reads the reason, at most 256
+bytes. All four take an unlocked session. `show` prints ASCII, and the
+diff's arrow: any other character, a lookalike letter in a URL's host for
+one, is printed escaped (`\u0430`). In the TUI, `a` on the key list opens
+the Changes pane, which shows the same review and can approve up to two
+marked changes in turn.
 
 ---
 

@@ -2239,8 +2239,9 @@ applies `lock_on_disconnect` in the normal disconnect cleanup path.
 On `SIGINT` / `SIGTERM` / `SIGHUP` (a closed terminal or SSH session; a
 `SIGHUP` ignored at start, as under `nohup`, stays ignored), or when a service
 fails to start or serve, `internal/signerapp/startup.RunLifecycle` first ends
-the context every service was started with, so the rotating stage-table worker
-stops its passes at once, then stops started services in reverse start order.
+the context every service was started with, so the change queue notifier and
+the rotating stage-table worker stop at once, then stops started services in
+reverse start order.
 It destroys the one product runtime and closes audit logging only when no stop
 reports that a request handler may still be running:
 
@@ -2256,15 +2257,21 @@ All service stops share one 5 s shutdown deadline.
    admin session (the owner, observers, one still logging in) and wait for
    their handlers until the deadline, so each writes its session entries
    first. The owner's end fails its pending approvals but does not lock: step
-   5 ends the key uses instead. A handler still running at the deadline is a
+   6 ends the key uses instead. A handler still running at the deadline is a
    deadline error.
-4. Stop the rotating stage-table worker: wait for it to exit until the
+4. Stop the change queue notifier, which sends `changes_changed` to the
+   owner's session off the change queue's writers: wait for it to exit until
+   the deadline. A notifier still running then is in a write to a session
+   step 3 closed; it uses neither the audit log nor key material, so its
+   stop reports `ErrStillRunning`: the stop is incomplete, but teardown goes
+   on and the notifier is left to the process exit.
+5. Stop the rotating stage-table worker: wait for it to exit until the
    deadline. A worker still running then, in a stage table write that no
    cancellation reaches, writes no audit entries and holds no key material
    outside a key use, so its stop reports `ErrStillRunning`: the stop is
    incomplete, but teardown goes on and the worker is left to the process
    exit.
-5. Call `EndKeyUses(ctx)` on the product runtime, with a 5 s deadline of its
+6. Call `EndKeyUses(ctx)` on the product runtime, with a 5 s deadline of its
    own:
    - stop the key watcher, for good: none starts again.
    - refuse every new key use (`KeyUseContext` returns a cancelled context, as
@@ -2272,10 +2279,10 @@ All service stops share one 5 s shutdown deadline.
      and its unbounded drain).
    - drain the registered key users, as a lock does, but only until the
      deadline.
-6. Write `SERVER_STOP`, or `SERVER_STOP_INCOMPLETE` naming every incomplete
+7. Write `SERVER_STOP`, or `SERVER_STOP_INCOMPLETE` naming every incomplete
    stop, and close the audit log. Everything up to here is bounded, so the
    record is written before the step that is not.
-7. Call `Destroy()` on the product runtime:
+8. Call `Destroy()` on the product runtime:
    - stop the key watcher, refuse new key uses and cancel the contexts of
      the key uses already registered itself, as `EndKeyUses` does (all
      idempotent), so `Destroy` is safe on its own; it does not wait for

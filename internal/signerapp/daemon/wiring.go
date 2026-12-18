@@ -55,6 +55,9 @@ func (fs *Signer) productBuildHooks() signerstartup.ProductBuildHooks {
 				hub.NotifyKeysChanged(adminproto.KeysChangedNotification{KeyCount: keyCount})
 			}
 		},
+		// Called with the store mutation lock held: it only marks the
+		// notification due (changesNotifier).
+		NotifyChangesChanged: fs.changes.mark,
 		// No request reports a recovery a reload entered, so the admin
 		// session is told the state, which moves apadmin to its recovery
 		// screen and so to the reconcile, and the log names the cause, as

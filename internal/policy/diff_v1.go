@@ -98,9 +98,12 @@ func (d *policyDiff) sorted() []PolicyChange {
 	return d.changes
 }
 
+// text reports a change to a document's free text, each side quoted in
+// ASCII: a description or URL is the document author's, so it cannot carry
+// a line break, a lookalike letter, or the arrow that separates the sides.
 func (d *policyDiff) text(path, current, next string) {
 	if current != next {
-		d.add(path, PolicyChangeNeutral, "%q → %q", current, next)
+		d.add(path, PolicyChangeNeutral, "%+q → %+q", current, next)
 	}
 }
 

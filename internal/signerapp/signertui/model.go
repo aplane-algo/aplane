@@ -74,6 +74,10 @@ const (
 	ViewDisplaceConfirm           // Confirmation modal for displacing existing client
 	ViewAdminPanel                // Admin control panel
 	ViewAgentChangesConfirm       // Confirms switching agent_changes to direct
+	ViewChanges                   // Agents' changes: those waiting for review, and receipts
+	ViewChangeReview              // One change's review: its documents against the node's policy
+	ViewChangeApprove             // Confirms, then runs, the approval of a fixed list of changes
+	ViewChangeReject              // Rejects one change, with an optional reason
 	ViewPolicies                  // Read-only list of the node's policy documents
 	ViewPolicyDocument            // Read-only view of one policy document
 	ViewPolicyApplyForm           // File path prompt for loading a policy file
@@ -564,6 +568,7 @@ type Model struct {
 	del                deleteConfirmState
 	admin              adminPanelState
 	clients            clientsState
+	changes            changesState
 	policies           policiesState
 	manualLock         manualLockState
 	details            keyDetailsState
@@ -572,10 +577,15 @@ type Model struct {
 	browser            fileBrowserState // file browser over a path field, if open
 	backups            backupsPageState // the Backups page's own state
 
-	// heldResult is a generate, import or backup success that arrived after
-	// a lock took the operator off its progress screen, held until the
-	// signer is unlocked again or the session ends; see holdLateSuccess.
+	// heldResult is a generate, import or backup success, or the end of a
+	// change approval run, that arrived after a lock took the operator off
+	// its screen, held until the signer is unlocked again or the session
+	// ends; see holdLateSuccess and handleLateApproval.
 	heldResult tea.Msg
+	// lateApproval is the change approval run a lock or a move into
+	// recovery ended with an approval in flight, until that approval's
+	// reply arrives or the session ends.
+	lateApproval changeApprovalState
 
 	// Displace confirmation state
 	displaceConfirmFocus int // 0 = cancel, 1 = proceed
@@ -756,6 +766,11 @@ type EnrollmentChangedMsg struct {
 	Reason      string
 	Fingerprint string
 }
+
+// ChangesChangedMsg is sent when the server notifies that the change queue
+// changed, whatever made the change. The Changes pane re-fetches the queue
+// when it is up.
+type ChangesChangedMsg struct{}
 
 // ErrorMsg is a failure the message listener delivered: the daemon's error
 // reply, a signer message the TUI cannot decode, or a lost connection. ID is

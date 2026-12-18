@@ -5,6 +5,7 @@ package tui
 
 import (
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func policyApplyCosignerDoc(key, sparse string) string {
@@ -389,19 +391,68 @@ func TestPolicyApplyIsUnavailableUntilPolicyLoads(t *testing.T) {
 	}
 }
 
-func TestWrapIndentedLineKeepsIndentation(t *testing.T) {
+// wrapIndentedLine keeps a line's indent and marks each row it wraps onto,
+// so a continuation cannot pass for a line of its own.
+func TestWrapIndentedLineMarksEachContinuation(t *testing.T) {
 	line := "  loosened   /transfer_policy/routes/approved: " + strings.Repeat("destination ", 12)
 	wrapped := wrapIndentedLine(line, 60)
-	if len(wrapped) < 2 || !strings.HasPrefix(wrapped[0], "  loosened") || !strings.HasPrefix(wrapped[1], "    ") {
+	if len(wrapped) < 2 || !strings.HasPrefix(wrapped[0], "  loosened") {
 		t.Fatalf("wrapped = %q", wrapped)
 	}
-	for _, part := range wrapped {
-		if len(part) > 60 {
-			t.Fatalf("line exceeds width: %q", part)
+	for i, part := range wrapped {
+		if len(part) > 60 || (i > 0 && !strings.HasPrefix(part, "  "+continuationMark+"destination")) {
+			t.Fatalf("row %d = %q", i, part)
 		}
 	}
 	if got := wrapIndentedLine("short", 60); len(got) != 1 || got[0] != "short" {
 		t.Fatalf("short line = %q", got)
+	}
+}
+
+// wrapIndentedLine keeps every character, in order, on rows no wider than
+// the window, for ASCII, wide and combining text; it breaks a word wider
+// than a row, but before an escape such as \u0430, not inside it.
+func TestWrapIndentedLineLosesNothingAndSplitsNoEscape(t *testing.T) {
+	escapes := []string{`\u0430`, `\x1b`}
+	pieces := append([]string{"a", "bb", "https://", "-", ".", `"`, "\u7530", "e\u0301", "\U0001f600", "\u2192"}, escapes...)
+	r := rand.New(rand.NewSource(7))
+	for range 5000 {
+		var b strings.Builder
+		indent := strings.Repeat(" ", r.Intn(14))
+		b.WriteString(indent)
+		for range 1 + r.Intn(12) {
+			for range 1 + r.Intn(60) {
+				b.WriteString(pieces[r.Intn(len(pieces))])
+			}
+			b.WriteString(" ")
+		}
+		line := strings.TrimRight(b.String(), " ")
+		width := 40 + r.Intn(100)
+		rows := wrapIndentedLine(line, width)
+		var text []string
+		for i, row := range rows {
+			if ansi.StringWidth(row) > width {
+				t.Fatalf("row %d is %d wide, over %d: %q", i, ansi.StringWidth(row), width, row)
+			}
+			if i > 0 {
+				rest, ok := strings.CutPrefix(row, indent+continuationMark)
+				if !ok || strings.TrimSpace(rest) == "" {
+					t.Fatalf("row %d of %q is not a marked continuation: %q", i, line, row)
+				}
+				row = rest
+				for _, esc := range escapes {
+					for cut := 1; cut < len(esc); cut++ {
+						if strings.HasSuffix(rows[i-1], esc[:cut]) && strings.HasPrefix(row, esc[cut:]) {
+							t.Fatalf("an escape is split across rows:\n%s\n%s", rows[i-1], rows[i])
+						}
+					}
+				}
+			}
+			text = append(text, row)
+		}
+		if got, want := strings.ReplaceAll(strings.Join(text, ""), " ", ""), strings.ReplaceAll(line, " ", ""); got != want {
+			t.Fatalf("width %d: text changed:\n got %q\nwant %q", width, got, want)
+		}
 	}
 }
 

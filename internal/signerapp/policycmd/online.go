@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyreview"
 )
 
 const OnlineTimeout = 10 * time.Second
@@ -77,7 +78,7 @@ func (b onlineBackend) Get(context.Context) (adminproto.PolicyView, error) {
 	err := b.roundTrip(protocol.GetPolicyMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeGetPolicy, ID: onlineRequestID("policy")},
 	}, protocol.MsgTypePolicy, &msg)
-	return viewFromWire(msg), err
+	return apadminapp.PolicyViewFromMessage(msg), err
 }
 
 func (b onlineBackend) Context(context.Context) (adminproto.PolicyContextView, error) {
@@ -135,7 +136,7 @@ func (b onlineBackend) Check(_ context.Context, req adminproto.CheckPolicyReques
 	}, protocol.MsgTypeCheckPolicyResult, &msg)
 	return adminproto.CheckPolicyResult{
 		Success: msg.Success, Valid: msg.Valid,
-		Errors: problemsFromWire(msg.Errors), Warnings: problemsFromWire(msg.Warnings),
+		Errors: policyreview.ProblemsFromWire(msg.Errors), Warnings: policyreview.ProblemsFromWire(msg.Warnings),
 		Code: msg.Code, Error: msg.Error,
 	}, err
 }
@@ -150,11 +151,11 @@ func (b onlineBackend) Apply(_ context.Context, req adminproto.ApplyPolicyReques
 		ExpectedSnapshotSHA256:  req.ExpectedSnapshotSHA256,
 	}, protocol.MsgTypeApplyPolicyResult, &msg)
 	result := adminproto.ApplyPolicyResult{
-		Success: msg.Success, Errors: problemsFromWire(msg.Errors),
+		Success: msg.Success, Errors: policyreview.ProblemsFromWire(msg.Errors),
 		CommitUncertain: msg.CommitUncertain, Code: msg.Code, Error: msg.Error,
 	}
 	if msg.Policy != nil {
-		view := viewFromWire(*msg.Policy)
+		view := apadminapp.PolicyViewFromMessage(*msg.Policy)
 		result.Policy = &view
 	}
 	return result, err
@@ -188,34 +189,10 @@ func (b onlineBackend) roundTripWithin(request any, wantType string, response an
 	return json.Unmarshal(raw, response)
 }
 
-func viewFromWire(msg protocol.PolicyMessage) adminproto.PolicyView {
-	view := adminproto.PolicyView{
-		Success: msg.Success, NodeRole: msg.NodeRole, PolicySetSHA256: msg.PolicySetSHA256,
-		GenerationID: msg.GenerationID, Code: msg.Code, Error: msg.Error,
-	}
-	for _, doc := range msg.Documents {
-		view.Documents = append(view.Documents, adminproto.PolicyDocumentInfo{
-			Key: doc.Key, SHA256: doc.SHA256, Size: doc.Size, SignedAtUnix: doc.SignedAtUnix,
-		})
-	}
-	for _, key := range msg.Keys {
-		view.Keys = append(view.Keys, adminproto.PolicyKeyStatus{Key: key.Key, Status: key.Status})
-	}
-	return view
-}
-
 func documentsToWire(docs []adminproto.PolicyDocument) []protocol.PolicyDocumentWire {
 	out := make([]protocol.PolicyDocumentWire, 0, len(docs))
 	for _, doc := range docs {
 		out = append(out, protocol.PolicyDocumentWire{Key: doc.Key, Document: doc.Document})
-	}
-	return out
-}
-
-func problemsFromWire(problems []protocol.PolicyProblemWire) []adminproto.PolicyProblem {
-	var out []adminproto.PolicyProblem
-	for _, problem := range problems {
-		out = append(out, adminproto.PolicyProblem{Key: problem.Key, Pointer: problem.Pointer, Message: problem.Message})
 	}
 	return out
 }

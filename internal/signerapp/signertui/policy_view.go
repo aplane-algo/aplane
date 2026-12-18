@@ -113,10 +113,17 @@ type policyRow struct {
 // recovery or the session's end took over: no view returns to it, and the
 // replies it waits for must not open it again over the screen that took over.
 //
-// The key list's policy marks and its summary read go too: the next unlock
-// reads them again, and a reply to a read made before cannot mark the keys.
+// The Changes pane, with any review, approval or rejection opened from it,
+// goes too; an approval in flight still lands, so its run is kept in
+// lateApproval. The key list's policy marks and its summary read go as
+// well: the next unlock reads them again, and a reply to a read made before
+// cannot mark the keys.
 func (m *Model) clearPolicyWorkflow() {
 	m.policies = policiesState{}
+	if m.changes.approve.pendingID != "" {
+		m.lateApproval = m.changes.approve
+	}
+	m.changes = changesState{}
 	m.keylist.ownPolicy, m.keylist.pendingPolicyID = nil, ""
 }
 
@@ -184,6 +191,9 @@ func (m Model) policyContextProblem() string {
 // handlePolicyContextLoaded receives the context read paired with the
 // summary.
 func (m Model) handlePolicyContextLoaded(msg PolicyContextLoadedMsg) (tea.Model, tea.Cmd) {
+	if next, cmd, ok := m.takeChangeReviewContext(msg); ok {
+		return next, cmd
+	}
 	if msg.Context.ID == "" || msg.Context.ID != m.policies.pendingContextID {
 		return m, nil
 	}
@@ -222,6 +232,9 @@ func (m Model) settlePolicySnapshot() (tea.Model, tea.Cmd) {
 func (m Model) handlePolicyLoaded(msg PolicyLoadedMsg) (tea.Model, tea.Cmd) {
 	if next, ok := m.takeAgentChangesPolicy(msg); ok {
 		return next, nil
+	}
+	if next, cmd, ok := m.takeChangeReviewPolicy(msg); ok {
+		return next, cmd
 	}
 	if isKeyListPolicyRead(msg.Policy.ID) {
 		return m.handleKeyListPolicy(msg), nil
@@ -422,6 +435,9 @@ func (m Model) openPresetDocument(preset policytext.Preset) Model {
 }
 
 func (m Model) handlePolicyDocumentLoaded(msg PolicyDocumentLoadedMsg) (tea.Model, tea.Cmd) {
+	if next, ok := m.takeChangeReviewCurrent(msg); ok {
+		return next, nil
+	}
 	if msg.Document.ID != "" && msg.Document.ID == m.policies.export.pendingID {
 		return m.handlePolicyExportDocumentLoaded(msg)
 	}

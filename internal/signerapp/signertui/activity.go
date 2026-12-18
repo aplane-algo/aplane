@@ -109,8 +109,10 @@ func (m *Model) endAdminSession() {
 	m.clearCosignerWorkflowState()
 	m.clearPolicyWorkflow()
 	// A result is held only across a lock within one session, never into the
-	// next: an idle disconnect exists for a terminal walked away from.
+	// next: an idle disconnect exists for a terminal walked away from. No
+	// reply to a request made on the ended session will arrive.
 	m.heldResult = nil
+	m.lateApproval = changeApprovalState{}
 	m.resetActivityState()
 	m.manualLock.pending = false
 }

@@ -123,6 +123,9 @@ func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 	}
 }
 
+// longHost is a host longer than any terminal line.
+var longHost = "api.example.com." + strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + ".evil.net/v1"
+
 // changes show compares each proposed document with the document governing
 // its key now, as policy apply compares a file, and prints what the node
 // says of the change, escaped, with the approval line only for a pending
@@ -142,14 +145,25 @@ func TestChangesShowComparesEachDocumentWithItsPolicy(t *testing.T) {
 			{Key: policy.DefaultKey, SHA256: "d0", Size: 9},
 			{Key: testAddress, KeyLabel: "evil\x1b[2J", SHA256: "d1", Size: 10},
 		},
-		ExternalSources: []protocol.ChangeExternalSourceWire{{Key: testAddress, Name: "screen", BaseURL: "https://screen.example", TakesToken: true, TokenHeader: "Authorization"}},
-		Warnings:        []protocol.PolicyProblemWire{{Key: testAddress, Message: "a warning \x1b]0;title\x07"}},
+		ExternalSources: []protocol.ChangeExternalSourceWire{
+			{Key: testAddress, Name: "screen", BaseURL: "https://screen.example", TakesToken: true, TokenHeader: "Authorization"},
+			{Key: testAddress, Name: "lookalike", BaseURL: "https://ex\u0430mple.com/" + longHost},
+		},
+		Warnings: []protocol.PolicyProblemWire{{Key: testAddress, Message: "a warning \x1b]0;title\x07"}},
 	}
 	got, _, err := runChangesCommand(t, session, "show", "chg-1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A destination is printed whole and in ASCII: a lookalike letter shows
+	// escaped, and only the diff's arrow is not ASCII.
+	for _, r := range strings.ReplaceAll(got, "\u2192", "") {
+		if r > 0x7e || (r < 0x20 && r != '\n') {
+			t.Fatalf("show prints %U raw:\n%s", r, got)
+		}
+	}
 	for _, want := range []string{
+		`external source lookalike of ` + testAddress + `: "https://ex\u0430mple.com/` + longHost + `", sends no token`,
 		"document for " + testAddress + ": sha256 d1 (10 bytes)",
 		`  key label "evil\x1b[2J"`,
 		"the node default (governs 1 held key(s): " + testKeyB + "):",
@@ -157,7 +171,7 @@ func TestChangesShowComparesEachDocumentWithItsPolicy(t *testing.T) {
 		"the key gets a policy of its own; compared with the node default it followed",
 		"loosened",
 		"tightened",
-		"external source screen of " + testAddress + ": https://screen.example, sends a token in Authorization",
+		"external source screen of " + testAddress + `: "https://screen.example", sends a token in Authorization`,
 		"warning: " + testAddress + ": a warning",
 		"approve with: apadmin changes approve chg-1 --sha256 abc123",
 	} {

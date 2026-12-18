@@ -39,10 +39,14 @@ func (ir *Runtime) LoadChangeQueue() error {
 // Changes returns the change queue as of now. While an earlier failed write
 // leaves the view a placeholder, it first republishes the queue that write
 // intended, and fails if it cannot: an empty placeholder read as the queue
-// would answer every change "not found".
-func (ir *Runtime) Changes(now time.Time) (*changequeue.Queue, error) {
-	ir.changesMu.Lock()
-	defer ir.changesMu.Unlock()
+// would answer every change "not found". Installing that queue calls the
+// OnChanges hook, as an update does.
+func (ir *Runtime) Changes(now time.Time) (q *changequeue.Queue, err error) {
+	ir.withChangesLocked(func() { q, err = ir.changesLocked(now) })
+	return q, err
+}
+
+func (ir *Runtime) changesLocked(now time.Time) (*changequeue.Queue, error) {
 	if ir.changesDamaged {
 		return nil, ErrChangeQueueDamaged
 	}
@@ -55,6 +59,23 @@ func (ir *Runtime) Changes(now time.Time) (*changequeue.Queue, error) {
 	return q, nil
 }
 
+// withChangesLocked runs fn with changesMu held and then, once it is
+// released, calls the OnChanges hook if fn installed a different queue.
+// The hook is only told; it never runs under the queue's lock.
+func (ir *Runtime) withChangesLocked(fn func()) {
+	changed := false
+	func() {
+		ir.changesMu.Lock()
+		defer ir.changesMu.Unlock()
+		before := ir.changes
+		fn()
+		changed = ir.changes != before
+	}()
+	if changed && ir.onChanges != nil {
+		ir.onChanges()
+	}
+}
+
 // UpdateChanges runs mutate on the change queue as of now and publishes and
 // installs the queue it returns. Callers hold the store mutation lock, which
 // serializes every change to the queue with the commits it records; the
@@ -62,10 +83,15 @@ func (ir *Runtime) Changes(now time.Time) (*changequeue.Queue, error) {
 // proposals whose time ran out in this update. A mutate error publishes
 // nothing. A publish that fails after its rename installs the queue the
 // file now holds and, when that is mutate's, wraps ErrAppliedNotDurable;
-// the next update republishes before doing anything else.
+// the next update republishes before doing anything else. Every update that
+// installs a different queue, whatever its outcome, calls the runtime's
+// OnChanges hook, after releasing the queue's lock.
 func (ir *Runtime) UpdateChanges(now time.Time, mutate func(*changequeue.Queue) (*changequeue.Queue, error)) (expired []changequeue.Record, err error) {
-	ir.changesMu.Lock()
-	defer ir.changesMu.Unlock()
+	ir.withChangesLocked(func() { expired, err = ir.updateChangesLocked(now, mutate) })
+	return expired, err
+}
+
+func (ir *Runtime) updateChangesLocked(now time.Time, mutate func(*changequeue.Queue) (*changequeue.Queue, error)) (expired []changequeue.Record, err error) {
 	if ir.changesDamaged {
 		return nil, ErrChangeQueueDamaged
 	}

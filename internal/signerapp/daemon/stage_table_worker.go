@@ -324,49 +324,21 @@ func passSession(parent context.Context, generation func() uint64, cancelContext
 	return session, ctx, cancel, true
 }
 
-// stageTableWorkerService runs the worker for the life of the daemon. The
-// worker stops when shutdown begins, since its context is the Start context,
-// and its stop waits for it until the shutdown deadline. A worker still
-// running then (in a stage table write, which no cancellation reaches) makes
-// the stop incomplete, reported as ErrStillRunning: it writes nothing to the
+// stageTableWorkerService runs the worker for the life of the daemon
+// (workerService). A worker still running at the shutdown deadline (in a
+// stage table write, which no cancellation reaches) writes nothing to the
 // audit log and holds no key material outside a key use, which
 // Runtime.EndKeyUses drains before Runtime.Destroy, so teardown goes on.
 func stageTableWorkerService(fs *Signer) signerstartup.LifecycleService {
-	var cancel context.CancelFunc
-	done := make(chan struct{})
-	return signerstartup.LifecycleService{
-		Name: "rotating stage table worker",
-		Start: func(ctx context.Context, _ chan<- error) error {
-			var workerCtx context.Context
-			workerCtx, cancel = context.WithCancel(ctx)
-			// Hold leaf-family spends until the first restore from the audit
-			// log has run; Reset re-arms the hold at every lock. Done here,
-			// before the worker is started, so no sign can find the memory
-			// open ahead of the worker's first step.
-			fs.rotatingReleases.Reset()
-			go func() {
-				defer close(done)
-				fs.runStageTableWorker(workerCtx)
-			}()
-			return nil
-		},
-		Stop: func(ctx context.Context) error {
-			if cancel == nil {
-				return nil
-			}
-			cancel()
-			select {
-			case <-done:
-				return nil
-			case <-ctx.Done():
-			}
-			// The deadline and the worker's exit can be ready together.
-			select {
-			case <-done:
-				return nil
-			default:
-				return fmt.Errorf("%w at the shutdown deadline", signerstartup.ErrStillRunning)
-			}
-		},
+	svc := workerService("rotating stage table worker", fs.runStageTableWorker)
+	start := svc.Start
+	svc.Start = func(ctx context.Context, errs chan<- error) error {
+		// Hold leaf-family spends until the first restore from the audit
+		// log has run; Reset re-arms the hold at every lock. Done here,
+		// before the worker is started, so no sign can find the memory
+		// open ahead of the worker's first step.
+		fs.rotatingReleases.Reset()
+		return start(ctx, errs)
 	}
+	return svc
 }

@@ -174,6 +174,11 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 	enrolledSelected := clients
 	enrolledSelected.selected = 1
 	hint := uint64(1234567)
+	filed := time.Now()
+	changes := changesState{loaded: true, changes: []protocol.ChangeSummaryWire{{
+		ID: "chg-0123456789abcdef", Filer: "agent:" + fingerprint, FilerLabel: "a-very-long-label-of-an-agent-that-files-changes",
+		State: "pending", Stale: true, Keys: []string{policy.DefaultKey, address, address}, CreatedAt: filed, ExpiresAt: filed.Add(7 * 24 * time.Hour),
+	}}}
 	tests := []struct {
 		name  string
 		model Model
@@ -197,6 +202,10 @@ func TestListsKeepTheirContentAtMinSize(t *testing.T) {
 			previewKeys:    []RestoreKeyInfo{{Address: address, KeyType: longType, AlreadyExists: true}},
 			previewSkipped: []RestoreSkipped{{Selector: address, Reason: "failed to parse backup credential: an unknown field"}},
 		}}, []string{"wide.v1]  exists", "skipped: failed to parse"}},
+		{"agent changes", Model{viewState: ViewChanges, changes: changes, keylist: keyListState{keys: []KeyInfo{{Address: address, Label: "treasury"}}}}, []string{
+			"Agent " + fingerprint, `"a-very-long-label-of-an-agent-that-files-changes"`, "> " + "    chg-0123456789abcdef  pending (stale)",
+			"node default +2", "expires in 6d 23h", "Key:        " + address, `            "treasury"`, "            and 1 more",
+		}},
 		{"cosigner references", Model{viewState: ViewCosignerReferences, cosigner: cosignerState{loaded: true, references: []CosignerReferenceInfo{
 			{Name: "a-reference-name-that-is-longer-than-any-window-has-room-for", ComponentKey: witnessKey, KeyType: "aplane.falcon1024.v1"},
 			{Name: "ops", ComponentKey: witnessKey, KeyType: "native.ed25519"},

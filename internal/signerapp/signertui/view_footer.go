@@ -177,6 +177,14 @@ func (m Model) viewFooterText() string {
 		return "p: Policy defaults | k: KeyTypes | l: Lock | esc: Back"
 	case ViewAgentChangesConfirm:
 		return "left/right/tab: Focus | enter/space: Select | y: Switch | n/esc: Cancel"
+	case ViewChanges:
+		return m.changesFooterText()
+	case ViewChangeReview:
+		return m.changeReviewFooterText()
+	case ViewChangeApprove:
+		return m.changeApproveFooterText()
+	case ViewChangeReject:
+		return m.changeRejectFooterText()
 	case ViewPolicies, ViewPolicyDocument:
 		return m.policiesFooterText()
 	case ViewPolicyApplyForm, ViewPolicyApplyReview:

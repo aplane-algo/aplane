@@ -133,6 +133,7 @@ const (
 	MsgTypeKeysChanged       = "keys_changed"       // Sent when keys are reloaded
 	MsgTypeSignerLocked      = "signer_locked"      // Sent when signer locks
 	MsgTypeEnrollmentChanged = "enrollment_changed" // Sent when the enrollment queue or client registry changes
+	MsgTypeChangesChanged    = "changes_changed"    // Sent when the agent change queue changes
 
 	// Admin settings message types
 	MsgTypeGetAdminSettings         = "get_admin_settings"          // Client → server: request current settings
@@ -1313,6 +1314,16 @@ type EnrollmentChangedMessage struct {
 	BaseMessage
 	Reason      string `json:"reason"`                // One of the EnrollmentChange* values
 	Fingerprint string `json:"fingerprint,omitempty"` // The key concerned; empty for revoked_all
+}
+
+// ChangesChangedMessage is sent by the server whenever the change queue
+// list_changes reads changes: a filing, a withdrawal, an approval's
+// reservation, release or outcome, a rejection, a change marked stale or
+// retired with its agent, or an outcome resolved at unlock. A change whose
+// time runs out is ended lazily and sends nothing. Admin clients showing
+// the queue re-fetch it on receipt.
+type ChangesChangedMessage struct {
+	BaseMessage
 }
 
 // SignerLockedMessage is sent by the server to notify clients that the signer
