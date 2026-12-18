@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -33,8 +34,8 @@ func RootFromRecipientsParam(recipients string) ([sha256.Size]byte, error) {
 	if err != nil {
 		return [sha256.Size]byte{}, err
 	}
-	root, _, err := build(entries, "")
-	return root, err
+	root, _ := build(entries, "")
+	return root, nil
 }
 
 func ProofForAddressParam(recipients string, address types.Address) ([]byte, error) {
@@ -42,10 +43,7 @@ func ProofForAddressParam(recipients string, address types.Address) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	_, proof, err := build(entries, address.String())
-	if err != nil {
-		return nil, err
-	}
+	_, proof := build(entries, address.String())
 	if proof == nil {
 		return nil, fmt.Errorf("address %s is not in allowlist", address.String())
 	}
@@ -106,44 +104,63 @@ func canonicalEntries(recipients string) ([]entry, error) {
 	return entries, nil
 }
 
-func build(entries []entry, proofAddress string) ([sha256.Size]byte, []byte, error) {
-	leafCount := 1 << Depth
-	empty := emptyLeaf()
-	level := make([][sha256.Size]byte, leafCount)
-	for i := range level {
-		level[i] = empty
+// emptySubtree[d] is the hash of a subtree of height d whose leaves are all
+// emptyLeaf. It is computed once and only read afterwards, so concurrent
+// builds share it safely.
+var emptySubtree = func() [Depth][sha256.Size]byte {
+	var hashes [Depth][sha256.Size]byte
+	hashes[0] = emptyLeaf()
+	for d := 1; d < Depth; d++ {
+		hashes[d] = node(hashes[d-1], hashes[d-1])
 	}
+	return hashes
+}()
 
-	indices := make(map[string]int, len(entries))
-	for i, e := range entries {
-		level[i] = e.leaf
-		indices[e.address] = i
-	}
-
+// build returns the root of the depth-Depth tree whose leaves are the
+// entries' leaves in order followed by emptyLeaf up to 2^Depth, and the proof
+// for proofAddress. The proof is nil when proofAddress is set but names no
+// entry. entries must hold between one and MaxItems entries, as
+// canonicalEntries ensures.
+//
+// It hashes only the occupied prefix of each level. Every node right of that
+// prefix roots a subtree of empty leaves, so in the full tree its value is
+// emptySubtree at that level. Padding the prefix with that value to an even
+// width therefore yields the same parents, proof siblings and root as hashing
+// all 2^Depth leaves.
+func build(entries []entry, proofAddress string) ([sha256.Size]byte, []byte) {
 	wantProof := strings.TrimSpace(proofAddress)
-	proofIndex, proofWanted := indices[wantProof]
-	if wantProof != "" && !proofWanted {
-		return [sha256.Size]byte{}, nil, nil
+	proofIndex := -1
+	if wantProof != "" {
+		proofIndex = slices.IndexFunc(entries, func(e entry) bool { return e.address == wantProof })
+		if proofIndex < 0 {
+			return [sha256.Size]byte{}, nil
+		}
 	}
+	proofWanted := proofIndex >= 0
 	proof := make([]byte, 0, ProofSize)
 
+	level := make([][sha256.Size]byte, len(entries), len(entries)+1)
+	for i, e := range entries {
+		level[i] = e.leaf
+	}
 	for depth := 0; depth < Depth; depth++ {
+		width := len(level) + len(level)%2
+		for len(level) < width {
+			level = append(level, emptySubtree[depth])
+		}
 		if proofWanted {
 			proof = append(proof, level[proofIndex^1][:]...)
 			proofIndex /= 2
 		}
 
-		next := make([][sha256.Size]byte, len(level)/2)
-		for i := range next {
-			next[i] = node(level[i*2], level[i*2+1])
+		// Parent i reads children 2i and 2i+1, never left of slot i, so the
+		// level reduces in place.
+		for i := range width / 2 {
+			level[i] = node(level[2*i], level[2*i+1])
 		}
-		level = next
+		level = level[:width/2]
 	}
-
-	if proofWanted && len(proof) != ProofSize {
-		return [sha256.Size]byte{}, nil, fmt.Errorf("internal proof length %d, want %d", len(proof), ProofSize)
-	}
-	return level[0], proof, nil
+	return level[0], proof
 }
 
 func leaf(addr types.Address) [sha256.Size]byte {

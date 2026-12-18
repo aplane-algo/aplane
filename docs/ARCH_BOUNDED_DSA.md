@@ -846,9 +846,13 @@ The bounded Merkle root and proof bytes are compatibility-bearing. Given the
 
 A non-member has no proof. The separate bounded transaction rule permits a
 self receiver without a proof; that exception does not change root
-construction. `internal/merkleallowlist` owns the implementation, and
+construction. `internal/merkleallowlist` owns the implementation. It gives
+these bytes without hashing all 65,536 leaves: a subtree of empty leaves has
+one hash for its height, so only the subtrees holding a recipient are hashed,
+and each level is padded with that hash.
 `TestMerkleAllowlistCompatibilityVector` freezes a deterministic root and
-proof.
+proof, and `TestBuildMatchesDense` checks the build against the full-tree
+construction.
 
 `cosigner_public_key` is injected by the framework. An author parameter or
 runtime argument named `cosigner` or starting with `cosigner_` rejects. Under
