@@ -16,6 +16,9 @@ const (
 	ChangeKindPolicies = "policies"
 	// ChangeKindAsset adds an asset to the node's ASA set.
 	ChangeKindAsset = "asset"
+	// ChangeKindReference imports a cosigner reference: a name for a
+	// cosigner's public witness key.
+	ChangeKindReference = "reference"
 )
 
 // Change states. A change is open while pending or applying; every other
@@ -38,6 +41,9 @@ const (
 	maxChangeRequestIDLength = 128
 	// maxChangeDocuments bounds the documents one change names.
 	maxChangeDocuments = 64
+	// maxReferenceNameLength bounds the name a reference change proposes;
+	// an operator's own import has no such bound.
+	maxReferenceNameLength = 64
 )
 
 // PolicyChangeDocument is one proposed policy document: an aplane.policy.v1
@@ -64,18 +70,40 @@ type AssetChangeRequest struct {
 	AssetID uint64 `json:"asset_id"`
 }
 
+// WitnessPublicReference is a cosigner's public witness key, as
+// `apadmin cosigner export` writes it: the schema
+// aplane.witness-key-public.v1, the key type, the Witness Key ID the type
+// and key derive, and the public key in lowercase hex. The node checks the
+// ID against the key.
+type WitnessPublicReference struct {
+	Schema       string `json:"schema"`
+	KeyType      string `json:"key_type"`
+	WitnessKeyID string `json:"witness_key_id"`
+	PublicKeyHex string `json:"public_key_hex"`
+}
+
+// ReferenceChangeRequest names the cosigner reference a reference change
+// imports: a name the node does not use, already in its canonical form
+// (lowercase letters, digits, '.', '-' and '_', at most 64 characters), and
+// the cosigner's public witness key.
+type ReferenceChangeRequest struct {
+	Name     string                 `json:"name"`
+	Envelope WitnessPublicReference `json:"envelope"`
+}
+
 // FileChangeRequest is the request payload for POST /changes. It holds
 // exactly the content its kind names: Policies for ChangeKindPolicies,
-// Asset for ChangeKindAsset.
+// Asset for ChangeKindAsset, Reference for ChangeKindReference.
 type FileChangeRequest struct {
 	// RequestID, when set, makes the filing idempotent: a retry with the
 	// same ID and content returns the change it filed, and one with other
 	// content is refused with ErrCodeChangeConflict. An asset change's
 	// content is its network's chain and its asset ID.
-	RequestID string               `json:"request_id,omitempty"`
-	Kind      string               `json:"kind"`
-	Policies  *PolicyChangeContent `json:"policies,omitempty"`
-	Asset     *AssetChangeRequest  `json:"asset,omitempty"`
+	RequestID string                  `json:"request_id,omitempty"`
+	Kind      string                  `json:"kind"`
+	Policies  *PolicyChangeContent    `json:"policies,omitempty"`
+	Asset     *AssetChangeRequest     `json:"asset,omitempty"`
+	Reference *ReferenceChangeRequest `json:"reference,omitempty"`
 }
 
 // Validate checks the request's shape.
@@ -90,20 +118,37 @@ func (r FileChangeRequest) Validate() error {
 	}
 	switch r.Kind {
 	case ChangeKindPolicies:
-		if r.Asset != nil {
-			return errors.New("a policies change has no asset")
+		if r.Asset != nil || r.Reference != nil {
+			return errors.New("a policies change has no asset or reference")
 		}
 		return r.Policies.validate()
 	case ChangeKindAsset:
 		switch {
-		case r.Policies != nil:
-			return errors.New("an asset change has no policies")
+		case r.Policies != nil || r.Reference != nil:
+			return errors.New("an asset change has no policies or reference")
 		case r.Asset == nil:
 			return errors.New("asset is required")
 		}
 		return AssetLookupRequest(*r.Asset).Validate()
+	case ChangeKindReference:
+		switch {
+		case r.Policies != nil || r.Asset != nil:
+			return errors.New("a reference change has no policies or asset")
+		case r.Reference == nil:
+			return errors.New("reference is required")
+		}
+		return r.Reference.validate()
 	}
-	return fmt.Errorf("kind must be %q or %q", ChangeKindPolicies, ChangeKindAsset)
+	return fmt.Errorf("kind must be %q, %q or %q", ChangeKindPolicies, ChangeKindAsset, ChangeKindReference)
+}
+
+// validate checks the name's length; the node checks its form, and parses
+// the envelope, its Witness Key ID checked against its key.
+func (r *ReferenceChangeRequest) validate() error {
+	if r.Name == "" || len(r.Name) > maxReferenceNameLength {
+		return fmt.Errorf("reference name is 1 to %d characters", maxReferenceNameLength)
+	}
+	return nil
 }
 
 func (c *PolicyChangeContent) validate() error {
@@ -166,6 +211,18 @@ type Change struct {
 	Policies *PolicyChangeContent `json:"policies,omitempty"`
 	// Asset names an asset change's asset, receipts included.
 	Asset *AssetChange `json:"asset,omitempty"`
+	// Reference names a reference change's reference, receipts included.
+	Reference *ReferenceChange `json:"reference,omitempty"`
+}
+
+// ReferenceChange is the cosigner reference a reference change imports: its
+// name, key type and Witness Key ID. While the change is open,
+// GET /changes/{id} adds the public key.
+type ReferenceChange struct {
+	Name         string `json:"name"`
+	KeyType      string `json:"key_type"`
+	WitnessKeyID string `json:"witness_key_id"`
+	PublicKeyHex string `json:"public_key_hex,omitempty"`
 }
 
 // AssetChange is the asset an asset change adds: the network the agent

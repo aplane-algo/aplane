@@ -68,18 +68,25 @@ type changeApprovalState struct {
 // approvalEffect is what approving a change of kind does, as the review and
 // the confirmation say it.
 func approvalEffect(kind string) string {
-	if kind == string(changequeue.KindAsset) {
+	switch kind {
+	case string(changequeue.KindAsset):
 		return "The node reads the asset again and, if nothing changed, adds it to its ASA set."
+	case string(changequeue.KindReference):
+		return "The node imports the reference under its name; accounts generated later may name it as their cosigner."
 	}
 	return "The node applies its documents and activates them immediately."
 }
 
 // approvalRank orders the changes one approval names: an asset added to the
 // ASA set changes the policy context every pending policy change was filed
-// on, which makes those stale, so policy changes go first.
+// on, which makes those stale, so policy changes go first and assets last.
+// A reference stales neither, nor is staled by them.
 func approvalRank(change protocol.ChangeSummaryWire) int {
-	if change.Kind == string(changequeue.KindAsset) {
+	switch change.Kind {
+	case string(changequeue.KindReference):
 		return 1
+	case string(changequeue.KindAsset):
+		return 2
 	}
 	return 0
 }
@@ -242,6 +249,9 @@ func (a changeApprovalState) approvalOutcome(i int) string {
 		return "not approved"
 	case r == nil:
 		return ""
+	case r.Success && r.GenerationID == "":
+		// A reference's import mints no generation.
+		return "imported"
 	case r.Success:
 		return "applied as " + termsafe.ASCII(r.GenerationID)
 	}
@@ -254,6 +264,8 @@ func (a changeApprovalState) approvalOutcome(i int) string {
 		return "returned to pending" + code
 	case string(changequeue.StateFailed):
 		return "failed" + code
+	case string(changequeue.StateApplying):
+		return "outcome unknown" + code
 	}
 	return "refused" + code
 }

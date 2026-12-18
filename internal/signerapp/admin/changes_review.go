@@ -43,7 +43,9 @@ func (s Service) filerLabel(principal string) string {
 // admin client compares each document with the one governing its key, as
 // it does a file it applies. For an asset change: what the node observed
 // of the asset at filing, and the assets whose name or unit reads the
-// same (reviewAsset). An ended change is summarized only.
+// same (reviewAsset). For a reference change: what its name holds now and
+// the names holding its Witness Key ID (reviewReference). An ended change
+// is summarized only.
 func (s Service) ReviewChange(req adminproto.ChangeReviewRequest) adminproto.ChangeReviewResult {
 	q, err := s.Runtime.Changes(s.now())
 	if err != nil {
@@ -67,13 +69,20 @@ func (s Service) ReviewChange(req adminproto.ChangeReviewRequest) adminproto.Cha
 	if err != nil {
 		return adminproto.ChangeReviewResult{Code: protocol.ResultCodePolicyContextUnavailable, Error: err.Error()}
 	}
-	base := newNodeBase(current.SetSHA256(), snapshot, env.Networks, set)
+	base := newNodeBase(current.SetSHA256(), snapshot, env.Networks, set, readReferenceLibrary(s.Deps.KeyPaths()))
 	result := adminproto.ChangeReviewResult{
 		Success: true, Change: changeSummary(rec, base, s.filerLabel(rec.Filer)),
 		CurrentPolicySetSHA256: base.set, CurrentSnapshotSHA256: base.snapshot,
 	}
 	if rec.Asset != nil && rec.Asset.Observation != nil {
 		reviewAsset(&result, rec, base, q)
+		return result
+	}
+	if rec.Reference != nil && rec.State.Open() {
+		if !base.refs.known {
+			return adminproto.ChangeReviewResult{Code: protocol.ResultCodePolicyUnavailable, Error: "the node's cosigner references cannot be read now"}
+		}
+		reviewReference(&result, *rec.Reference, base.refs, req.ReferencesReadable)
 		return result
 	}
 	docs := changeDocuments(rec)
@@ -131,6 +140,33 @@ func reviewAsset(result *adminproto.ChangeReviewResult, rec changequeue.Record, 
 		review.Collisions = appendCollisions(review.Collisions, asset, id, other.Asset.Observation.Name, other.Asset.Observation.UnitName, adminproto.CollisionOriginProposed, other.ID, base.networks)
 	}
 	result.Asset = review
+}
+
+// reviewReference adds an open reference change's review to result: the
+// name and the public witness key it imports, what the name holds now, and
+// the other names that hold the key's Witness Key ID; those two only for a
+// session that may view the references. A name used now, or the ID under
+// another name, is an error, since approving the change marks it stale.
+// The review checks no hold: the approval does.
+func reviewReference(result *adminproto.ChangeReviewResult, ref changequeue.ReferenceChange, refs referenceLibrary, readable bool) {
+	review := &adminproto.ChangeReferenceReview{
+		Name: ref.Name, KeyType: ref.KeyType, WitnessKeyID: ref.WitnessKeyID,
+		NameState: adminproto.ReferenceNameUnused,
+	}
+	id, used := refs.byName[ref.Name]
+	switch {
+	case used && id == "":
+		review.NameState = adminproto.ReferenceNameInvalid
+	case used:
+		review.NameState = adminproto.ReferenceNameReference
+	}
+	if readable {
+		review.NameKeyID, review.SameKeyNames = id, refs.otherNames(ref)
+	}
+	if moved := refs.moved(ref); moved != "" {
+		result.Errors = append(result.Errors, adminproto.PolicyProblem{Message: moved})
+	}
+	result.Reference = review
 }
 
 // appendCollisions adds the collisions of the asset known as id, name and

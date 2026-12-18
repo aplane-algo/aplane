@@ -44,7 +44,7 @@ Each line is a JSON object with the following fields:
 | `reason` | string | Event-specific free text, such as why a request was refused or failed, or a recovery grant's budget. A key type, key file, client fingerprint, setting, backup, authorization resource or recovery grant is written in its own field |
 | `policy_rule_id` | string | Matching policy rule for a rejection, forced review, or explicit auto-approval |
 | `approval_source` | string | On client-signing `SIGN_APPROVED`: how the signature was authorized (`human`, `user_auto_approve`, or `always_approve`) |
-| `witness_key_id` | string | Public witness authority affected by a cosigner-reference mutation |
+| `witness_key_id` | string | Public witness authority affected by a cosigner-reference mutation, or that an agent's reference change names |
 | `ssh_fingerprint` | string | On an SSH client's `SESSION_CONNECTED` and `SESSION_DISCONNECTED`: the SHA256 fingerprint of the client key that opened the connection (for an `enroll` connection, the key asking to be enrolled). On the `CLIENT_*` events: the client key asked for, enrolled, rejected or revoked |
 | `key_count` | int | Number of keys: loaded, on start, reload, unlock and reconcile events; restored, on a restore outcome; that a restore would admit, on a restore preview |
 | `archive_sha256` | string | SHA-256 digest of a backup/restore archive |
@@ -63,7 +63,7 @@ Each line is a JSON object with the following fields:
 | `byte_count` | int | On `BACKUP_IMPORTED`: the archive's size. On the generation quarantine, quarantine prune, abandoned-generation discard and deleted-archive prune entries: the encoded bytes of what they name |
 | `key_file` | string | On `KEY_REJECTED` and `KEY_DELETED`: the name of the key file skipped or deleted |
 | `authorization_action`, `resource_type`, `resource_id` | string | On `AUTHORIZATION_DENIED`: the action refused, and the resource it was asked on (`resource_id` when the resource has one) |
-| `cosigner_action`, `cosigner_name` | string | On `COSIGNER_REFERENCE_CHANGED`: `import` or `remove`, also when `outcome` is `failed`, and the reference's name |
+| `cosigner_action`, `cosigner_name` | string | On `COSIGNER_REFERENCE_CHANGED`: `import` or `remove`, also when `outcome` is `failed`, and the reference's name. On an agent's reference change entries, `cosigner_name` alone: the name it proposes |
 | `grant_id` | int | On `ROTATING_RECOVERY`: the recovery grant started or cancelled; left out of a cancel that found none |
 | `migrated` | object | On `PASSPHRASE_CHANGED`: the counts of what the change rewrapped, `keys`, `templates`, `policy_sidecars` and `source_token_files`, each written also when `0`. The entry's only nested object |
 | `generation_id` | string | Generation a change minted, also when its commit is uncertain |
@@ -198,14 +198,18 @@ generation records say what committed. Offline `apadmin policy rescue` and
 
 ### Agent Changes
 
-An enrolled agent's change, policy documents or an asset to add to the ASA
-set, moves through the change queue; each transition is one entry naming
-the change by `change_id`, the agent as `requester_principal`, its target
-(the selectors a policies change names as `policy_updates`, or an asset
-change's `network`, `genesis_hash` and `asset_id`), and its
-`content_sha256`, never a document or what the node observed of an asset.
-An approved asset change writes no ASA set entry of its own: its change
-entries are its record.
+An enrolled agent's change, policy documents, an asset to add to the ASA
+set, or a cosigner reference to import, moves through the change queue;
+each transition is one entry naming the change by `change_id`, the agent as
+`requester_principal`, its target (the selectors a policies change names
+as `policy_updates`, an asset change's `network`, `genesis_hash` and
+`asset_id`, or a reference change's `cosigner_name` and `witness_key_id`),
+and its `content_sha256`, never a document, what the node observed of an
+asset, or a public key. An approved asset change writes no ASA set entry of
+its own, and an approved reference change no `COSIGNER_REFERENCE_CHANGED`:
+their change entries are their record. A reference change mints no
+generation, so its entries carry no `generation_id` or
+`parent_generation_id`.
 
 | Event | Description |
 |-------|-------------|
@@ -213,16 +217,17 @@ entries are its record.
 | `CHANGE_WITHDRAWN` | Its agent withdrew a pending change |
 | `CHANGE_REJECTED` | The operator rejected it, with the reason the agent reads |
 | `CHANGE_EXPIRED` | A pending change lapsed after 7 days; the node's entry |
-| `CHANGE_STALE` | No approval can apply the change: the node moved from its base, or an approval found its asset changed or gone. The change an approval was refused for is the operator's entry, under the approving session, with `result_code` (`policy_snapshot_changed`, or `confirmation_stale` for an asset) and a `reason` naming what moved, the fields that changed, or that the asset is gone; every other change it, or a filing, marks stale is the node's entry |
+| `CHANGE_STALE` | No approval can apply the change: the node moved from its base, an approval found its asset changed or gone, or its reference's name used or its key under another name. The change an approval was refused for is the operator's entry, under the approving session, with `result_code` (`policy_snapshot_changed`, `confirmation_stale` for an asset, or `reference_in_use` for a reference) and a `reason` naming what moved, the fields that changed, or that the asset is gone; every other change it, or a filing, marks stale is the node's entry |
 | `CHANGE_REVOKED` | Its agent's key was revoked, or is being enrolled again |
 | `CHANGE_APPLY_INTENT` | The operator approved it; written and fsynced before the commit, with `operation_id` (`change-<id>`, which the generation it mints records) and `parent_generation_id`, the generation it was reserved at |
-| `CHANGE_APPLIED` | It was committed as `generation_id` |
+| `CHANGE_APPLIED` | It was committed as `generation_id`, or, for a reference, imported |
 | `CHANGE_APPLY_FAILED` | It was not committed, with `result_code` and `reason` |
-| `CHANGE_APPLY_UNKNOWN` | The store's lineage cannot tell whether an interrupted approval's commit landed |
+| `CHANGE_APPLY_UNKNOWN` | The store's lineage cannot tell whether an interrupted approval's commit landed, or a reference's name holds another key or an entry that is not a valid reference |
 | `CHANGE_RELEASED` | The node refused an approval for its own state before committing (no durable reservation or intent, or a lock since it was admitted), with `result_code` and `reason`; the change is pending again |
 
 An approval the daemon stopped inside leaves an intent with no outcome; the
-next unlock reads the outcome from the store's lineage and writes it then.
+next unlock reads the outcome from the store's lineage and writes it then,
+or, for a reference change, the next start reads it from the name's file.
 
 ### Signing
 

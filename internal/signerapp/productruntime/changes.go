@@ -7,8 +7,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
 )
 
@@ -18,12 +21,36 @@ import (
 // restarts.
 var ErrChangeQueueDamaged = errors.New("the change queue could not be read at startup; discard it with apstore changes discard and restart")
 
+// ErrChangeQueueNotSynced reports a change queue that loaded at startup but
+// whose directory did not sync: the node reads it, and the next write
+// syncs it first.
+var ErrChangeQueueNotSynced = errors.New("the change queue loaded but its directory did not sync; until a sync succeeds, writes to it are refused and the cosigner reference names it lists are held")
+
 // LoadChangeQueue loads the persisted change queue. It is read only at
 // startup; the daemon is its only writer. A file that does not load marks
 // the queue damaged and is returned for the caller to report: the node
 // still starts, as signing never depends on the queue.
+//
+// The file loaded may be a write whose directory sync failed before a
+// restart with no power loss: the page cache serves it, though a crash
+// could still bring back the file it replaced, a reference change's
+// applying record included. So the queue counts as durable only once its
+// directory is synced (its content was synced before its rename). Until
+// then it is unsynced, as after a failed write, and ErrChangeQueueNotSynced
+// is returned for the caller to report: its reference names are held, and
+// the next write, or check of the hold (ReferenceNameHeld), republishes
+// it. A store with no product directory has no queue file, so nothing to
+// sync.
+//
+// A file that does not load is not synced: the damaged queue holds no
+// name, so the operator may write one, and a power loss that brought back
+// an earlier file saying applying would have resolution read that write as
+// the change's outcome. That corner relies on the unlock's
+// ReconcileStoreRoot, which syncs the same directory, and which the
+// operator's import and removal wait for.
 func (ir *Runtime) LoadChangeQueue() error {
-	q, err := changequeue.Load(ir.keyPaths.ChangeQueuePath())
+	path := ir.keyPaths.ChangeQueuePath()
+	q, err := changequeue.Load(path)
 	ir.changesMu.Lock()
 	defer ir.changesMu.Unlock()
 	if err != nil {
@@ -33,6 +60,11 @@ func (ir *Runtime) LoadChangeQueue() error {
 	}
 	ir.changes = q
 	ir.changesDamaged = false
+	err = fsutil.SyncDir(filepath.Dir(path))
+	ir.changesUnsynced = err != nil && !errors.Is(err, fs.ErrNotExist)
+	if ir.changesUnsynced {
+		return fmt.Errorf("%w: %w", ErrChangeQueueNotSynced, err)
+	}
 	return nil
 }
 
@@ -163,8 +195,41 @@ func (ir *Runtime) ensureChangesDurableLocked() error {
 		ir.changesIntended = nil
 		return nil
 	}
+	// Not durable after a failed write, or after a load whose sync failed.
 	if _, err := ir.publishChangesFileLocked(ir.changes); err != nil {
-		return fmt.Errorf("change queue from an earlier failed write is still not durable: %w", err)
+		return fmt.Errorf("change queue is still not durable, a write or the load at startup having failed to sync it: %w", err)
 	}
 	return nil
+}
+
+// ReferenceNameHeld reports whether a reference change holds the cosigner
+// reference name, so that nothing else may write it: an admin import or
+// removal, or another change's approval. A change's import is decided
+// from the name's file alone, so the name is held while a reference change
+// naming it is applying, and, while the queue's last write is not
+// durable, by any reference record naming it, since the durable file may
+// still say applying (a late outcome or release leaves it so). The change
+// except, the one an approval is judging, never holds its own name: its
+// reservation is written durably, over whatever the file says, before it
+// imports anything. The queue is first written again, as an update would
+// be; a failure is ignored, and the hold then stands. A queue damaged at
+// load holds nothing, being empty here and refusing every write:
+// discarding it removes every receipt, and a wrong receipt grants nothing.
+func (ir *Runtime) ReferenceNameHeld(name, except string) bool {
+	held := false
+	ir.withChangesLocked(func() {
+		_ = ir.ensureChangesDurableLocked()
+		q := ir.changes
+		if ir.changesIntended != nil {
+			q = ir.changesIntended
+		}
+		for _, rec := range q.Records() {
+			if rec.Reference != nil && rec.Reference.Name == name && rec.ID != except &&
+				(rec.State == changequeue.StateApplying || ir.changesUnsynced) {
+				held = true
+				return
+			}
+		}
+	})
+	return held
 }

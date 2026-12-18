@@ -3,9 +3,9 @@ EXTENDS Integers, FiniteSets, TLC
 
 (***************************************************************************
 Change queue model: the changes enrolled agents file for an operator's
-review, policy documents or an asset to add to the node's ASA set, and what
-becomes of each when the operator approves it, across failed writes and
-crashes.
+review, policy documents, an asset to add to the node's ASA set, or a
+cosigner reference to import, and what becomes of each when the operator
+approves it, across failed writes and crashes.
 
 An agent files a change against the node's current base; it waits, pending,
 in the change queue (pending_changes.json in the product directory, outside
@@ -53,6 +53,35 @@ stale, with every other pending change off its base, in one publish
 (ApproveDrift), and a read that fails refuses the approval and moves
 nothing.
 
+A reference change proposes a public witness envelope to import under a
+name, one name here, in the product's cosigner reference library
+(cosigners/<name>.json, outside the generation tree). Its base is the
+name's file, absent when it is filed: a file under the name, the
+operator's or another change's, takes it off its base. No commit touches
+the library and its import touches no generation, so no other kind's base
+moves a reference change's, and a reference approval moves no policy base:
+the policy context's snapshot does not digest the library. Its approval
+reserves no generation: under the store mutation lock it refuses a name
+the hold holds, syncs the library's directory, reads the name again (stale
+unless absent), reserves the change durably and writes the intent, imports
+the envelope (ImportRef, standing in for Commit), then syncs and reads the
+name back to record applied (the envelope there), failed (nothing there)
+or unknown (another envelope), or leaves the change applying when a sync
+or the read fails. The file is the only evidence of the outcome, so it
+must have one writer: while a reference change for the name is applying,
+or the queue's last write is not durable and a reference record names it,
+the name is held (NameHeld), and neither the operator's import or removal
+nor another approval for the name writes it; an approval's own record
+never holds the name against it. A restart of the process alone (Restart)
+keeps every file as the page cache holds it, so the queue it loads counts
+as durable only once its directory is synced. A change left applying is
+resolved from the file (ResolveRef), with no lineage and no keyring, at
+startup before the unlock, at each unlock, before each approval, and
+before each direct import or removal. Two changes may propose the same
+envelope; the envelope stands for the key the code compares
+(sameReferenceAuthority). A Witness Key ID under another name (refused at
+filing, stale at approval) needs a second name and is not modeled.
+
 The queue file is written as the enrollment documents are (see
 enrollment_queue.tla): a publish completes ("ok"), fails before its rename
 (nothing changes; the caller's refusal, so no step here), or fails after it
@@ -74,7 +103,7 @@ earlier changes durably first and is refused if it cannot, the queue
 damaged included. A client key's enrollment never reads the queue, and
 clients are not modeled.
 
-Nine guards are constants, TRUE in the positive configuration; each
+Sixteen guards are constants, TRUE in the positive configurations; each
 negative configuration sets one FALSE and must violate the invariant it
 names:
 
@@ -104,6 +133,24 @@ names:
                               only when nothing was committed (CQ1).
   ReplayAfterSync             a retried filing is answered as filed only
                               from a durable queue (CQ8).
+  AssetCommitMovesPolicyBase  an asset change's commit mints a new policy
+                              base: the snapshot digests the ASA set (CQ10).
+  ChecksRefBase               an approval goes ahead with a reference change
+                              only while its name is absent; otherwise the
+                              change is marked stale (CQ3, CQ9).
+  HoldsReferenceName          the operator's import and removal refuse a
+                              held name (CQ9).
+  ApprovalRespectsHold        an approval refuses a reference change whose
+                              name is held (CQ9).
+  ReserveSyncsLibrary         an approval syncs the library's directory
+                              before it reads the name and reserves (CQ9).
+  ResolveSyncsLibrary         a reference change's outcome is read only
+                              after the library's directory is synced (CQ9).
+  LoadSyncsQueue              the queue loaded at a restart counts as
+                              durable only once its directory is synced
+                              (CQ9).
+Restarts turns the process restart (Restart) on: TRUE only in the
+configurations with references.
 
 Code anchors:
   - File transcribes internal/signerapp/admin/changes.go fileChangeLocked,
@@ -167,8 +214,34 @@ Code anchors:
     RemoveASA), which mints a new policy base too, even where the code's
     digest comes back to an earlier one. LeaveUnlocked is the operator's
     lock, which takes no store lock. Prune is offline generation pruning.
-    Crash is a restart (LoadChangeQueue, LoadRegistries, the store root
-    re-read).
+    Crash is a power loss and Restart a restart of the process alone
+    (LoadChangeQueue, LoadRegistries, the store root re-read; Restart's
+    load sync is productruntime/changes.go LoadChangeQueue, called from
+    daemon/run.go Signer.loadChangeQueue).
+  - For a reference change (admin/changes.go fileReferenceChange,
+    checkReferenceProposal; referenceLibrary.moved), File requires the
+    name absent. ApproveStale and ApproveReserve transcribe
+    changes_approve.go referenceBaseLocked: ReferenceNameHeld(name, the
+    change's own ID) refuses (reference_name_held), fsutil.SyncDir of the
+    library's directory, the fresh read (endStaleLocked,
+    reference_in_use), then reserveChangeLocked with no generation
+    (changequeue.Queue.Reserve, Kind.MintsGeneration). ImportRef is
+    commitReferenceChangeLocked over cosignerrefs.Import (putRecord: the
+    product directory synced, then fsutil.WriteFileDurable); RefFinish is
+    referenceOutcome (cosigners/ synced, cosignerrefs.Get) then
+    finishApprovalLocked; FinishAbandon from "imported" is
+    reference_import_uncertain. ResolveRef is ResolveApplyingChanges's
+    reference arm through referenceOutcome, called with no keyring at
+    startup (daemon/run.go loadChangeQueue, after LoadChangeQueue, before
+    the unlock and the admin listener), at unlock, before each approval,
+    and by admin/cosigner_refs.go ImportCosignerReference and
+    RemoveCosignerReference before their hold check
+    (referenceNameHeldLocked). NameHeld is productruntime/changes.go
+    ReferenceNameHeld(name, ""). AdminImportRef and AdminRemoveRef are
+    those two methods over cosignerrefs.Import and cosignerrefs.Remove
+    (fsutil.RemoveDurable), behind their handlers' requireUnlockedRuntime.
+    SyncLib is any later sync of the directory, a retried removal's
+    included.
 
 See ../FORMAL_TLA_CHANGE_QUEUE_MODEL.md for the invariants, the modeling
 choices, and how to run TLC.
@@ -179,9 +252,11 @@ CONSTANTS
     Slots,                      \* changes per agent; a change is <<agent, slot>>
     MaxGen,                     \* generations minted after the first
     MaxEpoch,                   \* enrollments per agent, the first included
-    NoOp,                       \* model value: a generation minted under no change
+    NoOp,                       \* model value: a generation minted, or a reference written, under no change
     Assets,                     \* the assets an asset change may name
+    Envelopes,                  \* the public witness envelopes a reference change may name, all for one name
     PolicyKind,                 \* model value: the target of a policy change
+    Restarts,                   \* whether the daemon restarts without power loss (Restart)
     ReserveBeforeCommit,
     ChecksBase,
     ChecksAssetBase,
@@ -190,21 +265,39 @@ CONSTANTS
     ResolveWalksLineage,
     UncertainWaitsForReconcile,
     ReleaseOnlyBeforeCommit,
-    ReplayAfterSync
+    ReplayAfterSync,
+    AssetCommitMovesPolicyBase,
+    ChecksRefBase,
+    HoldsReferenceName,
+    ApprovalRespectsHold,
+    ReserveSyncsLibrary,
+    ResolveSyncsLibrary,
+    LoadSyncsQueue
 
 ASSUME MaxGen \in Nat /\ MaxEpoch \in Nat \ {0}
-ASSUME NoOp \notin Agents
-ASSUME PolicyKind \notin Assets
+ASSUME NoOp \notin Agents \cup Envelopes
+ASSUME PolicyKind \notin Assets \cup Envelopes
+ASSUME Assets \cap Envelopes = {}
 ASSUME {ReserveBeforeCommit, ChecksBase, ChecksAssetBase, ApprovalChecksFiler, EnrollRetiresFirst,
         ResolveWalksLineage, UncertainWaitsForReconcile,
-        ReleaseOnlyBeforeCommit, ReplayAfterSync} \subseteq BOOLEAN
+        ReleaseOnlyBeforeCommit, ReplayAfterSync, AssetCommitMovesPolicyBase,
+        ChecksRefBase, HoldsReferenceName, ApprovalRespectsHold,
+        ReserveSyncsLibrary, ResolveSyncsLibrary, LoadSyncsQueue,
+        Restarts} \subseteq BOOLEAN
 
 Changes == Agents \X Slots
 Filer(c) == c[1]
-\* What a change proposes: documents against the policy base, or an asset.
-Targets == {PolicyKind} \cup Assets
+\* What a change proposes: documents against the policy base, an asset, or
+\* a reference: an envelope to import under the one name.
+Targets == {PolicyKind} \cup Assets \cup Envelopes
 Gens == 0..MaxGen
 NoGen == -1
+\* The reference library's file for the one name: absent, or an envelope
+\* with its writer, the change whose approval imported it or NoOp for the
+\* operator's import. The writer is a ghost; the code's file holds only the
+\* envelope, and resolution reads only that.
+Absent == <<NoOp, NoOp>>
+LibStates == {Absent} \cup (Envelopes \X (Changes \cup {NoOp}))
 
 ChangeStates == {"none", "pending", "applying", "applied", "failed", "unknown",
                  "stale", "revoked", "ended"}
@@ -212,8 +305,10 @@ ChangeStates == {"none", "pending", "applying", "applied", "failed", "unknown",
 \* a reservation the node refused before any commit, to be returned to
 \* pending: not durable, its audit intent not written, or its commit
 \* refused because the signer was locked meanwhile.
+\* "imported" is a reference change's import done, its outcome yet to be
+\* read from the library.
 ApprovalSteps == {"idle", "reserved", "releasing", "intended", "unaudited",
-                  "landed", "notlanded", "uncertain"}
+                  "landed", "notlanded", "uncertain", "imported"}
 RuntimeStates == {"locked", "unlocked", "recovery"}
 PubOutcomes == {"ok", "late"}
 
@@ -243,7 +338,10 @@ VARIABLES
     unguardedMint,  \* history: a change's generation minted without a durable reservation and intent
     offBaseMint,    \* history: a change's generation minted off its base or reserved generation
     reservedOutsideEnrollment, \* history: a change reserved outside its filer's enrollment
-    answeredUndurable \* history: a filing answered as filed while the durable queue lacked it
+    answeredUndurable, \* history: a filing answered as filed while the durable queue lacked it
+    lib,            \* the reference library's file for the one name
+    libDurable,     \* the file a crash cannot take back
+    refWrote        \* history: each change whose own import reached the durable library
 
 queueVars == <<qLive, qDurable, qSynced>>
 changeVars == <<base, target, filedEpoch, res>>
@@ -252,7 +350,8 @@ regVars == <<reg, regDurable, epoch, passDue>>
 apprVars == <<apprC, apprStep>>
 historyVars == <<unguardedMint, offBaseMint, reservedOutsideEnrollment,
                  answeredUndurable>>
-vars == <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars>>
+refVars == <<lib, libDurable, refWrote>>
+vars == <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
 (* Helpers *)
@@ -288,15 +387,46 @@ LineageOutcome(c) ==
     ELSE IF opOf[rootLive] = c THEN "applied" ELSE "failed"
 
 IsPolicy(c) == target[c] = PolicyKind
+IsRef(c) == target[c] \in Envelopes
 
 \* nodeBase.stale: a change off its own kind's base. A policy change was
 \* filed on another policy base; an asset change's asset is one the ASA set
-\* holds now, so the set can no longer add it.
+\* holds now, so the set can no longer add it; a reference change's name
+\* holds anything now (referenceLibrary.moved).
 OffBase(c) ==
-    IF IsPolicy(c) THEN base[c] # CurrentPolicy ELSE target[c] \in CurrentAssets
+    CASE IsPolicy(c) -> base[c] # CurrentPolicy
+      [] IsRef(c) -> lib # Absent
+      [] OTHER -> target[c] \in CurrentAssets
 
 \* The guard that checks c's own base, at approval and at the commit.
-ChecksOwnBase(c) == IF IsPolicy(c) THEN ChecksBase ELSE ChecksAssetBase
+ChecksOwnBase(c) ==
+    CASE IsPolicy(c) -> ChecksBase
+      [] IsRef(c) -> ChecksRefBase
+      [] OTHER -> ChecksAssetBase
+
+\* productruntime.Runtime.ReferenceNameHeld(name, except): a reference
+\* change for the name other than except is applying, or the queue's last
+\* write is not durable and any reference record names it, a receipt
+\* included, so the durable file may still say applying. An approval passes
+\* its own change as except; the operator's import and removal pass none.
+HeldExcept(x) ==
+    \E c \in Changes :
+        /\ c # x
+        /\ IsRef(c)
+        /\ (qLive[c] = "applying" \/ (~qSynced /\ qLive[c] # "none"))
+
+NameHeld == HeldExcept(NoOp)
+
+\* referenceOutcome: what the library's file says of reference change c,
+\* by its envelope alone (sameReferenceAuthority).
+RefOutcome(c) ==
+    IF lib = Absent THEN "failed"
+    ELSE IF lib[1] = target[c] THEN "applied"
+    ELSE "unknown"
+
+\* refWrote once the durable file is ld: a change's own import is durable
+\* when ld holds it.
+Wrote(ld) == [d \in Changes |-> refWrote[d] \/ ld[2] = d]
 
 \* markStale: every pending change off its base.
 MarkStale(q) ==
@@ -323,12 +453,13 @@ MintAt(g, op, policy, assets) ==
     /\ policyOf' = [policyOf EXCEPT ![g] = policy]
     /\ assetsOf' = [assetsOf EXCEPT ![g] = assets]
 
-\* ResolveApplyingChanges over the changes the queue holds applying. Each
+\* ResolveApplyingChanges over the changes the queue holds applying, other
+\* than reference changes, which ResolveRef resolves from the library. Each
 \* lineage read may fail (the store cannot be read now), leaving its change
 \* applying; nothing decided, or a publish that fails before its rename or
 \* whose re-publish of an earlier write fails, leaves the queue as it is.
 ResolveApplying ==
-    LET applying == {c \in Changes : qLive[c] = "applying"}
+    LET applying == {c \in Changes : qLive[c] = "applying" /\ ~IsRef(c)}
     IN  \/ UNCHANGED queueVars
         \/ \E decided \in (SUBSET applying) \ {{}}, o \in PubOutcomes :
                /\ qSynced
@@ -367,6 +498,9 @@ Init ==
     /\ offBaseMint = FALSE
     /\ reservedOutsideEnrollment = FALSE
     /\ answeredUndurable = FALSE
+    /\ lib = Absent
+    /\ libDurable = Absent
+    /\ refWrote = [c \in Changes |-> FALSE]
 
 -----------------------------------------------------------------------------
 (* Agent actions *)
@@ -383,14 +517,15 @@ File(c, t, o) ==
     /\ Filer(c) \in reg
     /\ qLive[c] = "none"
     /\ qSynced
-    /\ t # PolicyKind => t \notin CurrentAssets
+    /\ t \in Assets => t \notin CurrentAssets
+    /\ t \in Envelopes => lib = Absent
     /\ target' = [target EXCEPT ![c] = t]
     /\ base' = [base EXCEPT ![c] = IF t = PolicyKind THEN CurrentPolicy ELSE 0]
     /\ filedEpoch' = [filedEpoch EXCEPT ![c] = epoch[Filer(c)]]
     /\ qLive' = [MarkStale(qLive) EXCEPT ![c] = "pending"]
     /\ qDurable' = IF o = "ok" THEN qLive' ELSE qDurable
     /\ qSynced' = (o = "ok")
-    /\ UNCHANGED <<res, storeVars, regVars, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<res, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 \* replayFilingLocked over Queue.Replay: the agent retries a filing under
 \* its request ID and is answered with the change as filed, whatever its
@@ -404,7 +539,7 @@ Replay(c) ==
     /\ ReplayAfterSync => qSynced
     /\ answeredUndurable' = (answeredUndurable \/ qDurable[c] = "none")
     /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars,
-                   unguardedMint, offBaseMint, reservedOutsideEnrollment>>
+                   unguardedMint, offBaseMint, reservedOutsideEnrollment, refVars>>
 
 \* Withdraw, RejectChange, or the lapse: a pending change ends.
 End(c, o) ==
@@ -412,7 +547,7 @@ End(c, o) ==
     /\ qLive[c] = "pending"
     /\ qSynced
     /\ Publish([qLive EXCEPT ![c] = "ended"], o)
-    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
 (* Operator approval, under the store mutation lock from ApproveStale or
@@ -425,35 +560,46 @@ ApprovalAdmits(c) ==
     /\ (ApprovalChecksFiler => Filer(c) \in reg)
 
 \* endStaleLocked: the change's own base moved; every pending change off its
-\* base is marked stale and the approval refused.
+\* base is marked stale and the approval refused. A reference change's base
+\* is read only once the name is not held by another change
+\* (referenceBaseLocked); a held name refuses the approval, which moves
+\* nothing, so is no step.
 ApproveStale(c, o) ==
     /\ ChecksOwnBase(c)
     /\ ApprovalAdmits(c)
+    /\ (IsRef(c) /\ ApprovalRespectsHold) => ~HeldExcept(c)
     /\ OffBase(c)
     /\ qSynced
     /\ Publish(MarkStale(qLive), o)
-    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 \* assetBaseLocked: the approval's second read, made before the lock, found
 \* the asset changed since the filing, or gone. endStaleLocked ends the
 \* change stale and marks every other pending change off its base in the
 \* same publish, and the approval is refused.
 ApproveDrift(c, o) ==
-    /\ ~IsPolicy(c)
+    /\ target[c] \in Assets
     /\ ApprovalAdmits(c)
     /\ qSynced
     /\ Publish([MarkStale(qLive) EXCEPT ![c] = "stale"], o)
-    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 \* reserveChangeLocked: pending -> applying, reserved at the current
 \* generation. A late-failed reservation is not durable and is released.
 \* ReserveBeforeCommit = FALSE goes straight to the commit, unreserved and
-\* unaudited.
+\* unaudited. A reference change reserves no generation; referenceBaseLocked
+\* first refuses a name the hold holds (ApprovalRespectsHold) and syncs the
+\* library's directory (ReserveSyncsLibrary), so a removal that was not
+\* durable is before the change's base is read and its reservation written;
+\* a sync that fails refuses the approval, which moves nothing.
 ApproveReserve(c, o) ==
     /\ ApprovalAdmits(c)
     /\ ChecksOwnBase(c) => ~OffBase(c)
+    /\ (IsRef(c) /\ ApprovalRespectsHold) => ~HeldExcept(c)
     /\ qSynced
-    /\ res' = [res EXCEPT ![c] = rootLive]
+    /\ res' = [res EXCEPT ![c] = IF IsRef(c) THEN NoGen ELSE rootLive]
+    /\ libDurable' = IF IsRef(c) /\ ReserveSyncsLibrary THEN lib ELSE libDurable
+    /\ refWrote' = Wrote(libDurable')
     /\ apprC' = c
     /\ reservedOutsideEnrollment' =
            (reservedOutsideEnrollment \/ Filer(c) \notin reg
@@ -464,7 +610,7 @@ ApproveReserve(c, o) ==
        ELSE /\ UNCHANGED queueVars
             /\ apprStep' = "unaudited"
     /\ UNCHANGED <<base, target, filedEpoch, storeVars, regVars, rt, unguardedMint,
-                   offBaseMint, answeredUndurable>>
+                   offBaseMint, answeredUndurable, lib>>
 
 \* LogChangeApplyIntentDurable: the durable audit intent, or a write
 \* failure that releases the reservation.
@@ -472,7 +618,7 @@ Intent(written) ==
     /\ apprStep = "reserved"
     /\ apprStep' = IF written THEN "intended" ELSE "releasing"
     /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC,
-                   historyVars>>
+                   historyVars, refVars>>
 
 \* commitChangeLocked: commitAndReload with policyapply.Commit for a policy
 \* change, commitAssetChangeLocked with mutateASASetLocked for an asset
@@ -482,16 +628,22 @@ Intent(written) ==
 \* asset to the ASA set, which the snapshot digests. "notcommitted" leaves the
 \* root on its parent (any generation published stays unselected and is
 \* quarantined later); "uncertain" leaves it visibly selecting the new
-\* generation, durably or not, and enters recovery.
+\* generation, durably or not, and enters recovery. A reference change has
+\* no commit: ImportRef stands in for it.
+\* AssetCommitMovesPolicyBase = FALSE is the negative control in which an
+\* asset change's commit keeps its parent's policy base, as if the snapshot
+\* did not digest the ASA set (CQ10).
 Commit(o) ==
     LET c == apprC
         g == nGen + 1
     IN
     /\ apprStep \in {"intended", "unaudited"}
+    /\ ~IsRef(c)
     /\ rt = "unlocked"
     /\ nGen < MaxGen
     /\ ChecksOwnBase(c) => ~OffBase(c)
-    /\ MintAt(g, c, g, IF IsPolicy(c) THEN CurrentAssets ELSE CurrentAssets \cup {target[c]})
+    /\ MintAt(g, c, IF IsPolicy(c) \/ AssetCommitMovesPolicyBase THEN g ELSE CurrentPolicy,
+              IF IsPolicy(c) THEN CurrentAssets ELSE CurrentAssets \cup {target[c]})
     /\ unguardedMint' = (unguardedMint \/ ~(qDurable[c] = "applying" /\ apprStep = "intended"))
     /\ offBaseMint' = (offBaseMint \/ OffBase(c) \/ rootLive # res[c])
     /\ CASE o = "ok" ->
@@ -504,17 +656,64 @@ Commit(o) ==
               /\ rootLive' = g /\ rootDurable' \in {rootDurable, g}
               /\ apprStep' = "uncertain" /\ rt' = "recovery"
     /\ UNCHANGED <<queueVars, changeVars, pruned, regVars, apprC,
-                   reservedOutsideEnrollment, answeredUndurable>>
+                   reservedOutsideEnrollment, answeredUndurable, refVars>>
 
 \* commitAndReload refuses a signer locked since the approval was
 \* admitted, before anything is minted (keystore.ErrStoreLocked);
-\* refusedBeforeCommit releases the change.
+\* refusedBeforeCommit releases the change. cosignerrefs.Import never
+\* checks the lock, so a reference change is never refused so.
 CommitRefused ==
     /\ apprStep \in {"intended", "unaudited"}
+    /\ ~IsRef(apprC)
     /\ rt = "locked"
     /\ apprStep' = "releasing"
     /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC,
-                   historyVars>>
+                   historyVars, refVars>>
+
+\* commitReferenceChangeLocked: cosignerrefs.Import of the change's
+\* envelope under the name, in any runtime state (Import checks no lock),
+\* past the hold, since the change's own applying record is what holds the
+\* name. Over an absent file it writes the envelope durably ("ok": putRecord
+\* syncs the product directory, which holds the library's, then
+\* fsutil.WriteFileDurable), or renames it in place with the library
+\* directory's sync failed ("late"), or fails before its rename ("fail",
+\* the product directory's sync included); over the same envelope it writes nothing and
+\* succeeds, and over another it fails. It marks unguardedMint and
+\* offBaseMint as Commit does: a write without a durable reservation and
+\* intent, or over a name that was not absent.
+ImportRef(o) ==
+    LET c == apprC
+    IN
+    /\ apprStep \in {"intended", "unaudited"}
+    /\ IsRef(c)
+    /\ unguardedMint' = (unguardedMint \/ ~(qDurable[c] = "applying" /\ apprStep = "intended"))
+    /\ offBaseMint' = (offBaseMint \/ lib # Absent)
+    /\ IF lib = Absent /\ o # "fail"
+       THEN /\ lib' = <<target[c], c>>
+            /\ libDurable' = IF o = "ok" THEN lib' ELSE libDurable
+       ELSE UNCHANGED <<lib, libDurable>>
+    /\ refWrote' = Wrote(libDurable')
+    /\ apprStep' = "imported"
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprC,
+                   reservedOutsideEnrollment, answeredUndurable>>
+
+\* referenceOutcome after the import, then finishApprovalLocked: the
+\* library's directory synced (ResolveSyncsLibrary), the name read back,
+\* and its outcome recorded. A
+\* sync or read that fails leaves the change applying
+\* (reference_import_uncertain): FinishAbandon.
+RefFinish(o) ==
+    LET c == apprC
+    IN
+    /\ apprStep = "imported"
+    /\ qLive[c] = "applying"
+    /\ qSynced
+    /\ libDurable' = IF ResolveSyncsLibrary THEN lib ELSE libDurable
+    /\ refWrote' = Wrote(libDurable')
+    /\ Publish([qLive EXCEPT ![c] = RefOutcome(c)], o)
+    /\ apprStep' = "idle"
+    /\ apprC' = NoOp
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, historyVars, lib>>
 
 \* finishApprovalLocked: the outcome recorded. After an uncertain commit
 \* the approval returns commit_uncertain and leaves the change applying
@@ -533,7 +732,7 @@ Finish(o) ==
     /\ Publish([qLive EXCEPT ![c] = out], o)
     /\ apprStep' = "idle"
     /\ apprC' = NoOp
-    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, historyVars>>
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, historyVars, refVars>>
 
 \* releaseLocked over Queue.Release: applying -> pending, the reservation
 \* dropped. ReleaseOnlyBeforeCommit = FALSE also releases after a commit
@@ -548,24 +747,26 @@ Release(o) ==
     /\ Publish([qLive EXCEPT ![c] = "pending"], o)
     /\ apprStep' = "idle"
     /\ apprC' = NoOp
-    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, historyVars>>
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, historyVars, refVars>>
 
 \* The approval ends with the change as the queue holds it: the outcome's
 \* or the release's publish failed before its rename, the re-publish of an
-\* earlier write failed, or the commit was uncertain. A change left applying
-\* so is resolved later from the lineage.
+\* earlier write failed, the commit was uncertain, or a reference import's
+\* outcome could not be read (a directory sync or the read failed). A
+\* change left applying so is resolved later, from the lineage or, for a
+\* reference change, from the library.
 FinishAbandon ==
-    /\ apprStep \in {"releasing", "landed", "notlanded", "uncertain"}
+    /\ apprStep \in {"releasing", "landed", "notlanded", "uncertain", "imported"}
     /\ apprStep' = "idle"
     /\ apprC' = NoOp
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, historyVars>>
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, historyVars, refVars>>
 
 \* ResolveApplyingChanges at the start of an approval, under the lock.
 Resolve ==
     /\ rt = "unlocked"
     /\ LockFree
     /\ ResolveApplying
-    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
 (* Unlock and reconcile: genstore.ReconcileStoreRoot syncs the root's
@@ -578,7 +779,7 @@ Unlock ==
     /\ rt' = "unlocked"
     /\ ResolveApplying
     /\ UNCHANGED <<changeVars, nGen, parentOf, opOf, policyOf, assetsOf, pruned,
-                   rootLive, regVars, apprVars, historyVars>>
+                   rootLive, regVars, apprVars, historyVars, refVars>>
 
 Reconcile ==
     /\ rt = "recovery"
@@ -587,7 +788,7 @@ Reconcile ==
     /\ rt' = "unlocked"
     /\ ResolveApplying
     /\ UNCHANGED <<changeVars, nGen, parentOf, opOf, policyOf, assetsOf, pruned,
-                   rootLive, regVars, apprVars, historyVars>>
+                   rootLive, regVars, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
 (* The operator's other store commits and offline pruning *)
@@ -605,7 +806,7 @@ OperatorCommit(policy, assets, o) ==
     /\ IF o = "ok"
        THEN rootDurable' = g /\ UNCHANGED rt
        ELSE rootDurable' \in {rootDurable, g} /\ rt' = "recovery"
-    /\ UNCHANGED <<queueVars, changeVars, pruned, regVars, apprVars, historyVars>>
+    /\ UNCHANGED <<queueVars, changeVars, pruned, regVars, apprVars, historyVars, refVars>>
 
 \* ApplyPolicy, or another commit that leaves the policy base as it is.
 OperatorMint(changesPolicy, o) ==
@@ -634,7 +835,7 @@ LeaveUnlocked ==
     /\ apprStep \in {"reserved", "intended", "unaudited"}
     /\ rt = "unlocked"
     /\ rt' = "locked"
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, apprVars, historyVars>>
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, apprVars, historyVars, refVars>>
 
 \* Offline pruning, with the daemon stopped: a generation the root does not
 \* select loses its seal. Allowed whenever the signer is locked and no
@@ -647,7 +848,7 @@ Prune(g) ==
     /\ g # rootDurable
     /\ pruned' = pruned \cup {g}
     /\ UNCHANGED <<queueVars, changeVars, nGen, parentOf, opOf, policyOf, assetsOf,
-                   rootLive, rootDurable, regVars, rt, apprVars, historyVars>>
+                   rootLive, rootDurable, regVars, rt, apprVars, historyVars, refVars>>
 
 -----------------------------------------------------------------------------
 (* Revocation and enrollment *)
@@ -659,7 +860,7 @@ RevokeRegistry(a, o) ==
     /\ reg' = reg \ {a}
     /\ regDurable' = IF o = "ok" THEN reg' ELSE regDurable
     /\ passDue' = passDue \cup {a}
-    /\ UNCHANGED <<queueVars, changeVars, storeVars, epoch, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, epoch, rt, apprVars, historyVars, refVars>>
 
 \* endConnections: under the lock, the revoked agent's pending changes are
 \* retired, best effort, unless it is enrolled again by now.
@@ -672,7 +873,7 @@ RevokePass(a) ==
        ELSE \/ UNCHANGED queueVars
             \/ qSynced /\ \E o \in PubOutcomes : Publish(Retire(qLive, a), o)
     /\ UNCHANGED <<changeVars, storeVars, reg, regDurable, epoch, rt, apprVars,
-                   historyVars>>
+                   historyVars, refVars>>
 
 \* enrollment.Service.Approve: the key's earlier changes retired durably,
 \* then the registry publish. EnrollRetiresFirst = FALSE skips the
@@ -691,7 +892,7 @@ Enroll(a, o) ==
     /\ reg' = reg \cup {a}
     /\ regDurable' = IF o = "ok" THEN reg' ELSE regDurable
     /\ epoch' = [epoch EXCEPT ![a] = epoch[a] + 1]
-    /\ UNCHANGED <<changeVars, storeVars, passDue, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<changeVars, storeVars, passDue, rt, apprVars, historyVars, refVars>>
 
 \* The retirement fails after its rename: the enrollment is refused.
 EnrollRetireLate(a) ==
@@ -702,7 +903,71 @@ EnrollRetireLate(a) ==
     /\ qSynced
     /\ Retire(qLive, a) # qLive
     /\ Publish(Retire(qLive, a), "late")
-    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
+
+-----------------------------------------------------------------------------
+(* The reference library: resolution from the file, the operator's import
+   and removal, and the directory's sync *)
+
+\* ResolveApplyingChanges for reference changes: referenceOutcome syncs the
+\* library's directory (ResolveSyncsLibrary), then reads the name back for each reference change the queue holds applying; a sync or
+\* a read that fails leaves its change applying. It needs no keyring, so it
+\* runs in any runtime state while the store mutation lock is free: at
+\* startup before the unlock and the admin listener, at each unlock, before
+\* each approval, and before each direct import or removal (all of them
+\* over-approximated as any time).
+ResolveRef(o) ==
+    LET applying == {c \in Changes : IsRef(c) /\ qLive[c] = "applying"}
+    IN
+    /\ LockFree
+    /\ qSynced
+    /\ \E decided \in (SUBSET applying) \ {{}} :
+           Publish([c \in Changes |-> IF c \in decided THEN RefOutcome(c) ELSE qLive[c]], o)
+    /\ libDurable' = IF ResolveSyncsLibrary THEN lib ELSE libDurable
+    /\ refWrote' = Wrote(libDurable')
+    /\ UNCHANGED <<changeVars, storeVars, regVars, rt, apprVars, historyVars, lib>>
+
+\* admin/cosigner_refs.go ImportCosignerReference: the operator imports
+\* envelope e under the name, refused while the name is held
+\* (HoldsReferenceName, reference_name_held). Only an import over an
+\* absent file writes; over the same envelope it writes nothing, and over
+\* another it fails. The operator's writes carry NoOp as their writer. The
+\* handler (adminserver HandleImportCosignerReference) refuses a signer
+\* that is not unlocked (requireUnlockedRuntime), before the store mutation
+\* lock is taken. An operator's lock in between takes no store lock and
+\* moves neither the queue nor the library, so the import commutes with it
+\* and is taken here on an unlocked signer.
+AdminImportRef(e, o) ==
+    /\ rt = "unlocked"
+    /\ LockFree
+    /\ HoldsReferenceName => ~NameHeld
+    /\ lib = Absent
+    /\ lib' = <<e, NoOp>>
+    /\ libDurable' = IF o = "ok" THEN lib' ELSE libDurable
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars,
+                   refWrote>>
+
+\* admin/cosigner_refs.go RemoveCosignerReference: the operator removes the
+\* name's file, refused while the name is held; cosignerrefs.Remove's
+\* directory sync (fsutil.RemoveDurable) completes ("ok") or fails ("late").
+\* On an unlocked signer, as the import. A removal of an absent name syncs
+\* the directory too, so a retry makes a late removal durable: SyncLib.
+AdminRemoveRef(o) ==
+    /\ rt = "unlocked"
+    /\ LockFree
+    /\ HoldsReferenceName => ~NameHeld
+    /\ lib # Absent
+    /\ lib' = Absent
+    /\ libDurable' = IF o = "ok" THEN Absent ELSE libDurable
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars,
+                   refWrote>>
+
+\* Any later sync of the library's directory, the system's own included.
+SyncLib ==
+    /\ libDurable # lib
+    /\ libDurable' = lib
+    /\ refWrote' = Wrote(lib)
+    /\ UNCHANGED <<queueVars, changeVars, storeVars, regVars, rt, apprVars, historyVars, lib>>
 
 -----------------------------------------------------------------------------
 (* Re-publication and crash *)
@@ -711,27 +976,58 @@ ResyncQueue ==
     /\ ~qSynced
     /\ qDurable' = qLive
     /\ qSynced' = TRUE
-    /\ UNCHANGED <<qLive, changeVars, storeVars, regVars, rt, apprVars, historyVars>>
+    /\ UNCHANGED <<qLive, changeVars, storeVars, regVars, rt, apprVars, historyVars, refVars>>
 
 ResyncRegistry ==
     /\ reg # regDurable
     /\ regDurable' = reg
     /\ UNCHANGED <<queueVars, changeVars, storeVars, reg, epoch, passDue, rt,
-                   apprVars, historyVars>>
+                   apprVars, historyVars, refVars>>
 
-\* A restart: each file comes back as what it last held or what was last
+\* A process restart with no power loss: the daemon killed or exited and
+\* started again. Every file is as the page cache holds it, so nothing
+\* live is taken back and nothing more is durable; the approval in flight
+\* and any revocation pass not yet run are gone, and the signer starts
+\* locked. Signer.loadChangeQueue loads the queue file
+\* (productruntime.LoadChangeQueue), which syncs the file's directory: the
+\* queue loaded is durable then, or, if that sync fails, marked not durable
+\* (changesUnsynced), so the hold stands until a later write makes it
+\* durable (ResyncQueue). LoadSyncsQueue = FALSE is the code before that
+\* sync: the queue loaded counts as durable whether or not it is. Every
+\* unlock's ReconcileStoreRoot syncs the same directory too, but the hold
+\* does not rely on it. Restarts = FALSE leaves the step out.
+Restart ==
+    /\ Restarts
+    /\ \E synced \in BOOLEAN :
+          IF LoadSyncsQueue
+          THEN /\ qDurable' = IF synced THEN qLive ELSE qDurable
+               /\ qSynced' = synced
+          ELSE /\ qDurable' = qDurable
+               /\ qSynced' = TRUE
+    /\ passDue' = {}
+    /\ rt' = "locked"
+    /\ apprC' = NoOp
+    /\ apprStep' = "idle"
+    /\ UNCHANGED <<qLive, changeVars, storeVars, reg, regDurable, epoch, historyVars,
+                   refVars>>
+
+\* A power loss: each file comes back as what it last held or what was last
 \* durable; the approval in flight and any revocation pass not yet run are
 \* gone, and the signer starts locked. A field no later step can read is
 \* cleared (state-space hygiene): the base, kind and epoch of a change no
 \* longer pending, and the reserved generation of one not applying, since
-\* the approval that would commit it is gone.
+\* the approval that would commit it is gone. A reference change keeps its
+\* kind for as long as the queue holds it: its receipt keeps the name, which
+\* the hold reads, and its outcome is read from the library, not the
+\* lineage.
 Crash ==
     /\ \E q \in {qLive, qDurable}, r \in {rootLive, rootDurable}, e \in {reg, regDurable} :
            /\ qLive' = q /\ qDurable' = q
            /\ rootLive' = r /\ rootDurable' = r
            /\ reg' = e /\ regDurable' = e
            /\ base' = [c \in Changes |-> IF q[c] = "pending" THEN base[c] ELSE 0]
-           /\ target' = [c \in Changes |-> IF q[c] = "pending" THEN target[c] ELSE PolicyKind]
+           /\ target' = [c \in Changes |-> IF q[c] = "pending" \/ (IsRef(c) /\ q[c] # "none")
+                                            THEN target[c] ELSE PolicyKind]
            /\ filedEpoch' = [c \in Changes |-> IF q[c] = "pending" THEN filedEpoch[c] ELSE 0]
            /\ res' = [c \in Changes |-> IF q[c] = "applying" THEN res[c] ELSE NoGen]
     /\ qSynced' = TRUE
@@ -739,7 +1035,9 @@ Crash ==
     /\ rt' = "locked"
     /\ apprC' = NoOp
     /\ apprStep' = "idle"
-    /\ UNCHANGED <<nGen, parentOf, opOf, policyOf, assetsOf, pruned, epoch, historyVars>>
+    /\ lib' = libDurable
+    /\ UNCHANGED <<nGen, parentOf, opOf, policyOf, assetsOf, pruned, epoch, historyVars,
+                   libDurable, refWrote>>
 
 -----------------------------------------------------------------------------
 
@@ -763,17 +1061,26 @@ Next ==
     \/ \E a \in Agents, o \in PubOutcomes :
            RevokeRegistry(a, o) \/ Enroll(a, o)
     \/ \E a \in Agents : RevokePass(a) \/ EnrollRetireLate(a)
+    \/ \E o \in {"ok", "late", "fail"} : ImportRef(o)
+    \/ \E o \in PubOutcomes : RefFinish(o) \/ ResolveRef(o) \/ AdminRemoveRef(o)
+    \/ \E e \in Envelopes, o \in PubOutcomes : AdminImportRef(e, o)
+    \/ SyncLib
     \/ ResyncQueue
     \/ ResyncRegistry
+    \/ Restart
     \/ Crash
 
 Spec == Init /\ [][Next]_vars
 
 \* Agents are interchangeable; a change names its agent, so a permutation
-\* of agents permutes changes with them. Assets are interchangeable too.
+\* of agents permutes changes with them. Assets are interchangeable too, and
+\* so are envelopes. The configurations with references, which have no
+\* assets, use RefSymmetry; those without, Symmetry.
 AgentSymmetry == Permutations(Agents)
 AssetSymmetry == Permutations(Assets)
+EnvelopeSymmetry == Permutations(Envelopes)
 Symmetry == AgentSymmetry \cup AssetSymmetry
+RefSymmetry == AgentSymmetry \cup EnvelopeSymmetry
 
 -----------------------------------------------------------------------------
 (* Invariants *)
@@ -804,6 +1111,8 @@ TypeOK ==
     /\ offBaseMint \in BOOLEAN
     /\ reservedOutsideEnrollment \in BOOLEAN
     /\ answeredUndurable \in BOOLEAN
+    /\ lib \in LibStates /\ libDurable \in LibStates
+    /\ refWrote \in [Changes -> BOOLEAN]
 
 \* CQ1: a change's operation ID is carried by at most one generation ever
 \* minted, selected or not.
@@ -817,20 +1126,22 @@ CQ2_CommitFollowsDurableReservationAndIntent == ~unguardedMint
 \* CQ3: a change's generation replaces the generation it was reserved at,
 \* which holds the base of the change's kind it was filed on: a policy
 \* change's policy base, a new one at every change's commit and every
-\* OperatorASA, or an ASA set without an asset change's asset.
+\* OperatorASA, or an ASA set without an asset change's asset; and a
+\* reference change's import is made over an absent name.
 CQ3_CommitOnFiledBase == ~offBaseMint
 
 \* CQ4: a change recorded applied has a generation carrying its operation ID
-\* in the lineage the store root selects, across a crash.
+\* in the lineage the store root selects, across a crash. A reference
+\* change mints no generation: CQ9 is its receipt's rule.
 CQ4_AppliedOnlyIfLineageHoldsOp ==
     \A c \in Changes :
-        qLive[c] = "applied" => \E g \in LineageFrom(rootLive) : opOf[g] = c
+        (~IsRef(c) /\ qLive[c] = "applied") => \E g \in LineageFrom(rootLive) : opOf[g] = c
 
 \* CQ5: a change recorded failed has no generation carrying its operation
 \* ID in the lineage the store root selects, across a crash.
 CQ5_FailedOnlyIfCommitDidNotLand ==
     \A c \in Changes :
-        qLive[c] = "failed" => \A g \in LineageFrom(rootLive) : opOf[g] # c
+        (~IsRef(c) /\ qLive[c] = "failed") => \A g \in LineageFrom(rootLive) : opOf[g] # c
 
 \* CQ6: a change is reserved, and so committed, only while its filer holds
 \* the enrollment the change was filed under.
@@ -844,6 +1155,24 @@ CQ7_UnlockedRootIsDurable == rt = "unlocked" => rootLive = rootDurable
 \* durably, so no crash takes back a filing the agent was told stands.
 CQ8_AnsweredFilingIsDurable == ~answeredUndurable
 
+\* CQ9: a reference change's receipt, live or durable, says applied only if
+\* the change's own import reached the durable library, and failed only if
+\* it never did: the name's file is evidence of the outcome because nothing
+\* else writes the name while the change is applying or its receipt is not
+\* durable.
+CQ9_ReferenceReceiptMatchesImport ==
+    \A c \in Changes : IsRef(c) =>
+        \A q \in {qLive, qDurable} :
+            /\ q[c] = "applied" => refWrote[c]
+            /\ q[c] = "failed" => ~refWrote[c]
+
+\* CQ10: generations that serve one policy base hold one ASA set. The
+\* policy context's snapshot digests the ASA set, so every commit that
+\* changes the set, an approved asset change's included, mints a new policy
+\* base, and a pending policy change filed before it is off its base.
+CQ10_PolicyBaseFixesASASet ==
+    \A g, h \in Minted : policyOf[g] = policyOf[h] => assetsOf[g] = assetsOf[h]
+
 Safety ==
     /\ TypeOK
     /\ CQ1_OneGenerationPerOperation
@@ -854,5 +1183,7 @@ Safety ==
     /\ CQ6_ReservedOnlyUnderTheFilersEnrollment
     /\ CQ7_UnlockedRootIsDurable
     /\ CQ8_AnsweredFilingIsDurable
+    /\ CQ9_ReferenceReceiptMatchesImport
+    /\ CQ10_PolicyBaseFixesASASet
 
 =============================================================================

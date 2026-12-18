@@ -12,28 +12,42 @@
 > on every push, about ten times the size of the run before asset changes
 > (32,426,880 states under symmetry, some 30 minutes on the runner's
 > single worker), and no invariant depends on that case, which shows only
-> that one asset's commit leaves a change for another approvable. Nine
-> expected-failure negative controls each turn one guard off and must
-> keep producing their counterexample. One of them,
-> `change_queue_negative_uncertain.cfg`, is the earlier code, which read
-> the lineage after an uncertain commit: see "OQ1, resolved" below.
+> that one asset's commit leaves a change for another approvable.
+> Reference changes are checked in their own configuration
+> (`change_queue_refs.cfg`: one agent filing two changes, each a policy
+> change or a reference change for the one name with one of two
+> envelopes, one generation after the first, no assets, envelopes under
+> symmetry, and a restart of the process alone besides the power loss),
+> whose recorded run generated 2,771,528 distinct states at depth 23 with
+> no counterexamples, and its deep run (`change_queue_refs_deep.cfg`, two
+> agents with a change each) 5,868,756 at depth 25; the normal and deep
+> runs have no references and no restart of the process alone (see "Why
+> the kinds are checked apart" below). Sixteen expected-failure
+> negative controls each turn one guard off and must keep producing their
+> counterexample. One of them, `change_queue_negative_uncertain.cfg`, is
+> the earlier code, which read the lineage after an uncertain commit: see
+> "OQ1, resolved" below.
 
 This model checks the change queue: the changes enrolled agents file for
-an operator's review, policy documents or an asset to add to the node's
-ASA set, and what becomes of each when the operator approves it. An
-approval reserves the change durably, writes a durable audit intent,
-commits the change as a generation carrying the change's operation ID, and
-records the outcome; one the node refuses before
+an operator's review, policy documents, an asset to add to the node's ASA
+set, or a cosigner reference to import, and what becomes of each when the
+operator approves it. An approval reserves the change durably, writes a
+durable audit intent, commits the change as a generation carrying the
+change's operation ID (or, for a reference, imports it into the product's
+reference library), and records the outcome; one the node refuses before
 any commit returns the change to pending, and a change an interrupted
-approval left applying is resolved later from the store's lineage. The
+approval left applying is resolved later from the store's lineage, or a
+reference change from the library's file. The
 queue file, the store root and the agent registry are each written with a
 publish that can fail after its rename, and a crash can take back what was
 not durable. The model is about what the queue may record, and what the
 store may carry, when any of that fails part way: a generation never
 carries a change's operation ID without a durable record that explains it,
 a receipt never says applied or failed against what the store's lineage
-holds, a change never outlives the enrollment it was filed under, and an
-agent is never told a filing stands that a crash can take back.
+holds, a reference change's receipt never says applied or failed against
+whether its own import landed, a change never outlives the enrollment it
+was filed under, and an agent is never told a filing stands that a crash
+can take back.
 
 The spec lives at [formal/change_queue.tla](formal/change_queue.tla).
 
@@ -43,12 +57,14 @@ The spec lives at [formal/change_queue.tla](formal/change_queue.tla).
 |---|---|---|
 | CQ1 | A change's operation ID is carried by at most one generation ever minted, selected or not | `CQ1_OneGenerationPerOperation` |
 | CQ2 | No generation carries a change's operation ID unless the change's reservation was durable and its audit intent written before the commit | `CQ2_CommitFollowsDurableReservationAndIntent` |
-| CQ3 | A change's generation replaces the generation it was reserved at, which holds the base of the change's kind it was filed on: a policy change's policy set and snapshot, a new one in the model at every change's commit and every operator change to the ASA set, or an ASA set that can still add an asset change's asset | `CQ3_CommitOnFiledBase` |
-| CQ4 | A change recorded applied has a generation carrying its operation ID in the lineage the store root selects, across a crash | `CQ4_AppliedOnlyIfLineageHoldsOp` |
-| CQ5 | A change recorded failed has no generation carrying its operation ID in that lineage, across a crash | `CQ5_FailedOnlyIfCommitDidNotLand` |
+| CQ3 | A change's generation replaces the generation it was reserved at, which holds the base of the change's kind it was filed on: a policy change's policy set and snapshot, a new one in the model at every change's commit and every operator change to the ASA set, or an ASA set that can still add an asset change's asset; and a reference change's import is made over an absent name | `CQ3_CommitOnFiledBase` |
+| CQ4 | A change recorded applied has a generation carrying its operation ID in the lineage the store root selects, across a crash (not a reference change, which mints none: CQ9) | `CQ4_AppliedOnlyIfLineageHoldsOp` |
+| CQ5 | A change recorded failed has no generation carrying its operation ID in that lineage, across a crash (not a reference change) | `CQ5_FailedOnlyIfCommitDidNotLand` |
 | CQ6 | A change is reserved, and so committed, only while its filer holds the enrollment the change was filed under | `CQ6_ReservedOnlyUnderTheFilersEnrollment` |
 | CQ7 | An unlocked signer's store root is durable, so the lineage resolution reads before an approval is one a crash cannot take back | `CQ7_UnlockedRootIsDurable` |
 | CQ8 | An agent is told its change is filed only once the queue holds it durably | `CQ8_AnsweredFilingIsDurable` |
+| CQ9 | A reference change's receipt, in the queue file or its durable copy, says applied only if the change's own import reached the durable library, and failed only if it never did | `CQ9_ReferenceReceiptMatchesImport` |
+| CQ10 | Generations that serve one policy base hold one ASA set: every commit that changes the set, an approved asset change's included, mints a new policy base | `CQ10_PolicyBaseFixesASASet` |
 
 ## What TLC actually verifies
 
@@ -138,7 +154,9 @@ The transitions transcribe `internal/signerapp/admin/changes.go`,
   the asset's addability again; both mint (`mintGeneration` for the ASA
   set) with `Parent` the active generation and the change's
   `OperationID`, and both mint a new policy base, an asset change's by
-  adding its asset to the ASA set.
+  adding its asset to the ASA set, which the policy context's snapshot
+  digests (`AssetCommitMovesPolicyBase`; CQ10 observes it). A reference
+  change has no `Commit`: `ImportRef` stands in for it, below.
   Its outcomes are `genstore.MintOutcomeOf`'s: the root moves durably; the
   root stays on its parent (any generation published is never selected,
   and is quarantined at the next reconcile); or the commit is uncertain
@@ -199,17 +217,94 @@ The transitions transcribe `internal/signerapp/admin/changes.go`,
   or removes it and so mints a new policy base too; an uncertain one
   enters recovery. `Prune` is offline generation pruning with the daemon stopped,
   which can break the lineage a later resolution walks. `Crash` is a
-  restart: the queue, the root and the registry each come back as last
+  power loss: the queue, the root and the registry each come back as last
   written or last durable, the approval in flight and any revocation pass
-  not yet run are gone, and the signer starts locked.
+  not yet run are gone, and the signer starts locked. `Restart` is a
+  restart of the process alone, in the configurations with references
+  (`Restarts`): every file stays as the page cache holds it, so nothing
+  live is taken back and nothing more is durable, and the same state is
+  lost. `Signer.loadChangeQueue` (`daemon/run.go`) loads the queue file
+  through `productruntime.Runtime.LoadChangeQueue`, which syncs the
+  file's directory: the queue loaded is durable then, or, if that sync
+  fails, marked not durable (`changesUnsynced`), and a later write or
+  hold check publishes it again (`ResyncQueue`). With `LoadSyncsQueue`
+  off, the queue loaded counts as durable whether or not it is, as before
+  that sync. Every unlock's `genstore.ReconcileStoreRoot` syncs the same
+  directory, but the hold does not rely on it.
+- A reference change (`target` one of `Envelopes`, all for one name) has
+  the name's file as its base: `lib`, absent or an envelope with its
+  writer, and `libDurable`, what a crash cannot take back. The writer is a
+  ghost (the change whose import wrote the file, or `NoOp` for the
+  operator's); the code's file holds only the envelope, and the outcome is
+  read from the envelope alone, as `sameReferenceAuthority` compares it.
+  `File` is `fileReferenceChange` and `checkReferenceProposal`: the name
+  absent, else a refusal (`no_change` for the same envelope,
+  `reference_in_use` otherwise). `OffBase` is `referenceLibrary.moved`:
+  the name holds anything. The approval is `referenceBaseLocked`: a name
+  another change's record holds refuses it (`ReferenceNameHeld(name,
+  rec.ID)`, `reference_name_held`, no step; `ApprovalRespectsHold`), the
+  library's directory is synced (`fsutil.SyncDir`; a failed sync refuses,
+  no step), and the fresh read ends the change stale (`ApproveStale`,
+  `reference_in_use`) or lets it be reserved with no generation
+  (`ApproveReserve`, `ChecksRefBase`), the sync making a removal that was
+  not durable durable before the read (`ReserveSyncsLibrary`). The
+  approving change's own record never holds the name against it: its
+  reservation is written only once the queue is published again, and
+  durably, before anything is imported; a queue that cannot be published
+  again refuses that write (`change_queue_unavailable`), which is no step.
+  `ImportRef` is `commitReferenceChangeLocked` over `cosignerrefs.Import`
+  (`putRecord`: the product directory, which holds `cosigners/`, synced,
+  then `fsutil.WriteFileDurable`): in any runtime state, since `Import`
+  checks no lock; over an absent file it writes the change's envelope
+  durably, or with its directory's sync failed, or fails before its rename
+  (the product directory's sync failing included); over the same envelope
+  it writes nothing, syncing the directory so that a retry makes an
+  earlier import durable (`SyncLib`), and over another it fails. It sets
+  `unguardedMint` and `offBaseMint` as `Commit` does. `RefFinish` is `referenceOutcome`
+  and `finishApprovalLocked`: `cosigners/` synced (`ResolveSyncsLibrary`;
+  no directory is failed), the name read back, and applied (the change's
+  envelope), failed (nothing) or unknown (another envelope) recorded; a
+  sync or read that fails is `FinishAbandon`, answered
+  `reference_import_uncertain`, the change left applying. `CommitRefused`
+  excludes a reference change. `ResolveRef` is `ResolveApplyingChanges`'s
+  reference arm, which needs no keyring: the same sync and read for each
+  reference change the queue holds applying, any subset of them decided.
+  It runs at startup before the unlock and the admin listener
+  (`daemon/run.go` `loadChangeQueue`), at each unlock, before each
+  approval, and before each of the operator's imports and removals; the
+  model runs it whenever the store mutation lock is free, in any runtime
+  state. `NameHeld` is `productruntime.Runtime.ReferenceNameHeld(name,
+  "")`: a reference change applying, or the queue's last write not durable
+  and any reference record, a receipt included, naming the name, since the
+  durable file may then still say applying (a late outcome, or a late
+  release). `AdminImportRef` and `AdminRemoveRef` are
+  `admin/cosigner_refs.go` `ImportCosignerReference` and
+  `RemoveCosignerReference`, each resolving the applying reference changes
+  and then refusing a held name (`referenceNameHeldLocked`,
+  `HoldsReferenceName`), on an unlocked signer: their handlers refuse any
+  other (`requireUnlockedRuntime`). That check comes before the store
+  mutation lock, so an operator's lock can land between them, but the lock
+  takes no store lock and moves neither the queue nor the library, so the
+  import commutes with it. The removal is `fsutil.RemoveDurable`, whose
+  directory sync may fail; a removal of a name already absent syncs the
+  directory, so its retry makes the earlier removal durable, which
+  `SyncLib`, any later sync of the library's directory, covers. `Crash`
+  brings the file back as last durable and keeps a reference change's kind
+  for as long as the queue holds it: a receipt keeps the name, which the
+  hold reads, and its outcome is never a lineage's (CQ4 and CQ5 exclude
+  reference changes).
 
-CQ2, CQ3, CQ6 and CQ8 are history flags, set by the step that would break
-them: `unguardedMint` by a commit whose change's reservation is not
-durable or whose intent was not written, `offBaseMint` by a commit whose
-change is off its own kind's base or reserved at another generation,
-`reservedOutsideEnrollment` by a reservation whose filer is not enrolled
-or is enrolled anew since the change was filed, and `answeredUndurable` by
-an answer that a change is filed while the durable queue lacks it.
+CQ2, CQ3, CQ6, CQ8 and CQ9 are history flags or read one, set by the
+step that would break them: `unguardedMint` by a commit or import whose
+change's reservation is not durable or whose intent was not written,
+`offBaseMint` by a commit whose change is off its own kind's base or
+reserved at another generation, or an import over a name that is not
+absent, `reservedOutsideEnrollment` by a reservation whose filer is not
+enrolled or is enrolled anew since the change was filed,
+`answeredUndurable` by an answer that a change is filed while the durable
+queue lacks it, and `refWrote` by the step that makes a change's own
+import durable in the library, which CQ9 compares with the change's
+receipt.
 
 Each negative control sets one guard constant to `FALSE` and must violate
 the invariant its configuration names:
@@ -225,6 +320,55 @@ the invariant its configuration names:
 | `change_queue_negative_uncertain.cfg` | `UncertainWaitsForReconcile`: an approval reads the lineage of a root whose commit was uncertain, as the earlier code did | `CQ4_AppliedOnlyIfLineageHoldsOp` | 31,726 states, depth 7 |
 | `change_queue_negative_release.cfg` | `ReleaseOnlyBeforeCommit`: an approval also releases after a commit that did not land or was uncertain | `CQ1_OneGenerationPerOperation` | 256,455 states, depth 9 |
 | `change_queue_negative_replay.cfg` | `ReplayAfterSync`: a retried filing is answered from the live queue | `CQ8_AnsweredFilingIsDurable` | 102 states, depth 3 |
+| `change_queue_negative_assetpolicy.cfg` | `AssetCommitMovesPolicyBase`: an asset change's commit keeps its parent's policy base | `CQ10_PolicyBaseFixesASASet` | 2,015 states, depth 5 |
+| `change_queue_negative_refbase.cfg` | `ChecksRefBase`: neither the approval nor its reservation checks a reference change's name is absent | `CQ3_CommitOnFiledBase` (and `CQ9_ReferenceReceiptMatchesImport`) | 9,566 states, depth 6 |
+| `change_queue_negative_hold.cfg` | `HoldsReferenceName`: the operator's import and removal ignore the hold | `CQ9_ReferenceReceiptMatchesImport` | 31,412 states, depth 7 |
+| `change_queue_negative_approvalhold.cfg` | `ApprovalRespectsHold`: an approval reserves a reference change while its name is held | `CQ9_ReferenceReceiptMatchesImport` | 465,986 states, depth 11 |
+| `change_queue_negative_refreserve.cfg` | `ReserveSyncsLibrary`: an approval reads the name and reserves without syncing the library's directory | `CQ9_ReferenceReceiptMatchesImport` | 31,501 states, depth 7 |
+| `change_queue_negative_refsync.cfg` | `ResolveSyncsLibrary`: a reference change's outcome is read without syncing the library's directory | `CQ9_ReferenceReceiptMatchesImport` | 8,582 states, depth 6 |
+| `change_queue_negative_loadsync.cfg` | `LoadSyncsQueue`: the queue loaded at a restart counts as durable without its directory's sync | `CQ9_ReferenceReceiptMatchesImport` | 396,252 states, depth 10 |
+
+The first of these runs on the normal configuration, the six reference
+controls on `change_queue_refs.cfg`.
+The reference controls each find a second writer of the name, or a read
+of it that a crash can take back, while the file is the outcome's only
+evidence. The base control files a change, has the operator import the
+same envelope, and approves the change: its import writes nothing and its
+receipt says applied. CQ3 is found first; CQ9 alone fails after 9,580
+states at depth 6, when a restart after the reservation lets resolution
+read the operator's file as the change's import. The hold control reserves
+a change whose intent cannot be written and whose release is not
+recorded, so it stays applying; the operator imports the change's
+envelope, and resolution records the change applied. The approval-hold
+control does the same with a second change for the name, from the same
+agent here (the code refuses one agent a second pending change for a
+name, so this is two agents' changes there; on the refs deep bounds, with
+two agents, the control fails the same way after 662,945 states at depth
+11): the second change imports the envelope, and resolution records the
+first applied. The reserve control removes the operator's envelope with
+the removal's directory sync failed, approves a change for the same
+envelope, and crashes: the removed file comes back, and resolution
+records the change applied. `cosignerrefs.Remove` is durable now
+(`fsutil.RemoveDurable`), and a retried removal syncs the directory, but
+a removal whose sync fails is not durable until then, so the approval's
+own sync stays load-bearing; with every removal durable (a mutation
+below) the reserve control holds. The sync control records applied an
+import whose directory sync failed. The load-sync control releases a
+reserved change whose release write was late, so the durable file still
+says applying, restarts the daemon, which with `LoadSyncsQueue` off takes
+the queue it loads as durable, lets the operator import the change's
+envelope once the signer is unlocked (the hold's clause for a queue that
+is not durable is gone), and a power loss brings back applying for
+resolution to record applied. On the same bounds it breaks CQ8 sooner
+(4,319 states, depth 5): a filing whose write was late, a restart, and a
+retried filing answered from a queue that is not durable. The code was
+safe before only because every unlock's `ReconcileStoreRoot` syncs the
+same directory, which nothing recorded as load-bearing; the load's own
+sync is now the guard.
+The asset-policy control is the D3a spec review's mutation, which no
+earlier invariant observed: with the asset commit keeping its parent's
+policy base, `Safety` as it stood held, while two generations served one
+policy base with different ASA sets; CQ10 now fails on it.
 
 The filer control shows the approval's enrollment check is load-bearing,
 not only layered: a revocation's retirement is best effort, and one that
@@ -256,6 +400,26 @@ before asset changes, when every change was a policy change.
 | Revocation does not retire the agent's changes | holds, 2,930,738 states: the approval's check covers it |
 | The commit does not check the signer is still unlocked | holds, 3,239,812 states, with `CommitRefused` still possible: that check protects the runtime's reload ([recovery_binding.tla](FORMAL_TLA_RECOVERY_BINDING_MODEL.md), [key_use_lock.tla](FORMAL_TLA_KEY_USE_LOCK_MODEL.md)), not the queue |
 
+The reference kind's mutations were run on `change_queue_refs.cfg`, with
+`Restart`, every invariant listed apart: a violation on one worker, the
+first one recorded, a full run on eight (its count does not depend on the
+workers):
+
+| Mutation | Result |
+|---|---|
+| A crash forgets a reference record's kind once it is no longer pending | `CQ4` after 27,084 states, depth 7: a reference receipt read as a policy change's, with no generation behind it |
+| The hold leaves out the queue that is not durable | `CQ9` after 79,228, depth 8: a release whose write was late, the operator's import, a crash that brings back applying, resolution |
+| The hold, under a queue that is not durable, counts only pending and applying records | `CQ9` after 163,591, depth 9: a failed outcome whose write was late, the operator's import, a crash, resolution |
+| A load whose directory sync fails counts the queue as durable | `CQ8` after 4,319, depth 5: a filing whose write was late, a restart, a retried filing answered from a queue that is not durable; `CQ9` alone after 398,196, depth 10, the load-sync control's trace |
+| The unlock's reconcile syncs the queue's directory and the load does not (`LoadSyncsQueue` off; `Unlock` and `Reconcile` each start their resolution from `qDurable' = qLive`, `qSynced' = TRUE`, and a publish of what they decide that fails leaves `qDurable` at that synced queue) | holds, 2,290,900 states at depth 23: `ReconcileStoreRoot`'s sync would cover a restart too, but only because the operator's import waits for the unlock; the hold does not rely on it |
+| As above, and the operator's import and removal run in any runtime state (`AdminImportRef` and `AdminRemoveRef` without `rt = "unlocked"`) | `CQ9` after 165,150, depth 9: a late release, a restart, the operator's import on the locked signer, a power loss, resolution |
+| The operator's import and removal run in any runtime state | holds, 2,771,528 states, the positive run's count: with the load's sync, a locked signer adds no reachable state |
+| The approval's hold counts the approving change's own record | holds, 2,771,528 states: the approval needs the queue durable anyway, so the change's own record never held it there; the exclusion is availability |
+| Every removal is durable, and the approval does not sync the library (`ReserveSyncsLibrary` off) | holds, 1,598,436 states: the approval's sync covers only a removal whose own sync failed |
+| Reference resolution runs only on an unlocked signer | holds, 2,771,408 states: where it runs is availability, not the receipt's truth |
+| Filing does not check the name is absent | holds, 2,829,608 states: the approval's fresh read covers it |
+| The approval's stale ending ignores the hold | holds, 2,774,408 states: ending a change stale writes no name; the code checks the hold first, and the change stays pending |
+
 ## OQ1, resolved
 
 OQ1 was the receipt of an uncertain commit. `finishApprovalLocked` used to
@@ -281,10 +445,11 @@ The negative configuration stays as a control on that guard, and CQ4 is
 - A change is `<<agent, slot>>`, and its slot stands for its request ID;
   content, digests, labels, key ownership, the per-agent and node caps
   (`MaxOpenContentBytesPerFiler`, `MaxReceiptsPerFiler`), a request ID
-  reused with other content (`ErrRequestConflict`), a key or asset a
-  pending change of the same agent already names (`ErrTargetConflict`,
-  so one agent may hold two changes for one asset here, which the code
-  refuses and two agents may do), and the expiry stamp are not modeled.
+  reused with other content (`ErrRequestConflict`), a key, asset or
+  reference name a pending change of the same agent already names
+  (`ErrTargetConflict`, so one agent may hold two changes for one asset
+  or one name here, which the code refuses and two agents may do), and
+  the expiry stamp are not modeled.
   The checks at approval that read them (the digest the operator
   reviewed, `checkFilerStillOwns`) refuse without a step, as do the entry
   guards. What the agent reads of a failed commit (a fixed reason with the
@@ -348,8 +513,67 @@ The negative configuration stays as a control on that guard, and CQ4 is
   a crash; the key is then enrolled under the same epoch, and its changes,
   if their retirement was taken back too, may be approved, as the
   revocation did not happen.
+- References have one name. Every reference change, and the operator's
+  imports and removals, are for it; envelopes are model values, and two
+  changes may propose the same one, which the approval-hold control needs.
+  The Witness Key ID check (an ID imported under another name is refused
+  at filing, `no_change`, and stale at approval) needs a second name and
+  is not modeled; nor is the name's shape, the 64-character cap on an
+  agent's name, or the node role (a cosigner node refuses reference
+  filings in `rest`, before any step). An invalid entry under the name is
+  a hand edit, out of scope as for every store file, so the positive
+  configuration never reaches `unknown`: under the hold nothing but the
+  change writes its name. A library that cannot be read is not modeled
+  either: the filing refuses (`policy_unavailable`), `markStale` marks no
+  reference change stale, and the approval refuses with nothing reserved,
+  so each leaves a change pending or unfiled. The product directory's sync
+  in `putRecord`, which the first import's new `cosigners/` directory
+  needs, is part of the import's own durable write, and a missing
+  directory reads as absent. The approval's `cosigners.manage` check
+  (`authorizeReference`, under the store mutation lock on the record the
+  approval reads) refuses with no step, and is not modeled.
+- `Restart` runs only in the configurations with references (`Restarts`
+  is FALSE elsewhere, so the normal and deep runs keep the state spaces
+  recorded before it). The policy changes of the refs configurations see
+  it, and the queue's load is the same for every kind. Asset changes,
+  which only the normal and deep runs have, were explored across it once
+  by hand: `change_queue.cfg` with `Restarts = TRUE` holds `Safety`,
+  43,899,472 states at depth 24, two and a half times the normal run CI
+  makes on every push.
+- Reference resolution (`ResolveRef`) runs whenever the store mutation
+  lock is free, in any runtime state, which over-approximates startup,
+  unlock, each approval and each direct import or removal; the lineage
+  resolution (`Resolve`, `Unlock`, `Reconcile`) is unchanged and leaves
+  reference changes to it. `SyncLib` likewise runs at any time.
+- A queue damaged at load holds no name (Q5 of the D3 design): the discard
+  repair removes every receipt, and a wrong receipt grants nothing. The
+  damaged queue is not modeled, as before. Its load is not synced either,
+  so a power loss could still bring back an earlier file that said
+  applying: that corner relies on every unlock's `ReconcileStoreRoot`,
+  which syncs the same directory before the operator's import or removal,
+  each waiting for an unlocked signer, can write the name. `ReferenceNameHeld` reads the
+  queue a failed write intended when the file is unreadable after it; that
+  case is not modeled either.
 - The model is safety-only. That a change left applying is eventually
   resolved, and a pending one eventually ended, is not checked.
+
+### Why the kinds are checked apart
+
+The normal and deep configurations have no envelopes, and
+`change_queue_refs.cfg` no assets, so no run explores asset changes and
+reference changes together. Each kind is judged by its own base: a
+reference change's is its name's file, which no policy or asset commit
+touches, and its import touches no generation, so it moves no policy base
+(the policy context's snapshot digests the ASA set, not the reference
+library) and stales only reference changes. The kinds therefore meet only
+in the queue's shared steps: filing and the stale marking it does, the
+store mutation lock an approval holds, release, revocation and
+re-enrollment, the queue file's publish and crash, and resolution. Both
+configurations explore those steps with a policy change beside the other
+kind; a restart of the process alone, which only the refs configurations
+explore, loads the queue the same way for every kind. The product of all three kinds, with the normal run's bounds, would
+multiply the normal run that CI runs on every push (about 15 minutes on
+its single worker) by the reference library's states.
 
 ## How to check
 
@@ -365,6 +589,8 @@ java -jar tla2tools.jar -config docs/formal/change_queue.cfg \
   docs/formal/change_queue.tla
 java -jar tla2tools.jar -config docs/formal/change_queue_negative_uncertain.cfg \
   docs/formal/change_queue.tla
+java -jar tla2tools.jar -config docs/formal/change_queue_refs.cfg \
+  docs/formal/change_queue.tla
 ```
 
 Each negative run is expected to fail with the counterexample its
@@ -378,8 +604,10 @@ configuration names; the make harness asserts that expectation.
   section in [FORMAL_TRACEABILITY.md](FORMAL_TRACEABILITY.md).
 - Concrete tests: `internal/signerapp/changequeue/queue_test.go`,
   `internal/signerapp/changequeue/asset_test.go`,
+  `internal/signerapp/changequeue/reference_test.go`,
   `internal/signerapp/productruntime/changes_test.go`,
   `internal/genstore/operation_test.go`,
   `internal/signerapp/admin/changes_asset_test.go`,
-  `internal/signerapp/daemon/change_review_test.go`, and
-  `internal/signerapp/daemon/asset_change_test.go`.
+  `internal/signerapp/daemon/change_review_test.go`,
+  `internal/signerapp/daemon/asset_change_test.go`, and
+  `internal/signerapp/daemon/reference_change_test.go`.

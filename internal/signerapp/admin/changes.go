@@ -15,11 +15,14 @@ import (
 	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/auth"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyapply"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
+	"github.com/aplane-algo/aplane/internal/storepaths"
+	"github.com/aplane-algo/aplane/internal/witness"
 )
 
 const (
@@ -59,8 +62,9 @@ func KeyOwnership(ir *productruntime.Runtime, identity *auth.Identity, selector 
 // repeated request ID filed, and otherwise judges the proposal: for
 // policies, every key the node default or one the caller generated, the
 // base the node's current one, the documents valid, and the change not a
-// no-op; for an asset, see fileAssetChange. Pending changes whose base the
-// node has moved from are marked stale first, so a stale proposal never
+// no-op; for an asset, see fileAssetChange, and for a reference
+// fileReferenceChange. Pending changes whose base the node has moved from
+// are marked stale first, so a stale proposal never
 // blocks a fresh one. A filing written but not durable fails with its
 // change, and a retry with the same request ID returns it once the queue is
 // durable, whatever the node's policy is by then. Under agent_changes
@@ -71,8 +75,11 @@ func (s Service) FileChange(ctx context.Context, req adminproto.FileChangeReques
 		return changeFailure(protocol.ErrCodeInternal, "request has no identity")
 	}
 	filing := changequeue.Filing{Filer: identity.ID, RequestID: req.RequestID, Kind: changequeue.Kind(req.Kind)}
-	if filing.Kind == changequeue.KindAsset {
+	switch filing.Kind {
+	case changequeue.KindAsset:
 		return s.fileAssetChange(ctx, identity, filing, req.Asset)
+	case changequeue.KindReference:
+		return s.fileReferenceChange(ctx, identity, filing, req.Reference)
 	}
 	// The HTTP request was validated where it entered; the queue enforces
 	// the same shape again as its own invariant, whoever calls it.
@@ -134,6 +141,69 @@ func (s Service) fileChangeLocked(ctx context.Context, filing changequeue.Filing
 		return result
 	}
 	return adminproto.ChangeResult{Success: true, Change: changeSummary(filed, base, "")}
+}
+
+// fileReferenceChange files an agent's proposal to import a cosigner
+// reference: a name and a public witness envelope, parsed as the operator's
+// import parses one. It is one step under the store mutation lock, with no
+// network I/O: it admits the caller, answers a retry from its request ID,
+// judges the proposal against the reference library
+// (checkReferenceProposal), and files it. The node is a signer: the HTTP
+// handler refused a cosigner, whose role never changes. Filing does not
+// check the name hold: a change filed for a held name waits, and its
+// approval checks it.
+func (s Service) fileReferenceChange(ctx context.Context, identity *auth.Identity, filing changequeue.Filing, req adminproto.ImportCosignerReferenceRequest) adminproto.ChangeResult {
+	envelope, err := witness.ParsePublicReference([]byte(req.EnvelopeJSON))
+	if err != nil {
+		return changeFailure(protocol.ResultCodeInvalidPolicyRequest, "the envelope is not a public witness key: "+err.Error())
+	}
+	filing.Reference = &changequeue.ReferenceChange{
+		Name: req.Name, KeyType: envelope.KeyType, WitnessKeyID: envelope.WitnessKeyID, PublicKeyHex: envelope.PublicKeyHex,
+	}
+	var result adminproto.ChangeResult
+	_ = s.Deps.WithStoreMutation(func() error {
+		if refusal := s.admitAgentLocked(identity); refusal != nil {
+			result = *refusal
+			return nil
+		}
+		if replay, done := s.replayFilingLocked(filing, s.now()); done {
+			result = replay
+			return nil
+		}
+		if refusal := checkReferenceProposal(readReferenceLibrary(s.Deps.KeyPaths()), *filing.Reference); refusal != nil {
+			result = *refusal
+			return nil
+		}
+		result = s.fileChangeLocked(ctx, filing)
+		return nil
+	})
+	return result
+}
+
+// checkReferenceProposal judges a reference proposal against the reference
+// library. The proposed key already under the name is no change; anything
+// else under it, an entry that is not a valid reference included, is
+// reference_in_use; and the key under another name is no change, since an
+// agent names a cosigner by its Witness Key ID. A Witness Key ID derives
+// from the key's type and bytes, so the same ID is the same key. The
+// messages never quote the agent's name, whose form the queue checks after
+// this.
+func checkReferenceProposal(refs referenceLibrary, c changequeue.ReferenceChange) *adminproto.ChangeResult {
+	var refusal adminproto.ChangeResult
+	held, used := refs.byName[c.Name]
+	switch others := refs.otherNames(c); {
+	case !refs.known:
+		refusal = changeFailure(protocol.ResultCodePolicyUnavailable, "the node's cosigner references cannot be read now")
+	case used && held == c.WitnessKeyID:
+		refusal = changeFailure(protocol.ResultCodeNoChange, "the node already holds this cosigner reference under that name")
+	case used:
+		refusal = changeFailure(protocol.ResultCodeReferenceInUse, "the node already uses that name for another cosigner reference, or for an entry that is not a valid one")
+	case len(others) > 0:
+		refusal = changeFailure(protocol.ResultCodeNoChange, fmt.Sprintf("the node already holds this Witness Key ID as the cosigner reference %q; name the cosigner by its Witness Key ID", others[0]))
+	default:
+		return nil
+	}
+	return &refusal
 }
 
 // fileAssetChange files an agent's proposal to add an asset to the ASA set,
@@ -363,6 +433,9 @@ func (s Service) GetOwnChange(ctx context.Context, id string) adminproto.ChangeR
 		observation := adminObservation(*rec.Asset)
 		result.Observation, result.ObservedAt = &observation, rec.Asset.ObservedAt
 	}
+	if rec.Reference != nil {
+		result.ReferencePublicKeyHex = rec.Reference.PublicKeyHex
+	}
 	return result
 }
 
@@ -447,13 +520,66 @@ func (s Service) principalEnrolled(principal string) bool {
 }
 
 // nodeBase is what the node judges its pending changes against now: its
-// policy set and snapshot, which a policies change was filed on, and the
+// policy set and snapshot, which a policies change was filed on; the
 // network naming each chain and its ASA set, which an asset change names
-// its asset in.
+// its asset in; and its cosigner reference library, which a reference
+// change imports into.
 type nodeBase struct {
 	set, snapshot string
 	networks      map[asaset.GenesisHash]string
 	assets        *asaset.Set
+	refs          referenceLibrary
+}
+
+// referenceLibrary is the cosigner reference library as reference changes
+// are judged against it: each name's Witness Key ID, empty for an entry
+// that is not a valid reference, and the names holding each Witness Key
+// ID. known is false when the library could not be read: no reference
+// change is then judged stale, as no change is on a policy that cannot be
+// read.
+type referenceLibrary struct {
+	known  bool
+	byName map[string]string
+	byID   map[string][]string
+}
+
+func readReferenceLibrary(paths storepaths.Paths) referenceLibrary {
+	records, invalid, err := cosignerrefs.List(paths)
+	if err != nil {
+		return referenceLibrary{}
+	}
+	refs := referenceLibrary{known: true, byName: map[string]string{}, byID: map[string][]string{}}
+	for _, rec := range records {
+		refs.byName[rec.Name] = rec.ComponentKey
+		refs.byID[rec.ComponentKey] = append(refs.byID[rec.ComponentKey], rec.Name)
+	}
+	for _, bad := range invalid {
+		refs.byName[bad.Stem] = ""
+	}
+	return refs
+}
+
+// otherNames lists the names other than c's that hold c's Witness Key ID.
+func (r referenceLibrary) otherNames(c changequeue.ReferenceChange) []string {
+	return slices.DeleteFunc(slices.Clone(r.byID[c.WitnessKeyID]), func(name string) bool { return name == c.Name })
+}
+
+// moved says how a reference change's base moved: its name holds
+// something now, a valid reference or not, or its Witness Key ID is under
+// another name, which it does not name: the review names it only to a
+// session that may view the references. It is empty while the library is
+// as the change was filed against, or cannot be read.
+func (r referenceLibrary) moved(c changequeue.ReferenceChange) string {
+	if !r.known {
+		return ""
+	}
+	if _, used := r.byName[c.Name]; used {
+		return "the node now uses the reference's name"
+	}
+	if others := r.otherNames(c); len(others) > 0 {
+		return "the node now holds the reference's Witness Key ID under another name"
+	}
+	return ""
 }
 
 // currentBase reads the node's base. It is empty when the policy can't be
@@ -469,22 +595,24 @@ func (s Service) currentBase() (nodeBase, error) {
 	if err != nil {
 		return nodeBase{}, err
 	}
-	return newNodeBase(current.SetSHA256(), snapshot, env.Networks, set), nil
+	return newNodeBase(current.SetSHA256(), snapshot, env.Networks, set, readReferenceLibrary(s.Deps.KeyPaths())), nil
 }
 
-func newNodeBase(policySet, snapshot string, networks apconfig.GenesisHashNetworkResolver, set *asaset.Set) nodeBase {
+func newNodeBase(policySet, snapshot string, networks apconfig.GenesisHashNetworkResolver, set *asaset.Set, refs referenceLibrary) nodeBase {
 	if set == nil {
 		set = asaset.Empty()
 	}
-	return nodeBase{set: policySet, snapshot: snapshot, networks: chainTokens(networks), assets: set}
+	return nodeBase{set: policySet, snapshot: snapshot, networks: chainTokens(networks), assets: set, refs: refs}
 }
 
 // stale reports whether rec, pending, is on a base the node has moved from:
-// a policies change filed on another policy set or snapshot, or an asset
+// a policies change filed on another policy set or snapshot, an asset
 // change whose network names another chain now, or whose asset the set
-// can no longer add. Each kind is judged by its own base, so a change of
-// one kind never makes another stale unless it moves that base: an
-// approved asset changes the snapshot every policies change was filed on.
+// can no longer add, or a reference change whose name is used now, or
+// whose Witness Key ID is under another name. Each kind is judged by its
+// own base, so a change of one kind never makes another stale unless it
+// moves that base: an approved asset changes the snapshot every policies
+// change was filed on, and a reference is in no snapshot.
 func (b nodeBase) stale(rec changequeue.Record) bool {
 	if b.set == "" || rec.State != changequeue.StatePending {
 		return false
@@ -495,6 +623,8 @@ func (b nodeBase) stale(rec changequeue.Record) bool {
 			!strings.EqualFold(rec.Policies.BaseSnapshotSHA256, b.snapshot)
 	case changequeue.KindAsset:
 		return b.assetMoved(rec.Asset) != ""
+	case changequeue.KindReference:
+		return b.refs.moved(*rec.Reference) != ""
 	}
 	return true
 }
@@ -590,6 +720,9 @@ func changeSummary(rec changequeue.Record, base nodeBase, filerLabel string) adm
 			summary.Asset.UnitName = a.Observation.UnitName
 		}
 	}
+	if r := rec.Reference; r != nil {
+		summary.Reference = &adminproto.ChangeReference{Name: r.Name, KeyType: r.KeyType, WitnessKeyID: r.WitnessKeyID}
+	}
 	return summary
 }
 
@@ -618,7 +751,7 @@ func changeQueueFailure(err error) adminproto.ChangeResult {
 	case errors.Is(err, changequeue.ErrNotPending), errors.Is(err, changequeue.ErrNotApplying):
 		return changeFailure(protocol.ResultCodeChangeNotPending, "the change is no longer pending")
 	case errors.Is(err, changequeue.ErrTargetConflict):
-		return changeFailure(protocol.ResultCodeChangeConflict, "a pending change of this agent already names one of the keys, or the asset; withdraw it first")
+		return changeFailure(protocol.ResultCodeChangeConflict, "a pending change of this agent already names one of the keys, the asset, or the reference name; withdraw it first")
 	case errors.Is(err, changequeue.ErrRequestConflict):
 		return changeFailure(protocol.ResultCodeChangeConflict, "the request ID was already used for a different change")
 	case errors.Is(err, changequeue.ErrFilerFull):

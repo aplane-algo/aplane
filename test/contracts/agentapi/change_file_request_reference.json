@@ -1,0 +1,13 @@
+{
+  "request_id": "agent-7f3a-0003",
+  "kind": "reference",
+  "reference": {
+    "name": "ops-cosigner",
+    "envelope": {
+      "schema": "aplane.witness-key-public.v1",
+      "key_type": "aplane.witness-ed25519.v1",
+      "witness_key_id": "3MD3SK5FBFMBNDDGYU626MHSKJEIECTVACXLAKZRRIB2SGBSTYZQ",
+      "public_key_hex": "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29"
+    }
+  }
+}

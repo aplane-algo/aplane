@@ -144,8 +144,8 @@ func listChanges(backend onlineBackend, out io.Writer) error {
 
 // showChange prints a change's review: what the node says of it now, each
 // proposed document against the one governing its key (the review `policy
-// apply` gives a file) or the asset it proposes, and the digest an approval
-// names.
+// apply` gives a file), the asset or the reference it proposes, and the
+// digest an approval names.
 func showChange(ctx context.Context, backend onlineBackend, id string, out io.Writer) error {
 	var review protocol.ChangeReviewMessage
 	if err := backend.roundTrip(protocol.GetChangeReviewMessage{
@@ -218,8 +218,12 @@ func approveChange(backend onlineBackend, command ChangesCommand, streams Stream
 		return resultError(result.Code, termsafe.Line(result.Error))
 	}
 	applied := fmt.Sprintf("change %s applied as generation %s", command.ID, result.GenerationID)
-	if a := result.Change.Asset; a != nil {
+	switch a, r := result.Change.Asset, result.Change.Reference; {
+	case a != nil:
 		applied += fmt.Sprintf(": asset %d on %s added to the ASA set", a.AssetID, a.Network)
+	case r != nil:
+		// A reference mints no generation.
+		applied = fmt.Sprintf("change %s applied: reference %s imported", command.ID, termsafe.ASCII(r.Name))
 	}
 	_, _ = fmt.Fprintln(streams.Stdout, termsafe.Line(applied))
 	return nil

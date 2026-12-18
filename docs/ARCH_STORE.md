@@ -87,13 +87,33 @@ the plaintext template library, and the root node-role document are not
 generational.
 
 The change queue (`pending_changes.json`, `internal/signerapp/changequeue`)
-holds the changes enrolled agents filed, policy documents or an asset to add
-to the ASA set with what the node observed of it at filing, and their
-receipts. It is neither a generation's content nor in a backup: a change
-takes effect only as the generation its approval mints, which records the
-change's operation ID (`change-<id>`) under its kind's operation
-(`policy-apply`, or `asa-set-update` for an asset), so the store's lineage,
-not the queue, is the record of what was applied. The daemon writes it as it
+holds the changes enrolled agents filed, policy documents, an asset to add
+to the ASA set with what the node observed of it at filing, or a cosigner
+reference to import, and their receipts. It is neither a generation's
+content nor in a backup: a policies or asset change takes effect only as
+the generation its approval mints, which records the change's operation ID
+(`change-<id>`) under its kind's operation (`policy-apply`, or
+`asa-set-update` for an asset), so the store's lineage, not the queue, is
+the record of what was applied. A reference change mints no generation: it
+takes effect as the file `cosigners/<name>.json`, which its approval reads
+back, after syncing the product and reference directories, as the record of
+its outcome. The daemon resolves a reference change an approval left
+`applying` from that file at startup, before the unlock, and before the
+operator's import or removal of a reference; while such a change is
+`applying`, or the queue holds a reference change for the name and is not
+durable, the name is held and neither the operator nor another change's
+approval writes it, so the file stays that change's outcome until its
+receipt is durable. The daemon counts a queue it loads at startup as
+durable only once it has synced its directory, since a write whose sync
+failed before a restart without power loss may be in the page cache alone;
+a failed sync is logged, and the queue's writes are refused until one
+succeeds.
+Removing a reference syncs the directory after the file goes, and again on
+a retry that finds it gone, so a removal an approval read as an absence is
+durable; every import syncs the product directory before it writes, so
+`cosigners/` is durable before a reference in it, and a retry that finds
+the same reference there syncs the directory, so an import whose sync
+failed is durable once its retry succeeds. The daemon writes it as it
 writes the enrollment queue (atomically and durably, re-publishing one not
 yet durable before its next change, never writing over a file it could not
 read). A file it cannot read at startup refuses every change request, and

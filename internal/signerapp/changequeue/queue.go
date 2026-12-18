@@ -30,6 +30,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/aplane-algo/aplane/internal/asaset"
+	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
+	"github.com/aplane-algo/aplane/internal/witness"
 )
 
 const (
@@ -41,7 +43,8 @@ const (
 	// MaxOpen caps the proposals open on the node.
 	MaxOpen = 64
 	// MaxOpenContentBytes caps the content bytes of the open proposals: a
-	// policies change's document bytes, an asset change's encoded length.
+	// policies change's document bytes, an asset or reference change's
+	// encoded length.
 	MaxOpenContentBytes = 32 << 20
 	// MaxOpenContentBytesPerFiler caps one agent's share of them, so no
 	// agent fills the node's queue on its own.
@@ -62,6 +65,9 @@ const (
 	// MaxDocuments bounds the documents one change names, so its review fits
 	// one admin message.
 	MaxDocuments = 64
+	// MaxReferenceNameLength bounds the cosigner reference name a change
+	// proposes. An operator's own import is not bounded so.
+	MaxReferenceNameLength = 64
 
 	idPrefix          = "chg-"
 	operationIDPrefix = "change-"
@@ -108,7 +114,17 @@ const (
 	KindPolicies Kind = "policies"
 	// KindAsset adds an asset to the node's ASA set.
 	KindAsset Kind = "asset"
+	// KindReference imports a cosigner reference: a name for a cosigner's
+	// public witness key. It writes a file outside the generation tree, so
+	// it is reserved and applied with no generation.
+	KindReference Kind = "reference"
 )
+
+// MintsGeneration reports whether applying a change of kind mints a
+// generation, which its reservation and its applied receipt name.
+func (k Kind) MintsGeneration() bool {
+	return k != KindReference
+}
 
 var (
 	// ErrInvalidFiling reports a filing the queue cannot hold as given.
@@ -124,7 +140,8 @@ var (
 	// different content.
 	ErrRequestConflict = errors.New("the request ID was already used for a different change")
 	// ErrTargetConflict reports a proposal naming what one of the agent's
-	// pending proposals already names: a key, or an asset.
+	// pending proposals already names: a key, an asset, or a reference
+	// name.
 	ErrTargetConflict = errors.New("a pending change of this agent already names its target")
 	// ErrFilerFull reports an agent at MaxOpenPerFiler.
 	ErrFilerFull = errors.New("the agent has too many changes open")
@@ -184,9 +201,22 @@ func (a AssetChange) sameAsset(b AssetChange) bool {
 	return a.GenesisHash == b.GenesisHash && a.AssetID == b.AssetID
 }
 
+// ReferenceChange is a proposal of kind reference: a cosigner reference to
+// import under Name, a name the node did not use when the change was filed,
+// for the public witness key KeyType, WitnessKeyID and PublicKeyHex
+// describe. A receipt keeps the name, type and ID and drops the key; the
+// name is what a reference change's hold covers.
+type ReferenceChange struct {
+	Name         string `json:"name"`
+	KeyType      string `json:"key_type"`
+	WitnessKeyID string `json:"witness_key_id"`
+	PublicKeyHex string `json:"public_key_hex,omitempty"`
+}
+
 // Record is one proposal or receipt. Content is kept only while the
-// proposal is open; a receipt keeps its target (its keys, or its asset's
-// identity) and its content digest.
+// proposal is open; a receipt keeps its target (its keys, its asset's
+// identity, or its reference's name and Witness Key ID) and its content
+// digest.
 type Record struct {
 	ID        string
 	Filer     string
@@ -202,15 +232,19 @@ type Record struct {
 	Policies *PolicyChange
 	// Asset is the asset a proposal of kind asset names, receipts
 	// included, with its observation while it is open.
-	Asset         *AssetChange
+	Asset *AssetChange
+	// Reference is the reference a proposal of kind reference imports,
+	// receipts included, with its public key while it is open.
+	Reference     *ReferenceChange
 	ContentSHA256 string
 	// OperationID is the identity the commit carries into the generation
 	// it mints, so an interrupted application can be resolved.
 	OperationID string
 	// ReservedGenerationID is the generation that was current when the
-	// proposal was reserved for application.
+	// proposal was reserved for application; none for a reference.
 	ReservedGenerationID string
-	// GenerationID is the generation an applied proposal minted.
+	// GenerationID is the generation an applied proposal minted; none for
+	// a reference.
 	GenerationID string
 	DecidedBy    string
 	Reason       string
@@ -231,12 +265,16 @@ func (r Record) clone() Record {
 		}
 		r.Asset = &a
 	}
+	if r.Reference != nil {
+		ref := *r.Reference
+		r.Reference = &ref
+	}
 	return r
 }
 
 // contentBytes is what an open proposal's content counts against the
-// limits: a policies change's document bytes, an asset change's encoded
-// length.
+// limits: a policies change's document bytes, an asset or reference
+// change's encoded length.
 func (r Record) contentBytes() int {
 	switch {
 	case r.Policies != nil:
@@ -247,18 +285,22 @@ func (r Record) contentBytes() int {
 		return n
 	case r.Asset != nil:
 		return len(mustMarshal(r.Asset))
+	case r.Reference != nil:
+		return len(mustMarshal(r.Reference))
 	}
 	return 0
 }
 
 // sharesTarget reports whether two proposals name the same thing: a key
-// both policies changes name, or the same asset.
+// both policies changes name, the same asset, or the same reference name.
 func (r Record) sharesTarget(other Record) bool {
 	switch {
 	case r.Kind != other.Kind:
 		return false
 	case r.Asset != nil && other.Asset != nil:
 		return r.Asset.sameAsset(*other.Asset)
+	case r.Reference != nil && other.Reference != nil:
+		return r.Reference.Name == other.Reference.Name
 	}
 	return sharesKey(r.Keys, other.Keys)
 }
@@ -319,8 +361,9 @@ func OperationIDFor(id string) string {
 // encodes its base digests, compared without regard to case, and its
 // documents in key order; an asset change its network, chain, asset ID
 // and every observed field, but not when it was observed, which is
-// evidence only.
-func contentDigest(kind Kind, policies *PolicyChange, asset *AssetChange) string {
+// evidence only; a reference change its name, key type, Witness Key ID
+// and public key.
+func contentDigest(kind Kind, policies *PolicyChange, asset *AssetChange, reference *ReferenceChange) string {
 	var encoded []byte
 	switch {
 	case policies != nil:
@@ -349,6 +392,15 @@ func contentDigest(kind Kind, policies *PolicyChange, asset *AssetChange) string
 			AssetID     uint64           `json:"asset_id"`
 			Observation AssetObservation `json:"observation"`
 		}{contentDigestTag, kind, asset.Network, asset.GenesisHash, asset.AssetID, observed})
+	case reference != nil:
+		encoded = mustMarshal(struct {
+			Tag          string `json:"tag"`
+			Kind         Kind   `json:"kind"`
+			Name         string `json:"name"`
+			KeyType      string `json:"key_type"`
+			WitnessKeyID string `json:"witness_key_id"`
+			PublicKeyHex string `json:"public_key_hex"`
+		}{contentDigestTag, kind, reference.Name, reference.KeyType, reference.WitnessKeyID, reference.PublicKeyHex})
 	}
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
@@ -372,13 +424,14 @@ type Filing struct {
 	Kind      Kind
 	Policies  *PolicyChange
 	Asset     *AssetChange
+	Reference *ReferenceChange
 }
 
 // Replay returns the change f's filer filed under f's request ID, which a
 // retry of that request gets back. found is false when there is none, and
-// ErrRequestConflict reports one filed with other content. A policies
-// change matches on its content digest; an asset change on its kind,
-// chain and asset ID, since the observation in its digest can move
+// ErrRequestConflict reports one filed with other content. A policies or
+// reference change matches on its content digest; an asset change on its
+// kind, chain and asset ID, since the observation in its digest can move
 // between attempts, and so a retry never reads the chain.
 func (q *Queue) Replay(f Filing) (rec Record, found bool, err error) {
 	if f.RequestID == "" {
@@ -394,7 +447,7 @@ func (q *Queue) Replay(f Filing) (rec Record, found bool, err error) {
 		case f.Asset != nil:
 			same = existing.Asset != nil && existing.Asset.sameAsset(*f.Asset)
 		default:
-			same = existing.ContentSHA256 == contentDigest(f.Kind, f.Policies, f.Asset)
+			same = existing.ContentSHA256 == contentDigest(f.Kind, f.Policies, f.Asset, f.Reference)
 		}
 		if !same {
 			return Record{}, false, ErrRequestConflict
@@ -421,7 +474,8 @@ func (q *Queue) File(f Filing, now time.Time) (next *Queue, rec Record, err erro
 		State:          StatePending,
 		StateChangedAt: now,
 		Asset:          f.Asset,
-		ContentSHA256:  contentDigest(f.Kind, f.Policies, f.Asset),
+		Reference:      f.Reference,
+		ContentSHA256:  contentDigest(f.Kind, f.Policies, f.Asset, f.Reference),
 		OperationID:    OperationIDFor(f.ID),
 	}
 	if f.Policies != nil {
@@ -480,7 +534,7 @@ func validateFiling(f Filing) error {
 	case !ValidRequestID(f.RequestID):
 		err = fmt.Errorf("invalid request ID")
 	default:
-		err = validateContent(f.Kind, f.Policies, f.Asset, true)
+		err = validateContent(f.Kind, f.Policies, f.Asset, f.Reference, true)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidFiling, err)
@@ -490,13 +544,13 @@ func validateFiling(f Filing) error {
 
 // validateContent checks that a change of kind holds exactly the content
 // its kind names: whole while the change is open, and for an ended asset
-// change the asset's identity only.
-func validateContent(kind Kind, policies *PolicyChange, asset *AssetChange, open bool) error {
+// or reference change its target only.
+func validateContent(kind Kind, policies *PolicyChange, asset *AssetChange, reference *ReferenceChange, open bool) error {
 	switch kind {
 	case KindPolicies:
 		switch {
-		case asset != nil:
-			return fmt.Errorf("a %s change names no asset", kind)
+		case asset != nil || reference != nil:
+			return fmt.Errorf("a %s change names no asset or reference", kind)
 		case !open && policies != nil:
 			return fmt.Errorf("an ended change keeps no content")
 		case !open:
@@ -506,15 +560,57 @@ func validateContent(kind Kind, policies *PolicyChange, asset *AssetChange, open
 		}
 		return validatePolicyChange(*policies)
 	case KindAsset:
-		if policies != nil {
-			return fmt.Errorf("a %s change holds no documents", kind)
-		}
-		if asset == nil {
+		switch {
+		case policies != nil || reference != nil:
+			return fmt.Errorf("a %s change holds no documents or reference", kind)
+		case asset == nil:
 			return fmt.Errorf("a %s change names its asset", kind)
 		}
 		return validateAssetChange(*asset, open)
+	case KindReference:
+		switch {
+		case policies != nil || asset != nil:
+			return fmt.Errorf("a %s change holds no documents or asset", kind)
+		case reference == nil:
+			return fmt.Errorf("a %s change names its reference", kind)
+		}
+		return validateReferenceChange(*reference, open)
 	}
 	return fmt.Errorf("unknown kind %q", kind)
+}
+
+// validateReferenceChange checks a reference change's shape, the agent's
+// text included, as filed and as loaded: a name already canonical as a
+// cosigner reference name and at most MaxReferenceNameLength characters,
+// a witness key type, a canonical Witness Key ID, and while the change is
+// open the public key that ID derives from; an ended change keeps no key.
+func validateReferenceChange(c ReferenceChange, open bool) error {
+	if name, err := cosignerrefs.NormalizeName(c.Name); err != nil || name != c.Name {
+		return fmt.Errorf("a reference change names a cosigner reference name in canonical form")
+	}
+	if len(c.Name) > MaxReferenceNameLength {
+		return fmt.Errorf("a reference change's name is at most %d characters", MaxReferenceNameLength)
+	}
+	if !open {
+		id, err := witness.NormalizeID(c.WitnessKeyID)
+		switch {
+		case c.PublicKeyHex != "":
+			return fmt.Errorf("an ended change keeps no content")
+		case !witness.IsKeyType(c.KeyType):
+			return fmt.Errorf("a reference change names a witness key type")
+		case err != nil || id != c.WitnessKeyID:
+			return fmt.Errorf("a reference change names a canonical Witness Key ID")
+		}
+		return nil
+	}
+	ref, err := witness.NewPublicReference(c.KeyType, c.WitnessKeyID, c.PublicKeyHex)
+	switch {
+	case err != nil:
+		return err
+	case ref.WitnessKeyID != c.WitnessKeyID:
+		return fmt.Errorf("a reference change names a canonical Witness Key ID")
+	}
+	return nil
 }
 
 func validateAssetChange(c AssetChange, open bool) error {
@@ -626,10 +722,11 @@ func (q *Queue) MarkStale(id string, now time.Time) (*Queue, Record, error) {
 }
 
 // Reserve marks pending proposal id as being applied, recording the
-// generation current at the reservation.
+// generation current at the reservation: a change whose application mints
+// a generation names it, and a reference, which mints none, names none.
 func (q *Queue) Reserve(id, decidedBy, reservedGenerationID string, now time.Time) (*Queue, Record, error) {
-	if reservedGenerationID == "" {
-		return nil, Record{}, fmt.Errorf("change queue: the reserved generation is required")
+	if rec, ok := q.Lookup(id); ok && rec.Kind.MintsGeneration() != (reservedGenerationID != "") {
+		return nil, Record{}, fmt.Errorf("change queue: a %s change is reserved with a generation if and only if it mints one", rec.Kind)
 	}
 	return q.transition(id, "", StatePending, StateApplying, now, func(rec *Record) {
 		rec.DecidedBy = decidedBy
@@ -648,16 +745,18 @@ func (q *Queue) Release(id string, now time.Time) (*Queue, Record, error) {
 }
 
 // Finish records the outcome of applying proposal id: applied with the
-// generation it minted, or failed or unknown with a reason.
+// generation it minted, none for a reference, or failed or unknown with a
+// reason.
 func (q *Queue) Finish(id string, outcome State, generationID, reason string, now time.Time) (*Queue, Record, error) {
 	switch outcome {
-	case StateApplied:
-		if generationID == "" {
-			return nil, Record{}, fmt.Errorf("change queue: an applied change records its generation")
-		}
-	case StateFailed, StateUnknown:
+	case StateApplied, StateFailed, StateUnknown:
 	default:
 		return nil, Record{}, fmt.Errorf("change queue: %q is not an application outcome", outcome)
+	}
+	if rec, ok := q.Lookup(id); ok {
+		if want := outcome == StateApplied && rec.Kind.MintsGeneration(); want != (generationID != "") {
+			return nil, Record{}, fmt.Errorf("change queue: only an applied change that minted a generation records one")
+		}
 	}
 	return q.transition(id, "", StateApplying, outcome, now, func(rec *Record) {
 		rec.GenerationID = generationID
@@ -766,7 +865,8 @@ func notInState(from State) error {
 }
 
 // end moves rec to state at now; a proposal that ends drops its content,
-// keeping its target.
+// keeping its target. A reference keeps its name, which a receipt not yet
+// durable holds, and its key type and Witness Key ID.
 func end(rec *Record, state State, now time.Time) {
 	rec.State = state
 	rec.StateChangedAt = now
@@ -774,6 +874,9 @@ func end(rec *Record, state State, now time.Time) {
 		rec.Policies = nil
 		if rec.Asset != nil {
 			rec.Asset = &AssetChange{Network: rec.Asset.Network, GenesisHash: rec.Asset.GenesisHash, AssetID: rec.Asset.AssetID}
+		}
+		if rec.Reference != nil {
+			rec.Reference = &ReferenceChange{Name: rec.Reference.Name, KeyType: rec.Reference.KeyType, WitnessKeyID: rec.Reference.WitnessKeyID}
 		}
 	}
 }

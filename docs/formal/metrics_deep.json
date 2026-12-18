@@ -60,6 +60,12 @@
     "depth": 30
   },
   {
+    "spec": "change_queue",
+    "cfg": "change_queue_refs_deep",
+    "distinct_states": 5868756,
+    "depth": 25
+  },
+  {
     "spec": "rotating_leaf_release",
     "cfg": "rotating_leaf_release_deep",
     "distinct_states": 100666564,

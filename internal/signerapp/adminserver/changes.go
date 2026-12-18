@@ -9,9 +9,11 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
-// The changes enrolled agents file are proposals to the node's policy or
-// its ASA set, so reviewing them takes policy.view and deciding them
-// policy.update, as the operator's own changes do. A decision is recorded
+// The changes enrolled agents file are proposals to the node's policy, its
+// ASA set, or its cosigner references, so reviewing them takes policy.view
+// and deciding them policy.update, as the operator's own changes do;
+// approving a reference change takes cosigners.manage too, as importing
+// the reference does, and rejecting one imports nothing. A decision is recorded
 // by the admin service, under the store mutation lock where the change's
 // state moves: see signerapp/admin/changes_approve.go.
 
@@ -40,6 +42,7 @@ func (s *Session) HandleGetChangeReview(msg *protocol.GetChangeReviewMessage) {
 	}
 	result := s.settingsServices.ReviewChange(adminproto.ChangeReviewRequest{
 		ID: msg.ChangeID, SourceTokensReadable: s.mayReadSourceTokenNames(),
+		ReferencesReadable: s.mayViewCosignerReferences(),
 	})
 	out := protocol.ChangeReviewMessage{
 		BaseMessage:            protocol.BaseMessage{Type: protocol.MsgTypeChangeReview, ID: msg.ID},
@@ -72,7 +75,23 @@ func (s *Session) HandleGetChangeReview(msg *protocol.GetChangeReviewMessage) {
 			})
 		}
 	}
+	if r := result.Reference; r != nil {
+		out.Reference = &protocol.ChangeReferenceReviewWire{
+			Name: r.Name, KeyType: r.KeyType, WitnessKeyID: r.WitnessKeyID,
+			NameState: r.NameState, NameKeyID: r.NameKeyID, SameKeyNames: r.SameKeyNames,
+		}
+	}
 	_ = s.WriteJSON(out)
+}
+
+// mayViewCosignerReferences reports, without auditing a denial, whether
+// the session may list the node's cosigner references, as a reference
+// change's review would show some of them.
+func (s *Session) mayViewCosignerReferences() bool {
+	if s.BoundRuntime() == nil {
+		return false
+	}
+	return s.authorizeIdentity(s.Identity(), auth.ActionCosignersView, auth.Resource{Type: "cosigner_references"}) == nil
 }
 
 func (s *Session) HandleGetChangeDocument(msg *protocol.GetChangeDocumentMessage) {
@@ -91,12 +110,19 @@ func (s *Session) HandleGetChangeDocument(msg *protocol.GetChangeDocumentMessage
 	})
 }
 
+// HandleApproveChange authorizes policy.update for every change. For a
+// reference change the approval also asks cosigners.manage on its
+// reference name, as the operator's own import requires; it asks under the
+// store mutation lock, of the record it applies, so no read of the queue
+// here can let a reference through unasked.
 func (s *Session) HandleApproveChange(msg *protocol.ApproveChangeMessage) {
 	if !s.authorize(msg.ID, auth.ActionPolicyUpdate, auth.Resource{Type: "change", ID: msg.ChangeID}) {
 		return
 	}
 	result := s.settingsServices.ApproveChange(s.auditContext(), adminproto.ApproveChangeRequest{
 		ID: msg.ChangeID, ContentSHA256: msg.ContentSHA256, Principal: s.SessionContext().AdminPrincipal.ID,
+	}, func(name string) bool {
+		return s.authorizationRefusal(auth.ActionCosignersManage, auth.Resource{Type: "cosigner_reference", ID: name}) == nil
 	})
 	_ = s.WriteJSON(protocol.ApproveChangeResultMessage{
 		BaseMessage:     protocol.BaseMessage{Type: protocol.MsgTypeApproveChangeResult, ID: msg.ID},
@@ -141,6 +167,9 @@ func protocolChangeSummary(c adminproto.ChangeSummary) protocol.ChangeSummaryWir
 	}
 	if a := c.Asset; a != nil {
 		out.Asset = &protocol.ChangeAssetWire{Network: a.Network, GenesisHash: a.GenesisHash, AssetID: a.AssetID, UnitName: a.UnitName}
+	}
+	if r := c.Reference; r != nil {
+		out.Reference = &protocol.ChangeReferenceWire{Name: r.Name, KeyType: r.KeyType, WitnessKeyID: r.WitnessKeyID}
 	}
 	return out
 }

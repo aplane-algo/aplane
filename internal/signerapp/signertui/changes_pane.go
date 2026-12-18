@@ -390,7 +390,8 @@ func (m Model) changeRow(cursor string, change protocol.ChangeSummaryWire, now t
 }
 
 // changeTargetCell names what a change proposes in a row of width columns:
-// the asset, by its ID and then the unit the node observed, or the keys.
+// the asset, by its ID and then the unit the node observed, the reference,
+// by its name, or the keys.
 // The ID is whole whenever it fits and only the unit is cut, so two assets
 // claiming one unit never share a row. An ID wider than the row, more
 // digits than any asset a chain has made, keeps both its ends. The details
@@ -408,6 +409,9 @@ func (m Model) changeTargetCell(change protocol.ChangeSummaryWire, width int) st
 			cell += " " + ellipsize(unit, room)
 		}
 		return cell
+	}
+	if r := change.Reference; r != nil {
+		return ellipsize("reference "+termsafe.ASCII(r.Name), width)
 	}
 	return m.changeKeysCell(change.Keys, width)
 }
@@ -499,6 +503,9 @@ func (m Model) selectedChangeDetails(width int) []string {
 		if a.UnitName != "" {
 			lines = append(lines, termsafe.QuotedField(name("Unit"), a.UnitName, width))
 		}
+	}
+	if r := change.Reference; r != nil {
+		lines = append(lines, field("Reference", r.Name), field("Witness ID", r.WitnessKeyID), field("Key type", r.KeyType))
 	}
 	if change.GenerationID != "" {
 		lines = append(lines, field("Generation", change.GenerationID))

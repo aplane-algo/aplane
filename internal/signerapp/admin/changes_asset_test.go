@@ -75,7 +75,7 @@ func TestAssetReviewFlagsCollisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := newNodeBase("set", "snapshot", networks, set)
+	base := newNodeBase("set", "snapshot", networks, set, referenceLibrary{})
 	now := time.Now()
 	file := func(q *changequeue.Queue, filer string, assetID uint64, name, unit string) (*changequeue.Queue, changequeue.Record) {
 		t.Helper()
@@ -138,7 +138,7 @@ func TestAssetReviewFlagsCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	result = adminproto.ChangeReviewResult{}
-	reviewAsset(&result, reviewed, newNodeBase("set", "snapshot", networks, confirmed), q)
+	reviewAsset(&result, reviewed, newNodeBase("set", "snapshot", networks, confirmed, referenceLibrary{}), q)
 	if len(result.Errors) != 1 {
 		t.Fatalf("errors = %v", result.Errors)
 	}
@@ -159,7 +159,7 @@ func TestNodeBaseJudgesEachKindByItsOwnBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := newNodeBase("aa", "bb", networks, asaset.Empty())
+	base := newNodeBase("aa", "bb", networks, asaset.Empty(), referenceLibrary{})
 	policies := changequeue.Record{Kind: changequeue.KindPolicies, State: changequeue.StatePending,
 		Policies: &changequeue.PolicyChange{BasePolicySetSHA256: "AA", BaseSnapshotSHA256: "bb"}}
 	asset := changequeue.Record{Kind: changequeue.KindAsset, State: changequeue.StatePending,
@@ -177,7 +177,7 @@ func TestNodeBaseJudgesEachKindByItsOwnBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if added := newNodeBase("aa", "bb", networks, confirmed); !added.stale(asset) || added.stale(policies) {
+	if added := newNodeBase("aa", "bb", networks, confirmed, referenceLibrary{}); !added.stale(asset) || added.stale(policies) {
 		t.Fatal("an asset added to the set is judged by the wrong kind")
 	}
 	elsewhere := asset
@@ -201,7 +201,7 @@ func TestAnAssetApprovalWithoutItsReadIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := newNodeBase("aa", "bb", networks, asaset.Empty())
+	base := newNodeBase("aa", "bb", networks, asaset.Empty(), referenceLibrary{})
 	rec := changequeue.Record{ID: "chg-1000000000000001", Kind: changequeue.KindAsset, State: changequeue.StatePending,
 		ContentSHA256: strings.Repeat("ab", 32),
 		Asset:         &changequeue.AssetChange{Network: "testnet", GenesisHash: apconfig.AlgorandTestnetGenesisHash, AssetID: 77}}

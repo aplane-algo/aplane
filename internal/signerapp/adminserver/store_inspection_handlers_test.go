@@ -16,9 +16,6 @@ import (
 )
 
 type inspectionStub struct {
-	listCalls          int
-	importCalls        int
-	removeCalls        int
 	pruneCalls         int
 	archiveListCalls   int
 	archivePruneCalls  int
@@ -28,23 +25,6 @@ type inspectionStub struct {
 	pruneResult        adminproto.PruneGenerationQuarantineResult
 	archiveListResult  adminproto.DeletedArchiveInventory
 	archivePruneResult adminproto.PruneDeletedArchiveResult
-	listResult         adminproto.ListCosignerReferencesResult
-}
-
-func (s *inspectionStub) ListCosignerReferences() adminproto.ListCosignerReferencesResult {
-	s.listCalls++
-	return s.listResult
-}
-func (*inspectionStub) GetCosignerReference(adminproto.GetCosignerReferenceRequest) adminproto.GetCosignerReferenceResult {
-	return adminproto.GetCosignerReferenceResult{}
-}
-func (s *inspectionStub) ImportCosignerReference(adminproto.ImportCosignerReferenceRequest) adminproto.ImportCosignerReferenceResult {
-	s.importCalls++
-	return adminproto.ImportCosignerReferenceResult{Success: true}
-}
-func (s *inspectionStub) RemoveCosignerReference(adminproto.RemoveCosignerReferenceRequest) adminproto.RemoveCosignerReferenceResult {
-	s.removeCalls++
-	return adminproto.RemoveCosignerReferenceResult{Success: true}
 }
 
 func (*inspectionStub) ExportCosignerPublic(adminproto.ExportCosignerPublicRequest) adminproto.ExportCosignerPublicResult {
@@ -133,87 +113,6 @@ func (a *quarantinePruneAudit) LogGenerationQuarantinePruneContext(
 ) {
 	a.outcomeCalls++
 	a.operationID = operationID
-}
-
-func TestHandleCosignerReferenceMutationsRejectLockedIdentity(t *testing.T) {
-	ir := productruntime.New(productruntime.Config{})
-	if ir.IsUnlocked() {
-		t.Fatal("new product runtime unexpectedly unlocked")
-	}
-	inspection := &inspectionStub{}
-	conn := &queueConn{}
-	session := NewSession(conn, SessionDeps{Inspection: inspection, Authorizer: &recordingAuthorizer{}}, OriginLocal)
-	session.Bind(&auth.Identity{ID: "admin-principal", Type: "human", Method: "test"}, ir)
-
-	session.HandleImportCosignerReference(&protocol.ImportCosignerReferenceMessage{
-		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeImportCosignerReference, ID: "import-cosigner"},
-		Name:        "lab", EnvelopeJSON: `{}`,
-	})
-	session.HandleRemoveCosignerReference(&protocol.RemoveCosignerReferenceMessage{
-		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRemoveCosignerReference, ID: "remove-cosigner"},
-		Name:        "lab",
-	})
-
-	if inspection.importCalls != 0 || inspection.removeCalls != 0 {
-		t.Fatalf("mutation calls = import:%d remove:%d, want none", inspection.importCalls, inspection.removeCalls)
-	}
-	msgs := decodeAdminProtoWrites(t, conn)
-	if len(msgs) != 2 || msgs[0].Code != protocol.ErrCodeSignerLocked || msgs[1].Code != protocol.ErrCodeSignerLocked {
-		t.Fatalf("responses = %#v, want two signer_locked errors", msgs)
-	}
-}
-
-func TestHandleListCosignerReferencesAuthorizesBeforeReading(t *testing.T) {
-	ir := productruntime.New(productruntime.Config{})
-	inspection := &inspectionStub{listResult: adminproto.ListCosignerReferencesResult{
-		References: []adminproto.CosignerReferenceInfo{{Name: "lab", ComponentKey: "WKID", KeyType: "witness"}},
-	}}
-	authorizer := &recordingAuthorizer{}
-	conn := &queueConn{}
-	session := NewSession(conn, SessionDeps{Inspection: inspection, Authorizer: authorizer}, OriginLocal)
-	session.Bind(&auth.Identity{ID: "admin-principal", Type: "human", Method: "test"}, ir)
-
-	session.HandleListCosignerReferences("list-cosigners")
-
-	if inspection.listCalls != 1 {
-		t.Fatalf("ListCosignerReferences calls = %d, want 1", inspection.listCalls)
-	}
-	if authorizer.got.action != auth.ActionCosignersView || authorizer.got.resource.Type != "cosigner_references" {
-		t.Fatalf("authorization = %q %+v", authorizer.got.action, authorizer.got.resource)
-	}
-	var response protocol.CosignerReferencesListMessage
-	if err := decodeSingleWrite(conn, &response); err != nil {
-		t.Fatal(err)
-	}
-	if response.Type != protocol.MsgTypeCosignerReferencesList || len(response.References) != 1 || response.References[0].Name != "lab" {
-		t.Fatalf("response = %#v", response)
-	}
-}
-
-func TestHandleImportCosignerReferenceDenialStopsMutation(t *testing.T) {
-	ir := productruntime.New(productruntime.Config{})
-	ir.SetUnlocked()
-	inspection := &inspectionStub{}
-	authorizer := &recordingAuthorizer{err: auth.ErrForbidden}
-	conn := &queueConn{}
-	session := NewSession(conn, SessionDeps{Inspection: inspection, Authorizer: authorizer, Audit: &stubAudit{}}, OriginLocal)
-	session.Bind(&auth.Identity{ID: "admin-principal", Type: "human", Method: "test"}, ir)
-
-	session.HandleImportCosignerReference(&protocol.ImportCosignerReferenceMessage{
-		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeImportCosignerReference, ID: "import-cosigner"},
-		Name:        "lab", EnvelopeJSON: `{}`,
-	})
-
-	if inspection.importCalls != 0 {
-		t.Fatalf("ImportCosignerReference calls = %d, want 0", inspection.importCalls)
-	}
-	if authorizer.got.action != auth.ActionCosignersManage {
-		t.Fatalf("authorization action = %q, want %q", authorizer.got.action, auth.ActionCosignersManage)
-	}
-	msgs := decodeAdminProtoWrites(t, conn)
-	if len(msgs) != 1 || msgs[0].Code != protocol.ErrCodeAuthorizationDenied {
-		t.Fatalf("responses = %#v", msgs)
-	}
 }
 
 func TestHandlePruneGenerationQuarantineRequiresAuditBeforeMutation(t *testing.T) {

@@ -91,6 +91,9 @@ func changeEntry(ctx context.Context, rec changequeue.Record) AuditEntry {
 	if a := rec.Asset; a != nil {
 		entry.Network, entry.GenesisHash, entry.AssetID = a.Network, a.GenesisHash, a.AssetID
 	}
+	if r := rec.Reference; r != nil {
+		entry.CosignerName, entry.WitnessKeyID = r.Name, r.WitnessKeyID
+	}
 	entry.ParentGenerationID = rec.ReservedGenerationID
 	entry.GenerationID = rec.GenerationID
 	entry.Reason = rec.Reason

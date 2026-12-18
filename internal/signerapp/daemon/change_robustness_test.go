@@ -61,7 +61,7 @@ func failDirSyncAfter(t *testing.T, name string, once bool) {
 // approve approves change as the operator.
 func approve(server *Signer, change signerapi.Change) adminproto.ApproveChangeResult {
 	return server.adminServices().adminApp().ApproveChange(context.Background(),
-		adminproto.ApproveChangeRequest{ID: change.ID, ContentSHA256: change.ContentSHA256, Principal: "operator"})
+		adminproto.ApproveChangeRequest{ID: change.ID, ContentSHA256: change.ContentSHA256, Principal: "operator"}, allowReferences)
 }
 
 // changeAuditSpy is a change audit whose intent write runs before and
@@ -133,7 +133,7 @@ func TestANodeSideRefusalReturnsTheChangeToPending(t *testing.T) {
 			audit := spy(server)
 			audit.released = &released
 			app.ChangeAudit = audit
-			result := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256, Principal: "operator"})
+			result := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256, Principal: "operator"}, nil)
 			want := map[string]string{
 				"audit write fails":      protocol.ResultCodeAuditWriteFailed,
 				"locked after admission": protocol.ErrCodeSignerLocked,

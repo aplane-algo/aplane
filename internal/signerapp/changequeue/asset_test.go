@@ -32,10 +32,10 @@ func assetFiling(filer, requestID string, assetID uint64) Filing {
 // observed field; when it was observed is evidence only.
 func TestAssetDigestCoversEveryField(t *testing.T) {
 	a := assetFiling(agentA, "", 7).Asset
-	digest := contentDigest(KindAsset, nil, a)
+	digest := contentDigest(KindAsset, nil, a, nil)
 	later := *a
 	later.ObservedAt = t0.Add(time.Hour)
-	if contentDigest(KindAsset, nil, &later) != digest {
+	if contentDigest(KindAsset, nil, &later, nil) != digest {
 		t.Fatal("the observation's time changed the content digest")
 	}
 	for name, mutate := range map[string]func(*AssetChange){
@@ -56,23 +56,27 @@ func TestAssetDigestCoversEveryField(t *testing.T) {
 	} {
 		changed := assetFiling(agentA, "", 7).Asset
 		mutate(changed)
-		if contentDigest(KindAsset, nil, changed) == digest {
+		if contentDigest(KindAsset, nil, changed, nil) == digest {
 			t.Errorf("%s: the content digest did not change", name)
 		}
 	}
-	if contentDigest(KindPolicies, nil, a) == digest {
+	if contentDigest(KindPolicies, nil, a, nil) == digest {
 		t.Error("the kind did not change the content digest")
 	}
 }
 
 // An ended change keeps its target: a policies change its keys, an asset
-// change its asset's identity, without the observation. Both survive the
+// change its asset's identity, without the observation, and a reference
+// change its name and Witness Key ID, without the key. Each survives the
 // codec.
 func TestReceiptsKeepTheirTarget(t *testing.T) {
 	q, asset := mustFile(t, &Queue{}, assetFiling(agentA, "req-1", 7), t0)
 	q, policies := mustFile(t, q, filing(agentA, "req-2", "KEYA"), t0)
+	q, ref := mustFile(t, q, referenceFiling(agentA, "req-3", "ops", 0xab), t0)
 	q, _, _ = q.Withdraw(asset.ID, agentA, t0)
 	q, _, _ = q.Reject(policies.ID, "operator", "no", t0)
+	q, _, _ = q.Reserve(ref.ID, "operator", "", t0)
+	q, _, _ = q.Finish(ref.ID, StateApplied, "", "", t0)
 	parsed, err := Parse(q.Marshal())
 	if err != nil {
 		t.Fatalf("Parse: %v\n%s", err, q.Marshal())
@@ -84,6 +88,13 @@ func TestReceiptsKeepTheirTarget(t *testing.T) {
 	}
 	if got, _ := parsed.Lookup(policies.ID); got.Policies != nil || len(got.Keys) != 1 || got.Keys[0] != "KEYA" {
 		t.Fatalf("policies receipt = %+v", got)
+	}
+	// A reference receipt keeps its name, which a receipt not yet durable
+	// holds, and its key's type and ID, but not the key.
+	wantRef := *ref.Reference
+	wantRef.PublicKeyHex = ""
+	if got, _ := parsed.Lookup(ref.ID); got.Reference == nil || *got.Reference != wantRef || got.ContentSHA256 != ref.ContentSHA256 {
+		t.Fatalf("reference receipt = %+v %+v", got, got.Reference)
 	}
 	if string(parsed.Marshal()) != string(q.Marshal()) {
 		t.Fatal("the round trip changed the document")

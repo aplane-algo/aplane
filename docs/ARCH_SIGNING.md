@@ -1592,8 +1592,9 @@ The stable wire-contract `code` values that clients branch on are defined in
 | `label_in_use` | a generation, or its preparation, whose label another aplane key on the node holds; a generation whose reply was lost may hold it, so read `/keys` before choosing another label | `409` |
 | `policy_snapshot_changed` | a policy read pinned to a `snapshot` the node's policy has moved on from; read `/policy/context` again | `409` |
 | `policy_invalid` | a proposed change whose documents the node's admission refuses; the message names up to 8 problems | `422` |
-| `no_change` | a proposed change that leaves the node's policy as it is | `409` |
-| `change_conflict` | a request ID used before for a different change, or a key or an asset a pending change of the same agent already names | `409` |
+| `no_change` | a proposed change that leaves the node's policy as it is, or a proposed reference the node already holds, under its name or another | `409` |
+| `change_conflict` | a request ID used before for a different change, or a key, an asset or a reference name a pending change of the same agent already names | `409` |
+| `reference_in_use` | a proposed cosigner reference whose name the node already uses, for another reference or an entry that is not a valid one | `409` |
 | `change_not_pending` | a withdrawal of a change that is no longer pending | `409` |
 | `change_queue_full` | the agent has 16 changes or 8 MiB of documents open, or the node 64 or 32 MiB; withdraw one or wait for review | `429` |
 | `asset_in_set` | an asset lookup or asset change for an asset the node's ASA set already has, built in or confirmed; nothing was read | `409` |
@@ -2759,15 +2760,15 @@ stored metadata resolve the provider and any composed template's base primitive.
 `/changes`, `/changes/{id}`:
 
 - agents only (`changes.propose`), `403` for a client; a locked signer
-  answers `403 locked`. An agent proposes a policy change, or an asset to
-  add to the ASA set, for the operator's review, and reads and withdraws
-  its own. It never sees another agent's change: one names as `404
+  answers `403 locked`. An agent proposes a policy change, an asset to
+  add to the ASA set, or a cosigner reference to import, for the operator's
+  review, and reads and withdraws its own. It never sees another agent's change: one names as `404
   not_found`. A proposal is applied only when the operator approves it (see
   `approve_change` in [ARCH_ADMIN.md](ARCH_ADMIN.md)), under
   `agent_changes: direct` too
 - `POST /changes` files a change. The request has `request_id` (optional,
-  at most 128 of `A-Z a-z 0-9 . _ : -`), `kind` (`policies` or `asset`),
-  and exactly the content its kind names (`400 bad_request` otherwise). For
+  at most 128 of `A-Z a-z 0-9 . _ : -`), `kind` (`policies`, `asset` or
+  `reference`), and exactly the content its kind names (`400 bad_request` otherwise). For
   kind `policies`, `policies`: `base_policy_set_sha256` and
   `base_snapshot_sha256`, the base the agent read from `/policy/context`,
   and `documents[]`, 1 to 64, each with `selector` (`default`, or a key the
@@ -2804,25 +2805,51 @@ stored metadata resolve the provider and any composed template's base primitive.
   change_conflict`); other agents may propose it as well. Approving an
   asset changes the ASA set, which the snapshot of every pending policy
   change digests, so each of those reads `stale` once it is applied
+- for kind `reference`, `reference`: `name`, 1 to 64 characters, and
+  `envelope`, the cosigner's public witness document
+  (`aplane.witness-key-public.v1`: `schema`, `key_type`, `witness_key_id`,
+  `public_key_hex`), as the operator's `apadmin cosigner import` takes it.
+  A signer node only: a cosigner node answers `403 forbidden`. The node
+  parses the envelope as that import does, and the name must already be a
+  reference name in its canonical form (lowercase letters, digits, `.`,
+  `-`, `_`, starting with a letter or digit, no `..`), else `400
+  bad_request`. Under the store mutation lock the filing admits the
+  connection, answers a repeated `request_id` by its content digest, and
+  judges the proposal against the node's cosigner references: the same
+  key already under the name, or the key under another name, is `409
+  no_change` (an agent names a cosigner by its Witness Key ID, which
+  `GET /cosigners` lists); anything else under the name, an entry that is
+  not a valid reference included, is `409 reference_in_use`; references
+  that cannot be read are `503 unavailable`. An agent proposes a name once
+  at a time (`409 change_conflict`). An approval imports the reference and
+  mints no generation; it makes no policy or asset change stale, nor they
+  it. A reference change is stale once its name is used, or its Witness
+  Key ID is under another name
 - a change has `id` (`chg-` and 16 hex digits), `request_id`, `kind`,
-  `state`, `selectors` (a policies change's keys; `[]` for an asset),
-  `content_sha256` (the digest of its kind and content an approval names: a
-  policies change's base and documents, or an asset change's network,
-  chain, ID and every field the node observed, not when), `created_at`,
+  `state`, `selectors` (a policies change's keys; `[]` for an asset or a
+  reference), `content_sha256` (the digest of its kind and content an
+  approval names: a policies change's base and documents, an asset
+  change's network, chain, ID and every field the node observed, not when,
+  or a reference change's name, key type, Witness Key ID and public key),
+  `created_at`,
   `expires_at` (7 days on), `state_changed_at`, `stale` (a pending change
   whose base the node has moved from: no approval applies it),
-  `generation_id` once applied, `reason` (the operator's on a rejection, or
-  why an application failed: a fixed text, naming the code where the node
-  had one, never the node's error), `asset` for an asset change (`network`,
-  `genesis_hash`, `asset_id`, receipts included), and its content while it
-  is open on `GET /changes/{id}` only: `policies`, or the asset's
-  `observed_at` and `observation` (the `/assets/lookup` shape, `total` a
-  decimal string), what the approval reads again and must find unchanged.
+  `generation_id` once applied (none for a reference, which mints no
+  generation), `reason` (the operator's on a rejection, or why an
+  application failed: a fixed text, naming the code where the node had
+  one, never the node's error), `asset` for an asset change (`network`,
+  `genesis_hash`, `asset_id`, receipts included), `reference` for a
+  reference change (`name`, `key_type`, `witness_key_id`, receipts
+  included), and its content while it is open on `GET /changes/{id}` only:
+  `policies`, the asset's `observed_at` and `observation` (the
+  `/assets/lookup` shape, `total` a decimal string), what the approval
+  reads again and must find unchanged, or the reference's
+  `public_key_hex`.
   States: `pending`, `applying`, `applied`, `failed`, `unknown` (the
   store's lineage cannot tell whether an interrupted approval's commit
   landed), `rejected`, `withdrawn`, `expired`, `stale` and `revoked` (its
-  agent's key was revoked). A change that ends drops its documents or
-  observation; the node keeps its receipt 7 days, at most 128 of each
+  agent's key was revoked). A change that ends drops its documents,
+  observation or public key; the node keeps its receipt 7 days, at most 128 of each
   agent's and 1,024 in all, the oldest dropped first
 - `GET /changes` lists the agent's changes newest first, `limit` 1 to 100
   (50 by default) and `cursor` the `next_cursor` a page gave; `GET

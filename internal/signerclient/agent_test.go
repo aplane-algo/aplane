@@ -26,6 +26,7 @@ const (
 	fixtureKey       = "CEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEI7JH2AYM"
 	fixturePolicyChg = "chg-5c1d2e3f4a5b6c7d"
 	fixtureAssetChg  = "chg-6d2e3f4a5b6c7d8e"
+	fixtureRefChg    = "chg-7e3f4a5b6c7d8e9f"
 	fixtureCursor    = "chg-0a1b2c3d4e5f6071"
 )
 
@@ -163,6 +164,17 @@ func agentRouteCases() []agentRouteCase {
 			},
 		},
 		{
+			// A filing answers no public key: the change's content is read with it.
+			name: "file a reference change", method: http.MethodPost, path: "/changes",
+			request: agentFixtures + "change_file_request_reference.json", status: http.StatusCreated,
+			answer: served{fixture: agentFixtures + "change_response_open_reference.json", edit: func(r *signerapi.ChangeResponse) {
+				r.Change.Reference.PublicKeyHex = ""
+			}},
+			call: func(ctx context.Context, t *testing.T, c *Client) (any, error) {
+				return c.FileChange(ctx, decodeFixture[signerapi.FileChangeRequest](t, agentFixtures+"change_file_request_reference.json"))
+			},
+		},
+		{
 			name: "list changes", method: http.MethodGet, path: "/changes", query: "limit=100", status: http.StatusOK,
 			answer: served{fixture: agentFixtures + "change_list_response.json"},
 			call: func(ctx context.Context, _ *testing.T, c *Client) (any, error) {
@@ -189,6 +201,20 @@ func agentRouteCases() []agentRouteCase {
 			answer: served{fixture: agentFixtures + "change_response_open_asset.json"},
 			call: func(ctx context.Context, _ *testing.T, c *Client) (any, error) {
 				return c.GetChange(ctx, fixtureAssetChg)
+			},
+		},
+		{
+			name: "open reference change", method: http.MethodGet, path: "/changes/" + fixtureRefChg, status: http.StatusOK,
+			answer: served{fixture: agentFixtures + "change_response_open_reference.json"},
+			call: func(ctx context.Context, _ *testing.T, c *Client) (any, error) {
+				return c.GetChange(ctx, fixtureRefChg)
+			},
+		},
+		{
+			name: "applied reference change's receipt", method: http.MethodGet, path: "/changes/" + fixtureRefChg, status: http.StatusOK,
+			answer: served{fixture: agentFixtures + "change_response_applied_reference.json"},
+			call: func(ctx context.Context, _ *testing.T, c *Client) (any, error) {
+				return c.GetChange(ctx, fixtureRefChg)
 			},
 		},
 		{

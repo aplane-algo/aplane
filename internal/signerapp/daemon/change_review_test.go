@@ -79,11 +79,11 @@ func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
 		t.Fatalf("document = %+v", doc)
 	}
 
-	wrong := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: base.SnapshotSHA256, Principal: "operator"})
+	wrong := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: base.SnapshotSHA256, Principal: "operator"}, nil)
 	if wrong.Success || wrong.Code != protocol.ResultCodeChangeContentMismatch {
 		t.Fatalf("approval of other content = %+v", wrong)
 	}
-	approved := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256, Principal: "operator"})
+	approved := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256, Principal: "operator"}, nil)
 	if !approved.Success || approved.GenerationID == "" || approved.Change.State != string(changequeue.StateApplied) ||
 		approved.Change.GenerationID != approved.GenerationID || approved.ReceiptError != "" {
 		t.Fatalf("approval = %+v", approved)
@@ -98,7 +98,7 @@ func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
 	if got.State != signerapi.ChangeStateApplied || got.GenerationID != approved.GenerationID || got.Policies != nil {
 		t.Fatalf("the agent reads %+v", got)
 	}
-	again := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256, Principal: "operator"})
+	again := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256, Principal: "operator"}, nil)
 	if again.Success || again.Code != protocol.ResultCodeChangeNotPending {
 		t.Fatalf("a second approval = %+v", again)
 	}
@@ -151,7 +151,7 @@ func TestRejectionAndAStaleApproval(t *testing.T) {
 	if review := app.ReviewChange(adminproto.ChangeReviewRequest{ID: second.ID}); !review.Success || !review.Change.Stale {
 		t.Fatalf("review of a moved base = %+v", review)
 	}
-	stale := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: second.ID, ContentSHA256: second.ContentSHA256, Principal: "operator"})
+	stale := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: second.ID, ContentSHA256: second.ContentSHA256, Principal: "operator"}, nil)
 	if stale.Success || stale.Code != protocol.ResultCodePolicySnapshotChanged || stale.Change.State != string(changequeue.StateStale) {
 		t.Fatalf("approval of a stale change = %+v", stale)
 	}
@@ -170,7 +170,7 @@ func TestApprovalNeedsTheAuditLog(t *testing.T) {
 	before := currentOperationID(t, server)
 
 	server.auditLog = nil
-	result := server.adminServices().adminApp().ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256})
+	result := server.adminServices().adminApp().ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256}, nil)
 	if result.Success || result.Code != protocol.ResultCodeAuditUnavailable {
 		t.Fatalf("approval without an audit log = %+v", result)
 	}
@@ -225,7 +225,7 @@ func TestAnInterruptedApprovalIsResolvedFromTheLineage(t *testing.T) {
 		t.Fatalf("commit: %s %s", committed.Code, committed.Error)
 	}
 
-	if result := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: "chg-0000000000000000"}); result.Code != protocol.ResultCodeNotFound {
+	if result := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: "chg-0000000000000000"}, nil); result.Code != protocol.ResultCodeNotFound {
 		t.Fatalf("approval of no change = %+v", result)
 	}
 	q, _ = ir.Changes(time.Now())
@@ -295,7 +295,7 @@ func TestEnrollingAKeyAgainRetiresItsEarlierChanges(t *testing.T) {
 	if _, _, err := ir.RevokeAuthorizedKey(agent); err != nil {
 		t.Fatal(err)
 	}
-	approval := server.adminServices().adminApp().ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256})
+	approval := server.adminServices().adminApp().ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256}, nil)
 	if approval.Success || approval.Code != protocol.ResultCodeChangeFilerNotEnrolled {
 		t.Fatalf("approval of an unenrolled agent's change = %+v", approval)
 	}

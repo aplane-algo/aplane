@@ -1048,9 +1048,10 @@ Important implications:
   network). A key read checks the recorded `generated_by` against the
   agent's principal (`internal/signerapp/rest`, `policy.go`); a client
   holds no `policy.view` over HTTP. It proposes policy changes for the
-  default and the keys it generated (`/changes`), which take effect only
+  default and the keys it generated, assets for the ASA set, and, on a
+  signer node, cosigner references (`/changes`), which take effect only
   when the operator approves them over the admin protocol
-  (`approve_change`); filing admits the connection under the store
+  (`approve_change`, which for a reference also takes `cosigners.manage`); filing admits the connection under the store
   mutation lock, so a revocation's flags and its retirement of the agent's
   pending changes land under the same hold, and a change never outlives
   its agent's enrollment (see the agent change review messages in
@@ -1176,8 +1177,8 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `keys.export` | Explicitly reveal a native key's mnemonic over local IPC | `key` | Yes |
 | `keys.delete` | Delete a key, in the TUI, with `apadmin key delete`, or over HTTP | `key` | Yes |
 | `keys.recover` | Start or cancel a rotating account's stage recovery: a bounded search that derives stage addresses into the signer's own cache and never signs. Over HTTP or as `apadmin rotate recover` | `key` | Yes to start; a cancel answers while locked |
-| `cosigners.view` | List/show public cosigner references and export public witness metadata; over HTTP, an agent's `GET /cosigners` | `cosigner_references`, `cosigner_reference`, `cosigner_public`, `cosigners` | No |
-| `cosigners.manage` | Import or remove signer-owned public cosigner references | `cosigner_reference` | Yes |
+| `cosigners.view` | List/show public cosigner references and export public witness metadata, and see the references an agent's reference change's review names; over HTTP, an agent's `GET /cosigners` | `cosigner_references`, `cosigner_reference`, `cosigner_public`, `cosigners` | No |
+| `cosigners.manage` | Import or remove signer-owned public cosigner references, and, with `policy.update`, approve an agent's reference change | `cosigner_reference` | Yes |
 | `generations.view` | Inspect current/retained generations, quarantine, and selected deleted-archive usage | `generations`, `deleted_archive` | No; runtime must be unlocked or authenticated recovery |
 | `identity.generation.quarantine.prune` | Irreversibly delete explicitly selected non-authoritative quarantined generation publications after durable audit | `generation_quarantine` | Yes; recovery-admin state is allowed |
 | `identity.generation.abandoned.discard` | Irreversibly delete explicitly selected in-place abandoned publications that reconciliation cannot safely quarantine | `generation_abandoned` | Yes; recovery-admin state is allowed |

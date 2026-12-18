@@ -5,6 +5,7 @@ package rest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -27,13 +28,20 @@ const maxInvalidProblems = 8
 // for a request ID that returned the change it filed before. Every filing
 // that passes its request checks counts against the agent's change-write
 // budget, one the node then refuses included; an asset filing, which may
-// read the network, counts against its asset-lookup budget as well.
+// read the network, counts against its asset-lookup budget as well. A
+// reference filing needs a signer node, as account signing does; a node's
+// role never changes, so this is the only place it is checked.
 func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req signerapi.FileChangeRequest) (*signerapi.ChangeResponse, int, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return nil, 0, err
 	}
 	if err := req.Validate(); err != nil {
 		return nil, 0, &svcerr.Error{Kind: svcerr.KindBadRequest, Message: err.Error()}
+	}
+	if req.Kind == signerapi.ChangeKindReference {
+		if err := requireAccountSigningRole(ir, "cosigner reference proposals"); err != nil {
+			return nil, 0, err
+		}
 	}
 	if err := s.chargeChangeWrite(ctx); err != nil {
 		return nil, 0, err
@@ -45,6 +53,14 @@ func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req
 			return nil, 0, err
 		}
 		filing.Asset = adminproto.LookupASARequest{Network: req.Asset.Network, AssetID: req.Asset.AssetID}
+	case signerapi.ChangeKindReference:
+		// The envelope goes to the node as the operator's import takes it,
+		// and is parsed there as that import parses it.
+		envelope, err := json.Marshal(req.Reference.Envelope)
+		if err != nil {
+			return nil, 0, &svcerr.Error{Kind: svcerr.KindInternal, Message: "change request failed"}
+		}
+		filing.Reference = adminproto.ImportCosignerReferenceRequest{Name: req.Reference.Name, EnvelopeJSON: string(envelope)}
 	default:
 		filing.BasePolicySetSHA256, filing.BaseSnapshotSHA256 = req.Policies.BasePolicySetSHA256, req.Policies.BaseSnapshotSHA256
 		for _, doc := range req.Policies.Documents {
@@ -101,6 +117,9 @@ func (s Service) GetChange(ctx context.Context, ir *productruntime.Runtime, id s
 	if change.Asset != nil && result.Observation != nil {
 		observation := wireAssetObservation(*result.Observation)
 		change.Asset.ObservedAt, change.Asset.Observation = result.ObservedAt.UTC().Truncate(time.Second), &observation
+	}
+	if change.Reference != nil {
+		change.Reference.PublicKeyHex = result.ReferencePublicKeyHex
 	}
 	return &signerapi.ChangeResponse{Change: change}, nil
 }
@@ -167,6 +186,9 @@ func wireChange(change adminproto.ChangeSummary, docs []adminproto.PolicyDocumen
 	if a := change.Asset; a != nil {
 		wire.Asset = &signerapi.AssetChange{Network: a.Network, GenesisHash: a.GenesisHash, AssetID: a.AssetID}
 	}
+	if r := change.Reference; r != nil {
+		wire.Reference = &signerapi.ReferenceChange{Name: r.Name, KeyType: r.KeyType, WitnessKeyID: r.WitnessKeyID}
+	}
 	return wire
 }
 
@@ -187,6 +209,8 @@ func changeError(code, message string, problems []adminproto.PolicyProblem) *svc
 		return &svcerr.Error{Kind: svcerr.KindNoChange, Message: message}
 	case protocol.ResultCodeChangeConflict:
 		return &svcerr.Error{Kind: svcerr.KindChangeConflict, Message: message}
+	case protocol.ResultCodeReferenceInUse:
+		return &svcerr.Error{Kind: svcerr.KindReferenceInUse, Message: message}
 	case protocol.ResultCodeChangeQueueFull:
 		return &svcerr.Error{Kind: svcerr.KindChangeQueueFull, Message: message}
 	case protocol.ResultCodeChangeNotPending:

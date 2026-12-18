@@ -17,23 +17,24 @@ type document struct {
 }
 
 type recordDoc struct {
-	ID                   string        `json:"id"`
-	Filer                string        `json:"filer"`
-	RequestID            string        `json:"request_id,omitempty"`
-	Kind                 Kind          `json:"kind"`
-	Keys                 []string      `json:"keys,omitempty"`
-	CreatedAt            time.Time     `json:"created_at"`
-	ExpiresAt            time.Time     `json:"expires_at"`
-	State                State         `json:"state"`
-	StateChangedAt       time.Time     `json:"state_changed_at"`
-	Policies             *PolicyChange `json:"policies,omitempty"`
-	Asset                *AssetChange  `json:"asset,omitempty"`
-	ContentSHA256        string        `json:"content_sha256"`
-	OperationID          string        `json:"operation_id"`
-	ReservedGenerationID string        `json:"reserved_generation_id,omitempty"`
-	GenerationID         string        `json:"generation_id,omitempty"`
-	DecidedBy            string        `json:"decided_by,omitempty"`
-	Reason               string        `json:"reason,omitempty"`
+	ID                   string           `json:"id"`
+	Filer                string           `json:"filer"`
+	RequestID            string           `json:"request_id,omitempty"`
+	Kind                 Kind             `json:"kind"`
+	Keys                 []string         `json:"keys,omitempty"`
+	CreatedAt            time.Time        `json:"created_at"`
+	ExpiresAt            time.Time        `json:"expires_at"`
+	State                State            `json:"state"`
+	StateChangedAt       time.Time        `json:"state_changed_at"`
+	Policies             *PolicyChange    `json:"policies,omitempty"`
+	Asset                *AssetChange     `json:"asset,omitempty"`
+	Reference            *ReferenceChange `json:"reference,omitempty"`
+	ContentSHA256        string           `json:"content_sha256"`
+	OperationID          string           `json:"operation_id"`
+	ReservedGenerationID string           `json:"reserved_generation_id,omitempty"`
+	GenerationID         string           `json:"generation_id,omitempty"`
+	DecidedBy            string           `json:"decided_by,omitempty"`
+	Reason               string           `json:"reason,omitempty"`
 }
 
 // Parse validates data as a complete queue. Empty data is an empty queue.
@@ -108,7 +109,7 @@ func validateRecord(rec Record) error {
 // state: a policies change names its keys, and an open change's content
 // is the content its digest names.
 func validateRecordContent(rec Record) error {
-	if err := validateContent(rec.Kind, rec.Policies, rec.Asset, rec.State.Open()); err != nil {
+	if err := validateContent(rec.Kind, rec.Policies, rec.Asset, rec.Reference, rec.State.Open()); err != nil {
 		return err
 	}
 	switch {
@@ -118,21 +119,28 @@ func validateRecordContent(rec Record) error {
 		return fmt.Errorf("keys must be sorted, unique and not empty")
 	case rec.Policies != nil && !slices.Equal(policyKeys(*rec.Policies), rec.Keys):
 		return fmt.Errorf("keys do not match the documents")
-	case rec.State.Open() && contentDigest(rec.Kind, rec.Policies, rec.Asset) != rec.ContentSHA256:
+	case rec.State.Open() && contentDigest(rec.Kind, rec.Policies, rec.Asset, rec.Reference) != rec.ContentSHA256:
 		return fmt.Errorf("content_sha256 does not match the content")
 	}
 	return nil
 }
 
+// validateOutcome checks the generations a record names against its state
+// and kind: a change whose application mints a generation names the one it
+// was reserved at from its reservation on, and an applied one the one it
+// minted; a reference, which mints none, names neither.
 func validateOutcome(rec Record) error {
 	reserved := rec.State == StateApplying || rec.State == StateApplied ||
 		rec.State == StateFailed || rec.State == StateUnknown
+	minted := rec.Kind.MintsGeneration()
 	switch {
-	case reserved && rec.ReservedGenerationID == "":
+	case !minted && (rec.ReservedGenerationID != "" || rec.GenerationID != ""):
+		return fmt.Errorf("a %s change records no generation", rec.Kind)
+	case minted && reserved && rec.ReservedGenerationID == "":
 		return fmt.Errorf("a %s change records its reserved generation", rec.State)
 	case !reserved && rec.ReservedGenerationID != "":
 		return fmt.Errorf("a %s change was never reserved", rec.State)
-	case rec.State == StateApplied && rec.GenerationID == "":
+	case minted && rec.State == StateApplied && rec.GenerationID == "":
 		return fmt.Errorf("an applied change records its generation")
 	case rec.State != StateApplied && rec.GenerationID != "":
 		return fmt.Errorf("only an applied change records a generation")

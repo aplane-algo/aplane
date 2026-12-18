@@ -220,4 +220,9 @@ const (
 	ResultCodeChangeContentMismatch  = "change_content_mismatch"
 	ResultCodeChangeFilerNotEnrolled = "change_filer_not_enrolled"
 	ResultCodeChangeApplyFailed      = "change_apply_failed"
+
+	// Cosigner reference change results.
+	ResultCodeReferenceInUse           = "reference_in_use"
+	ResultCodeReferenceNameHeld        = "reference_name_held"
+	ResultCodeReferenceImportUncertain = "reference_import_uncertain"
 )

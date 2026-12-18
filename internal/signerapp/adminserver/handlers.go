@@ -173,14 +173,14 @@ func (s *Session) HandleListCosignerReferences(requestID string) {
 	if !s.authorize(requestID, auth.ActionCosignersView, auth.Resource{Type: "cosigner_references"}) {
 		return
 	}
-	_ = s.WriteJSON(ProtocolCosignerReferencesListMessage(requestID, s.inspectionServices.ListCosignerReferences()))
+	_ = s.WriteJSON(ProtocolCosignerReferencesListMessage(requestID, s.settingsServices.ListCosignerReferences()))
 }
 
 func (s *Session) HandleGetCosignerReference(msg *protocol.GetCosignerReferenceMessage) {
 	if !s.authorize(msg.ID, auth.ActionCosignersView, auth.Resource{Type: "cosigner_reference", ID: msg.Name}) {
 		return
 	}
-	result := s.inspectionServices.GetCosignerReference(adminproto.GetCosignerReferenceRequest{Name: msg.Name})
+	result := s.settingsServices.GetCosignerReference(adminproto.GetCosignerReferenceRequest{Name: msg.Name})
 	_ = s.WriteJSON(ProtocolCosignerReferenceMessage(msg.ID, protocol.MsgTypeCosignerReference, result))
 }
 
@@ -193,7 +193,7 @@ func (s *Session) HandleImportCosignerReference(msg *protocol.ImportCosignerRefe
 	if !s.authorize(msg.ID, auth.ActionCosignersManage, auth.Resource{Type: "cosigner_reference", ID: msg.Name}) {
 		return
 	}
-	result := s.inspectionServices.ImportCosignerReference(adminproto.ImportCosignerReferenceRequest{Name: msg.Name, EnvelopeJSON: msg.EnvelopeJSON})
+	result := s.settingsServices.ImportCosignerReference(adminproto.ImportCosignerReferenceRequest{Name: msg.Name, EnvelopeJSON: msg.EnvelopeJSON})
 	s.audit.LogCosignerReferenceChangedContext(s.SessionContext(), "import", msg.Name, result.Reference.ComponentKey, result.Success)
 	_ = s.WriteJSON(ProtocolCosignerReferenceMessage(
 		msg.ID,
@@ -209,7 +209,7 @@ func (s *Session) HandleRemoveCosignerReference(msg *protocol.RemoveCosignerRefe
 	if !s.authorize(msg.ID, auth.ActionCosignersManage, auth.Resource{Type: "cosigner_reference", ID: msg.Name}) {
 		return
 	}
-	result := s.inspectionServices.RemoveCosignerReference(adminproto.RemoveCosignerReferenceRequest{Name: msg.Name})
+	result := s.settingsServices.RemoveCosignerReference(adminproto.RemoveCosignerReferenceRequest{Name: msg.Name})
 	s.audit.LogCosignerReferenceChangedContext(s.SessionContext(), "remove", msg.Name, result.ComponentKey, result.Success)
 	_ = s.WriteJSON(ProtocolRemoveCosignerReferenceResultMessage(msg.ID, result))
 }
