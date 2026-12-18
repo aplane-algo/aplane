@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -145,4 +146,142 @@ func TestReadIdentityPublicKeyReportsAnUnreadablePath(t *testing.T) {
 	if err == nil || errors.Is(err, ErrNoIdentityKey) {
 		t.Fatalf("error = %v, want a read error", err)
 	}
+}
+
+// CreateIdentityKey writes an owner-only key file, in an owner-only
+// directory it makes, holding the key its signer signs with.
+func TestCreateIdentityKeyWritesAnOwnerOnlyKey(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	path := filepath.Join(dir, "id_ed25519")
+	sync := syncKeyFile
+	t.Cleanup(func() { syncKeyFile = sync })
+	var syncedBytes []int64
+	syncKeyFile = func(f *os.File) error {
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		syncedBytes = append(syncedBytes, info.Size())
+		return sync(f)
+	}
+
+	signer, err := CreateIdentityKey(path)
+	if err != nil {
+		t.Fatalf("CreateIdentityKey() error = %v", err)
+	}
+	if len(syncedBytes) != 1 || syncedBytes[0] == 0 {
+		t.Fatalf("synced the key file at sizes %v, want once, after the key was written", syncedBytes)
+	}
+
+	for name, want := range map[string]os.FileMode{path: 0o600, dir: 0o700} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatalf("Stat(%s) error = %v", name, err)
+		}
+		if info.Mode().Perm() != want {
+			t.Fatalf("%s mode = %04o, want %04o", name, info.Mode().Perm(), want)
+		}
+	}
+	public, err := ReadIdentityPublicKey(path)
+	if err != nil {
+		t.Fatalf("ReadIdentityPublicKey() error = %v", err)
+	}
+	if public.Fingerprint != ssh.FingerprintSHA256(signer.PublicKey()) {
+		t.Fatalf("file holds %s, signer is %s", public.Fingerprint, ssh.FingerprintSHA256(signer.PublicKey()))
+	}
+	assertSignerWorks(t, signer, path)
+}
+
+// A write that fails once the file is created removes the file, so no partial
+// key is left to block the next attempt or fail every reader, and the PEM is
+// still zeroed.
+func TestCreateIdentityKeyRemovesTheFileOfAFailedWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "id_ed25519")
+	watch := watchKeyBytes(t)
+	sync := syncKeyFile
+	t.Cleanup(func() { syncKeyFile = sync })
+	injected := errors.New("injected sync failure")
+	var writtenBytes int64
+	syncKeyFile = func(f *os.File) error {
+		if info, err := f.Stat(); err == nil {
+			writtenBytes = info.Size()
+		}
+		return injected
+	}
+
+	signer, err := CreateIdentityKey(path)
+
+	if !errors.Is(err, injected) || signer != nil {
+		t.Fatalf("CreateIdentityKey() = %v, %v; want the sync failure", signer, err)
+	}
+	if writtenBytes == 0 {
+		t.Fatal("the sync failed before any key bytes were written; the test proves nothing")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("Lstat(%s) = %v; the failed write left a file behind", path, err)
+	}
+	assertAllZeroed(t, "generated key", watch.generated, 1)
+	assertAllZeroed(t, "PEM of the failed write", watch.written, 1)
+
+	syncKeyFile = sync
+	if _, err := CreateIdentityKey(path); err != nil {
+		t.Fatalf("CreateIdentityKey() after the failure = %v, want the path free", err)
+	}
+}
+
+// A leading "~" is the home directory, as it is for ReadIdentityPublicKey and
+// the client: the key made at a configured path is the one they find there,
+// and no literal "~" directory is made.
+func TestCreateIdentityKeyExpandsTheHomeDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(t.TempDir())
+	const configured = "~/.aplane/id_ed25519"
+
+	signer, err := CreateIdentityKey(configured)
+	if err != nil {
+		t.Fatalf("CreateIdentityKey(%q) error = %v", configured, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".aplane", "id_ed25519")); err != nil {
+		t.Fatalf("key not in the home directory: %v", err)
+	}
+	if _, err := os.Stat("~"); !os.IsNotExist(err) {
+		t.Fatalf("Stat(~) = %v; a literal ~ directory was made", err)
+	}
+	public, err := ReadIdentityPublicKey(configured)
+	if err != nil || public.Fingerprint != ssh.FingerprintSHA256(signer.PublicKey()) {
+		t.Fatalf("ReadIdentityPublicKey(%q) = %+v, %v; want the created key", configured, public, err)
+	}
+	client := NewClient("example.com", 22, configured, filepath.Join(home, "known_hosts"))
+	client.RequireIdentityFile()
+	if method, _, err := client.authMethod(nil); err != nil || method == nil {
+		t.Fatalf("authMethod() = %v, %v; want the created key", method, err)
+	}
+}
+
+// A file already at the path, which may be a key a node enrolled, is
+// refused and left as it was, and the PEM made for it is still zeroed.
+func TestCreateIdentityKeyRefusesAnExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "id_ed25519")
+	const content = "existing key"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	watch := watchKeyBytes(t)
+
+	signer, err := CreateIdentityKey(path)
+
+	if !errors.Is(err, fs.ErrExist) || signer != nil {
+		t.Fatalf("CreateIdentityKey() = %v, %v; want an error wrapping fs.ErrExist", signer, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != content {
+		t.Fatalf("file now %q, %v; it must not change", data, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("file mode = %v, %v; want 0644 unchanged", info, err)
+	}
+	assertAllZeroed(t, "generated key", watch.generated, 1)
+	assertAllZeroed(t, "refused PEM", watch.written, 1)
 }

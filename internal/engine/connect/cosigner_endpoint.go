@@ -6,10 +6,8 @@ package connect
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
 	"sync"
-	"time"
 
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
@@ -47,11 +45,6 @@ type CosignerSSHConfig struct {
 
 const cosignerSSHHTTPAuthority = "cosigner.aplane.invalid:80"
 
-// sshAPIDialer opens a channel to a node's REST API over an SSH connection.
-type sshAPIDialer interface {
-	DialSignerAPI(context.Context) (net.Conn, error)
-}
-
 // ConnectCosignerWithSSH opens an authenticated SSH connection to a remote
 // cosigner and returns an HTTP client that opens direct SSH channels to its REST
 // API, plus a cleanup callback.
@@ -61,7 +54,7 @@ func ConnectCosignerWithSSH(ctx context.Context, cfg CosignerSSHConfig) (*signer
 	// cancel their short per-endpoint probe context after /keys; binding the
 	// retained connection to that context would make the subsequent component call
 	// fail on an already-canceled connection.
-	sshCtx, cancelSSH, detachSetup := newSSHLifetime(ctx)
+	sshCtx, cancelSSH, detachSetup := sshtunnel.NewConnectionLifetime(ctx)
 	sshConnection := sshtunnel.NewClient(cfg.Host, cfg.SSHPort, cfg.IdentityFile, cfg.KnownHostsPath)
 	sshConnection.SetHostKeyApprovalHandler(cfg.HostKeyApproval)
 	sshConnection.SetIdentityCreatedCallback(cfg.IdentityCreated)
@@ -76,7 +69,7 @@ func ConnectCosignerWithSSH(ctx context.Context, cfg CosignerSSHConfig) (*signer
 		return nil, nil, fmt.Errorf("SSH setup canceled: %w", err)
 	}
 
-	transport := newSSHHTTPTransport(sshConnection, cosignerSSHHTTPAuthority)
+	transport := sshtunnel.NewHTTPTransport(sshConnection, cosignerSSHHTTPAuthority)
 	client := signerclient.NewSignerClient("http://" + cosignerSSHHTTPAuthority)
 	client.Client = &http.Client{Transport: transport}
 	var closeOnce sync.Once
@@ -87,47 +80,4 @@ func ConnectCosignerWithSSH(ctx context.Context, cfg CosignerSSHConfig) (*signer
 			cancelSSH()
 		})
 	}, nil
-}
-
-// sshHTTPIdleTimeout closes an idle connection before the node's HTTP server
-// does (its IdleTimeout is 120 seconds), as http.DefaultTransport's 90 seconds
-// did. A request sent on a connection the server is closing fails, and a POST
-// is not retried.
-const sshHTTPIdleTimeout = 90 * time.Second
-
-// newSSHHTTPTransport carries every HTTP connection to authority over an SSH
-// channel to the node's REST API, and refuses to dial anything else.
-func newSSHHTTPTransport(dialer sshAPIDialer, authority string) *http.Transport {
-	return &http.Transport{
-		ForceAttemptHTTP2: false,
-		IdleConnTimeout:   sshHTTPIdleTimeout,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if network != "tcp" || addr != authority {
-				return nil, fmt.Errorf("unexpected node HTTP dial target %s %s", network, addr)
-			}
-			return dialer.DialSignerAPI(ctx)
-		},
-	}
-}
-
-// newSSHLifetime returns the lifetime of an SSH connection set up under
-// setupCtx: it ends with setupCtx until detach is called, and after that
-// only with cancel. detach reports setupCtx's error if it ended first.
-func newSSHLifetime(setupCtx context.Context) (context.Context, context.CancelFunc, func() error) {
-	lifetimeCtx, cancel := context.WithCancel(context.Background())
-	stopSetupCancellation := context.AfterFunc(setupCtx, cancel)
-	detach := func() error {
-		if stopSetupCancellation() {
-			if err := setupCtx.Err(); err != nil {
-				cancel()
-				return err
-			}
-			return nil
-		}
-		if err := setupCtx.Err(); err != nil {
-			return err
-		}
-		return context.Canceled
-	}
-	return lifetimeCtx, cancel, detach
 }

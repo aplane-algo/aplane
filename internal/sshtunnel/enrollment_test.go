@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,15 +84,121 @@ func TestParseEnrollmentCommand(t *testing.T) {
 			t.Fatalf("parseEnrollmentCommand(%q) = (%q, %q, %v), want (%q, %q, %v)", tt.command, role, label, ok, tt.role, tt.label, tt.ok)
 		}
 	}
-	// Every role has a verb, and every verb a role.
-	verbs := map[auth.Role]bool{}
-	for _, role := range enrollVerbs {
-		verbs[role] = true
+	// Every role has exactly one verb, the one the client sends for it
+	// (enrollmentCommandLine), and every verb a role.
+	verbs := map[auth.Role]int{}
+	for verb, role := range enrollVerbs {
+		if !role.Known() {
+			t.Errorf("verb %q asks for the unknown role %q", verb, role)
+		}
+		verbs[role]++
 	}
 	for _, role := range auth.Roles() {
-		if !verbs[role] {
-			t.Errorf("role %q has no enroll verb", role)
+		if verbs[role] != 1 {
+			t.Errorf("role %q has %d enroll verbs, want 1", role, verbs[role])
 		}
+	}
+}
+
+// The client asks for a role with that role's verb, which the server reads
+// back as the same role, followed by the label if there is one. A role with
+// no verb has no command.
+func TestEnrollmentCommandLineNamesTheRole(t *testing.T) {
+	for _, tt := range []struct {
+		role    auth.Role
+		label   string
+		command string
+	}{
+		{auth.RoleClient, "", "enroll"},
+		{auth.RoleClient, "laptop", "enroll laptop"},
+		{auth.RoleAgent, "", "enroll-agent"},
+		{auth.RoleAgent, "builder one", "enroll-agent builder one"},
+	} {
+		command, ok := enrollmentCommandLine(tt.role, tt.label)
+		if !ok || command != tt.command {
+			t.Errorf("enrollmentCommandLine(%q, %q) = %q, %v; want %q", tt.role, tt.label, command, ok, tt.command)
+		}
+	}
+	for _, role := range auth.Roles() {
+		command, ok := enrollmentCommandLine(role, "builder")
+		parsedRole, label, parsed := parseEnrollmentCommand(command)
+		if !ok || !parsed || parsedRole != role || label != "builder" {
+			t.Errorf("role %q: command %q, %v reads back as (%q, %q, %v)", role, command, ok, parsedRole, label, parsed)
+		}
+	}
+	for _, role := range []auth.Role{"", "admin", "Client", "client ", "enroll"} {
+		if command, ok := enrollmentCommandLine(role, ""); ok {
+			t.Errorf("enrollmentCommandLine(%q) = %q, want no command", role, command)
+		}
+	}
+}
+
+// RequestEnrollment asks the node for the role it is given: for each role,
+// the node records a request for that role, with the label.
+func TestRequestEnrollmentAsksForTheRoleGiven(t *testing.T) {
+	for _, role := range auth.Roles() {
+		t.Run(string(role), func(t *testing.T) {
+			srv, dir := testServer(t)
+			asked := make(chan string, 1)
+			setEnrollmentHooks(srv, EnrollmentHooks{Request: func(key ssh.PublicKey, role auth.Role, label, _ string) (bool, error) {
+				asked <- ssh.FingerprintSHA256(key) + " " + string(role) + " " + label
+				return true, nil
+			}})
+			host, port, known := startServer(t, srv, dir)
+			_, public, identity := generateClientIdentityFile(t, dir)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			result, err := NewClient(host, port, identity, known).RequestEnrollment(ctx, role, "builder")
+			if err != nil || !result.Pending || result.Fingerprint != ssh.FingerprintSHA256(public) {
+				t.Fatalf("RequestEnrollment() = %+v, %v; want a pending request for this key", result, err)
+			}
+			select {
+			case got := <-asked:
+				if want := ssh.FingerprintSHA256(public) + " " + string(role) + " builder"; got != want {
+					t.Fatalf("node recorded %q, want %q", got, want)
+				}
+			default:
+				t.Fatal("node recorded no request")
+			}
+		})
+	}
+}
+
+// A role no verb asks for is refused before anything is done: no
+// connection is made and no identity is created.
+func TestRequestEnrollmentRefusesAnUnknownRole(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	var dials atomic.Int32
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			dials.Add(1)
+			_ = conn.Close()
+		}
+	}()
+	host, port := splitHostPort(t, listener.Addr().String())
+	dir := t.TempDir()
+	identity := filepath.Join(dir, "id_ed25519")
+	for _, role := range []auth.Role{"", "admin", "Client", "client "} {
+		client := NewClient(host, port, identity, filepath.Join(dir, "known_hosts"))
+		result, err := client.RequestEnrollment(t.Context(), role, "")
+		if !errors.Is(err, errUnknownEnrollmentRole) || result != (EnrollmentResult{}) {
+			t.Errorf("role %q: RequestEnrollment() = %+v, %v; want errUnknownEnrollmentRole", role, result, err)
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("directory holds %v, %v; an unknown role must create nothing", entries, err)
+	}
+	if n := dials.Load(); n != 0 {
+		t.Fatalf("%d connections made for an unknown role, want none", n)
 	}
 }
 
@@ -139,7 +246,7 @@ func TestEnrollment_RefusesALabelThatIsNotPrintableASCII(t *testing.T) {
 			t.Errorf("label %q: recorded %q", label, requests)
 		}
 		client := &Client{}
-		if _, err := client.RequestEnrollment(t.Context(), label); !errors.Is(err, errInvalidEnrollmentLabel) {
+		if _, err := client.RequestEnrollment(t.Context(), auth.RoleClient, label); !errors.Is(err, errInvalidEnrollmentLabel) {
 			t.Errorf("label %q: the client sends it, error %v", label, err)
 		}
 	}
@@ -396,7 +503,7 @@ func TestRequestEnrollmentReportsTheRefusalLine(t *testing.T) {
 	}
 	_, _, identity := generateClientIdentityFile(t, dir)
 
-	result, err := NewClient(host, port, identity, known).RequestEnrollment(ctx, "")
+	result, err := NewClient(host, port, identity, known).RequestEnrollment(ctx, auth.RoleClient, "")
 	if err == nil {
 		t.Fatalf("RequestEnrollment() = %+v, want the refusal", result)
 	}

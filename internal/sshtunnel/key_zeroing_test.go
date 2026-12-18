@@ -91,9 +91,7 @@ func TestGeneratedKeysZeroThePrivateBytesAplaneHolds(t *testing.T) {
 		name     string
 		generate func(path string) (ssh.Signer, error)
 	}{
-		{"client identity", func(path string) (ssh.Signer, error) {
-			return NewClient("example.com", 22, path, "").generateIdentityKey(path)
-		}},
+		{"client identity", CreateIdentityKey},
 		{"host key", loadOrGenerateHostKey},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

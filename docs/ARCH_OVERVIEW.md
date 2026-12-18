@@ -2357,8 +2357,11 @@ See [ARCH_POLICY.md](ARCH_POLICY.md) for the approval contract.
 The SSH tunnel is implemented in `internal/sshtunnel`. It provides:
 
 - an SSH server embedded in `apsigner` that forwards TCP connections to the local REST API,
-- SSH clients in `apshell` and the external Go, Python, and
-  TypeScript SDKs that establish the tunnel.
+- the Go SSH client, with its enrollment request by role, its identity key
+  file, and the HTTP transport that carries a client's requests over SSH
+  channels to the node's REST API (`NewHTTPTransport`), shared by every client
+  binary that connects over SSH; the external Go, Python, and TypeScript SDKs have SSH clients of
+  their own.
 
 Watcher, template reload, and backup/restore contracts are documented in [ARCH_STORE.md](ARCH_STORE.md). Audit logging, client enrollment, and key revocation contracts are documented in [ARCH_SECURITY.md](ARCH_SECURITY.md).
 
