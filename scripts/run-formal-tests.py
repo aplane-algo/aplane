@@ -13,8 +13,13 @@ state space must consciously update the recorded metrics (and the roadmap
 table that mirrors them). This also catches accidental state-space explosions.
 
 Usage:
-  scripts/run-formal-tests.py            # docs/formal/metrics.json
-  scripts/run-formal-tests.py --deep     # docs/formal/metrics_deep.json
+  scripts/run-formal-tests.py                # docs/formal/metrics.json
+  scripts/run-formal-tests.py --deep         # docs/formal/metrics_deep.json
+  scripts/run-formal-tests.py --shard 2/3    # the second of three shards
+
+TLC checks each model on one worker, so CI splits the run list into shards
+that run as parallel jobs. Every shard computes the same split from the
+recorded metrics, and together the shards run every entry exactly once.
 
 The TLC jar is found via $TLA2TOOLS_JAR, then .tools/tla2tools.jar,
 tla2tools.jar, ~/tla/tla2tools.jar (same lookup the Makefile used).
@@ -22,6 +27,7 @@ tla2tools.jar, ~/tla/tla2tools.jar (same lookup the Makefile used).
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -140,20 +146,54 @@ def run_entry(jar: Path, entry: dict) -> list[str]:
     return problems
 
 
+def parse_shard(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"(\d+)/(\d+)", value)
+    if not match or not 1 <= int(match.group(1)) <= int(match.group(2)):
+        raise argparse.ArgumentTypeError(f"want I/N with 1 <= I <= N, got {value!r}")
+    return int(match.group(1)), int(match.group(2))
+
+
+def shard_entries(entries: list[dict], index: int, total: int) -> list[dict]:
+    """Return shard index of total, in run-list order.
+
+    The recorded distinct state count stands in for each run's cost: entries
+    go largest first to the shard with the least so far, ties to the lower
+    shard, so the split depends only on the metrics file.
+    """
+    loads = [0] * total
+    owner = [0] * len(entries)
+    order = sorted(
+        range(len(entries)),
+        key=lambda i: (-entries[i].get("distinct_states", 0), i),
+    )
+    for i in order:
+        shard = min(range(total), key=lambda k: (loads[k], k))
+        loads[shard] += entries[i].get("distinct_states", 0)
+        owner[i] = shard
+    return [entry for i, entry in enumerate(entries) if owner[i] == index - 1]
+
+
 if __name__ == "__main__":
-    metrics_name = "metrics_deep.json" if "--deep" in sys.argv[1:] else "metrics.json"
+    parser = argparse.ArgumentParser(description="Run TLC over the formal models.")
+    parser.add_argument("--deep", action="store_true", help="use metrics_deep.json")
+    parser.add_argument("--shard", type=parse_shard, metavar="I/N",
+                        help="run only shard I of N")
+    args = parser.parse_args()
+    metrics_name = "metrics_deep.json" if args.deep else "metrics.json"
     metrics_path = FORMAL_DIR / metrics_name
     entries = json.loads(metrics_path.read_text())
+    selected = shard_entries(entries, *args.shard) if args.shard else entries
     jar = find_jar()
     failures: list[str] = []
-    for entry in entries:
+    for entry in selected:
         failures.extend(run_entry(jar, entry))
     if failures:
         print("\nFormal outcome/metrics check FAILED:")
         for failure in failures:
             print(f"  - {failure}")
         sys.exit(1)
+    scope = f" (shard {args.shard[0]}/{args.shard[1]} of {len(entries)})" if args.shard else ""
     print(
-        f"All {len(entries)} TLC runs matched recorded outcomes and metrics "
+        f"All {len(selected)} TLC runs{scope} matched recorded outcomes and metrics "
         f"({metrics_name})."
     )

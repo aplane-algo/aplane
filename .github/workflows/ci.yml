@@ -163,10 +163,16 @@ jobs:
       - name: Run deterministic store crash tests
         run: make store-crash-test
 
-  formal:
-    name: Formal Models
+  # TLC checks each model on one worker, so the run list is split across
+  # parallel jobs. The required check is the Formal Models job below.
+  formal-shard:
+    name: Formal Models (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: lint
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -182,7 +188,22 @@ jobs:
       # jar is immutable, reviewed like any other change, and needs no
       # download step.
       - name: Run TLC
-        run: make formal-test TLA2TOOLS_JAR=.tools/tla2tools.jar
+        env:
+          FORMAL_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: make formal-test TLA2TOOLS_JAR=.tools/tla2tools.jar FORMAL_SHARD="$FORMAL_SHARD"
+
+  # A skipped job reports success to a required check, so this runs always and
+  # passes only when every shard passed.
+  formal:
+    name: Formal Models
+    needs: formal-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard
+        env:
+          SHARDS: ${{ needs.formal-shard.result }}
+        run: test "$SHARDS" = success
 
   build:
     name: Build

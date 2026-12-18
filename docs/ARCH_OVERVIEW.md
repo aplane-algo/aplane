@@ -2615,7 +2615,9 @@ The repo uses:
   runs `make contract-test` but does not check out the SDK repository for this
   comparison.
 - machine-checkable TLA+ models under `docs/formal/`, run locally with
-  `make formal-test` and in CI by the Formal Models job. The authoritative
+  `make formal-test` and in CI by the Formal Models job, which splits the
+  run list across parallel shard jobs (`make formal-test FORMAL_SHARD=I/N`,
+  largest recorded state counts first). The authoritative
   `(spec, cfg)` run list and expected outcomes/metrics live in
   `docs/formal/metrics.json`. It covers `sign_boundary`,
   `policy_precedence`, `composition`, `approval_coordinator`,

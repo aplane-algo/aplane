@@ -1192,7 +1192,7 @@ pull request's head decides a merge. A run on `main` is never cancelled.
 | **Lint** | gofmt, go vet, staticcheck, golangci-lint, deadcode, logging reachability | Every push/PR |
 | **Test** | Unit tests with race detector and coverage: on a pull request, only the packages its change can affect (below) | After lint passes |
 | **Contract** | Signer API contract fixtures (SDK and agent) | After lint passes |
-| **Formal Models** | TLC model checking (tla2tools v1.8.0) via `make formal-test` | After lint passes |
+| **Formal Models** | TLC model checking (tla2tools v1.8.0) via `make formal-test`, split across three parallel shard jobs (`FORMAL_SHARD=I/3`); this job passes only when every shard passes | After lint passes |
 | **Build** | Compile all packages | After lint passes |
 | **Security** | keyzero, keylog, insecurerand, seedphrase analyzers | After lint passes |
 

@@ -406,9 +406,9 @@ formal-copy-sync-check:
 # docs/formal/metrics.json (metrics_deep.json for the -deep variant) —
 # adding a module or negative control means adding a metrics entry, and a spec
 # edit that changes the state space fails until the recorded metrics are
-# updated.
+# updated. FORMAL_SHARD=I/N runs only shard I of N, as CI's parallel jobs do.
 formal-test: formal-copy-sync-check
-	@TLA2TOOLS_JAR="$(TLA2TOOLS_JAR)" scripts/run-formal-tests.py
+	@TLA2TOOLS_JAR="$(TLA2TOOLS_JAR)" scripts/run-formal-tests.py $(if $(FORMAL_SHARD),--shard $(FORMAL_SHARD))
 
 # Larger bounds for pre-release / scheduled runs; not part of CI push.
 formal-test-deep: formal-copy-sync-check
