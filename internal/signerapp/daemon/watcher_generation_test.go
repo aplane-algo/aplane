@@ -118,7 +118,7 @@ func TestEveryGenerationCommitMovesTheKeyWatcher(t *testing.T) {
 		}},
 		{"add an ASA", true, func(t *testing.T) bool {
 			looked := settings.LookupASA(context.Background(), adminproto.LookupASARequest{Network: "private-dev", AssetID: 9})
-			return settings.AddASA(adminproto.AddASARequest{Confirmed: looked.Asset}).Success
+			return settings.AddASA(context.Background(), adminproto.AddASARequest{Confirmed: looked.Asset}).Success
 		}},
 		{"remove an ASA", true, func(t *testing.T) bool {
 			return settings.RemoveASA(adminproto.RemoveASARequest{Network: "private-dev", AssetID: 9}).Success

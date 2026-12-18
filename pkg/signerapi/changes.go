@@ -10,8 +10,13 @@ import (
 	"time"
 )
 
-// ChangeKindPolicies is the change kind that replaces policy documents.
-const ChangeKindPolicies = "policies"
+// Change kinds: what a change proposes.
+const (
+	// ChangeKindPolicies replaces policy documents.
+	ChangeKindPolicies = "policies"
+	// ChangeKindAsset adds an asset to the node's ASA set.
+	ChangeKindAsset = "asset"
+)
 
 // Change states. A change is open while pending or applying; every other
 // state is a receipt the node keeps for a while.
@@ -51,14 +56,26 @@ type PolicyChangeContent struct {
 	Documents           []PolicyChangeDocument `json:"documents"`
 }
 
-// FileChangeRequest is the request payload for POST /changes.
+// AssetChangeRequest names the asset an asset change adds: a network the
+// node maps to a chain, and the asset's ID there. The node reads the asset
+// from its own algod; it never takes an observation from an agent.
+type AssetChangeRequest struct {
+	Network string `json:"network"`
+	AssetID uint64 `json:"asset_id"`
+}
+
+// FileChangeRequest is the request payload for POST /changes. It holds
+// exactly the content its kind names: Policies for ChangeKindPolicies,
+// Asset for ChangeKindAsset.
 type FileChangeRequest struct {
 	// RequestID, when set, makes the filing idempotent: a retry with the
 	// same ID and content returns the change it filed, and one with other
-	// content is refused with ErrCodeChangeConflict.
+	// content is refused with ErrCodeChangeConflict. An asset change's
+	// content is its network's chain and its asset ID.
 	RequestID string               `json:"request_id,omitempty"`
 	Kind      string               `json:"kind"`
-	Policies  *PolicyChangeContent `json:"policies"`
+	Policies  *PolicyChangeContent `json:"policies,omitempty"`
+	Asset     *AssetChangeRequest  `json:"asset,omitempty"`
 }
 
 // Validate checks the request's shape.
@@ -71,20 +88,36 @@ func (r FileChangeRequest) Validate() error {
 			return errors.New("request_id may hold only A-Z a-z 0-9 . _ : -")
 		}
 	}
-	if r.Kind != ChangeKindPolicies {
-		return fmt.Errorf("kind must be %q", ChangeKindPolicies)
+	switch r.Kind {
+	case ChangeKindPolicies:
+		if r.Asset != nil {
+			return errors.New("a policies change has no asset")
+		}
+		return r.Policies.validate()
+	case ChangeKindAsset:
+		switch {
+		case r.Policies != nil:
+			return errors.New("an asset change has no policies")
+		case r.Asset == nil:
+			return errors.New("asset is required")
+		}
+		return AssetLookupRequest(*r.Asset).Validate()
 	}
-	if r.Policies == nil {
+	return fmt.Errorf("kind must be %q or %q", ChangeKindPolicies, ChangeKindAsset)
+}
+
+func (c *PolicyChangeContent) validate() error {
+	if c == nil {
 		return errors.New("policies is required")
 	}
-	if !isSHA256Hex(r.Policies.BasePolicySetSHA256) || !isSHA256Hex(r.Policies.BaseSnapshotSHA256) {
+	if !isSHA256Hex(c.BasePolicySetSHA256) || !isSHA256Hex(c.BaseSnapshotSHA256) {
 		return errors.New("base_policy_set_sha256 and base_snapshot_sha256 must be SHA-256 digests in hex")
 	}
-	if len(r.Policies.Documents) == 0 || len(r.Policies.Documents) > maxChangeDocuments {
+	if len(c.Documents) == 0 || len(c.Documents) > maxChangeDocuments {
 		return fmt.Errorf("documents names 1 to %d documents", maxChangeDocuments)
 	}
 	seen := map[string]bool{}
-	for _, doc := range r.Policies.Documents {
+	for _, doc := range c.Documents {
 		if doc.Selector == "" {
 			return errors.New("every document names its selector")
 		}
@@ -113,7 +146,8 @@ type Change struct {
 	Kind      string `json:"kind"`
 	// State is one of the ChangeState values.
 	State string `json:"state"`
-	// Selectors are the keys the change names, sorted.
+	// Selectors are the keys a policies change names, sorted; none for
+	// another kind.
 	Selectors []string `json:"selectors"`
 	// ContentSHA256 is the digest the operator's approval names.
 	ContentSHA256  string    `json:"content_sha256"`
@@ -127,8 +161,24 @@ type Change struct {
 	GenerationID string `json:"generation_id,omitempty"`
 	// Reason is a rejection's reason, or why an application failed.
 	Reason string `json:"reason,omitempty"`
-	// Policies is an open change's content, on GET /changes/{id} only.
+	// Policies is an open policies change's content, on GET /changes/{id}
+	// only.
 	Policies *PolicyChangeContent `json:"policies,omitempty"`
+	// Asset names an asset change's asset, receipts included.
+	Asset *AssetChange `json:"asset,omitempty"`
+}
+
+// AssetChange is the asset an asset change adds: the network the agent
+// named, the chain it named then, and the asset ID. While the change is
+// open, GET /changes/{id} adds what the node's algod reported of the asset
+// at filing, which is what an approval reads again and must find
+// unchanged.
+type AssetChange struct {
+	Network     string            `json:"network"`
+	GenesisHash string            `json:"genesis_hash"`
+	AssetID     uint64            `json:"asset_id"`
+	ObservedAt  time.Time         `json:"observed_at,omitzero"`
+	Observation *AssetObservation `json:"observation,omitempty"`
 }
 
 // ChangeResponse is the response from POST /changes, GET /changes/{id} and

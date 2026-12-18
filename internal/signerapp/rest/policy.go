@@ -123,20 +123,23 @@ func (s Service) AssetLookup(ctx context.Context, ir *productruntime.Runtime, re
 	if identity == nil {
 		return nil, &svcerr.Error{Kind: svcerr.KindInternal, Message: "request has no identity"}
 	}
-	if !s.Deps.Budgets.AllowAssetLookup(identity.ID) {
-		return nil, &svcerr.Error{Kind: svcerr.KindRateLimited, Message: "too many asset lookups; try again in a minute"}
+	if err := s.chargeAssetLookup(ctx); err != nil {
+		return nil, err
 	}
 	result := s.Deps.Policy.LookupASA(ctx, adminproto.LookupASARequest{Network: req.Network, AssetID: req.AssetID})
 	if !result.Success {
 		return nil, assetLookupError(result.Code, result.Error)
 	}
-	asset := result.Asset
-	return &signerapi.AssetLookupResponse{Asset: signerapi.AssetObservation{
+	return &signerapi.AssetLookupResponse{Asset: wireAssetObservation(result.Asset)}, nil
+}
+
+func wireAssetObservation(asset adminproto.ASAObservation) signerapi.AssetObservation {
+	return signerapi.AssetObservation{
 		Network: asset.Network, GenesisHash: asset.GenesisHash, AssetID: asset.AssetID,
 		Name: asset.Name, UnitName: asset.UnitName, Decimals: asset.Decimals, Total: strconv.FormatUint(asset.Total, 10),
 		DefaultFrozen: asset.DefaultFrozen, URL: asset.URL, Creator: asset.Creator,
 		Manager: asset.Manager, Reserve: asset.Reserve, Freeze: asset.Freeze, Clawback: asset.Clawback,
-	}}, nil
+	}
 }
 
 // policyReadError maps a policy read's admin code to the HTTP error model,

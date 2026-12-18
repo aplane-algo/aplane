@@ -5,8 +5,9 @@ package adminproto
 
 import "time"
 
-// FileChangeRequest is an agent's proposal: policy documents to put in
-// place, judged against the base the agent read.
+// FileChangeRequest is an agent's proposal: for kind policies, documents
+// to put in place, judged against the base the agent read; for kind asset,
+// the asset to add to the ASA set, which the node reads itself.
 type FileChangeRequest struct {
 	// RequestID, when set, makes a retry return the change it filed.
 	RequestID           string
@@ -14,6 +15,17 @@ type FileChangeRequest struct {
 	BasePolicySetSHA256 string
 	BaseSnapshotSHA256  string
 	Documents           []PolicyDocument
+	Asset               LookupASARequest
+}
+
+// ChangeAsset names the asset an asset change adds: the network the agent
+// named, the chain it named then, and the asset ID. UnitName is the unit
+// the node observed, while the change is open.
+type ChangeAsset struct {
+	Network     string
+	GenesisHash string
+	AssetID     uint64
+	UnitName    string
 }
 
 // ChangeSummary describes one change: a proposal or the receipt of one.
@@ -21,11 +33,14 @@ type ChangeSummary struct {
 	ID    string
 	Filer string
 	// FilerLabel is the filer's enrolled label, on the operator's views.
-	FilerLabel    string
-	RequestID     string
-	Kind          string
-	State         string
+	FilerLabel string
+	RequestID  string
+	Kind       string
+	State      string
+	// Keys are the selectors a policies change names; Asset names an asset
+	// change's asset.
 	Keys          []string
+	Asset         *ChangeAsset
 	ContentSHA256 string
 	// BasePolicySetSHA256 and BaseSnapshotSHA256 are an open change's base.
 	BasePolicySetSHA256 string
@@ -41,18 +56,21 @@ type ChangeSummary struct {
 	Stale bool
 }
 
-// ChangeResult answers a request about one change. Documents holds an open
-// change's content where the request reads it; Replayed reports a filing
-// whose request ID returned the change it filed before; Problems holds the
+// ChangeResult answers a request about one change. Documents, or an asset
+// change's observation and when the node made it, hold an open change's
+// content where the request reads it; Replayed reports a filing whose
+// request ID returned the change it filed before; Problems holds the
 // reasons a filing's documents are invalid.
 type ChangeResult struct {
-	Success   bool
-	Change    ChangeSummary
-	Documents []PolicyDocument
-	Replayed  bool
-	Problems  []PolicyProblem
-	Code      string
-	Error     string
+	Success     bool
+	Change      ChangeSummary
+	Documents   []PolicyDocument
+	Observation *ASAObservation
+	ObservedAt  time.Time
+	Replayed    bool
+	Problems    []PolicyProblem
+	Code        string
+	Error       string
 }
 
 // ListChangesRequest reads a page of changes, newest first, after the
@@ -121,8 +139,47 @@ type ChangeReviewResult struct {
 	Errors          []PolicyProblem
 	Warnings        []PolicyProblem
 	ExternalSources []ChangeExternalSource
-	Code            string
-	Error           string
+	// Asset is an open asset change's review.
+	Asset *ChangeAssetReview
+	Code  string
+	Error string
+}
+
+// ChangeAssetReview is what the node says of an asset change now, from
+// what it observed at filing; the review reads no chain. Network is the
+// token that names the asset's chain now, empty when none does.
+type ChangeAssetReview struct {
+	Network     string
+	GenesisHash string
+	AssetID     uint64
+	ObservedAt  time.Time
+	Observation ASAObservation
+	// Collisions are the assets the node knows, or other open changes
+	// propose, whose name or unit reads the same.
+	Collisions []ChangeAssetCollision
+}
+
+// Asset collision fields and origins.
+const (
+	CollisionFieldName = "name"
+	CollisionFieldUnit = "unit"
+
+	CollisionOriginBuiltin  = "builtin"
+	CollisionOriginOperator = "operator"
+	CollisionOriginProposed = "proposed"
+)
+
+// ChangeAssetCollision is an asset whose name or unit reads as the
+// proposed asset's, compared trimmed and without regard to case, on any
+// chain: a built-in, one the operator confirmed, or one another open
+// change proposes (Change).
+type ChangeAssetCollision struct {
+	Field       string
+	Origin      string
+	Network     string
+	GenesisHash string
+	AssetID     uint64
+	Change      string
 }
 
 // ChangeDocumentRequest reads one document of an open change.
@@ -142,7 +199,8 @@ type ApproveChangeRequest struct {
 }
 
 // ApproveChangeResult reports an approval. On success the change was
-// committed as GenerationID and the node runs it. ReceiptError, when set,
+// committed as GenerationID and the node runs it; PolicySetSHA256 is the
+// policy set a policies change left. ReceiptError, when set,
 // says the change's receipt is not yet durable; the commit stands.
 type ApproveChangeResult struct {
 	Success         bool

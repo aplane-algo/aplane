@@ -10,8 +10,9 @@ import (
 )
 
 // Change queue transitions. Every entry names the change, its filer as the
-// requester, the selectors it names and its content digest, never a
-// document. An approval writes a durable CHANGE_APPLY_INTENT before its
+// requester, its target (the selectors a policies change names, or an
+// asset change's network, genesis hash and asset ID) and its content
+// digest, never a document or an observation. An approval writes a durable CHANGE_APPLY_INTENT before its
 // commit, with the change's operation ID, which the generation it mints
 // records, and the generation current when it was reserved; its outcome is
 // CHANGE_APPLIED with the generation, or CHANGE_APPLY_FAILED or
@@ -87,6 +88,9 @@ func changeEntry(ctx context.Context, rec changequeue.Record) AuditEntry {
 	entry.ContentSHA256 = rec.ContentSHA256
 	entry.OperationID = rec.OperationID
 	entry.PolicyUpdates = rec.Keys
+	if a := rec.Asset; a != nil {
+		entry.Network, entry.GenesisHash, entry.AssetID = a.Network, a.GenesisHash, a.AssetID
+	}
 	entry.ParentGenerationID = rec.ReservedGenerationID
 	entry.GenerationID = rec.GenerationID
 	entry.Reason = rec.Reason

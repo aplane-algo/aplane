@@ -234,7 +234,7 @@ func TestAPresetThatNoLongerDecodesIsListedInvalid(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, err = svc.mintGeneration(active, PolicyPresetOperation, "policy-preset-", kr, func(staged storepaths.GenPaths, now time.Time) error {
+		_, err = svc.mintGeneration(active, PolicyPresetOperation, "policy-preset-", "", kr, func(staged storepaths.GenPaths, now time.Time) error {
 			return policypresetstore.Write(staged, stale, kr, now)
 		})
 		return err

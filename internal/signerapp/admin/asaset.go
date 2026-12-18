@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
@@ -104,53 +105,103 @@ func (s Service) LookupASA(ctx context.Context, req adminproto.LookupASARequest)
 	return adminproto.LookupASAResult{Success: true, Asset: obs}
 }
 
-// AddASA adds the asset the operator confirmed, after reading it again and
-// finding every confirmed value unchanged.
-func (s Service) AddASA(req adminproto.AddASARequest) adminproto.AddASAResult {
+// AddASA adds the asset the operator confirmed, after reading it again,
+// under the session's context, and finding every confirmed value
+// unchanged.
+func (s Service) AddASA(ctx context.Context, req adminproto.AddASARequest) adminproto.AddASAResult {
 	confirmed := req.Confirmed
-	genesis, err := s.chainFor(confirmed.Network)
-	if err != nil {
-		return adminproto.AddASAResult{Code: protocol.ResultCodeASAUnknownNetwork, Error: err.Error()}
-	}
-	if genesis.String() != confirmed.GenesisHash {
-		return adminproto.AddASAResult{Code: protocol.ResultCodeASAConfirmationStale, Error: fmt.Sprintf("network %q now names another chain than the one confirmed; look the asset up again", confirmed.Network)}
-	}
 	// The second read happens before the store lock: network I/O is never
 	// done while holding it.
-	current, err := s.observe(context.Background(), confirmed.Network, genesis, confirmed.AssetID)
+	genesis, changed, err := s.confirmAsset(ctx, confirmed)
+	switch {
+	case err != nil:
+		return adminproto.AddASAResult{Code: asaCode(err, protocol.ResultCodeASALookupFailed), Error: err.Error()}
+	case len(changed) > 0:
+		return adminproto.AddASAResult{Code: protocol.ResultCodeASAConfirmationStale, Error: fmt.Sprintf("the asset's %s changed since it was confirmed; look it up and confirm again", strings.Join(changed, ", "))}
+	}
+	entry := s.confirmedEntry(genesis, confirmed)
+	generationID, uncertain, err := s.mutateASASet(s.addASAEntry(entry))
 	if err != nil {
-		return adminproto.AddASAResult{Code: protocol.ResultCodeASALookupFailed, Error: err.Error()}
+		return adminproto.AddASAResult{Code: asaCode(err, protocol.ResultCodeASAAddFailed), Error: err.Error(), CommitUncertain: uncertain, GenerationID: generationID}
 	}
-	if current != confirmed {
-		return adminproto.AddASAResult{Code: protocol.ResultCodeASAConfirmationStale, Error: "the asset's parameters changed since they were confirmed; look it up and confirm again"}
-	}
-	entry := asaset.Entry{
-		Identity:              asaset.Identity{Genesis: genesis, AssetID: confirmed.AssetID},
-		Name:                  confirmed.Name,
-		UnitName:              confirmed.UnitName,
-		Decimals:              confirmed.Decimals,
-		Creator:               confirmed.Creator,
+	return adminproto.AddASAResult{Success: true, GenerationID: generationID, Asset: asaInfo(entry, confirmed.Network, false)}
+}
+
+// confirmedEntry is the ASA set entry of the asset observed as obs on the
+// chain genesis, confirmed now under the network obs names. Only the
+// labels and the creator are kept: the issuer's other addresses can change.
+func (s Service) confirmedEntry(genesis asaset.GenesisHash, obs adminproto.ASAObservation) asaset.Entry {
+	return asaset.Entry{
+		Identity:              asaset.Identity{Genesis: genesis, AssetID: obs.AssetID},
+		Name:                  obs.Name,
+		UnitName:              obs.UnitName,
+		Decimals:              obs.Decimals,
+		Creator:               obs.Creator,
 		ConfirmedAt:           s.now(),
-		NetworkAtConfirmation: confirmed.Network,
+		NetworkAtConfirmation: obs.Network,
 	}
-	var generationID string
-	var uncertain bool
-	err = s.mutateASASet(&generationID, &uncertain, func(_ *crypto.Keyring, _ storepaths.GenPaths, set *asaset.Set) (*asaset.Set, error) {
-		// The mapping and the set are checked again under the lock: a
-		// concurrent change is a conflict, not a silent retry.
-		again, err := s.chainFor(confirmed.Network)
-		if err != nil || again != genesis {
-			return nil, asaError{protocol.ResultCodeASAConfirmationStale, fmt.Sprintf("network %q changed while the asset was being confirmed; look it up again", confirmed.Network)}
+}
+
+// confirmAsset reads confirmed's asset again from the node's algod for the
+// chain its network names, and names the fields that changed since it was
+// observed. A network that no longer names the confirmed chain is refused
+// without a read; a failed read is returned as the read's error.
+func (s Service) confirmAsset(ctx context.Context, confirmed adminproto.ASAObservation) (asaset.GenesisHash, []string, error) {
+	genesis, err := s.chainFor(confirmed.Network)
+	if err != nil {
+		return genesis, nil, asaError{protocol.ResultCodeASAUnknownNetwork, err.Error()}
+	}
+	if genesis.String() != confirmed.GenesisHash {
+		return genesis, nil, asaError{protocol.ResultCodeASAConfirmationStale, fmt.Sprintf("network %q now names another chain than the one confirmed; look the asset up again", confirmed.Network)}
+	}
+	current, err := s.observe(ctx, confirmed.Network, genesis, confirmed.AssetID)
+	if err != nil {
+		return genesis, nil, err
+	}
+	return genesis, observationDiff(confirmed, current), nil
+}
+
+// observationDiff names the observed fields of an asset that differ
+// between a and b, in the order the node reports them.
+func observationDiff(a, b adminproto.ASAObservation) []string {
+	var changed []string
+	for _, field := range []struct {
+		name string
+		same bool
+	}{
+		{"name", a.Name == b.Name},
+		{"unit_name", a.UnitName == b.UnitName},
+		{"decimals", a.Decimals == b.Decimals},
+		{"total", a.Total == b.Total},
+		{"default_frozen", a.DefaultFrozen == b.DefaultFrozen},
+		{"url", a.URL == b.URL},
+		{"creator", a.Creator == b.Creator},
+		{"manager", a.Manager == b.Manager},
+		{"reserve", a.Reserve == b.Reserve},
+		{"freeze", a.Freeze == b.Freeze},
+		{"clawback", a.Clawback == b.Clawback},
+	} {
+		if !field.same {
+			changed = append(changed, field.name)
+		}
+	}
+	return changed
+}
+
+// addASAEntry is the ASA set change that adds entry. The mapping and the
+// set are checked again under the lock: a concurrent change is a
+// conflict, not a silent retry.
+func (s Service) addASAEntry(entry asaset.Entry) asaSetChange {
+	return func(_ *crypto.Keyring, _ storepaths.GenPaths, set *asaset.Set) (*asaset.Set, error) {
+		again, err := s.chainFor(entry.NetworkAtConfirmation)
+		if err != nil || again != entry.Genesis {
+			return nil, asaError{protocol.ResultCodeASAConfirmationStale, fmt.Sprintf("network %q changed while the asset was being confirmed; look it up again", entry.NetworkAtConfirmation)}
 		}
 		if err := addableIdentity(entry.Identity, set); err != nil {
 			return nil, err
 		}
 		return set.With(entry)
-	})
-	if err != nil {
-		return adminproto.AddASAResult{Code: asaCode(err, protocol.ResultCodeASAAddFailed), Error: err.Error(), CommitUncertain: uncertain, GenerationID: generationID}
 	}
-	return adminproto.AddASAResult{Success: true, GenerationID: generationID, Asset: asaInfo(entry, confirmed.Network, false)}
 }
 
 // RemoveASA removes an operator entry, refusing while any stored document
@@ -168,11 +219,9 @@ func (s Service) RemoveASA(req adminproto.RemoveASARequest) adminproto.RemoveASA
 		return adminproto.RemoveASAResult{Code: protocol.ResultCodeASAUnknownNetwork, Error: err.Error()}
 	}
 	id := asaset.Identity{Genesis: genesis, AssetID: req.AssetID}
-	var generationID string
-	var uncertain bool
 	var blocking []adminproto.ASAReference
 	var blockingOmitted int
-	err = s.mutateASASet(&generationID, &uncertain, func(kr *crypto.Keyring, active storepaths.GenPaths, set *asaset.Set) (*asaset.Set, error) {
+	generationID, uncertain, err := s.mutateASASet(func(kr *crypto.Keyring, active storepaths.GenPaths, set *asaset.Set) (*asaset.Set, error) {
 		next, found := set.Without(id)
 		if !found {
 			if builtinIdentity(id) {
@@ -214,81 +263,98 @@ func (s Service) RemoveASA(req adminproto.RemoveASARequest) adminproto.RemoveASA
 	return adminproto.RemoveASAResult{Success: true, GenerationID: generationID, GenesisHash: genesis.String()}
 }
 
-// mutateASASet, under the store mutation lock, loads the current set, lets
-// change produce the next one, mints a generation carrying it, and reloads
-// the runtime from that generation.
-func (s Service) mutateASASet(generationID *string, uncertain *bool, change func(*crypto.Keyring, storepaths.GenPaths, *asaset.Set) (*asaset.Set, error)) error {
+// asaSetChange produces the next ASA set from the current one, or refuses.
+type asaSetChange func(*crypto.Keyring, storepaths.GenPaths, *asaset.Set) (*asaset.Set, error)
+
+// mutateASASet runs mutateASASetLocked under the store mutation lock, for
+// the operator's own change, which carries no operation ID.
+func (s Service) mutateASASet(change asaSetChange) (generationID string, uncertain bool, err error) {
+	err = s.Deps.WithStoreMutation(func() error {
+		var err error
+		generationID, uncertain, err = s.mutateASASetLocked("", change)
+		return err
+	})
+	if errors.Is(err, keystore.ErrStoreLocked) {
+		return generationID, uncertain, asaError{protocol.ErrCodeSignerLocked, "identity is locked; unlock the signer before changing the ASA set"}
+	}
+	return generationID, uncertain, err
+}
+
+// mutateASASetLocked loads the current set, lets change produce the next
+// one, mints a generation carrying it under operationID (asa- and the
+// generation ID when empty), and reloads the runtime from that generation.
+// The caller holds the store mutation lock. A signer locked since the
+// caller was admitted is keystore.ErrStoreLocked, with nothing minted.
+// uncertain reports a commit that may have landed without the runtime
+// following it, which has entered recovery.
+func (s Service) mutateASASetLocked(operationID string, change asaSetChange) (generationID string, uncertain bool, err error) {
 	ir := s.Runtime
-	err := s.Deps.WithStoreMutation(func() error {
-		if ir.IsRecovery() {
-			return asaError{protocol.ResultCodeRecoveryBlocked, "the store is in recovery mode; reconcile, roll back, or restore it before changing the ASA set"}
+	if ir.IsRecovery() {
+		return "", false, asaError{protocol.ResultCodeRecoveryBlocked, "the store is in recovery mode; reconcile, roll back, or restore it before changing the ASA set"}
+	}
+	// An open keyring does not mean an unlocked signer: see
+	// commitAndReload.
+	if !ir.IsUnlocked() {
+		return "", false, fmt.Errorf("signer is not unlocked: %w", keystore.ErrStoreLocked)
+	}
+	err = ir.WithKeyring(func(kr *crypto.Keyring) error {
+		active, err := genstore.ResolveStoreRootWithKeyring(s.Deps.KeyPaths(), kr)
+		if err != nil {
+			return fmt.Errorf("resolve active generation: %w", err)
 		}
-		// An open keyring does not mean an unlocked signer: see
-		// commitAndReload.
-		if !ir.IsUnlocked() {
-			return fmt.Errorf("signer is not unlocked: %w", keystore.ErrStoreLocked)
+		set, err := asasetstore.Load(active, kr)
+		if err != nil {
+			return fmt.Errorf("verify active asa set: %w", err)
 		}
-		err := ir.WithKeyring(func(kr *crypto.Keyring) error {
-			active, err := genstore.ResolveStoreRootWithKeyring(s.Deps.KeyPaths(), kr)
-			if err != nil {
-				return fmt.Errorf("resolve active generation: %w", err)
-			}
-			set, err := asasetstore.Load(active, kr)
-			if err != nil {
-				return fmt.Errorf("verify active asa set: %w", err)
-			}
-			next, err := change(kr, active, set)
-			if err != nil {
-				return err
-			}
-			id, mintErr := s.mintGeneration(active, ASAOperation, "asa-", kr, func(staged storepaths.GenPaths, now time.Time) error {
-				return asasetstore.Write(staged, next, kr, now)
-			})
-			*generationID = id
-			if mintErr != nil {
-				if genstore.MintOutcomeOf(mintErr) != genstore.NotCommitted {
-					*uncertain = true
-					return asaError{protocol.ResultCodeASACommitUncertain, fmt.Sprintf("the ASA set may have committed as generation %s; signing is blocked pending reconciliation: %v", id, mintErr)}
-				}
-				*generationID = ""
-				return fmt.Errorf("asa set change failed before commit: %w", mintErr)
-			}
-			return nil
-		})
-		if *uncertain {
-			_, _ = ir.FollowCommit(genstore.Uncertain)
-			return err
-		}
+		next, err := change(kr, active, set)
 		if err != nil {
 			return err
 		}
-		if _, err := ir.FollowCommit(genstore.Committed); err != nil {
-			*uncertain = true
-			return asaError{protocol.ResultCodeASAReloadFailed, "the ASA set committed as generation " + *generationID + " but runtime reload failed; signing is blocked pending recovery: " + err.Error()}
+		id, mintErr := s.mintGeneration(active, ASAOperation, "asa-", operationID, kr, func(staged storepaths.GenPaths, now time.Time) error {
+			return asasetstore.Write(staged, next, kr, now)
+		})
+		generationID = id
+		if mintErr != nil {
+			if genstore.MintOutcomeOf(mintErr) != genstore.NotCommitted {
+				uncertain = true
+				return asaError{protocol.ResultCodeASACommitUncertain, fmt.Sprintf("the ASA set may have committed as generation %s; signing is blocked pending reconciliation: %v", id, mintErr)}
+			}
+			generationID = ""
+			return fmt.Errorf("asa set change failed before commit: %w", mintErr)
 		}
 		return nil
 	})
-	if errors.Is(err, keystore.ErrStoreLocked) {
-		return asaError{protocol.ErrCodeSignerLocked, "identity is locked; unlock the signer before changing the ASA set"}
+	if uncertain {
+		_, _ = ir.FollowCommit(genstore.Uncertain)
+		return generationID, true, err
 	}
-	return err
+	if err != nil {
+		return generationID, false, err
+	}
+	if _, err := ir.FollowCommit(genstore.Committed); err != nil {
+		return generationID, true, asaError{protocol.ResultCodeASAReloadFailed, "the ASA set committed as generation " + generationID + " but runtime reload failed; signing is blocked pending recovery: " + err.Error()}
+	}
+	return generationID, false, nil
 }
 
 // mintGeneration mints the successor of active that write makes, recorded
-// as operation with an operation ID of idPrefix and the generation ID, and
-// checked by the node's standard candidate validation: the commit of an ASA
-// set or policy preset change.
-func (s Service) mintGeneration(active storepaths.GenPaths, operation, idPrefix string, kr *crypto.Keyring, write func(staged storepaths.GenPaths, now time.Time) error) (string, error) {
+// as operation with operationID, or idPrefix and the generation ID when
+// it is empty, and checked by the node's standard candidate validation:
+// the commit of an ASA set or policy preset change.
+func (s Service) mintGeneration(active storepaths.GenPaths, operation, idPrefix, operationID string, kr *crypto.Keyring, write func(staged storepaths.GenPaths, now time.Time) error) (string, error) {
 	now := s.now()
 	generationID, err := genstore.NewGenerationID(now)
 	if err != nil {
 		return "", err
 	}
+	if operationID == "" {
+		operationID = idPrefix + generationID
+	}
 	_, err = genstore.Mint(s.Deps.KeyPaths(), genstore.MintRequest{
 		GenerationID: generationID,
 		Parent:       active.GenerationID(),
 		Operation:    operation,
-		OperationID:  idPrefix + generationID,
+		OperationID:  operationID,
 		CreatedAt:    now,
 		Integrity:    kr,
 		Apply: func(staged storepaths.GenPaths) error {

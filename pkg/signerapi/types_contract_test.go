@@ -213,8 +213,10 @@ func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
 			{"asset_lookup_request.json", assertContractRoundTrip[AssetLookupRequest]},
 			{"asset_lookup_response.json", assertContractRoundTrip[AssetLookupResponse]},
 			{"change_file_request.json", assertContractRoundTrip[FileChangeRequest]},
+			{"change_file_request_asset.json", assertContractRoundTrip[FileChangeRequest]},
 			{"change_response_filed.json", assertContractRoundTrip[ChangeResponse]},
 			{"change_response_open.json", assertContractRoundTrip[ChangeResponse]},
+			{"change_response_open_asset.json", assertContractRoundTrip[ChangeResponse]},
 			{"change_response_rejected.json", assertContractRoundTrip[ChangeResponse]},
 			{"change_list_response.json", assertContractRoundTrip[ChangeListResponse]},
 			{"change_list_response_stale.json", assertContractRoundTrip[ChangeListResponse]},
@@ -256,10 +258,12 @@ func TestSignerAPIRequestFixturesValidate(t *testing.T) {
 	if err := lookup.Validate(); err != nil {
 		t.Fatalf("asset_lookup_request.json: Validate() = %v", err)
 	}
-	var change FileChangeRequest
-	agentAPIContract.readMetadata(t, "change_file_request.json", &change)
-	if err := change.Validate(); err != nil {
-		t.Fatalf("change_file_request.json: Validate() = %v", err)
+	for _, name := range []string{"change_file_request.json", "change_file_request_asset.json"} {
+		var change FileChangeRequest
+		agentAPIContract.readMetadata(t, name, &change)
+		if err := change.Validate(); err != nil {
+			t.Fatalf("%s: Validate() = %v", name, err)
+		}
 	}
 	for name, r := range map[string]RotatingPrepareRequest{
 		"no account": {TxnBytesHex: "00"},

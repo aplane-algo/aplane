@@ -18,7 +18,7 @@ contracts; these models cover narrower security-critical transitions.
 | `store_root_commit.tla` | atomic generation/key-authority commit, exact-input promotion, crash classification, and quarantine |
 | `enrollment_queue.tla` | enrollment registries, one per role, and the queue under the applied-vs-durable publication rule; one role per key, across crashes |
 | `connection_revocation.tla` | what revoking an enrolled key does to its live connections: the role bound at the handshake, the re-check before tracking, the flag pass after the registry publish, and admission under the store mutation lock |
-| `change_queue.tla` | the agents' change queue: filing on the current base and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage, and retirement at revocation and before re-enrollment, across failed writes and crashes |
+| `change_queue.tla` | the agents' change queue, of policy changes and asset changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage, and retirement at revocation and before re-enrollment, across failed writes and crashes |
 | `recovery_binding.tla` | which generation the runtime binds, serves, and maintains after a failed post-commit reload |
 | `rotating_leaf_release.tla` | one-time leaf choice for a rotating leaf-family stage: release memory, audit restore after unlock, and the status-pass clear |
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
@@ -1344,3 +1344,55 @@ under symmetry). The approval is a new store-commit caller of
 `connection_revocation.tla`'s `Admit`; both are anchored, with no guard
 order changed. Negative-control counts depend on the worker count, unlike
 a full run's: record them from the runner's single worker.
+
+Changed 2026-12-18: `change_queue.tla` gained asset changes (step D3a). A
+change now has a kind, fixed at `File`: a policy change, or an asset change
+naming one of `Assets`. Each kind has its own base (`OffBase`, as the
+code's `nodeBase.stale`). A policy change's is the policy base as before, a
+generation index: every change's commit mints a new one, an asset change's
+too (the snapshot digests the ASA set), and so does the operator's ASA set
+change, a new action, `OperatorASA`, that adds an asset to the set or
+removes it; the operator's policy apply mints one or keeps its parent's, as
+before. The code's snapshot is a content digest, which can come back to an
+earlier value (an add then a remove, the removal of a confirmation a
+built-in shadows); the model counts each as a new base, as it did for a
+policy set back as it was, which only removes behaviours in which a pending
+change becomes approvable again. An asset change's base is its asset's
+absence from the ASA set, judged, as in the code, by the set as it stands:
+a commit adding the asset takes the change off its base, and the operator's
+later removal puts it back on, if nothing marked it stale in between; no
+recorded configuration commits a change after that, which needs a third
+generation (`MaxGen` is 2). `File` takes the kind and refuses an asset the
+set holds; the approval's and the commit's base checks are per kind
+(`ChecksOwnBase`: `ChecksBase` for a policy change, the new
+`ChecksAssetBase` for an asset change); an asset change's commit adds its
+asset; and `ApproveDrift` is the approval whose second read found the asset
+changed or gone, which ends the change stale and marks every other pending
+change off its base in one publish (`assetBaseLocked`, `endStaleLocked`).
+CQ3 now reads per kind, every policy check as strong as before. The normal
+configuration and its negative controls have one asset, the deep
+configuration two: changes for two different assets that both apply are
+explored only in the deep run. With two assets the normal run reached
+32,426,880 states under symmetry and took about 30 minutes on the runner's
+single worker, which would make the formal job CI's longest, and no
+invariant depends on that case, which shows only that one asset's commit
+leaves a change for another approvable. The new negative control
+`change_queue_negative_assetbase.cfg` turns off both checks of an asset
+change's base and violates CQ3 after 10,374 states at depth 6: an agent
+files a change for the asset, the operator adds the asset, and the change
+is approved and committed. Every earlier negative control still fails on
+its property at its earlier depth, with more states: reserve 300 (was 108),
+base 15,553 (was 2,958), filer 398 (was 185), reenroll 2,425 (was 882),
+resolve 94,755 (was 18,872), uncertain 31,726 (was 6,743), release 256,455
+(was 48,378) and replay 102 (was 44). Normal run: 17,852,207 states at
+depth 26 (was 3,033,738 at depth 26), about 15 minutes with the negatives
+on the runner's single worker. Deep run, two agents and two assets under
+`Symmetry`: 170,421,774 states at depth 30 (was 15,869,409 at depth 31),
+about 47 minutes on eight workers, run by hand rather than through a whole
+`make formal-test-deep`. In the code, dropping the asset's own base check
+in `assetBaseLocked` fails
+`TestAnAssetTheOperatorAddedMakesItsProposalStale`, and dropping the
+commit's addability check in `addASAEntry` fails
+`TestAddASAMintsAndReloads`, which now adds a confirmation read before the
+first add. The mutation table in the companion was recorded on the model
+before asset changes.

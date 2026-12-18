@@ -744,6 +744,12 @@ apadmin asa remove private-dev 1234567 # remove a confirmation
 - Adding and removing commit a new store generation, like a policy apply.
   Backups do not carry the ASA set: after restoring a backup onto a fresh
   node, confirm the assets again.
+- An enrolled agent can propose an asset (`POST /changes` with kind
+  `asset`); the node reads it from its own algod and keeps what it read for
+  your review in `apadmin changes show`, which also flags assets whose name
+  or unit reads the same. Approving it adds it as **add** does: the node
+  reads the asset again and adds it only if nothing changed (see
+  [apadmin changes](USER_COMMANDS.md#apadmin-changes)).
 
 `apadmin policy check` and `apply` refuse a document you submit that names
 something the node does not know:

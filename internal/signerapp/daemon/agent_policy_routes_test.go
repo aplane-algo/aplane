@@ -10,7 +10,9 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
@@ -136,37 +138,94 @@ func TestPolicyReadsForAnAgent(t *testing.T) {
 	}
 }
 
-// algodAssets answers a testnet algod's version and asset reads under the
-// path the node's algod URL names, and counts
-// the asset reads: asset 12345 is a widget whose total no JSON number keeps
-// exactly, the node has no asset 404, and asset 500 fails with an error
-// naming the node's secrets.
+// testAssetCreator is every test asset's creator.
+const testAssetCreator = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
+
+// algodAssets serves the testnet genesis hash on the path the node's algod
+// URL names, and counts the asset reads: every asset is a widget whose
+// total no JSON number keeps exactly, the node has no asset 404, and asset
+// 500 fails with an error naming the node's secrets. A test changes the
+// chain between reads through its fields.
 type algodAssets struct {
+	mu    sync.Mutex
 	reads int
+	// manager is every asset's manager; gone makes every asset read find
+	// nothing, and failing makes every one fail.
+	manager       string
+	gone, failing bool
+	// units gives the assets it names a unit other than WDG.
+	units map[uint64]string
+	// gate, when set, holds each asset read until it is closed, after
+	// telling reading the read started.
+	gate, reading chan struct{}
 }
 
 func (a *algodAssets) RoundTrip(req *http.Request) (*http.Response, error) {
 	status, body := http.StatusOK, any(nil)
 	path := strings.TrimPrefix(req.URL.Path, "/SECRET-PATH")
+	id, isAsset := strings.CutPrefix(path, "/v2/assets/")
 	switch {
 	case path == "/versions":
 		body = map[string]any{"genesis_hash_b64": testnetGenesisB64, "genesis_id": "testnet-v1.0", "versions": []string{"v2"}, "build": map[string]any{}}
-	case path == "/v2/assets/404":
-		a.reads++
-		status, body = http.StatusNotFound, map[string]any{"message": "asset does not exist"}
-	case path == "/v2/assets/500":
-		a.reads++
-		status, body = http.StatusInternalServerError, map[string]any{"message": "SECRET-ALGOD-DETAIL"}
-	case strings.HasPrefix(path, "/v2/assets/"):
-		a.reads++
-		body = map[string]any{"index": 12345, "params": map[string]any{
-			"creator": "CREATOR", "decimals": 2, "name": "Widget", "unit-name": "WDG", "total": uint64(math.MaxUint64), "url": "https://example.com",
-		}}
+	case isAsset:
+		status, body = a.readAsset(id)
 	default:
 		status, body = http.StatusNotFound, map[string]any{}
 	}
 	raw, _ := json.Marshal(body)
 	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(raw)), Header: http.Header{"Content-Type": {"application/json"}}}, nil
+}
+
+func (a *algodAssets) readAsset(id string) (int, any) {
+	a.mu.Lock()
+	a.reads++
+	manager, gone, failing, gate, reading := a.manager, a.gone, a.failing, a.gate, a.reading
+	unit, ok := a.units[parseAssetID(id)]
+	a.mu.Unlock()
+	if gate != nil {
+		reading <- struct{}{}
+		<-gate
+	}
+	if !ok {
+		unit = "WDG"
+	}
+	switch {
+	case id == "404" || gone:
+		return http.StatusNotFound, map[string]any{"message": "asset does not exist"}
+	case id == "500" || failing:
+		return http.StatusInternalServerError, map[string]any{"message": "SECRET-ALGOD-DETAIL"}
+	}
+	return http.StatusOK, map[string]any{"index": parseAssetID(id), "params": map[string]any{
+		"creator": testAssetCreator, "decimals": 2, "name": "Widget", "unit-name": unit, "total": uint64(math.MaxUint64),
+		"url": "https://example.com", "manager": manager,
+	}}
+}
+
+func parseAssetID(id string) uint64 {
+	n, _ := strconv.ParseUint(id, 10, 64)
+	return n
+}
+
+// readCount is the asset reads so far.
+func (a *algodAssets) readCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.reads
+}
+
+// set changes the chain under the fake's lock.
+func (a *algodAssets) set(change func(*algodAssets)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	change(a)
+}
+
+// serveAssets makes node the algod the server reads testnet from.
+func serveAssets(server *Signer, node *algodAssets) {
+	server.config.Algod = config.AlgodConfig{"testnet": &config.AlgodNetworkConfig{Server: "http://mock-algod/SECRET-PATH"}}
+	server.makeAlgod = func(serverURL, token string) (*algod.Client, error) {
+		return algod.MakeClientWithTransport(serverURL, token, nil, node)
+	}
 }
 
 // An agent looks up an asset the node could add, through the node's own
@@ -176,10 +235,7 @@ func (a *algodAssets) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestAssetLookupForAnAgent(t *testing.T) {
 	server, client, agent := routeTestSigner(t)
 	node := &algodAssets{}
-	server.config.Algod = config.AlgodConfig{"testnet": &config.AlgodNetworkConfig{Server: "http://mock-algod/SECRET-PATH"}}
-	server.makeAlgod = func(serverURL, token string) (*algod.Client, error) {
-		return algod.MakeClientWithTransport(serverURL, token, nil, node)
-	}
+	serveAssets(server, node)
 	lookup := func(fingerprint string, role auth.Role, req signerapi.AssetLookupRequest) *httptest.ResponseRecorder {
 		return serveAs(server, fingerprint, role, http.MethodPost, "/assets/lookup", req)
 	}

@@ -21,7 +21,7 @@ func fileChange(filer string) func(*changequeue.Queue) (*changequeue.Queue, erro
 	return func(q *changequeue.Queue) (*changequeue.Queue, error) {
 		next, _, err := q.File(changequeue.Filing{
 			ID: changequeue.NewID(), Filer: filer, Kind: changequeue.KindPolicies,
-			Policies: changequeue.PolicyChange{
+			Policies: &changequeue.PolicyChange{
 				BasePolicySetSHA256: strings.Repeat("ab", 32), BaseSnapshotSHA256: strings.Repeat("cd", 32),
 				Documents: []changequeue.PolicyDocument{{Key: "default", Document: "{}"}},
 			},

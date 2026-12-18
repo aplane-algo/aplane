@@ -6,6 +6,7 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -243,7 +244,8 @@ func (m Model) handleChangesKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // approveFromList opens the approval of the marked changes, in the order
-// the pane shows them, or of the selected change when none is marked.
+// the pane shows them, policy changes before assets (approvalRank), or of
+// the selected change when none is marked.
 func (m Model) approveFromList() (tea.Model, tea.Cmd) {
 	var changes []protocol.ChangeSummaryWire
 	for _, change := range m.changeRows() {
@@ -384,7 +386,30 @@ func (m Model) changeRow(cursor string, change protocol.ChangeSummaryWire, now t
 	}
 	head := fmt.Sprintf("%s%s%s  %s  ", cursor, mark, termsafe.ASCII(change.ID), padRight(termsafe.ASCII(state), changeStateWidth))
 	keysWidth := max(width-len(head)-changeWhenWidth-2, 4)
-	return head + padRight(m.changeKeysCell(change.Keys, keysWidth), keysWidth) + "  " + changeWhen(change, now)
+	return head + padRight(m.changeTargetCell(change, keysWidth), keysWidth) + "  " + changeWhen(change, now)
+}
+
+// changeTargetCell names what a change proposes in a row of width columns:
+// the asset, by its ID and then the unit the node observed, or the keys.
+// The ID is whole whenever it fits and only the unit is cut, so two assets
+// claiming one unit never share a row. An ID wider than the row, more
+// digits than any asset a chain has made, keeps both its ends. The details
+// under the list name the asset whole.
+func (m Model) changeTargetCell(change protocol.ChangeSummaryWire, width int) string {
+	if a := change.Asset; a != nil {
+		const word = "asset "
+		cell := word + ellipsizeMiddle(strconv.FormatUint(a.AssetID, 10), width-len(word))
+		if a.UnitName == "" {
+			return cell
+		}
+		// A cut unit shows at least its quote and first character.
+		unit := termsafe.QuotedField("", a.UnitName, 0)
+		if room := width - len(cell) - 1; len(unit) <= room || room >= len(`"U...`) {
+			cell += " " + ellipsize(unit, room)
+		}
+		return cell
+	}
+	return m.changeKeysCell(change.Keys, width)
 }
 
 // changeKeysCell names a change's keys in a row of width columns: each by
@@ -468,6 +493,12 @@ func (m Model) selectedChangeDetails(width int) []string {
 	}
 	if more := len(change.Keys) - changeDetailKeys; more > 0 {
 		lines = append(lines, fmt.Sprintf("%sand %d more", indent, more))
+	}
+	if a := change.Asset; a != nil {
+		lines = append(lines, field("Asset", fmt.Sprintf("%d on %s", a.AssetID, a.Network)))
+		if a.UnitName != "" {
+			lines = append(lines, termsafe.QuotedField(name("Unit"), a.UnitName, width))
+		}
 	}
 	if change.GenerationID != "" {
 		lines = append(lines, field("Generation", change.GenerationID))

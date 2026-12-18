@@ -56,8 +56,8 @@
   {
     "spec": "change_queue",
     "cfg": "change_queue_deep",
-    "distinct_states": 15869409,
-    "depth": 31
+    "distinct_states": 170421774,
+    "depth": 30
   },
   {
     "spec": "rotating_leaf_release",

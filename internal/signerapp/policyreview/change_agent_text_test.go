@@ -147,3 +147,59 @@ func TestTheReviewQuotesTheNodesTextInASCII(t *testing.T) {
 		t.Fatalf("the review writes an arrow of the node's text raw:\n%s", got)
 	}
 }
+
+// An asset change's review names its chain and full numeric ID, quotes the
+// issuer's text, and lists the control addresses in full, none when
+// empty. Whatever the issuer wrote, the escaped review has no line it
+// started, and a lookalike letter shows as an escape.
+func TestPrintChangeRendersAnAsset(t *testing.T) {
+	arrow := string(rune(0x2192))
+	cyrillicA := string(rune(0x0430))
+	creator := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
+	review := protocol.ChangeReviewMessage{
+		Change: protocol.ChangeSummaryWire{ID: "chg-1", Kind: "asset", State: "pending", Stale: true,
+			Asset: &protocol.ChangeAssetWire{Network: "testnet", GenesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=", AssetID: 18446744073709551615, UnitName: "US" + cyrillicA + "\nINJECTED"}},
+		Asset: &protocol.ChangeAssetReviewWire{
+			Network: "testnet", GenesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=", AssetID: 18446744073709551615,
+			Observation: protocol.ASAObservation{
+				Name: "Tether\nINJECTED " + arrow, UnitName: "US" + cyrillicA + "\nINJECTED", Decimals: 6, Total: 18446744073709551615,
+				URL: "https://ex" + cyrillicA + "mple.com/\x1b[2J\u202e", Creator: creator, Manager: creator,
+			},
+			Collisions: []protocol.ChangeAssetCollisionWire{
+				{Field: "unit", Origin: "builtin", Network: "mainnet", GenesisHash: "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=", AssetID: 31566704},
+				{Field: "name", Origin: "proposed", Network: "testnet", AssetID: 99, Change: "chg-2"},
+			},
+		},
+	}
+	var sb strings.Builder
+	PrintChangeSummary(&sb, review.Change)
+	PrintChange(&sb, review, nil, nil)
+	got := sb.String()
+	for _, want := range []string{
+		`asset testnet 18446744073709551615 "US\u0430\nINJECTED"`,
+		`asset 18446744073709551615 on testnet, genesis hash SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=`,
+		`  name "Tether\nINJECTED \u2192"`,
+		`  unit "US\u0430\nINJECTED"`,
+		`  total 18446744073709551615 base units`,
+		`  url "https://ex\u0430mple.com/\x1b[2J\u202e"`,
+		"  creator " + creator,
+		"  manager " + creator,
+		"  reserve none",
+		"  clawback none",
+		"warning: its unit reads as that of built-in asset 31566704 on mainnet",
+		"warning: its name reads as that of asset 99 on testnet, which change chg-2 proposes",
+		staleAssetNote,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q missing from:\n%s", want, got)
+		}
+	}
+	for _, line := range strings.Split(EscapeChange(got), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "INJECTED") || strings.Contains(line, arrow) || strings.ContainsAny(line, "\x1b\u202e") {
+			t.Errorf("the issuer's text reaches the review raw: %q", line)
+		}
+	}
+	if StaleChangeNote("asset") == StaleChangeNote("policies") {
+		t.Error("an asset change's stale note is a policy change's")
+	}
+}

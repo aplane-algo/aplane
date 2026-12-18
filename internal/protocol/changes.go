@@ -23,22 +23,33 @@ const (
 
 // ChangeSummaryWire is one change without its documents.
 type ChangeSummaryWire struct {
-	ID                  string    `json:"id"`
-	Filer               string    `json:"filer"`
-	FilerLabel          string    `json:"filer_label,omitempty"`
-	RequestID           string    `json:"request_id,omitempty"`
-	Kind                string    `json:"kind"`
-	State               string    `json:"state"`
-	Keys                []string  `json:"keys"`
-	ContentSHA256       string    `json:"content_sha256"`
-	BasePolicySetSHA256 string    `json:"base_policy_set_sha256,omitempty"`
-	BaseSnapshotSHA256  string    `json:"base_snapshot_sha256,omitempty"`
-	CreatedAt           time.Time `json:"created_at"`
-	ExpiresAt           time.Time `json:"expires_at"`
-	StateChangedAt      time.Time `json:"state_changed_at"`
-	GenerationID        string    `json:"generation_id,omitempty"`
-	Reason              string    `json:"reason,omitempty"`
-	Stale               bool      `json:"stale,omitempty"`
+	ID                  string           `json:"id"`
+	Filer               string           `json:"filer"`
+	FilerLabel          string           `json:"filer_label,omitempty"`
+	RequestID           string           `json:"request_id,omitempty"`
+	Kind                string           `json:"kind"`
+	State               string           `json:"state"`
+	Keys                []string         `json:"keys"`
+	Asset               *ChangeAssetWire `json:"asset,omitempty"`
+	ContentSHA256       string           `json:"content_sha256"`
+	BasePolicySetSHA256 string           `json:"base_policy_set_sha256,omitempty"`
+	BaseSnapshotSHA256  string           `json:"base_snapshot_sha256,omitempty"`
+	CreatedAt           time.Time        `json:"created_at"`
+	ExpiresAt           time.Time        `json:"expires_at"`
+	StateChangedAt      time.Time        `json:"state_changed_at"`
+	GenerationID        string           `json:"generation_id,omitempty"`
+	Reason              string           `json:"reason,omitempty"`
+	Stale               bool             `json:"stale,omitempty"`
+}
+
+// ChangeAssetWire names an asset change's asset: the network the agent
+// named, the chain it named then and the asset ID, with the unit the node
+// observed while the change is open.
+type ChangeAssetWire struct {
+	Network     string `json:"network"`
+	GenesisHash string `json:"genesis_hash"`
+	AssetID     uint64 `json:"asset_id"`
+	UnitName    string `json:"unit_name,omitempty"`
 }
 
 type ListChangesMessage struct {
@@ -91,8 +102,34 @@ type ChangeReviewMessage struct {
 	Errors                 []PolicyProblemWire        `json:"errors,omitempty"`
 	Warnings               []PolicyProblemWire        `json:"warnings,omitempty"`
 	ExternalSources        []ChangeExternalSourceWire `json:"external_sources,omitempty"`
+	Asset                  *ChangeAssetReviewWire     `json:"asset,omitempty"`
 	Code                   string                     `json:"code,omitempty"`
 	Error                  string                     `json:"error,omitempty"`
+}
+
+// ChangeAssetReviewWire is an open asset change's review: the chain (the
+// token naming it now, empty when none does, and its genesis hash), the
+// asset ID, what the node observed at filing and when, and the assets
+// whose name or unit reads the same.
+type ChangeAssetReviewWire struct {
+	Network     string                     `json:"network,omitempty"`
+	GenesisHash string                     `json:"genesis_hash"`
+	AssetID     uint64                     `json:"asset_id"`
+	ObservedAt  time.Time                  `json:"observed_at"`
+	Observation ASAObservation             `json:"observation"`
+	Collisions  []ChangeAssetCollisionWire `json:"collisions,omitempty"`
+}
+
+// ChangeAssetCollisionWire is an asset whose name or unit (field) reads as
+// the proposed asset's: a builtin, an operator confirmation, or one another
+// open change proposes (origin proposed, with its change ID).
+type ChangeAssetCollisionWire struct {
+	Field       string `json:"field"`
+	Origin      string `json:"origin"`
+	Network     string `json:"network,omitempty"`
+	GenesisHash string `json:"genesis_hash"`
+	AssetID     uint64 `json:"asset_id"`
+	Change      string `json:"change,omitempty"`
 }
 
 type GetChangeDocumentMessage struct {

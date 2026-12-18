@@ -26,7 +26,8 @@ const maxInvalidProblems = 8
 // operator's review. It returns the HTTP status: 201 for a new change, 200
 // for a request ID that returned the change it filed before. Every filing
 // that passes its request checks counts against the agent's change-write
-// budget, one the node then refuses included.
+// budget, one the node then refuses included; an asset filing, which may
+// read the network, counts against its asset-lookup budget as well.
 func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req signerapi.FileChangeRequest) (*signerapi.ChangeResponse, int, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return nil, 0, err
@@ -37,12 +38,18 @@ func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req
 	if err := s.chargeChangeWrite(ctx); err != nil {
 		return nil, 0, err
 	}
-	filing := adminproto.FileChangeRequest{
-		RequestID: req.RequestID, Kind: req.Kind,
-		BasePolicySetSHA256: req.Policies.BasePolicySetSHA256, BaseSnapshotSHA256: req.Policies.BaseSnapshotSHA256,
-	}
-	for _, doc := range req.Policies.Documents {
-		filing.Documents = append(filing.Documents, adminproto.PolicyDocument{Key: doc.Selector, Document: doc.Document})
+	filing := adminproto.FileChangeRequest{RequestID: req.RequestID, Kind: req.Kind}
+	switch req.Kind {
+	case signerapi.ChangeKindAsset:
+		if err := s.chargeAssetLookup(ctx); err != nil {
+			return nil, 0, err
+		}
+		filing.Asset = adminproto.LookupASARequest{Network: req.Asset.Network, AssetID: req.Asset.AssetID}
+	default:
+		filing.BasePolicySetSHA256, filing.BaseSnapshotSHA256 = req.Policies.BasePolicySetSHA256, req.Policies.BaseSnapshotSHA256
+		for _, doc := range req.Policies.Documents {
+			filing.Documents = append(filing.Documents, adminproto.PolicyDocument{Key: doc.Selector, Document: doc.Document})
+		}
 	}
 	result := s.Deps.Policy.FileChange(ctx, filing)
 	if !result.Success {
@@ -90,7 +97,12 @@ func (s Service) GetChange(ctx context.Context, ir *productruntime.Runtime, id s
 	if !result.Success {
 		return nil, changeError(result.Code, result.Error, nil)
 	}
-	return &signerapi.ChangeResponse{Change: wireChange(result.Change, result.Documents)}, nil
+	change := wireChange(result.Change, result.Documents)
+	if change.Asset != nil && result.Observation != nil {
+		observation := wireAssetObservation(*result.Observation)
+		change.Asset.ObservedAt, change.Asset.Observation = result.ObservedAt.UTC().Truncate(time.Second), &observation
+	}
+	return &signerapi.ChangeResponse{Change: change}, nil
 }
 
 // WithdrawChange answers DELETE /changes/{id}: the agent ends one of its
@@ -121,6 +133,16 @@ func (s Service) chargeChangeWrite(ctx context.Context) *svcerr.Error {
 	return nil
 }
 
+// chargeAssetLookup counts one asset lookup against the caller's budget,
+// as chargeChangeWrite does a change write.
+func (s Service) chargeAssetLookup(ctx context.Context) *svcerr.Error {
+	identity := auth.IdentityFromContext(ctx)
+	if identity != nil && !s.Deps.Budgets.AllowAssetLookup(identity.ID) {
+		return &svcerr.Error{Kind: svcerr.KindRateLimited, Message: "too many asset lookups; try again in a minute"}
+	}
+	return nil
+}
+
 func wireChange(change adminproto.ChangeSummary, docs []adminproto.PolicyDocument) signerapi.Change {
 	wire := signerapi.Change{
 		ID: change.ID, RequestID: change.RequestID, Kind: change.Kind, State: change.State,
@@ -141,6 +163,9 @@ func wireChange(change adminproto.ChangeSummary, docs []adminproto.PolicyDocumen
 			content.Documents[i] = signerapi.PolicyChangeDocument{Selector: doc.Key, Document: doc.Document}
 		}
 		wire.Policies = content
+	}
+	if a := change.Asset; a != nil {
+		wire.Asset = &signerapi.AssetChange{Network: a.Network, GenesisHash: a.GenesisHash, AssetID: a.AssetID}
 	}
 	return wire
 }
@@ -170,6 +195,9 @@ func changeError(code, message string, problems []adminproto.PolicyProblem) *svc
 		return &svcerr.Error{Kind: svcerr.KindNotFound, Message: message}
 	case protocol.ResultCodeChangeKeyNotOwned:
 		return &svcerr.Error{Kind: svcerr.KindForbidden, Message: message}
+	case protocol.ResultCodeASAUnknownNetwork, protocol.ResultCodeASABuiltin, protocol.ResultCodeASAAlreadyConfirmed,
+		protocol.ResultCodeASALookupFailed:
+		return assetLookupError(code, message)
 	case protocol.ErrCodeSignerLocked:
 		return lockedError()
 	case protocol.ErrCodeAuthorizationDenied:

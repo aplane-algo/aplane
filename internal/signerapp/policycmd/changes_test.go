@@ -232,3 +232,40 @@ func TestChangesApproveAndRejectSendWhatTheOperatorGave(t *testing.T) {
 		t.Fatalf("refused approval: %v\n%s", err, stderr)
 	}
 }
+
+// changes show prints an asset change's review, escaped, with the command
+// that approves it, and reads no document; approve names the asset added.
+func TestChangesShowAndApproveAnAsset(t *testing.T) {
+	onlineEnv(t)
+	session := newFakeSession("signer")
+	change := protocol.ChangeSummaryWire{ID: "chg-1", Kind: "asset", State: "pending", ContentSHA256: "abc123",
+		Asset: &protocol.ChangeAssetWire{Network: "testnet", GenesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=", AssetID: 777, UnitName: "WDG\x1b[2J"}}
+	session.changeReview = protocol.ChangeReviewMessage{Success: true, Change: change, Asset: &protocol.ChangeAssetReviewWire{
+		Network: "testnet", GenesisHash: change.Asset.GenesisHash, AssetID: 777,
+		Observation: protocol.ASAObservation{Name: "Widget\nINJECTED", UnitName: "WDG\x1b[2J", URL: "https://example.com"},
+	}}
+	out, _, err := runChangesCommand(t, session, "show", "chg-1")
+	if err != nil {
+		t.Fatalf("show: %v\n%s", err, out)
+	}
+	for _, want := range []string{"asset testnet 777 \"WDG\\x1b[2J\"", "asset 777 on testnet", `  name "Widget\nINJECTED"`,
+		"approve with: apadmin changes approve chg-1 --sha256 abc123"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q missing from:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "\nINJECTED") {
+		t.Fatalf("show prints the issuer's text raw:\n%s", out)
+	}
+	for _, request := range session.changeRequests {
+		if _, ok := request.(protocol.GetChangeDocumentMessage); ok {
+			t.Fatal("show read a document of an asset change")
+		}
+	}
+
+	session.approveResult = protocol.ApproveChangeResultMessage{Success: true, GenerationID: "gen-1-00000000", Change: change}
+	out, _, err = runChangesCommand(t, session, "approve", "chg-1", "--sha256", "abc123")
+	if err != nil || !strings.Contains(out, "change chg-1 applied as generation gen-1-00000000: asset 777 on testnet added to the ASA set") {
+		t.Fatalf("approve: %v\n%s", err, out)
+	}
+}

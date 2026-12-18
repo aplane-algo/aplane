@@ -72,7 +72,7 @@ Each line is a JSON object with the following fields:
 | `expected_policy_set_sha256`, `expected_snapshot_sha256` | string | The digests an apply request expects: the request's claim, not verified state |
 | `base_policy_set_sha256`, `policy_set_sha256` | string | The verified policy set an apply changed, and the set it left |
 | `asa_action` | string | `add` or `remove` |
-| `network`, `genesis_hash`, `asset_id` | | The asset an ASA set change names; on an outcome, the chain it was resolved to |
+| `network`, `genesis_hash`, `asset_id` | | The asset an ASA set change, or an agent's asset change, names; on an ASA set outcome, the chain it was resolved to |
 | `policy_preset_action` | string | `save`, `delete`, or `delete-all` (`apadmin policy preset clear`) |
 | `policy_preset` | string | The preset a save or delete names |
 | `expected_policy_preset_sha256` | string | The document a replace or delete expects: the request's claim, not verified state |
@@ -198,10 +198,14 @@ generation records say what committed. Offline `apadmin policy rescue` and
 
 ### Agent Changes
 
-An enrolled agent's policy change moves through the change queue; each
-transition is one entry naming the change by `change_id`, the agent as
-`requester_principal`, the selectors it names as `policy_updates`, and its
-`content_sha256`, never a document.
+An enrolled agent's change, policy documents or an asset to add to the ASA
+set, moves through the change queue; each transition is one entry naming
+the change by `change_id`, the agent as `requester_principal`, its target
+(the selectors a policies change names as `policy_updates`, or an asset
+change's `network`, `genesis_hash` and `asset_id`), and its
+`content_sha256`, never a document or what the node observed of an asset.
+An approved asset change writes no ASA set entry of its own: its change
+entries are its record.
 
 | Event | Description |
 |-------|-------------|
@@ -209,7 +213,7 @@ transition is one entry naming the change by `change_id`, the agent as
 | `CHANGE_WITHDRAWN` | Its agent withdrew a pending change |
 | `CHANGE_REJECTED` | The operator rejected it, with the reason the agent reads |
 | `CHANGE_EXPIRED` | A pending change lapsed after 7 days; the node's entry |
-| `CHANGE_STALE` | The node's policy moved from the change's base, so no approval applies it; the node's entry |
+| `CHANGE_STALE` | No approval can apply the change: the node moved from its base, or an approval found its asset changed or gone. The change an approval was refused for is the operator's entry, under the approving session, with `result_code` (`policy_snapshot_changed`, or `confirmation_stale` for an asset) and a `reason` naming what moved, the fields that changed, or that the asset is gone; every other change it, or a filing, marks stale is the node's entry |
 | `CHANGE_REVOKED` | Its agent's key was revoked, or is being enrolled again |
 | `CHANGE_APPLY_INTENT` | The operator approved it; written and fsynced before the commit, with `operation_id` (`change-<id>`, which the generation it mints records) and `parent_generation_id`, the generation it was reserved at |
 | `CHANGE_APPLIED` | It was committed as `generation_id` |

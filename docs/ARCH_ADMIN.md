@@ -1061,9 +1061,10 @@ Policy selection semantics:
 
 #### Agent Change Review
 
-Enrolled agents file policy changes over HTTP (`POST /changes`, see
-[ARCH_SIGNING.md](ARCH_SIGNING.md)); none takes effect until the operator
-approves it here, under `agent_changes: direct` too. The queue is
+Enrolled agents file changes over HTTP (`POST /changes`, see
+[ARCH_SIGNING.md](ARCH_SIGNING.md)): policy documents (kind `policies`) or
+an asset to add to the ASA set (kind `asset`). None takes effect until the
+operator approves it here, under `agent_changes: direct` too. The queue is
 `identities/default/pending_changes.json` (`internal/signerapp/changequeue`):
 outside the generation tree, never in a backup, at most 16 changes and 8 MiB
 of content open per agent, 64 and 32 MiB per node, each pending change
@@ -1077,13 +1078,19 @@ agent key is not enrolled again (see the last item below).
 
 - change summary: `id`, `filer` (the agent's principal), optional
   `filer_label` (its enrolled label, empty once the key is gone),
-  `request_id`, `kind` (`policies`), `state`, `keys`, `content_sha256`,
-  `base_policy_set_sha256`, `base_snapshot_sha256`, `created_at`,
-  `expires_at`, `state_changed_at`, optional `generation_id` (once applied),
-  `reason` (a rejection's, or why an application failed, which the agent
-  reads: a fixed text naming the code, never the node's error) and `stale` (a
-  pending change whose base the node has moved from). States are those of
-  the HTTP contract: `pending`, `applying`, `applied`, `failed`, `unknown`,
+  `request_id`, `kind` (`policies` or `asset`), `state`, `keys` (a policies
+  change's; empty for an asset), optional `asset` (an asset change's
+  `network`, `genesis_hash` and `asset_id`, receipts included, and while it
+  is open the `unit_name` the node observed), `content_sha256`,
+  `base_policy_set_sha256`, `base_snapshot_sha256` (a policies change's),
+  `created_at`, `expires_at`, `state_changed_at`, optional `generation_id`
+  (once applied), `reason` (a rejection's, or why an application failed,
+  which the agent reads: a fixed text naming the code, never the node's
+  error) and `stale` (a pending change whose base the node has moved from:
+  for a policies change the policy set or snapshot it was filed on, for an
+  asset change its network's chain, or an asset the set can no longer add
+  because it is built in or confirmed now). States are those of the HTTP
+  contract: `pending`, `applying`, `applied`, `failed`, `unknown`,
   `rejected`, `withdrawn`, `expired`, `stale`, `revoked`.
 - `list_changes`: optional `cursor`, optional `limit` (1 to 100, 50 by
   default) -> `changes_list`: `success`, `changes[]` (summaries, newest
@@ -1098,7 +1105,18 @@ agent key is not enrolled again (see the last item below).
   leave, and on a cosigner whose session may read token names, the tokens
   they would leave unsent. Each external source names `key`, `name`,
   `base_url`, `takes_token`, `token_header`, `token_prefix` and
-  `tls_pins[]`. An ended change has no content and is summarized only.
+  `tls_pins[]`. An open asset change has no documents; its review has
+  `asset`: `network` (the token naming its chain now, empty when none
+  does), `genesis_hash`, `asset_id`, `observed_at` and `observation` (what
+  the node's algod reported at filing: name, unit, decimals, total in base
+  units, default_frozen, URL, and the creator, manager, reserve, freeze and
+  clawback addresses), and `collisions[]`: each asset whose name or unit
+  (`field`) reads the same, trimmed and without regard to case, on any
+  chain, with its `origin` (`builtin`, `operator`, or `proposed` by another
+  open change, named in `change`), `network`, `genesis_hash` and
+  `asset_id`. The review reads no chain: the approval's read decides. An
+  asset change whose base moved has an error, so it reads as not
+  approvable. An ended change has no content and is summarized only.
   The daemon renders no comparison: the admin client reads each document
   with `get_change_document` and compares it with the document governing
   its key (`get_policy`, `get_policy_context`, `get_policy_document`
@@ -1119,12 +1137,20 @@ agent key is not enrolled again (see the last item below).
   (`change_content_mismatch`), its agent still enrolled
   (`change_filer_not_enrolled`) and still the generator of every key it
   names (`change_key_not_owned`), and its base the node's current one: a
-  change whose base moved is marked `stale` and refused with
-  `policy_snapshot_changed`. A daemon without an audit log refuses it with
-  `audit_unavailable`. It is then reserved durably as `applying`, with the
-  generation current now, and a durable audit intent names it; only then
-  is it committed as `apply_policy` commits, with operation ID
-  `change-<id>` in the generation it mints, and its outcome recorded:
+  policies change whose base moved is marked `stale` and refused with
+  `policy_snapshot_changed`. An asset change is read again first, from the
+  node's algod and before the store mutation lock, and every observed field
+  compared with what the filing observed: a moved network, an asset no
+  longer addable, an asset the algod no longer has, or a changed field marks
+  it `stale`, refused with `confirmation_stale` naming the fields (the agent
+  reads only the state); a read that fails refuses the approval with
+  `lookup_failed`, nothing reserved, and the change stays pending. A
+  daemon without an audit log refuses it with `audit_unavailable`. It is
+  then reserved durably as `applying`, with the generation current now, and
+  a durable audit intent names it; only then is it committed, a policies
+  change as `apply_policy` commits and an asset change as `add_asa` does
+  (`asa_commit_uncertain` and `asa_reload_failed` as there), with operation
+  ID `change-<id>` in the generation it mints, and its outcome recorded:
   `applied` with `generation_id`, or `failed` with the code and the
   operator's reason. An approval the node refuses for its own state before
   anything is committed returns the change to `pending` (`CHANGE_RELEASED`)
@@ -1135,14 +1161,15 @@ agent key is not enrolled again (see the last item below).
   the store mutation lock). An outcome the commit cannot report
   (`commit_uncertain`) stays `applying`: the root it wrote may not be
   durable yet, so the store's reconcile, which syncs the root first, reads
-  it from the lineage. The `policy-apply` generation carrying the
-  operation ID means applied, a lineage that reaches the reserved
-  generation without one means failed, and one the lineage cannot tell
-  means `unknown`. `receipt_error` says the queue could not record the outcome
-  (or the return to pending) at all: the change stays `applying`, the
-  commit stands if it landed, and the next approval or unlock records the
-  outcome from the lineage. Recovery is refused with `recovery_blocked` and
-  a runtime that is not unlocked with `signer_locked`.
+  it from the lineage. The generation carrying the operation ID, under the
+  operation the change's kind commits (`policy-apply`, or `asa-set-update`
+  for an asset), means applied, a lineage that reaches the reserved
+  generation without one means failed, and one the lineage cannot tell means
+  `unknown`. `receipt_error` says the queue could not record the outcome (or
+  the return to pending) at all: the change stays `applying`, the commit
+  stands if it landed, and the next approval or unlock records the outcome
+  from the lineage. Recovery is refused with `recovery_blocked` and a
+  runtime that is not unlocked with `signer_locked`.
 - `reject_change`: `change_id`, optional `reason` (at most 256 bytes, which
   the agent reads) -> `reject_change_result`: `success`, `change`, optional
   `code`, optional `error`. `change_not_durable` reports a rejection the
@@ -2002,61 +2029,68 @@ identifies the current screen. The enum has families for:
   each row is a mark box (pending changes only), the change ID, its state
   (`pending (stale)` for a change whose base moved), its keys (the node
   default, a held key by its label, else a shortened address; the first and
-  a count when they do not fit) and when a pending change expires or how long
-  ago an ended one ended. The selected change's details sit under the list:
-  its agent's whole fingerprint and label (the agent's heading scrolls away
-  above a long list), filing and expiry or end times, its first two keys
-  whole with their labels, its generation and its reason. A label too long
-  for its row takes a row of its own, so the fingerprint or address beside
-  it is never cut. The pane reads the whole queue, page by page, when it
-  opens, on `r`, and on a `changes_changed` notification while it, one of
-  its sub-views or a popup raised over it is showing. A notification that
+  a count when they do not fit) or, for an asset change, `asset`, its ID
+  whole, and the unit the node observed in what room is left, so two assets
+  claiming one unit never share a row (an ID wider than the row, more digits
+  than any asset a chain has made, keeps both its ends), and when a pending
+  change expires or how long ago an ended one ended. The selected change's
+  details sit under the list: its agent's whole fingerprint and label (the
+  agent's heading scrolls away above a long list), filing and expiry or end
+  times, its first two keys whole with their labels or its asset's ID,
+  network and unit, its generation and its reason. A label too long for its
+  row takes a row of its own, so the fingerprint or address beside it is
+  never cut. The pane reads the whole queue, page by page, when it opens, on
+  `r`, and on a `changes_changed` notification while it, one of its
+  sub-views or a popup raised over it is showing. A notification that
   arrives during a read lets the read finish and reads the queue once more
   after it, so a stream of notifications cannot keep a read of many pages
-  from completing; `r` starts a new read at once. An open review follows
-  its change's state from each read, including one that arrives while the
-  review's own reads are out. `enter` opens the review
-  (`ViewChangeReview`): the text `apadmin changes show` prints
-  (`policyreview.PrintChange`, compared through the same reads), in
-  printable ASCII with every other character escaped
-  (`policyreview.EscapeChange`; only the diff's arrow is kept, and line
-  breaks). Text an agent wrote, or that may quote it, is written in ASCII
-  before that, a diff's description or URL quoted (`%+q`), so the only
-  arrow left is a diff's own separator. The review is shown in the policy
-  apply review's pager, which breaks a word wider than the window, such as
-  a long URL, across lines rather than cut it, never inside an escape, and
-  starts each row a line wraps onto with `| ` after its indent, so a
-  continuation cannot pass for a line of its own (the policy apply, view
-  and edit pagers wrap the same way). `a`
-  approves and `x` rejects while the change can take them; a review whose
-  comparison could not be made offers no approval. `space` marks a pending
-  change that is not stale, at most two, as many as the confirmation shows
-  whole with its buttons in the smallest window, standalone, under the
-  tallest status bar (a third mark is refused with a status line); `a`
-  opens the approval (`ViewChangeApprove`) of the marked
-  changes in the order shown, or of the selected change when none is
-  marked. The confirmation lists every change it approves, each with its ID
-  and whole content digest, and fixes the list when it opens: a change
-  filed or marked while it is open does not join. Confirmed, it sends one
-  `approve_change` at a time, each its own commit, shows each outcome as it
-  lands (`applied as <generation>`, `failed`, `refused` or `returned to
-  pending`, with the code, a `receipt_error`, or `not sent` for a request
-  that never reached the node), and stops at the first that does not apply
-  with its receipt recorded, leaving the rest `not approved`; its count
-  includes a change applied whose receipt was not recorded. There is no way
-  to approve every change at once. An approval whose commit is uncertain
-  opens the store recovery screen naming the change. A status the unlocked
-  signer pushes when its alerts change leaves the screen, and a run on it,
-  where it is. `x` opens the rejection (`ViewChangeReject`): an optional
-  reason, at most 256 bytes, which the agent reads, typed into a field that
-  takes every printable key, then REJECT. Lock, recovery and the session's
-  end close the pane and drop what it waits for, except the reply to an
-  approval in flight, which still lands: after a lock or recovery the run
-  is shown as it stood, with that reply, whatever it says, once the signer
-  is unlocked again and the key list is showing, as a late generate is, so
-  the changes it applied before are reported; a `commit_uncertain` reply is
-  named on the recovery screen instead. After the session's end no reply
-  arrives, and the queue, read again, shows whether the change applied.
+  from completing; `r` starts a new read at once. An open review follows its
+  change's state from each read, including one that arrives while the
+  review's own reads are out. `enter` opens the review (`ViewChangeReview`):
+  the text `apadmin changes show` prints (`policyreview.PrintChange`,
+  compared through the same reads), in printable ASCII with every other
+  character escaped (`policyreview.EscapeChange`; only the diff's arrow is
+  kept, and line breaks). An asset change's review shows the asset as the
+  node observed it, the issuer's name, unit and URL quoted, and each
+  collision as a warning. Text an agent or an asset's issuer wrote, or that
+  may quote it, is written in ASCII before that, a diff's description or URL
+  quoted (`%+q`), so the only arrow left is a diff's own separator. The
+  review is shown in the policy apply review's pager, which breaks a word
+  wider than the window, such as a long URL, across lines rather than cut
+  it, never inside an escape, and starts each row a line wraps onto with `|
+  ` after its indent, so a continuation cannot pass for a line of its own
+  (the policy apply, view and edit pagers wrap the same way). `a` approves
+  and `x` rejects while the change can take them; a review whose comparison
+  could not be made offers no approval. `space` marks a pending change that
+  is not stale, at most two, as many as the confirmation shows whole with
+  its buttons in the smallest window, standalone, under the tallest status
+  bar (a third mark is refused with a status line); `a` opens the approval
+  (`ViewChangeApprove`) of the marked changes in the order shown, policy
+  changes before asset changes (an approved asset changes the snapshot every
+  pending policy change was filed on, which makes those stale), or of the
+  selected change when none is marked. The confirmation lists every change
+  it approves, each with its ID and whole content digest, and fixes the list
+  when it opens: a change filed or marked while it is open does not join.
+  Confirmed, it sends one `approve_change` at a time, each its own commit,
+  shows each outcome as it lands (`applied as <generation>`, `failed`,
+  `refused` or `returned to pending`, with the code, a `receipt_error`, or
+  `not sent` for a request that never reached the node), and stops at the
+  first that does not apply with its receipt recorded, leaving the rest `not
+  approved`; its count includes a change applied whose receipt was not
+  recorded. There is no way to approve every change at once. An approval
+  whose commit is uncertain opens the store recovery screen naming the
+  change. A status the unlocked signer pushes when its alerts change leaves
+  the screen, and a run on it, where it is. `x` opens the rejection
+  (`ViewChangeReject`): an optional reason, at most 256 bytes, which the
+  agent reads, typed into a field that takes every printable key, then
+  REJECT. Lock, recovery and the session's end close the pane and drop what
+  it waits for, except the reply to an approval in flight, which still
+  lands: after a lock or recovery the run is shown as it stood, with that
+  reply, whatever it says, once the signer is unlocked again and the key
+  list is showing, as a late generate is, so the changes it applied before
+  are reported; a `commit_uncertain` reply is named on the recovery screen
+  instead. After the session's end no reply arrives, and the queue, read
+  again, shows whether the change applied.
 - Destructive confirmations (`ViewDeleteConfirm`, `ViewRevokeClientConfirm`, `ViewLockConfirm`, `ViewDisplaceConfirm`)
 - Policies (`ViewPolicies`, `ViewPolicyDocument`, `ViewPolicyApplyForm`,
   `ViewPolicyApplyReview`, `ViewPolicyEdit`, `ViewPolicyPresetPick`,

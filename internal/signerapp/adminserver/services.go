@@ -70,7 +70,7 @@ type SettingsServices interface {
 	ApplyPolicy(req adminproto.ApplyPolicyRequest) adminproto.ApplyPolicyResult
 	ListASASet() adminproto.ListASASetResult
 	LookupASA(ctx context.Context, req adminproto.LookupASARequest) adminproto.LookupASAResult
-	AddASA(req adminproto.AddASARequest) adminproto.AddASAResult
+	AddASA(ctx context.Context, req adminproto.AddASARequest) adminproto.AddASAResult
 	RemoveASA(req adminproto.RemoveASARequest) adminproto.RemoveASAResult
 	ListPolicyPresets() adminproto.ListPolicyPresetsResult
 	GetPolicyPreset(req adminproto.GetPolicyPresetRequest) adminproto.GetPolicyPresetResult

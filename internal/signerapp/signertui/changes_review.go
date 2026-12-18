@@ -289,22 +289,23 @@ func (m Model) handleChangeReviewKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // changeReviewAttention reports the review lines drawn to the operator's
-// eye: what loosens the policy, the node's check, and a stale change.
-func changeReviewAttention(line string) bool {
+// eye: what loosens the policy, the node's check, an asset's collisions,
+// and a stale change of kind.
+func changeReviewAttention(line, kind string) bool {
 	trimmed := strings.TrimSpace(line)
 	for _, prefix := range []string{"loosened", "error: ", "warning: "} {
 		if strings.HasPrefix(trimmed, prefix) {
 			return true
 		}
 	}
-	return line == policyreview.StaleChangeNote
+	return line == policyreview.StaleChangeNote(kind)
 }
 
 func (m Model) changeReviewLines() []policyApplyReviewLine {
 	width := m.policyApplyReviewWidth()
 	var out []policyApplyReviewLine
 	for _, line := range m.changes.review.text {
-		attention := changeReviewAttention(line)
+		attention := changeReviewAttention(line, m.changes.review.review.Change.Kind)
 		for _, wrapped := range wrapIndentedLine(line, width) {
 			out = append(out, policyApplyReviewLine{text: wrapped, attention: attention})
 		}
@@ -337,7 +338,7 @@ func (m Model) changeReviewPrompt(width int) string {
 	case !r.ready:
 		return subtitleStyle.Render("Reading the change...")
 	case policyreview.ChangeApprovable(r.review, r.diffErr):
-		return warningStyle.Render(wrapPlainText("Approve this change? The node applies its documents and activates them immediately.", width))
+		return warningStyle.Render(wrapPlainText("Approve this change? "+approvalEffect(r.review.Change.Kind), width))
 	case r.review.Change.State == string(changequeue.StatePending):
 		return errorStyle.Render("This change cannot be approved.")
 	}

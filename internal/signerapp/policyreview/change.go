@@ -22,9 +22,21 @@ import (
 // NodeDefaultName labels the node default in an agent change's diffs.
 const NodeDefaultName = "the node default"
 
-// StaleChangeNote is what a change's review says of a pending change whose
-// base the node has moved from.
-const StaleChangeNote = "the node's policy or its context changed since this change was filed: approving it is refused"
+// Stale notes: what a change's review says of a pending change whose base
+// the node has moved from, by the change's kind (StaleChangeNote).
+const (
+	stalePoliciesNote = "the node's policy or its context changed since this change was filed: approving it is refused"
+	staleAssetNote    = "the asset's network or the node's ASA set changed since this change was filed: approving it is refused"
+)
+
+// StaleChangeNote is what the review of a pending change of kind says when
+// its base has moved.
+func StaleChangeNote(kind string) string {
+	if kind == string(changequeue.KindAsset) {
+		return staleAssetNote
+	}
+	return stalePoliciesNote
+}
 
 // changeIndent starts each detail line under a change's row.
 const changeIndent = "            "
@@ -168,10 +180,11 @@ func ProblemsFromWire(problems []protocol.PolicyProblemWire) []adminproto.Policy
 }
 
 // PrintChangeSummary writes a change's row, then its details each on a line
-// of its own: the agent's label, the keys, and the outcome. A row is wider
-// than a terminal, so a value on it could start a line that reads like
-// another change's row. Much of it is an agent's text: the caller escapes
-// what it writes for a terminal.
+// of its own: the agent's label, its target (the keys, or the asset and
+// the unit the node observed), and the outcome. A row is wider than a
+// terminal, so a value on it could start a line that reads like another
+// change's row. Much of it is an agent's or an asset issuer's text: the
+// caller escapes what it writes for a terminal.
 func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 	state := change.State
 	if change.Stale {
@@ -186,6 +199,13 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 	for _, key := range change.Keys {
 		_, _ = fmt.Fprintln(w, changeIndent+"key "+key)
 	}
+	if a := change.Asset; a != nil {
+		line := fmt.Sprintf("%sasset %s %d", changeIndent, asciiLine(a.Network), a.AssetID)
+		if a.UnitName != "" {
+			line = termsafe.QuotedField(line+" ", a.UnitName, 0)
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
 	if change.GenerationID != "" {
 		_, _ = fmt.Fprintln(w, changeIndent+"generation "+change.GenerationID)
 	}
@@ -197,18 +217,22 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 // PrintChange writes a change's review: what the node says of it now, each
 // proposed document with its key's label, the documents compared with the
 // ones governing their keys (diffs, or diffErr, why they could not be), the
-// external sources it names, and the node's check of it. The caller escapes
-// what it writes for a terminal (EscapeChange). Text an agent wrote, or
-// that may quote it, is written in ASCII here already, the diffs' values
-// quoted so by the policy diff, so the only arrow the review keeps is a
-// diff's own separator.
+// external sources it names, an asset change's asset (printAsset), and the
+// node's check of it. The caller escapes what it writes for a terminal
+// (EscapeChange). Text an agent or an asset's issuer wrote, or that may
+// quote it, is written in ASCII here already, the diffs' values quoted so
+// by the policy diff, so the only arrow the review keeps is a diff's own
+// separator.
 func PrintChange(w io.Writer, review protocol.ChangeReviewMessage, diffs []DocumentDiff, diffErr error) {
 	change := review.Change
 	PrintChangeSummary(w, change)
 	_, _ = fmt.Fprintln(w, changeIndent+"expires "+change.ExpiresAt.UTC().Format(time.RFC3339))
 	_, _ = fmt.Fprintln(w, changeIndent+"content sha256 "+change.ContentSHA256)
 	if change.Stale {
-		_, _ = fmt.Fprintln(w, StaleChangeNote)
+		_, _ = fmt.Fprintln(w, StaleChangeNote(change.Kind))
+	}
+	if review.Asset != nil {
+		printAsset(w, *review.Asset)
 	}
 	if len(review.Documents) > 0 {
 		_, _ = fmt.Fprintln(w)
@@ -229,6 +253,52 @@ func PrintChange(w io.Writer, review protocol.ChangeReviewMessage, diffs []Docum
 	}
 	PrintProblems(w, "error", asciiProblems(review.Errors), nil)
 	PrintProblems(w, "warning", asciiProblems(review.Warnings), nil)
+}
+
+// printAsset writes what the node observed of a proposed asset at filing:
+// its chain, its numeric ID, its parameters and its control addresses in
+// full, then each asset whose name or unit reads the same, as a warning.
+// The issuer's text is quoted, so its ends are plain and a lookalike shows
+// as an escape.
+func printAsset(w io.Writer, asset protocol.ChangeAssetReviewWire) {
+	o := asset.Observation
+	chain := "a chain no network names now"
+	if asset.Network != "" {
+		chain = asciiLine(asset.Network)
+	}
+	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintf(w, "asset %d on %s, genesis hash %s\n", asset.AssetID, chain, asciiLine(asset.GenesisHash))
+	_, _ = fmt.Fprintln(w, "  observed at filing "+asset.ObservedAt.UTC().Format(time.RFC3339))
+	_, _ = fmt.Fprintln(w, termsafe.QuotedField("  name ", o.Name, 0))
+	_, _ = fmt.Fprintln(w, termsafe.QuotedField("  unit ", o.UnitName, 0))
+	_, _ = fmt.Fprintf(w, "  decimals %d\n", o.Decimals)
+	_, _ = fmt.Fprintf(w, "  total %d base units\n", o.Total)
+	_, _ = fmt.Fprintf(w, "  default frozen %t\n", o.DefaultFrozen)
+	_, _ = fmt.Fprintln(w, termsafe.QuotedField("  url ", o.URL, 0))
+	for _, address := range []struct{ role, value string }{
+		{"creator", o.Creator}, {"manager", o.Manager}, {"reserve", o.Reserve}, {"freeze", o.Freeze}, {"clawback", o.Clawback},
+	} {
+		value := "none"
+		if address.value != "" {
+			value = asciiLine(address.value)
+		}
+		_, _ = fmt.Fprintf(w, "  %s %s\n", address.role, value)
+	}
+	for _, c := range asset.Collisions {
+		other := fmt.Sprintf("asset %d on %s", c.AssetID, asciiLine(c.Network))
+		if c.Network == "" {
+			other = fmt.Sprintf("asset %d on genesis hash %s", c.AssetID, asciiLine(c.GenesisHash))
+		}
+		switch c.Origin {
+		case adminproto.CollisionOriginProposed:
+			other += ", which change " + asciiLine(c.Change) + " proposes"
+		case adminproto.CollisionOriginBuiltin:
+			other = "built-in " + other
+		default:
+			other += ", in the node's ASA set"
+		}
+		_, _ = fmt.Fprintf(w, "warning: its %s reads as that of %s\n", asciiLine(c.Field), other)
+	}
 }
 
 // asciiProblems is the node's check of a change, each problem written in
