@@ -496,6 +496,8 @@ func (m Model) renderViewContent() string {
 		content = m.renderBackupUndoConfirm()
 	case ViewRollbackDelegationConfirm:
 		content = m.renderRollbackDelegationConfirm()
+	case ViewAgentEnrollmentConfirm:
+		content = m.renderAgentEnrollmentConfirm()
 	case ViewBackupExport:
 		content = m.renderBackupExport()
 	case ViewBackupImport:

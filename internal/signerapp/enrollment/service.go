@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
@@ -33,7 +34,9 @@ import (
 // session that gave them.
 type AuditLogger interface {
 	LogClientEnrollmentRequested(sshFingerprint string, role auth.Role, label, remoteAddr string)
-	LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string)
+	// LogClientEnrolledContext records an enrolled key and the aplane keys
+	// its enrollment gives it, which are nil for a client.
+	LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string, delegated []adminproto.Delegation)
 	LogClientEnrollmentRejectedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string)
 	LogClientKeyRevokedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string, closedConnections int)
 }
@@ -43,6 +46,7 @@ type Registry interface {
 	QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (pending, added bool, err error)
 	ApproveEnrollment(fingerprint string, role auth.Role, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error)
 	RejectEnrollment(fingerprint string) (entry enrollqueue.Entry, rejected bool, err error)
+	PendingEnrollments() []enrollqueue.Entry
 	ImportClientKey(key ssh.PublicKey, label string) (added, cleared bool, err error)
 	RevokeAuthorizedKey(fingerprint string) (productruntime.Enrollment, bool, error)
 	RevokeAllAuthorizedKeys() ([]productruntime.Enrollment, bool, error)
@@ -94,8 +98,12 @@ type Service struct {
 	// MutationLock is the store mutation lock, and is required. A revocation
 	// sets its connections' flags under it, the lock under which a
 	// mutation's admission checks the flag of the connection its request
-	// came on, and an approval publishes the registry under it.
+	// came on, and an approval checks what it gives and publishes the
+	// registry under it.
 	MutationLock sync.Locker
+	// Keys is the product runtime an agent's approval reads the keys it
+	// gives from. It is required to approve an agent.
+	Keys KeyStore
 	// Changes ends a revoked key's pending changes, and those a key filed
 	// before it is enrolled again. It may be nil, in tests.
 	Changes ChangeRetirer
@@ -162,43 +170,75 @@ func (s Service) Request(key ssh.PublicKey, role auth.Role, label, remoteAddr st
 	return pending, nil
 }
 
-// Approve enrolls the key of a waiting request in role, which must be the
-// role the request asks for, so an approval made against a request that has
-// since changed is refused rather than applied to it. label, when set,
-// replaces the label the key asked for. A key that entered the live
-// registry is audited as enrolled even when the write is not yet durable or
-// the request could not be cleared; that failure is reported on top.
-func (s Service) Approve(ctx adminserver.SessionContext, fingerprint string, role auth.Role, label string) (string, error) {
+// Approve enrolls the key of a waiting request in the request's role, which
+// must be the role the request asks for, so an approval made against a
+// request that has since changed is refused rather than applied to it.
+// req.Label, when set, replaces the label the key asked for.
+//
+// An agent is given every aplane key on the node that records it as the
+// key's generator, under the node's agent_changes mode, and the approval
+// must confirm both with req.DelegationDigest, as the request's listing
+// reported it; one that gives nothing takes no digest. They are read and
+// compared under the store mutation lock, before anything changes, so a
+// refused approval changes nothing; a refusal for what it gives
+// (enrollment_delegation_mismatch) carries what it gives now and the
+// digest that confirms it. An agent's approval needs the signer unlocked
+// and out of recovery; a client's does not.
+//
+// A key that entered the live registry is audited as enrolled, with the
+// keys it was given, even when the write is not yet durable or the request
+// could not be cleared; that failure is reported on top.
+func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveEnrollmentRequest) (adminproto.ApproveEnrollmentResult, error) {
+	var result adminproto.ApproveEnrollmentResult
+	fingerprint, role := req.Fingerprint, req.Role
 	// Deliberately layered: the runtime refuses a role other than the
 	// request's, but the role arrives from the wire here, and a value outside
 	// the role table is refused where it enters, before any registry code
 	// sees it.
 	if !role.Known() {
-		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("unknown role %q", role))
+		return result, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("unknown role %q", role))
 	}
-	label, err := clientregistry.NormalizeLabel(label)
+	label, err := clientregistry.NormalizeLabel(req.Label)
 	if err != nil {
-		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
+		return result, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("invalid label: %w", err))
 	}
 	// The registry is published under the store mutation lock, so a restore
 	// that decides which enrolled agents it gives keys to mints before any
-	// agent this approval enrolls exists, or sees it.
+	// agent this approval enrolls exists, or sees it. What the approval
+	// gives is read under the same hold, so no key write or agent_changes
+	// update lands between the check and the publish.
 	s.MutationLock.Lock()
+	if err := s.requireWaiting(fingerprint, role); err != nil {
+		s.MutationLock.Unlock()
+		return result, err
+	}
+	given, err := s.givesLocked(role, fingerprint)
+	if err != nil {
+		s.MutationLock.Unlock()
+		return result, err
+	}
+	result.EnrollmentDelegation = given.delegation()
+	if digest := given.digest(); digest != req.DelegationDigest {
+		s.MutationLock.Unlock()
+		return result, delegationRefusal(role, fingerprint, given, req.DelegationDigest)
+	}
 	// A key enrolled again must not find pending the changes it filed
 	// before its revocation, should their retirement then not have become
 	// durable: they are ended, durably, before it is enrolled.
 	if err := s.retireChangesLocked(ctx, role.PrincipalID(fingerprint)); err != nil {
 		s.MutationLock.Unlock()
-		return "", fmt.Errorf("the key's earlier changes could not be ended, so it was not enrolled; repair the cause and retry the approval: %w", err)
+		return result, fmt.Errorf("the key's earlier changes could not be ended, so it was not enrolled; repair the cause and retry the approval: %w", err)
 	}
 	entry, enrolled, cleared, err := s.Registry.ApproveEnrollment(fingerprint, role, label)
 	s.MutationLock.Unlock()
 	if enrolled {
-		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr) })
+		s.audit(func(a AuditLogger) {
+			a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr, given.delegations())
+		})
 		if err != nil {
-			s.warnf("%s key enrolled: %s (label %+q, requested from %s) but the approval did not complete: %v", role, fingerprint, entry.Label, entry.RemoteAddr, err)
+			s.warnf("%s key enrolled: %s (label %+q, requested from %s, given %d key(s)) but the approval did not complete: %v", role, fingerprint, entry.Label, entry.RemoteAddr, len(given.keys), err)
 		} else {
-			s.logf("%s key enrolled: %s (label %+q, requested from %s)", role, fingerprint, entry.Label, entry.RemoteAddr)
+			s.logf("%s key enrolled: %s (label %+q, requested from %s, given %d key(s))", role, fingerprint, entry.Label, entry.RemoteAddr, len(given.keys))
 		}
 	}
 	// A retry after a failed queue write enrolls nothing but clears the
@@ -208,15 +248,46 @@ func (s Service) Approve(ctx adminserver.SessionContext, fingerprint string, rol
 	}
 	switch {
 	case err == nil:
-		return entry.Label, nil
+		result.Label = entry.Label
+		return result, nil
 	case errors.Is(err, enrollqueue.ErrNotPending):
-		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("no enrollment request is waiting for key %s", fingerprint))
+		return result, notWaiting(fingerprint)
 	case errors.Is(err, productruntime.ErrRoleMismatch):
-		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s asks to be enrolled as %s, not %s; review the request again", fingerprint, entry.Role, role))
+		return result, roleMismatch(fingerprint, entry.Role, role)
 	case errors.Is(err, productruntime.ErrEnrolledInOtherRole):
-		return "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s is enrolled in another role; revoke it first", fingerprint))
+		return result, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s is enrolled in another role; revoke it first", fingerprint))
 	}
-	return entry.Label, err
+	result.Label = entry.Label
+	return result, err
+}
+
+// requireWaiting refuses an approval of fingerprint as role unless its
+// request waits and asks for role, before anything reads the store for
+// it, so the refusal says what is wrong with the approval rather than with
+// what it gives. It reads the queue the runtime stands committed to, which
+// ApproveEnrollment republishes and acts on. Deliberately layered:
+// ApproveEnrollment checks both again as it publishes, under the
+// registry's own lock, since a request can lapse or be answered from
+// elsewhere meanwhile.
+func (s Service) requireWaiting(fingerprint string, role auth.Role) error {
+	for _, entry := range s.Registry.PendingEnrollments() {
+		if entry.Fingerprint != fingerprint {
+			continue
+		}
+		if entry.Role != role {
+			return roleMismatch(fingerprint, entry.Role, role)
+		}
+		return nil
+	}
+	return notWaiting(fingerprint)
+}
+
+func notWaiting(fingerprint string) error {
+	return protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("no enrollment request is waiting for key %s", fingerprint))
+}
+
+func roleMismatch(fingerprint string, asked, approved auth.Role) error {
+	return protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s asks to be enrolled as %s, not %s; review the request again", fingerprint, asked, approved))
 }
 
 // Reject drops a waiting request without enrolling its key.
@@ -278,7 +349,7 @@ func (s Service) ImportClient(ctx adminserver.SessionContext, publicKey, label s
 	fingerprint := ssh.FingerprintSHA256(key)
 	added, cleared, err := s.Registry.ImportClientKey(key, label)
 	if added {
-		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, auth.RoleClient, label, "") })
+		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, auth.RoleClient, label, "", nil) })
 		if err != nil {
 			s.warnf("client key imported: %s (label %+q) but the import did not complete: %v", fingerprint, label, err)
 		} else {

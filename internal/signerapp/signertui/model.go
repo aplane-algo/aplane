@@ -69,6 +69,7 @@ const (
 	ViewDeleting                  // Loading state while deleting
 	ViewEnrolledClients           // Enrolled client keys with per-key revocation
 	ViewRevokeClientConfirm       // Client key revocation confirmation dialog
+	ViewAgentEnrollmentConfirm    // Confirms an agent's approval and the keys it gives
 	ViewImportClientKey           // Pre-enroll a client public key from a file
 	ViewLockConfirm               // Manual signer lock confirmation dialog
 	ViewDisplaceConfirm           // Confirmation modal for displacing existing client
@@ -161,6 +162,9 @@ type PendingEnrollmentRequest struct {
 	RemoteAddr     string
 	Timestamp      time.Time
 	GeneratedKeys  *int // nil while the signer is locked
+	// Delegation is what approving an agent's request gives it, empty when
+	// nothing or while the signer is locked.
+	Delegation protocol.EnrollmentDelegation
 }
 
 // activityState tracks local user activity for idle locking.
@@ -222,13 +226,16 @@ type enrollmentApprovalState struct {
 	// approvalArmDelay after it (see handleClientEnrollmentPopupKeys).
 	shownAt time.Time
 	// queue holds requests announced while another was on screen; each is
-	// shown in turn once the operator answers the current one.
+	// shown in turn once the operator answers the current one. While an
+	// agent's confirmation is open, request too waits behind it, unshown
+	// (approvalPending).
 	queue []PendingEnrollmentRequest
-	// answering lists the fingerprints whose approve or reject is in flight,
-	// from the popup or the Enrolled Clients list. A request announced again
-	// meanwhile (at login, or by a replay) is not shown a second time; the
-	// signer's result settles it.
-	answering []string
+	// answering lists the answers in flight, from the popup, an agent's
+	// confirmation or the Enrolled Clients list. A request announced again
+	// meanwhile (at login, or by a replay), or while its confirmation is
+	// open, is not shown a second time; the signer's result, or a failure
+	// naming the answer's id, settles it.
+	answering []enrollmentAnswer
 }
 
 // backupState is the managed-backup confirm/result flow.
@@ -557,6 +564,7 @@ type Model struct {
 	keylist            keyListState
 	signing            signingState
 	enrollmentApproval enrollmentApprovalState
+	agentEnrollment    agentEnrollmentConfirm
 	approval           approvalOverlay
 	operation          pendingOperation
 	backup             backupState
@@ -826,15 +834,21 @@ type PendingEnrollmentsListMsg struct {
 }
 
 // ApproveEnrollmentResultMsg is sent when an enrollment approval completes.
+// Delegation is what an agent's approval gives it, or, refused with
+// enrollment_delegation_mismatch, what it would give now.
 type ApproveEnrollmentResultMsg struct {
+	ID          string
 	Success     bool
+	Code        string
 	Error       string
 	Fingerprint string
 	Label       string
+	Delegation  protocol.EnrollmentDelegation
 }
 
 // RejectEnrollmentResultMsg is sent when an enrollment rejection completes.
 type RejectEnrollmentResultMsg struct {
+	ID          string
 	Success     bool
 	Error       string
 	Fingerprint string

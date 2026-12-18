@@ -405,6 +405,10 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				RemoteAddr:     "127.0.0.1:1234",
 				Timestamp:      1700000001,
 				GeneratedKeys:  &generatedKeys,
+				EnrollmentDelegation: EnrollmentDelegation{
+					Delegated:        []EnrollmentKey{{Selector: "ADDR1", KeyType: "native.ed25519", Label: "builder-1"}, {Selector: "ADDR2", KeyType: "native.ed25519"}},
+					DelegatedOmitted: 3, AgentChanges: "review", DelegationDigest: "ab12",
+				},
 			},
 			wantMap: map[string]any{
 				"type":            MsgTypeClientEnrollmentRequest,
@@ -414,6 +418,13 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				"remote_addr":     "127.0.0.1:1234",
 				"timestamp":       float64(1700000001),
 				"generated_keys":  float64(2),
+				"delegated": []any{
+					map[string]any{"selector": "ADDR1", "key_type": "native.ed25519", "label": "builder-1"},
+					map[string]any{"selector": "ADDR2", "key_type": "native.ed25519"},
+				},
+				"delegated_omitted": float64(3),
+				"agent_changes":     "review",
+				"delegation_digest": "ab12",
 			},
 		},
 		{

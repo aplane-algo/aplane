@@ -136,6 +136,8 @@ var codeWireValues = map[string]string{
 	"ResultCodeReferenceInUse":                  "reference_in_use",
 	"ResultCodeReferenceNameHeld":               "reference_name_held",
 	"ResultCodeReferenceImportUncertain":        "reference_import_uncertain",
+	"ResultCodeEnrollmentDelegationMismatch":    "enrollment_delegation_mismatch",
+	"ResultCodeKeyIndexStale":                   "key_index_stale",
 }
 
 // Every code keeps its wire value, and a new one is added to the table.

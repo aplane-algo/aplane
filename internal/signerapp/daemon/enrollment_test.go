@@ -94,9 +94,9 @@ func TestEnrollmentRequestQueuesNotifiesAndApproves(t *testing.T) {
 		t.Fatalf("pending = %+v, want one refreshed request", queued)
 	}
 
-	label, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, "")
-	if err != nil || label != "laptop" {
-		t.Fatalf("Approve() = %q, %v", label, err)
+	approved, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient})
+	if err != nil || approved.Label != "laptop" {
+		t.Fatalf("Approve() = %q, %v", approved.Label, err)
 	}
 	if !enrolledAsClient(ir, key) {
 		t.Fatal("approved key is not enrolled")
@@ -104,7 +104,7 @@ func TestEnrollmentRequestQueuesNotifiesAndApproves(t *testing.T) {
 	if got := ir.PendingEnrollments(); len(got) != 0 {
 		t.Fatalf("pending after approval = %+v, want none", got)
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, ""); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient}); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 		t.Fatalf("second approval error = %v, want invalid_request", err)
 	}
 	if pending, err := svc.Request(key, auth.RoleClient, "", "10.0.0.3:3"); err != nil || pending {
@@ -206,14 +206,14 @@ func TestAdminEnrollmentLabelsAreValidated(t *testing.T) {
 	}
 	fingerprint := ssh.FingerprintSHA256(requested)
 	for _, label := range []string{"lab\nssh-ed25519 AAAA evil", strings.Repeat("x", clientregistry.MaxLabelBytes+1)} {
-		if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, label); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+		if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient, Label: label}); err == nil || protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 			t.Fatalf("Approve(label %q) error = %v, want invalid_request", label, err)
 		}
 		if enrolledAsClient(ir, requested) || len(ir.PendingEnrollments()) != 1 {
 			t.Fatalf("a refused label changed state: authorized = %v, pending = %d", enrolledAsClient(ir, requested), len(ir.PendingEnrollments()))
 		}
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, "  ops laptop  "); err != nil {
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient, Label: "  ops laptop  "}); err != nil {
 		t.Fatalf("Approve() error = %v", err)
 	}
 	if entry, ok := ir.EnrolledKey(auth.RoleClient, fingerprint); !ok || entry.Label != "ops laptop" {
@@ -268,7 +268,7 @@ func TestRejectEnrollmentRefusesEnrolledKey(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, ""); err == nil {
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient}); err == nil {
 		t.Fatal("Approve() succeeded despite the queue failure")
 	}
 	fsutil.TestHook = nil
@@ -313,14 +313,14 @@ func TestEnrollmentRetriesAnnounceQueueChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	failQueueWrites()
-	if _, err := server.enrollmentService().Approve(ctx, retriedFP, auth.RoleClient, ""); err == nil {
+	if _, err := server.enrollmentService().Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: retriedFP, Role: auth.RoleClient}); err == nil {
 		t.Fatal("Approve() succeeded despite the queue failure")
 	}
 	fsutil.TestHook = nil
 	if !enrolledAsClient(ir, retried) || len(ir.PendingEnrollments()) != 1 {
 		t.Fatalf("setup: authorized = %v, pending = %d", enrolledAsClient(ir, retried), len(ir.PendingEnrollments()))
 	}
-	if _, err := server.enrollmentService().Approve(ctx, retriedFP, auth.RoleClient, ""); err != nil {
+	if _, err := server.enrollmentService().Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: retriedFP, Role: auth.RoleClient}); err != nil {
 		t.Fatalf("retry Approve() error = %v", err)
 	}
 	if len(ir.PendingEnrollments()) != 0 {
@@ -333,7 +333,7 @@ func TestEnrollmentRetriesAnnounceQueueChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	failQueueWrites()
-	if _, err := server.enrollmentService().Approve(ctx, importedFP, auth.RoleClient, ""); err == nil {
+	if _, err := server.enrollmentService().Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: importedFP, Role: auth.RoleClient}); err == nil {
 		t.Fatal("Approve() succeeded despite the queue failure")
 	}
 	fsutil.TestHook = nil
@@ -388,11 +388,11 @@ func TestEnrollmentChangesAreNotified(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("repeat request (refreshes the entry's address)", protocol.EnrollmentChangeRequested, approvedFP)
-	if _, err := server.enrollmentService().Approve(ctx, approvedFP, auth.RoleClient, ""); err != nil {
+	if _, err := server.enrollmentService().Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: approvedFP, Role: auth.RoleClient}); err != nil {
 		t.Fatal(err)
 	}
 	expect("approve", protocol.EnrollmentChangeApproved, approvedFP)
-	if _, err := server.enrollmentService().Approve(ctx, approvedFP, auth.RoleClient, ""); err == nil {
+	if _, err := server.enrollmentService().Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: approvedFP, Role: auth.RoleClient}); err == nil {
 		t.Fatal("second approval succeeded")
 	}
 	if len(hub.enrollmentChanges) != len(want) {

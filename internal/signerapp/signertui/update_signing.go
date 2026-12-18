@@ -14,13 +14,22 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// approvalArmDelay is how long a newly shown signing or enrollment request
-// refuses approval.
+// approvalArmDelay is how long a newly shown signing or enrollment request,
+// or an agent's confirmation, refuses approval.
 const approvalArmDelay = time.Second
 
-// signingNow is the clock for the arming delay of both popups; tests replace
-// it.
+// signingNow is the clock for the arming delay of the popups and the agent's
+// confirmation; tests replace it.
 var signingNow = time.Now
+
+// approvalArmed reports whether a prompt that came into view at shownAt
+// takes an approval: nothing is approved before it has been on screen for
+// approvalArmDelay, so a key pressed for what was on screen before cannot
+// approve what replaced it. A key held down past the delay still approves.
+// Rejecting is always immediate.
+func approvalArmed(shownAt time.Time) bool {
+	return signingNow().Sub(shownAt) >= approvalArmDelay
+}
 
 // handleSigningPopupKeys handles keyboard input on signing popup
 func (m Model) handleSigningPopupKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -32,7 +41,7 @@ func (m Model) handleSigningPopupKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// A requester can withdraw a request and send another in its
 		// place; a key pressed for the first must not approve the
 		// second. Rejecting is always immediate.
-		if approved && signingNow().Sub(m.signing.shownAt) < approvalArmDelay {
+		if approved && !approvalArmed(m.signing.shownAt) {
 			return m, m.setApprovalArmingNotice()
 		}
 		m.signing.request = nil

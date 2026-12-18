@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
@@ -34,6 +35,10 @@ func (m Model) renderClientEnrollmentPopup() string {
 		}
 		if req.Label != "" {
 			rows = append(rows, termsafe.QuotedField("Label: ", req.Label, width))
+		}
+		// The keys an agent's approval gives are the keys it generated.
+		if req.Role == auth.RoleAgent {
+			return append(rows, termsafe.Field("Gives: ", givesText(req.GeneratedKeys, req.Delegation), width))
 		}
 		return append(rows, termsafe.Field("Generated: ", generatedKeysText(req.GeneratedKeys), width))
 	}
@@ -81,6 +86,20 @@ func generatedKeysText(count *int) string {
 		return "unknown while the signer is locked"
 	}
 	return fmt.Sprintf("%d aplane key(s) on this node", *count)
+}
+
+// givesText says what approving an agent's request gives it: the aplane
+// keys it is recorded as generating, under the agent_changes mode its
+// confirmation names.
+func givesText(generated *int, given protocol.EnrollmentDelegation) string {
+	total := len(given.Delegated) + given.DelegatedOmitted
+	switch {
+	case generated == nil:
+		return "unknown while the signer is locked"
+	case total == 0:
+		return "no aplane key"
+	}
+	return fmt.Sprintf("%d aplane key(s), agent_changes %s", total, given.AgentChanges)
 }
 
 // enrollmentPopupWidth is the popup width that holds the widest row inside

@@ -43,7 +43,7 @@ func TestCredentialRestoreRecordShape(t *testing.T) {
 				Restored: restored, RestoredOmitted: 3, Identical: []adminproto.RestoreCredential{{Selector: "ADDR3"}}, PoliciesRestored: []string{"ADDR1"},
 				Skipped:        []adminproto.RestoreSkipped{{Selector: "BAD1", Reason: "refused"}, {Selector: "BAD2", Reason: "refused"}},
 				SkippedOmitted: 5,
-				Delegated:      []adminproto.RestoreDelegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}},
+				Delegated:      []adminproto.Delegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}},
 			},
 			want: map[string]any{
 				"event": string(AuditCredentialRestoreSuccess), "outcome": "restored",
@@ -56,7 +56,7 @@ func TestCredentialRestoreRecordShape(t *testing.T) {
 			name: "refused for its delegations",
 			result: adminproto.RestoreBackupResult{
 				OperationID: "restore-3", Code: "restore_delegation_mismatch", Error: "restore refused",
-				Delegated: []adminproto.RestoreDelegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}}, DelegatedOmitted: 2,
+				Delegated: []adminproto.Delegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}}, DelegatedOmitted: 2,
 			},
 			want: map[string]any{
 				"event": string(AuditCredentialRestoreFailed), "outcome": "failed",
@@ -71,7 +71,7 @@ func TestCredentialRestoreRecordShape(t *testing.T) {
 			result: adminproto.RestoreBackupResult{
 				OperationID: "restore-4", GenerationID: "gen-4", Code: "recovery_blocked", Error: "restore committed as generation gen-4, but signer stayed in recovery mode",
 				Restored:  restored,
-				Delegated: []adminproto.RestoreDelegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}},
+				Delegated: []adminproto.Delegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}},
 			},
 			want: map[string]any{
 				"event": string(AuditCredentialRestoreFailed), "outcome": "failed", "key_count": float64(2),
@@ -102,7 +102,7 @@ func TestCredentialRestoreRecordShape(t *testing.T) {
 // A rollback record names the keys the rollback gives to agents, as a
 // restore's does, whether it rolled back or was refused for them.
 func TestCredentialRestoreRollbackRecordNamesTheKeysItGives(t *testing.T) {
-	delegated := []adminproto.RestoreDelegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}}
+	delegated := []adminproto.Delegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}}
 	for _, tc := range []struct {
 		name   string
 		result adminproto.RollbackRestoreResult
@@ -327,11 +327,23 @@ func TestTypedFieldRecordShapes(t *testing.T) {
 		{
 			name: "client enrolled",
 			log: func(a *AuditLogger) {
-				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleClient, "laptop", "10.0.0.1:5")
+				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleClient, "laptop", "10.0.0.1:5", nil)
 			},
 			want: map[string]any{
 				"event": string(AuditClientEnrolled), "outcome": "enrolled", "ssh_fingerprint": "SHA256:abc",
 				"client_label": "laptop", "remote_addr": "10.0.0.1:5", "role": "client",
+			},
+		},
+		{
+			name: "agent enrolled with the keys it was given",
+			log: func(a *AuditLogger) {
+				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleAgent, "builder", "10.0.0.1:5",
+					[]adminproto.Delegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}, {Selector: "ADDR2", Fingerprint: "SHA256:abc"}})
+			},
+			want: map[string]any{
+				"event": string(AuditClientEnrolled), "outcome": "enrolled", "ssh_fingerprint": "SHA256:abc",
+				"client_label": "builder", "role": "agent", "remote_addr": "10.0.0.1:5",
+				"delegated_keys": []any{"ADDR1 agent:SHA256:abc", "ADDR2 agent:SHA256:abc"},
 			},
 		},
 		{

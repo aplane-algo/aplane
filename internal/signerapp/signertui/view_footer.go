@@ -100,6 +100,11 @@ func (m Model) viewFooterText() string {
 		return "left/right/tab: Focus | enter/space: Select | y: Delete | n/esc: Cancel"
 	case ViewBackupUndoConfirm, ViewRollbackDelegationConfirm:
 		return "left/right/tab: Focus | enter/space: Select | y: Undo | n/esc: Cancel"
+	case ViewAgentEnrollmentConfirm:
+		if m.agentEnrollment.requestID != "" {
+			return "esc: Leave (the reply is reported)"
+		}
+		return "tab: Focus | up/down: Scroll | enter: Select | y: Approve | n/esc: Cancel"
 	case ViewBackupExport:
 		return m.backupExportFooterText()
 	case ViewBackupImport:

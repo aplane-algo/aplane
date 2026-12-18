@@ -44,11 +44,13 @@ func (s *Session) HandleApproveEnrollment(msg *protocol.ApproveEnrollmentMessage
 		return
 	}
 	if msg.Fingerprint == "" {
-		_ = s.WriteJSON(ProtocolApproveEnrollmentResultMessage(msg.ID, "", "", protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("fingerprint is required"))))
+		_ = s.WriteJSON(ProtocolApproveEnrollmentResultMessage(msg.ID, "", adminproto.ApproveEnrollmentResult{}, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("fingerprint is required"))))
 		return
 	}
-	label, err := s.productServices.ApproveEnrollment(s.SessionContext(), msg.Fingerprint, auth.Role(msg.Role), msg.Label)
-	_ = s.WriteJSON(ProtocolApproveEnrollmentResultMessage(msg.ID, msg.Fingerprint, label, err))
+	result, err := s.productServices.ApproveEnrollment(s.SessionContext(), adminproto.ApproveEnrollmentRequest{
+		Fingerprint: msg.Fingerprint, Role: auth.Role(msg.Role), Label: msg.Label, DelegationDigest: msg.DelegationDigest,
+	})
+	_ = s.WriteJSON(ProtocolApproveEnrollmentResultMessage(msg.ID, msg.Fingerprint, result, err))
 }
 
 func (s *Session) HandleRejectEnrollment(msg *protocol.RejectEnrollmentMessage) {

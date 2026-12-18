@@ -67,8 +67,11 @@ and the packages around it:
   store mutation lock, `enrollment.Service.Approve` ends an agent key's
   earlier changes durably (`change_queue.tla`'s `Enroll`) and refuses the
   approval if it cannot, the change queue damaged included; that refusal
-  moves no document here, so it is no step of this model. A client key's
-  approval never reads the change queue. Approval publishes the registry before
+  moves no document here, so it is no step of this model. Before that, an
+  agent key's approval checks what it gives against the delegation digest
+  it was sent and refuses a difference (`recovery_binding.tla`'s RB6),
+  which moves no document here either. A client key's approval never reads
+  the change queue or the store. Approval publishes the registry before
   the queue; a key that reached the live registry is audited whether or not
   the write was durable, and only an early registry failure leaves the
   request untouched. A publish that adds a key first makes every other
@@ -140,11 +143,13 @@ cannot silently stop being load-bearing.
   the runtime then cannot tell which of the two the file holds, so it
   commits to the new one: the change is reported as applied, though not
   durable, and audited; meanwhile it serves an empty registry, which refuses
-  every key, or an empty queue, which it never publishes
-  (`roleRegistry.intended`, `pendingIntended`); and the next operation, once
-  the file reads again, publishes the document the failed write intended,
-  keeping that view if the publish fails again. The overlap check reads a
-  registry's commitment rather than its placeholder (`committed`). The
+  every key, or holds an empty queue, which it never publishes
+  (`roleRegistry.intended`, `pendingIntended`), though it lists, and an
+  approval looks up, the queue the write intended (`PendingEnrollments`);
+  and the next operation, once the file reads again, publishes the
+  document the failed write intended, keeping that view if the publish
+  fails again. The overlap check reads a registry's commitment rather
+  than its placeholder (`committed`). The
   commitment is held in memory, so a restart before it is written serves
   what the file holds. `TestUnreadableRegistryIsNeverWrittenBackEmpty`,
   `TestRevocationHoldsWhenItsRepublishFailsAgain` and their neighbours in

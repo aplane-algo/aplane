@@ -223,7 +223,7 @@ func (m *Model) clampRestorePreviewScroll() {
 // preview, shown beside the Restore button, said the restore gives to
 // enrolled agents, and the agent_changes mode it reported.
 func (m Model) restoreDelegationDigest(addresses []string) string {
-	return adminproto.RestoreDelegationDigest(m.restore.agentChanges, apadminapp.RestoreDelegations(m.restore.previewKeys, addresses))
+	return adminproto.DelegationDigest(m.restore.agentChanges, apadminapp.RestoreDelegations(m.restore.previewKeys, addresses))
 }
 
 func (m Model) selectedRestoreAddresses() []string {

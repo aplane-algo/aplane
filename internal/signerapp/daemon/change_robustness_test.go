@@ -357,8 +357,11 @@ func TestADamagedQueueRefusesAnAgentsEnrollment(t *testing.T) {
 	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "again", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, agent, auth.RoleAgent, ""); err == nil {
-		t.Fatal("an agent key was enrolled again while the queue could not be read")
+	// The approval confirms the key the agent generated, so what refuses it
+	// is the queue.
+	confirmed := agentDigest("review", agent, mine)
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: agent, Role: auth.RoleAgent, DelegationDigest: confirmed}); err == nil || protocol.CodeForError(err) == protocol.ResultCodeEnrollmentDelegationMismatch {
+		t.Fatalf("an agent key enrolled again while the queue could not be read: %v", err)
 	}
 
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
@@ -372,7 +375,7 @@ func TestADamagedQueueRefusesAnAgentsEnrollment(t *testing.T) {
 	if _, _, err := ir.QueueEnrollment(client, auth.RoleClient, "phone", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, ssh.FingerprintSHA256(client), auth.RoleClient, ""); err != nil {
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: ssh.FingerprintSHA256(client), Role: auth.RoleClient}); err != nil {
 		t.Fatalf("a client's enrollment while the queue could not be read: %v", err)
 	}
 
@@ -386,7 +389,7 @@ func TestADamagedQueueRefusesAnAgentsEnrollment(t *testing.T) {
 	if result := approve(server, filed); result.Success || result.Code != protocol.ResultCodeChangeFilerNotEnrolled {
 		t.Fatalf("approval of the change filed before the revocation = %+v", result)
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, agent, auth.RoleAgent, ""); err != nil {
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: agent, Role: auth.RoleAgent, DelegationDigest: confirmed}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := changeRecord(t, server, filed.ID); rec.State != changequeue.StateRevoked {

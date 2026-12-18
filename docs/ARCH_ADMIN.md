@@ -535,10 +535,10 @@ and bounds; none takes mnemonic import.
 - `sign_request`: `address`, `txn_sender`, `description`, `timestamp`, `first_valid`, `last_valid`, optional `violations` (each a `field`, `value`, `message` and `severity`: `critical`, `warning`, or `notice`, a finding shown without alarm and not counted among the warnings, such as a rekey to an account the signer holds a valid aplane key for). The message `id` is a fresh, single-use prompt ID that apsigner generates for each prompt; it is never the HTTP client's `request_id`, so a `sign_response` can approve only the prompt the operator was shown. `first_valid` and `last_valid` are the rounds the request can be submitted in (for a group, the rounds every member is valid), or 0 when unknown; apadmin and apapprover both show them beside the description. Optional `review` (`aplane.review.v1`) is the same request as data, for a client that draws it; see "Sign Request Review" below.
 - `sign_request_canceled`: optional `reason`; server-originated notification that a delivered `sign_request` is no longer actionable. Reasons are `client_canceled`, `timeout`, `session_ended` (the signer locked, entered recovery, or began store maintenance, so no request from the ended session can sign), and `approver_disconnected` or `approver_displaced` (the session the prompt was shown to ended before answering; a displacement sends the notice to the replacement session, which ignores an ID it never showed, and dismisses a prompt it was shown in the moment before the displacement completed). Admin clients must remove a matching active or queued signing prompt and must not send a later `sign_response` for that request.
 - `sign_response`: `approved`, optional `reason`; server-side handling attaches the admin session's approver principal for audit attribution
-- `client_enrollment_request`: `ssh_fingerprint`, `role`, optional `label`, `remote_addr`, `timestamp`, optional `generated_keys`; a key asked over SSH (`enroll` username; `enroll [<label>]` for the client role, `enroll-agent [<label>]` for the agent role) to be enrolled in `role` (`client` or `agent`), and the request now waits in the signer's queue. `generated_keys` is as in `pending_enrollments_list`. Its ID is `enroll-<fingerprint>`. It is sent when a new request is queued and, for every request still waiting, when an admin session authenticates, so a client may see the same request announced more than once. The label is the client's requested display text, bounded printable ASCII, and carries no authority. The admin client answers with `approve_enrollment` or `reject_enrollment` by fingerprint; there is no response to this notification itself, and the SSH client is not waiting on it.
+- `client_enrollment_request`: `ssh_fingerprint`, `role`, optional `label`, `remote_addr`, `timestamp`, optional `generated_keys`, and for an agent's request the optional delegation fields `delegated[]`, `delegated_omitted`, `agent_changes` and `delegation_digest`; a key asked over SSH (`enroll` username; `enroll [<label>]` for the client role, `enroll-agent [<label>]` for the agent role) to be enrolled in `role` (`client` or `agent`), and the request now waits in the signer's queue. `generated_keys` and the delegation fields are as in `pending_enrollments_list`. Its ID is `enroll-<fingerprint>`. It is sent when a new request is queued and, for every request still waiting, when an admin session authenticates, so a client may see the same request announced more than once. The label is the client's requested display text, bounded printable ASCII, and carries no authority. The admin client answers with `approve_enrollment` or `reject_enrollment` by fingerprint; there is no response to this notification itself, and the SSH client is not waiting on it.
 - `enrollment_changed`: `reason`, optional `fingerprint`; server-originated notification that what `list_pending_enrollments` or `list_enrolled_keys` would return has changed, whatever made the change: a request arriving over SSH, an answer or import from this admin session or from another admin client, or an enrolled key's client connection opening or closing (the `connected` flag). `reason` is one of `requested`, `approved`, `rejected`, `imported`, `revoked`, `revoked_all`, `connected`, `disconnected`; `fingerprint` names the key concerned and is absent for `revoked_all`. It is sent once the change has taken effect in the live state, before the result of the request that made it, and is sent even when the write behind the change is not yet durable (the result reports that). A repeat request refreshes the waiting entry's label, address, and time, and an approval or import that only clears the request of a key already enrolled (the retry after a failed queue write) changes the queue, so both are announced. A refused operation, or one that changed nothing (an import of an enrolled key with no request waiting), is not announced, and neither is an enrollment-request connection, whose request is announced instead. It carries no list: an admin client showing the queue or the registry re-fetches it with `list_pending_enrollments` and `list_enrolled_keys`. There is no response to this notification.
-- `list_pending_enrollments` -> `pending_enrollments_list`: `requests[]`, oldest first, each with `fingerprint`, `role` (the role the key asks for), optional `label`, `key_type`, optional `remote_addr`, `requested_at` (Unix seconds), and `generated_keys`: how many aplane keys on the node were generated by the principal the approval would create (`generated_by`), so an operator approving a returning key sees what it made before. It is absent while the signer is locked, when the keys can't be counted
-- `approve_enrollment`: `fingerprint`, `role`, optional `label` -> `approve_enrollment_result`: `success`, optional `code`, `error`, `fingerprint`, `label`; enrolls the waiting request's key in the registry of `role` (`identities/default/.ssh/authorized_keys` for `client`, `agent_keys` for `agent`) with the request's label (or `label`, which replaces it), removes the request, and audits `CLIENT_ENROLLED` with the role and the admin session's attribution. No credential is issued, because the key is its credential. `role` is required and names the role the operator approved: an approval whose `role` is not the request's fails with `code:"invalid_request"`, so an approval made against a request that has since been replaced by one for another role is never applied to it. So does a fingerprint with no waiting request, a key another role's registry holds, an unknown `role`, or a `label` that is not printable ASCII text of at most 64 bytes (the rule in ARCH_SECURITY.md, "Client Enrollment via SSH"). A registry write that took effect but is not yet durable still clears the request and audits the enrollment; the result then carries the durability failure.
+- `list_pending_enrollments` -> `pending_enrollments_list`: `requests[]`, oldest first, of the queue the signer stands committed to (while the queue file cannot be read after a failed write, the queue that write intended, which the next answer publishes), each with `fingerprint`, `role` (the role the key asks for), optional `label`, `key_type`, optional `remote_addr`, `requested_at` (Unix seconds), and `generated_keys`: how many aplane keys on the node were generated by the principal the approval would create (`generated_by`), so an operator approving a returning key sees what it made before. It is absent while the signer is locked, when the keys can't be counted. An agent's request also carries what approving it gives the agent: `delegated[]`, the aplane keys that record the agent as their generator, each with `selector`, `key_type` and optional `label`, at most 64 in selector order, with `delegated_omitted` counting the rest; `agent_changes`, the node's mode; and `delegation_digest`, the digest of both (as for a restore, below), which the approval sends back. They are read from the published key index, not the store, and are absent for a client's request, for an agent's that no key records, and while the signer is locked. A key label is set by whoever generated the key, the agent included, so a client escapes it for display as it does the request's label.
+- `approve_enrollment`: `fingerprint`, `role`, optional `label`, optional `delegation_digest` -> `approve_enrollment_result`: `success`, optional `code`, `error`, `fingerprint`, `label`, and the delegation fields of `pending_enrollments_list`; enrolls the waiting request's key in the registry of `role` (`identities/default/.ssh/authorized_keys` for `client`, `agent_keys` for `agent`) with the request's label (or `label`, which replaces it), removes the request, and audits `CLIENT_ENROLLED` with the role and the admin session's attribution. No credential is issued, because the key is its credential. `role` is required and names the role the operator approved: an approval whose `role` is not the request's fails with `code:"invalid_request"`, so an approval made against a request that has since been replaced by one for another role is never applied to it. So does a fingerprint with no waiting request, a key another role's registry holds, an unknown `role`, or a `label` that is not printable ASCII text of at most 64 bytes (the rule in ARCH_SECURITY.md, "Client Enrollment via SSH"). A registry write that took effect but is not yet durable still clears the request and audits the enrollment; the result then carries the durability failure. An agent's approval gives the agent management of every aplane key on the node that records it as the generator (`generated_by` is `agent:<fingerprint>`): a re-enrolled agent's own keys, and any a restore wrote while the request waited. Under the store mutation lock, before it ends the key's earlier changes or writes the registry, the server first looks the request up, reading nothing else: a fingerprint with no waiting request, or a request for another role, fails with `invalid_request` whatever the digest and the signer's state. It looks in the queue the signer stands committed to, as `list_pending_enrollments` lists it: after a queue write that failed and left the file unreadable, the queue that write intended, which the approval publishes before it enrolls the key, failing with the file named until the file reads again. It then reads the generation the store root selects, lists those keys, reads the `agent_changes` mode, and refuses a `delegation_digest` other than theirs, an omitted one included, with `enrollment_delegation_mismatch`; the refusal carries the keys, the mode and the digest that confirms both, for the operator to send back. An approval that gives no key needs no digest and refuses one. The enrolled agent's management of the keys is read from the published key index, so the approval lists them from that index too and fails with `key_index_stale`, giving neither list and carrying none, while the two name different keys (a reload that failed after a key write or deletion leaves the index behind the store); approving again once a reload has caught up proceeds (locking and unlocking the signer reloads). It is refused with `signer_locked` while the signer is locked, a lock that lands while it reads included, and with `recovery_blocked` in recovery mode, and fails with `internal_error` when a key file in the selected generation does not read, since what that key records is then not known. Every outcome after the check lists the keys in `delegated[]`: given on success, and on a registry write that took effect but is not durable. A client's approval reads no key and is unchanged by the signer's state.
 - `reject_enrollment`: `fingerprint` -> `reject_enrollment_result`: `success`, optional `code`, `error`, `fingerprint`; removes the waiting request without enrolling its key and audits `CLIENT_ENROLLMENT_REJECTED`. A fingerprint with no waiting request fails with `code:"invalid_request"`, as does a request whose key is already enrolled (an approval that enrolled the key but could not clear its request): approving again clears it, or the key is revoked.
 - `import_client_key`: `public_key` (one OpenSSH public-key line), optional `label` -> `import_client_key_result`: `success`, optional `code`, `error`, `fingerprint`, `label`, `added`, optional `comment_refused`; enrolls the key directly as a client (pre-enrollment), using the line's comment as the label when none is given, and clears a waiting request for the same key, whatever role it asks for. A key the agent registry holds fails with `code:"invalid_request"`. `added` is false when the key was already enrolled. A comment that is not printable ASCII text of at most 64 bytes is not the label: the key is enrolled without one and `comment_refused` is true, since the operator typed no label to refuse. A malformed line, a line carrying authorized_keys options (`from=`, `restrict`, ...; this version implements none, so the key would otherwise be enrolled without the restriction asked for), more than one line, an unsupported key type, or a `label` given that is not printable ASCII text of at most 64 bytes (the rule in ARCH_SECURITY.md, "Client Enrollment via SSH") fails with `code:"invalid_request"`.
 - `list_enrolled_keys` -> `enrolled_keys_list`: `keys[]`, every role's in role-table order (clients, then agents), each with `fingerprint`, `role` (the registry that holds it), optional `label`, `key_type`, and `connected` (the key has at least one live SSH connection); waiting requests are listed by `list_pending_enrollments`
@@ -730,8 +730,9 @@ transaction type is one more entry in `fields` and needs no client change.
   (the commit landed, or its outcome is unknown), and not given on any
   other refusal.
   The digest
-  (`adminproto.RestoreDelegationDigest`) is the lowercase hex SHA-256 of the
-  JSON `{"version":"aplane.restore-delegation.v1","agent_changes":MODE,"delegations":[[SELECTOR,FINGERPRINT],...]}`,
+  (`adminproto.DelegationDigest`, shared with `approve_enrollment`) is the
+  lowercase hex SHA-256 of the
+  JSON `{"version":"aplane.delegation.v1","agent_changes":MODE,"delegations":[[SELECTOR,FINGERPRINT],...]}`,
   the pairs sorted by selector, then fingerprint. The server
   admits each selected credential, skips one it cannot admit (with its
   archived policy and source tokens) and lists it in `skipped[]` with
@@ -1507,6 +1508,10 @@ including `key_type_in_use` for template disable/removal or compiled-provider di
 `restore_rate_limited` for managed restore preview/restore throttling,
 `restore_delegation_mismatch` for a restore or rollback whose
 `delegation_digest` does not confirm what it gives to enrolled agents,
+`enrollment_delegation_mismatch` for an agent's enrollment approval whose
+`delegation_digest` does not confirm the keys it gives the agent,
+`key_index_stale` for an agent's enrollment approval while the key index the
+signer serves is not yet the store's (retry once a reload has caught up),
 `change_not_pending`, `change_content_mismatch`, `change_filer_not_enrolled`
 and `change_queue_unavailable` for change review, `reference_in_use`,
 `reference_name_held` and `reference_import_uncertain` for reference changes
@@ -1544,7 +1549,7 @@ signer; the session cannot resume administrative work in-process.
 | Managed backup/restore | yes | yes (`backup`, `restore`, `changepass`) | no | no | no |
 | Signing approval | yes | no | no | yes | no |
 | Client enrollment approval | yes | yes (`clients`) | no | client requests only | no |
-| Agent enrollment approval | yes | yes (`clients approve --role agent`) | no | no | no |
+| Agent enrollment approval | yes (a confirmation showing what it gives) | yes (`clients approve --role agent`, `--delegation-digest`) | no | no | no |
 | Enrolled-client list, revocation, and import | yes | yes (`clients`) | no | no | no |
 | Key-type, template, cosigner-reference, generation, and endpoint administration | yes | yes (`keytype`, `template`, `cosigner`, `generations`, `endpoint`) | no | no | no |
 | Policy view and apply | yes | yes (`policy`) | no | no | no |
@@ -1786,11 +1791,13 @@ worked out from the whole address, so two addresses that share their ends
 look different; it never stands in for the address. A request that carries no
 `review` is shown as its description.
 
-Signing and client-enrollment approval popups stay in front of every other
-screen until the operator answers, apsigner withdraws the request, or the
-operator defers an enrollment popup with Esc.
-Results that arrive meanwhile update the screen underneath, and answering or a
-withdrawal returns to that screen; a second pending approval shows next.
+Signing and client-enrollment approval popups, and the agent enrollment
+confirmation, stay in front of every other screen until the operator
+answers, apsigner withdraws the request, the operator defers an enrollment
+popup with Esc, or the confirmation closes.
+Results that arrive meanwhile update the screen underneath, and answering, a
+withdrawal or closing returns to that screen; a second pending approval shows
+next. Nothing is raised over an open confirmation.
 apsigner rejects pending signing approvals when the admin session ends or the
 signer locks. Disconnect, reconnect, reauthentication, displacement, and lock
 clear local popups too; persisted enrollment requests remain queued and are
@@ -1940,7 +1947,8 @@ identifies the current screen. The enum has families for:
   every way out of the form, on lock, on recovery, on disconnect and when the
   sources are read again (it was typed for the destination shown before), and
   after a remove the form says that earlier generations and backups keep a copy.
-- Approval popups (`ViewSigningPopup`, `ViewClientEnrollmentPopup`)
+- Approval popups (`ViewSigningPopup`, `ViewClientEnrollmentPopup`) and the
+  agent enrollment confirmation (`ViewAgentEnrollmentConfirm`)
 - Enrolled clients (`ViewEnrolledClients`, opened with `c` from the key
   list): the enrollment requests waiting for approval (`a` approve, `x`
   reject) followed by every enrolled key with fingerprint, label, key type,
@@ -1948,8 +1956,33 @@ identifies the current screen. The enum has families for:
   heading per role (clients, then agents) since a role column does not fit
   the 80-column floor. Approving sends the role of the row approved. The
   details pane and the enrollment popup show a request's role and, while
-  the signer is unlocked, how many aplane keys the key generated; an agent's
-  popup is titled and explained as one. `i` opens the client key import form
+  the signer is unlocked, how many aplane keys a client's key generated; an
+  agent's popup is titled and explained as one, and its row says instead
+  how many keys approving it gives (the keys it generated). Every agent approval goes through a confirmation
+  (`ViewAgentEnrollmentConfirm`), opened by the popup's APPROVE or by `a` on
+  an agent's request: it shows the full fingerprint, the role, the label and,
+  when there are any, the keys the approval gives (selector, key type and
+  label, scrolled with the arrows, with a count of any beyond the 64
+  listed) and the `agent_changes` mode, and opens with Cancel focused. Its
+  APPROVE (or `y`) sends the listing's `delegation_digest`, armed as the
+  popups are: a key that confirms is ignored, with "One moment...", until
+  a second has passed since what the confirmation shows came into view (it
+  opened, or a refusal replaced what it gives), so nothing confirms what
+  has not been on screen for that second. A refusal with
+  `enrollment_delegation_mismatch` keeps the confirmation open with what
+  the approval gives now, for the operator to confirm again; any other
+  answer closes it, the daemon's untyped error and a send that failed
+  included, reporting it, as do a lock, every way into recovery and the
+  session's end. `Esc` cancels and leaves the request waiting; once the approval is
+  sent ("Approving..."), `Esc` leaves the confirmation instead, as a popup's
+  approval moves on at once: the answer stays in flight, its reply is
+  reported on whatever screen is up, and what waited behind the
+  confirmation, a signing request included, comes up. One
+  confirmation is open at a time: while it is, no popup is raised over it,
+  and signing requests and enrollment requests announced or waiting behind
+  its popup stay queued, shown in turn once it closes, whether confirmed,
+  cancelled or refused. A client's
+  approval sends no digest and has no confirmation. `i` opens the client key import form
   (`ViewImportClientKey`: a public-key file on this machine plus an optional
   label). Labels and remote addresses come from the client, so
   this screen and its revoke dialog draw them escaped, as the enrollment
@@ -1959,7 +1992,14 @@ identifies the current screen. The enum has families for:
   SSH, answers from another admin client, and clients connecting or
   disconnecting appear on their own. The enrollment popup queues requests announced while
   one is on screen and shows them in turn; a request announced again at
-  login is shown once. `Esc` on the popup defers the request rather than
+  login is shown once, unless its answer is in flight. Each answer, from
+  the popup, the confirmation or the list, is sent under its own request
+  ID, so the daemon's untyped error for it, or a send that failed, settles
+  it as a refusal would and is reported where the operator is looking.
+  Every reply settles only the answer its ID names, so a late reply to an
+  earlier answer for the same request leaves a newer one in flight. An
+  answer in flight when the admin session ends is forgotten, since no reply to it will
+  come, so the next login's announcement shows the request again. `Esc` on the popup defers the request rather than
   rejecting it: nothing is sent, the request stays in the signer's queue and
   on the Enrolled Clients screen, the next waiting request takes the popup,
   and a later announcement at the next login shows it again. A repeated client
@@ -1972,8 +2012,9 @@ identifies the current screen. The enum has families for:
   when each request comes into view, the next queued one included, and each
   request opens with Reject focused whatever the focus was on the request
   before it. Text the client sent can never draw a line that reads like a
-  field: every field row of the popup, the Enrolled Clients details, the
-  revoke dialog and `apapprover`'s enrollment output is drawn by
+  field: every field row of the popup, the agent confirmation, the Enrolled
+  Clients details, the revoke dialog and `apapprover`'s enrollment output is
+  drawn by
   `termsafe.Field` or `termsafe.QuotedField`, exactly one line of printable
   ASCII no wider than the screen, every other character escaped as Go
   escapes it and a row too long cut with `...`, so its width is exact on
@@ -2054,7 +2095,9 @@ identifies the current screen. The enum has families for:
   from this page or the store recovery screen, are only recorded once the
   signer has reported it is locked: a late rollback success then sends no
   reconcile, and the signer's state on the next unlock says whether one is
-  needed. While the session is unlocked they are applied whatever screen the
+  needed. A restore's reply after the signer reported it is locked is
+  recorded the same way and lets the lock stand. While the session is
+  unlocked they are applied whatever screen the
   operator moved to: a reconcile failure moves the TUI into recovery and
   opens the blocking recovery screen; a reconcile success enters the unlocked
   state, loading what unlock loads, and shows the key list only from the

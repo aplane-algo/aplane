@@ -19,7 +19,7 @@ import (
 
 // rollbackDelegationRefusal refuses a rollback whose request did not
 // confirm the keys it gives to enrolled agents and the mode.
-func rollbackDelegationRefusal(mode string, delegated []adminproto.RestoreDelegation) error {
+func rollbackDelegationRefusal(mode string, delegated []adminproto.Delegation) error {
 	if len(delegated) == 0 {
 		return restoreFailure(protocol.ResultCodeRestoreDelegationMismatch,
 			"rollback refused: it no longer gives any key to an enrolled agent, unlike what its delegation digest confirmed; roll back without one")
@@ -116,9 +116,9 @@ func (s Service) RollbackRestore(
 			if err != nil {
 				return err
 			}
-			result.Delegated, result.DelegatedOmitted = reported(delegated)
+			result.Delegated, result.DelegatedOmitted = adminproto.Reported(delegated)
 			mode := string(ir.Config().AgentChanges())
-			if digest := adminproto.RestoreDelegationDigest(mode, delegated); digest != req.DelegationDigest {
+			if digest := adminproto.DelegationDigest(mode, delegated); digest != req.DelegationDigest {
 				result.AgentChanges, result.DelegationDigest = mode, digest
 				return rollbackDelegationRefusal(mode, delegated)
 			}

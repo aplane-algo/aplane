@@ -2598,7 +2598,8 @@ The preview marks each key given with the agent's fingerprint
 (`delegates_to`) and reports the node's `agent_changes` mode, which governs
 how an agent's changes take effect. A restore that gives keys confirms them
 with the delegation digest of its selection
-(`adminproto.RestoreDelegationDigest`): the keys given, each with its agent,
+(`adminproto.DelegationDigest`, shared with enrollment approval): the keys
+given, each with its agent,
 and the mode. Under the store mutation lock, after the conflict and label
 checks and before the mint, the restore lists what it gives now by the same
 rule and refuses a `delegation_digest` other than that list's, an omitted
@@ -2626,13 +2627,40 @@ restored meanwhile without a digest included. The restore
 and rollback audit records name the keys (`delegated_keys`). Machine-checked
 as RB5 in [formal/recovery_binding.tla](formal/recovery_binding.tla).
 
-Keys can also come to record an agent before it is enrolled: restored while
-it was not, or rebuilt offline with `apstore rebuild`. Neither needs a
-digest, since no enrolled agent is given them; enrolling the agent gives
-them. Its enrollment request counts the keys on the node that record it
-(`generated_keys`) while the signer is unlocked, but the approval is not
-bound to that count: keys that come to record the agent after the request
-was read go to it unconfirmed.
+Keys can also come to record an agent before it is enrolled: its own,
+kept after it was revoked, restored while it was not enrolled, or rebuilt
+offline with `apstore rebuild`. None of these needs a restore digest, since
+no enrolled agent is given them; enrolling the agent gives them, and its
+approval is confirmed the same way. While the signer is unlocked, an
+agent's enrollment request lists the keys on the node that record it (at
+most 64, with a count of the rest) and the `agent_changes` mode, with the
+digest of both (`delegation_digest`), read from the published key index.
+The approval sends that digest back. Under the store mutation lock, before
+it ends the agent's earlier changes or publishes the registry, the server
+first looks the request up: no waiting request for the key, or one for
+another role, is refused as `invalid_request` before anything else is
+read. It then reads the generation the store root selects and lists the
+keys that record the agent by the same rule. It lists them from the
+published key index too, from which the enrolled agent's management of
+them is read: a reload that failed after a key write or deletion leaves
+that index behind the store, and an approval while the two differ, in
+either direction, is refused with `key_index_stale`, giving neither, until
+a reload catches up (locking and unlocking the signer reloads). With the
+two agreeing, it refuses any digest other than theirs with
+`enrollment_delegation_mismatch`, reporting the keys, the mode and the
+digest that confirms them. A key file in that generation that does not
+read refuses the approval, since what it records is not known. An approval
+that gives nothing needs no digest. An agent's approval is refused while
+the signer is locked or in recovery; a client's reads nothing and is not.
+A lock does not wait for the store mutation lock: one that lands while
+the approval reads is refused as `signer_locked`, and one after the reads
+clears the index, which the next unlock rebuilds from the store the
+approval read. Every key write and every `agent_changes` update publishes
+under the same lock, so nothing the check read changes before the
+publish. The approval's
+`CLIENT_ENROLLED` record names the keys (`delegated_keys`).
+Machine-checked as RB6 in
+[formal/recovery_binding.tla](formal/recovery_binding.tla).
 
 ### Offline rebuild
 

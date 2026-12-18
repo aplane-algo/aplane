@@ -116,8 +116,8 @@ func TestRestoreThatGivesAKeyToAnAgentNeedsItsDigest(t *testing.T) {
 	if preview.Error != "" || len(preview.Keys) != 1 || preview.Keys[0].DelegatesTo != fingerprint || preview.AgentChanges != "review" {
 		t.Fatalf("PreviewRestore() = %+v, want the key marked as given to %s under review", preview, fingerprint)
 	}
-	want := []adminproto.RestoreDelegation{{Selector: selector, Fingerprint: fingerprint}}
-	digest := adminproto.RestoreDelegationDigest(preview.AgentChanges, want)
+	want := []adminproto.Delegation{{Selector: selector, Fingerprint: fingerprint}}
+	digest := adminproto.DelegationDigest(preview.AgentChanges, want)
 
 	omitted := service.RestoreBackup(request(""))
 	if omitted.Success || omitted.Code != protocol.ResultCodeRestoreDelegationMismatch || len(omitted.Delegated) != 1 || omitted.Delegated[0] != want[0] || written() {
@@ -152,7 +152,7 @@ func TestRestoreThatGivesNoKeyToAnAgentNeedsNoDigest(t *testing.T) {
 	}
 	unshown := service.RestoreBackup(adminproto.RestoreBackupRequest{
 		OperationID: "restore-unshown", ArchivePath: archivePath, ExportPassphrase: []byte("export-passphrase"),
-		DelegationDigest: adminproto.RestoreDelegationDigest("review", []adminproto.RestoreDelegation{{Selector: "X", Fingerprint: "Y"}}),
+		DelegationDigest: adminproto.DelegationDigest("review", []adminproto.Delegation{{Selector: "X", Fingerprint: "Y"}}),
 	})
 	if unshown.Success || unshown.Code != protocol.ResultCodeRestoreDelegationMismatch {
 		t.Fatalf("RestoreBackup(a digest it was not shown) = %+v, want restore_delegation_mismatch", unshown)
@@ -179,7 +179,7 @@ func TestRollbackThatGivesAKeyBackToAnAgentNeedsItsDigest(t *testing.T) {
 	selector := account.Address.String()
 	agents := writeArchiveOfAccountBy(t, paths, account, auth.RoleAgent.PrincipalID(fingerprint), "agents-copy")
 	admins := writeArchiveOfAccountBy(t, paths, account, auth.SystemProductAdminPrincipalID, "admins-copy")
-	given := []adminproto.RestoreDelegation{{Selector: selector, Fingerprint: fingerprint}}
+	given := []adminproto.Delegation{{Selector: selector, Fingerprint: fingerprint}}
 	restore := func(archivePath, digest string) adminproto.RestoreBackupResult {
 		return service.RestoreBackup(adminproto.RestoreBackupRequest{
 			OperationID: "restore-" + filepath.Base(archivePath), ArchivePath: archivePath,
@@ -196,7 +196,7 @@ func TestRollbackThatGivesAKeyBackToAnAgentNeedsItsDigest(t *testing.T) {
 		return preview.Keys[0].DelegatesTo == ""
 	}
 
-	if result := restore(agents, adminproto.RestoreDelegationDigest("review", given)); !result.Success || !heldByAgent() {
+	if result := restore(agents, adminproto.DelegationDigest("review", given)); !result.Success || !heldByAgent() {
 		t.Fatalf("restore of the agent's copy = %+v", result)
 	}
 	if result := restore(admins, ""); !result.Success || heldByAgent() {
@@ -207,7 +207,7 @@ func TestRollbackThatGivesAKeyBackToAnAgentNeedsItsDigest(t *testing.T) {
 	}
 
 	omitted := rollback("rollback-1", "")
-	reviewDigest := adminproto.RestoreDelegationDigest("review", given)
+	reviewDigest := adminproto.DelegationDigest("review", given)
 	if omitted.Success || omitted.Code != protocol.ResultCodeRestoreDelegationMismatch || len(omitted.Delegated) != 1 || omitted.Delegated[0] != given[0] ||
 		omitted.AgentChanges != "review" || omitted.DelegationDigest != reviewDigest || heldByAgent() {
 		t.Fatalf("RollbackRestore(no digest) = %+v, want restore_delegation_mismatch reporting the key, review and its digest, nothing changed", omitted)
@@ -216,7 +216,7 @@ func TestRollbackThatGivesAKeyBackToAnAgentNeedsItsDigest(t *testing.T) {
 	ir.Config().SetAgentChanges(productruntime.AgentChangesDirect)
 	stale := rollback("rollback-2", reviewDigest)
 	if stale.Success || stale.Code != protocol.ResultCodeRestoreDelegationMismatch || stale.AgentChanges != "direct" ||
-		stale.DelegationDigest != adminproto.RestoreDelegationDigest("direct", given) || heldByAgent() {
+		stale.DelegationDigest != adminproto.DelegationDigest("direct", given) || heldByAgent() {
 		t.Fatalf("RollbackRestore(digest from before direct) = %+v, want restore_delegation_mismatch reporting direct, nothing changed", stale)
 	}
 	ir.Config().SetAgentChanges(productruntime.AgentChangesReview)

@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
@@ -28,6 +29,7 @@ type auditRecorder struct {
 	events     []string
 	label      string
 	remoteAddr string
+	delegated  []adminproto.Delegation
 }
 
 func (a *auditRecorder) LogClientEnrollmentRequested(fp string, role auth.Role, label, remoteAddr string) {
@@ -35,9 +37,9 @@ func (a *auditRecorder) LogClientEnrollmentRequested(fp string, role auth.Role, 
 	a.label, a.remoteAddr = label, remoteAddr
 }
 
-func (a *auditRecorder) LogClientEnrolledContext(_ adminserver.SessionContext, fp string, role auth.Role, label, remoteAddr string) {
+func (a *auditRecorder) LogClientEnrolledContext(_ adminserver.SessionContext, fp string, role auth.Role, label, remoteAddr string, delegated []adminproto.Delegation) {
 	a.events = append(a.events, fmt.Sprintf("enrolled %s %s", role, fp))
-	a.label, a.remoteAddr = label, remoteAddr
+	a.label, a.remoteAddr, a.delegated = label, remoteAddr, delegated
 }
 
 func (a *auditRecorder) LogClientEnrollmentRejectedContext(_ adminserver.SessionContext, fp string, role auth.Role, label string) {
@@ -57,8 +59,11 @@ type fakeRegistry struct {
 	reject   func(fingerprint string) (enrollqueue.Entry, bool, error)
 	revoke   func(fingerprint string) (productruntime.Enrollment, bool, error)
 	all      func() ([]productruntime.Enrollment, bool, error)
+	pending  []enrollqueue.Entry
 	approved int
 }
+
+func (r *fakeRegistry) PendingEnrollments() []enrollqueue.Entry { return r.pending }
 
 func (r *fakeRegistry) QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (bool, bool, error) {
 	return r.queue(key, role, label, remoteAddr)
@@ -249,35 +254,38 @@ func TestServiceRequestAppliedNotDurableIsRecordedButRefused(t *testing.T) {
 // than its request's is refused as invalid, saying which role the request
 // asks for; a successful one is audited with its role.
 func TestServiceApproveChecksTheRole(t *testing.T) {
-	const fp = "SHA256:abc"
+	fp := ssh.FingerprintSHA256(testKey(t))
 	audit := &auditRecorder{}
-	registry := &fakeRegistry{approve: func(_ string, role auth.Role, _ string) (enrollqueue.Entry, bool, bool, error) {
-		entry := enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleAgent, Label: "builder", RemoteAddr: "10.0.0.1:1"}
+	entry := enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleAgent, Label: "builder", RemoteAddr: "10.0.0.1:1"}
+	registry := &fakeRegistry{pending: []enrollqueue.Entry{entry}, approve: func(_ string, role auth.Role, _ string) (enrollqueue.Entry, bool, bool, error) {
 		if role != auth.RoleAgent {
 			return entry, false, false, fmt.Errorf("mismatch: %w", productruntime.ErrRoleMismatch)
 		}
 		return entry, true, true, nil
 	}}
-	svc := Service{Registry: registry, MutationLock: &sync.Mutex{}, AuditLog: audit}
+	svc := Service{Registry: registry, Keys: newKeyStore(t), MutationLock: &sync.Mutex{}, AuditLog: audit}
 	ctx := adminserver.SessionContext{}
+	approve := func(role auth.Role) (adminproto.ApproveEnrollmentResult, error) {
+		return svc.Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: role})
+	}
 
 	for _, role := range []auth.Role{"", "admin"} {
-		if _, err := svc.Approve(ctx, fp, role, ""); protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
+		if _, err := approve(role); protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest {
 			t.Fatalf("Approve(role %q) = %v, want an invalid request", role, err)
 		}
 	}
 	if registry.approved != 0 {
 		t.Fatal("an approval naming no known role reached the registry")
 	}
-	_, err := svc.Approve(ctx, fp, auth.RoleClient, "")
+	_, err := approve(auth.RoleClient)
 	if protocol.CodeForError(err) != protocol.ErrCodeInvalidRequest || !strings.Contains(err.Error(), "as agent, not client") {
 		t.Fatalf("Approve(client) of an agent request = %v, want an invalid request naming both roles", err)
 	}
 	if len(audit.events) != 0 {
 		t.Fatalf("a refused approval was audited: %v", audit.events)
 	}
-	if label, err := svc.Approve(ctx, fp, auth.RoleAgent, ""); err != nil || label != "builder" {
-		t.Fatalf("Approve(agent) = %q, %v", label, err)
+	if result, err := approve(auth.RoleAgent); err != nil || result.Label != "builder" {
+		t.Fatalf("Approve(agent) = %+v, %v", result, err)
 	}
 	if len(audit.events) != 1 || audit.events[0] != "enrolled agent "+fp {
 		t.Fatalf("audit = %v", audit.events)
@@ -369,7 +377,7 @@ func TestApprovalPublishesUnderTheMutationLock(t *testing.T) {
 	fp := ssh.FingerprintSHA256(testKey(t))
 	var lock sync.Mutex
 	published := make(chan struct{}, 1)
-	registry := &fakeRegistry{approve: func(string, auth.Role, string) (enrollqueue.Entry, bool, bool, error) {
+	registry := &fakeRegistry{pending: []enrollqueue.Entry{{Fingerprint: fp, Role: auth.RoleAgent}}, approve: func(string, auth.Role, string) (enrollqueue.Entry, bool, bool, error) {
 		if lock.TryLock() {
 			lock.Unlock()
 			t.Error("the registry was published without the mutation lock held")
@@ -377,12 +385,12 @@ func TestApprovalPublishesUnderTheMutationLock(t *testing.T) {
 		published <- struct{}{}
 		return enrollqueue.Entry{Fingerprint: fp, Role: auth.RoleAgent}, true, true, nil
 	}}
-	svc := Service{Registry: registry, MutationLock: &lock}
+	svc := Service{Registry: registry, Keys: newKeyStore(t), MutationLock: &lock}
 
 	lock.Lock()
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.Approve(adminserver.SessionContext{}, fp, auth.RoleAgent, "")
+		_, err := svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: auth.RoleAgent})
 		done <- err
 	}()
 	select {

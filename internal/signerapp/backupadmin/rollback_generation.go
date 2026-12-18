@@ -195,8 +195,8 @@ func rollbackDelegations(
 	current storepaths.GenPaths,
 	kr *crypto.Keyring,
 	agents map[string]bool,
-) ([]adminproto.RestoreDelegation, error) {
-	var delegated []adminproto.RestoreDelegation
+) ([]adminproto.Delegation, error) {
+	var delegated []adminproto.Delegation
 	for _, entry := range source.seal.Inventory {
 		if !strings.HasPrefix(entry.Path, "keys/") {
 			continue
@@ -223,7 +223,7 @@ func rollbackDelegations(
 			return nil, fmt.Errorf("parse rollback source %s: %w", entry.Path, err)
 		}
 		if fingerprint := backup.DelegatedAgent(current, kr, selector, category, generatedBy, agents); fingerprint != "" {
-			delegated = append(delegated, adminproto.RestoreDelegation{Selector: selector, Fingerprint: fingerprint})
+			delegated = append(delegated, adminproto.Delegation{Selector: selector, Fingerprint: fingerprint})
 		}
 	}
 	return delegated, nil

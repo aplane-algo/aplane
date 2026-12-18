@@ -536,10 +536,11 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 		return PendingEnrollmentsListMsg{Requests: list.Requests}
 	}),
 	MsgTypeApproveEnrollmentResult: decodeAs(func(result ApproveEnrollmentResultMessage) tea.Msg {
-		return ApproveEnrollmentResultMsg{Success: result.Success, Error: result.Error, Fingerprint: result.Fingerprint, Label: result.Label}
+		return ApproveEnrollmentResultMsg{ID: result.ID, Success: result.Success, Code: result.Code, Error: result.Error,
+			Fingerprint: result.Fingerprint, Label: result.Label, Delegation: result.EnrollmentDelegation}
 	}),
 	MsgTypeRejectEnrollmentResult: decodeAs(func(result RejectEnrollmentResultMessage) tea.Msg {
-		return RejectEnrollmentResultMsg{Success: result.Success, Error: result.Error, Fingerprint: result.Fingerprint}
+		return RejectEnrollmentResultMsg{ID: result.ID, Success: result.Success, Error: result.Error, Fingerprint: result.Fingerprint}
 	}),
 	MsgTypeImportClientKeyResult: decodeAs(func(result ImportClientKeyResultMessage) tea.Msg {
 		return ImportClientKeyResultMsg{Success: result.Success, Error: result.Error, Fingerprint: result.Fingerprint, Label: result.Label, Added: result.Added,
@@ -703,6 +704,7 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 				RemoteAddr:     req.RemoteAddr,
 				Timestamp:      time.Unix(req.Timestamp, 0),
 				GeneratedKeys:  req.GeneratedKeys,
+				Delegation:     req.EnrollmentDelegation,
 			},
 		}
 	}),
@@ -987,22 +989,24 @@ func (m Model) sendSignResponseCmd(requestID string, approved bool) tea.Cmd {
 
 // sendApproveEnrollmentCmd enrolls the key of a waiting enrollment request
 // in the role the operator was shown, which the signer compares with the
-// request's.
-func (m Model) sendApproveEnrollmentCmd(fingerprint string, role auth.Role) tea.Cmd {
-	return ipcCmd(m.adminClient, func(c *IPCClient) error {
+// request's, under request ID id. An agent's approval confirms what it gives
+// with digest, which is empty when it gives nothing.
+func (m Model) sendApproveEnrollmentCmd(id, fingerprint string, role auth.Role, digest string) tea.Cmd {
+	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 		return c.sendMessage(ApproveEnrollmentMessage{
-			BaseMessage: BaseMessage{Type: MsgTypeApproveEnrollment, ID: clockRequestID("approve")},
-			Fingerprint: fingerprint,
-			Role:        string(role),
+			BaseMessage:      BaseMessage{Type: MsgTypeApproveEnrollment, ID: id},
+			Fingerprint:      fingerprint,
+			Role:             string(role),
+			DelegationDigest: digest,
 		})
 	})
 }
 
 // sendRejectEnrollmentCmd drops a waiting enrollment request.
-func (m Model) sendRejectEnrollmentCmd(fingerprint string) tea.Cmd {
-	return ipcCmd(m.adminClient, func(c *IPCClient) error {
+func (m Model) sendRejectEnrollmentCmd(id, fingerprint string) tea.Cmd {
+	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 		return c.sendMessage(RejectEnrollmentMessage{
-			BaseMessage: BaseMessage{Type: MsgTypeRejectEnrollment, ID: clockRequestID("reject")},
+			BaseMessage: BaseMessage{Type: MsgTypeRejectEnrollment, ID: id},
 			Fingerprint: fingerprint,
 		})
 	})

@@ -84,8 +84,9 @@ func (m Model) handleEnrollmentChanged() (tea.Model, tea.Cmd) {
 
 // showsEnrolledClients reports whether the Enrolled Clients lists are on
 // screen or will be once the view on top returns: the screen itself, its
-// sub-views, or an approval popup raised over it (a request's own popup is
-// up when its enrollment_changed arrives, and Esc returns to the list).
+// sub-views, or an approval view over it (a request's own popup is up when
+// its enrollment_changed arrives, and an agent's confirmation opened from
+// the list closes onto it).
 func (m Model) showsEnrolledClients() bool {
 	view := m.viewState
 	if m.approvalPending(view) {
@@ -120,8 +121,12 @@ func (m Model) handleEnrolledKeysList(msg EnrolledKeysListMsg) (tea.Model, tea.C
 // operator is looking: the Enrolled Clients status line when that screen is
 // up, otherwise (an answer given from the popup) the status bar, so a failed
 // approval is never silent.
-func (m Model) handleApproveEnrollmentResult(msg ApproveEnrollmentResultMsg) (tea.Model, tea.Cmd) {
-	m.settleEnrollmentAnswer(msg.Fingerprint)
+func (m Model) handleApproveEnrollmentResult(msg ApproveEnrollmentResultMsg) (Model, tea.Cmd) {
+	m.settleEnrollmentAnswer(msg.ID)
+	m, stays := m.takeAgentApprovalResult(msg)
+	if stays {
+		return m, nil
+	}
 	status := func(fingerprint string) string {
 		switch {
 		case msg.Success && msg.Label != "":
@@ -135,8 +140,8 @@ func (m Model) handleApproveEnrollmentResult(msg ApproveEnrollmentResultMsg) (te
 	return m.reportEnrollmentAnswer(msg.Fingerprint, msg.Success, status)
 }
 
-func (m Model) handleRejectEnrollmentResult(msg RejectEnrollmentResultMsg) (tea.Model, tea.Cmd) {
-	m.settleEnrollmentAnswer(msg.Fingerprint)
+func (m Model) handleRejectEnrollmentResult(msg RejectEnrollmentResultMsg) (Model, tea.Cmd) {
+	m.settleEnrollmentAnswer(msg.ID)
 	status := func(fingerprint string) string {
 		if !msg.Success {
 			return fmt.Sprintf("Rejection of %s failed: %s", fingerprint, msg.Error)
@@ -154,7 +159,7 @@ func (m Model) reportEnrollmentAnswer(
 	fingerprint string,
 	success bool,
 	status func(fingerprint string) string,
-) (tea.Model, tea.Cmd) {
+) (Model, tea.Cmd) {
 	if success {
 		m.lastError = ""
 	}
@@ -248,14 +253,19 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "a":
 		if req, ok := m.selectedPendingRequest(); ok {
 			m.clients.status = ""
-			m.markEnrollmentAnswered(req.Fingerprint)
-			return m, m.sendApproveEnrollmentCmd(req.Fingerprint, auth.Role(req.Role))
+			// An agent's approval is sent from its confirmation, which
+			// shows the keys it gives.
+			if auth.Role(req.Role) == auth.RoleAgent {
+				return m.openAgentEnrollmentConfirm(req.Fingerprint, req.Label, req.EnrollmentDelegation, req.GeneratedKeys == nil), nil
+			}
+			_, cmd := m.sendEnrollmentAnswer(req.Fingerprint, auth.Role(req.Role), true, "")
+			return m, cmd
 		}
 	case "x":
 		if req, ok := m.selectedPendingRequest(); ok {
 			m.clients.status = ""
-			m.markEnrollmentAnswered(req.Fingerprint)
-			return m, m.sendRejectEnrollmentCmd(req.Fingerprint)
+			_, cmd := m.sendEnrollmentAnswer(req.Fingerprint, auth.Role(req.Role), false, "")
+			return m, cmd
 		}
 	case "r":
 		if key, ok := m.selectedEnrolledKey(); ok {

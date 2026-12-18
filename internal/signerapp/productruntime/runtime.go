@@ -1268,7 +1268,7 @@ func (ir *Runtime) publishQueueFileLocked(next *enrollqueue.Queue) (applied bool
 			// operation publishes once the file reads again.
 			ir.pending = &enrollqueue.Queue{}
 			ir.pendingIntended = next
-			return true, fmt.Errorf("%w (queue unreadable after the failed publish, waiting requests hidden until it is repaired: %v)", err, loadErr)
+			return true, fmt.Errorf("%w (queue unreadable after the failed publish; it takes no change until it is repaired: %v)", err, loadErr)
 		}
 		ir.pending = reloaded
 		ir.pendingIntended = nil
@@ -1352,11 +1352,19 @@ func (ir *Runtime) QueueEnrollment(key ssh.PublicKey, role auth.Role, label, rem
 }
 
 // PendingEnrollments returns the requests waiting for the operator, oldest
-// first, without those that lapsed.
+// first, without those that lapsed: those of the queue the runtime stands
+// committed to. While a failed write's file can't be read, that is the
+// queue the write intended, not the empty placeholder held meanwhile, since
+// the next answer republishes it before it acts (ensureQueueDurableLocked)
+// and must find the request the operator answers.
 func (ir *Runtime) PendingEnrollments() []enrollqueue.Entry {
 	ir.clientsMu.RLock()
 	defer ir.clientsMu.RUnlock()
-	return ir.pending.Pruned(time.Now()).Entries()
+	committed := ir.pending
+	if ir.pendingIntended != nil {
+		committed = ir.pendingIntended
+	}
+	return committed.Pruned(time.Now()).Entries()
 }
 
 // ApproveEnrollment enrolls the key of a pending request in the role it

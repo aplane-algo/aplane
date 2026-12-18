@@ -426,10 +426,10 @@ func TestStoreRestorePreviewGivesTheSelectionsDelegationDigest(t *testing.T) {
 	keys := []protocol.RestoreKeyInfo{{Address: "A", DelegatesTo: agent}, {Address: "B", DelegatesTo: agent}, {Address: "C"}}
 	for _, tt := range []struct {
 		args []string
-		want []adminproto.RestoreDelegation
+		want []adminproto.Delegation
 	}{
-		{[]string{"preview", "b"}, []adminproto.RestoreDelegation{{Selector: "A", Fingerprint: agent}, {Selector: "B", Fingerprint: agent}}},
-		{[]string{"preview", "b", "--address", "A", "--address", "C"}, []adminproto.RestoreDelegation{{Selector: "A", Fingerprint: agent}}},
+		{[]string{"preview", "b"}, []adminproto.Delegation{{Selector: "A", Fingerprint: agent}, {Selector: "B", Fingerprint: agent}}},
+		{[]string{"preview", "b", "--address", "A", "--address", "C"}, []adminproto.Delegation{{Selector: "A", Fingerprint: agent}}},
 		{[]string{"preview", "b", "--address", "C"}, nil},
 	} {
 		var stdout, stderr strings.Builder
@@ -445,7 +445,7 @@ func TestStoreRestorePreviewGivesTheSelectionsDelegationDigest(t *testing.T) {
 		if !strings.Contains(out, "A  ") || !strings.Contains(out, "given to agent "+agent) {
 			t.Fatalf("RunRestore(%q) does not name the agents:\n%s", tt.args, out)
 		}
-		digest := adminproto.RestoreDelegationDigest("direct", tt.want)
+		digest := adminproto.DelegationDigest("direct", tt.want)
 		if tt.want == nil {
 			if strings.Contains(out, "--delegation-digest") {
 				t.Fatalf("RunRestore(%q) gives a digest for a selection that gives no key to an agent:\n%s", tt.args, out)

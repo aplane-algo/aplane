@@ -538,7 +538,7 @@ func (s Store) restorePreview(preview restorePreview, secret []byte) error {
 	delegations := RestoreDelegations(result.Keys, preview.addresses)
 	if len(delegations) > 0 {
 		s.warn("restoring %s gives %d key(s) to enrolled agents, under agent_changes %s", restoreSelection(preview.addresses), len(delegations), result.AgentChanges)
-		s.info("to restore the same selection, add --delegation-digest %s", adminproto.RestoreDelegationDigest(result.AgentChanges, delegations))
+		s.info("to restore the same selection, add --delegation-digest %s", adminproto.DelegationDigest(result.AgentChanges, delegations))
 	}
 	return nil
 }
@@ -546,13 +546,13 @@ func (s Store) restorePreview(preview restorePreview, secret []byte) error {
 // RestoreDelegations lists the keys of a preview, of those addresses when
 // any are named, that a restore gives to enrolled agents: what a restore of
 // that selection confirms with its delegation digest.
-func RestoreDelegations(keys []protocol.RestoreKeyInfo, addresses []string) []adminproto.RestoreDelegation {
-	var out []adminproto.RestoreDelegation
+func RestoreDelegations(keys []protocol.RestoreKeyInfo, addresses []string) []adminproto.Delegation {
+	var out []adminproto.Delegation
 	for _, key := range keys {
 		if key.DelegatesTo == "" || (len(addresses) > 0 && !slices.Contains(addresses, key.Address)) {
 			continue
 		}
-		out = append(out, adminproto.RestoreDelegation{Selector: key.Address, Fingerprint: key.DelegatesTo})
+		out = append(out, adminproto.Delegation{Selector: key.Address, Fingerprint: key.DelegatesTo})
 	}
 	return out
 }
