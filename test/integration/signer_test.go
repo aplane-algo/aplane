@@ -1956,7 +1956,7 @@ func TestLSigSigningFlow(t *testing.T) {
 			"timeout_round":  fmt.Sprintf("%d", status.LastRound+2_000),
 		}
 		params[name] = types.ZeroAddress.String()
-		resp, err := signerClient.AdminGenerateWithContext(context.Background(), "aplane.htlc.v1", params)
+		resp, err := signerClient.AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: "aplane.htlc.v1", Parameters: params})
 		if err == nil {
 			t.Fatalf("generation accepted a zero %s: %+v", name, resp)
 		}

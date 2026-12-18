@@ -669,11 +669,12 @@ unit-test: compile-docassets
 	@go test $$(go list ./... | grep -v '/test/integration' | grep -v '/node_modules/' | grep -v '^github.com/aplane-algo/aplane/temp/' | grep -v '^apshell$$')
 
 # Both fixture sets: test/contracts/signerapi, the contract the SDK repo mirrors,
-# and test/contracts/agentapi, the agent routes' contract, tested here only.
+# and test/contracts/agentapi, the agent routes' contract, tested here only;
+# internal/signerclient serves the agent fixtures to the in-repo client.
 contract-test:
 	@echo "Running signer API contract tests (SDK and agent fixtures)..."
 	@echo "== Go signer API =="
-	go test -v -run 'TestSignerAPIContract' ./pkg/signerapi
+	go test -v -run 'TestSignerAPIContract' ./pkg/signerapi ./internal/signerclient
 
 contract-sync-check:
 	@echo "Checking signer API contract fixtures against aplanesdk..."

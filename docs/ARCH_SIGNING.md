@@ -1492,8 +1492,8 @@ This contract is consumed by `apshell`, the in-tree `internal/signerclient`, and
 The SDKs are for spender clients: they cover transaction signing and account
 inventory, not the agent-only routes (`/cosigners`, `/policy/...`,
 `/assets/lookup`, `/changes`). Their one consumer is apagent, which ships from this
-repository and uses `pkg/signerapi` directly; their fixtures are in
-`test/contracts/agentapi/`.
+repository and calls them through `internal/signerclient` with the DTOs of
+`pkg/signerapi`; their fixtures are in `test/contracts/agentapi/`.
 The DTO and error-code source of truth is `pkg/signerapi`, which in-repo
 callers import directly.
 
@@ -1632,8 +1632,12 @@ Timeout behavior:
   connection slot for at most one request and its header timeout and cannot
   keep every slot busy with keep-alive requests.
 - the repo-owned `internal/signerclient` uses per-request default deadlines:
-  `/health` 3 seconds, `/status` 5 seconds, inventory requests 30 seconds,
-  mutations 60 seconds, `/plan` 60 seconds,
+  `/health` 3 seconds, `/status` 5 seconds, inventory requests 30 seconds
+  (the agent reads `/cosigners`, `/policy/...`, `/assets/lookup`, `GET
+  /changes` and `GET /changes/{id}` among them), mutations 60 seconds
+  (`/admin/generate` and `/admin/generate/prepare`, which waits on the
+  store's mutation lock, `POST /changes` and `DELETE /changes/{id}` among
+  them), `/plan` 60 seconds,
   `/sign/rotating/prepare` 60 seconds, `/sign/cancel` 5 seconds,
   `/sign/component` 2 minutes for cosigner targets, `/sign/assemble` 2 minutes,
   and `/sign`, `/sign/rotating/sign`, or approval-bearing `/sign/component` based on approval wait.
@@ -1641,6 +1645,12 @@ Timeout behavior:
   block on operator approval and use the same approval-aware deadline as
   `/sign`.
 - caller-provided contexts with earlier deadlines are preserved.
+- `internal/signerclient` accepts only a route's success statuses: `200`,
+  and for `POST /changes` `201` (a new change) or `200` (a replayed
+  `request_id`). Another answer, another `2xx` included, is an
+  `HTTPStatusError` carrying the status and the error body's `code`, on
+  which callers decide; `/keys` alone reads `403 locked` as a locked
+  signer's answer, and `/sign/cancel` reports a refusal as a plain error.
 - before `/sign`, `internal/signerclient` attempts `/status` discovery; when
   `approval_wait_seconds` is known and valid, the `/sign` deadline is
   `approval_wait + 30s`, otherwise it falls back to 6 minutes.

@@ -560,7 +560,7 @@ func activateKeyType(t *testing.T, n *cosignedNode, keyType string) protocol.Act
 // waits until the signer serves it.
 func generatePlainHost(t *testing.T, n *cosignedNode, keyType string, params map[string]string) string {
 	t.Helper()
-	resp, err := n.client.AdminGenerateWithContext(context.Background(), keyType, params)
+	resp, err := n.client.AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: keyType, Parameters: params})
 	if err != nil || resp.Address == "" {
 		t.Fatalf("generate: %+v, %v", resp, err)
 	}
@@ -779,7 +779,7 @@ func TestPlainHostThroughSigner(t *testing.T) {
 		}, signerapi.SigningFlowCosigned2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resp, err := n.client.AdminGenerateWithContext(context.Background(), tc.keyType, tc.params)
+			resp, err := n.client.AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: tc.keyType, Parameters: tc.params})
 			if err != nil || resp.Address == "" {
 				t.Fatalf("generate: %+v, %v", resp, err)
 			}
@@ -855,7 +855,7 @@ func TestPlainHostThroughSigner(t *testing.T) {
 	// the authorizer.
 	for _, keyType := range []string{plainSLHDSA128sKeyType, plainLeanSPHINCSKeyType} {
 		t.Run("a native account rekeyed to the "+keyType+" plain program", func(t *testing.T) {
-			resp, err := n.client.AdminGenerateWithContext(context.Background(), keyType, nil)
+			resp, err := n.client.AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: keyType})
 			if err != nil || resp.Address == "" {
 				t.Fatalf("generate: %+v, %v", resp, err)
 			}

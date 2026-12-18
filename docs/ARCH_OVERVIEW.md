@@ -1726,7 +1726,7 @@ in both modes. See [ARCH_COSIGNED.md](ARCH_COSIGNED.md).
 | Persisted alias/set name validation and normalization | `internal/refname` |
 | Address/key-type terminal display formatting | `internal/addressdisplay` |
 | Signer connection, tunnel lifecycle, signer-facing HTTP | `internal/engine/connect` |
-| Signer HTTP client (plan, sign, keys) | `internal/signerclient` |
+| Signer HTTP client (plan, sign, keys, the agent routes) | `internal/signerclient` |
 | Semantic result vocabulary | `internal/appresult`, `internal/apshellapp` |
 | Shared ASA metadata, reference, and amount handling | `internal/asa` |
 | Command registry, parsing adapters, rendering, plugin arg normalization, command-specific safe machine projections | `internal/apshellcli` |

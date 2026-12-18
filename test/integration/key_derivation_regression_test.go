@@ -13,6 +13,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/mnemonic/bip39impl"
 	"github.com/aplane-algo/aplane/internal/signerclient"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
 
@@ -133,7 +134,7 @@ func TestKeyDerivationRegression(t *testing.T) {
 					t.Fatalf("ImportKeyWithTypeAndParams(%s) failed: %v", tc.keyType, err)
 				}
 			} else {
-				resp, genErr := signerClient.AdminGenerateWithContext(context.Background(), tc.keyType, tc.params)
+				resp, genErr := signerClient.AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: tc.keyType, Parameters: tc.params})
 				if genErr != nil {
 					t.Fatalf("AdminGenerate(%s) failed: %v", tc.keyType, genErr)
 				}

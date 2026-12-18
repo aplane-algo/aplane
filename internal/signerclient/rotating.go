@@ -19,7 +19,7 @@ func (c *Client) PrepareRotatingWithContext(ctx context.Context, req signerapi.R
 	if err := req.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid rotating prepare request: %w", err)
 	}
-	return doJSON[signerapi.RotatingPrepareResponse](c, ctx, http.MethodPost, "/sign/rotating/prepare", req, groupPlanTimeout, "failed to make request to Signer")
+	return doJSON[signerapi.RotatingPrepareResponse](c, ctx, http.MethodPost, "/sign/rotating/prepare", req, answersOK, groupPlanTimeout, "failed to make request to Signer")
 }
 
 // SignRotatingWithContext asks the signer to sign a prepared rotating group.

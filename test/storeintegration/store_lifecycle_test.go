@@ -297,7 +297,7 @@ func storeClient(t *testing.T, env *storeEnv) *signerclient.Client {
 
 func mustGenerateEd25519(t *testing.T, env *storeEnv) string {
 	t.Helper()
-	result, err := storeClient(t, env).AdminGenerateWithContext(context.Background(), "native.ed25519", nil)
+	result, err := storeClient(t, env).AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: "native.ed25519"})
 	if err != nil {
 		t.Fatalf("generate ed25519 key: %v", err)
 	}

@@ -616,7 +616,7 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 	ctx := context.Background()
 	generateAndFund := func(t *testing.T, params map[string]string, wantWarnings []string) string {
 		t.Helper()
-		resp, err := n.client.AdminGenerateWithContext(ctx, plainFalconKeyType, params)
+		resp, err := n.client.AdminGenerate(ctx, signerapi.AdminGenerateRequest{KeyType: plainFalconKeyType, Parameters: params})
 		if err != nil {
 			t.Fatalf("AdminGenerate(%v) error = %v", params, err)
 		}
@@ -845,13 +845,13 @@ func TestRekeyOnlyThroughSignerAndPresignPlanLocalnet(t *testing.T) {
 		if err := json.Unmarshal(raw, &reply); err != nil || !reply.Success {
 			t.Fatalf("update require_cosigner reply = %s (err=%v)", string(raw), err)
 		}
-		_, genErr := n.client.AdminGenerateWithContext(ctx, plainFalconKeyType, map[string]string{
+		_, genErr := n.client.AdminGenerate(ctx, signerapi.AdminGenerateRequest{KeyType: plainFalconKeyType, Parameters: map[string]string{
 			boundary.ParameterSpendEffects:   "pay",
 			boundary.ParameterRecipients:     n.funder.GetAddress(),
 			boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
 			cosignerrefs.ParamCosignerName:   cosignedReferenceName,
 			boundary.ParameterCosignerScope:  boundary.CosignerScopeRekeyOnly,
-		})
+		}})
 		if genErr == nil || !strings.Contains(genErr.Error(), "require_cosigner") {
 			t.Fatalf("AdminGenerate(rekey_only) under require_cosigner = %v, want require_cosigner refusal", genErr)
 		}

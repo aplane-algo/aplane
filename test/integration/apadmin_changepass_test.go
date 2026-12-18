@@ -51,7 +51,7 @@ func TestApadminChangepassUpdatesIdentityUnlockHelperAndSignerRestarts(t *testin
 			t.Fatalf("connect to LocalNet for rotation acceptance: %v", networkErr)
 		}
 		beforeClient := signerclient.NewSignerClient(signerd.GetURL())
-		generated, generateErr := beforeClient.AdminGenerateWithContext(context.Background(), "native.ed25519", nil)
+		generated, generateErr := beforeClient.AdminGenerate(context.Background(), signerapi.AdminGenerateRequest{KeyType: "native.ed25519"})
 		if generateErr != nil {
 			_ = signerd.Stop()
 			t.Fatalf("generate rotation acceptance key: %v", generateErr)

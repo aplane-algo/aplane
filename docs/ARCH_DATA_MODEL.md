@@ -1597,8 +1597,8 @@ Use this index when a catalog entry points at an owning subsystem but does not
 name a test inline:
 
 - HTTP DTO and contract fixtures: `pkg/signerapi/types_contract_test.go`,
-  `pkg/signerapi/cosigner_test.go`, `test/contracts/signerapi/*.json`,
-  `test/contracts/agentapi/*.json`.
+  `pkg/signerapi/cosigner_test.go`, `internal/signerclient/agent_test.go`,
+  `test/contracts/signerapi/*.json`, `test/contracts/agentapi/*.json`.
 - HTTP method/shape enforcement: `internal/signerapp/daemon/method_test.go`,
   `internal/signerapp/daemon/rest_shape_test.go`, `internal/signerclient/client_test.go`.
 - Endpoint registry and endpoint writes:

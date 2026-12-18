@@ -91,7 +91,7 @@ func (e *Engine) GenerateKeyFromLiterals(ctx context.Context, keyType string, pa
 }
 
 func (e *Engine) generateResolvedKey(ctx context.Context, keyType string, params map[string]string) (*GenerateKeyResult, error) {
-	resp, err := e.AdminGenerateWithContext(ctx, keyType, params)
+	resp, err := e.Connection.AdminGenerate(ctx, signerapi.AdminGenerateRequest{KeyType: keyType, Parameters: params})
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate key: %w", err)
 	}
