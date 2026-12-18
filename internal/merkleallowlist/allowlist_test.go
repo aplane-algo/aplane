@@ -5,7 +5,11 @@ package merkleallowlist
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
@@ -145,4 +149,214 @@ func TestRootCanonicalizesRecipientOrder(t *testing.T) {
 	if !bytes.Equal(rootA[:], rootB[:]) {
 		t.Fatalf("roots differ for reordered recipients: %x != %x", rootA, rootB)
 	}
+}
+
+// denseBuild is the build that hashed all 2^Depth leaves on every call, kept
+// verbatim as the reference build must match byte for byte.
+func denseBuild(entries []entry, proofAddress string) ([sha256.Size]byte, []byte, error) {
+	leafCount := 1 << Depth
+	empty := emptyLeaf()
+	level := make([][sha256.Size]byte, leafCount)
+	for i := range level {
+		level[i] = empty
+	}
+
+	indices := make(map[string]int, len(entries))
+	for i, e := range entries {
+		level[i] = e.leaf
+		indices[e.address] = i
+	}
+
+	wantProof := strings.TrimSpace(proofAddress)
+	proofIndex, proofWanted := indices[wantProof]
+	if wantProof != "" && !proofWanted {
+		return [sha256.Size]byte{}, nil, nil
+	}
+	proof := make([]byte, 0, ProofSize)
+
+	for depth := 0; depth < Depth; depth++ {
+		if proofWanted {
+			proof = append(proof, level[proofIndex^1][:]...)
+			proofIndex /= 2
+		}
+
+		next := make([][sha256.Size]byte, len(level)/2)
+		for i := range next {
+			next[i] = node(level[i*2], level[i*2+1])
+		}
+		level = next
+	}
+
+	if proofWanted && len(proof) != ProofSize {
+		return [sha256.Size]byte{}, nil, fmt.Errorf("internal proof length %d, want %d", len(proof), ProofSize)
+	}
+	return level[0], proof, nil
+}
+
+// randomAddresses returns n addresses drawn from a generator seeded with
+// seed. A 256-bit collision would surface as canonicalEntries' duplicate error.
+func randomAddresses(seed uint64, n int) []types.Address {
+	rng := rand.New(rand.NewPCG(seed, 0))
+	addrs := make([]types.Address, n)
+	for i := range addrs {
+		for offset := 0; offset < len(addrs[i]); offset += 8 {
+			binary.LittleEndian.PutUint64(addrs[i][offset:], rng.Uint64())
+		}
+	}
+	return addrs
+}
+
+func recipientsParam(addrs []types.Address) string {
+	parts := make([]string, len(addrs))
+	for i, addr := range addrs {
+		parts[i] = addr.String()
+	}
+	return strings.Join(parts, ",")
+}
+
+func mustCanonicalEntries(t *testing.T, addrs []types.Address) []entry {
+	t.Helper()
+	entries, err := canonicalEntries(recipientsParam(addrs))
+	if err != nil {
+		t.Fatalf("canonicalEntries() error = %v", err)
+	}
+	return entries
+}
+
+// checkBuildMatchesDense compares build with denseBuild for one set. A single
+// dense build gives the root and the proof of the last leaf, which build must
+// match byte for byte: at each level of a non-empty set the only padded slot
+// is the sibling of the last occupied node, so that proof carries every padded
+// value. The proof of each leaf in leaves must verify against the dense root,
+// which holds only for the dense proof unless SHA-256 collides. An absent
+// address must get the same nil proof.
+func checkBuildMatchesDense(t *testing.T, entries []entry, leaves []int, absent types.Address) {
+	t.Helper()
+	last := entries[len(entries)-1]
+	wantRoot, wantProof, err := denseBuild(entries, last.address)
+	if err != nil {
+		t.Fatalf("denseBuild() error = %v", err)
+	}
+
+	if root, _ := build(entries, ""); root != wantRoot {
+		t.Fatalf("build() root = %x; dense root %x", root, wantRoot)
+	}
+	proofRoot, proof := build(entries, last.address)
+	if proofRoot != wantRoot || !bytes.Equal(proof, wantProof) || !Verify(last.pubkey, proof, wantRoot) {
+		t.Fatalf("build(last leaf) = %x, %x; dense %x, %x", proofRoot, proof, wantRoot, wantProof)
+	}
+	for _, index := range leaves {
+		member := entries[index].pubkey
+		proofRoot, proof := build(entries, member.String())
+		if proofRoot != wantRoot || !Verify(member, proof, wantRoot) {
+			t.Fatalf("build(leaf %d) = %x, %x; does not verify against dense root %x",
+				index, proofRoot, proof, wantRoot)
+		}
+	}
+
+	gotRoot, gotProof := build(entries, absent.String())
+	denseRoot, denseProof, denseErr := denseBuild(entries, absent.String())
+	if gotRoot != denseRoot || gotProof != nil || denseProof != nil || denseErr != nil {
+		t.Fatalf("build(absent) = %x, %x; dense %x, %x, %v",
+			gotRoot, gotProof, denseRoot, denseProof, denseErr)
+	}
+}
+
+func allLeaves(n int) []int {
+	leaves := make([]int, n)
+	for i := range leaves {
+		leaves[i] = i
+	}
+	return leaves
+}
+
+func TestBuildMatchesDense(t *testing.T) {
+	// No set below draws from seed 0.
+	absent := randomAddresses(0, 1)[0]
+
+	// Sizes on and around powers of two, where the padding at each level
+	// changes, with every leaf: each proof includes its adjacent leaf.
+	for _, n := range []int{1, 2, 3, 4, 5, 8, 9, 16, 17, 33} {
+		t.Run(fmt.Sprintf("%d entries", n), func(t *testing.T) {
+			entries := mustCanonicalEntries(t, randomAddresses(uint64(n), n))
+			checkBuildMatchesDense(t, entries, allLeaves(n), absent)
+		})
+	}
+
+	t.Run("extreme public keys", func(t *testing.T) {
+		var lowest, highest types.Address
+		for i := range highest {
+			highest[i] = 0xff
+		}
+		addrs := append([]types.Address{highest, lowest}, randomAddresses(100, 3)...)
+		entries := mustCanonicalEntries(t, addrs)
+		if entries[0].pubkey != lowest || entries[len(entries)-1].pubkey != highest {
+			t.Fatal("extreme public keys are not at the first and last leaves")
+		}
+		checkBuildMatchesDense(t, entries, allLeaves(len(entries)), absent)
+	})
+
+	// Large sets, checked at the left edge and the last leaf: one past half
+	// full, padded on every level, its widest padded level above the leaves
+	// 16,385 nodes; one short of full, padded only by the empty leaf at the
+	// tree's right edge; and full, with no padding and its last entry at the
+	// right edge.
+	for _, n := range []int{MaxItems/2 + 1, MaxItems - 1, MaxItems} {
+		t.Run(fmt.Sprintf("%d entries", n), func(t *testing.T) {
+			entries := mustCanonicalEntries(t, randomAddresses(uint64(n), n))
+			checkBuildMatchesDense(t, entries, []int{0}, absent)
+		})
+	}
+}
+
+// FuzzSparseMatchesDense checks the exported functions against the dense
+// reference for a set of count+1 addresses drawn from seed: the root, its hex
+// form, the proof for the member at leaf pick, and the refusal of an address
+// outside the set. Its seed corpus runs under go test.
+func FuzzSparseMatchesDense(f *testing.F) {
+	f.Add(uint64(1), uint16(0), uint16(0))
+	f.Add(uint64(2), uint16(1), uint16(1))
+	f.Add(uint64(3), uint16(2), uint16(2))
+	f.Add(uint64(4), uint16(5), uint16(3))
+	f.Add(uint64(5), uint16(30), uint16(17))
+	f.Add(uint64(6), uint16(63), uint16(63))
+	f.Add(uint64(7), uint16(64), uint16(64))
+	f.Add(uint64(8), uint16(250), uint16(129))
+	f.Add(uint64(9), uint16(1000), uint16(511))
+	f.Add(uint64(10), uint16(4095), uint16(4095))
+	f.Fuzz(func(t *testing.T, seed uint64, count, pick uint16) {
+		n := int(count) + 1
+		addrs := randomAddresses(seed, n+1)
+		outside := addrs[n]
+		recipients := recipientsParam(addrs[:n])
+
+		entries := mustCanonicalEntries(t, addrs[:n])
+		member := entries[int(pick)%n].pubkey
+		wantRoot, wantProof, err := denseBuild(entries, member.String())
+		if err != nil {
+			t.Fatalf("denseBuild() error = %v", err)
+		}
+
+		root, err := RootFromRecipientsParam(recipients)
+		if err != nil || root != wantRoot {
+			t.Fatalf("RootFromRecipientsParam() = %x, %v; dense root %x", root, err, wantRoot)
+		}
+		rootHex, err := RootHexFromRecipientsParam(recipients)
+		if err != nil || rootHex != hex.EncodeToString(wantRoot[:]) {
+			t.Fatalf("RootHexFromRecipientsParam() = %s, %v; dense root %x", rootHex, err, wantRoot)
+		}
+		proof, err := ProofForAddressParam(recipients, member)
+		if err != nil || !bytes.Equal(proof, wantProof) {
+			t.Fatalf("ProofForAddressParam(member) = %x, %v; dense proof %x", proof, err, wantProof)
+		}
+		if !Verify(member, proof, root) {
+			t.Fatal("member proof does not verify")
+		}
+
+		proof, err = ProofForAddressParam(recipients, outside)
+		wantErr := fmt.Sprintf("address %s is not in allowlist", outside)
+		if proof != nil || err == nil || err.Error() != wantErr {
+			t.Fatalf("ProofForAddressParam(outside) = %x, %v; want nil, %q", proof, err, wantErr)
+		}
+	})
 }
