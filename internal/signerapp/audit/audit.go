@@ -174,7 +174,8 @@ type AuditEntry struct {
 	// DelegatedKeys names each key a restore or rollback gives to an agent
 	// enrolled on the node, as "<selector> agent:<fingerprint>": given on
 	// success and on result_code recovery_blocked, perhaps given on
-	// restore_rollback_failed, and not given on any other refusal.
+	// restore_rollback_failed, and not given on any other refusal. On
+	// CLIENT_ENROLLED it names each key the enrollment gives the agent.
 	DelegatedKeys []string `json:"delegated_keys,omitempty"`
 	// GenerationIDsOmitted, ArchiveEntriesOmitted and SkippedKeysOmitted
 	// count the members left out of a list longer than an entry holds: the
@@ -1281,8 +1282,9 @@ func (a *AuditLogger) LogClientEnrollmentRequested(sshFingerprint string, role a
 
 // LogClientEnrolledContext logs that an admin session enrolled a key in
 // role, by approving its request (remoteAddr is where the request came
-// from) or by importing it (remoteAddr empty).
-func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string) {
+// from) or by importing it (remoteAddr empty), with the aplane keys the
+// enrollment gives an agent.
+func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string, delegated []adminproto.Delegation) {
 	entry := sessionAuditFields(ctx)
 	entry.Role = string(role)
 	entry.Event = AuditClientEnrolled
@@ -1290,6 +1292,7 @@ func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, s
 	entry.RemoteAddr = remoteAddr
 	entry.SSHFingerprint = sshFingerprint
 	entry.ClientLabel = label
+	entry.DelegatedKeys = delegatedKeys(delegated)
 	a.Log(entry)
 }
 
@@ -1456,7 +1459,7 @@ func skippedSelectors(skipped []adminproto.RestoreSkipped) []string {
 	return out
 }
 
-func delegatedKeys(delegated []adminproto.RestoreDelegation) []string {
+func delegatedKeys(delegated []adminproto.Delegation) []string {
 	if len(delegated) == 0 {
 		return nil
 	}

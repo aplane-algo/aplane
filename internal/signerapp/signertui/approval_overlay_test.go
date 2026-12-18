@@ -249,7 +249,7 @@ func TestAnsweredEnrollmentRequestIsNotShownAgain(t *testing.T) {
 	if m.viewState != ViewEnrolledClients || m.enrollmentApproval.request != nil {
 		t.Fatalf("a replay of an answered request was shown: view %v request %+v", m.viewState, m.enrollmentApproval.request)
 	}
-	m = updateModel(t, m, ApproveEnrollmentResultMsg{Success: true, Fingerprint: "SHA256:one"})
+	m = updateModel(t, m, ApproveEnrollmentResultMsg{ID: m.enrollmentApproval.answering[0].id, Success: true, Fingerprint: "SHA256:one"})
 	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
 	if m.viewState != ViewClientEnrollmentPopup {
 		t.Fatalf("a new request after the answer settled was not shown: view %v", m.viewState)

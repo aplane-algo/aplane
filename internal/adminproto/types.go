@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -86,6 +87,46 @@ type KeysChangedNotification struct {
 type EnrollmentChangedNotification struct {
 	Reason      string
 	Fingerprint string
+}
+
+// EnrollmentKey is an aplane key an agent's enrollment gives it management
+// of: a key on the node whose generated_by records the agent.
+type EnrollmentKey struct {
+	Selector string
+	KeyType  string
+	Label    string
+}
+
+// EnrollmentDelegation is what approving an enrollment request gives the
+// key: the aplane keys it will manage, at most 64 listed in selector order
+// and the rest counted, under the node's agent_changes mode, which
+// DelegationDigest confirms with them. A client's approval gives nothing,
+// and so does an agent's that no key records: both are the zero value.
+type EnrollmentDelegation struct {
+	Delegated        []EnrollmentKey
+	DelegatedOmitted int
+	AgentChanges     string
+	DelegationDigest string
+}
+
+// ApproveEnrollmentRequest enrolls the key of a waiting enrollment request
+// in Role, which must be the role the request asks for. Label, when set,
+// replaces the label the key asked for. DelegationDigest confirms what the
+// approval gives, as the request's listing reported it; empty when it gives
+// nothing.
+type ApproveEnrollmentRequest struct {
+	Fingerprint      string
+	Role             auth.Role
+	Label            string
+	DelegationDigest string
+}
+
+// ApproveEnrollmentResult is what an approval did: the label recorded and
+// what the approval gives. A refusal for what it gives carries the
+// delegation it would give and the digest that confirms it.
+type ApproveEnrollmentResult struct {
+	Label string
+	EnrollmentDelegation
 }
 
 // BackupIdentityRequest is the admin-domain request to create a signer-managed
@@ -265,7 +306,7 @@ type RestorePreviewResult struct {
 	ArchivePath      string
 	ArchiveCreatedAt int64
 	// AgentChanges is the node's agent_changes mode, which a restore that
-	// gives keys to agents confirms with them (RestoreDelegationDigest).
+	// gives keys to agents confirms with them (DelegationDigest).
 	AgentChanges   string
 	Keys           []RestoreKeyInfo
 	Skipped        []RestoreSkipped
@@ -311,7 +352,7 @@ type RestoreBackupRequest struct {
 	Addresses        []string
 	ExportPassphrase []byte
 	ReplaceExisting  bool
-	// DelegationDigest is RestoreDelegationDigest of the delegations and
+	// DelegationDigest is DelegationDigest of the delegations and
 	// agent_changes mode the operator confirmed for this selection, from
 	// its preview; empty when the restore is expected to give no key to an
 	// agent.
@@ -351,7 +392,7 @@ type RestoreBackupResult struct {
 	// on success and on recovery_blocked, perhaps given on
 	// restore_rollback_failed, and not given on any other refusal. It lists
 	// at most 64, and DelegatedOmitted counts the rest.
-	Delegated        []RestoreDelegation
+	Delegated        []Delegation
 	DelegatedOmitted int
 	KeyCount         int
 	Code             string
@@ -382,7 +423,7 @@ type RollbackRestoreResult struct {
 	// restore's result does. On a restore_delegation_mismatch refusal,
 	// AgentChanges is the mode in force and DelegationDigest the digest
 	// that confirms both, for the operator to send back.
-	Delegated        []RestoreDelegation
+	Delegated        []Delegation
 	DelegatedOmitted int
 	AgentChanges     string
 	DelegationDigest string
@@ -1329,4 +1370,17 @@ type DeletePolicyPresetResult struct {
 	CommitUncertain bool
 	Code            string
 	Error           string
+}
+
+// MaxReportedEntries bounds each list of keys or credentials an admin result
+// names: the result lists the first ones and counts the rest, so a reply
+// fits one admin frame whatever the node or archive holds. A result that
+// reports an operation which took effect must never read as a transport
+// failure. The audit record bounds its lists the same way.
+const MaxReportedEntries = 64
+
+// Reported returns the first MaxReportedEntries items and how many it left
+// out.
+func Reported[T any](items []T) ([]T, int) {
+	return items[:min(len(items), MaxReportedEntries)], max(len(items)-MaxReportedEntries, 0)
 }

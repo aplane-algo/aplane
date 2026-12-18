@@ -303,7 +303,8 @@ func TestEnrollingAKeyAgainRetiresItsEarlierChanges(t *testing.T) {
 	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "again", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, agent, auth.RoleAgent, ""); err != nil {
+	confirmed := agentDigest("review", agent, mine)
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: agent, Role: auth.RoleAgent, DelegationDigest: confirmed}); err != nil {
 		t.Fatal(err)
 	}
 	q, _ := ir.Changes(time.Now())

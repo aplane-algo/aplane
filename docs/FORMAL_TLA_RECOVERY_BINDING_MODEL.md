@@ -1,21 +1,24 @@
 # Recovery Binding Machine-Checkable Model
 
 > Status: TLC checked over the full finite state space; the recorded positive
-> run generated 2,784 distinct reachable states at depth 19 with no
+> run generated 29,168 distinct reachable states at depth 27 with no
 > counterexamples. The expected-failure negative control
 > (`recovery_binding_negative.cfg`, `RecoveryBindsSelection = FALSE` and
 > `MaintenanceReadsRoot = FALSE`) violates `RB1_MaintenanceFollowsRoot` after
-> 65 distinct states at depth 5, and the second
+> 145 distinct states at depth 5, and the second
 > (`recovery_binding_negative_keep.cfg`, `KeepNeedsBoundSelection = FALSE`)
-> violates `RB4_BindingFollowsRoot` after 29 distinct states at depth 4. The
+> violates `RB4_BindingFollowsRoot` after 63 distinct states at depth 4. The
 > three restore delegation controls violate
 > `RB5_RestoreDelegatesOnlyWhatWasConfirmed`:
 > `recovery_binding_negative_delegation.cfg` (`RestoreChecksDelegation =
-> FALSE`) after 51 distinct states at depth 4,
+> FALSE`) after 200 distinct states at depth 5,
 > `recovery_binding_negative_approval.cfg` (`ApprovalUnderLock = FALSE`)
-> after 35 at depth 4, and `recovery_binding_negative_mode.cfg`
-> (`ModeChangeUnderLock = FALSE`) after 220 at depth 6. Each must keep
-> producing that exact counterexample.
+> after 190 at depth 5, and `recovery_binding_negative_mode.cfg`
+> (`ModeChangeUnderLock = FALSE`) after 733 at depth 7. The enrollment
+> delegation control, `recovery_binding_negative_enrollment.cfg`
+> (`ApprovalChecksDelegation = FALSE`), violates
+> `RB6_EnrollmentGivesOnlyWhatWasConfirmed` after 61 distinct states at
+> depth 3. Each must keep producing that exact counterexample.
 
 This model picks up where [the store-root commit
 model](FORMAL_TLA_STORE_ROOT_COMMIT_MODEL.md) leaves off. That model says how
@@ -28,7 +31,9 @@ it, or keeps the view in service (the failure rule,
 serves from, and the generation that recovery maintenance (deleted-archive
 list and prune) operates on. It also follows what a restore gives to the
 agents enrolled on the node, which the operator confirms with the delegation
-digest of the restore's preview.
+digest of the restore's preview, and what an agent's enrollment approval
+gives it, which the operator confirms with the digest of the request's
+listing.
 
 The spec lives at [formal/recovery_binding.tla](formal/recovery_binding.tla).
 
@@ -41,6 +46,7 @@ The spec lives at [formal/recovery_binding.tla](formal/recovery_binding.tla).
 | RB3 | A key cache behind the root means the runtime is mid-mutation or in recovery | `RB3_StaleCacheImpliesRecoveryOrMutation` |
 | RB4 | Outside a mutation, the keystore's binding is the root's generation | `RB4_BindingFollowsRoot` |
 | RB5 | A restore or rollback gives a key to an enrolled agent only as the digest it was sent confirms: to that agent, under the `agent_changes` mode in effect when it commits | `RB5_RestoreDelegatesOnlyWhatWasConfirmed` |
+| RB6 | An agent's enrollment approval gives it the keys that record it as their generator only as the digest it was sent confirms: those keys, under the `agent_changes` mode in effect when it publishes | `RB6_EnrollmentGivesOnlyWhatWasConfirmed` |
 
 ## What TLC actually verifies
 
@@ -151,7 +157,7 @@ The transitions transcribe the post-commit reload and the recovery paths:
   the store mutation lock, after its conflict and label checks, it lists
   the keys it gives to enrolled agents (`backup.RestoreDelegations`), reads
   the `agent_changes` mode, and compares their digest
-  (`adminproto.RestoreDelegationDigest`) with the one it was sent
+  (`adminproto.DelegationDigest`) with the one it was sent
   (`checkDelegations`, `RestoreChecksDelegation`), refusing a difference
   with `restore_delegation_mismatch` before it mints. The digest it was sent
   is one a preview showed or none. A rollback is the same two steps,
@@ -166,17 +172,47 @@ The transitions transcribe the post-commit reload and the recovery paths:
   included, which the file becomes again without the lock; `enrolled` is
   that. The registries load before the admin listener starts. After
   `CommitRestore` the restore or rollback reloads as `CommitRoot` does.
-- `Enroll` is an enrollment approval,
-  `internal/signerapp/enrollment/service.go` `Approve`, which publishes the
-  agent under the store mutation lock (`ApprovalUnderLock`). `Revoke` is
-  `Revoke` or `RevokeAll`, which publish the registry before they take the
-  lock: one that overtakes a checked restore makes it give the key to no
-  one, which RB5 allows. `SetMode` is an `agent_changes` update,
-  `internal/signerapp/admin/service.go` `updateAdminSettingLocked`, which
-  publishes under the same lock (`ModeChangeUnderLock`).
+  `CommitRestore` also sets `held`: the node holds the archived key, which
+  records the agent as its generator, whether or not the agent is
+  enrolled.
+- An enrollment approval is `CheckEnroll` then `PublishEnroll`,
+  `internal/signerapp/enrollment/service.go` `Approve`: under the store
+  mutation lock (`ApprovalUnderLock`), it first looks the request up
+  (`requireWaiting`, read-only, in the queue the runtime stands committed
+  to, `productruntime.Runtime.PendingEnrollments`: no waiting request, or
+  one for another role, is `invalid_request`), then `givesLocked`
+  (`internal/signerapp/enrollment/given.go`) reads the generation the
+  store root selects (`genstore.ResolveStoreRootWithKeyring`,
+  `keys.ScanKeysDirectory`) and the published key index, lists every key
+  that records the agent as its generator in each, refuses with
+  `key_index_stale` unless the two lists name the same keys, reads the
+  `agent_changes` mode, and compares their digest
+  (`adminproto.DelegationDigest`) with the one it was sent
+  (`ApprovalChecksDelegation`), refusing a difference with
+  `enrollment_delegation_mismatch` before it retires the agent's old
+  changes or publishes. It then publishes the registry
+  (`productruntime.Runtime.ApproveEnrollment`) and releases the lock. The
+  digest it was sent is one a listing showed or none. `EnrollPreview` is
+  the request's listing and announcement
+  (`internal/signerapp/daemon/enrollment_service.go` `listingFor`, over
+  `enrollment.GivenFromSnapshot`), which read the published key index,
+  not the store and not under the lock, and an approval refused for what
+  it gives, which reports the digest and changes nothing. An agent's
+  approval is refused in recovery (`recovery_blocked`) and on a locked
+  signer (`signer_locked`); `CheckEnroll` transcribes the first, and the
+  model has no locked state. `held` starts either way: the node may hold
+  a re-enrolled agent's keys already. Only a restore sets it here; a key
+  generated in place needs an enrolled agent or the operator, and every
+  key write takes the store mutation lock.
+- `Revoke` is `Revoke` or `RevokeAll`, which publish the registry before
+  they take the lock: one that overtakes a checked restore makes it give
+  the key to no one, which RB5 allows. `SetMode` is an `agent_changes`
+  update, `internal/signerapp/admin/service.go`
+  `updateAdminSettingLocked`, which publishes under the same lock
+  (`ModeChangeUnderLock`).
 
-The first four constants are the reload's guards and the last three the
-restore delegation's, confirmed by mutation:
+The first four constants are the reload's guards and the last four the
+delegation's, confirmed by mutation:
 
 | Mutation | Result |
 |---|---|
@@ -186,9 +222,11 @@ restore delegation's, confirmed by mutation:
 | `RecoveryBeforeRelease = FALSE` alone | RB2 and RB3 fail: a request is served from the stale cache between lock release and recovery entry |
 | `RecoveryBindsSelection` and `MaintenanceReadsRoot` `FALSE` (negative control) | RB1 fails in five steps: commit, build, reload fails with the binding left, prune acts on the old generation |
 | `KeepNeedsBoundSelection = FALSE` (negative control) | RB4 fails in four steps: commit, build, the view is kept |
-| `RestoreChecksDelegation = FALSE` alone (negative control) | RB5 fails in four steps: the agent is enrolled, a restore sent no digest goes on, and commits giving the key to the agent; RB1 to RB4 hold |
-| `ApprovalUnderLock = FALSE` alone (negative control) | RB5 fails in four steps: a restore checks that it gives nothing, the agent is enrolled, the restore commits giving it the key; RB1 to RB4 hold |
-| `ModeChangeUnderLock = FALSE` alone (negative control) | RB5 fails in six steps: the agent is enrolled, a preview shows the key given under review, the restore checks that digest, the mode becomes direct, the restore commits; RB1 to RB4 hold |
+| `RestoreChecksDelegation = FALSE` alone (negative control) | RB5 fails in five steps: the agent's approval is checked and published, a restore sent no digest goes on, and commits giving the key to the agent; RB1 to RB4 and RB6 hold |
+| `ApprovalUnderLock = FALSE` alone (negative control) | RB5 fails in five steps: a restore checks that it gives nothing, the agent's approval is checked and published, the restore commits giving it the key. RB6 fails too, also in five, by another interleaving: the approval checks that it gives nothing, a restore checks and commits the key, the approval publishes. RB1 to RB4 hold |
+| `ModeChangeUnderLock = FALSE` alone (negative control) | RB5 fails in seven steps: the agent's approval is checked and published, a preview shows the key given under review, the restore checks that digest, the mode becomes direct, the restore commits. RB6 fails too, and sooner, in five: with a key that records the agent, a listing shows it under review, the approval checks that digest, the mode becomes direct, the approval publishes. RB1 to RB4 hold |
+| `ApprovalChecksDelegation = FALSE` alone (negative control) | RB6 fails in three steps: with a key that records the agent, an approval sent no digest goes on, and publishes giving it the key; RB1 to RB5 hold |
+| `CheckEnroll` without `~recovery`, `~approving` or `~enrolled` (each alone) | all hold: RB6 rests on the comparison and the lock. The recovery refusal is there because recovery's view holds no keys to read; the other two say one approval runs at a time, for a waiting request |
 
 The negative control is the code before commit `b0e51275` and reproduces
 the bug that commit fixed. The harness (`scripts/run-formal-tests.py`)
@@ -201,7 +239,28 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   publication durability, and quarantine are `store_root_commit.tla` and
   are not repeated here.
 - One archived key and one agent, so a delegation digest is the mode it was
-  taken under, or none. The destination's credential, which decides whether
+  taken under, or none; an enrollment digest is the same, the archived key
+  being the only key that records the agent. Listings and restore
+  previews are kept apart (`listed`, `previewed`), as their digests are
+  over different keys in the code. `held` stands for both the store and
+  the published key index, which a reload that failed after a key write
+  or deletion can leave behind the store. The listing reads the index;
+  the approval's check reads the store; and the enrolled agent's
+  management of its keys is read from the index (`admin.KeyOwnership`).
+  The check therefore also reads the index and refuses with
+  `key_index_stale` when the two differ in either direction, so at the
+  check they are one `held`. They do not diverge before the publish:
+  every key write takes the mutation lock the approval holds, a reload
+  rebuilds the index from that unchanged store, and a lock clears the
+  index, to be rebuilt from the same store at the next unlock (a lock
+  during the reads is refused as `signer_locked`). A stale listing is
+  then a refusal, not a run the model misses: `key_index_stale` while the
+  index differs, `enrollment_delegation_mismatch` once a reload has
+  caught up and the digest is not that of what the approval gives
+  (`enrollment_delegation_test.go`'s
+  `TestAgentApprovalWaitsForTheServedKeysToBeTheStores` and
+  `given_test.go`'s `TestAgentApprovalNeedsTheServedKeysToBeTheStores`).
+  The destination's credential, which decides whether
   the key is given (one naming the same agent gives nothing), is held fixed:
   every key write takes the store mutation lock, so none lands between the
   check and the commit. What the mode lets an agent do is outside the
@@ -314,12 +373,18 @@ java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_approval.c
   docs/formal/recovery_binding.tla
 java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_mode.cfg \
   docs/formal/recovery_binding.tla
+java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_enrollment.cfg \
+  docs/formal/recovery_binding.tla
 ```
 
 The negative runs are expected to fail with an `RB1_MaintenanceFollowsRoot`
-counterexample, an `RB4_BindingFollowsRoot` one, and three
-`RB5_RestoreDelegatesOnlyWhatWasConfirmed` ones; the make harness asserts
-those expectations.
+counterexample, an `RB4_BindingFollowsRoot` one, three
+`RB5_RestoreDelegatesOnlyWhatWasConfirmed` ones and an
+`RB6_EnrollmentGivesOnlyWhatWasConfirmed` one; the make harness asserts
+those expectations. The `_approval` and `_mode` controls check RB5, which
+they were written for; each also violates RB6, by another interleaving:
+`_approval` at the same depth as RB5, five steps, and `_mode` sooner, in
+five steps against RB5's seven.
 
 ## Linking back
 
@@ -333,5 +398,7 @@ those expectations.
   `internal/signerapp/daemon/build_test.go`,
   `internal/signerapp/daemon/archive_selection_test.go`,
   `internal/signerapp/admin/policy_test.go`,
-  `internal/signerapp/backupadmin/restore_delegation_test.go`, and
-  `internal/signerapp/enrollment/service_test.go`.
+  `internal/signerapp/backupadmin/restore_delegation_test.go`,
+  `internal/signerapp/enrollment/service_test.go`,
+  `internal/signerapp/enrollment/given_test.go`, and
+  `internal/signerapp/daemon/enrollment_delegation_test.go`.

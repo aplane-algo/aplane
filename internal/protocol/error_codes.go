@@ -225,4 +225,15 @@ const (
 	ResultCodeReferenceInUse           = "reference_in_use"
 	ResultCodeReferenceNameHeld        = "reference_name_held"
 	ResultCodeReferenceImportUncertain = "reference_import_uncertain"
+
+	// ResultCodeEnrollmentDelegationMismatch refuses an agent's enrollment
+	// approval whose delegation_digest does not confirm the aplane keys the
+	// approval gives the agent and the node's agent_changes mode, an
+	// omitted one confirming none.
+	ResultCodeEnrollmentDelegationMismatch = "enrollment_delegation_mismatch"
+	// ResultCodeKeyIndexStale refuses an agent's enrollment approval, having
+	// done nothing, while the key index the signer serves lists other aplane
+	// keys for the agent than its store holds, as a reload that failed
+	// after a key change leaves it. Retry once a reload has caught up.
+	ResultCodeKeyIndexStale = "key_index_stale"
 )

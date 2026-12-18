@@ -83,7 +83,8 @@ func TestUnreadableRegistryIsNeverWrittenBackEmpty(t *testing.T) {
 }
 
 // The same for the enrollment queue: requests waiting in a queue file the
-// runtime cannot read back are not dropped by the next request.
+// runtime cannot read back are not dropped by the next request, and are
+// listed meanwhile.
 func TestUnreadableEnrollmentQueueIsNeverWrittenBackEmpty(t *testing.T) {
 	ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
 	waiting, second, third := testSSHKey(t), testSSHKey(t), testSSHKey(t)
@@ -101,6 +102,15 @@ func TestUnreadableEnrollmentQueueIsNeverWrittenBackEmpty(t *testing.T) {
 	}
 	if _, _, err := ir.QueueEnrollment(third, auth.RoleClient, "third", "10.0.0.3:1"); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("QueueEnrollment() on an unreadable queue = %v, want a refusal naming it", err)
+	}
+	// The listing is the queue the runtime stands committed to, which the
+	// next answer republishes and acts on, not the empty placeholder.
+	listed := map[string]bool{}
+	for _, entry := range ir.PendingEnrollments() {
+		listed[entry.Fingerprint] = true
+	}
+	if len(listed) != 2 || !listed[ssh.FingerprintSHA256(waiting)] || !listed[ssh.FingerprintSHA256(second)] {
+		t.Fatalf("PendingEnrollments() while the queue is unreadable = %v, want the waiting and second requests", listed)
 	}
 	if data, _ := os.ReadFile(ir.PendingEnrollmentsPath()); string(data) != "not a registry line\n" {
 		t.Fatalf("the unreadable queue was overwritten: %q", data)

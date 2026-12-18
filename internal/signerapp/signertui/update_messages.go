@@ -265,6 +265,9 @@ func (m Model) handleFailure(id string, err error) (Model, tea.Cmd) {
 	if next, cmd, ok := m.failChangesRequest(id, err); ok {
 		return next, cmd
 	}
+	if next, cmd, ok := m.failEnrollmentAnswer(id, err); ok {
+		return next, cmd
+	}
 	if next, ok := m.failOperationInProgress(id, err); ok {
 		return next, nil
 	}
@@ -410,6 +413,15 @@ func (m Model) handleRestorePreviewMsg(msg RestorePreviewMsg) (tea.Model, tea.Cm
 }
 
 func (m Model) handleRestoreBackupResultMsg(msg RestoreBackupResultMsg) (tea.Model, tea.Cmd) {
+	if m.signerKnownLocked() {
+		// The signer locked after the restore was sent: the lock stands,
+		// as for a reconcile's or a rollback's reply, and the signer's
+		// state on the next unlock says what is needed.
+		if !msg.Result.Success {
+			m.restore.recoveryError = msg.Result.Error
+		}
+		return m, nil
+	}
 	if !msg.Result.Success && msg.Result.Code == protocol.ResultCodeRestoreConflict {
 		m.clearRestorePassphrase()
 		m.restore.replaceExisting = true
@@ -476,14 +488,19 @@ func (m Model) handleRestoreBackupResultMsg(msg RestoreBackupResultMsg) (tea.Mod
 	}
 	m.restore.displaySelectedKey = 0
 	m.restore.displayScrollOffset = 0
-	m.viewState = ViewRestoreDisplay
-	var cmds []tea.Cmd
 	if msg.Result.Success {
-		cmds = append(cmds, m.sendListKeysCmd(), m.sendListKeyTypesCmd())
-	} else if msg.Result.Code == protocol.ResultCodeRestoreRollbackFailed || msg.Result.Code == protocol.ResultCodeRecoveryBlocked {
-		m.signerState = signerRuntimeRecovery
+		m.viewState = ViewRestoreDisplay
+		return m, tea.Batch(m.sendListKeysCmd(), m.sendListKeyTypesCmd())
 	}
-	return m, tea.Batch(cmds...)
+	var cmd tea.Cmd
+	if msg.Result.Code == protocol.ResultCodeRestoreRollbackFailed || msg.Result.Code == protocol.ResultCodeRecoveryBlocked {
+		// The signer is recovery-blocked: enter that state, as every
+		// path into it does, but show the restore's result first; leaving
+		// it opens the recovery screen.
+		cmd = m.enterRecovery()
+	}
+	m.viewState = ViewRestoreDisplay
+	return m, cmd
 }
 
 func (m Model) handleRollbackRestoreResultMsg(msg RollbackRestoreResultMsg) (tea.Model, tea.Cmd) {
@@ -498,16 +515,15 @@ func (m Model) handleRollbackRestoreResultMsg(msg RollbackRestoreResultMsg) (tea
 			return next, cmd
 		}
 		m.backups.undoPending = false
-		if msg.Result.Code == protocol.ResultCodeRestoreRollbackFailed || msg.Result.Code == protocol.ResultCodeRecoveryBlocked {
-			m.signerState = signerRuntimeRecovery
+		if msg.Result.Code == protocol.ResultCodeRestoreRollbackFailed || msg.Result.Code == protocol.ResultCodeRecoveryBlocked ||
+			m.signerState == signerRuntimeRecovery {
+			cmd := m.enterRecovery()
+			m.restore.recoveryError = msg.Result.Error
+			return m, cmd
 		}
 		m.restore.recoveryError = msg.Result.Error
-		if m.signerState == signerRuntimeRecovery {
-			m.viewState = ViewStoreRecovery
-		} else {
-			m.lastError = msg.Result.Error
-			m.viewState = ViewKeyList
-		}
+		m.lastError = msg.Result.Error
+		m.viewState = ViewKeyList
 		return m, nil
 	}
 	m.backups.undoPending = false
@@ -528,11 +544,12 @@ func (m Model) handleReconcileStoreResultMsg(msg ReconcileStoreResultMsg) (tea.M
 	}
 	if !msg.Result.Success {
 		// The signer is recovery-blocked whichever screen the operator
-		// moved to; the recovery screen is where that is handled.
-		m.signerState = signerRuntimeRecovery
+		// moved to; the recovery screen is where that is handled. It is
+		// entered as every path into recovery enters it, closing what
+		// recovery closes.
+		cmd := m.enterRecovery()
 		m.restore.recoveryError = msg.Result.Error
-		m.viewState = ViewStoreRecovery
-		return m, nil
+		return m, cmd
 	}
 	m.restore.recoveryError = ""
 	if !m.restoreFlowWaiting() {

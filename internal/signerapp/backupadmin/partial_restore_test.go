@@ -335,7 +335,7 @@ func TestSkipListIsBoundedOnTheWire(t *testing.T) {
 		skipped[i] = backup.SkippedEntry{Selector: fmt.Sprintf("%058d", i), Reason: reason}
 	}
 	listed, omitted := projectSkippedEntries(skipped)
-	if len(listed) != maxReportedEntries || omitted != len(skipped)-maxReportedEntries || listed[0].Reason != reason {
+	if len(listed) != adminproto.MaxReportedEntries || omitted != len(skipped)-adminproto.MaxReportedEntries || listed[0].Reason != reason {
 		t.Fatalf("projected %d, omitted %d", len(listed), omitted)
 	}
 	for what, msg := range map[string]any{
@@ -544,7 +544,7 @@ func TestReplacingRestoreBoundsItsLists(t *testing.T) {
 	ir := testUnlockedBackupIdentityRuntime(t, paths, &reloads)
 	service := directRestoreTestService(paths, ir)
 	original := map[string][]byte{}
-	for range maxReportedEntries + 2 {
+	for range adminproto.MaxReportedEntries + 2 {
 		selector, payload := keystest.Ed25519KeyJSON(t)
 		original[selector] = payload
 	}
@@ -552,7 +552,7 @@ func TestReplacingRestoreBoundsItsLists(t *testing.T) {
 		OperationID: "restore-originals", ExportPassphrase: []byte("export-passphrase"),
 		ArchivePath: writeArchiveForTest(t, noderole.RoleSigner, original, backup.BuildManagedArchivePath(paths, "originals")),
 	})
-	if !first.Success || len(first.Restored) != maxReportedEntries || first.RestoredOmitted != 2 {
+	if !first.Success || len(first.Restored) != adminproto.MaxReportedEntries || first.RestoredOmitted != 2 {
 		t.Fatalf("first restore: success %t, %d restored, %d omitted", first.Success, len(first.Restored), first.RestoredOmitted)
 	}
 	current := resolveAtomicTestGeneration(t, paths)
@@ -565,8 +565,8 @@ func TestReplacingRestoreBoundsItsLists(t *testing.T) {
 		OperationID: "restore-replace", ExportPassphrase: []byte("export-passphrase"), ReplaceExisting: true,
 		ArchivePath: writeArchiveForTest(t, noderole.RoleSigner, original, backup.BuildManagedArchivePath(paths, "replace")),
 	})
-	if !replaced.Success || len(replaced.Restored) != maxReportedEntries || replaced.RestoredOmitted != 2 ||
-		len(replaced.Conflicts) != maxReportedEntries || replaced.ConflictsOmitted != 2 {
+	if !replaced.Success || len(replaced.Restored) != adminproto.MaxReportedEntries || replaced.RestoredOmitted != 2 ||
+		len(replaced.Conflicts) != adminproto.MaxReportedEntries || replaced.ConflictsOmitted != 2 {
 		t.Fatalf("replacing restore: success %t error %q, %d+%d restored, %d+%d conflicts", replaced.Success, replaced.Error,
 			len(replaced.Restored), replaced.RestoredOmitted, len(replaced.Conflicts), replaced.ConflictsOmitted)
 	}
@@ -588,9 +588,9 @@ func TestReplacingRestoreAtTheEntryCapFitsTheFrame(t *testing.T) {
 	}
 	result := adminproto.RestoreBackupResult{Success: true}
 	result.Conflicts, result.ConflictsOmitted = projectRestoreConflicts(conflicts)
-	result.Restored, result.RestoredOmitted = reported(restored)
-	result.Identical, result.IdenticalOmitted = reported(restored)
-	if len(result.Conflicts) != maxReportedEntries || result.ConflictsOmitted != keys-maxReportedEntries || len(result.Conflicts[0].Reason) > 1024 {
+	result.Restored, result.RestoredOmitted = adminproto.Reported(restored)
+	result.Identical, result.IdenticalOmitted = adminproto.Reported(restored)
+	if len(result.Conflicts) != adminproto.MaxReportedEntries || result.ConflictsOmitted != keys-adminproto.MaxReportedEntries || len(result.Conflicts[0].Reason) > 1024 {
 		t.Fatalf("conflicts: %d listed, %d omitted, reason %d bytes", len(result.Conflicts), result.ConflictsOmitted, len(result.Conflicts[0].Reason))
 	}
 	if n := wireBytesForTest(t, adminserver.ProtocolRestoreBackupResultMessage("r", result)); n > 128*1024 {

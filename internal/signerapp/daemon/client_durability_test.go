@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
@@ -100,9 +101,9 @@ func TestApproveEnrollmentAppliedNotDurableIsAudited(t *testing.T) {
 	}
 	defer func() { fsutil.TestHook = nil }()
 
-	label, err := fs.enrollmentService().Approve(adminserver.SessionContext{}, fingerprint, auth.RoleClient, "")
-	if !errors.Is(err, productruntime.ErrAppliedNotDurable) || label != "laptop" {
-		t.Fatalf("Approve() = (%q, %v), want the applied-not-durable failure", label, err)
+	approved, err := fs.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient})
+	if !errors.Is(err, productruntime.ErrAppliedNotDurable) || approved.Label != "laptop" {
+		t.Fatalf("Approve() = (%q, %v), want the applied-not-durable failure", approved.Label, err)
 	}
 	if !enrolledAsClient(ir, key) || len(ir.PendingEnrollments()) != 0 {
 		t.Fatalf("after the approval: authorized = %v, pending = %d", enrolledAsClient(ir, key), len(ir.PendingEnrollments()))

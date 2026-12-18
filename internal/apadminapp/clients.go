@@ -35,7 +35,7 @@ func parseClients(args []string) (catalogCommand, error) {
 		}
 		return observerCommand(Catalog.listClients), nil
 	case "approve":
-		fingerprint, flags, err := parseClientsFingerprintArgs("approve", args[1:], "role", "label")
+		fingerprint, flags, err := parseClientsFingerprintArgs("approve", args[1:], "role", "label", "delegation-digest")
 		if err != nil {
 			return catalogCommand{}, err
 		}
@@ -45,7 +45,9 @@ func parseClients(args []string) (catalogCommand, error) {
 				return catalogCommand{}, fmt.Errorf("unknown role %q: use client or agent", value)
 			}
 		}
-		return unlockedCommand(func(c Catalog) error { return c.approveClient(fingerprint, role, flags["label"]) }), nil
+		return unlockedCommand(func(c Catalog) error {
+			return c.approveClient(fingerprint, role, flags["label"], flags["delegation-digest"])
+		}), nil
 	case "reject":
 		fingerprint, _, err := parseClientsFingerprintArgs("reject", args[1:])
 		if err != nil {
@@ -89,7 +91,7 @@ func parseClientsFingerprintArgs(verb string, args []string, flagNames ...string
 }
 
 // clientsFlagValue names each clients flag's value in a usage line.
-var clientsFlagValue = map[string]string{"role": "client|agent", "label": "text"}
+var clientsFlagValue = map[string]string{"role": "client|agent", "label": "text", "delegation-digest": "hex"}
 
 func parseClientsImportArgs(args []string) (path, label string, err error) {
 	const usage = "usage: apadmin clients import <public-key-file|-> [--label <text>]"
@@ -167,7 +169,11 @@ func (c Catalog) listClients() error {
 			line += "  " + time.Unix(req.RequestedAt, 0).UTC().Format(time.RFC3339)
 			_, _ = fmt.Fprintln(out, termsafe.Line(line))
 			printClientLabel(out, req.Label)
-			_, _ = fmt.Fprintln(out, generatedKeysLine(req.GeneratedKeys))
+			if auth.Role(req.Role) == auth.RoleAgent {
+				printAgentGives(out, req)
+			} else {
+				_, _ = fmt.Fprintln(out, generatedKeysLine(req.GeneratedKeys))
+			}
 		}
 	}
 	if len(enrolled.Keys) == 0 {
@@ -195,6 +201,44 @@ func generatedKeysLine(count *int) string {
 	return fmt.Sprintf("            generated %d aplane key(s) here", *count)
 }
 
+// printAgentGives says what approving an agent's request gives it, and the
+// digest to approve with; the keys it gives are the keys it generated, so
+// they are not counted twice. GeneratedKeys is nil when the keys could not
+// be read.
+func printAgentGives(out io.Writer, req protocol.PendingEnrollmentInfo) {
+	switch {
+	case req.GeneratedKeys == nil:
+		_, _ = fmt.Fprintln(out, "            what approving gives the agent is unknown while the signer is locked")
+	case printGiven(out, "approving gives the agent", req.EnrollmentDelegation):
+		_, _ = fmt.Fprintln(out, termsafe.Line("            to approve, add --role agent --delegation-digest "+req.DelegationDigest))
+	default:
+		_, _ = fmt.Fprintln(out, "            approving gives the agent no aplane key")
+	}
+}
+
+// printGiven prints the aplane keys an agent's approval gives it, after
+// what, with the agent_changes mode: each key on a row of its own with its
+// key type and its label quoted on a line under it, as a client's label is,
+// and the count of those not listed. It prints nothing and reports false
+// when the approval gives no key.
+func printGiven(out io.Writer, what string, given protocol.EnrollmentDelegation) bool {
+	total := len(given.Delegated) + given.DelegatedOmitted
+	if total == 0 {
+		return false
+	}
+	_, _ = fmt.Fprintln(out, termsafe.Line(fmt.Sprintf("            %s %d aplane key(s), under agent_changes %s", what, total, given.AgentChanges)))
+	for _, key := range given.Delegated {
+		_, _ = fmt.Fprintln(out, termsafe.Line("              "+key.Selector+"  "+key.KeyType))
+		if key.Label != "" {
+			_, _ = fmt.Fprintln(out, termsafe.QuotedField("                label ", key.Label, clientLabelWidth))
+		}
+	}
+	if given.DelegatedOmitted > 0 {
+		_, _ = fmt.Fprintf(out, "              and %d more not listed\n", given.DelegatedOmitted)
+	}
+	return true
+}
+
 // clientLabelWidth is the width a client's label line fits: the narrowest
 // terminal apadmin is laid out for.
 const clientLabelWidth = 80
@@ -211,16 +255,21 @@ func printClientLabel(out io.Writer, label string) {
 
 // approveClient approves the waiting request of a key as role, which must
 // be the role the request asks for: approving an agent is stated, never a
-// default.
-func (c Catalog) approveClient(fingerprint string, role auth.Role, label string) error {
+// default. An agent's approval confirms the keys it gives with digest, as
+// clients list reported it; a refusal for what it gives names the keys and
+// the digest that confirms them.
+func (c Catalog) approveClient(fingerprint string, role auth.Role, label, digest string) error {
 	var result protocol.ApproveEnrollmentResultMessage
 	if err := c.Client.Request(protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: c.requestID("clients-approve")},
-		Fingerprint: fingerprint, Role: string(role), Label: label,
+		Fingerprint: fingerprint, Role: string(role), Label: label, DelegationDigest: digest,
 	}, &result); err != nil {
 		return err
 	}
 	if !result.Success {
+		if result.Code == protocol.ResultCodeEnrollmentDelegationMismatch && printGiven(c.Streams.Stderr, "approving gives the agent", result.EnrollmentDelegation) {
+			c.info("to approve, add --delegation-digest %s", result.DelegationDigest)
+		}
 		return resultError("enrollment approval failed", result.Code, result.Error)
 	}
 	if result.Label != "" {
@@ -228,6 +277,7 @@ func (c Catalog) approveClient(fingerprint string, role auth.Role, label string)
 	} else {
 		c.info("%s key %s enrolled", role, result.Fingerprint)
 	}
+	printGiven(c.Streams.Stderr, "gave the agent", result.EnrollmentDelegation)
 	return nil
 }
 

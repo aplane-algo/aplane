@@ -679,6 +679,8 @@ type ClientEnrollmentRequestMessage struct {
 	// GeneratedKeys is PendingEnrollmentInfo's count, absent while the
 	// signer is locked.
 	GeneratedKeys *int `json:"generated_keys,omitempty"`
+	// EnrollmentDelegation is PendingEnrollmentInfo's.
+	EnrollmentDelegation
 }
 
 // PendingEnrollmentInfo describes one enrollment request waiting for the
@@ -695,6 +697,31 @@ type PendingEnrollmentInfo struct {
 	// again restores its management of them. Absent while the signer is
 	// locked, when the keys can't be counted.
 	GeneratedKeys *int `json:"generated_keys,omitempty"`
+	// EnrollmentDelegation is what approving an agent's request gives it,
+	// read from the published key index: absent for a client's request,
+	// for an agent's that no key records, and while the signer is locked.
+	EnrollmentDelegation
+}
+
+// EnrollmentKey is an aplane key an agent's enrollment gives it management
+// of: a key on the node whose generated_by records the agent.
+type EnrollmentKey struct {
+	Selector string `json:"selector"`
+	KeyType  string `json:"key_type"`
+	Label    string `json:"label,omitempty"`
+}
+
+// EnrollmentDelegation is what approving an agent's enrollment request
+// gives it: the aplane keys it will manage (delegated, at most 64 in
+// selector order, with delegated_omitted counting the rest), the node's
+// agent_changes mode, and delegation_digest, the digest of both, which the
+// approval sends back to confirm them. Every field is absent when the
+// approval gives nothing.
+type EnrollmentDelegation struct {
+	Delegated        []EnrollmentKey `json:"delegated,omitempty"`
+	DelegatedOmitted int             `json:"delegated_omitted,omitempty"`
+	AgentChanges     string          `json:"agent_changes,omitempty"`
+	DelegationDigest string          `json:"delegation_digest,omitempty"`
 }
 
 // ListPendingEnrollmentsMessage asks for the enrollment requests waiting for
@@ -713,15 +740,21 @@ type PendingEnrollmentsListMessage struct {
 // ApproveEnrollmentMessage enrolls the key of a waiting request. Role is
 // the role the operator approved, and must be the role the request asks
 // for, or the approval is refused. Label, when set, replaces the label the
-// key asked for.
+// key asked for. DelegationDigest confirms what the approval gives, as the
+// request's listing or a refusal reported it; omitted when it gives
+// nothing.
 type ApproveEnrollmentMessage struct {
 	BaseMessage
-	Fingerprint string `json:"fingerprint"`
-	Role        string `json:"role"`
-	Label       string `json:"label,omitempty"`
+	Fingerprint      string `json:"fingerprint"`
+	Role             string `json:"role"`
+	Label            string `json:"label,omitempty"`
+	DelegationDigest string `json:"delegation_digest,omitempty"`
 }
 
-// ApproveEnrollmentResultMessage is the response to an approval.
+// ApproveEnrollmentResultMessage is the response to an approval. Its
+// delegation lists the keys the approval gives; an
+// enrollment_delegation_mismatch refusal lists what it would give, with the
+// mode and the digest that confirms both, for the operator to send back.
 type ApproveEnrollmentResultMessage struct {
 	BaseMessage
 	Success     bool   `json:"success"`
@@ -729,6 +762,7 @@ type ApproveEnrollmentResultMessage struct {
 	Error       string `json:"error,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Label       string `json:"label,omitempty"`
+	EnrollmentDelegation
 }
 
 // RejectEnrollmentMessage drops a waiting request without enrolling its key.

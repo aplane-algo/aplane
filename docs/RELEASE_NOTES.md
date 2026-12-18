@@ -9,6 +9,58 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **An agent's enrollment approval is bound to the keys it gives.**
+  Approving an agent gives it management of every aplane key on the node
+  that records it as the generator (`generated_by` `agent:<fingerprint>`):
+  a re-enrolled agent's own keys, and any restored while its request
+  waited. The operator now confirms them. Admin protocol v15, additions
+  only.
+  - An agent's request, in `pending_enrollments_list` and
+    `client_enrollment_request`, lists those keys in `delegated[]` (selector,
+    key type and label, at most 64, with `delegated_omitted` counting the
+    rest), the node's `agent_changes` mode, and `delegation_digest` over
+    both, read from the published key index while the signer is unlocked.
+  - `approve_enrollment` takes an optional `delegation_digest`. Under the
+    store mutation lock, before it ends the agent's earlier changes or
+    enrolls it, the signer reads the generation the store root selects and
+    refuses a missing or different digest with the new code
+    `enrollment_delegation_mismatch`, reporting the keys, the mode and the
+    digest to send back. An approval that gives nothing takes no digest.
+    While the published key index, from which the agent's management of the
+    keys is read, lists other keys than the store (a reload that failed
+    after a key change), the approval is refused with the new code
+    `key_index_stale` until a reload catches up. The request and its role
+    are checked first, in the queue the signer stands committed to (after a
+    queue write that failed and left the file unreadable, the queue that
+    write intended, which `list_pending_enrollments` now lists too), so an
+    approval with no waiting request, or for another role, is
+    `invalid_request` whatever else is wrong. An agent's approval is refused
+    with `signer_locked` while the signer is locked and `recovery_blocked`
+    in recovery; a client's is unchanged.
+    `approve_enrollment_result` lists the keys, and the agent's
+    `CLIENT_ENROLLED` record names them in `delegated_keys`.
+  - The digest is shared with restore and rollback as
+    `adminproto.DelegationDigest`, version `aplane.delegation.v1` (it was
+    `aplane.restore-delegation.v1`), so a restore digest taken before this
+    release no longer matches.
+  - apadmin's TUI confirms every agent approval on its own screen, from the
+    popup's APPROVE and from `a` in the Clients pane: the full fingerprint,
+    the role and the keys it gives, with Cancel focused, armed as the popups
+    are (a key that confirms waits a second after what it shows came into
+    view); a refusal for what it gives shows what it gives now, to confirm
+    again. It sits over the screen it was opened from as the popups do:
+    results that arrive meanwhile update that screen, and closing it shows
+    them. One confirmation is open at a time: other requests, signing ones
+    included, wait behind it; once its approval is sent, Esc leaves it and
+    the reply is reported wherever the operator is. Every enrollment answer
+    is settled only by the reply, the untyped error or the failed send that
+    names its request ID, and is then reported. `apadmin clients list` prints the keys and the digest under an
+    agent's request in place of its generated count, and
+    `apadmin clients approve` takes `--delegation-digest`; a refusal prints
+    the digest to add. Every key label shown is escaped.
+  - `recovery_binding.tla` checks this as RB6, with a negative control that
+    skips the digest check.
+
 - **Agents propose cosigner references.** `POST /changes` takes kind
   `reference`, on a signer node only; a cosigner node answers 403.
   - **What it carries:** a `name` and the cosigner's public witness

@@ -265,7 +265,7 @@ func (r *restoreRun) loadAndCommit(masterKey *crypto.Keyring) error {
 	// outcome from here on names the keys: refused, given, or perhaps given
 	// when the commit's outcome is unknown.
 	delegated := projectDelegations(backup.RestoreDelegations(current, masterKey, classification.Pending, ir.CommittedFingerprints(auth.RoleAgent)))
-	result.Delegated, result.DelegatedOmitted = reported(delegated)
+	result.Delegated, result.DelegatedOmitted = adminproto.Reported(delegated)
 	if err := checkDelegations(req.DelegationDigest, string(ir.Config().AgentChanges()), delegated); err != nil {
 		return err
 	}
@@ -275,8 +275,8 @@ func (r *restoreRun) loadAndCommit(masterKey *crypto.Keyring) error {
 // checkDelegations refuses a restore whose keys given to enrolled agents,
 // with the agent_changes mode, are not the ones the request's digest
 // confirmed; an omitted digest confirms that it gives none.
-func checkDelegations(confirmed, agentChanges string, delegated []adminproto.RestoreDelegation) error {
-	if adminproto.RestoreDelegationDigest(agentChanges, delegated) == confirmed {
+func checkDelegations(confirmed, agentChanges string, delegated []adminproto.Delegation) error {
+	if adminproto.DelegationDigest(agentChanges, delegated) == confirmed {
 		return nil
 	}
 	switch {
@@ -294,10 +294,10 @@ func checkDelegations(confirmed, agentChanges string, delegated []adminproto.Res
 	}
 }
 
-func projectDelegations(delegated []backup.Delegation) []adminproto.RestoreDelegation {
-	out := make([]adminproto.RestoreDelegation, len(delegated))
+func projectDelegations(delegated []backup.Delegation) []adminproto.Delegation {
+	out := make([]adminproto.Delegation, len(delegated))
 	for i, delegation := range delegated {
-		out[i] = adminproto.RestoreDelegation{Selector: delegation.Selector, Fingerprint: delegation.Fingerprint}
+		out[i] = adminproto.Delegation{Selector: delegation.Selector, Fingerprint: delegation.Fingerprint}
 	}
 	return out
 }
@@ -450,7 +450,7 @@ func (r *restoreRun) commit(
 // projectCredentialEntries lists the first credentials for a result and
 // returns how many it left out.
 func projectCredentialEntries(entries []backup.CredentialEntry) ([]adminproto.RestoreCredential, int) {
-	listed, omitted := reported(entries)
+	listed, omitted := adminproto.Reported(entries)
 	result := make([]adminproto.RestoreCredential, len(listed))
 	for i := range listed {
 		result[i] = adminproto.RestoreCredential{
@@ -462,22 +462,10 @@ func projectCredentialEntries(entries []backup.CredentialEntry) ([]adminproto.Re
 	return result, omitted
 }
 
-// A result lists at most maxReportedEntries skipped, restored, identical or
-// conflicting credentials, and counts the rest, so a reply fits one admin
-// frame whatever the archive holds: a restore that committed must never read
-// as a transport failure. The audit record bounds its lists the same way.
-const maxReportedEntries = 64
-
-// reported returns the first maxReportedEntries items and how many it left
-// out.
-func reported[T any](items []T) ([]T, int) {
-	return items[:min(len(items), maxReportedEntries)], max(len(items)-maxReportedEntries, 0)
-}
-
 // projectSkippedEntries lists the first skipped credentials for a result,
 // each as a reply quotes it, and returns how many it left out.
 func projectSkippedEntries(skipped []backup.SkippedEntry) ([]adminproto.RestoreSkipped, int) {
-	listed, omitted := reported(skipped)
+	listed, omitted := adminproto.Reported(skipped)
 	if len(listed) == 0 {
 		return nil, omitted
 	}
@@ -496,7 +484,7 @@ const maxConflictReasonBytes = 1024
 // projectRestoreConflicts lists the first conflicts for a result and returns
 // how many it left out.
 func projectRestoreConflicts(conflicts []backup.RestoreConflict) ([]adminproto.RestoreConflict, int) {
-	listed, omitted := reported(conflicts)
+	listed, omitted := adminproto.Reported(conflicts)
 	result := make([]adminproto.RestoreConflict, len(listed))
 	for i := range listed {
 		result[i] = adminproto.RestoreConflict{

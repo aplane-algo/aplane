@@ -269,25 +269,26 @@ func (s signerAdminServices) PendingEnrollments() []protocol.PendingEnrollmentIn
 	if ir == nil {
 		return nil
 	}
-	generated := keysGeneratedBy(ir)
+	listing := listingFor(ir)
 	entries := ir.PendingEnrollments()
 	out := make([]protocol.PendingEnrollmentInfo, 0, len(entries))
 	for _, entry := range entries {
 		out = append(out, protocol.PendingEnrollmentInfo{
-			Fingerprint:   entry.Fingerprint,
-			Role:          string(entry.Role),
-			Label:         entry.Label,
-			KeyType:       entry.Key.Type(),
-			RemoteAddr:    entry.RemoteAddr,
-			RequestedAt:   entry.RequestedAt.Unix(),
-			GeneratedKeys: generatedKeyCount(generated, entry.Role, entry.Fingerprint),
+			Fingerprint:          entry.Fingerprint,
+			Role:                 string(entry.Role),
+			Label:                entry.Label,
+			KeyType:              entry.Key.Type(),
+			RemoteAddr:           entry.RemoteAddr,
+			RequestedAt:          entry.RequestedAt.Unix(),
+			GeneratedKeys:        listing.generated(entry.Role, entry.Fingerprint),
+			EnrollmentDelegation: adminserver.ProtocolEnrollmentDelegation(listing.delegation(entry.Role, entry.Fingerprint)),
 		})
 	}
 	return out
 }
 
-func (s signerAdminServices) ApproveEnrollment(ctx adminserver.SessionContext, fingerprint string, role auth.Role, label string) (string, error) {
-	return s.signer.enrollmentService().Approve(ctx, fingerprint, role, label)
+func (s signerAdminServices) ApproveEnrollment(ctx adminserver.SessionContext, req adminproto.ApproveEnrollmentRequest) (adminproto.ApproveEnrollmentResult, error) {
+	return s.signer.enrollmentService().Approve(ctx, req)
 }
 
 func (s signerAdminServices) RejectEnrollment(ctx adminserver.SessionContext, fingerprint string) error {

@@ -106,6 +106,9 @@ func (m *Model) endAdminSession() {
 	_ = m.interruptBackupTransfers(false)
 	m.clearSessionSecrets(false)
 	m.clearPendingApprovals()
+	// No reply settles an answer sent on the ended session; the next
+	// login announces the requests still waiting.
+	m.enrollmentApproval.answering = nil
 	m.clearCosignerWorkflowState()
 	m.clearPolicyWorkflow()
 	// A result is held only across a lock within one session, never into the
@@ -142,6 +145,9 @@ func (m *Model) enterRecovery() tea.Cmd {
 // until every marker is resolved.
 func (m *Model) applySignerRecoveryState() {
 	m.clearSessionSecrets(true)
+	// The signer refuses an agent's approval in recovery. Enrollment
+	// popups stay: a client's approval goes on.
+	m.closeAgentEnrollmentConfirm()
 	m.manualLock = manualLockState{returnView: ViewKeyList}
 	m.signerState = signerRuntimeRecovery
 	m.clearPolicyWorkflow()

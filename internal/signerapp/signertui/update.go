@@ -581,6 +581,8 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleBackupUndoConfirmKeys(msg)
 	case ViewRollbackDelegationConfirm:
 		return m.handleRollbackDelegationConfirmKeys(msg)
+	case ViewAgentEnrollmentConfirm:
+		return m.handleAgentEnrollmentConfirmKeys(msg)
 	case ViewBackupExport:
 		return m.handleBackupExportKeys(msg)
 	case ViewBackupImport:
@@ -747,6 +749,7 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewDeleteConfirm,
 		ViewDeleting,
 		ViewRevokeClientConfirm,
+		ViewAgentEnrollmentConfirm,
 		ViewImportClientKey,
 		ViewLockConfirm,
 		ViewDisplaceConfirm,

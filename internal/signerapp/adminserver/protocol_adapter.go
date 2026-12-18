@@ -71,21 +71,36 @@ func ProtocolPendingEnrollmentsListMessage(id string, requests []protocol.Pendin
 	}
 }
 
-func ProtocolApproveEnrollmentResultMessage(id, fingerprint, label string, err error) protocol.ApproveEnrollmentResultMessage {
+func ProtocolApproveEnrollmentResultMessage(id, fingerprint string, approved adminproto.ApproveEnrollmentResult, err error) protocol.ApproveEnrollmentResultMessage {
 	result := protocol.ApproveEnrollmentResultMessage{
 		BaseMessage: protocol.BaseMessage{
 			Type: protocol.MsgTypeApproveEnrollmentResult,
 			ID:   id,
 		},
-		Success:     err == nil,
-		Fingerprint: fingerprint,
-		Label:       label,
+		Success:              err == nil,
+		Fingerprint:          fingerprint,
+		Label:                approved.Label,
+		EnrollmentDelegation: ProtocolEnrollmentDelegation(approved.EnrollmentDelegation),
 	}
 	if err != nil {
 		result.Code = protocol.CodeForError(err)
 		result.Error = err.Error()
 	}
 	return result
+}
+
+// ProtocolEnrollmentDelegation projects what an enrollment approval gives,
+// for its result, a request's listing and its announcement alike.
+func ProtocolEnrollmentDelegation(delegation adminproto.EnrollmentDelegation) protocol.EnrollmentDelegation {
+	out := protocol.EnrollmentDelegation{
+		DelegatedOmitted: delegation.DelegatedOmitted,
+		AgentChanges:     delegation.AgentChanges,
+		DelegationDigest: delegation.DelegationDigest,
+	}
+	for _, key := range delegation.Delegated {
+		out.Delegated = append(out.Delegated, protocol.EnrollmentKey{Selector: key.Selector, KeyType: key.KeyType, Label: key.Label})
+	}
+	return out
 }
 
 func ProtocolRejectEnrollmentResultMessage(id, fingerprint string, err error) protocol.RejectEnrollmentResultMessage {
@@ -445,7 +460,7 @@ func protocolRestoreKeyInfos(items []adminproto.RestoreKeyInfo) []protocol.Resto
 	return out
 }
 
-func protocolRestoreDelegations(items []adminproto.RestoreDelegation) []protocol.RestoreDelegation {
+func protocolRestoreDelegations(items []adminproto.Delegation) []protocol.RestoreDelegation {
 	if len(items) == 0 {
 		return nil
 	}
@@ -1176,12 +1191,13 @@ func ProtocolClientEnrollmentRequestMessage(req signerapproval.ClientEnrollmentR
 			Type: protocol.MsgTypeClientEnrollmentRequest,
 			ID:   req.ID,
 		},
-		SSHFingerprint: req.SSHFingerprint,
-		Role:           req.Role,
-		Label:          req.Label,
-		RemoteAddr:     req.RemoteAddr,
-		Timestamp:      req.Timestamp,
-		GeneratedKeys:  req.GeneratedKeys,
+		SSHFingerprint:       req.SSHFingerprint,
+		Role:                 req.Role,
+		Label:                req.Label,
+		RemoteAddr:           req.RemoteAddr,
+		Timestamp:            req.Timestamp,
+		GeneratedKeys:        req.GeneratedKeys,
+		EnrollmentDelegation: ProtocolEnrollmentDelegation(req.Delegation),
 	}
 }
 

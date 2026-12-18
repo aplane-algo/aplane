@@ -35,9 +35,10 @@ type ProductServices interface {
 	// PendingEnrollments lists the enrollment requests waiting for the
 	// operator, oldest first.
 	PendingEnrollments() []protocol.PendingEnrollmentInfo
-	// ApproveEnrollment enrolls the key of a waiting request; label, when
-	// set, replaces the requested label. It returns the label recorded.
-	ApproveEnrollment(ctx SessionContext, fingerprint string, role auth.Role, label string) (string, error)
+	// ApproveEnrollment enrolls the key of a waiting request; a label, when
+	// set, replaces the requested label. It returns the label recorded and
+	// what the approval gives, which an agent's confirms with its digest.
+	ApproveEnrollment(ctx SessionContext, req adminproto.ApproveEnrollmentRequest) (adminproto.ApproveEnrollmentResult, error)
 	// RejectEnrollment drops a waiting request without enrolling its key.
 	RejectEnrollment(ctx SessionContext, fingerprint string) error
 	// ImportClientKey enrolls an OpenSSH public-key line the operator

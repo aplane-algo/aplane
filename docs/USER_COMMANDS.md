@@ -1191,20 +1191,36 @@ for approval:
 
 ```text
 apadmin clients list
-apadmin clients approve <fingerprint> [--role client|agent] [--label <text>]
+apadmin clients approve <fingerprint> [--role client|agent] [--label <text>] [--delegation-digest <hex>]
 apadmin clients reject <fingerprint>
 apadmin clients revoke <fingerprint>
 apadmin clients import <public-key-file|-> [--label <text>]
 ```
 
 `list` prints the requests waiting for approval (role, fingerprint, key
-type, origin, and time, and how many aplane keys the key has generated on this
-node, unknown while the signer is locked) followed by the enrolled keys with
-their roles, each key's label on a line of its own under it, quoted in ASCII
-and cut to fit 80 columns; it needs only a read-only session. The other verbs
+type, origin, and time, and for a client how many aplane keys the key has
+generated on this node, unknown while the signer is locked) followed by the
+enrolled keys with their roles, each key's label on a line of its own under
+it, quoted in ASCII and cut to fit 80 columns; it needs only a read-only
+session. Under an agent's request, `list` prints instead what approving it
+gives: the keys on this node that record the agent as their generator, whose
+management approving gives it (each selector with its key type, and its
+label quoted under it, at most 64 with a count of the rest), the node's
+`agent_changes` mode, and the `--delegation-digest` to approve with; or that
+it gives no aplane key; or that this is unknown while the signer is locked. The other verbs
 take an unlocked session. `approve` enrolls the key of a waiting request in
 the role it asks for, which `--role` names (`client` when not given): an
 approval naming another role is refused, so check the role `list` shows.
+An agent's approval that gives it keys needs `--delegation-digest`, the
+digest `list` printed: it confirms the keys and the mode you saw. If a key
+was generated or restored, or `agent_changes` changed, since then, the
+approval is refused, printing what it gives now and the digest to add;
+check it and approve again. An approval that gives nothing takes no digest.
+An agent's approval needs the signer unlocked and out of recovery, and the
+keys the signer serves to match its store: after a key change whose reload
+failed it is refused as `key_index_stale` until a reload catches up (lock and
+unlock the signer to reload), then approve again. On
+success, `approve` prints the keys the agent was given.
 `--label` replaces the label the key asked for. `reject` drops a waiting
 request; `revoke` removes an enrolled key, client or agent, and ends its
 connections. `import` pre-enrolls a client's key from a file holding one

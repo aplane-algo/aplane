@@ -1,0 +1,422 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package daemon
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/fsutil"
+	"github.com/aplane-algo/aplane/internal/protocol"
+	signeradmin "github.com/aplane-algo/aplane/internal/signerapp/admin"
+	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
+	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
+	signerstartup "github.com/aplane-algo/aplane/internal/signerapp/startup"
+)
+
+// enrollmentWire drives a signer's enrollment through the admin protocol, as
+// apadmin does.
+type enrollmentWire struct {
+	t      *testing.T
+	server *Signer
+	ipc    *IPCServer
+}
+
+func newEnrollmentWire(t *testing.T, server *Signer) enrollmentWire {
+	return enrollmentWire{t: t, server: server, ipc: &IPCServer{signer: server}}
+}
+
+func (w enrollmentWire) send(msg any) map[string]any {
+	w.t.Helper()
+	recorder := &ipcJSONRecorderConn{}
+	dispatchIPCMessage(w.t, newBoundTestSession(w.ipc, recorder, w.server.productRuntime()), msg)
+	messages := recorder.messages(w.t)
+	if len(messages) != 1 {
+		w.t.Fatalf("got %d replies, want one: %v", len(messages), messages)
+	}
+	return messages[0]
+}
+
+// pending is the listing of fingerprint's waiting request.
+func (w enrollmentWire) pending(fingerprint string) map[string]any {
+	w.t.Helper()
+	reply := w.send(protocol.ListPendingEnrollmentsMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListPendingEnrollments, ID: "list"}})
+	requests, _ := reply["requests"].([]any)
+	for _, request := range requests {
+		if entry, _ := request.(map[string]any); entry["fingerprint"] == fingerprint {
+			return entry
+		}
+	}
+	w.t.Fatalf("no request of %s is listed: %v", fingerprint, reply)
+	return nil
+}
+
+func (w enrollmentWire) approve(fingerprint string, role auth.Role, digest string) map[string]any {
+	w.t.Helper()
+	return w.send(protocol.ApproveEnrollmentMessage{
+		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: "approve"},
+		Fingerprint: fingerprint, Role: string(role), DelegationDigest: digest,
+	})
+}
+
+// listedSelectors returns the selectors a listing or a result names.
+func listedSelectors(entry map[string]any) []string {
+	var out []string
+	delegated, _ := entry["delegated"].([]any)
+	for _, key := range delegated {
+		if fields, _ := key.(map[string]any); fields != nil {
+			out = append(out, fields["selector"].(string))
+		}
+	}
+	return out
+}
+
+func agentDigest(mode, fingerprint string, selectors ...string) string {
+	sorted := slices.Sorted(slices.Values(selectors))
+	delegations := make([]adminproto.Delegation, len(sorted))
+	for i, selector := range sorted {
+		delegations[i] = adminproto.Delegation{Selector: selector, Fingerprint: fingerprint}
+	}
+	return adminproto.DelegationDigest(mode, delegations)
+}
+
+func generateKeyFor(t *testing.T, server *Signer, principal, label string) string {
+	t.Helper()
+	result := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{KeyType: "native.ed25519", Label: label, Principal: principal})
+	if !result.Success {
+		t.Fatalf("GenerateKey(%s) = %+v", label, result)
+	}
+	return result.Address
+}
+
+// requireMismatch checks that an approval was refused for what it gives,
+// left the key unenrolled, and reported keys, mode and the digest that
+// confirms them.
+func requireMismatch(t *testing.T, ir *productruntime.Runtime, key ssh.PublicKey, reply map[string]any, mode string, selectors ...string) string {
+	t.Helper()
+	fingerprint := ssh.FingerprintSHA256(key)
+	want := agentDigest(mode, fingerprint, selectors...)
+	if reply["success"] != false || reply["code"] != protocol.ResultCodeEnrollmentDelegationMismatch || reply["agent_changes"] != mode ||
+		reply["delegation_digest"] != want || !slices.Equal(listedSelectors(reply), slices.Sorted(slices.Values(selectors))) {
+		t.Fatalf("approval = %v, want enrollment_delegation_mismatch giving %v under %s with digest %s", reply, selectors, mode, want)
+	}
+	if _, enrolled := ir.EnrolledRole(key); enrolled {
+		t.Fatal("a refused approval enrolled the key")
+	}
+	return want
+}
+
+// A revoked agent that asks to be enrolled again is listed with the keys it
+// generated before, and the approval gives it what the operator confirmed:
+// a key restored, a key written for it and a change of agent_changes after
+// the listing each refuse the digest the operator had, the refusal reporting
+// the digest of what the approval gives then, and with that digest the agent
+// is enrolled, given every key, and audited with them.
+func TestAgentApprovalGivesWhatTheOperatorConfirmed(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	auditPath := useTestAuditLog(t, server)
+	ir := server.productRuntime()
+	wire := newEnrollmentWire(t, server)
+	svc := server.enrollmentService()
+
+	key := testClientKey(t)
+	fingerprint := ssh.FingerprintSHA256(key)
+	principal := auth.RoleAgent.PrincipalID(fingerprint)
+	if _, err := svc.Request(key, auth.RoleAgent, "builder", "10.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	if reply := wire.approve(fingerprint, auth.RoleAgent, ""); reply["success"] != true || reply["delegation_digest"] != nil {
+		t.Fatalf("first approval of an agent with no keys = %v", reply)
+	}
+	kept := generateKeyFor(t, server, principal, "builder-1")
+	restored := generateKeyFor(t, server, principal, "builder-2")
+	archive := backupForTokenTest(t, server)
+	if result := server.adminServices().keyApp().DeleteKey(context.Background(), adminproto.DeleteKeyRequest{Address: restored}); !result.Success {
+		t.Fatalf("DeleteKey() = %+v", result)
+	}
+	if _, err := svc.Revoke(adminserver.SessionContext{}, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Request(key, auth.RoleAgent, "builder", "10.0.0.1:2"); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := wire.pending(fingerprint)
+	reviewed := agentDigest("review", fingerprint, kept)
+	if listed["generated_keys"] != float64(1) || listed["agent_changes"] != "review" || listed["delegation_digest"] != reviewed ||
+		!slices.Equal(listedSelectors(listed), []string{kept}) {
+		t.Fatalf("listing = %v, want the agent's earlier key under review", listed)
+	}
+	if fields := listed["delegated"].([]any)[0].(map[string]any); fields["key_type"] != "native.ed25519" || fields["label"] != "builder-1" {
+		t.Fatalf("listed key = %v, want its key type and label", fields)
+	}
+
+	// The agent is not enrolled, so the restore gives it nothing and asks
+	// for no digest; its approval would.
+	result := server.adminServices().backupServices().RestoreBackup(adminproto.RestoreBackupRequest{
+		OperationID: "restore-agent-key", ArchivePath: archive, Addresses: []string{restored},
+		ExportPassphrase: []byte("export-passphrase"),
+	})
+	if !result.Success || len(result.Delegated) != 0 {
+		t.Fatalf("RestoreBackup() = %+v, want the key restored, given to no enrolled agent", result)
+	}
+	digest := requireMismatch(t, ir, key, wire.approve(fingerprint, auth.RoleAgent, reviewed), "review", kept, restored)
+
+	written := generateKeyFor(t, server, principal, "builder-3")
+	digest = requireMismatch(t, ir, key, wire.approve(fingerprint, auth.RoleAgent, digest), "review", kept, restored, written)
+
+	ir.Config().SetAgentChanges(productruntime.AgentChangesDirect)
+	digest = requireMismatch(t, ir, key, wire.approve(fingerprint, auth.RoleAgent, digest), "direct", kept, restored, written)
+	if relisted := wire.pending(fingerprint); relisted["delegation_digest"] != digest {
+		t.Fatalf("listing after the refusals = %v, want the refusal's digest %s", relisted, digest)
+	}
+
+	approved := wire.approve(fingerprint, auth.RoleAgent, digest)
+	if approved["success"] != true || approved["delegation_digest"] != digest || len(listedSelectors(approved)) != 3 {
+		t.Fatalf("approval with the refusal's digest = %v", approved)
+	}
+	if role, enrolled := ir.EnrolledRole(key); !enrolled || role != auth.RoleAgent {
+		t.Fatal("the confirmed approval did not enroll the agent")
+	}
+	entries := auditEntries(t, auditPath, "CLIENT_ENROLLED")
+	last := entries[len(entries)-1]
+	given, _ := last["delegated_keys"].([]any)
+	if len(given) != 3 || given[0] != slices.Sorted(slices.Values([]string{kept, restored, written}))[0]+" "+principal {
+		t.Fatalf("CLIENT_ENROLLED = %v, want the three keys given", last)
+	}
+}
+
+// The agent's management of the keys is read from the served key index once
+// it is enrolled, so its approval needs that index to be the store's: a key
+// written for the agent whose reload failed, served by nobody, or a key
+// deleted whose reload failed, still served, refuses every approval as a
+// reload to wait for, with or without the listing's digest, and enrolls
+// nothing. Once a reload succeeds, the listing is the store's and its
+// digest enrolls the agent with what it confirmed.
+func TestAgentApprovalWaitsForTheServedKeysToBeTheStores(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	ir := server.productRuntime()
+	wire := newEnrollmentWire(t, server)
+	key := testClientKey(t)
+	fingerprint := ssh.FingerprintSHA256(key)
+	principal := auth.RoleAgent.PrincipalID(fingerprint)
+	deleted := generateKeyFor(t, server, principal, "deleted")
+	if _, err := server.enrollmentService().Request(key, auth.RoleAgent, "builder", "10.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+
+	failBuildKeepingTheView(server, errors.New("forced build failure"))
+	written := server.adminServices().keyApp().GenerateKey(context.Background(), adminproto.GenerateKeyRequest{
+		KeyType: "native.ed25519", Label: "unpublished", Principal: principal,
+	})
+	if written.Success || written.Address == "" || !ir.IsUnlocked() {
+		t.Fatalf("GenerateKey() = %+v (unlocked %v), want the key written and its reload failed with the view kept", written, ir.IsUnlocked())
+	}
+	refusedAsUnsettled := func(what string, digests ...string) {
+		t.Helper()
+		for _, digest := range digests {
+			reply := wire.approve(fingerprint, auth.RoleAgent, digest)
+			if reply["success"] != false || reply["code"] != protocol.ResultCodeKeyIndexStale || reply["delegation_digest"] != nil {
+				t.Fatalf("%s: approval with digest %q = %v, want key_index_stale giving nothing", what, digest, reply)
+			}
+		}
+		if _, enrolled := ir.EnrolledRole(key); enrolled {
+			t.Fatalf("%s: a refused approval enrolled the key", what)
+		}
+	}
+	listed, _ := wire.pending(fingerprint)["delegation_digest"].(string)
+	refusedAsUnsettled("a key not served yet", "", listed, agentDigest("review", fingerprint, deleted, written.Address))
+
+	if result := server.adminServices().keyApp().DeleteKey(context.Background(), adminproto.DeleteKeyRequest{Address: deleted}); result.Success {
+		t.Fatalf("DeleteKey() = %+v, want its reload failed", result)
+	}
+	if _, still := ir.KeyIndexSnapshot().KeyMetadata[deleted]; !still {
+		t.Fatal("the failed reload dropped the deleted key from the view")
+	}
+	listed, _ = wire.pending(fingerprint)["delegation_digest"].(string)
+	refusedAsUnsettled("a deleted key still served", "", listed, agentDigest("review", fingerprint, written.Address))
+
+	signerstartup.WireReloadFunc(ir, testProductBuildOptions(server), server.productBuildHooks())
+	if _, err := ir.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	listing := wire.pending(fingerprint)
+	if !slices.Equal(listedSelectors(listing), []string{written.Address}) {
+		t.Fatalf("listing after the reload = %v, want the written key only", listing)
+	}
+	reply := wire.approve(fingerprint, auth.RoleAgent, listing["delegation_digest"].(string))
+	if reply["success"] != true || !slices.Equal(listedSelectors(reply), []string{written.Address}) {
+		t.Fatalf("approval with the reloaded listing's digest = %v", reply)
+	}
+	agent := &auth.Identity{Role: auth.RoleAgent, ID: principal}
+	if _, owned := signeradmin.KeyOwnership(ir, agent, written.Address); !owned {
+		t.Fatal("the enrolled agent does not own the key it was given")
+	}
+	if held, _ := signeradmin.KeyOwnership(ir, agent, deleted); held {
+		t.Fatal("the enrolled agent is served the deleted key")
+	}
+}
+
+// A queue write that fails and leaves the file unreadable holds an empty
+// placeholder until the file reads again. The approval looks the request up
+// in the queue the runtime stands committed to, so it is refused while the
+// file is unreadable, by the queue's repair, and once the operator has
+// repaired the file it republishes the queue and enrolls the key.
+func TestApprovalAfterTheQueueIsRepairedEnrolls(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	ir := server.productRuntime()
+	first, second := testClientKey(t), testClientKey(t)
+	if _, _, err := ir.QueueEnrollment(first, auth.RoleClient, "first", ""); err != nil {
+		t.Fatal(err)
+	}
+	path := ir.PendingEnrollmentsPath()
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsutil.TestHook = func(op fsutil.HookOp, _ string) error {
+		if op != fsutil.OpDirSync {
+			return nil
+		}
+		fsutil.TestHook = nil
+		if err := os.WriteFile(path, []byte("not a queue line\n"), 0o600); err != nil {
+			t.Error(err)
+		}
+		return errors.New("injected dir sync failure")
+	}
+	t.Cleanup(func() { fsutil.TestHook = nil })
+	if _, _, err := ir.QueueEnrollment(second, auth.RoleClient, "second", ""); err == nil {
+		t.Fatal("QueueEnrollment() with a failed sync succeeded")
+	}
+
+	fingerprint := ssh.FingerprintSHA256(first)
+	approve := func() error {
+		_, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient})
+		return err
+	}
+	if err := approve(); err == nil || !strings.Contains(err.Error(), "unreadable") {
+		t.Fatalf("Approve() while the queue is unreadable = %v, want the repair asked for", err)
+	}
+	if err := os.WriteFile(path, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := approve(); err != nil {
+		t.Fatalf("Approve() after the repair = %v", err)
+	}
+	if _, enrolled := ir.EnrolledRole(first); !enrolled {
+		t.Fatal("the approval after the repair did not enroll the key")
+	}
+	if pending := ir.PendingEnrollments(); len(pending) != 1 || pending[0].Fingerprint != ssh.FingerprintSHA256(second) {
+		t.Fatalf("waiting after the approval = %+v, want the second request", pending)
+	}
+}
+
+// An approval of a key with no waiting request, or of another role than its
+// request's, says so, whatever digest it sends and whatever the key's
+// aplane keys: the request is looked up before what the approval gives.
+func TestApprovalRefusesTheRequestBeforeWhatItGives(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	ir := server.productRuntime()
+	wire := newEnrollmentWire(t, server)
+	key := testClientKey(t)
+	fingerprint := ssh.FingerprintSHA256(key)
+	selector := generateKeyFor(t, server, auth.RoleAgent.PrincipalID(fingerprint), "builder-1")
+	digest := agentDigest("review", fingerprint, selector)
+	refused := func(what, role, digest, says string) {
+		t.Helper()
+		reply := wire.approve(fingerprint, auth.Role(role), digest)
+		message, _ := reply["error"].(string)
+		if reply["success"] != false || reply["code"] != protocol.ErrCodeInvalidRequest || !strings.Contains(message, says) || reply["delegation_digest"] != nil {
+			t.Fatalf("%s: approval = %v, want invalid_request saying %q", what, reply, says)
+		}
+	}
+	refused("no request, no digest", "agent", "", "no enrollment request is waiting")
+	refused("no request, its keys' digest", "agent", digest, "no enrollment request is waiting")
+
+	if _, err := server.enrollmentService().Request(key, auth.RoleAgent, "builder", "10.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	refused("an agent's request approved as a client with its digest", "client", digest, "as agent, not client")
+	refused("an agent's request approved as a client", "client", "", "as agent, not client")
+	if _, enrolled := ir.EnrolledRole(key); enrolled {
+		t.Fatal("a refused approval enrolled the key")
+	}
+}
+
+// An agent's approval needs the signer unlocked and out of recovery; its
+// listing then shows neither a count nor keys. A client's approval goes on
+// as before.
+func TestAgentApprovalNeedsTheSignerUnlockedAndOutOfRecovery(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	ir := server.productRuntime()
+	wire := newEnrollmentWire(t, server)
+	svc := server.enrollmentService()
+	agentKey, clientKey := testClientKey(t), testClientKey(t)
+	agent, client := ssh.FingerprintSHA256(agentKey), ssh.FingerprintSHA256(clientKey)
+	generateKeyFor(t, server, auth.RoleAgent.PrincipalID(agent), "builder-1")
+	if _, err := svc.Request(agentKey, auth.RoleAgent, "builder", "10.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Request(clientKey, auth.RoleClient, "laptop", "10.0.0.1:2"); err != nil {
+		t.Fatal(err)
+	}
+
+	ir.EnterRecovery(errors.New("simulated recovery"))
+	if reply := wire.approve(agent, auth.RoleAgent, ""); reply["success"] != false || reply["code"] != protocol.ResultCodeRecoveryBlocked {
+		t.Fatalf("agent approval in recovery = %v, want recovery_blocked", reply)
+	}
+	if !ir.Lock() {
+		t.Fatal("Lock() from recovery = false")
+	}
+	if listed := wire.pending(agent); listed["generated_keys"] != nil || listed["delegation_digest"] != nil || listed["delegated"] != nil {
+		t.Fatalf("listing while locked = %v, want no count and no keys", listed)
+	}
+	if reply := wire.approve(agent, auth.RoleAgent, ""); reply["success"] != false || reply["code"] != protocol.ErrCodeSignerLocked {
+		t.Fatalf("agent approval while locked = %v, want signer_locked", reply)
+	}
+	if reply := wire.approve(client, auth.RoleClient, ""); reply["success"] != true || reply["delegation_digest"] != nil {
+		t.Fatalf("client approval while locked = %v, want it enrolled as before", reply)
+	}
+}
+
+// The announcement of an agent's request carries what approving it gives,
+// as its listing does.
+func TestAgentRequestAnnouncementCarriesWhatItsApprovalGives(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	ipcServer := &IPCServer{manager: adminserver.NewSessionManager()}
+	server.ipcServer = ipcServer
+	server.hub = server.ipcServer
+	adminConn := addActiveProductSession(t, ipcServer)
+	key := testClientKey(t)
+	fingerprint := ssh.FingerprintSHA256(key)
+	selector := generateKeyFor(t, server, auth.RoleAgent.PrincipalID(fingerprint), "builder-1")
+
+	if _, err := server.enrollmentService().Request(key, auth.RoleAgent, "builder", "10.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	var announced map[string]any
+	for _, message := range adminConn.messages(t) {
+		if message["type"] == protocol.MsgTypeClientEnrollmentRequest {
+			announced = message
+		}
+	}
+	if announced["generated_keys"] != float64(1) || announced["agent_changes"] != "review" ||
+		announced["delegation_digest"] != agentDigest("review", fingerprint, selector) || !slices.Equal(listedSelectors(announced), []string{selector}) {
+		t.Fatalf("announcement = %v, want the agent's key, mode and digest", announced)
+	}
+}

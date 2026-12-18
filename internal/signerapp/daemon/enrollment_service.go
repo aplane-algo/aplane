@@ -18,9 +18,10 @@ import (
 func (fs *Signer) enrollmentService() enrollment.Service {
 	svc := enrollment.Service{
 		Registry:     fs.productRuntime(),
+		Keys:         fs.productRuntime(),
 		MutationLock: &fs.storeMutationLock,
 		Changes:      fs.adminServices().adminApp(),
-		Notify:       func(req enrollment.Request) { fs.notifyEnrollmentRequest(req, keysGeneratedBy(fs.productRuntime())) },
+		Notify:       func(req enrollment.Request) { fs.notifyEnrollmentRequest(req, listingFor(fs.productRuntime())) },
 		Changed:      fs.notifyEnrollmentChanged,
 		AuditLog:     optionalAuditLog[enrollment.AuditLogger](fs.auditLog),
 		Logf:         logInfof,
@@ -36,7 +37,7 @@ func (fs *Signer) enrollmentService() enrollment.Service {
 // notifyEnrollmentRequest tells the connected operator about a waiting
 // request. Delivery is best effort: the request is in the queue whether or
 // not an operator is connected, and the queue is shown again at login.
-func (fs *Signer) notifyEnrollmentRequest(req enrollment.Request, generated map[string]int) {
+func (fs *Signer) notifyEnrollmentRequest(req enrollment.Request, listing *requestListing) {
 	hub := fs.adminHub()
 	if hub == nil {
 		return
@@ -48,14 +49,23 @@ func (fs *Signer) notifyEnrollmentRequest(req enrollment.Request, generated map[
 		Label:          req.Label,
 		RemoteAddr:     req.RemoteAddr,
 		Timestamp:      req.RequestedAt.Unix(),
-		GeneratedKeys:  generatedKeyCount(generated, req.Role, req.Fingerprint),
+		GeneratedKeys:  listing.generated(req.Role, req.Fingerprint),
+		Delegation:     listing.delegation(req.Role, req.Fingerprint),
 	})
 }
 
-// keysGeneratedBy counts the aplane keys on the node by the principal that
-// generated them, or returns nil while the signer is locked and its keys
-// can't be counted.
-func keysGeneratedBy(ir *productruntime.Runtime) map[string]int {
+// requestListing is what a waiting request is listed against: the
+// published key index and the agent_changes mode. It is nil while the
+// signer is locked and its keys can't be read, and it reads no store, as a
+// listing is refetched on every enrollment change.
+type requestListing struct {
+	snapshot productruntime.KeyIndexSnapshot
+	mode     string
+}
+
+// listingFor reads the published key index of ir, or returns nil while the
+// signer is locked.
+func listingFor(ir *productruntime.Runtime) *requestListing {
 	if ir == nil {
 		return nil
 	}
@@ -70,25 +80,33 @@ func keysGeneratedBy(ir *productruntime.Runtime) map[string]int {
 	if !ir.IsUnlockedIn(generation) {
 		return nil
 	}
-	counts := map[string]int{}
-	for _, metadata := range snapshot.KeyMetadata {
-		if metadata.GeneratedBy != "" {
-			counts[metadata.GeneratedBy]++
-		}
-	}
-	return counts
+	return &requestListing{snapshot: snapshot, mode: string(ir.Config().AgentChanges())}
 }
 
-// generatedKeyCount is how many of the counted keys the principal an
-// approval of fingerprint as role would create generated: enrolling the same
-// SSH key in the same role again restores its management of them. It is nil
-// when the keys weren't counted.
-func generatedKeyCount(counts map[string]int, role auth.Role, fingerprint string) *int {
-	if counts == nil {
+// generated is how many of the node's aplane keys the principal an approval
+// of fingerprint as role would create generated: enrolling the same SSH key
+// in the same role again restores its management of them. It is nil when
+// the keys can't be read.
+func (l *requestListing) generated(role auth.Role, fingerprint string) *int {
+	if l == nil {
 		return nil
 	}
-	count := counts[role.PrincipalID(fingerprint)]
+	principal, count := role.PrincipalID(fingerprint), 0
+	for _, metadata := range l.snapshot.KeyMetadata {
+		if metadata.GeneratedBy == principal {
+			count++
+		}
+	}
 	return &count
+}
+
+// delegation is what approving fingerprint as role gives it, for the
+// operator to confirm; nothing while the keys can't be read.
+func (l *requestListing) delegation(role auth.Role, fingerprint string) adminproto.EnrollmentDelegation {
+	if l == nil {
+		return adminproto.EnrollmentDelegation{}
+	}
+	return enrollment.GivenFromSnapshot(l.snapshot, role, fingerprint, l.mode)
 }
 
 // notifyEnrollmentChanged tells the connected operator that the enrollment
@@ -107,7 +125,7 @@ func (fs *Signer) notifyPendingEnrollments() {
 	if ir == nil {
 		return
 	}
-	generated := keysGeneratedBy(ir)
+	listing := listingFor(ir)
 	for _, entry := range ir.PendingEnrollments() {
 		fs.notifyEnrollmentRequest(enrollment.Request{
 			ID:          enrollment.RequestID(entry.Fingerprint),
@@ -116,6 +134,6 @@ func (fs *Signer) notifyPendingEnrollments() {
 			Label:       entry.Label,
 			RemoteAddr:  entry.RemoteAddr,
 			RequestedAt: entry.RequestedAt,
-		}, generated)
+		}, listing)
 	}
 }

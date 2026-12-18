@@ -192,7 +192,11 @@ func (m Model) selectedClientDetails() []string {
 		req := m.clients.pending[selected]
 		addLabel(req.Label)
 		lines = append(lines, field("Key type", req.KeyType))
-		lines = append(lines, field("Generated", generatedKeysText(req.GeneratedKeys)))
+		if auth.Role(req.Role) == auth.RoleAgent {
+			lines = append(lines, field("Gives", givesText(req.GeneratedKeys, req.EnrollmentDelegation)))
+		} else {
+			lines = append(lines, field("Generated", generatedKeysText(req.GeneratedKeys)))
+		}
 		if req.RemoteAddr != "" {
 			lines = append(lines, field("From", req.RemoteAddr))
 		}

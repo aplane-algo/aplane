@@ -199,8 +199,8 @@ func (s *stubServices) RevokeEnrolledKey(SessionContext, string) (int, error) {
 }
 func (s *stubServices) RevokeAllEnrolledKeys(SessionContext) (int, int, error) { return 0, 0, nil }
 func (s *stubServices) PendingEnrollments() []protocol.PendingEnrollmentInfo   { return nil }
-func (s *stubServices) ApproveEnrollment(SessionContext, string, auth.Role, string) (string, error) {
-	return "", nil
+func (s *stubServices) ApproveEnrollment(SessionContext, adminproto.ApproveEnrollmentRequest) (adminproto.ApproveEnrollmentResult, error) {
+	return adminproto.ApproveEnrollmentResult{}, nil
 }
 func (s *stubServices) RejectEnrollment(SessionContext, string) error { return nil }
 func (s *stubServices) ImportClientKey(SessionContext, string, string) (ImportedClientKey, error) {

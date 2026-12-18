@@ -53,7 +53,7 @@ func TestRestorePreviewConfirmsTheKeysGivenToAgents(t *testing.T) {
 	if err := json.Unmarshal([]byte(written(cmd)), &sent); err != nil {
 		t.Fatal(err)
 	}
-	want := adminproto.RestoreDelegationDigest("review", []adminproto.RestoreDelegation{{Selector: given, Fingerprint: agent}})
+	want := adminproto.DelegationDigest("review", []adminproto.Delegation{{Selector: given, Fingerprint: agent}})
 	if sent.DelegationDigest != want {
 		t.Fatalf("delegation_digest = %q, want %q, the digest of the one selected key given to an agent", sent.DelegationDigest, want)
 	}

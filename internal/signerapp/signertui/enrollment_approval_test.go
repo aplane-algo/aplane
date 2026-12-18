@@ -94,7 +94,7 @@ func TestNextEnrollmentRequestOpensOnRejectAndUnarmed(t *testing.T) {
 	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "three" {
 		t.Fatalf("Enter did not answer the second request: %+v", m.enrollmentApproval.request)
 	}
-	if got := m.enrollmentApproval.answering; len(got) != 2 || got[1] != "SHA256:two" {
+	if got := m.enrollmentApproval.answering; len(got) != 2 || got[1].fingerprint != "SHA256:two" || got[1].id == "" || got[1].approve {
 		t.Fatalf("answers in flight = %v", got)
 	}
 }
