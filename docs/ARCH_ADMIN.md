@@ -343,6 +343,7 @@ Server to Client:
 - `change_document`
 - `approve_change_result`
 - `reject_change_result`
+- `changes_changed`
 
 #### Cosigner References And Store Inventory
 
@@ -1102,8 +1103,9 @@ agent key is not enrolled again (see the last item below).
   with `get_change_document` and compares it with the document governing
   its key (`get_policy`, `get_policy_context`, `get_policy_document`
   against the snapshot), as it does a file before `apply_policy`, so the
-  review code stays in the client (`internal/signerapp/policycmd`,
-  `policyreview`).
+  review code stays in the client: `policyreview` renders it for both
+  `apadmin changes show` (`internal/signerapp/policycmd`) and the TUI's
+  Changes pane.
 - `get_change_document`: `change_id`, `key` -> `change_document`:
   `success`, `key`, `document` (the exact text the agent filed), `sha256`,
   optional `code`, optional `error`; only while the change is open.
@@ -1146,6 +1148,32 @@ agent key is not enrolled again (see the last item below).
   `code`, optional `error`. `change_not_durable` reports a rejection the
   queue recorded but could not yet make durable; the daemon writes it again
   before its next change.
+- `changes_changed`: no payload; server-originated notification that the
+  change queue changed: a filing, a withdrawal, an approval's reservation,
+  return to pending or outcome, an approval refused because the change's
+  base moved (which marks it `stale`), a rejection, a retirement with its
+  agent's key, or an outcome an unlock or reconcile resolved. The runtime
+  reports each different queue it installs, whatever made the change and
+  whether or not its write is durable yet, including the queue a read
+  installs when it republishes one whose durable write failed. A replayed
+  filing, a refused decision, or anything else that leaves the queue as it
+  was reports nothing; a change whose time runs out ends lazily, and is
+  announced with the next update that records it. A pending change's
+  staleness (`pending (stale)` in a list) is computed when the queue is
+  read, so a policy or ASA set change that moves the node's base sends no
+  notification; a client sees it when it reads the queue again (`r` in the
+  Changes pane). The runtime reports a change with the store mutation lock
+  held, so the report only marks the notification due; a goroutine tied to
+  the daemon's lifecycle sends it, and marks made before it sends coalesce
+  into one notification. No socket is written under the store lock, and
+  the notification may arrive after the result of the request that made
+  the change. It goes to the active admin session, the owner, which may
+  read the queue; an `auth_only` observer is never the active session.
+  Like every notification to the active session it also reaches
+  `apapprover`, which the signer cannot tell from apadmin and which drops
+  it with a warning, as it does `keys_changed` and `enrollment_changed`. It
+  carries no list: a client showing the queue re-fetches it with
+  `list_changes`. There is no response to this notification.
 - Every unlock, and every reconcile, resolves the changes left `applying`
   from the lineage after the store root is authenticated, and never fails
   the unlock over the queue. Revoking an agent's key retires its pending
@@ -1966,6 +1994,69 @@ identifies the current screen. The enum has families for:
   with the reply's error, which names the defect to
   repair before the reconcile, whether the pushed `status` opened the screen
   first (making the reply late) or not.
+- Agent changes (`ViewChanges`, opened with `a` from the key list,
+  `internal/signerapp/signertui/changes_*.go`): every change in the queue,
+  under a heading per agent naming its key's whole fingerprint and its
+  enrolled label, the agent with the newest change first. An agent's open
+  changes come first and its ended ones after them, dimmed, as receipts;
+  each row is a mark box (pending changes only), the change ID, its state
+  (`pending (stale)` for a change whose base moved), its keys (the node
+  default, a held key by its label, else a shortened address; the first and
+  a count when they do not fit) and when a pending change expires or how long
+  ago an ended one ended. The selected change's details sit under the list:
+  its agent's whole fingerprint and label (the agent's heading scrolls away
+  above a long list), filing and expiry or end times, its first two keys
+  whole with their labels, its generation and its reason. A label too long
+  for its row takes a row of its own, so the fingerprint or address beside
+  it is never cut. The pane reads the whole queue, page by page, when it
+  opens, on `r`, and on a `changes_changed` notification while it, one of
+  its sub-views or a popup raised over it is showing. A notification that
+  arrives during a read lets the read finish and reads the queue once more
+  after it, so a stream of notifications cannot keep a read of many pages
+  from completing; `r` starts a new read at once. An open review follows
+  its change's state from each read, including one that arrives while the
+  review's own reads are out. `enter` opens the review
+  (`ViewChangeReview`): the text `apadmin changes show` prints
+  (`policyreview.PrintChange`, compared through the same reads), in
+  printable ASCII with every other character escaped
+  (`policyreview.EscapeChange`; only the diff's arrow is kept, and line
+  breaks). Text an agent wrote, or that may quote it, is written in ASCII
+  before that, a diff's description or URL quoted (`%+q`), so the only
+  arrow left is a diff's own separator. The review is shown in the policy
+  apply review's pager, which breaks a word wider than the window, such as
+  a long URL, across lines rather than cut it, never inside an escape, and
+  starts each row a line wraps onto with `| ` after its indent, so a
+  continuation cannot pass for a line of its own (the policy apply, view
+  and edit pagers wrap the same way). `a`
+  approves and `x` rejects while the change can take them; a review whose
+  comparison could not be made offers no approval. `space` marks a pending
+  change that is not stale, at most two, as many as the confirmation shows
+  whole with its buttons in the smallest window, standalone, under the
+  tallest status bar (a third mark is refused with a status line); `a`
+  opens the approval (`ViewChangeApprove`) of the marked
+  changes in the order shown, or of the selected change when none is
+  marked. The confirmation lists every change it approves, each with its ID
+  and whole content digest, and fixes the list when it opens: a change
+  filed or marked while it is open does not join. Confirmed, it sends one
+  `approve_change` at a time, each its own commit, shows each outcome as it
+  lands (`applied as <generation>`, `failed`, `refused` or `returned to
+  pending`, with the code, a `receipt_error`, or `not sent` for a request
+  that never reached the node), and stops at the first that does not apply
+  with its receipt recorded, leaving the rest `not approved`; its count
+  includes a change applied whose receipt was not recorded. There is no way
+  to approve every change at once. An approval whose commit is uncertain
+  opens the store recovery screen naming the change. A status the unlocked
+  signer pushes when its alerts change leaves the screen, and a run on it,
+  where it is. `x` opens the rejection (`ViewChangeReject`): an optional
+  reason, at most 256 bytes, which the agent reads, typed into a field that
+  takes every printable key, then REJECT. Lock, recovery and the session's
+  end close the pane and drop what it waits for, except the reply to an
+  approval in flight, which still lands: after a lock or recovery the run
+  is shown as it stood, with that reply, whatever it says, once the signer
+  is unlocked again and the key list is showing, as a late generate is, so
+  the changes it applied before are reported; a `commit_uncertain` reply is
+  named on the recovery screen instead. After the session's end no reply
+  arrives, and the queue, read again, shows whether the change applied.
 - Destructive confirmations (`ViewDeleteConfirm`, `ViewRevokeClientConfirm`, `ViewLockConfirm`, `ViewDisplaceConfirm`)
 - Policies (`ViewPolicies`, `ViewPolicyDocument`, `ViewPolicyApplyForm`,
   `ViewPolicyApplyReview`, `ViewPolicyEdit`, `ViewPolicyPresetPick`,

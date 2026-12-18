@@ -1612,12 +1612,13 @@ error occurs only after handlers have drained; lifecycle closes the audit log
 and destroys runtime state normally. SSH stop uses the same lifecycle deadline
 and reports a deadline error until its accept loop and all connection handlers
 have exited, and so does the IPC stop until every admin session's handler has. Every service's start context ends when shutdown begins, so the
-rotating stage table worker stops its passes then rather than at its turn,
-last, in the stop order. A worker still running at the deadline is in a stage
-table write that no cancellation reaches; it writes no audit entries and holds
-no key material outside a key use, so its stop reports `ErrStillRunning`:
-lifecycle records `SERVER_STOP_INCOMPLETE` naming the worker and tears down
-as usual. Whenever no request handler may still be running,
+change queue notifier and the rotating stage table worker stop then rather
+than at their turn, last in the stop order: the notifier after the IPC
+server, then the worker. A notifier still running at the deadline is in a
+write to a session the IPC stop closed, and a worker in a stage table write
+that no cancellation reaches; neither writes audit entries or holds key
+material outside a key use, so each stop reports `ErrStillRunning`:
+lifecycle records `SERVER_STOP_INCOMPLETE` naming it and tears down as usual. Whenever no request handler may still be running,
 `Runtime.EndKeyUses` refuses every new key use and waits for the registered
 ones with a deadline of its own; lifecycle then writes the stop record, and
 `Runtime.Destroy` zeroes the keyring whether or not they released. A key use

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/apadminapp"
@@ -30,9 +29,6 @@ const (
 
 // changesPage is the page size list asks for; it reads every page.
 const changesPage = 100
-
-// changeLabelWidth bounds a quoted agent label or reason on one line.
-const changeLabelWidth = 80
 
 // ChangesCommand is one apadmin changes command: the operator's review of
 // the policy changes enrolled agents filed. Every one reads or changes
@@ -103,11 +99,12 @@ func runChanges(ctx context.Context, command ChangesCommand, streams Streams, ba
 	return errors.New(ChangesUsage)
 }
 
-// escapedWriter escapes what it writes for a terminal, keeping line breaks.
+// escapedWriter escapes what it writes to printable ASCII, keeping line
+// breaks (policyreview.EscapeChange).
 type escapedWriter struct{ w io.Writer }
 
 func (e escapedWriter) Write(p []byte) (int, error) {
-	if _, err := io.WriteString(e.w, termsafe.Lines(string(p))); err != nil {
+	if _, err := io.WriteString(e.w, policyreview.EscapeChange(string(p))); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -140,38 +137,9 @@ func listChanges(backend onlineBackend, out io.Writer) error {
 	}
 	_, _ = fmt.Fprintf(out, "%d change(s)\n", len(changes))
 	for _, change := range changes {
-		printChangeSummary(out, change)
+		policyreview.PrintChangeSummary(out, change)
 	}
 	return nil
-}
-
-// changeIndent starts each detail line under a change's row.
-const changeIndent = "            "
-
-// printChangeSummary prints a change's row, then its details each on a line
-// of its own: the agent's label, the keys, and the outcome. A row is wider
-// than a terminal, so a value on it could start a line that reads like
-// another change's row.
-func printChangeSummary(out io.Writer, change protocol.ChangeSummaryWire) {
-	state := change.State
-	if change.Stale {
-		state += " (stale)"
-	}
-	_, _ = fmt.Fprintf(out, "  %s  %-17s  filed %s\n", change.ID, state, change.CreatedAt.UTC().Format(time.RFC3339))
-	agent := change.FilerLabel
-	if agent == "" {
-		agent = change.Filer
-	}
-	_, _ = fmt.Fprintln(out, termsafe.QuotedField(changeIndent+"agent ", agent, changeLabelWidth))
-	for _, key := range change.Keys {
-		_, _ = fmt.Fprintln(out, changeIndent+"key "+key)
-	}
-	if change.GenerationID != "" {
-		_, _ = fmt.Fprintln(out, changeIndent+"generation "+change.GenerationID)
-	}
-	if change.Reason != "" {
-		_, _ = fmt.Fprintln(out, termsafe.QuotedField(changeIndent+"reason ", change.Reason, changeLabelWidth))
-	}
 }
 
 // showChange prints a change's review: what the node says of it now, each
@@ -188,48 +156,29 @@ func showChange(ctx context.Context, backend onlineBackend, id string, out io.Wr
 	if !review.Success {
 		return resultError(review.Code, review.Error)
 	}
-	change := review.Change
-	printChangeSummary(out, change)
-	_, _ = fmt.Fprintln(out, changeIndent+"expires "+change.ExpiresAt.UTC().Format(time.RFC3339))
-	_, _ = fmt.Fprintln(out, changeIndent+"content sha256 "+change.ContentSHA256)
-	if change.Stale {
-		_, _ = fmt.Fprintln(out, "the node's policy or its context changed since this change was filed: approving it is refused")
-	}
-	var compareErr error
+	var diffs []policyreview.DocumentDiff
+	var diffErr error
 	if len(review.Documents) > 0 {
-		_, _ = fmt.Fprintln(out)
-		for _, doc := range review.Documents {
-			_, _ = fmt.Fprintf(out, "document for %s: sha256 %s (%d bytes)\n", doc.Key, doc.SHA256, doc.Size)
-			if doc.KeyLabel != "" {
-				_, _ = fmt.Fprintln(out, termsafe.QuotedField("  key label ", doc.KeyLabel, changeLabelWidth))
-			}
-		}
-		if err := printChangeDiffs(ctx, backend, id, review.Documents, out); err != nil {
-			compareErr = fmt.Errorf("the documents could not be compared with the node's policy, so the review is incomplete: %w", err)
-		}
+		diffs, diffErr = changeDiffs(ctx, backend, id, review.Documents)
 	}
-	for _, src := range review.ExternalSources {
-		printChangeSource(out, src)
-	}
-	policyreview.PrintProblems(out, "error", problemsFromWire(review.Errors), nil)
-	policyreview.PrintProblems(out, "warning", problemsFromWire(review.Warnings), nil)
+	policyreview.PrintChange(out, review, diffs, diffErr)
 	// A review that could not show the comparison offers no approval, and
 	// fails, so a script can tell it was incomplete.
-	if compareErr != nil {
-		return compareErr
+	if diffErr != nil {
+		return fmt.Errorf("the documents could not be compared with the node's policy, so the review is incomplete: %w", diffErr)
 	}
-	if change.State == "pending" && !change.Stale && len(review.Errors) == 0 {
-		_, _ = fmt.Fprintf(out, "approve with: apadmin changes approve %s --sha256 %s\n", change.ID, change.ContentSHA256)
+	if policyreview.ChangeApprovable(review, diffErr) {
+		_, _ = fmt.Fprintf(out, "approve with: apadmin changes approve %s --sha256 %s\n", review.Change.ID, review.Change.ContentSHA256)
 	}
 	return nil
 }
 
-// printChangeDiffs compares each of the change's documents with the one
+// changeDiffs compares each of the change's documents with the one
 // governing its key, as `policy apply` compares a file before it commits.
-func printChangeDiffs(ctx context.Context, backend onlineBackend, id string, reviewed []protocol.ChangeDocumentReviewWire, out io.Writer) error {
+func changeDiffs(ctx context.Context, backend onlineBackend, id string, reviewed []protocol.ChangeDocumentReviewWire) ([]policyreview.DocumentDiff, error) {
 	view, pctx, err := getReviewState(ctx, backend)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	docs := make([]adminproto.PolicyDocument, 0, len(reviewed))
 	for _, doc := range reviewed {
@@ -238,34 +187,14 @@ func printChangeDiffs(ctx context.Context, backend onlineBackend, id string, rev
 			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeGetChangeDocument, ID: onlineRequestID("changes-document")},
 			ChangeID:    id, Key: doc.Key,
 		}, protocol.MsgTypeChangeDocument, &msg); err != nil {
-			return err
+			return nil, err
 		}
 		if !msg.Success {
-			return resultError(msg.Code, msg.Error)
+			return nil, resultError(msg.Code, msg.Error)
 		}
 		docs = append(docs, adminproto.PolicyDocument{Key: doc.Key, Document: msg.Document})
 	}
-	names := map[string]string{policy.DefaultKey: "the node default"}
-	diffs, err := diffChange(ctx, backend, view, pctx, docs, nil, names)
-	if err != nil {
-		return err
-	}
-	policyreview.PrintDiffs(out, diffs)
-	return nil
-}
-
-func printChangeSource(out io.Writer, src protocol.ChangeExternalSourceWire) {
-	token := "sends no token"
-	if src.TakesToken {
-		token = "sends a token in " + src.TokenHeader
-		if src.TokenPrefix != "" {
-			token += fmt.Sprintf(" after %q", src.TokenPrefix)
-		}
-	}
-	_, _ = fmt.Fprintf(out, "external source %s of %s: %s, %s\n", src.Name, src.Key, src.BaseURL, token)
-	for _, pin := range src.TLSPins {
-		_, _ = fmt.Fprintln(out, "  pinned server key sha256 "+pin)
-	}
+	return diffChange(ctx, backend, view, pctx, docs, nil, map[string]string{policy.DefaultKey: policyreview.NodeDefaultName})
 }
 
 // approveChange applies a pending change, naming the content digest the

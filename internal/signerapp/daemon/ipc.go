@@ -559,6 +559,17 @@ func (s *IPCServer) NotifyEnrollmentChanged(notification adminproto.EnrollmentCh
 	_ = active.WriteJSON(adminserver.ProtocolEnrollmentChangedMessage(notification)) // Best-effort notification
 }
 
+// NotifyChangesChanged sends a changes_changed notification to the active
+// admin session, the owner, which may read the queue, so a screen showing
+// it re-fetches it. An auth_only observer is never the active session.
+func (s *IPCServer) NotifyChangesChanged() {
+	active := s.activeSession()
+	if active == nil {
+		return
+	}
+	_ = active.WriteJSON(adminserver.ProtocolChangesChangedMessage()) // Best-effort notification
+}
+
 func (s *IPCServer) sessionManager() *adminserver.SessionManager {
 	if s.manager == nil {
 		s.manager = adminserver.NewSessionManager()

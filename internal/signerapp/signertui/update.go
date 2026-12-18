@@ -192,6 +192,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case EnrollmentChangedMsg:
 		return m.handleEnrollmentChanged()
+	case ChangesChangedMsg:
+		return m.handleChangesChanged()
+	case ChangesListMsg:
+		return m.handleChangesList(msg)
+	case ChangeReviewMsg:
+		return m.handleChangeReview(msg)
+	case ChangeDocumentMsg:
+		return m.handleChangeDocument(msg)
+	case ApproveChangeResultMsg:
+		return m.handleApproveChangeResult(msg)
+	case RejectChangeResultMsg:
+		return m.handleRejectChangeResult(msg)
 	case PendingEnrollmentsListMsg:
 		return m.handlePendingEnrollmentsList(msg)
 	case ApproveEnrollmentResultMsg:
@@ -639,6 +651,14 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleAdminPanelKeys(msg)
 	case ViewAgentChangesConfirm:
 		return m.handleAgentChangesConfirmKeys(msg)
+	case ViewChanges:
+		return m.handleChangesKeys(msg)
+	case ViewChangeReview:
+		return m.handleChangeReviewKeys(msg)
+	case ViewChangeApprove:
+		return m.handleChangeApproveKeys(msg)
+	case ViewChangeReject:
+		return m.handleChangeRejectKeys(msg)
 	case ViewPolicies:
 		return m.handlePoliciesKeys(msg)
 	case ViewPolicyDocument:
@@ -731,6 +751,8 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewLockConfirm,
 		ViewDisplaceConfirm,
 		ViewAgentChangesConfirm,
+		ViewChangeApprove,
+		ViewChangeReject,
 		ViewPolicyApplyForm,
 		ViewPolicyExportForm,
 		ViewPolicyPresetName,

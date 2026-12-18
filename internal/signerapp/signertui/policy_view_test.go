@@ -59,9 +59,17 @@ func snapshotOf(role, set string) string {
 // deliverPolicyContext answers the context read paired with the summary,
 // describing policy set set on a node with the built-in networks and assets.
 func deliverPolicyContext(m Model, set string) Model {
-	ctx := testContext(m.policies.policy.NodeRole)
+	msg := testContextMessage(m.policies.policy.NodeRole, m.policies.pendingContextID, set)
+	next, _ := m.handlePolicyContextLoaded(PolicyContextLoadedMsg{Context: msg})
+	return next.(Model)
+}
+
+// testContextMessage is the reply to context read id from a node of role
+// with the built-in networks and assets, describing policy set set.
+func testContextMessage(role, id, set string) protocol.PolicyContextMessage {
+	ctx := testContext(role)
 	msg := protocol.PolicyContextMessage{
-		BaseMessage: BaseMessage{ID: m.policies.pendingContextID}, Success: true,
+		BaseMessage: BaseMessage{ID: id}, Success: true,
 		NodeRole: string(ctx.Role()), RulesVersion: ctx.RulesVersion(), ContextSHA256: ctx.SHA256(),
 		PolicySetSHA256: set, SnapshotSHA256: policycontext.SnapshotSHA256(ctx.SHA256(), set),
 	}
@@ -72,8 +80,7 @@ func deliverPolicyContext(m Model, set string) Model {
 		msg.Assets = append(msg.Assets, protocol.ASAInfo{GenesisHash: a.Genesis.String(), AssetID: a.AssetID,
 			Name: a.Name, UnitName: a.UnitName, Decimals: a.Decimals, Origin: string(a.Origin)})
 	}
-	next, _ := m.handlePolicyContextLoaded(PolicyContextLoadedMsg{Context: msg})
-	return next.(Model)
+	return msg
 }
 
 func TestPolicySummaryAndContextPairOnOneState(t *testing.T) {

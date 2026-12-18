@@ -340,6 +340,8 @@ func (h *recordingAdminHub) NotifyEnrollmentChanged(n adminproto.EnrollmentChang
 	h.enrollmentChanges = append(h.enrollmentChanges, n)
 }
 
+func (h *recordingAdminHub) NotifyChangesChanged() {}
+
 func (h *recordingAdminHub) NotifyStatus(_ string, _ int, warnings []string) {
 	h.statusWarnings = append([]string(nil), warnings...)
 	h.statusCalled = true

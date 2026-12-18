@@ -31,17 +31,30 @@ func waitForStatus(conn handshakeConn, timeout time.Duration) (*protocol.StatusM
 	conn.SetReadDeadline(timeout)
 	defer conn.ClearReadDeadline()
 
-	message, err := conn.ReadMessage()
-	if err != nil {
-		return nil, fmt.Errorf("failed to receive status: %w", err)
+	// The daemon makes the session the active one before it sends the
+	// status, so a notification to the active session, such as an agent's
+	// changes_changed, can come first. It is skipped: a batch client reads
+	// no notification, and the status says whether to unlock.
+	for {
+		message, err := conn.ReadMessage()
+		if err != nil {
+			return nil, fmt.Errorf("failed to receive status: %w", err)
+		}
+		base, err := protocol.ParseAdminBaseMessage(message)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse status: %w", err)
+		}
+		switch {
+		case base.Type == protocol.MsgTypeStatus:
+			var status protocol.StatusMessage
+			if err := json.Unmarshal(message, &status); err != nil {
+				return nil, fmt.Errorf("failed to parse status: %w", err)
+			}
+			return &status, nil
+		case base.Kind != protocol.MessageKindNotification:
+			return nil, fmt.Errorf("expected status, got %q", base.Type)
+		}
 	}
-
-	var status protocol.StatusMessage
-	if err := json.Unmarshal(message, &status); err != nil {
-		return nil, fmt.Errorf("failed to parse status: %w", err)
-	}
-
-	return &status, nil
 }
 
 // authenticateWithMode runs the login handshake. The auth message carries its

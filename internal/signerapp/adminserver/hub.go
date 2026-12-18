@@ -18,5 +18,6 @@ type AdminHub interface {
 	NotifyLocked(notification adminproto.SignerLockedNotification)
 	NotifyKeysChanged(notification adminproto.KeysChangedNotification)
 	NotifyEnrollmentChanged(notification adminproto.EnrollmentChangedNotification)
+	NotifyChangesChanged()
 	NotifyStatus(state string, keyCount int, warnings []string)
 }

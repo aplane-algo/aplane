@@ -156,6 +156,24 @@ func PolicyContextFromView(view adminproto.PolicyContextView) (*policycontext.Co
 	return ctx, nil
 }
 
+// PolicyViewFromMessage is the policy summary a get_policy reply carries,
+// the inverse of adminproto.PolicyView.Wire.
+func PolicyViewFromMessage(msg protocol.PolicyMessage) adminproto.PolicyView {
+	view := adminproto.PolicyView{
+		Success: msg.Success, NodeRole: msg.NodeRole, PolicySetSHA256: msg.PolicySetSHA256,
+		GenerationID: msg.GenerationID, Code: msg.Code, Error: msg.Error,
+	}
+	for _, doc := range msg.Documents {
+		view.Documents = append(view.Documents, adminproto.PolicyDocumentInfo{
+			Key: doc.Key, SHA256: doc.SHA256, Size: doc.Size, SignedAtUnix: doc.SignedAtUnix,
+		})
+	}
+	for _, key := range msg.Keys {
+		view.Keys = append(view.Keys, adminproto.PolicyKeyStatus{Key: key.Key, Status: key.Status})
+	}
+	return view
+}
+
 // PolicyContextViewFromMessage is the policy context a get_policy_context reply carries,
 // the inverse of the server's projection onto the wire.
 func PolicyContextViewFromMessage(msg protocol.PolicyContextMessage) adminproto.PolicyContextView {

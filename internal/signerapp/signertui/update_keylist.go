@@ -144,6 +144,9 @@ func (m Model) handleKeyListKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "c", "C":
 		return m.openEnrolledClients()
 
+	case "a":
+		return m.openChanges()
+
 	case "s", "S":
 		// Open settings panel
 		m.admin.selectedRow = 0

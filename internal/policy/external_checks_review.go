@@ -145,9 +145,9 @@ func (d *policyDiff) externalChecks(current, next *PolicyV1) {
 		n, hasN := next.ExternalSources[name]
 		switch {
 		case !hadC:
-			d.add(path, PolicyChangeNeutral, "source added: %s", n.BaseURL)
+			d.add(path, PolicyChangeNeutral, "source added: %+q", n.BaseURL)
 		case !hasN:
-			d.add(path, PolicyChangeNeutral, "source removed: %s", c.BaseURL)
+			d.add(path, PolicyChangeNeutral, "source removed: %+q", c.BaseURL)
 		default:
 			d.text(path+"/base_url", c.BaseURL, n.BaseURL)
 			if !reflect.DeepEqual(c.Token, n.Token) {

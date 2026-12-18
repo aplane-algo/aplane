@@ -5,13 +5,15 @@ package tui
 
 import tea "github.com/charmbracelet/bubbletea"
 
-// A generate, import or backup whose success arrives after a lock (or a move
-// into recovery) took the operator off its progress screen still happened.
-// Its result is not shown over the screen that took over; it is held and
-// shown once the operator is back on the key list of an unlocked signer, so
-// the generated account's receipt, for one, can still be saved. It is held
-// only within the session it arrived in; when the session ends it is
-// discarded. A late failure changed nothing and is dropped.
+// A generate, import or backup whose success arrives after a lock (or a
+// move into recovery) took the operator off its progress screen still
+// happened. Its result is not shown over the screen that took over; it is
+// held and shown once the operator is back on the key list of an unlocked
+// signer, so the generated account's receipt, for one, can still be saved.
+// It is held only within the session it arrived in; when the session ends
+// it is discarded. A late failure changed nothing and is dropped. A change
+// approval run is held whatever its last reply says, since the approvals
+// before it applied (handleLateApproval).
 
 // holdLateSuccess keeps result when it is a success for the operation the
 // TUI started, which a reply for any other request is not.
@@ -41,6 +43,10 @@ func (m Model) showHeldResult() (Model, tea.Cmd) {
 		next, cmd = m.applyImportResult(result)
 	case BackupResultMsg:
 		next, cmd = m.applyBackupResult(result)
+	case changeApprovalState:
+		m.changes.approve = result
+		m.viewState = ViewChangeApprove
+		return m, nil
 	default:
 		return m, nil
 	}

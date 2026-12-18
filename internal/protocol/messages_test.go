@@ -93,6 +93,7 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 		MsgTypeKeyTypes,
 		MsgTypeKeysChanged,
 		MsgTypeEnrollmentChanged,
+		MsgTypeChangesChanged,
 		MsgTypeSignerLocked,
 		MsgTypeGetAdminSettings,
 		MsgTypeAdminSettings,
@@ -479,6 +480,14 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				"id":          "enroll-1",
 				"reason":      "approved",
 				"fingerprint": "SHA256:abc",
+			},
+		},
+		{
+			name: "changes_changed",
+			msg:  ChangesChangedMessage{BaseMessage: BaseMessage{Type: MsgTypeChangesChanged}},
+			wantMap: map[string]any{
+				"type": MsgTypeChangesChanged,
+				"id":   "",
 			},
 		},
 		{

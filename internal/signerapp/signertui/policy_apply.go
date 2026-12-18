@@ -19,6 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyreview"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // The policies view takes one candidate document through the same check,
@@ -210,12 +211,8 @@ func (m Model) policyHasActiveDocument(key string) bool {
 }
 
 func policyProblemLines(label string, problems []protocol.PolicyProblemWire, names map[string]string) []string {
-	converted := make([]adminproto.PolicyProblem, 0, len(problems))
-	for _, problem := range problems {
-		converted = append(converted, adminproto.PolicyProblem{Key: problem.Key, Pointer: problem.Pointer, Message: problem.Message})
-	}
 	var sb strings.Builder
-	policyreview.PrintProblems(&sb, label, converted, names)
+	policyreview.PrintProblems(&sb, label, policyreview.ProblemsFromWire(problems), names)
 	return splitPolicyLines(sb.String())
 }
 
@@ -501,20 +498,32 @@ func (m Model) policyApplyReviewLines() []policyApplyReviewLine {
 	return out
 }
 
+// continuationMark starts each row a pager line is wrapped onto, after the
+// line's indent, so the row cannot pass for a line of its own, such as a
+// diff row an agent's text spells out: no line the pagers show starts with
+// it.
+const continuationMark = "| "
+
 // wrapIndentedLine wraps one line to width, keeping its indentation and
-// indenting continuation lines one step further.
+// marking each continuation row (continuationMark).
 func wrapIndentedLine(line string, width int) []string {
 	trimmed := strings.TrimLeft(line, " ")
 	indent := line[:len(line)-len(trimmed)]
-	if trimmed == "" || len(line) <= width || width <= len(indent)+10 {
+	if trimmed == "" || ansi.StringWidth(line) <= width || width <= len(indent)+10 {
 		return []string{line}
 	}
-	parts := strings.Split(wrapPlainText(trimmed, width-len(indent)-2), "\n")
+	room := width - len(indent) - len(continuationMark)
+	var parts []string
+	for _, part := range strings.Split(wrapPlainText(trimmed, room), "\n") {
+		// A word wider than the room, a long URL, is broken across lines:
+		// a pager line is cut at the window's edge with no mark.
+		parts = append(parts, breakWideWords([]string{part}, room)...)
+	}
 	for i := range parts {
 		if i == 0 {
 			parts[i] = indent + parts[i]
 		} else {
-			parts[i] = indent + "  " + parts[i]
+			parts[i] = indent + continuationMark + parts[i]
 		}
 	}
 	return parts

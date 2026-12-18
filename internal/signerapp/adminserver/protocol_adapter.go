@@ -1207,6 +1207,10 @@ func ProtocolEnrollmentChangedMessage(notification adminproto.EnrollmentChangedN
 	}
 }
 
+func ProtocolChangesChangedMessage() protocol.ChangesChangedMessage {
+	return protocol.ChangesChangedMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeChangesChanged}}
+}
+
 func protocolViolations(vs []signerapproval.Violation) []protocol.PolicyViolation {
 	if len(vs) == 0 {
 		return nil

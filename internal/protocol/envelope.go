@@ -173,6 +173,7 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypeClientEnrollmentRequest,
 		MsgTypeKeysChanged,
 		MsgTypeEnrollmentChanged,
+		MsgTypeChangesChanged,
 		MsgTypeSignerLocked,
 		MsgTypeClientExists,
 		MsgTypeDisplaced:

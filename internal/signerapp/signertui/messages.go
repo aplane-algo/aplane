@@ -91,6 +91,7 @@ const (
 
 	MsgTypeKeysChanged       = protocol.MsgTypeKeysChanged
 	MsgTypeEnrollmentChanged = protocol.MsgTypeEnrollmentChanged
+	MsgTypeChangesChanged    = protocol.MsgTypeChangesChanged
 	MsgTypeSignerLocked      = protocol.MsgTypeSignerLocked
 
 	// Admin settings message types

@@ -50,6 +50,7 @@ type ProductBuildHooks struct {
 	SendSignRequestCanceled func(msg *approval.SignRequestCanceled) bool
 	NotifyLocked            func()
 	NotifyKeysChanged       func(keyCount int)
+	NotifyChangesChanged    func()
 	ReloadAuditLog          signertemplates.AuditLogger
 	NodeFailClosed          func(error)
 	// ReloadMutationLock returns the process-wide store mutation lock that
@@ -121,6 +122,7 @@ func BuildProductRuntime(opts ProductBuildOptions, hooks ProductBuildHooks) (*pr
 				hooks.NotifyLocked()
 			}
 		},
+		OnChanges: hooks.NotifyChangesChanged,
 	})
 
 	ir.Config().SetGenerationRequirements(effectiveCfg.RequireContained, effectiveCfg.RequireCosigner)

@@ -62,6 +62,9 @@ func (m Model) handleAuthResultMsg(msg AuthResultMsg) (tea.Model, tea.Cmd) {
 		m.resetActivityState()
 		// The signer may have restarted since that result.
 		m.admin.settingWarning = settingResultWarning{}
+		// The status that follows says what the signer is now, and an
+		// unlocked one is entered afresh (handleSignerStatusMsg).
+		m.signerStatusKnown = false
 	} else if msg.Code == protocol.ErrCodeLoginTimeout {
 		// The signer gave up on this login and closes the connection;
 		// stay disconnected rather than retake its single login slot.
@@ -103,6 +106,13 @@ func (m Model) handleSignerStatusMsg(msg SignerStatusMsg) (tea.Model, tea.Cmd) {
 	m.signerWarnings = msg.Warnings
 	switch signerRuntimeStateFromWire(msg.State) {
 	case signerRuntimeUnlocked:
+		if m.signerStatusKnown && m.signerState == signerRuntimeUnlocked {
+			// A signer already shown unlocked pushes its status when its
+			// alerts change (the rotating stage table worker): the
+			// operator's screen, and whatever runs on it, stays.
+			m.keyCount = msg.KeyCount
+			return m, nil
+		}
 		return m, m.enterUnlocked(msg.KeyCount)
 	case signerRuntimeRecovery:
 		// Signing is blocked by store damage or an unresolved generation
@@ -251,6 +261,9 @@ func (m Model) handleFailure(id string, err error) (Model, tea.Cmd) {
 	}
 	if next, ok := m.failAgentChangesRead(id, err); ok {
 		return next, nil
+	}
+	if next, cmd, ok := m.failChangesRequest(id, err); ok {
+		return next, cmd
 	}
 	if next, ok := m.failOperationInProgress(id, err); ok {
 		return next, nil

@@ -187,3 +187,60 @@ func TestUnreadableChangeQueueIsNeverWrittenBackEmpty(t *testing.T) {
 		t.Fatalf("changes = %d, want the intended two and the new one", changeCount(t, ir))
 	}
 }
+
+// The OnChanges hook is called, with the queue's lock released, each time a
+// different queue is installed: by an update, by a failed write's
+// placeholder, and by the read that republishes what that write intended.
+// An update that is refused or changes nothing calls it not, nor does a
+// plain read.
+func TestOnChangesFollowsEachInstalledQueue(t *testing.T) {
+	calls := 0
+	var ir *Runtime
+	ir = New(Config{KeyPaths: storepaths.NewPaths(t.TempDir()), OnChanges: func() {
+		calls++
+		if !ir.changesMu.TryLock() {
+			t.Error("the hook runs under the queue's lock")
+			return
+		}
+		ir.changesMu.Unlock()
+	}})
+	step := func(name string, want int) {
+		t.Helper()
+		if calls != want {
+			t.Fatalf("%s: hook called %d times, want %d", name, calls, want)
+		}
+	}
+	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:a")); err != nil {
+		t.Fatal(err)
+	}
+	step("a filing", 1)
+	good, err := os.ReadFile(ir.keyPaths.ChangeQueuePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ir.UpdateChanges(changeTime, func(*changequeue.Queue) (*changequeue.Queue, error) { return nil, errors.New("refused") }); err == nil {
+		t.Fatal("a refused update reported success")
+	}
+	if _, err := ir.UpdateChanges(changeTime, func(q *changequeue.Queue) (*changequeue.Queue, error) { return q, nil }); err != nil {
+		t.Fatal(err)
+	}
+	changeCount(t, ir)
+	step("a refusal, a no-op and a read", 1)
+
+	failSyncAndCorrupt(t, ir.keyPaths.ChangeQueuePath())
+	if _, err := ir.UpdateChanges(changeTime, fileChange("agent:b")); !errors.Is(err, ErrAppliedNotDurable) {
+		t.Fatalf("unreadable after the write = %v", err)
+	}
+	step("the placeholder", 2)
+	if _, err := ir.Changes(changeTime); err == nil {
+		t.Fatal("a read of an unreadable queue succeeded")
+	}
+	step("a refused read", 2)
+	if err := os.WriteFile(ir.keyPaths.ChangeQueuePath(), good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changeCount(t, ir) != 2 {
+		t.Fatal("the read did not republish the intended queue")
+	}
+	step("the read's republish", 3)
+}

@@ -715,3 +715,27 @@ func TestReaderDoneMeansTheDropCountIsFinal(t *testing.T) {
 		t.Fatalf("DroppedNotifications() = %d, want 6", got)
 	}
 }
+
+// The daemon makes a login's session the active one before it sends the
+// status, so a notification to the active session can come first. The
+// status wait skips it and returns the status, whose state decides the
+// unlock; any other message before the status fails the wait.
+func TestWaitForStatusSkipsNotificationsBeforeTheStatus(t *testing.T) {
+	changesChanged := mustMarshalProtocolMessage(t, protocol.ChangesChangedMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeChangesChanged}})
+	keysChanged := mustMarshalProtocolMessage(t, protocol.KeysChangedMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeKeysChanged}, KeyCount: 3})
+	status := mustMarshalProtocolMessage(t, protocol.StatusMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeStatus}, State: "locked"})
+	conn := &stubAdminProtocolConn{reads: [][]byte{changesChanged, keysChanged, status}}
+	got, err := waitForStatus(conn, 5*time.Second)
+	if err != nil {
+		t.Fatalf("waitForStatus() error = %v", err)
+	}
+	if got.State != "locked" {
+		t.Fatalf("waitForStatus() = %+v, want the locked status", got)
+	}
+
+	result := mustMarshalProtocolMessage(t, protocol.UnlockResultMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeUnlockResult, ID: "x"}})
+	conn = &stubAdminProtocolConn{reads: [][]byte{result, status}}
+	if _, err := waitForStatus(conn, 5*time.Second); err == nil || !strings.Contains(err.Error(), protocol.MsgTypeUnlockResult) {
+		t.Fatalf("waitForStatus() error = %v, want a refusal of %s", err, protocol.MsgTypeUnlockResult)
+	}
+}
