@@ -122,7 +122,7 @@ func requireLocalDataDirOwnedByCurrentUser(dataDir string, args []string) error 
 
 func isOfflineMutatingCommand(command string) bool {
 	switch command {
-	case "initialize", "policy", "rebuild", "generations", "permissions", "template", "source":
+	case "initialize", "policy", "rebuild", "generations", "permissions", "template", "source", "changes":
 		return true
 	default:
 		return false

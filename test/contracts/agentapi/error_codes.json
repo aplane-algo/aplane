@@ -3,6 +3,11 @@
   "codes": [
     "policy_snapshot_changed",
     "asset_in_set",
-    "rate_limited"
+    "rate_limited",
+    "policy_invalid",
+    "no_change",
+    "change_conflict",
+    "change_queue_full",
+    "change_not_pending"
   ]
 }

@@ -49,13 +49,18 @@ that holds its key.
   `FlagPass` is `Service.endConnections` over
   `Server.RevokeConnectionsForFingerprint`: it sets the flag of every
   tracked connection of the key under the store mutation lock and then
-  `sshConnsMu`; closing the connections follows outside the lock.
+  `sshConnsMu`; under the same hold, after the flags, it retires the revoked
+  agents' pending changes (`change_queue.tla`'s `RevokePass`); closing the
+  connections follows outside the lock.
   `RevokeAll` and `FlagAll` are `RevokeAllAuthorizedKeys`,
   `Service.RevokeAll` and `Server.RevokeAllConnections`; revoke-all runs no
   flag pass when no registry's publish applied.
 - `Admit` is `keyadmin.Service.lockAdmittedMutation`: a store mutation
   (generation, deletion) is admitted only on a connection whose flag is not
-  set, checked under the store mutation lock. A mutation admitted before a
+  set, checked under the store mutation lock. It also stands for
+  `admin.Service.admitAgentLocked`, which admits an agent's change-queue
+  mutation (filing, withdrawal) under the same lock on the same flag, and
+  besides requires the signer unlocked and the key still enrolled. A mutation admitted before a
   flag pass therefore commits before the revocation is answered, and one
   after it is refused, even when the key has been enrolled again since: the
   flag is never cleared (`auth.Revocation`).

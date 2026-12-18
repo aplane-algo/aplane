@@ -703,6 +703,11 @@ type ApplyPolicyRequest struct {
 	// context) the change was reviewed against; the commit is refused if the
 	// documents, the ASA set or the network mapping moved since.
 	ExpectedSnapshotSHA256 string
+	// OperationID, when set, is the operation identity the commit records in
+	// the generation it mints: an approved change sets its own, so an
+	// interrupted application can be resolved from the generations. Empty
+	// records "policy-" and the generation ID. No admin request sets it.
+	OperationID string
 }
 
 // ApplyPolicyResult reports an apply; Policy is the new active policy.

@@ -1014,7 +1014,8 @@ Important implications:
   recovery grant schedules seed-derived background computation, so it is
   gated like signing.
 - `AgentAllowedActions` grants `identity.view`, `keys.view`,
-  `keytypes.view`, `cosigners.view`, `keys.generate`, and `policy.view`: an
+  `keytypes.view`, `cosigners.view`, `keys.generate`, `policy.view` and
+  `changes.propose`: an
   agent reads public inventory, the cosigner references by name included
   (`/cosigners`, which a client is refused; a client still sees Witness Key
   IDs among a cosigned key type's `/keytypes` choices), generates aplane
@@ -1024,8 +1025,16 @@ Important implications:
   (`/assets/lookup`, at most 20 a minute per principal, since each may read the
   network). A key read checks the recorded `generated_by` against the
   agent's principal (`internal/signerapp/rest`, `policy.go`); a client
-  holds no `policy.view` over HTTP. An agent never signs, deletes, starts a
-  recovery, or administers. Every other route answers an agent 403.
+  holds no `policy.view` over HTTP. It proposes policy changes for the
+  default and the keys it generated (`/changes`), which take effect only
+  when the operator approves them over the admin protocol
+  (`approve_change`); filing admits the connection under the store
+  mutation lock, so a revocation's flags and its retirement of the agent's
+  pending changes land under the same hold, and a change never outlives
+  its agent's enrollment (see the agent change review messages in
+  [ARCH_ADMIN.md](ARCH_ADMIN.md)).
+  An agent never signs, deletes, starts a recovery, approves, or
+  administers. Every other route answers an agent 403.
 - An agent's generation and its preparation follow the agent rules
   (`internal/signerapp/keyadmin`, `agent.go`), read from the role the
   trusted authentication path assigned, not from the transport: it gives a
@@ -1157,8 +1166,9 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `templates.view` | List template library | `templates` | Yes |
 | `templates.install` | Install a template | `template` | Yes |
 | `templates.remove` | Remove an installed template | `template` | Yes |
-| `policy.view` | View signer policy; over HTTP, an agent's `/policy/...` reads and `POST /assets/lookup` | `policy`, `asa_set`, `policy_presets`, `asset` | No |
-| `policy.update` | Update signer policy, the ASA set and the policy presets; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy`) | `policy`, `asa_set`, `policy_presets`, `source_tokens` | No |
+| `policy.view` | View signer policy and the changes agents filed; over HTTP, an agent's `/policy/...` reads and `POST /assets/lookup` | `policy`, `asa_set`, `policy_presets`, `asset`, `change` | No |
+| `policy.update` | Update signer policy, the ASA set and the policy presets, and approve or reject an agent's change; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy` and `get_change_review`) | `policy`, `asa_set`, `policy_presets`, `source_tokens`, `change` | No |
+| `changes.propose` | Over HTTP only, an agent's own changes: file one for review, list and read its own, withdraw a pending one (`/changes`) | `change` | Yes |
 | `settings.view` | View admin settings | `settings` | No |
 | `settings.update` | Update admin settings | `settings` | No |
 | `clients.view` | List enrolled client keys and their live connections, and the enrollment requests waiting for approval | `clients`, `client_enrollment` | No |
@@ -1568,6 +1578,17 @@ Events:
 - `SOURCE_TOKEN_SET`
 - `SOURCE_TOKEN_REMOVED`
 - `SOURCE_TOKEN_CHANGE_FAILED`
+- `CHANGE_FILED`
+- `CHANGE_WITHDRAWN`
+- `CHANGE_REJECTED`
+- `CHANGE_EXPIRED`
+- `CHANGE_STALE`
+- `CHANGE_REVOKED`
+- `CHANGE_APPLY_INTENT`
+- `CHANGE_APPLIED`
+- `CHANGE_APPLY_FAILED`
+- `CHANGE_APPLY_UNKNOWN`
+- `CHANGE_RELEASED`
 - `SESSION_CONNECTED`
 - `SESSION_DISCONNECTED`
 - `IDENTITY_LOCKED`

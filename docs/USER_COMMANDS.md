@@ -1220,6 +1220,37 @@ apshell prints.
 
 ---
 
+### apadmin changes
+
+Review the policy changes enrolled agents filed. A change takes effect only
+when you approve it, under `agent_changes: direct` too:
+
+```text
+apadmin changes list
+apadmin changes show <change-id>
+apadmin changes approve <change-id> --sha256 <content-sha256>
+apadmin changes reject <change-id> [--reason <text>]
+```
+
+`list` prints every change, newest first, with its state, the agent that
+filed it (its label, or its principal once its key is gone), the keys it
+names, and the generation it was applied as or the reason it ended. `show`
+renders one change against the node's policy now, as `policy apply`
+previews a file: each proposed document's changes against the document
+governing its key, marked tightened, loosened or changed (a new default
+names the held keys it would govern), the external sources the documents
+send requests to, and what the node says of them (errors, advisories, and
+the coverage they leave). It ends with the
+`approve` line to run, naming the change's content digest, when the change
+can be approved. `approve` applies the change as one generation commit, only
+if its content is still the digest named and the node's policy has not moved
+since the agent filed it; a change whose base moved is marked stale, and the
+agent files it again. `reject` ends a pending change; the agent reads the
+reason, at most 256 bytes. All four take an unlocked session; an agent's text
+is printed escaped.
+
+---
+
 ### apadmin cosigner
 
 Manage public cosigner witness references used by cosigned-account generation:

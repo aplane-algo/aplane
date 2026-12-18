@@ -76,4 +76,25 @@ const (
 	// ErrCodeRateLimited refuses a request over the caller's budget for
 	// that operation. Retry later.
 	ErrCodeRateLimited = "rate_limited"
+
+	// ErrCodePolicyInvalid refuses a change whose policy documents the node
+	// would not accept; the message names the problems.
+	ErrCodePolicyInvalid = "policy_invalid"
+
+	// ErrCodeNoChange refuses a change that leaves the node's policy as it
+	// is.
+	ErrCodeNoChange = "no_change"
+
+	// ErrCodeChangeConflict refuses a filing whose request ID was used for
+	// other content, or that names a key one of the agent's pending changes
+	// names: withdraw that one first.
+	ErrCodeChangeConflict = "change_conflict"
+
+	// ErrCodeChangeQueueFull refuses a filing over the agent's or the
+	// node's limit of open changes. Retry after some are reviewed.
+	ErrCodeChangeQueueFull = "change_queue_full"
+
+	// ErrCodeChangeNotPending refuses the withdrawal of a change that is no
+	// longer pending.
+	ErrCodeChangeNotPending = "change_not_pending"
 )

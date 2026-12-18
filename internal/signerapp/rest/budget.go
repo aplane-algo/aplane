@@ -8,21 +8,25 @@ import (
 	"time"
 )
 
-// Asset lookups each principal may make in a minute. A starting value: each
-// lookup reads the node's algod, and an agent can be induced to make any
-// request its credential allows.
+// Requests each principal may make of a kind in a budgetPeriod. Starting
+// values: each asset lookup reads the node's algod, each change write holds
+// the store mutation lock while it judges a proposal and rewrites the
+// change queue, and an agent can be induced to make any request its
+// credential allows.
 const (
+	budgetPeriod          = time.Minute
 	assetLookupsPerWindow = 20
-	assetLookupWindow     = time.Minute
+	changeWritesPerWindow = 30
 )
 
-// AssetLookupBudget bounds each principal's asset lookups to
-// assetLookupsPerWindow in each assetLookupWindow, counted from the
-// principal's first lookup in it. The zero value is ready to use.
-type AssetLookupBudget struct {
-	mu   sync.Mutex
-	used map[string]budgetWindow
-	now  func() time.Time // nil is time.Now; tests set it
+// AgentBudgets bounds each principal's costly requests, each kind to its
+// count in each budgetPeriod, counted from the principal's first request of
+// that kind in it. The zero value is ready to use.
+type AgentBudgets struct {
+	mu           sync.Mutex
+	assetLookups map[string]budgetWindow
+	changeWrites map[string]budgetWindow
+	now          func() time.Time // nil is time.Now; tests set it
 }
 
 type budgetWindow struct {
@@ -30,32 +34,43 @@ type budgetWindow struct {
 	count int
 }
 
-// Allow counts one lookup by principal and reports whether it is within the
-// budget. Windows that have ended are dropped, so the map holds only the
-// principals active in the last window.
-func (b *AssetLookupBudget) Allow(principal string) bool {
+// AllowAssetLookup counts one asset lookup by principal and reports whether
+// it is within the budget.
+func (b *AgentBudgets) AllowAssetLookup(principal string) bool {
+	return b.allow(&b.assetLookups, principal, assetLookupsPerWindow)
+}
+
+// AllowChangeWrite counts one filing or withdrawal by principal and
+// reports whether it is within the budget.
+func (b *AgentBudgets) AllowChangeWrite(principal string) bool {
+	return b.allow(&b.changeWrites, principal, changeWritesPerWindow)
+}
+
+// allow counts one request in used. Windows that have ended are dropped, so
+// the map holds only the principals active in the last window.
+func (b *AgentBudgets) allow(used *map[string]budgetWindow, principal string, limit int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := time.Now()
 	if b.now != nil {
 		now = b.now()
 	}
-	for id, w := range b.used {
-		if now.Sub(w.start) >= assetLookupWindow {
-			delete(b.used, id)
+	for id, w := range *used {
+		if now.Sub(w.start) >= budgetPeriod {
+			delete(*used, id)
 		}
 	}
-	w, ok := b.used[principal]
+	w, ok := (*used)[principal]
 	if !ok {
 		w = budgetWindow{start: now}
 	}
-	if w.count >= assetLookupsPerWindow {
+	if w.count >= limit {
 		return false
 	}
-	if b.used == nil {
-		b.used = make(map[string]budgetWindow)
+	if *used == nil {
+		*used = make(map[string]budgetWindow)
 	}
 	w.count++
-	b.used[principal] = w
+	(*used)[principal] = w
 	return true
 }

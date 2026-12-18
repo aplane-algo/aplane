@@ -126,7 +126,7 @@ func TestProductionAndTestmodeCommandCatalogsAreDisjoint(t *testing.T) {
 	for command, kind := range productionSubcommands {
 		production[command] = true
 		switch kind {
-		case productionPolicy, productionCatalog, productionStore:
+		case productionPolicy, productionChanges, productionCatalog, productionStore:
 		default:
 			t.Fatalf("production command %q has unroutable kind %d", command, kind)
 		}

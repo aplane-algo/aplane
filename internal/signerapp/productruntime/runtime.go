@@ -30,6 +30,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
 	"github.com/aplane-algo/aplane/internal/signerapp/clientregistry"
 	"github.com/aplane-algo/aplane/internal/signerapp/enrollqueue"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyruntime"
@@ -79,6 +80,9 @@ type WatcherStartFunc func(dirs []string, ctx context.Context, reloadFn func() e
 //	policyMu        guards nodePolicy, asaSet and policyAlerts. Held alone.
 //	clientsMu       guards the registries, pending and their unsynced and
 //	                intended markers. Held alone.
+//	changesMu       guards the change queue and its unsynced, intended and
+//	                damaged markers. Held alone; every change to the queue
+//	                also holds the store mutation lock.
 //	keyUseMu        guards the key-use context and destroyed. KeyUseContext
 //	                and LockCancelContext read the lock state (IsUnlocked)
 //	                while holding it; every other holder takes it alone.
@@ -198,6 +202,16 @@ type Runtime struct {
 	// roleRegistry's unsynced and intended are a registry's.
 	pendingUnsynced bool
 	pendingIntended *enrollqueue.Queue
+
+	// The change queue: agents' proposals and their receipts. changesUnsynced
+	// and changesIntended are its file's markers, as the enrollment queue's;
+	// changesDamaged marks a file that did not load at startup. A nil queue
+	// is empty.
+	changes         *changequeue.Queue
+	changesMu       sync.Mutex
+	changesUnsynced bool
+	changesIntended *changequeue.Queue
+	changesDamaged  bool
 
 	// onLocked is called after lock cleanup completes (for IPC notification, etc).
 	onLocked func()
@@ -981,8 +995,8 @@ func (ir *Runtime) EnrolledKeys() []Enrollment {
 	return out
 }
 
-// ErrAppliedNotDurable reports a registry or enrollment-queue change that
-// is installed and in force but whose file may not survive a crash: the
+// ErrAppliedNotDurable reports a registry, enrollment-queue or change-queue
+// change that is installed and in force but whose file may not survive a crash: the
 // publish failed after its rename. The caller treats the change as made
 // (audits it, acts on it) and still reports the error; the next operation on
 // that file re-publishes it before doing anything else.

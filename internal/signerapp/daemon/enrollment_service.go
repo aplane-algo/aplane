@@ -19,6 +19,7 @@ func (fs *Signer) enrollmentService() enrollment.Service {
 	svc := enrollment.Service{
 		Registry:     fs.productRuntime(),
 		MutationLock: &fs.storeMutationLock,
+		Changes:      fs.adminServices().adminApp(),
 		Notify:       func(req enrollment.Request) { fs.notifyEnrollmentRequest(req, keysGeneratedBy(fs.productRuntime())) },
 		Changed:      fs.notifyEnrollmentChanged,
 		AuditLog:     optionalAuditLog[enrollment.AuditLogger](fs.auditLog),

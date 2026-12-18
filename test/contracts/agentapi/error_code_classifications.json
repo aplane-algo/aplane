@@ -3,6 +3,11 @@
   "classifications": {
     "policy_snapshot_changed": "request_error",
     "asset_in_set": "request_error",
-    "rate_limited": "temporary"
+    "rate_limited": "temporary",
+    "policy_invalid": "request_error",
+    "no_change": "request_error",
+    "change_conflict": "request_error",
+    "change_queue_full": "temporary",
+    "change_not_pending": "request_error"
   }
 }

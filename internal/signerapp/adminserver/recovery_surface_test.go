@@ -30,7 +30,7 @@ var refusedInRecovery = []string{
 // locked while the signer is in recovery. Several are then refused by their
 // service: a policy apply, an ASA set change, a policy preset request and a
 // source token request each require an unlocked signer under the store
-// mutation lock, and rotating_recover refuses a start unless the signer is
+// mutation lock, as does approve_change, and rotating_recover refuses a start unless the signer is
 // unlocked but runs a cancel, as its HTTP route does.
 //
 // Of these, the requests that read what a reload publishes are:
@@ -38,6 +38,9 @@ var refusedInRecovery = []string{
 //     which read the policy and the ASA set, and the key maps to mark each
 //     per-key document as held or not;
 //   - list_asa_set and lookup_asa, which read the ASA set;
+//   - list_changes and get_change_review, which compare each pending
+//     change's base with the policy and ASA set, and get_change_review the
+//     key maps, as check_policy does;
 //   - unlock, reconcile_store, restore_backup and rollback_restore, whose
 //     answers carry the key count, as the status the session is pushed does;
 //   - export_cosigner_public and list_key_types, which read the generation
@@ -49,18 +52,18 @@ var refusedInRecovery = []string{
 // while unlocked. The reload redesign makes recovery publish no keys, so the
 // held marking and the key counts are what it changes here.
 var answeredInRecovery = []string{
-	"abort_backup_import", "add_asa", "append_backup_import", "apply_policy",
-	"approve_enrollment", "begin_backup_import", "check_policy", "commit_backup_import",
-	"delete_policy_preset", "discard_abandoned_generations", "export_cosigner_public", "get_admin_settings",
-	"get_cosigner_reference", "get_policy", "get_policy_context", "get_policy_document",
-	"get_policy_preset", "import_client_key", "list_asa_set", "list_backups",
+	"abort_backup_import", "add_asa", "append_backup_import", "apply_policy", "approve_change",
+	"approve_enrollment", "begin_backup_import", "check_policy", "commit_backup_import", "delete_policy_preset",
+	"discard_abandoned_generations", "export_cosigner_public", "get_admin_settings", "get_change_document",
+	"get_change_review", "get_cosigner_reference", "get_policy", "get_policy_context", "get_policy_document",
+	"get_policy_preset", "import_client_key", "list_asa_set", "list_backups", "list_changes",
 	"list_cosigner_references", "list_deleted_archive", "list_enrolled_keys", "list_generations",
-	"list_key_types", "list_pending_enrollments", "list_policy_presets", "lock_identity",
-	"lookup_asa", "preview_restore", "prune_deleted_archive", "prune_generation_quarantine",
-	"read_backup_chunk", "reconcile_store", "reject_enrollment", "remove_asa",
-	"restore_backup", "revoke_all_enrolled_keys", "revoke_enrolled_key", "rollback_restore",
-	"rotating_recover", "save_policy_preset", "sign_response", "source_token_list", "source_token_remove",
-	"source_token_set", "unlock", "update_admin_setting",
+	"list_key_types", "list_pending_enrollments", "list_policy_presets", "lock_identity", "lookup_asa",
+	"preview_restore", "prune_deleted_archive", "prune_generation_quarantine", "read_backup_chunk",
+	"reconcile_store", "reject_change", "reject_enrollment", "remove_asa", "restore_backup",
+	"revoke_all_enrolled_keys", "revoke_enrolled_key", "rollback_restore", "rotating_recover",
+	"save_policy_preset", "sign_response", "source_token_list", "source_token_remove", "source_token_set",
+	"unlock", "update_admin_setting",
 }
 
 func TestWhichAdminRequestsASessionInRecoveryIsAnswered(t *testing.T) {

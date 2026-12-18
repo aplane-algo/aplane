@@ -123,6 +123,16 @@ var codeWireValues = map[string]string{
 	"ResultCodePolicyPresetFailed":              "policy_preset_failed",
 	"ResultCodePolicyPresetCommitUncertain":     "policy_preset_commit_uncertain",
 	"ResultCodePolicyPresetReloadFailed":        "policy_preset_reload_failed",
+	"ResultCodeNoChange":                        "no_change",
+	"ResultCodeChangeConflict":                  "change_conflict",
+	"ResultCodeChangeQueueFull":                 "change_queue_full",
+	"ResultCodeChangeQueueUnavailable":          "change_queue_unavailable",
+	"ResultCodeChangeNotDurable":                "change_not_durable",
+	"ResultCodeChangeNotPending":                "change_not_pending",
+	"ResultCodeChangeKeyNotOwned":               "change_key_not_owned",
+	"ResultCodeChangeContentMismatch":           "change_content_mismatch",
+	"ResultCodeChangeFilerNotEnrolled":          "change_filer_not_enrolled",
+	"ResultCodeChangeApplyFailed":               "change_apply_failed",
 }
 
 // Every code keeps its wire value, and a new one is added to the table.

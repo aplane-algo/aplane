@@ -48,17 +48,19 @@ func (c *queueConn) RemoteAddr() string { return "test" }
 func (c *queueConn) Close() error       { return nil }
 
 type stubServices struct {
-	exportResult adminproto.ExportKeyResult
-	exportCalls  int
-	runtime      *productruntime.Runtime
-	verifyErrs   []error
-	unlockOK     bool
-	unlockErrMsg string
-	unlockCode   string
-	newIdentity  *auth.Identity
-	verifyCalls  int
-	unlockCalls  int
-	unlockCtx    context.Context
+	lastChangeReview adminproto.ChangeReviewRequest
+	changeDecisions  []string
+	exportResult     adminproto.ExportKeyResult
+	exportCalls      int
+	runtime          *productruntime.Runtime
+	verifyErrs       []error
+	unlockOK         bool
+	unlockErrMsg     string
+	unlockCode       string
+	newIdentity      *auth.Identity
+	verifyCalls      int
+	unlockCalls      int
+	unlockCtx        context.Context
 
 	listLibraryCalls       int
 	installLibraryCalls    int
@@ -255,6 +257,24 @@ func (s *stubServices) SavePolicyPreset(req adminproto.SavePolicyPresetRequest) 
 func (s *stubServices) DeletePolicyPreset(req adminproto.DeletePolicyPresetRequest) adminproto.DeletePolicyPresetResult {
 	s.deletePresetCalls++
 	return s.deletePresetResult
+}
+func (s *stubServices) ListChanges(req adminproto.ListChangesRequest) adminproto.ListChangesResult {
+	return adminproto.ListChangesResult{Success: true}
+}
+func (s *stubServices) ReviewChange(req adminproto.ChangeReviewRequest) adminproto.ChangeReviewResult {
+	s.lastChangeReview = req
+	return adminproto.ChangeReviewResult{}
+}
+func (s *stubServices) ChangeDocument(req adminproto.ChangeDocumentRequest) adminproto.PolicyDocumentResult {
+	return adminproto.PolicyDocumentResult{}
+}
+func (s *stubServices) ApproveChange(_ context.Context, req adminproto.ApproveChangeRequest) adminproto.ApproveChangeResult {
+	s.changeDecisions = append(s.changeDecisions, "approve:"+req.ID+"@"+req.Principal)
+	return adminproto.ApproveChangeResult{}
+}
+func (s *stubServices) RejectChange(_ context.Context, req adminproto.RejectChangeRequest) adminproto.ChangeResult {
+	s.changeDecisions = append(s.changeDecisions, "reject:"+req.ID+"@"+req.Principal)
+	return adminproto.ChangeResult{}
 }
 func (s *stubServices) SetSourceToken(req adminproto.SetSourceTokenRequest) adminproto.SourceTokenChangeResult {
 	s.sourceTokenCalls = append(s.sourceTokenCalls, "set")

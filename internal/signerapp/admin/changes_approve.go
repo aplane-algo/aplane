@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package admin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/genstore"
+	"github.com/aplane-algo/aplane/internal/keystore"
+	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyapply"
+	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
+)
+
+// ApproveChange applies a pending change the operator reviewed. Under the
+// store mutation lock, changes an interrupted approval left applying are
+// resolved first (ResolveApplyingChanges). The change must be pending, its
+// content the digest the operator reviewed, its filer still enrolled and
+// still the generator of every key it names, and its base the node's
+// current one; a change whose base moved is marked stale instead. It is
+// then reserved durably, with the generation current now, and a durable
+// audit intent names it. Only then is it committed, carrying its operation
+// ID into the generation it mints, and its outcome recorded. An approval
+// the node refuses for its own state before committing (the queue or audit
+// log not durable, the signer locked since the request was admitted)
+// releases the change to pending, for the operator to approve again. An
+// outcome the commit cannot report stays applying for the store's
+// reconcile, which syncs the root before it reads the outcome from the
+// lineage.
+func (s Service) ApproveChange(ctx context.Context, req adminproto.ApproveChangeRequest) adminproto.ApproveChangeResult {
+	var result adminproto.ApproveChangeResult
+	_ = s.Deps.WithStoreMutation(func() error {
+		result = s.approveChangeLocked(ctx, req)
+		return nil
+	})
+	return result
+}
+
+func (s Service) approveChangeLocked(ctx context.Context, req adminproto.ApproveChangeRequest) adminproto.ApproveChangeResult {
+	ir := s.Runtime
+	switch {
+	case ir.IsRecovery():
+		return approveFailure(protocol.ResultCodeRecoveryBlocked, "the store is in recovery mode; reconcile, roll back, or restore it before approving a change")
+	case !ir.IsUnlocked():
+		return approveFailure(protocol.ErrCodeSignerLocked, lockedApprovalMessage)
+	case s.ChangeAudit == nil:
+		return approveFailure(protocol.ResultCodeAuditUnavailable, "approval refused: the daemon has no audit log, because it could not be opened at startup (see the daemon log). Repair the audit log's storage or permissions, then restart the daemon")
+	}
+	_ = ir.WithKeyring(func(kr *crypto.Keyring) error {
+		s.ResolveApplyingChanges(kr)
+		return nil
+	})
+	q, err := ir.Changes(s.now())
+	if err != nil {
+		return approveQueueFailure(err)
+	}
+	rec, ok := q.Lookup(req.ID)
+	switch {
+	case !ok:
+		return approveFailure(protocol.ResultCodeNotFound, "no such change")
+	case rec.State != changequeue.StatePending:
+		result := approveFailure(protocol.ResultCodeChangeNotPending, fmt.Sprintf("the change is %s, not pending", rec.State))
+		result.Change = changeSummary(rec, policyBase{}, s.filerLabel(rec.Filer))
+		return result
+	case !strings.EqualFold(req.ContentSHA256, rec.ContentSHA256):
+		return approveFailure(protocol.ResultCodeChangeContentMismatch, "the change's content is not the content named; review it again")
+	case !s.principalEnrolled(rec.Filer):
+		// Revocation and re-enrollment retire an agent's pending changes
+		// first; this layered check keeps a change from outliving its
+		// filer's enrollment should one be missed.
+		return approveFailure(protocol.ResultCodeChangeFilerNotEnrolled, "the agent that filed the change is no longer enrolled")
+	}
+	if refusal := s.checkFilerStillOwns(rec); refusal != nil {
+		return *refusal
+	}
+	base, err := s.currentBase()
+	if err != nil {
+		return approveFailure(protocol.ResultCodePolicyUnavailable, "the node's policy cannot be read now")
+	}
+	if !base.matches(rec.Policies) {
+		return s.endStaleLocked(rec, base)
+	}
+	active, err := ir.ActivePaths()
+	if err != nil {
+		return approveFailure(protocol.ResultCodePolicyUnavailable, "the node's current generation cannot be read now")
+	}
+	reserved, refusal := s.reserveChangeLocked(ctx, rec.ID, req.Principal, active.GenerationID())
+	if refusal != nil {
+		return *refusal
+	}
+	var outcome policyapply.Outcome
+	commitErr := s.commitAndReload(ir, adminproto.ApplyPolicyRequest{
+		Documents:               changeDocuments(reserved),
+		ExpectedPolicySetSHA256: reserved.Policies.BasePolicySetSHA256,
+		ExpectedSnapshotSHA256:  reserved.Policies.BaseSnapshotSHA256,
+		OperationID:             reserved.OperationID,
+	}, &outcome)
+	if refusedBeforeCommit(outcome, commitErr) {
+		return s.releaseLocked(ctx, reserved, protocol.ErrCodeSignerLocked, commitErr.Error())
+	}
+	return s.finishApprovalLocked(ctx, reserved, outcome, commitErr)
+}
+
+// checkFilerStillOwns refuses a change naming a key its filer did not
+// generate. Filing checked the same, and it is checked again because a
+// restore or deletion may have changed the node's keys while the change
+// waited.
+func (s Service) checkFilerStillOwns(rec changequeue.Record) *adminproto.ApproveChangeResult {
+	role, _, _ := auth.EnrolledKeyPrincipal(rec.Filer)
+	filer := &auth.Identity{ID: rec.Filer, Role: role}
+	for _, key := range rec.Keys {
+		if key == policy.DefaultKey {
+			continue
+		}
+		if held, owned := KeyOwnership(s.Runtime, filer, key); !held || !owned {
+			// A lock since admission empties the key index; that is not
+			// the key gone.
+			if !s.Runtime.IsUnlocked() {
+				refusal := approveFailure(protocol.ErrCodeSignerLocked, lockedApprovalMessage)
+				return &refusal
+			}
+			refusal := approveFailure(protocol.ResultCodeChangeKeyNotOwned, fmt.Sprintf("the node no longer holds key %s as one the change's agent generated; reject the change", key))
+			refusal.Change = changeSummary(rec, policyBase{}, s.filerLabel(rec.Filer))
+			return &refusal
+		}
+	}
+	return nil
+}
+
+const lockedApprovalMessage = "identity is locked; unlock the signer before approving a change"
+
+// refusedBeforeCommit reports a commit refused because the signer locked
+// since the approval was admitted, with nothing committed. Recovery cannot
+// begin while the approval holds the store mutation lock, so locking is the
+// only change of the node's state that can refuse it here.
+func refusedBeforeCommit(outcome policyapply.Outcome, err error) bool {
+	return err != nil && !outcome.Uncertain && outcome.GenerationID == "" && errors.Is(err, keystore.ErrStoreLocked)
+}
+
+// endStaleLocked marks every pending change whose base is not base stale,
+// rec among them, and refuses rec's approval.
+func (s Service) endStaleLocked(rec changequeue.Record, base policyBase) adminproto.ApproveChangeResult {
+	now := s.now()
+	var stale []changequeue.Record
+	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		var next *changequeue.Queue
+		next, stale = markStale(q, base, now)
+		return next, nil
+	})
+	if err == nil || errors.Is(err, productruntime.ErrAppliedNotDurable) {
+		s.logChanges(expired, stale)
+		if i := slices.IndexFunc(stale, func(r changequeue.Record) bool { return r.ID == rec.ID }); i >= 0 {
+			rec = stale[i]
+		}
+	}
+	result := approveFailure(protocol.ResultCodePolicySnapshotChanged, "the node's policy or its context changed since the change was filed; the change is stale, and its agent may file it again")
+	result.Change = changeSummary(rec, base, s.filerLabel(rec.Filer))
+	return result
+}
+
+// reserveChangeLocked reserves pending change id for application at the
+// generation reservedGen and writes the durable audit intent that names
+// it. A reservation that is not durable, or whose intent cannot be
+// written, is released to pending before any commit.
+func (s Service) reserveChangeLocked(ctx context.Context, id, decidedBy, reservedGen string) (changequeue.Record, *adminproto.ApproveChangeResult) {
+	now := s.now()
+	var reserved changequeue.Record
+	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		next, rec, err := q.Reserve(id, decidedBy, reservedGen, now)
+		reserved = rec
+		return next, err
+	})
+	s.logChanges(expired)
+	switch {
+	case errors.Is(err, productruntime.ErrAppliedNotDurable):
+		refusal := s.releaseLocked(ctx, reserved, protocol.ResultCodeChangeQueueUnavailable,
+			"the change queue could not record the approval durably, so the change was not applied: "+err.Error())
+		return changequeue.Record{}, &refusal
+	case err != nil:
+		refusal := approveQueueFailure(err)
+		return changequeue.Record{}, &refusal
+	}
+	if err := s.ChangeAudit.LogChangeApplyIntentDurable(ctx, reserved); err != nil {
+		refusal := s.releaseLocked(ctx, reserved, protocol.ResultCodeAuditWriteFailed,
+			fmt.Sprintf("approval refused: the audit log could not record it: %v. Repair the cause, such as a full disk or wrong permissions, and approve again", err))
+		return changequeue.Record{}, &refusal
+	}
+	return reserved, nil
+}
+
+// releaseLocked returns reserved to pending, its approval refused by the
+// node before any commit, and refuses the approval with code and msg. A
+// release the queue cannot record leaves the change applying, and the next
+// approval or unlock finds no commit for it and records it failed.
+func (s Service) releaseLocked(ctx context.Context, reserved changequeue.Record, code, msg string) adminproto.ApproveChangeResult {
+	result := approveFailure(code, msg)
+	result.Change = changeSummary(reserved, policyBase{}, s.filerLabel(reserved.Filer))
+	now := s.now()
+	var released changequeue.Record
+	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		next, rec, err := q.Release(reserved.ID, now)
+		released = rec
+		return next, err
+	})
+	if err != nil && !errors.Is(err, productruntime.ErrAppliedNotDurable) {
+		result.ReceiptError = "the change could not be returned to pending, so it stays applying until the next approval or unlock records it failed"
+		return result
+	}
+	s.logChanges(expired)
+	s.ChangeAudit.LogChangeReleased(ctx, released, code, msg)
+	result.Change = changeSummary(released, policyBase{}, s.filerLabel(released.Filer))
+	return result
+}
+
+// finishApprovalLocked records a committed approval's outcome.
+func (s Service) finishApprovalLocked(ctx context.Context, reserved changequeue.Record, outcome policyapply.Outcome, commitErr error) adminproto.ApproveChangeResult {
+	// reason is what the change's agent reads; detail, which may name the
+	// node's files, goes to the operator and the audit log.
+	state, generationID, code, reason, detail := changequeue.StateApplied, outcome.GenerationID, "", "", errorText(commitErr)
+	switch {
+	case outcome.Uncertain:
+		// The root this commit wrote may not be durable, so the lineage
+		// cannot be read yet: the reconcile syncs the root, then records
+		// the change's outcome from it.
+		result := approveFailure(policyapply.Code(commitErr, protocol.ResultCodeChangeApplyFailed),
+			errorText(commitErr)+"; the change stays applying until the store's reconcile records its outcome")
+		result.CommitUncertain = true
+		result.GenerationID = outcome.GenerationID
+		result.Change = changeSummary(reserved, policyBase{}, s.filerLabel(reserved.Filer))
+		return result
+	case commitErr != nil:
+		state, code = changequeue.StateFailed, policyapply.Code(commitErr, protocol.ResultCodeChangeApplyFailed)
+		reason = "the node could not apply the change (" + code + ")"
+	case generationID == "":
+		state, code, reason = changequeue.StateFailed, protocol.ResultCodeNoChange, "the change leaves the node's policy as it is"
+		detail = reason
+	}
+	result := adminproto.ApproveChangeResult{
+		Success:         state == changequeue.StateApplied,
+		GenerationID:    generationID,
+		PolicySetSHA256: outcome.PolicySetSHA256,
+		Change:          changeSummary(reserved, policyBase{}, s.filerLabel(reserved.Filer)),
+	}
+	if !result.Success {
+		result.Code, result.Error = code, detail
+	}
+	finished, ok := s.finishLocked(reserved.ID, state, generationID, reason)
+	if !ok {
+		result.ReceiptError = "the change's outcome could not be recorded in the queue; the next unlock records it from the store"
+		return result
+	}
+	if detail == "" {
+		detail = reason
+	}
+	s.logChange(ctx, finished, code, detail)
+	result.Change = changeSummary(finished, policyBase{}, s.filerLabel(finished.Filer))
+	return result
+}
+
+// finishLocked records the outcome of applying change id. It reports
+// false when the queue cannot record it now.
+func (s Service) finishLocked(id string, state changequeue.State, generationID, reason string) (changequeue.Record, bool) {
+	now := s.now()
+	var finished changequeue.Record
+	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		next, rec, err := q.Finish(id, state, generationID, reason, now)
+		finished = rec
+		return next, err
+	})
+	if err != nil && !errors.Is(err, productruntime.ErrAppliedNotDurable) {
+		return changequeue.Record{}, false
+	}
+	s.logChanges(expired)
+	return finished, true
+}
+
+// lineageOutcome reads a reserved change's outcome from the store's
+// lineage: the generation carrying its operation ID means applied, and a
+// lineage that reaches the generation it was reserved at without one means
+// failed. A lineage that cannot tell, through a prior that is missing or
+// does not verify, means unknown. known is false when the store cannot be
+// read now, and the change then stays applying.
+func (s Service) lineageOutcome(kr *crypto.Keyring, rec changequeue.Record) (state changequeue.State, generationID, reason string, known bool) {
+	search, err := genstore.FindOperation(s.Deps.KeyPaths(), kr, policyapply.Operation, rec.OperationID, rec.ReservedGenerationID)
+	switch {
+	case err != nil:
+		return "", "", "", false
+	case search.GenerationID != "":
+		return changequeue.StateApplied, search.GenerationID, "", true
+	case search.ReachedBase:
+		return changequeue.StateFailed, "", "the commit did not land", true
+	default:
+		return changequeue.StateUnknown, "", "the store's lineage cannot tell whether the commit landed", true
+	}
+}
+
+// ResolveApplyingChanges records the outcome of every change an
+// interrupted approval left applying, read from the store's lineage with
+// kr, the store root's open keyring. The caller holds the store mutation
+// lock: an approval before its own, or the reconcile every unlock runs. It
+// never fails, so an unlock never enters recovery over the queue: a change
+// whose outcome cannot be read now stays applying.
+func (s Service) ResolveApplyingChanges(kr *crypto.Keyring) {
+	q, err := s.Runtime.Changes(s.now())
+	if err != nil {
+		return
+	}
+	type outcome struct {
+		state      changequeue.State
+		generation string
+		reason     string
+	}
+	decided := map[string]outcome{}
+	for _, rec := range q.Records() {
+		if rec.State != changequeue.StateApplying {
+			continue
+		}
+		if state, generation, reason, known := s.lineageOutcome(kr, rec); known {
+			decided[rec.ID] = outcome{state, generation, reason}
+		}
+	}
+	if len(decided) == 0 {
+		return
+	}
+	now := s.now()
+	var finished []changequeue.Record
+	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		finished = nil
+		for _, id := range slices.Sorted(maps.Keys(decided)) {
+			o := decided[id]
+			next, rec, err := q.Finish(id, o.state, o.generation, o.reason, now)
+			if err != nil {
+				continue
+			}
+			q = next
+			finished = append(finished, rec)
+		}
+		return q, nil
+	})
+	if err != nil && !errors.Is(err, productruntime.ErrAppliedNotDurable) {
+		return
+	}
+	s.logChanges(expired, finished)
+}
+
+// RejectChange ends a pending change with the operator's reason, which its
+// agent reads.
+func (s Service) RejectChange(ctx context.Context, req adminproto.RejectChangeRequest) adminproto.ChangeResult {
+	var result adminproto.ChangeResult
+	_ = s.Deps.WithStoreMutation(func() error {
+		result = s.endChangeLocked(ctx, func(q *changequeue.Queue, now time.Time) (*changequeue.Queue, changequeue.Record, error) {
+			return q.Reject(req.ID, req.Principal, req.Reason, now)
+		})
+		return nil
+	})
+	return result
+}
+
+func approveFailure(code, message string) adminproto.ApproveChangeResult {
+	return adminproto.ApproveChangeResult{Code: code, Error: message}
+}
+
+func approveQueueFailure(err error) adminproto.ApproveChangeResult {
+	failure := changeQueueFailure(err)
+	return approveFailure(failure.Code, failure.Error)
+}
+
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// RetireUnenrolledChangesLocked ends every pending change principal filed,
+// unless principal's key is enrolled: as it is revoked, or before it is
+// enrolled again. A key enrolled already keeps its changes, so an approval
+// retried after it enrolled the key ends nothing, and only agents file
+// changes, so another role's key has none. It reports an error unless the
+// queue is durable with them ended. A damaged queue is such an error: its
+// file may be repaired rather than discarded, and would then hold the
+// changes, so an agent key is not enrolled again until it can be read. The
+// caller holds the store mutation lock.
+func (s Service) RetireUnenrolledChangesLocked(ctx context.Context, principal string) error {
+	role, _, ok := auth.EnrolledKeyPrincipal(principal)
+	if !ok || role != auth.RoleAgent || s.principalEnrolled(principal) {
+		return nil
+	}
+	now := s.now()
+	var retired []changequeue.Record
+	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		var next *changequeue.Queue
+		next, retired = q.Retire(principal, now)
+		return next, nil
+	})
+	if err != nil && !errors.Is(err, productruntime.ErrAppliedNotDurable) {
+		return err
+	}
+	s.logChanges(expired)
+	for _, rec := range retired {
+		s.logChange(ctx, rec, "", "")
+	}
+	return err
+}

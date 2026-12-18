@@ -326,6 +326,24 @@ Server to Client:
 - `source_token_remove_result`
 - `source_token_list_result`
 
+#### Agent Change Review
+
+Client to Server:
+
+- `list_changes`
+- `get_change_review`
+- `get_change_document`
+- `approve_change`
+- `reject_change`
+
+Server to Client:
+
+- `changes_list`
+- `change_review`
+- `change_document`
+- `approve_change_result`
+- `reject_change_result`
+
 #### Cosigner References And Store Inventory
 
 Client to Server:
@@ -826,7 +844,7 @@ Apply rules, the same on both node roles:
 - Failure is fail-closed: request, validation, stale-base, locked-store, or current-policy verification errors leave the active generation unchanged.
 - A runtime in recovery mode refuses `apply_policy` with `recovery_blocked`: recovery admits only reconcile, rollback, restore, and prune, and no policy generation is minted on top of a store that failed validation.
 - Any other runtime that is not unlocked refuses `apply_policy` with `signer_locked` (`identity is locked; unlock the signer before applying policy`), checked under the store mutation lock. That includes one a lock reached while the request waited for the store mutation lock, whose keyring stays open until the lock's cleanup has run: a commit there whose reload failed would call `SetRecovery` on a locked signer, which does nothing. Offline `apadmin policy rescue` works on a stopped store and is unaffected.
-- `apply_policy`, `add_asa`, `remove_asa`, `save_policy_preset`, `delete_policy_preset`, `source_token_set`, `source_token_remove`, and non-restrictive `update_admin_setting` changes each write a durable audit intent before applying, and refuse the change when they cannot: `audit_unavailable` when the daemon has no audit log (it could not be opened at startup; only a restart opens it again, so the error says to repair it and restart rather than retry), and `audit_write_failed` when the append or sync failed (repair and retry). A policy refusal also names `apadmin policy rescue` as the offline alternative. See [ARCH_SECURITY.md](ARCH_SECURITY.md) for the event contract.
+- `apply_policy`, `approve_change`, `add_asa`, `remove_asa`, `save_policy_preset`, `delete_policy_preset`, `source_token_set`, `source_token_remove`, and non-restrictive `update_admin_setting` changes each write a durable audit intent before applying, and refuse the change when they cannot: `audit_unavailable` when the daemon has no audit log (it could not be opened at startup; only a restart opens it again, so the error says to repair it and restart rather than retry), and `audit_write_failed` when the append or sync failed (repair and retry). A policy refusal also names `apadmin policy rescue` as the offline alternative. See [ARCH_SECURITY.md](ARCH_SECURITY.md) for the event contract.
 - Restore, quarantine prune, abandoned-generation discard and deleted-archive prune keep their own audit result codes (`restore_audit_failed`, `quarantine_audit_failed`, `abandoned_discard_audit_failed`, `archive_audit_failed`) and give the same restart-or-retry advice.
 - `commit_uncertain` means the generation may be visible but its durability or the runtime reload is unconfirmed, or the root could not be read back after a failed write; signing is blocked pending reconciliation or recovery.
 
@@ -1039,6 +1057,104 @@ Policy selection semantics:
 - normal signing selects the document by signing auth address, not by transaction sender, so rekeyed accounts use the auth address; base component signing selects by the cosigned account; cosigner component signing selects by the request `component_key`
 - admin settings do not expose or mutate policy fields; documents change only through a whole-document `apply_policy`
 - documents placed by hand in a stopped store apply only after `apstore policy sign` and the next unlock
+
+#### Agent Change Review
+
+Enrolled agents file policy changes over HTTP (`POST /changes`, see
+[ARCH_SIGNING.md](ARCH_SIGNING.md)); none takes effect until the operator
+approves it here, under `agent_changes: direct` too. The queue is
+`identities/default/pending_changes.json` (`internal/signerapp/changequeue`):
+outside the generation tree, never in a backup, at most 16 changes and 8 MiB
+of content open per agent, 64 and 32 MiB per node, each pending change
+lapsing after 7 days, and receipts kept 7 days, at most 128 per agent and
+1,024 per node. Reading takes
+`policy.view` and deciding `policy.update`, on resource `change`; none is open
+to `auth_only` sessions. A queue the daemon cannot read at startup refuses
+every change request with `change_queue_unavailable` until `apstore changes
+discard` deletes it with the daemon stopped, and while it is unreadable an
+agent key is not enrolled again (see the last item below).
+
+- change summary: `id`, `filer` (the agent's principal), optional
+  `filer_label` (its enrolled label, empty once the key is gone),
+  `request_id`, `kind` (`policies`), `state`, `keys`, `content_sha256`,
+  `base_policy_set_sha256`, `base_snapshot_sha256`, `created_at`,
+  `expires_at`, `state_changed_at`, optional `generation_id` (once applied),
+  `reason` (a rejection's, or why an application failed, which the agent
+  reads: a fixed text naming the code, never the node's error) and `stale` (a
+  pending change whose base the node has moved from). States are those of
+  the HTTP contract: `pending`, `applying`, `applied`, `failed`, `unknown`,
+  `rejected`, `withdrawn`, `expired`, `stale`, `revoked`.
+- `list_changes`: optional `cursor`, optional `limit` (1 to 100, 50 by
+  default) -> `changes_list`: `success`, `changes[]` (summaries, newest
+  first), optional `next_cursor`, optional `code`, optional `error`.
+- `get_change_review`: `change_id` -> `change_review`: `success`, `change`,
+  `current_policy_set_sha256`, `current_snapshot_sha256`, `documents[]`,
+  `errors[]`, `warnings[]`, `external_sources[]`, optional `code`,
+  optional `error`: what the node says of the change now. Each document
+  has `key`, optional `key_label` (the key's recorded label), `sha256` and
+  `size`. `errors` and `warnings` are what `check_policy` would say of the
+  documents now: their problems, their advisories, the coverage they
+  leave, and on a cosigner whose session may read token names, the tokens
+  they would leave unsent. Each external source names `key`, `name`,
+  `base_url`, `takes_token`, `token_header`, `token_prefix` and
+  `tls_pins[]`. An ended change has no content and is summarized only.
+  The daemon renders no comparison: the admin client reads each document
+  with `get_change_document` and compares it with the document governing
+  its key (`get_policy`, `get_policy_context`, `get_policy_document`
+  against the snapshot), as it does a file before `apply_policy`, so the
+  review code stays in the client (`internal/signerapp/policycmd`,
+  `policyreview`).
+- `get_change_document`: `change_id`, `key` -> `change_document`:
+  `success`, `key`, `document` (the exact text the agent filed), `sha256`,
+  optional `code`, optional `error`; only while the change is open.
+- `approve_change`: `change_id`, `content_sha256` (the digest the review
+  showed) -> `approve_change_result`: `success`, `change`, optional
+  `generation_id`, optional `policy_set_sha256`, optional
+  `commit_uncertain`, optional `receipt_error`, optional `code`, optional
+  `error`. Under the store mutation lock it first resolves the changes an
+  interrupted approval left `applying`. The change must be pending
+  (`change_not_pending`), its content the digest named
+  (`change_content_mismatch`), its agent still enrolled
+  (`change_filer_not_enrolled`) and still the generator of every key it
+  names (`change_key_not_owned`), and its base the node's current one: a
+  change whose base moved is marked `stale` and refused with
+  `policy_snapshot_changed`. A daemon without an audit log refuses it with
+  `audit_unavailable`. It is then reserved durably as `applying`, with the
+  generation current now, and a durable audit intent names it; only then
+  is it committed as `apply_policy` commits, with operation ID
+  `change-<id>` in the generation it mints, and its outcome recorded:
+  `applied` with `generation_id`, or `failed` with the code and the
+  operator's reason. An approval the node refuses for its own state before
+  anything is committed returns the change to `pending` (`CHANGE_RELEASED`)
+  for the operator to approve again: a reservation not durable
+  (`change_queue_unavailable`), an intent not written
+  (`audit_write_failed`), or a lock that landed after the approval was
+  admitted (`signer_locked`; recovery cannot begin while the approval holds
+  the store mutation lock). An outcome the commit cannot report
+  (`commit_uncertain`) stays `applying`: the root it wrote may not be
+  durable yet, so the store's reconcile, which syncs the root first, reads
+  it from the lineage. The `policy-apply` generation carrying the
+  operation ID means applied, a lineage that reaches the reserved
+  generation without one means failed, and one the lineage cannot tell
+  means `unknown`. `receipt_error` says the queue could not record the outcome
+  (or the return to pending) at all: the change stays `applying`, the
+  commit stands if it landed, and the next approval or unlock records the
+  outcome from the lineage. Recovery is refused with `recovery_blocked` and
+  a runtime that is not unlocked with `signer_locked`.
+- `reject_change`: `change_id`, optional `reason` (at most 256 bytes, which
+  the agent reads) -> `reject_change_result`: `success`, `change`, optional
+  `code`, optional `error`. `change_not_durable` reports a rejection the
+  queue recorded but could not yet make durable; the daemon writes it again
+  before its next change.
+- Every unlock, and every reconcile, resolves the changes left `applying`
+  from the lineage after the store root is authenticated, and never fails
+  the unlock over the queue. Revoking an agent's key retires its pending
+  changes (`revoked`); approving an agent key's enrollment first retires,
+  durably, any pending change it filed before a revocation whose retirement
+  was lost, and refuses the approval if it cannot, a queue the daemon
+  cannot read included: a repaired file would hold those changes again.
+  Only agents file changes, so other roles' enrollment never depends on the
+  queue.
 
 #### Cosigner References And Generation Inventory
 
@@ -1281,7 +1397,9 @@ Specific admin result messages may define additional stable result-local codes,
 including `key_type_in_use` for template disable/removal or compiled-provider disable,
 `restore_rate_limited` for managed restore preview/restore throttling,
 `restore_delegation_mismatch` for a restore or rollback whose
-`delegation_digest` does not confirm what it gives to enrolled agents, and
+`delegation_digest` does not confirm what it gives to enrolled agents,
+`change_not_pending`, `change_content_mismatch`, `change_filer_not_enrolled`
+and `change_queue_unavailable` for change review, and
 `applied_not_saved` for a restrictive setting change that is in effect but
 whose save failed before its file replaced the old one. The Go
 source of truth for these result-local codes is `internal/protocol`, the policy

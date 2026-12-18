@@ -242,6 +242,12 @@ func Run(dataDir string) int {
 		logErrorf("enrollment queue: %v", err)
 		return 1
 	}
+	// The change queue holds agents' proposals, which signing never
+	// depends on: one that does not load leaves the node running with the
+	// queue refused until the operator discards it.
+	if err := ir.LoadChangeQueue(); err != nil {
+		logErrorf("change queue (agents' proposals are refused until it is discarded with apstore changes discard): %v", err)
+	}
 
 	// Configure algod client on all DSA providers that need it (for TEAL compilation)
 	configureAlgodOnDSAs(&config)

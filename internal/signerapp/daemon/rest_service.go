@@ -31,7 +31,7 @@ func (fs *Signer) restServiceWithSigningAudit(signingAudit signingAudit) signerr
 				NetworkGenesisHashes: fs.networkGenesisHashes,
 			},
 			Policy:               signerAdminServices{signer: fs}.adminApp(),
-			AssetLookups:         &fs.assetLookups,
+			Budgets:              &fs.agentBudgets,
 			StoreHealth:          &fs.storeHealth,
 			NetworkGenesisHashes: fs.networkGenesisHashes,
 			Warnf:                logWarnf,

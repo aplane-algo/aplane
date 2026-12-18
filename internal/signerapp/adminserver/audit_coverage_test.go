@@ -126,6 +126,8 @@ var auditedByService = map[string]string{
 	protocol.MsgTypeImportKey:             "signerapp/keyadmin",
 	protocol.MsgTypeRotatingRecover:       "signerapp/signing",
 	protocol.MsgTypeSignResponse:          "signerapp/signing",
+	protocol.MsgTypeApproveChange:         "signerapp/admin",
+	protocol.MsgTypeRejectChange:          "signerapp/admin",
 }
 
 // unaudited is the commands that change nothing lasting. An import in progress
@@ -160,6 +162,9 @@ var unaudited = map[string]bool{
 	protocol.MsgTypeShowInstalledTemplate:  true,
 	protocol.MsgTypeShowLibraryTemplate:    true,
 	protocol.MsgTypeListKeyTypes:           true,
+	protocol.MsgTypeListChanges:            true,
+	protocol.MsgTypeGetChangeReview:        true,
+	protocol.MsgTypeGetChangeDocument:      true,
 }
 
 // outcomeSettings answers a setting update with err.

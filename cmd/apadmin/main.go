@@ -67,6 +67,12 @@ func main() {
 			os.Exit(code)
 		}
 		return
+	case productionChanges:
+		code := runChangesCommand(context.Background(), positional[1:], globals, streams)
+		if code != 0 {
+			os.Exit(code)
+		}
+		return
 	case productionCatalog:
 		code := runCatalogCommand(positional[0], positional[1:], globals, streams)
 		if code != 0 {
