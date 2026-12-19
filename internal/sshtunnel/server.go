@@ -32,10 +32,10 @@ const (
 	// asks the operator to enroll the client's key. It carries no credential
 	// and may open only the enrollment session.
 	enrollmentSSHUsername = "enroll"
-	// maxEnrollmentLabelBytes bounds the client-supplied display label. It
+	// MaxEnrollmentLabelBytes bounds the client-supplied display label. It
 	// mirrors clientregistry.MaxLabelBytes, which the registry enforces on
 	// every label it writes; this package cannot import the registry.
-	maxEnrollmentLabelBytes = 64
+	MaxEnrollmentLabelBytes = 64
 	// RevokedRequestType is the global request the server sends before it
 	// closes a connection whose key was revoked, so the client can report why.
 	RevokedRequestType = "key-revoked@aplane"
@@ -1079,10 +1079,10 @@ func parseEnrollmentCommand(command string) (role auth.Role, label string, ok bo
 
 // errInvalidEnrollmentLabel refuses an enrollment request whose label is not
 // one validEnrollmentLabel admits.
-var errInvalidEnrollmentLabel = fmt.Errorf("enrollment label must be printable ASCII text of 1 to %d bytes", maxEnrollmentLabelBytes)
+var errInvalidEnrollmentLabel = fmt.Errorf("enrollment label must be printable ASCII text of 1 to %d bytes", MaxEnrollmentLabelBytes)
 
 // validEnrollmentLabel reports whether label, as sent, is one an enrollment
-// request may carry: none, or, once trimmed, 1 to maxEnrollmentLabelBytes
+// request may carry: none, or, once trimmed, 1 to MaxEnrollmentLabelBytes
 // bytes of printable ASCII (termsafe.PrintableASCII), the rule
 // clientregistry.NormalizeLabel applies to the labels an admin session gives.
 // An unenrolled client chooses this text and the operator reads it on an
@@ -1090,7 +1090,7 @@ var errInvalidEnrollmentLabel = fmt.Errorf("enrollment label must be printable A
 // ASCII is.
 func validEnrollmentLabel(label string) bool {
 	trimmed := strings.TrimSpace(label)
-	return label == "" || trimmed != "" && len(trimmed) <= maxEnrollmentLabelBytes && termsafe.PrintableASCII(trimmed)
+	return label == "" || trimmed != "" && len(trimmed) <= MaxEnrollmentLabelBytes && termsafe.PrintableASCII(trimmed)
 }
 
 // requestEnrollment runs the connection's single enrollment request and

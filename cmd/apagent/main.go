@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+// Command apagent is the client an assistant, or a person, uses to build
+// signer and cosigner networks from empty nodes. It reaches a node only over
+// SSH, with its own key enrolled there in the agent role, and is never an
+// admin. This package parses the command line and renders results; the
+// workflows are internal/apagentapp's.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/aplane-algo/aplane/internal/apagentapp"
+	"github.com/aplane-algo/aplane/internal/clientlog"
+	"github.com/aplane-algo/aplane/internal/sshtunnel"
+	"github.com/aplane-algo/aplane/internal/termsafe"
+	"github.com/aplane-algo/aplane/internal/version"
+)
+
+const (
+	exitOK     = 0
+	exitFailed = 1
+	exitUsage  = 2
+)
+
+// dataDirEnv names the credential directory when -d does not.
+const dataDirEnv = "APAGENT_DATA"
+
+// synopses are each command's usage line.
+var synopses = map[string]string{
+	"init":   "apagent [-d DIR] init",
+	"node":   "apagent [-d DIR] node add NAME ssh://host[:port] | node list",
+	"enroll": "apagent [-d DIR] enroll NAME [--label TEXT]",
+	"status": "apagent [-d DIR] status [NAME]",
+}
+
+func main() {
+	clientlog.Install(clientlog.StartLevel(slog.LevelWarn), clientlog.WriterSink(os.Stderr))
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := newFlagSet("apagent", stderr)
+	dataDir := flags.String("d", "", "credential directory")
+	printVersion := flags.Bool("version", false, "print the version")
+	if err := flags.Parse(args); err != nil {
+		return parseExit(err)
+	}
+	if *printVersion {
+		writef(stdout, "apagent %s\n", version.String())
+		return exitOK
+	}
+	if flags.NArg() == 0 {
+		usage(stderr)
+		return exitUsage
+	}
+	if flags.Arg(0) == "help" {
+		usage(stdout)
+		return exitOK
+	}
+	command, code, ok := parseCommand(ctx, flags.Arg(0), flags.Args()[1:], stdin, stdout, stderr)
+	if !ok {
+		return code
+	}
+	dir := *dataDir
+	if dir == "" {
+		dir = os.Getenv(dataDirEnv)
+	}
+	if dir == "" {
+		writef(stderr, "apagent: no credential directory: use -d DIR or set %s\n", dataDirEnv)
+		return exitUsage
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	return command(dir)
+}
+
+// parseCommand parses a command's arguments, before the credential
+// directory is looked for, and returns what runs the command in it. It
+// reports false, with the code to exit with, when parsing ends the run: 0
+// after -h, which prints apagent's usage as it does for apagent -h.
+func parseCommand(ctx context.Context, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) (func(dir string) int, int, bool) {
+	synopsis, known := synopses[name]
+	if !known {
+		writef(stderr, "apagent: unknown command %q\n", name)
+		usage(stderr)
+		return nil, exitUsage, false
+	}
+	flags := newFlagSet("apagent "+name, stderr)
+	var label *string
+	if name == "enroll" {
+		label = flags.String("label", "", "label the operator sees with the request")
+	}
+	operands, code, ok := parseOperands(flags, args)
+	if !ok {
+		return nil, code, false
+	}
+	switch {
+	case name == "init" && len(operands) == 0:
+		return func(dir string) int { return runInit(dir, stdout, stderr) }, exitOK, true
+	case name == "node" && len(operands) == 3 && operands[0] == "add":
+		return func(dir string) int {
+			return runNodeAdd(ctx, dir, operands[1], operands[2], stdin, stdout, stderr)
+		}, exitOK, true
+	case name == "node" && len(operands) == 1 && operands[0] == "list":
+		return func(dir string) int { return runNodeList(dir, stdout, stderr) }, exitOK, true
+	case name == "enroll" && len(operands) == 1:
+		return func(dir string) int { return runEnroll(ctx, dir, operands[0], *label, stdout, stderr) }, exitOK, true
+	case name == "status" && len(operands) <= 1:
+		return func(dir string) int { return runStatus(ctx, dir, operands, stdout, stderr) }, exitOK, true
+	}
+	writeln(stderr, "usage: "+synopsis)
+	return nil, exitUsage, false
+}
+
+// newFlagSet is a flag set whose -h prints apagent's usage.
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() { usage(stderr) }
+	return flags
+}
+
+// parseOperands parses args with flags, which may come before, between or
+// after a command's operands, and returns the operands. It reports false
+// when parsing ends the run, with the code to exit with.
+func parseOperands(flags *flag.FlagSet, args []string) ([]string, int, bool) {
+	var operands []string
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, parseExit(err), false
+		}
+		if flags.NArg() == 0 {
+			return operands, exitOK, true
+		}
+		operands = append(operands, flags.Arg(0))
+		args = flags.Args()[1:]
+	}
+}
+
+// parseExit is the exit code for a flag parse error: -h asked for the usage
+// the flag set printed.
+func parseExit(err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return exitOK
+	}
+	return exitUsage
+}
+
+func usage(w io.Writer) {
+	writes(w, `Usage:
+  apagent [-d DIR] init
+  apagent [-d DIR] node add NAME ssh://host[:port]
+  apagent [-d DIR] node list
+  apagent [-d DIR] enroll NAME [--label TEXT]
+  apagent [-d DIR] status [NAME]
+  apagent --version
+
+DIR is the agent's credential directory, or $APAGENT_DATA: its SSH key, the
+host keys of its nodes, and the nodes it knows. It must be 0700, and only
+init accepts it otherwise, narrowing it.
+
+  init     create the directory and the agent's SSH key, or show the key
+           there already, and write the key's public half to
+           id_ed25519.pub. Its fingerprint is what each node's operator
+           compares before enrolling the agent.
+  node     add a node under a NAME of your choosing: apagent connects once,
+           shows the node's host key for you to compare with its operator,
+           and pins it. No other command trusts a new host key. list shows
+           the nodes added.
+  enroll   ask the node to enroll this agent's key as an agent, waiting up
+           to 60 seconds for its answer. The operator approves the request
+           in apadmin; the default label is apagent-<hostname>.
+  status   read each node's status, or NAME's: its role, whether it is
+           locked, the role it holds this agent's key in, and how the
+           agent's changes take effect there (review or direct).
+           Exit 1 when a node cannot be read or does not hold the key as
+           an agent's.
+`)
+}
+
+func runInit(dir string, stdout, stderr io.Writer) int {
+	result, err := apagentapp.Init(dir)
+	// The narrowing is done even when init then fails, so it is told first.
+	if result.Narrowed {
+		warnNarrowed(stderr, dir, result.PreviousMode, err == nil)
+	}
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if result.PublicKeyReplaced {
+		writeln(stderr, "id_ed25519.pub held another key or other text: init wrote the key's public half over it.")
+	}
+	if result.Created {
+		writef(stdout, "Created the agent's SSH key in %s\n", termsafe.Line(dir))
+	} else {
+		writef(stdout, "The agent's SSH key is already in %s\n", termsafe.Line(dir))
+	}
+	writef(stdout, "Fingerprint  %s\n", result.Fingerprint)
+	writef(stdout, "Public key   %s\n", result.PublicKey)
+	return exitOK
+}
+
+// warnNarrowed reports that init narrowed the directory. Group or other
+// write bits let another user replace its files meanwhile; init writes
+// id_ed25519.pub again when it finishes, so that file needs checking only
+// when it did not.
+func warnNarrowed(stderr io.Writer, dir string, previous os.FileMode, finished bool) {
+	writef(stderr, "Narrowed %s from %04o to 0700.\n", termsafe.Line(dir), previous)
+	if previous&0o022 == 0 {
+		return
+	}
+	if finished {
+		writeln(stderr, "Another user could have changed its files meanwhile: check known_hosts and nodes.yaml. init wrote id_ed25519.pub again from the key.")
+		return
+	}
+	writeln(stderr, "Another user could have changed its files meanwhile: check id_ed25519.pub, known_hosts and nodes.yaml.")
+}
+
+// runNodeAdd adds a node. A node URL, like a name, is printed unescaped:
+// parseNode admits only a host safe to show.
+func runNodeAdd(ctx context.Context, dir, name, url string, stdin io.Reader, stdout, stderr io.Writer) int {
+	agent, err := apagentapp.Open(dir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	result, err := agent.AddNode(ctx, apagentapp.AddNodeRequest{Name: name, URL: url}, hostKeyPrompt(stdin, stderr))
+	if err != nil {
+		return fail(stderr, err)
+	}
+	writef(stdout, "Added %s  %s\n", result.Node.Name, result.Node.URL)
+	if result.Pinned {
+		writef(stdout, "Pinned its host key %s\n", result.HostKeyFingerprint)
+	} else {
+		writef(stdout, "Its host key %s was pinned already\n", result.HostKeyFingerprint)
+	}
+	if result.NotDurable {
+		writeln(stderr, "warning: nodes.yaml holds the node, but syncing it to disk failed: a crash could lose it")
+	}
+	return exitOK
+}
+
+// hostKeyPrompt asks whether to trust a host key node add has not seen. The
+// prompt goes to stderr and the answer comes from stdin; anything but yes,
+// an unreadable answer included, refuses the key. host is the node's host
+// and port, which parseNode admits only in a form safe to show.
+func hostKeyPrompt(stdin io.Reader, stderr io.Writer) sshtunnel.HostKeyApprovalHandler {
+	answers := bufio.NewReader(stdin)
+	return func(host, fingerprint string) (bool, error) {
+		writef(stderr, "No host key is pinned for %s.\n", host)
+		writef(stderr, "Its host key is %s.\n", fingerprint)
+		writeln(stderr, "Compare it with the node's operator before you trust it.")
+		writeln(stderr, sshtunnel.HostKeyApprovalTimeoutNotice())
+		writes(stderr, "Trust this host key? [y/N]: ")
+		answer, _ := answers.ReadString('\n')
+		switch strings.ToLower(strings.TrimSpace(answer)) {
+		case "y", "yes":
+			return true, nil
+		}
+		return false, nil
+	}
+}
+
+func runNodeList(dir string, stdout, stderr io.Writer) int {
+	agent, err := apagentapp.Open(dir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	nodes, err := agent.Nodes()
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if len(nodes) == 0 {
+		writeln(stdout, "No nodes: add one with apagent node add NAME ssh://host[:port]")
+		return exitOK
+	}
+	table := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	for _, node := range nodes {
+		writef(table, "%s\t%s\n", node.Name, node.URL)
+	}
+	_ = table.Flush()
+	return exitOK
+}
+
+// runEnroll asks a node to enroll the agent. The label is printed
+// unescaped: a node admits only printable ASCII, so one the request carried
+// is.
+func runEnroll(ctx context.Context, dir, name, label string, stdout, stderr io.Writer) int {
+	agent, err := apagentapp.Open(dir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	result, err := agent.Enroll(ctx, apagentapp.EnrollRequest{Node: name, Label: label})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if !result.Pending {
+		writef(stdout, "enrolled %s\n", result.Fingerprint)
+		return exitOK
+	}
+	writef(stdout, "pending %s\n", result.Fingerprint)
+	writef(stdout, "The operator of %s compares this whole fingerprint with the request labelled %s in apadmin before approving it.\n",
+		result.Node, result.Label)
+	return exitOK
+}
+
+func runStatus(ctx context.Context, dir string, operands []string, stdout, stderr io.Writer) int {
+	agent, err := apagentapp.Open(dir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	var req apagentapp.StatusRequest
+	if len(operands) == 1 {
+		req.Node = operands[0]
+	}
+	result, err := agent.Status(ctx, req)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if len(result.Nodes) == 0 {
+		writeln(stdout, "No nodes: add one with apagent node add NAME ssh://host[:port]")
+		return exitOK
+	}
+	return renderStatus(stdout, result)
+}
+
+// renderStatus writes a row per node and, below the rows, why each node
+// that is not ok is not. It returns exitFailed when one is not.
+func renderStatus(stdout io.Writer, result apagentapp.StatusResult) int {
+	table := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	writeln(table, "NODE\tSTATUS\tNODE ROLE\tSTATE\tAGENT ROLE\tCHANGES")
+	var problems []string
+	for _, node := range result.Nodes {
+		writef(table, "%s\t%s\t%s\t%s\t%s\t%s\n", node.Node, node.Code,
+			field(node.NodeRole), field(node.State), field(node.Role), field(node.AgentChanges))
+		if problem := statusProblem(node); problem != "" {
+			problems = append(problems, node.Node+": "+problem)
+		}
+	}
+	_ = table.Flush()
+	for _, problem := range problems {
+		writeln(stdout, problem)
+	}
+	if len(problems) > 0 {
+		return exitFailed
+	}
+	return exitOK
+}
+
+// field is a value the node sent, escaped, or "-" when it sent none.
+func field(value string) string {
+	if value == "" {
+		return "-"
+	}
+	return termsafe.Line(value)
+}
+
+func statusProblem(node apagentapp.NodeStatus) string {
+	switch node.Code {
+	case apagentapp.NodeOK:
+		return ""
+	case apagentapp.NodeNotAgent:
+		return "the node holds this agent's key in the " + field(node.Role) + " role, not as an agent's"
+	case apagentapp.NodeNotEnrolled:
+		return "the node refuses this agent's key: its enrollment is pending, rejected or revoked"
+	case apagentapp.NodeHostKeyMismatch:
+		return "the node's host key is not the one pinned, which may be an interception: ask its operator"
+	}
+	return termsafe.Line(node.Detail)
+}
+
+// fail reports err and returns its exit code: a node name or URL the
+// caller gave that is refused is a usage error.
+func fail(stderr io.Writer, err error) int {
+	writef(stderr, "apagent: %s\n", termsafe.Line(err.Error()))
+	if errors.Is(err, apagentapp.ErrInvalidNode) {
+		return exitUsage
+	}
+	return exitFailed
+}
+
+// writef, writeln and writes write to an output stream. There is nothing
+// useful to do when the terminal or a pipe refuses output, so the error is
+// dropped.
+func writef(w io.Writer, format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
+
+func writeln(w io.Writer, s string) { _, _ = fmt.Fprintln(w, s) }
+
+func writes(w io.Writer, s string) { _, _ = fmt.Fprint(w, s) }

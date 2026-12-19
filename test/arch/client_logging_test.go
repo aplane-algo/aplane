@@ -33,6 +33,7 @@ import (
 // the signer. internal/keys is left out on purpose: its scan warning is shared with
 // the signer and is outside this contract.
 var scopedOutputPaths = []string{
+	"internal/apagentapp/",
 	"internal/apshellapp/",
 	"internal/cache/",
 	"internal/clientsign/",
@@ -58,7 +59,7 @@ var directOutputExceptions = map[string]map[string]string{
 
 // loggingHosts install a handler. Each must call clientlog.Install in its main
 // package before anything can log.
-var loggingHosts = []string{"apadmin", "apapprover", "apconsole", "apshell"}
+var loggingHosts = []string{"apadmin", "apagent", "apapprover", "apconsole", "apshell"}
 
 // binariesWithoutHandler link a logging source but have no handler, with the reason
 // that is acceptable. `make logging-reach-check` proves the first group can't emit

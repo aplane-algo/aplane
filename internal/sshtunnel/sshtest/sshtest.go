@@ -46,7 +46,7 @@ type Node struct {
 	Server *sshtunnel.Server
 
 	mu       sync.Mutex
-	enrolled map[string]bool
+	enrolled map[string]auth.Role
 	pending  map[string]struct{}
 	queue    bool
 	requests []EnrollmentRequest
@@ -55,6 +55,7 @@ type Node struct {
 // EnrollmentRequest is one enroll the node received.
 type EnrollmentRequest struct {
 	Fingerprint string
+	Role        auth.Role
 	Label       string
 }
 
@@ -90,12 +91,12 @@ func ServeWithOptions(t testing.TB, handler http.Handler, opts Options) *Node {
 	node := &Node{
 		IdentityFile: identityFile,
 		Fingerprint:  ssh.FingerprintSHA256(clientPub),
-		enrolled:     make(map[string]bool),
+		enrolled:     make(map[string]auth.Role),
 		pending:      make(map[string]struct{}),
 		queue:        opts.Queue,
 	}
 	if !opts.Unenrolled {
-		node.enrolled[node.Fingerprint] = true
+		node.enrolled[node.Fingerprint] = auth.RoleClient
 	}
 
 	server, err := sshtunnel.NewServer("127.0.0.1:0", filepath.Join(dir, "ssh_host_key"))
@@ -103,28 +104,30 @@ func ServeWithOptions(t testing.TB, handler http.Handler, opts Options) *Node {
 		t.Fatalf("sshtest: NewServer: %v", err)
 	}
 	node.Server = server
-	// The node enrolls client keys only.
+	// A key is enrolled in the role it asked for, the node's own client key
+	// in the client role.
 	server.SetProductHooks(sshtunnel.ProductHooks{
 		EnrolledRole: func(key ssh.PublicKey) (auth.Role, bool) {
 			node.mu.Lock()
 			defer node.mu.Unlock()
-			return auth.RoleClient, node.enrolled[ssh.FingerprintSHA256(key)]
+			role, ok := node.enrolled[ssh.FingerprintSHA256(key)]
+			return role, ok
 		},
 	})
 	server.SetEnrollmentHooks(sshtunnel.EnrollmentHooks{
-		Request: func(key ssh.PublicKey, _ auth.Role, label, _ string) (bool, error) {
+		Request: func(key ssh.PublicKey, role auth.Role, label, _ string) (bool, error) {
 			fingerprint := ssh.FingerprintSHA256(key)
 			node.mu.Lock()
 			defer node.mu.Unlock()
-			node.requests = append(node.requests, EnrollmentRequest{Fingerprint: fingerprint, Label: label})
-			if node.enrolled[fingerprint] {
+			node.requests = append(node.requests, EnrollmentRequest{Fingerprint: fingerprint, Role: role, Label: label})
+			if _, ok := node.enrolled[fingerprint]; ok {
 				return false, nil
 			}
 			if node.queue {
 				node.pending[fingerprint] = struct{}{}
 				return true, nil
 			}
-			node.enrolled[fingerprint] = true
+			node.enrolled[fingerprint] = role
 			return false, nil
 		},
 	})
@@ -173,7 +176,8 @@ func ServeWithOptions(t testing.TB, handler http.Handler, opts Options) *Node {
 func (n *Node) Enrolled(fingerprint string) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.enrolled[fingerprint]
+	_, ok := n.enrolled[fingerprint]
+	return ok
 }
 
 // Pending reports whether a request for the key is waiting.

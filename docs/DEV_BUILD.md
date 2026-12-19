@@ -14,8 +14,9 @@ This project builds several first-party commands and developer helpers:
 10. **appass-systemd-creds** - Linux/systemd production passphrase helper using systemd credentials
 11. **approbe** - installer-facing signer liveness probe
 12. **appolicy** - offline policy file check, format, explain, try, and test
-13. **applugin-checksum** - plugin checksum generator
-14. **configdoc** - configuration reference generator
+13. **apagent** - agent client: its credential directory, nodes, enrollment, and node status over SSH
+14. **applugin-checksum** - plugin checksum generator
+15. **configdoc** - configuration reference generator
 
 ## Project Structure
 
@@ -34,10 +35,12 @@ aplane/
 │   ├── appass-systemd-creds/   # Linux systemd-creds passphrase helper
 │   ├── approbe/                # Installer liveness probe
 │   ├── appolicy/               # Offline policy file check, format, explain, try, test
+│   ├── apagent/                # Agent client: nodes, enrollment, status over SSH
 │   ├── applugin-checksum/      # Plugin integrity helper
 │   └── configdoc/            # Config reference generator
 ├── internal/
 │   ├── apshellapp/           # Shell command workflows and result APIs
+│   ├── apagentapp/           # apagent workflows: credentials, nodes, enrollment, status
 │   ├── engine/               # Client-side business logic and signer connection state
 │   ├── clientstate/          # APCLIENT_DATA-scoped caches and local state
 │   ├── signerapp/            # Signer runtime, identity, approval, and key/template lifecycle
@@ -136,6 +139,7 @@ make appass-file
 make appass-systemd-creds
 make approbe
 make appolicy
+make apagent
 make applugin-checksum
 
 # Generate development artifacts
@@ -243,6 +247,7 @@ CGO_ENABLED=0 go build -o bin/appass-file ./cmd/appass-file
 CGO_ENABLED=0 go build -o bin/appass-systemd-creds ./cmd/appass-systemd-creds
 CGO_ENABLED=0 go build -o bin/approbe ./cmd/approbe
 CGO_ENABLED=0 go build -o bin/appolicy ./cmd/appolicy
+CGO_ENABLED=0 go build -o bin/apagent ./cmd/apagent
 CGO_ENABLED=0 go build -o bin/applugin-checksum ./cmd/applugin-checksum
 CGO_ENABLED=0 go build -o bin/configdoc ./cmd/configdoc
 
@@ -504,9 +509,9 @@ sudo setcap cap_ipc_lock+ep bin/apsigner
 
 Set `require_memory_protection: true` in signer `config.yaml` when startup
 should fail if memory locking is unavailable. `apadmin`, `apconsole`,
-`apstore`, `appass`, `aplocalnet`, `approbe`, and `appolicy` perform admin,
-setup, rescue, policy-file, or liveness-probe workflows and do not need this
-capability.
+`apstore`, `appass`, `aplocalnet`, `approbe`, `appolicy`, and `apagent` perform
+admin, setup, rescue, policy-file, liveness-probe, or node-building workflows
+and do not need this capability.
 
 ## Notes
 
@@ -525,6 +530,7 @@ capability.
 - **appass-systemd-creds** is built for Linux/systemd releases; Darwin release archives omit it
 - **approbe** checks local signer IPC liveness for installer live-daemon gating
 - **appolicy** checks, formats, explains, tries, and tests policy files offline; it never contacts a node or writes a store
+- **apagent** builds signer and cosigner networks from empty nodes; it reaches a node only over SSH with its own key enrolled in the agent role, never as an admin, and is not in the release archives yet
 - Signature operations require admin approval unless policy explicitly approves them or the product runtime has `user_auto_approve:true`
 - Plugin system uses external processes communicating via JSON-RPC
 - Cross-compilation targets Linux ARM64/AMD64 and Darwin ARM64/AMD64

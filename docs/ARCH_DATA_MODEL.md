@@ -1454,6 +1454,18 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | JavaScript script | user-managed client artifact | `scripts/*.js` | Goja runtime input | `internal/scripting`, `internal/jsapi` | Script files are not signer authority. |
 | Swap proposal | client-local workflow state | `swap/<network>/<proposal_id>.<address>.json` | swap workflow display/action state | external standalone swap client (not in this repo) | Externally owned path under `APCLIENT_DATA`; this repo does not read or write it. |
 
+### Agent Client Storage
+
+`apagent` keeps its own credential directory, apart from `APCLIENT_DATA`; see
+[ARCH_SHELL.md](ARCH_SHELL.md#credential-directory).
+
+| Element | Kind | Authority | Projection | Owner | Checks |
+|---|---|---|---|---|---|
+| Agent credential directory | authoritative root | `-d DIR` or `APAGENT_DATA` | `apagentapp.Agent` | `internal/apagentapp` | Mode 0700, not a symlink; any group or other bit refuses every command but `init`, which narrows it. |
+| Agent SSH identity | client secret | `id_ed25519` (0600), its public key in `id_ed25519.pub` (0644) | SSH tunnel private key, enrolled in the agent role | `internal/apagentapp`, `internal/sshtunnel` | Made by `init` alone through `sshtunnel.CreateIdentityKey`, never replaced; every `init` writes `id_ed25519.pub` from it; every connection sets `RequireIdentityFile`, so no key is created and no SSH agent key offered. |
+| Agent known hosts | trust store | `known_hosts` (0600) | SSH host-key verification | `internal/apagentapp`, `internal/sshtunnel` | Only `node add` pins a key, after the operator approves it; other commands refuse an unpinned or changed host key. |
+| Agent nodes | authoritative routing config | `nodes.yaml` (0600), `schema: aplane.apagent-nodes.v1` | `apagentapp.Node` by name | `internal/apagentapp` | Strict YAML; names follow the key label grammar; `ssh://host[:port]` URLs with a canonical host (an IP address, or a lower-case DNS name without a trailing dot), stored with the port; one name per URL; an unreadable file is `ErrInvalidNodesFile`; written atomically. |
+
 ### Client Caches
 
 | Element | Kind | Authority | Projection | Owner | Checks |
