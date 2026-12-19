@@ -1491,7 +1491,7 @@ not an oversight; a client able to plan a rekey can find the list's members.
 This contract is consumed by `apshell`, the in-tree `internal/signerclient`, and external SDK clients in the `aplane-algo/aplanesdk` repo (Go, TypeScript, Python). It documents the request/response wire format, status codes, fixed runtime binding, the `/sign/cancel` lifecycle, the error model, and the SDK contracts.
 The SDKs are for spender clients: they cover transaction signing and account
 inventory, not the agent-only routes (`/cosigners`, `/policy/...`,
-`/assets/lookup`, `/changes`). Their one consumer is apagent, which ships from this
+`/assets/lookup`, `/changes`, `/admin/generate/compare`). Their one consumer is apagent, which ships from this
 repository and calls them through `internal/signerclient` with the DTOs of
 `pkg/signerapi`; their fixtures are in `test/contracts/agentapi/`.
 The DTO and error-code source of truth is `pkg/signerapi`, which in-repo
@@ -1508,7 +1508,7 @@ by the SSH connection it arrived on: the enrolled key that authenticated
 that connection becomes the request's `client:<fingerprint>` principal (or
 `agent:<fingerprint>` for an agent's key, which reaches only `/status`,
 `/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
-`/admin/generate/prepare`, the policy reads under `/policy/`,
+`/admin/generate/prepare`, `/admin/generate/compare`, the policy reads under `/policy/`,
 `/assets/lookup` and its changes under `/changes`), and
 every authenticated handler uses the process-owned product runtime. HTTP requests and authorization
 resources carry no runtime or store selector. Status and audit fields identify
@@ -1540,6 +1540,7 @@ request state and principals without a runtime ID.
 | `POST` | `/plan` | yes | yes |
 | `POST` | `/admin/generate` | yes | yes |
 | `POST` | `/admin/generate/prepare` | yes | yes |
+| `POST` | `/admin/generate/compare` | yes (agents only) | yes |
 | `DELETE` | `/admin/keys` | yes | yes |
 | `POST` | `/admin/rotating/recover` | yes | to start; a cancel answers while locked |
 
@@ -1609,7 +1610,8 @@ and `error_code_classifications.json`. The shared set, the codes any route may
 answer, is in `test/contracts/signerapi/` and the SDKs mirror it. The agent
 set, the codes only the agent-only routes answer (`policy_snapshot_changed`,
 `asset_in_set`, `rate_limited`, `policy_invalid`, `no_change`,
-`change_conflict`, `change_queue_full` and `change_not_pending` today), is in `test/contracts/agentapi/` and
+`change_conflict`, `change_queue_full`, `change_not_pending` and
+`reference_in_use` today), is in `test/contracts/agentapi/` and
 is not part of the SDKs: a client is refused `403 forbidden` at those routes
 before any of them can arise. A new code that only agent routes answer joins
 the agent set. The contract tests require every constant in
@@ -1636,9 +1638,9 @@ Timeout behavior:
   `/health` 3 seconds, `/status` 5 seconds, inventory requests 30 seconds
   (the agent reads `/cosigners`, `/policy/...`, `/assets/lookup`, `GET
   /changes` and `GET /changes/{id}` among them), mutations 60 seconds
-  (`/admin/generate` and `/admin/generate/prepare`, which waits on the
-  store's mutation lock, `POST /changes` and `DELETE /changes/{id}` among
-  them), `/plan` 60 seconds,
+  (`/admin/generate`, and `/admin/generate/prepare` and
+  `/admin/generate/compare`, which wait on the store's mutation lock,
+  `POST /changes` and `DELETE /changes/{id}` among them), `/plan` 60 seconds,
   `/sign/rotating/prepare` 60 seconds, `/sign/cancel` 5 seconds,
   `/sign/component` 2 minutes for cosigner targets, `/sign/assemble` 2 minutes,
   and `/sign`, `/sign/rotating/sign`, or approval-bearing `/sign/component` based on approval wait.
@@ -2703,7 +2705,12 @@ stored metadata resolve the provider and any composed template's base primitive.
 `/admin/generate/prepare`:
 
 - request is `/admin/generate`'s, judged under the same rules for the caller's
-  role, the agent rules and the label check included
+  role, the agent rules and the label check included. A key type no LogicSig
+  provider describes is refused when this signer has no generator for it,
+  as generation refuses it. Of the generators, only the rotating ones check
+  their parameters, the network, and preparation runs that check as
+  generation does; native and witness generators check none, and take and
+  drop a parameter they do not use, at preparation and generation alike
 - creates nothing, changes no store state, and grants nothing: generation
   repeats every check
 - response has `key_type`, optional `parameters` (normalized, with a
@@ -2713,6 +2720,80 @@ stored metadata resolve the provider and any composed template's base primitive.
   optional `warnings`. No address: it depends on a spending key that does not
   exist yet
 - open to clients and agents (`keys.generate`)
+
+`/admin/generate/compare`:
+
+- `POST`; agents only (`keys.compare`, which the product admin's allowlist
+  also holds), `403` for a client; a locked signer answers `403 locked`
+- request is `/admin/generate`'s with `address`, a key the caller generated.
+  It tells apagent whether a key it already holds under a deployment's label
+  is the one the deployment would create. `address` names the key as the
+  node names its keys, in canonical form: an Algorand address on a signer, a
+  Witness Key ID on a cosigner, where an agent compares the witness keys it
+  generated; any other value, none included, is `400 bad_request`
+- an agent compares only the keys whose `generated_by` is its own principal,
+  as it reads only their policies; a caller of any other role compares any
+  key. A key the node does not hold is `404 not_found`, and a client's,
+  another agent's, or one that records no generator is `403 forbidden`
+- the key is read from the store, under the store's mutation lock, which
+  every key write takes, never from the key index the signer serves, which
+  a reload that failed after a key change leaves behind the store: a key
+  deleted and made again under the same address (a generic LogicSig's is
+  its program's hash) is compared as the store records it, its generator
+  and key type included. An entry in the keys directory that does not read,
+  a damaged key file or one that is no aplane key, leaves the store
+  defective (the next reload enters recovery) and what it records unknown,
+  so the comparison refuses with `500 internal` whichever key it names, as
+  an agent's enrollment approval does; a retry does not help until the
+  operator repairs the store
+- the request is prepared as `/admin/generate/prepare` prepares it, with
+  every check generation makes before it builds the key, so a request
+  generation would refuse is refused rather than compared, unless only
+  building the key (rendering and compiling its program, writing its file)
+  finds the fault. Among them are a key type the operator disabled, a
+  `require_contained` or `require_cosigner` set since the key was made, and
+  a rotating key type's network. The label check is the one difference: the
+  compared key's own label passes it, and a label any other key holds is
+  still `409 label_in_use`
+- creates nothing, writes nothing, and mints no generation
+- response has `result` and optional `differences`, a list of facts, each
+  with `fact` and, for a parameter, `name`. The facts are compared in order:
+  - `key_type`: when it differs, nothing else is compared
+  - `definition`: the fingerprint of the definition the key records as its
+    provenance, against the one the request would record. A key type with
+    no definition fingerprint (a native or rotating key, the plain host's
+    plain program) records none, and its request would record none either:
+    there is no definition to compare, and it is no difference
+  - `parameter`: each normalized creation parameter either side has, by
+    name. A key whose host has a rekey-to list records `rekey_to_root`,
+    which generation derives from the new spending key and a request never
+    carries, so it is left out there; on any other key a parameter of that
+    name is compared, since a template without a host may declare one
+- `result` is:
+  - `match`: no fact differs and every fact either side has is established;
+    `differences` is absent
+  - `differs`: at least one fact differs; `differences` lists those
+  - `unverifiable`: none differs, and at least one cannot be established
+    from the key's record; `differences` lists those. A key that records no
+    definition fingerprint while the request would record one leaves
+    `definition` unverifiable. Only LogicSig keys record their creation
+    parameters, so against any other key each parameter of the request is
+    unverifiable, never a match: a rotating key keeps its network as a
+    genesis hash only in its encrypted payload, which a scan of the store
+    does not read out, so a rotating request, which must name a network,
+    always compares as `unverifiable`
+- the answer names facts, never the key's values. It is still an equality
+  test of each value the key records against the request's: a request
+  names a value and learns whether the key records the same one, for every
+  creation parameter, those `/keys` does not list included, and `rekey_to`,
+  a rekey-to list's entries, as one whole list. That is the caller's own
+  key, which it generated from a request naming those values; any other
+  key is refused before the request is prepared, so the comparison reveals
+  nothing of a key that is not the caller's
+- the boundary digest is not a fact of its own: a key does not record it,
+  and it is a digest of the selected program's fingerprint, its profile and
+  its behavior parameters, which the definition fingerprint and the
+  parameters already fix, so it could never disagree with them
 
 `/cosigners`:
 
@@ -3031,7 +3112,8 @@ The SDKs are for spender clients. They cover transaction signing (`/plan`,
 `/sign`, the component, assembly and rotating requests, `/sign/cancel`) and
 account inventory (`/status`, `/keys`, `/keytypes`); they also still expose key
 generation and deletion. The agent-only routes (`/cosigners`, `/policy/context`,
-`/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`) and the error
+`/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`, `/changes`,
+`/admin/generate/compare`) and the error
 codes only they answer are not part of the SDKs: their one consumer is
 apagent, which ships from this repository and uses `pkg/signerapi` directly.
 

@@ -80,6 +80,10 @@ func rekeyListRoot(params map[string]string) ([]byte, error) {
 // SplitGeneratedParams separates the parameters key generation adds (the
 // rekey-to list's root) from the creation parameters, which are validated
 // without them. It is the one place that decides which names are generated.
+// Whether a given account has one is its host's: PrepareRekeyList adds the
+// root only for a host with a rekey-to list, which the account records
+// beside it (hostmeta.Metadata.RekeyList), so a reader of a stored record
+// takes it from there.
 func SplitGeneratedParams(params map[string]string) (request, generated map[string]string) {
 	value, ok := params[hostmeta.RekeyListRootParameter]
 	if !ok {

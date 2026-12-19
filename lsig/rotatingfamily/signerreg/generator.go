@@ -62,6 +62,15 @@ func (g generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr 
 	}, nil
 }
 
+var _ keygen.ParamsChecker = generator{}
+
+// CheckParams refuses the parameters GenerateRandom refuses: it reads the
+// network as GenerateRandom does.
+func (generator) CheckParams(params map[string]string) error {
+	_, err := GenesisHashParameter(params)
+	return err
+}
+
 func (generator) GenerateFromSeed(context.Context, storepaths.Paths, []byte, *crypto.Keyring, string, map[string]string, keys.Provenance) (*keygen.GenerationResult, error) {
 	return nil, fmt.Errorf("rotating accounts cannot be generated from a raw seed")
 }

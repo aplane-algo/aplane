@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
+	"github.com/aplane-algo/aplane/internal/keygen"
 	"github.com/aplane-algo/aplane/internal/witness"
 )
 
@@ -43,14 +44,9 @@ type PreparedGeneration struct {
 // before the review rather than after it. An agent's request is judged under
 // the agent rules, as its generation would be.
 func (s Service) PrepareGenerateKey(ctx context.Context, keyType string, params map[string]string, label string) (*PreparedGeneration, *Error) {
-	if err := checkLabel(label); err != nil {
+	agent, err := checkGenerationRequest(ctx, label, params)
+	if err != nil {
 		return nil, err
-	}
-	agent := agentCaller(ctx)
-	if agent {
-		if err := checkAgentRequest(label, params); err != nil {
-			return nil, err
-		}
 	}
 	unlockMutation, lockErr := s.lockUnlockedMutation()
 	if lockErr != nil {
@@ -60,6 +56,12 @@ func (s Service) PrepareGenerateKey(ctx context.Context, keyType string, params 
 	if err := checkLabelFree(s.Runtime, label); err != nil {
 		return nil, err
 	}
+	return s.prepareLocked(keyType, params, agent)
+}
+
+// prepareLocked runs generation's checks after the label's, and describes
+// the account the request would create. The caller holds the mutation lock.
+func (s Service) prepareLocked(keyType string, params map[string]string, agent bool) (*PreparedGeneration, *Error) {
 	creation, resolveErr := s.resolveCreation(keyType, params, agent)
 	if resolveErr != nil {
 		return nil, resolveErr
@@ -87,6 +89,8 @@ func (s Service) PrepareGenerateKey(ctx context.Context, keyType string, params 
 		if based, ok := provider.(interface{ BaseKeyType() string }); ok {
 			prepared.BaseKeyType = based.BaseKeyType()
 		}
+	} else if err := checkGeneratorParams(creation.keyType, creation.params); err != nil {
+		return nil, err
 	}
 	if creation.instance != nil {
 		prepared.Fingerprint = creation.instance.Fingerprint
@@ -98,6 +102,28 @@ func (s Service) PrepareGenerateKey(ctx context.Context, keyType string, params 
 		return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 	}
 	return prepared, nil
+}
+
+// checkGeneratorParams refuses, for a key type no provider describes, what
+// generation refuses before it generates: a key type with no generator here,
+// and the parameters a generator that checks them refuses
+// (keygen.ParamsChecker), which only the rotating ones do, for their
+// network. Native and witness generators check none: they take and drop a
+// parameter they do not use, at generation as here. Prepare makes no other
+// generator lookup to reuse: resolveCreation resolves only the provider.
+func checkGeneratorParams(keyType string, params map[string]string) *Error {
+	generator, err := keygen.GetGenerator(keyType)
+	if err != nil {
+		return &Error{Kind: ErrorInvalidInput, Message: err.Error()}
+	}
+	checker, ok := generator.(keygen.ParamsChecker)
+	if !ok {
+		return nil
+	}
+	if err := checker.CheckParams(params); err != nil {
+		return &Error{Kind: ErrorInvalidInput, Message: err.Error()}
+	}
+	return nil
 }
 
 // resolveAuthorityIDs names the external keys the account would depend on, so a

@@ -622,6 +622,65 @@ type AdminGeneratePrepareResponse struct {
 	Warnings []string  `json:"warnings,omitempty"`
 }
 
+// AdminGenerateCompareRequest is the request payload for POST
+// /admin/generate/compare: a generation request, as POST /admin/generate
+// takes it, and the address of a key the caller generated to compare with
+// the account it would create.
+type AdminGenerateCompareRequest struct {
+	AdminGenerateRequest
+	// Address names the key as the node names its keys, in canonical form:
+	// an Algorand address on a signer, a Witness Key ID on a cosigner. The
+	// signer refuses any other form.
+	Address string `json:"address"`
+}
+
+// The results of POST /admin/generate/compare.
+const (
+	// ComparisonMatch: no fact differs, and every fact either side has is
+	// established. A fact neither side has is not compared: a key type with
+	// no definition fingerprint records none, and its request would record
+	// none either.
+	ComparisonMatch = "match"
+	// ComparisonDiffers: at least one fact differs.
+	ComparisonDiffers = "differs"
+	// ComparisonUnverifiable: no fact differs, and at least one could not be
+	// established from the held key's record.
+	ComparisonUnverifiable = "unverifiable"
+)
+
+// The facts POST /admin/generate/compare compares, in its order.
+const (
+	// ComparisonFactKeyType is the key type. When it differs, nothing else
+	// is compared.
+	ComparisonFactKeyType = "key_type"
+	// ComparisonFactDefinition is the fingerprint of the definition the
+	// account records as its provenance.
+	ComparisonFactDefinition = "definition"
+	// ComparisonFactParameter is one normalized creation parameter, which
+	// ComparisonDifference.Name names.
+	ComparisonFactParameter = "parameter"
+)
+
+// ComparisonDifference is one fact behind a comparison's result.
+type ComparisonDifference struct {
+	Fact string `json:"fact"`
+	// Name is the parameter's name, for ComparisonFactParameter.
+	Name string `json:"name,omitempty"`
+}
+
+// AdminGenerateCompareResponse is the response from POST
+// /admin/generate/compare. It names facts, never the held key's values, but
+// it does tell the caller whether each value its own key records equals the
+// request's.
+type AdminGenerateCompareResponse struct {
+	// Result is ComparisonMatch, ComparisonDiffers or ComparisonUnverifiable.
+	Result string `json:"result"`
+	// Differences are the facts behind Result: those that differ, or, when
+	// none does, those the held key's record cannot establish. Empty on a
+	// match.
+	Differences []ComparisonDifference `json:"differences,omitempty"`
+}
+
 // CosignerReferenceInfo is a cosigner reference the operator imported: a
 // name for a cosigner's witness key. A generation names a cosigner by its
 // Witness Key ID; an agent's must.

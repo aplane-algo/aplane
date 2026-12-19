@@ -1268,6 +1268,7 @@ compromised.
 | `POST /assets/lookup` | Required (agents only) |
 | `POST /admin/generate` | Required |
 | `POST /admin/generate/prepare` | Required |
+| `POST /admin/generate/compare` | Required (agents only) |
 | `DELETE /admin/keys` | Required |
 | `GET /health` | Not required (public health check) |
 

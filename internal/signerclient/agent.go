@@ -52,6 +52,14 @@ func atSnapshot(path, snapshot string) string {
 	return path + "?" + url.Values{"snapshot": {snapshot}}.Encode()
 }
 
+// CompareGeneration compares a key the agent generated with the account a
+// generation request would create (POST /admin/generate/compare). It waits
+// on the store's mutation lock as a generation does, so it takes a
+// mutation's deadline.
+func (c *Client) CompareGeneration(ctx context.Context, req signerapi.AdminGenerateCompareRequest) (*signerapi.AdminGenerateCompareResponse, error) {
+	return doJSON[signerapi.AdminGenerateCompareResponse](c, ctx, http.MethodPost, "/admin/generate/compare", req, answersOK, mutationTimeout, "failed to compare generation")
+}
+
 // LookupAsset asks the node's algod for an asset its ASA set could add
 // (POST /assets/lookup). The node keeps nothing.
 func (c *Client) LookupAsset(ctx context.Context, req signerapi.AssetLookupRequest) (*signerapi.AssetLookupResponse, error) {

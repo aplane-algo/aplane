@@ -1,6 +1,10 @@
 {
   "schema_version": 1,
   "fixtures": [
+    "admin_generate_compare_request.json",
+    "admin_generate_compare_response_differs.json",
+    "admin_generate_compare_response_match.json",
+    "admin_generate_compare_response_unverifiable.json",
     "asset_lookup_request.json",
     "asset_lookup_response.json",
     "change_file_request.json",

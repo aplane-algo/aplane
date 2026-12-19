@@ -47,6 +47,22 @@ func (fs *Signer) handleAdminGeneratePrepare(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, response)
 }
 
+// handleAdminGenerateCompare handles POST /admin/generate/compare: how a key
+// the caller generated compares with the account a generation request would
+// create, without generating anything.
+func (fs *Signer) handleAdminGenerateCompare(w http.ResponseWriter, r *http.Request) {
+	ir, req, ok := decodeAuthenticatedJSONRequest[signerapi.AdminGenerateCompareRequest](fs, w, r, http.MethodPost)
+	if !ok {
+		return
+	}
+	response, err := fs.restService().AdminGenerateCompare(r.Context(), ir, req)
+	if err != nil {
+		writeServiceErrorJSON(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 // handleAdminDelete handles DELETE /admin/keys for key deletion via REST.
 func (fs *Signer) handleAdminDelete(w http.ResponseWriter, r *http.Request) {
 	ir, ok := requireMethodAndRuntime(fs, w, r, http.MethodDelete)

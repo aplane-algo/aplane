@@ -44,16 +44,10 @@ type ChangeAudit interface {
 }
 
 // KeyOwnership reports whether the node holds selector, and whether
-// identity may act on its policy: an agent only on keys it generated, whose
-// recorded generated_by is the agent's principal; any other caller on any
-// held key. /keys names every key's generator, so the answer reveals
-// nothing.
+// identity may act on its policy (auth.Identity.OwnsKey).
 func KeyOwnership(ir *productruntime.Runtime, identity *auth.Identity, selector string) (held, owned bool) {
 	metadata, held := ir.KeyIndexSnapshot().KeyMetadata[selector]
-	if !held {
-		return false, false
-	}
-	return true, identity.Role != auth.RoleAgent || metadata.GeneratedBy == identity.ID
+	return held, held && identity.OwnsKey(metadata.GeneratedBy)
 }
 
 // FileChange files an agent's proposal for the operator's review. Under the

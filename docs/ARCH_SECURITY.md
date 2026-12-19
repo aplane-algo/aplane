@@ -161,13 +161,14 @@ Clients should:
 - `POST /assets/lookup` - Observe an asset the node's ASA set could add, rate-bounded (agents only)
 - `POST /admin/generate` - Generate new keys
 - `POST /admin/generate/prepare` - Preview a generation without generating
+- `POST /admin/generate/compare` - Compare a key the agent generated with a generation request, without generating (agents only)
 - `DELETE /admin/keys` - Delete keys
 - `POST /admin/rotating/recover` - Start or cancel a rotating account's stage recovery
 
 **Request Size Limits:**
 - JSON POST endpoints (`/sign`, `/sign/component`, `/sign/assemble`,
   `/sign/cancel`, `/sign/rotating/prepare`, `/sign/rotating/sign`, `/plan`,
-  `/admin/generate`, `/admin/generate/prepare`, and `/admin/rotating/recover`) enforce a 5 MB request body limit
+  `/admin/generate`, `/admin/generate/prepare`, `/admin/generate/compare`, and `/admin/rotating/recover`) enforce a 5 MB request body limit
 - Oversized requests receive HTTP 413 (Payload Too Large)
 - All authentication error responses use JSON format (not text/plain)
 
@@ -1054,12 +1055,17 @@ Important implications:
   recovery grant schedules seed-derived background computation, so it is
   gated like signing.
 - `AgentAllowedActions` grants `identity.view`, `keys.view`,
-  `keytypes.view`, `cosigners.view`, `keys.generate`, `policy.view` and
-  `changes.propose`: an
+  `keytypes.view`, `cosigners.view`, `keys.generate`, `keys.compare`,
+  `policy.view` and `changes.propose`: an
   agent reads public inventory, the cosigner references by name included
   (`/cosigners`, which a client is refused; a client still sees Witness Key
   IDs among a cosigned key type's `/keytypes` choices), generates aplane
-  keys, recorded as its own (`generated_by`), and reads policy: the node's
+  keys, recorded as its own (`generated_by`), compares a key it generated
+  with a generation request (`/admin/generate/compare`, which a client is
+  refused; the answer names facts, never the key's values, though it tells
+  the agent whether each value its own key records, a rekey-to list's
+  entries as one list included, equals the request's, and any other key is
+  refused before the request is prepared), and reads policy: the node's
   policy context, the default, and the governing document of each key it
   generated (`/policy/...`), and observes assets the ASA set could add
   (`/assets/lookup`, at most 20 a minute per principal, since each may read the
@@ -1194,6 +1200,7 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `sign.approve` | Approve or reject signing request | `sign_request` | No |
 | `keys.view` | List keys or view key details | `keys`, `key` | Yes for key list/details |
 | `keys.generate` | Generate a key | `key` | Yes |
+| `keys.compare` | Over HTTP only, an agent's comparison of a key it generated with a generation request (`POST /admin/generate/compare`); it creates nothing | `key` | Yes |
 | `keys.import` | Import a key | `key` | Yes |
 | `keys.export` | Explicitly reveal a native key's mnemonic over local IPC | `key` | Yes |
 | `keys.delete` | Delete a key, in the TUI, with `apadmin key delete`, or over HTTP | `key` | Yes |
@@ -1255,8 +1262,8 @@ Enforced callsites:
   `/sign/component`, `/sign/assemble`, `/sign/rotating/prepare`, `/sign/rotating/sign`, `/sign/cancel`, `/plan`,
   `/status`, `/keys`, `/keytypes`, `/cosigners`, `/policy/context`,
   `/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`,
-  `/admin/generate`, `/admin/generate/prepare`, `/admin/keys`, and
-  `/admin/rotating/recover` with `requireAuth`.
+  `/admin/generate`, `/admin/generate/prepare`, `/admin/generate/compare`,
+  `/admin/keys`, and `/admin/rotating/recover` with `requireAuth`.
 - `internal/signerapp/daemon/http_auth.go` calls `Authorizer.Authorize` after
   authentication and before the handler executes.
 - `internal/signerapp/adminserver/session.go` gates auth-time unlock through
@@ -2003,6 +2010,7 @@ mux.HandleFunc("/policy/keys/{selector}", server.requireAuth(auth.ActionPolicyVi
 mux.HandleFunc("/assets/lookup", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "asset"}, server.handleAssetLookup))
 mux.HandleFunc("/admin/generate", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGenerate))
 mux.HandleFunc("/admin/generate/prepare", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGeneratePrepare))
+mux.HandleFunc("/admin/generate/compare", server.requireAuth(auth.ActionKeysCompare, auth.Resource{Type: "key"}, server.handleAdminGenerateCompare))
 mux.HandleFunc("/admin/keys", server.requireAuth(auth.ActionKeysDelete, auth.Resource{Type: "key"}, server.handleAdminDelete))
 ```
 

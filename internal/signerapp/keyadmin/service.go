@@ -50,6 +50,7 @@ const (
 	ErrorInvalidPassphrase             = svcerr.KindInvalidPassphrase
 	ErrorLocked                        = svcerr.KindLocked
 	ErrorNotFound                      = svcerr.KindNotFound
+	ErrorForbidden                     = svcerr.KindForbidden
 	ErrorCacheRefresh                  = svcerr.KindCacheRefresh
 	ErrorRecoveryBlocked               = svcerr.KindRecoveryBlocked
 	ErrorSourceTokenNotSet             = svcerr.KindSourceTokenNotSet
@@ -213,6 +214,22 @@ type ReviewedValues struct {
 	BoundaryDigest string
 }
 
+// checkGenerationRequest applies the checks a generation request takes before
+// the mutation lock: its label's form and, from an agent, the agent rules. It
+// reports whether the caller is an agent.
+func checkGenerationRequest(ctx context.Context, label string, params map[string]string) (bool, *Error) {
+	if err := checkLabel(label); err != nil {
+		return false, err
+	}
+	agent := agentCaller(ctx)
+	if agent {
+		if err := checkAgentRequest(label, params); err != nil {
+			return false, err
+		}
+	}
+	return agent, nil
+}
+
 // GenerateKey creates a key with no prior review. See GenerateReviewedKey.
 func (s Service) GenerateKey(ctx context.Context, keyType string, params map[string]string, provenance keys.Provenance) (*GenerateResult, *Error) {
 	return s.GenerateReviewedKey(ctx, keyType, params, ReviewedValues{}, provenance)
@@ -223,14 +240,9 @@ func (s Service) GenerateKey(ctx context.Context, keyType string, params map[str
 // operator reviewed it.
 func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params map[string]string, reviewed ReviewedValues, provenance keys.Provenance) (*GenerateResult, *Error) {
 	ir := s.Runtime
-	if err := checkLabel(provenance.Label); err != nil {
-		return nil, err
-	}
-	agent := agentCaller(ctx)
-	if agent {
-		if err := checkAgentRequest(provenance.Label, params); err != nil {
-			return nil, err
-		}
+	agent, requestErr := checkGenerationRequest(ctx, provenance.Label, params)
+	if requestErr != nil {
+		return nil, requestErr
 	}
 	unlockMutation, lockErr := s.lockAdmittedMutation(ctx)
 	if lockErr != nil {
