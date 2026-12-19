@@ -8,16 +8,17 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/keylabel"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 )
 
-// checkLabel refuses a label keys.ValidLabel does not admit, before the
+// checkLabel refuses a label keylabel.Valid does not admit, before the
 // writer takes the mutation lock or does any work. The codec refuses one too,
 // as a malformed record; this layer is the request's typed refusal.
 func checkLabel(label string) *Error {
-	if label != "" && !keys.ValidLabel(label) {
-		return &Error{Kind: ErrorInvalidInput, Message: fmt.Sprintf("label %q: %v", label, keys.ErrInvalidLabel)}
+	if label != "" && !keylabel.Valid(label) {
+		return &Error{Kind: ErrorInvalidInput, Message: fmt.Sprintf("label %q: %v", label, keylabel.ErrInvalid)}
 	}
 	return nil
 }

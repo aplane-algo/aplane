@@ -964,7 +964,7 @@ type PrepareGenerateResultMessage struct {
 type GenerateKeyMessage struct {
 	BaseMessage
 	KeyType string `json:"key_type"` // Versioned key type: "native.ed25519", "aplane.falcon1024.v1", "aplane.htlc.v1", etc.
-	// Label, when set, is the new key's label (keys.ValidLabel); no other
+	// Label, when set, is the new key's label (keylabel.Valid); no other
 	// key on the node may hold it.
 	Label string `json:"label,omitempty"`
 	// The Expected fields come from prepare_generate_result. Generation rejects

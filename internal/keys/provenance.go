@@ -5,36 +5,13 @@ package keys
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
+	"github.com/aplane-algo/aplane/internal/keylabel"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
-
-// MaxLabelBytes bounds an aplane key's label.
-const MaxLabelBytes = 64
-
-// ValidLabel reports whether label is one an aplane key may carry: a
-// lowercase letter, then up to 63 lowercase letters, digits, '_' or '-'. The
-// grammar keeps a label safe to show and to name a key by in a file or a
-// command line, unquoted and unescaped.
-func ValidLabel(label string) bool {
-	if label == "" || len(label) > MaxLabelBytes || label[0] < 'a' || label[0] > 'z' {
-		return false
-	}
-	for i := 1; i < len(label); i++ {
-		c := label[i]
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
-			return false
-		}
-	}
-	return true
-}
-
-// ErrInvalidLabel refuses a label ValidLabel does not admit.
-var ErrInvalidLabel = fmt.Errorf("a label is a lowercase letter, then up to %d lowercase letters, digits, '_' or '-'", MaxLabelBytes-1)
 
 // Provenance is what an aplane key records about how it came to be on this
 // node: the label it was given, if any, and the principal that wrote it.
@@ -81,8 +58,8 @@ func LabelHolders(active storepaths.GenPaths, kr *crypto.Keyring, excluded map[s
 // optional on a stored record: a key written before provenance existed has
 // neither, and its absent generated_by matches no principal.
 func validateProvenance(label, generatedBy string) error {
-	if label != "" && !ValidLabel(label) {
-		return incompatibleKeyFormat("label %q: %v", label, ErrInvalidLabel)
+	if label != "" && !keylabel.Valid(label) {
+		return incompatibleKeyFormat("label %q: %v", label, keylabel.ErrInvalid)
 	}
 	if generatedBy != "" && !auth.ValidPrincipalID(generatedBy) {
 		return incompatibleKeyFormat("generated_by %q is not a principal ID", generatedBy)
