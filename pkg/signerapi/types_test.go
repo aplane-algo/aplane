@@ -124,6 +124,47 @@ func TestCancelSignRequestValidate(t *testing.T) {
 	}
 }
 
+// An authorizer read names a network, a key, and 1 to MaxAuthorizerAccounts
+// accounts, none twice; the node checks each address itself.
+func TestAccountAuthorizersRequestValidate(t *testing.T) {
+	accounts := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = strings.Repeat(string(rune('A'+i%26)), i/26+1)
+		}
+		return out
+	}
+	valid := AccountAuthorizersRequest{Network: "testnet", Key: "KEY", Accounts: accounts(MaxAuthorizerAccounts)}
+	tests := []struct {
+		name    string
+		change  func(*AccountAuthorizersRequest)
+		wantErr string
+	}{
+		{name: "valid", change: func(*AccountAuthorizersRequest) {}},
+		{name: "no network", change: func(r *AccountAuthorizersRequest) { r.Network = "" }, wantErr: "network is required"},
+		{name: "no key", change: func(r *AccountAuthorizersRequest) { r.Key = "" }, wantErr: "key is required"},
+		{name: "no accounts", change: func(r *AccountAuthorizersRequest) { r.Accounts = nil }, wantErr: "accounts must name 1 to 16"},
+		{name: "too many accounts", change: func(r *AccountAuthorizersRequest) { r.Accounts = accounts(MaxAuthorizerAccounts + 1) }, wantErr: "accounts must name 1 to 16"},
+		{name: "an account twice", change: func(r *AccountAuthorizersRequest) { r.Accounts = []string{"A", "B", "A"} }, wantErr: "accounts[2] repeats"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := valid
+			tt.change(&request)
+			err := request.Validate()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Validate() error = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("Validate() error = %v, want substring %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestSignCancelStateValues(t *testing.T) {
 	if SignCancelStateCanceled != "canceled" {
 		t.Fatalf("SignCancelStateCanceled = %q, want canceled", SignCancelStateCanceled)

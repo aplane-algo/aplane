@@ -2,10 +2,10 @@
 
 These JSON files are committed golden fixtures for the signer HTTP routes only
 an agent may call: `/cosigners`, `/policy/context`, `/policy/default`,
-`/policy/keys/{selector}`, `/assets/lookup`, `/changes` and
-`/admin/generate/compare`. Their one consumer is apagent, which ships from this
-repository and uses `pkg/signerapi` directly. They are tested in this
-repository only and are never copied to the SDK repository.
+`/policy/keys/{selector}`, `/assets/lookup`, `/accounts/authorizers`,
+`/changes` and `/admin/generate/compare`. Their one consumer is apagent, which
+ships from this repository and uses `pkg/signerapi` directly. They are tested
+in this repository only and are never copied to the SDK repository.
 
 The public SDKs cover spender clients: transaction signing and account
 inventory. Their contract is `../signerapi/`, which the external

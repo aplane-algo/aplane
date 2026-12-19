@@ -147,6 +147,7 @@ func strictBodyEndpoints(server *Signer) []struct {
 		{"/admin/generate/compare", server.handleAdminGenerateCompare},
 		{"/admin/rotating/recover", server.handleRotatingRecover},
 		{"/assets/lookup", server.handleAssetLookup},
+		{"/accounts/authorizers", server.handleAccountAuthorizers},
 		{"/changes", server.handleChanges},
 	}
 }
@@ -294,6 +295,7 @@ func TestRequestContractFixturesDecodeStrictly(t *testing.T) {
 		"signerapi/rotating_sign_request.json":               func() any { return &signerapi.RotatingSignRequest{} },
 		"signerapi/rotating_recover_request.json":            func() any { return &signerapi.RotatingRecoverRequest{} },
 		"signerapi/admin_generate_request_generic.json":      func() any { return &signerapi.AdminGenerateRequest{} },
+		"agentapi/account_authorizers_request.json":          func() any { return &signerapi.AccountAuthorizersRequest{} },
 		"agentapi/admin_generate_compare_request.json":       func() any { return &signerapi.AdminGenerateCompareRequest{} },
 		"agentapi/asset_lookup_request.json":                 func() any { return &signerapi.AssetLookupRequest{} },
 		"agentapi/change_file_request.json":                  func() any { return &signerapi.FileChangeRequest{} },
@@ -342,6 +344,7 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 		"/admin/generate/compare": func() any { return &signerapi.AdminGenerateCompareRequest{} },
 		"/admin/rotating/recover": func() any { return &signerapi.RotatingRecoverRequest{} },
 		"/assets/lookup":          func() any { return &signerapi.AssetLookupRequest{} },
+		"/accounts/authorizers":   func() any { return &signerapi.AccountAuthorizersRequest{} },
 		"/changes":                func() any { return &signerapi.FileChangeRequest{} },
 	}
 	var mu sync.Mutex
@@ -452,6 +455,10 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 		},
 		func() error {
 			_, err := client.LookupAsset(ctx, signerapi.AssetLookupRequest{Network: "testnet", AssetID: 7})
+			return err
+		},
+		func() error {
+			_, err := client.AccountAuthorizers(ctx, signerapi.AccountAuthorizersRequest{Network: "testnet", Key: "HELD", Accounts: []string{"ACCT"}})
 			return err
 		},
 		func() error {

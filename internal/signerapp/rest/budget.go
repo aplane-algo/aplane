@@ -9,13 +9,13 @@ import (
 )
 
 // Requests each principal may make of a kind in a budgetPeriod. Starting
-// values: each asset lookup reads the node's algod, each change write holds
+// values: each chain read reads the node's algod, each change write holds
 // the store mutation lock while it judges a proposal and rewrites the
 // change queue, and an agent can be induced to make any request its
 // credential allows.
 const (
 	budgetPeriod          = time.Minute
-	assetLookupsPerWindow = 20
+	chainReadsPerWindow   = 20
 	changeWritesPerWindow = 30
 )
 
@@ -24,7 +24,7 @@ const (
 // that kind in it. The zero value is ready to use.
 type AgentBudgets struct {
 	mu           sync.Mutex
-	assetLookups map[string]budgetWindow
+	chainReads   map[string]budgetWindow
 	changeWrites map[string]budgetWindow
 	now          func() time.Time // nil is time.Now; tests set it
 }
@@ -34,21 +34,22 @@ type budgetWindow struct {
 	count int
 }
 
-// AllowAssetLookup counts one asset lookup by principal and reports whether
-// it is within the budget.
-func (b *AgentBudgets) AllowAssetLookup(principal string) bool {
-	return b.allow(&b.assetLookups, principal, assetLookupsPerWindow)
+// AllowChainReads counts n reads of the node's algod by principal, an asset
+// lookup one and an authorizer read one for each account, and reports
+// whether all n are within the budget. Reads past it count nothing.
+func (b *AgentBudgets) AllowChainReads(principal string, n int) bool {
+	return b.allow(&b.chainReads, principal, chainReadsPerWindow, n)
 }
 
 // AllowChangeWrite counts one filing or withdrawal by principal and
 // reports whether it is within the budget.
 func (b *AgentBudgets) AllowChangeWrite(principal string) bool {
-	return b.allow(&b.changeWrites, principal, changeWritesPerWindow)
+	return b.allow(&b.changeWrites, principal, changeWritesPerWindow, 1)
 }
 
-// allow counts one request in used. Windows that have ended are dropped, so
+// allow counts n requests in used. Windows that have ended are dropped, so
 // the map holds only the principals active in the last window.
-func (b *AgentBudgets) allow(used *map[string]budgetWindow, principal string, limit int) bool {
+func (b *AgentBudgets) allow(used *map[string]budgetWindow, principal string, limit, n int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := time.Now()
@@ -64,13 +65,13 @@ func (b *AgentBudgets) allow(used *map[string]budgetWindow, principal string, li
 	if !ok {
 		w = budgetWindow{start: now}
 	}
-	if w.count >= limit {
+	if w.count+n > limit {
 		return false
 	}
 	if *used == nil {
 		*used = make(map[string]budgetWindow)
 	}
-	w.count++
+	w.count += n
 	(*used)[principal] = w
 	return true
 }

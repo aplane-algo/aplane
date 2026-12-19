@@ -66,6 +66,13 @@ func (c *Client) LookupAsset(ctx context.Context, req signerapi.AssetLookupReque
 	return doJSON[signerapi.AssetLookupResponse](c, ctx, http.MethodPost, "/assets/lookup", req, answersOK, inventoryTimeout, "failed to look up asset")
 }
 
+// AccountAuthorizers asks the node's algod who authorizes each of the
+// accounts, for a key the agent generated (POST /accounts/authorizers).
+// The node keeps nothing.
+func (c *Client) AccountAuthorizers(ctx context.Context, req signerapi.AccountAuthorizersRequest) (*signerapi.AccountAuthorizersResponse, error) {
+	return doJSON[signerapi.AccountAuthorizersResponse](c, ctx, http.MethodPost, "/accounts/authorizers", req, answersOK, inventoryTimeout, "failed to read account authorizers")
+}
+
 // FileChange files a change for the operator's review (POST /changes). The
 // node answers 201 for a new change and 200 when the request ID returned
 // the change it filed before, which the response's Replayed reports.

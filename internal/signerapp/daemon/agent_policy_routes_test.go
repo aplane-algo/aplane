@@ -220,8 +220,8 @@ func (a *algodAssets) set(change func(*algodAssets)) {
 	change(a)
 }
 
-// serveAssets makes node the algod the server reads testnet from.
-func serveAssets(server *Signer, node *algodAssets) {
+// serveAlgod makes node the algod the server reads testnet from.
+func serveAlgod(server *Signer, node http.RoundTripper) {
 	server.config.Algod = config.AlgodConfig{"testnet": &config.AlgodNetworkConfig{Server: "http://mock-algod/SECRET-PATH"}}
 	server.makeAlgod = func(serverURL, token string) (*algod.Client, error) {
 		return algod.MakeClientWithTransport(serverURL, token, nil, node)
@@ -235,7 +235,7 @@ func serveAssets(server *Signer, node *algodAssets) {
 func TestAssetLookupForAnAgent(t *testing.T) {
 	server, client, agent := routeTestSigner(t)
 	node := &algodAssets{}
-	serveAssets(server, node)
+	serveAlgod(server, node)
 	lookup := func(fingerprint string, role auth.Role, req signerapi.AssetLookupRequest) *httptest.ResponseRecorder {
 		return serveAs(server, fingerprint, role, http.MethodPost, "/assets/lookup", req)
 	}

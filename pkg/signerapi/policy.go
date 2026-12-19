@@ -3,7 +3,10 @@
 
 package signerapi
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Where a governing policy document comes from.
 const (
@@ -106,4 +109,66 @@ type AssetObservation struct {
 // observation of an asset the node's ASA set could add.
 type AssetLookupResponse struct {
 	Asset AssetObservation `json:"asset"`
+}
+
+// MaxAuthorizerAccounts is the most accounts one POST /accounts/authorizers
+// request names.
+const MaxAuthorizerAccounts = 16
+
+// AccountAuthorizersRequest is the request payload for POST
+// /accounts/authorizers.
+type AccountAuthorizersRequest struct {
+	Network string `json:"network"`
+	// Key names a key the caller generated, as the node names its keys. It
+	// admits the caller, as it does for a key's policy read; it does not
+	// scope the accounts: an agent with one key may read any account's
+	// authorizer, which is public chain data.
+	Key string `json:"key"`
+	// Accounts are 1 to MaxAuthorizerAccounts distinct Algorand addresses.
+	Accounts []string `json:"accounts"`
+}
+
+// Validate checks the request's shape; the node checks each address.
+func (r AccountAuthorizersRequest) Validate() error {
+	switch {
+	case r.Network == "":
+		return errors.New("network is required")
+	case r.Key == "":
+		return errors.New("key is required")
+	case len(r.Accounts) == 0 || len(r.Accounts) > MaxAuthorizerAccounts:
+		return fmt.Errorf("accounts must name 1 to %d addresses", MaxAuthorizerAccounts)
+	}
+	seen := make(map[string]bool, len(r.Accounts))
+	for i, account := range r.Accounts {
+		if seen[account] {
+			return fmt.Errorf("accounts[%d] repeats an earlier address", i)
+		}
+		seen[account] = true
+	}
+	return nil
+}
+
+// AccountAuthorizer is the address whose signature an account requires, as
+// the node's algod reported it.
+type AccountAuthorizer struct {
+	Address string `json:"address"`
+	// Authorizer is the account's auth address, or the account itself when
+	// it has none.
+	Authorizer string `json:"authorizer"`
+}
+
+// AccountAuthorizersResponse is the response from POST
+// /accounts/authorizers: one read through the node's own algod for the
+// network. It carries no balance, and the node keeps nothing.
+type AccountAuthorizersResponse struct {
+	Network     string `json:"network"`
+	GenesisHash string `json:"genesis_hash"`
+	// Round is the earliest round among the accounts read.
+	Round uint64 `json:"round"`
+	// Accounts are the accounts read, in the request's order.
+	Accounts []AccountAuthorizer `json:"accounts"`
+	// Unread are the accounts whose own read failed, in the request's
+	// order. When none was read the node answers ErrCodeUnavailable
+	// instead.
+	Unread []string `json:"unread"`
 }

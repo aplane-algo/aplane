@@ -158,6 +158,14 @@ func TestHandlersEnforceTheirMethod(t *testing.T) {
 			wantBody:   "Method not allowed",
 		},
 		{
+			name: "account authorizers requires POST",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handleAccountAuthorizers(w, requestWithIdentity(http.MethodGet, "/accounts/authorizers", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
 			name: "changes takes GET or POST",
 			call: func(w *httptest.ResponseRecorder) {
 				server.handleChanges(w, requestWithIdentity(http.MethodDelete, "/changes", nil))

@@ -164,6 +164,17 @@ func (r GenesisHashNetworkResolver) NetworkForGenesisHashBytes(hash []byte) (str
 	return token, ok
 }
 
+// GenesisHashForNetwork returns the canonical base64 genesis hash the
+// resolver maps to network. A zero resolver maps no network.
+func (r GenesisHashNetworkResolver) GenesisHashForNetwork(network string) (string, bool) {
+	for hash, token := range r.hashToNetwork {
+		if token == network {
+			return hash, true
+		}
+	}
+	return "", false
+}
+
 func cloneStringMap(in map[string]string) map[string]string {
 	if in == nil {
 		return nil

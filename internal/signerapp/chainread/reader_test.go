@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	apconfig "github.com/aplane-algo/aplane/internal/config"
 
@@ -44,6 +45,12 @@ type fakeNode struct {
 	// amounts are balances by address; failFor fails those accounts' reads.
 	amounts map[string]uint64
 	failFor map[string]bool
+	// rounds are rounds by address, round the rest's; delay holds those
+	// accounts' answers back; answerAs answers for those accounts under
+	// another address.
+	rounds   map[string]uint64
+	delay    map[string]time.Duration
+	answerAs map[string]string
 	// versionCalls counts the genesis checks.
 	versionCalls int32
 }
@@ -70,7 +77,16 @@ func (f *fakeNode) serve(t *testing.T) *httptest.Server {
 			if r.URL.Query().Get("exclude") != "all" {
 				t.Errorf("account read did not exclude holdings: %s", r.URL.RawQuery)
 			}
-			body := map[string]any{"address": address, "round": f.round, "amount": f.amounts[address]}
+			time.Sleep(f.delay[address])
+			round, ok := f.rounds[address]
+			if !ok {
+				round = f.round
+			}
+			answered := address
+			if other, ok := f.answerAs[address]; ok {
+				answered = other
+			}
+			body := map[string]any{"address": answered, "round": round, "amount": f.amounts[address]}
 			if f.authAddr != "" {
 				body["auth-addr"] = f.authAddr
 			}
@@ -105,13 +121,20 @@ func readerFor(srv *httptest.Server) Reader {
 var account = types.Address{7}
 
 func TestReadAccountWithoutAuthAddressIsSelfAuthorized(t *testing.T) {
-	node := &fakeNode{genesis: testnetGenesis, round: 1234}
-	view, err := readerFor(node.serve(t)).ReadAccount(context.Background(), testnetGenesis, account)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if view.Authorizer != account || view.Round != 1234 {
-		t.Fatalf("view = %+v", view)
+	for name, authAddr := range map[string]string{
+		"omitted":      "",
+		"zero address": types.ZeroAddress.String(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			node := &fakeNode{genesis: testnetGenesis, round: 1234, authAddr: authAddr}
+			view, err := readerFor(node.serve(t)).ReadAccount(context.Background(), testnetGenesis, account)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.Authorizer != account || view.Round != 1234 {
+				t.Fatalf("view = %+v", view)
+			}
+		})
 	}
 }
 
@@ -140,6 +163,45 @@ func TestReadAccountsReadsEachAccountFromOneCheckedNode(t *testing.T) {
 	}
 	if len(view.Accounts) != 2 || len(view.Failed) != 1 || view.Round != 77 {
 		t.Errorf("view = %+v", view)
+	}
+}
+
+// ReadAccounts reports the earliest round among its reads, whatever order
+// the reads end in: the earliest here is the middle account's, answered
+// last.
+func TestReadAccountsReportsTheEarliestRound(t *testing.T) {
+	first, earliest, last := types.Address{1}, types.Address{2}, types.Address{3}
+	node := &fakeNode{genesis: testnetGenesis,
+		rounds: map[string]uint64{first.String(): 303, earliest.String(): 301, last.String(): 302},
+		delay:  map[string]time.Duration{earliest.String(): 100 * time.Millisecond}}
+	view, err := readerFor(node.serve(t)).ReadAccounts(context.Background(), testnetGenesis, []types.Address{first, earliest, last})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Accounts) != 3 || view.Round != 301 {
+		t.Fatalf("view = %+v, want 3 accounts at round 301", view)
+	}
+}
+
+// An answer for another account than the one asked is no read of it: the
+// account is unavailable, alone, and the rest are read.
+func TestReadAccountRefusesAnAnswerForAnotherAccount(t *testing.T) {
+	other := types.Address{8}
+	node := &fakeNode{genesis: testnetGenesis, round: 5, authAddr: types.Address{9}.String(),
+		answerAs: map[string]string{account.String(): other.String()}}
+	reader := readerFor(node.serve(t))
+	if view, err := reader.ReadAccount(context.Background(), testnetGenesis, account); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("ReadAccount = %+v, %v, want ErrUnavailable", view, err)
+	}
+	view, err := reader.ReadAccounts(context.Background(), testnetGenesis, []types.Address{account, other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, read := view.Accounts[account]; read || !errors.Is(view.Failed[account], ErrUnavailable) {
+		t.Errorf("the account answered for another: read %v, failure %v", read, view.Failed[account])
+	}
+	if _, read := view.Accounts[other]; !read || len(view.Accounts) != 1 {
+		t.Errorf("view = %+v, want only %s read", view, other)
 	}
 }
 

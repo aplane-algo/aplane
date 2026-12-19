@@ -9,6 +9,36 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Agents read who authorizes an account.** `POST /accounts/authorizers`,
+  for agents only (`policy.view`, which clients do not hold), reads accounts'
+  authorizers through the node's own algod, so apagent can check that a
+  deployment's declared rekeys happened. It writes nothing.
+  - The request names a `network`, a `key` the agent generated, which admits
+    the agent as it does for a key's policy read (404 `not_found` for a key
+    the node does not hold, 403 `forbidden` for a client's, another agent's
+    or one that records no generator), and 1 to 16 distinct Algorand
+    `accounts`. The key does not scope the accounts: an agent may read any
+    account's authorizer, which is public chain data. Any other `accounts`,
+    a missing `network` or `key`, or a network the node does not map is 400
+    `bad_request`.
+  - The policy reads' 403 message for a key the agent did not generate is
+    now "an agent may name only keys it generated", the authorizer read's
+    too; the code is still `forbidden`.
+  - The answer has `network`, `genesis_hash`, `round` (the earliest read),
+    `accounts[]` with each read account's `address` and `authorizer` (its
+    auth address, or the account itself when it has none), and `unread[]`,
+    the accounts whose own read failed. It carries no balance. The read
+    lasts at most 15 seconds; when no account is read, the answer is 503
+    `unavailable` with a fixed message, as for asset lookups.
+  - Asset lookups' budget of 20 a minute per principal is now the chain-read
+    budget: an asset lookup counts one, an authorizer read one for each
+    account. An authorizer read counts once it passes its checks, the
+    network's mapping and the key's included, so an unmapped network counts
+    nothing. A read the budget has no room for is 429 `rate_limited` and
+    counts nothing. The `rate_limited` message names chain reads.
+  - Its fixtures are in `test/contracts/agentapi/`; the SDK contract is
+    unchanged. `internal/signerclient` adds `AccountAuthorizers`.
+
 - **Every agent's enrollment approval is bound to the `agent_changes`
   mode, a no-key agent included.** Approving an agent enrolls it under the
   node's mode, which decides whether its changes wait for the operator's

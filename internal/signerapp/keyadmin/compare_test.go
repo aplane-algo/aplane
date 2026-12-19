@@ -18,6 +18,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
+	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
@@ -457,8 +458,8 @@ func TestCompareGenerateKeyRefusesARotatingRequestGenerationRefuses(t *testing.T
 func TestPrepareGenerateKeyResolvesAConfiguredRotatingNetwork(t *testing.T) {
 	_, service := setupRotatingHolder(t)
 	const localGenesis = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	service.NetworkGenesisHashes = func() map[string]string {
-		return map[string]string{"testnet": rotatingTestGenesis, "localnet": localGenesis}
+	service.Networks = func() apconfig.GenesisHashNetworkResolver {
+		return mustNetworks(map[string]string{rotatingTestGenesis: "testnet", localGenesis: "localnet"})
 	}
 	ctx := agentContext()
 	request := map[string]string{rotatingkey.RotatingNetworkParameter: "localnet"}

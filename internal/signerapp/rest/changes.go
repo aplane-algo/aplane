@@ -28,7 +28,7 @@ const maxInvalidProblems = 8
 // for a request ID that returned the change it filed before. Every filing
 // that passes its request checks counts against the agent's change-write
 // budget, one the node then refuses included; an asset filing, which may
-// read the network, counts against its asset-lookup budget as well. A
+// read the network, counts one against its chain-read budget as well. A
 // reference filing needs a signer node, as account signing does; a node's
 // role never changes, so this is the only place it is checked.
 func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req signerapi.FileChangeRequest) (*signerapi.ChangeResponse, int, *svcerr.Error) {
@@ -49,7 +49,7 @@ func (s Service) FileChange(ctx context.Context, ir *productruntime.Runtime, req
 	filing := adminproto.FileChangeRequest{RequestID: req.RequestID, Kind: req.Kind}
 	switch req.Kind {
 	case signerapi.ChangeKindAsset:
-		if err := s.chargeAssetLookup(ctx); err != nil {
+		if err := s.chargeChainReads(ctx, 1); err != nil {
 			return nil, 0, err
 		}
 		filing.Asset = adminproto.LookupASARequest{Network: req.Asset.Network, AssetID: req.Asset.AssetID}
@@ -152,12 +152,12 @@ func (s Service) chargeChangeWrite(ctx context.Context) *svcerr.Error {
 	return nil
 }
 
-// chargeAssetLookup counts one asset lookup against the caller's budget,
-// as chargeChangeWrite does a change write.
-func (s Service) chargeAssetLookup(ctx context.Context) *svcerr.Error {
+// chargeChainReads counts n reads of the node's algod against the caller's
+// budget, as chargeChangeWrite does a change write.
+func (s Service) chargeChainReads(ctx context.Context, n int) *svcerr.Error {
 	identity := auth.IdentityFromContext(ctx)
-	if identity != nil && !s.Deps.Budgets.AllowAssetLookup(identity.ID) {
-		return &svcerr.Error{Kind: svcerr.KindRateLimited, Message: "too many asset lookups; try again in a minute"}
+	if identity != nil && !s.Deps.Budgets.AllowChainReads(identity.ID, n) {
+		return &svcerr.Error{Kind: svcerr.KindRateLimited, Message: "too many chain reads (asset lookups and authorizer reads share one budget); try again in a minute"}
 	}
 	return nil
 }

@@ -62,9 +62,10 @@ func ClientAllowedActions() []auth.Action {
 // enrolled agent key over HTTP: public inventory, cosigner references
 // included, key generation and the comparison of its own keys with a
 // generation request, the policy reads (the node's policy context, the
-// default, the policies of its own keys, and asset lookups), and proposing
-// policy changes for the operator's review. An agent never signs, deletes,
-// recovers, imports or exports keys, approves, or administers the node.
+// default, the policies of its own keys, asset lookups, and accounts'
+// authorizers), and proposing policy changes for the operator's review. An
+// agent never signs, deletes, recovers, imports or exports keys, approves,
+// or administers the node.
 // Further actions join with their routes.
 func AgentAllowedActions() []auth.Action {
 	return []auth.Action{

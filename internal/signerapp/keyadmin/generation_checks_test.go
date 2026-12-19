@@ -17,6 +17,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
+	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore/keystoretest"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -230,12 +231,23 @@ const rotatingTestKeyType = rotatingkey.RotatingTripleWotscV1
 
 const rotatingTestGenesis = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="
 
+// mustNetworks is a genesis-hash mapping of exactly hashToNetwork.
+func mustNetworks(hashToNetwork map[string]string) apconfig.GenesisHashNetworkResolver {
+	resolver, err := apconfig.GenesisHashNetworkResolverOf(hashToNetwork)
+	if err != nil {
+		panic(err)
+	}
+	return resolver
+}
+
 // setupRotatingHolder is a signer that can generate plain hosts and a rotating
 // account.
 func setupRotatingHolder(t *testing.T) (*productruntime.Runtime, Service) {
 	t.Helper()
 	ir, service := setupGeneralProvider(t)
-	service.NetworkGenesisHashes = func() map[string]string { return map[string]string{"testnet": rotatingTestGenesis} }
+	service.Networks = func() apconfig.GenesisHashNetworkResolver {
+		return mustNetworks(map[string]string{rotatingTestGenesis: "testnet"})
+	}
 	if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
 		KeyType: rotatingTestKeyType, Source: keytypestate.SourceCompiled, State: keytypestate.StateEnabled,
 	}); err != nil {

@@ -514,11 +514,8 @@ func (s Service) Cosigners(ir *productruntime.Runtime) (*signerapi.CosignersResp
 // networkNames returns the networks the signer knows, sorted, for the
 // rotating key type's network choice.
 func (s Service) networkNames() []string {
-	if s.Deps.NetworkGenesisHashes == nil {
-		return nil
-	}
-	names := make([]string, 0)
-	for name := range s.Deps.NetworkGenesisHashes() {
+	var names []string
+	for _, name := range s.networks().Map() {
 		names = append(names, name)
 	}
 	sort.Strings(names)
