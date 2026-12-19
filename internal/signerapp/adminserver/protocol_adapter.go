@@ -93,9 +93,10 @@ func ProtocolApproveEnrollmentResultMessage(id, fingerprint string, approved adm
 // for its result, a request's listing and its announcement alike.
 func ProtocolEnrollmentDelegation(delegation adminproto.EnrollmentDelegation) protocol.EnrollmentDelegation {
 	out := protocol.EnrollmentDelegation{
-		DelegatedOmitted: delegation.DelegatedOmitted,
-		AgentChanges:     delegation.AgentChanges,
-		DelegationDigest: delegation.DelegationDigest,
+		DelegatedOmitted:    delegation.DelegatedOmitted,
+		AgentChanges:        delegation.AgentChanges,
+		AgentChangesUnsaved: delegation.AgentChangesUnsaved,
+		DelegationDigest:    delegation.DelegationDigest,
 	}
 	for _, key := range delegation.Delegated {
 		out.Delegated = append(out.Delegated, protocol.EnrollmentKey{Selector: key.Selector, KeyType: key.KeyType, Label: key.Label})
@@ -307,14 +308,15 @@ func ProtocolRestorePreviewMessage(id string, result adminproto.RestorePreviewRe
 			Type: protocol.MsgTypeRestorePreview,
 			ID:   id,
 		},
-		ArchivePath:      publicFileName(result.ArchivePath),
-		ArchiveCreatedAt: result.ArchiveCreatedAt,
-		AgentChanges:     result.AgentChanges,
-		Keys:             protocolRestoreKeyInfos(result.Keys),
-		Skipped:          protocolRestoreSkipped(result.Skipped),
-		SkippedOmitted:   result.SkippedOmitted,
-		Code:             result.Code,
-		Error:            result.Error,
+		ArchivePath:         publicFileName(result.ArchivePath),
+		ArchiveCreatedAt:    result.ArchiveCreatedAt,
+		AgentChanges:        result.AgentChanges,
+		AgentChangesUnsaved: result.AgentChangesUnsaved,
+		Keys:                protocolRestoreKeyInfos(result.Keys),
+		Skipped:             protocolRestoreSkipped(result.Skipped),
+		SkippedOmitted:      result.SkippedOmitted,
+		Code:                result.Code,
+		Error:               result.Error,
 	}
 }
 
@@ -345,17 +347,18 @@ func ProtocolRestoreBackupResultMessage(id string, result adminproto.RestoreBack
 
 func ProtocolRollbackRestoreResultMessage(id string, result adminproto.RollbackRestoreResult) protocol.RollbackRestoreResultMessage {
 	return protocol.RollbackRestoreResultMessage{
-		BaseMessage:      protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestoreResult, ID: id},
-		Success:          result.Success,
-		OperationID:      result.OperationID,
-		GenerationID:     result.GenerationID,
-		KeyCount:         result.KeyCount,
-		Delegated:        protocolRestoreDelegations(result.Delegated),
-		DelegatedOmitted: result.DelegatedOmitted,
-		AgentChanges:     result.AgentChanges,
-		DelegationDigest: result.DelegationDigest,
-		Code:             result.Code,
-		Error:            result.Error,
+		BaseMessage:         protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestoreResult, ID: id},
+		Success:             result.Success,
+		OperationID:         result.OperationID,
+		GenerationID:        result.GenerationID,
+		KeyCount:            result.KeyCount,
+		Delegated:           protocolRestoreDelegations(result.Delegated),
+		DelegatedOmitted:    result.DelegatedOmitted,
+		AgentChanges:        result.AgentChanges,
+		AgentChangesUnsaved: result.AgentChangesUnsaved,
+		DelegationDigest:    result.DelegationDigest,
+		Code:                result.Code,
+		Error:               result.Error,
 	}
 }
 

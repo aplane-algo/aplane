@@ -502,13 +502,16 @@ type RestorePreviewMessage struct {
 	// ArchiveCreatedAt is the creation time from the authenticated manifest.
 	ArchiveCreatedAt int64 `json:"archive_created_at,omitempty"`
 	// AgentChanges is the node's agent_changes mode, part of what a restore
-	// that gives keys to agents confirms.
-	AgentChanges   string           `json:"agent_changes,omitempty"`
-	Keys           []RestoreKeyInfo `json:"keys,omitempty"`
-	Skipped        []RestoreSkipped `json:"skipped,omitempty"`
-	SkippedOmitted int              `json:"skipped_omitted,omitempty"`
-	Code           string           `json:"code,omitempty"`
-	Error          string           `json:"error,omitempty"`
+	// that gives keys to agents confirms. agent_changes_unsaved says it is
+	// in effect but not saved, so such a restore is refused
+	// (agent_changes_unsaved) until it is.
+	AgentChanges        string           `json:"agent_changes,omitempty"`
+	AgentChangesUnsaved bool             `json:"agent_changes_unsaved,omitempty"`
+	Keys                []RestoreKeyInfo `json:"keys,omitempty"`
+	Skipped             []RestoreSkipped `json:"skipped,omitempty"`
+	SkippedOmitted      int              `json:"skipped_omitted,omitempty"`
+	Code                string           `json:"code,omitempty"`
+	Error               string           `json:"error,omitempty"`
 }
 
 type RestoreCredential struct {
@@ -595,13 +598,16 @@ type RollbackRestoreResultMessage struct {
 	KeyCount     int    `json:"key_count,omitempty"`
 	// Delegated lists the keys the rollback gives to enrolled agents, as a
 	// restore's result does. A restore_delegation_mismatch refusal adds the
-	// agent_changes mode in force and the delegation_digest confirming both.
-	Delegated        []RestoreDelegation `json:"delegated,omitempty"`
-	DelegatedOmitted int                 `json:"delegated_omitted,omitempty"`
-	AgentChanges     string              `json:"agent_changes,omitempty"`
-	DelegationDigest string              `json:"delegation_digest,omitempty"`
-	Code             string              `json:"code,omitempty"`
-	Error            string              `json:"error,omitempty"`
+	// agent_changes mode in force and the delegation_digest confirming both;
+	// it and an agent_changes_unsaved refusal add agent_changes_unsaved
+	// while the mode is in effect but not saved.
+	Delegated           []RestoreDelegation `json:"delegated,omitempty"`
+	DelegatedOmitted    int                 `json:"delegated_omitted,omitempty"`
+	AgentChanges        string              `json:"agent_changes,omitempty"`
+	AgentChangesUnsaved bool                `json:"agent_changes_unsaved,omitempty"`
+	DelegationDigest    string              `json:"delegation_digest,omitempty"`
+	Code                string              `json:"code,omitempty"`
+	Error               string              `json:"error,omitempty"`
 }
 
 type ReconcileStoreMessage struct {
@@ -719,12 +725,16 @@ type EnrollmentKey struct {
 // delegation_digest, the digest of both, which the approval sends back to
 // confirm them. An agent's carries the mode and the digest whether or not
 // any key records it, the digest then being over the mode and no key.
-// Every field is absent for a client, whose approval gives nothing.
+// agent_changes_unsaved, in a request's listing, says the mode is in effect
+// but not saved, so the approval is refused (agent_changes_unsaved) until
+// it is saved. Every field is absent for a client, whose approval gives
+// nothing.
 type EnrollmentDelegation struct {
-	Delegated        []EnrollmentKey `json:"delegated,omitempty"`
-	DelegatedOmitted int             `json:"delegated_omitted,omitempty"`
-	AgentChanges     string          `json:"agent_changes,omitempty"`
-	DelegationDigest string          `json:"delegation_digest,omitempty"`
+	Delegated           []EnrollmentKey `json:"delegated,omitempty"`
+	DelegatedOmitted    int             `json:"delegated_omitted,omitempty"`
+	AgentChanges        string          `json:"agent_changes,omitempty"`
+	AgentChangesUnsaved bool            `json:"agent_changes_unsaved,omitempty"`
+	DelegationDigest    string          `json:"delegation_digest,omitempty"`
 }
 
 // ListPendingEnrollmentsMessage asks for the enrollment requests waiting for

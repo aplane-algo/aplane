@@ -853,7 +853,8 @@ func TestTheDetailsSayWhoDecided(t *testing.T) {
 		return ""
 	}
 	heights := map[int]bool{}
-	for decidedBy, decided := range map[string]string{"": "", adminproto.ChangeDecidedByOperator: ", decided by the operator", "someone": ""} {
+	for decidedBy, decided := range map[string]string{"": "", adminproto.ChangeDecidedByOperator: ", decided by the operator",
+		adminproto.ChangeDecidedByAgent: ", decided by its agent (direct)", "someone": ""} {
 		rejected := pendingChange("chg-2000000000000002", changeKey, keyB, policy.DefaultKey)
 		rejected.State, rejected.DecidedBy = string(changequeue.StateRejected), decidedBy
 		rejected.Reason, rejected.FilerLabel = strings.Repeat("a long reason ", 20), long

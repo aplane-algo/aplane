@@ -31,8 +31,8 @@ import (
 )
 
 // ApproveChange applies a pending change the operator reviewed. Under the
-// store mutation lock, changes an interrupted approval left applying are
-// resolved first (ResolveApplyingChanges). The change must be pending, its
+// store mutation lock, changes an interrupted application left applying
+// are resolved first (resolveApplyingLocked). The change must be pending, its
 // content the digest the operator reviewed, its filer still enrolled, the
 // session allowed to import a reference change's reference
 // (authorizeReference), its filer still the generator of every key it
@@ -45,13 +45,13 @@ import (
 // reference, which mints none), and a durable audit intent names it. Only
 // then is it committed, carrying its operation ID into the generation it
 // mints, and its outcome recorded; a reference's outcome is read back from
-// its name's file. An approval the
-// node refuses for its own state before committing (the queue or audit
-// log not durable, the signer locked since the request was admitted)
-// releases the change to pending, for the operator to approve again. An
-// outcome the commit cannot report stays applying for the store's
-// reconcile, which syncs the root before it reads the outcome from the
-// lineage.
+// its name's file (applyReservedLocked, which a direct filing shares). An
+// approval the node refuses for its own state before committing (the queue
+// or audit log not durable, the signer locked since the request was
+// admitted) releases the change to pending, for the operator to approve
+// again. An outcome the commit cannot report stays applying for the
+// store's reconcile, which syncs the root before it reads the outcome from
+// the lineage.
 func (s Service) ApproveChange(ctx context.Context, req adminproto.ApproveChangeRequest, authorize adminproto.ReferenceAuthorizer) adminproto.ApproveChangeResult {
 	// The second read of an asset is made before the store lock: network
 	// I/O is never done while holding it.
@@ -102,10 +102,7 @@ func (s Service) approveChangeLocked(ctx context.Context, req adminproto.Approve
 	case s.ChangeAudit == nil:
 		return approveFailure(protocol.ResultCodeAuditUnavailable, "approval refused: the daemon has no audit log, because it could not be opened at startup (see the daemon log). Repair the audit log's storage or permissions, then restart the daemon")
 	}
-	_ = ir.WithKeyring(func(kr *crypto.Keyring) error {
-		s.ResolveApplyingChanges(kr)
-		return nil
-	})
+	s.resolveApplyingLocked()
 	q, err := ir.Changes(s.now())
 	if err != nil {
 		return approveQueueFailure(err)
@@ -147,13 +144,55 @@ func (s Service) approveChangeLocked(ctx context.Context, req adminproto.Approve
 		}
 		reservedGen = active.GenerationID()
 	}
-	reserved, refusal := s.reserveChangeLocked(ctx, rec.ID, req.Principal, reservedGen)
-	if refusal != nil {
-		return *refusal
+	now := s.now()
+	reserved, notDurable, err := s.reserveLocked(now, func(q *changequeue.Queue) (*changequeue.Queue, changequeue.Record, error) {
+		return q.Reserve(rec.ID, req.Principal, reservedGen, now)
+	})
+	if err != nil {
+		return approveQueueFailure(err)
+	}
+	return s.applyReservedLocked(ctx, reserved, notDurable, func(code, msg string) adminproto.ApproveChangeResult {
+		return s.releaseLocked(ctx, reserved, code, msg)
+	})
+}
+
+// reserveLocked runs reserve, a queue transition that leaves one change
+// reserved for application, with the store mutation lock held, and returns
+// the change it reserved. notDurable is the error of a publish that landed
+// without being durable; err is a transition or publish that left nothing
+// reserved.
+func (s Service) reserveLocked(now time.Time, reserve func(*changequeue.Queue) (*changequeue.Queue, changequeue.Record, error)) (reserved changequeue.Record, notDurable, err error) {
+	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
+		next, rec, err := reserve(q)
+		reserved = rec
+		return next, err
+	})
+	if err != nil && !errors.Is(err, productruntime.ErrAppliedNotDurable) {
+		return changequeue.Record{}, nil, err
+	}
+	s.logChanges(expired)
+	return reserved, err, nil
+}
+
+// applyReservedLocked applies a reserved change, the tail an approval and a
+// direct filing share: a durable audit intent names it, then it is
+// committed and its outcome recorded (finishApprovalLocked). The node
+// refuses it before any commit, through refuse, when the reservation is not
+// durable (notDurable), the intent cannot be written, or the signer locked
+// since the request was admitted: an approval releases the change to
+// pending, and a direct filing, which no review follows, ends it failed.
+func (s Service) applyReservedLocked(ctx context.Context, reserved changequeue.Record, notDurable error, refuse func(code, msg string) adminproto.ApproveChangeResult) adminproto.ApproveChangeResult {
+	if notDurable != nil {
+		return refuse(protocol.ResultCodeChangeQueueUnavailable,
+			"the change queue could not record the change's reservation durably, so the change was not applied: "+notDurable.Error())
+	}
+	if err := s.ChangeAudit.LogChangeApplyIntentDurable(ctx, reserved); err != nil {
+		return refuse(protocol.ResultCodeAuditWriteFailed,
+			fmt.Sprintf("the audit log could not record the change's application, so it was not applied: %v. Repair the cause, such as a full disk or wrong permissions, and try again", err))
 	}
 	commit := s.commitChangeLocked(reserved)
 	if refusedBeforeCommit(commit) {
-		return s.releaseLocked(ctx, reserved, protocol.ErrCodeSignerLocked, commit.err.Error())
+		return refuse(protocol.ErrCodeSignerLocked, commit.err.Error())
 	}
 	return s.finishApprovalLocked(ctx, reserved, commit)
 }
@@ -213,22 +252,18 @@ func (s Service) assetBaseLocked(ctx context.Context, rec changequeue.Record, ba
 }
 
 // referenceBaseLocked judges a reference change against the reference
-// library now, in three steps. The name must not be held by another
-// reference change (reference_name_held): that change's outcome is read
-// from the name's file alone, so nothing else may write it. The library is
-// then synced, so an absence the read finds is durable before the
-// reservation, a removal not yet synced included (import_failed if the
-// sync fails); a library with no directory is empty. Read again, a name
+// library now: first as referenceReadyLocked does, then read again, a name
 // used now, or the Witness Key ID under another name, marks the change
 // stale (reference_in_use). A refusal before that last one, or a library
 // that cannot be read, leaves the change pending.
 func (s Service) referenceBaseLocked(ctx context.Context, rec changequeue.Record, base nodeBase) *adminproto.ApproveChangeResult {
-	if s.Runtime.ReferenceNameHeld(rec.Reference.Name, rec.ID) {
-		refusal := approveFailure(protocol.ResultCodeReferenceNameHeld, "another agent change to this name is still being recorded, so the change was not applied and is still pending; approve it again shortly")
+	switch code, err := s.referenceReadyLocked(rec.Reference.Name, rec.ID); code {
+	case "":
+	case protocol.ResultCodeReferenceNameHeld:
+		refusal := approveFailure(code, "another agent change to this name is still being recorded, so the change was not applied and is still pending; approve it again shortly")
 		return &refusal
-	}
-	if err := fsutil.SyncDir(s.Deps.KeyPaths().CosignerRefsDir()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		refusal := approveFailure(protocol.ResultCodeImportFailed, "the cosigner reference directory could not be synced, so the change was not applied and is still pending: "+err.Error())
+	default:
+		refusal := approveFailure(code, "the cosigner reference directory could not be synced, so the change was not applied and is still pending: "+err.Error())
 		return &refusal
 	}
 	// A directory that cannot be opened fails the sync above; this refuses
@@ -245,6 +280,24 @@ func (s Service) referenceBaseLocked(ctx context.Context, rec changequeue.Record
 		return &refusal
 	}
 	return nil
+}
+
+// referenceReadyLocked reports why a reference change to name may not be
+// applied now, before the library is read, as an approval and a direct
+// filing each check it: the name is held by another reference change
+// (reference_name_held, except the change itself), since that change's
+// outcome is read from the name's file alone, so nothing else may write
+// it; or the library cannot be synced (import_failed, with the cause), so
+// an absence the read finds, a removal not yet synced included, would not
+// be durable before the reservation. A library with no directory is empty.
+func (s Service) referenceReadyLocked(name, except string) (code string, err error) {
+	if s.Runtime.ReferenceNameHeld(name, except) {
+		return protocol.ResultCodeReferenceNameHeld, nil
+	}
+	if err := fsutil.SyncDir(s.Deps.KeyPaths().CosignerRefsDir()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return protocol.ResultCodeImportFailed, err
+	}
+	return "", nil
 }
 
 // changeCommit is what a change's commit reports: the generation it
@@ -284,8 +337,9 @@ func (s Service) commitChangeLocked(reserved changequeue.Record) changeCommit {
 }
 
 // commitAssetChangeLocked adds a reserved asset change's asset to the ASA
-// set, as the node observed it at filing and the approval read it again,
-// confirmed now under the network the agent named.
+// set, as the node observed it at filing, confirmed now under the network
+// the agent named. An approval read it again and found it unchanged; a
+// direct filing's read, seconds old, is the only one.
 func (s Service) commitAssetChangeLocked(reserved changequeue.Record) changeCommit {
 	genesis, err := asaset.ParseGenesisHash(reserved.Asset.GenesisHash)
 	if err != nil {
@@ -438,36 +492,6 @@ func (s Service) endStaleLocked(ctx context.Context, rec changequeue.Record, bas
 	return result
 }
 
-// reserveChangeLocked reserves pending change id for application at the
-// generation reservedGen and writes the durable audit intent that names
-// it. A reservation that is not durable, or whose intent cannot be
-// written, is released to pending before any commit.
-func (s Service) reserveChangeLocked(ctx context.Context, id, decidedBy, reservedGen string) (changequeue.Record, *adminproto.ApproveChangeResult) {
-	now := s.now()
-	var reserved changequeue.Record
-	expired, err := s.Runtime.UpdateChanges(now, func(q *changequeue.Queue) (*changequeue.Queue, error) {
-		next, rec, err := q.Reserve(id, decidedBy, reservedGen, now)
-		reserved = rec
-		return next, err
-	})
-	s.logChanges(expired)
-	switch {
-	case errors.Is(err, productruntime.ErrAppliedNotDurable):
-		refusal := s.releaseLocked(ctx, reserved, protocol.ResultCodeChangeQueueUnavailable,
-			"the change queue could not record the approval durably, so the change was not applied: "+err.Error())
-		return changequeue.Record{}, &refusal
-	case err != nil:
-		refusal := approveQueueFailure(err)
-		return changequeue.Record{}, &refusal
-	}
-	if err := s.ChangeAudit.LogChangeApplyIntentDurable(ctx, reserved); err != nil {
-		refusal := s.releaseLocked(ctx, reserved, protocol.ResultCodeAuditWriteFailed,
-			fmt.Sprintf("approval refused: the audit log could not record it: %v. Repair the cause, such as a full disk or wrong permissions, and approve again", err))
-		return changequeue.Record{}, &refusal
-	}
-	return reserved, nil
-}
-
 // releaseLocked returns reserved to pending, its approval refused by the
 // node before any commit, and refuses the approval with code and msg. A
 // release the queue cannot record leaves the change applying, and its next
@@ -484,9 +508,9 @@ func (s Service) releaseLocked(ctx context.Context, reserved changequeue.Record,
 		return next, err
 	})
 	if err != nil && !errors.Is(err, productruntime.ErrAppliedNotDurable) {
-		result.ReceiptError = "the change could not be returned to pending, so it stays applying until the next approval or unlock records it failed"
+		result.ReceiptError = "the change could not be returned to pending, so it stays applying until the next approval, agent filing or unlock records it failed"
 		if !reserved.Kind.MintsGeneration() {
-			result.ReceiptError = "the change could not be returned to pending, so it stays applying, its name held, until the next approval, cosigner reference import or removal, unlock or restart records it failed"
+			result.ReceiptError = "the change could not be returned to pending, so it stays applying, its name held, until the next approval, agent filing, cosigner reference import or removal, unlock or restart records it failed"
 		}
 		return result
 	}
@@ -507,7 +531,7 @@ func (s Service) finishApprovalLocked(ctx context.Context, reserved changequeue.
 		// may have changed, so this is no commit for the store's reconcile.
 		result := approveFailure(protocol.ResultCodeReferenceImportUncertain,
 			"the import's outcome cannot be read now: "+errorText(commit.err)+
-				"; the change stays applying, and its name held, until it is read: at the next approval, cosigner reference import or removal, unlock or restart")
+				"; the change stays applying, and its name held, until it is read: at the next approval, agent filing, cosigner reference import or removal, unlock or restart")
 		result.Change = changeSummary(reserved, nodeBase{}, s.filerLabel(reserved.Filer))
 		return result
 	case commit.uncertain:
@@ -545,9 +569,9 @@ func (s Service) finishApprovalLocked(ctx context.Context, reserved changequeue.
 	}
 	finished, ok := s.finishLocked(reserved.ID, state, generationID, reason)
 	if !ok {
-		result.ReceiptError = "the change's outcome could not be recorded in the queue; the next unlock records it from the store"
+		result.ReceiptError = "the change's outcome could not be recorded in the queue; the next approval, agent filing or unlock records it from the store"
 		if !reserved.Kind.MintsGeneration() {
-			result.ReceiptError = "the change's outcome could not be recorded in the queue; the next approval, cosigner reference import or removal, unlock or restart records it from the reference's file"
+			result.ReceiptError = "the change's outcome could not be recorded in the queue; the next approval, agent filing, cosigner reference import or removal, unlock or restart records it from the reference's file"
 		}
 		return result
 	}
@@ -603,16 +627,29 @@ func (s Service) lineageOutcome(kr *crypto.Keyring, rec changequeue.Record) (sta
 	}
 }
 
+// resolveApplyingLocked resolves, with the store mutation lock held, every
+// change an interrupted application left applying, with the store root's
+// keyring (ResolveApplyingChanges): an approval runs it before its own, and
+// every filing hold before its replay, so a filing retried after a change
+// was left applying answers with the change resolved.
+func (s Service) resolveApplyingLocked() {
+	_ = s.Runtime.WithKeyring(func(kr *crypto.Keyring) error {
+		s.ResolveApplyingChanges(kr)
+		return nil
+	})
+}
+
 // ResolveApplyingChanges records the outcome of every change an
-// interrupted approval left applying: a reference change's read from its
+// interrupted application left applying: a reference change's read from its
 // name's file (referenceOutcome), and any other's from the store's lineage
 // with kr, the store root's open keyring; with no keyring, as at startup
 // and before an operator's cosigner reference import or removal, only
 // reference changes are resolved. The caller holds the store mutation
-// lock: an approval before its own, the reconcile every unlock runs,
-// startup, or a cosigner reference import or removal. It never fails, so
-// an unlock never enters recovery over the queue: a change whose outcome
-// cannot be read now stays applying.
+// lock: an approval before its own, a filing hold before its replay
+// (resolveApplyingLocked), the reconcile every unlock runs, startup, or a
+// cosigner reference import or removal. It never fails, so an unlock never
+// enters recovery over the queue: a change whose outcome cannot be read now
+// stays applying.
 func (s Service) ResolveApplyingChanges(kr *crypto.Keyring) {
 	q, err := s.Runtime.Changes(s.now())
 	if err != nil {

@@ -538,6 +538,10 @@ func (s Store) restorePreview(preview restorePreview, secret []byte) error {
 	delegations := RestoreDelegations(result.Keys, preview.addresses)
 	if len(delegations) > 0 {
 		s.warn("restoring %s gives %d key(s) to enrolled agents, under agent_changes %s", restoreSelection(preview.addresses), len(delegations), result.AgentChanges)
+		if result.AgentChangesUnsaved {
+			s.warn("agent_changes is not saved: the signer refuses the restore until it is")
+			s.warn("in recovery, restart the daemon instead, which starts under the saved mode, and preview again, or select other keys with --address")
+		}
 		s.info("to restore the same selection, add --delegation-digest %s", adminproto.DelegationDigest(result.AgentChanges, delegations))
 	}
 	return nil
@@ -653,6 +657,10 @@ func (s Store) restoreRollback(delegationDigest string) error {
 		if result.Code == protocol.ResultCodeRestoreDelegationMismatch && result.DelegationDigest != "" {
 			s.warn("the rollback gives %d key(s) to enrolled agents, under agent_changes %s",
 				len(result.Delegated)+result.DelegatedOmitted, result.AgentChanges)
+			if result.AgentChangesUnsaved {
+				s.warn("agent_changes is not saved: the signer refuses the rollback until it is")
+				s.warn("in recovery, restart the daemon instead, which starts under the saved mode, and roll back again")
+			}
 			s.info("to roll back giving them, add --delegation-digest %s", result.DelegationDigest)
 		}
 		return resultError("credential restore rollback failed", result.Code, result.Error)

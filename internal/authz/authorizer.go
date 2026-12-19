@@ -63,9 +63,11 @@ func ClientAllowedActions() []auth.Action {
 // included, key generation and the comparison of its own keys with a
 // generation request, the policy reads (the node's policy context, the
 // default, the policies of its own keys, asset lookups, and accounts'
-// authorizers), and proposing policy changes for the operator's review. An
-// agent never signs, deletes, recovers, imports or exports keys, approves,
-// or administers the node.
+// authorizers), and its own changes: policies, assets and cosigner
+// references, for the operator's review, or under agent_changes direct
+// applied by the filing, which is the approval of that change alone. An
+// agent never signs, deletes, recovers, imports or exports keys, decides
+// another's change or an enrollment, or administers the node.
 // Further actions join with their routes.
 func AgentAllowedActions() []auth.Action {
 	return []auth.Action{

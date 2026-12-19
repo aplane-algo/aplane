@@ -234,6 +234,9 @@ func printGiven(out io.Writer, what string, given protocol.EnrollmentDelegation)
 	if effect := AgentChangesEffect(given.AgentChanges); effect != "" {
 		_, _ = fmt.Fprintln(out, "            its changes are "+effect)
 	}
+	if given.AgentChangesUnsaved {
+		_, _ = fmt.Fprintln(out, "            agent_changes is not saved: the signer refuses the approval until it is")
+	}
 	for _, key := range given.Delegated {
 		_, _ = fmt.Fprintln(out, termsafe.Line("              "+key.Selector+"  "+key.KeyType))
 		if key.Label != "" {

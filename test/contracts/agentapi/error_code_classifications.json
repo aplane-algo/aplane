@@ -9,6 +9,7 @@
     "change_conflict": "request_error",
     "change_queue_full": "temporary",
     "change_not_pending": "request_error",
-    "reference_in_use": "request_error"
+    "reference_in_use": "request_error",
+    "agent_changes_changed": "request_error"
   }
 }

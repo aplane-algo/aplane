@@ -263,13 +263,14 @@ func TestPrintChangeRendersAReference(t *testing.T) {
 }
 
 // A change's summary says who decided it, as the Changes pane does, so
-// apadmin changes list and show print it: the operator. A change no one
-// decided names no one, and so does a decider apadmin does not know, which
-// is never read as the operator.
+// apadmin changes list and show print it: the operator, or its agent under
+// agent_changes direct. A change no one decided names no one, and so does
+// a decider apadmin does not know, which is never read as either.
 func TestAChangeNamesWhoDecidedIt(t *testing.T) {
 	for decidedBy, want := range map[string]string{
 		"":                                 "",
 		adminproto.ChangeDecidedByOperator: changeIndent + "decided by the operator\n",
+		adminproto.ChangeDecidedByAgent:    changeIndent + "decided by its agent (direct)\n",
 		"someone":                          "",
 	} {
 		var sb strings.Builder

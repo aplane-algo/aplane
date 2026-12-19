@@ -41,6 +41,34 @@ type restoreRollbackError struct {
 func (e *restoreRollbackError) Error() string { return e.err.Error() }
 func (e *restoreRollbackError) Unwrap() error { return e.err }
 
+// checkRollbackDelegations refuses a rollback unless it gives keys to
+// enrolled agents as a restore does: with the operator's confirmation of
+// them and the agent_changes mode (digest), the mode saved, checked under
+// the store mutation lock. With no preview to confirm, result reports what
+// the confirmation covers: the keys, and on a digest refusal the mode, the
+// digest that confirms it, and whether the mode is unsaved, which refuses
+// the rollback once the digest matches.
+func (s Service) checkRollbackDelegations(source *rollbackGenerationSource, current storepaths.GenPaths, masterKey *crypto.Keyring,
+	digest string, result *adminproto.RollbackRestoreResult) error {
+	delegated, err := rollbackDelegations(source, current, masterKey, s.Runtime.CommittedFingerprints(auth.RoleAgent))
+	if err != nil {
+		return err
+	}
+	result.Delegated, result.DelegatedOmitted = adminproto.Reported(delegated)
+	cfg := s.Runtime.Config()
+	mode := string(cfg.AgentChanges())
+	unsaved := len(delegated) > 0 && cfg.IsUnsaved(adminproto.AdminSettingAgentChanges)
+	if want := adminproto.DelegationDigest(mode, delegated); want != digest {
+		result.AgentChanges, result.AgentChangesUnsaved, result.DelegationDigest = mode, unsaved, want
+		return rollbackDelegationRefusal(mode, delegated)
+	}
+	if unsaved {
+		result.AgentChanges, result.AgentChangesUnsaved = mode, true
+		return delegationUnsaved("rollback", len(delegated), mode, s.Runtime.IsRecovery())
+	}
+	return nil
+}
+
 // RollbackRestore reconstructs active credential and key-type authority, with
 // the per-key policies and source tokens, from the authenticated source named
 // by the current manifest's rollback capability. It preserves the outgoing
@@ -107,20 +135,8 @@ func (s Service) RollbackRestore(
 			if err != nil {
 				return err
 			}
-			// A rollback writes credentials as a restore does, so it gives
-			// keys to enrolled agents only as one does: with the operator's
-			// confirmation of them and the agent_changes mode, checked
-			// under the store mutation lock. With no preview to confirm, the
-			// refusal reports what the confirmation covers.
-			delegated, err := rollbackDelegations(source, current, masterKey, ir.CommittedFingerprints(auth.RoleAgent))
-			if err != nil {
+			if err := s.checkRollbackDelegations(source, current, masterKey, req.DelegationDigest, &result); err != nil {
 				return err
-			}
-			result.Delegated, result.DelegatedOmitted = adminproto.Reported(delegated)
-			mode := string(ir.Config().AgentChanges())
-			if digest := adminproto.DelegationDigest(mode, delegated); digest != req.DelegationDigest {
-				result.AgentChanges, result.DelegationDigest = mode, digest
-				return rollbackDelegationRefusal(mode, delegated)
 			}
 
 			generationID, err = genstore.NewGenerationID(time.Now())

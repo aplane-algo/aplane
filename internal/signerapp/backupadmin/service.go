@@ -186,12 +186,13 @@ func (s Service) PreviewRestore(req adminproto.PreviewRestoreRequest) adminproto
 	limiter.RecordSuccess(archivePath)
 	skipped, omitted := projectSkippedEntries(preview.Skipped)
 	return adminproto.RestorePreviewResult{
-		ArchivePath:      preview.ArchivePath,
-		ArchiveCreatedAt: preview.CreatedAtUnix,
-		AgentChanges:     string(ir.Config().AgentChanges()),
-		Keys:             projectRestoreKeyInfos(preview.Keys),
-		Skipped:          skipped,
-		SkippedOmitted:   omitted,
+		ArchivePath:         preview.ArchivePath,
+		ArchiveCreatedAt:    preview.CreatedAtUnix,
+		AgentChanges:        string(ir.Config().AgentChanges()),
+		AgentChangesUnsaved: ir.Config().IsUnsaved(adminproto.AdminSettingAgentChanges),
+		Keys:                projectRestoreKeyInfos(preview.Keys),
+		Skipped:             skipped,
+		SkippedOmitted:      omitted,
 	}
 }
 

@@ -152,6 +152,33 @@ func agentRouteCases() []agentRouteCase {
 			},
 		},
 		{
+			// Under agent_changes direct a filing answers 201 with the
+			// change as the queue holds it, its state saying what became of
+			// it: applied, failed, or applying until its outcome is recorded.
+			name: "file a policies change applied at once", method: http.MethodPost, path: "/changes",
+			request: agentFixtures + "change_file_request.json", status: http.StatusCreated,
+			answer: served{fixture: agentFixtures + "change_response_applied_policies.json"},
+			call: func(ctx context.Context, t *testing.T, c *Client) (any, error) {
+				return c.FileChange(ctx, decodeFixture[signerapi.FileChangeRequest](t, agentFixtures+"change_file_request.json"))
+			},
+		},
+		{
+			name: "file a policies change that failed at once", method: http.MethodPost, path: "/changes",
+			request: agentFixtures + "change_file_request.json", status: http.StatusCreated,
+			answer: served{fixture: agentFixtures + "change_response_failed.json"},
+			call: func(ctx context.Context, t *testing.T, c *Client) (any, error) {
+				return c.FileChange(ctx, decodeFixture[signerapi.FileChangeRequest](t, agentFixtures+"change_file_request.json"))
+			},
+		},
+		{
+			name: "file an asset change still applying", method: http.MethodPost, path: "/changes",
+			request: agentFixtures + "change_file_request_asset.json", status: http.StatusCreated,
+			answer: served{fixture: agentFixtures + "change_response_applying.json"},
+			call: func(ctx context.Context, t *testing.T, c *Client) (any, error) {
+				return c.FileChange(ctx, decodeFixture[signerapi.FileChangeRequest](t, agentFixtures+"change_file_request_asset.json"))
+			},
+		},
+		{
 			// A filing answers no observation, and a replay says so.
 			name: "file an asset change again", method: http.MethodPost, path: "/changes",
 			request: agentFixtures + "change_file_request_asset.json", status: http.StatusOK,

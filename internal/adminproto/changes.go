@@ -63,8 +63,10 @@ type ChangeSummary struct {
 	// GenerationID is the generation an applied change minted; a
 	// reference change mints none.
 	GenerationID string
-	// DecidedBy is who decided an approved or rejected change
-	// (ChangeDecidedByOperator); empty for a change no one decided.
+	// DecidedBy is who decided a change: ChangeDecidedByOperator for one
+	// the operator approved or rejected, ChangeDecidedByAgent for one its
+	// agent applied under agent_changes direct; empty for a change no one
+	// decided.
 	DecidedBy string
 	Reason    string
 	// Stale reports a pending change whose base the node has moved from:
@@ -72,9 +74,15 @@ type ChangeSummary struct {
 	Stale bool
 }
 
-// ChangeDecidedByOperator is the decider a change summary names
-// (ChangeSummary.DecidedBy) for a change the operator approved or rejected.
-const ChangeDecidedByOperator = "operator"
+// The deciders a change summary names (ChangeSummary.DecidedBy).
+const (
+	// ChangeDecidedByOperator decided a change the operator approved or
+	// rejected.
+	ChangeDecidedByOperator = "operator"
+	// ChangeDecidedByAgent decided a change its own agent applied, filed
+	// under agent_changes direct.
+	ChangeDecidedByAgent = "agent"
+)
 
 // ChangeResult answers a request about one change. Documents, an asset
 // change's observation and when the node made it, or a reference change's
@@ -254,6 +262,16 @@ type ApproveChangeRequest struct {
 // change under the store mutation lock, on the record it applies, so the
 // decision and the import concern the same change; nil refuses.
 type ReferenceAuthorizer func(name string) bool
+
+// DirectChangeCharger counts one direct change that mints a generation
+// against its agent's budget of them. It returns why the budget refuses
+// it, or refund, which takes the count back. The HTTP handler passes it
+// beside a FileChangeRequest; the filing calls it under the store mutation
+// lock, only once that hold has decided to apply the change at once and
+// judged it, and refunds it when the queue then files nothing: a filing
+// the queue refuses, or a publish that fails outright. A change filed is
+// charged whatever becomes of it, failed included. nil refuses.
+type DirectChangeCharger func() (refund func(), err error)
 
 // ApproveChangeResult reports an approval. On success the change was
 // committed as GenerationID and the node runs it, or for a reference

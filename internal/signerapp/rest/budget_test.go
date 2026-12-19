@@ -90,3 +90,64 @@ func TestPolicyReadsWithoutAnIdentityFailClosed(t *testing.T) {
 		t.Fatalf("AccountAuthorizers() without an identity = %v, want an internal error", err)
 	}
 }
+
+// Direct changes that mint a generation have their own budget, sixty over
+// an hour: a minute that starts the change writes again does not start it,
+// and the change writes are charged apart from it. A refund takes one
+// charge back within its window, and nothing once the window has ended.
+func TestDirectChangesHaveAnHourlyBudget(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	var budgets AgentBudgets
+	budgets.now = func() time.Time { return now }
+	charge := func(principal string) (func(), bool) {
+		refund, err := budgets.ChargeDirectChange(principal)
+		return refund, err == nil
+	}
+
+	var first func()
+	for i := 0; i < 60; i++ {
+		refund, ok := charge("agent:a")
+		if !ok {
+			t.Fatalf("direct change %d refused within the budget", i+1)
+		}
+		if i == 0 {
+			first = refund
+		}
+	}
+	if _, err := budgets.ChargeDirectChange("agent:a"); err == nil ||
+		err.Error() != "too many direct changes: each one copies the node's store into a new generation, so an agent applies at most 60 an hour; try again later" {
+		t.Fatalf("a direct change past the budget = %v", err)
+	}
+	if _, ok := charge("agent:b"); !ok || !budgets.AllowChangeWrite("agent:a") {
+		t.Fatal("another principal's direct change, or the same principal's change write, refused for the first one's direct changes")
+	}
+	first()
+	if _, ok := charge("agent:a"); !ok {
+		t.Fatal("a refunded charge was not taken back")
+	}
+	if _, ok := charge("agent:a"); ok {
+		t.Fatal("a refund took back more than one charge")
+	}
+	now = now.Add(budgetPeriod)
+	if _, ok := charge("agent:a"); ok {
+		t.Fatal("a direct change allowed once a minute passed")
+	}
+	now = now.Add(directChangePeriod - budgetPeriod)
+	late, ok := charge("agent:a")
+	if !ok {
+		t.Fatal("a direct change refused after the hour ended")
+	}
+	first()
+	for i := 1; i < 60; i++ {
+		if _, ok := charge("agent:a"); !ok {
+			t.Fatalf("direct change %d of the new hour refused", i+1)
+		}
+	}
+	if _, ok := charge("agent:a"); ok {
+		t.Fatal("a refund from the ended hour took back a charge of the new one")
+	}
+	late()
+	if _, ok := charge("agent:a"); !ok {
+		t.Fatal("the new hour's refund was not taken back")
+	}
+}

@@ -541,10 +541,25 @@ and the digest that confirms them:
 A restore that gives keys to agents is refused without the digest of its own
 selection, and so is one whose agents or mode changed after the preview: an
 agent enrolled since, or `agent_changes` switched. Preview again and use the
-new digest. A restore that gives no key to an agent needs no digest. apadmin's
-Backups page does the same: the preview flags each such key `agent`, names the
-agent of the highlighted one, and counts the selected ones with the mode
-beside the Restore button.
+new digest. A restore that gives no key to an agent needs no digest.
+
+A restore that gives keys to agents is also refused (`agent_changes_unsaved`)
+while `agent_changes` is in effect but not saved, as after a switch to
+`review` whose save failed: a restart would put the keys under the saved
+mode, not the one you confirmed. `restore preview` warns that the signer
+refuses the restore until it is saved, and apadmin's Backups page marks the
+mode "not saved; save it in Settings first". Set `agent_changes` again in
+Settings to save it, then send the same digest again.
+
+In recovery apadmin does not open Settings. Restart the daemon instead: it
+starts under the saved mode, so preview again, check the mode it now shows,
+and restore with the new digest. Or restore without the agents' keys
+(`--address` with the others, or unselect them in apadmin), if the repair
+does not need them.
+
+apadmin's Backups page confirms the same way: the preview flags each such
+key `agent`, names the agent of the highlighted one, and counts the selected
+ones with the mode beside the Restore button.
 
 The core ownership rule is:
 
@@ -651,7 +666,9 @@ confirmed like a restore that gives them (see
 no preview, so the first attempt is refused: it names the keys, the agents
 and the `agent_changes` mode, and prints the digest that confirms them. Run
 `restore rollback --delegation-digest HEX` with it to proceed. apadmin's undo
-asks you to confirm the same keys.
+asks you to confirm the same keys. While `agent_changes` is not saved such a
+rollback is refused as a restore is, and its refusal says what to do: save
+the mode in Settings, or in recovery restart the daemon and roll back again.
 
 **Note:** `apadmin restore` operates on archives in the managed backup locker;
 it does not restore directly from extracted directories. The export passphrase
@@ -685,7 +702,11 @@ decryptable.
 Every policy apply or removal that changes the policy set (`apadmin policy
 apply|remove`, online or rescue) also commits a new generation, so each policy change leaves a retained
 prior generation until explicit generation pruning. So does an offline
-`apstore template repair`. Key mutations do not mint generations.
+`apstore template repair`, an approved agent change to the policy or the
+ASA set, and, under `agent_changes: direct`, each such change an agent
+files, which applies at once: an agent may file at most 60 an hour, each
+a full copy of the store (the count is kept in the daemon's memory, so a
+restart resets it), so prune more often on a node that runs `direct`. Key mutations do not mint generations.
 
 Inspect generations through the running daemon; stop the daemon only for
 destructive pruning:

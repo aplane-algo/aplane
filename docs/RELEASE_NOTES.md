@@ -9,6 +9,88 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **`agent_changes: direct` applies an agent's changes at once.** Under
+  `direct`, `POST /changes` checks a change as an approval does and applies
+  it in the same request, the agent recorded as the one who decided it. An
+  asset is read once, by the filing, not again as an approval reads it.
+  Admin protocol v16, additions only.
+  - **Answers:** `201` with the change `applied` (with `generation_id`,
+    none for a reference), `failed` (with `reason`; a refusal after the
+    change was filed, before any commit, ends it failed, as no review
+    follows), or `applying` while its outcome is read (an uncertain commit
+    or import, or an outcome the queue could not record): poll
+    `GET /changes/{id}`. A repeated `request_id` returns the receipt. An
+    application the queue may not hold durably, with no outcome recorded,
+    answers `503 unavailable`; retry with the same `request_id`. A change
+    left `applying` is resolved by the next filing hold (a retry or any new
+    filing, under either mode), the next approval or the next unlock;
+    `GET /changes` and `GET /changes/{id}` only read.
+  - **The mode** is read under the store mutation lock, which every
+    `agent_changes` update takes, in the hold that admits the agent and
+    files the change. An asset filing reads it again after its network
+    read; a mode that changed between the two, either way, is refused with
+    the new agent code `agent_changes_changed` (`409`), nothing filed.
+    Changes filed under `review` stay pending after a switch to `direct`.
+  - **Budget:** each policy or asset change applied this way mints a
+    generation that copies the node's store, and generations are pruned
+    only offline, so each agent may file at most 60 an hour (`429
+    rate_limited`, saying so; admin code `direct_change_limit`). Every such
+    change the queue files is counted, a failed one included; a filing
+    that files nothing (a conflict, or a publish that fails outright) is
+    refunded. The count is held in the daemon's memory, in a fixed hour per
+    agent from its first charge, and a restart resets it. Each filing also
+    counts against the change-write budget of 30 a minute. Reference
+    changes mint no generation and are not charged.
+  - **Codes a direct filing reaches** now have HTTP mappings:
+    `reference_name_held`, `import_failed` and `audit_unavailable` answer
+    `503 unavailable`. A daemon that could not open its audit log at
+    startup refuses every direct filing so until the operator repairs the
+    log and restarts the daemon; a retry alone does not clear it.
+  - **Deciders:** a direct change is filed marked `direct` in the queue
+    (`pending_changes.json`'s `direct`), and both `decided_by` and the
+    audit's mode are read from that mark. Change summaries carry
+    `decided_by: agent` for such a change; apadmin's Changes pane and
+    `apadmin changes list` print "decided by its agent (direct)". Change
+    audit entries of a decided change name the decider
+    (`approver_principal`, the agent's own principal under `direct`) and
+    the mode (`agent_changes`). A direct change has no `CHANGE_FILED`: its
+    entries are `CHANGE_APPLY_INTENT` and then its outcome, or
+    `CHANGE_APPLY_FAILED` alone when it is refused before the intent; an
+    outcome the queue could not record is entered once a later filing,
+    approval or unlock records it. A direct change that failed, or that
+    stays `applying`, is also warned in the daemon log with its code and
+    cause, and with the receipt's failure when the queue could not record
+    it.
+  - **While `agent_changes` is not saved** (a switch to `review` whose
+    save failed, reported unsaved; `direct` is published only once saved),
+    the node acts only on the mode a restart keeps: an agent's enrollment
+    approval, and a restore or rollback that gives keys to enrolled
+    agents, are refused with the new admin code `agent_changes_unsaved`
+    until the operator sets the mode again to save it. A restore or
+    rollback checks its delegation digest first, and is refused so once
+    the digest matches. A request's listing, the restore preview and a
+    rollback's refusal carry `agent_changes_unsaved`; apadmin's enrollment
+    popup marks the mode "(not saved)", its confirmation and the Backups
+    page's restore and rollback confirmations say "not saved; save it in
+    Settings first" as a warning, and `apadmin clients list` and
+    `apadmin restore preview` (and a refused rollback) print a line saying
+    the signer refuses until it is saved. In recovery, where apadmin opens
+    no Settings, the refusal and the confirmations say to restart the
+    daemon, which starts under the saved mode, or for a restore to leave
+    the agents' keys out. Clients' approvals, and restores that give
+    agents nothing, are unaffected.
+  - **Formal models:** `change_queue.tla` gains the direct path
+    (`CQ11_DirectOnlyUnderDirectMode`, with three negative controls on the
+    mode's reads and its lock; `CQ12_DirectChangesNeverWaitForReview`,
+    `CQ13_ReservedOnlyWhileUnlocked` and `CQ14_ReservedOnItsBase`, with
+    the negative controls `change_queue_negative_directrelease.cfg` and
+    `change_queue_negative_admitlocked.cfg`) and the direct
+    configurations, `change_queue_direct_gen2.cfg` among them;
+    `recovery_binding.tla` gains `RB7_AgentsGivenOnlyUnderSavedMode`, over
+    enrollment approvals and restores, with the negative controls
+    `recovery_binding_negative_unsaved.cfg` and
+    `recovery_binding_negative_restoreunsaved.cfg`.
+
 - **Generation refuses a parameter it would drop.** A key type takes only
   the creation parameters it declares, and any other is now refused as
   invalid input (400 `bad_request` over HTTP) by preparation, generation and
@@ -326,8 +408,9 @@ before it was renamed `enroll`.
     `/policy/context`. A base the node has moved from makes the change
     `stale`.
   - **Effect:** none until the operator approves it, under
-    `agent_changes: direct` too. A repeated `request_id` replays the
-    change it filed.
+    `agent_changes: review`; under `direct` the filing applies it (the
+    first entry above). A repeated `request_id` replays the change it
+    filed.
   - **New codes:** `policy_invalid`, `no_change`, `change_conflict`,
     `change_queue_full` and `change_not_pending`, in
     `test/contracts/agentapi/`.
@@ -429,12 +512,14 @@ before it was renamed `enroll`.
 
 - **Agents generate under their own rules, and two routes are new.**
   - An agent's `POST /admin/generate` needs a `label`, and names a cosigner
-    only by the Witness Key ID of a reference the operator imported, in the
+    only by the Witness Key ID of a reference on the node, in the
     `cosigner` parameter: a `cosigner_public_key` or a reference name is
     refused with 400 `bad_request`. Under the store's mutation lock the ID
     resolves to the reference, and the account must embed that reference's
-    key and type and no other cosigner, so the operator's reference review
-    covers every cosigner an agent's account embeds. A `cosigner` on a key
+    key and type and no other cosigner, so under `agent_changes: review`
+    the operator's reference review covers every cosigner an agent's
+    account embeds; under `direct` an agent's own reference change can
+    import one. A `cosigner` on a key
     type that takes none is refused, not ignored.
   - Any caller's generation may give a `label`; one another aplane key on
     the node holds is refused with 409 and the new code `label_in_use`.

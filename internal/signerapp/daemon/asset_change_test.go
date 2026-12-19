@@ -326,11 +326,21 @@ func TestAssetApprovalReadsOutsideTheStoreLock(t *testing.T) {
 		node.set(func(a *algodAssets) { a.gate, a.reading = gate, reading })
 		done := make(chan struct{})
 		go func() { defer close(done); read() }()
-		<-reading
+		select {
+		case <-reading:
+		case <-done:
+			t.Fatal("the asset was not read")
+		case <-time.After(10 * time.Second):
+			t.Fatal("the asset was not read within 10s")
+		}
 		ran := false
 		err := deps.TryWithStoreInspection(func() error { ran = true; return nil })
 		close(gate)
-		<-done
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the request did not end within 10s of its read")
+		}
 		node.set(func(a *algodAssets) { a.gate, a.reading = nil, nil })
 		if err != nil || !ran {
 			t.Fatalf("store inspection during the read: %v, ran %v", err, ran)

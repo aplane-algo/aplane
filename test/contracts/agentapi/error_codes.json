@@ -9,6 +9,7 @@
     "change_conflict",
     "change_queue_full",
     "change_not_pending",
-    "reference_in_use"
+    "reference_in_use",
+    "agent_changes_changed"
   ]
 }

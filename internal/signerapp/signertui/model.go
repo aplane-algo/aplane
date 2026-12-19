@@ -259,8 +259,11 @@ type restoreState struct {
 	archivePath      string
 	archiveCreatedAt int64 // sealed creation time from the preview
 	// agentChanges is the node's agent_changes mode the preview reported,
-	// which a restore that gives keys to agents confirms with them.
-	agentChanges string
+	// which a restore that gives keys to agents confirms with them;
+	// agentChangesUnsaved says it is in effect but not saved, so the signer
+	// refuses such a restore until it is.
+	agentChanges        string
+	agentChangesUnsaved bool
 	// rollbackConfirm is what an undo refused for the keys it gives to
 	// agents reported, for the operator to confirm.
 	rollbackConfirm     rollbackDelegationConfirm
@@ -899,14 +902,15 @@ type BackupsListMsg struct {
 
 // RestorePreviewMsg is sent when a backup archive preview completes.
 type RestorePreviewMsg struct {
-	ID               string
-	ArchivePath      string
-	ArchiveCreatedAt int64
-	AgentChanges     string
-	Keys             []RestoreKeyInfo
-	Skipped          []RestoreSkipped
-	SkippedOmitted   int
-	Error            string
+	ID                  string
+	ArchivePath         string
+	ArchiveCreatedAt    int64
+	AgentChanges        string
+	AgentChangesUnsaved bool
+	Keys                []RestoreKeyInfo
+	Skipped             []RestoreSkipped
+	SkippedOmitted      int
+	Error               string
 }
 
 // RestoreDisplayResult is the local post-restore display model.

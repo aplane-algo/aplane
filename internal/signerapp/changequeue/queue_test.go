@@ -289,6 +289,34 @@ func TestTransitionsMoveOnlyFromTheirState(t *testing.T) {
 	}
 }
 
+// A direct filing is filed already reserved, its filer the decider and
+// the change marked direct; it is never released, and an approval's
+// reservation is not marked.
+func TestFileDirectFilesAReservedChange(t *testing.T) {
+	q, got, err := (&Queue{}).FileDirect(filing(agentA, "req-1", "KEYA"), "gen-1", t0)
+	if err != nil || got.State != StateApplying || got.DecidedBy != agentA || !got.Direct || got.ReservedGenerationID != "gen-1" ||
+		got.Policies == nil {
+		t.Fatalf("FileDirect: %+v err=%v", got, err)
+	}
+	if _, _, err := (&Queue{}).FileDirect(filing(agentA, "req-1", "KEYA"), "", t0); err == nil {
+		t.Fatal("filed direct without the current generation")
+	}
+	if _, _, err := q.Release(got.ID, t0); err == nil {
+		t.Fatal("a direct change was released")
+	}
+	finished, done, err := q.Finish(got.ID, StateFailed, "", "why", t0)
+	if err != nil || !done.Direct || done.DecidedBy != agentA {
+		t.Fatalf("finish: %+v err=%v", done, err)
+	}
+	if parsed, err := Parse(finished.Marshal()); err != nil || !parsed.Records()[0].Direct {
+		t.Fatalf("round trip: %+v err=%v", parsed, err)
+	}
+	approved, _ := mustFile(t, &Queue{}, filing(agentA, "req-2", "KEYB"), t0)
+	if _, rec, _ := approved.Reserve(approved.Records()[0].ID, agentA, "gen-1", t0); rec.Direct {
+		t.Fatal("an approval's reservation is marked direct")
+	}
+}
+
 func TestRetireEndsOnlyTheFilersPendingProposals(t *testing.T) {
 	q, a1 := mustFile(t, &Queue{}, filing(agentA, "", "KEYA"), t0)
 	q, a2 := mustFile(t, q, filing(agentA, "", "KEYB"), t0)
@@ -408,6 +436,7 @@ func TestCodecRoundTripsEveryState(t *testing.T) {
 	q, _, _ = q.Reject(recs[3].ID, "operator", "no", t0)
 	q, _, _ = q.MarkStale(recs[4].ID, t0)
 	q, _ = q.Retire(agentA, t0)
+	q, _, _ = q.FileDirect(filing(agentA, "req-direct", "KEYD"), "gen-1", t0)
 	data := q.Marshal()
 	parsed, err := Parse(data)
 	if err != nil {
@@ -426,6 +455,11 @@ func TestParseRefusesInconsistentRecords(t *testing.T) {
 	good := string(q.Marshal())
 	q2, _, _ := q.Withdraw(rec.ID, agentA, t0)
 	receipt := string(q2.Marshal())
+	d, _, err := (&Queue{}).FileDirect(filing(agentA, "req-1", "KEYA"), "gen-1", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := string(d.Marshal())
 	cases := map[string]string{
 		"unknown field":  strings.Replace(good, `"schema_version"`, `"extra": 1, "schema_version"`, 1),
 		"schema version": strings.Replace(good, `"schema_version": 1`, `"schema_version": 2`, 1),
@@ -440,9 +474,13 @@ func TestParseRefusesInconsistentRecords(t *testing.T) {
 		"never reserved": strings.Replace(good, `"operation_id"`, `"reserved_generation_id": "gen-1", "operation_id"`, 1),
 		"generation":     strings.Replace(good, `"operation_id"`, `"generation_id": "gen-1", "operation_id"`, 1),
 		"duplicate ID":   strings.Replace(good, `"changes": [`, `"changes": [`+recordJSON(t, q)+`,`, 1),
+		// Its filer named as the decider, so only the state is wrong.
+		"direct pending":                strings.Replace(good, `"operation_id"`, `"direct": true, "decided_by": "`+agentA+`", "operation_id"`, 1),
+		"direct decided by another":     strings.Replace(direct, `"decided_by": "`+agentA+`"`, `"decided_by": "operator"`, 1),
+		"its filer's decision unmarked": strings.Replace(direct, ",\n      \"direct\": true", "", 1),
 	}
 	for name, doc := range cases {
-		if doc == good || doc == receipt {
+		if doc == good || doc == receipt || doc == direct {
 			t.Fatalf("%s: the case did not change the document", name)
 		}
 		if _, err := Parse([]byte(doc)); err == nil {

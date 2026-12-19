@@ -349,6 +349,35 @@ func TestClientsListShowsWhatAnAgentsApprovalGives(t *testing.T) {
 	requireNoRawText(t, "clients list", stdout.String())
 }
 
+// While agent_changes is not saved, the signer refuses an agent's
+// approval, so clients list says so under the mode; a request listed with
+// the mode saved says nothing of it.
+func TestClientsListSaysTheModeIsNotSaved(t *testing.T) {
+	none := 0
+	requester := &fakeRequester{handle: func(message, result any) error {
+		if result, ok := result.(*protocol.PendingEnrollmentsListMessage); ok {
+			result.Requests = []protocol.PendingEnrollmentInfo{
+				{Fingerprint: "SHA256:agentreq", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none,
+					EnrollmentDelegation: protocol.EnrollmentDelegation{AgentChanges: "review", AgentChangesUnsaved: true, DelegationDigest: "ef34"}},
+				{Fingerprint: "SHA256:savedagent", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none,
+					EnrollmentDelegation: protocol.EnrollmentDelegation{AgentChanges: "review", DelegationDigest: "ef34"}},
+			}
+		}
+		return nil
+	}}
+	var stdout bytes.Buffer
+	if err := (Catalog{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &bytes.Buffer{}}}).Run("clients", []string{"list"}); err != nil {
+		t.Fatalf("clients list: %v", err)
+	}
+	want := "            approving gives the agent no aplane key, under agent_changes review\n" +
+		"            its changes are held for your review\n" +
+		"            agent_changes is not saved: the signer refuses the approval until it is\n" +
+		"            to approve, add --role agent --delegation-digest ef34\n"
+	if !strings.Contains(stdout.String(), want) || strings.Count(stdout.String(), "not saved") != 1 {
+		t.Errorf("clients list lacks %q once:\n%s", want, stdout.String())
+	}
+}
+
 // The agent_changes mode comes from the signer, so clients list escapes it
 // as it does a label: a mode that is not review or direct cannot move the
 // cursor, clear the screen or print a row of its own.

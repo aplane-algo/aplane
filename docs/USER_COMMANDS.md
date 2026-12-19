@@ -1208,7 +1208,8 @@ management approving gives it (each selector with its key type, and its
 label quoted under it, at most 64 with a count of the rest), or that it
 gives no aplane key; the node's `agent_changes` mode, under which approving
 enrolls the agent, and what that does with its changes (held for your
-review, or under `direct` applied without your review); and the
+review, or under `direct` applied without your review), with a line
+saying when that mode is not saved; and the
 `--delegation-digest` to approve with. While the signer is locked it prints
 that this is unknown. The other verbs
 take an unlocked session. `approve` enrolls the key of a waiting request in
@@ -1218,8 +1219,15 @@ Every agent's approval needs `--delegation-digest`, the digest `list`
 printed, an agent given no aplane key included: it confirms the keys and
 the mode you saw. If a key was generated or restored, or `agent_changes`
 changed, since then, the approval is refused, printing what it gives now,
-the mode and the digest to add; check it and approve again. A client's
-approval takes no digest.
+the mode and the digest to add; check it and approve again. While
+`agent_changes` is in effect but not saved (a change whose save failed), an
+agent's approval is refused as `agent_changes_unsaved`, since a restart
+would load the saved mode instead: set the mode again in apadmin's Settings
+to save it, then approve with the same digest. A restore or rollback that
+gives keys to enrolled agents is refused the same way (see
+[USER_STORE_MGMT.md](USER_STORE_MGMT.md#keys-a-restore-gives-to-agents),
+with what to do in recovery). A client's
+approval takes no digest and is not refused for the mode.
 An agent's approval needs the signer unlocked and out of recovery, and the
 keys the signer serves to match its store: after a key change whose reload
 failed it is refused as `key_index_stale` until a reload catches up (lock and
@@ -1243,8 +1251,10 @@ apshell prints.
 ### apadmin changes
 
 Review the changes enrolled agents filed: policy documents, an asset to
-add to the node's ASA set, or a cosigner reference to import. A change takes effect only when you approve it,
-under `agent_changes: direct` too:
+add to the node's ASA set, or a cosigner reference to import. Under
+`agent_changes: review` a change takes effect only when you approve it;
+under `direct` an agent's filing applies it at once, and these commands
+show its receipt, decided by its agent:
 
 ```text
 apadmin changes list
@@ -1256,9 +1266,11 @@ apadmin changes reject <change-id> [--reason <text>]
 `list` prints every change, newest first, with its state, the agent that
 filed it (its label, or its principal once its key is gone), the keys it
 names, the asset it proposes (network, ID and unit), or the reference
-(name and Witness Key ID), who decided one that was approved or rejected
-(`decided by the operator`), and the generation it was applied as or the
-reason it ended. `show`
+(name and Witness Key ID), who decided one that was applied or rejected
+(`decided by the operator`, or `decided by its agent (direct)` for a
+change its agent applied under `agent_changes: direct`, which the queue
+records when the change is filed), and the generation it was applied as
+or the reason it ended. `show`
 renders one change against the node's policy now, as `policy apply`
 previews a file: each proposed document's changes against the document
 governing its key, marked tightened, loosened or changed (a new default

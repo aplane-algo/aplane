@@ -186,7 +186,7 @@ func logHTTPStartup(keyCount int, keysSnapshot map[string]string, port int) {
 	logInfof("  DELETE /admin/keys?address=...  - Delete a key (soft delete)")
 	logInfof("  POST   /admin/rotating/recover  - Start or cancel a rotating account's stage recovery")
 	logInfof("  GET    /changes                 - An agent's proposals and their receipts")
-	logInfof("  POST   /changes                 - An agent proposes a policy change for review")
+	logInfof("  POST   /changes                 - An agent files a change, for review or applied at once")
 	logInfof("  GET    /changes/{id}            - One of an agent's changes")
 	logInfof("  DELETE /changes/{id}            - An agent withdraws a pending change")
 	logInfof("  GET    /health                  - Health check")

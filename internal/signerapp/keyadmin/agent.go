@@ -26,10 +26,13 @@ func agentCaller(ctx context.Context) bool {
 
 // checkAgentRequest applies the agent rules that need nothing resolved: an
 // agent's generation gives a label, and it names a cosigner only by the
-// Witness Key ID of a reference the operator imported, never by a public key
-// or a reference name. The reference review then covers every cosigner an
-// agent's account embeds, and the ID binds the request to one key, where a
-// name could be re-imported for another between a preview and a generation.
+// Witness Key ID of a reference on the node, never by a public key or a
+// reference name. Under agent_changes review every reference came through
+// the operator, so the reference review covers every cosigner an agent's
+// account embeds; under direct an agent's reference change imports one with
+// no review, which the switch to direct delegates. The ID binds the request
+// to one key, where a name could be re-imported for another between a
+// preview and a generation.
 func checkAgentRequest(label string, params map[string]string) *Error {
 	if label == "" {
 		return &Error{Kind: ErrorInvalidInput, Message: "an agent's generation needs a label"}

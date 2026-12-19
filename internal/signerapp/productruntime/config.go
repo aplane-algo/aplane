@@ -46,17 +46,19 @@ type RuntimeConfig struct {
 // client detects the terminal's background.
 const DefaultTheme = "auto"
 
-// AgentChanges is how an enrolled agent's policy changes take effect on this
+// AgentChanges is how an enrolled agent's changes take effect on this
 // node: filed for the operator's review, or applied at once. It is part of
-// what a restore that gives an agent management of keys confirms.
+// what a restore that gives an agent management of keys, and an agent's
+// enrollment approval, confirm.
 type AgentChanges string
 
 const (
 	// AgentChangesReview files an agent's change for review. It is the
 	// default and the restrictive value.
 	AgentChangesReview AgentChanges = adminproto.AgentChangesReview
-	// AgentChangesDirect applies an agent's change at once, for every
-	// enrolled agent, present and future.
+	// AgentChangesDirect applies an agent's change when it files it, its
+	// agent the decider, for every enrolled agent, present and future. It is
+	// in effect only once saved: a switch to it publishes after its save.
 	AgentChangesDirect AgentChanges = adminproto.AgentChangesDirect
 )
 
@@ -121,14 +123,14 @@ func NewRuntimeConfig(userAutoApprove, lockOnDisconnect bool, sessionTimeout, ap
 	}
 }
 
-// AgentChanges returns how an enrolled agent's policy changes take effect.
+// AgentChanges returns how an enrolled agent's changes take effect.
 func (c *RuntimeConfig) AgentChanges() AgentChanges {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.agentChanges
 }
 
-// SetAgentChanges updates how an enrolled agent's policy changes take effect.
+// SetAgentChanges updates how an enrolled agent's changes take effect.
 func (c *RuntimeConfig) SetAgentChanges(v AgentChanges) {
 	c.mu.Lock()
 	c.agentChanges = v

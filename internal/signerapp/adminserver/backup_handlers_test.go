@@ -46,6 +46,49 @@ func TestBackupRestoreMessagesDispatchToBackupServices(t *testing.T) {
 	}
 }
 
+// A preview and a rollback refusal carry to the client that agent_changes
+// is not saved, and one that says it is saved leaves the field out.
+func TestRestoreRepliesCarryAgentChangesUnsaved(t *testing.T) {
+	for _, unsaved := range []bool{true, false} {
+		ir := productruntime.New(productruntime.Config{})
+		ir.SetUnlocked()
+		svc := &stubServices{
+			previewRestoreResult: adminproto.RestorePreviewResult{AgentChanges: "review", AgentChangesUnsaved: unsaved},
+			rollbackRestoreResult: adminproto.RollbackRestoreResult{Code: protocol.ResultCodeAgentChangesUnsaved,
+				AgentChanges: "review", AgentChangesUnsaved: unsaved},
+		}
+		conn := &queueConn{}
+		session := NewSession(conn, svc.backupDeps(), OriginLocal)
+		session.Bind(auth.NewProductIdentity("test"), ir)
+		dispatchAdminMessage(t, session, protocol.PreviewRestoreMessage{
+			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypePreviewRestore, ID: "preview"},
+			ArchivePath: "backup.tar.gz", ExportPassphrase: protocol.NewSensitiveBytes("passphrase"),
+		})
+		dispatchAdminMessage(t, session, protocol.RollbackRestoreMessage{
+			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRollbackRestore, ID: "rollback"},
+		})
+		type restoreReply struct {
+			Type         string `json:"type"`
+			AgentChanges string `json:"agent_changes"`
+			Unsaved      *bool  `json:"agent_changes_unsaved"`
+		}
+		replies := map[string]restoreReply{}
+		for _, raw := range conn.writes {
+			var reply restoreReply
+			if err := json.Unmarshal(raw, &reply); err != nil {
+				t.Fatal(err)
+			}
+			replies[reply.Type] = reply
+		}
+		for _, name := range []string{protocol.MsgTypeRestorePreview, protocol.MsgTypeRollbackRestoreResult} {
+			reply, ok := replies[name]
+			if !ok || reply.AgentChanges != "review" || (reply.Unsaved != nil) != unsaved || (unsaved && !*reply.Unsaved) {
+				t.Errorf("%s with the mode unsaved %v = %+v (replied %v)", name, unsaved, reply, ok)
+			}
+		}
+	}
+}
+
 func TestRestoreBackupRequiresDurableIntentBeforeService(t *testing.T) {
 	ir := productruntime.New(productruntime.Config{})
 	ir.SetUnlocked()

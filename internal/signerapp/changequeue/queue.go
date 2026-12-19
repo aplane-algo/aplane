@@ -2,13 +2,16 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package changequeue holds the changes agents propose for an operator's
-// review, and the receipts of what became of them.
+// review, or under agent_changes direct apply at once, and the receipts of
+// what became of them.
 //
 // An agent files a proposal; it waits, pending, until the operator approves
 // it (the node reserves it, commits it and records the outcome), rejects it,
 // or it ends some other way: the agent withdraws it, its base moves, its
-// agent is revoked, or it lapses. A proposal that has ended stays as a
-// receipt for a while so its agent can learn what became of it.
+// agent is revoked, or it lapses. Under direct the filing is filed already
+// reserved, its agent the decider, and never pending. A proposal that has
+// ended stays as a receipt for a while so its agent can learn what became
+// of it.
 //
 // The queue is persisted beside the product's runtime settings, outside the
 // generation tree, so backups and restores never carry it. Its writers are
@@ -247,7 +250,12 @@ type Record struct {
 	// a reference.
 	GenerationID string
 	DecidedBy    string
-	Reason       string
+	// Direct marks a change filed under agent_changes direct, which
+	// FileDirect files already reserved with its filer the decider: the
+	// mode its filing read, which its audit and its receipt's decider
+	// record.
+	Direct bool
+	Reason string
 }
 
 func (r Record) clone() Record {
@@ -725,19 +733,38 @@ func (q *Queue) MarkStale(id string, now time.Time) (*Queue, Record, error) {
 // generation current at the reservation: a change whose application mints
 // a generation names it, and a reference, which mints none, names none.
 func (q *Queue) Reserve(id, decidedBy, reservedGenerationID string, now time.Time) (*Queue, Record, error) {
+	return q.reserve(id, decidedBy, reservedGenerationID, false, now)
+}
+
+// FileDirect files f under agent_changes direct: already reserved at now,
+// as Reserve leaves an approved change, its filer the decider, and marked
+// Direct, so it is never pending.
+func (q *Queue) FileDirect(f Filing, reservedGenerationID string, now time.Time) (*Queue, Record, error) {
+	filed, rec, err := q.File(f, now)
+	if err != nil {
+		return nil, Record{}, err
+	}
+	return filed.reserve(rec.ID, f.Filer, reservedGenerationID, true, now)
+}
+
+func (q *Queue) reserve(id, decidedBy, reservedGenerationID string, direct bool, now time.Time) (*Queue, Record, error) {
 	if rec, ok := q.Lookup(id); ok && rec.Kind.MintsGeneration() != (reservedGenerationID != "") {
 		return nil, Record{}, fmt.Errorf("change queue: a %s change is reserved with a generation if and only if it mints one", rec.Kind)
 	}
 	return q.transition(id, "", StatePending, StateApplying, now, func(rec *Record) {
 		rec.DecidedBy = decidedBy
 		rec.ReservedGenerationID = reservedGenerationID
+		rec.Direct = direct
 	})
 }
 
 // Release returns reserved proposal id to pending at now, for an approval
 // the node refused before committing anything, so the operator may approve
-// it again.
+// it again. A direct change is never released: its refusal ends it failed.
 func (q *Queue) Release(id string, now time.Time) (*Queue, Record, error) {
+	if rec, ok := q.Lookup(id); ok && rec.Direct {
+		return nil, Record{}, fmt.Errorf("change queue: a direct change is not released")
+	}
 	return q.transition(id, "", StateApplying, StatePending, now, func(rec *Record) {
 		rec.DecidedBy = ""
 		rec.ReservedGenerationID = ""

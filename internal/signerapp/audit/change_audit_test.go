@@ -102,3 +102,34 @@ func TestChangeEntriesNameAReferenceChangesTarget(t *testing.T) {
 		t.Fatal("an entry carries the public key")
 	}
 }
+
+// A decided change's entries name its decider as the approver and the mode
+// it was decided under, as the queue records it: direct for a change filed
+// under direct, and review for one decided otherwise, by its filer's
+// principal too. An undecided change's name neither.
+func TestChangeEntriesNameTheDeciderAndTheMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	logger, err := NewAuditLogger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = logger.Close() }()
+	const filer = "agent:SHA256:aaaa"
+	ctx := context.Background()
+	for _, decided := range []struct {
+		by     string
+		direct bool
+	}{{"", false}, {"operator", false}, {filer, true}, {filer, false}} {
+		rec := changequeue.Record{ID: "chg-1", Filer: filer, Kind: changequeue.KindPolicies, State: changequeue.StateApplying,
+			ContentSHA256: strings.Repeat("ab", 32), OperationID: "change-chg-1", DecidedBy: decided.by, Direct: decided.direct}
+		if err := logger.LogChangeApplyIntentDurable(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries := mutationEntries(t, path)
+	for i, want := range []struct{ approver, mode any }{{nil, nil}, {"operator", "review"}, {filer, "direct"}, {filer, "review"}} {
+		if entries[i]["approver_principal"] != want.approver || entries[i]["agent_changes"] != want.mode {
+			t.Errorf("entry %d = %#v, want approver %v under %v", i, entries[i], want.approver, want.mode)
+		}
+	}
+}

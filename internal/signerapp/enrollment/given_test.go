@@ -305,7 +305,7 @@ func TestAnAgentGivenNoKeyIsBoundToTheMode(t *testing.T) {
 	} {
 		w = newApprovalWorld(t)
 		w.store.cfg.SetAgentChanges(switched.from)
-		if listed := GivenFromSnapshot(w.store.KeyIndexSnapshot(), auth.RoleAgent, w.agent, string(switched.from)); listed.DelegationDigest != switched.confirmed {
+		if listed := GivenFromSnapshot(w.store.KeyIndexSnapshot(), auth.RoleAgent, w.agent, string(switched.from), false); listed.DelegationDigest != switched.confirmed {
 			t.Fatalf("the listing under %s reports %+v, want its digest", switched.from, listed)
 		}
 		w.store.cfg.SetAgentChanges(switched.to)
@@ -405,6 +405,36 @@ func TestAgentApprovalNeedsAnUnlockedSignerOutOfRecovery(t *testing.T) {
 	}
 }
 
+// An agent's approval is refused while agent_changes is in effect but not
+// saved, under either mode and with the mode's own digest, since a restart
+// would enroll the agent under the saved one: it reads no key and changes
+// nothing. A client's approval, which gives nothing, is not.
+func TestAgentApprovalIsRefusedWhileAgentChangesIsUnsaved(t *testing.T) {
+	for _, mode := range []productruntime.AgentChanges{productruntime.AgentChangesReview, productruntime.AgentChangesDirect} {
+		w := newApprovalWorld(t)
+		w.store.cfg.SetAgentChanges(mode)
+		w.store.cfg.SetUnsaved(adminproto.AdminSettingAgentChanges, true)
+		_, err := w.approve(auth.RoleAgent, digestOf(string(mode), w.agent))
+		w.refused(t, string(mode)+" not saved", err, protocol.ResultCodeAgentChangesUnsaved)
+		if len(w.events) != 0 {
+			t.Fatalf("%s not saved: the approval read the keys: %v", mode, w.events)
+		}
+		if !strings.Contains(err.Error(), "("+string(mode)+") is in effect but not saved") {
+			t.Fatalf("%s not saved: refusal = %v, want it to name the mode", mode, err)
+		}
+		w.store.cfg.SetUnsaved(adminproto.AdminSettingAgentChanges, false)
+		if _, err := w.approve(auth.RoleAgent, digestOf(string(mode), w.agent)); err != nil {
+			t.Fatalf("%s once saved: %v", mode, err)
+		}
+	}
+	w := newApprovalWorld(t)
+	w.store.cfg.SetUnsaved(adminproto.AdminSettingAgentChanges, true)
+	w.registry.pending = []enrollqueue.Entry{{Fingerprint: w.agent, Role: auth.RoleClient, Label: "laptop"}}
+	if _, err := w.approve(auth.RoleClient, ""); err != nil {
+		t.Fatalf("a client's approval while not saved: %v", err)
+	}
+}
+
 // A key file the approval cannot read leaves what the agent would manage
 // unknown, so the approval is refused.
 func TestAgentApprovalRefusesAKeyFileThatDoesNotRead(t *testing.T) {
@@ -438,7 +468,7 @@ func TestGivenFromSnapshotListsAtMost64Keys(t *testing.T) {
 	}
 	snapshot.KeyMetadata["CLIENT"] = productruntime.KeyPublicMetadata{GeneratedBy: auth.RoleClient.PrincipalID(fingerprint)}
 
-	listed := GivenFromSnapshot(snapshot, auth.RoleAgent, fingerprint, "direct")
+	listed := GivenFromSnapshot(snapshot, auth.RoleAgent, fingerprint, "direct", false)
 	if len(listed.Delegated) != 64 || listed.DelegatedOmitted != 6 || listed.Delegated[0].Selector != "KEY000" ||
 		listed.Delegated[63].Selector != "KEY063" || listed.Delegated[0].KeyType != "native.ed25519" || listed.AgentChanges != "direct" {
 		t.Fatalf("listing = %d keys from %s, %d omitted, mode %q", len(listed.Delegated), listed.Delegated[0].Selector, listed.DelegatedOmitted, listed.AgentChanges)
@@ -446,7 +476,7 @@ func TestGivenFromSnapshotListsAtMost64Keys(t *testing.T) {
 	if listed.DelegationDigest != digestOf("direct", fingerprint, selectors...) {
 		t.Fatal("the listing's digest is not the digest of every key it gives")
 	}
-	if client := GivenFromSnapshot(snapshot, auth.RoleClient, fingerprint, "direct"); !isZero(client) {
+	if client := GivenFromSnapshot(snapshot, auth.RoleClient, fingerprint, "direct", false); !isZero(client) {
 		t.Fatalf("a client's listing = %+v, want nothing", client)
 	}
 }

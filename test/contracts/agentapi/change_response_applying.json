@@ -1,0 +1,18 @@
+{
+  "change": {
+    "id": "chg-8f4a5b6c7d8e9f0a",
+    "request_id": "agent-7f3a-0005",
+    "kind": "asset",
+    "state": "applying",
+    "selectors": [],
+    "content_sha256": "9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9",
+    "created_at": "2026-12-19T10:05:00Z",
+    "expires_at": "2026-12-26T10:05:00Z",
+    "state_changed_at": "2026-12-19T10:05:00Z",
+    "asset": {
+      "network": "testnet",
+      "genesis_hash": "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=",
+      "asset_id": 67890
+    }
+  }
+}

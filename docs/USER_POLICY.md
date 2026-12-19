@@ -749,7 +749,9 @@ apadmin asa remove private-dev 1234567 # remove a confirmation
   your review in `apadmin changes show`, which also flags assets whose name
   or unit reads the same. Approving it adds it as **add** does: the node
   reads the asset again and adds it only if nothing changed (see
-  [apadmin changes](USER_COMMANDS.md#apadmin-changes)).
+  [apadmin changes](USER_COMMANDS.md#apadmin-changes)). Under
+  `agent_changes: direct` the agent's filing adds it at once, with no review
+  and no second read: the filing's own read, seconds old, is the only one.
 
 `apadmin policy check` and `apply` refuse a document you submit that names
 something the node does not know:

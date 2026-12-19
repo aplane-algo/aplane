@@ -6,6 +6,7 @@ package audit
 import (
 	"context"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
 )
 
@@ -21,6 +22,15 @@ import (
 // A crash between the two leaves an intent the next unlock resolves,
 // recording the outcome then. Every other transition is one entry, best
 // effort: the queue's receipt is its record.
+//
+// A change filed under agent_changes direct is filed already reserved, its
+// agent deciding it, so it has no CHANGE_FILED: its entries are the intent
+// and then the outcome, or CHANGE_APPLY_FAILED alone when the node refused
+// it before the intent. An outcome the queue could not record is entered
+// once a later resolution records it. Every entry of a decided change
+// names its decider as the approver and the mode it was decided under,
+// which the queue records with it: direct for a change filed under direct,
+// review for one the operator decided.
 
 // LogChangeApplyIntentDurable records an approved change before its commit.
 func (a *AuditLogger) LogChangeApplyIntentDurable(ctx context.Context, rec changequeue.Record) error {
@@ -97,5 +107,12 @@ func changeEntry(ctx context.Context, rec changequeue.Record) AuditEntry {
 	entry.ParentGenerationID = rec.ReservedGenerationID
 	entry.GenerationID = rec.GenerationID
 	entry.Reason = rec.Reason
+	if rec.DecidedBy != "" {
+		entry.ApproverPrincipal = rec.DecidedBy
+		entry.AgentChanges = adminproto.AgentChangesReview
+		if rec.Direct {
+			entry.AgentChanges = adminproto.AgentChangesDirect
+		}
+	}
 	return entry
 }

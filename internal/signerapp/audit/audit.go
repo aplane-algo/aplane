@@ -179,7 +179,9 @@ type AuditEntry struct {
 	DelegatedKeys []string `json:"delegated_keys,omitempty"`
 	// AgentChanges is, on an agent's CLIENT_ENROLLED, the agent_changes
 	// mode the approval's delegation digest confirmed and the agent was
-	// enrolled under.
+	// enrolled under; on an entry of a decided agent change, the mode it
+	// was decided under, as the queue records it: direct for a change
+	// filed under direct, review for one the operator decided.
 	AgentChanges string `json:"agent_changes,omitempty"`
 	// GenerationIDsOmitted, ArchiveEntriesOmitted and SkippedKeysOmitted
 	// count the members left out of a list longer than an entry holds: the

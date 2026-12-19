@@ -18,7 +18,7 @@ contracts; these models cover narrower security-critical transitions.
 | `store_root_commit.tla` | atomic generation/key-authority commit, exact-input promotion, crash classification, and quarantine |
 | `enrollment_queue.tla` | enrollment registries, one per role, and the queue under the applied-vs-durable publication rule; one role per key, across crashes |
 | `connection_revocation.tla` | what revoking an enrolled key does to its live connections: the role bound at the handshake, the re-check before tracking, the flag pass after the registry publish, and admission under the store mutation lock |
-| `change_queue.tla` | the agents' change queue, of policy changes, asset changes and reference changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, or a reference change's import into the reference library, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage or the library's file, the reference name's hold until a receipt is durable, and retirement at revocation and before re-enrollment, across failed writes and crashes |
+| `change_queue.tla` | the agents' change queue, of policy changes, asset changes and reference changes: filing on the current base of the change's kind and its durable answer, the operator's approval (a durable reservation and audit intent before a commit carrying the change's operation ID, or a reference change's import into the reference library, a release to pending when the node refuses before any commit), resolution of an interrupted approval from the store's lineage or the library's file, the reference name's hold until a receipt is durable, retirement at revocation and before re-enrollment, and, under `agent_changes` direct, a filing applied at once with its agent as the decider, only while the mode is direct, judged and reserved as an approval is and never left waiting for review, across failed writes and crashes |
 | `recovery_binding.tla` | which generation the runtime binds, serves, and maintains after a failed post-commit reload |
 | `rotating_leaf_release.tla` | one-time leaf choice for a rotating leaf-family stage: release memory, audit restore after unlock, and the status-pass clear |
 | `key_use_lock.tla` | how a lock ends every key use outside a session: registration, drain, session clear, and what a signing or assembly request or mnemonic export may still release; what an unlock may publish, load and clear beside a lock, a recovery and a session in service |
@@ -1525,3 +1525,167 @@ off breaks RB5 only; `ApprovalUnderLock` and `ModeChangeUnderLock` off break
 RB5 and RB6 (RB6 sooner, at depth 5). `CheckEnroll`'s `~recovery`,
 `~approving` and `~enrolled` remain not load-bearing for any invariant, as
 before. No deep configuration: the normal one exhausts the space.
+
+Changed 2026-12-19: `change_queue.tla` gained `agent_changes` direct (step
+D4b): an agent's filing judged and applied at once under the store
+mutation lock, its agent the decider. `DirectFile` transcribes
+`admin.Service.applyDirectLocked` over `fileJudgedLocked`: the filer
+admitted, the queue durable after the replay, the mode read in that hold,
+the filing's judgment (an asset absent from the set; a reference name not
+held, the library synced and the name absent), then one publish that marks
+the others stale, files the change and reserves it at the current
+generation, after which the approval's tail runs unchanged (intent,
+commit or import, finish), except that a refusal before any commit ends
+the change failed, not pending (`failReservedLocked`), as no review
+follows. An asset filing reads the asset between two holds: `FileBegin` is
+the first hold's read of the mode (`seen`), and `DirectFile` takes the
+direct path only where the second hold reads direct and agrees with the
+first (`agent_changes_changed` otherwise). `SetMode` is the `agent_changes`
+update, under the store lock. New history flag `undelegated` and
+invariant `CQ11_DirectOnlyUnderDirectMode`; three new guards as constants,
+each with its negative control on `change_queue_direct.cfg`'s bounds:
+`ReadsModeUnderLock` (`change_queue_negative_modeentry.cfg`, 3,275 states
+at depth 5), `RefusesModeChange` (`change_queue_negative_modeupgrade.cfg`,
+776 at depth 4) and `SettingTakesStoreLock`
+(`change_queue_negative_modelock.cfg`, 9,564 at depth 6). The direct path
+sits behind a fourth constant, `DirectMode`, `FALSE` in every earlier
+configuration, which keep their recorded counts (normal 17,852,207 at depth
+26, refs 2,771,528 at 23, every control as before). New configurations:
+`change_queue_direct.cfg` (one agent, two changes, one asset, one
+generation after the first; 641,842 states at depth 22),
+`change_queue_refs_direct.cfg` (the refs bounds without restarts;
+2,748,278 at depth 24), and in `metrics_deep.json`
+`change_queue_direct_deep.cfg` (two generations; 10,185,438 at depth 26)
+and `change_queue_refs_direct_deep.cfg` (with restarts; 6,064,614 at depth 23).
+The mode the model reads is the one in effect, which is the saved one
+whenever it is direct: `setting_publish.tla`'s SP2 makes only `review`
+ever unsaved, and `setting_publish.tla` is unchanged. Not modeled: the
+direct answer (`directResult`) and the hourly direct-change budget, whose
+refusal files nothing and so is no step. Under mutation, each invariant
+checked alone on one worker: a direct filing without the filer check
+breaks CQ6 (709 states, depth 4); on `change_queue_refs_direct.cfg`, one
+without the name's hold breaks CQ9 (545,544, depth 10), one without the
+library's sync CQ9 (61,842, depth 7), one without the name absent CQ3
+(22,891, depth 6). A direct filing without the asset's addability check
+(657,196 states), without marking the others stale (647,826), without the
+unlocked check (715,240) or without the durable queue (659,804;
+2,774,254 on `change_queue_refs_direct.cfg`, without restarts) held under
+these invariants, which observe the commit, not the reservation: the
+asset commit's addability check, the approval's base check and the
+reservation's durable publish covered the first, second and fourth. The
+commit's refusal did not cover the third for a reference change, whose
+import checks no lock; the next entry's CQ13 and CQ14 observe the
+reservation and catch the first and the third.
+
+Changed 2026-12-19: `recovery_binding.tla` refuses an agent's enrollment
+approval while `agent_changes` is not saved (the user's decision during
+step D4b: while the mode is unsaved, the node acts only on the mode a
+restart keeps). `saved` is the mode the product config file holds;
+`SetMode(m, ok)` follows `setting_publish.tla`: `review` is in effect
+before its save and stays, reported unsaved, if the save fails, and
+`direct` is in effect only once saved. New guard `ApprovalNeedsSavedMode`
+in `CheckEnroll` (`givesLocked`'s `IsUnsaved` refusal,
+`agent_changes_unsaved`, in the hold that reads the mode), history flag
+`enrolledUnsaved` and invariant `RB7_EnrollmentUnderSavedMode`. Its
+negative control, `recovery_binding_negative_unsaved.cfg`, violates RB7 in
+six steps (465 states at depth 6): a listing under review, a switch to
+direct, a switch back whose save fails, the approval checked and
+published; with the guard off RB1 to RB6 hold (142,112 states at depth
+31). Normal run: 80,912 states at depth 30 (was 54,176 at 29); the free
+save outcome moved every earlier control's counts, now recorded in
+`metrics.json` (negative 154 at 5, keep 61 at 4, delegation 435 at 6,
+approval 410 at 6, mode 1,873 at 8, enrollment 38 at 3, nokey 36 at 3),
+each failing on the same invariant as before. A restore that gives a key
+to an enrolled agent was not yet refused while unsaved, RB5 binding it
+only to the mode in effect; the next entry adds that refusal. No deep
+configuration: the normal one exhausts the space.
+
+Changed 2026-12-19, later: the second review round of step D4b.
+`change_queue.tla` gains two guards as constants: `DirectRefusalEndsFailed`
+(`Release` ends a direct filing's change failed, `failReservedLocked`,
+rather than returning it to pending) and `AdmitsOnlyUnlocked` (`File`,
+`FileBegin` and `DirectFile` admitted only on an unlocked signer out of
+recovery, `admitAgentLocked`: the only gate for a direct reference filing,
+whose import checks no lock). Three history flags: `waitedDirect` (a
+change filed pending while a mode read said direct, or a direct change
+returned to pending), `reservedLocked` (a reservation while the signer is
+not unlocked) and `reservedOffBase` (a reservation off its kind's base),
+each set by `ApproveReserve` and `DirectFile` alike, and three invariants:
+`CQ12_DirectChangesNeverWaitForReview`, `CQ13_ReservedOnlyWhileUnlocked`
+and `CQ14_ReservedOnItsBase`. The direct filing now files through
+`Queue.FileDirect`, already reserved and marked `direct`; every filing
+hold resolves the changes left applying before its replay
+(`resolveApplyingLocked`); a direct reference filing makes the approval's
+hold-and-sync check (`referenceReadyLocked`); the budget is charged
+before the publish and refunded when nothing is filed
+(`ChargeDirectChange`). New configuration `change_queue_direct_gen2.cfg`
+(`Slots = {1}`, `MaxGen = 2`): 206,766 states at depth 19. With one
+generation after the first, `change_queue_direct.cfg` cannot reach a
+direct commit beside the operator's, so CQ1 and CQ3 are out of its reach;
+gen2 reaches them. New negative controls:
+`change_queue_negative_directrelease.cfg` (`DirectRefusalEndsFailed =
+FALSE`, on the direct bounds) violates CQ12 after 3,157 states at depth 5,
+and `change_queue_negative_admitlocked.cfg` (`AdmitsOnlyUnlocked = FALSE`,
+on the refs-direct bounds) violates CQ13 after 1,274 at depth 4. The
+positive counts are unchanged: direct 641,842 at depth 22, refs direct
+2,748,278 at depth 24, and every earlier configuration as recorded. The
+history flags move four negative controls, whose counterexamples now pass
+through states where a flag is set, each at its recorded depth: base
+15,553 to 15,574, assetbase 10,374 to 10,382 and refbase 9,566 to 9,581
+(each reserves a change off its base, setting `reservedOffBase`), and
+modeentry 3,275 to 3,358 (setting `waitedDirect`); with that flag
+frozen, each returns to its old count. On refbase, CQ9 alone now fails
+after 9,595 (was 9,580), at depth 6. Deep, rerun:
+`change_queue_direct_deep.cfg` 10,185,438 at depth 26 and
+`change_queue_refs_direct_deep.cfg` 6,064,614 at depth 23, both
+unchanged; the runner uses one worker, and on four workers the same run
+reports depth 24. The review-mode deep runs are unchanged too:
+`change_queue_deep.cfg` 170,421,774 at depth 30 (on eight workers) and
+`change_queue_refs_deep.cfg` 5,868,756 at depth 25.
+
+Spec mutants, each run with `Safety`: `DirectFile` without the asset's
+addability check (m2) breaks CQ14 on direct (2,712 states, depth 5); a
+direct refusal released to pending (a4) breaks CQ12 (3,157, depth 5); a
+review filing that does not compare an asset filing's two holds (a7)
+breaks CQ12 (3,275, depth 5), and one that does not read the mode (a8)
+CQ12 (164, depth 3); `DirectFile` without the unlocked admission (m4)
+breaks CQ13 on refs direct (1,203, depth 4), and the approval without its
+unlocked check (m4approval) CQ13 on refs (335, depth 4). With the commit's
+base check also dropped for a direct change, m2 (m2c) breaks CQ3 on gen2
+(14,921, depth 7) and CQ14 on direct (2,712, depth 5); a policy change
+filed directly with no base recorded and that commit check dropped
+(a15cc) breaks CQ3 on gen2 (5,307, depth 6) and CQ14 on direct (636,
+depth 4). `DirectFile` without marking the others stale (m3) survives
+every configuration, the deep run's included (10,374,038 states at depth
+26): marking stale is hygiene, not safety, as `ApproveStale` refuses a
+change off its base at its approval; the Go mutant that skips it (14a)
+is caught by the tests.
+
+Third round, comments only, no count changed: the spec's anchor for
+`DirectFile` names `Queue.FileDirect` (one publish files the change already
+reserved) and the budget's charge before it, and the count of the
+name-absent mutant is 22,891 at depth 6 on one worker (it was recorded as
+22,882), CQ3 as before. Some uses of two guards no invariant protects:
+`AdmitsOnlyUnlocked` in `File` and `FileBegin` (removed from both: holds,
+696,870 states on direct, 2,909,818 on refs direct), since neither reserves
+and CQ13 observes reservations; and `qSynced` in the fourteen steps that
+update the queue (removed from all at once: holds, 1,262,660 on direct,
+3,965,442 on refs direct, 271,000 on gen2, 3,868,142 on refs, 34,549,492 on the
+normal configuration), since each publish writes the whole queue.
+`qSynced` is needed in `Replay` (CQ8) and in the name hold (CQ9). The
+companion's table records both.
+
+`recovery_binding.tla`: RB7 is renamed from `RB7_EnrollmentUnderSavedMode`
+to `RB7_AgentsGivenOnlyUnderSavedMode`, and its history flag from
+`enrolledUnsaved` to `givenUnsaved`. New guard `RestoreNeedsSavedMode` in
+`CheckRestore`, `enrolled => mode = saved` (`delegationUnsaved` in
+`backupadmin/direct_restore.go` and `direct_rollback.go`, after the digest
+check, `agent_changes_unsaved`); `CommitRestore` sets `givenUnsaved` when
+it gives the key to an enrolled agent under a mode not saved. New negative
+control `recovery_binding_negative_restoreunsaved.cfg` violates RB7 after
+2,617 states at depth 9. Normal run: 80,400 states at depth 30 (was 80,912
+at 30), the restores refused while unsaved removing states; every control
+keeps its count. A save whose directory sync failed counts as saved
+(`fsutil.ErrPublishedNotDurable`), so RB7's "a restart keeps it" does not
+cover a power loss before the rename reaches the disk; the companion
+records it.
