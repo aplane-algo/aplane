@@ -334,7 +334,11 @@ func (s Service) updateAdminSettingLocked(ctx context.Context, req adminproto.Up
 		// memory follows it (a restrictive value already does) and is no
 		// longer ahead of it. The directory flush after the rename is best
 		// effort: its failure does not say the change missed the disk, so
-		// it is a success, logged because it points at a failing disk.
+		// it is a success, logged because it points at a failing disk. The
+		// setting then counts as saved, and what checks that a mode is saved
+		// (agent_changes_unsaved) passes, though a power loss before the
+		// rename reaches the disk can bring the old file back at the next
+		// start.
 		parsed.publish()
 		icfg.SetUnsaved(req.Key, false)
 		if s.Audit != nil {

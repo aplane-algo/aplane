@@ -61,6 +61,7 @@ func (fs *Signer) notifyEnrollmentRequest(req enrollment.Request, listing *reque
 type requestListing struct {
 	snapshot productruntime.KeyIndexSnapshot
 	mode     string
+	unsaved  bool
 }
 
 // listingFor reads the published key index of ir, or returns nil while the
@@ -80,7 +81,8 @@ func listingFor(ir *productruntime.Runtime) *requestListing {
 	if !ir.IsUnlockedIn(generation) {
 		return nil
 	}
-	return &requestListing{snapshot: snapshot, mode: string(ir.Config().AgentChanges())}
+	cfg := ir.Config()
+	return &requestListing{snapshot: snapshot, mode: string(cfg.AgentChanges()), unsaved: cfg.IsUnsaved(adminproto.AdminSettingAgentChanges)}
 }
 
 // generated is how many of the node's aplane keys the principal an approval
@@ -106,7 +108,7 @@ func (l *requestListing) delegation(role auth.Role, fingerprint string) adminpro
 	if l == nil {
 		return adminproto.EnrollmentDelegation{}
 	}
-	return enrollment.GivenFromSnapshot(l.snapshot, role, fingerprint, l.mode)
+	return enrollment.GivenFromSnapshot(l.snapshot, role, fingerprint, l.mode, l.unsaved)
 }
 
 // notifyEnrollmentChanged tells the connected operator that the enrollment

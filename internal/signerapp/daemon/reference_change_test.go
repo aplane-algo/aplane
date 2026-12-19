@@ -290,8 +290,8 @@ func TestAReleaseNotWrittenSaysWhatEndsIt(t *testing.T) {
 		change signerapi.Change
 		hint   string
 	}{
-		{policies, "until the next approval or unlock records it failed"},
-		{reference, "its name held, until the next approval, cosigner reference import or removal, unlock or restart records it failed"},
+		{policies, "until the next approval, agent filing or unlock records it failed"},
+		{reference, "its name held, until the next approval, agent filing, cosigner reference import or removal, unlock or restart records it failed"},
 	} {
 		fail := false
 		fsutil.TestHook = func(op fsutil.HookOp, path string) error {

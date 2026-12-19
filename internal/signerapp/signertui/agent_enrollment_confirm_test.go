@@ -240,12 +240,50 @@ func TestUnderDirectTheRoleRowIsAWarning(t *testing.T) {
 	defer lipgloss.SetColorProfile(profile)
 
 	direct := termsafe.Field("Role: ", "agent, changes applied without your review (agent_changes direct)", 80)
-	if got, want := agentRoleRow(adminproto.AgentChangesDirect, 80), warningStyle.Render(direct); got != want || got == direct {
+	if got, want := agentRoleRow(adminproto.AgentChangesDirect, false, 80), warningStyle.Render(direct); got != want || got == direct {
 		t.Fatalf("role row under direct = %q, want the warning %q", got, want)
 	}
 	review := termsafe.Field("Role: ", "agent, changes held for your review (agent_changes review)", 80)
-	if got := agentRoleRow(adminproto.AgentChangesReview, 80); got != review {
+	if got := agentRoleRow(adminproto.AgentChangesReview, false, 80); got != review {
 		t.Fatalf("role row under review = %q, want the plain %q", got, review)
+	}
+}
+
+// While agent_changes is not saved, the signer refuses an agent's approval,
+// so the confirmation's role row says so as a warning, under either mode,
+// and the request's popup and the Enrolled Clients list mark the mode not
+// saved; each fits the smallest window with the tallest status bar.
+func TestAnUnsavedModeIsShownBeforeTheApproval(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(profile)
+	for _, mode := range []string{adminproto.AgentChangesReview, adminproto.AgentChangesDirect} {
+		text := termsafe.Field("Role: ", "agent, agent_changes "+mode+" not saved; save it in Settings first", 80)
+		if got := agentRoleRow(mode, true, 80); got != warningStyle.Render(text) || got == text {
+			t.Fatalf("role row under %s not saved = %q", mode, got)
+		}
+	}
+
+	given := manyGivenKeys()
+	given.AgentChanges, given.AgentChangesUnsaved = adminproto.AgentChangesReview, true
+	m := confirmFromClients(t, nil, given)
+	m.standalone = true
+	m.notificationsLost = 2
+	m.signerWarnings = []string{strings.Repeat("rotating alert ", 8), strings.Repeat("second alert ", 8)}
+	m.lastError = strings.Repeat("an error on the status bar ", 8)
+	m = sizedForTest(t, m, MinWidth, MinHeight)
+	if view := requireFits(t, m, MinWidth, MinHeight); !strings.Contains(view, "Role: agent, agent_changes review not saved; save it in Settings first") ||
+		!strings.Contains(view, "APPROVE") {
+		t.Fatalf("the confirmation under review not saved:\n%s", view)
+	}
+
+	none := 0
+	m = Model{viewState: ViewKeyList, connectionState: ConnectionConnected, width: MinWidth, height: MinHeight}
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
+		ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent", GeneratedKeys: &none,
+		Delegation: protocol.EnrollmentDelegation{AgentChanges: "review", AgentChangesUnsaved: true, DelegationDigest: "REVIEW"}}})
+	if view := requireFits(t, m, MinWidth, MinHeight); !strings.Contains(view, "no aplane key, agent_changes review (not saved)") {
+		t.Fatalf("the popup does not mark the mode not saved:\n%s", view)
 	}
 }
 

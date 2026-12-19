@@ -19,6 +19,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	signeradmin "github.com/aplane-algo/aplane/internal/signerapp/admin"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
 	"github.com/aplane-algo/aplane/internal/storepaths"
@@ -65,21 +66,30 @@ func approve(server *Signer, change signerapi.Change) adminproto.ApproveChangeRe
 }
 
 // changeAuditSpy is a change audit whose intent write runs before and
-// returns err, and which records the releases.
+// returns err, writing the intent to log, when set, only on success. It
+// records the releases, and writes every other entry to log, when set.
 type changeAuditSpy struct {
 	before   func()
 	err      error
 	released *[]string
+	log      signeradmin.ChangeAudit
 }
 
-func (a changeAuditSpy) LogChangeApplyIntentDurable(context.Context, changequeue.Record) error {
+func (a changeAuditSpy) LogChangeApplyIntentDurable(ctx context.Context, rec changequeue.Record) error {
 	if a.before != nil {
 		a.before()
+	}
+	if a.err == nil && a.log != nil {
+		return a.log.LogChangeApplyIntentDurable(ctx, rec)
 	}
 	return a.err
 }
 
-func (a changeAuditSpy) LogChange(context.Context, changequeue.Record, string, string) {}
+func (a changeAuditSpy) LogChange(ctx context.Context, rec changequeue.Record, code, reason string) {
+	if a.log != nil {
+		a.log.LogChange(ctx, rec, code, reason)
+	}
+}
 
 func (a changeAuditSpy) LogChangeReleased(_ context.Context, rec changequeue.Record, code, _ string) {
 	*a.released = append(*a.released, rec.ID+" "+code)

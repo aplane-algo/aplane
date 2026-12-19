@@ -172,15 +172,15 @@ func TestFilingAdmitsOnlyALiveConnection(t *testing.T) {
 	revocation := &auth.Revocation{}
 	revocation.Revoke()
 	revoked := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleAgent, agent, "builder", revocation))
-	if result := app.FileChange(revoked, req); result.Success || result.Code != protocol.ErrCodeAuthorizationDenied {
+	if result := app.FileChange(revoked, req, nil); result.Success || result.Code != protocol.ErrCodeAuthorizationDenied {
 		t.Fatalf("a revoked connection's filing = %+v", result)
 	}
 	gone := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:"+strings.Repeat("A", 43), "", &auth.Revocation{}))
-	if result := app.FileChange(gone, req); result.Success || result.Code != protocol.ErrCodeAuthorizationDenied {
+	if result := app.FileChange(gone, req, nil); result.Success || result.Code != protocol.ErrCodeAuthorizationDenied {
 		t.Fatalf("an unenrolled key's filing = %+v", result)
 	}
 	live := auth.ContextWithIdentity(context.Background(), auth.NewEnrolledKeyIdentity(auth.RoleAgent, agent, "builder", &auth.Revocation{}))
-	if result := app.FileChange(live, req); !result.Success {
+	if result := app.FileChange(live, req, nil); !result.Success {
 		t.Fatalf("a live connection's filing = %+v", result)
 	}
 }

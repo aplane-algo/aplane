@@ -230,10 +230,13 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 // Decided says who decided a change, from its summary's decided_by, as
 // apadmin's batch commands and its Changes pane both print it. It says
 // nothing of a change no one decided, nor names a decider it does not
-// know: an unknown value is never read as the operator.
+// know: an unknown value is never read as the operator or the agent.
 func Decided(decidedBy string) string {
-	if decidedBy == adminproto.ChangeDecidedByOperator {
+	switch decidedBy {
+	case adminproto.ChangeDecidedByOperator:
 		return "decided by the operator"
+	case adminproto.ChangeDecidedByAgent:
+		return "decided by its agent (direct)"
 	}
 	return ""
 }

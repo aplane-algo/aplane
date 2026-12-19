@@ -585,8 +585,14 @@ connected or created. apshell always asks for the client role.
   no key records still has a digest, over the mode and an empty key list, so
   its approval is refused too if the mode changed since the listing, either
   way; a switch to `direct` would otherwise let changes from an agent the
-  operator approved under `review` apply without review. A client's approval
-  gives nothing and needs no digest. An agent's approval is refused while the
+  operator approved under `review` apply without review. In the same hold
+  an agent's approval is refused while the mode in effect is not saved
+  (`agent_changes_unsaved`): a restart would load the saved mode, under
+  which no approval was confirmed, so the operator saves the setting first.
+  A client's approval gives nothing, needs no digest, and is not refused
+  for the mode. A restore or rollback that gives keys to enrolled agents
+  is refused the same way, after its digest check
+  ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)). An agent's approval is refused while the
   signer is locked or in recovery, since its keys cannot then be read; a
   client's is not
 - The reply names the fingerprint of the key the server recorded; the client
@@ -1090,26 +1096,36 @@ Important implications:
   (`internal/signerapp/rest`, `policy.go`); a client holds no
   `policy.view` over HTTP. It proposes policy changes for the
   default and the keys it generated, assets for the ASA set, and, on a
-  signer node, cosigner references (`/changes`), which take effect only
-  when the operator approves them over the admin protocol
-  (`approve_change`, which for a reference also takes `cosigners.manage`); filing admits the connection under the store
+  signer node, cosigner references (`/changes`), which under
+  `agent_changes: review` take effect only when the operator approves them
+  over the admin protocol (`approve_change`, which for a reference also
+  takes `cosigners.manage`), and under `direct` when the agent files them,
+  the filing standing in for the approval; filing admits the connection under the store
   mutation lock, so a revocation's flags and its retirement of the agent's
   pending changes land under the same hold, and a change never outlives
   its agent's enrollment (see the agent change review messages in
   [ARCH_ADMIN.md](ARCH_ADMIN.md)).
-  An agent never signs, deletes, starts a recovery, approves, or
-  administers. Every other route answers an agent 403.
+  An agent never signs, deletes, starts a recovery, decides another's
+  change or any enrollment, or administers; under `direct` its filing is
+  the approval of its own change, and nothing more. Every other route
+  answers an agent 403.
 - An agent's generation and its preparation follow the agent rules
   (`internal/signerapp/keyadmin`, `agent.go`), read from the role the
   trusted authentication path assigned, not from the transport: it gives a
   label, and it names a cosigner only by the Witness Key ID of a reference
-  the operator imported, never by a public key or a reference name. Under
+  on the node, never by a public key or a reference name. Under
   the mutation lock the ID resolves to the reference, and the account
   resolution chose must embed that reference's key and type and no other
   cosigner, whatever the provider did with the parameters. A cosigner named
   on a key type that takes none is refused, not ignored, and an agent is not
-  told which reference files are not valid. The operator's reference review
-  thereby covers every cosigner an agent's account embeds.
+  told which reference files are not valid. Under `agent_changes: review` a
+  reference enters the node only by the operator's import or approval, so
+  the operator's reference review covers every cosigner an agent's account
+  embeds. Under `direct` an agent's reference change is imported by its
+  filing, with no review, and the agent can then generate an account naming
+  that Witness Key ID; the reference stays after a switch back to `review`.
+  The switch to `direct` delegates cosigner references, as its confirmation
+  says.
 - A restore or rollback gives an enrolled agent a key only with the
   operator's confirmation: one that writes a credential recording an
   enrolled agent, over none recording it, needs the delegation digest of
@@ -1124,8 +1140,23 @@ Important implications:
   ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)). `agent_changes`
   (`review` by default, or `direct`) says how a change an agent files takes
   effect; switching to `direct` is a permissive setting change, audited
-  before it is saved, and apadmin shows the enrolled agents and the keys
-  following the node default before it sends it.
+  before it is saved and in effect only once saved, and apadmin shows the
+  enrolled agents and the keys following the node default before it sends
+  it. Under `direct` the agent's filing is the approval: the filing reads
+  the mode under the store mutation lock, which every `agent_changes`
+  update takes, in the same hold that admits the agent, judges the change
+  and reserves it, so a change applies without review only under a mode
+  the operator set and saved, and an asset filing, which reads the network
+  between two holds, is refused if the mode differs between them. The
+  decider recorded is the connection's principal, the filer; the change's
+  audit events name it (`approver_principal`) and the mode
+  (`agent_changes`). A direct filing is not authorized for a reference's
+  `cosigners.manage`, which the operator's approval of a reference change
+  asks: the switch to `direct` delegates cosigner references, as its
+  confirmation says. Each policy or asset change applied this way copies
+  the store into a new generation, so each agent may file at most 60 an
+  hour, counted in the daemon's memory, a restart resetting it: a resource
+  limit beside the change-write budget, not a limit on its authority.
 - A known action is not automatically allowed. It must also appear in the
   explicit allowlist for that principal kind.
 
@@ -1236,7 +1267,7 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `templates.remove` | Remove an installed template | `template` | Yes |
 | `policy.view` | View signer policy and the changes agents filed; over HTTP, an agent's `/policy/...` reads, `POST /assets/lookup` and `POST /accounts/authorizers` | `policy`, `asa_set`, `policy_presets`, `asset`, `account`, `change` | No |
 | `policy.update` | Update signer policy, the ASA set and the policy presets, and approve or reject an agent's change; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy` and `get_change_review`) | `policy`, `asa_set`, `policy_presets`, `source_tokens`, `change` | No |
-| `changes.propose` | Over HTTP only, an agent's own changes: file one for review, list and read its own, withdraw a pending one (`/changes`) | `change` | Yes |
+| `changes.propose` | Over HTTP only, an agent's own changes: file one for review, or under `agent_changes: direct` apply it at once, list and read its own, withdraw a pending one (`/changes`) | `change` | Yes |
 | `settings.view` | View admin settings | `settings` | No |
 | `settings.update` | Update admin settings | `settings` | No |
 | `clients.view` | List enrolled client keys and their live connections, and the enrollment requests waiting for approval | `clients`, `client_enrollment` | No |
@@ -1516,7 +1547,23 @@ Audit entries carry attribution fields:
   (`delegated_keys_omitted`)
 - `agent_changes`: on an agent's `CLIENT_ENROLLED`, the `agent_changes`
   mode the approval's delegation digest confirmed and the agent was
-  enrolled under, with or without keys
+  enrolled under, with or without keys; on an entry of a decided agent
+  change (`CHANGE_REJECTED`, `CHANGE_APPLY_INTENT`, `CHANGE_APPLIED`,
+  `CHANGE_APPLY_FAILED`, `CHANGE_APPLY_UNKNOWN`), the
+  mode it was decided under, as the change queue records it with the
+  change (its entry's `direct` mark, set when a filing under `direct`
+  files it): `direct` for a change its agent's filing applied, `review` for
+  one the operator decided. Such an entry's `approver_principal` is the
+  decider, the agent's own principal for a direct change. A direct change
+  is filed already reserved, so it has no `CHANGE_FILED`: its entries are
+  `CHANGE_APPLY_INTENT` and then its outcome; `CHANGE_APPLY_FAILED` alone
+  when the node refused it before the intent was written (the audit write
+  failed, or its reservation was not durable). When the queue cannot
+  record its outcome, that entry, or for a refusal before the intent the
+  change's only entry, is written once a later filing, approval or unlock
+  records the outcome. A failed direct
+  change's detail, which its agent does not read, is also written to the
+  daemon log, which still has it when the audit log is what failed
 - `witness_key_id`: public witness authority affected by a cosigner-reference mutation
 - `client_label`: display label of the key in enrollment and revocation events
 - `closed_connections`: live connections closed by a key revocation

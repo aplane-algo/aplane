@@ -512,3 +512,36 @@ func TestDelegationVerbSaysWhatTheOutcomeDid(t *testing.T) {
 		}
 	}
 }
+
+// A preview or a rollback refusal that reports agent_changes not saved says
+// the signer refuses the restore or rollback until it is, and what works in
+// recovery, where it cannot be saved.
+func TestStoreRestoreSaysAgentChangesIsUnsaved(t *testing.T) {
+	var stdout, stderr strings.Builder
+	requester := &fakeRequester{handle: func(message, result any) error {
+		switch result := result.(type) {
+		case *protocol.RestorePreviewMessage:
+			*result = protocol.RestorePreviewMessage{AgentChanges: "review", AgentChangesUnsaved: true,
+				Keys: []protocol.RestoreKeyInfo{{Address: "A", DelegatesTo: "SHA256:agent"}}}
+		case *protocol.RollbackRestoreResultMessage:
+			*result = protocol.RollbackRestoreResultMessage{Code: protocol.ResultCodeRestoreDelegationMismatch, Error: "rollback refused",
+				Delegated:    []protocol.RestoreDelegation{{Selector: "A", Fingerprint: "SHA256:agent"}},
+				AgentChanges: "review", AgentChangesUnsaved: true, DelegationDigest: "abc123"}
+		}
+		return nil
+	}}
+	store := Store{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &stderr},
+		ReadSecret: func(string) ([]byte, error) { return []byte("s"), nil }, Confirm: func(string) bool { return true }}
+	if err := store.RunRestore([]string{"preview", "b"}); err != nil {
+		t.Fatalf("preview = %v", err)
+	}
+	if out := stderr.String(); !strings.Contains(out, "agent_changes is not saved: the signer refuses the restore until it is\n") ||
+		!strings.Contains(out, "in recovery, restart the daemon instead, which starts under the saved mode, and preview again, or select other keys with --address\n") {
+		t.Fatalf("the preview does not say the mode is not saved:\n%s", out)
+	}
+	stderr.Reset()
+	if err := store.RunRestore([]string{"rollback"}); err == nil || !strings.Contains(stderr.String(), "agent_changes is not saved: the signer refuses the rollback until it is\n") ||
+		!strings.Contains(stderr.String(), "in recovery, restart the daemon instead, which starts under the saved mode, and roll back again\n") {
+		t.Fatalf("rollback = %v:\n%s", err, stderr.String())
+	}
+}

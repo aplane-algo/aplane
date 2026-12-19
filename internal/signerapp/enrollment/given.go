@@ -56,12 +56,15 @@ func givenTo(role auth.Role, fingerprint, generatedBy string) bool {
 // gives is what approving fingerprint's request gives it. An agent is
 // enrolled under the agent_changes mode, which decides whether its changes
 // wait for the operator's review, and given every key, in selector order,
-// that records it, which may be none. A client is given nothing.
+// that records it, which may be none. A client is given nothing. unsaved
+// says, in a listing, that the mode is in effect but not saved, which an
+// approval refuses.
 type gives struct {
 	fingerprint string
 	delegating  bool
 	keys        []adminproto.EnrollmentKey
 	mode        string
+	unsaved     bool
 }
 
 func newGives(role auth.Role, fingerprint, mode string, keys []adminproto.EnrollmentKey) gives {
@@ -95,10 +98,11 @@ func (g gives) delegation() adminproto.EnrollmentDelegation {
 	}
 	listed, omitted := adminproto.Reported(g.keys)
 	return adminproto.EnrollmentDelegation{
-		Delegated:        slices.Clone(listed),
-		DelegatedOmitted: omitted,
-		AgentChanges:     g.mode,
-		DelegationDigest: g.digest(),
+		Delegated:           slices.Clone(listed),
+		DelegatedOmitted:    omitted,
+		AgentChanges:        g.mode,
+		AgentChangesUnsaved: g.unsaved,
+		DelegationDigest:    g.digest(),
 	}
 }
 
@@ -112,12 +116,15 @@ func (g gives) keysText() string {
 
 // GivenFromSnapshot is what approving fingerprint's request as role gives
 // it, read from a published key index under the agent_changes mode, for an
-// operator to confirm. It reads no store, so a listing refetched on every
-// enrollment change stays cheap; the approval reads the store again under
-// the store mutation lock, and refuses a digest this listing reported if
-// the two differ.
-func GivenFromSnapshot(snapshot productruntime.KeyIndexSnapshot, role auth.Role, fingerprint, agentChanges string) adminproto.EnrollmentDelegation {
-	return newGives(role, fingerprint, agentChanges, servedTo(snapshot, role, fingerprint)).delegation()
+// operator to confirm, with unsaved saying the mode is in effect but not
+// saved. It reads no store, so a listing refetched on every enrollment
+// change stays cheap; the approval reads the store again under the store
+// mutation lock, and refuses a digest this listing reported if the two
+// differ, or any approval while the mode is not saved.
+func GivenFromSnapshot(snapshot productruntime.KeyIndexSnapshot, role auth.Role, fingerprint, agentChanges string, unsaved bool) adminproto.EnrollmentDelegation {
+	given := newGives(role, fingerprint, agentChanges, servedTo(snapshot, role, fingerprint))
+	given.unsaved = unsaved
+	return given.delegation()
 }
 
 // servedTo is what the key index the signer serves gives fingerprint as
@@ -143,9 +150,12 @@ func servedTo(snapshot productruntime.KeyIndexSnapshot, role auth.Role, fingerpr
 // an in-place write can leave the index behind the store, and the
 // approval waits for it to catch up (key_index_stale). It reads the
 // agent_changes mode too, which the agent is enrolled under whether or not
-// any key records it. It needs the signer unlocked and out of recovery,
-// and a key file that does not read refuses it, since what that key
-// records is not known.
+// any key records it, and refuses while that mode is in effect but not
+// saved (agent_changes_unsaved): the node acts only on the mode a restart
+// keeps, and a restart would load the saved one, not the mode the operator
+// confirms. It needs the signer unlocked and out of recovery, and a key
+// file that does not read refuses it, since what that key records is not
+// known.
 func (s Service) givesLocked(role auth.Role, fingerprint string) (gives, error) {
 	if !delegates(role) {
 		return newGives(role, fingerprint, "", nil), nil
@@ -157,6 +167,12 @@ func (s Service) givesLocked(role auth.Role, fingerprint string) (gives, error) 
 	generation, unlocked := s.Keys.UnlockedGeneration()
 	if !unlocked {
 		return gives{}, signerLocked()
+	}
+	cfg := s.Keys.Config()
+	mode := string(cfg.AgentChanges())
+	if cfg.IsUnsaved(adminproto.AdminSettingAgentChanges) {
+		return gives{}, protocol.WithCode(protocol.ResultCodeAgentChangesUnsaved,
+			fmt.Errorf("the node's agent_changes mode (%s) is in effect but not saved, so a restart would enroll the agent under the saved mode instead; save it by setting agent_changes again in Settings, then approve", mode))
 	}
 	served := servedTo(s.Keys.KeyIndexSnapshot(), role, fingerprint)
 	stored, err := s.storedTo(role, fingerprint)
@@ -173,7 +189,7 @@ func (s Service) givesLocked(role auth.Role, fingerprint string) (gives, error) 
 		return gives{}, protocol.WithCode(protocol.ResultCodeKeyIndexStale,
 			fmt.Errorf("the keys the signer serves are not yet its store's, so the aplane keys approving agent key %s gives it are not settled: a reload of the keys failed or has not run; approve again once the signer has reloaded them (locking and unlocking it reloads them)", fingerprint))
 	}
-	return newGives(role, fingerprint, string(s.Keys.Config().AgentChanges()), stored), nil
+	return newGives(role, fingerprint, mode, stored), nil
 }
 
 func signerLocked() error {

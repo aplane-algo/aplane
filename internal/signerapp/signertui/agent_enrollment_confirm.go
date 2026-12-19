@@ -178,7 +178,7 @@ func (m Model) agentConfirmHead(width int) string {
 	if confirm.unread {
 		sb.WriteString(termsafe.Field("Role: ", string(auth.RoleAgent), width) + "\n")
 	} else {
-		sb.WriteString(agentRoleRow(confirm.given.AgentChanges, width) + "\n")
+		sb.WriteString(agentRoleRow(confirm.given.AgentChanges, confirm.given.AgentChangesUnsaved, width) + "\n")
 	}
 	if confirm.label != "" {
 		sb.WriteString(termsafe.QuotedField("Label: ", confirm.label, width) + "\n")
@@ -204,14 +204,20 @@ func (m Model) agentConfirmHead(width int) string {
 // changes it files. They share a row: the smallest window, under the
 // tallest status bar, has no room for another beside a label, a refusal
 // and a key. It is drawn as a warning under direct, where the changes
-// apply without the operator's review.
-func agentRoleRow(mode string, width int) string {
+// apply without the operator's review, and while the mode is not saved,
+// when the row says so in place of the effect: the signer refuses the
+// approval until it is saved.
+func agentRoleRow(mode string, unsaved bool, width int) string {
 	text := string(auth.RoleAgent) + ", agent_changes " + mode
-	if effect := apadminapp.AgentChangesEffect(mode); effect != "" {
+	effect := apadminapp.AgentChangesEffect(mode)
+	switch {
+	case unsaved:
+		text += " not saved; save it in Settings first"
+	case effect != "":
 		text = string(auth.RoleAgent) + ", changes " + effect + " (agent_changes " + mode + ")"
 	}
 	row := termsafe.Field("Role: ", text, width)
-	if mode == adminproto.AgentChangesDirect {
+	if unsaved || mode == adminproto.AgentChangesDirect {
 		return warningStyle.Render(row)
 	}
 	return row

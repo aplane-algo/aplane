@@ -44,8 +44,8 @@ type AdminSettings struct {
 	// aplane.leansphincs-beta.v1), only.
 	RequireContained bool
 	RequireCosigner  bool
-	// AgentChanges is how an enrolled agent's policy changes take effect:
-	// review or direct.
+	// AgentChanges is how an enrolled agent's changes take effect: review
+	// or direct.
 	AgentChanges string
 	// UnsavedSettings are the settings whose value in effect is ahead of
 	// identities/default/config.yaml: a restrictive value whose save did not
@@ -103,12 +103,15 @@ type EnrollmentKey struct {
 // ModeAndKeysDigest confirms with them. An agent's approval always
 // carries the mode and the digest, an agent that no key records included,
 // since it enrolls the agent under the mode. A client's approval gives
-// nothing and is the zero value.
+// nothing and is the zero value. AgentChangesUnsaved says, in a request's
+// listing, that the mode is in effect but not saved: the approval is
+// refused until it is saved.
 type EnrollmentDelegation struct {
-	Delegated        []EnrollmentKey
-	DelegatedOmitted int
-	AgentChanges     string
-	DelegationDigest string
+	Delegated           []EnrollmentKey
+	DelegatedOmitted    int
+	AgentChanges        string
+	AgentChangesUnsaved bool
+	DelegationDigest    string
 }
 
 // ApproveEnrollmentRequest enrolls the key of a waiting enrollment request
@@ -310,12 +313,15 @@ type RestorePreviewResult struct {
 	ArchiveCreatedAt int64
 	// AgentChanges is the node's agent_changes mode, which a restore that
 	// gives keys to agents confirms with them (DelegationDigest).
-	AgentChanges   string
-	Keys           []RestoreKeyInfo
-	Skipped        []RestoreSkipped
-	SkippedOmitted int
-	Code           string
-	Error          string
+	// AgentChangesUnsaved says the mode is in effect but not saved, so such
+	// a restore is refused (agent_changes_unsaved) until it is.
+	AgentChanges        string
+	AgentChangesUnsaved bool
+	Keys                []RestoreKeyInfo
+	Skipped             []RestoreSkipped
+	SkippedOmitted      int
+	Code                string
+	Error               string
 }
 
 // RestoreCredential identifies one complete managed credential selected from
@@ -425,13 +431,16 @@ type RollbackRestoreResult struct {
 	// Delegated lists the keys the rollback gives to enrolled agents, as a
 	// restore's result does. On a restore_delegation_mismatch refusal,
 	// AgentChanges is the mode in force and DelegationDigest the digest
-	// that confirms both, for the operator to send back.
-	Delegated        []Delegation
-	DelegatedOmitted int
-	AgentChanges     string
-	DelegationDigest string
-	Code             string
-	Error            string
+	// that confirms both, for the operator to send back. On that refusal
+	// and on agent_changes_unsaved, AgentChangesUnsaved says the mode is in
+	// effect but not saved, so the rollback is refused until it is.
+	Delegated           []Delegation
+	DelegatedOmitted    int
+	AgentChanges        string
+	AgentChangesUnsaved bool
+	DelegationDigest    string
+	Code                string
+	Error               string
 }
 
 type ReconcileStoreResult struct {

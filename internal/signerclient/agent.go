@@ -17,8 +17,8 @@ import (
 // signer checks each before it charges any budget, so a local check would
 // only repeat its own.
 
-// Cosigners lists the cosigner references the operator imported (GET
-// /cosigners).
+// Cosigners lists the node's cosigner references, imported by the operator
+// or by an agent's reference change (GET /cosigners).
 func (c *Client) Cosigners(ctx context.Context) (*signerapi.CosignersResponse, error) {
 	return doJSON[signerapi.CosignersResponse](c, ctx, http.MethodGet, "/cosigners", nil, answersOK, inventoryTimeout, "failed to list cosigners")
 }
@@ -73,9 +73,11 @@ func (c *Client) AccountAuthorizers(ctx context.Context, req signerapi.AccountAu
 	return doJSON[signerapi.AccountAuthorizersResponse](c, ctx, http.MethodPost, "/accounts/authorizers", req, answersOK, inventoryTimeout, "failed to read account authorizers")
 }
 
-// FileChange files a change for the operator's review (POST /changes). The
-// node answers 201 for a new change and 200 when the request ID returned
-// the change it filed before, which the response's Replayed reports.
+// FileChange files a change (POST /changes): for the operator's review, or
+// under agent_changes direct applied at once, its state saying what became
+// of it. The node answers 201 for a new change and 200 when the request ID
+// returned the change it filed before, which the response's Replayed
+// reports.
 func (c *Client) FileChange(ctx context.Context, req signerapi.FileChangeRequest) (*signerapi.ChangeResponse, error) {
 	return doJSON[signerapi.ChangeResponse](c, ctx, http.MethodPost, "/changes", req, answersFiled, mutationTimeout, "failed to file change")
 }

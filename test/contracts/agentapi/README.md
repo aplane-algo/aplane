@@ -14,7 +14,11 @@ inventory. Their contract is `../signerapi/`, which the external
 agent-only fixtures and error codes out of it.
 
 `fixture_manifest.json` is the committed list of payload fixtures that
-round-trip through `pkg/signerapi`. `error_codes.json` and
+round-trip through `pkg/signerapi`. A filing under `agent_changes` direct
+answers `201` with the change as the queue holds it, its state saying what
+became of it: `change_response_applied_policies.json`,
+`change_response_failed.json` and `change_response_applying.json` pin those
+answers. `error_codes.json` and
 `error_code_classifications.json` pin the codes only these routes answer and
 their classification buckets. A client never meets them: it is refused `403
 forbidden` at these routes first. The codes any route may answer are in

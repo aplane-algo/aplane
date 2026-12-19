@@ -1597,10 +1597,11 @@ The stable wire-contract `code` values that clients branch on are defined in
 | `no_change` | a proposed change that leaves the node's policy as it is, or a proposed reference the node already holds, under its name or another | `409` |
 | `change_conflict` | a request ID used before for a different change, or a key, an asset or a reference name a pending change of the same agent already names | `409` |
 | `reference_in_use` | a proposed cosigner reference whose name the node already uses, for another reference or an entry that is not a valid one | `409` |
+| `agent_changes_changed` | an asset change during whose filing the node's `agent_changes` mode changed, either way; nothing was filed: read `/status` and submit again | `409` |
 | `change_not_pending` | a withdrawal of a change that is no longer pending | `409` |
 | `change_queue_full` | the agent has 16 changes or 8 MiB of documents open, or the node 64 or 32 MiB; withdraw one or wait for review | `429` |
 | `asset_in_set` | an asset lookup or asset change for an asset the node's ASA set already has, built in or confirmed; nothing was read | `409` |
-| `rate_limited` | the caller is past a budget: 20 chain reads (an asset lookup is one, an authorizer read one for each account), or 30 change filings and withdrawals, a minute, an asset change counting against both; try again when the minute is over | `429` |
+| `rate_limited` | the caller is past a budget: 20 chain reads (an asset lookup is one, an authorizer read one for each account), or 30 change filings and withdrawals, a minute, an asset change counting against both, or under `agent_changes: direct` 60 policies or asset changes filed an hour, each of which copies the node's store (a window held in memory, which a restart resets); try again when the window is over | `429` |
 | `rotating_window_not_current` | the rotating spend's validity window is not acceptable at the round the signer read (`first_valid` more than 2 rounds ahead, or fewer than 10 rounds before `last_valid`); this attempt released no signature, rebuild the validity rounds and prepare again | `409` |
 
 An empty `code` means the failure had no specific classification. New codes
@@ -1611,9 +1612,9 @@ and `error_code_classifications.json`. The shared set, the codes any route may
 answer, is in `test/contracts/signerapi/` and the SDKs mirror it. The agent
 set, the codes only the agent-only routes answer (`policy_snapshot_changed`,
 `asset_in_set`, `rate_limited`, `policy_invalid`, `no_change`,
-`change_conflict`, `change_queue_full`, `change_not_pending` and
-`reference_in_use` today), is in `test/contracts/agentapi/` and
-is not part of the SDKs: a client is refused `403 forbidden` at those routes
+`change_conflict`, `change_queue_full`, `change_not_pending`,
+`reference_in_use` and `agent_changes_changed` today), is in
+`test/contracts/agentapi/` and is not part of the SDKs: a client is refused `403 forbidden` at those routes
 before any of them can arise. A new code that only agent routes answer joins
 the agent set. The contract tests require every constant in
 `pkg/signerapi/error_codes.go` to be in exactly one set, with its
@@ -2551,8 +2552,10 @@ stored provenance was available. These fields do not change `/sign` behavior.
 - `role`: the caller's role, the role its SSH key is enrolled in (`client` or
   `agent`)
 - `agent_changes`: the node's `agent_changes` setting (`review` or
-  `direct`), how a change an enrolled agent files takes effect. It is a
-  setting, not policy, so it is reported while the signer is locked too
+  `direct`), how a change an enrolled agent files takes effect: held for the
+  operator's review, or applied at once by its filing. It is a setting, not
+  policy, so it is reported while the signer is locked too. A filing reads
+  the mode again under the store mutation lock and acts on that read
 - `build_version`: apsigner build string for skew diagnosis
 - `state`: runtime state (`locked`, `unlocked`, `recovery`, or `unknown`)
 - `signer_locked`: false exactly when the signer can sign
@@ -2805,8 +2808,10 @@ stored metadata resolve the provider and any composed template's base primitive.
 `/cosigners`:
 
 - `GET`; agents only (`cosigners.view`), `403` for a client
-- response has `cosigners`: every valid cosigner reference the operator
-  imported, whether or not an account uses it, each with `name`,
+- response has `cosigners`: every valid cosigner reference on the node,
+  whether the operator imported it or an agent's reference change did
+  (approved, or applied by its filing under `agent_changes: direct`), and
+  whether or not an account uses it, each with `name`,
   `component_key_type` and `component_key_id` (its Witness Key ID, as
   `host.cosigner.component_key_id` carries it for an account that embeds
   the key). A reference file that is not valid is left out
@@ -2849,11 +2854,12 @@ stored metadata resolve the provider and any composed template's base primitive.
 
 - agents only (`changes.propose`), `403` for a client; a locked signer
   answers `403 locked`. An agent proposes a policy change, an asset to
-  add to the ASA set, or a cosigner reference to import, for the operator's
-  review, and reads and withdraws its own. It never sees another agent's change: one names as `404
-  not_found`. A proposal is applied only when the operator approves it (see
-  `approve_change` in [ARCH_ADMIN.md](ARCH_ADMIN.md)), under
-  `agent_changes: direct` too
+  add to the ASA set, or a cosigner reference to import, and reads and
+  withdraws its own. It never sees another agent's change: one names as `404
+  not_found`. Under `agent_changes: review` a proposal is applied only when
+  the operator approves it (see `approve_change` in
+  [ARCH_ADMIN.md](ARCH_ADMIN.md)); under `direct` the filing applies it at
+  once (below)
 - `POST /changes` files a change. The request has `request_id` (optional,
   at most 128 of `A-Z a-z 0-9 . _ : -`), `kind` (`policies`, `asset` or
   `reference`), and exactly the content its kind names (`400 bad_request` otherwise). For
@@ -2876,7 +2882,9 @@ stored metadata resolve the provider and any composed template's base primitive.
   `request_id` returns the change once the queue is durable. An agent has
   at most 16 changes and 8 MiB of documents open (`429 change_queue_full`),
   and the node 64 and 32 MiB. Filing first marks stale every pending change
-  whose base the node has moved from
+  whose base the node has moved from. Send a `request_id`: under `direct`
+  it is how a filing whose answer was lost, or that answered `503`, learns
+  what became of its change
 - for kind `asset`, `asset`: `network` and `asset_id`, checked as
   `/assets/lookup` checks them; the node never takes an observation from
   an agent, and a request carrying one is `400 bad_request`. Under the
@@ -2889,7 +2897,10 @@ stored metadata resolve the provider and any composed template's base primitive.
   asset_in_set`, `404 not_found`, `503 unavailable`. Under the lock again
   it checks the network still names the chain (`409
   policy_snapshot_changed` otherwise) and the asset is still addable, and
-  files what it read. An agent proposes an asset once at a time (`409
+  files what it read. Each hold reads the node's `agent_changes` mode, and
+  a mode that changed between them, either way, refuses the filing with
+  `409 agent_changes_changed`, nothing filed: read `/status` and submit
+  again. An agent proposes an asset once at a time (`409
   change_conflict`); other agents may propose it as well. Approving an
   asset changes the ASA set, which the snapshot of every pending policy
   change digests, so each of those reads `stale` once it is applied
@@ -2930,12 +2941,13 @@ stored metadata resolve the provider and any composed template's base primitive.
   reference change (`name`, `key_type`, `witness_key_id`, receipts
   included), and its content while it is open on `GET /changes/{id}` only:
   `policies`, the asset's `observed_at` and `observation` (the
-  `/assets/lookup` shape, `total` a decimal string), what the approval
-  reads again and must find unchanged, or the reference's
+  `/assets/lookup` shape, `total` a decimal string), what an approval
+  reads again and must find unchanged (a direct filing reads the asset
+  once, so its observation is that read), or the reference's
   `public_key_hex`.
   States: `pending`, `applying`, `applied`, `failed`, `unknown` (the
-  store's lineage cannot tell whether an interrupted approval's commit
-  landed), `rejected`, `withdrawn`, `expired`, `stale` and `revoked` (its
+  store's lineage cannot tell whether an interrupted application's commit,
+  an approval's or a direct filing's, landed), `rejected`, `withdrawn`, `expired`, `stale` and `revoked` (its
   agent's key was revoked). A change that ends drops its documents,
   observation or public key; the node keeps its receipt 7 days, at most 128 of each
   agent's and 1,024 in all, the oldest dropped first
@@ -2948,7 +2960,56 @@ stored metadata resolve the provider and any composed template's base primitive.
 - each principal makes at most 30 filings and withdrawals a minute,
   counted as chain reads are; past that `POST` and `DELETE` answer `429
   rate_limited` without taking the store mutation lock. An asset filing,
-  which may read the network, also counts one chain read
+  which may read the network, also counts one chain read. Under
+  `direct` a policies or asset change, each of which mints a generation
+  that copies the node's store, also counts against at most 60 direct
+  changes an hour per agent. It is charged under the store mutation lock
+  once the filing is judged, and refunded when the queue then files
+  nothing (a conflict, or a publish that fails outright), so what is
+  counted is each direct change the queue filed, whatever became of it, a
+  failed one included. Past that the filing answers `429 rate_limited`,
+  saying each such change copies the store, nothing filed. The limit
+  bounds the store's growth, not what the agent may change; a reference
+  change mints no generation and is not counted. The count is held in the
+  daemon's memory, in a fixed window per agent that starts at its first
+  charge, so a restart resets it
+- under `agent_changes: direct` (`internal/signerapp/admin/changes_direct.go`)
+  `POST /changes` applies the change as an approval would, in the same
+  hold of the store mutation lock that admitted the agent and read the
+  mode, the agent recorded as the one who decided it. Judged as above, it
+  is checked as an approval checks it, but for an asset change, whose
+  filing's own read, seconds old, is the only one: no second read is made.
+  For a reference change the name must not be held by another reference
+  change (`503 unavailable`, from `reference_name_held`, retry shortly)
+  and the reference directory is synced before it is read (`503
+  unavailable` if it cannot be). The daemon needs its audit log: without
+  one, because it could not be opened at startup, the filing answers `503
+  unavailable` ("try again later"), but no retry succeeds until the
+  operator repairs the audit log and restarts the daemon. It is then
+  filed already `applying`, committed or imported, and its outcome
+  recorded. Every outcome the queue holds durably answers `201` with the
+  change, its state saying what became of it: `applied` with
+  `generation_id` (none for a reference), `failed` with `reason` (the node
+  refused it after filing it, before any commit, or the commit did not
+  land; a failed change is not returned to review), or `applying` while
+  its outcome is still being read (an uncertain commit or import, or an
+  outcome the queue could not record). `GET /changes/{id}` only reads the
+  change: one left `applying` because the queue could not record its
+  outcome is resolved, from the store's lineage or the name's file, by the
+  next hold that files a change, which resolves changes left applying
+  before it answers a retry, so by its agent's retry with the same
+  `request_id` or any agent's new filing, under either mode, or by the
+  operator's next approval or the next unlock; a reference change's also
+  by the operator's next cosigner reference import or removal, or a
+  restart. An uncertain commit is resolved by the store's reconcile. An
+  application whose reservation the queue may not hold durably, and
+  whose outcome it could not record either, answers `503 unavailable`; a
+  retry with the same `request_id` returns the change once the queue is
+  durable. A refusal before the change is filed answers as under `review`
+  and files nothing. Changes filed under `review` stay pending after a
+  switch to `direct`. A switch to `direct` is published only once it is
+  saved, so a filing never acts on a `direct` that a restart would not
+  keep
 - the queue is `identities/default/pending_changes.json`, outside the
   generation tree and never in a backup (see [ARCH_STORE.md](ARCH_STORE.md))
 

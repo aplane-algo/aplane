@@ -1,26 +1,31 @@
 # Recovery Binding Machine-Checkable Model
 
 > Status: TLC checked over the full finite state space; the recorded positive
-> run generated 54,176 distinct reachable states at depth 29 with no
+> run generated 80,400 distinct reachable states at depth 30 with no
 > counterexamples. The expected-failure negative control
 > (`recovery_binding_negative.cfg`, `RecoveryBindsSelection = FALSE` and
 > `MaintenanceReadsRoot = FALSE`) violates `RB1_MaintenanceFollowsRoot` after
-> 138 distinct states at depth 5, and the second
+> 154 distinct states at depth 5, and the second
 > (`recovery_binding_negative_keep.cfg`, `KeepNeedsBoundSelection = FALSE`)
-> violates `RB4_BindingFollowsRoot` after 59 distinct states at depth 4. The
+> violates `RB4_BindingFollowsRoot` after 61 distinct states at depth 4. The
 > three restore delegation controls violate
 > `RB5_RestoreDelegatesOnlyWhatWasConfirmed`:
 > `recovery_binding_negative_delegation.cfg` (`RestoreChecksDelegation =
-> FALSE`) after 364 distinct states at depth 6,
+> FALSE`) after 435 distinct states at depth 6,
 > `recovery_binding_negative_approval.cfg` (`ApprovalUnderLock = FALSE`)
-> after 352 at depth 6, and `recovery_binding_negative_mode.cfg`
-> (`ModeChangeUnderLock = FALSE`) after 1,425 at depth 8. The two enrollment
+> after 410 at depth 6, and `recovery_binding_negative_mode.cfg`
+> (`ModeChangeUnderLock = FALSE`) after 1,873 at depth 8. The two enrollment
 > delegation controls violate `RB6_EnrollmentGivesOnlyWhatWasConfirmed`:
 > `recovery_binding_negative_enrollment.cfg` (`ApprovalChecksDelegation =
 > FALSE`) after 38 distinct states at depth 3, and
 > `recovery_binding_negative_nokey.cfg` (`NoKeyApprovalBindsMode = FALSE`,
-> the code before the enrollment mode binding) after 36 at depth 3. Each
-> must keep producing that exact counterexample.
+> the code before the enrollment mode binding) after 36 at depth 3. The two
+> saved-mode controls violate `RB7_AgentsGivenOnlyUnderSavedMode`:
+> `recovery_binding_negative_unsaved.cfg` (`ApprovalNeedsSavedMode =
+> FALSE`) after 465 distinct states at depth 6, and
+> `recovery_binding_negative_restoreunsaved.cfg` (`RestoreNeedsSavedMode =
+> FALSE`) after 2,617 at depth 9. Each must keep producing that exact
+> counterexample.
 
 This model picks up where [the store-root commit
 model](FORMAL_TLA_STORE_ROOT_COMMIT_MODEL.md) leaves off. That model says how
@@ -36,7 +41,9 @@ agents enrolled on the node, which the operator confirms with the delegation
 digest of the restore's preview, and what an agent's enrollment approval
 gives it, the `agent_changes` mode it enrolls the agent under and any keys
 that record the agent, which the operator confirms with the digest of the
-request's listing.
+request's listing. An agent is enrolled, and a restore or rollback gives
+an enrolled agent a key, only under a mode that is saved, so a restart,
+which loads the saved mode, keeps the one the operator confirmed.
 
 The spec lives at [formal/recovery_binding.tla](formal/recovery_binding.tla).
 
@@ -50,6 +57,7 @@ The spec lives at [formal/recovery_binding.tla](formal/recovery_binding.tla).
 | RB4 | Outside a mutation, the keystore's binding is the root's generation | `RB4_BindingFollowsRoot` |
 | RB5 | A restore or rollback gives a key to an enrolled agent only as the digest it was sent confirms: to that agent, under the `agent_changes` mode in effect when it commits | `RB5_RestoreDelegatesOnlyWhatWasConfirmed` |
 | RB6 | An agent's enrollment approval enrolls it under the `agent_changes` mode in effect when it publishes, and gives it the keys that record it as their generator, none included, only as the digest it was sent confirms both | `RB6_EnrollmentGivesOnlyWhatWasConfirmed` |
+| RB7 | An agent's enrollment approval enrolls it, and a restore or rollback gives an enrolled agent a key, only while the `agent_changes` mode in effect is the one saved, which a restart loads | `RB7_AgentsGivenOnlyUnderSavedMode` |
 
 ## What TLC actually verifies
 
@@ -63,7 +71,11 @@ The transitions transcribe the post-commit reload and the recovery paths:
   `internal/signerapp/admin/changes_approve.go`, which commits a policies
   change through the same `commitAndReload` and an asset change through
   `commitAssetChangeLocked`, over `mutateASASetLocked`; what the change
-  queue records of it is `change_queue.tla`), the ASA set confirm/remove
+  queue records of it is `change_queue.tla`) or that its own filing
+  applies under `agent_changes: direct` (`applyDirectLocked` in
+  `internal/signerapp/admin/changes_direct.go`, which commits through the
+  approval's tail, `applyReservedLocked` and `commitChangeLocked`, so by
+  the same two calls), the ASA set confirm/remove
   mint in `internal/signerapp/admin/asaset.go` (`mutateASASet`, over
   `mutateASASetLocked`), the policy preset save/delete mint in
   `internal/signerapp/admin/policypresets.go` (`mutatePolicyPresets`), the
@@ -105,7 +117,8 @@ The transitions transcribe the post-commit reload and the recovery paths:
   a defect of the selected generation, on a store not in doubt. After a
   commit the root has moved, so every failure is `ReloadFail`. That is
   `productruntime.Runtime.FollowCommit`, which policy apply, an approved
-  agent change, the ASA set, the policy presets, restore and rollback call
+  agent change or one a direct filing applies, the ASA set, the policy
+  presets, restore and rollback call
   once their `WithKeyring` callback has returned, inside their
   `WithStoreMutation`; the recovery reconcile,
   `productruntime.Runtime.Reconcile`, enters recovery itself on any
@@ -126,7 +139,8 @@ The transitions transcribe the post-commit reload and the recovery paths:
   resolve to one address) enters recovery itself, in
   `productruntime.Runtime.Reload`, before its caller releases the lock; it
   once published an empty key snapshot and left the signer unlocked.
-  Policy apply, an approved agent change, the ASA set change and the
+  Policy apply, an agent change (approved, or applied by its direct
+  filing), the ASA set change and the
   policy preset change commit only on an unlocked signer, and restore,
   rollback and the recovery reconcile run only on one unlocked or in
   recovery, each checked under the lock, as the watcher's reload and the
@@ -162,11 +176,18 @@ The transitions transcribe the post-commit reload and the recovery paths:
   the `agent_changes` mode, and compares their digest
   (`adminproto.DelegationDigest`) with the one it was sent
   (`checkDelegations`, `RestoreChecksDelegation`), refusing a difference
-  with `restore_delegation_mismatch` before it mints. The digest it was sent
+  with `restore_delegation_mismatch` before it mints. Then, while it gives
+  a key and the mode in effect is not saved (`RuntimeConfig.IsUnsaved`),
+  it refuses with `agent_changes_unsaved` (`delegationUnsaved`,
+  `RestoreNeedsSavedMode`), also before it mints. The digest it was sent
   is one a preview showed or none. A rollback is the same two steps,
-  `direct_rollback.go` `RollbackRestore`: under the lock it lists what
-  writing its source generation's credentials gives (`rollbackDelegations`,
-  by the same rule) and compares their digest before it mints. `Preview` is
+  `direct_rollback.go` `RollbackRestore` (`checkRollbackDelegations`):
+  under the lock it lists what writing its source generation's
+  credentials gives (`rollbackDelegations`,
+  by the same rule), compares their digest and refuses while the mode is
+  not saved, as a restore does, before it mints. The preview, and a
+  rollback's refusal, report that the mode is not saved
+  (`agent_changes_unsaved`), outside the digest. `Preview` is
   `backupadmin.Service.PreviewRestore`, which marks the same keys by the
   same rule under the keyring but not the lock, and a rollback refused for
   what it gives, which reports the digest and changes nothing. The agents
@@ -197,8 +218,13 @@ The transitions transcribe the post-commit reload and the recovery paths:
   over the mode and an empty key list, which its listing reports and its
   approval must send back (`NoKeyApprovalBindsMode`): the approval enrolls
   it under the mode, and under `direct` its changes apply without the
-  operator's review. A client's approval gives nothing and has none. The
-  approval then publishes the registry
+  operator's review. In the same hold `givesLocked` refuses while the mode
+  in effect is not saved (`RuntimeConfig.IsUnsaved`, `agent_changes_unsaved`;
+  `ApprovalNeedsSavedMode`), whatever digest it was sent, as a restart
+  would load the saved mode instead; the listing reports that the mode is
+  not saved, outside the digest. A client's approval gives nothing, has
+  none, and is not refused for the mode. The approval then publishes the
+  registry
   (`productruntime.Runtime.ApproveEnrollment`) and releases the lock. The
   digest it was sent is one a listing showed or none. `EnrollPreview` is
   the request's listing and announcement
@@ -217,9 +243,17 @@ The transitions transcribe the post-commit reload and the recovery paths:
   the key to no one, which RB5 allows. `SetMode` is an `agent_changes`
   update, `internal/signerapp/admin/service.go`
   `updateAdminSettingLocked`, which publishes under the same lock
-  (`ModeChangeUnderLock`).
+  (`ModeChangeUnderLock`), to either mode, and whose save may fail. Its
+  publication follows
+  [setting_publish.tla](FORMAL_TLA_SETTING_PUBLISH_MODEL.md): `review`, the
+  restrictive value, is in effect before its save and stays in effect,
+  reported unsaved, if the save fails; `direct` is in effect only once
+  saved, so its failed save changes nothing and is no step. An update to
+  the mode in effect while it is unsaved is the retry that saves it.
+  `saved` is the mode the product runtime config file holds, and `TypeOK`
+  carries SP2's consequence, that only `review` is ever unsaved.
 
-The first four constants are the reload's guards and the last five the
+The first four constants are the reload's guards and the last seven the
 delegation's, confirmed by mutation:
 
 | Mutation | Result |
@@ -235,6 +269,8 @@ delegation's, confirmed by mutation:
 | `ModeChangeUnderLock = FALSE` alone (negative control) | RB5 fails in eight steps: the agent's request is listed, its approval is checked and published, a preview shows the key given under review, the restore checks that digest, the mode becomes direct, the restore commits. RB6 fails too, and sooner, in five: a listing shows what the approval gives under review, the approval checks that digest, the mode becomes direct, the approval publishes. RB1 to RB4 hold |
 | `ApprovalChecksDelegation = FALSE` alone (negative control) | RB6 fails in three steps: with no key that records the agent, an approval sent no digest goes on, and publishes, enrolling the agent under a mode no digest confirmed. The control was written for the keyed case, which TLC no longer reports first: with `Init` restricted to `held = TRUE` it fails as written, also in three steps, giving the agent its key unconfirmed. RB1 to RB5 hold |
 | `NoKeyApprovalBindsMode = FALSE` alone (negative control: the code before the enrollment mode binding) | RB6 fails in three steps, with no listing and the mode still `review`: `Init`, where no key records the agent; `CheckEnroll`, accepting an approval sent no digest, which is then what the approval gives; `PublishEnroll`, enrolling the agent. An approval with no digest confirms no mode, so a switch to `direct` after a listing would go through the same way. With `Init` restricted to `held = TRUE` it holds while the `ApprovalChecksDelegation` control fails, so the two are independent. RB1 to RB5 hold |
+| `RestoreNeedsSavedMode = FALSE` alone (negative control: the code before the restore's saved-mode refusal) | RB7 fails in nine steps (2,617 states), ending with a restore whose digest confirms the mode in effect committing the key to the enrolled agent while that mode, `review`, is not the one saved, so a restart would put the key under `direct`. RB1-RB6 hold there (96,496 states, depth 30): RB5 binds the restore to the mode in effect, which the digest confirms |
+| `ApprovalNeedsSavedMode = FALSE` alone (negative control: the code before the saved-mode refusal) | RB7 fails in six steps: the agent's request is listed under `review`; the operator switches to `direct`, then back to `review` with a save that fails, so `review` is in effect and `direct` saved; the approval checks the listing's digest, which still matches, and publishes, enrolling the agent under a mode a restart would replace with `direct`. RB1 to RB6 hold (142,112 distinct states at depth 31): the digest confirms the mode in effect, which is all RB6 asks |
 | `CheckEnroll` without `~recovery`, `~approving` or `~enrolled` (each alone) | all hold: RB6 rests on the comparison and the lock. The recovery refusal is there because recovery's view holds no keys to read; the other two say one approval runs at a time, for a waiting request |
 
 The negative control is the code before commit `b0e51275` and reproduces
@@ -247,6 +283,14 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   is that commit or no commit happens by it. The root commit protocol,
   publication durability, and quarantine are `store_root_commit.tla` and
   are not repeated here.
+- The saved-mode rule (RB7) covers an agent's enrollment approval and a
+  restore or rollback that gives an enrolled agent a key: both are bound
+  to the mode a restart keeps. "Saved" is what the setting's save reports,
+  and a save whose rename landed but whose directory sync failed
+  (`fsutil.ErrPublishedNotDurable`) counts as saved
+  (`admin/service.go` `updateAdminSettingLocked`), so "a restart keeps it"
+  does not cover a power loss before that rename reaches the disk, which
+  can bring the old file, and the old mode, back.
 - One archived key and one agent, so a restore's delegation digest is the
   mode it was taken under, or none. An enrollment digest is the pair of
   whether the node holds that key, the only key that records the agent,
@@ -312,7 +356,8 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   `exitRecoveryIfReconciled` rescan (a model-extension candidate); every
   invariant it checks still holds, and the code's path is one of the runs the
   model allows.
-- `CommitRoot` stands for policy apply, an approved agent change, the ASA
+- `CommitRoot` stands for policy apply, an agent change (approved, or
+  applied by its filing under `agent_changes: direct`), the ASA
   set and the policy presets, and `CommitRestore` for restore and
   rollback; each also stands for a commit whose outcome is uncertain: the
   candidate is visible but not confirmed durable, or the root cannot be
@@ -322,10 +367,11 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   failure but `NotCommitted` as one it cannot vouch for; `FollowCommit`
   enters recovery before its build, since the caller cannot tell whether
   the root moved, and publishes recovery's view of what the build found
-  after it. Policy apply, an approved agent change, the ASA set change and
+  after it. Policy apply, an agent change, the ASA set change and
   the policy preset change are refused unless the runtime is unlocked
   (`admin/policy.go::commitAndReload`,
-  `admin/changes_approve.go::approveChangeLocked`,
+  `admin/changes_approve.go::approveChangeLocked`, for a direct filing
+  `admin/changes.go::admitAgentLocked` in its filing hold,
   `admin/asaset.go::mutateASASetLocked`,
   `admin/policypresets.go::mutatePolicyPresets`), so only restore and
   rollback commit from recovery. A refused mutation never takes
@@ -390,13 +436,18 @@ java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_enrollment
   docs/formal/recovery_binding.tla
 java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_nokey.cfg \
   docs/formal/recovery_binding.tla
+java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_unsaved.cfg \
+  docs/formal/recovery_binding.tla
+java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_restoreunsaved.cfg \
+  docs/formal/recovery_binding.tla
 ```
 
 The negative runs are expected to fail with an `RB1_MaintenanceFollowsRoot`
 counterexample, an `RB4_BindingFollowsRoot` one, three
-`RB5_RestoreDelegatesOnlyWhatWasConfirmed` ones and two
-`RB6_EnrollmentGivesOnlyWhatWasConfirmed` ones; the make harness asserts
-those expectations. The `_approval` and `_mode` controls check RB5, which
+`RB5_RestoreDelegatesOnlyWhatWasConfirmed` ones, two
+`RB6_EnrollmentGivesOnlyWhatWasConfirmed` ones and two
+`RB7_AgentsGivenOnlyUnderSavedMode` ones; the make harness asserts those
+expectations. The `_approval` and `_mode` controls check RB5, which
 they were written for; each also violates RB6, sooner, by another
 interleaving: `_approval` in five steps against RB5's six, and `_mode` in
 five against RB5's eight.
@@ -415,5 +466,7 @@ five against RB5's eight.
   `internal/signerapp/admin/policy_test.go`,
   `internal/signerapp/backupadmin/restore_delegation_test.go`,
   `internal/signerapp/enrollment/service_test.go`,
-  `internal/signerapp/enrollment/given_test.go`, and
-  `internal/signerapp/daemon/enrollment_delegation_test.go`.
+  `internal/signerapp/enrollment/given_test.go`,
+  `internal/signerapp/daemon/enrollment_delegation_test.go`, and
+  `internal/signerapp/daemon/agent_direct_test.go`
+  (`TestAnAgentIsNotEnrolledWhileAgentChangesIsUnsaved`).

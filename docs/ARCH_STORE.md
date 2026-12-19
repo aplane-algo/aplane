@@ -119,6 +119,18 @@ yet durable before its next change, never writing over a file it could not
 read). A file it cannot read at startup refuses every change request, and
 the enrollment of any agent key, until `apstore changes discard` deletes it
 with the daemon stopped; an approval whose commit landed stands.
+Under `agent_changes: direct` an agent's filing is its approval: the change
+goes from none straight to `applying`, filed and reserved in one write with
+its agent recorded as the decider (`decided_by`) and the change marked
+`direct` (`Queue.FileDirect`), then committed as an approval commits it,
+and a refusal before the commit ends it `failed`, not `pending`. The mark
+is the mode the filing read, which the change's audit entries and its
+decider on the admin wire are read from. A queue file whose mark is on a
+change never reserved, or one its filer did not decide, or is missing from
+an `applying` change its filer decided, is refused as damaged. Each policy
+or asset change applied this way mints a generation, a full copy of the
+store retained until offline pruning, so the daemon bounds each agent to
+60 filed an hour, counted in memory and reset at restart.
 
 `quarantine/` is non-authoritative. Normal resolution, signing, historical
 reads, successor construction, and rollback never search it.
@@ -2605,14 +2617,25 @@ and the mode. Under the store mutation lock, after the conflict and label
 checks and before the mint, the restore lists what it gives now by the same
 rule and refuses a `delegation_digest` other than that list's, an omitted
 one included, with `restore_delegation_mismatch`; a restore that gives
-nothing needs no digest.
+nothing needs no digest. A restore whose digest matches is then refused,
+before the mint, with `agent_changes_unsaved` while it gives keys to
+agents and the mode in effect is not saved (a switch to `review` whose save
+failed): a restart would load the saved mode, under which the operator
+confirmed nothing. The preview reports `agent_changes_unsaved` while the
+mode is not saved; setting the mode again saves it, and the same digest
+then confirms the restore. In recovery, where apadmin opens no Settings,
+restarting the daemon does: it starts under the saved mode, which a new
+preview's digest confirms. A selection without the agents' keys is not
+refused.
 
 A rollback writes the credentials of the generation before the restore it
 undoes, so undoing a restore that took a key from an agent gives the key
 back. It is checked the same way, against the current generation, under
 the lock and before the mint. It has no preview, so its refusal reports the
-keys, the mode and their digest, and a rollback that sends that digest back
-proceeds unless either changed.
+keys, the mode and their digest, with `agent_changes_unsaved` while the
+mode is not saved, and a rollback that sends that digest back proceeds
+unless either changed. It is refused with `agent_changes_unsaved`, as a
+restore is, while it gives keys to agents and the mode is not saved.
 
 The agents counted are the ones the agent registry stands committed to: a
 failed registry write's intended registry counts while the file can't be
@@ -2626,7 +2649,8 @@ revocation whose registry write did not become durable can come undone at a
 restart, and the agent then manages every key that records it again, keys
 restored meanwhile without a digest included. The restore
 and rollback audit records name the keys (`delegated_keys`). Machine-checked
-as RB5 in [formal/recovery_binding.tla](formal/recovery_binding.tla).
+as RB5, and the refusal while the mode is not saved as RB7, in
+[formal/recovery_binding.tla](formal/recovery_binding.tla).
 
 Keys can also come to record an agent before it is enrolled: its own,
 kept after it was revoked, restored while it was not enrolled, or rebuilt
@@ -2655,8 +2679,10 @@ that no key records still has a digest, over the mode and an empty key
 list (`adminproto.ModeAndKeysDigest`), since the approval enrolls it
 under the mode: a mode changed since the listing refuses that approval
 too. A client's approval gives nothing and needs no digest. An agent's
-approval is refused while the signer is locked or in recovery; a client's
-reads nothing and is not.
+approval is refused while the signer is locked or in recovery, and, in the
+same hold, while the `agent_changes` mode in effect is not saved
+(`agent_changes_unsaved`), since a restart would load the saved mode; a
+client's reads nothing and is not.
 A lock does not wait for the store mutation lock: one that lands while
 the approval reads is refused as `signer_locked`, and one after the reads
 clears the index, which the next unlock rebuilds from the store the
@@ -2665,7 +2691,7 @@ under the same lock, so nothing the check read changes before the
 publish. The approval's
 `CLIENT_ENROLLED` record names the keys (`delegated_keys`) and the mode it
 confirmed (`agent_changes`).
-Machine-checked as RB6 in
+Machine-checked as RB6 and RB7 in
 [formal/recovery_binding.tla](formal/recovery_binding.tla).
 
 ### Offline rebuild

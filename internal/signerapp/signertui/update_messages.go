@@ -399,6 +399,7 @@ func (m Model) handleRestorePreviewMsg(msg RestorePreviewMsg) (tea.Model, tea.Cm
 	m.restore.archivePath = msg.ArchivePath
 	m.restore.archiveCreatedAt = msg.ArchiveCreatedAt
 	m.restore.agentChanges = msg.AgentChanges
+	m.restore.agentChangesUnsaved = msg.AgentChangesUnsaved
 	m.restore.previewKeys = msg.Keys
 	m.restore.previewSkipped = msg.Skipped
 	m.restore.previewSkipOmitted = msg.SkippedOmitted

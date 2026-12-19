@@ -22,16 +22,31 @@
 > no counterexamples, and its deep run (`change_queue_refs_deep.cfg`, two
 > agents with a change each) 5,868,756 at depth 25; the normal and deep
 > runs have no references and no restart of the process alone (see "Why
-> the kinds are checked apart" below). Sixteen expected-failure
-> negative controls each turn one guard off and must keep producing their
-> counterexample. One of them, `change_queue_negative_uncertain.cfg`, is
+> the kinds are checked apart" below). Under `agent_changes` direct
+> (`DirectMode`), `change_queue_direct.cfg` (one agent filing two changes,
+> each a policy change or an asset change, the mode free to change between
+> any two holds of the store mutation lock, one generation after the
+> first) generated 641,842 distinct states at depth 22, and
+> `change_queue_refs_direct.cfg` (`change_queue_refs.cfg`'s bounds with the
+> mode free, but no restart of the process alone) 2,748,278 at depth 24;
+> `change_queue_direct_gen2.cfg` (one change, two generations after the
+> first, so a direct change's commit and the operator's both land)
+> 206,766 at depth 19; their deep runs, `change_queue_direct_deep.cfg`
+> (two generations after the first) and
+> `change_queue_refs_direct_deep.cfg` (with restarts), reach 10,185,438
+> states at depth 26 and 6,064,614 at depth 23 on the runner's one worker
+> (24 on four), unchanged by the new guards and flags. The configurations before
+> direct mode leave it out and keep their recorded state spaces.
+> Twenty-one expected-failure negative controls each turn one guard off
+> and must keep producing their counterexample. One of them, `change_queue_negative_uncertain.cfg`, is
 > the earlier code, which read the lineage after an uncertain commit: see
 > "OQ1, resolved" below.
 
 This model checks the change queue: the changes enrolled agents file for
 an operator's review, policy documents, an asset to add to the node's ASA
 set, or a cosigner reference to import, and what becomes of each when the
-operator approves it. An approval reserves the change durably, writes a
+operator approves it, or, under `agent_changes` direct, when its filing
+applies it at once with its agent as the decider. An approval reserves the change durably, writes a
 durable audit intent, commits the change as a generation carrying the
 change's operation ID (or, for a reference, imports it into the product's
 reference library), and records the outcome; one the node refuses before
@@ -65,6 +80,10 @@ The spec lives at [formal/change_queue.tla](formal/change_queue.tla).
 | CQ8 | An agent is told its change is filed only once the queue holds it durably | `CQ8_AnsweredFilingIsDurable` |
 | CQ9 | A reference change's receipt, in the queue file or its durable copy, says applied only if the change's own import reached the durable library, and failed only if it never did | `CQ9_ReferenceReceiptMatchesImport` |
 | CQ10 | Generations that serve one policy base hold one ASA set: every commit that changes the set, an approved asset change's included, mints a new policy base | `CQ10_PolicyBaseFixesASASet` |
+| CQ11 | A change applied without the operator's review, its agent the decider, was filed, reserved, and committed or imported while `agent_changes` was direct, and an asset change's filing read direct in both its holds of the store mutation lock | `CQ11_DirectOnlyUnderDirectMode` |
+| CQ12 | A change its agent decides never waits for review: a filing is filed pending only where every read of the mode said review, an asset filing's two holds both, and a direct change the node refuses before its commit ends failed, never pending | `CQ12_DirectChangesNeverWaitForReview` |
+| CQ13 | A change is reserved, an approval's or a direct filing's, only while the signer is unlocked and out of recovery | `CQ13_ReservedOnlyWhileUnlocked` |
+| CQ14 | A change is reserved only on its own kind's base, a direct filing's included: a direct filing is judged as an approval is before its reservation, not only at its commit | `CQ14_ReservedOnItsBase` |
 
 ## What TLC actually verifies
 
@@ -104,7 +123,8 @@ The transitions transcribe `internal/signerapp/admin/changes.go`,
   pending asset change approvable, changes for two assets may both apply
   (with two assets, in the deep run), and an asset commit makes every
   pending policy change, and every other change for its asset, stale.
-- `File` is `fileChangeLocked`: admitted for an unlocked signer and a filer
+- `File` is `fileChangeLocked`: admitted for an unlocked signer
+  (`AdmitsOnlyUnlocked`) and a filer
   the registry holds (`admitAgentLocked`; the connection's revocation flag
   is
   [connection_revocation.tla](FORMAL_TLA_CONNECTION_REVOCATION_MODEL.md)'s),
@@ -142,10 +162,14 @@ The transitions transcribe `internal/signerapp/admin/changes.go`,
   off its base, in one publish (`ApproveDrift`, `endStaleLocked` again); a
   read that failed, or none made for this change, refuses the approval with
   nothing moved. A refusal among these moves nothing, so it is no step.
-  `ApproveReserve` is `reserveChangeLocked`: pending to applying, reserved
-  at `ActivePaths().GenerationID()`; a reservation that is not durable is
-  released. `Intent` is `LogChangeApplyIntentDurable`; an intent it cannot
-  write releases the reservation the same way.
+  The approval's admission (`ApprovalAdmits`) is the recovery and locked
+  refusal; CQ13 observes every reservation's runtime state.
+  `ApproveReserve` is `reserveLocked` over `changequeue.Queue.Reserve`:
+  pending to applying, reserved at `ActivePaths().GenerationID()`. Then
+  `applyReservedLocked`, the tail an approval and a direct filing share:
+  a reservation that is not durable is refused through its `refuse`, for
+  an approval `releaseLocked`. `Intent` is `LogChangeApplyIntentDurable`;
+  an intent it cannot write is refused the same way.
 - `Commit` is `commitChangeLocked`: for a policy change
   `commitAndReload` in `admin/policy.go` with `policyapply.Commit`, which
   checks the expected policy set and snapshot again, and for an asset
@@ -172,7 +196,43 @@ The transitions transcribe `internal/signerapp/admin/changes.go`,
 - `Release` is `releaseLocked` over `changequeue.Queue.Release`: applying
   back to pending, the reservation dropped, audited as `CHANGE_RELEASED`.
   Only a refusal before any commit releases; a commit that did not land
-  ends the change failed.
+  ends the change failed. Under a direct filing (`apprDirect`) the same
+  refusal is `failReservedLocked`: applying to failed (`finishLocked`), as
+  no review follows that could approve the change again
+  (`DirectRefusalEndsFailed`; with it off the change returns to pending,
+  which CQ12 refuses).
+- Under `agent_changes` direct (`DirectMode`) the filing is the approval.
+  `SetMode` is the operator's `agent_changes` update,
+  `updateAdminSettingLocked` under `WithStoreMutation`
+  (`SettingTakesStoreLock`), so the mode cannot change during any hold of
+  the lock, an application's included. `FileBegin` is an asset filing's
+  first hold (`fileAssetChange`): the filer admitted, no replay, and the
+  mode read (`filingModeLocked`); `FileAbandon` is any end of the filing
+  between the holds, the algod read failing, the request dropped, or the
+  second hold's refusal. The hold that files reads the mode again
+  (`HoldMode`; `ReadsModeUnderLock`), and an asset filing's second hold
+  refuses one whose first hold read the other mode, in either direction,
+  with nothing filed (`ModeAgrees`, `agent_changes_changed`;
+  `RefusesModeChange`). Every filing hold, either mode's, first resolves
+  the changes left applying (`resolveApplyingLocked` over
+  `ResolveApplyingChanges`, which `Resolve` and `ResolveRef` cover,
+  running whenever the lock is free), before its replay. Under review the
+  hold files the change pending (`File`). Under direct it is `DirectFile`:
+  `applyDirectLocked` through `fileJudgedLocked`, admitted as `File` is
+  (`AdmitsOnlyUnlocked`), which judges the change as its filing
+  does (`checkProposal`, `checkAssetProposal`), and for a reference as an
+  approval does (`judgeReferenceLocked` over `referenceReadyLocked`, the
+  hold-and-sync check the approval's `referenceBaseLocked` shares: the
+  name not held, `ReferenceNameHeld(name, "")` under
+  `ApprovalRespectsHold`, then the library synced under
+  `ReserveSyncsLibrary` before the fresh read finds the name absent),
+  reserves the generation current now, none for a reference, and in one
+  publish (`reserveLocked` over `markStale` and `Queue.FileDirect`, which
+  files the change already reserved, with the filer as `DecidedBy` and
+  the record marked `direct`) marks stale every pending change off its
+  base and files the change applying: none to applying, never pending.
+  The approval's tail then runs as it does for the operator (`Intent`,
+  `Commit` or `ImportRef`, `Finish` or `RefFinish`, `FinishAbandon`).
 - `Finish` and `FinishAbandon` are `finishApprovalLocked` and
   `finishLocked`: applied with the generation minted, failed when the
   commit did not land, and the change left applying when its outcome or
@@ -304,7 +364,22 @@ enrolled or is enrolled anew since the change was filed,
 `answeredUndurable` by an answer that a change is filed while the durable
 queue lacks it, and `refWrote` by the step that makes a change's own
 import durable in the library, which CQ9 compares with the change's
-receipt.
+receipt. CQ11's flag, `undelegated`, is set by a direct filing made while
+the mode is review, or an asset filing's whose first hold read review,
+and by a commit or import of a direct filing's change made while the mode
+is review; `apprDirect` is a ghost marking the application in flight as a
+direct filing's. A direct filing also sets `reservedOutsideEnrollment` as
+`ApproveReserve` does, so CQ6 observes its reservation. CQ12's flag,
+`waitedDirect`, is set by a filing that files pending while the mode in
+effect is direct, or an asset filing's whose first hold read direct, and
+by a release that returns a direct filing's change to pending. CQ13's,
+`reservedLocked`, and CQ14's, `reservedOffBase`, are set by a reservation,
+`ApproveReserve`'s or `DirectFile`'s, made while the signer is not
+unlocked, or of a change off its kind's base: a policy change not on the
+current policy, an asset change whose asset the set holds, a reference
+change whose name is not absent. They observe the reservation itself, so
+a guard a commit's own check would catch later is still found missing at
+the reservation.
 
 Each negative control sets one guard constant to `FALSE` and must violate
 the invariant its configuration names:
@@ -312,8 +387,8 @@ the invariant its configuration names:
 | Configuration | Guard off | Violates | Found after |
 |---|---|---|---|
 | `change_queue_negative_reserve.cfg` | `ReserveBeforeCommit`: commit without a durable reservation and intent | `CQ2_CommitFollowsDurableReservationAndIntent` | 300 states, depth 4 |
-| `change_queue_negative_base.cfg` | `ChecksBase`: neither the approval nor the commit checks a policy change's base | `CQ3_CommitOnFiledBase` | 15,553 states, depth 6 |
-| `change_queue_negative_assetbase.cfg` | `ChecksAssetBase`: neither the approval nor the commit checks an asset change's base, its asset still one the ASA set can add | `CQ3_CommitOnFiledBase` | 10,374 states, depth 6 |
+| `change_queue_negative_base.cfg` | `ChecksBase`: neither the approval nor the commit checks a policy change's base | `CQ3_CommitOnFiledBase` | 15,574 states, depth 6 |
+| `change_queue_negative_assetbase.cfg` | `ChecksAssetBase`: neither the approval nor the commit checks an asset change's base, its asset still one the ASA set can add | `CQ3_CommitOnFiledBase` | 10,382 states, depth 6 |
 | `change_queue_negative_filer.cfg` | `ApprovalChecksFiler`: the approval does not check its filer is enrolled | `CQ6_ReservedOnlyUnderTheFilersEnrollment` | 398 states, depth 4 |
 | `change_queue_negative_reenroll.cfg` | `EnrollRetiresFirst`: an enrollment does not first retire the key's earlier changes | `CQ6_ReservedOnlyUnderTheFilersEnrollment` | 2,425 states, depth 5 |
 | `change_queue_negative_resolve.cfg` | `ResolveWalksLineage`: resolution reads only the current generation | `CQ5_FailedOnlyIfCommitDidNotLand` | 94,755 states, depth 8 |
@@ -321,20 +396,41 @@ the invariant its configuration names:
 | `change_queue_negative_release.cfg` | `ReleaseOnlyBeforeCommit`: an approval also releases after a commit that did not land or was uncertain | `CQ1_OneGenerationPerOperation` | 256,455 states, depth 9 |
 | `change_queue_negative_replay.cfg` | `ReplayAfterSync`: a retried filing is answered from the live queue | `CQ8_AnsweredFilingIsDurable` | 102 states, depth 3 |
 | `change_queue_negative_assetpolicy.cfg` | `AssetCommitMovesPolicyBase`: an asset change's commit keeps its parent's policy base | `CQ10_PolicyBaseFixesASASet` | 2,015 states, depth 5 |
-| `change_queue_negative_refbase.cfg` | `ChecksRefBase`: neither the approval nor its reservation checks a reference change's name is absent | `CQ3_CommitOnFiledBase` (and `CQ9_ReferenceReceiptMatchesImport`) | 9,566 states, depth 6 |
+| `change_queue_negative_refbase.cfg` | `ChecksRefBase`: neither the approval nor its reservation checks a reference change's name is absent | `CQ3_CommitOnFiledBase` (and `CQ9_ReferenceReceiptMatchesImport`) | 9,581 states, depth 6 |
 | `change_queue_negative_hold.cfg` | `HoldsReferenceName`: the operator's import and removal ignore the hold | `CQ9_ReferenceReceiptMatchesImport` | 31,412 states, depth 7 |
 | `change_queue_negative_approvalhold.cfg` | `ApprovalRespectsHold`: an approval reserves a reference change while its name is held | `CQ9_ReferenceReceiptMatchesImport` | 465,986 states, depth 11 |
 | `change_queue_negative_refreserve.cfg` | `ReserveSyncsLibrary`: an approval reads the name and reserves without syncing the library's directory | `CQ9_ReferenceReceiptMatchesImport` | 31,501 states, depth 7 |
 | `change_queue_negative_refsync.cfg` | `ResolveSyncsLibrary`: a reference change's outcome is read without syncing the library's directory | `CQ9_ReferenceReceiptMatchesImport` | 8,582 states, depth 6 |
 | `change_queue_negative_loadsync.cfg` | `LoadSyncsQueue`: the queue loaded at a restart counts as durable without its directory's sync | `CQ9_ReferenceReceiptMatchesImport` | 396,252 states, depth 10 |
+| `change_queue_negative_modeentry.cfg` | `ReadsModeUnderLock`: an asset filing's second hold trusts the mode its first hold read | `CQ11_DirectOnlyUnderDirectMode` | 3,358 states, depth 5 |
+| `change_queue_negative_modeupgrade.cfg` | `RefusesModeChange`: an asset filing's second hold follows the mode it reads without comparing it with the first hold's | `CQ11_DirectOnlyUnderDirectMode` | 776 states, depth 4 |
+| `change_queue_negative_modelock.cfg` | `SettingTakesStoreLock`: an `agent_changes` update does not wait for the store mutation lock | `CQ11_DirectOnlyUnderDirectMode` | 9,564 states, depth 6 |
+| `change_queue_negative_directrelease.cfg` | `DirectRefusalEndsFailed`: a direct filing the node refuses before its commit returns to pending, as an approval's does | `CQ12_DirectChangesNeverWaitForReview` | 3,157 states, depth 5 |
+| `change_queue_negative_admitlocked.cfg` | `AdmitsOnlyUnlocked`: an agent's filing is admitted while the signer is locked or in recovery | `CQ13_ReservedOnlyWhileUnlocked` | 1,274 states, depth 4 |
 
-The first of these runs on the normal configuration, the six reference
-controls on `change_queue_refs.cfg`.
+The first ten of these run on the normal configuration, the six reference
+controls on `change_queue_refs.cfg`, the three mode controls and the
+direct-release control on `change_queue_direct.cfg`'s bounds, and the
+admission control on `change_queue_refs_direct.cfg`'s. The direct-release
+control refuses a direct filing's change after its reservation (a
+reservation not durable, an intent not written) and returns it to
+pending, where it waits for a review nobody asked for. The admission
+control files a direct reference change on a locked signer: a policy or
+asset change's commit would refuse there (`CommitRefused`), but a
+reference's import checks no lock, so the admission is its only gate. The mode-entry control begins an
+asset filing under direct, switches to review while the asset is read,
+and lets the second hold apply it at once on the first hold's read. The
+mode-upgrade control is the other direction: a filing begun under review,
+a switch to direct during the read, and a second hold that applies it on
+its own read, so an asset read for review is applied without one; with
+the comparison, the code refuses both (`agent_changes_changed`). The
+mode-lock control switches to review once a direct filing's change is
+reserved and its intent written, and its commit lands under review.
 The reference controls each find a second writer of the name, or a read
 of it that a crash can take back, while the file is the outcome's only
 evidence. The base control files a change, has the operator import the
 same envelope, and approves the change: its import writes nothing and its
-receipt says applied. CQ3 is found first; CQ9 alone fails after 9,580
+receipt says applied. CQ3 is found first; CQ9 alone fails after 9,595
 states at depth 6, when a restart after the reservation lets resolution
 read the operator's file as the change's import. The hold control reserves
 a change whose intent cannot be written and whose release is not
@@ -419,6 +515,41 @@ workers):
 | Reference resolution runs only on an unlocked signer | holds, 2,771,408 states: where it runs is availability, not the receipt's truth |
 | Filing does not check the name is absent | holds, 2,829,608 states: the approval's fresh read covers it |
 | The approval's stale ending ignores the hold | holds, 2,774,408 states: ending a change stale writes no name; the code checks the hold first, and the change stays pending |
+
+The direct path's mutations were run on one worker with the invariant
+named checked alone, on `change_queue_direct.cfg` unless the row says
+`refs`, on `change_queue_refs_direct.cfg`:
+
+| Mutation of `DirectFile` | Result |
+|---|---|
+| No check that the filer is enrolled | `CQ6` after 709 states, depth 4: the agent's revocation is published, the mode becomes direct, and the revoked agent's filing is reserved |
+| No check of the reference name's hold (refs) | `CQ9` after 545,544, depth 10: a direct filing for the name is left applying when its intent cannot be written; a second direct filing for the name imports it; resolution reads that import as the first change's own |
+| No sync of the library before its read (refs) | `CQ9` after 61,842, depth 7: the operator imports the reference and removes it, the removal not yet durable; a direct filing for the name reserves; a crash brings the operator's record back, and resolution reads it as the change's own import |
+| No check that the reference name is absent (refs) | `CQ3` after 22,891, depth 6: the operator imports the reference, and a direct filing for the name imports over it |
+| No check that the asset is not in the set | `CQ14` after 2,712 states, depth 5: the change is reserved for an asset the set holds. The commit's own addability check (`addASAEntry`, `ChecksAssetBase`) would still refuse it, which is why it held before CQ14 observed the reservation |
+| As above, and the commit does not check a direct change's base | `CQ14` after 2,712, depth 5; on `change_queue_direct_gen2.cfg`, `CQ3` after 14,921, depth 7: the direct change's commit lands off the base its filing read. `change_queue_direct.cfg` cannot reach the CQ3 violation, as with one generation the operator's commit and the change's cannot both land |
+| The policy change's base is not recorded at filing, and the commit does not check a direct change's base | `CQ14` after 636, depth 4; on `change_queue_direct_gen2.cfg`, `CQ3` after 5,307, depth 6, for the same reason |
+| No stale marking of the others | holds on every configuration, the deep run's included (10,374,038 states at depth 26): marking stale is hygiene, not safety, as each pending change's base is checked again at its approval (`ApproveStale`); the code's mutant that skips it is caught by its tests |
+| No check that the signer is unlocked | `CQ13` after 1,203, depth 4 on refs (548, depth 4, on `change_queue_direct.cfg`): a direct reference filing reserves and imports on a locked signer. For a policy or asset change the commit's refusal (`CommitRefused`) would stop the commit, but a reference's import checks no lock, so the commit's refusal does not cover it |
+| No durable queue first | holds, 659,804 states, and 2,774,254 on refs, which has no restart: the reservation's own publish must be durable before the intent and commit (CQ2), and the direct answer, which needs it, is not modeled (see below for every such guard) |
+
+The steps around it, mutated the same way:
+
+| Mutation | Result |
+|---|---|
+| A direct filing's refusal before its commit releases the change to pending (`Release`) | `CQ12` after 3,157, depth 5, as the direct-release control |
+| A review filing's second hold does not compare the mode with the first's (`File` without `ModeAgrees`) | `CQ12` after 3,275, depth 5: an asset filing begun under direct is filed pending under review |
+| A review filing does not read the mode (`File` without `HoldMode = "review"`) | `CQ12` after 164, depth 3: a filing under direct is filed pending |
+| The approval does not refuse a locked signer (`ApprovalAdmits` without `rt = "unlocked"`) | `CQ13` after 335, depth 4 on `change_queue_refs.cfg`: a reference change is reserved and imported on a locked signer |
+
+Some uses of two guards no invariant protects: the steps take them as the
+code does, and a full run without them holds, so a fault there would be
+caught only by the code's tests:
+
+| Guard removed | Result |
+|---|---|
+| `AdmitsOnlyUnlocked` in `File` and `FileBegin` | holds, 696,870 states, and 2,909,818 on refs: neither reserves a change, and CQ13 is about reservations. In `DirectFile` CQ13 needs it (above). `TestEveryKindOfFilingIsRefusedLockedOrInRecovery` covers the code's refusal under both modes |
+| `qSynced` in every step that updates the queue, all fourteen at once (the filings, endings, approvals, outcomes, resolutions, retirements and enrollment) | holds, 1,262,660 states, 3,965,442 on refs, 271,000 on `change_queue_direct_gen2.cfg`, 3,868,142 on `change_queue_refs.cfg`, with its restarts, and 34,549,492 on `change_queue.cfg`: each publish writes the whole queue, so a durable one covers the writes before it. `qSynced` itself is needed in two other places: `Replay` (`ReplayAfterSync`, CQ8), and the name hold's reading of a queue that is not durable (`HeldExcept`, CQ9) |
 
 ## OQ1, resolved
 
@@ -554,6 +685,34 @@ The negative configuration stays as a control on that guard, and CQ4 is
   each waiting for an unlocked signer, can write the name. `ReferenceNameHeld` reads the
   queue a failed write intended when the file is unreadable after it; that
   case is not modeled either.
+- The mode is the one in effect, which is the saved one whenever it is
+  direct: a switch to direct is published only once saved, and only
+  review, the restrictive value, is ever in effect unsaved
+  ([setting_publish.tla](FORMAL_TLA_SETTING_PUBLISH_MODEL.md), SP2), so
+  the code reads the mode in effect (`filingModeLocked`) and has no rule
+  for a direct that is not saved. A review that is not saved is review
+  here, as modeled; what an unsaved review may not do, an agent's
+  enrollment or a restore giving an agent keys, is
+  [recovery_binding.tla](FORMAL_TLA_RECOVERY_BINDING_MODEL.md)'s RB7.
+- The direct-change budget is not modeled: it is charged after the change
+  is judged and before the `Queue.FileDirect` publish, and refunded when
+  the queue files nothing; its refusal files nothing
+  (`direct_change_limit`), so it is no step, and it bounds a resource,
+  not the agent's authority.
+- What a direct filing answers (`directResult`) is not modeled: `201` with
+  the change as the queue holds it once its reservation was durable, or
+  once a later write recorded its outcome, which published the
+  reservation again first; otherwise `change_not_durable`, and a retry
+  returns it. CQ8 covers the filing answered pending; the direct answer
+  is covered by tests
+  (`TestADirectChangeTheQueueMayNotHoldIsResolvedLater`,
+  `TestADirectRefusalAfterTheReservationEndsTheChangeFailed`).
+- An asset filing's two holds are modeled only under `DirectMode`, where
+  the mode read in the first matters; without it, as before direct mode,
+  the filing is one step (`Begun`), and every earlier configuration keeps
+  its recorded state space and its counterexamples' counts (`Next` keeps
+  the steps' order, the direct steps after them). A policy or reference
+  filing has one hold, whose read the mode cannot change.
 - The model is safety-only. That a change left applying is eventually
   resolved, and a pending one eventually ended, is not checked.
 
@@ -573,7 +732,9 @@ configurations explore those steps with a policy change beside the other
 kind; a restart of the process alone, which only the refs configurations
 explore, loads the queue the same way for every kind. The product of all three kinds, with the normal run's bounds, would
 multiply the normal run that CI runs on every push (about 15 minutes on
-its single worker) by the reference library's states.
+its single worker) by the reference library's states. The direct
+configurations split the same way: `change_queue_direct.cfg` has no
+envelopes and `change_queue_refs_direct.cfg` no assets.
 
 ## How to check
 
@@ -590,6 +751,12 @@ java -jar tla2tools.jar -config docs/formal/change_queue.cfg \
 java -jar tla2tools.jar -config docs/formal/change_queue_negative_uncertain.cfg \
   docs/formal/change_queue.tla
 java -jar tla2tools.jar -config docs/formal/change_queue_refs.cfg \
+  docs/formal/change_queue.tla
+java -jar tla2tools.jar -config docs/formal/change_queue_direct.cfg \
+  docs/formal/change_queue.tla
+java -jar tla2tools.jar -config docs/formal/change_queue_refs_direct.cfg \
+  docs/formal/change_queue.tla
+java -jar tla2tools.jar -config docs/formal/change_queue_direct_gen2.cfg \
   docs/formal/change_queue.tla
 ```
 
@@ -609,5 +776,6 @@ configuration names; the make harness asserts that expectation.
   `internal/genstore/operation_test.go`,
   `internal/signerapp/admin/changes_asset_test.go`,
   `internal/signerapp/daemon/change_review_test.go`,
-  `internal/signerapp/daemon/asset_change_test.go`, and
-  `internal/signerapp/daemon/reference_change_test.go`.
+  `internal/signerapp/daemon/asset_change_test.go`,
+  `internal/signerapp/daemon/reference_change_test.go`, and
+  `internal/signerapp/daemon/agent_direct_test.go`.

@@ -202,3 +202,129 @@ func TestRestorePreviewWithNothingSelectedGivesNothing(t *testing.T) {
 		t.Fatalf("a preview with nothing selected counts keys given:\n%s", view)
 	}
 }
+
+// While agent_changes is not saved, the restore preview and the undo
+// confirmation say so beside the mode, within 80x24, since the signer
+// refuses a restore or undo that gives keys to agents until it is saved.
+func TestRestoreAndUndoConfirmationsSayAgentChangesIsUnsaved(t *testing.T) {
+	const key = "GIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGI"
+	const agent = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	const unsaved = "not saved; save it in Settings first"
+	text := unwrappedView
+	preview := Model{viewState: ViewRestorePreview, width: 80, height: 24}
+	preview.restore.archivePath = "backup.tar.gz"
+	preview.restore.agentChanges = "review"
+	preview.restore.previewKeys = []RestoreKeyInfo{{Address: key, KeyType: "native.ed25519", DelegatesTo: agent}}
+	preview.restore.selected = map[string]bool{key: true}
+	if view := requireFits(t, preview, 80, 24); strings.Contains(view, "not saved") {
+		t.Fatalf("a saved mode is shown unsaved:\n%s", view)
+	}
+	preview.restore.agentChangesUnsaved = true
+	if view := requireFits(t, preview, 80, 24); !strings.Contains(text(view), "agent_changes: review, "+unsaved) {
+		t.Fatalf("the preview does not say the mode is not saved:\n%s", view)
+	}
+
+	var delegated []protocol.RestoreDelegation
+	for i := range 6 {
+		delegated = append(delegated, protocol.RestoreDelegation{Selector: fmt.Sprintf("KEY%dKEY", i), Fingerprint: agent})
+	}
+	undo := Model{viewState: ViewRestoring, width: 80, height: 24}.openRollbackDelegationConfirm(protocol.RollbackRestoreResultMessage{
+		Code: protocol.ResultCodeRestoreDelegationMismatch, Delegated: delegated, DelegatedOmitted: 3,
+		AgentChanges: "review", AgentChangesUnsaved: true, DelegationDigest: "DIGEST",
+	})
+	if view := requireFits(t, undo, 80, 24); !strings.Contains(text(view), "agent_changes review, "+unsaved) {
+		t.Fatalf("the undo confirmation does not say the mode is not saved:\n%s", view)
+	}
+}
+
+// unwrappedView is the text of view read across its wrapped lines, without
+// the popup's border.
+func unwrappedView(view string) string {
+	return strings.Join(strings.Fields(strings.NewReplacer("║", " ", "│", " ").Replace(view)), " ")
+}
+
+// In recovery, which opens no Settings, the restore preview and the undo
+// confirmation say to restart the daemon instead, the preview also that the
+// keys can be left out, within 80x24 with a long list, and with a preview
+// error, which may then need the panel scrolled.
+func TestRecoveryConfirmationsSayToRestartForAnUnsavedMode(t *testing.T) {
+	const agent = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	const restart = "not saved; restart the daemon to load the saved mode"
+	for _, keys := range []int{1, 40} {
+		for _, previewError := range []string{"", "Export passphrase no longer available; press Esc and re-enter it"} {
+			m := Model{viewState: ViewRestorePreview, signerStatusKnown: true, signerState: signerRuntimeRecovery, width: 80, height: 24}
+			m.restore.archivePath = "backup.tar.gz"
+			m.restore.agentChanges, m.restore.agentChangesUnsaved = "review", true
+			m.restore.previewError = previewError
+			m.restore.selected = map[string]bool{}
+			for i := range keys {
+				address := fmt.Sprintf("GIVEN%02dGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENG", i)
+				m.restore.previewKeys = append(m.restore.previewKeys, RestoreKeyInfo{Address: address, KeyType: "native.ed25519", DelegatesTo: agent, Label: strings.Repeat("label ", 10)})
+				m.restore.selected[address] = true
+			}
+			view := requireFits(t, m, 80, 24)
+			if got := unwrappedView(view); !strings.Contains(got, "agent_changes: review, "+restart+", or leave these keys out") ||
+				!strings.Contains(got, "RESTORE") || strings.Contains(got, "Settings") {
+				t.Fatalf("preview of %d keys in recovery, error %q:\n%s", keys, previewError, view)
+			}
+		}
+	}
+
+	var delegated []protocol.RestoreDelegation
+	for i := range 64 {
+		delegated = append(delegated, protocol.RestoreDelegation{Selector: fmt.Sprintf("KEY%dKEY", i), Fingerprint: agent})
+	}
+	undo := Model{viewState: ViewRestoring, signerStatusKnown: true, signerState: signerRuntimeRecovery, width: 80, height: 24}.openRollbackDelegationConfirm(
+		protocol.RollbackRestoreResultMessage{Code: protocol.ResultCodeRestoreDelegationMismatch, Delegated: delegated, DelegatedOmitted: 3,
+			AgentChanges: "review", AgentChangesUnsaved: true, DelegationDigest: "DIGEST"})
+	view := requireFits(t, undo, 80, 24)
+	if got := unwrappedView(view); !strings.Contains(got, "agent_changes review, "+restart+":") || !strings.Contains(got, "UNDO") || strings.Contains(got, "Settings") {
+		t.Fatalf("undo confirmation in recovery:\n%s", view)
+	}
+
+	// The signer's own refusals, the rollback's on the recovery screen and
+	// the restore's on its result.
+	refused := Model{viewState: ViewRestoring, signerStatusKnown: true, signerState: signerRuntimeRecovery, width: 80, height: 24}
+	refusal := "rollback refused: it gives 64 key(s) to enrolled agents, and the node's agent_changes mode (review) is in effect but not saved, so a restart would put them under the saved mode instead; in recovery, restart the daemon, which starts under the saved mode, then rollback again"
+	refused, _ = updateForTest(t, refused, RollbackRestoreResultMsg{Result: protocol.RollbackRestoreResultMessage{Code: protocol.ResultCodeAgentChangesUnsaved, Error: refusal}})
+	if view := requireFits(t, refused, 80, 24); refused.viewState != ViewStoreRecovery || !strings.Contains(unwrappedView(view), refusal) {
+		t.Fatalf("the refused rollback in recovery, view %v:\n%s", refused.viewState, view)
+	}
+	restoring := Model{viewState: ViewRestoring, signerStatusKnown: true, signerState: signerRuntimeRecovery, width: 80, height: 24}
+	restoring.restore.archivePath = "backup.tar.gz"
+	refusal = strings.Replace(refusal, "rollback refused", "restore refused", 1)
+	refusal = strings.Replace(refusal, "then rollback again", "then restore again, or leave these keys out of the selection if the repair does not need them", 1)
+	restoring, _ = updateForTest(t, restoring, RestoreBackupResultMsg{Result: RestoreBackupResultMessage{Code: protocol.ResultCodeAgentChangesUnsaved, Error: refusal,
+		Delegated: []protocol.RestoreDelegation{{Selector: "KEY", Fingerprint: agent}}}})
+	if view := requireFits(t, restoring, 80, 24); restoring.viewState != ViewRestoreDisplay || !strings.Contains(unwrappedView(view), refusal) {
+		t.Fatalf("the refused restore in recovery, view %v:\n%s", restoring.viewState, view)
+	}
+}
+
+// The preview's reply carries the unsaved mode from the wire to the screen,
+// and a later preview that reports it saved clears it.
+func TestAPreviewReplyShowsTheUnsavedMode(t *testing.T) {
+	const key = "GIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGIVENGI"
+	m := Model{width: 80, height: 24}
+	for _, unsaved := range []bool{true, false} {
+		raw, err := json.Marshal(protocol.RestorePreviewMessage{
+			BaseMessage: protocol.BaseMessage{Type: MsgTypeRestorePreview, ID: "preview-1"}, ArchivePath: "backup.tar.gz",
+			Keys:         []protocol.RestoreKeyInfo{{Address: key, KeyType: "native.ed25519", DelegatesTo: "SHA256:agent"}},
+			AgentChanges: "review", AgentChangesUnsaved: unsaved,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := signerMessageDecoders[MsgTypeRestorePreview](raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.viewState, m.restore.previewing, m.restore.pendingID = ViewRestorePassphrase, true, "preview-1"
+		m, _ = updateForTest(t, m, msg)
+		m.restore.selected = map[string]bool{key: true}
+		if view := requireFits(t, m, 80, 24); m.viewState != ViewRestorePreview ||
+			strings.Contains(unwrappedView(view), "agent_changes: review, not saved; save it in Settings first") != unsaved {
+			t.Fatalf("a preview reporting the mode unsaved %v, view %v:\n%s", unsaved, m.viewState, view)
+		}
+	}
+}

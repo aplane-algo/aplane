@@ -286,7 +286,7 @@ A restart reconstructs runtime state from the authenticated store. Live sign
 requests are not a persistent work queue. Client enrollment requests are
 different: the pending enrollment queue is durable so an operator can approve
 them later, and so is the change queue of the policy, asset and cosigner
-reference changes agents file for review. Audit records describe releases and operational events;
+reference changes agents file for review, or apply at once under `agent_changes: direct`. Audit records describe releases and operational events;
 rotating release records also rebuild advisory alerts. They do not replace
 chain state or credential authority.
 
@@ -606,7 +606,7 @@ aplane/
 │   │   ├── clientregistry/        # Enrolled-key registry format (authorized_keys, agent_keys)
 │   │   ├── enrollment/            # Client enrollment requests, approval, and audit
 │   │   ├── enrollqueue/           # Persisted pending-enrollment queue (pending_enrollments.json)
-│   │   ├── changequeue/           # Agents' policy, asset and reference changes awaiting review (pending_changes.json)
+│   │   ├── changequeue/           # Agents' policy, asset and reference changes and receipts (pending_changes.json)
 │   │   └── templates/             # Template reload and state reporting
 │   ├── adminproto/                # Admin service vocabulary and framed server connection
 │   ├── protocol/                  # IPC/admin wire message definitions

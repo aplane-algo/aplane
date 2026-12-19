@@ -487,11 +487,12 @@ func (s Service) KeyTypes(ir *productruntime.Runtime) (*signerapi.KeyTypesRespon
 	return &signerapi.KeyTypesResponse{KeyTypes: keyTypes}, nil
 }
 
-// Cosigners lists the cosigner references the operator imported, by name,
-// type and Witness Key ID. They are public and product-level, so a locked
-// signer answers, as the key type list built from them does. A reference
-// file that is not valid is left out and reported, as that list does: it
-// names no key a generation could resolve.
+// Cosigners lists the node's cosigner references, imported by the operator
+// or by an agent's reference change, by name, type and Witness Key ID. They
+// are public and product-level, so a locked signer answers, as the key type
+// list built from them does. A reference file that is not valid is left out
+// and reported, as that list does: it names no key a generation could
+// resolve.
 func (s Service) Cosigners(ir *productruntime.Runtime) (*signerapi.CosignersResponse, *svcerr.Error) {
 	if ir == nil {
 		return nil, &svcerr.Error{Kind: svcerr.KindInternal, Message: "product runtime is nil"}

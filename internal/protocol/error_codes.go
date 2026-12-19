@@ -223,6 +223,15 @@ const (
 	ResultCodeChangeFilerNotEnrolled = "change_filer_not_enrolled"
 	ResultCodeChangeApplyFailed      = "change_apply_failed"
 
+	// ResultCodeAgentChangesChanged refuses an agent's asset filing whose
+	// two holds of the store mutation lock read different agent_changes
+	// modes, in either direction; nothing was filed.
+	ResultCodeAgentChangesChanged = "agent_changes_changed"
+	// ResultCodeDirectChangeLimit refuses a direct change, one that mints a
+	// generation, over its agent's budget of them; nothing was filed. Only an
+	// agent's POST /changes files a change, which answers it rate_limited.
+	ResultCodeDirectChangeLimit = "direct_change_limit"
+
 	// Cosigner reference change results.
 	ResultCodeReferenceInUse           = "reference_in_use"
 	ResultCodeReferenceNameHeld        = "reference_name_held"
@@ -234,6 +243,12 @@ const (
 	// the node's agent_changes mode, so it needs the digest of both and an
 	// omitted one is refused; a client's gives nothing, so any digest is.
 	ResultCodeEnrollmentDelegationMismatch = "enrollment_delegation_mismatch"
+	// ResultCodeAgentChangesUnsaved refuses an agent's enrollment approval,
+	// or a restore or rollback that gives keys to enrolled agents, having
+	// done nothing, while the node's agent_changes mode is in effect but not
+	// saved: a restart would load the saved mode, not the one the operator
+	// confirmed. Save the setting first, by setting it again.
+	ResultCodeAgentChangesUnsaved = "agent_changes_unsaved"
 	// ResultCodeKeyIndexStale refuses an agent's enrollment approval, having
 	// done nothing, while the key index the signer serves lists other aplane
 	// keys for the agent than its store holds, as a reload that failed

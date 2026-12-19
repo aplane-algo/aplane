@@ -34,6 +34,7 @@ type recordDoc struct {
 	ReservedGenerationID string           `json:"reserved_generation_id,omitempty"`
 	GenerationID         string           `json:"generation_id,omitempty"`
 	DecidedBy            string           `json:"decided_by,omitempty"`
+	Direct               bool             `json:"direct,omitempty"`
 	Reason               string           `json:"reason,omitempty"`
 }
 
@@ -128,7 +129,10 @@ func validateRecordContent(rec Record) error {
 // validateOutcome checks the generations a record names against its state
 // and kind: a change whose application mints a generation names the one it
 // was reserved at from its reservation on, and an applied one the one it
-// minted; a reference, which mints none, names neither.
+// minted; a reference, which mints none, names neither. A direct change is
+// reserved from its filing on, its filer the decider, and an applying
+// change its filer decided is marked direct: unmarked, its refusal would
+// return it to pending, and it would read as the operator's decision.
 func validateOutcome(rec Record) error {
 	reserved := rec.State == StateApplying || rec.State == StateApplied ||
 		rec.State == StateFailed || rec.State == StateUnknown
@@ -146,6 +150,10 @@ func validateOutcome(rec Record) error {
 		return fmt.Errorf("only an applied change records a generation")
 	case len(rec.Reason) > MaxReasonBytes:
 		return fmt.Errorf("reason is longer than %d bytes", MaxReasonBytes)
+	case rec.Direct && (!reserved || rec.DecidedBy != rec.Filer):
+		return fmt.Errorf("a direct change is reserved, its filer the decider")
+	case rec.State == StateApplying && rec.DecidedBy == rec.Filer && !rec.Direct:
+		return fmt.Errorf("an applying change its filer decided is marked direct")
 	}
 	return nil
 }

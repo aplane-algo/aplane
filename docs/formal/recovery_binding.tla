@@ -87,6 +87,25 @@ ApprovalUnderLock FALSE, a restore can also commit the key between the
 approval's check and its publish, and with ModeChangeUnderLock FALSE the
 mode can change there.
 
+The mode in effect can be ahead of the one saved, which a restart loads:
+an update to review publishes it before its save, and stays in effect,
+reported unsaved, if the save fails (setting_publish.tla, whose SP2 says
+only the restrictive value is ever unsaved). An agent enrolled then, or
+given a key by a restore or rollback then, would run under the saved mode
+after a restart, not the one the operator confirmed. Two more guards keep
+it from being enrolled or given a key so:
+
+  ApprovalNeedsSavedMode  an agent's approval is refused while the mode is
+                          not saved (agent_changes_unsaved), under the
+                          lock that every agent_changes update takes.
+  RestoreNeedsSavedMode   a restore or rollback that gives a key to an
+                          enrolled agent is refused while the mode is not
+                          saved (agent_changes_unsaved), under the same
+                          lock, whatever digest it was sent.
+
+Both are TRUE in the code, and each has a negative control that sets it
+alone to FALSE and violates RB7_AgentsGivenOnlyUnderSavedMode.
+
 Code anchors:
   - CommitRoot/BeginReload/Build/ReloadSucceed/ReloadFail/ReloadKeep
     transcribe internal/signerapp/admin/policy.go ApplyPolicy,
@@ -116,7 +135,10 @@ Code anchors:
     internal/signerapp/backupadmin/direct_restore.go loadAndCommit
     (RestoreDelegations and checkDelegations, then commit) and
     direct_rollback.go RollbackRestore (rollbackDelegations and the digest
-    comparison, then Mint), with the digest
+    comparison, then Mint), each refusing with agent_changes_unsaved
+    after the digest check while it gives a key and
+    RuntimeConfig.IsUnsaved reports the mode (RestoreNeedsSavedMode),
+    with the digest
     internal/adminproto/delegation.go DelegationDigest and the agents
     productruntime.Runtime.CommittedFingerprints.
   - EnrollPreview transcribes the request's listing and announcement,
@@ -144,14 +166,18 @@ Code anchors:
     enrollment.Service.Revoke and RevokeAll, which publish the registry
     before they take the lock. SetMode transcribes
     internal/signerapp/admin/service.go updateAdminSettingLocked for
-    agent_changes.
+    agent_changes, the restrictive review published before its save and
+    direct only once saved; saved is what the product runtime config file
+    holds, and mode # saved is RuntimeConfig.IsUnsaved, which
+    CheckEnroll's ApprovalNeedsSavedMode guard reads as givesLocked does
+    and EnrollPreview's listing reports (listingFor).
 
 See FORMAL_TLA_RECOVERY_BINDING_MODEL.md for the prose companion.
 ***************************************************************************)
 
 CONSTANTS RecoveryBindsSelection, KeepNeedsBoundSelection, MaintenanceReadsRoot, RecoveryBeforeRelease,
           RestoreChecksDelegation, ApprovalUnderLock, ModeChangeUnderLock, ApprovalChecksDelegation,
-          NoKeyApprovalBindsMode
+          NoKeyApprovalBindsMode, ApprovalNeedsSavedMode, RestoreNeedsSavedMode
 
 Old == "old"
 New == "new"
@@ -190,7 +216,8 @@ VARIABLES
     servedStale,      \* history flag: a request was served from a stale cache
                       \* after the mutation lock was released
     enrolled,         \* the agent that generated the archived key is enrolled
-    mode,             \* the node's agent_changes mode
+    mode,             \* the node's agent_changes mode in effect
+    saved,            \* the agent_changes mode saved, which a restart loads
     previewed,        \* the digests the operator's previews have shown
     sent,             \* the digest the restore in progress was sent
     delegatedUnconfirmed, \* history flag: a restore gave a key to an agent
@@ -202,15 +229,18 @@ VARIABLES
     approving,        \* an approval of the agent is between its check and
                       \* its publish
     approvalSent,     \* the digest the approval in progress was sent
-    enrolledUnconfirmed \* history flag: an approval gave the agent a key
+    enrolledUnconfirmed, \* history flag: an approval gave the agent a key
                       \* other than as the digest it was sent confirmed
+    givenUnsaved      \* history flag: an approval enrolled the agent, or a
+                      \* restore gave it a key, under a mode not saved
 
 vars == <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery,
           maintainedStale, servedStale, enrolled, mode, previewed, sent,
           delegatedUnconfirmed, held, listed, approving, approvalSent,
-          enrolledUnconfirmed>>
+          enrolledUnconfirmed, saved, givenUnsaved>>
 delegationVars == <<enrolled, mode, previewed, sent, delegatedUnconfirmed,
-                    held, listed, approving, approvalSent, enrolledUnconfirmed>>
+                    held, listed, approving, approvalSent, enrolledUnconfirmed,
+                    saved, givenUnsaved>>
 
 Init ==
     /\ root = Old
@@ -234,6 +264,8 @@ Init ==
     /\ approving = FALSE
     /\ approvalSent = NoEnrollDigest
     /\ enrolledUnconfirmed = FALSE
+    /\ saved = "review"
+    /\ givenUnsaved = FALSE
 
 ----------------------------------------------------------------------------
 (* Mutations: commit then reload, under the store mutation lock *)
@@ -255,7 +287,9 @@ CommitRoot ==
 
 \* CheckRestore is a restore or rollback taking the lock with the digest it
 \* was sent: one a preview showed, or none. With RestoreChecksDelegation it goes on
-\* only when that is the digest of what it gives now.
+\* only when that is the digest of what it gives now, and with
+\* RestoreNeedsSavedMode, when it gives the key to an enrolled agent, only
+\* while the mode in effect is the one saved.
 CheckRestore ==
     /\ ~lockHeld
     /\ phase = "idle"
@@ -264,26 +298,30 @@ CheckRestore ==
     /\ \E d \in previewed \cup {NoDigest}:
           /\ RestoreChecksDelegation => d = DigestOf(enrolled, mode)
           /\ sent' = d
+    /\ RestoreNeedsSavedMode => (enrolled => mode = saved)
     /\ lockHeld' = TRUE
     /\ phase' = "checked"
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, built, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<enrolled, mode, previewed, delegatedUnconfirmed>>
-    /\ UNCHANGED <<held, listed, approving, approvalSent, enrolledUnconfirmed>>
+    /\ UNCHANGED <<held, listed, approving, approvalSent, enrolledUnconfirmed, saved, givenUnsaved>>
 
 \* CommitRestore commits the restore's generation, still under the lock.
 \* The key it writes goes to the agent if the agent is enrolled now, under
-\* the mode in effect now; the flag records a delegation other than the
-\* one the sent digest confirmed. The node holds the key from now on,
-\* recording the agent, whether or not it is enrolled.
+\* the mode in effect now; the first flag records a delegation other than
+\* the one the sent digest confirmed, and the second one made while that
+\* mode is not the one saved, which a restart would put the key under
+\* instead. The node holds the key from now on, recording the agent,
+\* whether or not it is enrolled.
 CommitRestore ==
     /\ phase = "checked"
     /\ root' = New
     /\ phase' = "committed"
     /\ delegatedUnconfirmed' = (delegatedUnconfirmed \/ (enrolled /\ sent # DigestOf(TRUE, mode)))
+    /\ givenUnsaved' = (givenUnsaved \/ (enrolled /\ mode # saved))
     /\ held' = TRUE
     /\ UNCHANGED <<rootAuth, bound, cacheGen, lockHeld, built, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<enrolled, mode, previewed, sent>>
-    /\ UNCHANGED <<listed, approving, approvalSent, enrolledUnconfirmed>>
+    /\ UNCHANGED <<listed, approving, approvalSent, enrolledUnconfirmed, saved>>
 
 \* BeginReload is a reload with no commit: the recovery reconcile, the
 \* watcher's reload, or an in-place write's. It runs under the same lock.
@@ -406,35 +444,40 @@ RootRepaired ==
 
 \* Preview is a restore preview, or a rollback refused for what it gives:
 \* each shows what it would give now, and the digest of it, and changes
-\* nothing. A preview holds the keyring, not the mutation lock.
+\* nothing. A preview holds the keyring, not the mutation lock. It also
+\* says whether the mode is saved, which is not in the digest: the restore
+\* or rollback reads it again under the lock.
 Preview ==
     /\ previewed' = previewed \cup {DigestOf(enrolled, mode)}
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<enrolled, mode, sent, delegatedUnconfirmed>>
-    /\ UNCHANGED <<held, listed, approving, approvalSent, enrolledUnconfirmed>>
+    /\ UNCHANGED <<held, listed, approving, approvalSent, enrolledUnconfirmed, saved, givenUnsaved>>
 
 \* EnrollPreview is a listing of the agent's waiting request, its
 \* announcement, or an approval refused for what it gives: each shows what
 \* approving it would give now, the mode and any key, and the digest of
 \* it, and changes nothing. A listing reads the published key index, not
-\* under the mutation lock.
+\* under the mutation lock. It also says whether the mode is saved, which
+\* is not in the digest: an approval reads it again under the lock.
 EnrollPreview ==
     /\ ~enrolled
     /\ listed' = listed \cup {EnrollDigestOf(held, mode)}
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<enrolled, mode, previewed, sent, delegatedUnconfirmed>>
-    /\ UNCHANGED <<held, approving, approvalSent, enrolledUnconfirmed>>
+    /\ UNCHANGED <<held, approving, approvalSent, enrolledUnconfirmed, saved, givenUnsaved>>
 
 \* CheckEnroll is an approval of the agent's request with the digest it was
 \* sent: one a listing showed, or none. Under ApprovalUnderLock it takes the
 \* mutation lock; with ApprovalChecksDelegation it goes on only when that
 \* is the digest of what it gives now. An agent's approval is refused in
-\* recovery.
+\* recovery, and with ApprovalNeedsSavedMode while the mode in effect is
+\* not the one saved.
 CheckEnroll ==
     /\ ~enrolled
     /\ ~approving
     /\ ~recovery
     /\ ApprovalUnderLock => ~lockHeld
+    /\ ApprovalNeedsSavedMode => mode = saved
     /\ \E d \in listed \cup {NoEnrollDigest}:
           /\ ApprovalChecksDelegation => d = EnrollDigestOf(held, mode)
           /\ approvalSent' = d
@@ -442,22 +485,24 @@ CheckEnroll ==
     /\ lockHeld' = (lockHeld \/ ApprovalUnderLock)
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, built, phase, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<enrolled, mode, previewed, sent, delegatedUnconfirmed>>
-    /\ UNCHANGED <<held, listed, enrolledUnconfirmed>>
+    /\ UNCHANGED <<held, listed, enrolledUnconfirmed, saved, givenUnsaved>>
 
 \* PublishEnroll publishes the agent and releases the lock. The agent is
 \* enrolled under the mode in effect now and manages every key the node
 \* holds that records it, which may be none: only the digest of both,
 \* <<held, mode>>, confirms that, so the flag records an approval sent any
-\* other.
+\* other. A restart would put the agent under the saved mode instead, so
+\* the second flag records an approval published while the two differ.
 PublishEnroll ==
     /\ approving
     /\ enrolled' = TRUE
     /\ approving' = FALSE
     /\ lockHeld' = (lockHeld /\ ~ApprovalUnderLock)
     /\ enrolledUnconfirmed' = (enrolledUnconfirmed \/ approvalSent # <<held, mode>>)
+    /\ givenUnsaved' = (givenUnsaved \/ mode # saved)
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, built, phase, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<mode, previewed, sent, delegatedUnconfirmed>>
-    /\ UNCHANGED <<held, listed, approvalSent>>
+    /\ UNCHANGED <<held, listed, approvalSent, saved>>
 
 \* Revoke publishes the registry without the agent before it takes the
 \* lock: a restore it overtakes gives the key to no one.
@@ -466,16 +511,26 @@ Revoke ==
     /\ enrolled' = FALSE
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<mode, previewed, sent, delegatedUnconfirmed>>
-    /\ UNCHANGED <<held, listed, approving, approvalSent, enrolledUnconfirmed>>
+    /\ UNCHANGED <<held, listed, approving, approvalSent, enrolledUnconfirmed, saved, givenUnsaved>>
 
-\* SetMode is an agent_changes update, either way, publishing in one step
-\* under the mutation lock (ModeChangeUnderLock).
-SetMode ==
+\* SetMode is an agent_changes update to m, in one step under the mutation
+\* lock (ModeChangeUnderLock), whose save succeeds or not (ok). review is
+\* restrictive: it is in effect from before its save and stays so if the
+\* save fails, ahead of the saved mode. direct is in effect only once
+\* saved: a failed save changes nothing, and is not a step. An update to
+\* the mode in effect while it is not saved saves it.
+SetMode(m, ok) ==
     /\ ModeChangeUnderLock => ~lockHeld
-    /\ mode' = IF mode = "review" THEN "direct" ELSE "review"
+    /\ mode # m \/ mode # saved
+    /\ IF m = "review"
+       THEN /\ mode' = m
+            /\ saved' = IF ok THEN m ELSE saved
+       ELSE /\ ok
+            /\ mode' = m
+            /\ saved' = m
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<enrolled, previewed, sent, delegatedUnconfirmed>>
-    /\ UNCHANGED <<held, listed, approving, approvalSent, enrolledUnconfirmed>>
+    /\ UNCHANGED <<held, listed, approving, approvalSent, enrolledUnconfirmed, givenUnsaved>>
 
 ----------------------------------------------------------------------------
 (* Next and Spec *)
@@ -499,7 +554,7 @@ Next ==
     \/ CheckEnroll
     \/ PublishEnroll
     \/ Revoke
-    \/ SetMode
+    \/ \E m \in Modes, ok \in BOOLEAN : SetMode(m, ok)
 
 Spec == Init /\ [][Next]_vars
 
@@ -527,6 +582,10 @@ TypeOK ==
     /\ approving \in BOOLEAN
     /\ approvalSent \in EnrollDigests
     /\ enrolledUnconfirmed \in BOOLEAN
+    /\ saved \in Modes
+    /\ givenUnsaved \in BOOLEAN
+    \* setting_publish.tla's SP2: only the restrictive review is ever unsaved.
+    /\ mode # saved => mode = "review"
     /\ lockHeld <=> (phase \in {"checked", "committed", "built"} \/ (approving /\ ApprovalUnderLock))
 
 \* RB1: recovery maintenance acts only on the generation the root selects.
@@ -553,6 +612,12 @@ RB5_RestoreDelegatesOnlyWhatWasConfirmed == ~delegatedUnconfirmed
 \* none included, only as a listing the operator confirmed showed both.
 RB6_EnrollmentGivesOnlyWhatWasConfirmed == ~enrolledUnconfirmed
 
+\* RB7: an enrollment approval enrolls an agent, and a restore or rollback
+\* gives an enrolled agent a key, only under a saved agent_changes mode, so
+\* a restart keeps the mode the operator confirmed (once the save is on
+\* disk: a save the store could not make durable counts as saved).
+RB7_AgentsGivenOnlyUnderSavedMode == ~givenUnsaved
+
 Safety ==
     /\ TypeOK
     /\ RB1_MaintenanceFollowsRoot
@@ -561,5 +626,6 @@ Safety ==
     /\ RB4_BindingFollowsRoot
     /\ RB5_RestoreDelegatesOnlyWhatWasConfirmed
     /\ RB6_EnrollmentGivesOnlyWhatWasConfirmed
+    /\ RB7_AgentsGivenOnlyUnderSavedMode
 
 =============================================================================

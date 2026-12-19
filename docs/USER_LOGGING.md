@@ -52,7 +52,7 @@ Each line is a JSON object with the following fields:
 | `skipped_keys_omitted` | int | Keys left out of `skipped_keys` |
 | `delegated_keys` | string[] | On a restore or rollback outcome: each key it gives to an agent enrolled on the node, as `<selector> agent:<fingerprint>`, at most 64. Given on success and on `result_code` `recovery_blocked`, perhaps given on `restore_rollback_failed`, not given on any other refusal. On `CLIENT_ENROLLED`, each key an agent's enrollment gives it |
 | `delegated_keys_omitted` | int | Keys left out of `delegated_keys` |
-| `agent_changes` | string | On an agent's `CLIENT_ENROLLED`: the `agent_changes` mode, `review` or `direct`, that the approval's delegation digest confirmed and the agent was enrolled under, with or without keys |
+| `agent_changes` | string | On an agent's `CLIENT_ENROLLED`: the `agent_changes` mode, `review` or `direct`, that the approval's delegation digest confirmed and the agent was enrolled under, with or without keys. On an entry of a decided agent change: the mode it was decided under, as the change queue records it, `direct` for a change its agent's filing applied under `agent_changes: direct`, `review` for one the operator approved or rejected (see [Agent Changes](#agent-changes)) |
 | `replace_existing` | bool | Whether a credential restore was authorized to replace existing entries |
 | `operation_id` | string | Durable restore operation identifier, or the request ID of a policy, ASA set or policy preset change, or the ID of a signing or planning request (the client's `request_id` when it sent one, else a random ID the signer minted; see [Signing](#signing)) |
 | `result_code` | string | Result code of a failed or uncertain policy, ASA set or policy preset change, and of a failed unlock, reconcile, backup deletion, key type change, credential restore or restore rollback |
@@ -206,11 +206,29 @@ each transition is one entry naming the change by `change_id`, the agent as
 as `policy_updates`, an asset change's `network`, `genesis_hash` and
 `asset_id`, or a reference change's `cosigner_name` and `witness_key_id`),
 and its `content_sha256`, never a document, what the node observed of an
-asset, or a public key. An approved asset change writes no ASA set entry of
-its own, and an approved reference change no `COSIGNER_REFERENCE_CHANGED`:
-their change entries are their record. A reference change mints no
-generation, so its entries carry no `generation_id` or
-`parent_generation_id`.
+asset, or a public key. Once a change is decided, its entries name the
+decider as `approver_principal` and the mode it was decided under as
+`agent_changes`: `review` for the operator's approval or rejection,
+`direct` for a change its agent applied under `agent_changes: direct`,
+whose `approver_principal` is the agent's own principal; the mode is the
+one the change queue recorded with the change when it was filed, not the
+node's mode when the entry is written. A direct change is filed already
+decided, so it has no `CHANGE_FILED`: its entries are
+`CHANGE_APPLY_INTENT` and then its outcome, and a refusal before its
+commit is `CHANGE_APPLY_FAILED`, not `CHANGE_RELEASED`. A refusal before
+the intent is written (the audit write failed, or the change's
+reservation was not durable) is `CHANGE_APPLY_FAILED` alone. When the
+queue cannot record a direct change's outcome, the outcome's entry, or for
+a refusal before the intent the change's only entry, is written when a
+later filing, approval or unlock records the outcome. The detail of a
+failed direct change, which its agent does not read, is also written to the
+daemon's log, so it survives a failure of the audit log itself, and of the
+queue: that later entry does not have the detail of a refusal the queue
+could not record, and the daemon's log has both. An approved asset change
+writes no ASA set entry of its own, and an approved reference change no
+`COSIGNER_REFERENCE_CHANGED`: their change entries are their record. A
+reference change mints no generation, so its entries carry no
+`generation_id` or `parent_generation_id`.
 
 | Event | Description |
 |-------|-------------|
@@ -220,7 +238,7 @@ generation, so its entries carry no `generation_id` or
 | `CHANGE_EXPIRED` | A pending change lapsed after 7 days; the node's entry |
 | `CHANGE_STALE` | No approval can apply the change: the node moved from its base, an approval found its asset changed or gone, or its reference's name used or its key under another name. The change an approval was refused for is the operator's entry, under the approving session, with `result_code` (`policy_snapshot_changed`, `confirmation_stale` for an asset, or `reference_in_use` for a reference) and a `reason` naming what moved, the fields that changed, or that the asset is gone; every other change it, or a filing, marks stale is the node's entry |
 | `CHANGE_REVOKED` | Its agent's key was revoked, or is being enrolled again |
-| `CHANGE_APPLY_INTENT` | The operator approved it; written and fsynced before the commit, with `operation_id` (`change-<id>`, which the generation it mints records) and `parent_generation_id`, the generation it was reserved at |
+| `CHANGE_APPLY_INTENT` | The operator approved it, or under `direct` its agent filed it; written and fsynced before the commit, with `operation_id` (`change-<id>`, which the generation it mints records) and `parent_generation_id`, the generation it was reserved at |
 | `CHANGE_APPLIED` | It was committed as `generation_id`, or, for a reference, imported |
 | `CHANGE_APPLY_FAILED` | It was not committed, with `result_code` and `reason` |
 | `CHANGE_APPLY_UNKNOWN` | The store's lineage cannot tell whether an interrupted approval's commit landed, or a reference's name holds another key or an entry that is not a valid reference |

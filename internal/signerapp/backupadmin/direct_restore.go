@@ -266,10 +266,35 @@ func (r *restoreRun) loadAndCommit(masterKey *crypto.Keyring) error {
 	// when the commit's outcome is unknown.
 	delegated := projectDelegations(backup.RestoreDelegations(current, masterKey, classification.Pending, ir.CommittedFingerprints(auth.RoleAgent)))
 	result.Delegated, result.DelegatedOmitted = adminproto.Reported(delegated)
-	if err := checkDelegations(req.DelegationDigest, string(ir.Config().AgentChanges()), delegated); err != nil {
+	cfg := ir.Config()
+	mode := string(cfg.AgentChanges())
+	if err := checkDelegations(req.DelegationDigest, mode, delegated); err != nil {
 		return err
 	}
+	if len(delegated) > 0 && cfg.IsUnsaved(adminproto.AdminSettingAgentChanges) {
+		return delegationUnsaved("restore", len(delegated), mode, ir.IsRecovery())
+	}
 	return r.commit(current, set, classification, masterKey)
+}
+
+// delegationUnsaved refuses a restore or rollback that gives keys to
+// enrolled agents while the agent_changes mode is in effect but not saved,
+// whatever digest it sends: a restart would load the saved mode, not the
+// one the operator confirmed, as an agent's enrollment approval is refused
+// for (agent_changes_unsaved). It says what to do first: save the mode in
+// Settings, or in recovery, where apadmin does not open Settings, restart
+// the daemon, whose mode is then the saved one.
+func delegationUnsaved(what string, given int, mode string, recovery bool) error {
+	first := "save it by setting agent_changes again in Settings, then " + what + " again"
+	if recovery {
+		first = "in recovery, restart the daemon, which starts under the saved mode, then " + what + " again"
+		if what == "restore" {
+			first += ", or leave these keys out of the selection if the repair does not need them"
+		}
+	}
+	return restoreFailure(protocol.ResultCodeAgentChangesUnsaved,
+		"%s refused: it gives %d key(s) to enrolled agents, and the node's agent_changes mode (%s) is in effect but not saved, so a restart would put them under the saved mode instead; %s",
+		what, given, mode, first)
 }
 
 // checkDelegations refuses a restore whose keys given to enrolled agents,

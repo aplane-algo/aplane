@@ -14,11 +14,13 @@ import (
 
 // rollbackDelegationConfirm is what a rollback refused for the keys it gives
 // to enrolled agents reported, for the operator to confirm: the keys, the
-// agent_changes mode, and the digest that confirms both.
+// agent_changes mode, whether it is unsaved, which the signer refuses the
+// rollback for until it is saved, and the digest that confirms both.
 type rollbackDelegationConfirm struct {
 	delegated []protocol.RestoreDelegation
 	omitted   int
 	mode      string
+	unsaved   bool
 	digest    string
 	focus     int // 0 = cancel, 1 = undo
 	// offset is the first listed key shown: the operator can scroll
@@ -32,7 +34,7 @@ type rollbackDelegationConfirm struct {
 func (m Model) openRollbackDelegationConfirm(result protocol.RollbackRestoreResultMessage) Model {
 	m.restore.rollbackConfirm = rollbackDelegationConfirm{
 		delegated: result.Delegated, omitted: result.DelegatedOmitted,
-		mode: result.AgentChanges, digest: result.DelegationDigest,
+		mode: result.AgentChanges, unsaved: result.AgentChangesUnsaved, digest: result.DelegationDigest,
 	}
 	m.viewState = ViewRollbackDelegationConfirm
 	return m
@@ -93,8 +95,12 @@ func (m Model) renderRollbackDelegationConfirm() string {
 	var sb strings.Builder
 	sb.WriteString(warningStyle.Render("UNDO GIVES KEYS TO AGENTS"))
 	sb.WriteString("\n\n")
+	mode := terminalSafe(confirm.mode)
+	if confirm.unsaved {
+		mode += ", " + m.unsavedModeText()
+	}
 	sb.WriteString(wrapPlainText(fmt.Sprintf("Undoing the latest restore gives %d key(s) to enrolled agents, under agent_changes %s:",
-		total, terminalSafe(confirm.mode)), width))
+		total, mode), width))
 	sb.WriteString("\n")
 	end := min(confirm.offset+confirmationListed, len(confirm.delegated))
 	for _, delegation := range confirm.delegated[confirm.offset:end] {

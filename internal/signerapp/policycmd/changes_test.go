@@ -99,8 +99,11 @@ func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 		"": {Success: true, NextCursor: "chg-2", Changes: []protocol.ChangeSummaryWire{
 			{ID: "chg-2", State: "pending", Stale: true, FilerLabel: "evil\x1b[2Jlabel", Keys: []string{"default"}},
 		}},
-		"chg-2": {Success: true, Changes: []protocol.ChangeSummaryWire{
+		"chg-2": {Success: true, NextCursor: "chg-1", Changes: []protocol.ChangeSummaryWire{
 			{ID: "chg-1", State: "rejected", Filer: "agent:SHA256:x", Reason: "no\nchg-9  pending", Keys: []string{testKeyA}, DecidedBy: adminproto.ChangeDecidedByOperator},
+		}},
+		"chg-1": {Success: true, Changes: []protocol.ChangeSummaryWire{
+			{ID: "chg-0", State: "applied", Filer: "agent:SHA256:x", Keys: []string{testKeyA}, DecidedBy: adminproto.ChangeDecidedByAgent},
 		}},
 	}
 	got, _, err := runChangesCommand(t, session, "list")
@@ -111,11 +114,11 @@ func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 	for _, request := range session.changeRequests {
 		cursors = append(cursors, request.(protocol.ListChangesMessage).Cursor)
 	}
-	if strings.Join(cursors, ",") != ",chg-2" {
+	if strings.Join(cursors, ",") != ",chg-2,chg-1" {
 		t.Fatalf("cursors = %q", cursors)
 	}
-	for _, want := range []string{"2 change(s)", "  chg-2  pending (stale)", "  chg-1  rejected", "            key " + testKeyA, "agent:SHA256:x",
-		"            decided by the operator\n"} {
+	for _, want := range []string{"3 change(s)", "  chg-2  pending (stale)", "  chg-1  rejected", "            key " + testKeyA, "agent:SHA256:x",
+		"            decided by the operator\n", "  chg-0  applied", "            decided by its agent (direct)\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list lacks %q:\n%s", want, got)
 		}
@@ -123,7 +126,7 @@ func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 	if strings.ContainsAny(got, "\x1b") || strings.Contains(got, "\nchg-9") {
 		t.Fatalf("list prints an agent's text raw:\n%q", got)
 	}
-	if strings.Count(got, "decided") != 1 {
+	if strings.Count(got, "decided") != 2 {
 		t.Fatalf("list names a decider for a change no one decided:\n%s", got)
 	}
 }

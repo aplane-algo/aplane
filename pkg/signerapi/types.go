@@ -681,8 +681,9 @@ type AdminGenerateCompareResponse struct {
 	Differences []ComparisonDifference `json:"differences,omitempty"`
 }
 
-// CosignerReferenceInfo is a cosigner reference the operator imported: a
-// name for a cosigner's witness key. A generation names a cosigner by its
+// CosignerReferenceInfo is a cosigner reference on the node, imported by
+// the operator or by an agent's reference change: a name for a cosigner's
+// witness key. A generation names a cosigner by its
 // Witness Key ID; an agent's must.
 type CosignerReferenceInfo struct {
 	Name             string `json:"name"`

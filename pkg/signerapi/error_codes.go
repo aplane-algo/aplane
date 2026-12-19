@@ -102,4 +102,9 @@ const (
 	// already uses, for another key or for an entry that is not a valid
 	// reference.
 	ErrCodeReferenceInUse = "reference_in_use"
+
+	// ErrCodeAgentChangesChanged refuses an asset filing during which the
+	// node's agent_changes mode changed, either way; nothing was filed.
+	// Read /status and submit again.
+	ErrCodeAgentChangesChanged = "agent_changes_changed"
 )

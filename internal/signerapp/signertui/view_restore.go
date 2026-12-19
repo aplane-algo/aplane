@@ -190,10 +190,15 @@ func (m Model) restorePreviewFooter() string {
 		given = len(apadminapp.RestoreDelegations(m.restore.previewKeys, selected))
 	}
 	if given > 0 {
+		text := fmt.Sprintf("Gives %d selected key(s) to enrolled agents; agent_changes: %s", given, terminalSafe(m.restore.agentChanges))
+		if m.restore.agentChangesUnsaved {
+			text += ", " + m.unsavedModeText()
+			if m.signerState == signerRuntimeRecovery {
+				text += ", or leave these keys out"
+			}
+		}
 		sb.WriteString("\n")
-		sb.WriteString(warningStyle.Render(wrapPlainText(fmt.Sprintf(
-			"Gives %d selected key(s) to enrolled agents; agent_changes: %s", given, terminalSafe(m.restore.agentChanges)),
-			m.popupBodyWidth(restorePreviewPopupWidth))))
+		sb.WriteString(warningStyle.Render(wrapPlainText(text, m.popupBodyWidth(restorePreviewPopupWidth))))
 		sb.WriteString("\n")
 	}
 
@@ -211,6 +216,17 @@ func (m Model) restorePreviewFooter() string {
 		sb.WriteString("\n")
 	}
 	return sb.String()
+}
+
+// unsavedModeText says the agent_changes mode is not saved, and what the
+// operator does before the signer lets a restore or undo give keys to
+// agents: save it in Settings, or in recovery, which does not open Settings,
+// restart the daemon, whose mode is then the saved one.
+func (m Model) unsavedModeText() string {
+	if m.signerState == signerRuntimeRecovery {
+		return "not saved; restart the daemon to load the saved mode"
+	}
+	return "not saved; save it in Settings first"
 }
 
 // restoreActionButton renders one commit button. ready styles a button whose
