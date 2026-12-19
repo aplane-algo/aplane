@@ -8,12 +8,27 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/auth"
+	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
+	"github.com/aplane-algo/aplane/internal/signerapp/chainread"
 	"github.com/aplane-algo/aplane/internal/signerapp/keyadmin"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
+
+	"github.com/algorand/go-algorand-sdk/v2/types"
 )
+
+// networksChain is a node's genesis-hash mapping with no algod behind it.
+type networksChain struct {
+	resolver apconfig.GenesisHashNetworkResolver
+}
+
+func (c networksChain) Networks() apconfig.GenesisHashNetworkResolver { return c.resolver }
+
+func (networksChain) ReadAccounts(context.Context, []byte, []types.Address) (chainread.AccountsView, error) {
+	return chainread.AccountsView{}, chainread.ErrUnavailable
+}
 
 func TestRotatingKeyGenerationIsOptIn(t *testing.T) {
 	for _, keyType := range []string{rotatingkey.RotatingTripleSlhdsaV1, rotatingkey.RotatingTripleWotscV1} {
@@ -25,12 +40,14 @@ func testRotatingKeyGenerationIsOptIn(t *testing.T, keyType string) {
 	ir := setupProductRuntime(t, true)
 	// A configured custom network, as LocalNet is in a signer's config.
 	const localnetGenesis = "mtfrXt6VMnEhUImpbE0uarG19rcO7L4Vx7TIPd8q8Ok="
-	networks := func() map[string]string {
-		return map[string]string{"localnet": localnetGenesis, "testnet": "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="}
+	resolver, err := apconfig.GenesisHashNetworkResolverOf(map[string]string{localnetGenesis: "localnet", apconfig.AlgorandTestnetGenesisHash: "testnet"})
+	if err != nil {
+		t.Fatal(err)
 	}
+	networks := func() apconfig.GenesisHashNetworkResolver { return resolver }
 	svc := Service{Deps: Dependencies{
-		KeyAdmin:             keyadmin.Service{Runtime: ir, NetworkGenesisHashes: networks},
-		NetworkGenesisHashes: networks,
+		KeyAdmin: keyadmin.Service{Runtime: ir, Networks: networks},
+		Chain:    networksChain{resolver},
 	}}
 	ctx := context.Background()
 	req := signerapi.AdminGenerateRequest{KeyType: keyType, Parameters: map[string]string{"network": "testnet"}}

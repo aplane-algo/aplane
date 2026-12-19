@@ -5,17 +5,23 @@ package rest
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	signeradmin "github.com/aplane-algo/aplane/internal/signerapp/admin"
+	"github.com/aplane-algo/aplane/internal/signerapp/chainread"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	"github.com/aplane-algo/aplane/internal/signerapp/svcerr"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
+
+	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
 // PolicyContext answers GET /policy/context: the context the node evaluates
@@ -65,7 +71,7 @@ func (s Service) KeyPolicy(ctx context.Context, ir *productruntime.Runtime, sele
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return nil, err
 	}
-	if err := checkPolicyReader(ctx, ir, selector); err != nil {
+	if err := checkOwnKey(ctx, ir, selector); err != nil {
 		return nil, err
 	}
 	return s.governingDocument(selector, snapshot)
@@ -90,9 +96,10 @@ func (s Service) governingDocument(selector, snapshot string) (*signerapi.Policy
 	}, nil
 }
 
-// checkPolicyReader refuses a read of a key the node does not hold, and an
-// agent the policy of a key it did not generate (KeyOwnership).
-func checkPolicyReader(ctx context.Context, ir *productruntime.Runtime, selector string) *svcerr.Error {
+// checkOwnKey refuses a read for a key the node does not hold, and an agent
+// one for a key it did not generate (KeyOwnership): the rule of the policy
+// reads and the authorizer reads.
+func checkOwnKey(ctx context.Context, ir *productruntime.Runtime, selector string) *svcerr.Error {
 	identity := auth.IdentityFromContext(ctx)
 	if identity == nil {
 		return &svcerr.Error{Kind: svcerr.KindInternal, Message: "request has no identity"}
@@ -102,16 +109,16 @@ func checkPolicyReader(ctx context.Context, ir *productruntime.Runtime, selector
 		return &svcerr.Error{Kind: svcerr.KindNotFound, Message: "the node holds no such key"}
 	}
 	if !owned {
-		return &svcerr.Error{Kind: svcerr.KindForbidden, Message: "an agent reads the policy only of keys it generated"}
+		return &svcerr.Error{Kind: svcerr.KindForbidden, Message: "an agent may name only keys it generated"}
 	}
 	return nil
 }
 
 // AssetLookup answers POST /assets/lookup: one observation, from the node's
-// algod, of an asset the node's ASA set could add. Each principal's
-// lookups are bounded, since each may read the network; every lookup that
-// passes its request checks counts, one the signer then refuses included.
-// The read ends when the request does.
+// algod, of an asset the node's ASA set could add. Each lookup counts one
+// against the principal's chain-read budget, since each may read the
+// network; every lookup that passes its request checks counts, one the
+// signer then refuses included. The read ends when the request does.
 func (s Service) AssetLookup(ctx context.Context, ir *productruntime.Runtime, req signerapi.AssetLookupRequest) (*signerapi.AssetLookupResponse, *svcerr.Error) {
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return nil, err
@@ -123,7 +130,7 @@ func (s Service) AssetLookup(ctx context.Context, ir *productruntime.Runtime, re
 	if identity == nil {
 		return nil, &svcerr.Error{Kind: svcerr.KindInternal, Message: "request has no identity"}
 	}
-	if err := s.chargeAssetLookup(ctx); err != nil {
+	if err := s.chargeChainReads(ctx, 1); err != nil {
 		return nil, err
 	}
 	result := s.Deps.Policy.LookupASA(ctx, adminproto.LookupASARequest{Network: req.Network, AssetID: req.AssetID})
@@ -131,6 +138,83 @@ func (s Service) AssetLookup(ctx context.Context, ir *productruntime.Runtime, re
 		return nil, assetLookupError(result.Code, result.Error)
 	}
 	return &signerapi.AssetLookupResponse{Asset: wireAssetObservation(result.Asset)}, nil
+}
+
+// accountReadTimeout bounds one authorizer read, as asaLookupTimeout
+// bounds an asset lookup's.
+const accountReadTimeout = 15 * time.Second
+
+// AccountAuthorizers answers POST /accounts/authorizers: each account's
+// authorizer, from one read through the node's algod for the network. The
+// key the caller names, one it generated, admits the caller; it does not
+// scope the accounts. Each account counts one against the principal's
+// chain-read budget, which asset lookups share. A request counts once it
+// passes its checks, the network's mapping and the key's included, so a
+// read the node then fails is counted too. The node keeps nothing, and the
+// read ends when the request does.
+func (s Service) AccountAuthorizers(ctx context.Context, ir *productruntime.Runtime, req signerapi.AccountAuthorizersRequest) (*signerapi.AccountAuthorizersResponse, *svcerr.Error) {
+	if err := ensureRuntimeUnlocked(ir); err != nil {
+		return nil, err
+	}
+	if err := req.Validate(); err != nil {
+		return nil, &svcerr.Error{Kind: svcerr.KindBadRequest, Message: err.Error()}
+	}
+	accounts := make([]types.Address, len(req.Accounts))
+	for i, text := range req.Accounts {
+		account, err := types.DecodeAddress(text)
+		if err != nil {
+			return nil, &svcerr.Error{Kind: svcerr.KindBadRequest, Message: fmt.Sprintf("accounts[%d] is not an Algorand address", i)}
+		}
+		accounts[i] = account
+	}
+	genesisHash, ok := s.networks().GenesisHashForNetwork(req.Network)
+	if !ok {
+		return nil, &svcerr.Error{Kind: svcerr.KindBadRequest, Message: "the node has no chain for that network"}
+	}
+	if err := checkOwnKey(ctx, ir, req.Key); err != nil {
+		return nil, err
+	}
+	if err := s.chargeChainReads(ctx, len(accounts)); err != nil {
+		return nil, err
+	}
+	// A mapping holds only canonical base64 (config.CanonicalGenesisHash).
+	raw, _ := base64.StdEncoding.DecodeString(genesisHash)
+	readCtx, cancel := context.WithTimeout(ctx, accountReadTimeout)
+	defer cancel()
+	view, err := s.Deps.Chain.ReadAccounts(readCtx, raw, accounts)
+	s.logFailedReads(req.Network, accounts, view, err)
+	if err != nil || len(view.Accounts) == 0 {
+		// The read's detail names the node's algod: the operator's log
+		// has it, the agent does not.
+		return nil, &svcerr.Error{Kind: svcerr.KindUnavailable, Message: "the node could not read the accounts; try again later"}
+	}
+	response := &signerapi.AccountAuthorizersResponse{
+		Network: req.Network, GenesisHash: genesisHash, Round: view.Round,
+		Accounts: []signerapi.AccountAuthorizer{}, Unread: []string{},
+	}
+	for i, account := range accounts {
+		read, ok := view.Accounts[account]
+		if !ok {
+			response.Unread = append(response.Unread, req.Accounts[i])
+			continue
+		}
+		response.Accounts = append(response.Accounts, signerapi.AccountAuthorizer{Address: req.Accounts[i], Authorizer: read.Authorizer.String()})
+	}
+	return response, nil
+}
+
+// logFailedReads tells the operator why an authorizer read failed: the
+// node as a whole, or each account that was not read.
+func (s Service) logFailedReads(network string, accounts []types.Address, view chainread.AccountsView, err error) {
+	if err != nil {
+		s.warnf("authorizer read on %s failed: %v", network, err)
+		return
+	}
+	for _, account := range accounts {
+		if reason, failed := view.Failed[account]; failed {
+			s.warnf("authorizer read of %s on %s failed: %v", account, network, reason)
+		}
+	}
 }
 
 func wireAssetObservation(asset adminproto.ASAObservation) signerapi.AssetObservation {

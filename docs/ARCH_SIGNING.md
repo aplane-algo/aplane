@@ -1491,7 +1491,7 @@ not an oversight; a client able to plan a rekey can find the list's members.
 This contract is consumed by `apshell`, the in-tree `internal/signerclient`, and external SDK clients in the `aplane-algo/aplanesdk` repo (Go, TypeScript, Python). It documents the request/response wire format, status codes, fixed runtime binding, the `/sign/cancel` lifecycle, the error model, and the SDK contracts.
 The SDKs are for spender clients: they cover transaction signing and account
 inventory, not the agent-only routes (`/cosigners`, `/policy/...`,
-`/assets/lookup`, `/changes`, `/admin/generate/compare`). Their one consumer is apagent, which ships from this
+`/assets/lookup`, `/accounts/authorizers`, `/changes`, `/admin/generate/compare`). Their one consumer is apagent, which ships from this
 repository and calls them through `internal/signerclient` with the DTOs of
 `pkg/signerapi`; their fixtures are in `test/contracts/agentapi/`.
 The DTO and error-code source of truth is `pkg/signerapi`, which in-repo
@@ -1509,7 +1509,7 @@ that connection becomes the request's `client:<fingerprint>` principal (or
 `agent:<fingerprint>` for an agent's key, which reaches only `/status`,
 `/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
 `/admin/generate/prepare`, `/admin/generate/compare`, the policy reads under `/policy/`,
-`/assets/lookup` and its changes under `/changes`), and
+`/assets/lookup`, `/accounts/authorizers` and its changes under `/changes`), and
 every authenticated handler uses the process-owned product runtime. HTTP requests and authorization
 resources carry no runtime or store selector. Status and audit fields identify
 request state and principals without a runtime ID.
@@ -1527,6 +1527,7 @@ request state and principals without a runtime ID.
 | `GET` | `/policy/default` | yes (agents only) | yes |
 | `GET` | `/policy/keys/{selector}` | yes (agents only) | yes |
 | `POST` | `/assets/lookup` | yes (agents only) | yes |
+| `POST` | `/accounts/authorizers` | yes (agents only) | yes |
 | `POST` | `/changes` | yes (agents only) | yes |
 | `GET` | `/changes` | yes (agents only) | yes |
 | `GET` | `/changes/{id}` | yes (agents only) | yes |
@@ -1599,7 +1600,7 @@ The stable wire-contract `code` values that clients branch on are defined in
 | `change_not_pending` | a withdrawal of a change that is no longer pending | `409` |
 | `change_queue_full` | the agent has 16 changes or 8 MiB of documents open, or the node 64 or 32 MiB; withdraw one or wait for review | `429` |
 | `asset_in_set` | an asset lookup or asset change for an asset the node's ASA set already has, built in or confirmed; nothing was read | `409` |
-| `rate_limited` | the caller is past a budget: 20 asset lookups, or 30 change filings and withdrawals, a minute, an asset change counting against both; try again when the minute is over | `429` |
+| `rate_limited` | the caller is past a budget: 20 chain reads (an asset lookup is one, an authorizer read one for each account), or 30 change filings and withdrawals, a minute, an asset change counting against both; try again when the minute is over | `429` |
 | `rotating_window_not_current` | the rotating spend's validity window is not acceptable at the round the signer read (`first_valid` more than 2 rounds ahead, or fewer than 10 rounds before `last_valid`); this attempt released no signature, rebuild the validity rounds and prepare again | `409` |
 
 An empty `code` means the failure had no specific classification. New codes
@@ -1636,8 +1637,9 @@ Timeout behavior:
   keep every slot busy with keep-alive requests.
 - the repo-owned `internal/signerclient` uses per-request default deadlines:
   `/health` 3 seconds, `/status` 5 seconds, inventory requests 30 seconds
-  (the agent reads `/cosigners`, `/policy/...`, `/assets/lookup`, `GET
-  /changes` and `GET /changes/{id}` among them), mutations 60 seconds
+  (the agent reads `/cosigners`, `/policy/...`, `/assets/lookup`,
+  `/accounts/authorizers`, `GET /changes` and `GET /changes/{id}` among
+  them), mutations 60 seconds
   (`/admin/generate`, and `/admin/generate/prepare` and
   `/admin/generate/compare`, which wait on the store's mutation lock,
   `POST /changes` and `DELETE /changes/{id}` among them), `/plan` 60 seconds,
@@ -2939,9 +2941,9 @@ stored metadata resolve the provider and any composed template's base primitive.
   withdrawal written but not durable answers `503 unavailable`, and the
   node writes the queue again before its next change
 - each principal makes at most 30 filings and withdrawals a minute,
-  counted as asset lookups are; past that `POST` and `DELETE` answer `429
+  counted as chain reads are; past that `POST` and `DELETE` answer `429
   rate_limited` without taking the store mutation lock. An asset filing,
-  which may read the network, also counts as an asset lookup
+  which may read the network, also counts one chain read
 - the queue is `identities/default/pending_changes.json`, outside the
   generation tree and never in a backup (see [ARCH_STORE.md](ARCH_STORE.md))
 
@@ -2963,11 +2965,48 @@ stored metadata resolve the provider and any composed template's base primitive.
   unavailable` with a fixed message that names nothing of the node's algod.
   The node keeps nothing: the observation is the agent's to show, and the
   node never takes one back from an agent
-- each principal makes at most 20 lookups a minute, counted from its first in
-  the window; every lookup that passes the request checks counts, one the
+- each lookup counts one against the principal's 20 chain reads a minute,
+  which `/accounts/authorizers` shares, counted from its first in the
+  window; every lookup that passes the request checks counts, one the
   signer then refuses included. Past that the route answers `429
   rate_limited` without reading the network. The budget is in memory and
   starts over when the signer restarts
+
+`/accounts/authorizers`:
+
+- `POST`; agents only (`policy.view`), `403` for a client; a locked signer
+  answers `403 locked` and reads nothing. apagent asks it whether a
+  deployment's declared rekeys happened
+- request has `network`, `key` and `accounts`. `key` names an aplane key
+  the agent generated, as the node names its keys, and admits the agent as
+  it does for a key's policy read: a key the node does not hold is `404
+  not_found`, a client's, another agent's or one that records no generator
+  `403 forbidden`. It does not scope the accounts: an agent with one key may
+  read any account's authorizer, which is public chain data. `accounts` are
+  1 to 16 distinct Algorand addresses, each in its canonical form. A missing
+  `network` or `key`, any other `accounts`, or a network the node has no
+  genesis hash for is `400 bad_request`
+- response has `network`, `genesis_hash`, `round` (the earliest round among
+  the accounts read), `accounts[]`, each read account's `address` and
+  `authorizer`, its auth address or, when it has none, the account itself,
+  and `unread[]`, the accounts whose own read failed, each list in the
+  request's order. It carries no balance, and the node keeps nothing
+- the accounts are read through the node's own algod for the network, its
+  genesis hash checked first (`chainread.Reader.ReadAccounts`), in at most
+  15 seconds, ending when the request does. An account the algod answers
+  for under another address is unread. When no account is read, a node on
+  another chain or a network with no algod configured included, the route
+  answers `503 unavailable` with a fixed message that names nothing of the
+  node's algod; the signer's log has the read's detail, the node's failure
+  or each account's
+- the checks run in this order: the request's shape and address forms, the
+  network's mapping, the key, then the budget. Each account counts one
+  against the principal's 20 chain reads a minute, which asset lookups
+  share. A request that passes every check before the budget counts all its
+  accounts, one the node then fails to read included (a mapped network
+  with no algod among them); a refusal before the budget, an unmapped
+  network included, counts nothing. One the budget has no room for is `429
+  rate_limited`, counts nothing and reads nothing
 
 `/admin/keys`:
 
@@ -3112,8 +3151,8 @@ The SDKs are for spender clients. They cover transaction signing (`/plan`,
 `/sign`, the component, assembly and rotating requests, `/sign/cancel`) and
 account inventory (`/status`, `/keys`, `/keytypes`); they also still expose key
 generation and deletion. The agent-only routes (`/cosigners`, `/policy/context`,
-`/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`, `/changes`,
-`/admin/generate/compare`) and the error
+`/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`,
+`/accounts/authorizers`, `/changes`, `/admin/generate/compare`) and the error
 codes only they answer are not part of the SDKs: their one consumer is
 apagent, which ships from this repository and uses `pkg/signerapi` directly.
 

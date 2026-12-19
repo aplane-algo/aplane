@@ -41,7 +41,7 @@ type Signer struct {
 	apiListener       *sshtunnel.APIListener             // Receives tunneled API channels for the HTTP server
 	config            *serverconfig.ServerConfig         // Server configuration, fixed after startup
 	storeHealth       signerrest.StoreHealthCache        // Bounds the /health and /status store inspection
-	agentBudgets      signerrest.AgentBudgets            // Bounds each agent's asset lookups and change writes
+	agentBudgets      signerrest.AgentBudgets            // Bounds each agent's chain reads and change writes
 	storeMutationLock sync.Mutex                         // Product key/template/config/policy mutation serialization
 	restoreAttemptMu  sync.Mutex                         // Protects restoreAttempts lazy initialization
 	restoreAttempts   *backupadmin.RestoreAttemptLimiter // Per-archive restore backoff state

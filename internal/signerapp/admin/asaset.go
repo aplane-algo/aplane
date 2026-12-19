@@ -387,12 +387,11 @@ func (s Service) observe(ctx context.Context, network string, genesis asaset.Gen
 
 // chainFor resolves a network token to the chain it names on this node.
 func (s Service) chainFor(network string) (asaset.GenesisHash, error) {
-	for hash, token := range s.networks().Map() {
-		if token == network {
-			return asaset.ParseGenesisHash(hash)
-		}
+	hash, ok := s.networks().GenesisHashForNetwork(network)
+	if !ok {
+		return asaset.GenesisHash{}, fmt.Errorf("network %q is not one this node knows", network)
 	}
-	return asaset.GenesisHash{}, fmt.Errorf("network %q is not one this node knows", network)
+	return asaset.ParseGenesisHash(hash)
 }
 
 // networks is the node's genesis-hash mapping.

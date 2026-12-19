@@ -1266,10 +1266,16 @@ compromised.
 | `GET /policy/default` | Required (agents only) |
 | `GET /policy/keys/{selector}` | Required (agents only) |
 | `POST /assets/lookup` | Required (agents only) |
+| `POST /accounts/authorizers` | Required (agents only) |
+| `POST /changes` | Required (agents only) |
+| `GET /changes` | Required (agents only) |
+| `GET /changes/{id}` | Required (agents only) |
+| `DELETE /changes/{id}` | Required (agents only) |
 | `POST /admin/generate` | Required |
 | `POST /admin/generate/prepare` | Required |
 | `POST /admin/generate/compare` | Required (agents only) |
 | `DELETE /admin/keys` | Required |
+| `POST /admin/rotating/recover` | Required |
 | `GET /health` | Not required (public health check) |
 
 "Required" means the request must arrive over an SSH tunnel authenticated by

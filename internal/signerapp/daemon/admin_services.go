@@ -11,6 +11,7 @@ import (
 	"maps"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
+	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
@@ -24,6 +25,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 	signeradmin "github.com/aplane-algo/aplane/internal/signerapp/admin"
 	"github.com/aplane-algo/aplane/internal/signerapp/backupadmin"
+	"github.com/aplane-algo/aplane/internal/signerapp/chainread"
 	"github.com/aplane-algo/aplane/internal/signerapp/keyadmin"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signerruntime "github.com/aplane-algo/aplane/internal/signerapp/runtime"
@@ -715,7 +717,7 @@ func (s signerAdminServices) adminApp() signeradmin.Service {
 	return signeradmin.Service{
 		Deps:     signerAdminAppDeps(s),
 		Runtime:  s.ProductRuntime(),
-		ASAChain: signerASAChain(s),
+		ASAChain: signerChain(s),
 		Audit:    optionalAuditLog[signeradmin.SettingAudit](s.signer.auditLog),
 		// The queue's transitions are recorded with the identity the request
 		// context carries, over either transport.
@@ -723,16 +725,21 @@ func (s signerAdminServices) adminApp() signeradmin.Service {
 	}
 }
 
-// signerASAChain is the node's network mapping and its genesis-checked algod
-// reads, for confirming assets into the ASA set.
-type signerASAChain struct{ signer *Signer }
+// signerChain is the node's network mapping and its genesis-checked algod
+// reads: the assets confirmed into the ASA set and the accounts whose
+// authorizers an agent reads.
+type signerChain struct{ signer *Signer }
 
-func (c signerASAChain) Networks() apconfig.GenesisHashNetworkResolver {
+func (c signerChain) Networks() apconfig.GenesisHashNetworkResolver {
 	return c.signer.genesisHashResolver()
 }
 
-func (c signerASAChain) ReadAsset(ctx context.Context, genesisHash []byte, assetID uint64) (models.AssetParams, error) {
+func (c signerChain) ReadAsset(ctx context.Context, genesisHash []byte, assetID uint64) (models.AssetParams, error) {
 	return c.signer.chainReader().ReadAsset(ctx, genesisHash, assetID)
+}
+
+func (c signerChain) ReadAccounts(ctx context.Context, genesisHash []byte, accounts []types.Address) (chainread.AccountsView, error) {
+	return c.signer.chainReader().ReadAccounts(ctx, genesisHash, accounts)
 }
 
 func (s signerAdminServices) backupApp() backupadmin.Service {

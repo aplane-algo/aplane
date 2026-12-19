@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/auth"
+	apconfig "github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/keys"
 
@@ -96,10 +97,10 @@ type Service struct {
 	// GenerateGenericLSig creates a generic LogicSig account. nil refuses
 	// generic LogicSig key types.
 	GenerateGenericLSig GenerateGenericLSigFunc
-	// NetworkGenesisHashes maps every network the signer knows, built-in or
-	// configured, to its base64 genesis hash. Rotating key generation uses it
-	// to accept a network name such as "localnet".
-	NetworkGenesisHashes func() map[string]string
+	// Networks is the signer's genesis-hash mapping, built-in and configured
+	// networks both. Rotating key generation uses it to accept a network name
+	// such as "localnet".
+	Networks func() apconfig.GenesisHashNetworkResolver
 }
 
 type GenerateGenericLSigFunc func(ctx context.Context, keyType string, params map[string]string, provenance keys.Provenance) (string, error)
@@ -409,10 +410,10 @@ func unavailableKeyTypeError(paths storepaths.Paths, keyType string) *Error {
 // the built-in names, because it cannot see signer configuration.
 func (s Service) resolveRotatingNetwork(params map[string]string) map[string]string {
 	name := strings.TrimSpace(params[rotatingkey.RotatingNetworkParameter])
-	if name == "" || s.NetworkGenesisHashes == nil {
+	if name == "" || s.Networks == nil {
 		return params
 	}
-	hash, ok := s.NetworkGenesisHashes()[name]
+	hash, ok := s.Networks().GenesisHashForNetwork(name)
 	if !ok {
 		return params
 	}

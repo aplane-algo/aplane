@@ -52,6 +52,7 @@ func buildHTTPServer(server *Signer, port int) *http.Server {
 	mux.HandleFunc("/policy/default", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "policy"}, server.handlePolicyDefault))
 	mux.HandleFunc("/policy/keys/{selector}", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "policy"}, server.handlePolicyKey))
 	mux.HandleFunc("/assets/lookup", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "asset"}, server.handleAssetLookup))
+	mux.HandleFunc("/accounts/authorizers", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "account"}, server.handleAccountAuthorizers))
 	mux.HandleFunc("/changes", server.requireAuth(auth.ActionChangesPropose, auth.Resource{Type: "change"}, server.handleChanges))
 	mux.HandleFunc("/changes/{id}", server.requireAuth(auth.ActionChangesPropose, auth.Resource{Type: "change"}, server.handleChange))
 	mux.HandleFunc("/admin/generate", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGenerate))

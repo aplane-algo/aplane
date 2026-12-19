@@ -233,6 +233,8 @@ func agentRouteCases() []agentRouteCase {
 				return c.WithdrawChange(ctx, fixturePolicyChg)
 			},
 		},
+		authorizersCase("every account read", "account_authorizers_response.json"),
+		authorizersCase("an account unread", "account_authorizers_response_unread.json"),
 		compareCase("a held key that matches", "match"),
 		compareCase("a held key that differs", "differs"),
 		compareCase("a held key that can't be verified", "unverifiable"),
@@ -267,6 +269,19 @@ func compareCase(name, result string) agentRouteCase {
 		answer: served{fixture: agentFixtures + "admin_generate_compare_response_" + result + ".json"},
 		call: func(ctx context.Context, t *testing.T, c *Client) (any, error) {
 			return c.CompareGeneration(ctx, decodeFixture[signerapi.AdminGenerateCompareRequest](t, request))
+		},
+	}
+}
+
+// authorizersCase is POST /accounts/authorizers answering with fixture.
+func authorizersCase(name, fixture string) agentRouteCase {
+	const request = agentFixtures + "account_authorizers_request.json"
+	return agentRouteCase{
+		name: name, method: http.MethodPost, path: "/accounts/authorizers",
+		request: request, status: http.StatusOK,
+		answer: served{fixture: agentFixtures + fixture},
+		call: func(ctx context.Context, t *testing.T, c *Client) (any, error) {
+			return c.AccountAuthorizers(ctx, decodeFixture[signerapi.AccountAuthorizersRequest](t, request))
 		},
 	}
 }

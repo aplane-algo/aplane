@@ -1,6 +1,9 @@
 {
   "schema_version": 1,
   "fixtures": [
+    "account_authorizers_request.json",
+    "account_authorizers_response.json",
+    "account_authorizers_response_unread.json",
     "admin_generate_compare_request.json",
     "admin_generate_compare_response_differs.json",
     "admin_generate_compare_response_match.json",

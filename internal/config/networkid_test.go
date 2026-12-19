@@ -68,6 +68,27 @@ func TestGenesisHashNetworkResolverRejectsReservedOverrides(t *testing.T) {
 	}
 }
 
+// A network maps back to its canonical base64 hash, a custom one configured
+// in hex included; a network the resolver lacks, or a zero resolver, maps
+// to none.
+func TestGenesisHashForNetwork(t *testing.T) {
+	resolver, err := NewGenesisHashNetworkResolver(map[string]string{hex.EncodeToString(testHashBytes(5)): "voi_mainnet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for network, want := range map[string]string{NetworkTestnet: AlgorandTestnetGenesisHash, "voi_mainnet": customGenesisHash(5)} {
+		if got, ok := resolver.GenesisHashForNetwork(network); !ok || got != want {
+			t.Errorf("GenesisHashForNetwork(%q) = %q, %v, want %q", network, got, ok, want)
+		}
+	}
+	if got, ok := resolver.GenesisHashForNetwork("nowhere"); ok {
+		t.Errorf("GenesisHashForNetwork(nowhere) = %q, want none", got)
+	}
+	if got, ok := (GenesisHashNetworkResolver{}).GenesisHashForNetwork(NetworkTestnet); ok {
+		t.Errorf("a zero resolver mapped testnet to %q", got)
+	}
+}
+
 func TestGenesisHashNetworkResolverRejectsDuplicateToken(t *testing.T) {
 	_, err := NewGenesisHashNetworkResolver(map[string]string{
 		customGenesisHash(7): "voi_mainnet",

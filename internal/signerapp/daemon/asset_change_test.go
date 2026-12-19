@@ -32,7 +32,7 @@ func assetTestSigner(t *testing.T) (server *Signer, client, agent string, node *
 	t.Helper()
 	server, client, agent = routeTestSigner(t)
 	node = &algodAssets{}
-	serveAssets(server, node)
+	serveAlgod(server, node)
 	return server, client, agent, node
 }
 
@@ -158,7 +158,7 @@ func TestAnAssetRetryIsReplayedWithoutARead(t *testing.T) {
 }
 
 // An asset filing counts against the agent's change-write budget and its
-// asset-lookup budget both.
+// chain-read budget both.
 func TestAnAssetFilingChargesBothBudgets(t *testing.T) {
 	server, _, agent, _ := assetTestSigner(t)
 	lookup := func(fingerprint string) *httptest.ResponseRecorder {

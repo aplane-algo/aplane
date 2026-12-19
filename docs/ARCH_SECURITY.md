@@ -159,6 +159,11 @@ Clients should:
 - `GET /policy/default` - The node default policy document (agents only)
 - `GET /policy/keys/{selector}` - The document governing a key the agent generated (agents only)
 - `POST /assets/lookup` - Observe an asset the node's ASA set could add, rate-bounded (agents only)
+- `POST /accounts/authorizers` - Read accounts' authorizers, naming a key the agent generated, rate-bounded (agents only)
+- `POST /changes` - File a policy change, an asset or a cosigner reference for the operator's review (agents only)
+- `GET /changes` - List the agent's own changes (agents only)
+- `GET /changes/{id}` - Read one of the agent's own changes (agents only)
+- `DELETE /changes/{id}` - Withdraw one of the agent's own open changes (agents only)
 - `POST /admin/generate` - Generate new keys
 - `POST /admin/generate/prepare` - Preview a generation without generating
 - `POST /admin/generate/compare` - Compare a key the agent generated with a generation request, without generating (agents only)
@@ -168,7 +173,9 @@ Clients should:
 **Request Size Limits:**
 - JSON POST endpoints (`/sign`, `/sign/component`, `/sign/assemble`,
   `/sign/cancel`, `/sign/rotating/prepare`, `/sign/rotating/sign`, `/plan`,
-  `/admin/generate`, `/admin/generate/prepare`, `/admin/generate/compare`, and `/admin/rotating/recover`) enforce a 5 MB request body limit
+  `/admin/generate`, `/admin/generate/prepare`, `/admin/generate/compare`,
+  `/admin/rotating/recover`, `/assets/lookup`, `/accounts/authorizers` and
+  `/changes`) enforce a 5 MB request body limit
 - Oversized requests receive HTTP 413 (Payload Too Large)
 - All authentication error responses use JSON format (not text/plain)
 
@@ -1072,11 +1079,16 @@ Important implications:
   entries as one list included, equals the request's, and any other key is
   refused before the request is prepared), and reads policy: the node's
   policy context, the default, and the governing document of each key it
-  generated (`/policy/...`), and observes assets the ASA set could add
-  (`/assets/lookup`, at most 20 a minute per principal, since each may read the
-  network). A key read checks the recorded `generated_by` against the
-  agent's principal (`internal/signerapp/rest`, `policy.go`); a client
-  holds no `policy.view` over HTTP. It proposes policy changes for the
+  generated (`/policy/...`), observes assets the ASA set could add
+  (`/assets/lookup`), and reads who authorizes accounts, naming a key it
+  generated, which admits it but does not scope the accounts: an
+  authorizer is public chain data (`/accounts/authorizers`, up to 16
+  accounts, no balance). The two chain reads share a budget of 20 a minute
+  per principal, an asset lookup counting one and an authorizer read one
+  for each account, since each may read the network. A key read or an authorizer read checks the
+  key's recorded `generated_by` against the agent's principal
+  (`internal/signerapp/rest`, `policy.go`); a client holds no
+  `policy.view` over HTTP. It proposes policy changes for the
   default and the keys it generated, assets for the ASA set, and, on a
   signer node, cosigner references (`/changes`), which take effect only
   when the operator approves them over the admin protocol
@@ -1222,7 +1234,7 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `templates.view` | List template library | `templates` | Yes |
 | `templates.install` | Install a template | `template` | Yes |
 | `templates.remove` | Remove an installed template | `template` | Yes |
-| `policy.view` | View signer policy and the changes agents filed; over HTTP, an agent's `/policy/...` reads and `POST /assets/lookup` | `policy`, `asa_set`, `policy_presets`, `asset`, `change` | No |
+| `policy.view` | View signer policy and the changes agents filed; over HTTP, an agent's `/policy/...` reads, `POST /assets/lookup` and `POST /accounts/authorizers` | `policy`, `asa_set`, `policy_presets`, `asset`, `account`, `change` | No |
 | `policy.update` | Update signer policy, the ASA set and the policy presets, and approve or reject an agent's change; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy` and `get_change_review`) | `policy`, `asa_set`, `policy_presets`, `source_tokens`, `change` | No |
 | `changes.propose` | Over HTTP only, an agent's own changes: file one for review, list and read its own, withdraw a pending one (`/changes`) | `change` | Yes |
 | `settings.view` | View admin settings | `settings` | No |
@@ -1267,8 +1279,9 @@ Enforced callsites:
   `/sign/component`, `/sign/assemble`, `/sign/rotating/prepare`, `/sign/rotating/sign`, `/sign/cancel`, `/plan`,
   `/status`, `/keys`, `/keytypes`, `/cosigners`, `/policy/context`,
   `/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`,
-  `/admin/generate`, `/admin/generate/prepare`, `/admin/generate/compare`,
-  `/admin/keys`, and `/admin/rotating/recover` with `requireAuth`.
+  `/accounts/authorizers`, `/changes`, `/changes/{id}`, `/admin/generate`,
+  `/admin/generate/prepare`, `/admin/generate/compare`, `/admin/keys`, and
+  `/admin/rotating/recover` with `requireAuth`.
 - `internal/signerapp/daemon/http_auth.go` calls `Authorizer.Authorize` after
   authentication and before the handler executes.
 - `internal/signerapp/adminserver/session.go` gates auth-time unlock through
@@ -2016,10 +2029,14 @@ mux.HandleFunc("/policy/context", server.requireAuth(auth.ActionPolicyView, auth
 mux.HandleFunc("/policy/default", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "policy"}, server.handlePolicyDefault))
 mux.HandleFunc("/policy/keys/{selector}", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "policy"}, server.handlePolicyKey))
 mux.HandleFunc("/assets/lookup", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "asset"}, server.handleAssetLookup))
+mux.HandleFunc("/accounts/authorizers", server.requireAuth(auth.ActionPolicyView, auth.Resource{Type: "account"}, server.handleAccountAuthorizers))
+mux.HandleFunc("/changes", server.requireAuth(auth.ActionChangesPropose, auth.Resource{Type: "change"}, server.handleChanges))
+mux.HandleFunc("/changes/{id}", server.requireAuth(auth.ActionChangesPropose, auth.Resource{Type: "change"}, server.handleChange))
 mux.HandleFunc("/admin/generate", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGenerate))
 mux.HandleFunc("/admin/generate/prepare", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGeneratePrepare))
 mux.HandleFunc("/admin/generate/compare", server.requireAuth(auth.ActionKeysCompare, auth.Resource{Type: "key"}, server.handleAdminGenerateCompare))
 mux.HandleFunc("/admin/keys", server.requireAuth(auth.ActionKeysDelete, auth.Resource{Type: "key"}, server.handleAdminDelete))
+mux.HandleFunc("/admin/rotating/recover", server.requireAuth(auth.ActionKeysRecover, auth.Resource{Type: "key"}, server.handleRotatingRecover))
 ```
 
 HTTP authentication resolves the connection's enrolled key against the
@@ -2704,7 +2721,8 @@ spending key, and an account may declare no rekey operation at all. See
 
 The signer reads the chain itself in two places, both through
 `internal/signerapp/chainread`: its own algod, for a rotating account's
-authorizer and for an asset an operator confirms into the ASA set; and, only
+authorizer, for an asset an operator confirms into the ASA set, and for the
+accounts' authorizers an agent reads (`/accounts/authorizers`); and, only
 when `networks.<token>.indexer` is configured, an Indexer, for the stage a
 rotating recovery search tries first. Both are chosen from the key's genesis
 hash and are file settings, not admin settings.

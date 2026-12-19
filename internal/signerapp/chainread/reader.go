@@ -2,12 +2,15 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package chainread gives the signer its own view of chain state: an
-// account's on-chain authorizer, for the rotating signing flow; an asset's
-// parameters, for an operator confirming it into the node's ASA set; and the
-// balance of each account a sign request touches, for the review an operator
-// is asked to approve. /plan never reads the chain. /sign
-// reads it for a rotating spend, and for a review only once the request is to
-// be put to an operator; what it reads there is shown and decides nothing.
+// account's on-chain authorizer, for the rotating signing flow and for an
+// agent checking who authorizes an account (any account: the key the agent
+// names admits the agent, not the accounts, and an authorizer is public
+// chain data); an asset's parameters, for an operator confirming it into the
+// node's ASA set; and the balance of each account a sign request touches,
+// for the review an operator is asked to approve. /plan never reads the
+// chain. /sign reads it for a rotating spend, and for a review only once the
+// request is to be put to an operator; what it reads there is shown and
+// decides nothing.
 //
 // The node is chosen from the genesis hash through the signer's
 // genesis-hash mapping and networks.<net>.algod, and its own genesis hash
@@ -164,13 +167,20 @@ func readAccount(ctx context.Context, client *algod.Client, account types.Addres
 	if err != nil {
 		return AccountView{}, fmt.Errorf("%w: read account: %w", ErrUnavailable, err)
 	}
+	if info.Address != account.String() {
+		return AccountView{}, fmt.Errorf("%w: node answered for another account than %s", ErrUnavailable, account)
+	}
 	view := AccountView{Authorizer: account, Round: info.Round, MicroAlgos: info.Amount}
 	if info.AuthAddr != "" {
 		authorizer, err := types.DecodeAddress(info.AuthAddr)
 		if err != nil {
 			return AccountView{}, fmt.Errorf("%w: node returned an invalid auth address", ErrUnavailable)
 		}
-		view.Authorizer = authorizer
+		// The protocol has no rekey to the zero address: a zero auth address
+		// means none is set, so the account authorizes itself.
+		if !authorizer.IsZero() {
+			view.Authorizer = authorizer
+		}
 	}
 	if view.Round == 0 {
 		return AccountView{}, fmt.Errorf("%w: node returned no round", ErrUnavailable)

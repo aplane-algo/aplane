@@ -64,3 +64,17 @@ func (fs *Signer) handleAssetLookup(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, result)
 }
+
+// handleAccountAuthorizers handles POST /accounts/authorizers.
+func (fs *Signer) handleAccountAuthorizers(w http.ResponseWriter, r *http.Request) {
+	ir, req, ok := decodeAuthenticatedJSONRequest[signerapi.AccountAuthorizersRequest](fs, w, r, http.MethodPost)
+	if !ok {
+		return
+	}
+	result, err := fs.restService().AccountAuthorizers(r.Context(), ir, req)
+	if err != nil {
+		writeServiceErrorJSON(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
