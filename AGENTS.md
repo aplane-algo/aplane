@@ -19,7 +19,7 @@ Before making architectural, protocol, storage, or refactor-sensitive changes, r
 - `docs/ARCH_COSIGNED.md`: cosigned signing and cosigner nodes, and the Corridor v1 profile
 - `docs/ARCH_BOUNDED_DSA.md`: bounded DSA contracts, effect inventory, and canonical encodings
 - `docs/ARCH_NETWORKS.md`: network context tokens, genesis-hash mapping, and network-scoped policy behavior
-- `docs/ARCH_SHELL.md`: client side: engine, REPL and parsing contracts, app interaction, and the MCP surface
+- `docs/ARCH_SHELL.md`: client side: engine, REPL and parsing contracts, app interaction, the MCP surface, and the agent client `apagent`
 - `docs/ARCH_PLUGINS.md`: plugin system architecture
 
 Before generating or modifying key types or LogicSig templates, also read:
@@ -57,12 +57,17 @@ for the address).
 - `cmd/appass-systemd-creds/`: Production passphrase helper using systemd-creds (TPM2/host key)
 - `cmd/approbe/`: Installer/helper liveness probe and canonical signer IPC-path resolver
 - `cmd/appolicy/`: Offline policy file tools: check, format, explain, try, and test (saved cases); files only, never a node or store
+- `cmd/apagent/`: Agent client that builds signer and cosigner networks from
+  empty nodes: its credential directory, nodes, enrollment and node status.
+  It reaches a node only over SSH with its own key enrolled in the agent role;
+  never an admin, no IPC or admin protocol
 - `cmd/aplocalnet/`: LocalNet setup TUI/CLI for algod reachability, client/signer network config, plugin activation, and KMD plugin environment
 - `cmd/configdoc/`: Documentation generator for configuration
 - `cmd/applugin-checksum/`: Checksum generator for plugins
 
 ### Core Internal Areas
 - `internal/engine/`: Client-side business logic and transaction orchestration
+- `internal/apagentapp/`: apagent's workflows (credentials, nodes, enrollment, status) with typed requests and results
 - `internal/clientstate/`: Cache-backed client mutation and display state
 - `internal/engine/connect/`: Signer connection state, tunnel lifecycle, and signer-facing HTTP
 - `internal/appresult/`: Shared structured results and MCP projection
@@ -421,6 +426,7 @@ See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md
 ### Environment Variables
 - `APCLIENT_DATA`: Data directory for apshell (config, plugins)
 - `APSIGNER_DATA`: Data directory for apsigner (config, keys, IPC socket)
+- `APAGENT_DATA`: Credential directory for apagent (its SSH key, pinned node host keys, nodes)
 - `TEST_PASSPHRASE`: Passphrase for testing (auto-unlocks apsigner)
 - `TEST_FUNDING_MNEMONIC`: Funding account for integration tests
 - `DISABLE_MEMORY_LOCK`: Skip memory locking (for testing)
@@ -442,7 +448,7 @@ See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md
 - `ARCH_COSIGNED.md`: Cosigned signing and cosigner nodes, and the Corridor v1 profile
 - `ARCH_BOUNDED_DSA.md`: Bounded DSA contracts, effect inventory, and canonical encodings
 - `ARCH_NETWORKS.md`: Network context tokens, genesis-hash mapping, and network-scoped policy behavior
-- `ARCH_SHELL.md`: Client side: engine, REPL and parsing contracts, app interaction, and the MCP surface
+- `ARCH_SHELL.md`: Client side: engine, REPL and parsing contracts, app interaction, the MCP surface, and the agent client `apagent`
 - `ARCH_PLUGINS.md`: Plugin system architecture
 
 ### User Docs

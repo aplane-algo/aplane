@@ -1,4 +1,4 @@
-.PHONY: logging-reach-check testmode-check staticcheck race-cover-test build-check all clean apshell apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe appolicy applugin-checksum applugin-checksums help compile-teal compile-docassets curated-docs test check formal-test formal-test-deep formal-copy-sync-check race-test unit-test contract-test integration-test integration-test-testnet integration-test-localnet integration-test-reuse integration-test-cleanup store-lifecycle-test store-capacity-test store-crash-test store-release-drill soak-test-localnet apshell-command-coverage-localnet bundled-plugins bundled-plugins-linux bundled-plugins-darwin example-plugins examples-plugins install-example-plugins check-example-plugins build-bundled-plugins build-example-plugins docker-systemd-test docker-local-test docker-local-release-test apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-arm64 apapprover-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 appolicy-arm64 applugin-checksum-arm64 bin-arm64 bin-amd64 bin-darwin-amd64 bin-darwin-arm64 security-analysis analyze-keyzero analyze-keylog analyze-seedphrase analyze-keyfiles config-docs release-local fmt-check vet mod-tidy-check zerosignal-check deadcode-check print-deadcode-version smoke-test integrity-check lint
+.PHONY: logging-reach-check testmode-check staticcheck race-cover-test build-check all clean apshell apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe appolicy apagent applugin-checksum applugin-checksums help compile-teal compile-docassets curated-docs test check formal-test formal-test-deep formal-copy-sync-check race-test unit-test contract-test integration-test integration-test-testnet integration-test-localnet integration-test-reuse integration-test-cleanup store-lifecycle-test store-capacity-test store-crash-test store-release-drill soak-test-localnet apshell-command-coverage-localnet bundled-plugins bundled-plugins-linux bundled-plugins-darwin example-plugins examples-plugins install-example-plugins check-example-plugins build-bundled-plugins build-example-plugins docker-systemd-test docker-local-test docker-local-release-test apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-arm64 apapprover-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 appolicy-arm64 apagent-arm64 applugin-checksum-arm64 bin-arm64 bin-amd64 bin-darwin-amd64 bin-darwin-arm64 security-analysis analyze-keyzero analyze-keylog analyze-seedphrase analyze-keyfiles config-docs release-local fmt-check vet mod-tidy-check zerosignal-check deadcode-check print-deadcode-version smoke-test integrity-check lint
 
 # Default target when running just "make"
 .DEFAULT_GOAL := all
@@ -90,7 +90,7 @@ internal/signing/dummy.teal.tok: resources/dummy.teal.tok
 	@echo "✓ Updated internal/signing/dummy.teal.tok"
 
 # Default: Build all first-party binaries and official bundled plugins.
-all: compile-teal apshell apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe appolicy bundled-plugins
+all: compile-teal apshell apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe appolicy apagent bundled-plugins
 
 # Build apshell
 apshell: compile-teal compile-docassets
@@ -137,6 +137,10 @@ approbe:
 # appolicy checks, formats and explains policy files offline (pure Go)
 appolicy:
 	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/appolicy ./cmd/appolicy
+
+# apagent is the agent client that builds networks over SSH (pure Go)
+apagent:
+	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/apagent ./cmd/apagent
 
 # applugin-checksum doesn't need CGO (pure Go crypto)
 applugin-checksum:
@@ -188,11 +192,14 @@ approbe-arm64:
 appolicy-arm64:
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags '$(VERSION_LDFLAGS)' -o appolicy-arm64 ./cmd/appolicy
 
+apagent-arm64:
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags '$(VERSION_LDFLAGS)' -o apagent-arm64 ./cmd/apagent
+
 applugin-checksum-arm64:
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags '$(VERSION_LDFLAGS)' -o applugin-checksum-arm64 ./cmd/applugin-checksum
 
 # Build all binaries for arm64 into bin/arm64/
-bin-arm64: apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-arm64 apapprover-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 appolicy-arm64 applugin-checksum-arm64
+bin-arm64: apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-arm64 apapprover-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 appolicy-arm64 apagent-arm64 applugin-checksum-arm64
 	@mkdir -p bin/arm64
 	@mv apshell-arm64 bin/arm64/apshell
 	@mv apsigner-arm64 bin/arm64/apsigner
@@ -208,6 +215,7 @@ bin-arm64: apshell-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apstore-ar
 	@chmod 700 bin/arm64/appass-systemd-creds
 	@mv approbe-arm64 bin/arm64/approbe
 	@mv appolicy-arm64 bin/arm64/appolicy
+	@mv apagent-arm64 bin/arm64/apagent
 	@mv applugin-checksum-arm64 bin/arm64/applugin-checksum
 	@echo "✓ Built arm64 binaries in bin/arm64/"
 
@@ -228,6 +236,7 @@ bin-amd64: compile-teal compile-docassets
 	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/amd64/aplocalnet ./cmd/aplocalnet
 	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/amd64/approbe ./cmd/approbe
 	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/amd64/appolicy ./cmd/appolicy
+	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/amd64/apagent ./cmd/apagent
 	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/amd64/applugin-checksum ./cmd/applugin-checksum
 	@echo "✓ Built amd64 binaries in bin/amd64/"
 
@@ -249,6 +258,7 @@ bin-darwin-arm64: compile-teal compile-docassets
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-arm64/aplocalnet ./cmd/aplocalnet
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-arm64/approbe ./cmd/approbe
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-arm64/appolicy ./cmd/appolicy
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-arm64/apagent ./cmd/apagent
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-arm64/applugin-checksum ./cmd/applugin-checksum
 	@if command -v codesign >/dev/null 2>&1; then \
 		for bin in bin/darwin-arm64/*; do \
@@ -272,6 +282,7 @@ bin-darwin-amd64: compile-teal compile-docassets
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-amd64/aplocalnet ./cmd/aplocalnet
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-amd64/approbe ./cmd/approbe
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-amd64/appolicy ./cmd/appolicy
+	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-amd64/apagent ./cmd/apagent
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(DARWIN_LD_FLAGS) -o bin/darwin-amd64/applugin-checksum ./cmd/applugin-checksum
 	@if command -v codesign >/dev/null 2>&1; then \
 		for bin in bin/darwin-amd64/*; do \
@@ -291,8 +302,8 @@ bin-windows-amd64: compile-teal compile-docassets
 clean:
 	find bin -mindepth 1 ! -name '.gitkeep' -delete 2>/dev/null || true
 	rm -rf internal/docassets/generated
-	rm -f apshell appolicy apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe applugin-checksum
-	rm -f apshell-arm64 appolicy-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apapprover-arm64 apstore-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 applugin-checksum-arm64
+	rm -f apshell appolicy apagent apsigner apadmin apconsole apapprover apstore appass aplocalnet appass-file appass-systemd-creds approbe applugin-checksum
+	rm -f apshell-arm64 appolicy-arm64 apagent-arm64 apsigner-arm64 apadmin-arm64 apconsole-arm64 apapprover-arm64 apstore-arm64 appass-arm64 aplocalnet-arm64 appass-file-arm64 appass-systemd-creds-arm64 approbe-arm64 applugin-checksum-arm64
 	rm -f $(foreach plugin,$(BUNDLED_PLUGINS),plugins/$(plugin)/$(plugin) plugins/$(plugin)/checksums.sha256)
 	rm -rf dist/bundled-plugins
 
@@ -542,7 +553,7 @@ docker-local-release-test:
 # Requires bin-amd64 to have been built first.
 smoke-test:
 	@echo "Smoke-testing built binaries..."
-	@for b in apshell apsigner apadmin apconsole apstore appass aplocalnet approbe appolicy; do \
+	@for b in apshell apsigner apadmin apconsole apstore appass aplocalnet approbe appolicy apagent; do \
 		if [ ! -x bin/amd64/$$b ]; then \
 			echo "✗ bin/amd64/$$b missing (run 'make bin-amd64' first)"; exit 1; \
 		fi; \
@@ -1068,6 +1079,7 @@ help:
 	@echo "  make aplocalnet  - Build aplocalnet (LocalNet setup TUI)"
 	@echo "  make approbe     - Build approbe (installer liveness probe)"
 	@echo "  make appolicy    - Build appolicy (offline policy check, fmt, explain)"
+	@echo "  make apagent     - Build apagent (agent client: nodes, enrollment, status over SSH)"
 	@echo "  make applugin-checksum - Build applugin-checksum (generate checksums.sha256)"
 	@echo "  make all             - Build all first-party binaries and bundled plugins"
 	@echo "  make clean           - Remove built binaries and bundled plugin builds"

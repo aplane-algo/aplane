@@ -116,6 +116,8 @@ type Client struct {
 	mu        sync.Mutex
 	connected bool
 	closeChan chan struct{}
+	// hostKeyFingerprint is the host key the last handshake accepted.
+	hostKeyFingerprint string
 
 	// Connection monitoring
 	keepaliveInterval time.Duration        // Tests may shorten keepaliveInterval
@@ -195,6 +197,16 @@ func (c *Client) SetHostKeyApprovalHandler(handler HostKeyApprovalHandler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.hostKeyApproval = handler
+}
+
+// HostKeyFingerprint returns the SHA256 fingerprint of the host key the last
+// handshake accepted, pinned in known_hosts or approved then, or "" when no
+// handshake has accepted one. A server that went on to refuse the client's
+// key had its host key accepted first.
+func (c *Client) HostKeyFingerprint() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.hostKeyFingerprint
 }
 
 // SetEnrollmentStartCallback sets a callback for enrollment after the SSH
@@ -389,12 +401,18 @@ func (c *Client) hostKeyCallback() (ssh.HostKeyCallback, error) {
 
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		fingerprint := ssh.FingerprintSHA256(key)
+		accept := func() error {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.hostKeyFingerprint = fingerprint
+			return nil
+		}
 
 		approvalMu.Lock()
 		defer approvalMu.Unlock()
 		if approvedKey != nil {
 			if bytes.Equal(key.Marshal(), approvedKey) {
-				return nil
+				return accept()
 			}
 			return fmt.Errorf("%w for %s: the key changed after it was approved (possible MITM attack)", ErrHostKeyMismatch, hostname)
 		}
@@ -403,7 +421,7 @@ func (c *Client) hostKeyCallback() (ssh.HostKeyCallback, error) {
 		if existingCallback != nil {
 			err := existingCallback(hostname, remote, key)
 			if err == nil {
-				return nil // Host is known and key matches
+				return accept() // Host is known and key matches
 			}
 			if keyErr, ok := err.(*knownhosts.KeyError); ok {
 				if len(keyErr.Want) > 0 {
@@ -445,7 +463,7 @@ func (c *Client) hostKeyCallback() (ssh.HostKeyCallback, error) {
 		logger().Info("host key saved", "path", knownHostsPath)
 		approvedKey = key.Marshal()
 
-		return nil
+		return accept()
 	}, nil
 }
 

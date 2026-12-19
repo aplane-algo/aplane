@@ -79,6 +79,22 @@ func moduleImportsFor(t *testing.T, goos string) map[string][]string {
 	return imports
 }
 
+// boundaryPackages is, on one platform's import graph, every module package
+// at or below each of prefixes. A prefix with none fails the test: a
+// boundary with no packages behind it guards nothing.
+func boundaryPackages(t *testing.T, imports map[string][]string, prefixes []string) []string {
+	t.Helper()
+	var out []string
+	for _, prefix := range prefixes {
+		under := packagesUnder(imports, prefix)
+		if len(under) == 0 {
+			t.Fatalf("no package at or below %s", prefix)
+		}
+		out = append(out, under...)
+	}
+	return out
+}
+
 // packagesUnder is every module package at or below dir.
 func packagesUnder(imports map[string][]string, dir string) []string {
 	var out []string
@@ -124,6 +140,9 @@ func binaryRules(signerapp []string) []binaryRule {
 	unlockConfig := signerappPackage("unlockconfig")
 	return []binaryRule{
 		{binary: "apshell", forbidden: client},
+		// The agent client reaches nodes over SSH as an enrolled agent: it
+		// never links the signer's store or runtime.
+		{binary: "apagent", forbidden: client},
 		{binary: "apapprover", forbidden: client},
 		{binary: "aplocalnet", forbidden: client},
 		{binary: "approbe", forbidden: client},

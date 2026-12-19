@@ -1,7 +1,8 @@
 # Shell Architecture
 
 > The client side of APlane: the `internal/engine` mechanics beneath `apshell`,
-> the REPL surface, application interaction, and the MCP surface.
+> the REPL surface, application interaction, the MCP surface, and the agent
+> client `apagent`.
 
 Compatibility-bearing parts of this document are the
 [parsing contracts](#parsing-contracts) and the
@@ -22,6 +23,7 @@ signing flow; see [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract),
 - [REPL Surface](#repl-surface)
 - [App Interaction](#app-interaction)
 - [MCP Surface](#mcp-surface)
+- [Agent Client (`apagent`)](#agent-client-apagent)
 - [Client Output and Logging](#client-output-and-logging)
 - [Key Files](#key-files)
 - [Related Documentation](#related-documentation)
@@ -2206,6 +2208,157 @@ command's prompt answers are saved as before. The apconsole pane leaves ask
 lines (`apshellcli.AskLine`) out of its own history and the history file,
 and saves no prompt answers.
 
+## Agent Client (`apagent`)
+
+`apagent` is the client an assistant, or a person, uses to build signer and
+cosigner networks from empty nodes. So far it has its credential directory,
+the nodes it knows, its enrollment at a node, and each node's status; the
+deployment file, its planner and its MCP server are not built yet.
+
+### Boundary
+
+`apagent` reaches a node only over SSH, with its own key enrolled there in the
+agent role (`auth.RoleAgent`, principal `agent:SHA256:<fingerprint>`). It is
+never an admin: it speaks neither IPC nor the admin protocol, and links no
+store package. It shares nothing with `apshell`: not its data directory, its
+`endpoints.yaml`, `internal/engine/connect` or `internal/clientenroll`.
+
+```
+cmd/apagent              flags, prompts, rendering, clientlog host
+internal/apagentapp      credentials, nodes, enroll, status (typed requests and results)
+internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
+internal/signerclient    the node's HTTP API
+```
+
+`cmd/apagent` is adapter-only, as `cmd/apshell` is: the workflows live in
+`internal/apagentapp`, which the MCP server will call too. API requests name
+the authority `node.aplane.invalid:80`; `sshtunnel.NewHTTPTransport` carries
+each connection over an SSH channel to the node's API and dials nothing
+else, so nothing listens on the agent's machine.
+
+### Credential Directory
+
+`-d DIR`, or `APAGENT_DATA` when `-d` is not given; there is no default.
+
+| Path | Mode | Content |
+|---|---|---|
+| `DIR/` | 0700 | The directory |
+| `id_ed25519` | 0600 | The agent's Ed25519 SSH key. Only `init` makes it, through `sshtunnel.CreateIdentityKey` |
+| `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apagent never reads it |
+| `known_hosts` | 0600 | The nodes' pinned host keys. Only `node add` adds one |
+| `nodes.yaml` | 0600 | `schema: aplane.apagent-nodes.v1` and `nodes: {NAME: {url: ssh://host:port}}` |
+
+- **Every command but `init`** refuses the directory when it is missing, a
+  symlink, not a directory, or has any group or other permission bit, and
+  refuses `id_ed25519`, `known_hosts` or `nodes.yaml` when one is a symlink,
+  not a regular file, or has a group or other bit. A missing directory or key
+  is `ErrNoCredentials`, the rest `ErrUnsafeCredentials`. The check covers
+  the directory and its files, not the directory's ancestors. The path is
+  cleaned first, so `link/` cannot pass a symlinked directory off as one.
+- **`init`** makes the directory, 0700, or narrows an existing one to 0700
+  and says so on stderr, even when it then fails. When the directory had a
+  group or other write bit, it adds that another user could have changed
+  its files meanwhile, and names the ones to check: `known_hosts` and
+  `nodes.yaml`, and `id_ed25519.pub` too when init failed before writing it.
+  It refuses a symlinked directory, and a key that is a symlink or open to
+  group or other users, which another user may have read: it narrows the
+  directory, never a key. It never replaces a key, which a node may have
+  enrolled: run again, it reports the key there.
+- **`id_ed25519.pub`** is written from the key by every `init`, through a
+  temp file renamed over it (`fsutil.ReplaceFile`), at 0644, so the file the
+  operator hands on never names another key: one an earlier key left, or one
+  another user put there while the directory was open. `init` says so when
+  the file held anything else, and refuses a symlink there.
+- **The key file is the only credential.** Every connection sets
+  `RequireIdentityFile`: a missing key is `ErrNoIdentityKey`, never a new key
+  or the SSH agent's keys.
+- **`nodes.yaml`** is read strictly (`generictemplate.DecodeStrictYAML`,
+  string scalars only): unknown fields, duplicate keys, aliases, merge keys
+  and a second document are refused, and so is a file over 256 KiB. A name
+  follows the key label grammar (`internal/keylabel`). A URL is
+  `ssh://host[:port]` through `endpointrefs.ParseURL` and nothing more, no
+  user, path, query or fragment. Its host is an IP address, stored in its
+  canonical form and without a zone, or a DNS name, stored in lower case
+  without a trailing dot, of letters, digits, `-` and `_`; anything else is
+  refused, a known_hosts pattern's `*`, `?`, `!` or `,` among it, so a pin is
+  for one host. The URL is stored with its port, 1127 when none is given.
+  One URL has one name, compared in that canonical form, so a deployment
+  cannot bind a node twice. A name and a URL are safe to print as they are.
+  A file apagent cannot read, an entry the rules above refuse included, is
+  `ErrInvalidNodesFile`, a failure and not a usage error. The file is
+  written atomically (`fsutil.WriteFileDurable`). No node state is cached: a
+  command reads the node.
+
+### Commands
+
+```
+apagent [-d DIR] init
+apagent [-d DIR] node add NAME ssh://host[:port]
+apagent [-d DIR] node list
+apagent [-d DIR] enroll NAME [--label TEXT]
+apagent [-d DIR] status [NAME]
+apagent --version
+```
+
+| Command | What it does |
+|---|---|
+| `init` | Makes the credential directory and key, or reports the key there, writes `id_ed25519.pub`, and prints the key's fingerprint and public key |
+| `node add` | Checks the name and URL and refuses a duplicate before connecting. Then connects once under the agent key and, for a host with no pin, shows its host key fingerprint: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. The approved key is pinned in `known_hosts` at once. The node refusing the not yet enrolled key is expected, since the host key is checked first. `nodes.yaml` is then read again, since the prompt may have waited long, the name and URL checked against it again, and the node recorded; only the write itself is not guarded against another apagent. The output names the host key, pinned now or already. A failure after the approval leaves the pin and records no node, so a retry uses the pin, asks nothing, and shows the fingerprint again; any other failure records nothing. A node written but whose directory sync failed (`fsutil.ErrPublishedNotDurable`) is recorded, with a warning |
+| `node list` | The nodes, by name |
+| `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apagent-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apagent` when nothing is left |
+| `status` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
+
+**Host keys.** Only `node add` trusts a host key on first use, and only
+interactively. Every other connection sets no approval handler, so a host
+with no pin is `ErrUnknownHostKey`, which `enroll` and `status` report with
+apagent's advice: only `node add` pins a host key, so remove the node from
+`nodes.yaml` and add it again. A pin that differs is always
+`ErrHostKeyMismatch`, never replaced. Removing and re-pinning a node are
+not commands yet.
+
+**Status** is node-level: whether apagent can work on the node, not whether
+a deployment has converged. A node that cannot be read is reported with a
+code, and the other nodes are still read:
+
+| Code | Meaning |
+|---|---|
+| `ok` | The node answered and holds the key in the agent role |
+| `not_agent` | The node answered but holds the key in another role |
+| `not_enrolled` | The node refused the key: its enrollment is pending, rejected or revoked, which the node does not tell apart |
+| `host_key_unknown` | `known_hosts` pins no host key for the node |
+| `host_key_mismatch` | The node's host key is not the one pinned |
+| `unavailable` | The node could not be reached or did not answer |
+
+```text
+$ apagent -d ~/.apagent status
+NODE              STATUS        NODE ROLE  STATE     AGENT ROLE  CHANGES
+finance-cosigner  not_enrolled  -          -         -           -
+finance-signer    ok            signer     unlocked  agent       review
+finance-cosigner: the node refuses this agent's key: its enrollment is pending, rejected or revoked
+```
+
+**Output.** Results go to stdout; prompts, warnings and logs go to stderr.
+Text a node sent, an error, and a path the operator gave are escaped with
+`termsafe.Line`; a node name, a URL and an enrollment label are printed as
+they are, since only text safe to show passes their checks. The exit code
+is 0 on success, `-h` included, which prints apagent's usage after any
+command. It is 1 when a command fails, an unreadable `nodes.yaml` included,
+or `status` finds a node that is not `ok`, and 2 for a usage error, an
+invalid node name or URL given on the command line included.
+
+### Boundary Tests
+
+- `test/arch/binary_dependencies_test.go` keeps `apagent` off every
+  `internal/signerapp` and signer store package.
+- `test/arch/apagent_boundary_test.go` keeps `cmd/apagent` and
+  `internal/apagentapp` from reaching the admin protocol, its IPC and
+  transport, the generation store, the keystore, key generation, mnemonics,
+  the signer-side provider registrations, and apshell's client
+  (`internal/engine/connect`, `internal/clientenroll`), on linux, darwin and
+  windows, as the binary rule is checked.
+- `apagent` is a logging host, and `internal/apagentapp` writes no output of
+  its own (see the logging [Enforcement](#enforcement)).
+
 ## Client Output and Logging
 
 Client programs produce four kinds of output, and each has one owner:
@@ -2262,7 +2415,7 @@ hide it.
 | Host | Where logs go |
 |---|---|
 | `apshell` REPL | stderr, through readline while it runs so the prompt is redrawn |
-| `apshell --script`, `--mcp`, `apapprover`, `apadmin` batch modes | stderr |
+| `apshell --script`, `--mcp`, `apapprover`, `apadmin` batch modes, `apagent` | stderr |
 | apconsole | `clientlog.Deferred`, pulled into the shell pane; written out on exit if the node has no shell |
 | `apadmin` TUI | `clientlog.Deferred`, written out on exit; lost notifications are shown live |
 | `appolicy`, `aplocalnet`, `applugin-checksum` | No handler, because they can't log (see [Enforcement](#enforcement)) |
@@ -2360,6 +2513,11 @@ interaction packages in [Main packages](#main-packages).
 | `internal/appresult/` | Shared structured result types |
 | `internal/command/help.go` | Help rendering (writes to `io.Writer`) |
 | `internal/addressbook/resolver.go` | Address resolution (aliases, sets, `@signers`, `@all`) |
+| `cmd/apagent/main.go` | apagent's command line: flags, the host-key prompt, rendering |
+| `internal/apagentapp/credentials.go` | The agent's credential directory: `Init`, `Open` and their refusals |
+| `internal/apagentapp/nodes.go` | `nodes.yaml`, node names and URLs, and `node add`'s host-key pin |
+| `internal/apagentapp/enroll.go` | Enrollment in the agent role |
+| `internal/apagentapp/status.go` | Node status and the connection to a node's API |
 
 ## Related Documentation
 

@@ -76,7 +76,7 @@ func TestParseEnrollmentCommand(t *testing.T) {
 		{"enroll-admin", "", "", false},
 		{"provision", "", "", false},
 		{"enroll bad\x1bescape", auth.RoleClient, "bad\x1bescape", true},
-		{"enroll " + strings.Repeat("a", maxEnrollmentLabelBytes+1), auth.RoleClient, strings.Repeat("a", maxEnrollmentLabelBytes+1), true},
+		{"enroll " + strings.Repeat("a", MaxEnrollmentLabelBytes+1), auth.RoleClient, strings.Repeat("a", MaxEnrollmentLabelBytes+1), true},
 	}
 	for _, tt := range tests {
 		role, label, ok := parseEnrollmentCommand(tt.command)
@@ -212,9 +212,9 @@ func TestValidEnrollmentLabel(t *testing.T) {
 		ok    bool
 	}{
 		{"", true}, {"laptop", true}, {"  padded label ", true}, {` ops "laptop" \ #1 ~`, true},
-		{strings.Repeat("a", maxEnrollmentLabelBytes), true},
-		{" " + strings.Repeat("a", maxEnrollmentLabelBytes) + " ", true},
-		{strings.Repeat("a", maxEnrollmentLabelBytes+1), false},
+		{strings.Repeat("a", MaxEnrollmentLabelBytes), true},
+		{" " + strings.Repeat("a", MaxEnrollmentLabelBytes) + " ", true},
+		{strings.Repeat("a", MaxEnrollmentLabelBytes+1), false},
 		{" ", false}, {"   ", false},
 		{"\u7530\u4e2d\u306e\u30ce\u30fc\u30c8PC", false}, {"phone \U0001f600", false}, {"a\u2e3bb", false}, {"e\u0301", false},
 		{"bad\x1bescape", false}, {"bad\x7f", false}, {"bad\xff", false}, {"bad\ttab", false},

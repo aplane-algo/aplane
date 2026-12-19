@@ -23,6 +23,7 @@
 | Signer data directory layout and store formats (store root, term envelopes, managed credential files, key type records, template files, stage address tables) | [ARCH_STORE.md](ARCH_STORE.md) |
 | Generations, reload, key watching, backup and restore | [ARCH_STORE.md](ARCH_STORE.md) |
 | Client data directory layout, endpoint registry, client caches | [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#client-data-model) |
+| apagent credential directory and its nodes file (`aplane.apagent-nodes.v1`, `nodes.yaml`) | [ARCH_SHELL.md](ARCH_SHELL.md#credential-directory), [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#agent-client-storage); source `internal/apagentapp` |
 | Policy document format and storage | [ARCH_POLICY.md](ARCH_POLICY.md#the-boundary), [`test/contracts/policy/v1/`](../test/contracts/policy/v1/) |
 | Approval and policy verdicts | [ARCH_POLICY.md](ARCH_POLICY.md#verdict-model) |
 | External check request (what a cosigner sends a source, and the answer it accepts) | [ARCH_POLICY.md](ARCH_POLICY.md#running-the-checks) |

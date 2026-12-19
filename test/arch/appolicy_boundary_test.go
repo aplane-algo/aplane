@@ -4,7 +4,6 @@
 package arch_test
 
 import (
-	"sort"
 	"strings"
 	"testing"
 )
@@ -55,32 +54,25 @@ var appolicyForbiddenTransitive = []string{
 // appolicy, not proof that it cannot touch a store: shared packages it uses
 // still expose store operations. The cmd/appolicy tests back it with checks
 // that check, fmt and explain change nothing outside the files they name.
+// It holds on every platform a release is built for.
 func TestAppolicyStaysOffTheStoreAndAdminProtocol(t *testing.T) {
-	imports := moduleImports(t)
-	var own []string
-	for pkg := range imports {
-		for _, prefix := range appolicyPackagePrefixes {
-			if pkg == prefix || strings.HasPrefix(pkg, prefix+"/") {
-				own = append(own, pkg)
-			}
-		}
-	}
-	sort.Strings(own)
-	if len(own) < len(appolicyPackagePrefixes) {
-		t.Fatalf("found %v, want every package in %v", own, appolicyPackagePrefixes)
-	}
 	forbidden := map[string]bool{}
 	for _, pkg := range appolicyForbiddenDirect {
 		forbidden[pkg] = true
 	}
-	for _, pkg := range own {
-		for _, imp := range imports[pkg] {
-			if forbidden[imp] {
-				t.Errorf("%s imports %s; appolicy works on policy files only", pkg, imp)
+	for _, goos := range releasePlatforms {
+		t.Run(goos, func(t *testing.T) {
+			imports := moduleImportsFor(t, goos)
+			for _, pkg := range boundaryPackages(t, imports, appolicyPackagePrefixes) {
+				for _, imp := range imports[pkg] {
+					if forbidden[imp] {
+						t.Errorf("%s imports %s; appolicy works on policy files only", pkg, imp)
+					}
+				}
+				if path := dependencyPath(imports, pkg, appolicyForbiddenTransitive...); path != nil {
+					t.Errorf("%s reaches %s", pkg, strings.Join(path, " -> "))
+				}
 			}
-		}
-		if path := dependencyPath(imports, pkg, appolicyForbiddenTransitive...); path != nil {
-			t.Errorf("%s reaches %s", pkg, strings.Join(path, " -> "))
-		}
+		})
 	}
 }
