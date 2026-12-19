@@ -161,6 +161,18 @@ func setupTestNodeWithUnlockMethod(t *testing.T, role noderole.Role, defaultPoli
 	ir.SetVerifiedPolicyState(initialPolicy, asaset.Empty(), nil)
 	ir.SetUnlocked()
 
+	// A restore or an unlock starts the key watcher, whose reloads must end
+	// before t.TempDir removes the store: one running waits out the store
+	// mutation lock, and one still to take it finds the signer not unlocked
+	// and leaves the store alone.
+	t.Cleanup(func() {
+		ir.StopKeyWatcher()
+		_ = server.withStoreMutation(func() error {
+			ir.SetRecovery()
+			return nil
+		})
+	})
+
 	cleanup := func() {}
 
 	return server, cleanup
