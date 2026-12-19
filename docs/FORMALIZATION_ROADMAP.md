@@ -1495,3 +1495,33 @@ in `referenceNameHeldLocked` and `referenceBaseLocked`, the
 fresh read itself, `LoadChangeQueue`'s directory sync), and
 `AssetCommitMovesPolicyBase` is the snapshot's digest of the ASA set
 (`TestApprovingAnAssetStalesPendingPolicyChanges`).
+
+Changed 2026-12-19: `recovery_binding.tla` binds an agent's enrollment
+approval to the `agent_changes` mode when it gives no key (decision 7 of the
+direct-mode design). Before, an approval that gave an agent no key took no
+digest, and RB6 flagged only an approval that gave a key: a switch to
+`direct` between the listing and the approval enrolled the agent under a
+mode the operator never confirmed, which RB6 did not observe. An enrollment
+digest is now the pair of whether the node holds the key and the mode
+(`EnrollDigestOf`), the code's `adminproto.ModeAndKeysDigest` over the
+mode and the keys, an empty list included, and `PublishEnroll` flags any
+approval sent another pair, so RB6 now covers every agent approval. The new
+guard is a constant, `NoKeyApprovalBindsMode` (TRUE in the code), and its
+negative control, `recovery_binding_negative_nokey.cfg`, the code before
+this change, violates RB6 in three steps (36 states at depth 3), with no
+listing and the mode still `review`: `Init`, where no key records the
+agent; `CheckEnroll`, accepting an approval sent no digest; `PublishEnroll`.
+An approval with no digest confirms no mode, which is what RB6 now asks.
+`recovery_binding_negative_enrollment.cfg`, written for the keyed case,
+now reports that no-key trace first; with `Init` restricted to
+`held = TRUE` it gives the keyed violation, at depth 3, while the no-key
+control holds there, so the two controls are independent. Normal run: 54,176 states
+at depth 29 (was 29,168 at depth 27); the larger digest set also moved every
+earlier control's counts, now recorded in `metrics.json`, each failing on
+the same invariant as before. Under mutation, with each control's other
+invariants checked alone: `NoKeyApprovalBindsMode` and
+`ApprovalChecksDelegation` off each break RB6 only; `RestoreChecksDelegation`
+off breaks RB5 only; `ApprovalUnderLock` and `ModeChangeUnderLock` off break
+RB5 and RB6 (RB6 sooner, at depth 5). `CheckEnroll`'s `~recovery`,
+`~approving` and `~enrolled` remain not load-bearing for any invariant, as
+before. No deep configuration: the normal one exhausts the space.

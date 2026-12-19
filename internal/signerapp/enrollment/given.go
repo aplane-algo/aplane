@@ -33,26 +33,40 @@ type KeyStore interface {
 	Config() *productruntime.RuntimeConfig
 }
 
+// delegates is the one decision on whether approving a key in role gives
+// it anything: the agent role is enrolled under the agent_changes mode and
+// given the aplane keys that record it, which may be none, and the operator
+// confirms both with a digest; a client is given nothing, reads nothing
+// and takes no digest. What the approval gives, what it reads and whether
+// it needs a digest all follow from it, so no role is given keys, or a
+// mode, that no digest confirms.
+func delegates(role auth.Role) bool {
+	return role == auth.RoleAgent
+}
+
 // givenTo is the one rule for what an enrollment gives: approving
 // fingerprint as role gives it the aplane key that records generatedBy when
-// role is the agent role and generatedBy is the agent's own principal. A
+// role delegates and generatedBy is the key's own principal in that role. A
 // client acts on every key, so a key that records one gives it nothing.
 func givenTo(role auth.Role, fingerprint, generatedBy string) bool {
 	recorded, recordedFingerprint, ok := auth.EnrolledKeyPrincipal(generatedBy)
-	return ok && role == auth.RoleAgent && recorded == auth.RoleAgent && recordedFingerprint == fingerprint
+	return ok && delegates(role) && recorded == role && recordedFingerprint == fingerprint
 }
 
-// gives is what approving fingerprint's request gives it: every key, in
-// selector order, under the agent_changes mode.
+// gives is what approving fingerprint's request gives it. An agent is
+// enrolled under the agent_changes mode, which decides whether its changes
+// wait for the operator's review, and given every key, in selector order,
+// that records it, which may be none. A client is given nothing.
 type gives struct {
 	fingerprint string
+	delegating  bool
 	keys        []adminproto.EnrollmentKey
 	mode        string
 }
 
-func newGives(fingerprint, mode string, keys []adminproto.EnrollmentKey) gives {
+func newGives(role auth.Role, fingerprint, mode string, keys []adminproto.EnrollmentKey) gives {
 	slices.SortFunc(keys, func(a, b adminproto.EnrollmentKey) int { return cmp.Compare(a.Selector, b.Selector) })
-	return gives{fingerprint: fingerprint, keys: keys, mode: mode}
+	return gives{fingerprint: fingerprint, delegating: delegates(role), keys: keys, mode: mode}
 }
 
 func (g gives) delegations() []adminproto.Delegation {
@@ -63,16 +77,20 @@ func (g gives) delegations() []adminproto.Delegation {
 	return out
 }
 
-// digest is the delegation digest that confirms the keys with the mode,
-// empty when the approval gives no key.
+// digest is the delegation digest that confirms an agent's keys, none
+// included, with the mode; a client's approval has none.
 func (g gives) digest() string {
-	return adminproto.DelegationDigest(g.mode, g.delegations())
+	if !g.delegating {
+		return ""
+	}
+	return adminproto.ModeAndKeysDigest(g.mode, g.delegations())
 }
 
 // delegation is what an operator is shown: the keys a result may list with
-// the rest counted, the mode and the digest; nothing when no key is given.
+// the rest counted, the mode and the digest, for every agent; nothing for a
+// client.
 func (g gives) delegation() adminproto.EnrollmentDelegation {
-	if len(g.keys) == 0 {
+	if !g.delegating {
 		return adminproto.EnrollmentDelegation{}
 	}
 	listed, omitted := adminproto.Reported(g.keys)
@@ -84,6 +102,14 @@ func (g gives) delegation() adminproto.EnrollmentDelegation {
 	}
 }
 
+// keysText says which keys an agent is given, for a refusal.
+func (g gives) keysText() string {
+	if len(g.keys) == 0 {
+		return "no aplane key"
+	}
+	return fmt.Sprintf("%d aplane key(s) it is recorded as generating, %s first", len(g.keys), g.keys[0].Selector)
+}
+
 // GivenFromSnapshot is what approving fingerprint's request as role gives
 // it, read from a published key index under the agent_changes mode, for an
 // operator to confirm. It reads no store, so a listing refetched on every
@@ -91,7 +117,7 @@ func (g gives) delegation() adminproto.EnrollmentDelegation {
 // the store mutation lock, and refuses a digest this listing reported if
 // the two differ.
 func GivenFromSnapshot(snapshot productruntime.KeyIndexSnapshot, role auth.Role, fingerprint, agentChanges string) adminproto.EnrollmentDelegation {
-	return newGives(fingerprint, agentChanges, servedTo(snapshot, role, fingerprint)).delegation()
+	return newGives(role, fingerprint, agentChanges, servedTo(snapshot, role, fingerprint)).delegation()
 }
 
 // servedTo is what the key index the signer serves gives fingerprint as
@@ -115,12 +141,14 @@ func servedTo(snapshot productruntime.KeyIndexSnapshot, role auth.Role, fingerpr
 // read once it is enrolled: the two must agree, or what the agent would
 // manage is not what the operator can confirm. A reload that failed after
 // an in-place write can leave the index behind the store, and the
-// approval waits for it to catch up (key_index_stale). It needs the signer
-// unlocked and out of recovery, and a key file that does not read refuses
-// it, since what that key records is not known.
+// approval waits for it to catch up (key_index_stale). It reads the
+// agent_changes mode too, which the agent is enrolled under whether or not
+// any key records it. It needs the signer unlocked and out of recovery,
+// and a key file that does not read refuses it, since what that key
+// records is not known.
 func (s Service) givesLocked(role auth.Role, fingerprint string) (gives, error) {
-	if role != auth.RoleAgent {
-		return gives{fingerprint: fingerprint}, nil
+	if !delegates(role) {
+		return newGives(role, fingerprint, "", nil), nil
 	}
 	if s.Keys.IsRecovery() {
 		return gives{}, protocol.WithCode(protocol.ResultCodeRecoveryBlocked,
@@ -145,7 +173,7 @@ func (s Service) givesLocked(role auth.Role, fingerprint string) (gives, error) 
 		return gives{}, protocol.WithCode(protocol.ResultCodeKeyIndexStale,
 			fmt.Errorf("the keys the signer serves are not yet its store's, so the aplane keys approving agent key %s gives it are not settled: a reload of the keys failed or has not run; approve again once the signer has reloaded them (locking and unlocking it reloads them)", fingerprint))
 	}
-	return newGives(fingerprint, string(s.Keys.Config().AgentChanges()), stored), nil
+	return newGives(role, fingerprint, string(s.Keys.Config().AgentChanges()), stored), nil
 }
 
 func signerLocked() error {
@@ -202,14 +230,14 @@ func sameKeys(a, b []adminproto.EnrollmentKey) bool {
 func delegationRefusal(role auth.Role, fingerprint string, given gives, confirmed string) error {
 	var err error
 	switch {
-	case len(given.keys) == 0:
+	case !given.delegating:
 		err = fmt.Errorf("approving %s key %s gives it no aplane key, unlike what its delegation digest confirmed; approve it without one", role, fingerprint)
 	case confirmed == "":
-		err = fmt.Errorf("approving agent key %s gives it %d aplane key(s) it is recorded as generating, %s first, under agent_changes %s; confirm them with the delegation digest this refusal reports",
-			fingerprint, len(given.keys), given.keys[0].Selector, given.mode)
+		err = fmt.Errorf("approving agent key %s gives it %s, under agent_changes %s; confirm that with the delegation digest this refusal reports",
+			fingerprint, given.keysText(), given.mode)
 	default:
-		err = fmt.Errorf("the %d aplane key(s) approving agent key %s gives it, or agent_changes (now %s), differ from what its delegation digest confirmed; confirm them with the digest this refusal reports",
-			len(given.keys), fingerprint, given.mode)
+		err = fmt.Errorf("what approving agent key %s gives it, %s under agent_changes %s, differs from what its delegation digest confirmed; confirm it with the digest this refusal reports",
+			fingerprint, given.keysText(), given.mode)
 	}
 	return protocol.WithCode(protocol.ResultCodeEnrollmentDelegationMismatch, err)
 }

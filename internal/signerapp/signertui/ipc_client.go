@@ -989,8 +989,9 @@ func (m Model) sendSignResponseCmd(requestID string, approved bool) tea.Cmd {
 
 // sendApproveEnrollmentCmd enrolls the key of a waiting enrollment request
 // in the role the operator was shown, which the signer compares with the
-// request's, under request ID id. An agent's approval confirms what it gives
-// with digest, which is empty when it gives nothing.
+// request's, under request ID id. An agent's approval confirms what it gives,
+// the agent_changes mode with any aplane keys, with digest, which an agent
+// given no key has too; a client's approval sends none.
 func (m Model) sendApproveEnrollmentCmd(id, fingerprint string, role auth.Role, digest string) tea.Cmd {
 	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 		return c.sendMessage(ApproveEnrollmentMessage{

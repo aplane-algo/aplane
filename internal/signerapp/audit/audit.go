@@ -177,6 +177,10 @@ type AuditEntry struct {
 	// restore_rollback_failed, and not given on any other refusal. On
 	// CLIENT_ENROLLED it names each key the enrollment gives the agent.
 	DelegatedKeys []string `json:"delegated_keys,omitempty"`
+	// AgentChanges is, on an agent's CLIENT_ENROLLED, the agent_changes
+	// mode the approval's delegation digest confirmed and the agent was
+	// enrolled under.
+	AgentChanges string `json:"agent_changes,omitempty"`
 	// GenerationIDsOmitted, ArchiveEntriesOmitted and SkippedKeysOmitted
 	// count the members left out of a list longer than an entry holds: the
 	// list is then a sample, and the omitted names are not recorded anywhere.
@@ -407,7 +411,7 @@ func normalizeEntry(entry AuditEntry) AuditEntry {
 		&entry.TxnAuth, &entry.TxnSender, &entry.TxnType, &entry.TxID,
 		&entry.RemoteAddr, &entry.PolicyRuleID, &entry.ApprovalSource, &entry.WitnessKeyID,
 		&entry.ArchiveSHA256, &entry.GenerationID, &entry.ParentGenerationID,
-		&entry.ManifestSHA256, &entry.LiveInventorySHA256, &entry.ClientLabel, &entry.SSHFingerprint, &entry.Role,
+		&entry.ManifestSHA256, &entry.LiveInventorySHA256, &entry.ClientLabel, &entry.SSHFingerprint, &entry.Role, &entry.AgentChanges,
 		&entry.ResultCode, &entry.ExpectedPolicySetSHA256, &entry.ExpectedSnapshotSHA256,
 		&entry.BasePolicySetSHA256, &entry.PolicySetSHA256, &entry.ASAAction,
 		&entry.Network, &entry.GenesisHash, &entry.GroupID,
@@ -1282,9 +1286,10 @@ func (a *AuditLogger) LogClientEnrollmentRequested(sshFingerprint string, role a
 
 // LogClientEnrolledContext logs that an admin session enrolled a key in
 // role, by approving its request (remoteAddr is where the request came
-// from) or by importing it (remoteAddr empty), with the aplane keys the
-// enrollment gives an agent.
-func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string, delegated []adminproto.Delegation) {
+// from) or by importing it (remoteAddr empty), with the agent_changes mode
+// an agent's approval confirmed and enrolled it under and the aplane keys
+// it gives it.
+func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr, agentChanges string, delegated []adminproto.Delegation) {
 	entry := sessionAuditFields(ctx)
 	entry.Role = string(role)
 	entry.Event = AuditClientEnrolled
@@ -1292,6 +1297,7 @@ func (a *AuditLogger) LogClientEnrolledContext(ctx adminserver.SessionContext, s
 	entry.RemoteAddr = remoteAddr
 	entry.SSHFingerprint = sshFingerprint
 	entry.ClientLabel = label
+	entry.AgentChanges = agentChanges
 	entry.DelegatedKeys = delegatedKeys(delegated)
 	a.Log(entry)
 }

@@ -52,6 +52,7 @@ Each line is a JSON object with the following fields:
 | `skipped_keys_omitted` | int | Keys left out of `skipped_keys` |
 | `delegated_keys` | string[] | On a restore or rollback outcome: each key it gives to an agent enrolled on the node, as `<selector> agent:<fingerprint>`, at most 64. Given on success and on `result_code` `recovery_blocked`, perhaps given on `restore_rollback_failed`, not given on any other refusal. On `CLIENT_ENROLLED`, each key an agent's enrollment gives it |
 | `delegated_keys_omitted` | int | Keys left out of `delegated_keys` |
+| `agent_changes` | string | On an agent's `CLIENT_ENROLLED`: the `agent_changes` mode, `review` or `direct`, that the approval's delegation digest confirmed and the agent was enrolled under, with or without keys |
 | `replace_existing` | bool | Whether a credential restore was authorized to replace existing entries |
 | `operation_id` | string | Durable restore operation identifier, or the request ID of a policy, ASA set or policy preset change, or the ID of a signing or planning request (the client's `request_id` when it sent one, else a random ID the signer minted; see [Signing](#signing)) |
 | `result_code` | string | Result code of a failed or uncertain policy, ASA set or policy preset change, and of a failed unlock, reconcile, backup deletion, key type change, credential restore or restore rollback |
@@ -285,7 +286,7 @@ LogicSig argument values.
 | `SETTING_CHANGED` | Admin setting change saved (`setting`, `old_value`, `new_value`) |
 | `SETTING_SAVE_ERROR` | An admin setting change could not be saved: `setting`, the value in `new_value`, `in_effect` (`true` with `outcome` `applied`: a restrictive value left in effect, which a restart reverts; `false` with `outcome` `failed`: nothing changed), and the cause in `reason` |
 | `CLIENT_ENROLLMENT_REQUESTED` | A key asked to be enrolled, as a client (`enroll`) or an agent (`enroll-agent`); the request waits for the operator (`role` is the role asked for, principal `client:<fingerprint>` or `agent:<fingerprint>` to match, `client_label` carries the requested label) |
-| `CLIENT_ENROLLED` | SSH key enrolled by the operator in `role`, by approving its request or importing the key (imports are always `client`; `client_label` carries its display label; `remote_addr` is empty for an import). An agent's carries `delegated_keys`, the aplane keys recording it as their generator that the operator confirmed it would manage |
+| `CLIENT_ENROLLED` | SSH key enrolled by the operator in `role`, by approving its request or importing the key (imports are always `client`; `client_label` carries its display label; `remote_addr` is empty for an import). An agent's carries `agent_changes`, the mode the operator confirmed it is enrolled under, and `delegated_keys`, the aplane keys recording it as their generator that the operator confirmed it would manage, if any |
 | `CLIENT_ENROLLMENT_REJECTED` | The operator rejected a waiting enrollment request (`role` is the role it asked for) |
 | `CLIENT_KEY_REVOKED` | Enrolled SSH key, of either `role`, revoked by the operator; its connections were flagged and closed |
 

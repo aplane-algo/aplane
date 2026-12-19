@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -80,13 +81,15 @@ func listedSelectors(entry map[string]any) []string {
 	return out
 }
 
+// agentDigest is the digest that confirms an agent's approval giving it the
+// keys selected, none included, under mode.
 func agentDigest(mode, fingerprint string, selectors ...string) string {
 	sorted := slices.Sorted(slices.Values(selectors))
 	delegations := make([]adminproto.Delegation, len(sorted))
 	for i, selector := range sorted {
 		delegations[i] = adminproto.Delegation{Selector: selector, Fingerprint: fingerprint}
 	}
-	return adminproto.DelegationDigest(mode, delegations)
+	return adminproto.ModeAndKeysDigest(mode, delegations)
 }
 
 func generateKeyFor(t *testing.T, server *Signer, principal, label string) string {
@@ -115,6 +118,108 @@ func requireMismatch(t *testing.T, ir *productruntime.Runtime, key ssh.PublicKey
 	return want
 }
 
+// An agent that no key records is listed with the agent_changes mode and
+// the digest of it and no key, and its approval is bound to that mode: a
+// switch to direct after the listing refuses the approval, reporting
+// direct and its digest, and a switch back to review refuses the approval
+// sent with direct's. Each switch goes through the admin setting update,
+// under the store mutation lock. With the digest of the mode in force, the
+// agent is enrolled. A client's request beside it is listed and approved
+// as before, with no mode and no digest.
+func TestAnAgentGivenNoKeyIsBoundToTheModeItWasListedUnder(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	useTestAuditLog(t, server)
+	ir := server.productRuntime()
+	wire := newEnrollmentWire(t, server)
+	svc := server.enrollmentService()
+	agentKey, clientKey := testClientKey(t), testClientKey(t)
+	agent, client := ssh.FingerprintSHA256(agentKey), ssh.FingerprintSHA256(clientKey)
+	if _, err := svc.Request(agentKey, auth.RoleAgent, "builder", "10.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Request(clientKey, auth.RoleClient, "laptop", "10.0.0.1:2"); err != nil {
+		t.Fatal(err)
+	}
+	setMode := func(mode string) {
+		t.Helper()
+		if err := server.adminServices().adminApp().UpdateAdminSetting(context.Background(), adminproto.UpdateAdminSettingRequest{
+			OperationID: "agent-changes-" + mode, Key: adminproto.AdminSettingAgentChanges, Value: mode,
+		}); err != nil {
+			t.Fatalf("UpdateAdminSetting(agent_changes %s) = %v", mode, err)
+		}
+	}
+
+	listed := wire.pending(agent)
+	review := agentDigest("review", agent)
+	if listed["generated_keys"] != float64(0) || listed["agent_changes"] != "review" || listed["delegation_digest"] != review || listed["delegated"] != nil {
+		t.Fatalf("listing = %v, want no key under review and their digest", listed)
+	}
+	if listed := wire.pending(client); listed["agent_changes"] != nil || listed["delegation_digest"] != nil {
+		t.Fatalf("a client's listing = %v, want no mode and no digest", listed)
+	}
+
+	setMode("direct")
+	direct := requireMismatch(t, ir, agentKey, wire.approve(agent, auth.RoleAgent, review), "direct")
+	if relisted := wire.pending(agent); relisted["delegation_digest"] != direct {
+		t.Fatalf("listing under direct = %v, want the digest %s", relisted, direct)
+	}
+	setMode("review")
+	if again := requireMismatch(t, ir, agentKey, wire.approve(agent, auth.RoleAgent, direct), "review"); again != review {
+		t.Fatalf("the refusal under review reports %s, want the listing's %s", again, review)
+	}
+
+	approved := wire.approve(agent, auth.RoleAgent, review)
+	if approved["success"] != true || approved["agent_changes"] != "review" || approved["delegation_digest"] != review || approved["delegated"] != nil {
+		t.Fatalf("approval with the digest under review = %v", approved)
+	}
+	if role, enrolled := ir.EnrolledRole(agentKey); !enrolled || role != auth.RoleAgent {
+		t.Fatal("the confirmed approval did not enroll the agent")
+	}
+	if reply := wire.approve(client, auth.RoleClient, ""); reply["success"] != true || reply["agent_changes"] != nil || reply["delegation_digest"] != nil {
+		t.Fatalf("client approval = %v, want it enrolled with no mode and no digest", reply)
+	}
+}
+
+// An agent's approval runs under the daemon's store mutation lock, the one
+// every agent_changes update and key write publishes under, so neither lands
+// between the approval's check and its publish: while that lock is held
+// elsewhere the approval does not answer, and once it is released the
+// approval enrolls the agent with the listing's digest.
+func TestAgentApprovalWaitsForTheStoreMutationLock(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	useTestAuditLog(t, server)
+	key := testClientKey(t)
+	fingerprint := ssh.FingerprintSHA256(key)
+	if _, err := server.enrollmentService().Request(key, auth.RoleAgent, "", "10.0.0.1:1"); err != nil {
+		t.Fatal(err)
+	}
+	digest, _ := newEnrollmentWire(t, server).pending(fingerprint)["delegation_digest"].(string)
+
+	type answer struct {
+		result adminproto.ApproveEnrollmentResult
+		err    error
+	}
+	server.storeMutationLock.Lock()
+	done := make(chan answer, 1)
+	go func() {
+		result, err := server.adminServices().ApproveEnrollment(adminserver.SessionContext{},
+			adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleAgent, DelegationDigest: digest})
+		done <- answer{result, err}
+	}()
+	select {
+	case got := <-done:
+		server.storeMutationLock.Unlock()
+		t.Fatalf("the approval answered %+v, %v while the store mutation lock was held", got.result, got.err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	server.storeMutationLock.Unlock()
+	if got := <-done; got.err != nil || got.result.DelegationDigest != digest {
+		t.Fatalf("approval once the lock was released = %+v, %v", got.result, got.err)
+	}
+}
+
 // A revoked agent that asks to be enrolled again is listed with the keys it
 // generated before, and the approval gives it what the operator confirmed:
 // a key restored, a key written for it and a change of agent_changes after
@@ -135,7 +240,8 @@ func TestAgentApprovalGivesWhatTheOperatorConfirmed(t *testing.T) {
 	if _, err := svc.Request(key, auth.RoleAgent, "builder", "10.0.0.1:1"); err != nil {
 		t.Fatal(err)
 	}
-	if reply := wire.approve(fingerprint, auth.RoleAgent, ""); reply["success"] != true || reply["delegation_digest"] != nil {
+	noKey := requireMismatch(t, ir, key, wire.approve(fingerprint, auth.RoleAgent, ""), "review")
+	if reply := wire.approve(fingerprint, auth.RoleAgent, noKey); reply["success"] != true || reply["delegation_digest"] != noKey {
 		t.Fatalf("first approval of an agent with no keys = %v", reply)
 	}
 	kept := generateKeyFor(t, server, principal, "builder-1")
@@ -394,7 +500,7 @@ func TestAgentApprovalNeedsTheSignerUnlockedAndOutOfRecovery(t *testing.T) {
 }
 
 // The announcement of an agent's request carries what approving it gives,
-// as its listing does.
+// as its listing does, an agent given no key included.
 func TestAgentRequestAnnouncementCarriesWhatItsApprovalGives(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
@@ -418,5 +524,21 @@ func TestAgentRequestAnnouncementCarriesWhatItsApprovalGives(t *testing.T) {
 	if announced["generated_keys"] != float64(1) || announced["agent_changes"] != "review" ||
 		announced["delegation_digest"] != agentDigest("review", fingerprint, selector) || !slices.Equal(listedSelectors(announced), []string{selector}) {
 		t.Fatalf("announcement = %v, want the agent's key, mode and digest", announced)
+	}
+
+	// An agent no key records is announced with the mode and its digest.
+	other := testClientKey(t)
+	if _, err := server.enrollmentService().Request(other, auth.RoleAgent, "", "10.0.0.1:2"); err != nil {
+		t.Fatal(err)
+	}
+	announced = nil
+	for _, message := range adminConn.messages(t) {
+		if message["type"] == protocol.MsgTypeClientEnrollmentRequest && message["ssh_fingerprint"] == ssh.FingerprintSHA256(other) {
+			announced = message
+		}
+	}
+	if announced["generated_keys"] != float64(0) || announced["agent_changes"] != "review" ||
+		announced["delegation_digest"] != agentDigest("review", ssh.FingerprintSHA256(other)) || announced["delegated"] != nil {
+		t.Fatalf("announcement of an agent given no key = %v, want the mode and its digest", announced)
 	}
 }

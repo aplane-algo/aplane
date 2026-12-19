@@ -11,9 +11,13 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
 const confirmAgent = "SHA256:AgentAgentAgentAgentAgentAgentAgentAgent12"
@@ -53,10 +57,11 @@ func confirmFromClients(t *testing.T, client *IPCClient, given protocol.Enrollme
 }
 
 // The confirmation fits the smallest window, in the TUI and standalone
-// under the tallest status bar, with the most keys a listing names and
-// every label hostile: each key's label is quoted in ASCII on a row of its
-// own, the keys scroll a page at a time, and the buttons stay in view, as
-// does the approval in flight.
+// under the tallest status bar, with the most keys a listing names, every
+// label hostile, a refusal's line and the agent_changes mode's row: each
+// key's label is quoted in ASCII on a row of its own, the keys scroll a
+// page at a time, and the buttons stay in view, as does the approval in
+// flight.
 func TestAgentConfirmationFitsTheSmallestWindow(t *testing.T) {
 	for name, window := range map[string]func(m Model) Model{
 		"plain": func(m Model) Model { return m },
@@ -71,8 +76,10 @@ func TestAgentConfirmationFitsTheSmallestWindow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := window(confirmFromClients(t, nil, manyGivenKeys()))
 			m.agentEnrollment.label = hostileKeyLabel
+			m.agentEnrollment.refused = true
 			view := requireFits(t, m, MinWidth, MinHeight)
-			for _, want := range []string{"Fingerprint: " + confirmAgent, "Role: agent", "KEY00", "listed; up/down to scroll", "and 7 more not listed", "CANCEL", "APPROVE"} {
+			for _, want := range []string{"Fingerprint: " + confirmAgent, "Role: agent", "The signer refused",
+				"Role: agent, changes applied without your review (agent_changes direct)", "KEY00", "listed; up/down to scroll", "and 7 more not listed", "CANCEL", "APPROVE"} {
 				if !strings.Contains(view, want) {
 					t.Fatalf("the confirmation lacks %q:\n%s", want, view)
 				}
@@ -186,8 +193,8 @@ func TestCancellingTheConfirmationLeavesTheRequestWaiting(t *testing.T) {
 	m = Model{viewState: ViewKeyList, connectionState: ConnectionConnected, width: 80, height: 24, adminClient: client}
 	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent"}})
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
-	if view := requireFits(t, m, 80, 24); !strings.Contains(view, "could not be read while the signer was locked; unlock to approve") {
-		t.Fatalf("the confirmation does not say the keys were not read:\n%s", view)
+	if view := requireFits(t, m, 80, 24); !strings.Contains(view, "What it gives could not be read while the signer was locked;") || strings.Contains(view, "agent_changes") {
+		t.Fatalf("the confirmation does not say what it gives was not read:\n%s", view)
 	}
 	_, cmd = m.handleKeyPress(browserKey("y"))
 	if sent := sentApprovalMessage(t, written, cmd); sent.DelegationDigest != "" || sent.Role != "agent" {
@@ -195,19 +202,118 @@ func TestCancellingTheConfirmationLeavesTheRequestWaiting(t *testing.T) {
 	}
 }
 
+// A refusal for what the approval gives puts the focus back on Cancel, as
+// the confirmation opens: an Enter meant for the approval that was refused
+// does not confirm what the confirmation shows now.
+func TestARefusalPutsTheFocusBackOnCancel(t *testing.T) {
+	armImmediately(t)
+	client, written := wireClient(t)
+	m := confirmFromClients(t, client, twoGivenKeys())
+	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	if m.agentEnrollment.focus != 1 {
+		t.Fatalf("tab left the focus on %d, want APPROVE", m.agentEnrollment.focus)
+	}
+	next, cmd := m.handleKeyPress(browserKey("enter"))
+	m = next.(Model)
+	if sent := sentApprovalMessage(t, written, cmd); sent.DelegationDigest != "DIGEST" {
+		t.Fatalf("enter on APPROVE sent %+v, want the listing's digest", sent)
+	}
+	m = updateModel(t, m, ApproveEnrollmentResultMsg{ID: m.agentEnrollment.requestID, Code: protocol.ResultCodeEnrollmentDelegationMismatch,
+		Error: "differ", Fingerprint: confirmAgent, Delegation: protocol.EnrollmentDelegation{AgentChanges: "direct", DelegationDigest: "NOW"}})
+	if m.viewState != ViewAgentEnrollmentConfirm || m.agentEnrollment.focus != 0 {
+		t.Fatalf("the refusal left view %v, focus %d, want the confirmation with Cancel focused", m.viewState, m.agentEnrollment.focus)
+	}
+	next, cmd = m.handleKeyPress(browserKey("enter"))
+	if cmd != nil || next.(Model).viewState == ViewAgentEnrollmentConfirm {
+		t.Fatalf("enter after the refusal sent an approval or kept the confirmation (view %v)", next.(Model).viewState)
+	}
+}
+
+// Under direct the confirmation's role row is drawn as a warning, since the
+// agent's changes then apply without the operator's review; under review it
+// is not.
+func TestUnderDirectTheRoleRowIsAWarning(t *testing.T) {
+	// The style only shows under a colour profile, which is the whole
+	// process's: no test in this package may run in parallel with this one.
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(profile)
+
+	direct := termsafe.Field("Role: ", "agent, changes applied without your review (agent_changes direct)", 80)
+	if got, want := agentRoleRow(adminproto.AgentChangesDirect, 80), warningStyle.Render(direct); got != want || got == direct {
+		t.Fatalf("role row under direct = %q, want the warning %q", got, want)
+	}
+	review := termsafe.Field("Role: ", "agent, changes held for your review (agent_changes review)", 80)
+	if got := agentRoleRow(adminproto.AgentChangesReview, 80); got != review {
+		t.Fatalf("role row under review = %q, want the plain %q", got, review)
+	}
+}
+
+// Every agent's confirmation shows the agent_changes mode it enrolls the
+// agent under and what that does with the agent's changes, an agent given
+// no key included, and sends the digest of the mode: from the popup and
+// from the Enrolled Clients list. Under direct it says the changes apply
+// without the operator's review. A refusal after the mode changed shows the
+// mode now, and confirming it sends the refusal's digest.
+func TestTheConfirmationShowsTheModeForEveryAgent(t *testing.T) {
+	armImmediately(t)
+	underDirect := protocol.EnrollmentDelegation{AgentChanges: "direct", DelegationDigest: "DIRECT"}
+	client, written := wireClient(t)
+	m := Model{viewState: ViewKeyList, connectionState: ConnectionConnected, width: 80, height: 24, adminClient: client}
+	none := 0
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
+		ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent", GeneratedKeys: &none, Delegation: underDirect}})
+	if view := requireFits(t, m, 80, 24); !strings.Contains(view, "no aplane key, agent_changes direct") {
+		t.Fatalf("the popup of an agent given no key does not name the mode:\n%s", view)
+	}
+	m = updateModel(t, m, typed("y"))
+	view := requireFits(t, m, 80, 24)
+	if m.viewState != ViewAgentEnrollmentConfirm || !strings.Contains(view, "Role: agent, changes applied without your review (agent_changes direct)") ||
+		!strings.Contains(view, "Gives this agent no aplane key.") {
+		t.Fatalf("the confirmation of an agent given no key under direct (view %v):\n%s", m.viewState, view)
+	}
+	next, cmd := m.handleKeyPress(browserKey("y"))
+	m = next.(Model)
+	if sent := sentApprovalMessage(t, written, cmd); sent.DelegationDigest != "DIRECT" || sent.Role != "agent" {
+		t.Fatalf("sent %+v, want the digest of direct", sent)
+	}
+
+	underReview := protocol.EnrollmentDelegation{AgentChanges: "review", DelegationDigest: "REVIEW"}
+	m = updateModel(t, m, ApproveEnrollmentResultMsg{ID: m.agentEnrollment.requestID, Code: protocol.ResultCodeEnrollmentDelegationMismatch,
+		Error: "differ", Fingerprint: confirmAgent, Delegation: underReview})
+	view = requireFits(t, m, 80, 24)
+	if m.viewState != ViewAgentEnrollmentConfirm || !strings.Contains(view, "The signer refused") ||
+		!strings.Contains(view, "Role: agent, changes held for your review (agent_changes review)") || strings.Contains(view, "without your review") {
+		t.Fatalf("the refusal after a switch to review (view %v):\n%s", m.viewState, view)
+	}
+	m.adminClient, written = wireClient(t)
+	_, cmd = m.handleKeyPress(browserKey("y"))
+	if sent := sentApprovalMessage(t, written, cmd); sent.DelegationDigest != "REVIEW" {
+		t.Fatalf("sent %+v, want the refusal's digest", sent)
+	}
+
+	client, written = wireClient(t)
+	m = confirmFromClients(t, client, underDirect)
+	if view := requireFits(t, m, 80, 24); !strings.Contains(view, "Role: agent, changes applied without your review (agent_changes direct)") {
+		t.Fatalf("the confirmation from the list does not name the mode:\n%s", view)
+	}
+	_, cmd = m.handleKeyPress(browserKey("y"))
+	if sent := sentApprovalMessage(t, written, cmd); sent.DelegationDigest != "DIRECT" {
+		t.Fatalf("sent %+v from the list, want the digest of direct", sent)
+	}
+}
+
 func typed(key string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)} }
 
 // agentAnnounced is the announcement of agent id's request, whose approval
-// gives it one key; with given false, it gives none.
+// gives it one key under review; with given false, it gives it none, under
+// review all the same.
 func agentAnnounced(id string, given bool) ClientEnrollmentRequestReceivedMsg {
 	count := 0
-	var delegation protocol.EnrollmentDelegation
+	delegation := protocol.EnrollmentDelegation{AgentChanges: "review", DelegationDigest: "DIGEST-" + id}
 	if given {
 		count = 1
-		delegation = protocol.EnrollmentDelegation{
-			Delegated:    []protocol.EnrollmentKey{{Selector: "KEY" + strings.Repeat(id, 55), KeyType: "native.ed25519"}},
-			AgentChanges: "review", DelegationDigest: "DIGEST-" + id,
-		}
+		delegation.Delegated = []protocol.EnrollmentKey{{Selector: "KEY" + strings.Repeat(id, 55), KeyType: "native.ed25519"}}
 	}
 	return ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
 		ID: "enroll-" + id, SSHFingerprint: "SHA256:agent" + id, Role: "agent", GeneratedKeys: &count, Delegation: delegation,
@@ -260,15 +366,16 @@ func TestRequestsWaitBehindTheConfirmation(t *testing.T) {
 
 	m = updateModel(t, m, typed("y"))
 	waiting("C's APPROVE", "SHA256:agentC")
-	if view := requireFits(t, m, 100, 40); !strings.Contains(view, "Gives this agent no aplane key.") {
-		t.Fatalf("the confirmation of an agent given nothing:\n%s", view)
+	if view := requireFits(t, m, 100, 40); !strings.Contains(view, "Gives this agent no aplane key.") ||
+		!strings.Contains(view, "Role: agent, changes held for your review (agent_changes review)") {
+		t.Fatalf("the confirmation of an agent given no key:\n%s", view)
 	}
 	m = updateModel(t, m, agentAnnounced("D", true))
 	m.adminClient, written = wireClient(t)
 	next, cmd = m.Update(typed("y"))
 	m = next.(Model)
-	if sent := sentApprovalMessage(t, written, cmd); sent.Fingerprint != "SHA256:agentC" || sent.DelegationDigest != "" {
-		t.Fatalf("sent %+v, want C's approval with no digest", sent)
+	if sent := sentApprovalMessage(t, written, cmd); sent.Fingerprint != "SHA256:agentC" || sent.DelegationDigest != "DIGEST-C" {
+		t.Fatalf("sent %+v, want C's approval with the digest of its mode", sent)
 	}
 	m = updateModel(t, m, ApproveEnrollmentResultMsg{ID: m.agentEnrollment.requestID, Code: protocol.ErrCodeInvalidRequest,
 		Error: "no enrollment request is waiting", Fingerprint: "SHA256:agentC"})

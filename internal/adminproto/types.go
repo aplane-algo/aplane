@@ -100,8 +100,10 @@ type EnrollmentKey struct {
 // EnrollmentDelegation is what approving an enrollment request gives the
 // key: the aplane keys it will manage, at most 64 listed in selector order
 // and the rest counted, under the node's agent_changes mode, which
-// DelegationDigest confirms with them. A client's approval gives nothing,
-// and so does an agent's that no key records: both are the zero value.
+// ModeAndKeysDigest confirms with them. An agent's approval always
+// carries the mode and the digest, an agent that no key records included,
+// since it enrolls the agent under the mode. A client's approval gives
+// nothing and is the zero value.
 type EnrollmentDelegation struct {
 	Delegated        []EnrollmentKey
 	DelegatedOmitted int
@@ -112,8 +114,9 @@ type EnrollmentDelegation struct {
 // ApproveEnrollmentRequest enrolls the key of a waiting enrollment request
 // in Role, which must be the role the request asks for. Label, when set,
 // replaces the label the key asked for. DelegationDigest confirms what the
-// approval gives, as the request's listing reported it; empty when it gives
-// nothing.
+// approval gives, as the request's listing reported it: required for an
+// agent, whose approval gives it the mode with any keys, and empty for a
+// client.
 type ApproveEnrollmentRequest struct {
 	Fingerprint      string
 	Role             auth.Role

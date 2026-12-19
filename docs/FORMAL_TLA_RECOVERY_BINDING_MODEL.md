@@ -1,24 +1,26 @@
 # Recovery Binding Machine-Checkable Model
 
 > Status: TLC checked over the full finite state space; the recorded positive
-> run generated 29,168 distinct reachable states at depth 27 with no
+> run generated 54,176 distinct reachable states at depth 29 with no
 > counterexamples. The expected-failure negative control
 > (`recovery_binding_negative.cfg`, `RecoveryBindsSelection = FALSE` and
 > `MaintenanceReadsRoot = FALSE`) violates `RB1_MaintenanceFollowsRoot` after
-> 145 distinct states at depth 5, and the second
+> 138 distinct states at depth 5, and the second
 > (`recovery_binding_negative_keep.cfg`, `KeepNeedsBoundSelection = FALSE`)
-> violates `RB4_BindingFollowsRoot` after 63 distinct states at depth 4. The
+> violates `RB4_BindingFollowsRoot` after 59 distinct states at depth 4. The
 > three restore delegation controls violate
 > `RB5_RestoreDelegatesOnlyWhatWasConfirmed`:
 > `recovery_binding_negative_delegation.cfg` (`RestoreChecksDelegation =
-> FALSE`) after 200 distinct states at depth 5,
+> FALSE`) after 364 distinct states at depth 6,
 > `recovery_binding_negative_approval.cfg` (`ApprovalUnderLock = FALSE`)
-> after 190 at depth 5, and `recovery_binding_negative_mode.cfg`
-> (`ModeChangeUnderLock = FALSE`) after 733 at depth 7. The enrollment
-> delegation control, `recovery_binding_negative_enrollment.cfg`
-> (`ApprovalChecksDelegation = FALSE`), violates
-> `RB6_EnrollmentGivesOnlyWhatWasConfirmed` after 61 distinct states at
-> depth 3. Each must keep producing that exact counterexample.
+> after 352 at depth 6, and `recovery_binding_negative_mode.cfg`
+> (`ModeChangeUnderLock = FALSE`) after 1,425 at depth 8. The two enrollment
+> delegation controls violate `RB6_EnrollmentGivesOnlyWhatWasConfirmed`:
+> `recovery_binding_negative_enrollment.cfg` (`ApprovalChecksDelegation =
+> FALSE`) after 38 distinct states at depth 3, and
+> `recovery_binding_negative_nokey.cfg` (`NoKeyApprovalBindsMode = FALSE`,
+> the code before the enrollment mode binding) after 36 at depth 3. Each
+> must keep producing that exact counterexample.
 
 This model picks up where [the store-root commit
 model](FORMAL_TLA_STORE_ROOT_COMMIT_MODEL.md) leaves off. That model says how
@@ -32,8 +34,9 @@ serves from, and the generation that recovery maintenance (deleted-archive
 list and prune) operates on. It also follows what a restore gives to the
 agents enrolled on the node, which the operator confirms with the delegation
 digest of the restore's preview, and what an agent's enrollment approval
-gives it, which the operator confirms with the digest of the request's
-listing.
+gives it, the `agent_changes` mode it enrolls the agent under and any keys
+that record the agent, which the operator confirms with the digest of the
+request's listing.
 
 The spec lives at [formal/recovery_binding.tla](formal/recovery_binding.tla).
 
@@ -46,7 +49,7 @@ The spec lives at [formal/recovery_binding.tla](formal/recovery_binding.tla).
 | RB3 | A key cache behind the root means the runtime is mid-mutation or in recovery | `RB3_StaleCacheImpliesRecoveryOrMutation` |
 | RB4 | Outside a mutation, the keystore's binding is the root's generation | `RB4_BindingFollowsRoot` |
 | RB5 | A restore or rollback gives a key to an enrolled agent only as the digest it was sent confirms: to that agent, under the `agent_changes` mode in effect when it commits | `RB5_RestoreDelegatesOnlyWhatWasConfirmed` |
-| RB6 | An agent's enrollment approval gives it the keys that record it as their generator only as the digest it was sent confirms: those keys, under the `agent_changes` mode in effect when it publishes | `RB6_EnrollmentGivesOnlyWhatWasConfirmed` |
+| RB6 | An agent's enrollment approval enrolls it under the `agent_changes` mode in effect when it publishes, and gives it the keys that record it as their generator, none included, only as the digest it was sent confirms both | `RB6_EnrollmentGivesOnlyWhatWasConfirmed` |
 
 ## What TLC actually verifies
 
@@ -187,10 +190,15 @@ The transitions transcribe the post-commit reload and the recovery paths:
   that records the agent as its generator in each, refuses with
   `key_index_stale` unless the two lists name the same keys, reads the
   `agent_changes` mode, and compares their digest
-  (`adminproto.DelegationDigest`) with the one it was sent
+  (`adminproto.ModeAndKeysDigest`) with the one it was sent
   (`ApprovalChecksDelegation`), refusing a difference with
   `enrollment_delegation_mismatch` before it retires the agent's old
-  changes or publishes. It then publishes the registry
+  changes or publishes. An agent that no key records has a digest too,
+  over the mode and an empty key list, which its listing reports and its
+  approval must send back (`NoKeyApprovalBindsMode`): the approval enrolls
+  it under the mode, and under `direct` its changes apply without the
+  operator's review. A client's approval gives nothing and has none. The
+  approval then publishes the registry
   (`productruntime.Runtime.ApproveEnrollment`) and releases the lock. The
   digest it was sent is one a listing showed or none. `EnrollPreview` is
   the request's listing and announcement
@@ -211,7 +219,7 @@ The transitions transcribe the post-commit reload and the recovery paths:
   `updateAdminSettingLocked`, which publishes under the same lock
   (`ModeChangeUnderLock`).
 
-The first four constants are the reload's guards and the last four the
+The first four constants are the reload's guards and the last five the
 delegation's, confirmed by mutation:
 
 | Mutation | Result |
@@ -222,10 +230,11 @@ delegation's, confirmed by mutation:
 | `RecoveryBeforeRelease = FALSE` alone | RB2 and RB3 fail: a request is served from the stale cache between lock release and recovery entry |
 | `RecoveryBindsSelection` and `MaintenanceReadsRoot` `FALSE` (negative control) | RB1 fails in five steps: commit, build, reload fails with the binding left, prune acts on the old generation |
 | `KeepNeedsBoundSelection = FALSE` (negative control) | RB4 fails in four steps: commit, build, the view is kept |
-| `RestoreChecksDelegation = FALSE` alone (negative control) | RB5 fails in five steps: the agent's approval is checked and published, a restore sent no digest goes on, and commits giving the key to the agent; RB1 to RB4 and RB6 hold |
-| `ApprovalUnderLock = FALSE` alone (negative control) | RB5 fails in five steps: a restore checks that it gives nothing, the agent's approval is checked and published, the restore commits giving it the key. RB6 fails too, also in five, by another interleaving: the approval checks that it gives nothing, a restore checks and commits the key, the approval publishes. RB1 to RB4 hold |
-| `ModeChangeUnderLock = FALSE` alone (negative control) | RB5 fails in seven steps: the agent's approval is checked and published, a preview shows the key given under review, the restore checks that digest, the mode becomes direct, the restore commits. RB6 fails too, and sooner, in five: with a key that records the agent, a listing shows it under review, the approval checks that digest, the mode becomes direct, the approval publishes. RB1 to RB4 hold |
-| `ApprovalChecksDelegation = FALSE` alone (negative control) | RB6 fails in three steps: with a key that records the agent, an approval sent no digest goes on, and publishes giving it the key; RB1 to RB5 hold |
+| `RestoreChecksDelegation = FALSE` alone (negative control) | RB5 fails in six steps: the agent's request is listed, its approval is checked and published, a restore sent no digest goes on, and commits giving the key to the agent; RB1 to RB4 and RB6 hold |
+| `ApprovalUnderLock = FALSE` alone (negative control) | RB5 fails in six steps: a restore checks that it gives nothing, the agent's request is listed, its approval is checked and published, the restore commits giving it the key. RB6 fails too, and sooner, in five, by another interleaving: a listing shows the agent given no key under review, the approval checks that digest, the mode becomes direct while the approval holds no lock, the approval publishes, enrolling the agent under direct (a restore that commits the key there fails it too). RB1 to RB4 hold |
+| `ModeChangeUnderLock = FALSE` alone (negative control) | RB5 fails in eight steps: the agent's request is listed, its approval is checked and published, a preview shows the key given under review, the restore checks that digest, the mode becomes direct, the restore commits. RB6 fails too, and sooner, in five: a listing shows what the approval gives under review, the approval checks that digest, the mode becomes direct, the approval publishes. RB1 to RB4 hold |
+| `ApprovalChecksDelegation = FALSE` alone (negative control) | RB6 fails in three steps: with no key that records the agent, an approval sent no digest goes on, and publishes, enrolling the agent under a mode no digest confirmed. The control was written for the keyed case, which TLC no longer reports first: with `Init` restricted to `held = TRUE` it fails as written, also in three steps, giving the agent its key unconfirmed. RB1 to RB5 hold |
+| `NoKeyApprovalBindsMode = FALSE` alone (negative control: the code before the enrollment mode binding) | RB6 fails in three steps, with no listing and the mode still `review`: `Init`, where no key records the agent; `CheckEnroll`, accepting an approval sent no digest, which is then what the approval gives; `PublishEnroll`, enrolling the agent. An approval with no digest confirms no mode, so a switch to `direct` after a listing would go through the same way. With `Init` restricted to `held = TRUE` it holds while the `ApprovalChecksDelegation` control fails, so the two are independent. RB1 to RB5 hold |
 | `CheckEnroll` without `~recovery`, `~approving` or `~enrolled` (each alone) | all hold: RB6 rests on the comparison and the lock. The recovery refusal is there because recovery's view holds no keys to read; the other two say one approval runs at a time, for a waiting request |
 
 The negative control is the code before commit `b0e51275` and reproduces
@@ -238,11 +247,15 @@ requires exactly that `RB1_MaintenanceFollowsRoot` violation.
   is that commit or no commit happens by it. The root commit protocol,
   publication durability, and quarantine are `store_root_commit.tla` and
   are not repeated here.
-- One archived key and one agent, so a delegation digest is the mode it was
-  taken under, or none; an enrollment digest is the same, the archived key
-  being the only key that records the agent. Listings and restore
-  previews are kept apart (`listed`, `previewed`), as their digests are
-  over different keys in the code. `held` stands for both the store and
+- One archived key and one agent, so a restore's delegation digest is the
+  mode it was taken under, or none. An enrollment digest is the pair of
+  whether the node holds that key, the only key that records the agent,
+  and the mode: an agent's approval has one even when it gives no key,
+  since it enrolls the agent under the mode (`NoKeyApprovalBindsMode`;
+  without it, the code before the enrollment mode binding, such an
+  approval has none). Listings and restore previews are kept apart
+  (`listed`, `previewed`), as their digests are over different keys in the
+  code. `held` stands for both the store and
   the published key index, which a reload that failed after a key write
   or deletion can leave behind the store. The listing reads the index;
   the approval's check reads the store; and the enrolled agent's
@@ -375,16 +388,18 @@ java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_mode.cfg \
   docs/formal/recovery_binding.tla
 java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_enrollment.cfg \
   docs/formal/recovery_binding.tla
+java -jar tla2tools.jar -config docs/formal/recovery_binding_negative_nokey.cfg \
+  docs/formal/recovery_binding.tla
 ```
 
 The negative runs are expected to fail with an `RB1_MaintenanceFollowsRoot`
 counterexample, an `RB4_BindingFollowsRoot` one, three
-`RB5_RestoreDelegatesOnlyWhatWasConfirmed` ones and an
-`RB6_EnrollmentGivesOnlyWhatWasConfirmed` one; the make harness asserts
+`RB5_RestoreDelegatesOnlyWhatWasConfirmed` ones and two
+`RB6_EnrollmentGivesOnlyWhatWasConfirmed` ones; the make harness asserts
 those expectations. The `_approval` and `_mode` controls check RB5, which
-they were written for; each also violates RB6, by another interleaving:
-`_approval` at the same depth as RB5, five steps, and `_mode` sooner, in
-five steps against RB5's seven.
+they were written for; each also violates RB6, sooner, by another
+interleaving: `_approval` in five steps against RB5's six, and `_mode` in
+five against RB5's eight.
 
 ## Linking back
 

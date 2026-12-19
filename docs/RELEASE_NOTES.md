@@ -2,12 +2,50 @@
 
 Entries are newest first and include pre-release development history. Older
 token, setup-file, and protocol-v5 entries describe behavior superseded by the
-enrolled-key model and current admin protocol v15; they are not current setup
+enrolled-key model and current admin protocol v16; they are not current setup
 instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
 ## This release is new-install only
+
+- **Every agent's enrollment approval is bound to the `agent_changes`
+  mode, a no-key agent included.** Approving an agent enrolls it under the
+  node's mode, which decides whether its changes wait for the operator's
+  review. An approval that gave no key took no digest, so a switch to
+  `direct` after the operator saw an agent's request under `review` let the
+  agent's changes apply without review, unconfirmed. Admin protocol v16:
+  `approve_enrollment`'s `delegation_digest` is now required for every
+  agent, and an agent's listing always carries one.
+  - An agent's request, in `pending_enrollments_list` and
+    `client_enrollment_request`, carries `agent_changes` and
+    `delegation_digest` whether or not any key records the agent; with none
+    the digest (`adminproto.ModeAndKeysDigest`) is over the mode and an
+    empty key list, `"delegations":[]`, in the `aplane.delegation.v1`
+    encoding. A client's request carries neither.
+  - The approval of an agent that no key records refuses a missing digest,
+    or one taken under the other mode, with
+    `enrollment_delegation_mismatch`, reporting the mode and the digest to
+    send back. The check runs under the store mutation lock, which every
+    `agent_changes` update takes, so no switch lands between it and the
+    publish. A client's approval is unchanged and still refuses a digest.
+  - apadmin's TUI confirmation shows the mode on the role row with what it
+    does with the agent's changes: "Role: agent, changes held for your
+    review (agent_changes review)", or under `direct` "changes applied
+    without your review", drawn as a warning. It still fits 80x24 under the
+    tallest status bar with a label, a refusal and a key. The enrollment
+    popup's row shows the mode beside the key count, "no aplane key"
+    included. `apadmin clients list` prints the mode and its effect, and
+    the digest to approve with, for every agent, and `clients approve
+    --role agent` needs `--delegation-digest` for one given no key too.
+  - An agent's `CLIENT_ENROLLED` audit record carries the new field
+    `agent_changes`: the mode the approval's digest confirmed and the
+    agent was enrolled under, with or without keys. A client's carries
+    none.
+  - `recovery_binding.tla` models the no-key approval's digest
+    (`NoKeyApprovalBindsMode`); its negative control,
+    `recovery_binding_negative_nokey.cfg`, the code before this change,
+    violates `RB6_EnrollmentGivesOnlyWhatWasConfirmed`.
 
 - **Agents compare a key they hold with a generation request.**
   `POST /admin/generate/compare`, for agents only (the new action
@@ -100,20 +138,21 @@ before it was renamed `enroll`.
     enrolls it, the signer reads the generation the store root selects and
     refuses a missing or different digest with the new code
     `enrollment_delegation_mismatch`, reporting the keys, the mode and the
-    digest to send back. An approval that gives nothing takes no digest.
-    While the published key index, from which the agent's management of the
-    keys is read, lists other keys than the store (a reload that failed
-    after a key change), the approval is refused with the new code
-    `key_index_stale` until a reload catches up. The request and its role
-    are checked first, in the queue the signer stands committed to (after a
-    queue write that failed and left the file unreadable, the queue that
-    write intended, which `list_pending_enrollments` now lists too), so an
-    approval with no waiting request, or for another role, is
+    digest to send back. Every agent's approval takes a digest, one given no
+    key included (over the mode and no key, as the entry above describes); a
+    client's takes none. While the published key index, from which the
+    agent's management of the keys is read, lists other keys than the store
+    (a reload that failed after a key change), the approval is refused with
+    the new code `key_index_stale` until a reload catches up. The request
+    and its role are checked first, in the queue the signer stands committed
+    to (after a queue write that failed and left the file unreadable, the
+    queue that write intended, which `list_pending_enrollments` now lists
+    too), so an approval with no waiting request, or for another role, is
     `invalid_request` whatever else is wrong. An agent's approval is refused
     with `signer_locked` while the signer is locked and `recovery_blocked`
-    in recovery; a client's is unchanged.
-    `approve_enrollment_result` lists the keys, and the agent's
-    `CLIENT_ENROLLED` record names them in `delegated_keys`.
+    in recovery; a client's is unchanged. `approve_enrollment_result` lists
+    the keys, and the agent's `CLIENT_ENROLLED` record names them in
+    `delegated_keys`.
   - The digest is shared with restore and rollback as
     `adminproto.DelegationDigest`, version `aplane.delegation.v1` (it was
     `aplane.restore-delegation.v1`), so a restore digest taken before this

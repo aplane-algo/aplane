@@ -62,23 +62,30 @@ from giving more than was confirmed:
 All three are TRUE in the code, and each has a negative control that sets
 it alone to FALSE and violates RB5_RestoreDelegatesOnlyWhatWasConfirmed.
 
-An enrollment approval gives an agent too: every key the node holds that
-records the agent as its generator, a re-enrolled agent's own and any a
-restore wrote while its request waited. The operator confirms them with
-the digest the request's listing reports (a refusal reports it again),
-over those keys and the agent_changes mode; none has no digest. One more
-guard, with the two above, keeps an approval from giving more than was
-confirmed:
+An enrollment approval gives an agent too: it enrolls the agent under the
+agent_changes mode, which decides whether its changes wait for the
+operator's review, and gives it every key the node holds that records the
+agent as its generator, a re-enrolled agent's own and any a restore wrote
+while its request waited, which may be none. The operator confirms both
+with the digest the request's listing reports (a refusal reports it
+again), over those keys and the mode. Two more guards, with the two above,
+keep an approval from giving more than was confirmed:
 
   ApprovalChecksDelegation the approval compares the digest it was sent
                           with the one it computes from the generation the
                           root selects, under the store mutation lock,
                           before it publishes the agent.
+  NoKeyApprovalBindsMode  an approval that gives the agent no key still has
+                          a digest, over the mode and no key, which the
+                          listing reports and the approval must send back.
 
-It is TRUE in the code. Its negative control sets it alone to FALSE and
-violates RB6_EnrollmentGivesOnlyWhatWasConfirmed. With ApprovalUnderLock
-FALSE, a restore can also commit the key between the approval's check and
-its publish, and with ModeChangeUnderLock FALSE the mode can change there.
+Both are TRUE in the code. Each has a negative control that sets it alone
+to FALSE and violates RB6_EnrollmentGivesOnlyWhatWasConfirmed; the second
+is the code before the enrollment mode binding, where an agent no key
+recorded was approved with no digest, so its mode went unconfirmed. With
+ApprovalUnderLock FALSE, a restore can also commit the key between the
+approval's check and its publish, and with ModeChangeUnderLock FALSE the
+mode can change there.
 
 Code anchors:
   - CommitRoot/BeginReload/Build/ReloadSucceed/ReloadFail/ReloadKeep
@@ -117,7 +124,10 @@ Code anchors:
     internal/signerapp/enrollment/given.go GivenFromSnapshot, which read
     the published key index without the mutation lock, and an approval
     refused with enrollment_delegation_mismatch, which reports the digest
-    and changes nothing. CheckEnroll and PublishEnroll transcribe
+    and changes nothing; an agent's listing and refusal carry a digest
+    whether or not any key records it (adminproto.ModeAndKeysDigest,
+    over the mode and the keys, none included: NoKeyApprovalBindsMode).
+    CheckEnroll and PublishEnroll transcribe
     internal/signerapp/enrollment/service.go Approve: under the mutation
     lock, givesLocked (given.go) reads the generation the root selects
     and the published key index, from which the enrolled agent's
@@ -140,7 +150,8 @@ See FORMAL_TLA_RECOVERY_BINDING_MODEL.md for the prose companion.
 ***************************************************************************)
 
 CONSTANTS RecoveryBindsSelection, KeepNeedsBoundSelection, MaintenanceReadsRoot, RecoveryBeforeRelease,
-          RestoreChecksDelegation, ApprovalUnderLock, ModeChangeUnderLock, ApprovalChecksDelegation
+          RestoreChecksDelegation, ApprovalUnderLock, ModeChangeUnderLock, ApprovalChecksDelegation,
+          NoKeyApprovalBindsMode
 
 Old == "old"
 New == "new"
@@ -148,13 +159,22 @@ None == "none"
 Gens == {Old, New}
 
 Modes == {"review", "direct"}
-\* A delegation digest, abstracted: the archived key's agent is the only
-\* one, and the archived key the only key that records it, so a digest is
-\* the mode it was taken under, or NoDigest when the restore or approval
+\* A restore's delegation digest, abstracted: the archived key's agent is
+\* the only one, and the archived key the only key that records it, so a
+\* digest is the mode it was taken under, or NoDigest when the restore
 \* gives nothing.
 NoDigest == "nodigest"
 Digests == Modes \cup {NoDigest}
 DigestOf(agentEnrolled, m) == IF agentEnrolled THEN m ELSE NoDigest
+
+\* An enrollment approval's digest, abstracted: over the keys it gives the
+\* agent, which is whether the node holds the one key that records it, and
+\* the mode it enrolls the agent under. With NoKeyApprovalBindsMode one
+\* that gives no key has a digest too; without it (the code before the
+\* enrollment mode binding) it has none, NoEnrollDigest.
+NoEnrollDigest == <<>>
+EnrollDigests == (BOOLEAN \X Modes) \cup {NoEnrollDigest}
+EnrollDigestOf(h, m) == IF h \/ NoKeyApprovalBindsMode THEN <<h, m>> ELSE NoEnrollDigest
 
 VARIABLES
     root,             \* the generation store-root.enc selects
@@ -212,7 +232,7 @@ Init ==
     /\ held \in BOOLEAN
     /\ listed = {}
     /\ approving = FALSE
-    /\ approvalSent = NoDigest
+    /\ approvalSent = NoEnrollDigest
     /\ enrolledUnconfirmed = FALSE
 
 ----------------------------------------------------------------------------
@@ -395,11 +415,12 @@ Preview ==
 
 \* EnrollPreview is a listing of the agent's waiting request, its
 \* announcement, or an approval refused for what it gives: each shows what
-\* approving it would give now, and the digest of it, and changes nothing.
-\* A listing reads the published key index, not under the mutation lock.
+\* approving it would give now, the mode and any key, and the digest of
+\* it, and changes nothing. A listing reads the published key index, not
+\* under the mutation lock.
 EnrollPreview ==
     /\ ~enrolled
-    /\ listed' = listed \cup {DigestOf(held, mode)}
+    /\ listed' = listed \cup {EnrollDigestOf(held, mode)}
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, lockHeld, built, phase, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<enrolled, mode, previewed, sent, delegatedUnconfirmed>>
     /\ UNCHANGED <<held, approving, approvalSent, enrolledUnconfirmed>>
@@ -414,8 +435,8 @@ CheckEnroll ==
     /\ ~approving
     /\ ~recovery
     /\ ApprovalUnderLock => ~lockHeld
-    /\ \E d \in listed \cup {NoDigest}:
-          /\ ApprovalChecksDelegation => d = DigestOf(held, mode)
+    /\ \E d \in listed \cup {NoEnrollDigest}:
+          /\ ApprovalChecksDelegation => d = EnrollDigestOf(held, mode)
           /\ approvalSent' = d
     /\ approving' = TRUE
     /\ lockHeld' = (lockHeld \/ ApprovalUnderLock)
@@ -423,16 +444,17 @@ CheckEnroll ==
     /\ UNCHANGED <<enrolled, mode, previewed, sent, delegatedUnconfirmed>>
     /\ UNCHANGED <<held, listed, enrolledUnconfirmed>>
 
-\* PublishEnroll publishes the agent and releases the lock. The agent
-\* manages every key the node holds that records it, under the mode in
-\* effect now; the flag records a delegation other than the one the sent
-\* digest confirmed.
+\* PublishEnroll publishes the agent and releases the lock. The agent is
+\* enrolled under the mode in effect now and manages every key the node
+\* holds that records it, which may be none: only the digest of both,
+\* <<held, mode>>, confirms that, so the flag records an approval sent any
+\* other.
 PublishEnroll ==
     /\ approving
     /\ enrolled' = TRUE
     /\ approving' = FALSE
     /\ lockHeld' = (lockHeld /\ ~ApprovalUnderLock)
-    /\ enrolledUnconfirmed' = (enrolledUnconfirmed \/ (held /\ approvalSent # DigestOf(TRUE, mode)))
+    /\ enrolledUnconfirmed' = (enrolledUnconfirmed \/ approvalSent # <<held, mode>>)
     /\ UNCHANGED <<root, rootAuth, bound, cacheGen, built, phase, recovery, maintainedStale, servedStale>>
     /\ UNCHANGED <<mode, previewed, sent, delegatedUnconfirmed>>
     /\ UNCHANGED <<held, listed, approvalSent>>
@@ -501,9 +523,9 @@ TypeOK ==
     /\ sent \in Digests
     /\ delegatedUnconfirmed \in BOOLEAN
     /\ held \in BOOLEAN
-    /\ listed \subseteq Digests
+    /\ listed \subseteq EnrollDigests
     /\ approving \in BOOLEAN
-    /\ approvalSent \in Digests
+    /\ approvalSent \in EnrollDigests
     /\ enrolledUnconfirmed \in BOOLEAN
     /\ lockHeld <=> (phase \in {"checked", "committed", "built"} \/ (approving /\ ApprovalUnderLock))
 
@@ -526,9 +548,9 @@ RB4_BindingFollowsRoot == (~lockHeld /\ phase = "idle" /\ bound # None) => bound
 \* in effect when it commits.
 RB5_RestoreDelegatesOnlyWhatWasConfirmed == ~delegatedUnconfirmed
 
-\* RB6: an enrollment approval gives an agent the keys that record it only
-\* as a listing the operator confirmed showed them, under the agent_changes
-\* mode in effect when it publishes.
+\* RB6: an enrollment approval enrolls an agent under the agent_changes
+\* mode in effect when it publishes, and gives it the keys that record it,
+\* none included, only as a listing the operator confirmed showed both.
 RB6_EnrollmentGivesOnlyWhatWasConfirmed == ~enrolledUnconfirmed
 
 Safety ==

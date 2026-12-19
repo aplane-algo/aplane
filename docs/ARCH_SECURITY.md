@@ -562,19 +562,24 @@ connected or created. apshell always asks for the client role.
   node the key generated in the role it asks for (`generated_by`), so an
   operator approving a returning key sees what it made before; for an
   agent, these are the keys its approval gives, listed below
-- Approving an agent gives it management of every aplane key on the node
-  that records it as the generator, and the approval is bound to what the
-  operator saw: an agent's request lists those keys and the `agent_changes`
-  mode with their delegation digest, and its approval must send that
-  digest back. Under the store mutation lock, before it writes anything,
-  the server reads the generation the store root selects and refuses any
-  other digest with `enrollment_delegation_mismatch`, reporting what the
-  approval gives now; a key generated or restored, or the mode changed,
-  after the listing therefore needs a fresh confirmation. The enrolled
-  agent's management is read from the published key index, so while that
-  index lists other keys than the store (after a failed reload) the
-  approval is refused with `key_index_stale` and gives neither. An approval that
-  gives nothing needs no digest. An agent's approval is refused while the
+- Approving an agent enrolls it under the `agent_changes` mode, which decides
+  whether its changes wait for the operator's review, and gives it management
+  of every aplane key on the node that records it as the generator. The
+  approval is bound to what the operator saw: an agent's request lists those
+  keys, none included, and the mode with their delegation digest, and its
+  approval must send that digest back. Under the store mutation lock, before
+  it writes anything, the server reads the generation the store root selects
+  and refuses any other digest with `enrollment_delegation_mismatch`,
+  reporting what the approval gives now; a key generated or restored, or the
+  mode changed, after the listing therefore needs a fresh confirmation. The
+  enrolled agent's management is read from the published key index, so while
+  that index lists other keys than the store (after a failed reload) the
+  approval is refused with `key_index_stale` and gives neither. An agent that
+  no key records still has a digest, over the mode and an empty key list, so
+  its approval is refused too if the mode changed since the listing, either
+  way; a switch to `direct` would otherwise let changes from an agent the
+  operator approved under `review` apply without review. A client's approval
+  gives nothing and needs no digest. An agent's approval is refused while the
   signer is locked or in recovery, since its keys cannot then be read; a
   client's is not
 - The reply names the fingerprint of the key the server recorded; the client
@@ -1496,6 +1501,9 @@ Audit entries carry attribution fields:
   reload failed), not given on any other refusal. On `CLIENT_ENROLLED`,
   each key the agent's enrollment gives it. Bounded the same way
   (`delegated_keys_omitted`)
+- `agent_changes`: on an agent's `CLIENT_ENROLLED`, the `agent_changes`
+  mode the approval's delegation digest confirmed and the agent was
+  enrolled under, with or without keys
 - `witness_key_id`: public witness authority affected by a cosigner-reference mutation
 - `client_label`: display label of the key in enrollment and revocation events
 - `closed_connections`: live connections closed by a key revocation
@@ -1973,7 +1981,7 @@ Store-management audit semantics:
   Offline rescue, `apstore policy sign` and `apstore template repair` are
   not audited.
 - `CLIENT_ENROLLMENT_REQUESTED` is emitted when a new `enroll` or `enroll-agent` request is queued (a repeat that refreshes an existing entry is not audited again); its principal and requester are the key's principal for the role asked, `client:<fingerprint>` or `agent:<fingerprint>`, and it carries the `role`, the remote address and `client_label`
-- `CLIENT_ENROLLED` is emitted when an admin session enrolls a key, by approving its queued request or by importing the public key; it carries the key fingerprint, the `role`, the `client_label` recorded, the request's remote address (empty for an import), the admin session attribution, and for an agent `delegated_keys`, the keys its enrollment gives it
+- `CLIENT_ENROLLED` is emitted when an admin session enrolls a key, by approving its queued request or by importing the public key; it carries the key fingerprint, the `role`, the `client_label` recorded, the request's remote address (empty for an import), the admin session attribution, and for an agent `agent_changes`, the mode the operator confirmed it is enrolled under, and `delegated_keys`, the keys its enrollment gives it, if any
 - `CLIENT_ENROLLMENT_REJECTED` is emitted when an admin session rejects a queued request; it carries the fingerprint, the request's `role`, `client_label`, and admin session attribution
 - `CLIENT_KEY_REVOKED` is emitted when an admin session revokes one enrolled key or every key; it carries the fingerprint, the `role` it held, `client_label`, closed-connection count (single-key revocation only; revoke-all entries carry no count), and admin session attribution
 

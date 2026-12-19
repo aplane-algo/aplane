@@ -34,9 +34,10 @@ import (
 // session that gave them.
 type AuditLogger interface {
 	LogClientEnrollmentRequested(sshFingerprint string, role auth.Role, label, remoteAddr string)
-	// LogClientEnrolledContext records an enrolled key and the aplane keys
-	// its enrollment gives it, which are nil for a client.
-	LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr string, delegated []adminproto.Delegation)
+	// LogClientEnrolledContext records an enrolled key, and for an agent
+	// the agent_changes mode its approval confirmed and enrolled it under
+	// and the aplane keys it gives it; both are empty for a client.
+	LogClientEnrolledContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label, remoteAddr, agentChanges string, delegated []adminproto.Delegation)
 	LogClientEnrollmentRejectedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string)
 	LogClientKeyRevokedContext(ctx adminserver.SessionContext, sshFingerprint string, role auth.Role, label string, closedConnections int)
 }
@@ -175,12 +176,16 @@ func (s Service) Request(key ssh.PublicKey, role auth.Role, label, remoteAddr st
 // request that has since changed is refused rather than applied to it.
 // req.Label, when set, replaces the label the key asked for.
 //
-// An agent is given every aplane key on the node that records it as the
-// key's generator, under the node's agent_changes mode, and the approval
-// must confirm both with req.DelegationDigest, as the request's listing
-// reported it; one that gives nothing takes no digest. They are read and
-// compared under the store mutation lock, before anything changes, so a
-// refused approval changes nothing; a refusal for what it gives
+// An agent is enrolled under the node's agent_changes mode, which decides
+// whether its changes wait for the operator's review, and given every
+// aplane key on the node that records it as the key's generator, which may
+// be none. The approval must confirm both with req.DelegationDigest, as
+// the request's listing reported it, an agent given no key included; a
+// client's approval gives nothing and takes no digest. They are read and
+// compared under the store mutation lock, under which every agent_changes
+// update and every key write publishes, before anything changes, so
+// neither changes before the registry is published, and a refused
+// approval changes nothing; a refusal for what it gives
 // (enrollment_delegation_mismatch) carries what it gives now and the
 // digest that confirms it. An agent's approval needs the signer unlocked
 // and out of recovery; a client's does not.
@@ -233,7 +238,7 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 	s.MutationLock.Unlock()
 	if enrolled {
 		s.audit(func(a AuditLogger) {
-			a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr, given.delegations())
+			a.LogClientEnrolledContext(ctx, fingerprint, role, entry.Label, entry.RemoteAddr, given.mode, given.delegations())
 		})
 		if err != nil {
 			s.warnf("%s key enrolled: %s (label %+q, requested from %s, given %d key(s)) but the approval did not complete: %v", role, fingerprint, entry.Label, entry.RemoteAddr, len(given.keys), err)
@@ -349,7 +354,7 @@ func (s Service) ImportClient(ctx adminserver.SessionContext, publicKey, label s
 	fingerprint := ssh.FingerprintSHA256(key)
 	added, cleared, err := s.Registry.ImportClientKey(key, label)
 	if added {
-		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, auth.RoleClient, label, "", nil) })
+		s.audit(func(a AuditLogger) { a.LogClientEnrolledContext(ctx, fingerprint, auth.RoleClient, label, "", "", nil) })
 		if err != nil {
 			s.warnf("client key imported: %s (label %+q) but the import did not complete: %v", fingerprint, label, err)
 		} else {

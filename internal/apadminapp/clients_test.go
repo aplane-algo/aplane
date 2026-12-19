@@ -303,8 +303,9 @@ func requireNoRawText(t *testing.T, what, output string) {
 
 // clients list prints what approving an agent's request gives it: each key
 // with its key type, its label quoted on a line of its own, the count of
-// the rest, the mode, and the digest to approve with. A request that gives
-// nothing prints none of it.
+// the rest, the agent_changes mode and what it does with the agent's
+// changes, and the digest to approve with. An agent given no key is printed
+// the mode and a digest too; a client's request, neither.
 func TestClientsListShowsWhatAnAgentsApprovalGives(t *testing.T) {
 	none := 0
 	requester := &fakeRequester{handle: func(message, result any) error {
@@ -312,7 +313,9 @@ func TestClientsListShowsWhatAnAgentsApprovalGives(t *testing.T) {
 			four := 4
 			result.Requests = []protocol.PendingEnrollmentInfo{
 				{Fingerprint: "SHA256:agentreq", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &four, EnrollmentDelegation: givenKeys()},
-				{Fingerprint: "SHA256:emptyagent", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none},
+				{Fingerprint: "SHA256:emptyagent", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none,
+					EnrollmentDelegation: protocol.EnrollmentDelegation{AgentChanges: "review", DelegationDigest: "ef34"}},
+				{Fingerprint: "SHA256:clientreq", Role: "client", KeyType: "ssh-ed25519", GeneratedKeys: &none},
 			}
 		}
 		return nil
@@ -323,20 +326,51 @@ func TestClientsListShowsWhatAnAgentsApprovalGives(t *testing.T) {
 	}
 	for _, want := range []string{
 		"            approving gives the agent 4 aplane key(s), under agent_changes direct\n" +
+			"            its changes are applied without your review\n" +
 			"              ADDR1  native.ed25519\n" +
 			termsafe.QuotedField("                label ", hostileLabel, clientLabelWidth) + "\n" +
 			"              ADDR2  native.falcon1024\n" +
 			"              and 2 more not listed\n" +
 			"            to approve, add --role agent --delegation-digest ab12cd\n",
 		"  pending   agent   SHA256:emptyagent  ssh-ed25519  1970-01-01T00:00:00Z\n" +
-			"            approving gives the agent no aplane key\n",
+			"            approving gives the agent no aplane key, under agent_changes review\n" +
+			"            its changes are held for your review\n" +
+			"            to approve, add --role agent --delegation-digest ef34\n",
+		"  pending   client  SHA256:clientreq  ssh-ed25519  1970-01-01T00:00:00Z\n" +
+			"            generated 0 aplane key(s) here\n",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("clients list lacks %q:\n%s", want, stdout.String())
 		}
 	}
-	if strings.Count(stdout.String(), "delegation-digest") != 1 {
-		t.Errorf("an agent given no key was printed a digest:\n%s", stdout.String())
+	if strings.Count(stdout.String(), "delegation-digest") != 2 || strings.Count(stdout.String(), "agent_changes") != 2 {
+		t.Errorf("the client's request was printed a mode or a digest:\n%s", stdout.String())
+	}
+	requireNoRawText(t, "clients list", stdout.String())
+}
+
+// The agent_changes mode comes from the signer, so clients list escapes it
+// as it does a label: a mode that is not review or direct cannot move the
+// cursor, clear the screen or print a row of its own.
+func TestClientsListEscapesTheMode(t *testing.T) {
+	const hostileMode = "review\x1b[2J\u202e\n            its changes are held for your review"
+	none := 0
+	requester := &fakeRequester{handle: func(message, result any) error {
+		if result, ok := result.(*protocol.PendingEnrollmentsListMessage); ok {
+			result.Requests = []protocol.PendingEnrollmentInfo{
+				{Fingerprint: "SHA256:agentreq", Role: "agent", KeyType: "ssh-ed25519", GeneratedKeys: &none,
+					EnrollmentDelegation: protocol.EnrollmentDelegation{AgentChanges: hostileMode, DelegationDigest: "ef34"}},
+			}
+		}
+		return nil
+	}}
+	var stdout bytes.Buffer
+	if err := (Catalog{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &bytes.Buffer{}}}).Run("clients", []string{"list"}); err != nil {
+		t.Fatalf("clients list: %v", err)
+	}
+	want := "            approving gives the agent no aplane key, under agent_changes " + termsafe.Line(hostileMode) + "\n"
+	if !strings.Contains(stdout.String(), want) || strings.Contains(stdout.String(), "\n            its changes are") {
+		t.Errorf("clients list printed the mode other than escaped on its line, %q:\n%s", want, stdout.String())
 	}
 	requireNoRawText(t, "clients list", stdout.String())
 }
@@ -366,16 +400,36 @@ func TestClientsApproveConfirmsWhatItGives(t *testing.T) {
 		t.Fatalf("sent %+v, want the digest and role given", sent)
 	}
 	if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentDelegationMismatch ||
-		!strings.Contains(stderr, "approving gives the agent 4 aplane key(s), under agent_changes direct\n              ADDR1  native.ed25519\n") ||
+		!strings.Contains(stderr, "approving gives the agent 4 aplane key(s), under agent_changes direct\n"+
+			"            its changes are applied without your review\n              ADDR1  native.ed25519\n") ||
 		!strings.HasSuffix(stderr, "to approve, add --delegation-digest ab12cd\n") {
 		t.Fatalf("refusal = %v, printed:\n%s", err, stderr)
 	}
 	requireNoRawText(t, "refusal", stderr)
 
 	_, stderr, err = run(protocol.ApproveEnrollmentResultMessage{Success: true, Fingerprint: fp, EnrollmentDelegation: givenKeys()})
-	if err != nil || !strings.HasPrefix(stderr, "agent key "+fp+" enrolled\n            gave the agent 4 aplane key(s), under agent_changes direct\n") ||
+	if err != nil || !strings.HasPrefix(stderr, "agent key "+fp+" enrolled\n            gave the agent 4 aplane key(s), under agent_changes direct\n"+
+		"            its changes are applied without your review\n") ||
 		strings.Contains(stderr, "delegation-digest") {
 		t.Fatalf("approval = %v, printed:\n%s", err, stderr)
 	}
 	requireNoRawText(t, "approval", stderr)
+
+	// An agent given no key: the refusal names the mode and the digest
+	// confirming it, and the approval the mode it was enrolled under.
+	noKey := protocol.EnrollmentDelegation{AgentChanges: "direct", DelegationDigest: "ef34"}
+	_, stderr, err = run(protocol.ApproveEnrollmentResultMessage{
+		Code: protocol.ResultCodeEnrollmentDelegationMismatch, Error: "differ", Fingerprint: fp, EnrollmentDelegation: noKey,
+	})
+	if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentDelegationMismatch ||
+		stderr != "            approving gives the agent no aplane key, under agent_changes direct\n"+
+			"            its changes are applied without your review\n"+
+			"to approve, add --delegation-digest ef34\n" {
+		t.Fatalf("refusal of an agent given no key = %v, printed:\n%s", err, stderr)
+	}
+	_, stderr, err = run(protocol.ApproveEnrollmentResultMessage{Success: true, Fingerprint: fp, EnrollmentDelegation: noKey})
+	if err != nil || stderr != "agent key "+fp+" enrolled\n            gave the agent no aplane key, under agent_changes direct\n"+
+		"            its changes are applied without your review\n" {
+		t.Fatalf("approval of an agent given no key = %v, printed:\n%s", err, stderr)
+	}
 }

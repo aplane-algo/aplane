@@ -260,49 +260,56 @@
   },
   {
     "spec": "recovery_binding",
-    "distinct_states": 29168,
-    "depth": 27
+    "distinct_states": 54176,
+    "depth": 29
   },
   {
     "spec": "recovery_binding",
     "cfg": "recovery_binding_negative",
     "expected_invariant_violation": "RB1_MaintenanceFollowsRoot",
-    "distinct_states": 145,
+    "distinct_states": 138,
     "depth": 5
   },
   {
     "spec": "recovery_binding",
     "cfg": "recovery_binding_negative_keep",
     "expected_invariant_violation": "RB4_BindingFollowsRoot",
-    "distinct_states": 63,
+    "distinct_states": 59,
     "depth": 4
   },
   {
     "spec": "recovery_binding",
     "cfg": "recovery_binding_negative_delegation",
     "expected_invariant_violation": "RB5_RestoreDelegatesOnlyWhatWasConfirmed",
-    "distinct_states": 200,
-    "depth": 5
+    "distinct_states": 364,
+    "depth": 6
   },
   {
     "spec": "recovery_binding",
     "cfg": "recovery_binding_negative_approval",
     "expected_invariant_violation": "RB5_RestoreDelegatesOnlyWhatWasConfirmed",
-    "distinct_states": 190,
-    "depth": 5
+    "distinct_states": 352,
+    "depth": 6
   },
   {
     "spec": "recovery_binding",
     "cfg": "recovery_binding_negative_mode",
     "expected_invariant_violation": "RB5_RestoreDelegatesOnlyWhatWasConfirmed",
-    "distinct_states": 733,
-    "depth": 7
+    "distinct_states": 1425,
+    "depth": 8
   },
   {
     "spec": "recovery_binding",
     "cfg": "recovery_binding_negative_enrollment",
     "expected_invariant_violation": "RB6_EnrollmentGivesOnlyWhatWasConfirmed",
-    "distinct_states": 61,
+    "distinct_states": 38,
+    "depth": 3
+  },
+  {
+    "spec": "recovery_binding",
+    "cfg": "recovery_binding_negative_nokey",
+    "expected_invariant_violation": "RB6_EnrollmentGivesOnlyWhatWasConfirmed",
+    "distinct_states": 36,
     "depth": 3
   },
   {
