@@ -1095,9 +1095,14 @@ agent key is not enrolled again (see the last item below).
   `key_type` and `witness_key_id`, receipts included), `content_sha256`,
   `base_policy_set_sha256`, `base_snapshot_sha256` (a policies change's),
   `created_at`, `expires_at`, `state_changed_at`, optional `generation_id`
-  (once applied), `reason` (a rejection's, or why an application failed,
-  which the agent reads: a fixed text naming the code, never the node's
-  error) and `stale` (a pending change whose base the node has moved from:
+  (once applied), optional `decided_by` (who decided the change once it
+  was approved, from `applying` on, or rejected: `operator`, whatever the
+  role of the admin principal the queue recorded deciding it; absent while
+  no one has, as for a change pending, withdrawn, expired, stale or
+  revoked; the node derives it when it reads the queue, which records no
+  mode), `reason` (a rejection's,
+  or why an application failed, which the agent reads: a fixed text naming
+  the code, never the node's error) and `stale` (a pending change whose base the node has moved from:
   for a policies change the policy set or snapshot it was filed on, for an
   asset change its network's chain, or an asset the set can no longer add
   because it is built in or confirmed now, for a reference change a name
@@ -1349,8 +1354,9 @@ Writable admin settings:
   review or at once. A restore that gives keys to agents confirms the mode
   with them ([ARCH_STORE.md](ARCH_STORE.md#restore-delegation)); the update
   publishes under the store mutation lock, so no restore's check and commit
-  straddle it. apadmin asks before it switches to `direct`, listing the
-  enrolled agents and the keys that follow the node default policy.
+  straddle it. apadmin asks before it switches to `direct`, saying what the
+  switch delegates and listing the enrolled agents and the keys that follow
+  the node default policy.
 
 `update_admin_setting` validates the value before anything changes. The
 boolean settings (`user_auto_approve`, `lock_on_disconnect`,
@@ -2136,9 +2142,11 @@ identifies the current screen. The enum has families for:
   change expires or how long ago an ended one ended. The selected change's
   details sit under the list: its agent's whole fingerprint and label (the
   agent's heading scrolls away above a long list), filing and expiry or end
-  times, its first two keys whole with their labels, its asset's ID,
-  network and unit, or its reference's name, Witness Key ID and key type,
-  its generation and its reason. A label too long for its
+  times, with who decided an ended one on its end's row (`decided_by`:
+  "decided by the operator"; a value apadmin does not know names no one),
+  its first two keys whole with their labels, its asset's ID, network and
+  unit, or its reference's name, Witness Key ID and key type, its
+  generation and its reason. A label too long for its
   row takes a row of its own, so the fingerprint or address beside it is
   never cut. The pane reads the whole queue, page by page, when it opens, on
   `r`, and on a `changes_changed` notification while it, one of its
@@ -2278,9 +2286,20 @@ signer settings and status:
 - `lock_on_disconnect`
 - `passphrase_timeout`
 - Color theme
-- `agent_changes`; switching to `direct` opens a confirmation that lists the
+- `agent_changes`; switching to `direct` opens a confirmation that says
+  what the switch delegates (every agent enrolled now or later; the node
+  default and the keys it governs; assets added to the ASA set; cosigner
+  references imported; a policy check an agent removes, or an external
+  lookup it adds that sends transaction facts to a server it names, while a
+  source token goes only where the operator set it for), then lists the
   enrolled agents and the keys following the node default, read when it
-  opens, and sends nothing until both reads have answered
+  opens, and sends nothing until both reads have answered. Each list shows
+  as many as the window leaves room for under the effects and above the
+  buttons, at least one, with the rest counted ("and N more"), a list's
+  last member taking the row its count would. At 80x24 under a status bar
+  of one row the effects, the buttons and at least one member of each list
+  fit without scrolling; under a taller status bar the popup scrolls, and
+  each opening starts at its title and effects
 - `require_contained` and `require_cosigner`, on signer nodes
 - Admin transport, node role, passphrase unlock method, and TEAL compile network
 - A `Policy defaults` row that opens Policy Defaults

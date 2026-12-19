@@ -633,7 +633,7 @@ func TestChangesViewsFitAtMinSize(t *testing.T) {
 		change = pendingChange(fmt.Sprintf("chg-b%015d", i), changeKey, keyB, policy.DefaultKey)
 		change.Filer, change.FilerLabel = "agent:"+changeOther, long
 		change.State, change.GenerationID = string(changequeue.StateFailed), "gen-1766000000-abcdef12"
-		change.Reason = strings.Repeat("a long reason ", 20)
+		change.DecidedBy, change.Reason = adminproto.ChangeDecidedByOperator, strings.Repeat("a long reason ", 20)
 		ended = append(ended, change)
 	}
 	for name, window := range map[string]func(m Model) Model{
@@ -822,6 +822,57 @@ func TestTheSelectedChangeNamesItsAgent(t *testing.T) {
 		if !strings.Contains(view, want) {
 			t.Fatalf("%q missing from:\n%s", want, view)
 		}
+	}
+}
+
+// The selected change's details say who decided it on the row of when it
+// ended, as apadmin changes list prints it, so they are no taller than
+// those of a change no one decided: in the smallest window, standalone
+// under a signer's alert, the tallest receipt, a policies change of a
+// labelled agent naming three keys with a long reason, still leaves its
+// reason and the pane's answer to a key on screen. A decider apadmin does
+// not know names no one, and a pending change has no end to name one on.
+func TestTheDetailsSayWhoDecided(t *testing.T) {
+	keyB := strings.Repeat("B", 58)
+	long := strings.Repeat("a long label ", 6)
+	const answer = "Only a pending change that is not stale can be approved."
+	oneAlert := func(m Model) Model {
+		m.keylist.keys = []KeyInfo{{Address: changeKey, Label: long}, {Address: keyB, Label: long}}
+		m.standalone = true
+		m.signerWarnings = []string{strings.Repeat("rotating alert ", 8)}
+		return sizedForTest(t, m, MinWidth, MinHeight)
+	}
+	endedRow := func(t *testing.T, view string) string {
+		t.Helper()
+		for _, line := range strings.Split(view, "\n") {
+			if strings.HasPrefix(line, "Ended:") {
+				return strings.TrimRight(line, " ")
+			}
+		}
+		t.Fatalf("no Ended row:\n%s", view)
+		return ""
+	}
+	heights := map[int]bool{}
+	for decidedBy, decided := range map[string]string{"": "", adminproto.ChangeDecidedByOperator: ", decided by the operator", "someone": ""} {
+		rejected := pendingChange("chg-2000000000000002", changeKey, keyB, policy.DefaultKey)
+		rejected.State, rejected.DecidedBy = string(changequeue.StateRejected), decidedBy
+		rejected.Reason, rejected.FilerLabel = strings.Repeat("a long reason ", 20), long
+		m := oneAlert(changesModel(t, rejected))
+		heights[len(m.selectedChangeDetails(m.tableWidth()))] = true
+		m, _ = pressKeys(t, m, "a")
+		view := requireFits(t, m, MinWidth, MinHeight)
+		if want := "Ended:      " + rejected.StateChangedAt.Local().Format("2006-01-02 15:04") + decided; endedRow(t, view) != want {
+			t.Errorf("decided_by %q: the Ended row is %q, want %q", decidedBy, endedRow(t, view), want)
+		}
+		if !strings.Contains(view, `Reason:     "a long reason`) || !strings.Contains(view, answer) {
+			t.Errorf("decided_by %q: the reason or the pane's answer is off screen:\n%s", decidedBy, view)
+		}
+	}
+	if len(heights) != 1 {
+		t.Fatalf("the details' heights differ by decider: %v", heights)
+	}
+	if view := requireFits(t, oneAlert(changesModel(t, pendingChange("chg-1000000000000001", changeKey))), MinWidth, MinHeight); strings.Contains(view, "decided") {
+		t.Fatalf("a pending change names a decider:\n%s", view)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyreview"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
@@ -490,7 +491,14 @@ func (m Model) selectedChangeDetails(width int) []string {
 	if change.State == string(changequeue.StatePending) {
 		lines = append(lines, field("Expires", change.ExpiresAt.Local().Format("2006-01-02 15:04")))
 	} else {
-		lines = append(lines, field("Ended", change.StateChangedAt.Local().Format("2006-01-02 15:04")))
+		// Who decided the change shares the row of when it ended: the
+		// tallest receipt's details leave the smallest window no row to
+		// spare for the pane's status.
+		ended := change.StateChangedAt.Local().Format("2006-01-02 15:04")
+		if decided := policyreview.Decided(change.DecidedBy); decided != "" {
+			ended += ", " + decided
+		}
+		lines = append(lines, field("Ended", ended))
 	}
 	for _, key := range change.Keys[:min(len(change.Keys), changeDetailKeys)] {
 		lines = append(lines, withLabel(field("Key", key), indent, m.keyLabel(key), width)...)

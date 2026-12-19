@@ -186,7 +186,7 @@ func ProblemsFromWire(problems []protocol.PolicyProblemWire) []adminproto.Policy
 // PrintChangeSummary writes a change's row, then its details each on a line
 // of its own: the agent's label, its target (the keys, the asset and the
 // unit the node observed, or the reference's name and full Witness Key
-// ID), and the outcome. A row is wider than a
+// ID), who decided it, and the outcome. A row is wider than a
 // terminal, so a value on it could start a line that reads like another
 // change's row. Much of it is an agent's or an asset issuer's text: the
 // caller escapes what it writes for a terminal.
@@ -216,12 +216,26 @@ func PrintChangeSummary(w io.Writer, change protocol.ChangeSummaryWire) {
 		// load; they are escaped all the same, as every agent text is.
 		_, _ = fmt.Fprintf(w, "%sreference %s %s\n", changeIndent, asciiLine(r.Name), asciiLine(r.WitnessKeyID))
 	}
+	if decided := Decided(change.DecidedBy); decided != "" {
+		_, _ = fmt.Fprintln(w, changeIndent+decided)
+	}
 	if change.GenerationID != "" {
 		_, _ = fmt.Fprintln(w, changeIndent+"generation "+change.GenerationID)
 	}
 	if change.Reason != "" {
 		_, _ = fmt.Fprintln(w, termsafe.QuotedField(changeIndent+"reason ", change.Reason, changeLabelWidth))
 	}
+}
+
+// Decided says who decided a change, from its summary's decided_by, as
+// apadmin's batch commands and its Changes pane both print it. It says
+// nothing of a change no one decided, nor names a decider it does not
+// know: an unknown value is never read as the operator.
+func Decided(decidedBy string) string {
+	if decidedBy == adminproto.ChangeDecidedByOperator {
+		return "decided by the operator"
+	}
+	return ""
 }
 
 // PrintChange writes a change's review: what the node says of it now, each

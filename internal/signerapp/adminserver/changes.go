@@ -163,7 +163,7 @@ func protocolChangeSummary(c adminproto.ChangeSummary) protocol.ChangeSummaryWir
 		State: c.State, Keys: keys, ContentSHA256: c.ContentSHA256,
 		BasePolicySetSHA256: c.BasePolicySetSHA256, BaseSnapshotSHA256: c.BaseSnapshotSHA256,
 		CreatedAt: c.CreatedAt.UTC(), ExpiresAt: c.ExpiresAt.UTC(), StateChangedAt: c.StateChangedAt.UTC(),
-		GenerationID: c.GenerationID, Reason: c.Reason, Stale: c.Stale,
+		GenerationID: c.GenerationID, DecidedBy: c.DecidedBy, Reason: c.Reason, Stale: c.Stale,
 	}
 	if a := c.Asset; a != nil {
 		out.Asset = &protocol.ChangeAssetWire{Network: a.Network, GenesisHash: a.GenesisHash, AssetID: a.AssetID, UnitName: a.UnitName}

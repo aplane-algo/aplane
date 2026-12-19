@@ -39,6 +39,7 @@ type ChangeSummaryWire struct {
 	ExpiresAt           time.Time            `json:"expires_at"`
 	StateChangedAt      time.Time            `json:"state_changed_at"`
 	GenerationID        string               `json:"generation_id,omitempty"`
+	DecidedBy           string               `json:"decided_by,omitempty"`
 	Reason              string               `json:"reason,omitempty"`
 	Stale               bool                 `json:"stale,omitempty"`
 }

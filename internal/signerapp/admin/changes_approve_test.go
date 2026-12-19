@@ -6,6 +6,7 @@ package admin
 import (
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
@@ -22,5 +23,22 @@ func TestALockIsNotAKeyGone(t *testing.T) {
 	rec := changequeue.Record{Filer: auth.RoleAgent.PrincipalID("SHA256:agent"), Keys: []string{"KEYA"}}
 	if refusal := svc.checkFilerStillOwns(rec); refusal == nil || refusal.Code != protocol.ErrCodeSignerLocked {
 		t.Fatalf("refusal = %+v, want %s", refusal, protocol.ErrCodeSignerLocked)
+	}
+}
+
+// A summary names who decided its change: the operator, whatever principal
+// the queue recorded deciding it, the product admin's or another admin
+// role's, and no one for a change the queue records no decider of.
+func TestASummaryNamesWhoDecided(t *testing.T) {
+	const filer = "agent:SHA256:AgentAgentAgentAgentAgentAgentAgentAgent12"
+	for decidedBy, want := range map[string]string{
+		"":                                 "",
+		auth.SystemProductAdminPrincipalID: adminproto.ChangeDecidedByOperator,
+		"admin:SHA256:Operator":            adminproto.ChangeDecidedByOperator,
+	} {
+		rec := changequeue.Record{ID: "chg-1", Filer: filer, Kind: changequeue.KindPolicies, State: changequeue.StateRejected, DecidedBy: decidedBy}
+		if got := changeSummary(rec, nodeBase{}, "").DecidedBy; got != want {
+			t.Errorf("decided by %q: summary says %q, want %q", decidedBy, got, want)
+		}
 	}
 }

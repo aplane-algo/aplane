@@ -16,8 +16,8 @@ import (
 )
 
 // agentChangesConfirm is the confirmation a switch of agent_changes to
-// direct opens: the agents enrolled on the node and the keys that follow its
-// default policy, both read when it opens.
+// direct opens: what the switch delegates, then the agents enrolled on the
+// node and the keys that follow its default policy, both read when it opens.
 type agentChangesConfirm struct {
 	// agentsID and policyID name the reads in flight, empty once answered.
 	agentsID, policyID string
@@ -32,9 +32,19 @@ func (c agentChangesConfirm) loaded() bool {
 	return c.agentsID == "" && c.policyID == "" && c.err == ""
 }
 
-// confirmationListed bounds each list a confirmation shows; the rest are
-// counted.
+// confirmationListed bounds each list a confirmation shows when the
+// window's size does not decide it; the rest are counted.
 const confirmationListed = 4
+
+// What switching to direct delegates, shown whatever the reads say: a lead
+// line, then what an agent can then do.
+const (
+	agentChangesDirectLead    = "Every agent enrolled now or later applies its changes at once."
+	agentChangesDirectEffects = "It can replace the node default, which governs every key without its own policy, " +
+		"other agents', restored and future keys included; add assets to the ASA set; and import cosigner references. " +
+		"It can remove a policy check, or add an external lookup that sends transaction facts to a server it names; " +
+		"a source token goes only where you set it for."
+)
 
 func (m Model) openAgentChangesConfirm() (tea.Model, tea.Cmd) {
 	m.admin.agentConfirm = agentChangesConfirm{
@@ -42,6 +52,10 @@ func (m Model) openAgentChangesConfirm() (tea.Model, tea.Cmd) {
 		policyID: newRequestID("agent-changes-policy"),
 	}
 	m.viewState = ViewAgentChangesConfirm
+	// A window too small for the whole confirmation scrolls it, and the
+	// scroll outlives the view: every opening starts at what the switch
+	// delegates, not at the buttons where the last one was left.
+	m = m.setSharedPopupPosition(0)
 	return m, tea.Batch(m.sendListEnrolledKeysCmd(m.admin.agentConfirm.agentsID), m.sendGetPolicyCmd(m.admin.agentConfirm.policyID))
 }
 
@@ -126,14 +140,68 @@ func (m Model) confirmAgentChangesDirect() (tea.Model, tea.Cmd) {
 	return m, m.sendUpdateAdminSettingCmd(adminproto.AdminSettingAgentChanges, adminproto.AgentChangesDirect)
 }
 
+// agentChangesHead is the confirmation above its lists: the switch and what
+// it delegates. It has no blank row: with one agent and one key shown, each
+// list's count, and the buttons, it fills the smallest standalone window.
+func agentChangesHead(width int) string {
+	return warningStyle.Render("SWITCH AGENT CHANGES TO DIRECT") + "\n" +
+		wrapPlainText(agentChangesDirectLead, width) + "\n" +
+		wrapPlainText(agentChangesDirectEffects, width) + "\n"
+}
+
+// agentChangesListed is how many agents and keys the confirmation shows: as
+// many as the window leaves room for between its effects and its buttons,
+// counting each list's heading and the "and N more" row a cut list adds, at
+// least one of each. A window too small even for that falls back to the
+// popup's scroll.
+func (m Model) agentChangesListed(buttons string) (agents, keys int) {
+	confirm := m.admin.agentConfirm
+	available := m.popupContentHeight()
+	if available <= 0 {
+		return min(len(confirm.agents), confirmationListed), min(len(confirm.defaultKeys), confirmationListed)
+	}
+	const headings = 2
+	width := m.popupBodyWidth(80)
+	room := available - wrappedHeight(agentChangesHead(width), width) - headings - wrappedHeight(buttons, width)
+	return splitListed(room, len(confirm.agents), len(confirm.defaultKeys))
+}
+
+// splitListed shares room rows between lists of a and b members, a row for
+// each one shown and one for the count a cut list adds: each shows at least
+// one, and the list showing fewer grows first, so neither crowds out the
+// other. A list's last member takes the row its count would, so it is
+// shown whatever the room, rather than "and 1 more".
+func splitListed(room, a, b int) (int, int) {
+	rows := func(shown, n int) int {
+		if shown < n {
+			return shown + 1
+		}
+		return shown
+	}
+	shownA, shownB := min(a, 1), min(b, 1)
+	for {
+		// A growth that costs no row is taken even when the least each
+		// list shows already overflows the room.
+		limit := max(room, rows(shownA, a)+rows(shownB, b))
+		growA := shownA < a && rows(shownA+1, a)+rows(shownB, b) <= limit
+		growB := shownB < b && rows(shownA, a)+rows(shownB+1, b) <= limit
+		switch {
+		case growA && (shownA <= shownB || !growB):
+			shownA++
+		case growB:
+			shownB++
+		default:
+			return shownA, shownB
+		}
+	}
+}
+
 func (m Model) renderAgentChangesConfirm() string {
 	confirm := m.admin.agentConfirm
 	width := m.popupBodyWidth(80)
+	buttons := buttonPair(confirm.focus, "CANCEL", "SWITCH", buttonDanger)
 	var sb strings.Builder
-	sb.WriteString(warningStyle.Render("SWITCH AGENT CHANGES TO DIRECT"))
-	sb.WriteString("\n\n")
-	sb.WriteString(wrapPlainText("Changes an enrolled agent files take effect without your review.", width))
-	sb.WriteString("\n\n")
+	sb.WriteString(agentChangesHead(width))
 	switch {
 	case confirm.err != "":
 		sb.WriteString(errorStyle.Render(wrapPlainText("Cannot read "+terminalSafe(confirm.err), width)))
@@ -142,35 +210,31 @@ func (m Model) renderAgentChangesConfirm() string {
 		sb.WriteString(helpStyle.Render("Reading the enrolled agents and the node's policy..."))
 		sb.WriteString("\n")
 	default:
+		agents, keys := m.agentChangesListed(buttons)
 		sb.WriteString(fmt.Sprintf("Enrolled agents: %d\n", len(confirm.agents)))
-		for _, agent := range confirm.agents[:min(len(confirm.agents), confirmationListed)] {
+		for _, agent := range confirm.agents[:agents] {
 			line := "  " + agent.Fingerprint
 			if agent.Label != "" {
 				line += "  " + termsafe.ResultLabel(agent.Label)
 			}
 			sb.WriteString(ellipsize(terminalSafe(line), width) + "\n")
 		}
-		sb.WriteString(moreLine(len(confirm.agents)))
+		sb.WriteString(moreLine(len(confirm.agents), agents))
 		sb.WriteString(fmt.Sprintf("Keys following the node default: %d\n", len(confirm.defaultKeys)))
-		for _, key := range confirm.defaultKeys[:min(len(confirm.defaultKeys), confirmationListed)] {
+		for _, key := range confirm.defaultKeys[:keys] {
 			sb.WriteString(ellipsize("  "+terminalSafe(key), width) + "\n")
 		}
-		sb.WriteString(moreLine(len(confirm.defaultKeys)))
-		if len(confirm.defaultKeys) > 0 {
-			sb.WriteString(wrapPlainText("An agent's change to the node default applies to each of them.", width))
-			sb.WriteString("\n")
-		}
+		sb.WriteString(moreLine(len(confirm.defaultKeys), keys))
 	}
-	sb.WriteString("\n")
-	sb.WriteString(buttonPair(confirm.focus, "CANCEL", "SWITCH", buttonDanger))
+	sb.WriteString(buttons)
 	return m.renderPopup(80, sb.String())
 }
 
-// moreLine counts the members of a list of n that a confirmation leaves
-// out.
-func moreLine(n int) string {
-	if n <= confirmationListed {
+// moreLine counts the members of a list of n that a confirmation showing
+// shown of them leaves out.
+func moreLine(n, shown int) string {
+	if n <= shown {
 		return ""
 	}
-	return fmt.Sprintf("  and %d more\n", n-confirmationListed)
+	return fmt.Sprintf("  and %d more\n", n-shown)
 }
