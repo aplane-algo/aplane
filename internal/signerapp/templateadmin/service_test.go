@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
+
 	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/fsutil"
@@ -558,6 +560,88 @@ teal: |
 	}
 	if got := reloadCount.Load(); got != 0 {
 		t.Fatalf("reloadCount = %d, want 0: nothing was installed", got)
+	}
+}
+
+// Key generation writes the rekey-to list's root into an account's parameters
+// itself, and takes that name out of a request, so a composed template
+// declaring such a parameter could never generate a key when it is required,
+// and would put its default in the program, not the requested value, when it
+// is optional. Both admin install paths refuse either before it reaches the
+// store, wherever among the template's parameters it is declared.
+func TestInstallRefusesComposedTemplateDeclaringAGeneratedParameter(t *testing.T) {
+	const keyType = "test.admin-install-generated-param.v1"
+	const want = `parameter "rekey_to_root" is reserved: key generation sets a parameter of that name itself`
+	const required = "  - name: rekey_to_root\n    type: address\n    required: true\n"
+	optional := "  - name: rekey_to_root\n    type: address\n    required: false\n    default: " + types.Address{0xDD}.String() + "\n"
+	other := func(name string) string {
+		return "  - name: " + name + "\n    type: address\n    required: true\n"
+	}
+	for name, parameters := range map[string]string{
+		"required, alone":     required,
+		"optional, first":     optional + other("alpha") + other("beta"),
+		"optional, in middle": other("alpha") + optional + other("beta"),
+		"required, last":      other("alpha") + other("beta") + required,
+	} {
+		t.Run(name, func(t *testing.T) {
+			teal := "  txn Receiver\n  addr @rekey_to_root\n  ==\n  assert\n"
+			for _, declared := range []string{"alpha", "beta"} {
+				if strings.Contains(parameters, declared) {
+					teal += "  txn Receiver\n  addr @" + declared + "\n  ==\n  assert\n"
+				}
+			}
+			yaml := []byte(`schema_version: 1
+derivation_version: 3
+template_type: composed
+base_key_type: aplane.falcon1024.v1
+template_mode: generated
+publisher: test
+family: admin-install-generated-param
+version: 1
+display_name: "Admin Install Generated Param"
+valid_rekey_target: true
+max_opcode_cost: 20000
+parameters:
+` + parameters + "teal: |\n" + teal)
+			svc, ir, reloadCount := setupServiceWithReloadCounter(t)
+
+			imported := svc.ImportInstalledTemplate(adminproto.ImportInstalledTemplateRequest{TemplateYAML: yaml})
+			if imported.Success || imported.Code != protocol.ResultCodeInvalidTemplate || !strings.Contains(imported.Error, want) {
+				t.Fatalf("ImportInstalledTemplate() = %+v, want invalid template: %s", imported, want)
+			}
+
+			if err := fsutil.MkdirAllPrivate(ir.KeyPaths().TemplateLibraryDir()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(ir.KeyPaths().TemplateLibraryDir(), "generated-param.yaml"), yaml, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			installed := svc.InstallLibraryTemplate(adminproto.InstallLibraryTemplateRequest{
+				KeyType: keyType, TemplateType: string(templatespec.TemplateTypeComposed),
+			})
+			if installed.Success || installed.Code != protocol.ResultCodeInstallFailed || !strings.Contains(installed.Error, "not found in library") {
+				t.Fatalf("InstallLibraryTemplate() = %+v, want the library entry refused", installed)
+			}
+			found := false
+			for _, item := range svc.ListLibraryTemplates().Templates {
+				if item.FileName == "generated-param.yaml" {
+					found = true
+					if !strings.Contains(item.Invalid, want) || item.Installed {
+						t.Fatalf("library entry = %+v, want invalid: %s", item, want)
+					}
+				}
+			}
+			if !found {
+				t.Fatal("ListLibraryTemplates() has no entry for generated-param.yaml")
+			}
+
+			if templatestore.TemplateExistsActive(genstoretest.Active(t, ir.KeyPaths()), keyType, templatespec.TemplateTypeComposed) {
+				t.Fatal("a refused install left a template in the store")
+			}
+			if got := reloadCount.Load(); got != 0 {
+				t.Fatalf("reloadCount = %d, want 0: nothing was installed", got)
+			}
+		})
 	}
 }
 

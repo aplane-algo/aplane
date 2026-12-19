@@ -773,7 +773,8 @@ func TestSpendingKeyHoldsResolvesTheWitnessFromItsKeyType(t *testing.T) {
 
 // The framework's names are refused wherever a template could use one: the
 // bounded_ prefix, and the rekey-to list root, which has no prefix and is
-// reserved by name. Only key generation writes the root.
+// reserved by name as a parameter key generation writes. Only key generation
+// writes the root.
 func TestReservedFrameworkNamesAreRefusedEverywhere(t *testing.T) {
 	profile := &HostProfile{
 		Contract: hostmeta.BoundedContract, Rekey: hostmeta.RekeyRefused,
@@ -783,7 +784,7 @@ func TestReservedFrameworkNamesAreRefusedEverywhere(t *testing.T) {
 		return validateHostReservedNames(profile, params, runtimeArgs, nil, variables, teal)
 	}
 	for name, reason := range map[string]string{
-		hostmeta.RekeyListRootParameter: "the reserved rekey-to list root name",
+		hostmeta.RekeyListRootParameter: "the reserved name of a parameter key generation sets",
 		"bounded_example":               "reserved bounded_ prefix",
 	} {
 		for place, err := range map[string]error{

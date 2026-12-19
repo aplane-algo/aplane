@@ -6,6 +6,7 @@ package generictemplate
 import (
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -321,9 +322,9 @@ func ValidateParameterValues(params map[string]string, defs []lsigprovider.Param
 	}
 
 	// Check for unknown parameters (catches typos like "recepient")
-	for name := range params {
+	for _, name := range slices.Sorted(maps.Keys(params)) {
 		if !validNames[name] {
-			return fmt.Errorf("unknown parameter: %s", name)
+			return fmt.Errorf("unknown parameter: %q", name)
 		}
 	}
 

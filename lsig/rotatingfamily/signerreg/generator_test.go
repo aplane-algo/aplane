@@ -46,6 +46,15 @@ func TestGenesisHashParameter(t *testing.T) {
 			t.Errorf("%s: err = %v, want %q", tt.name, err, tt.want)
 		}
 	}
+
+	// Of several others, the first in name order is reported, its name
+	// escaped. Map order varies by call, so one call proves little.
+	for range 50 {
+		_, err := GenesisHashParameter(map[string]string{"network": "testnet", "d": "", "b\n": "", "c": "", "e": ""})
+		if want := `unknown parameter "b\n"`; err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("several other parameters: err = %v, want %s", err, want)
+		}
+	}
 }
 
 func TestRegisterRefusesAnIncompleteDescriptor(t *testing.T) {

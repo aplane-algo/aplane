@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,7 +39,7 @@ func (g generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr 
 	}
 	genesisHash, err := GenesisHashParameter(params)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", keygen.ErrInvalidParams, err)
+		return nil, err
 	}
 	// The seed is derived from the words, so they are made here, but they go
 	// no further: the key file keeps the seed.
@@ -62,11 +64,9 @@ func (g generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr 
 	}, nil
 }
 
-var _ keygen.ParamsChecker = generator{}
-
 // CheckParams refuses the parameters GenerateRandom refuses: it reads the
 // network as GenerateRandom does.
-func (generator) CheckParams(params map[string]string) error {
+func (generator) CheckParams(_ string, params map[string]string) error {
 	_, err := GenesisHashParameter(params)
 	return err
 }
@@ -82,17 +82,18 @@ func (generator) GenerateFromMnemonic(context.Context, storepaths.Paths, string,
 // GenesisHashParameter reads the network parameter
 // (rotatingkey.RotatingNetworkParameter): a built-in network name (mainnet,
 // testnet, betanet) or the network's base64 genesis hash, as LocalNet and
-// other custom networks require. It accepts exactly that one parameter.
+// other custom networks require. It accepts exactly that one parameter, and
+// its error wraps keygen.ErrInvalidParams.
 func GenesisHashParameter(params map[string]string) ([rotatinghybrid.GenesisHashSize]byte, error) {
 	var genesis [rotatinghybrid.GenesisHashSize]byte
-	for name := range params {
+	for _, name := range slices.Sorted(maps.Keys(params)) {
 		if name != rotatingkey.RotatingNetworkParameter {
-			return genesis, fmt.Errorf("unknown parameter %q", name)
+			return genesis, fmt.Errorf("%w: unknown parameter %q", keygen.ErrInvalidParams, name)
 		}
 	}
 	value := strings.TrimSpace(params[rotatingkey.RotatingNetworkParameter])
 	if value == "" {
-		return genesis, fmt.Errorf("%s is required: a network configured on the signer (built in: %s) or a base64 genesis hash", rotatingkey.RotatingNetworkParameter, strings.Join(builtinNetworks(), ", "))
+		return genesis, fmt.Errorf("%w: %s is required: a network configured on the signer (built in: %s) or a base64 genesis hash", keygen.ErrInvalidParams, rotatingkey.RotatingNetworkParameter, strings.Join(builtinNetworks(), ", "))
 	}
 	for hash, token := range apconfig.BuiltinGenesisHashNetworks() {
 		if token == value {
@@ -102,7 +103,7 @@ func GenesisHashParameter(params map[string]string) ([rotatinghybrid.GenesisHash
 	}
 	decoded, err := base64.StdEncoding.DecodeString(value)
 	if err != nil || len(decoded) != len(genesis) {
-		return genesis, fmt.Errorf("%s %q is not a network configured on the signer or a 32-byte base64 genesis hash", rotatingkey.RotatingNetworkParameter, params[rotatingkey.RotatingNetworkParameter])
+		return genesis, fmt.Errorf("%w: %s %q is not a network configured on the signer or a 32-byte base64 genesis hash", keygen.ErrInvalidParams, rotatingkey.RotatingNetworkParameter, params[rotatingkey.RotatingNetworkParameter])
 	}
 	copy(genesis[:], decoded)
 	return genesis, nil

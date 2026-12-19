@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -911,4 +912,13 @@ func fakeDeriveLogicSig(publicKey falcongo.PublicKey) (algocrypto.LogicSigAccoun
 		}
 	}
 	return algocrypto.LogicSigAccount{}, fmt.Errorf("no off-curve counter found")
+}
+
+// A key type with no provider registered is refused, but not as invalid
+// parameters: the signer's registration is at fault, not the request.
+func TestCheckParamsRefusesAnUnregisteredKeyType(t *testing.T) {
+	err := (&LogicSigGenerator{}).CheckParams("test.unregistered.v1", nil)
+	if err == nil || !strings.Contains(err.Error(), "test.unregistered.v1 not registered") || errors.Is(err, keygenreg.ErrInvalidParams) {
+		t.Fatalf("CheckParams() error = %v, want the key type refused as not registered", err)
+	}
 }

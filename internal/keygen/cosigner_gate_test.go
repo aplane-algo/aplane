@@ -16,6 +16,7 @@ import (
 )
 
 type registryTestGenerator struct {
+	NoParams
 	family string
 }
 

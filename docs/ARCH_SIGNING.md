@@ -2678,6 +2678,10 @@ stored metadata resolve the provider and any composed template's base primitive.
   - when no valid reference has the ID and some reference files are not
     valid, an agent is told so, not which files or why: `/cosigners` leaves
     them out
+- a parameter the key type does not take is `400` `bad_request` naming it,
+  for any caller, never dropped: a native or witness key type takes none, a
+  rotating one only `network`, and a LogicSig key type those it declares
+  (see [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md#account-generation))
 - a request from a connection whose key was revoked is refused with `401`
   `unauthorized` at admission, under the mutation lock, even when the key has
   been enrolled again since
@@ -2707,12 +2711,11 @@ stored metadata resolve the provider and any composed template's base primitive.
 `/admin/generate/prepare`:
 
 - request is `/admin/generate`'s, judged under the same rules for the caller's
-  role, the agent rules and the label check included. A key type no LogicSig
-  provider describes is refused when this signer has no generator for it,
-  as generation refuses it. Of the generators, only the rotating ones check
-  their parameters, the network, and preparation runs that check as
-  generation does; native and witness generators check none, and take and
-  drop a parameter they do not use, at preparation and generation alike
+  role, the agent rules and the label check included. The parameters are
+  checked by the check generation runs, a generic LogicSig's provider or
+  every other key type's generator, so a parameter the key type does not
+  take is refused here as there, and a key type no LogicSig provider
+  describes is refused when this signer has no generator for it
 - creates nothing, changes no store state, and grants nothing: generation
   repeats every check
 - response has `key_type`, optional `parameters` (normalized, with a
@@ -2770,7 +2773,8 @@ stored metadata resolve the provider and any composed template's base primitive.
     name. A key whose host has a rekey-to list records `rekey_to_root`,
     which generation derives from the new spending key and a request never
     carries, so it is left out there; on any other key a parameter of that
-    name is compared, since a template without a host may declare one
+    name is compared, since a generic template may declare one (a composed
+    template may not: install refuses it)
 - `result` is:
   - `match`: no fact differs and every fact either side has is established;
     `differences` is absent
@@ -2779,11 +2783,12 @@ stored metadata resolve the provider and any composed template's base primitive.
     from the key's record; `differences` lists those. A key that records no
     definition fingerprint while the request would record one leaves
     `definition` unverifiable. Only LogicSig keys record their creation
-    parameters, so against any other key each parameter of the request is
-    unverifiable, never a match: a rotating key keeps its network as a
-    genesis hash only in its encrypted payload, which a scan of the store
-    does not read out, so a rotating request, which must name a network,
-    always compares as `unverifiable`
+    parameters. Of the other key types only a rotating one takes any, its
+    network, and it keeps that as a genesis hash only in its encrypted
+    payload, which a scan of the store does not read out, so a rotating
+    request, which must name a network, always compares as `unverifiable`,
+    never a match. A native or witness request with a parameter is refused
+    before any comparison, as its generation would be
 - the answer names facts, never the key's values. It is still an equality
   test of each value the key records against the request's: a request
   names a value and learns whether the key records the same one, for every

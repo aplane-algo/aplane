@@ -153,6 +153,11 @@ func (s Service) ImportKey(ctx context.Context, keyType string, mnemonic []byte,
 	if !keymgmt.SupportsMnemonicImport(keyType) {
 		return nil, &Error{Kind: ErrorInvalidInput, Message: "mnemonic import not supported for key type: " + keyType}
 	}
+	// The generator runs this check too, but only once the phrase below is a
+	// string, a copy that cannot be zeroed.
+	if err := checkGeneratorParams(keyType, params); err != nil {
+		return nil, mapGenerateError(err)
+	}
 
 	mut := storemut.New(activeKeyPaths)
 	var importResult *keymgmt.ImportResult

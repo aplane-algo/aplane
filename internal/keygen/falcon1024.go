@@ -19,18 +19,24 @@ import (
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
 
-// NativeFalcon1024Generator creates protocol-native Falcon-1024 account keys.
-type NativeFalcon1024Generator struct{}
+// NativeFalcon1024Generator creates protocol-native Falcon-1024 account keys,
+// which take no creation parameters.
+type NativeFalcon1024Generator struct{ NoParams }
 
 func (*NativeFalcon1024Generator) RoutingFamily() string { return nativefalcon1024.KeyType }
 
-func (g *NativeFalcon1024Generator) GenerateFromSeed(ctx context.Context, paths storepaths.Paths, entropy []byte, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
-	_ = ctx
+// checkRequest refuses another key type, and any parameter. Each Generate
+// method runs it before it decodes a phrase or draws entropy.
+func (g *NativeFalcon1024Generator) checkRequest(keyType string, params map[string]string) error {
 	if keyType != nativefalcon1024.KeyType {
-		return nil, fmt.Errorf("native Falcon-1024 generator only supports keyType %q, got %q", nativefalcon1024.KeyType, keyType)
+		return fmt.Errorf("native Falcon-1024 generator only supports keyType %q, got %q", nativefalcon1024.KeyType, keyType)
 	}
-	if len(params) != 0 {
-		return nil, fmt.Errorf("%w: native Falcon-1024 accepts no creation parameters", ErrInvalidParams)
+	return g.CheckParams(keyType, params)
+}
+
+func (g *NativeFalcon1024Generator) GenerateFromSeed(_ context.Context, paths storepaths.Paths, entropy []byte, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
+	if err := g.checkRequest(keyType, params); err != nil {
+		return nil, err
 	}
 	if len(entropy) != nativefalcon1024.RecoveryEntropySize {
 		return nil, fmt.Errorf("native Falcon-1024 recovery entropy length %d, want %d", len(entropy), nativefalcon1024.RecoveryEntropySize)
@@ -38,7 +44,10 @@ func (g *NativeFalcon1024Generator) GenerateFromSeed(ctx context.Context, paths 
 	return g.generate(paths, entropy, provenance, kr)
 }
 
-func (g *NativeFalcon1024Generator) GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, words string, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
+func (g *NativeFalcon1024Generator) GenerateFromMnemonic(_ context.Context, paths storepaths.Paths, words string, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
+	if err := g.checkRequest(keyType, params); err != nil {
+		return nil, err
+	}
 	if len(strings.Fields(words)) != nativefalcon1024.MnemonicWordCount {
 		return nil, fmt.Errorf("native Falcon-1024 requires exactly %d mnemonic words", nativefalcon1024.MnemonicWordCount)
 	}
@@ -47,18 +56,21 @@ func (g *NativeFalcon1024Generator) GenerateFromMnemonic(ctx context.Context, pa
 		return nil, fmt.Errorf("decode native Falcon-1024 mnemonic: %w", err)
 	}
 	defer securecrypto.ZeroBytes(entropy)
-	return g.GenerateFromSeed(ctx, paths, entropy, kr, keyType, params, provenance)
+	return g.generate(paths, entropy, provenance, kr)
 }
 
 // GenerateRandom creates a key from fresh recovery entropy. The key file keeps
 // the entropy; the recovery phrase is derived from it only when exported.
-func (g *NativeFalcon1024Generator) GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
+func (g *NativeFalcon1024Generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
+	if err := g.checkRequest(keyType, params); err != nil {
+		return nil, err
+	}
 	entropy := make([]byte, nativefalcon1024.RecoveryEntropySize)
 	if _, err := rand.Read(entropy); err != nil {
 		return nil, fmt.Errorf("generate native Falcon-1024 recovery entropy: %w", err)
 	}
 	defer securecrypto.ZeroBytes(entropy)
-	return g.GenerateFromSeed(ctx, paths, entropy, kr, keyType, params, provenance)
+	return g.generate(paths, entropy, provenance, kr)
 }
 
 func (g *NativeFalcon1024Generator) generate(paths storepaths.Paths, entropy []byte, provenance keys.Provenance, kr *securecrypto.Keyring) (*GenerationResult, error) {

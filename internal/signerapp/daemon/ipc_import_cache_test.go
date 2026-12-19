@@ -15,10 +15,55 @@ import (
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/signerapp/adminserver"
 	signeraudit "github.com/aplane-algo/aplane/internal/signerapp/audit"
 )
 
 const testImportMnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon invest"
+
+// The admin session hands an import's and a generation's parameters on, so
+// one the key type does not take is refused rather than dropped on the way,
+// and no key is written.
+func TestIPCRefusesAParameterTheKeyTypeDoesNotTake(t *testing.T) {
+	server, cleanup := setupTestSigner(t)
+	defer cleanup()
+	ipcServer := &IPCServer{signer: server}
+	server.ipcServer = ipcServer
+	server.hub = server.ipcServer
+	stray := map[string]string{"network": "testnet"}
+	const want = `native.ed25519 takes no creation parameters, got ["network"]`
+
+	for name, send := range map[string]func(*adminserver.Session){
+		"import": func(session *adminserver.Session) {
+			session.HandleImportKey(&protocol.ImportKeyMessage{
+				BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeImportKey, ID: "import-stray"},
+				KeyType:     "native.ed25519", Mnemonic: protocol.NewSensitiveBytes(testImportMnemonic), Parameters: stray,
+			})
+		},
+		"generate": func(session *adminserver.Session) {
+			session.HandleGenerateKey(&protocol.GenerateKeyMessage{
+				BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeGenerateKey, ID: "generate-stray"},
+				KeyType:     "native.ed25519", Parameters: stray,
+			})
+		},
+	} {
+		recorder := &recordingIPCConn{}
+		send(newBoundTestSession(ipcServer, recorder, server.productRuntime()))
+		var reply struct {
+			Success bool   `json:"success"`
+			Error   string `json:"error"`
+		}
+		if err := json.Unmarshal(bytes.TrimSpace(recorder.buf.Bytes()), &reply); err != nil {
+			t.Fatalf("%s: decode reply: %v", name, err)
+		}
+		if reply.Success || !strings.Contains(reply.Error, want) {
+			t.Fatalf("%s reply = %+v, want %q", name, reply, want)
+		}
+	}
+	if n := len(server.productRuntime().KeyIndexSnapshot().KeyMetadata); n != 0 {
+		t.Fatalf("the refusals left %d keys", n)
+	}
+}
 
 func TestIPCImportKeyBecomesVisibleAfterReload(t *testing.T) {
 	server, cleanup := setupTestSigner(t)

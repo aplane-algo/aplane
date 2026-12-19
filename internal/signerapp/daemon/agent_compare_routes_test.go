@@ -14,8 +14,10 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/keys"
+	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signerstartup "github.com/aplane-algo/aplane/internal/signerapp/startup"
+	rotatingsignerreg "github.com/aplane-algo/aplane/lsig/rotatingtriplewotsc/signerreg"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
@@ -59,11 +61,8 @@ func TestGenerateCompareForAnAgent(t *testing.T) {
 		signerapi.AdminGenerateCompareResponse{Result: signerapi.ComparisonDiffers, Differences: []signerapi.ComparisonDifference{
 			{Fact: signerapi.ComparisonFactKeyType},
 		}})
-	comparison("a parameter the key does not record", compare(agent, auth.RoleAgent, "native.ed25519", map[string]string{"network": "testnet"}, "treasury", mine),
-		signerapi.AdminGenerateCompareResponse{Result: signerapi.ComparisonUnverifiable, Differences: []signerapi.ComparisonDifference{
-			{Fact: signerapi.ComparisonFactParameter, Name: "network"},
-		}})
 
+	routeError(t, "a parameter the key type does not take", compare(agent, auth.RoleAgent, "native.ed25519", map[string]string{"network": "testnet"}, "treasury", mine), http.StatusBadRequest, signerapi.ErrCodeBadRequest)
 	routeError(t, "a client", compare(client, auth.RoleClient, "native.ed25519", nil, "laptop-key", clients), http.StatusForbidden, signerapi.ErrCodeForbidden)
 	routeError(t, "a client's key", compare(agent, auth.RoleAgent, "native.ed25519", nil, "probe", clients), http.StatusForbidden, signerapi.ErrCodeForbidden)
 	routeError(t, "another agent's key", compare(agent, auth.RoleAgent, "native.ed25519", nil, "probe", theirs), http.StatusForbidden, signerapi.ErrCodeForbidden)
@@ -120,4 +119,33 @@ func TestGenerateCompareForAnAgent(t *testing.T) {
 	}
 	comparison("a key the index does not list", compare(agent, auth.RoleAgent, "native.ed25519", nil, "unlisted", unlisted[0]),
 		signerapi.AdminGenerateCompareResponse{Result: signerapi.ComparisonMatch})
+}
+
+// A rotating key keeps its network only in its encrypted payload, so the
+// route answers the request that made it as unverifiable, naming the
+// parameter its record can't establish.
+func TestGenerateCompareNamesWhatARotatingKeyDoesNotRecord(t *testing.T) {
+	server, _, agent := routeTestSigner(t)
+	rotatingsignerreg.Register()
+	const keyType = rotatingkey.RotatingTripleWotscV1
+	enableKeyTypeForTest(t, server, keyType)
+	request := signerapi.AdminGenerateRequest{KeyType: keyType, Label: "rotating",
+		Parameters: map[string]string{rotatingkey.RotatingNetworkParameter: "testnet"}}
+	w := serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/admin/generate", request)
+	if w.Code != http.StatusOK {
+		t.Fatalf("generate = %d %s", w.Code, w.Body.String())
+	}
+	address := decodeRouteReply[signerapi.AdminGenerateResponse](t, w).Address
+
+	w = serveAs(server, agent, auth.RoleAgent, http.MethodPost, "/admin/generate/compare",
+		signerapi.AdminGenerateCompareRequest{AdminGenerateRequest: request, Address: address})
+	if w.Code != http.StatusOK {
+		t.Fatalf("compare = %d %s", w.Code, w.Body.String())
+	}
+	want := signerapi.AdminGenerateCompareResponse{Result: signerapi.ComparisonUnverifiable, Differences: []signerapi.ComparisonDifference{
+		{Fact: signerapi.ComparisonFactParameter, Name: rotatingkey.RotatingNetworkParameter},
+	}}
+	if got := decodeRouteReply[signerapi.AdminGenerateCompareResponse](t, w); !reflect.DeepEqual(got, want) {
+		t.Fatalf("compare = %+v, want %+v", got, want)
+	}
 }

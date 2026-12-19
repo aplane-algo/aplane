@@ -144,6 +144,32 @@ func TestCosignersListsReferencesForAnAgent(t *testing.T) {
 	}
 }
 
+// POST /admin/generate/prepare and /admin/generate refuse a creation
+// parameter the key type does not take as 400 bad_request naming it, for a
+// client and an agent alike, and create nothing: a native key takes none, so
+// one is never dropped and echoed back.
+func TestGenerateRoutesRefuseAParameterTheKeyTypeDoesNotTake(t *testing.T) {
+	server, client, agent := routeTestSigner(t)
+	request := signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Label: "stray",
+		Parameters: map[string]string{"network": "testnet"}}
+	for _, caller := range []struct {
+		fingerprint string
+		role        auth.Role
+	}{{client, auth.RoleClient}, {agent, auth.RoleAgent}} {
+		for _, path := range []string{"/admin/generate/prepare", "/admin/generate"} {
+			w := serveAs(server, caller.fingerprint, caller.role, http.MethodPost, path, request)
+			reply := decodeRouteReply[signerapi.ErrorResponse](t, w)
+			if w.Code != http.StatusBadRequest || reply.Code != signerapi.ErrCodeBadRequest ||
+				!strings.Contains(reply.Error, `native.ed25519 takes no creation parameters, got ["network"]`) {
+				t.Fatalf("%s %s = %d %s, want 400 naming the parameter", caller.role, path, w.Code, w.Body.String())
+			}
+		}
+	}
+	if n := len(server.productRuntime().KeyIndexSnapshot().KeyMetadata); n != 0 {
+		t.Fatalf("the refusals created %d keys", n)
+	}
+}
+
 // POST /admin/generate/prepare answers clients and agents, each under its
 // own rules, and creates nothing; generation then takes the label, and a
 // second generation with a held label is 409 label_in_use.

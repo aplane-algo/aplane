@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 
@@ -27,6 +29,16 @@ type Generator interface {
 	// RoutingFamily returns the algorithm family this generator supports (e.g., "native.ed25519", "aplane.falcon1024")
 	RoutingFamily() string
 
+	// CheckParams refuses the creation parameters keyType does not take, as
+	// its generation refuses them, without generating anything. A refusal of
+	// the parameters wraps ErrInvalidParams; a key type with no provider
+	// registered, which is no fault of the parameters, does not. Every
+	// Generate method runs the same check before it makes a key, so
+	// generation and mnemonic import drop no parameter, and preparing a
+	// request runs it for every key type but a generic LogicSig, which its
+	// template generates.
+	CheckParams(keyType string, params map[string]string) error
+
 	// GenerateFromSeed generates a key from a deterministic seed.
 	// keyType must be explicitly specified (e.g., "aplane.falcon1024.v1", "native.ed25519").
 	GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *crypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error)
@@ -40,17 +52,22 @@ type Generator interface {
 	GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *crypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error)
 }
 
-// ParamsChecker is a generator that checks a request's creation parameters
-// itself, for a key type no LogicSig provider describes. It refuses what its
-// generation would refuse, without generating, so preparing a request
-// refuses it too.
-type ParamsChecker interface {
-	CheckParams(params map[string]string) error
-}
-
 // ErrInvalidParams marks key-generation failures caused by invalid
 // user-supplied creation parameters.
 var ErrInvalidParams = errors.New("invalid key generation parameters")
+
+// NoParams is the CheckParams of a generator whose key types take no
+// creation parameters: native and witness keys. A parameter given to one
+// would be dropped, so any is refused.
+type NoParams struct{}
+
+func (NoParams) CheckParams(keyType string, params map[string]string) error {
+	if len(params) == 0 {
+		return nil
+	}
+	names := slices.Sorted(maps.Keys(params))
+	return fmt.Errorf("%w: %s takes no creation parameters, got %q", ErrInvalidParams, keyType, names)
+}
 
 // GenerationResult contains the result of key generation
 type GenerationResult struct {

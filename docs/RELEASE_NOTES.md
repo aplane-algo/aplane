@@ -9,6 +9,32 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Generation refuses a parameter it would drop.** A key type takes only
+  the creation parameters it declares, and any other is now refused as
+  invalid input (400 `bad_request` over HTTP) by preparation, generation and
+  mnemonic import alike, rather than dropped and echoed back in the reply.
+  - `native.ed25519`, `native.falcon1024` and the witness key types take
+    none: `generate native.ed25519 network=testnet` is refused, naming the
+    parameter. A rotating key type takes only `network`; a LogicSig key type
+    those its provider declares, as before.
+  - Every key generator now checks its parameters
+    (`keygen.Generator.CheckParams`; native and witness generators embed
+    `keygen.NoParams`), and preparation runs the same check generation does.
+  - An import with a parameter is refused before its recovery phrase is
+    decoded, so a wrong phrase beside one is answered with the parameter's
+    refusal.
+  - An unknown parameter's name is quoted and escaped in the refusal, and of
+    several the first in name order is reported.
+
+- **A composed template can't declare `rekey_to_root`.** Key generation sets
+  that parameter itself, the root of a rekey-to list, and takes the name out
+  of a request before it renders the program. A template declaring it as
+  required installed and then failed every generation with "key generation
+  failed"; one declaring it optional, with a default, generated accounts
+  whose program held the default instead of the requested value. Install now
+  refuses both (`composeddsa.GeneratedParameterError`), whatever the
+  template's schema or mode. A template already in a store still loads.
+
 - **Agents read who authorizes an account.** `POST /accounts/authorizers`,
   for agents only (`policy.view`, which clients do not hold), reads accounts'
   authorizers through the node's own algod, so apagent can check that a
@@ -111,10 +137,9 @@ before it was renamed `enroll`.
     list. A fact that differs outranks one that can't be established, and
     a fact that can't be established is never a match: against a key that
     records no definition fingerprint while the request would record one,
-    or that records no parameters (any key but a LogicSig) while the
-    request has some, the answer is `unverifiable`. A rotating request
-    always is: the network it must name is kept only in the key's
-    encrypted payload.
+    the answer is `unverifiable`. A rotating request always is: the network
+    it must name is kept only in the key's encrypted payload. A native or
+    witness request with a parameter is refused, as its generation is.
   - The answer names facts, never the key's values, but it tells the agent
     whether each value its own key records equals the request's, those
     `/keys` does not list and a rekey-to list's entries, as one list,
@@ -122,9 +147,7 @@ before it was renamed `enroll`.
   - `/admin/generate/prepare` now refuses, as generation does, a key type
     with neither a LogicSig provider nor a generator, and checks a rotating
     key type's network: a request generation would refuse, one with no
-    network or an unknown one, is refused there too. The rotating
-    generators are the only ones that check their parameters; native and
-    witness generators still take and drop one they do not use.
+    network or an unknown one, is refused there too.
   - Its fixtures are in `test/contracts/agentapi/`; the SDK contract is
     unchanged. `internal/signerclient` adds `CompareGeneration`.
 

@@ -189,19 +189,6 @@ func TestCompareGenerateKeyNamesEachDifference(t *testing.T) {
 	}})
 }
 
-// A key that records no creation parameters can't be compared with a
-// request that has some: the answer says so and is never a match.
-func TestCompareGenerateKeyCannotVerifyParametersTheKeyDoesNotRecord(t *testing.T) {
-	_, service, _ := setupPlainHost(t)
-	ctx := agentContext()
-	address := generateAs(t, service, ctx, "native.ed25519", nil, "hot")
-
-	got, err := service.CompareGenerateKey(ctx, "native.ed25519", map[string]string{"network": "testnet"}, "hot", address)
-	requireComparison(t, "a stray parameter", got, err, Comparison{Result: ComparisonUnverifiable, Differences: []Difference{
-		{Fact: FactParameter, Name: "network"},
-	}})
-}
-
 // compareHeld decides from the held key's record: a definition it recorded
 // none of can't be established, a rotating key records no parameters, and a
 // fact that differs outranks one that can't be established.
@@ -370,8 +357,8 @@ teal: |
 
 // A generic LogicSig key records its creation parameters, so each is
 // compared, one named as the rekey-to list's root included: only a host
-// with a rekey-to list generates that parameter, and a template without a
-// host may declare one its program reads.
+// with a rekey-to list generates that parameter, and a generic template may
+// declare one its program reads.
 func TestCompareGenerateKeyComparesAGenericKeysParameters(t *testing.T) {
 	spec, err := generictemplate.ParseTemplateSpec(rootedGenericYAML())
 	if err != nil {

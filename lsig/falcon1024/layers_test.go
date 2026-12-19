@@ -82,8 +82,8 @@ const (
 	keySize1792   = "invalid public key size: expected 1793, got 1792"
 	keySize0      = "invalid public key size: expected 1793, got 0"
 	noAlgod       = "algod client not set: call SetAlgodClient before DeriveLsig"
-	bareUnknown   = "unknown parameter: unknown"
-	bareOverlay   = "unknown parameter: rekey_authority"
+	bareUnknown   = `unknown parameter: "unknown"`
+	bareOverlay   = `unknown parameter: "rekey_authority"`
 	hostUnknown   = `unknown parameter "unknown"`
 	inTEAL        = "failed to generate TEAL: "
 	undeclaredArg = "unknown arg: extra"

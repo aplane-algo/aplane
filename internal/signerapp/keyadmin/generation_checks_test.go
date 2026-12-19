@@ -8,25 +8,34 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	algocrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
+	"github.com/algorand/go-algorand-sdk/v2/mnemonic"
 	"github.com/algorand/go-algorand-sdk/v2/types"
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/keygen"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keystore/keystoretest"
+	"github.com/aplane-algo/aplane/internal/lsigprovider"
+	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/witness"
+	"github.com/aplane-algo/aplane/lsig/composeddsa"
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/keytypestate"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
+	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	nativefalcon1024signerreg "github.com/aplane-algo/aplane/internal/signing/falcon1024/signerreg"
 )
 
@@ -689,4 +698,175 @@ func TestHeldKeyChecksDoNotChangeTheCreation(t *testing.T) {
 			t.Fatal("the returned warnings share the creation's storage")
 		}
 	}
+}
+
+// strayParameter is a creation parameter no native or witness key type takes.
+var strayParameter = map[string]string{"network": "testnet"}
+
+// A key type no LogicSig provider describes takes only what its generator
+// reads, and native and witness keys take nothing. A parameter given to one
+// is refused by preparation, generation and comparison alike, with the
+// generator's own refusal, rather than dropped and echoed back, and nothing
+// is written. The request without it generates.
+func TestCreationRefusesAParameterTheKeyTypeDoesNotTake(t *testing.T) {
+	nativefalcon1024signerreg.RegisterSigner()
+	for _, test := range []struct {
+		keyType string
+		role    noderole.Role
+	}{
+		{"native.ed25519", noderole.RoleSigner},
+		{"native.falcon1024", noderole.RoleSigner},
+		{witness.Falcon1024V1, noderole.RoleCosigner},
+		{witness.Ed25519V1, noderole.RoleCosigner},
+	} {
+		t.Run(test.keyType, func(t *testing.T) {
+			service := Service{Runtime: setupProductRuntimeWithRole(t, test.role)}
+			want := test.keyType + ` takes no creation parameters, got ["network"]`
+			_, prepareErr := service.PrepareGenerateKey(context.Background(), test.keyType, strayParameter, "")
+			if prepareErr == nil || prepareErr.Kind != ErrorInvalidInput || !strings.Contains(prepareErr.Message, want) {
+				t.Fatalf("PrepareGenerateKey() error = %#v, want %q", prepareErr, want)
+			}
+			result, generateErr := service.GenerateKey(context.Background(), test.keyType, strayParameter, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
+			if result != nil || generateErr == nil || generateErr.Kind != ErrorInvalidInput || !strings.Contains(generateErr.Message, want) {
+				t.Fatalf("GenerateKey() = %+v, %#v, want %q", result, generateErr, want)
+			}
+			assertNoKeys(t, service)
+			if _, err := service.GenerateKey(context.Background(), test.keyType, nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil {
+				t.Fatalf("GenerateKey(no parameters) error = %#v", err)
+			}
+		})
+	}
+
+	// A comparison prepares the request, so it is refused too, not answered as
+	// a parameter the held key can't show.
+	_, service, _ := setupPlainHost(t)
+	ctx := agentContext()
+	address := generateAs(t, service, ctx, "native.ed25519", nil, "hot")
+	if got, err := service.CompareGenerateKey(ctx, "native.ed25519", strayParameter, "hot", address); got != nil || err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, "takes no creation parameters") {
+		t.Fatalf("CompareGenerateKey() = %+v, %#v, want the parameter refused", got, err)
+	}
+}
+
+// Mnemonic import runs the generator's check as generation does: a native key
+// type takes no creation parameters, so a valid phrase with one is refused and
+// nothing is written. A phrase that does not decode is refused for the
+// parameter too: keyadmin checks first, so it makes no string of the phrase
+// for a request it will refuse, and its answer is the check's own, without
+// the import's wrapping. The admin IPC service answers the same. The phrase
+// alone imports.
+func TestImportKeyRefusesAParameterTheKeyTypeDoesNotTake(t *testing.T) {
+	nativefalcon1024signerreg.RegisterSigner()
+	account := algocrypto.GenerateAccount()
+	ed25519Phrase, err := mnemonic.FromPrivateKey(account.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	falconPhrase, err := mnemonic.FromKey(bytes.Repeat([]byte{0x5a}, nativefalcon1024.RecoveryEntropySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for keyType, phrase := range map[string]string{"native.ed25519": ed25519Phrase, "native.falcon1024": falconPhrase} {
+		t.Run(keyType, func(t *testing.T) {
+			service := Service{Runtime: setupProductRuntime(t)}
+			want := keyType + ` takes no creation parameters, got ["network"]`
+			want = keygen.ErrInvalidParams.Error() + ": " + want
+			for _, words := range []string{phrase, "not a phrase at all"} {
+				result, importErr := service.ImportKey(context.Background(), keyType, []byte(words), strayParameter, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID})
+				if result != nil || importErr == nil || importErr.Kind != ErrorInvalidInput || importErr.Message != want {
+					t.Fatalf("ImportKey() = %+v, %#v, want %q", result, importErr, want)
+				}
+				reply := IPCService{Service: service}.ImportKey(context.Background(), adminproto.ImportKeyRequest{
+					KeyType: keyType, Mnemonic: []byte(words), Parameters: strayParameter, Principal: auth.SystemProductAdminPrincipalID,
+				})
+				if reply.Success || !strings.Contains(reply.Error, want) {
+					t.Fatalf("IPC ImportKey() = %+v, want %q", reply, want)
+				}
+			}
+			assertNoKeys(t, service)
+			if _, err := service.ImportKey(context.Background(), keyType, []byte(phrase), nil, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil {
+				t.Fatalf("ImportKey(no parameters) error = %#v", err)
+			}
+		})
+	}
+}
+
+// The parameters a key type takes still pass preparation and generation, and
+// one it does not take beside them is refused: a rotating account takes its
+// network, and a composed or generic template the parameters it declares.
+func TestCreationTakesTheParametersTheKeyTypeDeclares(t *testing.T) {
+	provenance := keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}
+	check := func(t *testing.T, service Service, keyType string, params map[string]string, want string) {
+		t.Helper()
+		if _, err := service.PrepareGenerateKey(context.Background(), keyType, params, ""); err != nil {
+			t.Fatalf("PrepareGenerateKey() error = %#v", err)
+		}
+		generated, err := service.GenerateKey(context.Background(), keyType, params, provenance)
+		if err != nil {
+			t.Fatalf("GenerateKey() error = %#v", err)
+		}
+		for name := range params {
+			if _, kept := generated.Parameters[name]; !kept {
+				t.Fatalf("GenerateKey() parameters = %v, want %s kept", generated.Parameters, name)
+			}
+		}
+		extra := maps.Clone(params)
+		extra["label"] = "x"
+		if _, err := service.PrepareGenerateKey(context.Background(), keyType, extra, ""); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, want) {
+			t.Fatalf("PrepareGenerateKey(extra) error = %#v, want %q", err, want)
+		}
+		if _, err := service.GenerateKey(context.Background(), keyType, extra, provenance); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, want) {
+			t.Fatalf("GenerateKey(extra) error = %#v, want %q", err, want)
+		}
+	}
+
+	t.Run("rotating", func(t *testing.T) {
+		_, service := setupRotatingHolder(t)
+		check(t, service, rotatingTestKeyType, map[string]string{rotatingkey.RotatingNetworkParameter: "testnet"}, `unknown parameter "label"`)
+	})
+	t.Run("composed template", func(t *testing.T) {
+		configureFalconCompileMock(t)
+		ir := setupProductRuntime(t)
+		const keyType = "test.creation-declared.v1"
+		prepared, err := composeddsa.PrepareKeystoreTemplateRegistration(keyType, []byte(`
+schema_version: 1
+derivation_version: 3
+template_type: composed
+base_key_type: aplane.falcon1024.v1
+template_mode: generated
+publisher: test
+family: creation-declared
+version: 1
+display_name: Creation Declared
+valid_rekey_target: true
+max_opcode_cost: 20000
+parameters:
+  - name: owner
+    type: address
+    required: true
+teal: |
+  txn Receiver
+  addr @owner
+  ==
+  assert
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lsigprovider.RegisterIfAbsent(prepared.Provider)
+		t.Cleanup(func() { lsigprovider.Unregister(keyType) })
+		if err := keytypestate.Put(ir.KeyPaths(), keytypestate.Record{
+			KeyType: keyType, Source: keytypestate.SourceYAMLComposed, State: keytypestate.StateEnabled,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		check(t, Service{Runtime: ir}, keyType, map[string]string{"owner": types.Address{7}.String()}, `unknown parameter: "label"`)
+	})
+	t.Run("generic template", func(t *testing.T) {
+		registerServiceGenericTemplate(t)
+		ir := setupProductRuntime(t)
+		installServiceGenericTemplate(t, ir)
+		service := Service{Runtime: ir, AuditLog: &auditRecorder{}}
+		wireGenericGenerator(t, &service)
+		check(t, service, serviceGenericKeyType, map[string]string{"owner": types.Address{7}.String()}, `unknown parameter: "label"`)
+	})
 }

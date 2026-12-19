@@ -173,6 +173,11 @@ Use the full canonical key type shown by `keytypes`, for example
 responses, and JSON fields use the same canonical `publisher.family.vN`
 identifier.
 
+A key type takes only the parameters `keytypes` lists for it, and the signer
+refuses any other rather than ignoring it. `native.ed25519` and
+`native.falcon1024` take none, so `generate native.ed25519 network=testnet`
+is refused, as is a mnemonic import that carries a parameter.
+
 ### Native Falcon versus Falcon LogicSig
 
 The names intentionally describe different account types:

@@ -18,8 +18,9 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/mnemonic"
 )
 
-// Ed25519Generator implements Generator for Ed25519 keys
-type Ed25519Generator struct{}
+// Ed25519Generator implements Generator for Ed25519 keys, which take no
+// creation parameters.
+type Ed25519Generator struct{ NoParams }
 
 // RoutingFamily returns the algorithm family this generator supports
 func (g *Ed25519Generator) RoutingFamily() string {
@@ -30,11 +31,18 @@ func (g *Ed25519Generator) RoutingFamily() string {
 // keyType must be algorithm.Ed25519KeyType.
 func (g *Ed25519Generator) GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
 	_ = ctx
-	_ = params
 	if keyType != algorithm.Ed25519KeyType {
 		return nil, fmt.Errorf("ed25519 generator only supports key type %q, got %q", algorithm.Ed25519KeyType, keyType)
 	}
+	if err := g.CheckParams(keyType, params); err != nil {
+		return nil, err
+	}
+	return generateEd25519FromSeed(paths, seed, kr, provenance)
+}
 
+// generateEd25519FromSeed saves the key of a seed, for a request whose key
+// type and parameters the caller has checked.
+func generateEd25519FromSeed(paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, provenance keys.Provenance) (*GenerationResult, error) {
 	// For Ed25519, the seed is the private key (32 bytes)
 	if len(seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("invalid seed size for ed25519: expected %d bytes, got %d", ed25519.SeedSize, len(seed))
@@ -60,11 +68,14 @@ func (g *Ed25519Generator) GenerateFromSeed(ctx context.Context, paths storepath
 }
 
 // GenerateFromMnemonic generates an Ed25519 key from Algorand mnemonic words.
-// keyType must be algorithm.Ed25519KeyType.
-func (g *Ed25519Generator) GenerateFromMnemonic(ctx context.Context, paths storepaths.Paths, mnemonicStr string, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
-	_ = params
+// keyType must be algorithm.Ed25519KeyType. Parameters are refused before the
+// phrase is decoded.
+func (g *Ed25519Generator) GenerateFromMnemonic(_ context.Context, paths storepaths.Paths, mnemonicStr string, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
 	if keyType != algorithm.Ed25519KeyType {
 		return nil, fmt.Errorf("ed25519 generator only supports key type %q, got %q", algorithm.Ed25519KeyType, keyType)
+	}
+	if err := g.CheckParams(keyType, params); err != nil {
+		return nil, err
 	}
 
 	// Derive private key from mnemonic (Algorand format, 25 words)
@@ -78,7 +89,7 @@ func (g *Ed25519Generator) GenerateFromMnemonic(ctx context.Context, paths store
 	seed := append([]byte(nil), privateKey[:32]...)
 	defer securecrypto.ZeroBytes(seed)
 
-	return g.GenerateFromSeed(ctx, paths, seed, kr, keyType, nil, provenance)
+	return generateEd25519FromSeed(paths, seed, kr, provenance)
 }
 
 // GenerateRandom generates a new random Ed25519 key. The key file keeps the
@@ -86,9 +97,11 @@ func (g *Ed25519Generator) GenerateFromMnemonic(ctx context.Context, paths store
 // keyType must be algorithm.Ed25519KeyType.
 func (g *Ed25519Generator) GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error) {
 	_ = ctx
-	_ = params
 	if keyType != algorithm.Ed25519KeyType {
 		return nil, fmt.Errorf("ed25519 generator only supports key type %q, got %q", algorithm.Ed25519KeyType, keyType)
+	}
+	if err := g.CheckParams(keyType, params); err != nil {
+		return nil, err
 	}
 
 	// Generate Ed25519 account using Algorand SDK
