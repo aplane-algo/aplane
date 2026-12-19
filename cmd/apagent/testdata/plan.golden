@@ -48,7 +48,7 @@ New keys on vault follow its current default until a new default or their own po
   Transfers with no matching route: left to the operator default; close-outs: left to the operator default; clawbacks: left to the operator default
   Routes:
     self-transfer: from any to self, assets any, on any network
-      Any account may send any asset to itself
+      Description: "Any account may send any asset to itself"
 
   Routes match a transaction's sender; this document governs whatever its key signs.
 

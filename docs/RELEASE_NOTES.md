@@ -9,6 +9,16 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **A policy's own text can't pass for Explain's.** Explain, in apadmin,
+  apagent and appolicy, printed descriptions, external checks' JSON Pointers
+  and assets' unit names as written, so a line break in one added a line that
+  read as Explain's own, such as a false fee cap. Agents write policy
+  documents, and Explain is where an operator checks what one means. Every
+  line now escapes non-printing characters; a description is labelled and
+  quoted in ASCII, as a change review quotes it; and a pointer or a check's
+  request that is not one word is quoted. What the signer enforces is
+  unchanged.
+
 - **`agent_changes: direct` applies an agent's changes at once.** Under
   `direct`, `POST /changes` checks a change as an approval does and applies
   it in the same request, the agent recorded as the one who decided it. An

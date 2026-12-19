@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/asa"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
 // AssetLookup returns an asset's metadata on a network, and whether it is
@@ -40,8 +41,20 @@ type explainer struct {
 	b      strings.Builder
 }
 
+// line writes one line, whatever its arguments hold: a line break or control
+// character in the document's text is shown escaped, so it can't add a line
+// that reads as Explain's own.
 func (e *explainer) line(format string, args ...any) {
-	fmt.Fprintf(&e.b, format+"\n", args...)
+	e.b.WriteString(termsafe.Line(fmt.Sprintf(format, args...)))
+	e.b.WriteByte('\n')
+}
+
+// description writes a description, the document author's free text, marked
+// as one and quoted in ASCII as a change review quotes it.
+func (e *explainer) description(indent, text string) {
+	if text != "" {
+		e.line("%sDescription: %+q", indent, text)
+	}
 }
 
 func (e *explainer) render() string {
@@ -55,9 +68,7 @@ func (e *explainer) render() string {
 	} else {
 		e.line("%s key document for %s", role, d.Key)
 	}
-	if d.Description != "" {
-		e.line("Description: %s", d.Description)
-	}
+	e.description("", d.Description)
 
 	e.line("")
 	e.transactionTypes()
@@ -197,9 +208,7 @@ func (e *explainer) transfers() {
 			networks = strings.Join(r.Networks, ", ")
 		}
 		e.line("  %s: from %s to %s, assets %s, on %s", r.ID, terms(r.Sources), terms(r.Destinations), terms(r.Assets), networks)
-		if r.Description != "" {
-			e.line("    %s", r.Description)
-		}
+		e.description("    ", r.Description)
 		if r.AllowClose {
 			e.line("    close-outs to these destinations allowed")
 		}

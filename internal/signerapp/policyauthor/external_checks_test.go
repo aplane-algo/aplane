@@ -23,7 +23,7 @@ func TestExplainExternalChecks(t *testing.T) {
 		"  screening: https://screen.example.com/api, with a token\n",
 		"  treasury: https://treasury.internal.example:8443, with a token, pinned to 1 server key\n",
 		"  ops-switch: once per request, on any network\n    asks ops: GET /signing/{witness_key}\n    refuses unless /enabled is true\n",
-		"  screen-destination: for each pay or axfer movement, on mainnet\n    Screening for every payment out on mainnet\n",
+		"  screen-destination: for each pay or axfer movement, on mainnet\n    Description: \"Screening for every payment out on mainnet\"\n",
 		"    asks screening: GET /api/v2/addresses/{destination}?chain=algorand\n    refuses unless all of these hold:\n",
 		"      /sanctioned is false\n      /risk/score is at most 30\n      /risk/level is one of \"low\", \"medium\"\n",
 		"    asks treasury: GET /allowance/{source}/{asset}\n",
