@@ -2,8 +2,8 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package apagentapp holds apagent's workflows: the agent's credential
-// directory, the nodes it knows, its enrollment at a node, and a node's
-// status. apagent reaches a node only over SSH, with the agent key it
+// directory, the nodes it knows, its enrollment at a node, a node's status,
+// and the plan of a deployment. apagent reaches a node only over SSH, with the agent key it
 // enrolled there: it is never an admin, so nothing here speaks IPC or the
 // admin protocol. The command line calls these functions, and the MCP server
 // will call the same ones.

@@ -37,6 +37,7 @@ var scopedOutputPaths = []string{
 	"internal/apshellapp/",
 	"internal/cache/",
 	"internal/clientsign/",
+	"internal/deployment/",
 	"internal/engine/",
 	"internal/plugin/",
 	"internal/signerclient/",

@@ -543,7 +543,7 @@ All under `cmd/`:
 | `appass-systemd-creds` | Production passphrase helper |  |
 | `approbe` | Installer/helper liveness probe and canonical signer IPC-path resolver | Installer helper + admin protocol probe |
 | `appolicy` | Offline policy file check, format, explain, try, and test (saved cases); files only, plus the node context an export left beside them | Policy decoder + `policyauthor` core + `policyexport` context selection |
-| `apagent` | Agent client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apagentapp` + SSH tunnel + signer HTTP client |
+| `apagent` | Agent client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, and a deployment file's read-only plan. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apagentapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
 | `applugin-checksum` | Plugin integrity helper |  |
 
 Documentation notes:
@@ -573,13 +573,14 @@ aplane/
 │   ├── appass-systemd-creds/      # systemd-creds passphrase helper
 │   ├── approbe/                   # Installer liveness probe for signer IPC
 │   ├── appolicy/                  # Offline policy file check, format, explain, try, test
-│   ├── apagent/                   # Agent client: nodes, enrollment, status over SSH
+│   ├── apagent/                   # Agent client: nodes, enrollment, status, deployment plan over SSH
 │   └── applugin-checksum/         # Plugin checksum generator
 │
 ├── internal/                      # Shared packages
 │   ├── apshellcli/                # Shell adapter, REPL/runtime wiring, rendering, MCP
 │   ├── apshellapp/                # Shell command workflows and shell-facing APIs
-│   ├── apagentapp/                # apagent workflows: credentials, nodes, enrollment, status
+│   ├── apagentapp/                # apagent workflows: credentials, nodes, enrollment, status, plan
+│   ├── deployment/                # Deployment file: validation, references, generation order
 │   ├── appresult/                 # Shared shell/MCP structured results
 │   ├── shellrepl/                 # Human shell syntax, parsing, and completion
 │   ├── cmdspec/, command/         # Shared command specs and registry helpers
@@ -682,7 +683,7 @@ behavior should live in `internal/apshellapp`, not in `cmd/apshell`.
 | Layer | Packages |
 |-------|----------|
 | UI | `cmd/apshell`, `cmd/apagent`, `cmd/apconsole`, `internal/apshellcli`, `internal/shellrepl`, `internal/signerapp/signertui`, `internal/bootstrap/signeradmin`, `cmd/apadmin`, `cmd/appass`, `cmd/aplocalnet`, `internal/aplocalnet`, `cmd/apapprover`, `internal/command`, `internal/rotatingtext`, `internal/cmdspec`, `internal/cmdlog`, `internal/theme`, `internal/addressdisplay`, `internal/keytypeux` |
-| Engine | `internal/apshellapp`, `internal/apagentapp`, `internal/apadminapp`, `internal/engine`, `internal/clientstate`, `internal/cache`, `internal/config`, `internal/engine/connect`, `internal/engine/cosigned`, `internal/clientsign`, `internal/submitwatch`, `internal/appresult`, `internal/appinput`, `internal/appspec`, `internal/asa`, `internal/addressbook`, `internal/refname`, `internal/keymgmt`, `internal/partkeyparse`, `internal/txnutil`, `internal/algo` |
+| Engine | `internal/apshellapp`, `internal/apagentapp`, `internal/deployment`, `internal/apadminapp`, `internal/engine`, `internal/clientstate`, `internal/cache`, `internal/config`, `internal/engine/connect`, `internal/engine/cosigned`, `internal/clientsign`, `internal/submitwatch`, `internal/appresult`, `internal/appinput`, `internal/appspec`, `internal/asa`, `internal/addressbook`, `internal/refname`, `internal/keymgmt`, `internal/partkeyparse`, `internal/txnutil`, `internal/algo` |
 | Signer App | `internal/bootstrap/signer`, `internal/signerapp/daemon`, `internal/signerapp/startup`, `internal/signerapp/runtime`, `internal/signerapp/productruntime`, `internal/signerapp/unlockconfig`, `internal/signerapp/signing`, `internal/signerapp/chainread`, `internal/signerapp/approval`, `internal/signerapp/templates`, `internal/signerapp/templateadmin`, `internal/signerapp/templaterepair`, `internal/signerapp/keytypemeta`, `internal/signerapp/keyadmin`, `internal/signerapp/storeadmin`, `internal/signerapp/backupadmin`, `internal/signerapp/rest`, `internal/signerapp/admin`, `internal/signerapp/adminserver`, `internal/signerapp/svcerr`, `internal/signerapp/enrollment`, `internal/signerapp/enrollqueue`, `internal/signerapp/clientregistry`, `internal/signerapp/audit`, `internal/signerapp/filewatcher`, `internal/signerapp/ipcbind`, `internal/signerapp/txdesc`, `internal/signerapp/policycmd`, `internal/signerapp/policyreview`, `internal/signerapp/policytext`, `internal/signerapp/policyapply`, `internal/signerapp/policyruntime`, `internal/noderole`, `internal/policy`, `internal/integritysidecar`, `internal/signerapp/storevalidate` |
 | Provider | `internal/signing`, `internal/signing/falcon1024`, `internal/falcon1024params`, `internal/sigconstruction`, `internal/boundary`, `internal/lsigresource`, `internal/templatespec`, `lsig/`, `lsig/plainhost`, `lsig/rotatingfamily`, `lsig/rotatingtriplexmss`, `lsig/rotatingtripleslhdsa`, `lsig/rotatingtriplewotsc`, `internal/cosigner`, `internal/hostmeta`, `internal/txeffects`, `internal/keyclass`, `internal/lsigprovider`, `internal/signingargs`, `internal/logicsigdsa`, `internal/genericlsig`, `internal/lsigsalt`, `internal/tealtemplate`, `internal/keytypecatalog`, `internal/keytypestate`, `internal/algorithm`, `internal/keygen`, `internal/mnemonic` |
 | Storage/Crypto | `internal/crypto`, `internal/witness`, `internal/merkleallowlist`, `internal/keys`, `internal/keylabel`, `internal/keystore`, `internal/storepaths`, `internal/stagetable`, `internal/rotatingkey`, `internal/rotatingstage`, `internal/crypto/wotsc`, `internal/crypto/rotatinghybrid`, `internal/genstore`, `internal/storelock`, `internal/signerapp/storemut`, `internal/storeinit`, `internal/storepass`, `internal/serverconfig`, `internal/clientdata`, `internal/templatestore`, `internal/templatelibrary`, `internal/templatepolicy`, `internal/backup`, `internal/security`, `internal/fsutil` |

@@ -8,6 +8,7 @@
 package arch_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,10 +16,20 @@ import (
 const modulePrefix = "github.com/aplane-algo/aplane"
 
 // signerappExceptions are shared packages with a known, tracked dependency on
-// internal/signerapp. Do not add entries here to make a build pass; either the
-// new package belongs under internal/signerapp, or the type it needs belongs
-// in a neutral leaf package.
-var signerappExceptions = map[string]string{}
+// internal/signerapp, and the packages of it each may import. Do not add
+// entries here to make a build pass; either the new package belongs under
+// internal/signerapp, or the type it needs belongs in a neutral leaf package.
+var signerappExceptions = map[string][]string{
+	// apagent checks a deployment's policy documents before it files them,
+	// offline, as appolicy does: these are the packages of that check, and
+	// the only signerapp packages the binary rule lets apagent link.
+	modulePrefix + "/internal/apagentapp": {
+		modulePrefix + "/internal/signerapp/externalcheck",
+		modulePrefix + "/internal/signerapp/policyauthor",
+		modulePrefix + "/internal/signerapp/policyeval",
+		modulePrefix + "/internal/signerapp/policytext",
+	},
+}
 
 // TestSharedPackagesDoNotImportSignerapp pins the server boundary: packages
 // under internal/signerapp are signer-daemon internals, and shared code in
@@ -32,11 +43,8 @@ func TestSharedPackagesDoNotImportSignerapp(t *testing.T) {
 		if !policed(pkg) {
 			continue
 		}
-		if _, ok := signerappExceptions[pkg]; ok {
-			continue
-		}
 		for _, imp := range imps {
-			if strings.HasPrefix(imp, modulePrefix+"/internal/signerapp") {
+			if strings.HasPrefix(imp, modulePrefix+"/internal/signerapp") && !slices.Contains(signerappExceptions[pkg], imp) {
 				t.Errorf("%s imports %s: shared packages must not depend on signer-daemon internals; move the package under internal/signerapp/ or hoist the shared type into a neutral leaf package", pkg, imp)
 			}
 		}

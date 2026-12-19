@@ -123,7 +123,7 @@ func TestDecodePolicyV1ReportsJSONPointer(t *testing.T) {
 	}
 
 	t.Run("document too large", func(t *testing.T) {
-		big := signer(fmt.Sprintf(`"description":%q`, strings.Repeat("x", maxPolicyDocumentBytes)))
+		big := signer(fmt.Sprintf(`"description":%q`, strings.Repeat("x", MaxDocumentBytes)))
 		_, err := DecodePolicyV1(big, DefaultKey, noderole.RoleSigner)
 		assertDocumentError(t, err, "", "larger than")
 	})

@@ -154,7 +154,7 @@ func TestDraftCanonicalRefusesOutputOverTheLimit(t *testing.T) {
 	// Compact input under the limit whose indented form is over it.
 	items := strings.TrimSuffix(strings.Repeat(`"a",`, 200_000), ",")
 	input := []byte(`{"x":[` + items + `]}`)
-	if len(input) > maxPolicyDocumentBytes {
+	if len(input) > MaxDocumentBytes {
 		t.Fatalf("test input is %d bytes, over the limit", len(input))
 	}
 	draft, err := ParseDraft(input)

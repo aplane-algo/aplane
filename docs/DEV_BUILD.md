@@ -14,7 +14,7 @@ This project builds several first-party commands and developer helpers:
 10. **appass-systemd-creds** - Linux/systemd production passphrase helper using systemd credentials
 11. **approbe** - installer-facing signer liveness probe
 12. **appolicy** - offline policy file check, format, explain, try, and test
-13. **apagent** - agent client: its credential directory, nodes, enrollment, and node status over SSH
+13. **apagent** - agent client: its credential directory, nodes, enrollment, node status, and deployment plan over SSH
 14. **applugin-checksum** - plugin checksum generator
 15. **configdoc** - configuration reference generator
 
@@ -35,12 +35,13 @@ aplane/
 │   ├── appass-systemd-creds/   # Linux systemd-creds passphrase helper
 │   ├── approbe/                # Installer liveness probe
 │   ├── appolicy/               # Offline policy file check, format, explain, try, test
-│   ├── apagent/                # Agent client: nodes, enrollment, status over SSH
+│   ├── apagent/                # Agent client: nodes, enrollment, status, deployment plan over SSH
 │   ├── applugin-checksum/      # Plugin integrity helper
 │   └── configdoc/            # Config reference generator
 ├── internal/
 │   ├── apshellapp/           # Shell command workflows and result APIs
-│   ├── apagentapp/           # apagent workflows: credentials, nodes, enrollment, status
+│   ├── apagentapp/           # apagent workflows: credentials, nodes, enrollment, status, plan
+│   ├── deployment/           # Deployment file: validation, references, generation order
 │   ├── engine/               # Client-side business logic and signer connection state
 │   ├── clientstate/          # APCLIENT_DATA-scoped caches and local state
 │   ├── signerapp/            # Signer runtime, identity, approval, and key/template lifecycle

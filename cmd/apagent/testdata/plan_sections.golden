@@ -1,0 +1,46 @@
+PLAN    No writes    2 nodes    3 keys    1 reference    1 asset    1 rekey
+
+NODE     ROLE      READ    STATE                    CHANGES                ROUNDS  ENDPOINT
+control  cosigner  ok      un\x1b[2J\u202e\rlocked  di\x1b[2J\u202e\rrect  0       control ssh://c:22
+vault    signer    locked  locked                   review                 2       vault ssh://v:22
+vault: the node is \x1b[2J\u202e\rlocked
+
+NETWORK  GENESIS                      AGREED BY
+mainnet  wGHE2Pwdvd7S\x1b[2J\u202e\r  control, vault
+
+Conflict
+  net:localnet  network_genesis_differs  localnet names different chains
+
+Blocked
+  ref:vault/ops                   change_rejected  change c1 with this content was rejected [c1\x1b[2J\u202e\r rejected\x1b[2J\u202e\r] reason: not\x1b[2J\u202e\rnow
+  change:vault/c2\x1b[2J\u202e\r  change_unwanted  a change of kind \x1b[2J\u202e\r is open [c2 pending]
+
+Withdraw
+  pol:control  change_unwanted  every document is in place; withdraws c8
+
+Create now
+  gen:control.ops  unpinned  unpinned: creates a new key
+
+Propose
+  asset:vault/mainnet/5  -  add Ex\x1b[2J\u202e\rample (EX), 6 decimals [ag1:abc:-:1]; ends the stale c5\x1b[2J\u202e\r
+  pol:vault              -  replace 1 documents: default [ag1:123:456:1]; withdraws c9\x1b[2J\u202e\r
+    error treasury.json#/key: an error comes first
+    warning treasury.json\x1b[2J\u202e\r#/max_fee_microalgos\x1b[2J\u202e\r: no fee \x1b[2J\u202e\rceiling
+
+Waiting
+  gen:vault.treasury        dependency     after gen:control.ops, ref:vault/ops
+  rekey:mainnet/@vault.hot  rekey_pending  @vault.hot's holder rekeys it (unverified)
+
+Matched
+  gen:vault.hot  -  HOT\x1b[2J\u202e\rADDRESS
+
+New keys on control follow its current default until a new default or their own policy is live
+  Signer default document
+
+  set \x1b[2J\u202e\r
+
+Warnings
+  keys.vault.a\x1b[2J\u202e\r  names_authorizer  names @vault.g, an authorizer\x1b[2J\u202e\r
+
+Unresolved
+  pol:vault  placeholders  checked with \x1b[2J\u202e\rplaceholders

@@ -62,8 +62,8 @@ func (d *Draft) Canonical() ([]byte, error) {
 		return nil, err
 	}
 	b.WriteByte('\n')
-	if b.Len() > maxPolicyDocumentBytes {
-		return nil, docErrorf("", "canonical form is %d bytes, larger than the %d-byte limit", b.Len(), maxPolicyDocumentBytes)
+	if b.Len() > MaxDocumentBytes {
+		return nil, docErrorf("", "canonical form is %d bytes, larger than the %d-byte limit", b.Len(), MaxDocumentBytes)
 	}
 	return b.Bytes(), nil
 }
@@ -303,12 +303,13 @@ func (d *Draft) At(pointer string) DraftNode {
 		case "object":
 			node = node.Member(token)
 		case "array":
-			items := node.Items()
-			i, err := arrayIndex(token, len(items))
+			// Not node.Items, which copies: reading each entry of a long
+			// address list by its pointer would be quadratic.
+			i, err := arrayIndex(token, len(node.n.items))
 			if err != nil {
 				return DraftNode{}
 			}
-			node = items[i]
+			node = DraftNode{n: node.n.items[i]}
 		default:
 			return DraftNode{}
 		}

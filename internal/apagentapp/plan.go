@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package apagentapp
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/boundary"
+	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
+	"github.com/aplane-algo/aplane/internal/signerclient"
+	"github.com/aplane-algo/aplane/internal/sshtunnel"
+)
+
+// OpKind is what an operation brings about.
+type OpKind string
+
+const (
+	// OpNetwork: one network name names one chain on every node.
+	OpNetwork OpKind = "network"
+	// OpGenerate: a declared key exists, with the contract the file asks.
+	OpGenerate OpKind = "generate"
+	// OpReference: a signer holds a cosigner reference to a witness.
+	OpReference OpKind = "reference"
+	// OpAsset: a node's ASA set holds an asset.
+	OpAsset OpKind = "asset"
+	// OpPolicies: a node's policy documents are the declared ones.
+	OpPolicies OpKind = "policies"
+	// OpRekey: an account answers to a declared key on chain. apagent never
+	// rekeys: the account's holder does.
+	OpRekey OpKind = "rekey"
+	// OpOpenChange: an open change of the agent's that no other operation
+	// names. The file does not ask for it, or the plan cannot say yet.
+	OpOpenChange OpKind = "change"
+)
+
+// OpStatus is where an operation stands.
+type OpStatus string
+
+const (
+	// StatusMatched: the node already has what the file asks.
+	StatusMatched OpStatus = "matched"
+	// StatusCreate: apply generates the key.
+	StatusCreate OpStatus = "create"
+	// StatusPropose: apply files a change for the node to apply.
+	StatusPropose OpStatus = "propose"
+	// StatusWithdraw: the node already has what the file asks, and apply
+	// withdraws the agent's open changes that would undo it.
+	StatusWithdraw OpStatus = "withdraw"
+	// StatusWaiting: the operation waits on others, on an open change, or
+	// on a person.
+	StatusWaiting OpStatus = "waiting"
+	// StatusBlocked: an operator or the file must act first.
+	StatusBlocked OpStatus = "blocked"
+	// StatusConflict: the node holds something the file contradicts. Apply
+	// writes nothing while any operation is in conflict.
+	StatusConflict OpStatus = "conflict"
+)
+
+// OpCode says why an operation has its status. The codes are a closed set.
+type OpCode string
+
+// The codes of every kind of operation.
+const (
+	// CodeDependency: waiting on the operations DependsOn lists.
+	CodeDependency OpCode = "dependency"
+	// CodeNodeUnreadable: the node could not be read: unreachable, its host
+	// key not the one pinned, or the agent not enrolled there as an agent.
+	CodeNodeUnreadable OpCode = "node_unreadable"
+	// CodeNodeUnsettled: the node's keys kept changing while it was read.
+	CodeNodeUnsettled OpCode = "node_unsettled"
+	// CodeNodeLocked: the node is locked; its operator unlocks it.
+	CodeNodeLocked OpCode = "node_locked"
+	// CodeNodeRoleMismatch: the node's role is not the one the file
+	// declares.
+	CodeNodeRoleMismatch OpCode = "node_role_mismatch"
+	// CodeChangePending: the agent's change for this is open on the node,
+	// Change names it.
+	CodeChangePending OpCode = "change_pending"
+	// CodeChangeRejected: the operator rejected a change with this content,
+	// which is not filed again while the node holds its receipt.
+	CodeChangeRejected OpCode = "change_rejected"
+	// CodeChangeUnwanted: an open change of the agent's asks for something
+	// the file does not. Supersedes names those apply withdraws, Change one
+	// that a person withdraws.
+	CodeChangeUnwanted OpCode = "change_unwanted"
+	// CodeRateLimited: the node's chain reads for the minute are spent;
+	// UnresolvedPartial says how a later plan reaches the rest.
+	CodeRateLimited OpCode = "rate_limited"
+	// CodeNodeSlow: the time the node has to answer one plan was spent
+	// before it answered this; UnresolvedPartial says the same of the plan.
+	CodeNodeSlow OpCode = "node_slow"
+	// CodeNetworkUnknown: the node maps no such network; its operator adds
+	// the mapping.
+	CodeNetworkUnknown OpCode = "network_unknown"
+)
+
+// The codes of network operations.
+const (
+	// CodeNetworkGenesisDiffers: two nodes map one network name to
+	// different chains.
+	CodeNetworkGenesisDiffers OpCode = "network_genesis_differs"
+)
+
+// The codes of generation operations.
+const (
+	CodeUnpinned         OpCode = "unpinned"
+	CodeLabelAmbiguous   OpCode = "label_ambiguous"
+	CodeLabelHeldByOther OpCode = "label_held_by_other"
+	CodePinMismatch      OpCode = "pin_mismatch"
+	CodeContractDiffers  OpCode = "contract_differs"
+	// CodeContractUnverifiable: the node's record of the key cannot show
+	// that it matches the file. A key of a type that keeps no such record is
+	// blocked before it exists; one held already is a conflict.
+	CodeContractUnverifiable OpCode = "contract_unverifiable"
+	// CodeParameterUnknown: the file gives the key a parameter its type does
+	// not take, so the node refuses to generate the key or to compare it.
+	CodeParameterUnknown    OpCode = "parameter_unknown"
+	CodeCompareFailed       OpCode = "compare_failed"
+	CodePinnedKeyMissing    OpCode = "pinned_key_missing"
+	CodeKeyTypeUnavailable  OpCode = "key_type_unavailable"
+	CodeReferenceUndeclared OpCode = "reference_undeclared"
+	CodeReferenceUntyped    OpCode = "reference_untyped"
+)
+
+// The codes of reference and asset operations.
+const (
+	CodeReferenceNameTaken   OpCode = "reference_name_taken"
+	CodeReferenceNeedsSigner OpCode = "reference_needs_signer"
+	CodeWitnessInvalid       OpCode = "witness_invalid"
+	CodeAssetLookupFailed    OpCode = "asset_lookup_failed"
+)
+
+// The codes of policies operations.
+const (
+	CodeInheritConflicts OpCode = "inherit_conflicts_explicit"
+	CodeKeyNotOwned      OpCode = "key_not_owned"
+	CodePolicyInvalid    OpCode = "policy_invalid"
+	CodeChangeTooLarge   OpCode = "change_too_large"
+)
+
+// The codes of rekey operations.
+const (
+	CodeRekeyTargetNotValid   OpCode = "rekey_target_not_valid"
+	CodeRekeyAccountRotating  OpCode = "rekey_account_rotating"
+	CodeRekeySelf             OpCode = "rekey_self"
+	CodeRekeyChain            OpCode = "rekey_chain"
+	CodeRekeyTwice            OpCode = "rekey_twice"
+	CodeRekeyRefusedByPolicy  OpCode = "rekey_refused_by_policy"
+	CodeRekeyRefusedByProgram OpCode = "rekey_refused_by_program"
+	CodeRekeyPending          OpCode = "rekey_pending"
+)
+
+// Op is one operation of a plan. Its ID is the same every run for the same
+// declaration: gen:vault.treasury, ref:vault/ops-cosigner,
+// asset:vault/mainnet/1234567, pol:vault, rekey:mainnet/@vault.a,
+// net:mainnet. An open change's is the change's own: change:vault/<id>.
+type Op struct {
+	ID        string   `json:"id"`
+	Node      string   `json:"node,omitempty"`
+	Kind      OpKind   `json:"kind"`
+	Status    OpStatus `json:"status"`
+	Code      OpCode   `json:"code,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"`
+	// Detail is for a person. Node text in it (an error, a reason) is data.
+	Detail string `json:"detail,omitempty"`
+	// Selector is a generation's key, its address or Witness Key ID, once
+	// the key is matched.
+	Selector string `json:"selector,omitempty"`
+	// Change is the change a filing would make (RequestID), or the open
+	// change or receipt the operation stands on (ID).
+	Change *OpChange `json:"change,omitempty"`
+	// Documents are the selectors a policies change would replace.
+	Documents []string `json:"documents,omitempty"`
+	// Supersedes are the agent's pending policies changes on the node that
+	// the plan no longer wants. Apply withdraws them, before it files any.
+	Supersedes []string `json:"supersedes,omitempty"`
+	// Ends are the agent's pending changes for what the operation is for that
+	// the node has moved from. The node ends them when the new one is filed.
+	Ends []string `json:"ends,omitempty"`
+	// Problems are a policies operation's local check: what the node would
+	// refuse (errors) and its advisories (warnings).
+	Problems []policyauthor.Problem `json:"problems,omitempty"`
+	// Review is how a rekey's signer meets it: its policy's outcome and
+	// rule.
+	Review string `json:"review,omitempty"`
+	// Unverified marks a rekey_pending whose authorizer was not read from
+	// the chain: the plan assumes the account's own key signs.
+	Unverified bool `json:"unverified,omitempty"`
+}
+
+// OpChange is a change an operation files or stands on.
+type OpChange struct {
+	ID        string `json:"id,omitempty"`
+	RequestID string `json:"request_id"`
+	State     string `json:"state,omitempty"`
+	// Reason is the node's reason for a rejection: data.
+	Reason string `json:"reason,omitempty"`
+}
+
+// NodeSummary is one declared node as the plan read it.
+type NodeSummary struct {
+	Name     string `json:"name"`
+	Endpoint string `json:"endpoint"`
+	URL      string `json:"url"`
+	// Role is the role the file declares.
+	Role string `json:"role"`
+	// Read is how reading the node ended; Detail says why for any code but
+	// ok.
+	Read   NodeStatusCode `json:"read"`
+	Detail string         `json:"detail,omitempty"`
+	// The node's /status, when it was read.
+	NodeRole     string `json:"node_role,omitempty"`
+	State        string `json:"state,omitempty"`
+	AgentChanges string `json:"agent_changes,omitempty"`
+	// DefaultSHA256 is the live node default's digest: the document a key
+	// follows from its generation until its own is live.
+	DefaultSHA256 string `json:"default_sha256,omitempty"`
+	// DefaultEffect explains the live node default when the plan generates
+	// keys there.
+	DefaultEffect string `json:"default_effect,omitempty"`
+	// Rounds is how many rounds of changes the node takes: references and
+	// assets, then policies, more when they exceed the open-change limit.
+	Rounds int `json:"rounds"`
+}
+
+// The read codes a node has besides NodeStatus's.
+const (
+	// NodeUnsettled: the node's keys kept changing while it was read.
+	NodeUnsettled NodeStatusCode = "unsettled"
+	// NodeLocked: the node is locked.
+	NodeLocked NodeStatusCode = "locked"
+)
+
+// NetworkSummary is a network the deployment names: its chain, which every
+// node that maps the name agrees on.
+type NetworkSummary struct {
+	Name        string   `json:"name"`
+	GenesisHash string   `json:"genesis_hash"`
+	Nodes       []string `json:"nodes"`
+}
+
+// UnresolvedCode names a check the plan could not make in full.
+type UnresolvedCode string
+
+const (
+	// UnresolvedContextSkew: the node's policy context did not rebuild to
+	// its own digest, or is under other admission rules, so its documents
+	// were not checked locally.
+	UnresolvedContextSkew UnresolvedCode = "context_skew"
+	// UnresolvedPlaceholders: documents were checked with placeholders for
+	// keys that do not exist yet; they are checked again with the real
+	// selectors before they are filed.
+	UnresolvedPlaceholders UnresolvedCode = "placeholders"
+	// UnresolvedPolicyUnreadable: the policy a rekey meets could not be
+	// tried: its signer is no declared key, or the policy does not evaluate
+	// here.
+	UnresolvedPolicyUnreadable UnresolvedCode = "policy_unreadable"
+	// UnresolvedPartial: the node answers no more chain reads this minute,
+	// or no more in the time it has, so not every asset was looked up. Filing what the plan shows lets the
+	// next one reach the rest.
+	UnresolvedPartial UnresolvedCode = "partial"
+)
+
+// Unresolved is a check the plan could not make in full.
+type Unresolved struct {
+	Op     string         `json:"op"`
+	Code   UnresolvedCode `json:"code"`
+	Detail string         `json:"detail"`
+}
+
+// WarningCode names advice in a plan. A warning blocks nothing.
+type WarningCode string
+
+const (
+	// WarningNamesAuthorizer: deployment.WarningNamesAuthorizer.
+	WarningNamesAuthorizer WarningCode = WarningCode(deployment.WarningNamesAuthorizer)
+	// WarningRekeyCrossNode: a rekey's target is on another node than the
+	// account's signer, which sees a foreign target, and a spender must
+	// then connect to the target's node.
+	WarningRekeyCrossNode WarningCode = "rekey_cross_node"
+	// WarningRecoveryRekeyRefused: the target's policy refuses a rekey to
+	// an address on the target's own rekey-to list, so recovery through
+	// this node needs a policy change first.
+	WarningRecoveryRekeyRefused WarningCode = "recovery_rekey_refused"
+	// WarningStrandsHeldKey: creating this key leaves a held one, made with
+	// an earlier key of the same name, in conflict with the file.
+	WarningStrandsHeldKey WarningCode = "strands_held_key"
+	// WarningReferenceOtherName: the node holds the reference's witness
+	// under another name, which serves as well.
+	WarningReferenceOtherName WarningCode = "reference_other_name"
+	// WarningRejectedDocument: a policies change files a document again that
+	// was in a change the operator rejected.
+	WarningRejectedDocument WarningCode = "rejected_document"
+)
+
+// Warning is advice in a plan: the op or file it is about, and why.
+type Warning struct {
+	Subject string      `json:"subject"`
+	Code    WarningCode `json:"code"`
+	Detail  string      `json:"detail"`
+}
+
+// Plan is what apply would do, from a read of every node: no writes.
+type Plan struct {
+	Nodes      []NodeSummary    `json:"nodes"`
+	Networks   []NetworkSummary `json:"networks,omitempty"`
+	Ops        []Op             `json:"ops"`
+	Unresolved []Unresolved     `json:"unresolved,omitempty"`
+	Warnings   []Warning        `json:"warnings,omitempty"`
+}
+
+// Settled reports that nothing in the plan is blocked or in conflict, and
+// that no open change of the agent's would undo what is in place.
+func (p Plan) Settled() bool {
+	return !slices.ContainsFunc(p.Ops, func(op Op) bool {
+		return op.Status == StatusBlocked || op.Status == StatusConflict || op.Status == StatusWithdraw
+	})
+}
+
+// PlanRequest names a deployment file. Its directory is the workspace every
+// file it names is read from.
+type PlanRequest struct {
+	File string
+}
+
+// Plan reads a deployment and every node it uses, and says what apply
+// would do. It writes nothing anywhere: no file, no key, no change. A node
+// that cannot be read, or does not answer in time, is reported and the
+// others are still read; a ctx that ends, ends the plan with its error. A
+// deployment that is invalid, or names an endpoint apagent does not know,
+// is refused with a *deployment.Error.
+func (a *Agent) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
+	ws, err := openWorkspace(filepath.Dir(req.File), a.dir)
+	if err != nil {
+		return Plan{}, err
+	}
+	defer ws.close()
+	bundle, err := loadDeployment(ws, filepath.Base(req.File))
+	if err != nil {
+		return Plan{}, err
+	}
+	nodes, err := a.deploymentNodes(bundle)
+	if err != nil {
+		return Plan{}, err
+	}
+	public, err := sshtunnel.ReadIdentityPublicKey(a.path(identityFile))
+	if err != nil {
+		return Plan{}, err
+	}
+	targets := make([]planTarget, len(bundle.Nodes))
+	for i, declared := range bundle.Nodes {
+		node := nodes[declared.Endpoint]
+		targets[i] = planTarget{name: declared.Name, node: node, patience: nodePatience}
+		client, closeConnection, err := a.connect(ctx, node)
+		if err != nil {
+			targets[i].err = nodeConnectError(node, err)
+			continue
+		}
+		defer closeConnection()
+		targets[i].client = client
+	}
+	plan := planDeployment(ctx, bundle, auth.RoleAgent.PrincipalID(public.Fingerprint), targets)
+	return plan, ctx.Err()
+}
+
+// planTarget is a declared node and the client the plan reads it with, or
+// why it has none, and how long the node has to answer the plan.
+type planTarget struct {
+	name     string
+	node     Node
+	client   *signerclient.Client
+	err      error
+	patience time.Duration
+}
+
+// loadDeployment reads, parses and binds the deployment file name in ws,
+// with every file it names. A policy file is bound as the canonical form of
+// its document, comments removed, or as read when it is no document, for
+// the local check to say why.
+func loadDeployment(ws *workspace, name string) (*deployment.Bundle, error) {
+	data, err := ws.readFile(name, deployment.MaxFileBytes)
+	if err != nil {
+		return nil, err
+	}
+	d, err := deployment.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, path := range d.PolicyFiles() {
+		data, err := ws.readFile(path, policy.MaxDocumentBytes)
+		if err != nil {
+			return nil, err
+		}
+		files[path] = data
+		if draft := policyauthor.ParseBytes(path, data).Draft; draft != nil {
+			if canonical, err := draft.Canonical(); err == nil {
+				files[path] = canonical
+			}
+		}
+	}
+	for _, path := range d.BoundaryFiles() {
+		if files[path], err = ws.readFile(path, boundary.MaxFileBytes); err != nil {
+			return nil, err
+		}
+	}
+	return deployment.Bind(d, files)
+}
+
+// deploymentNodes returns the node each declared endpoint names, by alias,
+// refusing an endpoint apagent does not know as the deployment's problem.
+func (a *Agent) deploymentNodes(bundle *deployment.Bundle) (map[string]Node, error) {
+	known, err := a.Nodes()
+	if err != nil {
+		return nil, err
+	}
+	byName := map[string]Node{}
+	for _, node := range known {
+		byName[node.Name] = node
+	}
+	var problems []deployment.Problem
+	for _, declared := range bundle.Nodes {
+		if _, ok := byName[declared.Endpoint]; !ok {
+			problems = append(problems, deployment.Problem{
+				Path: "nodes." + declared.Name + ".endpoint", Code: deployment.CodeEndpoint,
+				Detail: fmt.Sprintf("endpoint %s is no node apagent knows; add it with apagent node add", declared.Endpoint),
+			})
+		}
+	}
+	if problems != nil {
+		return nil, &deployment.Error{Problems: problems}
+	}
+	return byName, nil
+}
