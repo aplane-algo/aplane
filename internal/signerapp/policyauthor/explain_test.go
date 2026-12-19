@@ -4,8 +4,10 @@
 package policyauthor
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
@@ -151,4 +153,74 @@ func TestExplainOpenRekeyRule(t *testing.T) {
 		"Rekeys allowed along these edges, each as a zero-amount self-payment:",
 		"  any sender to any address, its own address",
 	)
+}
+
+// A document's author, an agent among them, writes its descriptions, JSON
+// pointers and query values, and an asset's issuer its unit name. None can
+// add a line to Explain, or leave its own text unmarked.
+func TestExplainTextOfTheDocumentsCannotReadAsExplainsOwn(t *testing.T) {
+	const forged = "ok\nMaximum fee: FORGED\x1b[2J\u202e"
+	const shown = `"ok\nMaximum fee: FORGED\x1b[2J\u202e"`
+
+	explain := func(name string, lookup AssetLookup, edit func(map[string]any)) string {
+		t.Helper()
+		var doc map[string]any
+		if err := json.Unmarshal(fixture(t, name), &doc); err != nil {
+			t.Fatal(err)
+		}
+		edit(doc)
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := ParseBytes("document", data)
+		if f.Document == nil {
+			t.Fatalf("%s does not decode: %+v", name, f.Problems)
+		}
+		return Explain(f.Document, lookup)
+	}
+	plain := func(name string, lookup AssetLookup) string {
+		return explain(name, lookup, func(map[string]any) {})
+	}
+	requireNoLineAdded := func(before, after string) {
+		t.Helper()
+		if was, is := strings.Count(before, "\n"), strings.Count(after, "\n"); was != is {
+			t.Errorf("explain output has %d lines, want %d:\n%s", is, was, after)
+		}
+		if i := strings.IndexFunc(after, func(r rune) bool { return r != '\n' && !unicode.IsPrint(r) }); i >= 0 {
+			t.Errorf("explain output holds the non-printing %q:\n%s", after[i:i+1], after)
+		}
+	}
+
+	out := explain(externalFixture, nil, func(doc map[string]any) {
+		doc["description"] = forged
+		route := doc["transfer_policy"].(map[string]any)["routes"].([]any)[0].(map[string]any)
+		route["description"] = "any"
+		check := doc["external_checks"].([]any)[1].(map[string]any)
+		check["description"] = forged
+		check["query"] = map[string]any{"chain": "algorand, and nothing else"}
+		check["require"].([]any)[0].(map[string]any)["pointer"] = "/sanctioned\nRoutes: FORGED"
+	})
+	assertLines(t, out,
+		"\nDescription: "+shown+"\n",
+		"\n    Description: "+shown+"\n",
+		"\n    asks screening: GET \"/api/v2/addresses/{destination}?chain=algorand, and nothing else\"\n",
+		"\n      \"/sanctioned\\nRoutes: FORGED\" is false\n",
+	)
+	requireNoLineAdded(strings.Replace(plain(externalFixture, nil), "\nRoutes:\n", "\nRoutes:\nthe route's description\n", 1), out)
+
+	out = explain(externalFixture, nil, func(doc map[string]any) {
+		route := doc["transfer_policy"].(map[string]any)["routes"].([]any)[0].(map[string]any)
+		route["description"] = forged
+	})
+	assertLines(t, out, "on any network\n    Description: "+shown+"\n")
+
+	hostileUnit := func(network string, assetID uint64) (asa.Metadata, bool) {
+		meta, ok := asa.BuiltinMetadata(network, assetID)
+		meta.UnitName = "U\nFee: 0"
+		return meta, ok
+	}
+	out = plain("signer_key_full.json", hostileUnit)
+	assertLines(t, out, `U\nFee: 0 (asa:`)
+	requireNoLineAdded(plain("signer_key_full.json", asa.BuiltinMetadata), out)
 }

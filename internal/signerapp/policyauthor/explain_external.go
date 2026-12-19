@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
 // externalChecks says a cosigner document's sources and checks in words.
@@ -23,9 +24,7 @@ func (e *explainer) externalChecks() {
 	e.line("Checks:")
 	for _, c := range d.ExternalChecks {
 		e.line("  %s: %s, %s", c.ID, externalScopeWords(c), externalNetworkWords(c))
-		if c.Description != "" {
-			e.line("    %s", c.Description)
-		}
+		e.description("    ", c.Description)
 		e.line("    asks %s: GET %s", c.Source, externalRequestWords(d.ExternalSources[c.Source], c))
 		var holds []string
 		if c.EchoPointer != nil {
@@ -100,7 +99,7 @@ func externalRequestWords(s policy.ExternalSourceV1, c policy.ExternalCheckV1) s
 		}
 		out += "?" + strings.Join(params, "&")
 	}
-	return out
+	return oneWord(out)
 }
 
 var externalOpWords = map[policy.ExternalOp]string{
@@ -153,7 +152,17 @@ func externalPointerWords(pointer string) string {
 	if pointer == "" {
 		return "the whole answer"
 	}
-	return pointer
+	return oneWord(pointer)
+}
+
+// oneWord is text of the document's that stands inside a sentence of
+// Explain's, quoted unless it is one word of printable ASCII, so that its
+// end shows and spaces in it can't continue the sentence.
+func oneWord(text string) string {
+	if termsafe.PrintableASCII(text) && !strings.ContainsAny(text, " \"") {
+		return text
+	}
+	return strconv.QuoteToASCII(text)
 }
 
 var externalFactPhrases = map[string]string{
