@@ -63,11 +63,18 @@ type ChangeSummary struct {
 	// GenerationID is the generation an applied change minted; a
 	// reference change mints none.
 	GenerationID string
-	Reason       string
+	// DecidedBy is who decided an approved or rejected change
+	// (ChangeDecidedByOperator); empty for a change no one decided.
+	DecidedBy string
+	Reason    string
 	// Stale reports a pending change whose base the node has moved from:
 	// approving it is refused.
 	Stale bool
 }
+
+// ChangeDecidedByOperator is the decider a change summary names
+// (ChangeSummary.DecidedBy) for a change the operator approved or rejected.
+const ChangeDecidedByOperator = "operator"
 
 // ChangeResult answers a request about one change. Documents, an asset
 // change's observation and when the node made it, or a reference change's

@@ -52,7 +52,8 @@ func currentOperationID(t *testing.T, server *Signer) string {
 // The operator lists an agent's change with the agent's label, reviews it
 // against the policy governing its key, reads its document, and approves it
 // by its content digest: the change is committed under its own operation ID,
-// the agent reads it as applied, and every step is audited.
+// its summary names the operator as the decider, which it named no one
+// before, the agent reads it as applied, and every step is audited.
 func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
 	server, _, agent := routeTestSigner(t)
 	auditPath := useTestAuditLog(t, server)
@@ -63,7 +64,8 @@ func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
 	filed := fileAs(t, server, agent, proposal(base, "r1", tighter), http.StatusCreated)
 
 	list := app.ListChanges(adminproto.ListChangesRequest{})
-	if !list.Success || len(list.Changes) != 1 || list.Changes[0].ID != filed.ID || list.Changes[0].FilerLabel != "builder" {
+	if !list.Success || len(list.Changes) != 1 || list.Changes[0].ID != filed.ID || list.Changes[0].FilerLabel != "builder" ||
+		list.Changes[0].DecidedBy != "" {
 		t.Fatalf("list = %+v", list)
 	}
 	filer := list.Changes[0].Filer
@@ -85,7 +87,8 @@ func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
 	}
 	approved := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: filed.ID, ContentSHA256: filed.ContentSHA256, Principal: "operator"}, nil)
 	if !approved.Success || approved.GenerationID == "" || approved.Change.State != string(changequeue.StateApplied) ||
-		approved.Change.GenerationID != approved.GenerationID || approved.ReceiptError != "" {
+		approved.Change.GenerationID != approved.GenerationID || approved.Change.DecidedBy != adminproto.ChangeDecidedByOperator ||
+		approved.ReceiptError != "" {
 		t.Fatalf("approval = %+v", approved)
 	}
 	if got := currentOperationID(t, server); got != changequeue.OperationIDFor(filed.ID) {
@@ -120,8 +123,8 @@ func TestOperatorReviewsAndApprovesAChange(t *testing.T) {
 }
 
 // A rejection ends a change with the operator's reason, which its agent
-// reads. An approval of a change whose base moved marks it stale instead,
-// and changes nothing.
+// reads, naming the operator as the decider. An approval of a change whose
+// base moved marks it stale instead, decided by no one, and changes nothing.
 func TestRejectionAndAStaleApproval(t *testing.T) {
 	server, _, agent := routeTestSigner(t)
 	useTestAuditLog(t, server)
@@ -133,7 +136,7 @@ func TestRejectionAndAStaleApproval(t *testing.T) {
 		Document: policytest.MustDocument(noderole.RoleSigner, policy.DefaultKey, `{"max_fee_microalgos":"7000"}`)}), http.StatusCreated)
 
 	rejected := app.RejectChange(context.Background(), adminproto.RejectChangeRequest{ID: first.ID, Reason: "keep the fee ceiling", Principal: "operator"})
-	if !rejected.Success || rejected.Change.State != string(changequeue.StateRejected) {
+	if !rejected.Success || rejected.Change.State != string(changequeue.StateRejected) || rejected.Change.DecidedBy != adminproto.ChangeDecidedByOperator {
 		t.Fatalf("reject = %+v", rejected)
 	}
 	got := decodeRouteReply[signerapi.ChangeResponse](t, serveAs(server, agent, auth.RoleAgent, http.MethodGet, "/changes/"+first.ID, nil)).Change
@@ -152,7 +155,8 @@ func TestRejectionAndAStaleApproval(t *testing.T) {
 		t.Fatalf("review of a moved base = %+v", review)
 	}
 	stale := app.ApproveChange(context.Background(), adminproto.ApproveChangeRequest{ID: second.ID, ContentSHA256: second.ContentSHA256, Principal: "operator"}, nil)
-	if stale.Success || stale.Code != protocol.ResultCodePolicySnapshotChanged || stale.Change.State != string(changequeue.StateStale) {
+	if stale.Success || stale.Code != protocol.ResultCodePolicySnapshotChanged || stale.Change.State != string(changequeue.StateStale) ||
+		stale.Change.DecidedBy != "" {
 		t.Fatalf("approval of a stale change = %+v", stale)
 	}
 	if got := currentOperationID(t, server); got != moved {

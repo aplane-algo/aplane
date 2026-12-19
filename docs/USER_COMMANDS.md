@@ -1252,7 +1252,8 @@ apadmin changes reject <change-id> [--reason <text>]
 `list` prints every change, newest first, with its state, the agent that
 filed it (its label, or its principal once its key is gone), the keys it
 names, the asset it proposes (network, ID and unit), or the reference
-(name and Witness Key ID), and the generation it was applied as or the
+(name and Witness Key ID), who decided one that was approved or rejected
+(`decided by the operator`), and the generation it was applied as or the
 reason it ended. `show`
 renders one change against the node's policy now, as `policy apply`
 previews a file: each proposed document's changes against the document

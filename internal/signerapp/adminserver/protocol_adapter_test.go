@@ -325,3 +325,20 @@ func TestProtocolKeyTypeListsCarryDeprecation(t *testing.T) {
 		t.Fatalf("library = %+v", library)
 	}
 }
+
+// A change summary carries who decided the change as decided_by, and a
+// summary of a change no one decided carries no such field.
+func TestProtocolChangeSummaryCarriesWhoDecided(t *testing.T) {
+	for decidedBy, want := range map[string]string{
+		adminproto.ChangeDecidedByOperator: `"decided_by":"operator"`,
+		"":                                 "",
+	} {
+		wire, err := json.Marshal(protocolChangeSummary(adminproto.ChangeSummary{ID: "chg-1", DecidedBy: decidedBy}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (want == "" && strings.Contains(string(wire), "decided_by")) || !strings.Contains(string(wire), want) {
+			t.Errorf("decided by %q: wire %s", decidedBy, wire)
+		}
+	}
+}

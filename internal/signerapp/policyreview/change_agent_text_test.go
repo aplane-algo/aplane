@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -258,5 +259,26 @@ func TestPrintChangeRendersAReference(t *testing.T) {
 	}
 	if StaleChangeNote("reference") == StaleChangeNote("policies") || StaleChangeNote("reference") == StaleChangeNote("asset") {
 		t.Error("a reference change's stale note is another kind's")
+	}
+}
+
+// A change's summary says who decided it, as the Changes pane does, so
+// apadmin changes list and show print it: the operator. A change no one
+// decided names no one, and so does a decider apadmin does not know, which
+// is never read as the operator.
+func TestAChangeNamesWhoDecidedIt(t *testing.T) {
+	for decidedBy, want := range map[string]string{
+		"":                                 "",
+		adminproto.ChangeDecidedByOperator: changeIndent + "decided by the operator\n",
+		"someone":                          "",
+	} {
+		var sb strings.Builder
+		PrintChange(&sb, protocol.ChangeReviewMessage{Change: protocol.ChangeSummaryWire{
+			ID: "chg-1", Kind: "policies", State: "rejected", DecidedBy: decidedBy, Reason: "keep the fee ceiling",
+		}}, nil, nil)
+		got := sb.String()
+		if (want == "" && strings.Contains(got, "decided")) || !strings.Contains(got, want) {
+			t.Errorf("decided_by %q prints:\n%s", decidedBy, got)
+		}
 	}
 }

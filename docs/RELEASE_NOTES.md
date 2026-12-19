@@ -9,6 +9,30 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **apadmin says what switching `agent_changes` to `direct` delegates, and
+  change summaries name who decided.** The admin protocol stays at v15,
+  additions only.
+  - The Settings panel's confirmation of the switch to `direct` now says
+    what it delegates: every agent enrolled now or later; the node default,
+    which governs every key without its own policy, other agents', restored
+    and future keys included; assets added to the ASA set; cosigner
+    references imported; and that an agent can remove a policy check, or
+    add an external lookup that sends transaction facts to a server it
+    names, while a source token goes only where the operator set it for.
+    Its lists of the enrolled agents and of the keys following the node
+    default show as many as the window leaves room for, at least one of
+    each with the rest counted. At 80x24 under a status bar of one row the
+    effects, the buttons and at least one of each list fit without
+    scrolling; under a taller status bar the popup scrolls, as before, and
+    each opening starts at its title and effects.
+  - A change summary, in `changes_list`, `change_review`,
+    `approve_change_result` and `reject_change_result`, carries `decided_by`
+    once the change was approved or rejected: `operator`. The node derives
+    it when it reads the queue, so the queue file is unchanged. The Changes
+    pane's details show it on the row of when the change ended ("Ended:
+    <time>, decided by the operator"), and `apadmin changes list` and
+    `show` print it.
+
 - **An agent's enrollment approval is bound to the keys it gives.**
   Approving an agent gives it management of every aplane key on the node
   that records it as the generator (`generated_by` `agent:<fingerprint>`):

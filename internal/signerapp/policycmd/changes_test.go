@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
@@ -99,7 +100,7 @@ func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 			{ID: "chg-2", State: "pending", Stale: true, FilerLabel: "evil\x1b[2Jlabel", Keys: []string{"default"}},
 		}},
 		"chg-2": {Success: true, Changes: []protocol.ChangeSummaryWire{
-			{ID: "chg-1", State: "rejected", Filer: "agent:SHA256:x", Reason: "no\nchg-9  pending", Keys: []string{testKeyA}},
+			{ID: "chg-1", State: "rejected", Filer: "agent:SHA256:x", Reason: "no\nchg-9  pending", Keys: []string{testKeyA}, DecidedBy: adminproto.ChangeDecidedByOperator},
 		}},
 	}
 	got, _, err := runChangesCommand(t, session, "list")
@@ -113,13 +114,17 @@ func TestChangesListReadsEveryPageAndEscapes(t *testing.T) {
 	if strings.Join(cursors, ",") != ",chg-2" {
 		t.Fatalf("cursors = %q", cursors)
 	}
-	for _, want := range []string{"2 change(s)", "  chg-2  pending (stale)", "  chg-1  rejected", "            key " + testKeyA, "agent:SHA256:x"} {
+	for _, want := range []string{"2 change(s)", "  chg-2  pending (stale)", "  chg-1  rejected", "            key " + testKeyA, "agent:SHA256:x",
+		"            decided by the operator\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list lacks %q:\n%s", want, got)
 		}
 	}
 	if strings.ContainsAny(got, "\x1b") || strings.Contains(got, "\nchg-9") {
 		t.Fatalf("list prints an agent's text raw:\n%q", got)
+	}
+	if strings.Count(got, "decided") != 1 {
+		t.Fatalf("list names a decider for a change no one decided:\n%s", got)
 	}
 }
 

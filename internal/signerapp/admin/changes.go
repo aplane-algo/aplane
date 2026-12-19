@@ -707,8 +707,8 @@ func changeSummary(rec changequeue.Record, base nodeBase, filerLabel string) adm
 		ID: rec.ID, Filer: rec.Filer, FilerLabel: filerLabel, RequestID: rec.RequestID,
 		Kind: string(rec.Kind), State: string(rec.State), Keys: slices.Clone(rec.Keys),
 		ContentSHA256: rec.ContentSHA256, CreatedAt: rec.CreatedAt, ExpiresAt: rec.ExpiresAt,
-		StateChangedAt: rec.StateChangedAt, GenerationID: rec.GenerationID, Reason: rec.Reason,
-		Stale: base.stale(rec),
+		StateChangedAt: rec.StateChangedAt, GenerationID: rec.GenerationID, DecidedBy: changeDecider(rec),
+		Reason: rec.Reason, Stale: base.stale(rec),
 	}
 	if rec.Policies != nil {
 		summary.BasePolicySetSHA256 = rec.Policies.BasePolicySetSHA256
@@ -724,6 +724,17 @@ func changeSummary(rec changequeue.Record, base nodeBase, filerLabel string) adm
 		summary.Reference = &adminproto.ChangeReference{Name: r.Name, KeyType: r.KeyType, WitnessKeyID: r.WitnessKeyID}
 	}
 	return summary
+}
+
+// changeDecider is who decided rec: no one until the queue records a
+// principal deciding it, and then the operator. Only an admin session
+// approves or rejects a change, so the principal is the operator's
+// whatever admin role it holds, and the queue records no mode.
+func changeDecider(rec changequeue.Record) string {
+	if rec.DecidedBy == "" {
+		return ""
+	}
+	return adminproto.ChangeDecidedByOperator
 }
 
 func changeDocuments(rec changequeue.Record) []adminproto.PolicyDocument {
