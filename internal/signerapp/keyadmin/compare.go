@@ -6,14 +6,13 @@ package keyadmin
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/aplane-algo/aplane/internal/auth"
-	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/witness"
+	"github.com/aplane-algo/aplane/lsig/composeddsa"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
@@ -186,19 +185,18 @@ func compareHeld(prepared *PreparedGeneration, held keys.KeyScanInfo) *Compariso
 }
 
 // requestParameters is what a held key records of the request that made it:
-// its parameters, less the one generation derives. Which names generation
-// derives is composeddsa's SplitGeneratedParams: the rekey-to list's root.
+// its parameters, less those generation derives, as
+// composeddsa.SplitGeneratedParams names them: the rekey-to list's root.
 // Whether a held key has one is read from its record: generation adds the
 // root only for a host with a rekey-to list, which the key records as
 // Host.RekeyList beside it. A key without a list records any parameter of
-// that name from its request, since a template without a host may declare
-// one.
+// that name from its request, since a generic template may declare one; a
+// composed template may not (composeddsa.GeneratedParameterError).
 func requestParameters(held keys.KeyScanInfo) map[string]string {
 	if held.Host == nil || held.Host.RekeyList == nil {
 		return held.Parameters
 	}
-	request := maps.Clone(held.Parameters)
-	delete(request, hostmeta.RekeyListRootParameter)
+	request, _ := composeddsa.SplitGeneratedParams(held.Parameters)
 	return request
 }
 

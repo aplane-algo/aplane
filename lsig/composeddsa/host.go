@@ -650,14 +650,14 @@ func validateHostReservedNames(profile *HostProfile, params []lsigprovider.Param
 	return nil
 }
 
-// reservedFrameworkName says why a template may not use name, or "" when it
-// may. The bounded_ prefix is the framework's. So is the rekey-to list root,
-// which key generation writes into an account's parameters and nothing else
-// may set.
+// reservedFrameworkName says why a bounded template may not use name, or ""
+// when it may. The bounded_ prefix is the framework's. So is every parameter
+// key generation writes into an account's parameters (isGeneratedParameter),
+// which nothing else may set or read.
 func reservedFrameworkName(name string) string {
 	switch {
-	case name == hostmeta.RekeyListRootParameter:
-		return "the reserved rekey-to list root name"
+	case isGeneratedParameter(name):
+		return "the reserved name of a parameter key generation sets"
 	case strings.HasPrefix(name, boundedReservedNamePrefix):
 		return "reserved bounded_ prefix"
 	}

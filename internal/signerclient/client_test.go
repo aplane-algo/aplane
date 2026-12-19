@@ -451,10 +451,10 @@ func TestGetKeyTypes_ServerError(t *testing.T) {
 // Generation and its preparation send the whole request, the label
 // included.
 func TestAdminGenerateSendsLabel(t *testing.T) {
-	want := signerapi.AdminGenerateRequest{KeyType: "native.ed25519", Parameters: map[string]string{"p": "v"}, Label: "vault-hot"}
+	want := signerapi.AdminGenerateRequest{KeyType: "aplane.falcon1024.v1", Parameters: map[string]string{"max_fee": "2000"}, Label: "vault-hot"}
 	answers := map[string]any{
-		"/admin/generate":         signerapi.AdminGenerateResponse{Address: "NEWADDR123", KeyType: "native.ed25519"},
-		"/admin/generate/prepare": signerapi.AdminGeneratePrepareResponse{KeyType: "native.ed25519"},
+		"/admin/generate":         signerapi.AdminGenerateResponse{Address: "NEWADDR123", KeyType: "aplane.falcon1024.v1"},
+		"/admin/generate/prepare": signerapi.AdminGeneratePrepareResponse{KeyType: "aplane.falcon1024.v1"},
 	}
 	var sent []string
 	c := newTestClient(t, func(req *http.Request) (*http.Response, error) {
@@ -466,7 +466,7 @@ func TestAdminGenerateSendsLabel(t *testing.T) {
 		if err := json.NewDecoder(req.Body).Decode(&got); err != nil {
 			t.Fatal(err)
 		}
-		if got.Label != want.Label || got.KeyType != want.KeyType || got.Parameters["p"] != "v" {
+		if got.Label != want.Label || got.KeyType != want.KeyType || got.Parameters["max_fee"] != "2000" {
 			t.Errorf("%s request = %+v, want %+v", req.URL.Path, got, want)
 		}
 		sent = append(sent, req.URL.Path)

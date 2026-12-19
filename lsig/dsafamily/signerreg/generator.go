@@ -102,21 +102,9 @@ func (g *LogicSigGenerator) generateKey(ctx context.Context, paths storepaths.Pa
 	}
 	defer crypto.ZeroBytes(seed) // Zero seed after use
 
-	dsa := logicsigdsa.Get(keyType)
-	if dsa == nil {
-		return nil, fmt.Errorf("%s not registered", keyType)
-	}
-	var provider lsigprovider.LSigProvider
-	if p, ok := dsa.(lsigprovider.LSigProvider); ok {
-		provider = p
-		var err error
-		params, err = lsigprovider.NormalizeCreationParams(params, provider.CreationParams())
-		if err != nil {
-			return nil, fmt.Errorf("%w: parameter normalization failed: %v", keygen.ErrInvalidParams, err)
-		}
-		if err := provider.ValidateCreationParams(params); err != nil {
-			return nil, fmt.Errorf("%w: parameter validation failed: %v", keygen.ErrInvalidParams, err)
-		}
+	dsa, provider, params, err := checkedRequest(keyType, params)
+	if err != nil {
+		return nil, err
 	}
 	baseKeyType := keyType
 	if b, ok := dsa.(baseKeyTypeProvider); ok && b.BaseKeyType() != "" {
@@ -166,10 +154,7 @@ func (g *LogicSigGenerator) generateKey(ctx context.Context, paths storepaths.Pa
 		}
 	}
 
-	var signingArgs []keys.StoredSigningArg
-	if provider != nil {
-		signingArgs = signingargs.FromRuntimeDefs(provider.RuntimeArgs())
-	}
+	signingArgs := signingargs.FromRuntimeDefs(provider.RuntimeArgs())
 	var hostMetadata *hostmeta.Metadata
 	if hostProvider, ok := dsa.(hostMetadataProvider); ok {
 		hostMetadata, err = hostProvider.BuildHostMetadata(pub, params, lsigBytecode)
@@ -229,6 +214,31 @@ func (g *LogicSigGenerator) generateKey(ctx context.Context, paths storepaths.Pa
 		PublicKeyHex: hex.EncodeToString(pub),
 		KeyFiles:     keyFiles,
 	}, nil
+}
+
+// CheckParams refuses what generateKey refuses before it makes a key: a
+// LogicSig key type takes the creation parameters its provider declares.
+func (g *LogicSigGenerator) CheckParams(keyType string, params map[string]string) error {
+	_, _, _, err := checkedRequest(keyType, params)
+	return err
+}
+
+// checkedRequest resolves keyType's provider, which is also its DSA, and
+// returns params normalized as it declares them, once it has validated them.
+func checkedRequest(keyType string, params map[string]string) (logicsigdsa.LogicSigDSA, lsigprovider.LSigProvider, map[string]string, error) {
+	provider := lsigprovider.Get(keyType)
+	dsa, ok := provider.(logicsigdsa.LogicSigDSA)
+	if !ok {
+		return nil, nil, nil, fmt.Errorf("%s not registered", keyType)
+	}
+	normalized, err := lsigprovider.NormalizeCreationParams(params, provider.CreationParams())
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: parameter normalization failed: %v", keygen.ErrInvalidParams, err)
+	}
+	if err := provider.ValidateCreationParams(normalized); err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: parameter validation failed: %v", keygen.ErrInvalidParams, err)
+	}
+	return dsa, provider, normalized, nil
 }
 
 func deriveSaltedLogicSig(ctx context.Context, dsa logicsigdsa.LogicSigDSA, publicKey []byte, params map[string]string) (lsigsalt.FindResult, error) {

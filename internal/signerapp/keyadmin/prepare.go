@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
+	"github.com/aplane-algo/aplane/internal/genericlsig"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keygen"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -81,16 +82,12 @@ func (s Service) prepareLocked(keyType string, params map[string]string, agent b
 		return nil, heldErr
 	}
 
-	prepared := &PreparedGeneration{KeyType: creation.keyType, Parameters: creation.params, Warnings: warnings}
-	if provider := creation.provider; provider != nil {
-		if err := provider.ValidateCreationParams(creation.params); err != nil {
-			return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
-		}
-		if based, ok := provider.(interface{ BaseKeyType() string }); ok {
-			prepared.BaseKeyType = based.BaseKeyType()
-		}
-	} else if err := checkGeneratorParams(creation.keyType, creation.params); err != nil {
+	if err := checkCreationParams(creation); err != nil {
 		return nil, err
+	}
+	prepared := &PreparedGeneration{KeyType: creation.keyType, Parameters: creation.params, Warnings: warnings}
+	if based, ok := creation.provider.(interface{ BaseKeyType() string }); ok {
+		prepared.BaseKeyType = based.BaseKeyType()
 	}
 	if creation.instance != nil {
 		prepared.Fingerprint = creation.instance.Fingerprint
@@ -104,26 +101,33 @@ func (s Service) prepareLocked(keyType string, params map[string]string, agent b
 	return prepared, nil
 }
 
-// checkGeneratorParams refuses, for a key type no provider describes, what
-// generation refuses before it generates: a key type with no generator here,
-// and the parameters a generator that checks them refuses
-// (keygen.ParamsChecker), which only the rotating ones do, for their
-// network. Native and witness generators check none: they take and drop a
-// parameter they do not use, at generation as here. Prepare makes no other
+// checkCreationParams refuses the creation parameters generation refuses,
+// with the check generation runs, without generating. A generic LogicSig is
+// generated from its template (GenerateGenericLSig), which checks them; every
+// other key type by its generator (keygen.Generator.CheckParams), which
+// refuses a key type with no generator here too. Prepare makes no other
 // generator lookup to reuse: resolveCreation resolves only the provider.
-func checkGeneratorParams(keyType string, params map[string]string) *Error {
-	generator, err := keygen.GetGenerator(keyType)
+func checkCreationParams(creation *resolvedCreation) *Error {
+	var err error
+	if genericlsig.IsGenericLSigType(creation.keyType) {
+		err = creation.provider.ValidateCreationParams(creation.params)
+	} else {
+		err = checkGeneratorParams(creation.keyType, creation.params)
+	}
 	if err != nil {
 		return &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 	}
-	checker, ok := generator.(keygen.ParamsChecker)
-	if !ok {
-		return nil
-	}
-	if err := checker.CheckParams(params); err != nil {
-		return &Error{Kind: ErrorInvalidInput, Message: err.Error()}
-	}
 	return nil
+}
+
+// checkGeneratorParams runs keyType's generator's own parameter check, and
+// refuses a key type with no generator here.
+func checkGeneratorParams(keyType string, params map[string]string) error {
+	generator, err := keygen.GetGenerator(keyType)
+	if err != nil {
+		return err
+	}
+	return generator.CheckParams(keyType, params)
 }
 
 // resolveAuthorityIDs names the external keys the account would depend on, so a

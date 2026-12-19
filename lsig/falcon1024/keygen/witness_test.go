@@ -6,11 +6,13 @@ package keygen
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/auth"
 	securecrypto "github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore/genstoretest"
+	internalkeygen "github.com/aplane-algo/aplane/internal/keygen"
 	"github.com/aplane-algo/aplane/internal/keys"
 	"github.com/aplane-algo/aplane/internal/keys/keystest"
 	"github.com/aplane-algo/aplane/internal/keystore"
@@ -121,5 +123,21 @@ func TestValidateWitnessPairRefusesMismatchedKeys(t *testing.T) {
 	}
 	if err := validateWitnessPair(publicKey, otherPrivateKey); err == nil {
 		t.Fatal("validateWitnessPair() accepted a mismatched private key")
+	}
+}
+
+// A witness key takes no creation parameters: each way of generating one
+// refuses one as invalid parameters before it makes a key.
+func TestWitnessFalcon1024GeneratorRefusesCreationParameters(t *testing.T) {
+	g := &WitnessFalcon1024Generator{}
+	paths := storepaths.NewPaths(t.TempDir())
+	stray := map[string]string{"network": "testnet"}
+	provenance := keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}
+	if _, err := g.GenerateRandom(context.Background(), paths, nil, witness.Falcon1024V1, stray, provenance); !errors.Is(err, internalkeygen.ErrInvalidParams) {
+		t.Fatalf("GenerateRandom(stray parameter) error = %v, want invalid parameters", err)
+	}
+	seed := bytes.Repeat([]byte{9}, witnessFalcon1024SeedSize)
+	if _, err := g.GenerateFromSeed(context.Background(), paths, seed, nil, witness.Falcon1024V1, stray, provenance); !errors.Is(err, internalkeygen.ErrInvalidParams) {
+		t.Fatalf("GenerateFromSeed(stray parameter) error = %v, want invalid parameters", err)
 	}
 }

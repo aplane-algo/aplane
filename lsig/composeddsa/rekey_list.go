@@ -77,21 +77,48 @@ func rekeyListRoot(params map[string]string) ([]byte, error) {
 	return root, nil
 }
 
-// SplitGeneratedParams separates the parameters key generation adds (the
-// rekey-to list's root) from the creation parameters, which are validated
-// without them. It is the one place that decides which names are generated.
-// Whether a given account has one is its host's: PrepareRekeyList adds the
-// root only for a host with a rekey-to list, which the account records
-// beside it (hostmeta.Metadata.RekeyList), so a reader of a stored record
-// takes it from there.
+// isGeneratedParameter reports whether key generation writes a creation
+// parameter of this name into an account's parameters itself: the rekey-to
+// list's root. Every rule about such names as a set asks here, through
+// SplitGeneratedParams outside this package; code that writes or reads the
+// root itself names its constant. SplitGeneratedParams takes them out of a
+// request before the program is rendered, so a composed template may not
+// declare one (ValidateTemplateAdmission), and a bounded template may not use
+// one anywhere (reservedFrameworkName).
+func isGeneratedParameter(name string) bool {
+	return name == hostmeta.RekeyListRootParameter
+}
+
+// GeneratedParameterError refuses a composed template that declares a
+// creation parameter key generation writes itself: the value a request gives
+// it would never reach the program.
+type GeneratedParameterError struct {
+	Name string
+}
+
+func (e *GeneratedParameterError) Error() string {
+	return fmt.Sprintf("parameter %q is reserved: key generation sets a parameter of that name itself, so a template cannot declare one", e.Name)
+}
+
+// SplitGeneratedParams separates the parameters key generation adds
+// (isGeneratedParameter) from the creation parameters, which are validated
+// without them. Whether a given account has one is its host's:
+// PrepareRekeyList adds the root only for a host with a rekey-to list, which
+// the account records beside it (hostmeta.Metadata.RekeyList), so a reader of
+// a stored record takes it from there.
 func SplitGeneratedParams(params map[string]string) (request, generated map[string]string) {
-	value, ok := params[hostmeta.RekeyListRootParameter]
-	if !ok {
-		return params, nil
+	request = params
+	for name, value := range params {
+		if !isGeneratedParameter(name) {
+			continue
+		}
+		if generated == nil {
+			request, generated = maps.Clone(params), make(map[string]string)
+		}
+		delete(request, name)
+		generated[name] = value
 	}
-	request = maps.Clone(params)
-	delete(request, hostmeta.RekeyListRootParameter)
-	return request, map[string]string{hostmeta.RekeyListRootParameter: value}
+	return request, generated
 }
 
 // PrepareRekeyList returns params with the rekey-to list's root added. The

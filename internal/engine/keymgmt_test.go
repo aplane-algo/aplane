@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -62,35 +63,39 @@ func TestEngineListKeyTypesWrapsSignerResponse(t *testing.T) {
 
 func TestEngineGenerateKeyRefreshesSignerCache(t *testing.T) {
 	addr := testAddr(11)
+	// A plain host, which takes a fee limit.
+	const keyType = "aplane.falcon1024.v1"
+	params := map[string]string{"max_fee": "0"}
 	eng := newConnectedEngineForKeyMgmtTest(t, func(req *http.Request) (*http.Response, error) {
 		switch {
 		case req.Method == http.MethodGet && req.URL.Path == "/keytypes":
-			// GenerateKey now fetches key types to resolve any address[] creation
-			// params; ed25519 has none, so params pass through unchanged.
+			// GenerateKey fetches key types to resolve any address[] creation
+			// params; the plain host's fee limit is not one, so it passes through
+			// unchanged.
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeyTypesResponse{
-				KeyTypes: []signerapi.KeyTypeInfo{{KeyType: "native.ed25519", Family: "native.ed25519"}},
+				KeyTypes: []signerapi.KeyTypeInfo{{KeyType: keyType, Family: "falcon1024"}},
 			}, req), nil
 		case req.Method == http.MethodPost && req.URL.Path == "/admin/generate":
 			var body signerapi.AdminGenerateRequest
 			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
 				t.Fatalf("Decode(generate request) error = %v", err)
 			}
-			if body.KeyType != "native.ed25519" {
-				t.Fatalf("generate request key type = %q, want native.ed25519", body.KeyType)
+			if body.KeyType != keyType {
+				t.Fatalf("generate request key type = %q, want %s", body.KeyType, keyType)
 			}
-			if body.Parameters["label"] != "alice" {
-				t.Fatalf("generate request parameters = %#v, want label=alice", body.Parameters)
+			if !maps.Equal(body.Parameters, params) {
+				t.Fatalf("generate request parameters = %#v, want %#v", body.Parameters, params)
 			}
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.AdminGenerateResponse{
 				Address:    addr,
-				KeyType:    "native.ed25519",
-				Parameters: map[string]string{"label": "alice", "max_fee": "0"},
+				KeyType:    keyType,
+				Parameters: map[string]string{"max_fee": "0", "spend_effects": "pay"},
 				Warnings:   []string{"Fee limit 0 is too low to pay alone.", "a second note"},
 			}, req), nil
 		case req.Method == http.MethodGet && req.URL.Path == "/keys":
 			return keyMgmtJSONResponse(t, http.StatusOK, signerapi.KeysResponse{
 				Keys: []signerapi.KeyInfo{
-					{Address: addr, KeyType: "native.ed25519", PublicKeyHex: "PUB"},
+					{Address: addr, KeyType: keyType, PublicKeyHex: "PUB"},
 				},
 			}, req), nil
 		default:
@@ -99,19 +104,19 @@ func TestEngineGenerateKeyRefreshesSignerCache(t *testing.T) {
 		}
 	})
 
-	got, err := eng.GenerateKey(context.Background(), "native.ed25519", map[string]string{"label": "alice"})
+	got, err := eng.GenerateKey(context.Background(), keyType, params)
 	if err != nil {
 		t.Fatalf("GenerateKey() error = %v", err)
 	}
-	if got.Address != addr || got.KeyType != "native.ed25519" {
-		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=native.ed25519", got, addr)
+	if got.Address != addr || got.KeyType != keyType {
+		t.Fatalf("GenerateKey() = %#v, want address=%s keyType=%s", got, addr, keyType)
 	}
 	// The signer's resolved parameters and its advice reach the caller as sent.
-	if got.Parameters["max_fee"] != "0" || len(got.Warnings) != 2 || got.Warnings[0] != "Fee limit 0 is too low to pay alone." || got.Warnings[1] != "a second note" {
+	if got.Parameters["max_fee"] != "0" || got.Parameters["spend_effects"] != "pay" || len(got.Warnings) != 2 || got.Warnings[0] != "Fee limit 0 is too low to pay alone." || got.Warnings[1] != "a second note" {
 		t.Fatalf("GenerateKey() parameters = %v, warnings = %q", got.Parameters, got.Warnings)
 	}
-	if eng.SignerCacheKeyType(addr) != "native.ed25519" {
-		t.Fatalf("SignerCache key type = %q, want native.ed25519", eng.SignerCacheKeyType(addr))
+	if eng.SignerCacheKeyType(addr) != keyType {
+		t.Fatalf("SignerCache key type = %q, want %s", eng.SignerCacheKeyType(addr), keyType)
 	}
 }
 

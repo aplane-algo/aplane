@@ -23,16 +23,20 @@ import (
 
 // WitnessEd25519Generator creates raw Ed25519 witness keys. They are not
 // Algorand spending accounts, although an Ed25519 public key is also an
-// address, and are registered only under their exact witness key type.
-type WitnessEd25519Generator struct{}
+// address, and are registered only under their exact witness key type. They
+// take no creation parameters.
+type WitnessEd25519Generator struct{ internalkeygen.NoParams }
 
 func (g *WitnessEd25519Generator) RoutingFamily() string {
 	return witness.Ed25519V1
 }
 
-func (g *WitnessEd25519Generator) GenerateFromSeed(_ context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, _ map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
+func (g *WitnessEd25519Generator) GenerateFromSeed(_ context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	if keyType != witness.Ed25519V1 {
 		return nil, fmt.Errorf("Ed25519 witness generator only supports keyType %q, got %q", witness.Ed25519V1, keyType)
+	}
+	if err := g.CheckParams(keyType, params); err != nil {
+		return nil, err
 	}
 	if len(seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("invalid seed size for Ed25519 witness: expected %d bytes, got %d", ed25519.SeedSize, len(seed))
@@ -44,9 +48,12 @@ func (g *WitnessEd25519Generator) GenerateFromMnemonic(_ context.Context, _ stor
 	return nil, fmt.Errorf("mnemonic import not supported for key type: %s", keyType)
 }
 
-func (g *WitnessEd25519Generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, _ map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
+func (g *WitnessEd25519Generator) GenerateRandom(_ context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	if keyType != witness.Ed25519V1 {
 		return nil, fmt.Errorf("Ed25519 witness generator only supports keyType %q, got %q", witness.Ed25519V1, keyType)
+	}
+	if err := g.CheckParams(keyType, params); err != nil {
+		return nil, err
 	}
 	seed := make([]byte, ed25519.SeedSize)
 	defer securecrypto.ZeroBytes(seed)

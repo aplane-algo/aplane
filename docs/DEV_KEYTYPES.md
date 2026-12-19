@@ -378,6 +378,8 @@ Characteristics:
 - native Algorand authorization
 - Ed25519 signature goes in `SignedTxn.Sig`; native Falcon-1024 uses `SignedTxn.PQsig`
 - not a LogicSig
+- takes no creation parameters: its generator embeds `keygen.NoParams`, so
+  preparation, generation and mnemonic import refuse one rather than drop it
 
 Typical code areas:
 - `internal/signing/`
@@ -622,6 +624,10 @@ Rules:
   template install refuse a leading zero, because a generated template puts
   the value into the TEAL as written, and TEAL reads such a number as octal;
   `uint64[]` items are canonicalized instead
+- a composed template can't declare a parameter key generation sets
+  itself, which today is `rekey_to_root`, the root of a rekey-to list:
+  install refuses it (`composeddsa.GeneratedParameterError`), since
+  generation would take the value out before rendering the TEAL
 - strict templates use `$variable` constant references declared in
   `template_variables`
 - generated templates use bounded list expansion before scalar `@variable`
@@ -806,8 +812,8 @@ registrations pass explicit operation handles:
   (`signing.RegisterRotatingStageOps`) and a generator (`keygen.Register`),
   and it has no `lsigprovider` entry because it signs only through the
   `rotating1` flow. With no provider to validate its creation parameters,
-  its generator checks them itself (`keygen.ParamsChecker`), so preparing
-  a generation refuses the network generation would refuse.
+  its generator checks them itself (`keygen.Generator.CheckParams`), so
+  preparing a generation refuses the network generation would refuse.
 
 The versioned key type should be registered explicitly whenever the key type has
 unique key generation or signing behavior. A **shared-ops fallback** is allowed

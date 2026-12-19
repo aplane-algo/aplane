@@ -150,8 +150,8 @@ func TestPlainProvidersRefuseUndeclaredInputs(t *testing.T) {
 			}{
 				{"nil", nil, "ok"},
 				{"empty", map[string]string{}, "ok"},
-				{"unknown", map[string]string{"unknown": "x"}, "error: unknown parameter: unknown"},
-				{"overlay", map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}, "error: unknown parameter: rekey_authority"},
+				{"unknown", map[string]string{"unknown": "x"}, `error: unknown parameter: "unknown"`},
+				{"overlay", map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}, `error: unknown parameter: "rekey_authority"`},
 			} {
 				if got := errText(p.ValidateCreationParams(c.params)); got != c.want {
 					t.Errorf("ValidateCreationParams(%s) = %q, want %q", c.name, got, c.want)

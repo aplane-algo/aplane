@@ -6,9 +6,12 @@ package composeddsa
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/logicsigdsa"
@@ -1083,6 +1086,138 @@ teal: |
   >=
   assert
 `), "parameter unlock_round: invalid default")
+}
+
+// Key generation writes the rekey-to list's root into an account's parameters
+// itself, and takes a parameter of that name out of every request before it
+// renders a composed program. A template declaring one as required would
+// install and never generate a key, and one declaring it with a default would
+// generate a program holding the default instead of the value asked for.
+// Admission refuses it, required or not, wherever it is declared, in either
+// template mode and either schema, with GeneratedParameterError; load does
+// not. A parameter the template may declare still installs and renders.
+func TestComposedTemplateAdmissionRefusesAGeneratedParameter(t *testing.T) {
+	// A bounded program generates only on a base the support policy names.
+	const plainBase, boundedBase = "test.template-generated-param-base.v1", "aplane.falcon1024.v1"
+	registerBaseForTest(t, BaseRegistration{BaseKeyType: plainBase, FamilyName: "template-generated-param-base", Version: 1, Ops: testOps{construction: sigconstruction.Falcon1024()}})
+	registerBaseForTest(t, BaseRegistration{BaseKeyType: boundedBase, FamilyName: "aplane.falcon1024", Version: 1, Ops: boundedTestOps{}})
+	header := func(schema int, base, mode string) string {
+		return fmt.Sprintf(`schema_version: %d
+template_type: composed
+base_key_type: %s
+template_mode: %s
+publisher: test
+family: template-generated-param
+version: 1
+display_name: "Template Generated Param"
+valid_rekey_target: true
+max_opcode_cost: 20000
+`, schema, base, mode)
+	}
+	// generated declares the named parameters in order, each compared in the
+	// program. root is the declaration of rekey_to_root, beside its name and
+	// type; the others are required.
+	fallback := types.Address{0xDD}
+	const required = "required: true"
+	withDefault := "required: false\n    default: " + fallback.String()
+	generated := func(root string, names ...string) []byte {
+		parameters, teal := "parameters:\n", "teal: |\n"
+		for _, name := range names {
+			declaration := required
+			if name == hostmeta.RekeyListRootParameter {
+				declaration = root
+			}
+			parameters += "  - name: " + name + "\n    type: address\n    " + declaration + "\n"
+			teal += "  txn Receiver\n  addr @" + name + "\n  ==\n  assert\n"
+		}
+		return []byte(header(1, plainBase, "generated") + parameters + teal)
+	}
+	strict := header(1, plainBase, "strict") + `parameters:
+  - name: rekey_to_root
+    type: address
+    required: true
+template_variables:
+  - name: receiver
+    source: parameter
+    parameter: rekey_to_root
+    type: address
+    constant: byte
+teal: |
+  txn Receiver
+  $receiver
+  ==
+  assert
+`
+	bounded := header(2, boundedBase, "strict") + `bounded:
+  contract: bounded2
+  spend_effects: [pay]
+  max_fee: 10000
+  rekey: refused
+parameters:
+  - name: rekey_to_root
+    type: bytes
+    required: true
+teal: |
+  int 1
+  assert
+`
+	const root = hostmeta.RekeyListRootParameter
+	asked := types.Address{9}
+	for _, tt := range []struct {
+		name  string
+		data  []byte
+		value string
+		// defaulted is set where the template gives the parameter a default,
+		// so generation succeeds with the wrong value.
+		defaulted bool
+	}{
+		{"generated mode", generated(required, root), asked.String(), false},
+		{"strict mode", []byte(strict), asked.String(), false},
+		{"bounded", []byte(bounded), "00", false},
+		{"optional with a default", generated(withDefault, root), asked.String(), true},
+		{"first of several", generated(withDefault, root, "alpha", "beta"), asked.String(), true},
+		{"in the middle", generated(required, "alpha", root, "beta"), asked.String(), false},
+		{"in the middle with a default", generated(withDefault, "alpha", root, "beta"), asked.String(), true},
+		{"last of several", generated(required, "alpha", "beta", root), asked.String(), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := requireRefusedAtAdmissionOnly(t, tt.data, `parameter "rekey_to_root" is reserved: key generation sets a parameter of that name itself`)
+			spec, err := ParseTemplateSpec(tt.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var refused *GeneratedParameterError
+			if err := ValidateTemplateAdmission(spec); !errors.As(err, &refused) || refused.Name != hostmeta.RekeyListRootParameter {
+				t.Fatalf("ValidateTemplateAdmission() error = %v, want a GeneratedParameterError naming %s", err, hostmeta.RekeyListRootParameter)
+			}
+			// What admission keeps out: a template already in a store loses the
+			// requested value before its program is rendered.
+			params := map[string]string{root: tt.value}
+			for _, parameter := range spec.Parameters {
+				if parameter.Name != root {
+					params[parameter.Name] = types.Address{7}.String()
+				}
+			}
+			program, err := provider.GenerateTEAL([]byte{1}, params)
+			if tt.defaulted {
+				if err != nil || !strings.Contains(program, hex.EncodeToString(fallback[:])) || strings.Contains(program, hex.EncodeToString(asked[:])) {
+					t.Fatalf("GenerateTEAL() = %q, %v, want the default in place of the requested value", program, err)
+				}
+				return
+			}
+			const want = "missing required parameter: rekey_to_root"
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("GenerateTEAL() error = %v, want %q", err, want)
+			}
+		})
+	}
+
+	owner := types.Address{7}
+	provider := requireRefusedAtAdmissionOnly(t, generated("", "owner"), "")
+	program, err := provider.GenerateTEAL([]byte{1}, map[string]string{"owner": owner.String()})
+	if err != nil || !strings.Contains(program, "addr 0x"+hex.EncodeToString(owner[:])) {
+		t.Fatalf("GenerateTEAL(owner) = %q, %v, want the declared parameter rendered", program, err)
+	}
 }
 
 // A base that doesn't describe its signature arguments still carries at least

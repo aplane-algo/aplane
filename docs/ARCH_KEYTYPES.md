@@ -1692,11 +1692,11 @@ the checks. The route decides what is resolved on the client first.
 is saved before the final steps.
 
 `PrepareGenerateKey` runs steps 1 to 5 through the same code, then validates the values
-and reports the resolved request, so a review cannot be judged differently from the
-generation that follows it. It is local IPC only and creates nothing. Apadmin then
-sends the reviewed public keys and the fingerprint it saw, and generation rejects the
-request if the definition changed. The fingerprint is a comparison value, not an
-authorization: generation repeats every check.
+with the check generation runs and reports the resolved request, so a review cannot be
+judged differently from the generation that follows it. It is local IPC only and creates
+nothing. Apadmin then sends the reviewed public keys and the fingerprint it saw, and
+generation rejects the request if the definition changed. The fingerprint is a
+comparison value, not an authorization: generation repeats every check.
 
 | Step | Work | Owner |
 |---|---|---|
@@ -1706,7 +1706,22 @@ authorization: generation repeats every check.
 | 4 | Select the instance the parameters ask for and canonicalize them, including sorting `address[]` values, and collect the provider's warnings | `lsigprovider.ResolveInstance`, `lsigprovider.CreationAdvisor` |
 | 5 | Check the key type is enabled, then the signer's generation settings. Then check the request against the keys this signer holds: refuse a rekey-to list that names a rotating account held here, and add a warning for a cosigner key held here | `keytypestate.CanGenerate`, `checkGenerationRequirements`, `checkAgainstHeldKeys` |
 | 6 | Branch: generic LogicSigs go to `Service.GenerateGenericLSig`; everything else continues below | `genericlsig.IsGenericLSigType` |
-| 7 | Choose the family generator | `keymgmt.GenerateKeyWithActivatedContext`, `keygen.GetGenerator` |
+| 7 | Choose the family generator, which refuses a parameter its key type doesn't take before it makes a key | `keymgmt.GenerateKeyWithActivatedContext`, `keygen.GetGenerator`, `keygen.Generator.CheckParams` |
+
+A key type takes only the creation parameters it declares, and a parameter it doesn't
+take is refused as invalid input, never dropped. Each key type has one owner for the
+check, which preparation and generation both run, and mnemonic import for the native
+types. A generic LogicSig's provider checks its own (`ValidateCreationParams`). Every
+other key type's generator does (`keygen.Generator.CheckParams`): a native or witness
+key type takes none (`keygen.NoParams`), a rotating one only its network, and a DSA
+LogicSig those its provider declares. Import refuses a parameter before it decodes the
+recovery phrase.
+
+A composed template can't declare a parameter generation sets itself, `rekey_to_root`:
+generation takes that name out of a request before it renders the program. With a
+required one every generation would fail, and with an optional one the program would
+hold the parameter's default instead of the value the request gave. Install refuses
+either (`composeddsa.GeneratedParameterError`).
 
 The checks against the held keys come last in step 5, under the mutation lock, so the
 key list can't change between the check and the write that follows it. Two things

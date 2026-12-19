@@ -24,8 +24,9 @@ const witnessFalcon1024SeedSize = 64
 
 // WitnessFalcon1024Generator creates raw Falcon-1024 witness keys.
 // These keys are not Algorand spending accounts and are intentionally
-// registered only under their exact witness key type.
-type WitnessFalcon1024Generator struct{}
+// registered only under their exact witness key type. They take no creation
+// parameters.
+type WitnessFalcon1024Generator struct{ internalkeygen.NoParams }
 
 func (g *WitnessFalcon1024Generator) RoutingFamily() string {
 	return witness.Falcon1024V1
@@ -33,9 +34,11 @@ func (g *WitnessFalcon1024Generator) RoutingFamily() string {
 
 func (g *WitnessFalcon1024Generator) GenerateFromSeed(ctx context.Context, paths storepaths.Paths, seed []byte, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	_ = ctx
-	_ = params
 	if keyType != witness.Falcon1024V1 {
 		return nil, fmt.Errorf("Falcon-1024 witness generator only supports keyType %q, got %q", witness.Falcon1024V1, keyType)
+	}
+	if err := g.CheckParams(keyType, params); err != nil {
+		return nil, err
 	}
 	if len(seed) != witnessFalcon1024SeedSize {
 		return nil, fmt.Errorf("invalid seed size for Falcon-1024 witness: expected %d bytes, got %d", witnessFalcon1024SeedSize, len(seed))
@@ -61,9 +64,11 @@ func (g *WitnessFalcon1024Generator) GenerateFromMnemonic(ctx context.Context, p
 
 func (g *WitnessFalcon1024Generator) GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *securecrypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*internalkeygen.GenerationResult, error) {
 	_ = ctx
-	_ = params
 	if keyType != witness.Falcon1024V1 {
 		return nil, fmt.Errorf("Falcon-1024 witness generator only supports keyType %q, got %q", witness.Falcon1024V1, keyType)
+	}
+	if err := g.CheckParams(keyType, params); err != nil {
+		return nil, err
 	}
 
 	seed := make([]byte, witnessFalcon1024SeedSize)

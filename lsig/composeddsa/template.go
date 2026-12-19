@@ -212,12 +212,25 @@ func newProviderFromBase(spec *TemplateSpec, base BaseRegistration, saltStyle ls
 // can't take the whole store down. The checks:
 //
 //   - it declares valid_rekey_target;
+//   - it declares no parameter key generation writes itself;
 //   - its LogicSig arguments fit the network's limits on one LogicSig;
 //   - a bounded template satisfies its template-level contract, so a mistake
 //     key generation would refuse is refused here first.
 func ValidateTemplateAdmission(spec *TemplateSpec) error {
 	if err := ValidateTemplateSpec(spec); err != nil {
 		return err
+	}
+	// GenerateTEAL takes such a parameter out of the account's values before
+	// it renders the program (SplitGeneratedParams), so the requested value
+	// would never reach it: every generation would fail for a required
+	// parameter, and for one with a default would make a key whose program
+	// holds the default instead of the value asked for. This is the
+	// refusal for every composed template; a bounded one's host also reserves
+	// the name in its arguments, variables and TEAL (reservedFrameworkName).
+	for _, parameter := range spec.Parameters {
+		if isGeneratedParameter(parameter.Name) {
+			return &GeneratedParameterError{Name: parameter.Name}
+		}
 	}
 	if err := spec.ValidateRekeyTargetDeclaration(); err != nil {
 		return err

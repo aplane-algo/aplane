@@ -398,6 +398,15 @@ func TestValidateParametersUnknown(t *testing.T) {
 	if !strings.Contains(err.Error(), "unknown parameter") {
 		t.Errorf("expected 'unknown parameter' error, got: %v", err)
 	}
+
+	// Of several, the first in name order is reported, its name escaped. Map
+	// order varies by call, so one call proves little.
+	for range 50 {
+		err = ValidateParameters(map[string]string{"d": "", "b\n\x1b[31m": "", "c": "", "e": ""}, spec)
+		if want := `unknown parameter: "b\n\x1b[31m"`; err == nil || err.Error() != want {
+			t.Fatalf("ValidateParameters(several unknown) error = %v, want %s", err, want)
+		}
+	}
 }
 
 func TestParameterSpecToParameterDefsPreservesInputModes(t *testing.T) {
