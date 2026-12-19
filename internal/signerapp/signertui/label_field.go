@@ -9,7 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/aplane-algo/aplane/internal/keyinput"
-	"github.com/aplane-algo/aplane/internal/keys"
+	"github.com/aplane-algo/aplane/internal/keylabel"
 )
 
 // The Generate and Import forms take the new key's label on one line, so the
@@ -57,8 +57,8 @@ func (m Model) generateLabelRefusal() string {
 	if label == "" {
 		return ""
 	}
-	if !keys.ValidLabel(label) {
-		return fmt.Sprintf("label %q: %v", label, keys.ErrInvalidLabel)
+	if !keylabel.Valid(label) {
+		return fmt.Sprintf("label %q: %v", label, keylabel.ErrInvalid)
 	}
 	for _, key := range m.keylist.keys {
 		if key.Label == label {

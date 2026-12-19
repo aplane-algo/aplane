@@ -22,30 +22,6 @@ import (
 // testClientPrincipal is a well-formed enrolled client's principal ID.
 var testClientPrincipal = auth.RoleClient.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")
 
-func TestValidLabel(t *testing.T) {
-	for label, want := range map[string]bool{
-		"a":                                  true,
-		"treasury-hot_1":                     true,
-		strings.Repeat("a", 64):              true,
-		strings.Repeat("a", 65):              false,
-		"":                                   false,
-		"1treasury":                          false,
-		"-treasury":                          false,
-		"Treasury":                           false,
-		"treasury hot":                       false,
-		"treasury.hot":                       false,
-		"tr\u0435asury":                      false, // a Cyrillic letter
-		"treasury\n":                         false,
-		"treasury/" + "hot":                  false,
-		strings.Repeat("z9_-", 16):           true,
-		strings.Repeat("z9_-", 16)[1:] + "?": false,
-	} {
-		if got := ValidLabel(label); got != want {
-			t.Errorf("ValidLabel(%q) = %v, want %v", label, got, want)
-		}
-	}
-}
-
 // Every category and shape keeps its label and generated_by through the
 // canonical encoding, and a payload without them encodes as before (the
 // golden digests).

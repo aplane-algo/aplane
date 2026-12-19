@@ -376,7 +376,7 @@ Durable signing metadata includes:
   record (backup, restore, copy) carries it unchanged,
 - creation parameters and timestamps,
 - optional `label` and `generated_by` on every category, the key's provenance.
-  `label` (`[a-z][a-z0-9_-]{0,63}`, `keys.ValidLabel`) locates a key; it
+  `label` (`[a-z][a-z0-9_-]{0,63}`, `keylabel.Valid`) locates a key; it
   grants nothing. `generated_by` is the principal ID that generated or imported
   the key on this node: `system:product-admin` for the admin, `client:SHA256:…`
   for an enrolled client. Every new key records `generated_by`

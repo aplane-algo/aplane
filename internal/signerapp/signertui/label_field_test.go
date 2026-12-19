@@ -14,7 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
-	"github.com/aplane-algo/aplane/internal/keys"
+	"github.com/aplane-algo/aplane/internal/keylabel"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
@@ -264,7 +264,7 @@ func TestGenerateFormRefusesALabelTheListHolds(t *testing.T) {
 // key, fits the smallest window wherever the refusal leaves the focus.
 func TestImportFormShowsATwoLineRefusal(t *testing.T) {
 	const holder = "SGCU7MLRXQ4H227YCRTTT6MHL2N64WGJPHH3OTPID2CK4JNGJU6DITLIUQ"
-	longest := strings.Repeat("a", keys.MaxLabelBytes)
+	longest := strings.Repeat("a", keylabel.MaxBytes)
 	for _, types := range []int{1, 6, 20} {
 		manyServerKeyTypes(t, types)
 		for _, label := range []string{"a", longest} {
