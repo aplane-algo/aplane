@@ -9,6 +9,57 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Agents compare a key they hold with a generation request.**
+  `POST /admin/generate/compare`, for agents only (the new action
+  `keys.compare`, which the product admin's allowlist also holds and
+  clients do not), takes `/admin/generate`'s request and the `address` of a
+  key the agent generated, so apagent can tell whether the key it holds
+  under a deployment's label is the one the deployment would create. It
+  creates nothing.
+  - `address` names the key as the node does, in canonical form: an
+    Algorand address on a signer, a Witness Key ID on a cosigner. Any other
+    value is 400 `bad_request`. A key the node does not hold is 404
+    `not_found`; a client's, another agent's, or one that records no
+    generator is 403 `forbidden`, as for the policy reads.
+  - The key is read from the store under the mutation lock, never from the
+    key index the signer serves, which a reload that failed after a key
+    change leaves behind the store. A keys directory with an entry that
+    does not read, a damaged key file or a file that is no aplane key, is
+    refused with 500 `internal`, as an agent's enrollment approval refuses
+    it: what the store records is not known.
+  - The request is prepared as `/admin/generate/prepare` prepares it, with
+    every check generation makes before it builds the key, so a request
+    generation would refuse is refused rather than compared, unless only
+    building the key (rendering and compiling its program, writing its
+    file) finds the fault. The compared key's own label passes the label
+    check; any other held label is still 409 `label_in_use`.
+  - The answer is `result`, `match`, `differs` or `unverifiable`, and
+    `differences`, the facts behind it: `key_type` (when it differs nothing
+    else is compared), `definition` (the definition fingerprint the key
+    records; a key type with none, native, rotating or the plain host's
+    plain program, has nothing to compare) and `parameter` with its `name`,
+    each normalized creation parameter either side has, less the
+    `rekey_to_root` that generation derives for a host with a rekey-to
+    list. A fact that differs outranks one that can't be established, and
+    a fact that can't be established is never a match: against a key that
+    records no definition fingerprint while the request would record one,
+    or that records no parameters (any key but a LogicSig) while the
+    request has some, the answer is `unverifiable`. A rotating request
+    always is: the network it must name is kept only in the key's
+    encrypted payload.
+  - The answer names facts, never the key's values, but it tells the agent
+    whether each value its own key records equals the request's, those
+    `/keys` does not list and a rekey-to list's entries, as one list,
+    included. Any other key is refused before the request is prepared.
+  - `/admin/generate/prepare` now refuses, as generation does, a key type
+    with neither a LogicSig provider nor a generator, and checks a rotating
+    key type's network: a request generation would refuse, one with no
+    network or an unknown one, is refused there too. The rotating
+    generators are the only ones that check their parameters; native and
+    witness generators still take and drop one they do not use.
+  - Its fixtures are in `test/contracts/agentapi/`; the SDK contract is
+    unchanged. `internal/signerclient` adds `CompareGeneration`.
+
 - **apadmin says what switching `agent_changes` to `direct` delegates, and
   change summaries name who decided.** The admin protocol stays at v15,
   additions only.

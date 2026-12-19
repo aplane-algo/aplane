@@ -805,7 +805,9 @@ registrations pass explicit operation handles:
   a key-file codec (`keys.RegisterRotatingCodec`), stage operations
   (`signing.RegisterRotatingStageOps`) and a generator (`keygen.Register`),
   and it has no `lsigprovider` entry because it signs only through the
-  `rotating1` flow.
+  `rotating1` flow. With no provider to validate its creation parameters,
+  its generator checks them itself (`keygen.ParamsChecker`), so preparing
+  a generation refuses the network generation would refuse.
 
 The versioned key type should be registered explicitly whenever the key type has
 unique key generation or signing behavior. A **shared-ops fallback** is allowed

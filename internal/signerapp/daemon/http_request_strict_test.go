@@ -144,6 +144,7 @@ func strictBodyEndpoints(server *Signer) []struct {
 		{"/sign/rotating/sign", server.handleRotatingSign},
 		{"/admin/generate", server.handleAdminGenerate},
 		{"/admin/generate/prepare", server.handleAdminGeneratePrepare},
+		{"/admin/generate/compare", server.handleAdminGenerateCompare},
 		{"/admin/rotating/recover", server.handleRotatingRecover},
 		{"/assets/lookup", server.handleAssetLookup},
 		{"/changes", server.handleChanges},
@@ -293,6 +294,7 @@ func TestRequestContractFixturesDecodeStrictly(t *testing.T) {
 		"signerapi/rotating_sign_request.json":               func() any { return &signerapi.RotatingSignRequest{} },
 		"signerapi/rotating_recover_request.json":            func() any { return &signerapi.RotatingRecoverRequest{} },
 		"signerapi/admin_generate_request_generic.json":      func() any { return &signerapi.AdminGenerateRequest{} },
+		"agentapi/admin_generate_compare_request.json":       func() any { return &signerapi.AdminGenerateCompareRequest{} },
 		"agentapi/asset_lookup_request.json":                 func() any { return &signerapi.AssetLookupRequest{} },
 		"agentapi/change_file_request.json":                  func() any { return &signerapi.FileChangeRequest{} },
 		"agentapi/change_file_request_asset.json":            func() any { return &signerapi.FileChangeRequest{} },
@@ -337,6 +339,7 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 		"/sign/rotating/sign":     func() any { return &signerapi.RotatingSignRequest{} },
 		"/admin/generate":         func() any { return &signerapi.AdminGenerateRequest{} },
 		"/admin/generate/prepare": func() any { return &signerapi.AdminGenerateRequest{} },
+		"/admin/generate/compare": func() any { return &signerapi.AdminGenerateCompareRequest{} },
 		"/admin/rotating/recover": func() any { return &signerapi.RotatingRecoverRequest{} },
 		"/assets/lookup":          func() any { return &signerapi.AssetLookupRequest{} },
 		"/changes":                func() any { return &signerapi.FileChangeRequest{} },
@@ -438,6 +441,13 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 		},
 		func() error {
 			_, err := client.AdminGeneratePrepare(ctx, signerapi.AdminGenerateRequest{KeyType: "aplane.ed25519.v1", Parameters: map[string]string{"p": "v"}, Label: "hot"})
+			return err
+		},
+		func() error {
+			_, err := client.CompareGeneration(ctx, signerapi.AdminGenerateCompareRequest{
+				AdminGenerateRequest: signerapi.AdminGenerateRequest{KeyType: "aplane.ed25519.v1", Parameters: map[string]string{"p": "v"}, Label: "hot"},
+				Address:              "HELD",
+			})
 			return err
 		},
 		func() error {

@@ -1,0 +1,11 @@
+{
+  "key_type": "aplane.falcon1024.v1",
+  "parameters": {
+    "cosigner": "cosigner:falcon1024:EXAMPLE",
+    "recipients": "BENEFICIARYADDR000000000000000000000000000000000000000000",
+    "rekey_authority": "spending_key",
+    "spend_effects": "pay"
+  },
+  "label": "treasury",
+  "address": "CEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEI7JH2AYM"
+}

@@ -40,6 +40,14 @@ type Generator interface {
 	GenerateRandom(ctx context.Context, paths storepaths.Paths, kr *crypto.Keyring, keyType string, params map[string]string, provenance keys.Provenance) (*GenerationResult, error)
 }
 
+// ParamsChecker is a generator that checks a request's creation parameters
+// itself, for a key type no LogicSig provider describes. It refuses what its
+// generation would refuse, without generating, so preparing a request
+// refuses it too.
+type ParamsChecker interface {
+	CheckParams(params map[string]string) error
+}
+
 // ErrInvalidParams marks key-generation failures caused by invalid
 // user-supplied creation parameters.
 var ErrInvalidParams = errors.New("invalid key generation parameters")

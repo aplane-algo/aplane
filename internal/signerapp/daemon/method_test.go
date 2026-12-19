@@ -70,6 +70,14 @@ func TestHandlersEnforceTheirMethod(t *testing.T) {
 			wantBody:   "Method not allowed",
 		},
 		{
+			name: "admin generate compare requires POST",
+			call: func(w *httptest.ResponseRecorder) {
+				server.handleAdminGenerateCompare(w, requestWithIdentity(http.MethodGet, "/admin/generate/compare", nil))
+			},
+			wantStatus: http.StatusMethodNotAllowed,
+			wantBody:   "Method not allowed",
+		},
+		{
 			name: "admin delete requires DELETE",
 			call: func(w *httptest.ResponseRecorder) {
 				server.handleAdminDelete(w, requestWithIdentity(http.MethodPost, "/admin/keys?address=TEST", nil))

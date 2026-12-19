@@ -96,3 +96,11 @@ func (r *Revocation) Revoked() bool { return r != nil && r.revoked.Load() }
 
 // Revoked reports whether the identity's connection was revoked.
 func (i *Identity) Revoked() bool { return i != nil && i.Revocation.Revoked() }
+
+// OwnsKey reports whether the identity may act as its own on an aplane key
+// whose recorded generated_by is generatedBy: an agent only on a key it
+// generated, any other caller on any key. /keys names every key's
+// generator, so the answer reveals nothing.
+func (i *Identity) OwnsKey(generatedBy string) bool {
+	return i.Role != RoleAgent || generatedBy == i.ID
+}

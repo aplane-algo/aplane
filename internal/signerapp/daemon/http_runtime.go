@@ -56,6 +56,7 @@ func buildHTTPServer(server *Signer, port int) *http.Server {
 	mux.HandleFunc("/changes/{id}", server.requireAuth(auth.ActionChangesPropose, auth.Resource{Type: "change"}, server.handleChange))
 	mux.HandleFunc("/admin/generate", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGenerate))
 	mux.HandleFunc("/admin/generate/prepare", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGeneratePrepare))
+	mux.HandleFunc("/admin/generate/compare", server.requireAuth(auth.ActionKeysCompare, auth.Resource{Type: "key"}, server.handleAdminGenerateCompare))
 	mux.HandleFunc("/admin/keys", server.requireAuth(auth.ActionKeysDelete, auth.Resource{Type: "key"}, server.handleAdminDelete))
 	mux.HandleFunc("/admin/rotating/recover", server.requireAuth(auth.ActionKeysRecover, auth.Resource{Type: "key"}, server.handleRotatingRecover))
 	mux.HandleFunc("/health", server.handleHealth)

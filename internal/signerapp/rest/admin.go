@@ -60,6 +60,24 @@ func (s Service) AdminGeneratePrepare(ctx context.Context, ir *productruntime.Ru
 	}, nil
 }
 
+// AdminGenerateCompare compares the held key req names with the account req's
+// generation would create, under the rules ctx's caller generates under,
+// without generating anything.
+func (s Service) AdminGenerateCompare(ctx context.Context, ir *productruntime.Runtime, req signerapi.AdminGenerateCompareRequest) (signerapi.AdminGenerateCompareResponse, *svcerr.Error) {
+	if err := ensureRuntimeUnlocked(ir); err != nil {
+		return signerapi.AdminGenerateCompareResponse{}, err
+	}
+	comparison, err := s.Deps.KeyAdmin.CompareGenerateKey(ctx, req.KeyType, req.Parameters, req.Label, req.Address)
+	if err != nil {
+		return signerapi.AdminGenerateCompareResponse{}, sanitizeKeyAdminError(err, "generation comparison failed")
+	}
+	response := signerapi.AdminGenerateCompareResponse{Result: string(comparison.Result)}
+	for _, difference := range comparison.Differences {
+		response.Differences = append(response.Differences, signerapi.ComparisonDifference{Fact: string(difference.Fact), Name: difference.Name})
+	}
+	return response, nil
+}
+
 func (s Service) AdminDelete(ctx context.Context, ir *productruntime.Runtime, address string) *svcerr.Error {
 	if ctx == nil {
 		ctx = context.Background()

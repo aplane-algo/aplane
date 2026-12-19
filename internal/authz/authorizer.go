@@ -60,11 +60,12 @@ func ClientAllowedActions() []auth.Action {
 
 // AgentAllowedActions returns the explicit action vocabulary granted to an
 // enrolled agent key over HTTP: public inventory, cosigner references
-// included, key generation, the policy reads (the node's policy context,
-// the default, the policies of its own keys, and asset lookups), and
-// proposing policy changes for the operator's review. An agent never signs,
-// deletes, recovers, imports or exports keys, approves, or administers the
-// node. Further actions join with their routes.
+// included, key generation and the comparison of its own keys with a
+// generation request, the policy reads (the node's policy context, the
+// default, the policies of its own keys, and asset lookups), and proposing
+// policy changes for the operator's review. An agent never signs, deletes,
+// recovers, imports or exports keys, approves, or administers the node.
+// Further actions join with their routes.
 func AgentAllowedActions() []auth.Action {
 	return []auth.Action{
 		auth.ActionIdentityView,
@@ -72,6 +73,7 @@ func AgentAllowedActions() []auth.Action {
 		auth.ActionKeyTypesView,
 		auth.ActionCosignersView,
 		auth.ActionKeysGenerate,
+		auth.ActionKeysCompare,
 		auth.ActionPolicyView,
 		auth.ActionChangesPropose,
 	}
@@ -94,6 +96,7 @@ func ProductAllowedActions() []auth.Action {
 		auth.ActionSignAssemble,
 		auth.ActionKeysView,
 		auth.ActionKeysGenerate,
+		auth.ActionKeysCompare,
 		auth.ActionKeysImport,
 		auth.ActionKeysExport,
 		auth.ActionKeysDelete,

@@ -233,6 +233,9 @@ func agentRouteCases() []agentRouteCase {
 				return c.WithdrawChange(ctx, fixturePolicyChg)
 			},
 		},
+		compareCase("a held key that matches", "match"),
+		compareCase("a held key that differs", "differs"),
+		compareCase("a held key that can't be verified", "unverifiable"),
 		// Generation and its preparation take one request; the SDK suite
 		// pins its shape and their answers.
 		{
@@ -250,6 +253,20 @@ func agentRouteCases() []agentRouteCase {
 			call: func(ctx context.Context, t *testing.T, c *Client) (any, error) {
 				return c.AdminGeneratePrepare(ctx, decodeFixture[signerapi.AdminGenerateRequest](t, "signerapi/admin_generate_request_generic.json"))
 			},
+		},
+	}
+}
+
+// compareCase is POST /admin/generate/compare answering with the fixture of
+// one result.
+func compareCase(name, result string) agentRouteCase {
+	const request = agentFixtures + "admin_generate_compare_request.json"
+	return agentRouteCase{
+		name: name, method: http.MethodPost, path: "/admin/generate/compare",
+		request: request, status: http.StatusOK,
+		answer: served{fixture: agentFixtures + "admin_generate_compare_response_" + result + ".json"},
+		call: func(ctx context.Context, t *testing.T, c *Client) (any, error) {
+			return c.CompareGeneration(ctx, decodeFixture[signerapi.AdminGenerateCompareRequest](t, request))
 		},
 	}
 }

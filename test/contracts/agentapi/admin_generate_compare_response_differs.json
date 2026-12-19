@@ -1,0 +1,16 @@
+{
+  "result": "differs",
+  "differences": [
+    {
+      "fact": "definition"
+    },
+    {
+      "fact": "parameter",
+      "name": "max_fee"
+    },
+    {
+      "fact": "parameter",
+      "name": "recipients"
+    }
+  ]
+}

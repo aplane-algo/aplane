@@ -34,6 +34,7 @@ const (
 	ActionSignAssemble               Action = "sign.assemble"
 	ActionKeysView                   Action = "keys.view"
 	ActionKeysGenerate               Action = "keys.generate"
+	ActionKeysCompare                Action = "keys.compare"
 	ActionKeysImport                 Action = "keys.import"
 	ActionKeysExport                 Action = "keys.export"
 	ActionKeysDelete                 Action = "keys.delete"
@@ -74,6 +75,7 @@ var knownActions = map[Action]struct{}{
 	ActionSignAssemble:               {},
 	ActionKeysView:                   {},
 	ActionKeysGenerate:               {},
+	ActionKeysCompare:                {},
 	ActionKeysImport:                 {},
 	ActionKeysExport:                 {},
 	ActionKeysDelete:                 {},

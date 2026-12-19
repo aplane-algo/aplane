@@ -206,6 +206,10 @@ func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
 			{"rotating_recover_response_lookup.json", assertContractRoundTrip[RotatingRecoverResponse]},
 		},
 		agentAPIContract: {
+			{"admin_generate_compare_request.json", assertContractRoundTrip[AdminGenerateCompareRequest]},
+			{"admin_generate_compare_response_match.json", assertContractRoundTrip[AdminGenerateCompareResponse]},
+			{"admin_generate_compare_response_differs.json", assertContractRoundTrip[AdminGenerateCompareResponse]},
+			{"admin_generate_compare_response_unverifiable.json", assertContractRoundTrip[AdminGenerateCompareResponse]},
 			{"cosigners_response.json", assertContractRoundTrip[CosignersResponse]},
 			{"policy_context_response.json", assertContractRoundTrip[PolicyContextResponse]},
 			{"policy_document_response_default.json", assertContractRoundTrip[PolicyDocumentResponse]},

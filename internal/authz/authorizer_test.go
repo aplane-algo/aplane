@@ -100,6 +100,7 @@ func TestProductAllowedActionsCoverAuthenticatedHandlerActions(t *testing.T) {
 		auth.ActionKeysRecover,
 		auth.ActionKeysExport,
 		auth.ActionKeysGenerate,
+		auth.ActionKeysCompare,
 		auth.ActionKeysImport,
 		auth.ActionKeysView,
 		auth.ActionPolicyUpdate,
@@ -168,14 +169,15 @@ func TestClientAllowedActionsAreKnownAndNeverAdministrative(t *testing.T) {
 	}
 }
 
-// An agent holds its seven actions and nothing a client signs or reads beyond
+// An agent holds its eight actions and nothing a client signs or reads beyond
 // them, and a principal whose prefix names one role is refused under another.
-// Cosigner references, the policy reads and proposals are an agent's, not a
-// client's or the product admin's.
+// Cosigner references, key comparison, the policy reads and proposals are an
+// agent's, not a client's; of them, only proposals are not the product
+// admin's.
 func TestAgentRoleActions(t *testing.T) {
 	a := NewProductSingleAuthorizer()
 	agent := auth.NewEnrolledKeyIdentity(auth.RoleAgent, "SHA256:abc", "builder", nil)
-	want := []auth.Action{auth.ActionIdentityView, auth.ActionKeysView, auth.ActionKeyTypesView, auth.ActionCosignersView, auth.ActionKeysGenerate, auth.ActionPolicyView, auth.ActionChangesPropose}
+	want := []auth.Action{auth.ActionIdentityView, auth.ActionKeysView, auth.ActionKeyTypesView, auth.ActionCosignersView, auth.ActionKeysGenerate, auth.ActionKeysCompare, auth.ActionPolicyView, auth.ActionChangesPropose}
 	if got := AgentAllowedActions(); !slices.Equal(got, want) {
 		t.Fatalf("AgentAllowedActions() = %v, want %v", got, want)
 	}
@@ -193,10 +195,13 @@ func TestAgentRoleActions(t *testing.T) {
 		}
 	}
 	client := auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:def", "", nil)
-	for _, action := range []auth.Action{auth.ActionCosignersView, auth.ActionPolicyView, auth.ActionChangesPropose} {
+	for _, action := range []auth.Action{auth.ActionCosignersView, auth.ActionKeysCompare, auth.ActionPolicyView, auth.ActionChangesPropose} {
 		if err := a.Authorize(context.Background(), client, action, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
 			t.Errorf("client allowed %q: %v", action, err)
 		}
+	}
+	if err := a.Authorize(context.Background(), auth.NewProductIdentity("admin"), auth.ActionKeysCompare, auth.Resource{}); err != nil {
+		t.Errorf("the product admin denied %q: %v", auth.ActionKeysCompare, err)
 	}
 	if err := a.Authorize(context.Background(), auth.NewProductIdentity("admin"), auth.ActionChangesPropose, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
 		t.Errorf("the product admin allowed to propose: %v", err)
