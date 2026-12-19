@@ -194,6 +194,17 @@ Signer boundary, lifecycle, rekey, and LSig coverage:
   applied policy is the one enforced. Cosigner-node policy verbs are covered by
   the Docker four-node smoke test.
 
+### `apagent_plan_test.go`
+
+Plans a deployment with `apagent`'s workflows against two running nodes, a
+signer and a cosigner:
+
+- `TestApagentPlansAgainstRealNodes`: from empty nodes to a converged plan,
+  each step the one the plan names, done through an agent's routes and approved
+  by the operator; then files that differ from what the nodes hold, open, stale
+  and rejected changes, and a locked node. `internal/apagentapp/fakenode` stands in
+  for these nodes in the unit tests, so a difference found here is fixed there
+
 ### `native_falcon_test.go`
 
 Protocol-native Falcon-1024 live acceptance on any selected v42 network:

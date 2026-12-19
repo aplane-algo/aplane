@@ -161,3 +161,59 @@ func (d *PolicyV1) References() References {
 	sort.Slice(refs.Assets, func(i, j int) bool { return refs.Assets[i].Pointer < refs.Assets[j].Pointer })
 	return refs
 }
+
+// AddressPositions lists the JSON Pointer of every string in d written where
+// a document names a key or an account: its key, address set members,
+// blocked destinations, route sources, destinations and asset sources, and
+// rekey policy senders and targets. It reads a draft that may not decode, so
+// a caller can rewrite values before decoding; terms that are no address
+// ("*", "self", an "@set") are listed too, since the position, not the
+// value, is what it names. The key is a Witness Key ID on a cosigner
+// document; every other position is an Algorand address.
+func AddressPositions(d *Draft) []string {
+	var out []string
+	add := func(n DraftNode) {
+		if n.Kind() == "string" {
+			out = append(out, n.Pointer())
+		}
+	}
+	addItems := func(n DraftNode) {
+		for _, item := range n.Items() {
+			add(item)
+		}
+	}
+	root := d.Root()
+	add(root.Member("key"))
+	sets := root.Member("address_sets")
+	for _, name := range sets.Keys() {
+		set := sets.Member(name)
+		addItems(set)
+		for _, network := range set.Keys() {
+			addItems(set.Member(network))
+		}
+	}
+	transfers := root.Member("transfer_policy")
+	addItems(transfers.Member("blocked_destinations"))
+	for _, route := range transfers.Member("routes").Items() {
+		for _, field := range []string{"sources", "destinations", "asset_sources"} {
+			addItems(route.Member(field))
+		}
+	}
+	for _, rule := range root.Member("rekey_policy").Member("allowed").Items() {
+		add(rule.Member("sender"))
+		addItems(rule.Member("targets"))
+	}
+	return out
+}
+
+// ReplaceAddresses returns d with replace applied to every string at an
+// address position. It copies the document once, where a Set for each
+// position would copy it as often as it names an address.
+func ReplaceAddresses(d *Draft, replace func(text string) string) *Draft {
+	replaced := &Draft{root: cloneNode(d.root)}
+	for _, pointer := range AddressPositions(replaced) {
+		node := replaced.At(pointer).n
+		node.text = replace(node.text)
+	}
+	return replaced
+}

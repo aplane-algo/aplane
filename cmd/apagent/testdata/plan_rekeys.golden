@@ -1,0 +1,34 @@
+PLAN    No writes    1 node    4 keys    0 references    0 assets    2 rekeys
+
+NODE   ROLE    READ  STATE     CHANGES  ROUNDS  ENDPOINT
+vault  signer  ok    unlocked  review   0       vault ssh://vault:PORT
+
+NETWORK  GENESIS                                       AGREED BY
+mainnet  wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=  vault
+
+Create now
+  gen:vault.a  unpinned  unpinned: creates a new native.ed25519 key
+  gen:vault.b  unpinned  unpinned: creates a new native.ed25519 key
+
+Waiting
+  gen:vault.a-guard       dependency  after gen:vault.b
+  gen:vault.b-guard       dependency  after gen:vault.a
+  pol:vault               dependency  after gen:vault.a, gen:vault.a-guard, gen:vault.b, gen:vault.b-guard
+  rekey:mainnet/@vault.a  dependency  after gen:vault.a-guard, pol:vault, gen:vault.a
+  rekey:mainnet/@vault.b  dependency  after gen:vault.b-guard, pol:vault, gen:vault.b
+
+New keys on vault follow its current default until a new default or their own policy is live
+  Signer default document: governs every key that has no document of its own
+
+  Allowed transaction types (other rules still apply): pay, axfer, acfg, afrz, keyreg, appl, stpf, hb
+  Any other type: allow
+  Always denied: rekeys to an address this node does not hold and the account does not list
+  Fee cap: none
+  Warnings found by analysis are sent to review
+
+  Transfers with no matching route: left to the operator default; close-outs: left to the operator default; clawbacks: left to the operator default
+  Routes:
+    self-transfer: from any to self, assets any, on any network
+      Any account may send any asset to itself
+
+  Routes match a transaction's sender; this document governs whatever its key signs.

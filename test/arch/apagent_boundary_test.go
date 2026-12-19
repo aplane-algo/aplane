@@ -44,10 +44,10 @@ var apagentForbiddenTransitive = []string{
 
 // TestApagentStaysOffTheAdminProtocolAndTheStore is a layering constraint on
 // apagent: it is an SSH client of nodes and never an admin. The binary rule
-// in binary_dependencies_test.go keeps it off every signerapp and store
-// package as well; this test adds the admin protocol, the signer-side
-// registrations and apshell's client, which are not under signerapp. It
-// holds on every platform a release is built for.
+// in binary_dependencies_test.go keeps it off the store and off every
+// signerapp package but the offline policy checks; this test adds the admin
+// protocol, the signer-side registrations and apshell's client, which are
+// not under signerapp. It holds on every platform a release is built for.
 func TestApagentStaysOffTheAdminProtocolAndTheStore(t *testing.T) {
 	for _, goos := range releasePlatforms {
 		t.Run(goos, func(t *testing.T) {

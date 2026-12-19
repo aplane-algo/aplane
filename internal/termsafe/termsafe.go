@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -46,6 +47,24 @@ func Lines(s string) string { return escapeNonPrinting(s, true, false) }
 // the escapes change the text's width after layout, so a view still escapes
 // outside text with Line or Lines before it styles and lays it out.
 func Screen(s string) string { return escapeNonPrinting(s, true, true) }
+
+// JSON escapes the characters Line does in a JSON document that encoding/json
+// wrote, which escapes only some of them. It uses JSON's own \u escapes, so
+// the document stays valid and decodes to the same strings.
+func JSON(document []byte) []byte {
+	out := make([]byte, 0, len(document))
+	for _, r := range string(document) {
+		switch {
+		case r < 0x20 || unicode.IsPrint(r):
+			out = utf8.AppendRune(out, r)
+		default:
+			for _, unit := range utf16.AppendRune(nil, r) {
+				out = fmt.Appendf(out, `\u%04x`, unit)
+			}
+		}
+	}
+	return out
+}
 
 func escapeNonPrinting(s string, keepLines, keepSGR bool) string {
 	var b strings.Builder

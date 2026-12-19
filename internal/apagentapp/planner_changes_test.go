@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package apagentapp
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/aplane-algo/aplane/internal/apagentapp/fakenode"
+	"github.com/aplane-algo/aplane/internal/policy/policytest"
+	"github.com/aplane-algo/aplane/internal/signerclient"
+	"github.com/aplane-algo/aplane/internal/witness"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
+)
+
+const mainnetGenesis = "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8="
+
+// capped is another default for the signer, which asks for a policies
+// change on a converged deployment.
+func capped(t *testing.T, fee string) string {
+	return policytest.Signer(t, "default", `{"max_fee_microalgos": "`+fee+`"}`)
+}
+
+func policiesChange(id, requestID, state string, selectors ...string) signerapi.Change {
+	return signerapi.Change{ID: id, RequestID: requestID, Kind: signerapi.ChangeKindPolicies, State: state, Selectors: selectors}
+}
+
+func assetChange(id, requestID, state string, assetID uint64) signerapi.Change {
+	return signerapi.Change{ID: id, RequestID: requestID, Kind: signerapi.ChangeKindAsset, State: state,
+		Asset: &signerapi.AssetChange{Network: "mainnet", GenesisHash: mainnetGenesis, AssetID: assetID}}
+}
+
+func referenceChange(id, requestID, state, name, witnessKeyID string) signerapi.Change {
+	return signerapi.Change{ID: id, RequestID: requestID, Kind: signerapi.ChangeKindReference, State: state,
+		Reference: &signerapi.ReferenceChange{Name: name, KeyType: witness.Ed25519V1, WitnessKeyID: witnessKeyID}}
+}
+
+// The file went back to what is live while the agent's change for other
+// content is open: its operator could still approve it, so apply withdraws
+// it, and the plan is not settled.
+func TestPlanWithdrawsAPoliciesChangeThatWouldUndoWhatIsLive(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.converge()
+	original := n.files["signer-default.json"]
+	n.files["signer-default.json"] = capped(t, "100000")
+	op := requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
+	vault := n.nodes["vault"]
+	vault.AddChange(policiesChange("c-open", op.Change.RequestID, signerapi.ChangeStatePending, "default"))
+	requireOp(t, n.plan(), "pol:vault", StatusWaiting, CodeChangePending)
+
+	n.files["signer-default.json"] = original
+	plan := n.plan()
+	op = requireOp(t, plan, "pol:vault", StatusWithdraw, CodeChangeUnwanted)
+	if !slices.Equal(op.Supersedes, []string{"c-open"}) || plan.Settled() || len(plan.Ops) != 7 {
+		t.Fatalf("pol:vault = %+v, settled %v, ops %s", op, plan.Settled(), opSummary(plan))
+	}
+
+	// Only a pending policies change is withdrawn: one being applied no
+	// longer can be, and is shown.
+	vault.AddChange(policiesChange("c-open", op.ID, signerapi.ChangeStateApplying, "default"))
+	plan = n.plan()
+	requireOp(t, plan, "pol:vault", StatusMatched, "")
+	if op := requireOp(t, plan, "change:vault/c-open", StatusWaiting, CodeChangePending); !strings.Contains(op.Detail, "being applied") {
+		t.Fatalf("detail = %q", op.Detail)
+	}
+	vault.AddChange(policiesChange("c-open", op.ID, signerapi.ChangeStateApplied, "default"))
+	if plan = n.plan(); len(plan.Ops) != 7 || !plan.Settled() {
+		t.Fatalf("ops %s", opSummary(plan))
+	}
+}
+
+// Going back to content the agent withdrew for another files it again, under
+// the next attempt. An operator's rejection of it still blocks.
+func TestPlanFilesWithdrawnContentAgain(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.converge()
+	vault, live := n.nodes["vault"], n.files["signer-default.json"]
+	filed := map[string]string{} // each change's request
+	withdraw := func(op *Op) {
+		for _, id := range op.Supersedes {
+			vault.AddChange(policiesChange(id, filed[id], signerapi.ChangeStateWithdrawn, "default"))
+		}
+	}
+	// propose files content as change id, the way apply does, and returns its
+	// request's attempt.
+	propose := func(id, content string) int {
+		t.Helper()
+		n.files["signer-default.json"] = content
+		op := requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
+		withdraw(op)
+		filed[id] = op.Change.RequestID
+		vault.AddChange(policiesChange(id, filed[id], signerapi.ChangeStatePending, "default"))
+		requireOp(t, n.plan(), "pol:vault", StatusWaiting, CodeChangePending)
+		parsed, _ := parseRequestID(filed[id])
+		return parsed.attempt
+	}
+	a, b := capped(t, "100000"), capped(t, "200000")
+	if first, other, again := propose("a1", a), propose("b1", b), propose("a2", a); first != 1 || other != 1 || again != 2 {
+		t.Fatalf("A, B, A are attempts %d, %d, %d", first, other, again)
+	}
+
+	// Back to what is live, then B once more.
+	n.files["signer-default.json"] = live
+	withdraw(requireOp(t, n.plan(), "pol:vault", StatusWithdraw, CodeChangeUnwanted))
+	requireOp(t, n.plan(), "pol:vault", StatusMatched, "")
+	if again := propose("b2", b); again != 2 {
+		t.Fatalf("B again is attempt %d", again)
+	}
+
+	vault.AddChange(policiesChange("b2", filed["b2"], signerapi.ChangeStateRejected, "default"))
+	if op := requireOp(t, n.plan(), "pol:vault", StatusBlocked, CodeChangeRejected); op.Change.ID != "b2" {
+		t.Fatalf("blocked on %+v", op.Change)
+	}
+}
+
+// Every pending policies change for other content is withdrawn, whatever
+// filed it, beside a change that is filed, waited on or refused; no other
+// kind or state is.
+func TestPlanSupersedesEveryOtherPendingPoliciesChange(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.converge()
+	vault := n.nodes["vault"]
+	vault.AddChange(policiesChange("by-hand", "ticket-42", signerapi.ChangeStatePending, addressOf(3)))
+	vault.AddChange(policiesChange("no-id", "", signerapi.ChangeStatePending, addressOf(4)))
+	vault.AddChange(policiesChange("ended", "", signerapi.ChangeStateExpired, addressOf(4)))
+	vault.AddChange(assetChange("an-asset", "", signerapi.ChangeStatePending, 99))
+	n.files["signer-default.json"] = capped(t, "100000")
+	others := []string{"no-id", "by-hand"}
+	op := requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
+	if !slices.Equal(op.Supersedes, others) {
+		t.Fatalf("supersedes %v", op.Supersedes)
+	}
+	vault.AddChange(policiesChange("wanted", op.Change.RequestID, signerapi.ChangeStatePending, "default"))
+	if op := requireOp(t, n.plan(), "pol:vault", StatusWaiting, CodeChangePending); !slices.Equal(op.Supersedes, others) {
+		t.Fatalf("supersedes %v", op.Supersedes)
+	}
+	vault.AddChange(policiesChange("wanted", op.Change.RequestID, signerapi.ChangeStateRejected, "default"))
+	if op := requireOp(t, n.plan(), "pol:vault", StatusBlocked, CodeChangeRejected); !slices.Equal(op.Supersedes, others) {
+		t.Fatalf("supersedes %v", op.Supersedes)
+	}
+}
+
+// While the node's documents are not known yet, whether the file wants a
+// pending policies change is not known either: the plan still shows it.
+func TestPlanShowsAPoliciesChangeItCannotJudgeYet(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.nodes["vault"].AddChange(policiesChange("c1", "", signerapi.ChangeStatePending, "default"))
+	plan := n.plan()
+	op := requireOp(t, plan, "change:vault/c1", StatusWaiting, CodeChangePending)
+	if !strings.Contains(op.Detail, "a policies change for default is open") || !strings.Contains(op.Detail, "pol:vault") || !plan.Settled() {
+		t.Fatalf("op = %+v", op)
+	}
+}
+
+// An asset or a reference taken out of the file while its change waits for
+// the operator is shown as a change to withdraw, and the plan is not
+// settled. Apply withdraws only policies changes.
+func TestPlanShowsChangesTheFileDropped(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.converge()
+	vault := n.nodes["vault"]
+	old := witness.DeriveID(witness.Ed25519V1, make([]byte, 32))
+	vault.AddChange(assetChange("c-asset", "", signerapi.ChangeStatePending, 99))
+	vault.AddChange(referenceChange("c-ref", "", signerapi.ChangeStatePending, "dropped", old))
+	vault.AddChange(signerapi.Change{ID: "c-other", Kind: "later", State: signerapi.ChangeStatePending})
+	vault.AddChange(assetChange("c-ended", "", signerapi.ChangeStateExpired, 98))
+	plan := n.plan()
+	for id, subject := range map[string]string{
+		"c-asset": "a change to add asset 99 on mainnet",
+		"c-ref":   "a change to import witness key " + old + " as dropped",
+		"c-other": "a change of kind later",
+	} {
+		op := requireOp(t, plan, "change:vault/"+id, StatusBlocked, CodeChangeUnwanted)
+		if !strings.HasPrefix(op.Detail, subject+" is open, and the file does not ask for it") || op.Change == nil || op.Change.ID != id || op.Node != "vault" {
+			t.Errorf("%s: %+v", id, op)
+		}
+	}
+	if plan.Settled() || len(plan.Ops) != 10 {
+		t.Fatalf("settled %v, ops %s", plan.Settled(), opSummary(plan))
+	}
+
+	// One for what the node holds already is stale, not open.
+	vault.AddChange(assetChange("c-held", "", signerapi.ChangeStatePending, 1234567))
+	if plan := n.plan(); findOp(plan, "change:vault/c-held") != nil {
+		t.Fatalf("ops %s", opSummary(plan))
+	}
+}
+
+// The operator did by hand what the agent's pending change asks for. The node
+// lists that change as stale: nobody can approve it, and the next filing ends
+// it, so nothing is left for a person to withdraw.
+func TestPlanTakesNoStaleChangeForAnOpenOne(t *testing.T) {
+	newNet := func() (*testNet, *fakenode.Node) {
+		n := newTestNet(t, planExample, planExampleFiles(t))
+		n.converge()
+		return n, n.nodes["vault"]
+	}
+	requireDone := func(plan Plan, id string) {
+		t.Helper()
+		requireOp(t, plan, id, StatusMatched, "")
+		if !plan.Settled() || len(plan.Ops) != 7 {
+			t.Fatalf("settled %v, ops %s", plan.Settled(), opSummary(plan))
+		}
+	}
+	n, vault := newNet()
+	vault.AddChange(assetChange("c", "", signerapi.ChangeStatePending, 1234567))
+	requireDone(n.plan(), "asset:vault/mainnet/1234567")
+
+	n, vault = newNet()
+	ops := findOp(n.plan(), "gen:control.ops").Selector
+	vault.AddChange(referenceChange("c", "", signerapi.ChangeStatePending, "ops-cosigner", ops))
+	requireDone(n.plan(), "ref:vault/ops-cosigner")
+
+	// Under a name of the operator's own.
+	n = newTestNet(t, planExample, planExampleFiles(t))
+	vault = n.nodes["vault"]
+	ops = n.nodes["control"].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"}).Address
+	vault.AddChange(referenceChange("c", "", signerapi.ChangeStatePending, "ops-cosigner", ops))
+	requireOp(t, n.plan(), "ref:vault/ops-cosigner", StatusWaiting, CodeChangePending)
+	vault.AddCosigner("theirs", witness.Ed25519V1, ops)
+	n.converge()
+	requireDone(n.plan(), "ref:vault/ops-cosigner")
+
+	n, vault = newNet()
+	n.files["signer-default.json"] = capped(t, "100000")
+	plan := n.plan()
+	op := requireOp(t, plan, "pol:vault", StatusPropose, "")
+	vault.AddChange(policiesChange("c", op.Change.RequestID, signerapi.ChangeStatePending, "default"))
+	live, _, err := n.bundle.Policy("signer-default.json", resolverOf(plan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault.SetPolicy("default", string(live))
+	requireDone(n.plan(), "pol:vault")
+
+	// With other content to file, the filing ends it, and apply withdraws
+	// nothing. A stale change of another kind is not named here.
+	vault.AddChange(assetChange("held", "", signerapi.ChangeStatePending, 1234567))
+	n.files["signer-default.json"] = capped(t, "200000")
+	if op := requireOp(t, n.plan(), "pol:vault", StatusPropose, ""); !slices.Equal(op.Ends, []string{"c"}) || op.Supersedes != nil {
+		t.Fatalf("ends %v, supersedes %v", op.Ends, op.Supersedes)
+	}
+}
+
+// A reference the node holds under another name needs no change, so an open
+// one that would import another witness under the declared name is unwanted.
+func TestPlanShowsAnOpenChangeForAMatchedReference(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	ops := n.nodes["control"].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"})
+	vault := n.nodes["vault"]
+	vault.AddCosigner("theirs", witness.Ed25519V1, ops.Address)
+	vault.AddChange(referenceChange("c", "", signerapi.ChangeStatePending, "ops-cosigner", witness.DeriveID(witness.Ed25519V1, make([]byte, 32))))
+	plan := n.plan()
+	requireOp(t, plan, "ref:vault/ops-cosigner", StatusMatched, "")
+	if op := requireOp(t, plan, "change:vault/c", StatusBlocked, CodeChangeUnwanted); !strings.Contains(op.Detail, "vault needs none for it") {
+		t.Fatalf("detail = %q", op.Detail)
+	}
+}
+
+// The agent's change for a declared reference whose witness does not exist
+// yet may or may not be the one the file asks for.
+func TestPlanShowsAReferenceChangeItCannotJudgeYet(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.nodes["vault"].AddChange(referenceChange("c1", "", signerapi.ChangeStatePending, "ops-cosigner", witness.DeriveID(witness.Ed25519V1, make([]byte, 32))))
+	if op := requireOp(t, n.plan(), "change:vault/c1", StatusWaiting, CodeChangePending); !strings.Contains(op.Detail, "ref:vault/ops-cosigner") || op.Change == nil || op.Change.ID != "c1" {
+		t.Fatalf("op = %+v", op)
+	}
+}
+
+// A change filed by hand for exactly what the file asks is that change: the
+// node would refuse a second one.
+func TestPlanWaitsOnAChangeFiledByHand(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	ops := n.nodes["control"].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"})
+	vault := n.nodes["vault"]
+	vault.AddChange(assetChange("a", "ticket-1", signerapi.ChangeStatePending, 1234567))
+	vault.AddChange(referenceChange("r", "", signerapi.ChangeStatePending, "ops-cosigner", ops.Address))
+	plan := n.plan()
+	if op := requireOp(t, plan, "asset:vault/mainnet/1234567", StatusWaiting, CodeChangePending); op.Change.ID != "a" {
+		t.Fatalf("waits on %+v", op.Change)
+	}
+	if op := requireOp(t, plan, "ref:vault/ops-cosigner", StatusWaiting, CodeChangePending); op.Change.ID != "r" {
+		t.Fatalf("waits on %+v", op.Change)
+	}
+
+	// The node's own chain decides, not the network's name: a change for
+	// another chain is stale, and the new one ends it.
+	moved := assetChange("a", "ticket-1", signerapi.ChangeStatePending, 1234567)
+	moved.Asset.GenesisHash = "another chain"
+	vault.AddChange(moved)
+	if op := requireOp(t, n.plan(), "asset:vault/mainnet/1234567", StatusPropose, ""); !slices.Equal(op.Ends, []string{"a"}) {
+		t.Fatalf("ends %v", op.Ends)
+	}
+}
+
+// The agent's open change imports another witness under the declared name:
+// the node takes no second change for the name, so the plan does not
+// propose one.
+func TestPlanReferenceNameHeldByAnOpenChange(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.nodes["control"].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"})
+	old := witness.DeriveID(witness.Ed25519V1, make([]byte, 32))
+	vault := n.nodes["vault"]
+	vault.AddChange(referenceChange("old-ref", requestID(referenceIntent("ops-cosigner", old), noBase, 1), signerapi.ChangeStatePending, "ops-cosigner", old))
+	plan := n.plan()
+	op := requireOp(t, plan, "ref:vault/ops-cosigner", StatusBlocked, CodeChangeUnwanted)
+	if op.Change.ID != "old-ref" || !strings.Contains(op.Detail, old) || findOp(plan, "change:vault/old-ref") != nil {
+		t.Fatalf("op = %+v, ops %s", op, opSummary(plan))
+	}
+	// The operator imported the old witness under another name: the node takes
+	// the new change, and ends this one.
+	vault.AddCosigner("theirs", witness.Ed25519V1, old)
+	if op := requireOp(t, n.plan(), "ref:vault/ops-cosigner", StatusPropose, ""); !slices.Equal(op.Ends, []string{"old-ref"}) {
+		t.Fatalf("ends %v", op.Ends)
+	}
+}
+
+// A reference's request names its name and its witness, and its own kind
+// of change is the one it waits on.
+func TestPlanReferenceRequest(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	ops := n.nodes["control"].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"})
+	n.nodes["vault"].AddCosigner("ops", witness.Ed25519V1, witness.DeriveID(witness.Ed25519V1, make([]byte, 32)))
+	want := requestID(referenceIntent("ops-cosigner", ops.Address), noBase, 1)
+	if op := requireOp(t, n.plan(), "ref:vault/ops-cosigner", StatusPropose, ""); op.Change.RequestID != want {
+		t.Fatalf("request %s, want %s", op.Change.RequestID, want)
+	}
+	n.nodes["vault"].AddChange(signerapi.Change{ID: "c1", RequestID: want, Kind: signerapi.ChangeKindReference, State: signerapi.ChangeStateRejected})
+	requireOp(t, n.plan(), "ref:vault/ops-cosigner", StatusBlocked, CodeChangeRejected)
+}
+
+// The node's policy moved since the agent filed this content: the node ends
+// that change when the new one is filed, and the plan names it.
+func TestPlanNamesTheStaleChangeAFilingEnds(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.converge()
+	n.files["signer-default.json"] = capped(t, "100000")
+	op := requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
+	parsed, _ := parseRequestID(op.Change.RequestID)
+	old := policiesChange("old-base", requestID(parsed.intent, "0123456789abcdef", 1), signerapi.ChangeStatePending, "default")
+	old.Policies = &signerapi.PolicyChangeContent{}
+	n.nodes["vault"].AddChange(old)
+	plan := n.plan()
+	op = requireOp(t, plan, "pol:vault", StatusPropose, "")
+	if !slices.Equal(op.Ends, []string{"old-base"}) || op.Supersedes != nil || findOp(plan, "change:vault/old-base") != nil {
+		t.Fatalf("op = %+v, ops %s", op, opSummary(plan))
+	}
+}
+
+// A document the operator rejected goes into the next change when another
+// document of the node changes, and the plan says so, naming the change.
+func TestPlanWarnsOfARejectedDocumentFiledAgain(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.converge()
+	n.files["signer-default.json"] = capped(t, "100000")
+	op := requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
+	rejected := policiesChange("c1", op.Change.RequestID, signerapi.ChangeStateRejected, "default")
+	rejected.Reason = "no fee ceiling"
+	n.nodes["vault"].AddChange(rejected)
+	requireOp(t, n.plan(), "pol:vault", StatusBlocked, CodeChangeRejected)
+
+	n.files["treasury.json"] = strings.Replace(n.files["treasury.json"], `"key":`, `"description": "x", "key":`, 1)
+	plan := n.plan()
+	op = requireOp(t, plan, "pol:vault", StatusPropose, "")
+	if len(op.Documents) != 2 || !plan.Settled() || !slices.Equal(plan.Warnings, []Warning{{Subject: "pol:vault", Code: WarningRejectedDocument,
+		Detail: "change c1, which the operator rejected, held the same document for default, and this change files it again; their reason: no fee ceiling"}}) {
+		t.Fatalf("documents %v, warnings %+v", op.Documents, plan.Warnings)
+	}
+
+	// Another content of the rejected document is not the one rejected.
+	n.files["signer-default.json"] = capped(t, "200000")
+	if plan := n.plan(); len(plan.Warnings) != 0 {
+		t.Fatalf("warnings %+v", plan.Warnings)
+	}
+	// Nor does a rejected document that is live by now, or was only
+	// withdrawn, count.
+	n.files["signer-default.json"] = capped(t, "100000")
+	withdrawn := rejected
+	withdrawn.State = signerapi.ChangeStateWithdrawn
+	n.nodes["vault"].AddChange(withdrawn)
+	if plan := n.plan(); len(plan.Warnings) != 0 {
+		t.Fatalf("withdrawn: warnings %+v", plan.Warnings)
+	}
+	n.nodes["vault"].AddChange(rejected)
+	live, _, err := n.bundle.Policy("signer-default.json", resolverOf(plan))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.nodes["vault"].SetPolicy("default", string(live))
+	if plan := n.plan(); len(plan.Warnings) != 0 {
+		t.Fatalf("live: warnings %+v", plan.Warnings)
+	}
+}
+
+// A policies change is written against the policy set and the snapshot the
+// node reported, each in its own field, and its request ID names both.
+func TestPlanPoliciesRequestNamesItsBase(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.converge()
+	n.files["signer-default.json"] = capped(t, "100000")
+	ctx, err := signerclient.NewSignerClient(n.urls["vault"]).PolicyContext(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
+	if parsed, _ := parseRequestID(op.Change.RequestID); parsed.base != policiesBase(ctx.PolicySetSHA256, ctx.SnapshotSHA256) {
+		t.Fatalf("request %s", op.Change.RequestID)
+	}
+	request := policiesRequest(ctx, []signerapi.PolicyChangeDocument{{Selector: "default", Document: "{}"}})
+	if request.Policies.BasePolicySetSHA256 != ctx.PolicySetSHA256 || request.Policies.BaseSnapshotSHA256 != ctx.SnapshotSHA256 {
+		t.Fatalf("request = %+v", request.Policies)
+	}
+	if err := request.Validate(); err != nil {
+		t.Fatalf("a node refuses the request: %v", err)
+	}
+}
+
+// A change ID is one node's: the same on another node is another change.
+func TestPlanKeepsNodesChangesApart(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	n.nodes["vault"].AddChange(assetChange("c1", "", signerapi.ChangeStatePending, 1234567))
+	n.nodes["control"].AddChange(assetChange("c1", "", signerapi.ChangeStatePending, 1234567))
+	plan := n.plan()
+	requireOp(t, plan, "asset:vault/mainnet/1234567", StatusWaiting, CodeChangePending)
+	requireOp(t, plan, "change:control/c1", StatusBlocked, CodeChangeUnwanted)
+}
+
+// An open change that imports the witness under another name is not the one
+// the file asks for.
+func TestPlanReferenceChangeUnderAnotherName(t *testing.T) {
+	n := newTestNet(t, planExample, planExampleFiles(t))
+	ops := n.nodes["control"].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: witness.Ed25519V1, Label: "ops"})
+	n.nodes["vault"].AddChange(referenceChange("r", "", signerapi.ChangeStatePending, "old-name", ops.Address))
+	plan := n.plan()
+	requireOp(t, plan, "ref:vault/ops-cosigner", StatusPropose, "")
+	requireOp(t, plan, "change:vault/r", StatusBlocked, CodeChangeUnwanted)
+}

@@ -23,6 +23,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apagentapp"
 	"github.com/aplane-algo/aplane/internal/clientlog"
+	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 	"github.com/aplane-algo/aplane/internal/version"
@@ -39,10 +40,11 @@ const dataDirEnv = "APAGENT_DATA"
 
 // synopses are each command's usage line.
 var synopses = map[string]string{
-	"init":   "apagent [-d DIR] init",
-	"node":   "apagent [-d DIR] node add NAME ssh://host[:port] | node list",
-	"enroll": "apagent [-d DIR] enroll NAME [--label TEXT]",
-	"status": "apagent [-d DIR] status [NAME]",
+	"init":       "apagent [-d DIR] init",
+	"node":       "apagent [-d DIR] node add NAME ssh://host[:port] | node list",
+	"enroll":     "apagent [-d DIR] enroll NAME [--label TEXT]",
+	"status":     "apagent [-d DIR] status [NAME]",
+	"deployment": "apagent [-d DIR] deployment plan FILE [--json]",
 }
 
 func main() {
@@ -104,6 +106,10 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	if name == "enroll" {
 		label = flags.String("label", "", "label the operator sees with the request")
 	}
+	var asJSON *bool
+	if name == "deployment" {
+		asJSON = flags.Bool("json", false, "print the plan as JSON")
+	}
 	operands, code, ok := parseOperands(flags, args)
 	if !ok {
 		return nil, code, false
@@ -121,6 +127,8 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		return func(dir string) int { return runEnroll(ctx, dir, operands[0], *label, stdout, stderr) }, exitOK, true
 	case name == "status" && len(operands) <= 1:
 		return func(dir string) int { return runStatus(ctx, dir, operands, stdout, stderr) }, exitOK, true
+	case name == "deployment" && len(operands) == 2 && operands[0] == "plan":
+		return func(dir string) int { return runPlan(ctx, dir, operands[1], *asJSON, stdout, stderr) }, exitOK, true
 	}
 	writeln(stderr, "usage: "+synopsis)
 	return nil, exitUsage, false
@@ -167,6 +175,7 @@ func usage(w io.Writer) {
   apagent [-d DIR] node list
   apagent [-d DIR] enroll NAME [--label TEXT]
   apagent [-d DIR] status [NAME]
+  apagent [-d DIR] deployment plan FILE [--json]
   apagent --version
 
 DIR is the agent's credential directory, or $APAGENT_DATA: its SSH key, the
@@ -189,6 +198,15 @@ init accepts it otherwise, narrowing it.
            agent's changes take effect there (review or direct).
            Exit 1 when a node cannot be read or does not hold the key as
            an agent's.
+  deployment plan
+           read the deployment FILE, every file it names in FILE's
+           directory, and every node it uses, and show what apply would
+           do: each operation matched, to create or propose, waiting,
+           blocked or in conflict, and the agent's open changes the file
+           does not ask for. It writes nothing. --json prints the plan as
+           JSON. Exit 1 when an operation is blocked or in conflict, or an
+           open change would undo what is in place, 2 when the file is
+           invalid.
 `)
 }
 
@@ -383,10 +401,20 @@ func statusProblem(node apagentapp.NodeStatus) string {
 }
 
 // fail reports err and returns its exit code: a node name or URL the
-// caller gave that is refused is a usage error.
+// caller gave that is refused, a deployment file that is invalid, and a
+// path outside its workspace are usage errors. A deployment's problems are
+// listed one a line.
 func fail(stderr io.Writer, err error) int {
+	var invalid *deployment.Error
+	if errors.As(err, &invalid) {
+		writeln(stderr, "apagent: invalid deployment:")
+		for _, problem := range invalid.Problems {
+			writef(stderr, "  %s: %s (%s)\n", termsafe.Line(problem.Path), termsafe.Line(problem.Detail), problem.Code)
+		}
+		return exitUsage
+	}
 	writef(stderr, "apagent: %s\n", termsafe.Line(err.Error()))
-	if errors.Is(err, apagentapp.ErrInvalidNode) {
+	if errors.Is(err, apagentapp.ErrInvalidNode) || errors.Is(err, apagentapp.ErrWorkspace) {
 		return exitUsage
 	}
 	return exitFailed

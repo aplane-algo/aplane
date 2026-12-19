@@ -11,7 +11,8 @@ import (
 )
 
 const (
-	maxPolicyDocumentBytes = 1 << 20
+	// MaxDocumentBytes bounds a policy document's bytes.
+	MaxDocumentBytes       = 1 << 20
 	maxPolicyDocumentDepth = 32
 )
 
@@ -61,7 +62,7 @@ type jsonNode struct {
 
 // policyDocumentLimits are the bounds of a policy document. Its numbers and
 // strings are bounded field by field as they are decoded.
-var policyDocumentLimits = strictjson.Limits{MaxBytes: maxPolicyDocumentBytes, MaxDepth: maxPolicyDocumentDepth}
+var policyDocumentLimits = strictjson.Limits{MaxBytes: MaxDocumentBytes, MaxDepth: maxPolicyDocumentDepth}
 
 // parseJSONTree parses one strict JSON document: valid UTF-8, bounded size and
 // depth, no duplicate object keys, and nothing after the document. The reading

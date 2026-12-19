@@ -149,6 +149,23 @@ func ParseFile(data []byte) (*File, error) {
 	return &file, nil
 }
 
+// Addresses returns the file's address entries, its recipients and then its
+// rekey-to list, each a pointer into the file, so a caller can rewrite an
+// entry before CreationParameters joins the lists. The cosigner is no
+// address: it names a cosigner reference or a Witness Key ID.
+func (f *File) Addresses() []*string {
+	var out []*string
+	for i := range f.Recipients {
+		out = append(out, &f.Recipients[i])
+	}
+	if f.Rekey != nil {
+		for i := range f.Rekey.To {
+			out = append(out, &f.Rekey.To[i])
+		}
+	}
+	return out
+}
+
 // CreationParameters converts the file to flat creation parameters. It sends
 // public values, never the original YAML, and leaves a cosigner name for the
 // signer's reference catalog to resolve.

@@ -319,7 +319,7 @@ func ResignKeyPolicies(active storepaths.GenPaths, role noderole.Role, kr *crypt
 }
 
 func readPolicyFile(path string) ([]byte, error) {
-	data, _, err := fsutil.ReadRegularFileLimited(path, maxPolicyDocumentBytes+1)
+	data, _, err := fsutil.ReadRegularFileLimited(path, MaxDocumentBytes+1)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, policyIntegrityWrap(ErrPolicyIntegrityMissingFile, err, "policy %s", path)

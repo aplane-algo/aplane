@@ -1468,6 +1468,13 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | Agent known hosts | trust store | `known_hosts` (0600) | SSH host-key verification | `internal/apagentapp`, `internal/sshtunnel` | Only `node add` pins a key, after the operator approves it; other commands refuse an unpinned or changed host key. |
 | Agent nodes | authoritative routing config | `nodes.yaml` (0600), `schema: aplane.apagent-nodes.v1` | `apagentapp.Node` by name | `internal/apagentapp` | Strict YAML; names follow the key label grammar; `ssh://host[:port]` URLs with a canonical host (an IP address, or a lower-case DNS name without a trailing dot), stored with the port; one name per URL; an unreadable file is `ErrInvalidNodesFile`; written atomically. |
 
+A deployment is the user's own files, in a workspace apart from the
+credential directory; see [ARCH_SHELL.md](ARCH_SHELL.md#deployment-file).
+
+| Element | Kind | Authority | Projection | Owner | Checks |
+|---|---|---|---|---|---|
+| Deployment file | authoritative declaration | the file given to `deployment plan`, `schema: aplane.deployment.v1` | `deployment.Deployment`, `deployment.Bundle` with the files it names | `internal/deployment` | Strict YAML, at most 256 KiB; every problem reported with a code; read through `apagentapp`'s workspace, which follows no symlink; apagent writes none of it. |
+
 ### Client Caches
 
 | Element | Kind | Authority | Projection | Owner | Checks |

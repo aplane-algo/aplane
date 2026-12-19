@@ -2212,20 +2212,24 @@ and saves no prompt answers.
 
 `apagent` is the client an assistant, or a person, uses to build signer and
 cosigner networks from empty nodes. So far it has its credential directory,
-the nodes it knows, its enrollment at a node, and each node's status; the
-deployment file, its planner and its MCP server are not built yet.
+the nodes it knows, its enrollment at a node, each node's status, and the
+deployment file with a read-only planner; applying a deployment, its status
+and handoff, and the MCP server are not built yet.
 
 ### Boundary
 
 `apagent` reaches a node only over SSH, with its own key enrolled there in the
 agent role (`auth.RoleAgent`, principal `agent:SHA256:<fingerprint>`). It is
 never an admin: it speaks neither IPC nor the admin protocol, and links no
-store package. It shares nothing with `apshell`: not its data directory, its
-`endpoints.yaml`, `internal/engine/connect` or `internal/clientenroll`.
+store package. Of `internal/signerapp` it links only the offline policy
+checks, as `appolicy` does. It shares nothing with `apshell`: not its data
+directory, its `endpoints.yaml`, `internal/engine/connect` or
+`internal/clientenroll`.
 
 ```
 cmd/apagent              flags, prompts, rendering, clientlog host
-internal/apagentapp      credentials, nodes, enroll, status (typed requests and results)
+internal/apagentapp      credentials, nodes, enroll, status, plan (typed requests and results)
+internal/deployment      the deployment file: parse, validate, references, order (bytes in, values out)
 internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
 internal/signerclient    the node's HTTP API
 ```
@@ -2297,6 +2301,7 @@ apagent [-d DIR] node add NAME ssh://host[:port]
 apagent [-d DIR] node list
 apagent [-d DIR] enroll NAME [--label TEXT]
 apagent [-d DIR] status [NAME]
+apagent [-d DIR] deployment plan FILE [--json]
 apagent --version
 ```
 
@@ -2307,6 +2312,7 @@ apagent --version
 | `node list` | The nodes, by name |
 | `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apagent-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apagent` when nothing is left |
 | `status` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
+| `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
 interactively. Every other connection sets no approval handler, so a host
@@ -2343,13 +2349,198 @@ Text a node sent, an error, and a path the operator gave are escaped with
 they are, since only text safe to show passes their checks. The exit code
 is 0 on success, `-h` included, which prints apagent's usage after any
 command. It is 1 when a command fails, an unreadable `nodes.yaml` included,
-or `status` finds a node that is not `ok`, and 2 for a usage error, an
-invalid node name or URL given on the command line included.
+when `status` finds a node that is not `ok`, or `deployment plan` has an
+operation blocked, in conflict or to withdraw (a wait is 0). It is 2 for a usage error, an
+invalid node name or URL given on the command line, an invalid deployment
+file and a path its workspace refuses included.
+
+### Deployment File
+
+`aplane.deployment.v1` is what `internal/deployment` parses: the nodes a
+deployment uses, the keys on them, the cosigner references, assets and rekeys
+it needs, and the policy and boundary files it names.
+
+```yaml
+schema: aplane.deployment.v1
+nodes:
+  vault:   {endpoint: finance-signer, role: signer, default: policies/default.json}
+  control: {endpoint: finance-cosigner, role: cosigner}
+keys:
+  control.ops: {key_type: aplane.witness-falcon1024.v1, policy: policies/witness.json}
+  vault.hot:   {key_type: native.ed25519, policy: inherit}
+  vault.treasury:
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: pay
+      recipients: ["@vault.hot"]
+      rekey_authority: refused
+      cosigner: "@control.ops"
+    policy: policies/treasury.json
+  vault.ops: {key_type: native.ed25519, policy: policies/ops.json}
+  vault.ops-guard:
+    key_type: aplane.slhdsa128s.v2
+    boundary: ops-guard.yaml
+    policy: policies/ops-guard.json
+references:
+  - {node: vault, name: ops-cosigner, witness: "@control.ops"}
+assets:
+  - {node: vault, network: mainnet, asset_id: 1234567}
+rekeys:
+  - {network: mainnet, account: "@vault.ops", to: "@vault.ops-guard"}
+```
+
+| Field | Rule |
+|---|---|
+| `nodes.<node>` | A name in the label grammar. `endpoint` is a node name from `nodes.yaml`, bound once; `role` is `signer` or `cosigner`, checked against the node; `default`, optional, is the policy file to make the node default |
+| `keys.<node>.<label>` | `key_type`, a witness's on a cosigner and an account's on a signer; `parameters` (strings, or lists of strings joined with commas) or `boundary` (an `aplane.boundary.v1` file), never both; `policy`, a file or `inherit`; `expected_selector`, optional, pins the key to one address or Witness Key ID |
+| `references[]` | Imports a declared witness's public key on a signer, under a canonical name. A node has one reference to a witness |
+| `assets[]` | Adds an asset to a node's ASA set. `asset_id` is a plain decimal number, so no other YAML number form is read as another asset |
+| `rekeys[]` | On `network`, `account` (a declared account, or an address) answers to the declared key `to`, on a signer. An account appears once a network, is not rekeyed to itself, and no target is itself rekeyed. A person signs every rekey: apagent never does |
+
+**References.** A whole string `@<node>.<label>` names a declared key, and is
+expanded only where a position takes a key: an account at a creation parameter
+the node types `address` or `address[]`, a boundary file's `recipients` and
+`rekey.to`, a policy document's address positions (`policy.AddressPositions`,
+pinned to the published schema) and `rekeys[]`; a witness at `cosigner`, a
+cosigner document's `key` and `references[].witness`. A key of the wrong kind,
+or one the file does not declare, is refused, and so is text that begins with
+`@` at such a position and is no reference. Anywhere else the string stays
+as written, except in a generation parameter that takes no address, where the
+plan refuses it (`reference_untyped`). A literal cosigner is a Witness Key ID,
+since a node refuses an agent that names a reference or gives the raw
+`cosigner_public_key`.
+
+**Order.** A key follows the keys its generation parameters name. A cycle is
+refused with its label path, and where a key on it is a rekey's target, with
+the account to name instead. `names_authorizer` warns of an address position
+that names a rekey's target: on chain the rekeyed account's own address sends
+and receives.
+
+**Problems** are all reported, each with a path and a code from a closed set
+(`deployment.Code`, pinned with the plan's codes by
+`test/arch/apagent_codes_test.go`).
+
+### Workspace
+
+A deployment's files are read from the directory of its file, its workspace,
+each once a run. A path is relative, slash-separated, and has no `..`, `.` or
+empty component. Reads go through `os.Root`, and every component is checked
+with `Lstat`, since `os.Root` follows a symlink that stays inside: no symlink
+is followed, only a regular file is read, and the file opened must be the one
+checked. A run reads at most 64 files and 8 MiB; a deployment file is at most
+256 KiB, and policy and boundary files are within their own decoders' limits.
+The workspace and the credential directory are never one inside the other,
+compared as files, not by name. A refusal is `ErrWorkspace`.
+
+### Deployment Plan
+
+The plan is a list of operations, each with an ID that is the same every run,
+a status and a code (`apagentapp.OpCode`, a closed set):
+
+| Operation | ID | Brings about |
+|---|---|---|
+| `generate` | `gen:vault.treasury` | A declared key, held by this agent under its label |
+| `reference` | `ref:vault/ops-cosigner` | A cosigner reference on a signer |
+| `asset` | `asset:vault/mainnet/1234567` | An asset in a node's ASA set |
+| `policies` | `pol:vault` | A node's declared default and its keys' own documents, in one change |
+| `rekey` | `rekey:mainnet/@vault.ops` | An account's authorizer, by a person's hand |
+| `network` | `net:mainnet` | Listed only when nodes map one network name to different chains |
+| `change` | `change:vault/<change ID>` | Nothing: an open change of this agent's that no other operation names |
+
+| Status | Meaning |
+|---|---|
+| `matched` | The node already has it |
+| `create` | Apply generates the key |
+| `propose` | Apply files a change |
+| `withdraw` | Every document is in place, and apply withdraws the agent's open policies changes that would replace some |
+| `waiting` | On other operations, an open change, or a person |
+| `blocked` | An operator, or the file, must act first |
+| `conflict` | The node holds something the file contradicts |
+
+- **Reads.** A node is read between two `/status` reads that agree on
+  `keyset_revision`, and its policy at one snapshot; a node that keeps moving
+  is read three times, then `unsettled`. A node that cannot be read blocks its
+  own operations and no others, and is never taken for empty. A node has two
+  minutes to answer one plan, over all its answers. It is `unavailable` when it
+  lists a key by anything but a selector of its role, more changes than the 144
+  it keeps for one agent, or pages of changes that do not advance. An interrupt
+  ends the plan with an error.
+- **Held keys.** A key under the label is this agent's, matches the pin, and is
+  compared by the node itself (`POST /admin/generate/compare`); `match` alone
+  is `matched`. Parameters are never compared here. When the plan creates a key
+  that a held key was made with another of, it warns (`strands_held_key`): the
+  held one can then only be in conflict.
+- **Keys no node can confirm.** A node keeps no readable record of what a
+  rotating key was made from, so one could not be matched after it is created:
+  a type whose `/keytypes` entry signs by the rotating flow is `blocked
+  contract_unverifiable` before creation. A held one is a conflict with the
+  same code.
+- **Parameters a key type does not take.** A node refuses to generate or
+  compare a key with one, so a key the file gives a parameter that its type's
+  `/keytypes` entry does not list is `blocked parameter_unknown`, held or not.
+  A type that takes a cosigner lists `cosigner` only once the node holds a
+  reference it can embed, so that name is accepted for any such type.
+- **Cosigned accounts** wait for a reference to their witness on their own
+  node. One under any name serves; with none held or declared the account is
+  `blocked reference_undeclared`. A declared reference whose witness the node
+  holds under another name is `matched`, with the warning
+  `reference_other_name`: a node takes no second reference to one witness.
+- **Assets** are looked up by the node on its own chain, at most 20 a plan for
+  each node, its chain reads for a minute, and no more after it answers
+  `rate_limited`. The rest are `waiting rate_limited`, and the plan says it is
+  partial (`unresolved partial`). An asset with an open change is not looked up,
+  so filing the ones shown lets the next plan reach the rest. Assets a node's
+  time runs out before are `waiting node_slow`, and the plan is partial too.
+- **Policies** are checked with `policyauthor`, as `appolicy` checks them,
+  against the node's own context rebuilt from `/policy/context`, with the
+  assets the plan adds. A key that does not exist yet is checked with a
+  placeholder selector, and the plan lists the check as `unresolved`. A context
+  that does not rebuild to the node's digest, or under other admission rules,
+  is `unresolved context_skew`.
+- **Rekeys.** A target that can be no rekey target, or an account of a rotating
+  type, is a conflict before any key exists. An account written as an address is
+  first looked for among the declared keys, held or pinned, and every key the
+  nodes hold, and gets the checks the reference would; only an address none of
+  them has is `unresolved policy_unreadable`. As soon as a pin or a held key
+  gives the addresses, two rekeys of one account, or one to itself or to a
+  rekeyed account, are a conflict. Otherwise the rekey waits for both
+  keys and for the policies of the target's node and the account's, then is
+  tried (`policyauthor.Try`) against the account's policy, and checked against
+  its program's rekey rule. A ready one is `waiting rekey_pending`, marked
+  `unverified`: the plan does not read the account's authorizer yet, and
+  assumes its own key signs.
+- **Changes already filed.** apagent keeps no state. A filing's request ID is
+  `ag1:<intent>:<base>:<attempt>`, derived from its content and, for policies,
+  the policy set and snapshot it is written against, so the plan finds its own
+  changes in `GET /changes`: an open one is waited on, and content an operator
+  rejected is `blocked` while the node keeps the receipt. Any other ended change
+  of content that is not live, one the agent withdrew itself included, is
+  proposed again under a new attempt. An asset's or a reference's open change is
+  recognized by what it names too, however it was filed. `supersedes` lists the open policies changes apply
+  withdraws, and `ends` the stale ones the node ends when the new one is filed.
+  A pending change the node lists as `stale` is not open: the operator cannot
+  approve it, so the plan neither waits for it nor asks anyone to withdraw it.
+- **Changes the file does not want.** No open change of this agent's is left out
+  of the plan. One for an asset or a reference the file does not declare, or
+  for a declared reference name with another witness, is `blocked
+  change_unwanted`, and the plan is not settled: apply withdraws only policies
+  changes, so a person withdraws this one. While the operation it may belong to
+  still waits, or it is being applied, it is `waiting change_pending`.
+- **Rejected documents.** A proposal that files a document again from a rejected
+  change warns and names that change (`rejected_document`). A receipt keeps only
+  a digest of everything its change held, so the plan knows this while every
+  document of that change is still as the file has it.
+- **Rounds** are the rounds of review a node's changes take: references and
+  assets, 16 open changes at a time, then policies.
+- **The default.** Where the plan generates keys it explains the node's current
+  default, which a new key follows until a new default or its own document is
+  live.
 
 ### Boundary Tests
 
 - `test/arch/binary_dependencies_test.go` keeps `apagent` off every
-  `internal/signerapp` and signer store package.
+  signer store package, and off every `internal/signerapp` package but
+  `externalcheck`, `policyauthor`, `policyeval` and `policytext`.
 - `test/arch/apagent_boundary_test.go` keeps `cmd/apagent` and
   `internal/apagentapp` from reaching the admin protocol, its IPC and
   transport, the generation store, the keystore, key generation, mnemonics,
@@ -2518,6 +2709,12 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apagentapp/nodes.go` | `nodes.yaml`, node names and URLs, and `node add`'s host-key pin |
 | `internal/apagentapp/enroll.go` | Enrollment in the agent role |
 | `internal/apagentapp/status.go` | Node status and the connection to a node's API |
+| `internal/deployment/deployment.go`, `bundle.go` | The deployment file, and the deployment with its policy and boundary files: validation, references, order, expansion |
+| `internal/apagentapp/workspace.go` | The confined reads of a deployment's files |
+| `internal/apagentapp/plan.go` | `Agent.Plan`, the plan's types and codes |
+| `internal/apagentapp/planner.go`, `planner_policies.go`, `planner_rekeys.go`, `planner_changes.go` | Each operation's rules: keys, references and assets; policies; rekeys; open changes no operation names |
+| `internal/apagentapp/nodeview.go`, `requestid.go` | One consistent read of a node; request IDs and what the agent's changes say of content |
+| `cmd/apagent/plan.go` | The plan as text and JSON |
 
 ## Related Documentation
 

@@ -141,8 +141,13 @@ func binaryRules(signerapp []string) []binaryRule {
 	return []binaryRule{
 		{binary: "apshell", forbidden: client},
 		// The agent client reaches nodes over SSH as an enrolled agent: it
-		// never links the signer's store or runtime.
-		{binary: "apagent", forbidden: client},
+		// never links the signer's store or runtime. It checks a
+		// deployment's policy documents as appolicy does, offline, so it
+		// links the same policy packages.
+		{binary: "apagent", forbidden: signerStorePackages, allowed: []string{
+			signerappPackage("externalcheck"), signerappPackage("policyauthor"),
+			signerappPackage("policyeval"), signerappPackage("policytext"),
+		}},
 		{binary: "apapprover", forbidden: client},
 		{binary: "aplocalnet", forbidden: client},
 		{binary: "approbe", forbidden: client},

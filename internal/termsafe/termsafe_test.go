@@ -3,7 +3,10 @@
 
 package termsafe
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestEscaping(t *testing.T) {
 	tests := []struct {
@@ -54,6 +57,30 @@ func TestScreenKeepsStylingOnly(t *testing.T) {
 				t.Errorf("Screen(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
+	}
+}
+
+// JSON leaves what encoding/json wrote readable, escapes what it left raw, and
+// changes no value.
+func TestJSON(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain <b> \u7530\u4e2d \U0001f600": `"plain \u003cb\u003e ` + "\u7530\u4e2d \U0001f600" + `"`,
+		"\x1b[2J\n":                         `"\u001b[2J\n"`,
+		"\x7f\u009b2J\u202e\u200b\u00a0":    `"\u007f\u009b2J\u202e\u200b\u00a0"`,
+		"\U000e0001\\\"":                    `"\udb40\udc01\\\""`,
+	} {
+		document, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := JSON(document)
+		var back string
+		if err := json.Unmarshal(got, &back); err != nil || back != in || string(got) != want {
+			t.Errorf("JSON(%s) = %s, want %s; decodes to %q, %v", document, got, want, back, err)
+		}
+	}
+	if indented := "{\n  \"a\": 1\n}"; string(JSON([]byte(indented))) != indented {
+		t.Error("the whitespace between values changed")
 	}
 }
 
