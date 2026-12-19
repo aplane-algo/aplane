@@ -21,7 +21,7 @@ const (
 // in auth.protocol_version and the server accepts only this exact value:
 // apadmin, apapprover and apsigner ship together, so there is no skew to
 // tolerate. docs/ARCH_ADMIN.md ("Transport notes") says which changes bump it.
-const AdminProtocolVersion = 15
+const AdminProtocolVersion = 16
 
 // Admin protocol message type constants
 const (
@@ -698,8 +698,9 @@ type PendingEnrollmentInfo struct {
 	// locked, when the keys can't be counted.
 	GeneratedKeys *int `json:"generated_keys,omitempty"`
 	// EnrollmentDelegation is what approving an agent's request gives it,
-	// read from the published key index: absent for a client's request,
-	// for an agent's that no key records, and while the signer is locked.
+	// read from the published key index: the mode and its digest for every
+	// agent's request, with the keys that record it, if any; absent for a
+	// client's request and while the signer is locked.
 	EnrollmentDelegation
 }
 
@@ -714,9 +715,11 @@ type EnrollmentKey struct {
 // EnrollmentDelegation is what approving an agent's enrollment request
 // gives it: the aplane keys it will manage (delegated, at most 64 in
 // selector order, with delegated_omitted counting the rest), the node's
-// agent_changes mode, and delegation_digest, the digest of both, which the
-// approval sends back to confirm them. Every field is absent when the
-// approval gives nothing.
+// agent_changes mode, under which the agent is enrolled, and
+// delegation_digest, the digest of both, which the approval sends back to
+// confirm them. An agent's carries the mode and the digest whether or not
+// any key records it, the digest then being over the mode and no key.
+// Every field is absent for a client, whose approval gives nothing.
 type EnrollmentDelegation struct {
 	Delegated        []EnrollmentKey `json:"delegated,omitempty"`
 	DelegatedOmitted int             `json:"delegated_omitted,omitempty"`
@@ -741,8 +744,8 @@ type PendingEnrollmentsListMessage struct {
 // the role the operator approved, and must be the role the request asks
 // for, or the approval is refused. Label, when set, replaces the label the
 // key asked for. DelegationDigest confirms what the approval gives, as the
-// request's listing or a refusal reported it; omitted when it gives
-// nothing.
+// request's listing or a refusal reported it: required for every agent,
+// one given no key included, and omitted for a client.
 type ApproveEnrollmentMessage struct {
 	BaseMessage
 	Fingerprint      string `json:"fingerprint"`

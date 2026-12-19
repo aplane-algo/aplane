@@ -327,7 +327,7 @@ func TestTypedFieldRecordShapes(t *testing.T) {
 		{
 			name: "client enrolled",
 			log: func(a *AuditLogger) {
-				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleClient, "laptop", "10.0.0.1:5", nil)
+				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleClient, "laptop", "10.0.0.1:5", "", nil)
 			},
 			want: map[string]any{
 				"event": string(AuditClientEnrolled), "outcome": "enrolled", "ssh_fingerprint": "SHA256:abc",
@@ -335,15 +335,26 @@ func TestTypedFieldRecordShapes(t *testing.T) {
 			},
 		},
 		{
-			name: "agent enrolled with the keys it was given",
+			name: "agent enrolled under the mode it confirmed, with the keys it was given",
 			log: func(a *AuditLogger) {
-				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleAgent, "builder", "10.0.0.1:5",
+				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleAgent, "builder", "10.0.0.1:5", "direct",
 					[]adminproto.Delegation{{Selector: "ADDR1", Fingerprint: "SHA256:abc"}, {Selector: "ADDR2", Fingerprint: "SHA256:abc"}})
 			},
 			want: map[string]any{
 				"event": string(AuditClientEnrolled), "outcome": "enrolled", "ssh_fingerprint": "SHA256:abc",
-				"client_label": "builder", "role": "agent", "remote_addr": "10.0.0.1:5",
+				"client_label": "builder", "role": "agent", "remote_addr": "10.0.0.1:5", "agent_changes": "direct",
 				"delegated_keys": []any{"ADDR1 agent:SHA256:abc", "ADDR2 agent:SHA256:abc"},
+			},
+		},
+		{
+			// An agent given no key still records the mode it confirmed.
+			name: "agent enrolled with no key",
+			log: func(a *AuditLogger) {
+				a.LogClientEnrolledContext(adminserver.SessionContext{}, "SHA256:abc", auth.RoleAgent, "builder", "10.0.0.1:5", "review", nil)
+			},
+			want: map[string]any{
+				"event": string(AuditClientEnrolled), "outcome": "enrolled", "ssh_fingerprint": "SHA256:abc",
+				"client_label": "builder", "role": "agent", "remote_addr": "10.0.0.1:5", "agent_changes": "review",
 			},
 		},
 		{

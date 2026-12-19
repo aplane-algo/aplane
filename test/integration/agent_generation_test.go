@@ -73,11 +73,12 @@ func (n *agentNode) request(label string) {
 	}
 }
 
-// enroll asks for the agent role and approves it.
+// enroll asks for the agent role and approves it, confirming what its
+// listing reports.
 func (n *agentNode) enroll() {
 	n.t.Helper()
 	n.request("builder")
-	if approved := approveEnrollmentViaIPC(n.t, n.ipc, n.fingerprint, "agent", ""); !approved.Success {
+	if approved := approveEnrollmentViaIPC(n.t, n.ipc, n.fingerprint, "agent", "", listedAgentDigest(n.t, n.ipc, n.fingerprint)); !approved.Success {
 		n.t.Fatalf("approval as agent = %+v", approved)
 	}
 }

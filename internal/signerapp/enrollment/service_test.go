@@ -26,10 +26,11 @@ import (
 
 // auditRecorder records each enrollment event as "<event> <role> <fingerprint>".
 type auditRecorder struct {
-	events     []string
-	label      string
-	remoteAddr string
-	delegated  []adminproto.Delegation
+	events       []string
+	label        string
+	remoteAddr   string
+	agentChanges string
+	delegated    []adminproto.Delegation
 }
 
 func (a *auditRecorder) LogClientEnrollmentRequested(fp string, role auth.Role, label, remoteAddr string) {
@@ -37,9 +38,9 @@ func (a *auditRecorder) LogClientEnrollmentRequested(fp string, role auth.Role, 
 	a.label, a.remoteAddr = label, remoteAddr
 }
 
-func (a *auditRecorder) LogClientEnrolledContext(_ adminserver.SessionContext, fp string, role auth.Role, label, remoteAddr string, delegated []adminproto.Delegation) {
+func (a *auditRecorder) LogClientEnrolledContext(_ adminserver.SessionContext, fp string, role auth.Role, label, remoteAddr, agentChanges string, delegated []adminproto.Delegation) {
 	a.events = append(a.events, fmt.Sprintf("enrolled %s %s", role, fp))
-	a.label, a.remoteAddr, a.delegated = label, remoteAddr, delegated
+	a.label, a.remoteAddr, a.agentChanges, a.delegated = label, remoteAddr, agentChanges, delegated
 }
 
 func (a *auditRecorder) LogClientEnrollmentRejectedContext(_ adminserver.SessionContext, fp string, role auth.Role, label string) {
@@ -266,7 +267,7 @@ func TestServiceApproveChecksTheRole(t *testing.T) {
 	svc := Service{Registry: registry, Keys: newKeyStore(t), MutationLock: &sync.Mutex{}, AuditLog: audit}
 	ctx := adminserver.SessionContext{}
 	approve := func(role auth.Role) (adminproto.ApproveEnrollmentResult, error) {
-		return svc.Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: role})
+		return svc.Approve(ctx, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: role, DelegationDigest: digestOf("review", fp)})
 	}
 
 	for _, role := range []auth.Role{"", "admin"} {
@@ -390,7 +391,7 @@ func TestApprovalPublishesUnderTheMutationLock(t *testing.T) {
 	lock.Lock()
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: auth.RoleAgent})
+		_, err := svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fp, Role: auth.RoleAgent, DelegationDigest: digestOf("review", fp)})
 		done <- err
 	}()
 	select {

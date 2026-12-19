@@ -20,21 +20,32 @@ type Delegation struct {
 	Fingerprint string
 }
 
-// delegationVersion names the encoding DelegationDigest hashes; a change to
-// it is a new version.
+// delegationVersion names the encoding the delegation digests hash; a
+// change to it is a new version.
 const delegationVersion = "aplane.delegation.v1"
 
-// DelegationDigest is what an operator confirms for an operation that gives
-// keys to agents: SHA-256 over the keys, each with its agent's fingerprint,
-// in selector order, and the node's agent_changes mode, which decides what
-// the agents may then do with the keys' policy. An operation that gives no
-// key has no digest, whatever the mode. Restore, rollback and enrollment
-// approval compute it here, on the side that shows it and on the side that
-// checks it, so they agree.
+// DelegationDigest is what an operator confirms for a restore or a rollback
+// that gives keys to agents: the ModeAndKeysDigest of the keys, each with
+// its agent's fingerprint, and the node's agent_changes mode. A restore or
+// rollback that gives no key gives no agent anything, so it has no digest,
+// whatever the mode.
 func DelegationDigest(agentChanges string, delegations []Delegation) string {
 	if len(delegations) == 0 {
 		return ""
 	}
+	return ModeAndKeysDigest(agentChanges, delegations)
+}
+
+// ModeAndKeysDigest is SHA-256 over an agent_changes mode and the keys
+// given with it, each paired with the fingerprint of the agent it is given
+// to, in selector order, an empty list included. The mode decides what an
+// agent may then do with the keys' policy and whether its changes wait for
+// review. An agent's enrollment approval is confirmed with it whatever keys
+// it gives, none included, since it enrolls the agent under the mode; a
+// restore or rollback through DelegationDigest. Both compute their digests
+// here, on the side that shows them and on the side that checks them, so
+// they agree.
+func ModeAndKeysDigest(agentChanges string, delegations []Delegation) string {
 	sorted := slices.Clone(delegations)
 	slices.SortFunc(sorted, func(a, b Delegation) int {
 		return cmp.Or(cmp.Compare(a.Selector, b.Selector), cmp.Compare(a.Fingerprint, b.Fingerprint))

@@ -89,17 +89,17 @@ func generatedKeysText(count *int) string {
 }
 
 // givesText says what approving an agent's request gives it: the aplane
-// keys it is recorded as generating, under the agent_changes mode its
-// confirmation names.
+// keys it is recorded as generating, none included, under the
+// agent_changes mode its confirmation names.
 func givesText(generated *int, given protocol.EnrollmentDelegation) string {
-	total := len(given.Delegated) + given.DelegatedOmitted
-	switch {
-	case generated == nil:
+	if generated == nil {
 		return "unknown while the signer is locked"
-	case total == 0:
-		return "no aplane key"
 	}
-	return fmt.Sprintf("%d aplane key(s), agent_changes %s", total, given.AgentChanges)
+	keys := "no aplane key"
+	if total := len(given.Delegated) + given.DelegatedOmitted; total > 0 {
+		keys = fmt.Sprintf("%d aplane key(s)", total)
+	}
+	return keys + ", agent_changes " + given.AgentChanges
 }
 
 // enrollmentPopupWidth is the popup width that holds the widest row inside

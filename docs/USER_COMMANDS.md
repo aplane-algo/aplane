@@ -1205,17 +1205,21 @@ it, quoted in ASCII and cut to fit 80 columns; it needs only a read-only
 session. Under an agent's request, `list` prints instead what approving it
 gives: the keys on this node that record the agent as their generator, whose
 management approving gives it (each selector with its key type, and its
-label quoted under it, at most 64 with a count of the rest), the node's
-`agent_changes` mode, and the `--delegation-digest` to approve with; or that
-it gives no aplane key; or that this is unknown while the signer is locked. The other verbs
+label quoted under it, at most 64 with a count of the rest), or that it
+gives no aplane key; the node's `agent_changes` mode, under which approving
+enrolls the agent, and what that does with its changes (held for your
+review, or under `direct` applied without your review); and the
+`--delegation-digest` to approve with. While the signer is locked it prints
+that this is unknown. The other verbs
 take an unlocked session. `approve` enrolls the key of a waiting request in
 the role it asks for, which `--role` names (`client` when not given): an
 approval naming another role is refused, so check the role `list` shows.
-An agent's approval that gives it keys needs `--delegation-digest`, the
-digest `list` printed: it confirms the keys and the mode you saw. If a key
-was generated or restored, or `agent_changes` changed, since then, the
-approval is refused, printing what it gives now and the digest to add;
-check it and approve again. An approval that gives nothing takes no digest.
+Every agent's approval needs `--delegation-digest`, the digest `list`
+printed, an agent given no aplane key included: it confirms the keys and
+the mode you saw. If a key was generated or restored, or `agent_changes`
+changed, since then, the approval is refused, printing what it gives now,
+the mode and the digest to add; check it and approve again. A client's
+approval takes no digest.
 An agent's approval needs the signer unlocked and out of recovery, and the
 keys the signer serves to match its store: after a key change whose reload
 failed it is refused as `key_index_stale` until a reload catches up (lock and

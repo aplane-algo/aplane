@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/fsutil"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -211,22 +212,28 @@ func printAgentGives(out io.Writer, req protocol.PendingEnrollmentInfo) {
 		_, _ = fmt.Fprintln(out, "            what approving gives the agent is unknown while the signer is locked")
 	case printGiven(out, "approving gives the agent", req.EnrollmentDelegation):
 		_, _ = fmt.Fprintln(out, termsafe.Line("            to approve, add --role agent --delegation-digest "+req.DelegationDigest))
-	default:
-		_, _ = fmt.Fprintln(out, "            approving gives the agent no aplane key")
 	}
 }
 
-// printGiven prints the aplane keys an agent's approval gives it, after
-// what, with the agent_changes mode: each key on a row of its own with its
-// key type and its label quoted on a line under it, as a client's label is,
-// and the count of those not listed. It prints nothing and reports false
-// when the approval gives no key.
+// printGiven prints what an agent's approval gives it, after what: the
+// aplane keys it is recorded as generating, none included, and the
+// agent_changes mode it is enrolled under, with what that does to its
+// changes; then each key on a row of its own with its key type and its
+// label quoted on a line under it, as a client's label is, and the count
+// of those not listed. It prints nothing and reports false for what
+// carries no digest: a client's approval, which gives nothing.
 func printGiven(out io.Writer, what string, given protocol.EnrollmentDelegation) bool {
-	total := len(given.Delegated) + given.DelegatedOmitted
-	if total == 0 {
+	if given.DelegationDigest == "" {
 		return false
 	}
-	_, _ = fmt.Fprintln(out, termsafe.Line(fmt.Sprintf("            %s %d aplane key(s), under agent_changes %s", what, total, given.AgentChanges)))
+	keys := "no aplane key"
+	if total := len(given.Delegated) + given.DelegatedOmitted; total > 0 {
+		keys = fmt.Sprintf("%d aplane key(s)", total)
+	}
+	_, _ = fmt.Fprintln(out, termsafe.Line(fmt.Sprintf("            %s %s, under agent_changes %s", what, keys, given.AgentChanges)))
+	if effect := AgentChangesEffect(given.AgentChanges); effect != "" {
+		_, _ = fmt.Fprintln(out, "            its changes are "+effect)
+	}
 	for _, key := range given.Delegated {
 		_, _ = fmt.Fprintln(out, termsafe.Line("              "+key.Selector+"  "+key.KeyType))
 		if key.Label != "" {
@@ -237,6 +244,19 @@ func printGiven(out io.Writer, what string, given protocol.EnrollmentDelegation)
 		_, _ = fmt.Fprintf(out, "              and %d more not listed\n", given.DelegatedOmitted)
 	}
 	return true
+}
+
+// AgentChangesEffect says, to an operator approving an agent, what the
+// agent_changes mode it is enrolled under does with the changes it files;
+// empty for a mode it does not know.
+func AgentChangesEffect(mode string) string {
+	switch mode {
+	case adminproto.AgentChangesReview:
+		return "held for your review"
+	case adminproto.AgentChangesDirect:
+		return "applied without your review"
+	}
+	return ""
 }
 
 // clientLabelWidth is the width a client's label line fits: the narrowest
@@ -255,9 +275,10 @@ func printClientLabel(out io.Writer, label string) {
 
 // approveClient approves the waiting request of a key as role, which must
 // be the role the request asks for: approving an agent is stated, never a
-// default. An agent's approval confirms the keys it gives with digest, as
-// clients list reported it; a refusal for what it gives names the keys and
-// the digest that confirms them.
+// default. An agent's approval confirms the keys it gives, none included,
+// and the agent_changes mode with digest, as clients list reported it; a
+// refusal for what it gives names the keys, the mode and the digest that
+// confirms them.
 func (c Catalog) approveClient(fingerprint string, role auth.Role, label, digest string) error {
 	var result protocol.ApproveEnrollmentResultMessage
 	if err := c.Client.Request(protocol.ApproveEnrollmentMessage{

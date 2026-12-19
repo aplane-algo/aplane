@@ -101,7 +101,9 @@ const (
 	ResultCodeRestoreConflict          = "restore_conflict"
 	// ResultCodeRestoreDelegationMismatch refuses a restore whose keys given
 	// to enrolled agents, or the node's agent_changes mode, differ from what
-	// its delegation_digest confirmed, an omitted one confirming none.
+	// its delegation_digest confirmed. A restore that gives no agent a key
+	// takes no digest: an omitted one confirms that, unlike an agent's
+	// enrollment approval.
 	ResultCodeRestoreDelegationMismatch = "restore_delegation_mismatch"
 	ResultCodeRestoreRollbackFailed     = "restore_rollback_failed"
 	ResultCodeRestoreRollbackRefused    = "restore_rollback_refused"
@@ -226,10 +228,11 @@ const (
 	ResultCodeReferenceNameHeld        = "reference_name_held"
 	ResultCodeReferenceImportUncertain = "reference_import_uncertain"
 
-	// ResultCodeEnrollmentDelegationMismatch refuses an agent's enrollment
-	// approval whose delegation_digest does not confirm the aplane keys the
-	// approval gives the agent and the node's agent_changes mode, an
-	// omitted one confirming none.
+	// ResultCodeEnrollmentDelegationMismatch refuses an enrollment approval
+	// whose delegation_digest does not confirm what it gives. An agent's
+	// approval gives it the aplane keys that record it, none included, under
+	// the node's agent_changes mode, so it needs the digest of both and an
+	// omitted one is refused; a client's gives nothing, so any digest is.
 	ResultCodeEnrollmentDelegationMismatch = "enrollment_delegation_mismatch"
 	// ResultCodeKeyIndexStale refuses an agent's enrollment approval, having
 	// done nothing, while the key index the signer serves lists other aplane

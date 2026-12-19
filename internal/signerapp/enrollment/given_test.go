@@ -181,12 +181,14 @@ func (w *approvalWorld) refused(t *testing.T, what string, err error, code strin
 	}
 }
 
+// digestOf is the digest that confirms an agent's approval giving it the
+// keys selected, none included, under mode.
 func digestOf(mode, fingerprint string, selectors ...string) string {
 	var delegations []adminproto.Delegation
 	for _, selector := range selectors {
 		delegations = append(delegations, adminproto.Delegation{Selector: selector, Fingerprint: fingerprint})
 	}
-	return adminproto.DelegationDigest(mode, delegations)
+	return adminproto.ModeAndKeysDigest(mode, delegations)
 }
 
 // An agent's approval gives it every aplane key that records it, and only
@@ -230,8 +232,8 @@ func TestAgentApprovalConfirmsTheKeysItGives(t *testing.T) {
 	if !slices.Equal(w.events, wantEvents) {
 		t.Fatalf("approval did %v, want %v", w.events, wantEvents)
 	}
-	if len(w.audit.events) != 1 || len(w.audit.delegated) != 2 || w.audit.delegated[0] != (adminproto.Delegation{Selector: mine[0], Fingerprint: w.agent}) {
-		t.Fatalf("audit = %v, delegated %+v", w.audit.events, w.audit.delegated)
+	if len(w.audit.events) != 1 || len(w.audit.delegated) != 2 || w.audit.delegated[0] != (adminproto.Delegation{Selector: mine[0], Fingerprint: w.agent}) || w.audit.agentChanges != "review" {
+		t.Fatalf("audit = %v, delegated %+v, mode %q", w.audit.events, w.audit.delegated, w.audit.agentChanges)
 	}
 }
 
@@ -273,30 +275,108 @@ func TestAgentApprovalIsRefusedForWhatChangedSinceItWasRead(t *testing.T) {
 	}
 }
 
-// An agent that no key records takes no digest, and one sent confirms keys
-// it is not given; a client is given nothing, whatever its keys record, so
-// it takes no digest either, and its approval reads no key and works while
-// the signer is locked.
-func TestAnApprovalThatGivesNothingTakesNoDigest(t *testing.T) {
+// An agent that no key records is still enrolled under the agent_changes
+// mode, so its approval is bound to the mode: none, or a digest that
+// confirmed keys it is not given, is refused with the mode and the digest of
+// it and an empty list. An approval bound to review is refused once the
+// mode is direct, and one bound to direct once it is review, each before
+// anything is retired or published; the refusal's digest then confirms the
+// mode in force.
+func TestAnAgentGivenNoKeyIsBoundToTheMode(t *testing.T) {
 	w := newApprovalWorld(t)
-	stale := digestOf("review", w.agent, "GONE")
-	_, err := w.approve(auth.RoleAgent, stale)
-	w.refused(t, "an agent with no key sent a digest", err, protocol.ResultCodeEnrollmentDelegationMismatch)
-	if !strings.Contains(err.Error(), "approve it without one") {
-		t.Fatalf("refusal = %v, want it to say to approve without a digest", err)
-	}
-	if result, err := w.approve(auth.RoleAgent, ""); err != nil || result.DelegationDigest != "" || len(result.Delegated) != 0 {
-		t.Fatalf("Approve(no keys, no digest) = %+v, %v", result, err)
+	review, direct := digestOf("review", w.agent), digestOf("direct", w.agent)
+	for name, digest := range map[string]string{"no digest": "", "a digest of keys it is not given": digestOf("review", w.agent, "GONE")} {
+		result, err := w.approve(auth.RoleAgent, digest)
+		w.refused(t, name, err, protocol.ResultCodeEnrollmentDelegationMismatch)
+		if result.AgentChanges != "review" || result.DelegationDigest != review || len(result.Delegated) != 0 || result.DelegatedOmitted != 0 {
+			t.Fatalf("%s: refusal reports %+v, want no key under review and their digest", name, result)
+		}
+		if !strings.Contains(err.Error(), "no aplane key") || !strings.Contains(err.Error(), "agent_changes review") {
+			t.Fatalf("%s: refusal = %v, want it to name no key and the mode", name, err)
+		}
 	}
 
-	w = newApprovalWorld(t)
+	for _, switched := range []struct {
+		from, to       productruntime.AgentChanges
+		confirmed, now string
+	}{
+		{productruntime.AgentChangesReview, productruntime.AgentChangesDirect, review, direct},
+		{productruntime.AgentChangesDirect, productruntime.AgentChangesReview, direct, review},
+	} {
+		w = newApprovalWorld(t)
+		w.store.cfg.SetAgentChanges(switched.from)
+		if listed := GivenFromSnapshot(w.store.KeyIndexSnapshot(), auth.RoleAgent, w.agent, string(switched.from)); listed.DelegationDigest != switched.confirmed {
+			t.Fatalf("the listing under %s reports %+v, want its digest", switched.from, listed)
+		}
+		w.store.cfg.SetAgentChanges(switched.to)
+		result, err := w.approve(auth.RoleAgent, switched.confirmed)
+		w.refused(t, fmt.Sprintf("bound to %s, now %s", switched.from, switched.to), err, protocol.ResultCodeEnrollmentDelegationMismatch)
+		if result.AgentChanges != string(switched.to) || result.DelegationDigest != switched.now {
+			t.Fatalf("bound to %s: refusal reports %+v, want the mode now, %s", switched.from, result, switched.to)
+		}
+
+		w.events = nil
+		result, err = w.approve(auth.RoleAgent, result.DelegationDigest)
+		if err != nil || result.AgentChanges != string(switched.to) || result.DelegationDigest != switched.now || len(result.Delegated) != 0 {
+			t.Fatalf("Approve(the refusal's digest under %s) = %+v, %v", switched.to, result, err)
+		}
+		wantEvents := []string{"read locked=true", "retire " + auth.RoleAgent.PrincipalID(w.agent) + " locked=true", "publish locked=true"}
+		if !slices.Equal(w.events, wantEvents) {
+			t.Fatalf("approval under %s did %v, want %v", switched.to, w.events, wantEvents)
+		}
+		if len(w.audit.events) != 1 || len(w.audit.delegated) != 0 || w.audit.agentChanges != string(switched.to) {
+			t.Fatalf("audit = %v, delegated %+v, mode %q, want the enrollment with no key under %s", w.audit.events, w.audit.delegated, w.audit.agentChanges, switched.to)
+		}
+	}
+}
+
+// switchingLock is the store mutation lock as an approval finds it when an
+// agent_changes update holds it first: by the time Lock returns, the update
+// has published direct.
+type switchingLock struct {
+	*recordingLock
+	cfg *productruntime.RuntimeConfig
+}
+
+func (l switchingLock) Lock() {
+	l.cfg.SetAgentChanges(productruntime.AgentChangesDirect)
+	l.recordingLock.Lock()
+}
+
+// The mode an approval checks is the one in force once it holds the store
+// mutation lock, under which an agent_changes update publishes: an approval
+// that waited for the lock behind a switch to direct, sent with review's
+// digest, is refused, reporting direct, and enrolls nothing.
+func TestTheModeIsReadUnderTheLock(t *testing.T) {
+	w := newApprovalWorld(t)
+	w.svc.MutationLock = switchingLock{recordingLock: w.store.lock, cfg: w.store.cfg}
+	result, err := w.approve(auth.RoleAgent, digestOf("review", w.agent))
+	w.refused(t, "review's digest behind a switch to direct", err, protocol.ResultCodeEnrollmentDelegationMismatch)
+	if result.AgentChanges != "direct" || result.DelegationDigest != digestOf("direct", w.agent) {
+		t.Fatalf("refusal reports %+v, want direct and its digest", result)
+	}
+}
+
+// A client is given nothing, whatever its keys record, so it takes no
+// digest, not even an agent's for no key: its approval reads no key and
+// works while the signer is locked.
+func TestAClientsApprovalTakesNoDigest(t *testing.T) {
+	w := newApprovalWorld(t)
 	w.registry.pending[0].Role = auth.RoleClient
 	w.store.save(t, auth.RoleClient.PrincipalID(w.agent), "as-client")
 	w.store.locked = true
-	_, err = w.approve(auth.RoleClient, digestOf("review", w.agent, "ANY"))
-	w.refused(t, "a client sent a digest", err, protocol.ResultCodeEnrollmentDelegationMismatch)
-	if result, err := w.approve(auth.RoleClient, ""); err != nil || len(result.Delegated) != 0 {
+	for name, digest := range map[string]string{"keys": digestOf("review", w.agent, "ANY"), "an agent's for no key": digestOf("review", w.agent)} {
+		_, err := w.approve(auth.RoleClient, digest)
+		w.refused(t, "a client sent a digest of "+name, err, protocol.ResultCodeEnrollmentDelegationMismatch)
+		if !strings.Contains(err.Error(), "approve it without one") {
+			t.Fatalf("refusal = %v, want it to say to approve without a digest", err)
+		}
+	}
+	if result, err := w.approve(auth.RoleClient, ""); err != nil || !isZero(result.EnrollmentDelegation) {
 		t.Fatalf("Approve(client, locked) = %+v, %v", result, err)
+	}
+	if len(w.audit.events) != 1 || w.audit.agentChanges != "" || len(w.audit.delegated) != 0 {
+		t.Fatalf("audit = %v, mode %q, delegated %+v, want the client with neither", w.audit.events, w.audit.agentChanges, w.audit.delegated)
 	}
 	for _, event := range w.events {
 		if strings.HasPrefix(event, "read ") {
@@ -379,7 +459,7 @@ func isZero(d adminproto.EnrollmentDelegation) bool {
 func TestAgentApprovalRetiresAfterItsCheck(t *testing.T) {
 	w := newApprovalWorld(t)
 	w.svc.Changes = failingRetirer{}
-	if _, err := w.approve(auth.RoleAgent, ""); err == nil || !errors.Is(err, errRetire) {
+	if _, err := w.approve(auth.RoleAgent, digestOf("review", w.agent)); err == nil || !errors.Is(err, errRetire) {
 		t.Fatalf("Approve() = %v, want the retirement's failure", err)
 	}
 	if !slices.Equal(w.events, []string{"read locked=true"}) || w.registry.approved != 0 {

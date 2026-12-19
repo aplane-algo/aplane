@@ -520,8 +520,10 @@ func TestRequestEnrollmentQueueIsCapped(t *testing.T) {
 }
 
 // A key asks to be enrolled as an agent with enroll-agent. The request
-// carries its role, an approval naming the client role is refused, and the
-// approved key lands in agent_keys alone. Over its tunnel the agent lists
+// carries its role and, though no key records the agent, the agent_changes
+// mode with its digest; an approval naming the client role is refused, as
+// is one that does not confirm the mode, and the approved key lands in
+// agent_keys alone. Over its tunnel the agent lists
 // keys, generates one, recorded as its own, reads the policy that governs
 // it, and may not sign. Revoking
 // it ends its tunnel and its access, and when the same key asks again the
@@ -532,13 +534,18 @@ func TestAgentEnrollmentEndToEnd(t *testing.T) {
 
 	pending := mustListPendingEnrollmentsViaIPC(t, node.ipc)
 	if len(pending) != 1 || pending[0].Role != "agent" || pending[0].Label != "builder" ||
-		pending[0].GeneratedKeys == nil || *pending[0].GeneratedKeys != 0 {
-		t.Fatalf("pending = %+v, want one agent request that generated nothing", pending)
+		pending[0].GeneratedKeys == nil || *pending[0].GeneratedKeys != 0 ||
+		pending[0].AgentChanges != "review" || pending[0].DelegationDigest == "" || len(pending[0].Delegated) != 0 {
+		t.Fatalf("pending = %+v, want one agent request that generated nothing, under review with a digest", pending)
 	}
-	if refused := approveEnrollmentViaIPC(t, node.ipc, node.fingerprint, "client", ""); refused.Success || !strings.Contains(refused.Error, "as agent, not client") {
+	if refused := approveEnrollmentViaIPC(t, node.ipc, node.fingerprint, "client", "", ""); refused.Success || !strings.Contains(refused.Error, "as agent, not client") {
 		t.Fatalf("approval as client = %+v, want a refusal naming both roles", refused)
 	}
-	if approved := approveEnrollmentViaIPC(t, node.ipc, node.fingerprint, "agent", ""); !approved.Success || approved.Label != "builder" {
+	if refused := approveEnrollmentViaIPC(t, node.ipc, node.fingerprint, "agent", "", ""); refused.Success ||
+		refused.Code != protocol.ResultCodeEnrollmentDelegationMismatch || refused.DelegationDigest != pending[0].DelegationDigest {
+		t.Fatalf("approval as agent without a digest = %+v, want a refusal reporting the listing's digest", refused)
+	}
+	if approved := approveEnrollmentViaIPC(t, node.ipc, node.fingerprint, "agent", "", pending[0].DelegationDigest); !approved.Success || approved.Label != "builder" {
 		t.Fatalf("approval as agent = %+v", approved)
 	}
 	env := node.env
@@ -1259,24 +1266,37 @@ func mustListPendingEnrollmentsViaIPC(t *testing.T, ipcClient *transport.IPCClie
 // the label recorded.
 func mustApproveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, label string) string {
 	t.Helper()
-	result := approveEnrollmentViaIPC(t, ipcClient, fingerprint, "client", label)
+	result := approveEnrollmentViaIPC(t, ipcClient, fingerprint, "client", label, "")
 	if !result.Success {
 		t.Fatalf("approve-enrollment failed: %s", result.Error)
 	}
 	return result.Label
 }
 
-// approveEnrollmentViaIPC approves a waiting request as role and returns the
-// signer's answer.
-func approveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, role, label string) protocol.ApproveEnrollmentResultMessage {
+// approveEnrollmentViaIPC approves a waiting request as role, confirming
+// what it gives with digest, and returns the signer's answer.
+func approveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, role, label, digest string) protocol.ApproveEnrollmentResultMessage {
 	t.Helper()
 	id := fmt.Sprintf("approve-%d", time.Now().UnixNano())
 	var result protocol.ApproveEnrollmentResultMessage
 	ipcRequest(t, ipcClient, protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: id},
-		Fingerprint: fingerprint, Role: role, Label: label,
+		Fingerprint: fingerprint, Role: role, Label: label, DelegationDigest: digest,
 	}, id, protocol.MsgTypeApproveEnrollmentResult, &result)
 	return result
+}
+
+// listedAgentDigest is the delegation digest the listing of fingerprint's
+// waiting agent request reports, which its approval confirms.
+func listedAgentDigest(t *testing.T, ipcClient *transport.IPCClient, fingerprint string) string {
+	t.Helper()
+	for _, request := range mustListPendingEnrollmentsViaIPC(t, ipcClient) {
+		if request.Fingerprint == fingerprint && request.Role == "agent" && request.DelegationDigest != "" {
+			return request.DelegationDigest
+		}
+	}
+	t.Fatalf("no agent request of %s is listed with a delegation digest", fingerprint)
+	return ""
 }
 
 // mustSendRejectEnrollmentViaIPC rejects a request and returns the error

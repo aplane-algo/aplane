@@ -1145,15 +1145,18 @@ can only return a signature that assembly or the on-chain LogicSig rejects.
    (`import_client_key`). Waiting requests are announced again at admin login
    and survive a restart. An agent's request lists the aplane keys on the
    node that record it as their generator, which approving gives it, with
-   the `agent_changes` mode and their delegation digest
-   (`adminproto.DelegationDigest`); its approval sends the digest back, and
+   the `agent_changes` mode under which approving enrolls it and their
+   delegation digest (`adminproto.ModeAndKeysDigest`, over the mode and
+   an empty key list when no key records the agent); its approval sends the
+   digest back, a no-key agent's included, and
    the server, under the store mutation lock, checks it against the
    generation the store root selects before it writes anything
    (`enrollment_delegation_mismatch` otherwise), once the published key
    index lists the same keys (`key_index_stale` until a reload catches up).
 6. On approval the server adds the SSH public key and label to the registry,
-   removes the request, and audits `CLIENT_ENROLLED` (with `delegated_keys`
-   for an agent given keys); on rejection it removes
+   removes the request, and audits `CLIENT_ENROLLED` (for an agent, with
+   the confirmed `agent_changes` mode and any `delegated_keys`); on
+   rejection it removes
    the request and audits `CLIENT_ENROLLMENT_REJECTED`.
 7. The client connects as `aplane`; an enrolled key is accepted.
 

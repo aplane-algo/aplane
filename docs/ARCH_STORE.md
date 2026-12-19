@@ -2598,7 +2598,8 @@ The preview marks each key given with the agent's fingerprint
 (`delegates_to`) and reports the node's `agent_changes` mode, which governs
 how an agent's changes take effect. A restore that gives keys confirms them
 with the delegation digest of its selection
-(`adminproto.DelegationDigest`, shared with enrollment approval): the keys
+(`adminproto.DelegationDigest`, over `adminproto.ModeAndKeysDigest`, as
+enrollment approval's is): the keys
 given, each with its agent,
 and the mode. Under the store mutation lock, after the conflict and label
 checks and before the mint, the restore lists what it gives now by the same
@@ -2649,16 +2650,21 @@ a reload catches up (locking and unlocking the signer reloads). With the
 two agreeing, it refuses any digest other than theirs with
 `enrollment_delegation_mismatch`, reporting the keys, the mode and the
 digest that confirms them. A key file in that generation that does not
-read refuses the approval, since what it records is not known. An approval
-that gives nothing needs no digest. An agent's approval is refused while
-the signer is locked or in recovery; a client's reads nothing and is not.
+read refuses the approval, since what it records is not known. An agent
+that no key records still has a digest, over the mode and an empty key
+list (`adminproto.ModeAndKeysDigest`), since the approval enrolls it
+under the mode: a mode changed since the listing refuses that approval
+too. A client's approval gives nothing and needs no digest. An agent's
+approval is refused while the signer is locked or in recovery; a client's
+reads nothing and is not.
 A lock does not wait for the store mutation lock: one that lands while
 the approval reads is refused as `signer_locked`, and one after the reads
 clears the index, which the next unlock rebuilds from the store the
 approval read. Every key write and every `agent_changes` update publishes
 under the same lock, so nothing the check read changes before the
 publish. The approval's
-`CLIENT_ENROLLED` record names the keys (`delegated_keys`).
+`CLIENT_ENROLLED` record names the keys (`delegated_keys`) and the mode it
+confirmed (`agent_changes`).
 Machine-checked as RB6 in
 [formal/recovery_binding.tla](formal/recovery_binding.tla).
 
