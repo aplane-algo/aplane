@@ -95,6 +95,17 @@ func planWorkspace(t *testing.T, deployment string) string {
 // adds them to dir and enrolls the agent on both.
 func fakeNodes(t *testing.T, dir string) (vault, control *fakenode.Node, urls map[string]string) {
 	t.Helper()
+	vault, control, served := serveFakeNodes(t, dir)
+	urls = map[string]string{}
+	for name, node := range served {
+		urls[name] = node.URL
+	}
+	return vault, control, urls
+}
+
+// serveFakeNodes is fakeNodes, with the SSH servers the nodes are behind.
+func serveFakeNodes(t *testing.T, dir string) (vault, control *fakenode.Node, served map[string]*sshtest.Node) {
+	t.Helper()
 	vault, control = fakenode.New(noderole.RoleSigner), fakenode.New(noderole.RoleCosigner)
 	vault.AddKeyType(signerapi.KeyTypeInfo{KeyType: "native.ed25519", ValidRekeyTarget: true})
 	vault.AddKeyType(signerapi.KeyTypeInfo{KeyType: "aplane.falcon1024.v1", ValidRekeyTarget: true, CreationParams: []signerapi.CreationParamInfo{
@@ -103,18 +114,17 @@ func fakeNodes(t *testing.T, dir string) (vault, control *fakenode.Node, urls ma
 	}})
 	vault.SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 1234567, Name: "Example", UnitName: "EX", Decimals: 6, Creator: "CREATOR"})
 	control.AddKeyType(signerapi.KeyTypeInfo{KeyType: witness.Ed25519V1})
-	urls = map[string]string{}
+	served = map[string]*sshtest.Node{}
 	for name, node := range map[string]*fakenode.Node{"vault": vault, "control": control} {
-		served := sshtest.ServeWithOptions(t, node, sshtest.Options{Unenrolled: true})
-		if got := runApagent(t, "y\n", "-d", dir, "node", "add", name, served.URL); got.code != exitOK {
+		served[name] = sshtest.ServeWithOptions(t, node, sshtest.Options{Unenrolled: true})
+		if got := runApagent(t, "y\n", "-d", dir, "node", "add", name, served[name].URL); got.code != exitOK {
 			t.Fatalf("node add %s = %+v", name, got)
 		}
 		if got := runApagent(t, "", "-d", dir, "enroll", name); got.code != exitOK {
 			t.Fatalf("enroll %s = %+v", name, got)
 		}
-		urls[name] = served.URL
 	}
-	return vault, control, urls
+	return vault, control, served
 }
 
 func TestDeploymentPlan(t *testing.T) {

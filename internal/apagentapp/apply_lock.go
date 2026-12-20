@@ -10,11 +10,12 @@ import (
 	"syscall"
 )
 
-// ErrApplyRunning refuses an apply, and a node add or remove, while another of
-// them runs with the same credentials: two applies would each generate and
-// file what the other is about to, and the others write the node list and the
-// host keys an apply reads.
-var ErrApplyRunning = errors.New("an apply, or a node add or remove, is running with these credentials")
+// ErrApplyRunning refuses an apply, a node add or remove, and an assistant's
+// generate_key, file_change and write_files, while another of them runs with
+// the same credentials: two that write to a node would each generate and file
+// what the other is about to, and the rest write the node list, the host keys
+// and the files an apply reads.
+var ErrApplyRunning = errors.New("an apply, a node add or remove, or another write is running with these credentials")
 
 // lockApply takes the credential directory's apply lock without waiting, and
 // returns the function that releases it. The lock ends with the process that

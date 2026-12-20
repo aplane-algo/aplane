@@ -27,17 +27,35 @@ const (
 // ErrWorkspace refuses a workspace, or a path in one: a path that is not
 // relative and inside it, a component that is a symlink or not a directory,
 // a file that is not regular or is too large, or a workspace nested with
-// the credential directory.
+// the credential directory or, for an assistant, with a data directory.
 var ErrWorkspace = errors.New("workspace refused")
+
+// errReadsTooLarge is why a run that asks for more than it may read is refused.
+var errReadsTooLarge = errors.New("too much to read at once")
 
 // workspace is the directory a deployment's files are read from, and its
 // resolved manifest written to. Every read goes through it: a path is relative
 // and stays inside it, no component is followed through a symlink, and only a
 // regular file is read, each once a run, within the run's bounds.
 type workspace struct {
-	root  *os.Root
-	read  map[string][]byte
-	bytes int
+	root *os.Root
+	// drafts is set for an assistant's tools, whose caller may be following
+	// somebody else's text: every path is then a draftPath, in no APlane data
+	// directory, and its file has no other name.
+	drafts bool
+	read   map[string][]byte
+	bytes  int
+}
+
+// forTool is the workspace for one call of an assistant's tool, with nothing
+// read yet.
+func (w *workspace) forTool() *workspace {
+	return &workspace{root: w.root, drafts: true, read: map[string][]byte{}}
+}
+
+// readAgain is the workspace with nothing read yet.
+func (w *workspace) readAgain() *workspace {
+	return &workspace{root: w.root, drafts: w.drafts, read: map[string][]byte{}}
 }
 
 // openWorkspace opens dir as a workspace for an agent whose credential
@@ -112,31 +130,46 @@ func sha256Hex(data []byte) string {
 // which fails with fs.ErrExist when anything has that name already. Nothing is
 // ever replaced. The first name does not hold the second, which may be as long
 // as a name can be.
-func (w *workspace) createFile(name string, data []byte) (err error) {
-	temp := ".apagent-" + rand.Text()
-	file, err := w.root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+func (w *workspace) createFile(name string, data []byte) error {
+	temp, err := w.writeTemp(".", data)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
 	defer func() { _ = w.root.Remove(temp) }()
-	_, err = file.Write(data)
-	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
-		return fmt.Errorf("write %s: %w", name, err)
-	}
 	if err := w.root.Link(temp, name); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("write %s: %w, and apagent replaces no file", name, fs.ErrExist)
 		}
 		return fmt.Errorf("write %s: %w", name, err)
 	}
-	dir, err := w.root.Open(".")
-	if err == nil {
-		err = errors.Join(dir.Sync(), dir.Close())
-	}
-	if err != nil {
+	if err := w.syncDir("."); err != nil {
 		return fmt.Errorf("%s is written, but syncing its directory failed, so a crash could lose it: %w", name, err)
 	}
 	return nil
+}
+
+// writeTemp writes data, synced, to a new file of its own name in dir, and
+// returns its path.
+func (w *workspace) writeTemp(dir string, data []byte) (string, error) {
+	temp := filepath.Join(dir, ".apagent-"+rand.Text())
+	file, err := w.root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, err = file.Write(data)
+	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+		_ = w.root.Remove(temp)
+		return "", err
+	}
+	return temp, nil
+}
+
+func (w *workspace) syncDir(name string) error {
+	dir, err := w.root.Open(name)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 // readFile reads the workspace file at rel, a slash-separated relative
@@ -146,12 +179,16 @@ func (w *workspace) readFile(rel string, limit int) ([]byte, error) {
 	if data, ok := w.read[rel]; ok {
 		return data, nil
 	}
-	name, err := workspacePath(rel)
+	check := workspacePath
+	if w.drafts {
+		check = draftPath
+	}
+	name, err := check(rel)
 	if err != nil {
 		return nil, err
 	}
 	if len(w.read) >= maxWorkspaceFiles {
-		return nil, fmt.Errorf("%w: a run reads at most %d files", ErrWorkspace, maxWorkspaceFiles)
+		return nil, fmt.Errorf("%w: %w: a run reads at most %d files", ErrWorkspace, errReadsTooLarge, maxWorkspaceFiles)
 	}
 	info, err := w.lstatComponents(rel, name)
 	if err != nil {
@@ -170,7 +207,7 @@ func (w *workspace) readFile(rel string, limit int) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %s is more than %d bytes", ErrWorkspace, rel, limit)
 	}
 	if w.bytes+len(data) > maxWorkspaceBytes {
-		return nil, fmt.Errorf("%w: a run reads at most %d bytes", ErrWorkspace, maxWorkspaceBytes)
+		return nil, fmt.Errorf("%w: %w: a run reads at most %d bytes", ErrWorkspace, errReadsTooLarge, maxWorkspaceBytes)
 	}
 	w.bytes += len(data)
 	w.read[rel] = data
@@ -212,26 +249,43 @@ func workspacePath(rel string) (string, error) {
 // lstatComponents checks each component of name without following a
 // symlink: every directory a plain directory, and the file itself a regular
 // file, which it returns. os.Root alone would follow a symlink that stays
-// inside the workspace.
+// inside the workspace. An error wraps fs.ErrNotExist when a component is not
+// there.
 func (w *workspace) lstatComponents(rel, name string) (os.FileInfo, error) {
+	if err := w.refuseDataDirectory("."); err != nil {
+		return nil, err
+	}
 	components := strings.Split(name, string(filepath.Separator))
 	last := len(components) - 1
 	for i := range components[:last] {
 		prefix := filepath.Join(components[:i+1]...)
 		info, err := w.root.Lstat(prefix)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s: %v", ErrWorkspace, rel, err)
+			return nil, fmt.Errorf("%w: %s: %w", ErrWorkspace, rel, err)
 		}
 		if !info.IsDir() {
 			return nil, fmt.Errorf("%w: %s: %s is a symlink or not a directory", ErrWorkspace, rel, filepath.ToSlash(prefix))
 		}
+		if err := w.refuseDataDirectory(prefix); err != nil {
+			return nil, err
+		}
 	}
 	info, err := w.root.Lstat(name)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrWorkspace, rel, err)
+		return nil, fmt.Errorf("%w: %s: %w", ErrWorkspace, rel, err)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: %s is a symlink or not a regular file", ErrWorkspace, rel)
 	}
+	if w.drafts && linked(info) {
+		return nil, fmt.Errorf("%w: %s has another name elsewhere, as a hard link", ErrWorkspace, rel)
+	}
 	return info, nil
+}
+
+// linked reports that the file info describes has more names than one, so
+// that it may be a file from outside the workspace.
+func linked(info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return !ok || stat.Nlink > 1
 }

@@ -30,9 +30,9 @@ type WithdrawChangeRequest struct {
 // WithdrawChangeResult is the change the node withdrew, and what it was for.
 // The change is the node's text.
 type WithdrawChangeResult struct {
-	Node    string
-	Subject string
-	Change  signerapi.Change
+	Node    string           `json:"node"`
+	Subject string           `json:"subject"`
+	Change  signerapi.Change `json:"change"`
 }
 
 // WithdrawChange ends one of the agent's own pending changes, of any kind. A
@@ -48,7 +48,7 @@ func (a *Agent) WithdrawChange(ctx context.Context, req WithdrawChangeRequest) (
 	}
 	client, closeConnection, err := a.connect(ctx, node)
 	if err != nil {
-		return WithdrawChangeResult{}, nodeConnectError(node, err)
+		return WithdrawChangeResult{}, a.connectError(node, err)
 	}
 	defer closeConnection()
 	answer, err := client.WithdrawChange(ctx, req.ID)
@@ -59,7 +59,7 @@ func (a *Agent) WithdrawChange(ctx context.Context, req WithdrawChangeRequest) (
 		}
 	}
 	if err != nil {
-		return WithdrawChangeResult{}, fmt.Errorf("withdraw %s on %s: %w", req.ID, node.Name, err)
+		return WithdrawChangeResult{}, fmt.Errorf("withdraw %s on %s: %w", req.ID, node.Name, writeError(err))
 	}
 	subject, _ := describeChange(node.Name, answer.Change)
 	return WithdrawChangeResult{Node: node.Name, Subject: subject, Change: answer.Change}, nil

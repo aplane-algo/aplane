@@ -52,7 +52,38 @@ deploy apps from TEAL source or compiled AVM bytecode, execute grouped flows suc
 | **apapprover** | Optional approval-only admin client over local IPC |
 | **apstore** | Stopped-daemon keystore bootstrap, verification, pruning, permission maintenance, and rescue |
 | **appass** | Passphrase auto-unlock setup TUI |
+| **apagent** | Agent client that builds signer and cosigner networks from empty nodes over SSH, from the command line or as MCP tools for an assistant; never an admin, and it signs nothing |
 | **aplocalnet** | LocalNet algod/KMD and APlane client/signer configuration |
+
+### Building a network with `apagent`
+
+`apagent` sets up signer and cosigner nodes from a deployment file: which keys,
+references, assets and policies each node should hold. A node's operator enrolls
+its key as an agent's, and reviews what it files unless the node applies an
+agent's changes directly. It is experimental.
+
+```bash
+export APAGENT_DATA=~/.apagent
+apagent init
+apagent node add finance-signer ssh://signer.example.com:1127   # compare the host key
+apagent enroll finance-signer                                   # its operator approves in apadmin
+apagent deployment plan finance/deployment.yaml
+apagent deployment apply finance/deployment.yaml
+apagent deployment status finance/deployment.yaml
+```
+
+An assistant gets the same as MCP tools, with the files in a directory of its
+own. It is refused if it is, holds or is inside a signer's or a client's data
+directory. In an MCP client's configuration:
+
+```json
+{"mcpServers": {"apagent": {"command": "apagent", "args": ["-d", "/home/me/.apagent", "--mcp", "--workspace", "/home/me/finance"]}}}
+```
+
+Before you fund or rekey an account, run `apagent deployment status` on the file in
+your own terminal and follow what it prints, not the assistant's copy: that copy
+is only as trustworthy as the assistant and everything it has read. Some rekeys
+cannot be undone.
 
 ### SDKs
 
@@ -257,6 +288,7 @@ All documentation is in the [`docs/`](docs/) directory.
 - [USER_LOGICSIG_GUIDELINES.md](docs/USER_LOGICSIG_GUIDELINES.md) - LogicSig security and design guide, review checklist, and bundled-template inventory
 - [USER_LOGGING.md](docs/USER_LOGGING.md) - Logging configuration
 - [USER_MCP_MANUAL.md](docs/USER_MCP_MANUAL.md) - MCP operating model and workflows
+- [USER_AGENT_MANUAL.md](docs/USER_AGENT_MANUAL.md) - apagent's MCP tools, deployment files and codes, as an assistant reads them
 - [RELEASE_NOTES.md](docs/RELEASE_NOTES.md) - Per-release changes and compatibility contracts
 
 ### Developer Guides

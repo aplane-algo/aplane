@@ -3,10 +3,10 @@
 
 // Package apagentapp holds apagent's workflows: the agent's credential
 // directory, the nodes it knows, its enrollment at a node, a node's status,
-// and a deployment's plan and apply. apagent reaches a node only over SSH,
-// with the agent key it enrolled there: it is never an admin, so nothing here
-// speaks IPC or the admin protocol. The command line calls these functions,
-// and the MCP server will call the same ones.
+// and a deployment's plan, apply and status. apagent reaches a node only over
+// SSH, with the agent key it enrolled there: it is never an admin, so nothing
+// here speaks IPC or the admin protocol. The command line calls these
+// functions, and so do the tools an assistant is given over MCP (Toolset).
 package apagentapp
 
 import (
@@ -27,8 +27,7 @@ const (
 	publicKeyFile  = "id_ed25519.pub"
 	knownHostsFile = "known_hosts"
 	nodesFile      = "nodes.yaml"
-	// applyLockFile is empty: an apply, or a node add or remove, holds a lock
-	// on it.
+	// applyLockFile is empty: what ErrApplyRunning names holds a lock on it.
 	applyLockFile = "apply.lock"
 )
 
@@ -151,8 +150,12 @@ type Agent struct {
 // refuses a directory that is missing, a symlink, or open to group or
 // other users, and a symlinked or open file in it.
 func Open(dir string) (*Agent, error) {
-	// Lstat follows a symlink named with a trailing slash.
-	dir = filepath.Clean(dir)
+	// Absolute, so that an error that names the directory is recognized, and
+	// cleaned: Lstat follows a symlink named with a trailing slash.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

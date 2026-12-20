@@ -48,6 +48,30 @@ func (d *Draft) TopLevelString(name string) (string, bool) {
 	return member.text, true
 }
 
+// UnknownField is the JSON Pointer of the first field of the draft that the
+// object it is in, one of a policy's, has in neither role, or "" when there is
+// none. What the fields hold may still be wrong.
+func (d *Draft) UnknownField() string { return unknownField(d.root, ctxRoot) }
+
+func unknownField(node *jsonNode, ctx canonicalContext) string {
+	order, closed := canonicalFieldOrder[ctx]
+	for _, key := range node.keys {
+		member := node.members[key]
+		if closed && !slices.Contains(order, key) {
+			return member.pointer
+		}
+		if pointer := unknownField(member, childContext(ctx, key)); pointer != "" {
+			return pointer
+		}
+	}
+	for _, item := range node.items {
+		if pointer := unknownField(item, childContext(ctx, "")); pointer != "" {
+			return pointer
+		}
+	}
+	return ""
+}
+
 // Canonical returns the draft in canonical form: two-space indentation, one
 // value per line, and the fields of each policy object in the order the
 // decoder reads them, with any unknown fields kept after them in their

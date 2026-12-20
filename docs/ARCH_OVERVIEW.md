@@ -543,7 +543,7 @@ All under `cmd/`:
 | `appass-systemd-creds` | Production passphrase helper |  |
 | `approbe` | Installer/helper liveness probe and canonical signer IPC-path resolver | Installer helper + admin protocol probe |
 | `appolicy` | Offline policy file check, format, explain, try, and test (saved cases); files only, plus the node context an export left beside them | Policy decoder + `policyauthor` core + `policyexport` context selection |
-| `apagent` | Agent client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, its own changes, and a deployment file's plan, apply and status. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apagentapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
+| `apagent` | Agent client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, its own changes, a deployment file's plan, apply and status, and the same as MCP tools. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apagentapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
 | `applugin-checksum` | Plugin integrity helper |  |
 
 Documentation notes:
@@ -573,13 +573,13 @@ aplane/
 │   ├── appass-systemd-creds/      # systemd-creds passphrase helper
 │   ├── approbe/                   # Installer liveness probe for signer IPC
 │   ├── appolicy/                  # Offline policy file check, format, explain, try, test
-│   ├── apagent/                   # Agent client: nodes, enrollment, status, deployment plan, apply and status over SSH
+│   ├── apagent/                   # Agent client: nodes, enrollment, status, deployment plan, apply and status over SSH; MCP tools
 │   └── applugin-checksum/         # Plugin checksum generator
 │
 ├── internal/                      # Shared packages
 │   ├── apshellcli/                # Shell adapter, REPL/runtime wiring, rendering, MCP
 │   ├── apshellapp/                # Shell command workflows and shell-facing APIs
-│   ├── apagentapp/                # apagent workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status
+│   ├── apagentapp/                # apagent workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status, MCP tools
 │   ├── deployment/                # Deployment file: validation, references, generation order
 │   ├── appresult/                 # Shared shell/MCP structured results
 │   ├── shellrepl/                 # Human shell syntax, parsing, and completion
@@ -957,8 +957,9 @@ be audited and updated in the same release window.
 Repository release/distribution workflow includes:
 
 - GitHub release archives for full binary bundles on Linux and macOS,
-- GitHub release archives for client-only bundles (`apshell`) on Linux, macOS,
-  and Windows (`windows-amd64` zip with `apshell.exe`).
+- GitHub release archives for client-only bundles: `apshell` and `apagent` on
+  Linux and macOS, and `apshell.exe` alone on Windows (`windows-amd64` zip),
+  where `apagent` does not run.
 
 Release/distribution source-of-truth files are `Makefile` (`release-local` and
 bundled plugin targets), `.github/workflows/release.yml`,
@@ -976,7 +977,8 @@ payloads at `plugins.available/<plugin>` for each bundled plugin
 (`algokit-localnet`, `zerosignal`), and, when the repository
 root has one at packaging time, the `install_readme.txt` that `install.sh`
 prints first;
-client-only archives include `apshell`/`apshell.exe`, client config templates,
+client-only archives include `apshell` and `apagent` (on Windows `apshell.exe`
+alone), client config templates,
 README/setup metadata, and MCP setup helpers where supported by the platform;
 the Linux and macOS ones also carry the `zerosignal` payload at
 `plugins.available/zerosignal`, so `ask` works from a client-only machine.

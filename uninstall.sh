@@ -367,7 +367,7 @@ if [ "$CLIENT_MODE" = "1" ]; then
     CLIENT_BINDIR="$APCLIENT_DIR/bin"
 
     # Remove client binaries from client bindir
-    for binary in apshell aplocalnet; do
+    for binary in apshell aplocalnet apagent; do
         if [ -f "$CLIENT_BINDIR/$binary" ]; then
             rm -f "$CLIENT_BINDIR/$binary"
             echo "Removed $CLIENT_BINDIR/$binary"
@@ -500,7 +500,7 @@ if [ "$LOCAL_MODE" = "1" ]; then
     done
     rmdir "$SIGNER_BINDIR" 2>/dev/null || true
 
-    for binary in apshell aplocalnet; do
+    for binary in apshell aplocalnet apagent; do
         binary_path="$CLIENT_BINDIR/$binary"
         if [ -e "$binary_path" ]; then
             rm -f "$binary_path"
@@ -761,7 +761,7 @@ else
 fi
 
 # Remove binaries
-for binary in apsigner apshell aplocalnet apconsole apadmin apapprover apstore appolicy appass appass-file appass-systemd-creds approbe applugin-checksum; do
+for binary in apsigner apshell aplocalnet apagent apconsole apadmin apapprover apstore appolicy appass appass-file appass-systemd-creds approbe applugin-checksum; do
     binary_path="$BINDIR/$binary"
     if [ -e "$binary_path" ]; then
         rm -f "$binary_path"

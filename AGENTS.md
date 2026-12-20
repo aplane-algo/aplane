@@ -68,7 +68,7 @@ for the address).
 
 ### Core Internal Areas
 - `internal/engine/`: Client-side business logic and transaction orchestration
-- `internal/apagentapp/`: apagent's workflows (credentials, nodes, enrollment, status, changes, plan, apply, deployment status) with typed requests and results
+- `internal/apagentapp/`: apagent's workflows (credentials, nodes, enrollment, status, changes, plan, apply, deployment status) with typed requests and results, and the MCP tool table over them
 - `internal/deployment/`: The deployment file (`aplane.deployment.v1`): strict parse, validation, references, generation order and resolved form; bytes in, values out
 - `internal/clientstate/`: Cache-backed client mutation and display state
 - `internal/engine/connect/`: Signer connection state, tunnel lifecycle, and signer-facing HTTP

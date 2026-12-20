@@ -1,0 +1,506 @@
+nodes (read only)
+  List the nodes this agent works with: the name each was given with apagent node add, which every other tool takes, and its URL. Only a person adds or removes a node.
+  {
+    "additionalProperties": false,
+    "properties": {},
+    "required": [],
+    "type": "object"
+  }
+
+node_status (read only)
+  Read each node's status, or one node's: its role, whether it is locked, whether it holds this agent's key as an agent's (code ok), and how this agent's changes take effect there: review, where its operator approves each in apadmin, or direct, where the node applies them at once.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "node": {
+        "description": "the node's name, as nodes lists it; every node without one",
+        "type": "string"
+      }
+    },
+    "required": [],
+    "type": "object"
+  }
+
+list_keys (read only)
+  List the keys a node shows: each one's selector (an address on a signer, a Witness Key ID on a cosigner), label, type, public facts, and the principal that generated it. It never gives a private key or a mnemonic.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      }
+    },
+    "required": [
+      "node"
+    ],
+    "type": "object"
+  }
+
+list_keytypes (read only)
+  List the key types a node can generate, each with the parameters it takes.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      }
+    },
+    "required": [
+      "node"
+    ],
+    "type": "object"
+  }
+
+list_references (read only)
+  List a signer's cosigner references: the cosigner witness keys an account on it can embed, each under a name.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      }
+    },
+    "required": [
+      "node"
+    ],
+    "type": "object"
+  }
+
+get_policy (read only)
+  Read the policy document in force on a node for one key this agent generated, its own or the node default it follows, or the node default itself.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      },
+      "selector": {
+        "description": "the selector of a key this agent generated, or default for the node default",
+        "type": "string"
+      }
+    },
+    "required": [
+      "node",
+      "selector"
+    ],
+    "type": "object"
+  }
+
+policy_context (read only)
+  Read what a node evaluates policy with: its role, its networks and the chain each names, and its ASA set.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      }
+    },
+    "required": [
+      "node"
+    ],
+    "type": "object"
+  }
+
+policy_template (read only)
+  Get a policy document to start a draft from: a node's own default, or the default APlane ships for a role. Its key is default: a key's own document names that key instead.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "node": {
+        "description": "a node's name, for its own default; give this or role",
+        "type": "string"
+      },
+      "role": {
+        "description": "signer or cosigner, for the default APlane ships; give this or node",
+        "type": "string"
+      }
+    },
+    "required": [],
+    "type": "object"
+  }
+
+check_policy (read only)
+  Check one policy file of the workspace, offline: its errors and advisories, each at its place in the document. Only the built-in networks and assets are known here, so a network or asset of a node's own gives a warning; deployment_plan checks every document against its node.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "deployment": {
+        "description": "the deployment file that names the policy file; needed when the policy names keys as @node.label, which only a deployment file gives a meaning",
+        "type": "string"
+      },
+      "path": {
+        "description": "the policy file's path in the workspace",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  }
+
+explain_policy (read only)
+  Say in plain language what one policy file of the workspace allows, offline. Use it to check a draft against what was asked for, and to show a person what they are asked to approve.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "deployment": {
+        "description": "the deployment file that names the policy file; needed when the policy names keys as @node.label, which only a deployment file gives a meaning",
+        "type": "string"
+      },
+      "path": {
+        "description": "the policy file's path in the workspace",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  }
+
+try_policy (read only)
+  Ask what one policy file of the workspace decides for one transaction, offline, with the signer's own evaluator: approve, review, reject, default, which leaves it to the signer's operator default, or for a cosigner with external checks conditional_approve. Nothing is signed, sent or looked up, and the answer lists what it assumed.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "amount": {
+        "description": "the amount in decimal digits, in base units: microAlgos, or the asset's raw units; 0 without one",
+        "type": "string"
+      },
+      "answers": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "for a cosigner's external checks: by check ID, the JSON text its source would answer with",
+        "type": "object"
+      },
+      "asset_id": {
+        "description": "the asset, for an asset transfer; a payment of ALGO without one",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "clawback_from": {
+        "description": "make an asset transfer a clawback from this holder",
+        "type": "string"
+      },
+      "close_to": {
+        "description": "close the sender's ALGO, or its holding of the asset, to this address",
+        "type": "string"
+      },
+      "deployment": {
+        "description": "the deployment file that names the policy file, as for check_policy; addresses here may then be @node.label too",
+        "type": "string"
+      },
+      "fee": {
+        "description": "the fee in microAlgos: 1000 without one",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "from": {
+        "description": "the sender: an address, or with deployment @node.label",
+        "type": "string"
+      },
+      "network": {
+        "description": "the built-in network the transaction is on, such as mainnet or testnet: a policy can decide differently on each",
+        "type": "string"
+      },
+      "path": {
+        "description": "the policy file's path in the workspace",
+        "type": "string"
+      },
+      "rekey_held": {
+        "description": "whether the signer holds the rekey target's key: false without one",
+        "type": "boolean"
+      },
+      "rekey_to": {
+        "description": "rekey the sender to this address",
+        "type": "string"
+      },
+      "to": {
+        "description": "the receiver, as from, or self for the sender",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "from",
+      "to",
+      "network"
+    ],
+    "type": "object"
+  }
+
+generate_key (writes)
+  Generate one key on a node at once, outside any deployment file: prefer deployment_apply, which generates the keys a file declares. The node checks the type, the parameters and that the label is free, and generates nothing on a refusal. This tool does not check what an apply does: no deployment file is compared, @node.label is not expanded, and a later plan takes the key as its own only if the file declares the same label, type and parameters (never for a rotating type, whose contract no plan can verify). A key cannot be deleted by an agent.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "key_type": {
+        "description": "the key type, as list_keytypes gives it",
+        "type": "string"
+      },
+      "label": {
+        "description": "the key's label, unique on the node: a lowercase letter, then up to 63 of a-z 0-9 _ and -",
+        "type": "string"
+      },
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      },
+      "parameters": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "the key type's parameters by name, a list's items joined with commas",
+        "type": "object"
+      }
+    },
+    "required": [
+      "node",
+      "key_type",
+      "label"
+    ],
+    "type": "object"
+  }
+
+file_change (writes)
+  File one change on a node, outside any deployment file: prefer deployment_apply, which files what a file declares in the right order. Give exactly one of policies, asset and reference. On a node in direct mode it takes effect at once, with nobody's review; otherwise its operator decides. As an apply does, it checks policy documents against the node first, answers with the open change if this content is already filed, and imports only witness keys this agent generated. While the node lists a change of this agent's that its operator rejected, it files nothing of that change again: not its asset, not its reference, and no document of it, in whatever company. A rejected change of one document allows another document for that key; the node does not say what one of several held, so every key it names is refused here. It does not do the rest of what an apply does: no deployment file is compared, @node.label is not expanded, nothing is waited for, and another open change for the same key is not withdrawn but makes the node refuse this one.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "asset": {
+        "additionalProperties": false,
+        "description": "an asset to add to the node's ASA set",
+        "properties": {
+          "asset_id": {
+            "description": "the asset's ID there",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "network": {
+            "description": "the network's name on the node",
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "asset_id"
+        ],
+        "type": "object"
+      },
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      },
+      "policies": {
+        "description": "policy documents to put in place, in one change",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "description": "the document's file in the workspace; its key is the selector",
+              "type": "string"
+            },
+            "selector": {
+              "description": "the selector of a key this agent generated, or default for the node default",
+              "type": "string"
+            }
+          },
+          "required": [
+            "selector",
+            "path"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "reference": {
+        "additionalProperties": false,
+        "description": "a cosigner reference to import on a signer",
+        "properties": {
+          "name": {
+            "description": "the reference's name on the signer: 1 to 64 of a-z 0-9 . _ and -",
+            "type": "string"
+          },
+          "witness_key_id": {
+            "description": "the witness key's Witness Key ID",
+            "type": "string"
+          },
+          "witness_node": {
+            "description": "the cosigner node that holds the witness key, as nodes lists it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "witness_node",
+          "witness_key_id"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "node"
+    ],
+    "type": "object"
+  }
+
+list_changes (read only)
+  List the changes this agent filed on a node, newest first, a page at a time: the open ones, and for a while those that ended, with the operator's reason.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "cursor": {
+        "description": "next_cursor of the page before, for the next page",
+        "type": "string"
+      },
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      }
+    },
+    "required": [
+      "node"
+    ],
+    "type": "object"
+  }
+
+withdraw_change (writes)
+  Withdraw one of this agent's own pending changes on a node. Changes that were decided, or are being applied, stay as they are.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "description": "the change's ID, as list_changes or a plan gives it",
+        "type": "string"
+      },
+      "node": {
+        "description": "the node's name, as nodes lists it",
+        "type": "string"
+      }
+    },
+    "required": [
+      "node",
+      "id"
+    ],
+    "type": "object"
+  }
+
+write_files (writes)
+  Write a bundle of files to the workspace: the deployment file, policies, boundary files. The content must be one of those three kinds, with the fields of that kind alone, though it may still be a wrong one for check_policy or deployment_plan to refuse. Each is written whole and replaces a file of that name if that is one of the three kinds too, but never a resolved manifest. Paths are relative, of plain names ending in .yaml, .yml or .json. The bundle is checked before anything is written. If the write then fails half way, the files listed in the error's result are in place, in the order given, and the rest are as they were: no file is ever half written.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "files": {
+        "description": "the files to write",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "description": "the file's whole content, exactly as it is to be",
+              "type": "string"
+            },
+            "path": {
+              "description": "the file's path in the workspace, such as deployment.yaml or policies/treasury.json",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "files"
+    ],
+    "type": "object"
+  }
+
+read_files (read only)
+  Read files of the workspace by path, or with no paths, list those there are.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "paths": {
+        "description": "the files to read; without any, the files there are are listed",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [],
+    "type": "object"
+  }
+
+deployment_plan (read only)
+  Compare a deployment file of the workspace with every node it uses and say what deployment_apply would do, operation by operation. It writes nothing.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "file": {
+        "description": "the deployment file's name in the workspace, such as deployment.yaml; it is not in a subdirectory, since the paths in it are relative to its own",
+        "type": "string"
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "type": "object"
+  }
+
+deployment_apply (writes)
+  Carry out a deployment file's plan: generate the keys the nodes lack, file the references, assets and policies they lack as changes, and withdraw this agent's own pending policies changes that the file replaces. It waits for no operator: it does what can be done now and answers with what it wrote, where each operation stands and who acts next. Call it again once they have. It is safe to repeat after any failure, writes nothing while an operation is in conflict, and never rekeys an account.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "file": {
+        "description": "the deployment file's name in the workspace, such as deployment.yaml; it is not in a subdirectory, since the paths in it are relative to its own",
+        "type": "string"
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "type": "object"
+  }
+
+deployment_status (writes)
+  Say where a deployment stands: converged, pending, blocked or conflict, with who acts next, what each node holds for its operator to compare, and once everything but the rekeys is in place, the steps left to people. Give a person each step's text and the notes word for word, with every caution in them, and have them run apagent deployment status on the file in a terminal of their own, and go by what it prints there, before they fund or rekey anything. It writes nothing on a node. With write_resolved, once the deployment is converged, it writes the file with every key pinned as a new file.
+  {
+    "additionalProperties": false,
+    "properties": {
+      "file": {
+        "description": "the deployment file's name in the workspace, such as deployment.yaml",
+        "type": "string"
+      },
+      "write_resolved": {
+        "description": "the name of a new file to write the resolved manifest to, beside the deployment file: \u003cname\u003e.resolved.yaml",
+        "type": "string"
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "type": "object"
+  }
+
+reference (read only)
+  Read the manual of these tools: how APlane works, the deployment file, the order of work, and every status and code. Read it before anything else.
+  {
+    "additionalProperties": false,
+    "properties": {},
+    "required": [],
+    "type": "object"
+  }
+

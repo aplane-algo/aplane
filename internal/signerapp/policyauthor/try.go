@@ -4,6 +4,7 @@
 package policyauthor
 
 import (
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -177,12 +178,12 @@ func TryWithAnswers(f *File, txn TryTxn, answers ExternalAnswers, networks Netwo
 	return result, nil
 }
 
+// defaultTryNetwork is the network of a transaction that names none. The
+// result says so: a document can decide otherwise on another.
+const defaultTryNetwork = "testnet"
+
 func buildTryTxn(t TryTxn, networks Networks) (types.Transaction, error) {
-	network := t.Network
-	if network == "" {
-		network = "testnet"
-	}
-	genesis, err := networks.genesisHash(network)
+	genesis, err := networks.genesisHash(cmp.Or(t.Network, defaultTryNetwork))
 	if err != nil {
 		return types.Transaction{}, err
 	}
@@ -300,10 +301,11 @@ func checksClause(ids []string, one, many string) string {
 }
 
 func tryAssumptions(role noderole.Role, key string, t TryTxn, built types.Transaction, networks Networks, x *TryExternalChecks) []string {
-	out := []string{
-		networks.Source,
-		fmt.Sprintf("fee as entered: %d microAlgos", built.Fee),
+	out := []string{networks.Source}
+	if t.Network == "" {
+		out = append(out, "network "+defaultTryNetwork+", since none was given")
 	}
+	out = append(out, fmt.Sprintf("fee as entered: %d microAlgos", built.Fee))
 	if x != nil && len(x.Apply) > 0 {
 		out = append(out, "no source is asked: a check is judged only on an answer given for it")
 		if key == policy.DefaultKey {

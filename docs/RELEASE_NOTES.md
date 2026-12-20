@@ -9,6 +9,59 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **`apagent`, a new client, builds signer and cosigner networks from empty
+  nodes.** A person runs it from the command line, or an assistant through its
+  MCP tools. It reaches a node over SSH alone, with a key of its own that the
+  node's operator enrolls in the agent role: it is never an admin, sees no
+  private key, and signs and sends nothing. Like the agent role, it is
+  experimental.
+  - **Setting it up:** `apagent init` makes its credential directory (`-d DIR`
+    or `APAGENT_DATA`, no default) and SSH key. `apagent node add NAME URL`
+    adds a node once its host key is compared and approved, the only way one is
+    trusted; `node remove` forgets both. `apagent enroll NAME` asks the node to
+    enroll the key, and its operator approves that in `apadmin`. `apagent
+    status` says whether each node is ready.
+  - **A deployment is one file** (`aplane.deployment.v1`): the nodes, the keys on
+    them with their parameters and policy files, the cosigner references, the
+    assets to add to a node's ASA set, and the accounts to rekey. A key is
+    named `@node.label` wherever an address or a witness belongs, before it
+    exists.
+  - **`deployment plan FILE`** compares the file with every node and lists what
+    is in place, what would be written, what waits, and what is blocked or in
+    conflict, each with a stable code. It writes nothing.
+  - **`deployment apply FILE`** generates the missing keys and files references,
+    assets and policies as changes, in order. Under `agent_changes: review` the
+    nodes' operators approve them and apply is run again; under `direct` one
+    run does it. apagent keeps no state, so a run after any failure goes on
+    from what the nodes hold, and nothing is written while something is in
+    conflict.
+  - **`deployment status FILE`** says whether the deployment is `converged`,
+    `pending`, `blocked` or in `conflict`, shows what each node holds for its
+    operator to compare, and lists what is left to people, with the `apshell`
+    commands for each rekey. apagent never rekeys an account: it reads who
+    authorizes it from the node's algod. `--write-resolved` writes the file
+    with every key pinned, once it is converged.
+  - **`change withdraw NODE ID`** ends a pending change of the agent's own.
+  - **`apagent --mcp --workspace DIR`** gives an assistant 21 tools over MCP on
+    stdin and stdout: the node's public state, the deployment commands, with
+    the results `--json` prints, single changes and keys, offline policy
+    checks, and reading and writing the deployment files in `DIR`, a directory
+    of its own: one that is, holds or is inside a signer's or a client's data
+    directory is refused, and `write_files` takes deployment, boundary and
+    policy files only. `reference` is the manual the assistant reads
+    ([USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md)). No tool makes the key,
+    adds or removes a node, trusts a host key or enrolls, and none waits for
+    an operator. What an assistant writes to a node in `direct` mode takes
+    effect with nobody's review. Before funding or rekeying an account, a person
+    runs `apagent deployment status FILE` in their own terminal and follows that,
+    not the assistant's copy.
+  - **It ships in the release archives** for Linux and macOS, the full and the
+    client-only ones, and is installed beside `apshell`; upgrading an install
+    adds it. There is none for Windows, whose client-only archive still holds
+    `apshell` alone.
+- **`appolicy try` says when it assumed the network.** Without `--network` it
+  still tries the transaction on testnet, and `assumes` (`assumed:` in the text)
+  now lists that.
 - **A read-only view of what an agent built.** `v` on apadmin's key list, and
   `apadmin inspect`, show what the node serves and enforces now for the keys
   one agent made, or for the keys listed or named: each key's contract, with

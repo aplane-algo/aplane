@@ -18,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/policycontext"
 	"github.com/aplane-algo/aplane/internal/policyexport"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 )
 
 const privateDevHash = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
@@ -68,10 +69,10 @@ func writeNodeContext(t *testing.T, dir string, privateDev bool) string {
 }
 
 // checkJSON runs check --json and returns the exit code and the report.
-func checkJSON(t *testing.T, args ...string) (int, checkReport) {
+func checkJSON(t *testing.T, args ...string) (int, policyauthor.CheckReport) {
 	t.Helper()
 	code, out, errOut := appolicy(append([]string{"check", "--json"}, args...)...)
-	var report checkReport
+	var report policyauthor.CheckReport
 	if code != exitUsage {
 		if err := json.Unmarshal([]byte(out), &report); err != nil {
 			t.Fatalf("check --json: %v\n%s\n%s", err, out, errOut)
@@ -82,7 +83,7 @@ func checkJSON(t *testing.T, args ...string) (int, checkReport) {
 
 // ruleSeverity is the severity a report gives ruleID, or "" when it does
 // not report it.
-func ruleSeverity(report checkReport, ruleID string) string {
+func ruleSeverity(report policyauthor.CheckReport, ruleID string) string {
 	for _, p := range report.Problems {
 		if p.RuleID == ruleID {
 			return string(p.Severity)

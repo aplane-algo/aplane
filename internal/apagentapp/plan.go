@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
-	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
@@ -417,7 +417,17 @@ type PlanRequest struct {
 // deployment that is invalid, or names an endpoint apagent does not know,
 // is refused with a *deployment.Error.
 func (a *Agent) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
-	job, err := a.openDeployment(req.File)
+	ws, err := openWorkspace(filepath.Dir(req.File), a.dir)
+	if err != nil {
+		return Plan{}, err
+	}
+	defer ws.close()
+	return a.plan(ctx, ws, filepath.Base(req.File))
+}
+
+// plan is Plan of the deployment file name in ws.
+func (a *Agent) plan(ctx context.Context, ws *workspace, name string) (Plan, error) {
+	job, err := a.openDeployment(ws, name)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -437,15 +447,10 @@ type deploymentJob struct {
 	principal string
 }
 
-// openDeployment reads the deployment file and every file it names, and
-// finds its nodes.
-func (a *Agent) openDeployment(file string) (*deploymentJob, error) {
-	ws, err := openWorkspace(filepath.Dir(file), a.dir)
-	if err != nil {
-		return nil, err
-	}
-	defer ws.close()
-	bundle, err := loadDeployment(ws, filepath.Base(file))
+// openDeployment reads the deployment file name in ws and every file it
+// names, and finds its nodes.
+func (a *Agent) openDeployment(ws *workspace, name string) (*deploymentJob, error) {
+	bundle, err := loadDeployment(ws, name)
 	if err != nil {
 		return nil, err
 	}
@@ -453,11 +458,20 @@ func (a *Agent) openDeployment(file string) (*deploymentJob, error) {
 	if err != nil {
 		return nil, err
 	}
-	public, err := sshtunnel.ReadIdentityPublicKey(a.path(identityFile))
+	principal, err := a.principal()
 	if err != nil {
 		return nil, err
 	}
-	return &deploymentJob{files: ws.digests(), agent: a, bundle: bundle, nodes: nodes, principal: auth.RoleAgent.PrincipalID(public.Fingerprint)}, nil
+	return &deploymentJob{files: ws.digests(), agent: a, bundle: bundle, nodes: nodes, principal: principal}, nil
+}
+
+// principal is the agent as a node records it on the keys it generated.
+func (a *Agent) principal() (string, error) {
+	public, err := sshtunnel.ReadIdentityPublicKey(a.path(identityFile))
+	if err != nil {
+		return "", err
+	}
+	return auth.RoleAgent.PrincipalID(public.Fingerprint), nil
 }
 
 // connect opens a connection to each declared node, and returns the function
@@ -485,7 +499,7 @@ func (j *deploymentJob) connect(ctx context.Context, left map[string]time.Durati
 			left[target.name] -= spent
 		}
 		if err != nil {
-			target.err = nodeConnectError(target.node, err)
+			target.err = j.agent.connectError(target.node, err)
 			continue
 		}
 		closers = append(closers, closeConnection)
@@ -527,30 +541,34 @@ type planTarget struct {
 	patience time.Duration
 }
 
+// parseDeployment reads and parses the deployment file name in ws, and none
+// it names. It is in the workspace's own directory: the paths in it are
+// relative to its own, so each then means the same in the file, to the file
+// tools and on the command line.
+func parseDeployment(ws *workspace, name string) (*deployment.Deployment, error) {
+	if strings.Contains(name, "/") {
+		return nil, fmt.Errorf("%w: %s: a deployment file is in the workspace itself, not in a subdirectory", ErrWorkspace, name)
+	}
+	data, err := ws.readFile(name, deployment.MaxFileBytes)
+	if err != nil {
+		return nil, err
+	}
+	return deployment.Parse(data)
+}
+
 // loadDeployment reads, parses and binds the deployment file name in ws,
 // with every file it names. A policy file is bound as the canonical form of
 // its document, comments removed, or as read when it is no document, for
 // the local check to say why.
 func loadDeployment(ws *workspace, name string) (*deployment.Bundle, error) {
-	data, err := ws.readFile(name, deployment.MaxFileBytes)
-	if err != nil {
-		return nil, err
-	}
-	d, err := deployment.Parse(data)
+	d, err := parseDeployment(ws, name)
 	if err != nil {
 		return nil, err
 	}
 	files := map[string][]byte{}
 	for _, path := range d.PolicyFiles() {
-		data, err := ws.readFile(path, policy.MaxDocumentBytes)
-		if err != nil {
+		if files[path], err = readPolicyFile(ws, path); err != nil {
 			return nil, err
-		}
-		files[path] = data
-		if draft := policyauthor.ParseBytes(path, data).Draft; draft != nil {
-			if canonical, err := draft.Canonical(); err == nil {
-				files[path] = canonical
-			}
 		}
 	}
 	for _, path := range d.BoundaryFiles() {

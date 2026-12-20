@@ -76,7 +76,7 @@ func TestDeploymentApplyRefusesASecondRun(t *testing.T) {
 	if first := runApagent(t, "", "-d", dir, "deployment", "apply", file); first.code != exitOK {
 		t.Fatalf("the first apply = %+v", first)
 	}
-	if second := <-ended; second.code != exitFailed || second.stdout != "" || !strings.Contains(second.stderr, "an apply, or a node add or remove, is running") {
+	if second := <-ended; second.code != exitFailed || second.stdout != "" || !strings.Contains(second.stderr, "running with these credentials") {
 		t.Fatalf("the second apply = %+v", second)
 	}
 }

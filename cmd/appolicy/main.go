@@ -148,23 +148,6 @@ func openWorkspace(paths []string, stderr io.Writer) (*policyauthor.Workspace, b
 	return w, true
 }
 
-type checkFile struct {
-	Path        string `json:"path"`
-	State       string `json:"state"`
-	Key         string `json:"key,omitempty"`
-	Role        string `json:"role,omitempty"`
-	HadComments bool   `json:"had_comments,omitempty"`
-}
-
-type checkReport struct {
-	Files    []checkFile            `json:"files"`
-	Problems []policyauthor.Problem `json:"problems"`
-	Errors   int                    `json:"errors"`
-	Warnings int                    `json:"warnings"`
-	// Context says what the documents were checked against.
-	Context string `json:"context"`
-}
-
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("check", stderr)
 	asJSON := fs.Bool("json", false, "print the report as JSON")
@@ -185,19 +168,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		writef(stderr, "appolicy check: %v\n", err)
 		return exitUsage
 	}
-	w = w.WithNode(node)
-	report := checkReport{Files: []checkFile{}, Problems: []policyauthor.Problem{}, Context: node.Describe(time.Now())}
-	for _, f := range w.Files {
-		report.Files = append(report.Files, checkFile{Path: f.Path, State: f.State.String(), Key: f.Key, Role: string(f.Role), HadComments: f.HadComments})
-	}
-	for _, p := range w.AllProblems() {
-		report.Problems = append(report.Problems, p)
-		if p.Severity == policyauthor.SeverityError {
-			report.Errors++
-		} else {
-			report.Warnings++
-		}
-	}
+	report := policyauthor.NewCheckReport(w.WithNode(node), time.Now())
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")

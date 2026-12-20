@@ -38,6 +38,7 @@ compile-teal: resources/dummy.teal.tok internal/signing/dummy.teal.tok
 
 GENERATED_JSAPI = internal/docassets/generated/USER_JSAPI.md
 GENERATED_MANUAL = internal/docassets/generated/USER_MCP_MANUAL.md
+GENERATED_AGENT_MANUAL = internal/docassets/generated/USER_AGENT_MANUAL.md
 GENERATED_DOCS_DIR = internal/docassets/generated/docs
 
 # Reference docs bundled into the binary and served by the MCP 'doc' tool, for
@@ -54,7 +55,7 @@ CURATED_DOCS = \
 	TXN_MIXED_GROUPS FEE_HANDLING TXN_BALANCE_VERIFICATION TXN_BYTES_HEX \
 	KEYTYPE_CAPABILITIES
 
-compile-docassets: $(GENERATED_JSAPI) $(GENERATED_MANUAL) curated-docs
+compile-docassets: $(GENERATED_JSAPI) $(GENERATED_MANUAL) $(GENERATED_AGENT_MANUAL) curated-docs
 
 $(GENERATED_JSAPI): docs/USER_JSAPI.md
 	@echo "Updating $(GENERATED_JSAPI)..."
@@ -67,6 +68,12 @@ $(GENERATED_MANUAL): docs/USER_MCP_MANUAL.md
 	@mkdir -p $(dir $(GENERATED_MANUAL))
 	@cp docs/USER_MCP_MANUAL.md $(GENERATED_MANUAL)
 	@echo "✓ Updated $(GENERATED_MANUAL)"
+
+$(GENERATED_AGENT_MANUAL): docs/USER_AGENT_MANUAL.md
+	@echo "Updating $(GENERATED_AGENT_MANUAL)..."
+	@mkdir -p $(dir $(GENERATED_AGENT_MANUAL))
+	@cp docs/USER_AGENT_MANUAL.md $(GENERATED_AGENT_MANUAL)
+	@echo "✓ Updated $(GENERATED_AGENT_MANUAL)"
 
 curated-docs:
 	@mkdir -p $(GENERATED_DOCS_DIR)
@@ -139,7 +146,7 @@ appolicy:
 	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/appolicy ./cmd/appolicy
 
 # apagent is the agent client that builds networks over SSH (pure Go)
-apagent:
+apagent: compile-docassets
 	CGO_ENABLED=0 go build -ldflags '$(VERSION_LDFLAGS)' -o bin/apagent ./cmd/apagent
 
 # applugin-checksum doesn't need CGO (pure Go crypto)
@@ -192,7 +199,7 @@ approbe-arm64:
 appolicy-arm64:
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags '$(VERSION_LDFLAGS)' -o appolicy-arm64 ./cmd/appolicy
 
-apagent-arm64:
+apagent-arm64: compile-docassets
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags '$(VERSION_LDFLAGS)' -o apagent-arm64 ./cmd/apagent
 
 applugin-checksum-arm64:
@@ -333,6 +340,7 @@ release-local: bin-amd64 bin-arm64 bin-windows-amd64 bundled-plugins-linux
 		   bin/$${arch}/appass-systemd-creds \
 		   bin/$${arch}/approbe \
 		   bin/$${arch}/appolicy \
+		   bin/$${arch}/apagent \
 		   bin/$${arch}/applugin-checksum dist/staging/aplane/bin/; \
 		cp installer/apsigner.service installer/apsigner.service.template \
 		   dist/staging/aplane/installer/; \
@@ -359,6 +367,7 @@ release-local: bin-amd64 bin-arm64 bin-windows-amd64 bundled-plugins-linux
 		   $${darwindir}appass-file \
 		   $${darwindir}approbe \
 		   $${darwindir}appolicy \
+		   $${darwindir}apagent \
 		   $${darwindir}applugin-checksum dist/staging/aplane/bin/; \
 		cp installer/scripts/aplane-env-audit.sh installer/scripts/config-mcp.sh dist/staging/aplane/installer/scripts/; \
 		cp library/templates/README.md library/templates/*.yaml dist/staging/aplane/library/templates/; \
@@ -1084,7 +1093,7 @@ help:
 	@echo "  make all             - Build all first-party binaries and bundled plugins"
 	@echo "  make clean           - Remove built binaries and bundled plugin builds"
 	@echo "  make compile-teal    - Compile TEAL programs and update embedded copies"
-	@echo "  make compile-docassets - Copy USER_JSAPI.md, USER_MCP_MANUAL.md, and curated docs into the generated embed location"
+	@echo "  make compile-docassets - Copy USER_JSAPI.md, USER_MCP_MANUAL.md, USER_AGENT_MANUAL.md, and curated docs into the generated embed location"
 	@echo ""
 	@echo "Cross-compilation:"
 	@echo "  make bin-arm64         - Build all binaries for ARM64 into bin/arm64/"

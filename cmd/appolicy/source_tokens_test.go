@@ -16,6 +16,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policycontext"
 	"github.com/aplane-algo/aplane/internal/policyexport"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 )
 
 // tokenFixtureKey is the key of the external checks fixture, whose
@@ -71,7 +72,7 @@ func writeCosignerExport(t *testing.T, dir string, tokens policy.ExternalTokenBi
 }
 
 // tokenAdvisories are the token_not_set warnings of a report, by pointer.
-func tokenAdvisories(report checkReport) []string {
+func tokenAdvisories(report policyauthor.CheckReport) []string {
 	var out []string
 	for _, p := range report.Problems {
 		if p.RuleID == policy.ConfigAdvisoryExternalTokenNotSet {

@@ -2214,10 +2214,10 @@ and saves no prompt answers.
 ## Agent Client (`apagent`)
 
 `apagent` is the client an assistant, or a person, uses to build signer and
-cosigner networks from empty nodes. So far it has its credential directory,
-the nodes it knows, its enrollment at a node, each node's status, the
-withdrawal of its own changes, and the deployment file with its plan, apply
-and status; the MCP server is not built yet.
+cosigner networks from empty nodes. It has its credential directory, the
+nodes it knows, its enrollment at a node, each node's status, the withdrawal
+of its own changes, the deployment file with its plan, apply and status, and
+the [tools](#agent-tools) that give an assistant the same over MCP.
 
 ### Boundary
 
@@ -2230,15 +2230,15 @@ directory, its `endpoints.yaml`, `internal/engine/connect` or
 `internal/clientenroll`.
 
 ```
-cmd/apagent              flags, prompts, rendering, clientlog host
-internal/apagentapp      credentials, nodes, enroll, status, changes, plan, apply, deployment status (typed requests and results)
+cmd/apagent              flags, prompts, rendering, the MCP transport, clientlog host
+internal/apagentapp      credentials, nodes, enroll, status, changes, plan, apply, deployment status, tools (typed requests and results)
 internal/deployment      the deployment file: parse, validate, references, order, resolved form (bytes in, values out)
 internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
 internal/signerclient    the node's HTTP API
 ```
 
 `cmd/apagent` is adapter-only, as `cmd/apshell` is: the workflows live in
-`internal/apagentapp`, which the MCP server will call too. API requests name
+`internal/apagentapp`, which the MCP tools call too. API requests name
 the authority `node.aplane.invalid:80`; `sshtunnel.NewHTTPTransport` carries
 each connection over an SSH channel to the node's API and dials nothing
 else, so nothing listens on the agent's machine.
@@ -2254,7 +2254,7 @@ else, so nothing listens on the agent's machine.
 | `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apagent never reads it |
 | `known_hosts` | 0600 | The nodes' pinned host keys. Only `node add` adds one, and only `node remove` removes one |
 | `nodes.yaml` | 0600 | `schema: aplane.apagent-nodes.v1` and `nodes: {NAME: {url: ssh://host:port}}` |
-| `apply.lock` | 0600 | Empty. `deployment apply`, `node add` and `node remove` hold a lock on it, so one of them runs at a time with these credentials |
+| `apply.lock` | 0600 | Empty. `deployment apply`, `node add`, `node remove`, and the tools that generate a key, file a change or write files hold a lock on it, so one of them runs at a time with these credentials |
 
 - **Every command but `init`** refuses the directory when it is missing, a
   symlink, not a directory, or has any group or other permission bit, and
@@ -2311,6 +2311,7 @@ apagent [-d DIR] change withdraw NODE ID
 apagent [-d DIR] deployment plan FILE [--json]
 apagent [-d DIR] deployment apply FILE [--json]
 apagent [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
+apagent [-d DIR] --mcp --workspace WORKSPACE
 apagent --version
 ```
 
@@ -2326,6 +2327,7 @@ apagent --version
 | `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
 | `deployment apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
 | `deployment status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
+| `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apagent is interrupted, and then exits 0. See [Agent Tools](#agent-tools) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
 interactively. Every other connection sets no approval handler, so a host
@@ -2463,8 +2465,9 @@ is followed, only a regular file is read, and the file opened must be the one
 checked. A run reads at most 64 files and 8 MiB; a deployment file is at most
 256 KiB, and policy and boundary files are within their own decoders' limits.
 The workspace and the credential directory are never one inside the other,
-compared as files, not by name. A refusal is `ErrWorkspace`. The one file
-written here is the [resolved manifest](#deployment-status).
+compared as files, not by name. A refusal is `ErrWorkspace`. The command line
+writes one file here, the [resolved manifest](#deployment-status); an
+assistant's `write_files` writes the others ([Agent Tools](#agent-tools)).
 
 ### Deployment Plan
 
@@ -2749,7 +2752,7 @@ access token, no balance, and not whether an account can spend.
   key type, about 0.016 ALGO at most, a full group of 16, at the normal minimum
   fee. What is left stays in the account. The step is there for every account
   to be rekeyed, since apagent reads no balance, and says to skip it for one
-  that holds that much already.
+  that holds that much above its minimum balance.
 - **An account that was probably recovered**, one that answers to an address on
   the target's own rekey-to list, gets neither a `fund` nor a `rekey` step but
   `decide_rekey`: it says what the rekey would undo and that the holder must
@@ -2786,6 +2789,118 @@ access token, no balance, and not whether an account can spend.
   it is at most 256 KiB, as any deployment file. It holds no secret. The result
   gives its SHA-256 and those of the files it was made from, to be kept
   together.
+
+### Agent Tools
+
+`apagent [-d DIR] --mcp --workspace WORKSPACE` serves the workflows to an
+assistant, over MCP on stdin and stdout. The tools are one table,
+`apagentapp.Toolset.Tools()`: each one's name, description, input schema and
+whether it only reads, pinned by `internal/apagentapp/testdata/tools.golden`.
+`cmd/apagent/mcp.go` adapts that table to the protocol and adds nothing to it.
+
+| Tools | What they call |
+|---|---|
+| `nodes`, `node_status`, `withdraw_change`, `deployment_plan`, `deployment_apply`, `deployment_status` | What the command of the same purpose calls. A deployment tool answers with the struct `--json` prints, pinned by `TestCommandLineAndToolsGiveOneResult` |
+| `list_keys`, `list_keytypes`, `list_references`, `get_policy`, `policy_context`, `list_changes` | One of the node's own routes, with the node's answer beside the node's name |
+| `policy_template`, `check_policy`, `explain_policy`, `try_policy` | The node default, or `policyauthor` over a file of the workspace, as `appolicy` uses it |
+| `generate_key`, `file_change` | One write of an apply's, by itself |
+| `write_files`, `read_files` | The workspace's files |
+| `reference` | `docs/USER_AGENT_MANUAL.md`, embedded by `internal/docassets` |
+
+- **What only a person does has no tool**: `init`, `node add`, `node remove` and
+  `enroll`, and with them trusting a host key, and no tool prompts. Nothing
+  approves a change or makes a rekey: a node gives an agent no route for either.
+- **Whoever calls a tool may be following somebody else's text.** Node text is in
+  the fields that name it as such, `detail`, `reason`, labels and documents, and
+  the instructions and the manual call it data. A node's answer is read to 8 MiB
+  and a refusal to 32 KiB, a tool's answer is at most 8 MiB, and a character that
+  does not print is escaped in it (`termsafe.JSON`). An answer holds no path
+  of this machine: an error's text loses the two directories' and any beside them
+  (`withoutPaths`, `connectError`).
+- **The steps left to people keep their cautions.** `human_steps` have the lines
+  the command line prints in `text`, with `step_notes` and a node's `note`, written
+  once in `handoff_text.go`. What a node sent is in them only if it is of its kind:
+  a known effect, setting or policy source, an address, a label, a digest. Anything
+  else is called not recognised, and of a list the lines say how many entries were
+  left out, and name at most 20. The manual has the assistant hand them over unchanged,
+  and has the person run `apagent deployment status FILE` in their own terminal
+  before they fund or rekey anything: the chat's copy is only as trustworthy as the
+  assistant.
+- **Arguments** are decoded strictly: an unknown field, also one that differs only
+  in case, a missing one, and an integer JSON does not carry exactly are
+  `invalid_argument`. A schema is derived from the struct its arguments are decoded
+  into.
+- **A failure** is a `ToolError` with `isError` set: a `ToolErrorCode`, a detail,
+  the node's own code, the problems of a file, and in `result` what the call did
+  all the same. A node that could not be reached or read gives its
+  `NodeStatusCode`. `outcome_unknown` is a write nothing answered, or that the
+  node failed at: it may have been carried out. A panic in a tool is `internal`,
+  with nothing of the fault in the answer: the stack goes to stderr, and the server
+  goes on.
+- **One call at a time.** The toolset serializes its calls, and `generate_key`,
+  `file_change`, `write_files` and `deployment_apply` also hold `apply.lock`, so
+  none runs beside an apply from the command line: the second is `apply_running`.
+  An apply reads its files under that lock, so it never reads half a bundle.
+- **No call waits for an operator.** An apply answers with what it left to whom.
+- **`file_change` and `generate_key`** keep what an apply checks of the one
+  change: a key is prepared before it is generated, documents are checked against
+  the node's context, the request ID is the one an apply derives, content that is
+  open already is not filed twice, content the operator rejected is not filed
+  again (`rejectedBefore`: no document of a rejected change the node still lists,
+  whatever it is grouped with, and since a receipt has one digest of all it held,
+  no document at all for the keys of a rejected change of several: a person then
+  decides, and the deployment file or the receipt's end is the way on), and a
+  reference imports only a witness key this agent generated, read
+  from its cosigner. What they leave out, their descriptions say: no deployment
+  file is compared, `@node.label` is not expanded, nothing is ordered or waited
+  for, and no other change is withdrawn. The node decides in any case.
+- **Files.** `write_files` and `read_files` take plain ASCII names that end in
+  `.yaml`, `.yml` or `.json`, with no component that begins with a dot, and follow
+  no symlink, nor read a file that has a second hard link. A path in a deployment
+  file is held to the same for the tools, though not for the command line. A
+  draft must decode strictly as a deployment, a boundary or a policy file, and
+  replaces only a file that does (`checkDraftKind`, which gives that kind's reason);
+  what it says may still be wrong. None goes where a signer has its store, which
+  would make the workspace a data directory (`makesStore`). A
+  bundle is at most 64 files and 8 MiB, each at most 1 MiB (a deployment 256 KiB), and is
+  checked whole before anything is written: a path twice, also in another case, a
+  file that is a directory of another, and a `*.resolved.yaml` are refused. Every
+  file is then written beside its place, 0600, and each renamed to it in order. A
+  failure before the first rename has changed no file, though directories made for
+  the bundle stay; one during them leaves the files the error's `result` lists, in
+  order, and the rest as they were. A draft is replaced, a resolved manifest never.
+  What a killed run left, `.apagent-*`, is removed an hour later by the next
+  `write_files` to its directory.
+- **A workspace is nowhere near a signer's or a client's data**, where a file could
+  be a node's configuration. `NewToolset` refuses one that is, lies in or holds a
+  data directory, searching at most 4096 directories below it, and each path is
+  checked again when it is used. `workspace_place.go` knows a data directory by its
+  store, `identities/default`, or by its `node.yaml`, `endpoints.yaml` or
+  `config.yaml`, if that decodes as the file APlane reads there. The workspace is opened once, when apagent starts, so a directory
+  put at its path later is not used.
+  A deployment file, and its resolved manifest, are in the workspace's own
+  directory, so a path means the same in the file, in a tool and in a command.
+- **Offline tools** know the built-in networks and assets. With `deployment` set, an
+  `@node.label` is the key's pinned selector or a placeholder, and the result has
+  the reference in the placeholder's place.
+
+**The transport.** stdout carries messages and nothing else: `os.Stdout` is stderr
+while apagent serves. The MCP server handles one message at a time and reads none
+meanwhile, so `readRequests` reads ahead, up to 16 messages. When stdin ends, or on
+SIGINT, SIGTERM or SIGHUP (unless it was ignored from the start, as under `nohup`),
+the call that runs is cancelled, as an interrupt cancels a
+command, and no message read ahead is begun; a write under way is then
+`outcome_unknown`, and the next apply finds what came of it. The end of stdin is
+seen only once all before it was read, so of more than 16 waiting messages the
+first are still carried out. `notifications/cancelled`
+is not acted on, since the server does not read it while a call runs. A message over
+32 MiB, or one that is not strict JSON, as with one member twice, is answered with a
+JSON-RPC error by `readRequests` and goes no further; the session goes on. Half a
+message at the end of stdin is dropped.
+
+**The manual** names every tool, every code and every field of the files an
+assistant writes, and nothing else as one:
+`test/arch/apagent_manual_test.go` compares it with the code.
 
 ### Boundary Tests
 
@@ -2961,7 +3076,11 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apagentapp/enroll.go` | Enrollment in the agent role |
 | `internal/apagentapp/status.go` | Node status and the connection to a node's API |
 | `internal/deployment/deployment.go`, `bundle.go` | The deployment file, and the deployment with its policy and boundary files: validation, references, order, expansion |
-| `internal/apagentapp/workspace.go` | The confined reads of a deployment's files |
+| `internal/apagentapp/workspace.go`, `workspace_files.go`, `workspace_place.go` | The confined reads of a deployment's files; an assistant's bundles; where a workspace may be |
+| `internal/apagentapp/handoff.go`, `handoff_text.go` | What each node holds and the steps left to people; their words |
+| `internal/apagentapp/tools.go`, `tools_nodes.go`, `tools_policy.go`, `tool_errors.go` | The tool table, its schemas and arguments; each tool; what a failure answers |
+| `internal/apagentapp/node_errors.go` | What a failed request to a node comes to, and the bounds of a node's answer |
+| `cmd/apagent/mcp.go` | The tools over MCP on stdin and stdout |
 | `internal/apagentapp/plan.go` | `Agent.Plan`, the plan's types and codes |
 | `internal/apagentapp/planner.go`, `planner_policies.go`, `planner_rekeys.go`, `planner_changes.go` | Each operation's rules: keys, references and assets; policies; rekeys; open changes no operation names |
 | `internal/apagentapp/nodeview.go`, `requestid.go` | One consistent read of a node; request IDs and what the agent's changes say of content |
@@ -2980,3 +3099,4 @@ interaction packages in [Main packages](#main-packages).
 - [USER_CONFIG.md](USER_CONFIG.md) - Configuration reference
 - [USER_JSAPI.md](USER_JSAPI.md) - JavaScript API reference exposed via `js_reference`
 - [USER_MCP_MANUAL.md](USER_MCP_MANUAL.md) - Condensed operating manual exposed via `mcp_manual`
+- [USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md) - The manual of apagent's tools, exposed via `reference`

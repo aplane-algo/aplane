@@ -51,7 +51,7 @@ Usage: bootstrap-install.sh [options] [install-root]
 
 Options:
   --version <tag>     Release tag (e.g. v1.2.3) or "latest" (default: latest)
-  --client            Install apshell only (no signer, for remote signer use)
+  --client            Install the client tools only (no signer, for remote signer use)
 EOF
     if [ "$(uname -s)" = "Linux" ]; then
         cat <<'EOF'

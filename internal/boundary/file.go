@@ -40,11 +40,9 @@ type File struct {
 	CosignerScope *string `yaml:"cosigner_scope"`
 }
 
-// ParseFile strictly parses a boundary file. This grammar is closed: it
-// has no field for TEAL, a template, a base key type, or runtime arguments.
-// Parsing is not the security gate: the provider applies the semantic rules to
-// every request, however it arrived.
-func ParseFile(data []byte) (*File, error) {
+// DecodeFile strictly decodes a boundary file of SchemaV1, without checking
+// what its fields say: ParseFile may still refuse it.
+func DecodeFile(data []byte) (*File, error) {
 	if len(data) > MaxFileBytes {
 		return nil, fmt.Errorf("boundary file exceeds %d bytes", MaxFileBytes)
 	}
@@ -54,6 +52,18 @@ func ParseFile(data []byte) (*File, error) {
 	}
 	if file.Schema != SchemaV1 {
 		return nil, fmt.Errorf("boundary file: schema must be %s", SchemaV1)
+	}
+	return &file, nil
+}
+
+// ParseFile strictly parses a boundary file. This grammar is closed: it
+// has no field for TEAL, a template, a base key type, or runtime arguments.
+// Parsing is not the security gate: the provider applies the semantic rules to
+// every request, however it arrived.
+func ParseFile(data []byte) (*File, error) {
+	file, err := DecodeFile(data)
+	if err != nil {
+		return nil, err
 	}
 	// Without spend the file has no bounds: it describes the overlays alone, a
 	// plain1 account, so it can't name what only bounds take.
@@ -146,7 +156,7 @@ func ParseFile(data []byte) (*File, error) {
 	if file.Encoding != nil && *file.Encoding == "" {
 		return nil, fmt.Errorf("boundary file: encoding is empty")
 	}
-	return &file, nil
+	return file, nil
 }
 
 // Addresses returns the file's address entries, its recipients and then its

@@ -57,6 +57,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	flags := newFlagSet("apagent", stderr)
 	dataDir := flags.String("d", "", "credential directory")
 	printVersion := flags.Bool("version", false, "print the version")
+	mcp := flags.Bool("mcp", false, "serve an assistant over MCP on stdin and stdout")
+	workspace := flags.String("workspace", "", "with --mcp: the directory the assistant's files are in")
 	if err := flags.Parse(args); err != nil {
 		return parseExit(err)
 	}
@@ -64,17 +66,25 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		writef(stdout, "apagent %s\n", version.String())
 		return exitOK
 	}
-	if flags.NArg() == 0 {
+	var command func(dir string) int
+	switch {
+	case *mcp && *workspace != "" && flags.NArg() == 0:
+		command = func(dir string) int { return runMCP(ctx, dir, *workspace, stdin, stdout, stderr) }
+	case *mcp || *workspace != "":
+		writeln(stderr, "usage: apagent [-d DIR] --mcp --workspace DIR")
+		return exitUsage
+	case flags.NArg() == 0:
 		usage(stderr)
 		return exitUsage
-	}
-	if flags.Arg(0) == "help" {
+	case flags.Arg(0) == "help":
 		usage(stdout)
 		return exitOK
-	}
-	command, code, ok := parseCommand(ctx, flags.Arg(0), flags.Args()[1:], stdin, stdout, stderr)
-	if !ok {
-		return code
+	default:
+		var code int
+		var ok bool
+		if command, code, ok = parseCommand(ctx, flags.Arg(0), flags.Args()[1:], stdin, stdout, stderr); !ok {
+			return code
+		}
 	}
 	dir := *dataDir
 	if dir == "" {
@@ -194,6 +204,7 @@ func usage(w io.Writer) {
   apagent [-d DIR] deployment apply FILE [--json]
   apagent [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
   apagent [-d DIR] change withdraw NODE ID
+  apagent [-d DIR] --mcp --workspace WORKSPACE
   apagent --version
 
 DIR is the agent's credential directory, or $APAGENT_DATA: its SSH key, the
@@ -262,6 +273,15 @@ init accepts it otherwise, narrowing it.
            withdraw the agent's own pending change ID on the node NODE, a
            name node list shows, and show what it was for. Changes the
            operator decided, or the node is applying, stay as they are.
+  --mcp    serve these workflows to an assistant, over MCP on stdin and
+           stdout, until it disconnects. It can do what plan, apply, status
+           and change withdraw do, read and write the deployment files in
+           WORKSPACE, and generate a key or file a change on its own. It
+           cannot make the key, add or remove a node, or enroll: a person
+           does that first. Give it a directory of its own with nothing
+           else in it: it can read and replace any .yaml, .yml or .json
+           file there, but a resolved manifest. WORKSPACE and DIR may not
+           be inside one another.
 `)
 }
 
