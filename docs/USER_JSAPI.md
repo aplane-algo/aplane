@@ -297,7 +297,24 @@ redirect it.
 | `canSignFor(addressOrAlias)` | `{ canSign, authorizationKind }` where the kind is `ed25519`, `native_pq`, or `logic_sig` |
 | `keyTypes()` | Available key type metadata from the signer |
 | `generateKey(keyType, params = {})` | `{ address, keyType, warnings }`. `warnings` is an array of the signer's notes about the account, empty when there are none. The account is created either way, so check it. |
-| `deleteKey(addressOrAlias)` | `{ address, deleted: true }` |
+| `deleteKey(addressOrAlias)` | `{ address, deleted: true }`. Only for a key this session created; see below. |
+
+`deleteKey()` deletes a temporary key. The signer allows it only over the SSH
+connection that created the key, which lasts until apshell disconnects or exits,
+and only while the key has no policy or source tokens of its own. A generic
+LogicSig such as an HTLC must also be the one the session made, not made again or
+restored since, nor re-encrypted by a passphrase change. Otherwise it
+throws with the signer's message, and an operator can delete the key with
+`apadmin key delete`. Deleting a key does not move its funds, and nothing checks
+the chain:
+
+1. Close the account out first. Funds left in it, or in an account rekeyed to it,
+   can't be spent without the key.
+2. Never delete a witness key that a cosigned account still names. Nothing
+   refuses it.
+3. Delete before the session ends. Afterwards only an operator can.
+
+No command takes a key back out of the deleted archive.
 
 `keyTypes()` returns objects like:
 

@@ -1168,8 +1168,8 @@ func TestRevokedConnectionIsRefusedAtMutationAdmission(t *testing.T) {
 	if _, err := svc.GenerateKey(ctx, "native.ed25519", nil, provenance("refused")); err == nil || err.Kind != ErrorUnauthorized {
 		t.Fatalf("GenerateKey() once the revocation took the lock = %#v, want unauthorized", err)
 	}
-	if _, err := svc.DeleteKey(ctx, kept.Address); err == nil || err.Kind != ErrorUnauthorized {
-		t.Fatalf("DeleteKey() on a flagged connection = %#v, want unauthorized", err)
+	if _, err := svc.DeleteSessionKey(ctx, kept.Address); err == nil || err.Kind != ErrorUnauthorized {
+		t.Fatalf("DeleteSessionKey() on a flagged connection = %#v, want unauthorized", err)
 	}
 	if lock.held || lock.locks != lock.unlocks {
 		t.Fatalf("mutation lock left held: locks %d unlocks %d", lock.locks, lock.unlocks)

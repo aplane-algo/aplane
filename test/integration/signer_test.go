@@ -2470,8 +2470,11 @@ func mustAdminGenerateKey(t *testing.T, signerClient *signerclient.Client, signe
 	t.Helper()
 
 	address := mustAdminGenerateKeyNoCleanup(t, signerClient, signerd, keyType, params)
+	// The operator deletes it: a test may restart the signer, and a client
+	// deletes only keys its present connection generated.
+	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
 	t.Cleanup(func() {
-		if err := signerClient.AdminDeleteKeyWithContext(context.Background(), address); err != nil {
+		if err := apadmin.DeleteKey(address); err != nil {
 			t.Fatalf("failed to delete generated key %s: %v", address, err)
 		}
 	})

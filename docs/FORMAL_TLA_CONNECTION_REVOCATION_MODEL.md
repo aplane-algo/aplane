@@ -63,7 +63,11 @@ that holds its key.
   besides requires the signer unlocked and the key still enrolled. A mutation admitted before a
   flag pass therefore commits before the revocation is answered, and one
   after it is refused, even when the key has been enrolled again since: the
-  flag is never cleared (`auth.Revocation`).
+  flag is never cleared (`auth.Revocation`). A client's deletion
+  (`keyadmin.Service.DeleteSessionKey`) is checked further once admitted, under
+  the same hold of the lock: the key must be one its own connection generated,
+  with no policy or source tokens of its own. Those checks only refuse more, so
+  they are not modeled.
 - `Unregister` is `handleConnection`'s deferred unregistration. A request
   can outlive its connection, since its HTTP handler runs on after the
   client goes, and once the server stops tracking the connection no later

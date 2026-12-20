@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/version"
 )
@@ -227,7 +228,9 @@ func TestSignCancelAndAdminDeleteAnswerBodies(t *testing.T) {
 		t.Fatalf("reload keys: %v", err)
 	}
 	w = httptest.NewRecorder()
-	server.handleAdminDelete(w, requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil))
+	connection := &auth.SessionKeys{}
+	connection.Add(address, "")
+	server.handleAdminDelete(w, overConnection(requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil), connection))
 	if got := strings.TrimSpace(w.Body.String()); w.Code != http.StatusOK || got != `{}` {
 		t.Errorf("delete = %d %s, want 200 {}", w.Code, got)
 	}

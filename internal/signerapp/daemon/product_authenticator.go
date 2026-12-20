@@ -14,8 +14,9 @@ import (
 // productAuthenticator identifies an HTTP request by the connection it
 // arrived on. The SSH server verified an enrolled key, bound the connection
 // to the role whose registry held it, and the HTTP server attached both,
-// with the connection's revocation flag, to the connection context; nothing
-// in the request itself is a credential. Enrollment in that role is checked
+// with the connection's revocation flag and the set of keys generated over
+// it, to the connection context; nothing in the request itself is a
+// credential. Enrollment in that role is checked
 // again on every request, including keep-alive requests, so a key revoked
 // while its connection is open, or moved to another role, stops
 // authenticating at once, and a flagged connection stays refused even once
@@ -46,7 +47,9 @@ func (a *productAuthenticator) Authenticate(ctx context.Context, _ *http.Request
 	if !enrolled || conn.Revocation.Revoked() {
 		return nil, auth.ErrInvalidCredentials
 	}
-	return auth.NewEnrolledKeyIdentity(conn.Role, entry.Fingerprint, entry.Label, conn.Revocation), nil
+	identity := auth.NewEnrolledKeyIdentity(conn.Role, entry.Fingerprint, entry.Label, conn.Revocation)
+	identity.SessionKeys = conn.SessionKeys
+	return identity, nil
 }
 
 var _ auth.Authenticator = (*productAuthenticator)(nil)

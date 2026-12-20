@@ -148,11 +148,23 @@ func TestLocalNetApshellCommandCoverage(t *testing.T) {
 		fmt.Sprintf("alias delete %s", aliasName),
 		fmt.Sprintf("close %s to %s", primary, funder.GetAddress()),
 		fmt.Sprintf("close %s to %s", auth, funder.GetAddress()),
-		fmt.Sprintf("delete %s", primary),
+	}, "Deleted set", "Removed alias:", "Close transaction submitted:")
+
+	// The signer lets a client delete only a key its own connection generated,
+	// so the delete command is covered on a key of one session, and the operator
+	// deletes the two that earlier sessions generated.
+	temporary := aliasName + "_tmp"
+	runCoverageSession(t, apshell, "generate and delete in one session", []string{
+		fmt.Sprintf(`js addAlias("%s", generateKey("native.ed25519").address)`, temporary),
+		fmt.Sprintf("delete %s", temporary),
 		"y",
-		fmt.Sprintf("delete %s", auth),
-		"y",
-	}, "Deleted set", "Removed alias:", "Close transaction submitted:", "Key deleted.")
+		fmt.Sprintf("alias delete %s", temporary),
+	}, "Key deleted.", "Removed alias:")
+	for _, address := range []string{primary, auth} {
+		if err := apadmin.DeleteKey(address); err != nil {
+			t.Fatalf("delete %s: %v", address, err)
+		}
+	}
 
 	waitForSignerKeyMissing(t, signerd.GetURL(), primary, 15*time.Second)
 	waitForSignerKeyMissing(t, signerd.GetURL(), auth, 15*time.Second)

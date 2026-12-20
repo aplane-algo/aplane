@@ -1689,3 +1689,12 @@ keeps its count. A save whose directory sync failed counts as saved
 (`fsutil.ErrPublishedNotDurable`), so RB7's "a restart keeps it" does not
 cover a power loss before the rename reaches the disk; the companion
 records it.
+
+Changed 2026-12-20: no spec. A client now deletes only a key generated over the
+same SSH connection, with no policy or source tokens of its own (step F1:
+`keyadmin.Service.DeleteSessionKey`, `auth.SessionKeys`). The check runs after
+`connection_revocation.tla`'s `Admit` and under the same hold of the store
+mutation lock, and only refuses more, so CR1 and CR2 are untouched; the
+companion says so. No model covers which keys a client may delete, and no
+property is traced to it: the set is written and read under the one lock,
+and its Go tests cover the check and its order.

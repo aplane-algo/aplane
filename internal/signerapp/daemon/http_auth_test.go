@@ -211,17 +211,18 @@ func TestProductAuthenticatorChecksTheConnectionsRoleAndFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 	authenticator := newProductAuthenticator(&productruntime.NodeFailState{}, ir)
+	sessionKeys := &auth.SessionKeys{}
 	request := func(role auth.Role, flag *auth.Revocation) *http.Request {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
-		return r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint, Role: role, Revocation: flag}))
+		return r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{KeyFingerprint: fingerprint, Role: role, Revocation: flag, SessionKeys: sessionKeys}))
 	}
 
 	flag := &auth.Revocation{}
 	r := request(auth.RoleAgent, flag)
 	identity, err := authenticator.Authenticate(r.Context(), r)
 	if err != nil || identity.ID != auth.RoleAgent.PrincipalID(fingerprint) || identity.Role != auth.RoleAgent ||
-		identity.Label != "builder" || identity.Revocation != flag {
-		t.Fatalf("Authenticate() as agent = (%#v, %v), want the agent principal carrying the connection's flag", identity, err)
+		identity.Label != "builder" || identity.Revocation != flag || identity.SessionKeys != sessionKeys {
+		t.Fatalf("Authenticate() as agent = (%#v, %v), want the agent principal carrying the connection's flag and keys", identity, err)
 	}
 	r = request(auth.RoleClient, &auth.Revocation{})
 	if identity, err := authenticator.Authenticate(r.Context(), r); identity != nil || !errors.Is(err, auth.ErrInvalidCredentials) {

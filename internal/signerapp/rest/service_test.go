@@ -349,7 +349,11 @@ func TestServiceKeysAndAdminMutations(t *testing.T) {
 	ir := setupProductRuntime(t, true)
 	svc := Service{Deps: Dependencies{KeyAdmin: keyadmin.Service{Runtime: ir}}}
 
-	genResp, genErr := svc.AdminGenerate(context.Background(), ir, auth.SystemProductAdminPrincipalID, signerapi.AdminGenerateRequest{KeyType: "native.ed25519"})
+	client := auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ", "", &auth.Revocation{})
+	client.SessionKeys = &auth.SessionKeys{}
+	ctx := auth.ContextWithIdentity(context.Background(), client)
+
+	genResp, genErr := svc.AdminGenerate(ctx, ir, client.ID, signerapi.AdminGenerateRequest{KeyType: "native.ed25519"})
 	if genErr != nil {
 		t.Fatalf("AdminGenerate error = %v, want nil", genErr)
 	}
@@ -370,11 +374,11 @@ func TestServiceKeysAndAdminMutations(t *testing.T) {
 	if keysResp.Keys[0].AuthorizationKind != string(algorithm.AuthorizationEd25519) {
 		t.Fatalf("Keys authorization kind = %q, want %q", keysResp.Keys[0].AuthorizationKind, algorithm.AuthorizationEd25519)
 	}
-	if got := keysResp.Keys[0]; got.GeneratedBy != auth.SystemProductAdminPrincipalID || got.Label != "" {
+	if got := keysResp.Keys[0]; got.GeneratedBy != client.ID || got.Label != "" {
 		t.Fatalf("Keys provenance = %q, %q; want the generating principal and no label", got.Label, got.GeneratedBy)
 	}
 
-	if delErr := svc.AdminDelete(context.Background(), ir, genResp.Address); delErr != nil {
+	if delErr := svc.AdminDelete(ctx, ir, genResp.Address); delErr != nil {
 		t.Fatalf("AdminDelete error = %v, want nil", delErr)
 	}
 }

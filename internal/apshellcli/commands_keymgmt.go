@@ -207,7 +207,7 @@ func (r *REPLState) cmdDelete(args []string, _ *command.Context) (command.Result
 	}
 
 	if !r.AutoConfirm {
-		remove, err := r.confirm("Delete key " + r.app().FormatAddress(target.Address) + "? [y/N]: ")
+		remove, err := r.confirm("Delete key " + r.app().FormatAddress(target.Address) + "? This does not move its funds. [y/N]: ")
 		if err != nil {
 			return nil, err
 		}

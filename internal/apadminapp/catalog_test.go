@@ -753,3 +753,21 @@ func TestCatalogGenerationsDiscardSendsConfirmedRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// archive list warns when the signer says the archive is down to the
+// operator's reserve, and only then.
+func TestCatalogArchiveListWarnsOfTheReserve(t *testing.T) {
+	for _, warning := range []bool{false, true} {
+		requester := &fakeRequester{handle: func(_, result any) error {
+			*result.(*protocol.DeletedArchiveListMessage) = protocol.DeletedArchiveListMessage{EntryCount: 4_032, Warning: warning}
+			return nil
+		}}
+		var stderr bytes.Buffer
+		if err := (Catalog{Client: requester, Streams: Streams{Stderr: &stderr}}).Run("archive", []string{"list"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Contains(stderr.Bytes(), []byte("clients' deletions can be refused until you prune it")); got != warning {
+			t.Errorf("warning %v: stderr = %q", warning, stderr.String())
+		}
+	}
+}

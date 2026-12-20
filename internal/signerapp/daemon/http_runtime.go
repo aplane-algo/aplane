@@ -183,7 +183,7 @@ func logHTTPStartup(keyCount int, keysSnapshot map[string]string, port int) {
 	logInfof("  GET    /keys                    - List all available signing addresses")
 	logInfof("  GET    /keytypes                - List available key types and creation parameters")
 	logInfof("  POST   /admin/generate          - Generate a new key")
-	logInfof("  DELETE /admin/keys?address=...  - Delete a key (soft delete)")
+	logInfof("  DELETE /admin/keys?address=...  - Delete a key the same connection generated (soft delete)")
 	logInfof("  POST   /admin/rotating/recover  - Start or cancel a rotating account's stage recovery")
 	logInfof("  GET    /changes                 - An agent's proposals and their receipts")
 	logInfof("  POST   /changes                 - An agent files a change, for review or applied at once")

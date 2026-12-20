@@ -2608,7 +2608,7 @@ The repo uses:
   blank signer roots without algod or the shared integration fixture;
   `internal/testcheckpoint` provides `storetest`-only semantic checkpoints and
   compiles to no-op behavior in production builds, while the capacity gate
-  exercises the exact deleted-archive warning threshold and records its copy,
+  fills the deleted archive to one deletion short of its limits and records its copy,
   re-encryption, seal, and retained-disk costs,
 - analysis tools for security properties,
 - signer API and SDK contract tests backed by JSON fixtures in `test/contracts/signerapi/`

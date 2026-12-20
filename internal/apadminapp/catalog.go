@@ -760,7 +760,7 @@ func (c Catalog) listArchive() error {
 	}
 	c.info("deleted archive: %d entries, %d encoded bytes", result.EntryCount, result.EncodedBytes)
 	if result.Warning {
-		c.warn("deleted archive emergency-deletion reserve is consumed; prune before the next incident-response deletion")
+		c.warn("the deleted archive is down to the reserve kept for your deletions, or nearly: clients' deletions can be refused until you prune it")
 	}
 	return nil
 }

@@ -227,6 +227,19 @@ func WriteKeyPolicy(active storepaths.GenPaths, role noderole.Role, key string, 
 	return writePolicyFile(active.PolicyPath(key), data, kr, signedAt)
 }
 
+// HasKeyPolicy reports whether key has a document of its own in the
+// generation. A selector that can have none has none.
+func HasKeyPolicy(active storepaths.GenPaths, key string) (bool, error) {
+	if storepaths.ValidatePolicySelector(key) != nil {
+		return false, nil
+	}
+	_, err := os.Lstat(active.PolicyPath(key))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // RemoveKeyPolicy removes key's document and sidecar from one generation.
 // Removing a document that does not exist is an error.
 func RemoveKeyPolicy(active storepaths.GenPaths, key string) error {

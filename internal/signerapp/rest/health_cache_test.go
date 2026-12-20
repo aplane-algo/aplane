@@ -4,7 +4,6 @@
 package rest
 
 import (
-	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -79,8 +78,9 @@ func TestHealthAndStatusShareOneStoreInspection(t *testing.T) {
 	}
 }
 
-// Health and status both warn once the deleted archive's reserve is consumed.
-func TestHealthAndStatusWarnOfAConsumedReserve(t *testing.T) {
+// Health and status both warn once the deleted archive has only the operator's
+// reserve left.
+func TestHealthAndStatusWarnOfAnArchiveDownToItsReserve(t *testing.T) {
 	ir := setupProductRuntime(t, true)
 	active, err := ir.ActivePaths()
 	if err != nil {
@@ -89,10 +89,9 @@ func TestHealthAndStatusWarnOfAConsumedReserve(t *testing.T) {
 	now := time.Unix(1_760_000_000, 0)
 	svc := Service{Deps: Dependencies{StoreHealth: &StoreHealthCache{
 		now: func() time.Time { return now }, generationDir: active.Dir(), checkedAt: now,
-		usage: genstore.DeletedArchiveUsage{Entries: genstore.DeletedArchiveWarnEntries + 1, EncodedBytes: 77},
+		usage: genstore.DeletedArchiveUsage{Entries: 4_032, EncodedBytes: 77},
 	}}}
-	want := fmt.Sprintf("deleted archive emergency reserve is consumed (%d entries, 77 encoded bytes); authenticated prune is required",
-		genstore.DeletedArchiveWarnEntries+1)
+	want := "deleted archive is down to the operator's reserve, or nearly (4032 entries, 77 encoded bytes); clients' deletions can be refused until an operator prunes it with `apadmin archive prune`"
 	for name, warnings := range map[string][]string{"health": svc.Health(ir).Warnings, "status": svc.Status(ir).Warnings} {
 		if len(warnings) != 1 || warnings[0] != want {
 			t.Errorf("%s warnings = %q, want %q", name, warnings, want)

@@ -191,3 +191,21 @@ func TestSetupValuePrompts(t *testing.T) {
 		t.Fatalf("with default from stdin = %q, %q, %v", got, out, err)
 	}
 }
+
+// TestDeletePromptSaysFundsStay pins that the delete prompt says what deleting
+// a key does not do, and that a declined one deletes nothing.
+func TestDeletePromptSaysFundsStay(t *testing.T) {
+	const address = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
+	state := newMCPToolsTestState(t)
+	state.AutoConfirm = false
+	var prompts []string
+	state.SetPrompt = func(p string) { prompts = append(prompts, p) }
+	state.LineReader = func() (string, error) { return "n", nil }
+
+	if _, err := state.cmdDelete([]string{address}, nil); err != nil {
+		t.Fatalf("declined delete: %v", err)
+	}
+	if len(prompts) == 0 || !strings.HasSuffix(prompts[0], "? This does not move its funds. [y/N]: ") {
+		t.Fatalf("prompts = %q", prompts)
+	}
+}

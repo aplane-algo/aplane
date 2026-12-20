@@ -167,7 +167,7 @@ Clients should:
 - `POST /admin/generate` - Generate new keys
 - `POST /admin/generate/prepare` - Preview a generation without generating
 - `POST /admin/generate/compare` - Compare a key the agent generated with a generation request, without generating (agents only)
-- `DELETE /admin/keys` - Delete keys
+- `DELETE /admin/keys` - Delete a key the same connection generated (clients only)
 - `POST /admin/rotating/recover` - Start or cancel a rotating account's stage recovery
 
 **Request Size Limits:**
@@ -188,7 +188,7 @@ same policy, approval, signing, and audit behavior as submission, releases an
 executable group, and cannot know whether the client later simulates or submits
 it.
 
-> **Note on admin endpoints:** The `/admin/*` endpoints are authenticated like `/sign` and `/keys`: by the enrolled client key on the connection. An enrolled client may generate and delete keys; it never receives administrative actions (unlock, policy, settings, enrollment, revocation), which exist only on the admin protocol over local IPC.
+> **Note on admin endpoints:** The `/admin/*` endpoints are authenticated like `/sign` and `/keys`: by the enrolled client key on the connection. An enrolled client may generate keys, and delete one only over the connection that generated it ([Client Key Deletion](#client-key-deletion)); an agent deletes none. Neither receives administrative actions (unlock, policy, settings, enrollment, revocation), which exist only on the admin protocol over local IPC.
 
 **Unprotected Endpoints:**
 - `GET /health` - Health check (no sensitive data)
@@ -328,7 +328,8 @@ Client                                               Server
   │                                                       │
   │  4. direct-tcpip channels -> API connections carrying │
   │     that fingerprint, role and the connection's       │
-  │     revocation flag -> HTTP handlers                  │
+  │     revocation flag and generated keys -> HTTP        │
+  │     handlers                                          │
 ```
 
 Keys are enrolled only by the operator: by approving a queued `enroll` or
@@ -794,6 +795,42 @@ flow is reachable without credentials, and the queue it writes to is bounded:
   truncated before it is logged, so it cannot inject terminal escapes into an
   operator console
 
+### Client Key Deletion
+
+A client may delete a key only over the SSH connection it generated it on. Each
+connection has a set of the keys generated over it (`auth.SessionKeys`), beside
+its revocation flag and carried to every request the same way. The set is in
+memory alone, and it ends with the connection: after a reconnection or a signer
+restart, the operator deletes those keys.
+
+The set names the key, not only its address. A key with random material of its
+own is one no other connection can make, so its address names it. A generic
+LogicSig's address follows from its parameters: once the operator deletes it,
+another connection can make it again. For one of those the set also holds a
+digest of the encrypted file as this connection wrote it, which differs on every
+write because each has a fresh nonce. A file written again is refused, even where
+it holds the same key: after a restore of the key, a restore rollback, or a
+passphrase change, only the operator can delete a generic LogicSig made before
+it. A new generation copies the files as they are and changes nothing.
+
+`keyadmin.Service.DeleteSessionKey`, the HTTP route's entry, checks under one
+hold of the store mutation lock that the request is admitted, the key is held,
+the key is in the connection's set and the store records this client as its
+`generated_by` (a key the operator deleted and imported again is not the
+client's), a generic LogicSig's file is the one the connection wrote, the key has
+no policy document or source token file of its own, and
+the deleted archive keeps its reserve for the operator. Generation records the
+key, and policy applies, token writes, restores and imports commit, under the
+same lock, so nothing lands between the checks and the deletion. The
+administrator's `DeleteKey` is a separate entry: a request that lost its identity
+or its set is refused, never taken for the administrator's.
+
+**Limits.** A session is as long as the connection, so a client that stays
+connected for weeks can delete everything it generated in those weeks. A key that
+follows the node default may still matter: it can be another account's authorizer,
+or the witness of a cosigned account. The signer reads no chain and refuses
+neither. The key is archived, but no command takes it back out of the archive.
+
 ### Client Key Revocation
 
 The operator revokes an enrolled key, client or agent, from the apadmin TUI
@@ -1078,7 +1115,8 @@ Important implications:
   also covers `/sign/rotating/prepare` and `/sign/rotating/sign`),
   `sign.component`, `sign.assemble`, `keys.view`, `keys.generate`,
   `keys.delete`, `keys.recover`, and `keytypes.view`. Clients never receive
-  administrative actions. `keys.recover` is its own action rather than a
+  administrative actions, and `keys.delete` reaches only the keys a client's
+  own connection generated ([Client Key Deletion](#client-key-deletion)). `keys.recover` is its own action rather than a
   use of `identity.view`: viewing status works while locked, but starting a
   recovery grant schedules seed-derived background computation, so it is
   gated like signing.
@@ -1179,8 +1217,8 @@ HTTP requests are authenticated by their connection, then authorized:
 ```text
 SSH handshake with enrolled key
   -> direct-tcpip channel handed off as an API connection (sshtunnel.APIConn)
-  -> auth.ConnIdentity{KeyFingerprint, Role, Revocation} attached to the
-     connection context
+  -> auth.ConnIdentity{KeyFingerprint, Role, Revocation, SessionKeys}
+     attached to the connection context
   -> productAuthenticator looks the fingerprint up in the registry of the
      connection's role and refuses a flagged connection
   -> <role>:<fingerprint> (role client or agent)
@@ -1261,7 +1299,7 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `keys.compare` | Over HTTP only, an agent's comparison of a key it generated with a generation request (`POST /admin/generate/compare`); it creates nothing | `key` | Yes |
 | `keys.import` | Import a key | `key` | Yes |
 | `keys.export` | Explicitly reveal a native key's mnemonic over local IPC | `key` | Yes |
-| `keys.delete` | Delete a key, in the TUI, with `apadmin key delete`, or over HTTP | `key` | Yes |
+| `keys.delete` | Delete a key, in the TUI or with `apadmin key delete`; over HTTP, only a key the same connection generated (see [Client Key Deletion](#client-key-deletion)) | `key` | Yes |
 | `keys.recover` | Start or cancel a rotating account's stage recovery: a bounded search that derives stage addresses into the signer's own cache and never signs. Over HTTP or as `apadmin rotate recover` | `key` | Yes to start; a cancel answers while locked |
 | `cosigners.view` | List/show public cosigner references and export public witness metadata, and see the references an agent's reference change's review names; over HTTP, an agent's `GET /cosigners` | `cosigner_references`, `cosigner_reference`, `cosigner_public`, `cosigners` | No |
 | `cosigners.manage` | Import or remove signer-owned public cosigner references, and, with `policy.update`, approve an agent's reference change | `cosigner_reference` | Yes |
@@ -1424,6 +1462,7 @@ type Identity struct {
     KeyFingerprint string            // SHA256 fingerprint of the enrolled key
     Label          string            // enrolled key's display label; never authority
     Revocation     *Revocation       // the connection's revocation flag
+    SessionKeys    *SessionKeys      // the keys generated over the connection
     Metadata       map[string]string // Additional claims
 }
 ```

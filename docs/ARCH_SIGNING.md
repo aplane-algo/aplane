@@ -1592,6 +1592,8 @@ The stable wire-contract `code` values that clients branch on are defined in
 | `rotating_stage_changed` | the account's authorizer moved between prepare and sign; no signature was released, rebuild and prepare again | `409` |
 | `rekey_target_not_valid` | in a request that reaches the signer's gates, a transaction at any position of the group, whether this signer signs it or not (passthrough, foreign and contextual positions included), rekeys an account, its own address included, to an address this signer holds an aplane key for that records it is not a valid rekey target, a held rotating account included; the message names that position; refused under every `rekeys` setting before policy; nothing was signed | `403` |
 | `label_in_use` | a generation, or its preparation, whose label another aplane key on the node holds; a generation whose reply was lost may hold it, so read `/keys` before choosing another label | `409` |
+| `key_delete_refused` | a client's deletion of a key not generated over the same SSH connection, or with a policy or source tokens of its own since, or of a generic LogicSig whose file has been written again since; the message says which, and an operator can delete the key | `403` |
+| `deleted_archive_full` | a client's deletion the signer's deleted archive has no room for, beside the part kept for the operator; nothing was deleted, and it can succeed once an operator prunes the archive | `409` |
 | `policy_snapshot_changed` | a policy read pinned to a `snapshot` the node's policy has moved on from; read `/policy/context` again | `409` |
 | `policy_invalid` | a proposed change whose documents the node's admission refuses; the message names up to 8 problems | `422` |
 | `no_change` | a proposed change that leaves the node's policy as it is, or a proposed reference the node already holds, under its name or another | `409` |
@@ -3081,6 +3083,17 @@ stored metadata resolve the provider and any composed template's base primitive.
 `/admin/keys`:
 
 - `DELETE` with query param `address`
+- a client deletes only a key it generated over the same SSH connection, from
+  any of its channels, while the key has no policy or source tokens of its own
+  (`403 key_delete_refused`). The connection is the session, however long it
+  stays open; a reconnection is a new one and can delete none of the earlier
+  keys. The checks run in order: unlocked and not revoked, the key held (`404
+  not_found`), created on this connection (and, for a generic LogicSig, not made
+  again, restored or re-encrypted since), no policy or tokens of its own, room
+  in the deleted archive (`409 deleted_archive_full`). See
+  [ARCH_SECURITY.md](ARCH_SECURITY.md#client-key-deletion)
+- nothing on chain is read: the account's balance, accounts rekeyed to the key,
+  and cosigned accounts that name a witness key are the caller's to check
 - success response is the empty object `{}`; non-2xx failures use
   `ErrorResponse`
 

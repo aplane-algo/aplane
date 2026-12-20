@@ -108,10 +108,17 @@ A generic LogicSig key, such as an HTLC, generated from the new version with the
 same parameters has the same address, and its record replaces the old
 version's record for that address. A key of a composed template (a DSA
 LogicSig) is generated from a new random seed, so it gets a new address; move
-the old account's funds to it. Delete an old key once you no longer need it
-(`delete <address>` in apshell, or apadmin): delete checks nothing on chain,
-including the account's balance, and a deleted key stays in the deleted archive
-until `apadmin archive prune`; see [USER_STORE_MGMT.md](USER_STORE_MGMT.md).
+the old account's funds to it. Delete an old key once you no longer need it,
+with `apadmin key delete` or in the apadmin TUI (apshell deletes only keys its
+own session created). Deleting checks nothing on chain, so first make sure that:
+
+- the account is closed out, and no other account is rekeyed to it. What such an
+  account still holds can't be spent without the key;
+- no cosigned account names it, if it is a witness key. Nothing on the node
+  knows about those accounts, so nothing refuses the deletion.
+
+A deleted key stays in the deleted archive until `apadmin archive prune`, but no
+command takes it back out; see [USER_STORE_MGMT.md](USER_STORE_MGMT.md).
 
 ## Operator Mental Model
 
@@ -1237,7 +1244,7 @@ cannot tell them apart:
   runs in the background; `rotate status` shows its progress, and
   `rotate recover <account> cancel` stops it.
 - The account no longer belongs to this key. Confirm that independently,
-  then delete the key. A failed search is never that confirmation.
+  then an operator can delete the key with `apadmin key delete`. A failed search is never that confirmation.
 
 Locking and unlocking the signer grants a fresh automatic allowance. Set
 `rotating.recovery_max_stages: 0` to turn the automatic search off; operator

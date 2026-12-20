@@ -309,7 +309,7 @@ func (r *REPLState) initCommandRegistry() *command.Registry {
 	mustRegister(registry, &command.Command{
 		Name:        "delete",
 		Usage:       "delete <address>",
-		Description: "Delete a key from Signer",
+		Description: "Delete a key this session created on Signer; this does not move its funds",
 		Category:    command.CategoryKeyMgmt,
 		Handler:     command.NewInternalHandler(r.cmdDelete),
 	})

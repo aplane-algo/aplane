@@ -97,6 +97,49 @@ func (r *Revocation) Revoked() bool { return r != nil && r.revoked.Load() }
 // Revoked reports whether the identity's connection was revoked.
 func (i *Identity) Revoked() bool { return i != nil && i.Revocation.Revoked() }
 
+// SessionKeys is the set of keys the signer generated for a client over one
+// SSH connection, by selector. The client may delete those keys on that
+// connection and no others, and the set ends with the connection. A request
+// carries its connection's set, as it carries the revocation flag.
+//
+// It has no lock of its own: it is read and written only under the store
+// mutation lock. A nil set holds nothing and records nothing.
+type SessionKeys struct {
+	// written tells which write of a selector's key file this connection made,
+	// for a key another connection can make again at the same address. It is
+	// empty for a key with fresh random material, which no connection can
+	// make twice.
+	written map[string]string
+}
+
+// Add records a key the connection's client generated.
+func (k *SessionKeys) Add(selector, written string) {
+	if k == nil {
+		return
+	}
+	if k.written == nil {
+		k.written = make(map[string]string)
+	}
+	k.written[selector] = written
+}
+
+// Written reports whether the connection's client generated a key with the
+// selector, and what Add recorded of its file.
+func (k *SessionKeys) Written(selector string) (string, bool) {
+	if k == nil {
+		return "", false
+	}
+	written, ok := k.written[selector]
+	return written, ok
+}
+
+// Remove forgets a key that was deleted.
+func (k *SessionKeys) Remove(selector string) {
+	if k != nil {
+		delete(k.written, selector)
+	}
+}
+
 // OwnsKey reports whether the identity may act as its own on an aplane key
 // whose recorded generated_by is generatedBy: an agent only on a key it
 // generated, any other caller on any key. /keys names every key's

@@ -4,6 +4,7 @@
 package genstore
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,14 +15,20 @@ import (
 
 // Deleted-archive limits are part of the store layout contract. They must not
 // be lowered without a new layout version and an explicit recovery contract.
-// The warning threshold reserves one entry and one maximum-sized envelope for
-// an incident-response deletion.
+//
+// The reserve is the last part of the archive, kept for the operator: a
+// client's deletion that would use it is refused, so that the keys clients
+// delete can never stop the operator from deleting one. The warning starts
+// before the first such refusal, whatever the key's size.
 const (
-	DeletedArchiveMaxEntries       = 4_096
-	DeletedArchiveMaxEncodedBytes  = 256 << 20
-	DeletedArchiveWarnEntries      = DeletedArchiveMaxEntries - 1
-	DeletedArchiveWarnEncodedBytes = DeletedArchiveMaxEncodedBytes - crypto.MaxStandaloneEnvelopeBytes
+	DeletedArchiveMaxEntries          = 4_096
+	DeletedArchiveMaxEncodedBytes     = 256 << 20
+	DeletedArchiveReserveEntries      = 64
+	DeletedArchiveReserveEncodedBytes = 16 << 20
 )
+
+// ErrDeletedArchiveFull refuses a deletion the archive has no room for.
+var ErrDeletedArchiveFull = errors.New("deleted archive capacity would be exceeded")
 
 // DeletedArchiveUsage is the exact encoded occupancy of the selected
 // generation's credential and template tombstone namespaces.
@@ -30,10 +37,18 @@ type DeletedArchiveUsage struct {
 	EncodedBytes int64
 }
 
-// Warning reports whether the operational reserve for one maximum-sized
-// emergency deletion has been consumed.
+// LeavesReserve reports whether the operator's reserve is whole.
+func (u DeletedArchiveUsage) LeavesReserve() bool {
+	return u.Entries <= DeletedArchiveMaxEntries-DeletedArchiveReserveEntries &&
+		u.EncodedBytes <= DeletedArchiveMaxEncodedBytes-DeletedArchiveReserveEncodedBytes
+}
+
+// Warning reports whether a client's deletion can be refused: whether one more
+// key file, of the largest size there is, would use the operator's reserve.
 func (u DeletedArchiveUsage) Warning() bool {
-	return u.Entries > DeletedArchiveWarnEntries || u.EncodedBytes > DeletedArchiveWarnEncodedBytes
+	u.Entries++
+	u.EncodedBytes += crypto.MaxStandaloneEnvelopeBytes
+	return !u.LeavesReserve()
 }
 
 // InspectDeletedArchive returns bounded archive occupancy without opening any
@@ -121,8 +136,8 @@ func PreflightDeletedArchiveAppend(gen storepaths.GenPaths, candidates ...string
 		countDeficit := max(0, prospective.Entries-DeletedArchiveMaxEntries)
 		byteDeficit := max(int64(0), prospective.EncodedBytes-DeletedArchiveMaxEncodedBytes)
 		return usage, fmt.Errorf(
-			"refusing credential deletion before changing active state: deleted archive capacity would be exceeded (entry deficit %d, byte deficit %d); use the authenticated archive prune workflow",
-			countDeficit, byteDeficit,
+			"refusing credential deletion before changing active state: %w (entry deficit %d, byte deficit %d); use the authenticated archive prune workflow",
+			ErrDeletedArchiveFull, countDeficit, byteDeficit,
 		)
 	}
 	return prospective, nil

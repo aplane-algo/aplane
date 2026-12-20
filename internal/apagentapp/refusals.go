@@ -28,7 +28,7 @@ type refusal struct {
 
 // refusals maps every error code of the node's API, since a code alone says
 // what a refusal is: its message is text for a person. The last group answers
-// only requests to sign.
+// only requests to sign or to delete a key, which apagent never makes.
 var refusals = map[string]refusal{
 	signerapi.ErrCodeBadRequest: {status: StatusBlocked, code: CodeNodeRefused},
 	signerapi.ErrCodeForbidden:  {status: StatusBlocked, code: CodeNodeRefused},
@@ -68,6 +68,8 @@ var refusals = map[string]refusal{
 	signerapi.ErrCodeRotatingStageUnproven:    unexpectedRefusal,
 	signerapi.ErrCodeRotatingStageChanged:     unexpectedRefusal,
 	signerapi.ErrCodeRotatingWindowNotCurrent: unexpectedRefusal,
+	signerapi.ErrCodeKeyDeleteRefused:         unexpectedRefusal,
+	signerapi.ErrCodeDeletedArchiveFull:       unexpectedRefusal,
 }
 
 var (

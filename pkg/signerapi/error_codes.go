@@ -64,6 +64,17 @@ const (
 	// /keys before choosing another.
 	ErrCodeLabelInUse = "label_in_use"
 
+	// ErrCodeKeyDeleteRefused refuses a client's deletion of a key it did not
+	// generate over the same SSH connection, or that has a policy or source
+	// tokens of its own since. The message says which; an operator can delete
+	// the key.
+	ErrCodeKeyDeleteRefused = "key_delete_refused"
+
+	// ErrCodeDeletedArchiveFull refuses a client's deletion the signer's
+	// deleted archive has no room for, beside the part kept for the operator.
+	// Nothing was deleted; it can succeed once an operator prunes the archive.
+	ErrCodeDeletedArchiveFull = "deleted_archive_full"
+
 	// ErrCodePolicySnapshotChanged refuses a policy read that named a
 	// snapshot the node has moved on from: its policy, ASA set or network
 	// mapping changed. Read the context again.

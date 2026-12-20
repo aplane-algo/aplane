@@ -78,6 +78,8 @@ func (s Service) AdminGenerateCompare(ctx context.Context, ir *productruntime.Ru
 	return response, nil
 }
 
+// AdminDelete deletes a key for the client ctx names, under the rules
+// keyadmin.Service.DeleteSessionKey applies.
 func (s Service) AdminDelete(ctx context.Context, ir *productruntime.Runtime, address string) *svcerr.Error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -85,14 +87,14 @@ func (s Service) AdminDelete(ctx context.Context, ir *productruntime.Runtime, ad
 	if err := ensureRuntimeUnlocked(ir); err != nil {
 		return err
 	}
-	// Deliberately layered with keyadmin.Service.DeleteKey's empty-address check:
+	// Deliberately layered with DeleteSessionKey's empty-address check:
 	// REST owns the HTTP query parameter and reports its query-parameter-specific
 	// message without branching on keyadmin's error text.
 	if address == "" {
 		return &svcerr.Error{Kind: svcerr.KindBadRequest, Message: "address query parameter is required"}
 	}
 
-	if _, err := s.Deps.KeyAdmin.DeleteKey(ctx, address); err != nil {
+	if _, err := s.Deps.KeyAdmin.DeleteSessionKey(ctx, address); err != nil {
 		return sanitizeKeyAdminError(err, "key deletion failed")
 	}
 	return nil

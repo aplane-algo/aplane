@@ -39,9 +39,9 @@ credential can be repaired from recovery mode with explicit replacement.
 Focused service coverage separately verifies that a rollback generation cannot
 itself be rolled back.
 
-The opt-in capacity gate fills the deleted archive to the exact operational
-warning threshold, proves the maximum-sized emergency-deletion reserve, runs a
-full changepass, and records copy time, re-encryption time, seal size, and
+The opt-in capacity gate fills the deleted archive to one maximum-sized deletion
+short of its hard limits, proves that deletion still fits, runs a full
+changepass, and records copy time, re-encryption time, seal size, and
 retained disk cost. It writes and processes roughly 256 MiB and is therefore
 kept out of ordinary unit-test runs.
 

@@ -60,6 +60,17 @@ func routeTestSigner(t *testing.T) (server *Signer, client, agent string) {
 // serveAs sends a request through the signer's routes on a connection of
 // the key with fingerprint, enrolled in role.
 func serveAs(server *Signer, fingerprint string, role auth.Role, method, target string, body any) *httptest.ResponseRecorder {
+	return serveOn(server, newRouteConnection(fingerprint, role), method, target, body)
+}
+
+// newRouteConnection is what the SSH server verified about a new connection
+// of the key with fingerprint, enrolled in role.
+func newRouteConnection(fingerprint string, role auth.Role) auth.ConnIdentity {
+	return auth.ConnIdentity{KeyFingerprint: fingerprint, Role: role, Revocation: &auth.Revocation{}, SessionKeys: &auth.SessionKeys{}}
+}
+
+// serveOn sends a request through the signer's routes on a channel of conn.
+func serveOn(server *Signer, conn auth.ConnIdentity, method, target string, body any) *httptest.ResponseRecorder {
 	var reader *bytes.Reader
 	if body != nil {
 		raw, _ := json.Marshal(body)
@@ -68,9 +79,7 @@ func serveAs(server *Signer, fingerprint string, role auth.Role, method, target 
 		reader = bytes.NewReader(nil)
 	}
 	r := httptest.NewRequest(method, target, reader)
-	r = r.WithContext(auth.ContextWithConnIdentity(r.Context(), auth.ConnIdentity{
-		KeyFingerprint: fingerprint, Role: role, Revocation: &auth.Revocation{},
-	}))
+	r = r.WithContext(auth.ContextWithConnIdentity(r.Context(), conn))
 	w := httptest.NewRecorder()
 	buildHTTPServer(server, 0).Handler.ServeHTTP(w, r)
 	return w

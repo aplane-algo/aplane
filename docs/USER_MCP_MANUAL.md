@@ -173,9 +173,19 @@ group mixes accounts. In JS, the `lsigArgs` option.
 | Operation | Shell | JS |
 |-----------|-------|-----|
 | Generate | `generate <keyType> [param=value ...]` | `generateKey(keyType, params)` |
-| Delete | `delete <address>` | `deleteKey(addr)` |
+| Delete a key made here | `delete <address>` | `deleteKey(addr)` |
 | Rekey | `rekey <acct> to <signer>` | `rekey(from, to)` |
 | Unrekey | `unrekey <acct>` | `unrekey(acct)` |
+
+**Temporary keys.** The signer lets you delete only a key created over this
+server's own connection, and only while the key has no policy or source tokens of its own
+(`key_delete_refused` otherwise). One server process is one session, unless it
+disconnects. So empty a temporary key's account (`close <acct> to <addr>`) and
+delete the key before you `disconnect` or the server stops; afterwards only an
+operator can. Deleting moves no funds and checks nothing on chain, and no
+command takes the key back out of the deleted archive: never delete one whose
+account, or an account rekeyed to it, still holds funds, nor a witness key that a
+cosigned account names.
 
 Mnemonic import and export are apadmin operations, outside MCP, and for native
 accounts only. A confirmed rekey refreshes apshell's auth cache by itself; a
