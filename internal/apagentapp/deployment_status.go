@@ -162,13 +162,15 @@ func besideFile(path, file string) (string, error) {
 // checkResolvedName refuses a name for the resolved manifest that is not a
 // resolved manifest's, or is not in the workspace's own directory.
 func (w *workspace) checkResolvedName(name string) error {
+	refused, characters := !strings.HasSuffix(name, resolvedSuffix) || strings.HasPrefix(name, ".") || strings.Contains(name, "/"), ""
 	if w.drafts {
-		if _, err := draftPath(name); err != nil {
-			return err
-		}
+		_, err := draftPath(name)
+		refused = refused || err != nil
+		characters = fmt.Sprintf("; it holds only A-Z a-z 0-9 . _ and -, starts with a letter, a digit or _, and has at most %d characters", maxWorkspacePath)
 	}
-	if !strings.HasSuffix(name, resolvedSuffix) || strings.HasPrefix(name, ".") || strings.Contains(name, "/") {
-		return fmt.Errorf("%w: a resolved manifest is named <name>%s, and is in the workspace itself", ErrWorkspace, resolvedSuffix)
+	if refused {
+		return fmt.Errorf("%w: %q is no name for a resolved manifest: a new file in the workspace itself, not in a subdirectory, whose name ends in %s, such as deployment%s%s",
+			ErrWorkspace, name, resolvedSuffix, resolvedSuffix, characters)
 	}
 	return nil
 }

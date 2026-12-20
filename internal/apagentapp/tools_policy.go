@@ -29,6 +29,8 @@ type policyFile struct {
 	// address is an address argument: a reference as the document has it.
 	address func(string) string
 	named   *strings.Replacer
+	// networks are those the deployment file names, in its rekeys and assets.
+	networks []string
 }
 
 // readPolicyFile reads a policy file in its canonical form, comments removed,
@@ -97,13 +99,46 @@ func openPolicy(ws *workspace, p policyFileParams) (policyFile, error) {
 		}
 	}
 	file.Problems = append(file.Problems, keyProblems(uses)...)
-	return policyFile{File: file, named: strings.NewReplacer(names...), address: func(text string) string {
+	var networks []string
+	for _, rekey := range bundle.Rekeys {
+		networks = append(networks, rekey.Network)
+	}
+	for _, asset := range bundle.Assets {
+		networks = append(networks, asset.Network)
+	}
+	return policyFile{File: file, named: strings.NewReplacer(names...), networks: networks, address: func(text string) string {
 		id, isRef := deployment.ParseRef(text)
 		if _, declared := bundle.Key(id); !isRef || !declared {
 			return text
 		}
 		return selector(id)
 	}}, nil
+}
+
+// tryNetworks are the networks a try knows: the built-in ones, and network
+// as if a node maps it when the document or the deployment file names it, or
+// for a document that names no network but "*", any. Another name is refused,
+// so that a misspelt one is not tried as a network the document says nothing
+// of.
+func (f policyFile) tryNetworks(network string) (policyauthor.Networks, error) {
+	builtin := policyauthor.BuiltinNetworks()
+	refs := f.Document.References().Networks
+	named := slices.Clone(f.networks)
+	for _, ref := range refs {
+		named = append(named, ref.Network)
+	}
+	if _, known := builtin.Resolver.GenesisHashForNetwork(network); known || len(refs) == 0 || slices.Contains(named, network) {
+		networks, err := builtin.Assuming(network)
+		if err != nil {
+			return policyauthor.Networks{}, invalidArgument("%s", err)
+		}
+		return networks, nil
+	}
+	for _, token := range builtin.Resolver.Map() {
+		named = append(named, token)
+	}
+	slices.Sort(named)
+	return policyauthor.Networks{}, invalidArgument("network %q is not built in, and neither the document nor the deployment file names it: one of %s", network, strings.Join(slices.Compact(named), ", "))
 }
 
 // report is an offline tool's result with the references in place of their
@@ -176,11 +211,11 @@ type tryPolicyParams struct {
 	To           string            `json:"to" doc:"the receiver, as from, or self for the sender"`
 	Amount       string            `json:"amount,omitempty" doc:"the amount in decimal digits, in base units: microAlgos, or the asset's raw units; 0 without one"`
 	AssetID      uint64            `json:"asset_id,omitempty" doc:"the asset, for an asset transfer; a payment of ALGO without one"`
-	Network      string            `json:"network" doc:"the built-in network the transaction is on, such as mainnet or testnet: a policy can decide differently on each"`
+	Network      string            `json:"network" doc:"the network the transaction is on, as the node names it, such as mainnet or localnet: a policy can decide differently on each. One that is not built in is taken as one the node maps where the document or the deployment file names it, or the document names no network but *, and the answer says so"`
 	Fee          *uint64           `json:"fee,omitempty" doc:"the fee in microAlgos: 1000 without one"`
 	CloseTo      string            `json:"close_to,omitempty" doc:"close the sender's ALGO, or its holding of the asset, to this address"`
 	ClawbackFrom string            `json:"clawback_from,omitempty" doc:"make an asset transfer a clawback from this holder"`
-	RekeyTo      string            `json:"rekey_to,omitempty" doc:"rekey the sender to this address"`
+	RekeyTo      string            `json:"rekey_to,omitempty" doc:"rekey the sender to this address, which is not the zero address: Algorand reads that as no rekey"`
 	RekeyHeld    bool              `json:"rekey_held,omitempty" doc:"whether the signer holds the rekey target's key: false without one"`
 	Answers      map[string]string `json:"answers,omitempty" doc:"for a cosigner's external checks: by check ID, the JSON text its source would answer with"`
 }
@@ -215,7 +250,11 @@ func (t *Toolset) tryPolicy(_ context.Context, p tryPolicyParams) (any, error) {
 		}
 		txn.Sender, txn.Receiver = file.address(p.From), file.address(p.To)
 		txn.CloseTo, txn.ClawbackFrom, txn.RekeyTo = file.address(p.CloseTo), file.address(p.ClawbackFrom), file.address(p.RekeyTo)
-		result, err := policyauthor.TryWithAnswers(file.File, txn, answers, policyauthor.BuiltinNetworks())
+		networks, err := file.tryNetworks(p.Network)
+		if err != nil {
+			return nil, err
+		}
+		result, err := policyauthor.TryWithAnswers(file.File, txn, answers, networks)
 		if err != nil {
 			return nil, file.refused(ToolInvalidArgument, err.Error(), nil)
 		}

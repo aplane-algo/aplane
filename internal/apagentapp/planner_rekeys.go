@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/keylabel"
+	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/policycontext"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyeval"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -241,7 +244,6 @@ func (p *planner) prepareRekey(op *Op, i int) (readyRekey, bool) {
 // what would sign the rekey, so its policy and its program are asked.
 func (p *planner) evalRekey(r readyRekey) {
 	op, rekey, auth := r.op, r.rekey, r.op.Authorizer
-	p.recoveryWarnings(op, rekey, r.account, r.target)
 	if auth.Address == r.target {
 		op.set(StatusMatched, "", "%s's algod names %s as its authorizer, at round %d", op.Node, r.target, auth.Round)
 		return
@@ -420,6 +422,10 @@ func (p *planner) rekeyList(id deployment.KeyID) []string {
 	key, _ := p.bundle.Key(id)
 	info := p.views[id.Node].keyTypes[key.KeyType]
 	params, _, _ := p.bundle.Parameters(id, addressParameter(info), p.resolve)
+	return splitRekeyTo(params)
+}
+
+func splitRekeyTo(params map[string]string) []string {
 	if params[boundary.ParameterRekeyTo] == "" {
 		return nil
 	}
@@ -432,6 +438,11 @@ func (p *planner) try(view *nodeView, selector string, txn policyauthor.TryTxn) 
 	if doc == nil {
 		return policyauthor.TryResult{}, errors.New("this agent did not generate the key, and a node shows an agent no other key's policy")
 	}
+	return tryDocument(view, policyauthor.ParseBytes(selector, []byte(doc.Document)), txn)
+}
+
+// tryDocument asks what a document decides for txn on a node's networks.
+func tryDocument(view *nodeView, file *policyauthor.File, txn policyauthor.TryTxn) (policyauthor.TryResult, error) {
 	if view.policyContext == nil {
 		return policyauthor.TryResult{}, errors.New(view.contextSkew)
 	}
@@ -439,21 +450,219 @@ func (p *planner) try(view *nodeView, selector string, txn policyauthor.TryTxn) 
 	if err != nil {
 		return policyauthor.TryResult{}, err
 	}
-	return policyauthor.Try(policyauthor.ParseBytes(selector, []byte(doc.Document)), txn, networks)
+	return policyauthor.Try(file, txn, networks)
 }
 
-// recoveryWarnings warns when the target's own policy refuses a rekey to an
-// address on its rekey-to list: recovery through this node would need a
-// policy change first.
-func (p *planner) recoveryWarnings(op *Op, rekey deployment.Rekey, account, target string) {
-	view := p.views[rekey.To.Node]
-	for _, entry := range p.rekeyList(rekey.To) {
-		result, err := p.try(view, target, policyauthor.TryTxn{
-			Network: rekey.Network, Sender: account, Receiver: account, RekeyTo: entry, RekeyTargetHeld: true,
-		})
-		if err == nil && result.Outcome == policyeval.Reject {
-			p.warn(op.ID, WarningRecoveryRekeyRefused, fmt.Sprintf("%s's policy refuses a rekey to %s, on its own rekey-to list (rule %s): recovery through %s needs a policy change first",
-				rekey.To, entry, ruleOf(result), rekey.To.Node))
+// recoveryWarnings warns of each declared key whose program keeps a rekey-to
+// list that is shut: an address on it that can be no rekey target, or a
+// policy, as the file has it, that refuses the rekey to one. The account
+// spends, but its way out is gone. It tries the accounts the key is to
+// authorize, or for no rekey's target the key's own, and needs neither the key
+// nor the policy to be in place. A node the plan cannot work on gets none.
+func (p *planner) recoveryWarnings() {
+	for _, id := range p.bundle.Order {
+		var scratch Op
+		if p.nodeBlocked(&scratch, id.Node) {
+			continue
+		}
+		list := p.plannedRekeyList(id)
+		var open []string
+		for _, target := range list {
+			if no, holders := p.noRekeyTarget(target); no {
+				p.warn("gen:"+id.String(), WarningRecoveryRekeyRefused, p.noTargetDetail(id, target, holders))
+				continue
+			}
+			open = append(open, target)
+		}
+		file, inherits := p.plannedPolicy(id)
+		if open == nil || file.Document == nil || p.views[id.Node].policyContext == nil {
+			continue
+		}
+		recovery := recoveryRekey{id: id, list: open, file: file, inherits: inherits}
+		target := false
+		for _, rekey := range p.bundle.Rekeys {
+			if rekey.To != id {
+				continue
+			}
+			target = true
+			account := rekey.Account
+			if declared := p.rekeyAccount(rekey).declared; declared != nil {
+				account, _ = p.plannedSelector(*declared)
+			}
+			p.tryRecovery(recovery, rekeyOpID(rekey), rekey.Account, account, []string{rekey.Network})
+		}
+		if !target {
+			account, _ := p.plannedSelector(id)
+			p.tryRecovery(recovery, "gen:"+id.String(), id.Ref(), account, routedNetworks(file.Document, p.views[id.Node].policyContext))
 		}
 	}
+}
+
+// noRekeyTarget reports that an address is a key's, declared or held, that no
+// account can be rekeyed to, and the nodes that hold that key or will.
+func (p *planner) noRekeyTarget(address string) (bool, []string) {
+	for _, key := range p.bundle.Keys {
+		if selector, _ := p.plannedSelector(key.ID); selector == address {
+			valid, rotating, known := p.keyFacts(key.ID)
+			return known && (!valid || rotating), []string{key.ID.Node}
+		}
+	}
+	account := p.accountAt(address)
+	held := account.held
+	return held != nil && (!held.ValidRekeyTarget || held.SigningFlow == signerapi.SigningFlowRotating1), account.nodes
+}
+
+// noTargetDetail says of target, on id's rekey-to list, that it can be no
+// rekey target. Only a signer that holds the target refuses the rekey whatever
+// the policy says, and the list is fixed once the key exists.
+func (p *planner) noTargetDetail(id deployment.KeyID, target string, holders []string) string {
+	detail := fmt.Sprintf("%s, on %s's own rekey-to list, can be no rekey target, as its key type says or because it rotates", p.plannedName(target), id)
+	if slices.Contains(holders, id.Node) {
+		detail += ": " + id.Node + " holds it, so its signer refuses that rekey before any policy"
+	} else {
+		detail += ": only a signer that holds it refuses that rekey before any policy, and " + id.Node + " does not, so its policy alone decides"
+	}
+	if _, held := p.heldKey(id); held {
+		return detail + ". The list cannot change"
+	}
+	return detail + ". Correct the list before " + id.String() + " is generated: after that it cannot change"
+}
+
+// recoveryRekey is a declared key's way out: the addresses of its rekey-to
+// list that can be targets, and the policy that governs it, the node default
+// when it inherits.
+type recoveryRekey struct {
+	id       deployment.KeyID
+	list     []string
+	file     *policyauthor.File
+	inherits bool
+}
+
+// tryRecovery warns, once for each reason, of the rekeys of account, which the
+// file names name, to r's list that r's policy refuses on networks.
+func (p *planner) tryRecovery(r recoveryRekey, subject, name, account string, networks []string) {
+	type refusal struct{ targets, networks []string }
+	refusals := map[string]*refusal{}
+	var reasons []string
+	add := func(list []string, item string) []string {
+		if slices.Contains(list, item) {
+			return list
+		}
+		return append(list, item)
+	}
+	for _, network := range networks {
+		for _, target := range r.list {
+			// At the lowest fee a network takes, so that a fee cap below it
+			// counts as the refusal it is.
+			result, err := tryDocument(p.views[r.id.Node], r.file, policyauthor.TryTxn{
+				Network: network, Sender: account, Receiver: account, RekeyTo: target, RekeyTargetHeld: true, Fee: 1000,
+			})
+			if err != nil || result.Outcome != policyeval.Reject {
+				continue
+			}
+			var rules []string
+			for _, violation := range result.Violations {
+				rules = add(rules, violation.RuleID)
+			}
+			reason := strings.Join(rules, ", ")
+			if refusals[reason] == nil {
+				refusals[reason] = &refusal{}
+				reasons = append(reasons, reason)
+			}
+			refusals[reason].targets = add(refusals[reason].targets, p.plannedName(target))
+			refusals[reason].networks = add(refusals[reason].networks, network)
+		}
+	}
+	governs := r.id.String() + "'s policy"
+	if r.inherits {
+		governs = r.id.Node + "'s default policy, which " + r.id.String() + " follows,"
+	}
+	for _, reason := range reasons {
+		targets, networks := strings.Join(refusals[reason].targets, ", "), strings.Join(refusals[reason].networks, ", ")
+		detail := fmt.Sprintf("%s refuses to rekey %s to %s, on %s's own rekey-to list, on %s (rule %s): that way out is shut. It may be meant: ask the person before changing anything",
+			governs, name, targets, r.id, networks, reason)
+		if r.inherits {
+			detail += fmt.Sprintf(", and to open it give %s a policy of its own, never a changed default, which every key that follows it would get", r.id)
+		}
+		if slices.Contains(strings.Split(reason, ", "), policy.TransferRoutingRouteMissRuleID) {
+			detail += fmt.Sprintf(". A rekey is a payment of 0 ALGO from the account to itself, and no route takes it: it needs one with %s in sources, algo in assets and self in destinations", name)
+			if name == r.id.Ref() {
+				detail += fmt.Sprintf(". Or, if %s is to authorize another account, declare that rekey: this is then tried for that account", r.id)
+			}
+		}
+		p.warn(subject, WarningRecoveryRekeyRefused, detail)
+	}
+}
+
+// routedNetworks are the node's networks that a document is for: those its
+// routes name when it rejects what takes none, since an account pays nobody on
+// the others, and otherwise all.
+func routedNetworks(doc *policy.PolicyV1, ctx *policycontext.Context) []string {
+	all := slices.Sorted(maps.Keys(ctx.Networks()))
+	if doc.OnNoRoute != policy.TransferOnNoRouteReject || len(doc.Routes) == 0 {
+		return all
+	}
+	return slices.DeleteFunc(all, func(network string) bool {
+		return !slices.ContainsFunc(doc.Routes, func(route policy.RouteV1) bool {
+			return route.NetworkWildcard || slices.Contains(route.Networks, network)
+		})
+	})
+}
+
+// plannedSelector is a declared key's selector, or its placeholder while that
+// is not known.
+func (p *planner) plannedSelector(id deployment.KeyID) (string, bool) {
+	if address := p.knownAddress(id); address != "" {
+		return address, true
+	}
+	return p.bundle.Placeholder(id), true
+}
+
+// plannedName names a selector plannedSelector gave as the file does, so that
+// no placeholder is shown, or else is the address itself.
+func (p *planner) plannedName(selector string) string {
+	for _, key := range p.bundle.Keys {
+		if known, _ := p.plannedSelector(key.ID); known == selector {
+			return key.ID.Ref()
+		}
+	}
+	return selector
+}
+
+// plannedRekeyList is a declared key's rekey-to list, if its program has one
+// or will.
+func (p *planner) plannedRekeyList(id deployment.KeyID) []string {
+	if p.views[id.Node] == nil {
+		return nil
+	}
+	if _, held := p.heldKey(id); held {
+		return p.rekeyList(id)
+	}
+	key, _ := p.bundle.Key(id)
+	info := p.views[id.Node].keyTypes[key.KeyType]
+	params, _, _ := p.bundle.Parameters(id, addressParameter(info), p.plannedSelector)
+	authority := params[boundary.ParameterRekeyAuthority]
+	listed := authority == boundary.RekeyOnlyThese || authority == boundary.RekeyPlusCosigned || (info.Host != nil && info.Host.RekeyList != nil)
+	if !listed {
+		return nil
+	}
+	return splitRekeyTo(params)
+}
+
+// plannedPolicy is the document that governs a declared key once the file is
+// applied, and whether that is a default: the key's own, or the file's default
+// for the node, or the default the node has.
+func (p *planner) plannedPolicy(id deployment.KeyID) (*policyauthor.File, bool) {
+	key, _ := p.bundle.Key(id)
+	node, _ := p.bundle.Node(id.Node)
+	path := key.Policy
+	if key.Inherits() {
+		path = node.Default
+	}
+	if path == "" {
+		return policyauthor.ParseBytes(policy.DefaultKey, []byte(p.views[id.Node].defaultDoc.Document)), true
+	}
+	// A document that does not expand is refused where it is to be filed.
+	data, _, _ := p.bundle.Policy(path, p.plannedSelector)
+	return policyauthor.ParseBytes(path, data), key.Inherits()
 }

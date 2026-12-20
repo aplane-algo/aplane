@@ -34,7 +34,6 @@ internal/apagentapp.OpCode authorizer_unread
 internal/apagentapp.OpCode change_conflict
 internal/apagentapp.OpCode change_failed
 internal/apagentapp.OpCode change_pending
-internal/apagentapp.OpCode change_rejected
 internal/apagentapp.OpCode change_too_large
 internal/apagentapp.OpCode change_unwanted
 internal/apagentapp.OpCode compare_failed
@@ -95,7 +94,6 @@ internal/apagentapp.OpStatus withdraw
 internal/apagentapp.ToolErrorCode answer_too_large
 internal/apagentapp.ToolErrorCode apply_running
 internal/apagentapp.ToolErrorCode change_not_pending
-internal/apagentapp.ToolErrorCode change_rejected
 internal/apagentapp.ToolErrorCode change_too_large
 internal/apagentapp.ToolErrorCode deployment_invalid
 internal/apagentapp.ToolErrorCode file_exists

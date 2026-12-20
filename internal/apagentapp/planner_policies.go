@@ -252,8 +252,12 @@ func (p *planner) proposePolicies(op *Op, view *nodeView, docs []desiredDocument
 	op.file(view.changes, policiesStanding(view.changes, differing, view.context),
 		fmt.Sprintf("put in place %d of %d documents: %s", len(op.Documents), len(docs), strings.Join(op.Documents, ", ")), filing)
 	op.Supersedes = otherPolicies(view.changes, docs, intent)
-	if op.Status == StatusPropose {
+	// Said while the change is filed and open too, so that an apply's answer
+	// says it.
+	if op.Status == StatusPropose || op.Code == CodeChangePending {
 		p.warnOfRejected(op, view.changes, docs)
+	}
+	if op.Status == StatusPropose {
 		p.waitForAssets(op)
 	}
 }
@@ -329,10 +333,10 @@ func otherPolicies(changes []signerapi.Change, docs []desiredDocument, intent st
 	return ids
 }
 
-// warnOfRejected warns when op proposes a document again that an operator
-// rejected in a change with other documents. A receipt keeps its selectors
-// and, in its request ID, a digest of all it held, so the plan knows this
-// only while every document it held is still as the file has it.
+// warnOfRejected warns when op files a document again that an operator
+// rejected, alone or with others. A receipt keeps its selectors and, in its
+// request ID, a digest of all it held, so the plan knows this only while every
+// document it held is still as the file has it.
 func (p *planner) warnOfRejected(op *Op, changes []signerapi.Change, docs []desiredDocument) {
 	for _, c := range changes {
 		id, _ := parseRequestID(c.RequestID)
@@ -349,9 +353,9 @@ func (p *planner) warnOfRejected(op *Op, changes []signerapi.Change, docs []desi
 		if again == nil || policiesIntent(digestsOf(held)) != id.intent {
 			continue
 		}
-		detail := fmt.Sprintf("change %s, which the operator rejected, held the same document for %s, and this change files it again", c.ID, strings.Join(again, ", "))
+		detail := fmt.Sprintf("this document for %s was in change %s, which the operator rejected", strings.Join(again, ", "), c.ID)
 		if c.Reason != "" {
-			detail += "; their reason: " + c.Reason
+			detail += ": " + c.Reason
 		}
 		p.warn(op.ID, WarningRejectedDocument, detail)
 	}

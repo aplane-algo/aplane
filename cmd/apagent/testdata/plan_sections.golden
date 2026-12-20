@@ -12,7 +12,7 @@ Conflict
   net:localnet  network_genesis_differs  localnet names different chains
 
 Blocked
-  ref:vault/ops                   change_rejected  change c1 with this content was rejected [c1\x1b[2J\u202e\r rejected\x1b[2J\u202e\r] reason: not\x1b[2J\u202e\rnow
+  ref:vault/ops                   change_failed    change c1 failed [c1\x1b[2J\u202e\r failed\x1b[2J\u202e\r] reason: not\x1b[2J\u202e\rnow
   change:vault/c2\x1b[2J\u202e\r  change_unwanted  a change of kind \x1b[2J\u202e\r is open [c2 pending]
 
 Withdraw

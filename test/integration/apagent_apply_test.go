@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
@@ -171,4 +173,42 @@ func TestApagentAppliesDirect(t *testing.T) {
 	w.requireKeys(map[string]int{"vault": 3, "control": 1})
 
 	w.rekeyAsHandedOver(text)
+	w.applyManualsAnchorAccounts()
+}
+
+// applyManualsAnchorAccounts puts the manual's example of accounts limited to
+// each other on vault, where nothing but its rekeys is left to do.
+func (w *planWorld) applyManualsAnchorAccounts() {
+	w.t.Helper()
+	manual, err := os.ReadFile(filepath.Join("..", "..", "docs", "USER_AGENT_MANUAL.md"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	_, section, _ := strings.Cut(string(manual), "\n### Anchor accounts\n")
+	blocks := strings.Split(section, "\n```")
+	if len(blocks) < 4 {
+		w.t.Fatalf("the section has %d parts", len(blocks))
+	}
+	here := strings.NewReplacer("finance-signer", "vault-node", "mainnet", w.network)
+	guard := here.Replace(strings.TrimPrefix(blocks[3], "json\n"))
+	if err := os.MkdirAll(filepath.Join(w.workspace, "policies"), 0o700); err != nil {
+		w.t.Fatal(err)
+	}
+	w.write("policies/a-guard.json", guard)
+	w.write("policies/b-guard.json", strings.NewReplacer("@vault.a", "@vault.b", "@vault.b", "@vault.a").Replace(guard))
+	w.write("deployment.yaml", here.Replace(strings.TrimPrefix(blocks[1], "yaml\n")))
+
+	result := w.apply()
+	if len(result.Writes) != 6 || !result.Plan.Settled() || len(result.Plan.Warnings) != 0 {
+		w.t.Fatalf("writes %+v, warnings %+v", result.Writes, result.Plan.Warnings)
+	}
+	status := w.status(apagentapp.StatePending, "deployment.yaml", "")
+	w.requirePlanned(status.Plan, map[string]string{
+		"pol:vault": "matched", "rekey:" + w.network + "/@vault.a": "waiting rekey_pending", "rekey:" + w.network + "/@vault.b": "waiting rekey_pending",
+	})
+	for _, key := range status.Handoff[0].Keys {
+		if strings.HasSuffix(key.Key, "-guard") && (key.Rekey != "only_these" || len(key.RekeyTo) != 1 || len(key.Recipients) != 1) {
+			w.t.Errorf("handoff of %s = %+v", key.Key, key)
+		}
+	}
 }

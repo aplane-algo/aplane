@@ -116,22 +116,20 @@ func parseRequestID(id string) (parsedRequestID, bool) {
 }
 
 // standing is what the agent's changes say of content with intent and base:
-// the open change for it, the receipt of an operator's rejection that keeps it
-// from being filed again, or the request ID a new filing takes.
+// the open change for it, or the request ID a new filing takes.
 type standing struct {
-	open     *signerapi.Change
-	rejected *signerapi.Change
-	request  string
+	open    *signerapi.Change
+	request string
 }
 
 // standingOf reads the agent's changes of kind for content with intent and
 // base: those with the intent in their request ID, and those asksFor, if
-// given, recognizes by what they name, however they were filed. A rejection
-// counts at any base, since a receipt of a policies change keeps no content,
-// only its intent; a pending change on another base is stale. Every change at
-// the base uses up its attempt, however it ended: one that ended without its
-// content live now, an applied one whose content the operator removed since
-// or one the agent withdrew among them, is filed again under the next.
+// given, recognizes by what they name, however they were filed. A pending
+// change on another base is stale. Every change at the base uses up its
+// attempt, however it ended: one that ended without its content live now, an
+// applied one whose content the operator removed since, one the operator
+// rejected or one the agent withdrew among them, is filed again under the
+// next.
 func standingOf(changes []signerapi.Change, kind, intent, base string, asksFor func(*signerapi.Change) bool) standing {
 	var s standing
 	attempt := 1
@@ -145,10 +143,7 @@ func standingOf(changes []signerapi.Change, kind, intent, base string, asksFor f
 		if ours && id.base == base {
 			attempt = max(attempt, id.attempt+1)
 		}
-		switch {
-		case change.State == signerapi.ChangeStateRejected && s.rejected == nil:
-			s.rejected = change
-		case isOpen(*change):
+		if isOpen(*change) {
 			s.open = change
 		}
 	}

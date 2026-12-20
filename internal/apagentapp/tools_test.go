@@ -520,6 +520,55 @@ func TestManualsExamplesAreValid(t *testing.T) {
 			t.Errorf("%s is %s: %s %s", op.ID, op.Status, op.Code, op.Detail)
 		}
 	}
+
+	// The anchor accounts, with the other guard's policy as the text says.
+	if len(examples) != 7 {
+		t.Fatalf("%d examples", len(examples))
+	}
+	n.write(map[string]string{
+		"deployment.yaml": examples[5], "policies/a-guard.json": examples[6],
+		"policies/b-guard.json": strings.NewReplacer("@vault.a", "@vault.b", "@vault.b", "@vault.a").Replace(examples[6]),
+	})
+	try := func(to, rekeyTo string) string {
+		request := args{"path": "policies/a-guard.json", "deployment": "deployment.yaml", "network": "mainnet", "from": "@vault.a", "to": to}
+		if rekeyTo != "" {
+			// An address on the guard's list counts as held, another not.
+			request["rekey_to"], request["rekey_held"] = rekeyTo, rekeyTo == "@vault.recovery"
+		}
+		var tried policyauthor.TryReport
+		n.do("try_policy", request, &tried)
+		return tried.Outcome
+	}
+	for _, test := range []struct{ to, rekeyTo, want string }{
+		{"@vault.b", "", "default"},
+		{"self", "@vault.recovery", "review"},
+		{"@vault.recovery", "", "reject"},
+		{"self", addressOf(7), "reject"},
+	} {
+		if got := try(test.to, test.rekeyTo); got != test.want {
+			t.Errorf("the anchor accounts' policy decides %s of a payment to %s, rekeyed to %q, not %s", got, test.to, test.rekeyTo, test.want)
+		}
+	}
+	n.vault.SetDirect(true)
+	for _, tool := range []string{"deployment_plan", "deployment_apply", "deployment_status"} {
+		var answer struct {
+			Plan
+			After Plan `json:"plan"`
+		}
+		n.do(tool, args{"file": "deployment.yaml"}, &answer)
+		plan := answer.Plan
+		if tool != "deployment_plan" {
+			plan = answer.After
+		}
+		if len(plan.Ops) == 0 || !plan.Settled() || len(plan.Warnings) != 0 {
+			t.Errorf("%s: settled %v, warnings %+v, %s", tool, plan.Settled(), plan.Warnings, opSummary(plan))
+		}
+		for _, op := range plan.Ops {
+			if tool == "deployment_status" && op.Kind == OpRekey && op.Code != CodeRekeyPending {
+				t.Errorf("%s is %s: %s %s", op.ID, op.Status, op.Code, op.Detail)
+			}
+		}
+	}
 }
 
 func TestAnswersAreBounded(t *testing.T) {
@@ -659,8 +708,14 @@ func TestToolErrorsOfADeployment(t *testing.T) {
 	if err := json.Unmarshal(refusal.Result, &status); err != nil || status.State != StatePending {
 		t.Fatalf("result = %s, %v", refusal.Result, err)
 	}
-	for _, path := range []string{"out.yaml", "../out.resolved.yaml", "sub/out.resolved.yaml"} {
-		n.refused("deployment_status", args{"file": "deployment.yaml", "write_resolved": path}, ToolWorkspaceRefused)
+	for _, path := range []string{"out", "out.yaml", "../out.resolved.yaml", "sub/out.resolved.yaml"} {
+		// One refusal says all a name must be, and gives one.
+		refusal := n.refused("deployment_status", args{"file": "deployment.yaml", "write_resolved": path}, ToolWorkspaceRefused)
+		for _, rule := range []string{"a new file", "in the workspace itself", "ends in .resolved.yaml", "such as deployment.resolved.yaml", "holds only A-Z a-z 0-9 . _ and -"} {
+			if !strings.Contains(refusal.Detail, rule) {
+				t.Errorf("write_resolved %s is refused without %q: %s", path, rule, refusal.Detail)
+			}
+		}
 	}
 }
 

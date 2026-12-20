@@ -42,9 +42,6 @@ const (
 	ToolPolicyInvalid ToolErrorCode = "policy_invalid"
 	// ToolChangeTooLarge: the change is more than a node takes.
 	ToolChangeTooLarge ToolErrorCode = "change_too_large"
-	// ToolChangeRejected: the node's operator rejected this content, which is
-	// not filed again while the node keeps the receipt.
-	ToolChangeRejected ToolErrorCode = "change_rejected"
 	// ToolChangeNotPending: the change was decided, or is being applied.
 	ToolChangeNotPending ToolErrorCode = "change_not_pending"
 	// ToolApplyRunning: another apply or write with these credentials runs.

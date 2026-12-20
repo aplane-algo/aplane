@@ -207,7 +207,7 @@ try_policy (read only)
         "type": "string"
       },
       "network": {
-        "description": "the built-in network the transaction is on, such as mainnet or testnet: a policy can decide differently on each",
+        "description": "the network the transaction is on, as the node names it, such as mainnet or localnet: a policy can decide differently on each. One that is not built in is taken as one the node maps where the document or the deployment file names it, or the document names no network but *, and the answer says so",
         "type": "string"
       },
       "path": {
@@ -219,7 +219,7 @@ try_policy (read only)
         "type": "boolean"
       },
       "rekey_to": {
-        "description": "rekey the sender to this address",
+        "description": "rekey the sender to this address, which is not the zero address: Algorand reads that as no rekey",
         "type": "string"
       },
       "to": {
@@ -270,7 +270,7 @@ generate_key (writes)
   }
 
 file_change (writes)
-  File one change on a node, outside any deployment file: prefer deployment_apply, which files what a file declares in the right order. Give exactly one of policies, asset and reference. On a node in direct mode it takes effect at once, with nobody's review; otherwise its operator decides. As an apply does, it checks policy documents against the node first, answers with the open change if this content is already filed, and imports only witness keys this agent generated. While the node lists a change of this agent's that its operator rejected, it files nothing of that change again: not its asset, not its reference, and no document of it, in whatever company. A rejected change of one document allows another document for that key; the node does not say what one of several held, so every key it names is refused here. It does not do the rest of what an apply does: no deployment file is compared, @node.label is not expanded, nothing is waited for, and another open change for the same key is not withdrawn but makes the node refuse this one.
+  File one change on a node, outside any deployment file: prefer deployment_apply, which files what a file declares in the right order. Give exactly one of policies, asset and reference. On a node in direct mode it takes effect at once, with nobody's review; otherwise its operator decides. As an apply does, it checks policy documents against the node first, answers with the open change if this content is already filed, and imports only witness keys this agent generated. It does not do the rest of what an apply does: no deployment file is compared, @node.label is not expanded, nothing is waited for, and another open change for the same key is not withdrawn but makes the node refuse this one.
   {
     "additionalProperties": false,
     "properties": {
@@ -485,7 +485,7 @@ deployment_status (writes)
         "type": "string"
       },
       "write_resolved": {
-        "description": "the name of a new file to write the resolved manifest to, beside the deployment file: \u003cname\u003e.resolved.yaml",
+        "description": "the name of a new file to write the resolved manifest to: in the workspace itself, not in a subdirectory, ending in .resolved.yaml, such as deployment.resolved.yaml",
         "type": "string"
       }
     },

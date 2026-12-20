@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/algorithm"
+	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/noderole"
 )
@@ -30,7 +31,8 @@ type KeyHandoff struct {
 	KeyType  string `json:"key_type"`
 	// What an account's program allows, when it is a host: the transfer
 	// kinds and the highest fee of a bounded one, its recipients, and its
-	// rekey authority, refused or spending_key.
+	// rekey authority as a boundary file has it. A node gives two of those as
+	// refused or spending_key beside a list.
 	SpendEffects []string `json:"spend_effects,omitempty"`
 	MaxFee       uint64   `json:"max_fee,omitempty"`
 	Recipients   []string `json:"recipients,omitempty"`
@@ -160,6 +162,14 @@ func (p *planner) keyHandoff(key *deployment.Key) KeyHandoff {
 		return handoff
 	}
 	handoff.Rekey = row.Host.Rekey
+	if row.Host.RekeyList != nil {
+		switch row.Host.Rekey {
+		case boundary.RekeyRefused:
+			handoff.Rekey = boundary.RekeyOnlyThese
+		case boundary.RekeySpendingKey:
+			handoff.Rekey = boundary.RekeyPlusCosigned
+		}
+	}
 	if row.Host.Bounds != nil {
 		handoff.SpendEffects, handoff.MaxFee = row.Host.Bounds.SpendEffects, row.Host.Bounds.MaxFee
 	}

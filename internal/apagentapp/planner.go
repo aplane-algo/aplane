@@ -100,6 +100,7 @@ func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal st
 		ids = append(ids, p.policies(node.Name).ID)
 	}
 	ids = append(ids, p.rekeys()...)
+	p.recoveryWarnings()
 	p.plan.Ops = p.networkOps()
 	for _, id := range ids {
 		p.plan.Ops = append(p.plan.Ops, *p.ops[id])
@@ -521,9 +522,8 @@ func (p *planner) heldKey(id deployment.KeyID) (signerapi.KeyInfo, bool) {
 }
 
 // file settles an operation that files a change, from where the agent's
-// changes leave its content: waiting on the open change, blocked on a
-// rejection, or proposed, with filing, which makes the change, under the
-// request ID it takes.
+// changes leave its content: waiting on the open change, or proposed, with
+// filing, which makes the change, under the request ID it takes.
 func (op *Op) file(changes []signerapi.Change, s standing, detail string, filing signerapi.FileChangeRequest) {
 	switch {
 	case s.open != nil && s.open.State == signerapi.ChangeStateApplying:
@@ -531,9 +531,6 @@ func (op *Op) file(changes []signerapi.Change, s standing, detail string, filing
 	case s.open != nil:
 		op.set(StatusWaiting, CodeChangePending, "change %s is %s; the operator reviews it", s.open.ID, s.open.State)
 		op.Change = changeOf(*s.open)
-	case s.rejected != nil:
-		op.set(StatusBlocked, CodeChangeRejected, "change %s with this content was rejected; it is not filed again while the node keeps its receipt", s.rejected.ID)
-		op.Change = changeOf(*s.rejected)
 	default:
 		op.set(StatusPropose, "", "%s", detail)
 		op.Change = &OpChange{RequestID: s.request}
@@ -573,7 +570,7 @@ func (p *planner) evalAsset(op *Op, asset deployment.Asset) {
 	}
 	s := assetStanding(view.changes, genesis, asset.AssetID)
 	filing := assetFiling(asset)
-	if !p.lookUpAssets || s.open != nil || s.rejected != nil {
+	if !p.lookUpAssets || s.open != nil {
 		op.file(view.changes, s, fmt.Sprintf("add asset %d on %s", asset.AssetID, asset.Network), filing)
 		return
 	}

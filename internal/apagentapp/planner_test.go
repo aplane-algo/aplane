@@ -18,6 +18,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/apagentapp/fakenode"
+	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
@@ -39,6 +40,7 @@ var hostParams = []signerapi.CreationParamInfo{
 var testKeyTypes = map[noderole.Role][]signerapi.KeyTypeInfo{
 	noderole.RoleSigner: {
 		{KeyType: "native.ed25519", ValidRekeyTarget: true},
+		{KeyType: "native.falcon1024", ValidRekeyTarget: true},
 		{KeyType: "aplane.falcon1024.v1", ValidRekeyTarget: true, CreationParams: hostParams},
 		{KeyType: "aplane.slhdsa128s.v2", ValidRekeyTarget: true, CreationParams: hostParams},
 		{KeyType: "aplane.htlc.v1", CreationParams: []signerapi.CreationParamInfo{{Name: "receiver", Type: "string"}}},
@@ -743,9 +745,9 @@ func TestPlanReadsTheAgentsChanges(t *testing.T) {
 
 	m := newTestNet(t, planExample, planExampleFiles(t))
 	m.nodes["vault"].AddChange(signerapi.Change{ID: "c3", RequestID: request, Kind: signerapi.ChangeKindAsset, State: signerapi.ChangeStateRejected, Reason: "not this one"})
-	rejected := requireOp(t, m.plan(), "asset:vault/mainnet/1234567", StatusBlocked, CodeChangeRejected)
-	if rejected.Change.Reason != "not this one" {
-		t.Fatalf("change = %+v", rejected.Change)
+	// Content the operator rejected is proposed again, under the next.
+	if op := requireOp(t, m.plan(), "asset:vault/mainnet/1234567", StatusPropose, ""); op.Change.RequestID != again.Change.RequestID {
+		t.Fatalf("refiled as %s", op.Change.RequestID)
 	}
 	w := newTestNet(t, planExample, planExampleFiles(t))
 	w.nodes["vault"].AddChange(signerapi.Change{ID: "c4", RequestID: request, Kind: signerapi.ChangeKindAsset, State: signerapi.ChangeStateWithdrawn})
@@ -754,18 +756,15 @@ func TestPlanReadsTheAgentsChanges(t *testing.T) {
 	if op := requireOp(t, w.plan(), "asset:vault/mainnet/1234567", StatusPropose, ""); op.Change.RequestID != again.Change.RequestID {
 		t.Fatalf("refiled as %s", op.Change.RequestID)
 	}
-	w.nodes["vault"].AddChange(assetChange("c4", request, signerapi.ChangeStateRejected, 1234567))
 
-	// Another agent's request ID, or another kind, is not this content.
-	// An open change decides before an earlier rejection, and neither looks
-	// the asset up: chain reads are budgeted.
+	// Another agent's request ID, or another kind, is not this content. An
+	// open change looks no asset up: chain reads are budgeted.
+	w.nodes["vault"].AddChange(assetChange("c7", requestID(parsed.intent, parsed.base, 2), signerapi.ChangeStatePending, 1234567))
 	w.nodes["vault"].OnRead(func(path string) {
 		if path == "/assets/lookup" {
 			t.Error("a plan looked up an asset its changes decide")
 		}
 	})
-	requireOp(t, w.plan(), "asset:vault/mainnet/1234567", StatusBlocked, CodeChangeRejected)
-	w.nodes["vault"].AddChange(assetChange("c7", requestID(parsed.intent, parsed.base, 2), signerapi.ChangeStatePending, 1234567))
 	requireOp(t, w.plan(), "asset:vault/mainnet/1234567", StatusWaiting, CodeChangePending)
 
 	o := newTestNet(t, planExample, planExampleFiles(t))
@@ -1148,11 +1147,13 @@ assets:
 func TestPlanReadsEveryPageOfChanges(t *testing.T) {
 	n := newTestNet(t, planExample, planExampleFiles(t))
 	request := requireOp(t, n.plan(), "asset:vault/mainnet/1234567", StatusPropose, "").Change.RequestID
-	n.nodes["vault"].AddChange(signerapi.Change{ID: "first", RequestID: request, Kind: signerapi.ChangeKindAsset, State: signerapi.ChangeStateRejected})
+	n.nodes["vault"].AddChange(signerapi.Change{ID: "first", RequestID: request, Kind: signerapi.ChangeKindAsset, State: signerapi.ChangeStateWithdrawn})
 	for i := range changesPageSize + 1 {
 		n.nodes["vault"].AddChange(signerapi.Change{ID: fmt.Sprintf("c%d", i), RequestID: fmt.Sprintf("r%d", i), Kind: signerapi.ChangeKindAsset, State: signerapi.ChangeStateApplied})
 	}
-	requireOp(t, n.plan(), "asset:vault/mainnet/1234567", StatusBlocked, CodeChangeRejected)
+	if op := requireOp(t, n.plan(), "asset:vault/mainnet/1234567", StatusPropose, ""); op.Change.RequestID == request {
+		t.Fatalf("the first change was not read: %s", op.Change.RequestID)
+	}
 }
 
 // A witness whose public key does not give its ID is not proposed.
@@ -1264,10 +1265,13 @@ func TestPlanRekeyRefusedByTheAccountsPolicy(t *testing.T) {
 func TestPlanWarnsOfARefusedRecoveryRekey(t *testing.T) {
 	text, files := rekeyNetwork(t, "", "reject_all_rekeys")
 	n := newTestNet(t, text, files)
-	plan := n.converge()
+	before, plan := n.plan(), n.converge()
 	requireOp(t, plan, rekeyOp, StatusWaiting, CodeRekeyPending)
-	if !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) {
-		t.Fatalf("warnings = %+v", plan.Warnings)
+	for _, plan := range []Plan{before, plan} {
+		// The rekey's network alone is tried.
+		if !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) || plan.Warnings[0].Subject != rekeyOp || !strings.Contains(plan.Warnings[0].Detail, " on mainnet (rule ") {
+			t.Fatalf("warnings = %+v", plan.Warnings)
+		}
 	}
 
 	// A guard that lists no address has no recovery to warn of, whatever
@@ -1275,6 +1279,245 @@ func TestPlanWarnsOfARefusedRecoveryRekey(t *testing.T) {
 	files["guard.json"] = policytest.Signer(t, "@vault.a-guard", "")
 	text = strings.Replace(text, "rekey_authority: only_these, rekey_to: ["+addressOf(5)+"]", "rekey_authority: refused", 1)
 	if plan = newTestNet(t, text, files).converge(); len(plan.Warnings) != 0 {
+		t.Fatalf("warnings = %+v", plan.Warnings)
+	}
+}
+
+// recoveryNetwork is an account that spends by its own program, with a
+// rekey-to list of a declared key and an address, and the document its policy
+// is, for key, with its routes.
+func recoveryNetwork(t *testing.T, key, routes string) (string, map[string]string) {
+	t.Helper()
+	text := `schema: aplane.deployment.v1
+nodes:
+  vault: {endpoint: finance-signer, role: signer}
+keys:
+  vault.hot: {key_type: native.ed25519, policy: inherit}
+  vault.next: {key_type: native.ed25519, policy: inherit}
+  vault.acct:
+    key_type: aplane.falcon1024.v1
+    parameters: {spend_effects: pay, recipients: ["@vault.hot"], rekey_authority: only_these, rekey_to: ["@vault.next", ` + addressOf(5) + `]}
+    policy: acct.json
+`
+	return text, map[string]string{"acct.json": policytest.Signer(t, key, `{"transfer_policy": {"on_no_route": "reject", "routes": [`+routes+`]}}`)}
+}
+
+const (
+	payHot  = `{"id": "pay", "networks": ["mainnet", "localnet"], "sources": ["*"], "assets": ["algo"], "destinations": ["@vault.hot"]}`
+	paySelf = `{"id": "self", "networks": ["mainnet", "localnet"], "sources": ["@vault.acct"], "assets": ["algo"], "destinations": ["self"]}`
+)
+
+// A key no rekey names is an account of its own, and its way out is tried
+// too: before it exists, when its policy is filed, and after.
+func TestPlanWarnsOfAnAccountsRefusedRecovery(t *testing.T) {
+	text, files := recoveryNetwork(t, "@vault.acct", payHot)
+	n := newTestNet(t, text, files)
+	want := Warning{Subject: "gen:vault.acct", Code: WarningRecoveryRekeyRefused,
+		Detail: "vault.acct's policy refuses to rekey @vault.acct to @vault.next, " + addressOf(5) + ", on vault.acct's own rekey-to list, on localnet, mainnet (rule transfer_policy:route_miss): " +
+			"that way out is shut. It may be meant: ask the person before changing anything. A rekey is a payment of 0 ALGO from the account to itself, and no route takes it: " +
+			"it needs one with @vault.acct in sources, algo in assets and self in destinations. " +
+			"Or, if vault.acct is to authorize another account, declare that rekey: this is then tried for that account"}
+	requireWarned := func(when string, plan Plan) {
+		t.Helper()
+		if !slices.Equal(plan.Warnings, []Warning{want}) {
+			t.Errorf("%s: warnings %+v\nwant %+v", when, plan.Warnings, want)
+		}
+	}
+	requireWarned("before the key exists", n.plan())
+	requireWarned("in an apply's answer", *n.apply().Plan)
+	requireWarned("once all is in place", n.converge())
+	requireWarned("in a status", n.status().Plan)
+
+	text, files = recoveryNetwork(t, "@vault.acct", payHot+","+paySelf)
+	n = newTestNet(t, text, files)
+	if before, after := n.plan(), n.converge(); len(before.Warnings)+len(after.Warnings) != 0 {
+		t.Errorf("with a self route: warnings %+v, %+v", before.Warnings, after.Warnings)
+	}
+
+	// A key declared to authorize an account is tried for that one alone.
+	text, files = recoveryNetwork(t, "@vault.acct", payHot+","+strings.Replace(paySelf, "@vault.acct", "@vault.hot", 1))
+	if plan := newTestNet(t, text, files).plan(); len(plan.Warnings) != 1 {
+		t.Errorf("warnings = %+v", plan.Warnings)
+	}
+	text += "rekeys:\n  - {network: mainnet, account: \"@vault.hot\", to: \"@vault.acct\"}\n"
+	if plan := newTestNet(t, text, files).plan(); slices.Contains(warningCodes(plan), WarningRecoveryRekeyRefused) {
+		t.Errorf("warnings = %+v", plan.Warnings)
+	}
+	_, files = recoveryNetwork(t, "@vault.acct", strings.NewReplacer("@vault.acct", "@vault.hot", `["self"]`, `["`+addressOf(9)+`"]`).Replace(paySelf))
+	plan := newTestNet(t, text, files).plan()
+	if i := slices.IndexFunc(plan.Warnings, func(w Warning) bool { return w.Code == WarningRecoveryRekeyRefused }); i < 0 ||
+		plan.Warnings[i].Subject != "rekey:mainnet/@vault.hot" || strings.Contains(plan.Warnings[i].Detail, "declare that rekey") || !strings.Contains(plan.Warnings[i].Detail, "@vault.hot in sources") {
+		t.Errorf("warnings = %+v", plan.Warnings)
+	}
+
+	// A policy that refuses rekeys as such needs no route. Where a transfer
+	// that takes none is not refused, nor one on a network the routes name
+	// all, every network the node maps is tried.
+	all := "betanet, localnet, mainnet, testnet"
+	for name, test := range map[string]struct{ sparse, rule string }{
+		"no route needed": {`{"rekeys": "reject_all_rekeys", "transfer_policy": {"on_no_route": "operator_default", "routes": [{"id": "pay", "networks": ["mainnet"], "sources": ["*"], "assets": ["*"], "destinations": ["*"]}]}}`, "reject_all_rekeys"},
+		"routes for all":  {`{"transfer_policy": {"on_no_route": "reject", "routes": [{"id": "pay", "networks": ["*"], "sources": ["*"], "assets": ["*"], "destinations": ["@vault.hot"]}]}}`, "transfer_policy:route_miss"},
+		// Algorand's lowest fee, which a cap below it refuses.
+		"a fee cap": {`{"max_fee_microalgos": "999", "transfer_policy": {"on_no_route": "operator_default", "routes": [{"id": "self", "networks": ["mainnet"], "sources": ["*"], "assets": ["*"], "destinations": ["self"]}]}}`, "max_fee_exceeded"},
+	} {
+		text, files := recoveryNetwork(t, "@vault.acct", "")
+		files["acct.json"] = policytest.Signer(t, "@vault.acct", test.sparse)
+		plan := newTestNet(t, text, files).plan()
+		if len(plan.Warnings) != 1 || !strings.Contains(plan.Warnings[0].Detail, "on "+all+" (rule "+test.rule+")") {
+			t.Errorf("%s: warnings = %+v", name, plan.Warnings)
+		}
+	}
+	// A cap at that fee lets the rekey through.
+	text, files = recoveryNetwork(t, "@vault.acct", "")
+	files["acct.json"] = policytest.Signer(t, "@vault.acct", `{"max_fee_microalgos": "1000", "transfer_policy": {"on_no_route": "operator_default", "routes": []}}`)
+	if plan := newTestNet(t, text, files).plan(); len(plan.Warnings) != 0 {
+		t.Errorf("a cap at the lowest fee: warnings = %+v", plan.Warnings)
+	}
+}
+
+// An address on the list that can be no rekey target shuts that way out
+// whatever the policy: a signer that holds it refuses it first. Until the key
+// is generated the list can still be corrected.
+func TestPlanWarnsOfAListedAddressThatIsNoRekeyTarget(t *testing.T) {
+	refused := func(plan Plan) []string {
+		var details []string
+		for _, w := range plan.Warnings {
+			if w.Code != WarningRecoveryRekeyRefused || w.Subject != "gen:vault.acct" {
+				t.Fatalf("warnings = %+v", plan.Warnings)
+			}
+			details = append(details, w.Detail)
+		}
+		return details
+	}
+	before := ": vault holds it, so its signer refuses that rekey before any policy. Correct the list before vault.acct is generated: after that it cannot change"
+	after := ": vault holds it, so its signer refuses that rekey before any policy. The list cannot change"
+	for keyType, decl := range map[string]string{
+		"htlc":     `{key_type: aplane.htlc.v2, parameters: {receiver: "@vault.hot"}, policy: inherit}`,
+		"rotating": `{key_type: aplane.rotating.v1, policy: inherit}`,
+	} {
+		text, files := recoveryNetwork(t, "@vault.acct", payHot+","+paySelf)
+		text = strings.Replace(text, `rekey_to: ["@vault.next", `, `rekey_to: ["@vault.lock", `, 1)
+		text = strings.Replace(text, "keys:\n", "keys:\n  vault.lock: "+decl+"\n", 1)
+		n := newTestNet(t, text, files)
+		head := "@vault.lock, on vault.acct's own rekey-to list, can be no rekey target, as its key type says or because it rotates"
+		if got := refused(n.plan()); !slices.Equal(got, []string{head + before}) {
+			t.Errorf("%s before: %q", keyType, got)
+		}
+		// No declared rotating key is generated: its record is unreadable.
+		if got := refused(n.converge()); keyType == "htlc" && !slices.Equal(got, []string{head + after}) {
+			t.Errorf("%s after: %q", keyType, got)
+		}
+	}
+
+	// A key the node holds and the file does not declare, of either kind.
+	for keyType, req := range map[string]signerapi.AdminGenerateRequest{
+		"htlc":     {KeyType: "aplane.htlc.v2", Label: "elsewhere", Parameters: map[string]string{"receiver": addressOf(3)}},
+		"rotating": {KeyType: "aplane.rotating.v1", Label: "turning"},
+	} {
+		text, files := recoveryNetwork(t, "@vault.acct", payHot+","+paySelf)
+		n := newTestNet(t, text, files)
+		held := n.nodes["vault"].AddKey("someone", req)
+		n.text = strings.Replace(n.text, addressOf(5), held.Address, 1)
+		if got := refused(n.plan()); !slices.Equal(got, []string{held.Address + ", on vault.acct's own rekey-to list, can be no rekey target, as its key type says or because it rotates" + before}) {
+			t.Errorf("held %s: %q", keyType, got)
+		}
+	}
+
+	// Only the signer that holds the target refuses the rekey first.
+	text, files := recoveryNetwork(t, "@vault.acct", payHot+","+paySelf)
+	text = strings.Replace(text, `rekey_to: ["@vault.next", `, `rekey_to: ["@other.lock", `, 1)
+	text = strings.Replace(text, "keys:\n", "keys:\n  other.lock: {key_type: aplane.htlc.v2, parameters: {receiver: \"@vault.hot\"}, policy: inherit}\n", 1)
+	text = strings.Replace(text, "nodes:\n", "nodes:\n  other: {endpoint: other-signer, role: signer}\n", 1)
+	if got := refused(newTestNet(t, text, files).plan()); !slices.Equal(got, []string{"@other.lock, on vault.acct's own rekey-to list, can be no rekey target, as its key type says or because it rotates: " +
+		"only a signer that holds it refuses that rekey before any policy, and vault does not, so its policy alone decides. Correct the list before vault.acct is generated: after that it cannot change"}) {
+		t.Errorf("on another node: %q", got)
+	}
+}
+
+// What the node's policy context is does not matter to an address that can be
+// no rekey target, but no policy is tried without it. A node the plan cannot
+// work on gets no warning of either kind.
+func TestPlanRecoveryWarningsOfANodeOutOfStep(t *testing.T) {
+	text, files := recoveryNetwork(t, "@vault.acct", payHot)
+	text = strings.Replace(text, `rekey_to: ["@vault.next", `, `rekey_to: ["@vault.lock", `, 1)
+	text = strings.Replace(text, "keys:\n", "keys:\n  vault.lock: {key_type: aplane.htlc.v2, parameters: {receiver: \"@vault.hot\"}, policy: inherit}\n", 1)
+	n := newTestNet(t, text, files)
+	if plan := n.plan(); !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused, WarningRecoveryRekeyRefused}) {
+		t.Fatalf("in step: warnings = %+v", plan.Warnings)
+	}
+	n.nodes["vault"].EditContext(func(c *signerapi.PolicyContextResponse) { c.RulesVersion = 99 })
+	if plan := n.plan(); len(plan.Warnings) != 1 || !strings.HasPrefix(plan.Warnings[0].Detail, "@vault.lock, on vault.acct's own rekey-to list, can be no rekey target") {
+		t.Fatalf("skew: warnings = %+v", plan.Warnings)
+	}
+	for name, block := range map[string]func(*testNet){
+		"role":   func(n *testNet) { n.nodes["vault"].SetRole(noderole.RoleCosigner) },
+		"locked": func(n *testNet) { n.nodes["vault"].SetLocked(true) },
+	} {
+		n := newTestNet(t, text, files)
+		block(n)
+		if plan := n.plan(); slices.Contains(warningCodes(plan), WarningRecoveryRekeyRefused) {
+			t.Errorf("%s: warnings = %+v", name, plan.Warnings)
+		}
+	}
+}
+
+// A rekey-to list the key type's own program keeps, with no rekey authority
+// among the parameters, is tried too; a policy file that is no document is
+// not.
+func TestPlanWarnsOfARefusedRecoveryOfAListingType(t *testing.T) {
+	text, files := recoveryNetwork(t, "@vault.acct", payHot)
+	text = strings.Replace(text, "key_type: aplane.falcon1024.v1\n    parameters: {spend_effects: pay, recipients: [\"@vault.hot\"], rekey_authority: only_these, ", "key_type: aplane.listed.v1\n    parameters: {", 1)
+	n := newTestNet(t, text, files)
+	n.nodes["vault"].AddKeyType(signerapi.KeyTypeInfo{KeyType: "aplane.listed.v1", ValidRekeyTarget: true,
+		CreationParams: []signerapi.CreationParamInfo{{Name: boundary.ParameterRekeyTo, Type: "address[]"}},
+		Host:           &signerapi.HostInfo{Rekey: boundary.RekeyRefused, RekeyList: &signerapi.HostRekeyListInfo{}}})
+	if plan := n.plan(); !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) {
+		t.Fatalf("warnings = %+v", plan.Warnings)
+	}
+
+	text, files = recoveryNetwork(t, "@vault.acct", payHot)
+	files["acct.json"] = `{"format": "aplane.policy.v1", "role": `
+	if plan := newTestNet(t, text, files).plan(); slices.Contains(warningCodes(plan), WarningRecoveryRekeyRefused) {
+		t.Fatalf("broken policy: warnings = %+v", plan.Warnings)
+	}
+}
+
+// A key yet to be generated whose list the cosigner adds to, plus_cosigned,
+// keeps one too.
+func TestPlanWarnsOfARefusedRecoveryWithACosigner(t *testing.T) {
+	text := strings.Replace(planExample, "rekey_authority: refused", "rekey_authority: plus_cosigned\n      rekey_to: [\"@vault.hot\"]", 1)
+	files := planExampleFiles(t)
+	files["treasury.json"] = policytest.Signer(t, "@vault.treasury", `{"rekeys": "reject_all_rekeys"}`)
+	if plan := newTestNet(t, text, files).plan(); !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) || plan.Warnings[0].Subject != "gen:vault.treasury" {
+		t.Fatalf("warnings = %+v", plan.Warnings)
+	}
+}
+
+// A key that follows the node default is tried against the default the file
+// gives the node, and without one against the one it has.
+func TestPlanWarnsOfADefaultThatRefusesRecovery(t *testing.T) {
+	text, files := recoveryNetwork(t, "default", payHot)
+	text = strings.Replace(text, "policy: acct.json", "policy: inherit", 1)
+	inFile := strings.Replace(text, "role: signer}", "role: signer, default: acct.json}", 1)
+	n := newTestNet(t, inFile, files)
+	for _, plan := range []Plan{n.plan(), n.converge()} {
+		if !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) || !strings.HasPrefix(plan.Warnings[0].Detail, "vault's default policy, which vault.acct follows, refuses") ||
+			!strings.Contains(plan.Warnings[0].Detail, "give vault.acct a policy of its own, never a changed default") {
+			t.Fatalf("warnings = %+v", plan.Warnings)
+		}
+	}
+	live, _, err := n.bundle.Policy("acct.json", resolverOf(n.plan()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	n = newTestNet(t, text, nil)
+	if plan := n.plan(); len(plan.Warnings) != 0 {
+		t.Fatalf("warnings = %+v", plan.Warnings)
+	}
+	n.nodes["vault"].SetPolicy("default", string(live))
+	if plan := n.plan(); !slices.Equal(warningCodes(plan), []WarningCode{WarningRecoveryRekeyRefused}) ||
+		!strings.HasPrefix(plan.Warnings[0].Detail, "vault's default policy, which vault.acct follows, refuses") {
 		t.Fatalf("warnings = %+v", plan.Warnings)
 	}
 }

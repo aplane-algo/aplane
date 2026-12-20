@@ -62,35 +62,35 @@ func TestStandingOf(t *testing.T) {
 		return []signerapi.Change{c}
 	}
 	for name, tc := range map[string]struct {
-		changes        []signerapi.Change
-		open, rejected string
-		attempt        int
+		changes []signerapi.Change
+		open    string
+		attempt int
 	}{
-		"none":               {nil, "", "", 1},
-		"pending":            {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStatePending)}, "c", "", 2},
-		"applying":           {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateApplying)}, "c", "", 2},
-		"pending, old base":  {stale(before), "", "", 1},
-		"pending, stale":     {stale(now), "", "", 2},
-		"rejected":           {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateRejected)}, "", "c", 2},
-		"rejected, old base": {[]signerapi.Change{change("c", intent, before, 1, signerapi.ChangeStateRejected)}, "", "c", 1},
-		"withdrawn":          {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateWithdrawn)}, "", "", 2},
+		"none":               {nil, "", 1},
+		"pending":            {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStatePending)}, "c", 2},
+		"applying":           {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateApplying)}, "c", 2},
+		"pending, old base":  {stale(before), "", 1},
+		"pending, stale":     {stale(now), "", 2},
+		"rejected":           {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateRejected)}, "", 2},
+		"rejected, old base": {[]signerapi.Change{change("c", intent, before, 1, signerapi.ChangeStateRejected)}, "", 1},
+		"withdrawn":          {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateWithdrawn)}, "", 2},
 		"withdrawn, then rejected": {[]signerapi.Change{
-			change("new", intent, now, 2, signerapi.ChangeStateRejected), change("old", intent, now, 1, signerapi.ChangeStateWithdrawn)}, "", "new", 3},
+			change("new", intent, now, 2, signerapi.ChangeStateRejected), change("old", intent, now, 1, signerapi.ChangeStateWithdrawn)}, "", 3},
 		"rejected, then withdrawn": {[]signerapi.Change{
-			change("new", intent, now, 2, signerapi.ChangeStateWithdrawn), change("old", intent, before, 1, signerapi.ChangeStateRejected)}, "", "old", 3},
+			change("new", intent, now, 2, signerapi.ChangeStateWithdrawn), change("old", intent, before, 1, signerapi.ChangeStateRejected)}, "", 3},
 		"rejected twice, newest first": {[]signerapi.Change{
-			change("new", intent, now, 2, signerapi.ChangeStateRejected), change("old", intent, now, 1, signerapi.ChangeStateRejected)}, "", "new", 3},
+			change("new", intent, now, 2, signerapi.ChangeStateRejected), change("old", intent, now, 1, signerapi.ChangeStateRejected)}, "", 3},
 		"open and once rejected": {[]signerapi.Change{
-			change("new", intent, now, 2, signerapi.ChangeStatePending), change("old", intent, before, 1, signerapi.ChangeStateRejected)}, "new", "old", 3},
-		"expired":           {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateExpired)}, "", "", 2},
-		"expired, old base": {[]signerapi.Change{change("c", intent, before, 4, signerapi.ChangeStateExpired)}, "", "", 1},
+			change("new", intent, now, 2, signerapi.ChangeStatePending), change("old", intent, before, 1, signerapi.ChangeStateRejected)}, "new", 3},
+		"expired":           {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateExpired)}, "", 2},
+		"expired, old base": {[]signerapi.Change{change("c", intent, before, 4, signerapi.ChangeStateExpired)}, "", 1},
 		// The node answers a used ID with the change it named, so content
 		// no longer live needs a new one whatever ended the last.
-		"applied, then removed": {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateApplied)}, "", "", 2},
-		"stale receipt":         {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateStale)}, "", "", 2},
+		"applied, then removed": {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateApplied)}, "", 2},
+		"stale receipt":         {[]signerapi.Change{change("c", intent, now, 1, signerapi.ChangeStateStale)}, "", 2},
 		"the last attempt": {[]signerapi.Change{
-			change("c", intent, now, 3, signerapi.ChangeStateFailed), change("b", intent, now, 1, signerapi.ChangeStateUnknown)}, "", "", 4},
-		"other content": {[]signerapi.Change{change("c", "other", now, 1, signerapi.ChangeStatePending)}, "", "", 1},
+			change("c", intent, now, 3, signerapi.ChangeStateFailed), change("b", intent, now, 1, signerapi.ChangeStateUnknown)}, "", 4},
+		"other content": {[]signerapi.Change{change("c", "other", now, 1, signerapi.ChangeStatePending)}, "", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := standingOf(tc.changes, signerapi.ChangeKindPolicies, intent, now, nil)
@@ -100,8 +100,8 @@ func TestStandingOf(t *testing.T) {
 				}
 				return c.ID
 			}
-			if id(s.open) != tc.open || id(s.rejected) != tc.rejected || s.request != requestID(intent, now, tc.attempt) {
-				t.Fatalf("open %q, rejected %q, request %s", id(s.open), id(s.rejected), s.request)
+			if id(s.open) != tc.open || s.request != requestID(intent, now, tc.attempt) {
+				t.Fatalf("open %q, request %s", id(s.open), s.request)
 			}
 		})
 	}
