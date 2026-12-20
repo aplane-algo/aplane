@@ -46,6 +46,9 @@ type approvalRequest struct {
 	kind              approvalKind
 	signRequest       *protocol.SignRequestMessage
 	enrollmentRequest *protocol.ClientEnrollmentRequestMessage
+	// relabelled says the signer refused an approval of the enrollment
+	// request under the label it had, which its label now replaced.
+	relabelled bool
 }
 
 func (r approvalRequest) id() string {
@@ -74,6 +77,9 @@ type enrollmentOutcome struct {
 	label       string
 	success     bool
 	err         string
+	// waiting is the request as it waits now, when the signer refused the
+	// approval because the request no longer carries the label shown.
+	waiting *protocol.WaitingEnrollment
 }
 
 func (o enrollmentOutcome) String() string {
@@ -375,7 +381,6 @@ func (a *approver) handleInput(input string) {
 	}
 	if a.queue[0].kind == approvalKindClientEnrollment {
 		if !a.answerEnrollment(a.queue[0], respMsg, approved) {
-			a.prompt()
 			return
 		}
 	} else {
@@ -396,23 +401,34 @@ func (a *approver) handleInput(input string) {
 }
 
 // answerEnrollment delivers an enrollment answer and prints the signer's
-// verdict. It reports whether the request is settled: a delivery failure
-// keeps it queued for a retry, while a refused answer (the request is no
-// longer waiting, or the registry write failed) is final and is shown.
+// verdict. It reports whether the request is settled, and asks for an answer
+// again when it is not: a delivery failure keeps it queued for a retry, and
+// an approval refused because the request now carries another label shows it
+// under that label, with a new code. Any other refused answer (the request
+// is no longer waiting, or the registry write failed) is final.
 func (a *approver) answerEnrollment(req approvalRequest, respMsg any, approved bool) bool {
 	raw, err := a.answer(respMsg)
 	if err != nil {
 		logErrorf("error delivering enrollment answer: %v", err)
 		logWarnf("request remains pending; retry your response")
+		a.prompt()
 		return false
 	}
 	outcome, err := decodeEnrollmentOutcome(raw, req.enrollmentRequest.SSHFingerprint, approved)
 	if err != nil {
 		logErrorf("%v", err)
 		logWarnf("request remains pending; retry your response")
+		a.prompt()
 		return false
 	}
 	fmt.Println(outcome)
+	if waiting := outcome.waiting; waiting != nil {
+		request := req.enrollmentRequest
+		request.Label, request.RemoteAddr, request.Timestamp = waiting.Label, waiting.RemoteAddr, waiting.RequestedAt
+		a.queue[0].relabelled = true
+		a.showHead()
+		return false
+	}
 	return true
 }
 
@@ -430,6 +446,7 @@ func decodeEnrollmentOutcome(raw []byte, fingerprint string, approved bool) (enr
 			return enrollmentOutcome{}, fmt.Errorf("malformed approve enrollment result: %w", err)
 		}
 		outcome.success, outcome.err, outcome.label = result.Success, result.Error, result.Label
+		outcome.waiting = result.Waiting
 		if result.Fingerprint != "" {
 			outcome.fingerprint = result.Fingerprint
 		}
@@ -645,6 +662,7 @@ func buildApprovalResponse(req approvalRequest, approved bool, reason string) (i
 				},
 				Fingerprint: req.enrollmentRequest.SSHFingerprint,
 				Role:        string(auth.RoleClient),
+				ShownLabel:  req.enrollmentRequest.Label,
 			}, nil
 		}
 		return protocol.RejectEnrollmentMessage{
@@ -672,7 +690,7 @@ func buildApprovalResponse(req approvalRequest, approved bool, reason string) (i
 func displayRequest(req approvalRequest, queueLen, width int) {
 	switch req.kind {
 	case approvalKindClientEnrollment:
-		displayClientEnrollmentRequest(req.enrollmentRequest, queueLen, width)
+		displayClientEnrollmentRequest(req.enrollmentRequest, req.relabelled, queueLen, width)
 	default:
 		displaySignRequest(req.signRequest, queueLen, width)
 	}
@@ -822,8 +840,9 @@ func violationLine(v protocol.PolicyViolation) string {
 }
 
 // displayClientEnrollmentRequest shows a client enrollment request to the user
-// on a terminal width columns wide.
-func displayClientEnrollmentRequest(req *protocol.ClientEnrollmentRequestMessage, queueLen, width int) {
+// on a terminal width columns wide, its label whole, on as many rows as it
+// needs, when relabelled.
+func displayClientEnrollmentRequest(req *protocol.ClientEnrollmentRequestMessage, relabelled bool, queueLen, width int) {
 	fmt.Println("\n" + strings.Repeat("=", 60))
 	if queueLen > 1 {
 		fmt.Printf("🔑 CLIENT ENROLLMENT REQUEST (1 of %d pending)\n", queueLen)
@@ -835,8 +854,12 @@ func displayClientEnrollmentRequest(req *protocol.ClientEnrollmentRequestMessage
 	// label is the client's own text, quoted in ASCII, and no value can wrap
 	// onto a line of its own that reads like a field.
 	fmt.Println(termsafe.Field("SSH Key:     ", req.SSHFingerprint, width))
+	quoted := termsafe.QuotedField
+	if relabelled {
+		quoted = termsafe.QuotedRows
+	}
 	if req.Label != "" {
-		fmt.Println(termsafe.QuotedField("Label:       ", req.Label, width))
+		fmt.Println(quoted("Label:       ", req.Label, width))
 	}
 	fmt.Println(termsafe.Field("Remote Addr: ", req.RemoteAddr, width))
 	fmt.Println(termsafe.Field("Requested:   ", time.Unix(req.Timestamp, 0).Format(time.RFC3339), width))

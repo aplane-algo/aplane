@@ -41,7 +41,7 @@ func enrollTestAgent(t *testing.T, server *Signer, label string) string {
 	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, label, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, ""); err != nil {
+	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, label, ""); err != nil {
 		t.Fatal(err)
 	}
 	return fingerprint

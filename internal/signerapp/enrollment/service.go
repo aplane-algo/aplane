@@ -28,6 +28,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/enrollqueue"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
 // AuditLogger records enrollment changes; the answers record the admin
@@ -45,7 +46,7 @@ type AuditLogger interface {
 // Registry is the product runtime's registries and enrollment queue.
 type Registry interface {
 	QueueEnrollment(key ssh.PublicKey, role auth.Role, label, remoteAddr string) (pending, added bool, err error)
-	ApproveEnrollment(fingerprint string, role auth.Role, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error)
+	ApproveEnrollment(fingerprint string, role auth.Role, shownLabel, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error)
 	RejectEnrollment(fingerprint string) (entry enrollqueue.Entry, rejected bool, err error)
 	PendingEnrollments() []enrollqueue.Entry
 	ImportClientKey(key ssh.PublicKey, label string) (added, cleared bool, err error)
@@ -174,7 +175,12 @@ func (s Service) Request(key ssh.PublicKey, role auth.Role, label, remoteAddr st
 // Approve enrolls the key of a waiting request in the request's role, which
 // must be the role the request asks for, so an approval made against a
 // request that has since changed is refused rather than applied to it.
-// req.Label, when set, replaces the label the key asked for.
+// req.ShownLabel must be the request's label too, whatever the role and
+// whether or not req.Label replaces it: the operator recognises who asks by
+// it, and a key that asks again may change it. A refusal for it
+// (enrollment_label_changed) enrolls nothing, leaves the request waiting
+// and carries it as it waits now. req.Label, when set, replaces the label
+// the key asked for.
 //
 // An agent is enrolled under the node's agent_changes mode, which decides
 // whether its changes wait for the operator's review, and given every
@@ -213,8 +219,9 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 	// gives is read under the same hold, so no key write or agent_changes
 	// update lands between the check and the publish.
 	s.MutationLock.Lock()
-	if err := s.requireWaiting(fingerprint, role); err != nil {
+	if waiting, err := s.requireWaiting(fingerprint, role, req.ShownLabel); err != nil {
 		s.MutationLock.Unlock()
+		result.Waiting = waiting
 		return result, err
 	}
 	given, err := s.givesLocked(role, fingerprint)
@@ -234,7 +241,7 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 		s.MutationLock.Unlock()
 		return result, fmt.Errorf("the key's earlier changes could not be ended, so it was not enrolled; repair the cause and retry the approval: %w", err)
 	}
-	entry, enrolled, cleared, err := s.Registry.ApproveEnrollment(fingerprint, role, label)
+	entry, enrolled, cleared, err := s.Registry.ApproveEnrollment(fingerprint, role, req.ShownLabel, label)
 	s.MutationLock.Unlock()
 	if enrolled {
 		s.audit(func(a AuditLogger) {
@@ -259,6 +266,9 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 		return result, notWaiting(fingerprint)
 	case errors.Is(err, productruntime.ErrRoleMismatch):
 		return result, roleMismatch(fingerprint, entry.Role, role)
+	case errors.Is(err, productruntime.ErrLabelChanged):
+		result.Waiting, err = labelChanged(entry)
+		return result, err
 	case errors.Is(err, productruntime.ErrEnrolledInOtherRole):
 		return result, protocol.WithCode(protocol.ErrCodeInvalidRequest, fmt.Errorf("key %s is enrolled in another role; revoke it first", fingerprint))
 	}
@@ -266,25 +276,42 @@ func (s Service) Approve(ctx adminserver.SessionContext, req adminproto.ApproveE
 	return result, err
 }
 
-// requireWaiting refuses an approval of fingerprint as role unless its
-// request waits and asks for role, before anything reads the store for
-// it, so the refusal says what is wrong with the approval rather than with
-// what it gives. It reads the queue the runtime stands committed to, which
-// ApproveEnrollment republishes and acts on. Deliberately layered:
-// ApproveEnrollment checks both again as it publishes, under the
-// registry's own lock, since a request can lapse or be answered from
-// elsewhere meanwhile.
-func (s Service) requireWaiting(fingerprint string, role auth.Role) error {
+// requireWaiting refuses an approval of fingerprint as role, shown to the
+// operator under shownLabel, unless its request waits, asks for role and
+// carries that label, before anything reads the store for it or ends the
+// key's earlier changes, so the refusal says what is wrong with the
+// approval rather than with what it gives. It reads the queue the runtime
+// stands committed to, which ApproveEnrollment republishes and acts on.
+// Deliberately layered: ApproveEnrollment checks all three again as it
+// publishes, under the registry's own lock, since a request can lapse, be
+// repeated under another label or be answered from elsewhere meanwhile. A
+// refusal for the label returns the request as it waits.
+func (s Service) requireWaiting(fingerprint string, role auth.Role, shownLabel string) (*adminproto.WaitingEnrollment, error) {
 	for _, entry := range s.Registry.PendingEnrollments() {
 		if entry.Fingerprint != fingerprint {
 			continue
 		}
 		if entry.Role != role {
-			return roleMismatch(fingerprint, entry.Role, role)
+			return nil, roleMismatch(fingerprint, entry.Role, role)
 		}
-		return nil
+		if entry.Label != shownLabel {
+			return labelChanged(entry)
+		}
+		return nil, nil
 	}
-	return notWaiting(fingerprint)
+	return nil, notWaiting(fingerprint)
+}
+
+// labelChanged refuses an approval that names another label than the
+// waiting request's, with the request as it waits.
+func labelChanged(entry enrollqueue.Entry) (*adminproto.WaitingEnrollment, error) {
+	now := "it has no label now"
+	if entry.Label != "" {
+		now = "its label is now " + termsafe.ResultLabel(entry.Label)
+	}
+	return &adminproto.WaitingEnrollment{Label: entry.Label, RemoteAddr: entry.RemoteAddr, RequestedAt: entry.RequestedAt},
+		protocol.WithCode(protocol.ResultCodeEnrollmentLabelChanged,
+			fmt.Errorf("the request of key %s does not carry the label the approval was shown: %s; review the request again", entry.Fingerprint, now))
 }
 
 func notWaiting(fingerprint string) error {

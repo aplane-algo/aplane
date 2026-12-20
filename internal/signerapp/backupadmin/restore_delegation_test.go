@@ -43,7 +43,7 @@ func enrollAgent(t *testing.T, ir *productruntime.Runtime) string {
 		t.Fatal(err)
 	}
 	fingerprint := ssh.FingerprintSHA256(key)
-	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, ""); err != nil {
+	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, "builder", ""); err != nil {
 		t.Fatal(err)
 	}
 	return fingerprint

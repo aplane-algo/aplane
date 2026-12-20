@@ -27,12 +27,12 @@ func TestEnrollmentChangedRefreshesClientsScreenOnly(t *testing.T) {
 		{"import key", func(m Model) Model { m.viewState = ViewImportClientKey; return m }, true},
 		{"request popup over enrolled clients", func(m Model) Model {
 			m.viewState = ViewEnrolledClients
-			return updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
+			return updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 		}, true},
 		{"key list", func(m Model) Model { m.viewState = ViewKeyList; return m }, false},
 		{"request popup over key list", func(m Model) Model {
 			m.viewState = ViewKeyList
-			return updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
+			return updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 		}, false},
 	}
 	for _, tt := range tests {
@@ -60,7 +60,7 @@ func TestEnrollmentChangedRefreshesClientsScreenOnly(t *testing.T) {
 // that followed the announcement refreshed it under the popup.
 func TestDeferredRequestIsOnTheListUnderneath(t *testing.T) {
 	m := approvalTestModel(ViewEnrolledClients)
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 	if m.viewState != ViewClientEnrollmentPopup {
 		t.Fatalf("view = %v, want the request popup", m.viewState)
 	}

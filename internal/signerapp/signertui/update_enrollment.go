@@ -9,39 +9,41 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 )
 
-// queueEnrollmentRequest shows an announced enrollment request, or queues it
-// behind the one already on screen. A request announced twice (at login,
-// after it was already shown) is not shown twice, and neither is one the
-// operator has already answered from the popup or the Enrolled Clients list.
-func (m *Model) queueEnrollmentRequest(req PendingEnrollmentRequest) {
+// queueEnrollmentRequest shows the popup of an enrollment request, announced
+// or opened from the Enrolled Clients list, or queues it behind the one
+// already on screen, which nothing replaces. It reports false, showing
+// nothing, for a key whose request is on the popup or in its queue already
+// (announced again at login, after it was shown) or is being answered.
+func (m *Model) queueEnrollmentRequest(req PendingEnrollmentRequest) bool {
 	if m.enrollmentAnswerInFlight(req.SSHFingerprint) {
-		return
+		return false
 	}
 	if m.enrollmentApproval.request != nil {
-		if m.enrollmentApproval.request.ID == req.ID {
-			return
+		if m.enrollmentApproval.request.SSHFingerprint == req.SSHFingerprint {
+			return false
 		}
 		for _, queued := range m.enrollmentApproval.queue {
-			if queued.ID == req.ID {
-				return
+			if queued.SSHFingerprint == req.SSHFingerprint {
+				return false
 			}
 		}
 		m.enrollmentApproval.queue = append(m.enrollmentApproval.queue, req)
-		return
+		return true
 	}
 	m.enrollmentApproval.request = &req
 	m.enrollmentApproval.shownAt = signingNow()
 	m.enrollmentApproval.focus = 1 // Default to reject button (safety-first)
+	return true
 }
 
 // enrollmentAnswer is an approve or reject sent for a request and not yet
 // settled. id names it: its reply, or the signer's untyped failure or a
 // send that failed, settles it and no other answer, the same request's
-// included.
+// included. request is the request as the operator was shown it.
 type enrollmentAnswer struct {
-	fingerprint string
-	id          string
-	approve     bool
+	request PendingEnrollmentRequest
+	id      string
+	approve bool
 }
 
 // dropQueuedEnrollment drops every announcement of fingerprint's request
@@ -57,16 +59,43 @@ func (m *Model) dropQueuedEnrollment(fingerprint string) {
 }
 
 // settleEnrollmentAnswer forgets the answer id names once its reply, or a
-// failure standing for it, has come. A reply whose id names no recorded
-// answer settles nothing.
-func (m *Model) settleEnrollmentAnswer(id string) {
+// failure standing for it, has come, and returns the request it answered. A
+// reply whose id names no recorded answer settles nothing.
+func (m *Model) settleEnrollmentAnswer(id string) PendingEnrollmentRequest {
+	var settled PendingEnrollmentRequest
 	answering := make([]enrollmentAnswer, 0, len(m.enrollmentApproval.answering))
 	for _, answer := range m.enrollmentApproval.answering {
 		if id == "" || answer.id != id {
 			answering = append(answering, answer)
+		} else {
+			settled = answer.request
 		}
 	}
 	m.enrollmentApproval.answering = answering
+	return settled
+}
+
+// reshowRelabelled shows the popup of a client's request again, as it waits
+// now, after the signer refused its approval because the request no longer
+// carries the label the popup showed. It reports whether it did: an agent's
+// confirmation shows its own (takeAgentApprovalResult), and a request
+// answered again meanwhile is not shown.
+func (m *Model) reshowRelabelled(request PendingEnrollmentRequest, msg ApproveEnrollmentResultMsg) bool {
+	if msg.Waiting == nil || request.Role != auth.RoleClient {
+		return false
+	}
+	request.Label, request.RemoteAddr = msg.Waiting.Label, msg.Waiting.RemoteAddr
+	request.relabelled = true
+	return m.queueEnrollmentRequest(request)
+}
+
+// relabelledText says, where a request is shown again, why its approval was
+// refused.
+func relabelledText(label string) string {
+	if label == "" {
+		return "The signer refused: the request no longer has a label."
+	}
+	return "The signer refused: the request's label is now the one shown."
 }
 
 // enrollmentAnswerInFlight reports whether fingerprint's request is being
@@ -77,28 +106,28 @@ func (m Model) enrollmentAnswerInFlight(fingerprint string) bool {
 		return true
 	}
 	for _, answer := range m.enrollmentApproval.answering {
-		if answer.fingerprint == fingerprint {
+		if answer.request.SSHFingerprint == fingerprint {
 			return true
 		}
 	}
 	return false
 }
 
-// sendEnrollmentAnswer approves or rejects fingerprint's request, recording
-// the answer in flight until its reply, or a failure naming its id,
-// settles it, and drops other announcements of the request.
-func (m *Model) sendEnrollmentAnswer(fingerprint string, role auth.Role, approve bool, digest string) (string, tea.Cmd) {
-	answer := enrollmentAnswer{fingerprint: fingerprint, approve: approve}
+// sendEnrollmentAnswer approves or rejects a request as the operator was
+// shown it, recording the answer in flight until its reply, or a failure
+// naming its id, settles it, and drops other announcements of the request.
+func (m *Model) sendEnrollmentAnswer(shown PendingEnrollmentRequest, approve bool) (string, tea.Cmd) {
+	answer := enrollmentAnswer{request: shown, approve: approve}
 	var cmd tea.Cmd
 	if approve {
 		answer.id = newRequestID("approve-enrollment")
-		cmd = m.sendApproveEnrollmentCmd(answer.id, fingerprint, role, digest)
+		cmd = m.sendApproveEnrollmentCmd(answer.id, shown)
 	} else {
 		answer.id = newRequestID("reject-enrollment")
-		cmd = m.sendRejectEnrollmentCmd(answer.id, fingerprint)
+		cmd = m.sendRejectEnrollmentCmd(answer.id, shown.SSHFingerprint)
 	}
 	m.enrollmentApproval.answering = append(append([]enrollmentAnswer(nil), m.enrollmentApproval.answering...), answer)
-	m.dropQueuedEnrollment(fingerprint)
+	m.dropQueuedEnrollment(shown.SSHFingerprint)
 	return answer.id, cmd
 }
 
@@ -115,10 +144,10 @@ func (m Model) failEnrollmentAnswer(id string, err error) (Model, tea.Cmd, bool)
 			continue
 		}
 		if answer.approve {
-			next, cmd := m.handleApproveEnrollmentResult(ApproveEnrollmentResultMsg{ID: id, Fingerprint: answer.fingerprint, Error: err.Error()})
+			next, cmd := m.handleApproveEnrollmentResult(ApproveEnrollmentResultMsg{ID: id, Fingerprint: answer.request.SSHFingerprint, Error: err.Error()})
 			return next, cmd, true
 		}
-		next, cmd := m.handleRejectEnrollmentResult(RejectEnrollmentResultMsg{ID: id, Fingerprint: answer.fingerprint, Error: err.Error()})
+		next, cmd := m.handleRejectEnrollmentResult(RejectEnrollmentResultMsg{ID: id, Fingerprint: answer.request.SSHFingerprint, Error: err.Error()})
 		return next, cmd, true
 	}
 	return m, nil, false
@@ -154,9 +183,7 @@ func (m Model) handleClientEnrollmentPopupKeys(msg tea.KeyMsg) (tea.Model, tea.C
 	if m.enrollmentApproval.request != nil {
 		req = *m.enrollmentApproval.request
 	}
-	requestID, fingerprint := req.ID, req.SSHFingerprint
-
-	m, cmd, focus, _ := m.handleApprovalKeys(msg, m.enrollmentApproval.focus, requestID,
+	m, cmd, focus, _ := m.handleApprovalKeys(msg, m.enrollmentApproval.focus, req.SSHFingerprint,
 		func(m Model, _ string, approved bool) (Model, tea.Cmd) {
 			// A key repeated from the request just answered must not
 			// approve the one that replaces it. Rejecting is always
@@ -169,12 +196,12 @@ func (m Model) handleClientEnrollmentPopupKeys(msg tea.KeyMsg) (tea.Model, tea.C
 			if approved && req.Role == auth.RoleAgent {
 				return m.confirmAgentFromPopup(req)
 			}
-			_, answer := m.sendEnrollmentAnswer(fingerprint, req.Role, approved, "")
+			_, answer := m.sendEnrollmentAnswer(req, approved)
 			return m.leaveEnrollmentPopup(answer)
 		})
 	// The focus moved for the request the key was pressed on. Once that
 	// request is answered, the next one keeps the Reject focus it opened with.
-	if req := m.enrollmentApproval.request; req != nil && req.ID == requestID {
+	if shown := m.enrollmentApproval.request; shown != nil && shown.SSHFingerprint == req.SSHFingerprint {
 		m.enrollmentApproval.focus = focus
 	}
 	return m, cmd

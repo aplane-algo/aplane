@@ -874,6 +874,11 @@ var ErrEnrolledInOtherRole = errors.New("key is enrolled in another role")
 // has since changed, and is refused rather than applied to the new one.
 var ErrRoleMismatch = errors.New("the waiting request asks for another role")
 
+// ErrLabelChanged reports an approval naming a label other than the one the
+// waiting request carries: the key asked again under another label since the
+// operator was shown the request, and they recognise who asks by the label.
+var ErrLabelChanged = errors.New("the waiting request carries another label")
+
 // RegistryPath returns the product store's registry file for role.
 func (ir *Runtime) RegistryPath(role auth.Role) string {
 	return filepath.Join(ir.keyPaths.ProductDir(), ".ssh", registryFiles[role])
@@ -1370,7 +1375,11 @@ func (ir *Runtime) PendingEnrollments() []enrollqueue.Entry {
 // ApproveEnrollment enrolls the key of a pending request in the role it
 // asks for and removes the request. role is the role the operator approved,
 // and must be the request's: a request that changed role since the operator
-// saw it is refused with ErrRoleMismatch. label, when set, replaces the
+// saw it is refused with ErrRoleMismatch. shownLabel is the request's label
+// as the operator was shown it, empty for none, and must be the one it
+// carries now, or the approval is refused with ErrLabelChanged and entry is
+// the request as it waits. Both are compared here, under the lock a
+// repeated request replaces the label under. label, when set, replaces the
 // label the client asked for.
 // enrolled reports that the key is now in the live registry when it was not
 // before, and cleared that the request is now gone from the live queue; the
@@ -1381,7 +1390,7 @@ func (ir *Runtime) PendingEnrollments() []enrollqueue.Entry {
 // leaves an enrolled key whose request is still listed. Approving it again
 // is a no-op for the registry and clears the request; rejecting it is
 // refused with ErrAlreadyEnrolled.
-func (ir *Runtime) ApproveEnrollment(fingerprint string, role auth.Role, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error) {
+func (ir *Runtime) ApproveEnrollment(fingerprint string, role auth.Role, shownLabel, label string) (entry enrollqueue.Entry, enrolled, cleared bool, err error) {
 	ir.clientsMu.Lock()
 	defer ir.clientsMu.Unlock()
 	if err := ir.ensureQueueDurableLocked(); err != nil {
@@ -1393,6 +1402,9 @@ func (ir *Runtime) ApproveEnrollment(fingerprint string, role auth.Role, label s
 	}
 	if entry.Role != role {
 		return entry, false, false, fmt.Errorf("approved as %s, but the request asks for %s: %w", role, entry.Role, ErrRoleMismatch)
+	}
+	if entry.Label != shownLabel {
+		return entry, false, false, ErrLabelChanged
 	}
 	if label == "" {
 		label = entry.Label

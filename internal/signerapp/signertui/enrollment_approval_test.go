@@ -35,7 +35,7 @@ func stoppedClock(t *testing.T) *time.Time {
 }
 
 func enrollmentRequest(id string) ClientEnrollmentRequestReceivedMsg {
-	return ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: id, SSHFingerprint: "SHA256:" + id}}
+	return ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:" + id}}
 }
 
 // An enrollment request that just appeared refuses approval, as a signing
@@ -79,7 +79,7 @@ func TestNextEnrollmentRequestOpensOnRejectAndUnarmed(t *testing.T) {
 
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyLeft}) // onto Approve
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEnter})
-	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "two" {
+	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:two" {
 		t.Fatalf("the popup did not move on to the second request: %+v", m.enrollmentApproval.request)
 	}
 	if m.enrollmentApproval.focus != 1 {
@@ -87,14 +87,14 @@ func TestNextEnrollmentRequestOpensOnRejectAndUnarmed(t *testing.T) {
 	}
 
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
-	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "two" {
+	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:two" {
 		t.Fatalf("y on the request that just appeared was accepted: %+v", m.enrollmentApproval.request)
 	}
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEnter})
-	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "three" {
+	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:three" {
 		t.Fatalf("Enter did not answer the second request: %+v", m.enrollmentApproval.request)
 	}
-	if got := m.enrollmentApproval.answering; len(got) != 2 || got[1].fingerprint != "SHA256:two" || got[1].id == "" || got[1].approve {
+	if got := m.enrollmentApproval.answering; len(got) != 2 || got[1].request.SSHFingerprint != "SHA256:two" || got[1].id == "" || got[1].approve {
 		t.Fatalf("answers in flight = %v", got)
 	}
 }
@@ -133,7 +133,7 @@ func TestEnrollmentPopupArmsWhenItBecomesVisible(t *testing.T) {
 func TestEnrollmentPopupEscapesWhatTheClientSent(t *testing.T) {
 	m := approvalTestModel(ViewClientEnrollmentPopup)
 	m.enrollmentApproval.request = &PendingEnrollmentRequest{
-		ID: "one", SSHFingerprint: "SHA256:one", Label: "ops\u202elaptop\u009b31m", RemoteAddr: "10.0.0.7:5122",
+		SSHFingerprint: "SHA256:one", Label: "ops\u202elaptop\u009b31m", RemoteAddr: "10.0.0.7:5122",
 	}
 	view := stripANSI(m.renderClientEnrollmentPopup())
 	if strings.ContainsAny(view, "\u202e\u009b") {

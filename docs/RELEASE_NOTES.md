@@ -2,12 +2,37 @@
 
 Entries are newest first and include pre-release development history. Older
 token, setup-file, and protocol-v5 entries describe behavior superseded by the
-enrolled-key model and current admin protocol v16; they are not current setup
+enrolled-key model and current admin protocol v17; they are not current setup
 instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
 ## This release is new-install only
+
+- **An enrollment approval is bound to the label the operator was shown.** A
+  key that asks to be enrolled again replaces its waiting request's label,
+  so a label could change between the operator's listing and their approval,
+  which enrolled the key under one they never saw. The label carries no
+  authority and the fingerprint was already bound, but the operator
+  recognises who is asking by it. Admin protocol v17: `approve_enrollment`
+  carries `shown_label`, required for a request that has a label.
+  - An approval of a client or an agent is refused with the new code
+    `enrollment_label_changed`, and the request left waiting, unless
+    `shown_label` is the label the request carries as the key is enrolled,
+    also when `label` replaces it. The result's `waiting` carries the
+    request's label, address and time now. Rejecting names no label.
+  - apadmin's popup for a client comes back with the label and address the
+    request has now, and an agent's confirmation stays open with the new
+    label; each says why, shows the label whole, and waits a second before
+    it takes an approval. `apapprover` shows the request again under a new
+    code.
+  - On the Enrolled Clients screen `a` on a client's request opens that
+    popup; it used to approve at once. An agent's still opens its
+    confirmation.
+  - `apadmin clients approve` takes `--shown-label`, which a request that
+    has a label now needs; `clients list` prints the argument to add, quoted
+    for the shell, and a refusal prints the label and origin now with the
+    argument for them.
 
 - **A policy's own text can't pass for Explain's.** Explain, in apadmin,
   apagent and appolicy, printed descriptions, external checks' JSON Pointers

@@ -243,6 +243,12 @@ const (
 	// the node's agent_changes mode, so it needs the digest of both and an
 	// omitted one is refused; a client's gives nothing, so any digest is.
 	ResultCodeEnrollmentDelegationMismatch = "enrollment_delegation_mismatch"
+	// ResultCodeEnrollmentLabelChanged refuses an enrollment approval of any
+	// role, enrolling nothing and leaving the request waiting, whose
+	// shown_label is not the label the request carries now: the key asked
+	// again under another label since the operator was shown it. The result
+	// carries the request as it waits.
+	ResultCodeEnrollmentLabelChanged = "enrollment_label_changed"
 	// ResultCodeAgentChangesUnsaved refuses an agent's enrollment approval,
 	// or a restore or rollback that gives keys to enrolled agents, having
 	// done nothing, while the node's agent_changes mode is in effect but not

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -565,6 +566,53 @@ func mustMarshal(t *testing.T, msg any) []byte {
 	return raw
 }
 
+// An approval names the label the request was shown with. Refused because
+// the request carries another now, the request stays at the head, shown
+// again as it waits now under a new code: the old code approves nothing, and
+// the new one names the new label. Any other refusal stays final.
+func TestApproverShowsARelabelledRequestAgain(t *testing.T) {
+	var sent []protocol.ApproveEnrollmentMessage
+	a := &approver{send: func(v any) error { t.Fatal("signing send used for an enrollment answer"); return nil }}
+	waiting := &protocol.WaitingEnrollment{Label: "root-ops", RemoteAddr: "10.0.0.2:2", RequestedAt: 1790000000}
+	a.answer = func(v any) ([]byte, error) {
+		msg := v.(protocol.ApproveEnrollmentMessage)
+		sent = append(sent, msg)
+		reply := protocol.ApproveEnrollmentResultMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollmentResult, ID: msg.ID},
+			Success: msg.ShownLabel == waiting.Label, Fingerprint: msg.Fingerprint}
+		if !reply.Success {
+			reply.Code, reply.Error, reply.Waiting = protocol.ResultCodeEnrollmentLabelChanged, "another label", waiting
+		}
+		return mustMarshal(t, reply), nil
+	}
+	request := enrollmentApproval("enroll-1")
+	request.enrollmentRequest.Label, request.enrollmentRequest.RemoteAddr = "laptop", "10.0.0.1:1"
+	a.enqueue(request)
+	stale := a.headCode
+	shown := captureStdout(t, func() { a.handleInput("y " + stale) })
+	if len(sent) != 1 || sent[0].ShownLabel != "laptop" || len(a.queue) != 1 || a.headCode == stale {
+		t.Fatalf("sent %+v, %d waiting, code reused %v; want the label shown sent and the request kept under a new code", sent, len(a.queue), a.headCode == stale)
+	}
+	for _, want := range []string{"another label", `Label:       "root-ops"`, "Remote Addr: 10.0.0.2:2", "Requested:   " + time.Unix(1790000000, 0).Format(time.RFC3339), a.headCode} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("the request shown again lacks %q:\n%s", want, shown)
+		}
+	}
+	waiting.Label = strings.Repeat(`\`, 64)
+	shown = captureStdout(t, func() { a.handleInput("y " + a.headCode) })
+	if row := `           + "` + strings.Repeat(`\`, 64) + `"`; strings.Count(shown, row) != 1 || !strings.Contains(shown, `Label:       "\\`) {
+		t.Fatalf("a label changed again is not shown whole:\n%s", shown)
+	}
+	sent = sent[:1]
+	a.handleInput("y " + stale)
+	if len(sent) != 1 {
+		t.Fatal("the code of the label shown before approved the one shown now")
+	}
+	a.handleInput("y " + a.headCode)
+	if len(sent) != 2 || sent[1].ShownLabel != waiting.Label || len(a.queue) != 0 {
+		t.Fatalf("sent %+v, %d waiting; want the label shown now approved", sent, len(a.queue))
+	}
+}
+
 // An approval must carry the code of the request on screen. A "y" typed for a
 // request the requester withdrew, and sent once its replacement is shown,
 // cannot approve the replacement. Rejection needs no code.
@@ -673,7 +721,7 @@ func TestEnrollmentRequestLabelCannotImitateAField(t *testing.T) {
 			rendered := captureStdout(t, func() {
 				displayClientEnrollmentRequest(&protocol.ClientEnrollmentRequestMessage{
 					SSHFingerprint: fingerprint, Label: label, RemoteAddr: "203.0.113.9:51234",
-				}, 1, width)
+				}, false, 1, width)
 			})
 			name := fmt.Sprintf("label %q width %d", label, width)
 			labelRows := 0

@@ -101,7 +101,7 @@ func TestApproveEnrollmentAppliedNotDurableIsAudited(t *testing.T) {
 	}
 	defer func() { fsutil.TestHook = nil }()
 
-	approved, err := fs.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient})
+	approved, err := fs.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient, ShownLabel: "laptop"})
 	if !errors.Is(err, productruntime.ErrAppliedNotDurable) || approved.Label != "laptop" {
 		t.Fatalf("Approve() = (%q, %v), want the applied-not-durable failure", approved.Label, err)
 	}

@@ -122,9 +122,9 @@ func (m Model) handleEnrolledKeysList(msg EnrolledKeysListMsg) (tea.Model, tea.C
 // up, otherwise (an answer given from the popup) the status bar, so a failed
 // approval is never silent.
 func (m Model) handleApproveEnrollmentResult(msg ApproveEnrollmentResultMsg) (Model, tea.Cmd) {
-	m.settleEnrollmentAnswer(msg.ID)
+	answered := m.settleEnrollmentAnswer(msg.ID)
 	m, stays := m.takeAgentApprovalResult(msg)
-	if stays {
+	if stays || m.reshowRelabelled(answered, msg) {
 		return m, nil
 	}
 	status := func(fingerprint string) string {
@@ -233,9 +233,10 @@ func (m Model) handleRevokeAllEnrolledKeysResult(msg RevokeAllEnrolledKeysResult
 
 // handleEnrolledClientsKeys handles keyboard input on the enrolled-clients
 // screen. The cursor moves over waiting requests first, then enrolled keys;
-// a and x answer a request, r revokes an enrolled key, A revokes every key,
-// i imports a public key file. There is no manual refresh: the signer's
-// enrollment_changed notification keeps the lists current.
+// a opens a request's approval, x rejects it, r revokes an enrolled key, A
+// revokes every key, i imports a public key file. There is no manual
+// refresh: the signer's enrollment_changed notification keeps the lists
+// current.
 func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "q":
@@ -258,13 +259,17 @@ func (m Model) handleEnrolledClientsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if auth.Role(req.Role) == auth.RoleAgent {
 				return m.openAgentEnrollmentConfirm(req.Fingerprint, req.Label, req.EnrollmentDelegation, req.GeneratedKeys == nil), nil
 			}
-			_, cmd := m.sendEnrollmentAnswer(req.Fingerprint, auth.Role(req.Role), true, "")
-			return m, cmd
+			// The list is fetched again on its own, so a row can change as
+			// the key is pressed. A client is approved from its request's
+			// popup, which holds still.
+			if !m.queueEnrollmentRequest(listedRequest(req)) {
+				m.clients.status = "An answer to this request was sent; waiting for the signer."
+			}
 		}
 	case "x":
 		if req, ok := m.selectedPendingRequest(); ok {
 			m.clients.status = ""
-			_, cmd := m.sendEnrollmentAnswer(req.Fingerprint, auth.Role(req.Role), false, "")
+			_, cmd := m.sendEnrollmentAnswer(listedRequest(req), false)
 			return m, cmd
 		}
 	case "r":
@@ -295,6 +300,15 @@ func (m Model) selectedPendingRequest() (protocol.PendingEnrollmentInfo, bool) {
 		return m.clients.pending[m.clients.selected], true
 	}
 	return protocol.PendingEnrollmentInfo{}, false
+}
+
+// listedRequest is a waiting request as the list has it, as its popup
+// shows it.
+func listedRequest(req protocol.PendingEnrollmentInfo) PendingEnrollmentRequest {
+	return PendingEnrollmentRequest{
+		SSHFingerprint: req.Fingerprint, Role: auth.Role(req.Role), Label: req.Label, RemoteAddr: req.RemoteAddr,
+		GeneratedKeys: req.GeneratedKeys, Delegation: req.EnrollmentDelegation,
+	}
 }
 
 func (m Model) selectedEnrolledKey() (protocol.EnrolledKeyInfo, bool) {

@@ -61,11 +61,24 @@ func (w enrollmentWire) pending(fingerprint string) map[string]any {
 	return nil
 }
 
+// approve approves fingerprint's request under the label it waits with.
 func (w enrollmentWire) approve(fingerprint string, role auth.Role, digest string) map[string]any {
+	w.t.Helper()
+	label := ""
+	for _, entry := range w.server.productRuntime().PendingEnrollments() {
+		if entry.Fingerprint == fingerprint {
+			label = entry.Label
+		}
+	}
+	return w.approveShown(fingerprint, role, label, digest)
+}
+
+// approveShown approves fingerprint's request as shown under label.
+func (w enrollmentWire) approveShown(fingerprint string, role auth.Role, label, digest string) map[string]any {
 	w.t.Helper()
 	return w.send(protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: "approve"},
-		Fingerprint: fingerprint, Role: string(role), DelegationDigest: digest,
+		Fingerprint: fingerprint, Role: string(role), ShownLabel: label, DelegationDigest: digest,
 	})
 }
 
@@ -409,7 +422,7 @@ func TestApprovalAfterTheQueueIsRepairedEnrolls(t *testing.T) {
 
 	fingerprint := ssh.FingerprintSHA256(first)
 	approve := func() error {
-		_, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient})
+		_, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: fingerprint, Role: auth.RoleClient, ShownLabel: "first"})
 		return err
 	}
 	if err := approve(); err == nil || !strings.Contains(err.Error(), "unreadable") {

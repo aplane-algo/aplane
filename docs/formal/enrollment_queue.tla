@@ -47,10 +47,12 @@ Code anchors:
     internal/signerapp/enrollment/service.go Request, which answers a
     not-yet-durable queue write with an error so the key retries.
   - Approve/Reject/Import/Revoke transcribe runtime.go ApproveEnrollment
-    (ErrRoleMismatch; registry before queue; a late registry write still
-    clears the request; an enrolled key is audited whether or not the write
-    was durable), RejectEnrollment (refuses a request whose key its role's
-    registry holds), ImportClientKey (enrolls in the client role, clears a
+    (ErrRoleMismatch; ErrLabelChanged, which moves no document and is no
+    step here, labels not being modeled; registry before queue; a late
+    registry write still clears the request; an enrolled key is audited
+    whether or not the write was durable), RejectEnrollment (refuses a
+    request whose key its role's registry holds), ImportClientKey (enrolls
+    in the client role, clears a
     waiting request of any role), and RevokeAuthorizedKey, over
     publishRegistryLocked (every other registry made durable before an
     addition, then the overlap check, ErrEnrolledInOtherRole) and

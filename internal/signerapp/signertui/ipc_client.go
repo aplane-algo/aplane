@@ -538,7 +538,7 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 	}),
 	MsgTypeApproveEnrollmentResult: decodeAs(func(result ApproveEnrollmentResultMessage) tea.Msg {
 		return ApproveEnrollmentResultMsg{ID: result.ID, Success: result.Success, Code: result.Code, Error: result.Error,
-			Fingerprint: result.Fingerprint, Label: result.Label, Delegation: result.EnrollmentDelegation}
+			Fingerprint: result.Fingerprint, Label: result.Label, Waiting: result.Waiting, Delegation: result.EnrollmentDelegation}
 	}),
 	MsgTypeRejectEnrollmentResult: decodeAs(func(result RejectEnrollmentResultMessage) tea.Msg {
 		return RejectEnrollmentResultMsg{ID: result.ID, Success: result.Success, Error: result.Error, Fingerprint: result.Fingerprint}
@@ -698,7 +698,6 @@ var signerMessageDecoders = map[string]func(raw []byte) (tea.Msg, error){
 	MsgTypeClientEnrollmentRequest: decodeAs(func(req ClientEnrollmentRequestMessage) tea.Msg {
 		return ClientEnrollmentRequestReceivedMsg{
 			Request: PendingEnrollmentRequest{
-				ID:             req.ID,
 				SSHFingerprint: req.SSHFingerprint,
 				Role:           auth.Role(req.Role),
 				Label:          req.Label,
@@ -989,17 +988,18 @@ func (m Model) sendSignResponseCmd(requestID string, approved bool) tea.Cmd {
 }
 
 // sendApproveEnrollmentCmd enrolls the key of a waiting enrollment request
-// in the role the operator was shown, which the signer compares with the
-// request's, under request ID id. An agent's approval confirms what it gives,
-// the agent_changes mode with any aplane keys, with digest, which an agent
-// given no key has too; a client's approval sends none.
-func (m Model) sendApproveEnrollmentCmd(id, fingerprint string, role auth.Role, digest string) tea.Cmd {
+// in the role and under the label the operator was shown, which the signer
+// compares with the request's, under request ID id. An agent's approval
+// confirms what it gives, the agent_changes mode with any aplane keys, with
+// its digest, which an agent given no key has too; a client's has none.
+func (m Model) sendApproveEnrollmentCmd(id string, shown PendingEnrollmentRequest) tea.Cmd {
 	return operationCmd(m.adminClient, id, func(c *IPCClient) error {
 		return c.sendMessage(ApproveEnrollmentMessage{
 			BaseMessage:      BaseMessage{Type: MsgTypeApproveEnrollment, ID: id},
-			Fingerprint:      fingerprint,
-			Role:             string(role),
-			DelegationDigest: digest,
+			Fingerprint:      shown.SSHFingerprint,
+			Role:             string(shown.Role),
+			ShownLabel:       shown.Label,
+			DelegationDigest: shown.Delegation.DelegationDigest,
 		})
 	})
 }

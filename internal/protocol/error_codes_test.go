@@ -137,6 +137,7 @@ var codeWireValues = map[string]string{
 	"ResultCodeReferenceNameHeld":               "reference_name_held",
 	"ResultCodeReferenceImportUncertain":        "reference_import_uncertain",
 	"ResultCodeEnrollmentDelegationMismatch":    "enrollment_delegation_mismatch",
+	"ResultCodeEnrollmentLabelChanged":          "enrollment_label_changed",
 	"ResultCodeAgentChangesUnsaved":             "agent_changes_unsaved",
 	"ResultCodeAgentChangesChanged":             "agent_changes_changed",
 	"ResultCodeDirectChangeLimit":               "direct_change_limit",

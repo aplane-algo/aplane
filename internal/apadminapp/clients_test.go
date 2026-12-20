@@ -6,6 +6,7 @@ package apadminapp
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -202,6 +203,9 @@ func TestClientsListPutsTheLabelOnItsOwnQuotedLine(t *testing.T) {
 				t.Errorf("label line not one quoted ASCII line of 80 columns: %q", line)
 			}
 			continue
+		}
+		if strings.HasPrefix(strings.TrimLeft(line, " "), "--shown-label='") && len(line) <= 80 {
+			continue // an approval's argument, which holds the label whole
 		}
 		if strings.Contains(line, "Fake") || strings.Contains(line, "\u7530") {
 			t.Errorf("a label is on a key's row: %q", line)
@@ -460,5 +464,85 @@ func TestClientsApproveConfirmsWhatItGives(t *testing.T) {
 	if err != nil || stderr != "agent key "+fp+" enrolled\n            gave the agent no aplane key, under agent_changes direct\n"+
 		"            its changes are applied without your review\n" {
 		t.Fatalf("approval of an agent given no key = %v, printed:\n%s", err, stderr)
+	}
+}
+
+// clients list gives a labelled request's approval argument, the label whole
+// and quoted for a POSIX shell, on a row that fits 80 columns, so a shell
+// passes back exactly the label; an unlabelled request takes none, and a
+// label that would wrap, or is not plain text, is left to apadmin's screens.
+func TestClientsListGivesTheLabelArgument(t *testing.T) {
+	longest := strings.Repeat("x", 64)
+	for label, given := range map[string]bool{
+		"laptop": true, "ops laptop": true, "two  spaces": true, "-x": true, "--label": true, "--": true, "a=b": true,
+		`bob's "laptop"`: true, `C:\Users\bob`: true, "$(reboot) `id` !! ~ * #": true, longest: true, strings.Repeat(`\`, 64): true,
+		strings.Repeat("x", 63) + "'": false, hostileLabel: false, "\u7530": false, "": false,
+	} {
+		requester := &fakeRequester{handle: func(message, result any) error {
+			if result, ok := result.(*protocol.PendingEnrollmentsListMessage); ok {
+				result.Requests = []protocol.PendingEnrollmentInfo{{Fingerprint: "SHA256:one", Role: "client", Label: label}}
+			}
+			return nil
+		}}
+		var stdout bytes.Buffer
+		if err := (Catalog{Client: requester, Streams: Streams{Stdout: &stdout, Stderr: &bytes.Buffer{}}}).Run("clients", []string{"list"}); err != nil {
+			t.Fatalf("clients list: %v", err)
+		}
+		_, argument, found := strings.Cut(stdout.String(), "            to approve, add\n")
+		if found != given || strings.Contains(stdout.String(), "Enrolled Clients screen") != (!given && label != "") {
+			t.Fatalf("label %q: the argument given is %v, want %v:\n%s", label, found, given, stdout.String())
+		}
+		if !given {
+			continue
+		}
+		argument, _, _ = strings.Cut(argument, "\n")
+		if len(argument) > 80 {
+			t.Fatalf("label %q: the argument's row is %d columns", label, len(argument))
+		}
+		passed, err := exec.Command("sh", "-c", "printf '%s|' "+argument).Output()
+		if err != nil || string(passed) != "--shown-label="+label+"|" {
+			t.Fatalf("label %q: a shell passes %q from %q (%v)", label, passed, argument, err)
+		}
+		_, flags, err := SplitFlags([]string{"SHA256:one", strings.TrimSuffix(string(passed), "|")}, "shown-label")
+		if err != nil || flags["shown-label"] != label {
+			t.Fatalf("label %q: approve takes it as %q (%v)", label, flags["shown-label"], err)
+		}
+	}
+}
+
+// clients approve sends the label the operator names as shown, beside one
+// that replaces it. A refusal because the request carries another label now
+// prints that one, escaped, and where the request came from, in either
+// role, and the command fails with the signer's code.
+func TestClientsApproveNamesTheLabelShown(t *testing.T) {
+	const fp = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	for _, role := range []string{"client", "agent"} {
+		for now, want := range map[string]string{
+			"ops": "            label \"ops\"\n            to approve, add\n            --shown-label='ops'\n",
+			"":    "            no label; to approve, leave out --shown-label\n",
+			// The label is whole, so what changed in it shows.
+			strings.Repeat(`\`, 64): `            label "` + strings.Repeat(`\`, 60) + "\"\n                + \"" + strings.Repeat(`\`, 60) + "\"\n                + \"" +
+				strings.Repeat(`\`, 8) + "\"\n            to approve, add\n--shown-label='" + strings.Repeat(`\`, 64) + "'\n",
+		} {
+			var sent protocol.ApproveEnrollmentMessage
+			requester := &fakeRequester{handle: func(message, result any) error {
+				sent, _ = message.(protocol.ApproveEnrollmentMessage)
+				*result.(*protocol.ApproveEnrollmentResultMessage) = protocol.ApproveEnrollmentResultMessage{
+					Code: protocol.ResultCodeEnrollmentLabelChanged, Error: "another label", Fingerprint: fp,
+					Waiting: &protocol.WaitingEnrollment{Label: now, RemoteAddr: "10.0.0.2:2", RequestedAt: 1790000000},
+				}
+				return nil
+			}}
+			var stderr bytes.Buffer
+			err := (Catalog{Client: requester, Streams: Streams{Stdout: &bytes.Buffer{}, Stderr: &stderr}}).Run("clients",
+				[]string{"approve", fp, "--role", role, "--shown-label", "builder", "--label", "mine"})
+			if sent.ShownLabel != "builder" || sent.Label != "mine" || sent.Role != role {
+				t.Fatalf("sent %+v, want builder as the label shown and mine as its replacement", sent)
+			}
+			want := "the request as it waits now, from 10.0.0.2:2 at 2026-09-21T14:13:20Z:\n" + want
+			if protocol.CodeForError(err) != protocol.ResultCodeEnrollmentLabelChanged || stderr.String() != want {
+				t.Fatalf("%s now labelled %q: %v, printed:\n%s\nwant:\n%s", role, now, err, stderr.String(), want)
+			}
+		}
 	}
 }

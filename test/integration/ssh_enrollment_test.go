@@ -603,6 +603,18 @@ func TestAgentEnrollmentEndToEnd(t *testing.T) {
 	if len(pending) != 1 || pending[0].GeneratedKeys == nil || *pending[0].GeneratedKeys != 1 {
 		t.Fatalf("pending after the agent generated a key = %+v, want it to count that key", pending)
 	}
+
+	// The agent asks again under another label after the operator listed the
+	// request: the approval of what was listed is refused, showing the label
+	// now, and the approval of that is taken.
+	node.request("renamed")
+	refused := approveShownViaIPC(t, node.ipc, node.fingerprint, "agent", pending[0].Label, "", pending[0].DelegationDigest)
+	if refused.Success || refused.Code != protocol.ResultCodeEnrollmentLabelChanged || refused.Waiting == nil || refused.Waiting.Label != "renamed" {
+		t.Fatalf("approval of the label listed before = %+v, want enrollment_label_changed with the label now", refused)
+	}
+	if approved := approveShownViaIPC(t, node.ipc, node.fingerprint, "agent", refused.Waiting.Label, "", pending[0].DelegationDigest); !approved.Success || approved.Label != "renamed" {
+		t.Fatalf("approval of the label now = %+v", approved)
+	}
 }
 
 // An operator can enroll a key without a request from the client.
@@ -1273,15 +1285,29 @@ func mustApproveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, f
 	return result.Label
 }
 
-// approveEnrollmentViaIPC approves a waiting request as role, confirming
-// what it gives with digest, and returns the signer's answer.
+// approveEnrollmentViaIPC approves a waiting request as role, under the
+// label its listing shows, confirming what it gives with digest, and
+// returns the signer's answer.
 func approveEnrollmentViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, role, label, digest string) protocol.ApproveEnrollmentResultMessage {
+	t.Helper()
+	shown := ""
+	for _, request := range mustListPendingEnrollmentsViaIPC(t, ipcClient) {
+		if request.Fingerprint == fingerprint {
+			shown = request.Label
+		}
+	}
+	return approveShownViaIPC(t, ipcClient, fingerprint, role, shown, label, digest)
+}
+
+// approveShownViaIPC is approveEnrollmentViaIPC for a request shown under
+// shown.
+func approveShownViaIPC(t *testing.T, ipcClient *transport.IPCClient, fingerprint, role, shown, label, digest string) protocol.ApproveEnrollmentResultMessage {
 	t.Helper()
 	id := fmt.Sprintf("approve-%d", time.Now().UnixNano())
 	var result protocol.ApproveEnrollmentResultMessage
 	ipcRequest(t, ipcClient, protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: id},
-		Fingerprint: fingerprint, Role: role, Label: label, DelegationDigest: digest,
+		Fingerprint: fingerprint, Role: role, ShownLabel: shown, Label: label, DelegationDigest: digest,
 	}, id, protocol.MsgTypeApproveEnrollmentResult, &result)
 	return result
 }

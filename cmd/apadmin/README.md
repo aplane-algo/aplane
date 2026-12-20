@@ -70,8 +70,8 @@ Batch commands use the same local IPC transport as the TUI:
 ./apadmin keytype enable aplane.ed25519.v1
 ./apadmin cosigner list
 ./apadmin clients list
-./apadmin clients approve SHA256:... --label laptop
-./apadmin clients approve SHA256:... --role agent --delegation-digest HEX
+./apadmin clients approve SHA256:... --shown-label=laptop
+./apadmin clients approve SHA256:... --role agent --shown-label=builder --delegation-digest HEX
 ./apadmin clients import id_ed25519.pub
 ./apadmin endpoint export --out endpoint.json
 ./apadmin generations list

@@ -87,9 +87,9 @@ func TestEnrollmentPopupLabelCannotImitateAField(t *testing.T) {
 				for _, withError := range []bool{false, true} {
 					name := fmt.Sprintf("label %q width %d standalone %v error %v", label, width, standalone, withError)
 					m := sizedForTest(t, Model{viewState: ViewKeyList, standalone: standalone, connectionState: ConnectionConnected}, width, MinHeight)
-					for i := range 2 {
+					for _, key := range []string{fingerprint, "SHA256:other"} {
 						m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
-							ID: fmt.Sprintf("r%d", i), SSHFingerprint: fingerprint, Label: label, RemoteAddr: "203.0.113.9:51234"}})
+							SSHFingerprint: key, Label: label, RemoteAddr: "203.0.113.9:51234"}})
 					}
 					if withError {
 						m = updateModel(t, m, ErrorMsg{Error: errors.New(longDaemonError)})
@@ -157,8 +157,7 @@ func TestClientScreensKeepEachFieldOnItsRow(t *testing.T) {
 func TestStoredNonASCIILabelShowsAsEscapes(t *testing.T) {
 	const label, want = "田中のノートPC", `"\u7530\u4e2d\u306e\u30ce\u30fc\u30c8PC"`
 	m := sizedForTest(t, Model{viewState: ViewKeyList, connectionState: ConnectionConnected}, MinWidth, MinHeight)
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "r0",
-		SSHFingerprint: "SHA256:RealRealRealRealRealRealRealRealRealReal123", Label: label, RemoteAddr: "203.0.113.9:51234"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:RealRealRealRealRealRealRealRealRealReal123", Label: label, RemoteAddr: "203.0.113.9:51234"}})
 	if view := stripANSI(m.View()); !strings.Contains(view, "Label: "+want) {
 		t.Errorf("the popup does not show the label as escapes:\n%s", view)
 	}

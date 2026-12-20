@@ -27,7 +27,7 @@ func TestCommittedFingerprintsCountWhatAFailedWriteIntended(t *testing.T) {
 		if i == 1 {
 			failSyncAndCorrupt(t, ir.RegistryPath(auth.RoleAgent))
 		}
-		_, enrolled, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleAgent, "")
+		_, enrolled, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleAgent, "agent", "")
 		if !enrolled {
 			t.Fatalf("approval %d: enrolled = false, err %v", i, err)
 		}

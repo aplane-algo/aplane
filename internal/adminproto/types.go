@@ -115,24 +115,37 @@ type EnrollmentDelegation struct {
 }
 
 // ApproveEnrollmentRequest enrolls the key of a waiting enrollment request
-// in Role, which must be the role the request asks for. Label, when set,
-// replaces the label the key asked for. DelegationDigest confirms what the
+// in Role, which must be the role the request asks for. ShownLabel is the
+// request's label as the operator was shown it, empty for none, and must be
+// the one the request carries now. Label, when set, replaces the label the
+// key asked for. DelegationDigest confirms what the
 // approval gives, as the request's listing reported it: required for an
 // agent, whose approval gives it the mode with any keys, and empty for a
 // client.
 type ApproveEnrollmentRequest struct {
 	Fingerprint      string
 	Role             auth.Role
+	ShownLabel       string
 	Label            string
 	DelegationDigest string
 }
 
 // ApproveEnrollmentResult is what an approval did: the label recorded and
 // what the approval gives. A refusal for what it gives carries the
-// delegation it would give and the digest that confirms it.
+// delegation it would give and the digest that confirms it. Waiting is set
+// only on a refusal for the request's label.
 type ApproveEnrollmentResult struct {
-	Label string
+	Label   string
+	Waiting *WaitingEnrollment
 	EnrollmentDelegation
+}
+
+// WaitingEnrollment is what the key itself sent with its waiting request,
+// as it stands now: asking again replaces all of it.
+type WaitingEnrollment struct {
+	Label       string
+	RemoteAddr  string
+	RequestedAt time.Time
 }
 
 // BackupIdentityRequest is the admin-domain request to create a signer-managed

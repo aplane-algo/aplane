@@ -36,7 +36,7 @@ func parseClients(args []string) (catalogCommand, error) {
 		}
 		return observerCommand(Catalog.listClients), nil
 	case "approve":
-		fingerprint, flags, err := parseClientsFingerprintArgs("approve", args[1:], "role", "label", "delegation-digest")
+		fingerprint, flags, err := parseClientsFingerprintArgs("approve", args[1:], "role", "shown-label", "label", "delegation-digest")
 		if err != nil {
 			return catalogCommand{}, err
 		}
@@ -47,7 +47,7 @@ func parseClients(args []string) (catalogCommand, error) {
 			}
 		}
 		return unlockedCommand(func(c Catalog) error {
-			return c.approveClient(fingerprint, role, flags["label"], flags["delegation-digest"])
+			return c.approveClient(fingerprint, role, flags["shown-label"], flags["label"], flags["delegation-digest"])
 		}), nil
 	case "reject":
 		fingerprint, _, err := parseClientsFingerprintArgs("reject", args[1:])
@@ -92,7 +92,7 @@ func parseClientsFingerprintArgs(verb string, args []string, flagNames ...string
 }
 
 // clientsFlagValue names each clients flag's value in a usage line.
-var clientsFlagValue = map[string]string{"role": "client|agent", "label": "text", "delegation-digest": "hex"}
+var clientsFlagValue = map[string]string{"role": "client|agent", "shown-label": "text", "label": "text", "delegation-digest": "hex"}
 
 func parseClientsImportArgs(args []string) (path, label string, err error) {
 	const usage = "usage: apadmin clients import <public-key-file|-> [--label <text>]"
@@ -170,6 +170,7 @@ func (c Catalog) listClients() error {
 			line += "  " + time.Unix(req.RequestedAt, 0).UTC().Format(time.RFC3339)
 			_, _ = fmt.Fprintln(out, termsafe.Line(line))
 			printClientLabel(out, req.Label)
+			printShownLabelArgument(out, req.Label)
 			if auth.Role(req.Role) == auth.RoleAgent {
 				printAgentGives(out, req)
 			} else {
@@ -268,29 +269,54 @@ const clientLabelWidth = 80
 
 // printClientLabel prints a client's label on a line of its own under its
 // key's row: quoted in ASCII and cut to fit an 80-column terminal
-// (termsafe.QuotedField). A key's row is wider than that and wraps, so a
-// label on it could start a line that reads like another key's row.
+// (termsafe.QuotedField). A key's row is wider than that and wraps, so a label on it could start a
+// line that reads like another key's row.
 func printClientLabel(out io.Writer, label string) {
 	if label != "" {
 		_, _ = fmt.Fprintln(out, termsafe.QuotedField("            label ", label, clientLabelWidth))
 	}
 }
 
+// printShownLabelArgument prints, under a request's label, the argument that
+// approves the request under it, quoted for a POSIX shell. It is joined with
+// "=", since a label can begin with a dash. The argument is the label
+// itself, so it has a row of its own that does not wrap: one of 64 bytes, the
+// longest a node admits, just fits at the left edge, unless quotes in it
+// are escaped. A label that does not fit, or is not plain text, is approved
+// on apadmin's screens.
+func printShownLabelArgument(out io.Writer, label string) {
+	if label == "" {
+		return
+	}
+	argument := "--shown-label='" + strings.ReplaceAll(label, "'", `'\''`) + "'"
+	if len(argument) > clientLabelWidth || !termsafe.PrintableASCII(label) {
+		_, _ = fmt.Fprintln(out, "            to approve, use apadmin's Enrolled Clients screen, not this command")
+		return
+	}
+	_, _ = fmt.Fprintln(out, "            to approve, add")
+	_, _ = fmt.Fprintln(out, strings.Repeat(" ", min(12, clientLabelWidth-len(argument)))+argument)
+}
+
 // approveClient approves the waiting request of a key as role, which must
 // be the role the request asks for: approving an agent is stated, never a
-// default. An agent's approval confirms the keys it gives, none included,
-// and the agent_changes mode with digest, as clients list reported it; a
-// refusal for what it gives names the keys, the mode and the digest that
-// confirms them.
-func (c Catalog) approveClient(fingerprint string, role auth.Role, label, digest string) error {
+// default. shownLabel is the request's label as the operator read it, and a
+// refusal because the request carries another now prints that one; label,
+// when set, replaces it. An agent's approval confirms the keys it gives,
+// none included, and the agent_changes mode with digest, as clients list
+// reported it; a refusal for what it gives names the keys, the mode and the
+// digest that confirms them.
+func (c Catalog) approveClient(fingerprint string, role auth.Role, shownLabel, label, digest string) error {
 	var result protocol.ApproveEnrollmentResultMessage
 	if err := c.Client.Request(protocol.ApproveEnrollmentMessage{
 		BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveEnrollment, ID: c.requestID("clients-approve")},
-		Fingerprint: fingerprint, Role: string(role), Label: label, DelegationDigest: digest,
+		Fingerprint: fingerprint, Role: string(role), ShownLabel: shownLabel, Label: label, DelegationDigest: digest,
 	}, &result); err != nil {
 		return err
 	}
 	if !result.Success {
+		if result.Code == protocol.ResultCodeEnrollmentLabelChanged && result.Waiting != nil {
+			c.printWaitingLabel(*result.Waiting)
+		}
 		if result.Code == protocol.ResultCodeEnrollmentDelegationMismatch && printGiven(c.Streams.Stderr, "approving gives the agent", result.EnrollmentDelegation) {
 			c.info("to approve, add --delegation-digest %s", result.DelegationDigest)
 		}
@@ -303,6 +329,19 @@ func (c Catalog) approveClient(fingerprint string, role auth.Role, label, digest
 	}
 	printGiven(c.Streams.Stderr, "gave the agent", result.EnrollmentDelegation)
 	return nil
+}
+
+// printWaitingLabel says what label a request carries now, where it came
+// from and how to approve it, after a refusal for its label. The label is
+// whole, so the change shows.
+func (c Catalog) printWaitingLabel(waiting protocol.WaitingEnrollment) {
+	c.info("the request as it waits now, from %s at %s:", waiting.RemoteAddr, time.Unix(waiting.RequestedAt, 0).UTC().Format(time.RFC3339))
+	if waiting.Label == "" {
+		c.info("            no label; to approve, leave out --shown-label")
+		return
+	}
+	_, _ = fmt.Fprintln(c.Streams.Stderr, termsafe.QuotedRows("            label ", waiting.Label, clientLabelWidth))
+	printShownLabelArgument(c.Streams.Stderr, waiting.Label)
 }
 
 func (c Catalog) rejectClient(fingerprint string) error {

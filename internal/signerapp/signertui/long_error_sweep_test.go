@@ -290,8 +290,8 @@ func approvalPopups() []struct {
 func enrollmentRequests(t *testing.T, m Model, label string) Model {
 	for i := range 3 {
 		m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
-			ID: fmt.Sprintf("enroll-%d", i), SSHFingerprint: fmt.Sprintf("SHA256:%043d", i),
-			Label: label, RemoteAddr: "[2001:db8:1234:5678:9abc:def0:1234:5678]:54321"}})
+			SSHFingerprint: fmt.Sprintf("SHA256:%043d", i),
+			Label:          label, RemoteAddr: "[2001:db8:1234:5678:9abc:def0:1234:5678]:54321"}})
 	}
 	return m
 }

@@ -1135,7 +1135,10 @@ which defaults to 4 minutes. Enrollment requests do not use the signing
 approval timeout: they persist in the signer's queue for up to seven days after
 the latest request for that key, every request still waiting is announced to
 `apapprover` when it connects, and `y`/`n` answers one by fingerprint with
-`approve_enrollment` or `reject_enrollment`.
+`approve_enrollment` or `reject_enrollment`. An approval names the label the
+request was shown with; if the key has asked again under another label since,
+the signer refuses it, and the request is shown again as it waits now, under a
+new code.
 
 ## App Interaction
 

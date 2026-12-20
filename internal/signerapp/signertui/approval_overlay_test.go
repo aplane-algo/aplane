@@ -83,7 +83,7 @@ func TestBackgroundFailureUnderPopupReachesTheOperationInProgress(t *testing.T) 
 	m := approvalTestModel(ViewImportParams)
 	m = m.initGenericLSigParamsForKeyType("import-params-test-v1")
 	id := m.beginOperation(ViewImporting)
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "token-1"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 	m = updateModel(t, m, ErrorMsg{ID: id, Error: errors.New("authorization denied")})
 	if m.viewState != ViewClientEnrollmentPopup {
 		t.Fatalf("error replaced the enrollment popup: view %v", m.viewState)
@@ -146,7 +146,7 @@ func TestFailedImportReturnsToAParameterFormOnlyWhenFilled(t *testing.T) {
 func TestSecondApprovalShowsAfterFirstIsAnswered(t *testing.T) {
 	m := approvalTestModel(ViewKeyDetails)
 	m = updateModel(t, m, SignRequestReceivedMsg{Request: signRequest("sign-1")})
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "token-1"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 	if m.viewState != ViewSigningPopup {
 		t.Fatalf("view %v, want the signing popup kept in front", m.viewState)
 	}
@@ -172,7 +172,7 @@ func TestSessionEndAndLockDropPendingApprovals(t *testing.T) {
 	} {
 		m := approvalTestModel(ViewKeyList)
 		m = updateModel(t, m, SignRequestReceivedMsg{Request: signRequest("sign-1")})
-		m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "token-1"}})
+		m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 		m = updateModel(t, m, msg)
 		if m.signing.request != nil || m.enrollmentApproval.request != nil || isApprovalView(m.viewState) {
 			t.Errorf("%s left an approval pending: view %v", name, m.viewState)
@@ -219,16 +219,16 @@ func TestUnrelatedErrorKeepsOperationInProgress(t *testing.T) {
 // request announced twice (as happens at login) is shown once.
 func TestEnrollmentRequestsQueueBehindThePopup(t *testing.T) {
 	m := approvalTestModel(ViewKeyDetails)
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-2", SSHFingerprint: "SHA256:two"}})
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
-	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "enroll-1" {
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:two"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
+	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:one" {
 		t.Fatalf("first request is not on screen: view %v request %+v", m.viewState, m.enrollmentApproval.request)
 	}
-	if len(m.enrollmentApproval.queue) != 1 || m.enrollmentApproval.queue[0].ID != "enroll-2" {
+	if len(m.enrollmentApproval.queue) != 1 || m.enrollmentApproval.queue[0].SSHFingerprint != "SHA256:two" {
 		t.Fatalf("queue = %+v, want only enroll-2", m.enrollmentApproval.queue)
 	}
-	if !m.nextEnrollmentRequest() || m.enrollmentApproval.request.ID != "enroll-2" || len(m.enrollmentApproval.queue) != 0 {
+	if !m.nextEnrollmentRequest() || m.enrollmentApproval.request.SSHFingerprint != "SHA256:two" || len(m.enrollmentApproval.queue) != 0 {
 		t.Fatalf("after answering: request %+v queue %+v", m.enrollmentApproval.request, m.enrollmentApproval.queue)
 	}
 	if m.nextEnrollmentRequest() || m.enrollmentApproval.request != nil {
@@ -244,13 +244,13 @@ func TestAnsweredEnrollmentRequestIsNotShownAgain(t *testing.T) {
 	armImmediately(t)
 	m := approvalTestModel(ViewEnrolledClients)
 	m.clients.pending = []protocol.PendingEnrollmentInfo{{Fingerprint: "SHA256:one"}}
-	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
+	m = pressThrough(t, m, "a", "y")
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 	if m.viewState != ViewEnrolledClients || m.enrollmentApproval.request != nil {
 		t.Fatalf("a replay of an answered request was shown: view %v request %+v", m.viewState, m.enrollmentApproval.request)
 	}
 	m = updateModel(t, m, ApproveEnrollmentResultMsg{ID: m.enrollmentApproval.answering[0].id, Success: true, Fingerprint: "SHA256:one"})
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 	if m.viewState != ViewClientEnrollmentPopup {
 		t.Fatalf("a new request after the answer settled was not shown: view %v", m.viewState)
 	}
@@ -258,13 +258,13 @@ func TestAnsweredEnrollmentRequestIsNotShownAgain(t *testing.T) {
 	// From the popup: answering one request drops its other announcements
 	// from the queue, and the next distinct request follows.
 	m = approvalTestModel(ViewKeyList)
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 	m.enrollmentApproval.queue = []PendingEnrollmentRequest{
-		{ID: "enroll-1", SSHFingerprint: "SHA256:one"},
-		{ID: "enroll-2", SSHFingerprint: "SHA256:two"},
+		{SSHFingerprint: "SHA256:one"},
+		{SSHFingerprint: "SHA256:two"},
 	}
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
-	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "enroll-2" || len(m.enrollmentApproval.queue) != 0 {
+	if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:two" || len(m.enrollmentApproval.queue) != 0 {
 		t.Fatalf("after answering enroll-1: request %+v queue %+v", m.enrollmentApproval.request, m.enrollmentApproval.queue)
 	}
 }
@@ -275,7 +275,7 @@ func TestAnsweredEnrollmentRequestIsNotShownAgain(t *testing.T) {
 func TestEnrollmentAnswerFromPopupIsReported(t *testing.T) {
 	armImmediately(t)
 	m := approvalTestModel(ViewKeyList)
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
 	if m.viewState != ViewKeyList {
 		t.Fatalf("view after answering = %v, want the key list", m.viewState)
@@ -349,12 +349,12 @@ func TestEnrollmentSuccessFromPopupIsANoticeThatFits(t *testing.T) {
 // and the last Esc returns to the screen underneath.
 func TestEscDefersEnrollmentRequest(t *testing.T) {
 	m := approvalTestModel(ViewKeyDetails)
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-2", SSHFingerprint: "SHA256:two"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:two"}})
 
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = next.(Model)
-	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "enroll-2" {
+	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:two" {
 		t.Fatalf("after deferring enroll-1: view %v request %+v", m.viewState, m.enrollmentApproval.request)
 	}
 	if len(m.enrollmentApproval.answering) != 0 {
@@ -373,8 +373,8 @@ func TestEscDefersEnrollmentRequest(t *testing.T) {
 
 	// A deferred request is still waiting at the signer; its next
 	// announcement (a login replay, or the client asking again) shows it.
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
-	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "enroll-1" {
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
+	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:one" {
 		t.Fatalf("deferred request announced again was not shown: view %v request %+v", m.viewState, m.enrollmentApproval.request)
 	}
 
@@ -441,7 +441,7 @@ func TestSigningPopupArmsWhenItBecomesVisible(t *testing.T) {
 	t.Cleanup(func() { signingNow = saved })
 
 	m := approvalTestModel(ViewGenerating)
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: "SHA256:one"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: "SHA256:one"}})
 	m = updateModel(t, m, SignRequestReceivedMsg{Request: signRequest("sign-1")})
 	if m.viewState != ViewClientEnrollmentPopup {
 		t.Fatalf("view = %v, want the enrollment popup in front", m.viewState)

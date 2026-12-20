@@ -1191,7 +1191,7 @@ for approval:
 
 ```text
 apadmin clients list
-apadmin clients approve <fingerprint> [--role client|agent] [--label <text>] [--delegation-digest <hex>]
+apadmin clients approve <fingerprint> [--role client|agent] [--shown-label=<text>] [--label <text>] [--delegation-digest <hex>]
 apadmin clients reject <fingerprint>
 apadmin clients revoke <fingerprint>
 apadmin clients import <public-key-file|-> [--label <text>]
@@ -1215,6 +1215,14 @@ that this is unknown. The other verbs
 take an unlocked session. `approve` enrolls the key of a waiting request in
 the role it asks for, which `--role` names (`client` when not given): an
 approval naming another role is refused, so check the role `list` shows.
+A request that has a label needs `--shown-label=<text>` with that label, and
+one without takes none; `list` prints the argument to add, quoted for a POSIX
+shell. (Give it with the `=`: a label can begin with a dash.) The same key
+can ask again under another label, so if the label has changed since, the
+approval is refused with `enrollment_label_changed`, printing the label and
+origin the request has now and the argument for it; check it and approve
+again. For a label `list` can't give as an argument on one line, it says to
+approve on apadmin's Enrolled Clients screen instead.
 Every agent's approval needs `--delegation-digest`, the digest `list`
 printed, an agent given no aplane key included: it confirms the keys and
 the mode you saw. If a key was generated or restored, or `agent_changes`
@@ -1233,7 +1241,7 @@ keys the signer serves to match its store: after a key change whose reload
 failed it is refused as `key_index_stale` until a reload catches up (lock and
 unlock the signer to reload), then approve again. On
 success, `approve` prints the keys the agent was given.
-`--label` replaces the label the key asked for. `reject` drops a waiting
+`--label` replaces the label the key asked for, beside `--shown-label`. `reject` drops a waiting
 request; `revoke` removes an enrolled key, client or agent, and ends its
 connections. `import` pre-enrolls a client's key from a file holding one
 OpenSSH public-key line (such as `id_ed25519.pub`); the line's comment is the
