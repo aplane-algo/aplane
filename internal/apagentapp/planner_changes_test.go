@@ -115,22 +115,69 @@ func TestPlanFilesWithdrawnContentAgain(t *testing.T) {
 	}
 }
 
-// Every pending policies change for other content is withdrawn, whatever
-// filed it, beside a change that is filed, waited on or refused; no other
-// kind or state is.
+// Of the changes a node left applying, apply is to file again those whose
+// content the file gives that node, and no other.
+func TestPlanFilesAgainOnlyWhatTheFileAsksFor(t *testing.T) {
+	text := strings.Replace(planExample, "nodes:\n", "nodes:\n  spare: {endpoint: s, role: signer}\n", 1) + "  - {node: vault, network: mainnet, asset_id: 5}\n"
+	n := newTestNet(t, text, planExampleFiles(t))
+	n.nodes["vault"].SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 5})
+	plan := n.converge()
+	witnessID := findOp(plan, "gen:control.ops").Selector
+	live := n.nodes["vault"].Changes()
+	policies := live[slices.IndexFunc(live, func(c signerapi.Change) bool { return c.Kind == signerapi.ChangeKindPolicies })]
+	elsewhere := assetChange("other-chain", "r5", signerapi.ChangeStateApplying, 5)
+	elsewhere.Asset.GenesisHash = "elsewhere"
+	for _, tc := range []struct {
+		node   string
+		change signerapi.Change
+		wanted bool
+	}{
+		{"vault", assetChange("asset", "r1", signerapi.ChangeStateApplying, 5), true},
+		{"vault", assetChange("no-request", "", signerapi.ChangeStateApplying, 5), false},
+		{"vault", assetChange("other-asset", "r2", signerapi.ChangeStateApplying, 6), false},
+		{"vault", elsewhere, false},
+		{"spare", assetChange("other-node", "r3", signerapi.ChangeStateApplying, 5), false},
+		{"vault", referenceChange("reference", "r6", signerapi.ChangeStateApplying, "ops-cosigner", witnessID), true},
+		{"vault", referenceChange("other-witness", "r7", signerapi.ChangeStateApplying, "ops-cosigner", "other"), false},
+		{"spare", referenceChange("other-node-reference", "r8", signerapi.ChangeStateApplying, "ops-cosigner", witnessID), false},
+		{"vault", policiesChange("policies", policies.RequestID, signerapi.ChangeStateApplying, policies.Selectors...), true},
+		{"vault", policiesChange("other-policies", "by-hand", signerapi.ChangeStateApplying, policies.Selectors...), false},
+	} {
+		n.nodes[tc.node].AddChange(tc.change)
+		op := requireOp(t, n.plan(), "change:"+tc.node+"/"+tc.change.ID, StatusWaiting, CodeChangePending)
+		if wanted := op.refiling != nil; wanted != tc.wanted || strings.Contains(op.Detail, "apply files it again") != tc.wanted {
+			t.Errorf("%s is filed again: %v, want %v (%s)", tc.change.ID, wanted, tc.wanted, op.Detail)
+		}
+	}
+}
+
+// Every pending policies change with other content for a key the file gives a
+// policy is withdrawn, whatever filed it, beside a change that is filed, waited
+// on or refused; no other kind or state is. One for other keys alone is
+// another's, perhaps: the plan lists it, and holds nothing back for it.
 func TestPlanSupersedesEveryOtherPendingPoliciesChange(t *testing.T) {
 	n := newTestNet(t, planExample, planExampleFiles(t))
 	n.converge()
 	vault := n.nodes["vault"]
-	vault.AddChange(policiesChange("by-hand", "ticket-42", signerapi.ChangeStatePending, addressOf(3)))
-	vault.AddChange(policiesChange("no-id", "", signerapi.ChangeStatePending, addressOf(4)))
-	vault.AddChange(policiesChange("ended", "", signerapi.ChangeStateExpired, addressOf(4)))
+	treasury := findOp(n.plan(), "gen:vault.treasury").Selector
+	vault.AddChange(policiesChange("by-hand", "ticket-42", signerapi.ChangeStatePending, addressOf(3), "default"))
+	vault.AddChange(policiesChange("no-id", "", signerapi.ChangeStatePending, treasury))
+	vault.AddChange(policiesChange("ended", "", signerapi.ChangeStateExpired, "default"))
+	vault.AddChange(policiesChange("elsewhere", "", signerapi.ChangeStatePending, addressOf(3)))
+	// A key that inherits in the file is given no policy.
+	vault.AddChange(policiesChange("inherits", "", signerapi.ChangeStatePending, findOp(n.plan(), "gen:vault.hot").Selector))
 	vault.AddChange(assetChange("an-asset", "", signerapi.ChangeStatePending, 99))
 	n.files["signer-default.json"] = capped(t, "100000")
 	others := []string{"no-id", "by-hand"}
-	op := requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
+	plan := n.plan()
+	op := requireOp(t, plan, "pol:vault", StatusPropose, "")
 	if !slices.Equal(op.Supersedes, others) {
 		t.Fatalf("supersedes %v", op.Supersedes)
+	}
+	for _, id := range []string{"elsewhere", "inherits"} {
+		if op := requireOp(t, plan, "change:vault/"+id, StatusBlocked, CodeChangeUnwanted); !strings.Contains(op.Detail, "the file has no policy document for what it names") {
+			t.Fatalf("detail = %q", op.Detail)
+		}
 	}
 	vault.AddChange(policiesChange("wanted", op.Change.RequestID, signerapi.ChangeStatePending, "default"))
 	if op := requireOp(t, n.plan(), "pol:vault", StatusWaiting, CodeChangePending); !slices.Equal(op.Supersedes, others) {
@@ -408,7 +455,7 @@ func TestPlanPoliciesRequestNamesItsBase(t *testing.T) {
 	if parsed, _ := parseRequestID(op.Change.RequestID); parsed.base != policiesBase(ctx.PolicySetSHA256, ctx.SnapshotSHA256) {
 		t.Fatalf("request %s", op.Change.RequestID)
 	}
-	request := policiesRequest(ctx, []signerapi.PolicyChangeDocument{{Selector: "default", Document: "{}"}})
+	request := policiesFiling(ctx, []desiredDocument{{selector: "default", doc: []byte("{}")}})
 	if request.Policies.BasePolicySetSHA256 != ctx.PolicySetSHA256 || request.Policies.BaseSnapshotSHA256 != ctx.SnapshotSHA256 {
 		t.Fatalf("request = %+v", request.Policies)
 	}

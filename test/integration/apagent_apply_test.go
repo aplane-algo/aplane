@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package integration_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/apagentapp"
+	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
+)
+
+// apply applies the workspace's deployment file.
+func (w *planWorld) apply() apagentapp.ApplyResult {
+	w.t.Helper()
+	result, err := w.agent.Apply(w.t.Context(), apagentapp.ApplyRequest{File: filepath.Join(w.workspace, "deployment.yaml")})
+	if err != nil {
+		w.t.Fatalf("apply: %v", err)
+	}
+	for _, write := range result.Writes {
+		w.t.Logf("%s %s = %s %s %s", write.Kind, write.Op, write.Result, write.Code, write.Detail)
+	}
+	for _, op := range result.Plan.Ops {
+		w.t.Logf("%s = %s %s: %s", op.ID, op.Status, op.Code, op.Detail)
+	}
+	return result
+}
+
+// requireWrites requires an apply's writes, given as "kind op result".
+func (w *planWorld) requireWrites(result apagentapp.ApplyResult, want ...string) {
+	w.t.Helper()
+	var got []string
+	for _, write := range result.Writes {
+		got = append(got, fmt.Sprintf("%s %s %s", write.Kind, write.Op, write.Result))
+	}
+	if !slices.Equal(got, want) {
+		w.t.Fatalf("the apply sent %q, want %q", got, want)
+	}
+}
+
+// approveNext approves what an apply's next steps ask each operator to
+// review, and nothing else.
+func (w *planWorld) approveNext(result apagentapp.ApplyResult) {
+	w.t.Helper()
+	for _, step := range result.Next {
+		if step.Code != apagentapp.NextReviewChanges {
+			w.t.Fatalf("next = %+v, want reviews only", result.Next)
+		}
+		for _, id := range step.Changes {
+			w.approve(step.Node, id)
+		}
+	}
+}
+
+func (w *planWorld) setDirect(node string) {
+	w.t.Helper()
+	set := planMessage(protocol.MsgTypeUpdateAdminSetting)
+	var result protocol.UpdateAdminSettingResultMessage
+	ipcRequest(w.t, w.nodes[node].ipc, protocol.UpdateAdminSettingMessage{
+		BaseMessage: set, Key: adminproto.AdminSettingAgentChanges, Value: adminproto.AgentChangesDirect,
+	}, set.ID, protocol.MsgTypeUpdateAdminSettingResult, &result)
+	if !result.Success {
+		w.t.Fatalf("set agent_changes direct on %s = %+v", node, result)
+	}
+}
+
+// requireKeys requires how many keys each node holds: none was made twice.
+func (w *planWorld) requireKeys(want map[string]int) {
+	w.t.Helper()
+	for name, count := range want {
+		keys, err := w.nodes[name].client.GetKeysWithContext(w.t.Context())
+		if err != nil || len(keys.Keys) != count {
+			w.t.Fatalf("%s's keys = %+v, %v; want %d", name, keys, err, count)
+		}
+	}
+}
+
+// apagent takes an empty signer and an empty cosigner to a deployment
+// through apply alone, with the operators approving what it asks them to.
+func TestApagentAppliesUnderReview(t *testing.T) {
+	w, text := startPlanWorld(t)
+	assetOp := fmt.Sprintf("asset:vault/%s/%d", w.network, w.assetID)
+	w.write("deployment.yaml", text)
+	w.approveAgent("vault")
+	w.approveAgent("control")
+
+	first := w.apply()
+	w.requireWrites(first,
+		"generate gen:control.ops created", "generate gen:vault.hot created", "file "+assetOp+" pending",
+		"generate gen:vault.reserve created", "file ref:vault/ops-cosigner pending")
+	// Nothing more to send until the operator decides.
+	w.requireWrites(w.apply())
+	w.approveNext(first)
+
+	second := w.apply()
+	w.requireWrites(second, "generate gen:vault.treasury created", "file pol:control pending", "file pol:vault pending")
+
+	// The file changes while its policies wait for review: the open change is
+	// withdrawn, and its replacement filed.
+	w.write("treasury.json", w.treasuryPolicy("3000"))
+	third := w.apply()
+	w.requireWrites(third, "withdraw pol:vault withdrawn", "file pol:vault pending")
+	if state := w.change("vault", third.Writes[0].Change.ID).State; state != signerapi.ChangeStateWithdrawn {
+		t.Fatalf("the superseded change is %s", state)
+	}
+	w.approveNext(third)
+
+	last := w.apply()
+	w.requireWrites(last)
+	if last.Next != nil {
+		t.Fatalf("next = %+v with everything in place", last.Next)
+	}
+	w.requireConverged(*last.Plan)
+	w.requireConverged(w.plan(text))
+	w.requireKeys(map[string]int{"vault": 3, "control": 1})
+
+	// A file that contradicts a key that exists writes nothing, whatever else
+	// it asks for.
+	w.write("treasury.json", w.treasuryPolicy("4000"))
+	w.write("reserve.yaml", "schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@vault.hot\"]\nrekey: {authority: refused}\n")
+	conflict := w.apply()
+	w.requireWrites(conflict)
+	w.requirePlanned(*conflict.Plan, map[string]string{"gen:vault.reserve": "conflict contract_differs"})
+	if conflict.Next[0].Code != apagentapp.NextResolveConflict {
+		t.Fatalf("next = %+v", conflict.Next)
+	}
+}
+
+// Under agent_changes direct one apply does the whole deployment, and one
+// interrupted on the way is taken up by the next with nothing made twice.
+func TestApagentAppliesDirect(t *testing.T) {
+	w, text := startPlanWorld(t)
+	w.write("deployment.yaml", text)
+	for _, node := range []string{"vault", "control"} {
+		w.approveAgent(node)
+		w.setDirect(node)
+	}
+
+	// Interrupt a run once its first key exists, wherever it has got to.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		defer cancel()
+		for ctx.Err() == nil {
+			if keys, err := w.nodes["control"].client.GetKeysWithContext(ctx); err != nil || len(keys.Keys) > 0 {
+				return
+			}
+		}
+	}()
+	interrupted, err := w.agent.Apply(ctx, apagentapp.ApplyRequest{File: filepath.Join(w.workspace, "deployment.yaml")})
+	if !errors.Is(err, context.Canceled) || interrupted.Plan != nil || len(interrupted.Writes) == 0 {
+		t.Fatalf("the interrupted apply = %+v, %v", interrupted, err)
+	}
+	t.Logf("interrupted after %+v", interrupted.Writes)
+
+	result := w.apply()
+	for _, write := range result.Writes {
+		if write.Kind == apagentapp.WriteFile && write.Result != apagentapp.WriteApplied || write.Kind == apagentapp.WriteWithdraw {
+			t.Errorf("write %+v, want it applied", write)
+		}
+	}
+	w.requireConverged(*result.Plan)
+	w.requireWrites(w.apply())
+	w.requireKeys(map[string]int{"vault": 3, "control": 1})
+
+	// A rekey is left to a person, and named once everything else is there.
+	w.write("deployment.yaml", text+fmt.Sprintf("rekeys:\n  - {network: %s, account: \"@vault.hot\", to: \"@vault.treasury\"}\n", w.network))
+	result = w.apply()
+	w.requireWrites(result)
+	if len(result.Next) != 1 || result.Next[0].Code != apagentapp.NextRekey {
+		t.Fatalf("next = %+v, want the rekey", result.Next)
+	}
+}

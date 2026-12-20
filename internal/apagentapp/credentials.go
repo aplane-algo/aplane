@@ -3,10 +3,10 @@
 
 // Package apagentapp holds apagent's workflows: the agent's credential
 // directory, the nodes it knows, its enrollment at a node, a node's status,
-// and the plan of a deployment. apagent reaches a node only over SSH, with the agent key it
-// enrolled there: it is never an admin, so nothing here speaks IPC or the
-// admin protocol. The command line calls these functions, and the MCP server
-// will call the same ones.
+// and a deployment's plan and apply. apagent reaches a node only over SSH,
+// with the agent key it enrolled there: it is never an admin, so nothing here
+// speaks IPC or the admin protocol. The command line calls these functions,
+// and the MCP server will call the same ones.
 package apagentapp
 
 import (
@@ -27,6 +27,8 @@ const (
 	publicKeyFile  = "id_ed25519.pub"
 	knownHostsFile = "known_hosts"
 	nodesFile      = "nodes.yaml"
+	// applyLockFile is empty: an apply holds a lock on it.
+	applyLockFile = "apply.lock"
 )
 
 // credentialDirMode is the credential directory's mode. A group or other
@@ -165,7 +167,7 @@ func Open(dir string) (*Agent, error) {
 	if err := checkPrivateFile(filepath.Join(dir, identityFile), true); err != nil {
 		return nil, err
 	}
-	for _, name := range []string{knownHostsFile, nodesFile} {
+	for _, name := range []string{knownHostsFile, nodesFile, applyLockFile} {
 		if err := checkPrivateFile(filepath.Join(dir, name), false); err != nil {
 			return nil, err
 		}

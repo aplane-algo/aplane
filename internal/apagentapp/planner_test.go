@@ -4,6 +4,7 @@
 package apagentapp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,11 +12,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/apagentapp/fakenode"
-	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
@@ -25,7 +26,7 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-var testPrincipal = auth.RoleAgent.PrincipalID("SHA256:planner-test")
+var testPrincipal = fakenode.Principal
 
 // hostParams are the creation parameters of the test's host key types.
 var hostParams = []signerapi.CreationParamInfo{
@@ -123,24 +124,56 @@ func (n *testNet) bind() {
 	}
 }
 
-// plan plans the deployment, and requires that it wrote nothing.
+// connect is a deploymentJob's connect, to the fake nodes.
+func (n *testNet) connect(_ context.Context, left map[string]time.Duration) ([]planTarget, func()) {
+	var targets []planTarget
+	for _, declared := range n.bundle.Nodes {
+		target := planTarget{name: declared.Name, node: Node{Name: declared.Endpoint, URL: n.urls[declared.Name]}, patience: nodePatience}
+		if left != nil {
+			target.patience = min(target.patience, left[declared.Name])
+		}
+		if target.patience > 0 {
+			target.client = signerclient.NewSignerClient(n.urls[declared.Name])
+		} else {
+			target.err = errNoTimeLeft
+		}
+		targets = append(targets, target)
+	}
+	return targets, func() {}
+}
+
+// plan plans the deployment, a minute after anything before it, and requires
+// that it wrote nothing.
 func (n *testNet) plan() Plan {
 	n.t.Helper()
 	n.bind()
-	var targets []planTarget
-	for _, declared := range n.bundle.Nodes {
-		targets = append(targets, planTarget{
-			name: declared.Name, node: Node{Name: declared.Endpoint, URL: n.urls[declared.Name]},
-			client: signerclient.NewSignerClient(n.urls[declared.Name]), patience: nodePatience,
-		})
+	before := n.writes()
+	for _, node := range n.nodes {
+		node.PassMinute()
 	}
-	plan := planDeployment(n.t.Context(), n.bundle, testPrincipal, targets)
+	targets, _ := n.connect(n.t.Context(), nil)
+	plan := planDeployment(n.t.Context(), n.bundle, testPrincipal, targets, nil)
+	if after := n.writes(); !slices.Equal(after, before) {
+		n.t.Fatalf("the plan wrote: %q, then %q", before, after)
+	}
 	for name, node := range n.nodes {
 		if unanswered := node.Unanswered(); len(unanswered) > 0 {
 			n.t.Fatalf("the plan asked %s for %q", name, unanswered)
 		}
 	}
 	return plan
+}
+
+// writes lists every request that writes the nodes got, as "node METHOD
+// path".
+func (n *testNet) writes() []string {
+	var writes []string
+	for _, declared := range n.bundle.Nodes {
+		for _, write := range n.nodes[declared.Name].Writes() {
+			writes = append(writes, declared.Name+" "+write)
+		}
+	}
+	return writes
 }
 
 // resolver resolves the keys the plan matched.
@@ -160,77 +193,42 @@ func keyTypeInfo(role noderole.Role, keyType string) signerapi.KeyTypeInfo {
 	return signerapi.KeyTypeInfo{}
 }
 
-// apply does what apply would for the plan's created and proposed
-// operations, with the operator approving every change, and reports
-// whether there were any.
-func (n *testNet) apply(plan Plan) bool {
+// apply runs one apply, a minute after anything before it.
+func (n *testNet) apply() ApplyResult {
 	n.t.Helper()
-	resolve := resolverOf(plan)
-	acted := false
-	for _, op := range plan.Ops {
-		if op.Status != StatusCreate && op.Status != StatusPropose {
-			continue
-		}
-		acted = true
-		switch op.Kind {
-		case OpGenerate:
-			nodeName, label, _ := strings.Cut(strings.TrimPrefix(op.ID, "gen:"), ".")
-			id := deployment.KeyID{Node: nodeName, Label: label}
-			key, _ := n.bundle.Key(id)
-			declared, _ := n.bundle.Node(nodeName)
-			params, pending, err := n.bundle.Parameters(id, addressParameter(keyTypeInfo(declared.Role, key.KeyType)), resolve)
-			if err != nil || len(pending) > 0 {
-				n.t.Fatalf("%s is created with pending %v: %v", op.ID, pending, err)
-			}
-			n.nodes[nodeName].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: key.KeyType, Parameters: params, Label: label})
-		case OpReference:
-			for _, ref := range n.bundle.References {
-				if op.ID == "ref:"+ref.Node+"/"+ref.Name {
-					selector, _ := resolve(ref.Witness)
-					key, _ := n.bundle.Key(ref.Witness)
-					n.nodes[ref.Node].AddCosigner(ref.Name, key.KeyType, selector)
-				}
-			}
-		case OpAsset:
-			for _, asset := range n.bundle.Assets {
-				if op.ID == fmt.Sprintf("asset:%s/%s/%d", asset.Node, asset.Network, asset.AssetID) {
-					n.nodes[asset.Node].AddAsset(asset.Network, asset.AssetID, "Example", "EX", 6)
-				}
-			}
-		case OpPolicies:
-			n.applyPolicies(op, resolve)
-		}
+	n.bind()
+	for _, node := range n.nodes {
+		node.PassMinute()
 	}
-	return acted
+	result, err := applyDeployment(n.t.Context(), n.bundle, testPrincipal, n.connect)
+	if err != nil {
+		n.t.Fatalf("apply: %v", err)
+	}
+	unmatched := slices.ContainsFunc(result.Plan.Ops, func(op Op) bool { return op.Status != StatusMatched })
+	if unmatched != (len(result.Next) > 0) {
+		n.t.Fatalf("next = %+v for %s", result.Next, opSummary(*result.Plan))
+	}
+	return result
 }
 
-func (n *testNet) applyPolicies(op Op, resolve deployment.Resolver) {
-	declared, _ := n.bundle.Node(op.Node)
-	paths := map[string]string{"default": declared.Default}
-	for _, key := range n.bundle.Keys {
-		if selector, ok := resolve(key.ID); ok && !key.Inherits() {
-			paths[selector] = key.Policy
-		}
+// approve has every node's operator approve the agent's pending changes.
+func (n *testNet) approve() (applied int) {
+	for _, node := range n.nodes {
+		applied += node.Approve()
 	}
-	for _, selector := range op.Documents {
-		doc, pending, err := n.bundle.Policy(paths[selector], resolve)
-		if err != nil || len(pending) > 0 {
-			n.t.Fatalf("%s files %s with pending %v: %v", op.ID, selector, pending, err)
-		}
-		n.nodes[op.Node].SetPolicy(selector, string(doc))
-	}
+	return applied
 }
 
-// converge plans and applies until a plan does nothing, and returns it.
+// converge applies, with the operators approving every change, until neither
+// has anything left to do, and returns the plan then.
 func (n *testNet) converge() Plan {
 	n.t.Helper()
 	for range 8 {
-		plan := n.plan()
-		if !n.apply(plan) {
-			return plan
+		if len(n.apply().Writes) == 0 && n.approve() == 0 {
+			return n.plan()
 		}
 	}
-	n.t.Fatal("the deployment did not converge in 8 rounds")
+	n.t.Fatal("the deployment did not converge in 8 runs")
 	return Plan{}
 }
 
@@ -591,18 +589,10 @@ func TestPlanCosignedTypeThatDoesNotListItsCosignerYet(t *testing.T) {
 		CosignerComponentKeyTypes: []string{witness.Ed25519V1}}
 	n.nodes["vault"].AddKeyType(info)
 	requireOp(t, n.plan(), "gen:vault.treasury", StatusWaiting, CodeDependency)
-	n.apply(n.plan())
-	n.apply(n.plan())
-	plan := n.plan()
-	requireOp(t, plan, "gen:vault.treasury", StatusCreate, CodeUnpinned)
-	made, _, err := n.bundle.Parameters(deployment.KeyID{Node: "vault", Label: "treasury"}, addressParameter(info), resolverOf(plan))
-	if err != nil {
-		t.Fatal(err)
-	}
-	n.nodes["vault"].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: info.KeyType, Parameters: made, Label: "treasury"})
-	if op := findOp(n.plan(), "gen:vault.treasury"); op.Status != StatusMatched {
-		t.Fatalf("the cosigned account = %+v, want it matched", op)
-	}
+	n.apply()
+	n.approve()
+	requireOp(t, n.plan(), "gen:vault.treasury", StatusCreate, CodeUnpinned)
+	requireOp(t, n.converge(), "gen:vault.treasury", StatusMatched, "")
 }
 
 // A held key was made with another that is gone. A new one of that name has
@@ -679,11 +669,12 @@ keys:
 `, nil)
 	vault := n.nodes["vault"]
 	gone := vault.AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: "aplane.gone.v1", Label: "gone"})
-	vault.AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: "aplane.htlc.v1", Label: "other"})
+	other := vault.AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: "aplane.htlc.v1", Label: "other"})
 	requireOp(t, n.plan(), "gen:vault.gone", StatusBlocked, CodeKeyTypeUnavailable)
 	if op := requireOp(t, n.plan(), "gen:vault.other", StatusConflict, CodeContractDiffers); !strings.Contains(op.Detail, "key_type") {
 		t.Fatalf("detail = %q", op.Detail)
 	}
+	vault.DeleteKey(other.Address)
 	requireOp(t, n.converge(), "gen:vault.lock", StatusMatched, "")
 	n.text = strings.Replace(n.text, "aplane.gone.v1, policy: inherit", "aplane.gone.v1, policy: inherit, expected_selector: "+gone.Address, 1)
 	requireOp(t, n.plan(), "gen:vault.gone", StatusBlocked, CodeKeyTypeUnavailable)
@@ -949,7 +940,7 @@ func TestPlanPolicyStates(t *testing.T) {
 	// agent's pending policies change for other content.
 	n = newTestNet(t, planExample, planExampleFiles(t))
 	n.converge()
-	n.nodes["vault"].AddChange(signerapi.Change{ID: "old", RequestID: requestID(strings.Repeat("0", 32), "0123456789abcdef", 1), Kind: signerapi.ChangeKindPolicies, State: signerapi.ChangeStatePending})
+	n.nodes["vault"].AddChange(signerapi.Change{ID: "old", RequestID: requestID(strings.Repeat("0", 32), "0123456789abcdef", 1), Kind: signerapi.ChangeKindPolicies, Selectors: []string{"default"}, State: signerapi.ChangeStatePending})
 	n.files["signer-default.json"] = policytest.Signer(t, "default", `{"max_fee_microalgos": "100000"}`)
 	op = requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
 	if !slices.Equal(op.Documents, []string{"default"}) || !slices.Equal(op.Supersedes, []string{"old"}) {
@@ -960,12 +951,12 @@ func TestPlanPolicyStates(t *testing.T) {
 	// withdrawn: the node ends it when it takes the new one for the
 	// content.
 	parsed, _ := parseRequestID(op.Change.RequestID)
-	n.nodes["vault"].AddChange(signerapi.Change{ID: "moved", RequestID: requestID(parsed.intent, "0123456789abcdef", 1), Kind: signerapi.ChangeKindPolicies, State: signerapi.ChangeStatePending, Policies: &signerapi.PolicyChangeContent{}})
+	n.nodes["vault"].AddChange(signerapi.Change{ID: "moved", RequestID: requestID(parsed.intent, "0123456789abcdef", 1), Kind: signerapi.ChangeKindPolicies, Selectors: []string{"default"}, State: signerapi.ChangeStatePending, Policies: &signerapi.PolicyChangeContent{}})
 	op = requireOp(t, n.plan(), "pol:vault", StatusPropose, "")
 	if !slices.Equal(op.Supersedes, []string{"old"}) || !slices.Equal(op.Ends, []string{"moved"}) {
 		t.Fatalf("supersedes %v, ends %v", op.Supersedes, op.Ends)
 	}
-	n.nodes["vault"].AddChange(signerapi.Change{ID: "now", RequestID: op.Change.RequestID, Kind: signerapi.ChangeKindPolicies, State: signerapi.ChangeStatePending})
+	n.nodes["vault"].AddChange(signerapi.Change{ID: "now", RequestID: op.Change.RequestID, Kind: signerapi.ChangeKindPolicies, Selectors: []string{"default"}, State: signerapi.ChangeStatePending})
 	if op = requireOp(t, n.plan(), "pol:vault", StatusWaiting, CodeChangePending); op.Change.ID != "now" {
 		t.Fatalf("waits on %+v", op.Change)
 	}
@@ -982,7 +973,9 @@ func TestPlanRefusesAnOversizedPoliciesChange(t *testing.T) {
 			files[fmt.Sprintf("k%d.json", i)] = policytest.Signer(t, fmt.Sprintf("@vault.k%02d", i), sparse)
 		}
 		n := newTestNet(t, "schema: aplane.deployment.v1\nnodes: {vault: {endpoint: e, role: signer}}\nkeys:\n"+keys.String(), files)
-		n.apply(n.plan())
+		for _, key := range n.bundle.Keys {
+			n.nodes["vault"].AddKey(testPrincipal, signerapi.AdminGenerateRequest{KeyType: key.KeyType, Label: key.ID.Label})
+		}
 		return n.plan()
 	}
 	op := requireOp(t, policies(maxChangeDocuments, ""), "pol:vault", StatusPropose, "")
@@ -1061,8 +1054,8 @@ func TestPlanWithoutAConnection(t *testing.T) {
 	n := newTestNet(t, planExample, planExampleFiles(t))
 	plan := planDeployment(t.Context(), n.bundle, testPrincipal, []planTarget{
 		{name: "control", client: signerclient.NewSignerClient(n.urls["control"]), patience: nodePatience},
-		{name: "vault", err: sshtunnel.ErrKeyNotEnrolled},
-	})
+		{name: "vault", err: sshtunnel.ErrKeyNotEnrolled, patience: nodePatience},
+	}, nil)
 	requireOp(t, plan, "gen:vault.hot", StatusBlocked, CodeNodeUnreadable)
 	requireOp(t, plan, "gen:control.ops", StatusCreate, CodeUnpinned)
 	if plan.Nodes[1].Read != NodeNotEnrolled {

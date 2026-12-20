@@ -34,6 +34,9 @@ const (
 	// answers. Reading a node takes a few small answers; a comparison or an
 	// asset lookup takes one each.
 	nodePatience = 2 * time.Minute
+	// stateRecovery is the /status state of a node that was unlocked and
+	// could not load its store: it signs and writes nothing, as if locked.
+	stateRecovery = "recovery"
 )
 
 // nodeView is one consistent read of a node: everything the plan uses of
@@ -99,6 +102,8 @@ func readNodeOnce(ctx context.Context, client *signerclient.Client, governs func
 	switch {
 	case status.Role != string(auth.RoleAgent):
 		return view, NodeNotAgent, fmt.Errorf("the node holds this agent's key in the %q role, not as an agent's", status.Role)
+	case status.SignerLocked && status.State == stateRecovery:
+		return view, NodeLocked, errors.New("the node is in recovery: its operator restores or reconciles its store")
 	case status.SignerLocked:
 		return view, NodeLocked, errors.New("the node is locked; its operator unlocks it")
 	}
@@ -114,7 +119,7 @@ func readNodeOnce(ctx context.Context, client *signerclient.Client, governs func
 	case err != nil:
 		return nil, nodeErrorCode(err), err
 	case keys.Locked:
-		return view, NodeLocked, errors.New("the node is locked; its operator unlocks it")
+		return view, NodeLocked, errors.New("the node is locked or in recovery; its operator unlocks or restores it")
 	}
 	if err := checkSelectors(status.NodeRole, keys.Keys); err != nil {
 		return view, NodeUnavailable, err

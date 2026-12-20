@@ -2,10 +2,12 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // Package fakenode is an in-memory node for apagent's tests: it answers the
-// read routes an agent uses, and the comparison and asset lookup, from
-// state a test sets, with the node's own digests and refusals. It serves
-// no write: a request it does not answer is recorded, so a test can show
-// that a plan wrote nothing.
+// routes an agent uses from state a test sets, with the node's own digests,
+// refusals, budgets and limits. Generation, filing and withdrawal act on that
+// state as a node's do, in review or direct mode; a test plays the operator
+// (Approve, End), and breaks an exchange with Inject. The requests that
+// write are recorded, so a test can show what an apply sent, and that a plan
+// wrote nothing.
 package fakenode
 
 import (
@@ -18,7 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
@@ -38,11 +39,14 @@ type heldKey struct {
 	request signerapi.AdminGenerateRequest
 }
 
-// filedChange is a change and, for a policies change, the base it was filed
-// on.
+// filedChange is a change, the request that filed it, if one did, for a
+// policies change the base it was filed on, and for one left applying the
+// state it ends in.
 type filedChange struct {
 	change              signerapi.Change
+	request             *signerapi.FileChangeRequest
 	policySet, snapshot string
+	outcome             string
 }
 
 type failure struct {
@@ -62,6 +66,7 @@ type Node struct {
 	heldAs       auth.Role
 	agentChanges string
 	locked       bool
+	recovery     bool
 	revision     uint64
 	keyTypes     []signerapi.KeyTypeInfo
 	keys         []heldKey
@@ -74,10 +79,22 @@ type Node struct {
 	comparisons  map[string]signerapi.AdminGenerateCompareResponse
 	failures     map[string]failure
 	onRead       func(path string)
+	onWrite      func(route string)
 	editContext  func(*signerapi.PolicyContextResponse)
 	unanswered   []string
+	writes       []string
+	faults       map[string]*Fault
+	applyFails   string
+	outcomes     []string
 	generated    int
+	filed        int
+	// The requests counted in the node's budgets.
+	chainReads, changeWrites, directChanges int
 }
+
+// Principal is the agent a request is from when its connection carries no
+// identity.
+var Principal = auth.RoleAgent.PrincipalID("SHA256:fakenode-agent")
 
 // LocalnetGenesis is the genesis hash New maps localnet to.
 const LocalnetGenesis = "Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI="
@@ -95,7 +112,7 @@ func New(role noderole.Role) *Node {
 		networks: map[string]string{"localnet": LocalnetGenesis},
 		docs:     map[string]string{policy.DefaultKey: string(doc)},
 		lookups:  map[lookupKey]signerapi.AssetObservation{}, comparisons: map[string]signerapi.AdminGenerateCompareResponse{},
-		failures: map[string]failure{},
+		failures: map[string]failure{}, faults: map[string]*Fault{},
 	}
 	for hash, token := range apconfig.BuiltinGenesisHashNetworks() {
 		n.networks[token] = hash
@@ -122,7 +139,14 @@ func (n *Node) SetHeldAs(role auth.Role) {
 func (n *Node) SetLocked(locked bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.locked = locked
+	n.locked, n.recovery = locked, false
+}
+
+// SetRecovery puts the node in recovery: unlocked, its store not loaded.
+func (n *Node) SetRecovery() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.locked, n.recovery = true, true
 }
 
 // SetNetwork maps a network token to a genesis hash, or unmaps it for "".
@@ -153,6 +177,10 @@ func (n *Node) AddKeyType(info signerapi.KeyTypeInfo) {
 func (n *Node) AddKey(generatedBy string, req signerapi.AdminGenerateRequest) signerapi.KeyInfo {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.addKey(generatedBy, req)
+}
+
+func (n *Node) addKey(generatedBy string, req signerapi.AdminGenerateRequest) signerapi.KeyInfo {
 	n.generated++
 	digest := sha512.Sum512_256([]byte(fmt.Sprintf("fakenode:%s:%d", req.Label, n.generated)))
 	info := signerapi.KeyInfo{KeyType: req.KeyType, Label: req.Label, GeneratedBy: generatedBy}
@@ -173,7 +201,7 @@ func (n *Node) AddKey(generatedBy string, req signerapi.AdminGenerateRequest) si
 	}
 	for _, kt := range n.keyTypes {
 		if kt.KeyType == req.KeyType {
-			info.ValidRekeyTarget, info.SigningFlow, info.Host = kt.ValidRekeyTarget, kt.SigningFlow, kt.Host
+			info.ValidRekeyTarget, info.SigningFlow = kt.ValidRekeyTarget, kt.SigningFlow
 		}
 	}
 	if info.SigningFlow == signerapi.SigningFlowRotating1 {
@@ -182,21 +210,48 @@ func (n *Node) AddKey(generatedBy string, req signerapi.AdminGenerateRequest) si
 	if req.Parameters[boundary.ParameterCosigner] != "" {
 		info.SigningFlow = signerapi.SigningFlowCosigned2
 	}
-	// A rekey-to list is a fact beside the authority: under only_these the
-	// host refuses every other rekey.
-	switch req.Parameters[boundary.ParameterRekeyAuthority] {
-	case boundary.RekeyRefused:
-		info.Host = &signerapi.HostInfo{Rekey: boundary.RekeyRefused}
-	case boundary.RekeyOnlyThese:
-		info.Host = &signerapi.HostInfo{Rekey: boundary.RekeyRefused, RekeyList: &signerapi.HostRekeyListInfo{}}
-	case boundary.RekeySpendingKey:
-		info.Host = &signerapi.HostInfo{Rekey: boundary.RekeySpendingKey}
-	case boundary.RekeyPlusCosigned:
-		info.Host = &signerapi.HostInfo{Rekey: boundary.RekeySpendingKey, RekeyList: &signerapi.HostRekeyListInfo{}}
+	info.Host = n.hostOf(req)
+	if info.Host != nil && info.Host.Cosigner != nil {
+		info.Host.Cosigner.PublicKeyHex = hex.EncodeToString(digest[:])
+	}
+	if info.Host != nil && info.Host.RekeyList != nil {
+		info.Host.RekeyList.RootHex = hex.EncodeToString(digest[:])
 	}
 	n.keys = append(n.keys, heldKey{info: info, request: req})
 	n.revision++
 	return info
+}
+
+// hostOf is the contract of the account req creates, as prepare gives it:
+// less the cosigner's public key and the rekey-to list's root, which only a
+// held key lists.
+func (n *Node) hostOf(req signerapi.AdminGenerateRequest) *signerapi.HostInfo {
+	var host *signerapi.HostInfo
+	for _, kt := range n.keyTypes {
+		if kt.KeyType == req.KeyType && kt.Host != nil {
+			declared := *kt.Host
+			host = &declared
+		}
+	}
+	// A rekey-to list is a fact beside the authority: under only_these the
+	// host refuses every other rekey.
+	switch req.Parameters[boundary.ParameterRekeyAuthority] {
+	case boundary.RekeyRefused:
+		host = &signerapi.HostInfo{Rekey: boundary.RekeyRefused}
+	case boundary.RekeyOnlyThese:
+		host = &signerapi.HostInfo{Rekey: boundary.RekeyRefused, RekeyList: &signerapi.HostRekeyListInfo{}}
+	case boundary.RekeySpendingKey:
+		host = &signerapi.HostInfo{Rekey: boundary.RekeySpendingKey}
+	case boundary.RekeyPlusCosigned:
+		host = &signerapi.HostInfo{Rekey: boundary.RekeySpendingKey, RekeyList: &signerapi.HostRekeyListInfo{}}
+	}
+	if id := req.Parameters[boundary.ParameterCosigner]; id != "" {
+		if host == nil {
+			host = &signerapi.HostInfo{}
+		}
+		host.Cosigner = &signerapi.HostCosignerInfo{ComponentKeyID: id}
+	}
+	return host
 }
 
 // EditKey changes a held key's listing.
@@ -228,14 +283,7 @@ func (n *Node) SetPolicy(selector, doc string) {
 func (n *Node) AddAsset(network string, assetID uint64, name, unitName string, decimals uint64) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	genesis, err := asaset.ParseGenesisHash(n.networks[network])
-	if err != nil {
-		panic(err)
-	}
-	n.assets = append(n.assets, asaset.Entry{
-		Identity: asaset.Identity{Genesis: genesis, AssetID: assetID}, Name: name, UnitName: unitName, Decimals: decimals,
-		Creator: types.Address{9}.String(), ConfirmedAt: time.Unix(1_800_000_000, 0).UTC(), NetworkAtConfirmation: network,
-	})
+	n.addAsset(network, assetID, name, unitName, decimals)
 }
 
 // SetLookup is what the node's algod reports for an asset.
@@ -274,6 +322,17 @@ func (n *Node) AddChange(change signerapi.Change) {
 	filed.change = change
 }
 
+// Changes are the agent's changes as the node lists them, oldest first.
+func (n *Node) Changes() []signerapi.Change {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	changes := make([]signerapi.Change, len(n.changes))
+	for i, c := range n.changes {
+		changes[i] = c.change
+	}
+	return changes
+}
+
 // stale reports whether the node has moved from a pending change's base: its
 // policy set or snapshot, for an asset the network's chain or an asset set
 // without it, for a reference a library that uses neither its name nor its
@@ -307,8 +366,8 @@ func (n *Node) Fail(path string, status int, code string) {
 	n.failures[path] = failure{status: status, code: code}
 }
 
-// OnRead calls hook before answering each request, outside the node's lock,
-// so the hook may change the node.
+// OnRead calls hook before answering each request that writes nothing,
+// outside the node's lock, so the hook may change the node.
 func (n *Node) OnRead(hook func(path string)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -331,8 +390,7 @@ func (n *Node) BumpRevision() {
 	n.revision++
 }
 
-// Unanswered lists the requests the node answers none of, writes among
-// them, as "METHOD path".
+// Unanswered lists the requests the node answers none of, as "METHOD path".
 func (n *Node) Unanswered() []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -384,14 +442,20 @@ func (n *Node) policyContext() signerapi.PolicyContextResponse {
 	return response
 }
 
-// ServeHTTP answers the agent's read routes, the comparison and the asset
-// lookup.
+// ServeHTTP answers the agent's routes.
 func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	route := r.Method + " " + r.URL.Path
 	n.mu.Lock()
-	hook := n.onRead
+	onRead, onWrite, serveWrite := n.onRead, n.onWrite, n.writeRoute(route)
+	if serveWrite != nil {
+		n.writes = append(n.writes, route)
+	}
 	n.mu.Unlock()
-	if hook != nil {
-		hook(r.URL.Path)
+	switch {
+	case serveWrite != nil && onWrite != nil:
+		onWrite(route)
+	case serveWrite == nil && onRead != nil:
+		onRead(r.URL.Path)
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -400,18 +464,30 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	role := string(n.heldAs)
-	owns := func(heldKey) bool { return true }
+	caller := auth.Identity{ID: Principal, Role: auth.RoleAgent}
 	if identity, ok := auth.ConnIdentityFromContext(r.Context()); ok {
 		role = string(identity.Role)
-		caller := auth.Identity{ID: identity.Role.PrincipalID(identity.KeyFingerprint), Role: identity.Role}
-		owns = func(key heldKey) bool { return caller.OwnsKey(key.info.GeneratedBy) }
+		caller = auth.Identity{ID: identity.Role.PrincipalID(identity.KeyFingerprint), Role: identity.Role}
 	}
-	route := r.Method + " " + r.URL.Path
+	owns := func(key heldKey) bool { return caller.OwnsKey(key.info.GeneratedBy) }
+	if serveWrite != nil {
+		n.serveFaulty(w, route, func(w http.ResponseWriter) {
+			if n.locked {
+				writeError(w, http.StatusForbidden, signerapi.ErrCodeLocked)
+				return
+			}
+			serveWrite(w, r, caller)
+		})
+		return
+	}
 	switch {
 	case route == "GET /status":
 		state, count := "unlocked", len(n.keys)
 		if n.locked {
 			state, count = "locked", 0
+		}
+		if n.recovery {
+			state = "recovery"
 		}
 		writeJSON(w, signerapi.StatusResponse{
 			NodeRole: string(n.role), Role: role, AgentChanges: n.agentChanges, State: state,
@@ -441,6 +517,10 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		n.servePolicy(w, r, strings.TrimPrefix(r.URL.Path, "/policy/keys/"), owns)
 	case route == "GET /changes":
 		n.serveChanges(w, r)
+	case strings.HasPrefix(route, "GET /changes/"):
+		n.serveChange(w, strings.TrimPrefix(r.URL.Path, "/changes/"))
+	case route == "POST /admin/generate/prepare":
+		n.serveFaulty(w, route, func(w http.ResponseWriter) { n.servePrepare(w, r) })
 	case route == "POST /admin/generate/compare":
 		n.serveCompare(w, r, owns)
 	case route == "POST /assets/lookup":
@@ -472,6 +552,22 @@ func (n *Node) serveChanges(w http.ResponseWriter, r *http.Request) {
 		page.NextCursor = changes[limit-1].ID
 	}
 	writeJSON(w, page)
+}
+
+// serveChange answers one change, with a policies change's content while it is
+// open.
+func (n *Node) serveChange(w http.ResponseWriter, id string) {
+	i := slices.IndexFunc(n.changes, func(c filedChange) bool { return c.change.ID == id })
+	if i < 0 {
+		writeError(w, http.StatusNotFound, signerapi.ErrCodeNotFound)
+		return
+	}
+	c := n.changes[i]
+	open := c.change.State == signerapi.ChangeStatePending || c.change.State == signerapi.ChangeStateApplying
+	if open && c.request != nil {
+		c.change.Policies = c.request.Policies
+	}
+	writeJSON(w, signerapi.ChangeResponse{Change: c.change})
 }
 
 // held is the key at address, if the node holds it.
@@ -589,6 +685,10 @@ func (n *Node) serveLookup(w http.ResponseWriter, r *http.Request) {
 	var req signerapi.AssetLookupRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, signerapi.ErrCodeBadRequest)
+		return
+	}
+	if n.chainReads++; n.chainReads > chainReadsPerMinute {
+		writeError(w, http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
 		return
 	}
 	for _, a := range n.policyContext().Assets {

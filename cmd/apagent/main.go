@@ -44,7 +44,7 @@ var synopses = map[string]string{
 	"node":       "apagent [-d DIR] node add NAME ssh://host[:port] | node list",
 	"enroll":     "apagent [-d DIR] enroll NAME [--label TEXT]",
 	"status":     "apagent [-d DIR] status [NAME]",
-	"deployment": "apagent [-d DIR] deployment plan FILE [--json]",
+	"deployment": "apagent [-d DIR] deployment plan|apply FILE [--json]",
 }
 
 func main() {
@@ -108,7 +108,7 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	}
 	var asJSON *bool
 	if name == "deployment" {
-		asJSON = flags.Bool("json", false, "print the plan as JSON")
+		asJSON = flags.Bool("json", false, "print the result as JSON")
 	}
 	operands, code, ok := parseOperands(flags, args)
 	if !ok {
@@ -129,6 +129,8 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		return func(dir string) int { return runStatus(ctx, dir, operands, stdout, stderr) }, exitOK, true
 	case name == "deployment" && len(operands) == 2 && operands[0] == "plan":
 		return func(dir string) int { return runPlan(ctx, dir, operands[1], *asJSON, stdout, stderr) }, exitOK, true
+	case name == "deployment" && len(operands) == 2 && operands[0] == "apply":
+		return func(dir string) int { return runApply(ctx, dir, operands[1], *asJSON, stdout, stderr) }, exitOK, true
 	}
 	writeln(stderr, "usage: "+synopsis)
 	return nil, exitUsage, false
@@ -176,6 +178,7 @@ func usage(w io.Writer) {
   apagent [-d DIR] enroll NAME [--label TEXT]
   apagent [-d DIR] status [NAME]
   apagent [-d DIR] deployment plan FILE [--json]
+  apagent [-d DIR] deployment apply FILE [--json]
   apagent --version
 
 DIR is the agent's credential directory, or $APAGENT_DATA: its SSH key, the
@@ -205,8 +208,23 @@ init accepts it otherwise, narrowing it.
            blocked or in conflict, and the agent's open changes the file
            does not ask for. It writes nothing. --json prints the plan as
            JSON. Exit 1 when an operation is blocked or in conflict, or an
-           open change would undo what is in place, 2 when the file is
-           invalid.
+           open change would undo what is in place or is for something
+           the file does not ask for, 2 when the file is invalid.
+  deployment apply
+           carry that plan out: generate the keys the nodes lack, file
+           references, assets and policies as changes, and withdraw the
+           agent's own pending policies changes that ask for something
+           else for a key the file gives a policy. It shows what it
+           wrote, what waits, and who acts next. A node's operator
+           reviews each change in apadmin, or under agent_changes direct
+           the node applies it at once. Run apply again once they have:
+           it goes on from what the nodes hold, so it is safe to repeat
+           after any failure. It writes nothing while an operation is in
+           conflict, and never rekeys an account. Exit 0 when the
+           deployment is in place, or waits for others or for apply to be
+           run again, 1 when an operation is blocked or in conflict, the
+           run was interrupted, or another apply with the same
+           credentials is running, 2 when the file is invalid.
 `)
 }
 

@@ -2216,8 +2216,8 @@ and saves no prompt answers.
 `apagent` is the client an assistant, or a person, uses to build signer and
 cosigner networks from empty nodes. So far it has its credential directory,
 the nodes it knows, its enrollment at a node, each node's status, and the
-deployment file with a read-only planner; applying a deployment, its status
-and handoff, and the MCP server are not built yet.
+deployment file with its plan and apply; a deployment's status and handoff,
+and the MCP server are not built yet.
 
 ### Boundary
 
@@ -2231,7 +2231,7 @@ directory, its `endpoints.yaml`, `internal/engine/connect` or
 
 ```
 cmd/apagent              flags, prompts, rendering, clientlog host
-internal/apagentapp      credentials, nodes, enroll, status, plan (typed requests and results)
+internal/apagentapp      credentials, nodes, enroll, status, plan, apply (typed requests and results)
 internal/deployment      the deployment file: parse, validate, references, order (bytes in, values out)
 internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
 internal/signerclient    the node's HTTP API
@@ -2254,14 +2254,16 @@ else, so nothing listens on the agent's machine.
 | `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apagent never reads it |
 | `known_hosts` | 0600 | The nodes' pinned host keys. Only `node add` adds one |
 | `nodes.yaml` | 0600 | `schema: aplane.apagent-nodes.v1` and `nodes: {NAME: {url: ssh://host:port}}` |
+| `apply.lock` | 0600 | Empty. `deployment apply` holds a lock on it, so one apply runs at a time with these credentials |
 
 - **Every command but `init`** refuses the directory when it is missing, a
   symlink, not a directory, or has any group or other permission bit, and
-  refuses `id_ed25519`, `known_hosts` or `nodes.yaml` when one is a symlink,
-  not a regular file, or has a group or other bit. A missing directory or key
-  is `ErrNoCredentials`, the rest `ErrUnsafeCredentials`. The check covers
-  the directory and its files, not the directory's ancestors. The path is
-  cleaned first, so `link/` cannot pass a symlinked directory off as one.
+  refuses `id_ed25519`, `known_hosts`, `nodes.yaml` or `apply.lock` when one
+  is a symlink, not a regular file, or has a group or other bit. A missing
+  directory or key is `ErrNoCredentials`, the rest `ErrUnsafeCredentials`.
+  The check covers the directory and its files, not the directory's
+  ancestors. The path is cleaned first, so `link/` cannot pass a symlinked
+  directory off as one.
 - **`init`** makes the directory, 0700, or narrows an existing one to 0700
   and says so on stderr, even when it then fails. When the directory had a
   group or other write bit, it adds that another user could have changed
@@ -2305,6 +2307,7 @@ apagent [-d DIR] node list
 apagent [-d DIR] enroll NAME [--label TEXT]
 apagent [-d DIR] status [NAME]
 apagent [-d DIR] deployment plan FILE [--json]
+apagent [-d DIR] deployment apply FILE [--json]
 apagent --version
 ```
 
@@ -2316,6 +2319,7 @@ apagent --version
 | `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apagent-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apagent` when nothing is left |
 | `status` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
 | `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
+| `deployment apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
 interactively. Every other connection sets no approval handler, so a host
@@ -2352,8 +2356,9 @@ Text a node sent, an error, and a path the operator gave are escaped with
 they are, since only text safe to show passes their checks. The exit code
 is 0 on success, `-h` included, which prints apagent's usage after any
 command. It is 1 when a command fails, an unreadable `nodes.yaml` included,
-when `status` finds a node that is not `ok`, or `deployment plan` has an
-operation blocked, in conflict or to withdraw (a wait is 0). It is 2 for a usage error, an
+when `status` finds a node that is not `ok`, when `deployment plan` or
+`deployment apply` has an operation blocked, in conflict or to withdraw (a
+wait is 0), or when one of them is interrupted. It is 2 for a usage error, an
 invalid node name or URL given on the command line, an invalid deployment
 file and a path its workspace refuses included.
 
@@ -2455,7 +2460,7 @@ a status and a code (`apagentapp.OpCode`, a closed set):
 | `matched` | The node already has it |
 | `create` | Apply generates the key |
 | `propose` | Apply files a change |
-| `withdraw` | Every document is in place, and apply withdraws the agent's open policies changes that would replace some |
+| `withdraw` | Every document is in place, and apply withdraws the agent's open policies changes that would replace one of them |
 | `waiting` | On other operations, an open change, or a person |
 | `blocked` | An operator, or the file, must act first |
 | `conflict` | The node holds something the file contradicts |
@@ -2463,8 +2468,11 @@ a status and a code (`apagentapp.OpCode`, a closed set):
 - **Reads.** A node is read between two `/status` reads that agree on
   `keyset_revision`, and its policy at one snapshot; a node that keeps moving
   is read three times, then `unsettled`. A node that cannot be read blocks its
-  own operations and no others, and is never taken for empty. A node has two
-  minutes to answer one plan, over all its answers. It is `unavailable` when it
+  own operations and no others, and is never taken for empty. One that is
+  locked or in recovery is `blocked node_locked`, and the detail says which. A
+  node has two minutes to answer one plan, connecting and all its answers
+  included; once they are spent, what it did not answer is `node_slow`, to be
+  planned again later. It is `unavailable` when it
   lists a key by anything but a selector of its role, more changes than the 144
   it keeps for one agent, or pages of changes that do not advance. An interrupt
   ends the plan with an error.
@@ -2519,16 +2527,26 @@ a status and a code (`apagentapp.OpCode`, a closed set):
   rejected is `blocked` while the node keeps the receipt. Any other ended change
   of content that is not live, one the agent withdrew itself included, is
   proposed again under a new attempt. An asset's or a reference's open change is
-  recognized by what it names too, however it was filed. `supersedes` lists the open policies changes apply
-  withdraws, and `ends` the stale ones the node ends when the new one is filed.
+  recognized by what it names too, however it was filed. `supersedes` lists the
+  pending policies changes with other content for a key the file gives a policy,
+  the default included, which apply withdraws, and `ends` the stale ones the
+  node ends when the new one is filed.
   A pending change the node lists as `stale` is not open: the operator cannot
   approve it, so the plan neither waits for it nor asks anyone to withdraw it.
 - **Changes the file does not want.** No open change of this agent's is left out
-  of the plan. One for an asset or a reference the file does not declare, or
-  for a declared reference name with another witness, is `blocked
-  change_unwanted`, and the plan is not settled: apply withdraws only policies
-  changes, so a person withdraws this one. While the operation it may belong to
-  still waits, or it is being applied, it is `waiting change_pending`.
+  of the plan. One for an asset or a reference the file does not declare, for a
+  declared reference name with another witness, or with policies for none of the
+  keys the file gives one, is `blocked change_unwanted`, and the plan is not
+  settled: it may be another deployment's, so a person withdraws it. It holds
+  nothing back, since a node takes changes for different keys side by side.
+  While the operation it may belong to still waits, or it is being applied, it
+  is `waiting change_pending`.
+- **Changes left applying.** A node that could not record what became of a
+  direct change lists it as `applying`, and settles it when it next takes a
+  filing or an approval, or is unlocked. The operation that asks for its content
+  is `waiting change_pending`, or when that is live already the change is listed
+  by itself, and apply files it again. One the file does not ask for is left to
+  the node's operator.
 - **Rejected documents.** A proposal that files a document again from a rejected
   change warns and names that change (`rejected_document`). A receipt keeps only
   a digest of everything its change held, so the plan knows this while every
@@ -2538,6 +2556,100 @@ a status and a code (`apagentapp.OpCode`, a closed set):
 - **The default.** Where the plan generates keys it explains the node's current
   default, which a new key follows until a new default or its own document is
   live.
+
+### Deployment Apply
+
+Apply works in rounds. A round plans from a fresh read of every node, makes
+the writes that plan allows, node by node, each node's withdrawals first and
+the rest in the plan's order, and leaves what remains to the next round. The
+run ends with the first plan that allows none, and that plan is its result. So
+every write follows from what the nodes hold, no state is kept between runs,
+and a run after any failure goes on from where the nodes stand. Under
+`agent_changes: direct` one run does the whole deployment; under `review` it
+ends when only changes to review are left, and is run again once the operators
+decided.
+
+| Write | For | Route |
+|---|---|---|
+| `generate` | `create` | `POST /admin/generate/prepare`, then `POST /admin/generate` |
+| `file` | `propose` | `POST /changes`, under the request ID the plan derived |
+| `file`, again | A change left `applying` | `GET /changes/{id}`, then `POST /changes` under the change's own request ID, with the file's content and the base the change was written against |
+| `withdraw` | `supersedes` | `DELETE /changes/{id}`, before any other write to the node, so that nothing that stops those leaves the old change for an operator to approve |
+
+- **A conflict** anywhere in a round's plan ends the run before that round's
+  first write. Rekeys are never written: once every other operation is
+  `matched`, the next step names them for the accounts' holders.
+- **Once a run.** A change that ended without its content (`expired`,
+  `failed`, `unknown`, withdrawn) is filed again, under the next attempt, once
+  a run; after that the operation is `waiting already_tried`, or `blocked
+  change_failed`. A filing the node carried out without answering counts, once
+  the node lists its change as ended. An operator's rejection is not filed
+  again. A key is generated once a run.
+- **A superseded change that could not be withdrawn** makes its operation
+  `blocked`, with the refusal's code, the change's ID in the detail and
+  `supersedes`, and the run not settled, whatever else the operation waits for.
+  Nothing is filed in its place.
+- **A change left applying** is filed again once a run, answered or not; only
+  the read before it is tried a second time. The node settles it first, then
+  answers with the change that request ID made, so no second change comes of it,
+  whatever the first became meanwhile: the receipt of a change that has just
+  ended is the last the node drops. One it still lists as applying is `blocked
+  node_unhealthy`.
+- **No answer.** A write whose connection ended, or that a node answered with
+  a 5xx, is reported `unknown`: the node may have carried it out. The next
+  round's plan finds what it did, the key by its label, the change by its
+  request ID. If it did nothing, the write is made once more when there was no
+  answer or the node said `unavailable`. That makes no duplicate: a node
+  generates one key under a label, and answers a request ID it knows with the
+  change it filed. When the second fares no better, the operation is `blocked
+  node_unavailable`. A node that answers nothing twice gets no more writes; one
+  that says `unavailable`, as it does of an asset its algod cannot read, gets
+  its others.
+- **Refusals** are mapped by code, never by text (`refusals.go`; a test fails
+  when the node's API gains a code that is not mapped):
+
+  | Node's code | Operation, if still undone | Tried again in the run | The node's other writes |
+  |---|---|---|---|
+  | `bad_request`, `forbidden`, `not_found`, `label_in_use`, `reference_in_use` | `blocked node_refused` | No | Go on |
+  | `policy_invalid` | `blocked policy_invalid` | No | Go on |
+  | `change_conflict` | `blocked change_conflict` | No | Go on |
+  | `policy_snapshot_changed`, `agent_changes_changed`, `no_change`, `asset_in_set` | `blocked node_unsettled` | Once | Go on |
+  | `change_not_pending` | `blocked node_unsettled` | No | Go on |
+  | `unavailable` | `blocked node_unavailable` | Once | Go on |
+  | No answer | `blocked node_unavailable` | Once | Stop |
+  | `rate_limited` | `waiting rate_limited` | No | Stop |
+  | `change_queue_full` | `waiting queue_full` | No | Stop |
+  | `internal`, `cache_refresh` | `blocked node_unhealthy` | No | Stop |
+  | `locked` | `blocked node_locked` | No | Stop |
+  | `unauthorized` | `blocked agent_revoked` | No | Stop |
+  | Any other | `blocked node_refused` | No | Stop |
+
+  Once a refusal that stops the node stands, the run writes nothing more to
+  that node, and its other operations get the same code, and the same status
+  unless they have a change still to withdraw. The other nodes go on.
+- **Generated keys.** Prepare checks the values of the key's parameters, which
+  the plan does not, and gives the contract. A listed key that is not the one
+  the node answered, or has another contract than it prepared, is `blocked
+  contract_mismatch` for that run, and nothing is built on it. In any plan, an
+  account whose program embeds another witness than the file's is `conflict
+  contract_differs`.
+- **Assets** are not looked up, since filing one makes the node read the chain,
+  from the same 20 a minute. A node's policies change is filed once no declared
+  asset of that node is still to be filed or reviewed: an added asset would end
+  it as stale.
+- **Bounds.** A node has ten minutes to answer one apply, connecting, its plans
+  and its writes included, and a plan's two minutes within them. Time spent on
+  one node is not taken from another. A node whose ten minutes are spent gets
+  no more requests, and the next step is `apply_again`. A run makes at most
+  five rounds for each key, reference, asset and node of the file, and one more
+  that only reads; it withdraws or files again at most 16 open changes of a
+  node, as many as a node holds for one agent. An interrupt ends the run
+  with an error and exit 1, after printing every write that was sent; the one
+  under way is `unknown`. A second apply with the same credential directory is
+  refused (`ErrApplyRunning`).
+- **Next steps** (`NextCode`) name who acts: `resolve_conflict`,
+  `review_changes` (with the node and its change IDs), `node_operator`,
+  `fix_deployment`, `apply_again`, `rekey`.
 
 ### Boundary Tests
 
@@ -2718,6 +2830,9 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apagentapp/planner.go`, `planner_policies.go`, `planner_rekeys.go`, `planner_changes.go` | Each operation's rules: keys, references and assets; policies; rekeys; open changes no operation names |
 | `internal/apagentapp/nodeview.go`, `requestid.go` | One consistent read of a node; request IDs and what the agent's changes say of content |
 | `cmd/apagent/plan.go` | The plan as text and JSON |
+| `internal/apagentapp/apply.go` | `Agent.Apply`, its rounds and writes |
+| `internal/apagentapp/refusals.go`, `next.go`, `apply_lock.go` | What each refusal of a node's comes to; who acts after a run; one apply at a time |
+| `cmd/apagent/apply.go` | An apply's result as text and JSON |
 
 ## Related Documentation
 

@@ -1,0 +1,23 @@
+APPLY    2 writes sent
+
+Writes
+  gen:vault.treasury  generate  created  JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI
+  pol:vault           file      pending  change chg_0000000000000003
+
+NODE     ROLE      READ  STATE     CHANGES  ROUNDS  ENDPOINT
+control  cosigner  ok    unlocked  review   0       control ssh://control:PORT
+vault    signer    ok    unlocked  review   1       vault ssh://vault:PORT
+
+Waiting
+  pol:vault  change_pending  change chg_0000000000000003 is pending; the operator reviews it [chg_0000000000000003 pending]
+
+Matched
+  gen:control.ops              -  DRQ3ER46XF5H3H3IPA6NQEC4GSU5YU3VTRYXVSWVCP3ORCWZCHXA
+  gen:vault.hot                -  OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU
+  gen:vault.treasury           -  JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI
+  ref:vault/ops-cosigner       -  
+  asset:vault/mainnet/1234567  -  
+  pol:control                  -  
+
+Next
+  vault's operator reviews chg_0000000000000003 in apadmin. Then run apply again.

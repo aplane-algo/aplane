@@ -55,7 +55,7 @@ func (n *testNet) planWithin(ctx context.Context, patience time.Duration) Plan {
 		targets = append(targets, planTarget{name: declared.Name, client: signerclient.NewSignerClient(n.urls[declared.Name]), patience: patience})
 	}
 	start := time.Now()
-	plan := planDeployment(ctx, n.bundle, testPrincipal, targets)
+	plan := planDeployment(ctx, n.bundle, testPrincipal, targets, nil)
 	if took := time.Since(start); took > 5*time.Second {
 		n.t.Fatalf("the plan took %v", took)
 	}
@@ -117,6 +117,7 @@ func TestPlanEndsANodeThatDoesNotAnswer(t *testing.T) {
 	if plan.Nodes[1].Read != NodeUnavailable || !strings.Contains(plan.Nodes[1].Detail, "deadline exceeded") {
 		t.Fatalf("vault = %+v", plan.Nodes[1])
 	}
+	requireOp(t, plan, "gen:vault.hot", StatusBlocked, CodeNodeSlow)
 	requireOp(t, plan, "gen:control.ops", StatusCreate, CodeUnpinned)
 
 	var keys strings.Builder
@@ -129,8 +130,8 @@ func TestPlanEndsANodeThatDoesNotAnswer(t *testing.T) {
 	}
 	n.answer("vault", "/admin/generate/compare", hang)
 	plan = n.planWithin(t.Context(), patience)
-	requireOp(t, plan, "gen:vault.k0", StatusBlocked, CodeCompareFailed)
-	requireOp(t, plan, "gen:vault.k39", StatusBlocked, CodeCompareFailed)
+	requireOp(t, plan, "gen:vault.k0", StatusWaiting, CodeNodeSlow)
+	requireOp(t, plan, "gen:vault.k39", StatusWaiting, CodeNodeSlow)
 }
 
 // A node whose time runs out among its asset lookups leaves the rest to the
@@ -198,17 +199,19 @@ func TestPlanRefusesAKeyListedByAnythingButASelector(t *testing.T) {
 	}
 }
 
-// A node that is locked, or holds the agent's key as a client's, is asked
-// nothing more than its status, and one that locks while it is read says so.
+// A node that is locked or in recovery, or holds the agent's key as a
+// client's, is asked nothing more than its status, and one that locks while it
+// is read says so.
 func TestPlanNodesItCannotRead(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*fakenode.Node)
 		read   NodeStatusCode
 		code   OpCode
-		asks   []string
+		detail string
 	}{
-		"locked":         {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, CodeNodeLocked, []string{"/status"}},
-		"a client there": {func(n *fakenode.Node) { n.SetHeldAs(auth.RoleClient) }, NodeNotAgent, CodeNodeUnreadable, []string{"/status"}},
+		"locked":         {func(n *fakenode.Node) { n.SetLocked(true) }, NodeLocked, CodeNodeLocked, "the node is locked;"},
+		"in recovery":    {(*fakenode.Node).SetRecovery, NodeLocked, CodeNodeLocked, "the node is in recovery:"},
+		"a client there": {func(n *fakenode.Node) { n.SetHeldAs(auth.RoleClient) }, NodeNotAgent, CodeNodeUnreadable, `in the "client" role`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := newTestNet(t, planExample, planExampleFiles(t))
@@ -216,7 +219,7 @@ func TestPlanNodesItCannotRead(t *testing.T) {
 			n.nodes["vault"].OnRead(func(path string) { asked = append(asked, path) })
 			tc.change(n.nodes["vault"])
 			plan := n.plan()
-			if node := plan.Nodes[1]; node.Read != tc.read || node.NodeRole != "signer" || !slices.Equal(asked, tc.asks) {
+			if node := plan.Nodes[1]; node.Read != tc.read || node.NodeRole != "signer" || !slices.Equal(asked, []string{"/status"}) || !strings.Contains(node.Detail, tc.detail) {
 				t.Fatalf("vault = %+v, asked %v", node, asked)
 			}
 			requireOp(t, plan, "gen:vault.hot", StatusBlocked, tc.code)
@@ -230,7 +233,7 @@ func TestPlanNodesItCannotRead(t *testing.T) {
 			n.nodes["vault"].SetLocked(true)
 		}
 	})
-	if plan := n.plan(); plan.Nodes[1].Read != NodeLocked {
+	if plan := n.plan(); plan.Nodes[1].Read != NodeLocked || !strings.Contains(plan.Nodes[1].Detail, "locked or in recovery") {
 		t.Fatalf("vault = %+v", plan.Nodes[1])
 	}
 }
