@@ -472,6 +472,10 @@ func (m Model) renderViewContent() string {
 		content = m.renderChangeApprove()
 	case ViewChangeReject:
 		content = m.renderChangeReject()
+	case ViewInspectPick:
+		content = m.renderInspectPick()
+	case ViewInspection:
+		content = m.renderInspection()
 	case ViewPolicies:
 		content = m.renderPolicies()
 	case ViewPolicyDocument:

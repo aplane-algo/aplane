@@ -139,12 +139,14 @@ func TestResolvedGenerationPrintsTheFeeLimitAndWarnings(t *testing.T) {
 		result apshellapp.GenerateKeyCommandResult
 		want   string
 	}{
-		{"a named limit, no advice", apshellapp.GenerateKeyCommandResult{Parameters: map[string]string{boundary.ParameterMaxFee: "20000"}},
+		{"a named limit, no advice", apshellapp.GenerateKeyCommandResult{KeyType: "aplane.falcon1024.v1", Parameters: map[string]string{boundary.ParameterMaxFee: "20000"}},
 			"  Fee limit:      20000 microAlgos per transaction\n"},
-		{"the largest limit", apshellapp.GenerateKeyCommandResult{Parameters: map[string]string{boundary.ParameterMaxFee: "9007199254740991"}},
+		{"the largest limit", apshellapp.GenerateKeyCommandResult{KeyType: "aplane.falcon1024.v1", Parameters: map[string]string{boundary.ParameterMaxFee: "9007199254740991"}},
 			"  Fee limit:      9007199254740991 microAlgos per transaction\n"},
-		{"the default limit is not a stored parameter", apshellapp.GenerateKeyCommandResult{Parameters: map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}},
+		{"the default limit is not a stored parameter", apshellapp.GenerateKeyCommandResult{KeyType: "aplane.falcon1024.v1", Parameters: map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}},
 			"  Rekey:          refused\n"},
+		{"a template's own parameters of those names", apshellapp.GenerateKeyCommandResult{KeyType: "example.template.v1", Parameters: map[string]string{
+			boundary.ParameterMaxFee: "20000", boundary.ParameterRekeyTo: "A", boundary.ParameterRekeyAuthority: boundary.RekeyRefused}}, ""},
 		{"advice without a limit", apshellapp.GenerateKeyCommandResult{Warnings: []string{"a note"}}, "  Warning:        a note\n"},
 		{"nothing resolved", apshellapp.GenerateKeyCommandResult{}, ""},
 	} {

@@ -617,6 +617,10 @@ func (p *Provider) BaseKeyType() string { return p.KeyType() }
 // BoundarySchema names the boundary file grammar this type's requests take.
 func (p *Provider) BoundarySchema() string { return boundary.SchemaV1 }
 
+// RecipientsParameter names the parameter holding a bounded shape's recipient
+// list.
+func (p *Provider) RecipientsParameter() string { return boundary.ParameterRecipients }
+
 // CreationParams returns the vocabulary.
 func (p *Provider) CreationParams() []lsigprovider.ParameterDef { return p.params }
 

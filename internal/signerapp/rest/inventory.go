@@ -68,7 +68,8 @@ func (s Service) BuildKeyInfoList(ir *productruntime.Runtime) []signerapi.KeyInf
 			keyInfo.SigningFlow = signerapi.SigningFlowRotating1
 		}
 		if metadata.Host != nil {
-			keyInfo.Parameters = hostAccountParameters(metadata.Parameters)
+			keyInfo.Parameters = hostAccountParameters(metadata.Parameters,
+				lsigprovider.RecipientListParameter(keyType, metadata.TemplateFingerprint, metadata.Host))
 			// Without a cosigner a bounded account signs through ordinary
 			// /sign, so it advertises no flow.
 			if cosigner := metadata.Host.Cosigner; cosigner != nil {
@@ -126,17 +127,14 @@ func publicLogicSigResourceProfile(profile *lsigresource.Profile) *signerapi.Log
 	}
 }
 
-// hostInventoryParameterNames is the explicit public projection of current
-// bounded creation parameters. Adding a new stored parameter does not expose it
-// through /keys unless its public status is reviewed here.
-var hostInventoryParameterNames = []string{
-	"recipients",
-	hostmeta.CosignerPublicKeyParameter,
-}
-
-func hostAccountParameters(parameters map[string]string) map[string]string {
+// hostAccountParameters is the explicit public projection of a host account's
+// creation parameters: the recipient list its program enforces, under the
+// parameter recipients names, and its cosigner's public key. Adding a new
+// stored parameter does not expose it through /keys unless its public status
+// is reviewed here.
+func hostAccountParameters(parameters map[string]string, recipients string) map[string]string {
 	var out map[string]string
-	for _, name := range hostInventoryParameterNames {
+	for _, name := range []string{recipients, hostmeta.CosignerPublicKeyParameter} {
 		value, ok := parameters[name]
 		if !ok {
 			continue

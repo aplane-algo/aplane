@@ -127,8 +127,9 @@ func (m *Model) installChanges(changes []protocol.ChangeSummaryWire) {
 // node sends the notification for every change to the queue, whatever made
 // it. A read in flight is left to finish, and the queue is read again after
 // it, so notifications in quick succession cannot keep a read of many pages
-// from completing. Off the pane there is nothing to refresh; it reads the
-// queue afresh when opened.
+// from completing. An inspection on screen counts the queue's open changes,
+// so it is read again as well. Off them there is nothing to refresh; each
+// reads afresh when opened.
 func (m Model) handleChangesChanged() (tea.Model, tea.Cmd) {
 	switch m.viewState {
 	case ViewChanges, ViewChangeReview, ViewChangeApprove, ViewChangeReject:
@@ -138,7 +139,7 @@ func (m Model) handleChangesChanged() (tea.Model, tea.Cmd) {
 		}
 		return m.refreshChanges()
 	}
-	return m, nil
+	return m.inspectionChanged()
 }
 
 // changeGroup is one agent's changes: those still open first, then the

@@ -4,6 +4,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -31,8 +32,8 @@ func TestBuildDetailsParameterLinesFormatsAddressList(t *testing.T) {
 
 	got := buildDetailsParameterLines("allowlist-test-v1", map[string]string{
 		"recipients": "ADDR1,ADDR2,ADDR3",
-	})
-	want := []string{"Recipients:", "  ADDR1", "  ADDR2", "  ADDR3"}
+	}, "recipients")
+	want := []string{"recipients:", "  ADDR1", "  ADDR2", "  ADDR3"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("buildDetailsParameterLines() = %#v, want %#v", got, want)
 	}
@@ -451,7 +452,7 @@ func TestBuildDetailsParameterLinesShowsTheCosigner(t *testing.T) {
 		"plain-test-v1":    {"Cosigner Reference: WKID-1", "", "Rekey Authority: refused"},
 		"template-test-v1": {"Cosigner: WKID-1", "", "Rekey Authority: refused"},
 	} {
-		if got := buildDetailsParameterLines(keyType, parameters); !reflect.DeepEqual(got, want) {
+		if got := buildDetailsParameterLines(keyType, parameters, ""); !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: buildDetailsParameterLines() = %#v, want %#v", keyType, got, want)
 		}
 	}
@@ -654,5 +655,42 @@ func TestKeyListPolicyStateEndsWithTheSession(t *testing.T) {
 		if m.keylist.ownPolicy != nil {
 			t.Fatalf("after %s, a reply to the read made before marked %v", name, m.keylist.ownPolicy)
 		}
+	}
+}
+
+// Key details show the list the program enforces first, under its parameter's
+// name, and say so above the parameters: a template can give any parameter any
+// label, so nothing a label says is taken for that. The same holds when the
+// client doesn't know the key type.
+func TestKeyDetailsMarkTheEnforcedList(t *testing.T) {
+	defer setServerKeyTypes(nil)
+	setServerKeyTypes([]protocol.KeyTypeInfo{{KeyType: "decoy-test-v1", CreationParams: []protocol.TemplateParamInfo{
+		{Name: "recipients", Label: "Enforces: the recipient list shown first, parameter recipients", Type: "address[]"},
+		{Name: "payees", Label: "Memo", Type: "address[]"},
+	}}})
+	parameters := map[string]string{"payees": "ADDR1", "recipients": "ADDR2"}
+	for keyType, want := range map[string][]string{
+		"decoy-test-v1":   {"payees:", "  ADDR1", "", "Enforces: the recipient list shown first, parameter recipients:", "  ADDR2"},
+		"unknown-test-v1": {"payees:", "  ADDR1", "", "recipients: ADDR2"},
+	} {
+		raw, err := json.Marshal(protocol.KeyDetailsMessage{BaseMessage: protocol.BaseMessage{ID: "d"}, Success: true, KeyType: keyType, Parameters: parameters, RecipientsParameter: "payees"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := signerMessageDecoders[MsgTypeKeyDetails](raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := updateModel(t, Model{viewState: ViewKeyList, details: keyDetailsState{requestID: "d"}}, msg)
+		if got := buildDetailsParameterLines(m.details.keyType, m.details.parameters, m.details.recipientsParameter); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %#v, want %#v", keyType, got, want)
+		}
+		above, _, _ := strings.Cut(stripANSI(m.renderKeyDetails()), "Parameters")
+		if !strings.Contains(above, "Enforces: the recipient list shown first, parameter") || !strings.Contains(above, "payees") {
+			t.Errorf("%s: nothing above the parameters names the list:\n%s", keyType, above)
+		}
+	}
+	if none := (Model{details: keyDetailsState{parameters: parameters}}).renderKeyDetails(); strings.Contains(none, "Enforces") {
+		t.Errorf("a list that can't be told is named:\n%s", none)
 	}
 }

@@ -194,6 +194,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleEnrollmentChanged()
 	case ChangesChangedMsg:
 		return m.handleChangesChanged()
+	case DeploymentAgentsMsg:
+		return m.handleDeploymentAgents(msg)
+	case DeploymentInspectionMsg:
+		return m.handleDeploymentInspection(msg)
+	case inspectRetryMsg:
+		return m.handleInspectRetry(msg)
 	case ChangesListMsg:
 		return m.handleChangesList(msg)
 	case ChangeReviewMsg:
@@ -242,7 +248,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case KeysChangedMsg:
 		// Server notified us that keys or key types changed - refresh both projections.
-		return m, tea.Batch(m.sendListKeysCmd(), m.sendListKeyTypesCmd())
+		next, inspect := m.inspectionChanged()
+		return next, tea.Batch(m.sendListKeysCmd(), m.sendListKeyTypesCmd(), inspect)
 
 	case ReconnectingMsg:
 		m.endAdminSession()
@@ -661,6 +668,10 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleChangeApproveKeys(msg)
 	case ViewChangeReject:
 		return m.handleChangeRejectKeys(msg)
+	case ViewInspectPick:
+		return m.handleInspectPickKeys(msg)
+	case ViewInspection:
+		return m.handleInspectionKeys(msg)
 	case ViewPolicies:
 		return m.handlePoliciesKeys(msg)
 	case ViewPolicyDocument:

@@ -189,6 +189,38 @@ func (b onlineBackend) roundTripWithin(request any, wantType string, response an
 	return json.Unmarshal(raw, response)
 }
 
+// busyRetry is how long a store inspection waits before asking again while
+// the node answers store_busy; inspectionTimeout bounds the whole read.
+const busyRetry = 100 * time.Millisecond
+
+var inspectionTimeout = OnlineTimeout
+
+// inspectionRead sends a read the node makes as a store inspection, again
+// while it answers store_busy, as every client of one does, each attempt
+// bounded by the time left, until inspectionTimeout passes. Each answer is
+// decoded afresh: a later one omits the code an earlier carried.
+func inspectionRead[T any](backend onlineBackend, build func() any, wantType string, code func(*T) string) (T, error) {
+	deadline := time.Now().Add(inspectionTimeout)
+	for {
+		var msg T
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return msg, protocol.WithCode(protocol.ResultCodeStoreBusy, fmt.Errorf("the store stayed busy; try again"))
+		}
+		if err := backend.roundTripWithin(build(), wantType, &msg, remaining); err != nil {
+			return msg, err
+		}
+		if code(&msg) != protocol.ResultCodeStoreBusy {
+			return msg, nil
+		}
+		if time.Until(deadline) < busyRetry {
+			// Too little time left for another attempt to be answered.
+			return msg, protocol.WithCode(protocol.ResultCodeStoreBusy, fmt.Errorf("the store stayed busy; try again"))
+		}
+		time.Sleep(busyRetry)
+	}
+}
+
 func documentsToWire(docs []adminproto.PolicyDocument) []protocol.PolicyDocumentWire {
 	out := make([]protocol.PolicyDocumentWire, 0, len(docs))
 	for _, doc := range docs {

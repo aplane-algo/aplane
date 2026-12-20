@@ -808,9 +808,14 @@ type PreparedHostBounds struct {
 	SpendEffects []string
 	MaxFee       uint64
 	Layer3Policy string
+	// RecipientsParameter names the creation parameter holding the recipient
+	// list Layer3Policy enforces; empty with such a policy when that can't
+	// be told.
+	RecipientsParameter string
 }
 
-// PreparedHostProfile is the signing contract of a prepared host account.
+// PreparedHostProfile is the signing contract of a host account, one
+// prepared for review or one the node holds.
 type PreparedHostProfile struct {
 	Rekey            string
 	RekeyList        bool
@@ -928,8 +933,11 @@ type GetKeyDetailsResult struct {
 	TemplateProvenanceStatus string
 	TemplateProvenanceNote   string
 	PolicyLabel              string
-	Code                     string
-	Error                    string
+	// RecipientsParameter names the parameter holding the recipient list the
+	// program enforces, when it has one that can be told.
+	RecipientsParameter string
+	Code                string
+	Error               string
 }
 
 type LibraryTemplateInfo struct {

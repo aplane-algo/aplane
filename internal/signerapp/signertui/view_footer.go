@@ -190,6 +190,10 @@ func (m Model) viewFooterText() string {
 		return m.changeApproveFooterText()
 	case ViewChangeReject:
 		return m.changeRejectFooterText()
+	case ViewInspectPick:
+		return "up/down: Select | enter: Inspect | r: Refresh | esc/q: Back"
+	case ViewInspection:
+		return "up/down: Select | enter: Key details | p: Policy | r: Refresh | esc/q: Back"
 	case ViewPolicies, ViewPolicyDocument:
 		return m.policiesFooterText()
 	case ViewPolicyApplyForm, ViewPolicyApplyReview:

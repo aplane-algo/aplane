@@ -1275,12 +1275,12 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `templates.view` | List template library | `templates` | Yes |
 | `templates.install` | Install a template | `template` | Yes |
 | `templates.remove` | Remove an installed template | `template` | Yes |
-| `policy.view` | View signer policy and the changes agents filed; over HTTP, an agent's `/policy/...` reads, `POST /assets/lookup` and `POST /accounts/authorizers` | `policy`, `asa_set`, `policy_presets`, `asset`, `account`, `change` | No |
+| `policy.view` | View signer policy and the changes agents filed, and, with `keys.view`, inspect what the node enforces for its keys (`inspect_deployment`); over HTTP, an agent's `/policy/...` reads, `POST /assets/lookup` and `POST /accounts/authorizers` | `policy`, `asa_set`, `policy_presets`, `asset`, `account`, `change` | No |
 | `policy.update` | Update signer policy, the ASA set and the policy presets, and approve or reject an agent's change; also read which sources have a source token (`source_token_list`, and the missing-token warnings of `check_policy` and `get_change_review`) | `policy`, `asa_set`, `policy_presets`, `source_tokens`, `change` | No |
 | `changes.propose` | Over HTTP only, an agent's own changes: file one for review, or under `agent_changes: direct` apply it at once, list and read its own, withdraw a pending one (`/changes`) | `change` | Yes |
 | `settings.view` | View admin settings | `settings` | No |
 | `settings.update` | Update admin settings | `settings` | No |
-| `clients.view` | List enrolled client keys and their live connections, and the enrollment requests waiting for approval | `clients`, `client_enrollment` | No |
+| `clients.view` | List enrolled client keys and their live connections, and the enrollment requests waiting for approval; also, with `keys.view` and `policy.view`, list the agents a deployment inspection can name and inspect one's keys | `clients`, `client_enrollment` | No |
 | `clients.enroll` | Approve or reject a queued client enrollment request, or import a client public key directly | `client_enrollment`, `client` | No |
 | `clients.revoke` | Revoke one enrolled client key, or every key, closing its connections | `client`, `clients` | No |
 | `health.get` | Reserved action name; `/health` is unauthenticated and does not call the authorizer | `system` | No |

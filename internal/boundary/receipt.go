@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 )
@@ -45,9 +46,13 @@ func (r Receipt) Encode() ([]byte, error) {
 	return append(encoded, '\n'), nil
 }
 
-// RecipientListDigest is a short comparison value for a canonical recipient list,
-// so a reviewer can tell two long lists apart without reading them.
-func RecipientListDigest(recipients string) string {
+// RecipientList counts a canonical recipient list's addresses and digests it,
+// so a reviewer can tell two long lists apart without reading them. No list
+// counts 0 and has no digest.
+func RecipientList(recipients string) (count int, digest string) {
+	if recipients == "" {
+		return 0, ""
+	}
 	sum := sha512.Sum512_256(hostmeta.AppendField([]byte("APLANE_BOUNDARY_RECIPIENTS_V1"), []byte(recipients)))
-	return hex.EncodeToString(sum[:])
+	return strings.Count(recipients, ",") + 1, hex.EncodeToString(sum[:])
 }

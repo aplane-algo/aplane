@@ -269,8 +269,12 @@ func ruleOf(result policyauthor.TryResult) string {
 }
 
 // rekeyList is a matched key's rekey-to list, expanded: every key its
-// parameters name exists.
+// parameters name exists. A program without a list has none, whatever its
+// template calls a parameter.
 func (p *planner) rekeyList(id deployment.KeyID) []string {
+	if held, ok := p.heldKey(id); !ok || held.Host == nil || held.Host.RekeyList == nil {
+		return nil
+	}
 	key, _ := p.bundle.Key(id)
 	info := p.views[id.Node].keyTypes[key.KeyType]
 	params, _, _ := p.bundle.Parameters(id, addressParameter(info), p.resolve)

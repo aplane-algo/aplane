@@ -70,7 +70,8 @@ func (m *Model) clientsClampSelection() {
 }
 
 // handleEnrollmentChanged re-fetches the Enrolled Clients lists when that
-// screen (or one of its sub-views, which return to it) is up. The signer
+// screen (or one of its sub-views, which return to it) is up, or a deployment
+// inspection, which says which agents are enrolled. The signer
 // sends the notification for every change to the enrollment queue or the
 // client registry, whatever made it: this session's own answers, a request
 // arriving over SSH, or an answer given from another admin client. Off the
@@ -79,7 +80,7 @@ func (m Model) handleEnrollmentChanged() (tea.Model, tea.Cmd) {
 	if m.showsEnrolledClients() {
 		return m.refreshClients()
 	}
-	return m, nil
+	return m.inspectionChanged()
 }
 
 // showsEnrolledClients reports whether the Enrolled Clients lists are on

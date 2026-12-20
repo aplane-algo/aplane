@@ -165,6 +165,8 @@ var unaudited = map[string]bool{
 	protocol.MsgTypeListChanges:            true,
 	protocol.MsgTypeGetChangeReview:        true,
 	protocol.MsgTypeGetChangeDocument:      true,
+	protocol.MsgTypeListDeploymentAgents:   true,
+	protocol.MsgTypeInspectDeployment:      true,
 }
 
 // outcomeSettings answers a setting update with err.

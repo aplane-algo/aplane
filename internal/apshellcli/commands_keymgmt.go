@@ -14,6 +14,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/cmdspec"
 	"github.com/aplane-algo/aplane/internal/command"
+	"github.com/aplane-algo/aplane/internal/lsigprovider"
 )
 
 func (r *REPLState) cmdGenerate(args []string, _ *command.Context) (command.Result, error) {
@@ -168,19 +169,25 @@ func renderResolvedGeneration(r *REPLState, result *apshellapp.GenerateKeyComman
 	if result.CosignerKeyID != "" {
 		r.printf("  Cosigner:       %s\n", result.CosignerKeyID)
 	}
-	if result.Parameters[boundary.ParameterCosignerScope] == boundary.CosignerScopeRekeyOnly {
+	// Only a key type that takes a boundary file gives these names their
+	// meaning: a template may use them for parameters of its own.
+	parameters := result.Parameters
+	if _, ok := lsigprovider.Get(result.KeyType).(interface{ BoundarySchema() string }); !ok {
+		parameters = nil
+	}
+	if parameters[boundary.ParameterCosignerScope] == boundary.CosignerScopeRekeyOnly {
 		r.println("  Cosigner on:    rekeys only")
 	}
-	if rekey := result.Parameters[boundary.ParameterRekeyAuthority]; rekey != "" {
+	if rekey := parameters[boundary.ParameterRekeyAuthority]; rekey != "" {
 		r.printf("  Rekey:          %s\n", rekey)
 	}
-	if list := result.Parameters[boundary.ParameterRekeyTo]; list != "" {
+	if list := parameters[boundary.ParameterRekeyTo]; list != "" {
 		r.printf("  Rekey-to:       %s\n", strings.ReplaceAll(list, ",", ", "))
 	}
-	if encoding := result.Parameters[boundary.ParameterListEncoding]; encoding != "" {
+	if encoding := parameters[boundary.ParameterListEncoding]; encoding != "" {
 		r.printf("  List encoding:  %s\n", encoding)
 	}
-	if fee := result.Parameters[boundary.ParameterMaxFee]; fee != "" {
+	if fee := parameters[boundary.ParameterMaxFee]; fee != "" {
 		r.printf("  Fee limit:      %s microAlgos per transaction\n", fee)
 	}
 	// The signer's advice about the account. It refused nothing.

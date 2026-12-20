@@ -59,6 +59,8 @@ func allDispatchRequestSamples() map[string]any {
 		protocol.MsgTypeGetChangeDocument:           protocol.GetChangeDocumentMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeGetChangeDocument, ID: "r"}, ChangeID: "chg-0000000000000000", Key: "default"},
 		protocol.MsgTypeApproveChange:               protocol.ApproveChangeMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeApproveChange, ID: "r"}, ChangeID: "chg-0000000000000000"},
 		protocol.MsgTypeRejectChange:                protocol.RejectChangeMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeRejectChange, ID: "r"}, ChangeID: "chg-0000000000000000"},
+		protocol.MsgTypeListDeploymentAgents:        protocol.ListDeploymentAgentsMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListDeploymentAgents, ID: "r"}},
+		protocol.MsgTypeInspectDeployment:           protocol.InspectDeploymentMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeInspectDeployment, ID: "r"}},
 		protocol.MsgTypeSourceTokenSet:              protocol.SourceTokenSetMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSourceTokenSet, ID: "r"}},
 		protocol.MsgTypeSourceTokenRemove:           protocol.SourceTokenRemoveMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSourceTokenRemove, ID: "r"}},
 		protocol.MsgTypeSourceTokenList:             protocol.SourceTokenListMessage{BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeSourceTokenList, ID: "r"}},

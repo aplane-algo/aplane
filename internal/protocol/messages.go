@@ -21,7 +21,7 @@ const (
 // in auth.protocol_version and the server accepts only this exact value:
 // apadmin, apapprover and apsigner ship together, so there is no skew to
 // tolerate. docs/ARCH_ADMIN.md ("Transport notes") says which changes bump it.
-const AdminProtocolVersion = 17
+const AdminProtocolVersion = 18
 
 // Admin protocol message type constants
 const (
@@ -943,9 +943,14 @@ type PreparedHostBounds struct {
 	SpendEffects []string `json:"spend_effects"`
 	MaxFee       uint64   `json:"max_fee"`
 	Layer3Policy string   `json:"layer3_policy"`
+	// RecipientsParameter names the creation parameter holding the recipient
+	// list Layer3Policy enforces. A policy with a list and no name here is
+	// one whose list can't be told from the account's other parameters.
+	RecipientsParameter string `json:"recipients_parameter,omitempty"`
 }
 
-// PreparedHostProfile is the signing contract of a prepared host account.
+// PreparedHostProfile is the signing contract of a host account, one
+// prepared for review or one the node holds.
 type PreparedHostProfile struct {
 	Rekey string `json:"rekey"`
 	// RekeyList is set when the account has a rekey-to list, which the request's
@@ -1118,8 +1123,11 @@ type KeyDetailsMessage struct {
 	TemplateProvenanceStatus string            `json:"template_provenance_status,omitempty"`
 	TemplateProvenanceNote   string            `json:"template_provenance_note,omitempty"`
 	PolicyLabel              string            `json:"policy_label,omitempty"`
-	Code                     string            `json:"code,omitempty"`
-	Error                    string            `json:"error,omitempty"`
+	// RecipientsParameter names the parameter holding the recipient list the
+	// program enforces, when it has one that can be told.
+	RecipientsParameter string `json:"recipients_parameter,omitempty"`
+	Code                string `json:"code,omitempty"`
+	Error               string `json:"error,omitempty"`
 }
 
 type TemplateParamInfo struct {

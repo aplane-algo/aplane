@@ -157,9 +157,9 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 // docs/ARCH_ADMIN.md ("Transport notes"). 17 binds every enrollment approval
 // to the request's label: approve_enrollment's shown_label is required to
 // approve a request that carries one.
-func TestAdminProtocolVersionIsV17(t *testing.T) {
-	if AdminProtocolVersion != 17 {
-		t.Fatalf("AdminProtocolVersion = %d, want 17", AdminProtocolVersion)
+func TestAdminProtocolVersionIsV18(t *testing.T) {
+	if AdminProtocolVersion != 18 {
+		t.Fatalf("AdminProtocolVersion = %d, want 18", AdminProtocolVersion)
 	}
 }
 
@@ -1442,7 +1442,7 @@ func TestAdminPassphraseMessagesKeepStringJSONShape(t *testing.T) {
 	}{
 		{
 			name:       "auth",
-			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":17}`),
+			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":18}`),
 			msg:        &AuthMessage{},
 			fieldNames: []string{"passphrase"},
 			values:     []string{"auth-secret"},

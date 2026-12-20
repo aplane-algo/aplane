@@ -32,6 +32,15 @@ type Layer3Policy struct {
 	RecipientsParameter string `json:"recipients_parameter"`
 }
 
+// RecipientsParameter names the parameter holding the recipient list the
+// framework policy checks, or "" when it checks none.
+func (c *ComposedDSA) RecipientsParameter() string {
+	if c.layer3 == nil {
+		return ""
+	}
+	return c.layer3.RecipientsParameter
+}
+
 // layer3PolicyRules is what a framework policy compiles.
 type layer3PolicyRules struct {
 	inlineList bool

@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keymgmt"
+	"github.com/aplane-algo/aplane/internal/lsigprovider"
 )
 
 // ProjectGenerateIPC omits recovery material. Native mnemonic export is a
@@ -50,32 +52,42 @@ func ProjectPrepareGenerateIPC(prepared *PreparedGeneration, err *Error) adminpr
 		Fingerprint:       prepared.Fingerprint,
 		ReviewFingerprint: prepared.ReviewFingerprint,
 		BoundaryDigest:    prepared.BoundaryDigest,
+		Host:              HostProfile(prepared.KeyType, prepared.Fingerprint, prepared.Host),
 		CosignerKeyID:     prepared.CosignerKeyID,
 		Warnings:          prepared.Warnings,
 	}
-	if metadata := prepared.Host; metadata != nil {
-		profile := &adminproto.PreparedHostProfile{
-			Rekey:            string(metadata.Rekey),
-			RekeyList:        metadata.RekeyList != nil,
-			CosignerRequired: metadata.Cosigner != nil,
-		}
-		if bounds := metadata.Bounds; bounds != nil {
-			profile.Bounds = &adminproto.PreparedHostBounds{
-				SpendEffects: append([]string{}, bounds.SpendEffects...),
-				Layer3Policy: bounds.Layer3Policy,
-			}
-			// Prepared metadata always has a ceiling; without one this shows 0.
-			if bounds.MaxFee != nil {
-				profile.Bounds.MaxFee = *bounds.MaxFee
-			}
-		}
-		if metadata.Cosigner != nil {
-			profile.CosignerKeyType = metadata.Cosigner.ComponentKeyType
-			profile.CosignerRequiredOn = slices.Clone(metadata.Cosigner.RequiredOn)
-		}
-		result.Host = profile
-	}
 	return result
+}
+
+// HostProfile is the signing contract a host account's metadata records, nil
+// for an account without one. The key type and the fingerprint the account
+// recorded name its recipient list.
+func HostProfile(keyType, fingerprint string, metadata *hostmeta.Metadata) *adminproto.PreparedHostProfile {
+	if metadata == nil {
+		return nil
+	}
+	profile := &adminproto.PreparedHostProfile{
+		Rekey:            string(metadata.Rekey),
+		RekeyList:        metadata.RekeyList != nil,
+		CosignerRequired: metadata.Cosigner != nil,
+	}
+	if bounds := metadata.Bounds; bounds != nil {
+		profile.Bounds = &adminproto.PreparedHostBounds{
+			SpendEffects: append([]string{}, bounds.SpendEffects...),
+			Layer3Policy: bounds.Layer3Policy,
+
+			RecipientsParameter: lsigprovider.RecipientListParameter(keyType, fingerprint, metadata),
+		}
+		// Valid metadata always has a ceiling; without one this shows 0.
+		if bounds.MaxFee != nil {
+			profile.Bounds.MaxFee = *bounds.MaxFee
+		}
+	}
+	if metadata.Cosigner != nil {
+		profile.CosignerKeyType = metadata.Cosigner.ComponentKeyType
+		profile.CosignerRequiredOn = slices.Clone(metadata.Cosigner.RequiredOn)
+	}
+	return profile
 }
 
 func ProjectDeleteIPC(err *Error) adminproto.DeleteKeyResult {

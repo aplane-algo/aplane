@@ -142,6 +142,7 @@ var codeWireValues = map[string]string{
 	"ResultCodeAgentChangesChanged":             "agent_changes_changed",
 	"ResultCodeDirectChangeLimit":               "direct_change_limit",
 	"ResultCodeKeyIndexStale":                   "key_index_stale",
+	"ResultCodeInspectionMoved":                 "inspection_moved",
 }
 
 // Every code keeps its wire value, and a new one is added to the table.

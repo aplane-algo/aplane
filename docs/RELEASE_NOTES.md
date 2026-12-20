@@ -2,12 +2,39 @@
 
 Entries are newest first and include pre-release development history. Older
 token, setup-file, and protocol-v5 entries describe behavior superseded by the
-enrolled-key model and current admin protocol v17; they are not current setup
+enrolled-key model and current admin protocol v18; they are not current setup
 instructions. See [ARCH_CONTRACTS.md](ARCH_CONTRACTS.md) for current contracts.
 Entries below that name `request-enrollment` describe the enrollment command
 before it was renamed `enroll`.
 
 ## This release is new-install only
+
+- **A read-only view of what an agent built.** `v` on apadmin's key list, and
+  `apadmin inspect`, show what the node serves and enforces now for the keys
+  one agent made, or for the keys listed or named: each key's contract, with
+  the count and digest of the recipient list its program enforces, its
+  cosigner's whole Witness Key ID and the library names holding it, and the
+  digest of the policy that governs it, its own or the node default, with the
+  node's role, generation and `agent_changes` mode. Everything shown is of one
+  state: a long inspection begins again if the node changes while it is read.
+  It claims nothing the node does not record (who wrote a policy or imported a
+  reference) and does not read the chain. `apadmin inspect` exits with 1 when
+  the node does not serve a key named or has no trace of the agent. New admin
+  messages: `list_deployment_agents` and `inspect_deployment`, and the code
+  `inspection_moved`.
+- **The recipients shown are those of the list the program enforces.** A
+  template can keep its recipient list under any parameter name. The review of
+  a new account and `/keys` went by the name `recipients`, so for a template
+  that keeps its list elsewhere and has a parameter of that name for something
+  else they showed the wrong addresses. Both now follow the parameter the
+  template names, and apadmin's Key Details shows that list first and says so
+  above the parameters. Where it can't be told, because the template is not
+  registered as it was when the account was made, apadmin says so and `/keys`
+  leaves the list out. `apshell generate`'s summary and the deployment planner
+  no longer take a template's own parameter named `rekey_to` or the like for
+  the account's setting. Admin protocol v18: a host account's `bounds` and
+  `key_details` carry `recipients_parameter`, and where a recipient list is
+  enforced without it the list is unknown.
 
 - **An enrollment approval is bound to the label the operator was shown.** A
   key that asks to be enrolled again replaces its waiting request's label,

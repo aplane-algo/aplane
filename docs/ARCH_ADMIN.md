@@ -98,7 +98,7 @@ Transport notes:
   same-UID local mode may use `<data_dir>/aplane.sock`, and custom private
   managed stores require an explicit IPC path so an unreadable selected root
   cannot silently retarget a client to the singleton system signer,
-- the admin protocol version is the single integer 17
+- the admin protocol version is the single integer 18
   (`protocol.AdminProtocolVersion`); clients send it in
   `auth.protocol_version`, and the server refuses any other value, a
   missing one included, during authentication; apadmin, apapprover and
@@ -326,6 +326,18 @@ Server to Client:
 - `source_token_remove_result`
 - `source_token_list_result`
 
+#### Deployment Inspection
+
+Client to Server:
+
+- `list_deployment_agents`
+- `inspect_deployment`
+
+Server to Client:
+
+- `deployment_agents`
+- `deployment_inspection`
+
 #### Agent Change Review
 
 Client to Server:
@@ -467,14 +479,14 @@ interlocks.
 
 #### Key Management
 
-- `prepare_generate_key`: `key_type`, optional `parameters`, optional `label` -> `prepare_generate_result`: `success`, optional `key_type`, `base_key_type`, `parameters`, `fingerprint`, `review_fingerprint`, `boundary_digest`, `host`, `cosigner_key_id`, `warnings`, `code`, `error`. `base_key_type` names the spending key's signature base when the key type composes over one (a plain host is its own; a composed template names one), so the review can say whether that key is post-quantum. Local IPC only, under `keys.generate`. It runs generation's checks, the label's included, and reports the resolved request so apadmin can review it. It creates no key, changes no store state, and has no address, because the spending key does not exist yet. A reference name resolves to its public key in `parameters`, and `host` carries `rekey` (`refused` or `spending_key`), optional `rekey_list` (true when the account has a rekey-to list, whose entries are `parameters.rekey_to`: *only these* under `rekey: refused`, a rekey only to a listed address; *plus cosigned* under `rekey: spending_key` with `cosigner_required`, a listed address with the spending key alone and any other with the cosigner too; there is no root yet, because it depends on the spending key), `cosigner_required`, optional `cosigner_key_type` (the cosigner's key type, when there is one, so the review can say whether it is post-quantum), optional `cosigner_required_on` (the host paths guarded by the cosigner: `["spend"]`, `["spend", "spending_rekey"]`, or `["spending_rekey"]`), and `bounds` (present for a bounded host and absent for a plain one, which has no host rules: `spend_effects`, `max_fee` and `layer3_policy`). A reference name resolves to its type too: `parameters.cosigner_key_type` when the type is not the default, Falcon-1024. `warnings` is an optional list of strings, the signer's notes for the reviewer (today, a rekey-only cosigned account without a recipient list, a bounded fee limit below what the account's own transactions cost, a cosigner key this signer also holds as an account's key, and a rekey-to list that names the account's own Ed25519 cosigner's address); a warning refuses nothing and `success` stays true
+- `prepare_generate_key`: `key_type`, optional `parameters`, optional `label` -> `prepare_generate_result`: `success`, optional `key_type`, `base_key_type`, `parameters`, `fingerprint`, `review_fingerprint`, `boundary_digest`, `host`, `cosigner_key_id`, `warnings`, `code`, `error`. `base_key_type` names the spending key's signature base when the key type composes over one (a plain host is its own; a composed template names one), so the review can say whether that key is post-quantum. Local IPC only, under `keys.generate`. It runs generation's checks, the label's included, and reports the resolved request so apadmin can review it. It creates no key, changes no store state, and has no address, because the spending key does not exist yet. A reference name resolves to its public key in `parameters`, and `host` carries `rekey` (`refused` or `spending_key`), optional `rekey_list` (true when the account has a rekey-to list, whose entries are `parameters.rekey_to`: *only these* under `rekey: refused`, a rekey only to a listed address; *plus cosigned* under `rekey: spending_key` with `cosigner_required`, a listed address with the spending key alone and any other with the cosigner too; there is no root yet, because it depends on the spending key), `cosigner_required`, optional `cosigner_key_type` (the cosigner's key type, when there is one, so the review can say whether it is post-quantum), optional `cosigner_required_on` (the host paths guarded by the cosigner: `["spend"]`, `["spend", "spending_rekey"]`, or `["spending_rekey"]`), and `bounds` (present for a bounded host and absent for a plain one, which has no host rules: `spend_effects`, `max_fee`, `layer3_policy` and optional `recipients_parameter`, the parameter holding the recipient list that policy enforces: a template names it and may use `recipients` for something else, so no client goes by that name, and it is absent where the list can't be told). A reference name resolves to its type too: `parameters.cosigner_key_type` when the type is not the default, Falcon-1024. `warnings` is an optional list of strings, the signer's notes for the reviewer (today, a rekey-only cosigned account without a recipient list, a bounded fee limit below what the account's own transactions cost, a cosigner key this signer also holds as an account's key, and a rekey-to list that names the account's own Ed25519 cosigner's address); a warning refuses nothing and `success` stays true
 - `generate_key`: `key_type`, optional `label`, optional `expected_fingerprint`, optional `expected_boundary_digest`, optional `parameters`; accepted over IPC, but generated recovery material is not returned over the admin protocol. the rotating key types (such as `aplane.rotating-triple-wotsc.v1`) require the parameter `network` (a network the signer knows, or a base64 genesis hash). A LogicSig generation that cannot compile its TEAL answers `internal_error`: with no algod for TEAL compilation, the error says what to configure (a valid `networks.<network>.algod.server` for the network `teal_compile_network` names, then a restart); when algod does not answer within the signer's 15-second compile timer, it says so; the caller's deadline or cancellation, algod failing the compile, and any other failure say `key generation failed`. Over HTTP the first two are `503` `unavailable`
 - `generate_result`: `success`, optional `address`, `key_type`, `parameters`, `warnings`, `code`, `error`. `code` is `recovery_blocked` when the key was written but the reload after it entered recovery, for a content defect in the selected generation or a store root that no longer authenticates; `error` then names the cause, `address` and `key_type` name the key that was written, and the signer has pushed a `status` in recovery before the reply. `delete_result` and `import_result` answer the same way, `import_result` naming the imported key. Any key change whose reload fails was still written: its audit event is recorded before the reload, and a deletion removes the account's stage table either way. `warnings` is an optional list of strings, the signer's notes about the account it created, left out when there are none. They are the same kinds as `prepare_generate_result.warnings`, computed again at generation, so the list can differ from the review's when the signer's keys changed in between. A warning refused nothing and `success` stays true
 - `delete_key`: `address` -> `delete_result`: `success`, optional `code`, `error`
 - `rotating_recover`: `account`, `action` (`start` or `cancel`), and for a start optional `stage`, `window`, `max_stages`, `timeout_seconds` -> `rotating_recover_result`: `success`, optional `account`, `action`, `grant_id`, `recovery`, `code`, `error`. It is the recovery of [`POST /admin/rotating/recover`](ARCH_SIGNING.md#rotating-accounts-rotating1) over IPC, with the same defaults, limits and checks, authorized as `keys.recover` on the account. It is the one change an `auth_only` session may make: a grant lives only while the signer stays unlocked, and the end of an owning session locks the signer under `lock_on_disconnect`, so apadmin sends it from an `auth_only` session, which never unlocks the signer and whose end never locks it, as an HTTP request's never does. `recovery` is the account's `signerapi.RotatingRecoveryStatus` after the request, left out of a refusal. A start while the signer is locked or in recovery answers `signer_locked`, one that a lock or unlock overtook `internal_error` with a message to retry, and a request the grant rules refuse `invalid_request`, as does a node role that refuses recovery; a cancel runs whatever the lock state. `ROTATING_RECOVERY` names the admin session
 - `export_key`: `address`, `passphrase` -> `export_result`: `success`, `address`, `key_type`, `mnemonic`, `word_count`, optional `code` and `error`. `native.ed25519` and `native.falcon1024` only, on authenticated local IPC with an unlocked healthy store and fresh passphrase verification. A session not on the local IPC socket gets `authorization_denied`, as for `import_key` and `prepare_generate_key`: the server that accepts a connection states its origin, and these run only for a local one. Other key classes return `forbidden`. Every native key is eligible, since every native Falcon-1024 credential keeps its recovery entropy. Successful responses contain 25 words. The signer sends a successful `export_result` while it still holds the key for use and audits `KEY_EXPORTED` with outcome `released` only once that write succeeded; a failed write is audited as a failure. apadmin key details offers `m` for a native key type (`native.ed25519`, `native.falcon1024`) and no other; the phrase stays visible for two minutes from reveal and clears on dismissal, lock, or session end. This is an explicit export operation; generate responses still omit recovery material.
 - `import_key`: `key_type`, `mnemonic`, optional `label`, optional `parameters` -> `import_result`: `success`, optional `address`, `key_type`, `code`, `error`; accepted only over local IPC because it carries recovery material
-- `get_key_details`: `address` -> `key_details`: `success`, optional `address`, `key_type`, `parameters`, optional `public_key_hex`, `display_teal`, `code`, `error`
+- `get_key_details`: `address` -> `key_details`: `success`, optional `address`, `key_type`, `parameters`, optional `public_key_hex`, `display_teal`, `policy_label`, `recipients_parameter` (the parameter holding the recipient list the program enforces; `policy_label` says when there is a list that can't be told), `code`, `error`
 - `key_details` may include optional `template_provenance_status` and `template_provenance_note`; these are informational comparisons between the key's stored template fingerprint provenance and the registered local definition, and do not gate signing. The fingerprint covers behavior and a YAML template's `valid_rekey_target`. A stored fingerprint that is not byte-identical to the registered one, another version prefix or no prefix included, is a `conflict`; `unavailable` means no registered definition or fingerprint could be resolved to compare it with
 - `keys_list`: `keys`, where each key has `address`, `key_type`, optional `label`, optional `generated_by`, optional `template_provenance_status`, optional `template_provenance_note`
 - Key provenance: `generate_key` and `import_key` take an optional `label`
@@ -1078,6 +1090,66 @@ Policy selection semantics:
 - normal signing selects the document by signing auth address, not by transaction sender, so rekeyed accounts use the auth address; base component signing selects by the cosigned account; cosigner component signing selects by the request `component_key`
 - admin settings do not expose or mutate policy fields; documents change only through a whole-document `apply_policy`
 - documents placed by hand in a stopped store apply only after `apstore policy sign` and the next unlock
+
+#### Deployment inspection messages
+
+What an agent built here, or the keys named, as the node serves and enforces
+it now. The service (`internal/signerapp/admin`, `InspectDeployment`) is
+read-only and knows nothing of its transport. Each request is one read under
+the store mutation lock, taken without waiting (`store_busy`, retryable), of
+an unlocked signer: `signer_locked` while it is locked or if a lock lands
+during the read, `recovery_blocked` in recovery. Both take `keys.view` on
+resource `keys` and `policy.view` on `policy`; the list of agents, and an
+inspection that names one, also take `clients.view` on `clients`, as they say
+who is enrolled. Neither is open to `auth_only` sessions. Neither writes an
+audit entry, as no other listing does.
+
+- `list_deployment_agents` -> `deployment_agents`: `success`, `agents[]`
+  (`fingerprint`, optional `label`, an enrolled key's, `enrolled`,
+  `keys`, the served keys that record it as their generator, and
+  `open_changes`), optional `omitted` (agents past the 256 listed),
+  optional `changes_unknown` (the change queue can't be read), optional
+  `code`, optional `error`. An agent is listed while it is enrolled, while
+  a served key records it, or while the queue holds a change it filed: one
+  revoked that made no key leaves the list when its last receipt lapses, at
+  most 7 days after the change ended. Any agent can be inspected by its
+  fingerprint.
+- `inspect_deployment`: either `agent` (a key fingerprint) or `selectors[]`
+  (1 to 1,024 account addresses or Witness Key IDs), optional `cursor` and
+  `state` -> `deployment_inspection`: `success`, `node_role`,
+  `generation_id`, `agent_changes`, `agent_changes_unsaved`,
+  `agent_enrolled`, `agent_label`, `open_changes`, `changes_unknown`,
+  `agent_unknown` (the agent is not enrolled and no key or change the node
+  could read names it), `default_policy_sha256`, `policy_snapshot_sha256`,
+  `state`, `selected`,
+  `other_keys` and `other_keys_on_default` (the served keys not selected),
+  `policies_not_held` (policy documents for keys the node does not serve),
+  `references` (what could be said of the cosigner reference library:
+  `read`, `unknown` when it can't be read, `not_shown` to a session without
+  `cosigners.view`; absent on a cosigner node, which keeps none),
+  `invalid_references`, `keys[]`, optional `next_cursor`, optional `code`, optional `error`.
+  Each key has `selector`, `served`, `key_type`, `category`,
+  `base_key_type` (a DSA LogicSig's, the same as `key_type` unless its
+  program is a template's), `label`, `template_provenance_status`, `host` (the signing contract, as
+  `generate_key`'s preparation shows it), `recipients` and
+  `recipients_digest` (the count and digest of the list in the parameter
+  `host.bounds.recipients_parameter` names; absent when it names none),
+  `rekey_targets`, `cosigner_key_id` (the whole Witness Key ID), `reference_names[]` (at most 8, with
+  `reference_names_omitted`), `own_policy`, and `policy_sha256`, the digest
+  of the document that governs it: its own, or the node default.
+- A reply describes at most 256 keys, in selector order. A client sends the
+  `next_cursor` and `state` of one page for the next. `state` digests the
+  key set's revision, the facts above and the library, so a page asked of a
+  node that has changed since is refused with `inspection_moved` and the
+  client begins again: the pages it joins describe one state. apadmin
+  begins at most four times, then says the node is changing.
+
+What an inspection does not say: who wrote a policy or imported a reference,
+which the store does not record; what an agent did, beyond the keys that
+record it; anything on chain, so an account rekeyed elsewhere is not shown as
+such; or whether the cosigner holds the Witness Key ID, which its own
+inspection shows. It describes what the node serves, which can lag its store
+after a reload that failed.
 
 #### Agent Change Review
 
@@ -2317,6 +2389,32 @@ identifies the current screen. The enum has families for:
   are reported; a `commit_uncertain` reply is named on the recovery screen
   instead. After the session's end no reply arrives, and the queue, read
   again, shows whether the change applied.
+- Deployment inspection (`ViewInspectPick` and `ViewInspection`, opened with
+  `v` from the key list, `internal/signerapp/signertui/inspect_view.go`):
+  read-only. The first screen offers the keys the key list shows now, so a
+  filter chooses them, and each agent `list_deployment_agents` names, by its
+  whole fingerprint. The second shows the agent, the node (role, generation,
+  `agent_changes`, the default policy's digest, the counts of other keys), a
+  notice for anything that could not be read or is not saved, the keys
+  selected, each marked `own`, `default` or `not served`, and the selected
+  key's facts: label, key type, what its signing contract limits (transfer
+  kinds and fee, the count and whole digest of its recipient list, who may
+  rekey it) in the words of the generation review
+  (`internal/signerapp/policyreview/account.go`) or, without a contract, what
+  its program authorizes, its cosigner, the whole Witness Key ID, the library
+  names holding that ID, and the digest of the policy governing it. `enter`
+  opens Key Details and `p` that policy, read against the inspection's policy
+  snapshot and without `e: Edit`; `esc` from either returns here and reads the
+  inspection again. It is also read again on `r` and on `keys_changed`,
+  `changes_changed` and `enrollment_changed`, saying so when the node's state
+  is another than the one shown before. A policy or reference change the
+  operator makes sends none of these: `r` shows it. The node sends a
+  notification while it still holds the store, so the read after one is often
+  answered `store_busy`: either screen asks again every 100 ms, at most 20
+  times in all, before it shows the refusal. Where the window has no room for
+  all the selected key's facts, `pgup` and `pgdn` scroll them, and the rest of
+  the screen stays. Lock, recovery and the session's end close the screens
+  and a policy opened from one. `apadmin inspect` prints the same text.
 - Destructive confirmations (`ViewDeleteConfirm`, `ViewRevokeClientConfirm`, `ViewLockConfirm`, `ViewDisplaceConfirm`)
 - Policies (`ViewPolicies`, `ViewPolicyDocument`, `ViewPolicyApplyForm`,
   `ViewPolicyApplyReview`, `ViewPolicyEdit`, `ViewPolicyPresetPick`,

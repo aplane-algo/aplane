@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
@@ -166,6 +167,18 @@ func TestPlanRekeyOfAnAccountWithARekeyList(t *testing.T) {
 		t.Fatalf("depends on %v", op.DependsOn)
 	}
 	requireOp(t, n.converge(), "rekey:mainnet/@hold.a", StatusWaiting, CodeRekeyPending)
+
+	// Where the account's program has no list, a parameter named rekey_to is
+	// its template's own and makes no address known to the policy.
+	account := findOp(n.plan(), "gen:hold.a").Selector
+	setHost := func(host *signerapi.HostInfo) {
+		n.nodes["hold"].EditKey(account, func(k *signerapi.KeyInfo) { k.Host = host })
+	}
+	for _, host := range []*signerapi.HostInfo{{Rekey: boundary.RekeySpendingKey}, nil} {
+		setHost(host)
+		requireOp(t, n.plan(), "rekey:mainnet/@hold.a", StatusBlocked, CodeRekeyRefusedByPolicy)
+	}
+	setHost(&signerapi.HostInfo{Rekey: boundary.RekeyRefused, RekeyList: &signerapi.HostRekeyListInfo{}})
 
 	// The rekey is the target's node's to plan on.
 	n.nodes["vault"].SetLocked(true)

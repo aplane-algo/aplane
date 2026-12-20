@@ -106,8 +106,7 @@ func (a *App) PreviewBoundaryFile(keyType, path string) (*BoundaryPreview, error
 		preview.RekeyTo = strings.Split(list, ",")
 	}
 	if list := parameters[boundary.ParameterRecipients]; list != "" {
-		preview.Recipients = len(strings.Split(list, ","))
-		preview.ListDigest = boundary.RecipientListDigest(list)
+		preview.Recipients, preview.ListDigest = boundary.RecipientList(list)
 		preview.Encoding = parameters[boundary.ParameterListEncoding]
 		if preview.Encoding == "" {
 			preview.Encoding = boundary.EncodingAuto

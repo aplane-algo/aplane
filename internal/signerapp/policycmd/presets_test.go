@@ -254,8 +254,8 @@ func TestOnlinePresetReadsWaitOutABusyStore(t *testing.T) {
 		t.Fatalf("delete through a busy store: %v\n%s", err, out)
 	}
 
-	defer func(saved time.Duration) { presetReadTimeout = saved }(presetReadTimeout)
-	presetReadTimeout = 300 * time.Millisecond
+	defer func(saved time.Duration) { inspectionTimeout = saved }(inspectionTimeout)
+	inspectionTimeout = 300 * time.Millisecond
 	session.presetBusy = 1 << 30
 	if _, _, err := runPresetCommand(t, session, Command{Args: []string{PresetList}}); protocol.CodeForError(err) != protocol.ResultCodeStoreBusy {
 		t.Fatalf("a store that stays busy: %v, want store_busy", err)

@@ -14,6 +14,7 @@ const (
 	asaSubcommand         = "asa"
 	clientsSubcommand     = "clients"
 	changesSubcommand     = "changes"
+	inspectSubcommand     = "inspect"
 	endpointSubcommand    = "endpoint"
 	generationsSubcommand = "generations"
 	archiveSubcommand     = "archive"
@@ -32,6 +33,7 @@ type productionCommandKind uint8
 const (
 	productionPolicy productionCommandKind = iota + 1
 	productionChanges
+	productionInspect
 	productionCatalog
 	productionStore
 )
@@ -49,6 +51,7 @@ var productionSubcommands = map[string]productionCommandKind{
 	asaSubcommand:         productionCatalog,
 	clientsSubcommand:     productionCatalog,
 	changesSubcommand:     productionChanges,
+	inspectSubcommand:     productionInspect,
 	endpointSubcommand:    productionCatalog,
 	generationsSubcommand: productionCatalog,
 	archiveSubcommand:     productionCatalog,
