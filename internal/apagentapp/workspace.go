@@ -4,11 +4,16 @@
 package apagentapp
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -25,10 +30,10 @@ const (
 // the credential directory.
 var ErrWorkspace = errors.New("workspace refused")
 
-// workspace is the directory a deployment's files are read from. Every read
-// goes through it: a path is relative and stays inside it, no component is
-// followed through a symlink, and only a regular file is read, each once a
-// run, within the run's bounds.
+// workspace is the directory a deployment's files are read from, and its
+// resolved manifest written to. Every read goes through it: a path is relative
+// and stays inside it, no component is followed through a symlink, and only a
+// regular file is read, each once a run, within the run's bounds.
 type workspace struct {
 	root  *os.Root
 	read  map[string][]byte
@@ -86,6 +91,53 @@ func within(path string, info os.FileInfo) bool {
 }
 
 func (w *workspace) close() { _ = w.root.Close() }
+
+// digests lists the files read so far and their SHA-256, by path.
+func (w *workspace) digests() []FileDigest {
+	digests := make([]FileDigest, 0, len(w.read))
+	for path, data := range w.read {
+		digests = append(digests, FileDigest{Path: path, SHA256: sha256Hex(data)})
+	}
+	slices.SortFunc(digests, func(x, y FileDigest) int { return strings.Compare(x.Path, y.Path) })
+	return digests
+}
+
+func sha256Hex(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
+// createFile writes a new file name in the workspace's own directory, whole
+// or not at all: it is written under another name and then linked to its own,
+// which fails with fs.ErrExist when anything has that name already. Nothing is
+// ever replaced. The first name does not hold the second, which may be as long
+// as a name can be.
+func (w *workspace) createFile(name string, data []byte) (err error) {
+	temp := ".apagent-" + rand.Text()
+	file, err := w.root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	defer func() { _ = w.root.Remove(temp) }()
+	_, err = file.Write(data)
+	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	if err := w.root.Link(temp, name); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("write %s: %w, and apagent replaces no file", name, fs.ErrExist)
+		}
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	dir, err := w.root.Open(".")
+	if err == nil {
+		err = errors.Join(dir.Sync(), dir.Close())
+	}
+	if err != nil {
+		return fmt.Errorf("%s is written, but syncing its directory failed, so a crash could lose it: %w", name, err)
+	}
+	return nil
+}
 
 // readFile reads the workspace file at rel, a slash-separated relative
 // path, at most limit bytes. A file read before in this run is returned as

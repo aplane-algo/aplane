@@ -311,7 +311,7 @@ func TestRenderPlan(t *testing.T) {
 					{Path: "treasury.json", Pointer: "/key", Severity: policyauthor.SeverityError, Message: "an error comes first"},
 				}},
 			{ID: "rekey:mainnet/@vault.hot", Kind: apagentapp.OpRekey, Status: apagentapp.StatusWaiting, Code: apagentapp.CodeRekeyPending,
-				Detail: "@vault.hot's holder rekeys it", Unverified: true},
+				Detail: "@vault.hot's holder rekeys it"},
 		},
 		Warnings:   []apagentapp.Warning{{Subject: "keys.vault.a" + hostile, Code: apagentapp.WarningNamesAuthorizer, Detail: "names @vault.g, an authorizer" + hostile}},
 		Unresolved: []apagentapp.Unresolved{{Op: "pol:vault", Code: apagentapp.UnresolvedPlaceholders, Detail: "checked with " + hostile + "placeholders"}},

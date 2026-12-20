@@ -8,6 +8,10 @@ NODE     ROLE      READ  STATE     CHANGES  ROUNDS  ENDPOINT
 control  cosigner  ok    unlocked  review   0       control ssh://control:PORT
 vault    signer    ok    unlocked  review   1       vault ssh://vault:PORT
 
+NETWORK   GENESIS                                       AGREED BY
+localnet  Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI=  control, vault
+mainnet   wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=  control, vault
+
 Waiting
   pol:vault  change_pending  change chg_0000000000000003 is pending; the operator reviews it [chg_0000000000000003 pending]
 

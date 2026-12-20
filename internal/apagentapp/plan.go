@@ -192,7 +192,15 @@ const (
 	CodeRekeyTwice            OpCode = "rekey_twice"
 	CodeRekeyRefusedByPolicy  OpCode = "rekey_refused_by_policy"
 	CodeRekeyRefusedByProgram OpCode = "rekey_refused_by_program"
-	CodeRekeyPending          OpCode = "rekey_pending"
+	// CodeAuthorizerUnread: who authorizes the account now was not read: by
+	// an apply, which never reads it, or because the target's node did not
+	// answer for it this time. A deployment status reads it.
+	CodeAuthorizerUnread OpCode = "authorizer_unread"
+	// CodeRekeyUnverifiable: what the target's node said of who authorizes
+	// the account is no answer: it read another chain, say.
+	CodeRekeyUnverifiable OpCode = "rekey_unverifiable"
+	// CodeRekeyPending: the account's holder rekeys it. apagent never does.
+	CodeRekeyPending OpCode = "rekey_pending"
 )
 
 // Op is one operation of a plan. Its ID is the same every run for the same
@@ -229,9 +237,8 @@ type Op struct {
 	// Review is how a rekey's signer meets it: its policy's outcome and
 	// rule.
 	Review string `json:"review,omitempty"`
-	// Unverified marks a rekey_pending whose authorizer was not read from
-	// the chain: the plan assumes the account's own key signs.
-	Unverified bool `json:"unverified,omitempty"`
+	// Authorizer is who authorizes a rekey's account now, once that is read.
+	Authorizer *RekeyAuthorizer `json:"authorizer,omitempty"`
 
 	// What apply sends: the key a create operation generates, the change a
 	// propose operation files, or Change filed again, when the node left it
@@ -239,6 +246,26 @@ type Op struct {
 	// base it was written against.
 	generation       *signerapi.AdminGenerateRequest
 	filing, refiling *signerapi.FileChangeRequest
+
+	// otherAuthorizer is the warning about a rekey whose account answers to
+	// neither itself nor the target, WarningRekeyFromListed or
+	// WarningRekeyFromOther.
+	otherAuthorizer WarningCode
+}
+
+// RekeyAuthorizer is an account's authorizer on chain, the account itself
+// when it is not rekeyed, as the algod of the rekey's node said at Round.
+type RekeyAuthorizer struct {
+	Address string `json:"address"`
+	Round   uint64 `json:"round"`
+	// Node and Label name the key on a node of the deployment. They are
+	// empty when no node read holds it, or several do, and for a rekey that
+	// is matched.
+	Node  string `json:"node,omitempty"`
+	Label string `json:"label,omitempty"`
+	// Nodes are the nodes that hold the key when several do and the file
+	// declares it on none: which of them signs is its holder's to say.
+	Nodes []string `json:"nodes,omitempty"`
 }
 
 // OpChange is a change an operation files or stands on.
@@ -305,12 +332,13 @@ const (
 	// selectors before they are filed.
 	UnresolvedPlaceholders UnresolvedCode = "placeholders"
 	// UnresolvedPolicyUnreadable: the policy a rekey meets could not be
-	// tried: its signer is no declared key, or the policy does not evaluate
-	// here.
+	// tried: no node read shows its signer's, or the policy does not
+	// evaluate here.
 	UnresolvedPolicyUnreadable UnresolvedCode = "policy_unreadable"
 	// UnresolvedPartial: the node answers no more chain reads this minute,
-	// or no more in the time it has, so not every asset was looked up. Filing what the plan shows lets the
-	// next one reach the rest.
+	// or no more in the time it has, so not every asset was looked up, or not
+	// every rekeyed account's authorizer read. Detail says how to reach the
+	// rest.
 	UnresolvedPartial UnresolvedCode = "partial"
 )
 
@@ -335,6 +363,12 @@ const (
 	// an address on the target's own rekey-to list, so recovery through
 	// this node needs a policy change first.
 	WarningRecoveryRekeyRefused WarningCode = "recovery_rekey_refused"
+	// WarningRekeyFromListed: a rekeyed account answers to an address on the
+	// target's own rekey-to list, so it may have been recovered there.
+	WarningRekeyFromListed WarningCode = "rekey_from_listed_address"
+	// WarningRekeyFromOther: a rekeyed account answers to neither its own key
+	// nor the target, nor an address the target lists.
+	WarningRekeyFromOther WarningCode = "rekey_from_other_address"
 	// WarningStrandsHeldKey: creating this key leaves a held one, made with
 	// an earlier key of the same name, in conflict with the file.
 	WarningStrandsHeldKey WarningCode = "strands_held_key"
@@ -389,13 +423,14 @@ func (a *Agent) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
 	}
 	targets, closeConnections := job.connect(ctx, nil)
 	defer closeConnections()
-	plan := planDeployment(ctx, job.bundle, job.principal, targets, nil)
-	return plan, ctx.Err()
+	return planDeployment(ctx, job.bundle, job.principal, targets, nil, true).plan, ctx.Err()
 }
 
-// deploymentJob is a deployment read from its workspace, the node each of
-// its endpoints names, and the agent that works on it.
+// deploymentJob is a deployment read from its workspace, the files it was
+// read from, the node each of its endpoints names, and the agent that works
+// on it.
 type deploymentJob struct {
+	files     []FileDigest
 	agent     *Agent
 	bundle    *deployment.Bundle
 	nodes     map[string]Node
@@ -422,7 +457,7 @@ func (a *Agent) openDeployment(file string) (*deploymentJob, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &deploymentJob{agent: a, bundle: bundle, nodes: nodes, principal: auth.RoleAgent.PrincipalID(public.Fingerprint)}, nil
+	return &deploymentJob{files: ws.digests(), agent: a, bundle: bundle, nodes: nodes, principal: auth.RoleAgent.PrincipalID(public.Fingerprint)}, nil
 }
 
 // connect opens a connection to each declared node, and returns the function

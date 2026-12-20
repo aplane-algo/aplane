@@ -232,12 +232,19 @@ type AddNodeResult struct {
 // host's key and decides, and an approved key is pinned in known_hosts at
 // once, before the node is recorded. A pinned key that differs is refused,
 // never replaced. The agent's key need not be enrolled yet: the host key is
-// checked before the node refuses it.
+// checked before the node refuses it. It refuses while an apply, or another
+// node add or remove, runs, and they while it does, its prompt included: each
+// may write known_hosts or nodes.yaml, or rely on them.
 func (a *Agent) AddNode(ctx context.Context, req AddNodeRequest, approve sshtunnel.HostKeyApprovalHandler) (AddNodeResult, error) {
 	node, err := parseNode(req.Name, req.URL)
 	if err != nil {
 		return AddNodeResult{}, err
 	}
+	unlock, err := a.lockApply()
+	if err != nil {
+		return AddNodeResult{}, err
+	}
+	defer unlock()
 	// Checked before connecting, so a duplicate is never prompted for.
 	if _, err := a.nodesAdmitting(node); err != nil {
 		return AddNodeResult{}, err
@@ -259,8 +266,8 @@ func (a *Agent) AddNode(ctx context.Context, req AddNodeRequest, approve sshtunn
 	result.HostKeyFingerprint = tunnel.HostKeyFingerprint()
 
 	// nodes.yaml is read again after the prompt, which may have waited
-	// long, so a node another apagent added meanwhile is kept, and one with
-	// this name or URL refused. Only the write itself is not guarded.
+	// long, so a node someone wrote there by hand meanwhile is kept, and one
+	// with this name or URL refused.
 	nodes, err := a.nodesAdmitting(node)
 	if err != nil {
 		return AddNodeResult{}, err
@@ -282,4 +289,54 @@ func (a *Agent) nodesAdmitting(node Node) ([]Node, error) {
 		return nil, err
 	}
 	return nodes, checkNewNode(nodes, node)
+}
+
+// RemoveNodeResult is the node removed and the host keys that were pinned
+// for it. NotDurable reports that syncing the credential directory failed
+// after the node was removed, so a crash may bring it back, with no pin.
+type RemoveNodeResult struct {
+	Node       Node
+	HostKeys   []string
+	NotDurable bool
+}
+
+// RemoveNode forgets a node: the host key pinned for it, then its entry in
+// nodes.yaml. Adding the node again then asks about its host key as the first
+// time, which is how a changed one is pinned. The pin goes first, so a run
+// that ends between the two leaves a node no command connects to, and that
+// removing again finishes; the other way around would leave a pin nobody
+// sees, which a later node add would trust. It refuses while an apply runs,
+// which may be using the node, or a node add or remove. The node itself is not
+// told: its operator revokes the agent there.
+func (a *Agent) RemoveNode(name string) (RemoveNodeResult, error) {
+	unlock, err := a.lockApply()
+	if err != nil {
+		return RemoveNodeResult{}, err
+	}
+	defer unlock()
+	// What an earlier run changed and could not sync is put on disk before
+	// anything that follows from it, and before this run says that the node
+	// is gone.
+	if err := fsutil.SyncDir(a.dir); err != nil {
+		return RemoveNodeResult{}, fmt.Errorf("sync the credential directory: %w", err)
+	}
+	nodes, err := a.Nodes()
+	if err != nil {
+		return RemoveNodeResult{}, err
+	}
+	i := slices.IndexFunc(nodes, func(n Node) bool { return n.Name == name })
+	if i < 0 {
+		return RemoveNodeResult{}, fmt.Errorf("%w named %q", ErrUnknownNode, name)
+	}
+	result := RemoveNodeResult{Node: nodes[i]}
+	if result.HostKeys, err = a.unpin(nodes[i]); err != nil {
+		return RemoveNodeResult{}, err
+	}
+	switch err := a.writeNodes(slices.Delete(nodes, i, i+1)); {
+	case errors.Is(err, fsutil.ErrPublishedNotDurable):
+		result.NotDurable = true
+	case err != nil:
+		return RemoveNodeResult{}, err
+	}
+	return result, nil
 }

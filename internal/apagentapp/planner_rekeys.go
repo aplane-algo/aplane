@@ -4,6 +4,7 @@
 package apagentapp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,21 +13,55 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/keylabel"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerapp/policyeval"
+	"github.com/aplane-algo/aplane/internal/termsafe"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// rekey is a declared rekey. apagent never signs one: the op says what the
-// account's holder does, and what stands in the way.
-func (p *planner) rekey(i int) *Op {
-	rekey := p.bundle.Rekeys[i]
-	op := &Op{ID: "rekey:" + rekey.Network + "/" + rekey.Account, Node: rekey.To.Node, Kind: OpRekey}
-	p.ops[op.ID] = op
-	if !p.nodeBlocked(op, rekey.To.Node) {
-		p.evalRekey(op, i)
+// rekeys computes the declared rekeys. apagent never signs one: each op says
+// what the account's holder does, and what stands in the way. It returns the
+// ops' IDs.
+func (p *planner) rekeys() []string {
+	ids := make([]string, len(p.bundle.Rekeys))
+	var ready []readyRekey
+	for i, rekey := range p.bundle.Rekeys {
+		op := &Op{ID: rekeyOpID(rekey), Node: rekey.To.Node, Kind: OpRekey}
+		ids[i], p.ops[op.ID] = op.ID, op
+		if p.nodeBlocked(op, rekey.To.Node) {
+			continue
+		}
+		if r, ok := p.prepareRekey(op, i); ok {
+			ready = append(ready, r)
+		}
 	}
-	return op
+	if p.run != nil {
+		for _, r := range ready {
+			r.op.set(StatusWaiting, CodeAuthorizerUnread, "apply does not read who authorizes %s on %s: deployment status does", r.rekey.Account, r.rekey.Network)
+		}
+		return ids
+	}
+	p.readAuthorizers(ready)
+	for _, r := range ready {
+		if r.op.Authorizer != nil {
+			p.evalRekey(r)
+		}
+	}
+	return ids
+}
+
+func rekeyOpID(rekey deployment.Rekey) string {
+	return "rekey:" + rekey.Network + "/" + rekey.Account
+}
+
+// readyRekey is a rekey that only the chain is left to say about: who
+// authorizes account now, the target or another.
+type readyRekey struct {
+	op      *Op
+	rekey   deployment.Rekey
+	account string
+	target  string
 }
 
 // keyFacts are what decide whether a key may be a rekey's target or
@@ -65,8 +100,10 @@ func (p *planner) knownAddress(id deployment.KeyID) string {
 type rekeyAccount struct {
 	// address is empty while it is not known.
 	address string
-	// node holds the account's key, or will: empty when no node read does.
-	node string
+	// nodes hold the account's key, or will: none when no node read does, and
+	// several when each holds a key with this address that the file does not
+	// declare.
+	nodes []string
 	// declared is the account's declared key, if it has one.
 	declared *deployment.KeyID
 	// held is the key's row in /keys, nil until it exists and, for a
@@ -82,24 +119,32 @@ func (p *planner) rekeyAccount(rekey deployment.Rekey) rekeyAccount {
 	if rekey.AccountKey != nil {
 		return p.declaredAccount(*rekey.AccountKey)
 	}
-	account := rekeyAccount{address: rekey.Account}
+	return p.accountAt(rekey.Account)
+}
+
+// accountAt finds the key with an address, or with a Witness Key ID.
+func (p *planner) accountAt(address string) rekeyAccount {
+	account := rekeyAccount{address: address}
 	for _, node := range p.bundle.Nodes {
 		if p.views[node.Name] == nil {
 			continue
 		}
 		for _, row := range p.views[node.Name].keys {
-			if row.Address != rekey.Account {
+			if row.Address != address {
 				continue
 			}
 			id := deployment.KeyID{Node: node.Name, Label: row.Label}
 			if _, declared := p.bundle.Key(id); declared {
 				return p.declaredAccount(id)
 			}
-			account.node, account.held = node.Name, &row
+			if !slices.Contains(account.nodes, node.Name) {
+				account.nodes = append(account.nodes, node.Name)
+			}
+			account.held = &row
 		}
 	}
 	for _, key := range p.bundle.Keys {
-		if key.ExpectedSelector == rekey.Account {
+		if key.ExpectedSelector == address {
 			return p.declaredAccount(key.ID)
 		}
 	}
@@ -107,7 +152,7 @@ func (p *planner) rekeyAccount(rekey deployment.Rekey) rekeyAccount {
 }
 
 func (p *planner) declaredAccount(id deployment.KeyID) rekeyAccount {
-	account := rekeyAccount{address: p.knownAddress(id), node: id.Node, declared: &id}
+	account := rekeyAccount{address: p.knownAddress(id), nodes: []string{id.Node}, declared: &id}
 	if row, ok := p.heldKey(id); ok {
 		account.held = &row
 	}
@@ -152,61 +197,141 @@ func (p *planner) rekeyAliased(op *Op, i int, account string) bool {
 	return false
 }
 
-func (p *planner) evalRekey(op *Op, i int) {
+// prepareRekey settles what needs no chain read of rekey i: its conflicts, what
+// it waits for, and the network. It returns the rekey when nothing of that
+// stands in its way.
+func (p *planner) prepareRekey(op *Op, i int) (readyRekey, bool) {
 	rekey := p.bundle.Rekeys[i]
 	// A target or account that can never take part is known before any
 	// key exists, and one that is the same as another as soon as its address
 	// is, so a conflict stops apply before its first write.
 	if valid, rotating, known := p.keyFacts(rekey.To); known && (!valid || rotating) {
 		op.set(StatusConflict, CodeRekeyTargetNotValid, "%s is no valid rekey target: its key type says so, or it is rotating", rekey.To)
-		return
+		return readyRekey{}, false
 	}
 	account := p.rekeyAccount(rekey)
 	if p.rotating(account) {
 		op.set(StatusConflict, CodeRekeyAccountRotating, "%s is a rotating account, which rekeys itself on every spend", rekey.Account)
-		return
+		return readyRekey{}, false
 	}
 	if p.rekeyAliased(op, i, account.address) {
-		return
+		return readyRekey{}, false
 	}
 	target := p.gen(rekey.To)
 	deps := []*Op{target, p.ops["pol:"+rekey.To.Node]}
 	if account.declared != nil {
 		deps = append(deps, p.gen(*account.declared))
 	}
-	if account.node != "" {
-		deps = append(deps, p.ops["pol:"+account.node])
+	for _, node := range account.nodes {
+		deps = append(deps, p.ops["pol:"+node])
+	}
+	if !waitOn(op, deps...) {
+		op.set(StatusWaiting, CodeDependency, "waits for %s", strings.Join(op.DependsOn, ", "))
+		return readyRekey{}, false
+	}
+	if _, ok := contextNetwork(p.views[rekey.To.Node].context, rekey.Network); !ok {
+		op.set(StatusBlocked, CodeNetworkUnknown, "%s maps no network %s; its operator adds the mapping", rekey.To.Node, rekey.Network)
+		return readyRekey{}, false
+	}
+	return readyRekey{op: op, rekey: rekey, account: account.address, target: target.Selector}, true
+}
+
+// evalRekey settles a rekey whose account's authorizer was read. The account
+// is rekeyed when its authorizer is the target; otherwise that authorizer is
+// what would sign the rekey, so its policy and its program are asked.
+func (p *planner) evalRekey(r readyRekey) {
+	op, rekey, auth := r.op, r.rekey, r.op.Authorizer
+	p.recoveryWarnings(op, rekey, r.account, r.target)
+	if auth.Address == r.target {
+		op.set(StatusMatched, "", "%s's algod names %s as its authorizer, at round %d", op.Node, r.target, auth.Round)
+		return
+	}
+	signer := p.accountAt(auth.Address)
+	if auth.Address != r.account {
+		p.warnOtherAuthorizer(r)
+	}
+	var deps []*Op
+	if signer.declared != nil {
+		deps = append(deps, p.gen(*signer.declared))
+	}
+	for _, node := range signer.nodes {
+		deps = append(deps, p.ops["pol:"+node])
 	}
 	if !waitOn(op, deps...) {
 		op.set(StatusWaiting, CodeDependency, "waits for %s", strings.Join(op.DependsOn, ", "))
 		return
 	}
-	if _, ok := contextNetwork(p.views[rekey.To.Node].context, rekey.Network); !ok {
-		op.set(StatusBlocked, CodeNetworkUnknown, "%s maps no network %s; its operator adds the mapping", rekey.To.Node, rekey.Network)
-		return
+	if len(signer.nodes) != 1 {
+		auth.Nodes = signer.nodes
+		p.unresolved(op.ID, UnresolvedPolicyUnreadable, p.unknownSigner(signer))
+		op.Review = "its signer's policy was not tried"
+	} else {
+		auth.Node, auth.Label = signer.nodes[0], nodeLabel(signer.held.Label)
+		if auth.Node != rekey.To.Node {
+			p.warn(op.ID, WarningRekeyCrossNode, fmt.Sprintf("%s's signer is on %s and %s on %s: %s sees a foreign target, and spenders must connect to %s afterwards",
+				rekey.Account, auth.Node, rekey.To, rekey.To.Node, auth.Node, rekey.To.Node))
+		}
+		if p.rekeyRefused(r, signer) {
+			return
+		}
 	}
-	p.recoveryWarnings(op, rekey, account.address, target.Selector)
-	if account.node == "" {
-		p.unresolved(op.ID, UnresolvedPolicyUnreadable, p.unknownAccount(rekey.Account))
-		op.set(StatusWaiting, CodeRekeyPending, "whoever authorizes %s rekeys it to %s (%s); no chain read yet", rekey.Account, target.Selector, rekey.To)
-		op.Unverified = true
-		return
+	does := "rekeys it"
+	if op.otherAuthorizer == WarningRekeyFromListed {
+		does = "decides whether to rekey it"
 	}
-	if account.node != rekey.To.Node {
-		p.warn(op.ID, WarningRekeyCrossNode, fmt.Sprintf("%s's signer is on %s and %s on %s: %s sees a foreign target, and spenders must connect to %s afterwards",
-			rekey.Account, account.node, rekey.To, rekey.To.Node, account.node, rekey.To.Node))
-	}
-	if p.rekeyRefused(op, rekey, account, target.Selector) {
-		return
-	}
-	op.set(StatusWaiting, CodeRekeyPending, "%s's holder rekeys it to %s (%s), signed by its own key on %s (assumed: no chain read yet); %s",
-		rekey.Account, target.Selector, rekey.To, account.node, op.Review)
-	op.Unverified = true
+	op.set(StatusWaiting, CodeRekeyPending, "%s's holder %s to %s (%s), signed by %s, as %s's algod says at round %d; %s",
+		rekey.Account, does, r.target, rekey.To, auth.describe(r.account), op.Node, auth.Round, op.Review)
 }
 
-// unknownAccount says why a rekeyed address's policy was not tried: no node
-// holds it, or one that may was not read.
-func (p *planner) unknownAccount(account string) string {
+// nodeLabel is a key's label, as a node lists it, to be shown: one that is no
+// label is quoted and cut short, so that it cannot pass for more than one.
+func nodeLabel(label string) string {
+	if label == "" || keylabel.Valid(label) {
+		return label
+	}
+	return termsafe.ResultLabel(label)
+}
+
+// describe names the key that signs for an account with this authorizer.
+func (a *RekeyAuthorizer) describe(account string) string {
+	name := "its authorizer " + a.Address
+	if a.Address == account {
+		name = "its own key"
+	}
+	switch {
+	case a.Nodes != nil:
+		return name + ", held on " + strings.Join(a.Nodes, " and ")
+	case a.Node == "":
+		return name + ", which no node of the deployment is known to hold"
+	case a.Label == "":
+		return name + ", on " + a.Node
+	}
+	return fmt.Sprintf("%s, %s on %s", name, a.Label, a.Node)
+}
+
+// warnOtherAuthorizer warns that an account answers to neither itself nor the
+// target. From an address on the target's own rekey-to list, the account may
+// have been recovered, and the rekey would undo that.
+func (p *planner) warnOtherAuthorizer(r readyRekey) {
+	auth := r.op.Authorizer.Address
+	if slices.Contains(p.rekeyList(r.rekey.To), auth) {
+		r.op.otherAuthorizer = WarningRekeyFromListed
+		p.warn(r.op.ID, WarningRekeyFromListed, fmt.Sprintf("%s answers to %s, on %s's rekey-to list: it may have been recovered there, which this rekey would undo",
+			r.rekey.Account, auth, r.rekey.To))
+		return
+	}
+	r.op.otherAuthorizer = WarningRekeyFromOther
+	p.warn(r.op.ID, WarningRekeyFromOther, fmt.Sprintf("%s answers to %s, neither its own key nor %s: whoever holds that key signs the rekey", r.rekey.Account, auth, r.rekey.To))
+}
+
+// unknownSigner says why the policy of a rekey's signer was not tried: several
+// nodes hold the key and the file declares it on none, or no node holds it, or
+// one that may was not read.
+func (p *planner) unknownSigner(signer rekeyAccount) string {
+	if signer.nodes != nil {
+		return fmt.Sprintf("%s each hold %s, and the file declares it on none of them, so which one signs is not known, and no policy was tried",
+			strings.Join(signer.nodes, " and "), signer.address)
+	}
 	var unread []string
 	for _, node := range p.bundle.Nodes {
 		if p.views[node.Name] == nil {
@@ -214,49 +339,66 @@ func (p *planner) unknownAccount(account string) string {
 		}
 	}
 	if unread != nil {
-		return fmt.Sprintf("%s was not read, so whether it holds %s is not known, and the account's policy was not tried", strings.Join(unread, ", "), account)
+		return fmt.Sprintf("%s was not read, so whether it holds %s is not known, and its policy was not tried", strings.Join(unread, ", "), signer.address)
 	}
-	return account + " is neither a declared key nor held by any node of the deployment, so its signer's policy was not tried"
+	return signer.address + " is neither a declared key nor held by any node of the deployment, so its policy was not tried"
 }
 
-// rekeyRefused tries the rekey against what would sign it, assumed to be the
-// account's own key: its governing document, and its program when it is a
-// host. It settles op and reports true when either refuses it.
-func (p *planner) rekeyRefused(op *Op, rekey deployment.Rekey, account rekeyAccount, target string) bool {
-	host := account.held.Host
+// rekeyRefused tries the rekey against signer, the key that would sign it:
+// its governing document, and its program when it is a host. It settles the op
+// and reports true when either refuses it.
+func (p *planner) rekeyRefused(r readyRekey, signer rekeyAccount) bool {
+	op, host := r.op, signer.held.Host
 	var list []string
-	if account.declared != nil {
-		list = p.rekeyList(*account.declared)
+	if signer.declared != nil {
+		list = p.rekeyList(*signer.declared)
 	} else if host != nil && host.RekeyList != nil {
 		p.unresolved(op.ID, UnresolvedPolicyUnreadable, fmt.Sprintf("%s holds %s with a rekey-to list that it does not show and no declared key gives, so neither its policy nor its program was tried",
-			account.node, rekey.Account))
+			op.Authorizer.Node, signer.address))
 		op.Review = "its policy was not tried"
 		return false
 	}
-	result, err := p.try(p.views[account.node], account.address, policyauthor.TryTxn{
-		Network: rekey.Network, Sender: account.address, Receiver: account.address, RekeyTo: target,
-		RekeyTargetHeld: account.node == rekey.To.Node || slices.Contains(list, target),
+	result, err := p.trySigner(op.Authorizer.Node, signer, policyauthor.TryTxn{
+		Network: r.rekey.Network, Sender: r.account, Receiver: r.account, RekeyTo: r.target,
+		RekeyTargetHeld: op.Authorizer.Node == r.rekey.To.Node || slices.Contains(list, r.target),
 	})
 	switch {
 	case err != nil:
-		p.unresolved(op.ID, UnresolvedPolicyUnreadable, fmt.Sprintf("%s's policy could not be tried: %v", rekey.Account, err))
+		p.unresolved(op.ID, UnresolvedPolicyUnreadable, fmt.Sprintf("the policy of %s on %s could not be tried: %v", signer.address, op.Authorizer.Node, err))
 		op.Review = "its policy was not tried"
 	case result.Outcome == policyeval.Reject:
-		op.set(StatusBlocked, CodeRekeyRefusedByPolicy, "%s's policy on %s refuses the rekey (rule %s)", rekey.Account, account.node, ruleOf(result))
+		op.set(StatusBlocked, CodeRekeyRefusedByPolicy, "the policy of %s on %s, which signs for %s, refuses the rekey (rule %s)", signer.address, op.Authorizer.Node, r.rekey.Account, ruleOf(result))
 		return true
 	case result.Outcome == policyeval.Default:
-		op.Review = fmt.Sprintf("%s's policy leaves it to the operator default", account.node)
+		op.Review = fmt.Sprintf("%s's policy leaves it to the operator default", op.Authorizer.Node)
 	default:
-		op.Review = fmt.Sprintf("%s's policy: %s", account.node, result.OutcomeWord())
+		op.Review = fmt.Sprintf("%s's policy: %s", op.Authorizer.Node, result.OutcomeWord())
 		if result.RuleID != "" {
 			op.Review += " (" + result.RuleID + ")"
 		}
 	}
-	if host != nil && host.Rekey == boundary.RekeyRefused && (host.RekeyList == nil || !slices.Contains(list, target)) {
-		op.set(StatusBlocked, CodeRekeyRefusedByProgram, "%s's program refuses a rekey to %s: it allows no rekey, or only to its listed addresses", rekey.Account, rekey.To)
+	if host != nil && host.Rekey == boundary.RekeyRefused && (host.RekeyList == nil || !slices.Contains(list, r.target)) {
+		op.set(StatusBlocked, CodeRekeyRefusedByProgram, "the program of %s, which signs for %s, refuses a rekey to %s: it allows no rekey, or only to its listed addresses", signer.address, r.rekey.Account, r.rekey.To)
 		return true
 	}
 	return false
+}
+
+// trySigner is try for signer, the key on node that signs for an account. An
+// own key the deployment does not name has its document read here: only the
+// chain says that it matters.
+func (p *planner) trySigner(node string, signer rekeyAccount, txn policyauthor.TryTxn) (policyauthor.TryResult, error) {
+	view := p.views[node]
+	if signer.held.GeneratedBy == p.principal && view.keyDocs[signer.address] == nil {
+		err := p.ask(node, func(ctx context.Context) (err error) {
+			view.keyDocs[signer.address], err = p.clients[node].KeyPolicy(ctx, signer.address, view.context.SnapshotSHA256)
+			return err
+		})
+		if err != nil {
+			return policyauthor.TryResult{}, err
+		}
+	}
+	return p.try(view, signer.address, txn)
 }
 
 // ruleOf is the rule that decided a try: a rejection names its first

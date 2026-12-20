@@ -20,7 +20,6 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/aplane-algo/aplane/internal/fsutil"
-	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/internal/sshtunnel/sshtest"
 )
 
@@ -328,50 +327,46 @@ func TestAddNodeReportsAnUnsyncedWrite(t *testing.T) {
 	}
 }
 
-// addDuringPrompt is an approval handler that, while the prompt waits,
-// adds req through another opening of agent's directory, as a second apagent
-// would, then approves.
-func addDuringPrompt(t *testing.T, agent *Agent, req AddNodeRequest) sshtunnel.HostKeyApprovalHandler {
-	return func(string, string) (bool, error) {
-		other, err := Open(agent.dir)
-		if err != nil {
-			return false, err
+// A node add holds what an apply and a node remove need from before it reads
+// the nodes, its prompt included, which may wait long. Only a person's edit of
+// nodes.yaml can come between, and that is kept, or its name or URL refused.
+func TestAddNodeDuringThePrompt(t *testing.T) {
+	vault, control := serveNode(t, nil, false), serveNode(t, nil, false)
+	during := func(hook func(agent *Agent)) ([]Node, error) {
+		agent, _ := initAgent(t)
+		_, err := agent.AddNode(t.Context(), AddNodeRequest{Name: "vault", URL: vault.URL}, func(string, string) (bool, error) {
+			hook(agent)
+			return true, nil
+		})
+		nodes, readErr := agent.Nodes()
+		if readErr != nil {
+			t.Fatal(readErr)
 		}
-		trust := &approvals{approve: true}
-		if _, err := other.AddNode(t.Context(), req, trust.handler); err != nil {
-			return false, fmt.Errorf("the other node add: %w", err)
-		}
-		return true, nil
+		return nodes, err
 	}
-}
-
-// nodes.yaml is read again after the prompt, which may wait long: a node
-// another apagent added meanwhile is kept, and its name or URL refused.
-func TestAddNodeRereadsTheNodesAfterThePrompt(t *testing.T) {
-	vault := serveNode(t, nil, false)
-	control := serveNode(t, nil, false)
-
-	t.Run("another node", func(t *testing.T) {
-		agent, _ := initAgent(t)
-		during := addDuringPrompt(t, agent, AddNodeRequest{Name: "control", URL: control.URL})
-		if _, err := agent.AddNode(t.Context(), AddNodeRequest{Name: "vault", URL: vault.URL}, during); err != nil {
-			t.Fatalf("AddNode(vault): %v", err)
+	edit := func(name string) func(*Agent) {
+		return func(agent *Agent) {
+			writeNodesFile(t, agent, "schema: aplane.apagent-nodes.v1\nnodes:\n  "+name+":\n    url: "+control.URL+"\n")
 		}
-		nodes, err := agent.Nodes()
-		if err != nil || len(nodes) != 2 || nodes[0].Name != "control" || nodes[1].Name != "vault" {
-			t.Fatalf("Nodes() = %+v, %v; want control and vault", nodes, err)
+	}
+	nodes, err := during(func(agent *Agent) {
+		trust := &approvals{approve: true}
+		if _, err := agent.AddNode(t.Context(), AddNodeRequest{Name: "control", URL: control.URL}, trust.handler); !errors.Is(err, ErrApplyRunning) || trust.shown != nil {
+			t.Errorf("a second AddNode error = %v, shown %v", err, trust.shown)
+		}
+		if _, err := agent.RemoveNode("vault"); !errors.Is(err, ErrApplyRunning) {
+			t.Errorf("RemoveNode error = %v", err)
 		}
 	})
-	t.Run("the same name", func(t *testing.T) {
-		agent, _ := initAgent(t)
-		during := addDuringPrompt(t, agent, AddNodeRequest{Name: "vault", URL: control.URL})
-		if _, err := agent.AddNode(t.Context(), AddNodeRequest{Name: "vault", URL: vault.URL}, during); !errors.Is(err, ErrNodeExists) {
-			t.Fatalf("AddNode(vault) error = %v, want ErrNodeExists", err)
-		}
-		if nodes, err := agent.Nodes(); err != nil || len(nodes) != 1 || nodes[0].URL != control.URL {
-			t.Fatalf("Nodes() = %+v, %v; want the other vault alone", nodes, err)
-		}
-	})
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("nodes %+v, %v", nodes, err)
+	}
+	if nodes, err := during(edit("control")); err != nil || len(nodes) != 2 || nodes[0].Name != "control" || nodes[1].Name != "vault" {
+		t.Fatalf("nodes %+v, %v; want control and vault", nodes, err)
+	}
+	if nodes, err := during(edit("vault")); !errors.Is(err, ErrNodeExists) || len(nodes) != 1 || nodes[0].URL != control.URL {
+		t.Fatalf("nodes %+v, %v; want the other vault alone", nodes, err)
+	}
 }
 
 // A host named in another case, or with a trailing dot, is the same node.

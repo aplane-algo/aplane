@@ -41,10 +41,11 @@ const dataDirEnv = "APAGENT_DATA"
 // synopses are each command's usage line.
 var synopses = map[string]string{
 	"init":       "apagent [-d DIR] init",
-	"node":       "apagent [-d DIR] node add NAME ssh://host[:port] | node list",
+	"node":       "apagent [-d DIR] node add NAME ssh://host[:port] | node remove NAME | node list",
 	"enroll":     "apagent [-d DIR] enroll NAME [--label TEXT]",
 	"status":     "apagent [-d DIR] status [NAME]",
-	"deployment": "apagent [-d DIR] deployment plan|apply FILE [--json]",
+	"deployment": "apagent [-d DIR] deployment plan|apply|status FILE [--json] [--write-resolved PATH, for status]",
+	"change":     "apagent [-d DIR] change withdraw NODE ID",
 }
 
 func main() {
@@ -107,7 +108,9 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		label = flags.String("label", "", "label the operator sees with the request")
 	}
 	var asJSON *bool
+	var writeResolved *string
 	if name == "deployment" {
+		writeResolved = flags.String("write-resolved", "", "status: write the resolved manifest, a new file beside FILE")
 		asJSON = flags.Bool("json", false, "print the result as JSON")
 	}
 	operands, code, ok := parseOperands(flags, args)
@@ -121,12 +124,21 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		return func(dir string) int {
 			return runNodeAdd(ctx, dir, operands[1], operands[2], stdin, stdout, stderr)
 		}, exitOK, true
+	case name == "node" && len(operands) == 2 && operands[0] == "remove":
+		return func(dir string) int { return runNodeRemove(dir, operands[1], stdout, stderr) }, exitOK, true
 	case name == "node" && len(operands) == 1 && operands[0] == "list":
 		return func(dir string) int { return runNodeList(dir, stdout, stderr) }, exitOK, true
 	case name == "enroll" && len(operands) == 1:
 		return func(dir string) int { return runEnroll(ctx, dir, operands[0], *label, stdout, stderr) }, exitOK, true
 	case name == "status" && len(operands) <= 1:
 		return func(dir string) int { return runStatus(ctx, dir, operands, stdout, stderr) }, exitOK, true
+	case name == "change" && len(operands) == 3 && operands[0] == "withdraw":
+		return func(dir string) int { return runChangeWithdraw(ctx, dir, operands[1], operands[2], stdout, stderr) }, exitOK, true
+	case name == "deployment" && len(operands) == 2 && operands[0] == "status":
+		return func(dir string) int {
+			return runDeploymentStatus(ctx, dir, operands[1], *writeResolved, *asJSON, stdout, stderr)
+		}, exitOK, true
+	case name == "deployment" && *writeResolved != "":
 	case name == "deployment" && len(operands) == 2 && operands[0] == "plan":
 		return func(dir string) int { return runPlan(ctx, dir, operands[1], *asJSON, stdout, stderr) }, exitOK, true
 	case name == "deployment" && len(operands) == 2 && operands[0] == "apply":
@@ -174,11 +186,14 @@ func usage(w io.Writer) {
 	writes(w, `Usage:
   apagent [-d DIR] init
   apagent [-d DIR] node add NAME ssh://host[:port]
+  apagent [-d DIR] node remove NAME
   apagent [-d DIR] node list
   apagent [-d DIR] enroll NAME [--label TEXT]
   apagent [-d DIR] status [NAME]
   apagent [-d DIR] deployment plan FILE [--json]
   apagent [-d DIR] deployment apply FILE [--json]
+  apagent [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
+  apagent [-d DIR] change withdraw NODE ID
   apagent --version
 
 DIR is the agent's credential directory, or $APAGENT_DATA: its SSH key, the
@@ -191,8 +206,10 @@ init accepts it otherwise, narrowing it.
            compares before enrolling the agent.
   node     add a node under a NAME of your choosing: apagent connects once,
            shows the node's host key for you to compare with its operator,
-           and pins it. No other command trusts a new host key. list shows
-           the nodes added.
+           and pins it. No other command trusts a new host key. remove
+           forgets the node and its pinned host key; to pin a changed one,
+           check it with the operator, then remove the node and add it
+           again. list shows the nodes added.
   enroll   ask the node to enroll this agent's key as an agent, waiting up
            to 60 seconds for its answer. The operator approves the request
            in apadmin; the default label is apagent-<hostname>.
@@ -220,11 +237,31 @@ init accepts it otherwise, narrowing it.
            the node applies it at once. Run apply again once they have:
            it goes on from what the nodes hold, so it is safe to repeat
            after any failure. It writes nothing while an operation is in
-           conflict, and never rekeys an account. Exit 0 when the
+           conflict, never rekeys an account, and does not read whether
+           one was rekeyed: deployment status does. Exit 0 when the
            deployment is in place, or waits for others or for apply to be
            run again, 1 when an operation is blocked or in conflict, the
-           run was interrupted, or another apply with the same
-           credentials is running, 2 when the file is invalid.
+           run was interrupted, or another apply, or a node add or
+           remove, with the same credentials is running, 2 when the file
+           is invalid.
+  deployment status
+           say where the deployment stands: converged, pending, blocked or
+           conflict. It reads what plan reads and, for each account the
+           file rekeys, its authorizer as the node's algod gives it. It
+           shows what each node holds, for its operator to compare, and
+           once everything but the rekeys is in place, what is left to
+           people, in order, with the apshell commands for each rekey,
+           but for one that would undo what looks like a recovery.
+           It writes nothing on a node. --write-resolved writes the file
+           with every key pinned to PATH, a new <name>.resolved.yaml
+           beside FILE, once the deployment is converged. Exit 0 when it
+           is converged or pending, 1 when it is blocked or in conflict
+           or the resolved manifest was not written, 2 when the file or
+           PATH is invalid.
+  change withdraw
+           withdraw the agent's own pending change ID on the node NODE, a
+           name node list shows, and show what it was for. Changes the
+           operator decided, or the node is applying, stay as they are.
 `)
 }
 
@@ -308,6 +345,27 @@ func hostKeyPrompt(stdin io.Reader, stderr io.Writer) sshtunnel.HostKeyApprovalH
 		}
 		return false, nil
 	}
+}
+
+// runNodeRemove removes a node.
+func runNodeRemove(dir, name string, stdout, stderr io.Writer) int {
+	agent, err := apagentapp.Open(dir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	result, err := agent.RemoveNode(name)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	writef(stdout, "Removed %s  %s\n", result.Node.Name, result.Node.URL)
+	for _, fingerprint := range result.HostKeys {
+		writef(stdout, "Its host key %s is no longer pinned\n", fingerprint)
+	}
+	writeln(stdout, "The node may still enroll this agent's key: its operator revokes it in apadmin.")
+	if result.NotDurable {
+		writeln(stderr, "warning: the node is removed, but syncing nodes.yaml to disk failed: a crash could bring it back")
+	}
+	return exitOK
 }
 
 func runNodeList(dir string, stdout, stderr io.Writer) int {
@@ -419,9 +477,9 @@ func statusProblem(node apagentapp.NodeStatus) string {
 }
 
 // fail reports err and returns its exit code: a node name or URL the
-// caller gave that is refused, a deployment file that is invalid, and a
-// path outside its workspace are usage errors. A deployment's problems are
-// listed one a line.
+// caller gave that is refused, a change ID that is none, a deployment file
+// that is invalid, and a path outside its workspace are usage errors. A
+// deployment's problems are listed one a line.
 func fail(stderr io.Writer, err error) int {
 	var invalid *deployment.Error
 	if errors.As(err, &invalid) {
@@ -432,7 +490,7 @@ func fail(stderr io.Writer, err error) int {
 		return exitUsage
 	}
 	writef(stderr, "apagent: %s\n", termsafe.Line(err.Error()))
-	if errors.Is(err, apagentapp.ErrInvalidNode) || errors.Is(err, apagentapp.ErrWorkspace) {
+	if errors.Is(err, apagentapp.ErrInvalidNode) || errors.Is(err, apagentapp.ErrWorkspace) || errors.Is(err, apagentapp.ErrInvalidChangeID) {
 		return exitUsage
 	}
 	return exitFailed

@@ -543,7 +543,7 @@ All under `cmd/`:
 | `appass-systemd-creds` | Production passphrase helper |  |
 | `approbe` | Installer/helper liveness probe and canonical signer IPC-path resolver | Installer helper + admin protocol probe |
 | `appolicy` | Offline policy file check, format, explain, try, and test (saved cases); files only, plus the node context an export left beside them | Policy decoder + `policyauthor` core + `policyexport` context selection |
-| `apagent` | Agent client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, and a deployment file's plan and apply. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apagentapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
+| `apagent` | Agent client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, its own changes, and a deployment file's plan, apply and status. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apagentapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
 | `applugin-checksum` | Plugin integrity helper |  |
 
 Documentation notes:
@@ -573,13 +573,13 @@ aplane/
 │   ├── appass-systemd-creds/      # systemd-creds passphrase helper
 │   ├── approbe/                   # Installer liveness probe for signer IPC
 │   ├── appolicy/                  # Offline policy file check, format, explain, try, test
-│   ├── apagent/                   # Agent client: nodes, enrollment, status, deployment plan and apply over SSH
+│   ├── apagent/                   # Agent client: nodes, enrollment, status, deployment plan, apply and status over SSH
 │   └── applugin-checksum/         # Plugin checksum generator
 │
 ├── internal/                      # Shared packages
 │   ├── apshellcli/                # Shell adapter, REPL/runtime wiring, rendering, MCP
 │   ├── apshellapp/                # Shell command workflows and shell-facing APIs
-│   ├── apagentapp/                # apagent workflows: credentials, nodes, enrollment, status, plan, apply
+│   ├── apagentapp/                # apagent workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status
 │   ├── deployment/                # Deployment file: validation, references, generation order
 │   ├── appresult/                 # Shared shell/MCP structured results
 │   ├── shellrepl/                 # Human shell syntax, parsing, and completion

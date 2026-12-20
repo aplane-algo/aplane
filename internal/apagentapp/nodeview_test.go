@@ -55,7 +55,7 @@ func (n *testNet) planWithin(ctx context.Context, patience time.Duration) Plan {
 		targets = append(targets, planTarget{name: declared.Name, client: signerclient.NewSignerClient(n.urls[declared.Name]), patience: patience})
 	}
 	start := time.Now()
-	plan := planDeployment(ctx, n.bundle, testPrincipal, targets, nil)
+	plan := planDeployment(ctx, n.bundle, testPrincipal, targets, nil, true).plan
 	if took := time.Since(start); took > 5*time.Second {
 		n.t.Fatalf("the plan took %v", took)
 	}
@@ -68,7 +68,7 @@ func TestPlanRefusesAnEndlessListOfChanges(t *testing.T) {
 	page := func(changes int, cursor string) signerapi.ChangeListResponse {
 		response := signerapi.ChangeListResponse{Changes: []signerapi.Change{}, NextCursor: cursor}
 		for i := range changes {
-			response.Changes = append(response.Changes, signerapi.Change{ID: fmt.Sprintf("%s-%d", cursor, i), Kind: signerapi.ChangeKindAsset, State: signerapi.ChangeStateApplied})
+			response.Changes = append(response.Changes, signerapi.Change{ID: fmt.Sprintf("chg-%s-%d", cursor, i), Kind: signerapi.ChangeKindAsset, State: signerapi.ChangeStateApplied})
 		}
 		return response
 	}

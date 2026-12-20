@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -97,16 +98,20 @@ func newTestNet(t *testing.T, text string, files map[string]string) *testNet {
 	n := &testNet{t: t, text: text, files: files, nodes: map[string]*fakenode.Node{}, urls: map[string]string{}}
 	n.bind()
 	for _, declared := range n.bundle.Nodes {
-		node := fakenode.New(declared.Role)
-		for _, info := range testKeyTypes[declared.Role] {
-			node.AddKeyType(info)
-		}
-		node.SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 1234567, Name: "Example", UnitName: "EX", Decimals: 6, Creator: addressOf(9)})
-		server := httptest.NewServer(node)
-		t.Cleanup(server.Close)
-		n.nodes[declared.Name], n.urls[declared.Name] = node, server.URL
+		n.start(declared.Name, declared.Role)
 	}
 	return n
+}
+
+func (n *testNet) start(name string, role noderole.Role) {
+	node := fakenode.New(role)
+	for _, info := range testKeyTypes[role] {
+		node.AddKeyType(info)
+	}
+	node.SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 1234567, Name: "Example", UnitName: "EX", Decimals: 6, Creator: addressOf(9)})
+	server := httptest.NewServer(node)
+	n.t.Cleanup(server.Close)
+	n.nodes[name], n.urls[name] = node, server.URL
 }
 
 func (n *testNet) bind() {
@@ -146,13 +151,24 @@ func (n *testNet) connect(_ context.Context, left map[string]time.Duration) ([]p
 // that it wrote nothing.
 func (n *testNet) plan() Plan {
 	n.t.Helper()
+	return n.read(true).plan
+}
+
+// status is where the deployment stands, read as plan reads.
+func (n *testNet) status() DeploymentStatus {
+	n.t.Helper()
+	return n.read(false).status()
+}
+
+func (n *testNet) read(lookUpAssets bool) *planner {
+	n.t.Helper()
 	n.bind()
 	before := n.writes()
 	for _, node := range n.nodes {
 		node.PassMinute()
 	}
 	targets, _ := n.connect(n.t.Context(), nil)
-	plan := planDeployment(n.t.Context(), n.bundle, testPrincipal, targets, nil)
+	p := planDeployment(n.t.Context(), n.bundle, testPrincipal, targets, nil, lookUpAssets)
 	if after := n.writes(); !slices.Equal(after, before) {
 		n.t.Fatalf("the plan wrote: %q, then %q", before, after)
 	}
@@ -161,7 +177,7 @@ func (n *testNet) plan() Plan {
 			n.t.Fatalf("the plan asked %s for %q", name, unanswered)
 		}
 	}
-	return plan
+	return p
 }
 
 // writes lists every request that writes the nodes got, as "node METHOD
@@ -826,7 +842,7 @@ func TestPlanStaysWithinANodesChainReads(t *testing.T) {
 		t.Fatalf("unresolved = %+v", plan.Unresolved)
 	}
 	for i, op := range plan.Ops[:maxOpenChanges] {
-		n.nodes["vault"].AddChange(assetChange(op.ID, op.Change.RequestID, signerapi.ChangeStatePending, uint64(i+1)))
+		n.nodes["vault"].AddChange(assetChange(fmt.Sprintf("chg-%d", i+1), op.Change.RequestID, signerapi.ChangeStatePending, uint64(i+1)))
 	}
 	lookups = 0
 	if plan = n.plan(); lookups != 9 || limited(plan) != nil || len(plan.Unresolved) != 0 {
@@ -1055,7 +1071,7 @@ func TestPlanWithoutAConnection(t *testing.T) {
 	plan := planDeployment(t.Context(), n.bundle, testPrincipal, []planTarget{
 		{name: "control", client: signerclient.NewSignerClient(n.urls["control"]), patience: nodePatience},
 		{name: "vault", err: sshtunnel.ErrKeyNotEnrolled, patience: nodePatience},
-	}, nil)
+	}, nil, true).plan
 	requireOp(t, plan, "gen:vault.hot", StatusBlocked, CodeNodeUnreadable)
 	requireOp(t, plan, "gen:control.ops", StatusCreate, CodeUnpinned)
 	if plan.Nodes[1].Read != NodeNotEnrolled {
@@ -1209,12 +1225,13 @@ func TestPlanRekeyRows(t *testing.T) {
 		t.Fatalf("depends on %v", op.DependsOn)
 	}
 
-	// Once both keys and the policies are in place the holder rekeys; with
-	// no chain read the authorizer is assumed, and said to be.
+	// Once both keys and the policies are in place the holder rekeys, signed
+	// by the authorizer the node's algod names.
 	plan := n.converge()
 	op = requireOp(t, plan, rekeyOp, StatusWaiting, CodeRekeyPending)
 	guard := findOp(plan, "gen:vault.a-guard")
-	if !op.Unverified || op.Review != "vault's policy leaves it to the operator default" || !strings.Contains(op.Detail, guard.Selector) {
+	want := RekeyAuthorizer{Address: findOp(plan, "gen:vault.a").Selector, Round: fakenode.AuthorizerRound, Node: "vault", Label: "a"}
+	if op.Authorizer == nil || !reflect.DeepEqual(*op.Authorizer, want) || op.Review != "vault's policy leaves it to the operator default" || !strings.Contains(op.Detail, guard.Selector) {
 		t.Fatalf("rekey = %+v", op)
 	}
 	if !plan.Settled() || len(plan.Warnings) != 0 {
@@ -1274,14 +1291,14 @@ func TestPlanRekeyConflictsComeFirst(t *testing.T) {
 }
 
 // An account the file names by address has no policy here to try: the rekey
-// is pending, unverified, and what was not tried is said. Its own guard's
+// is pending, and what was not tried is said. Its own guard's
 // address is refused.
 func TestPlanRekeyOfALiteralAccount(t *testing.T) {
 	text, files := rekeyNetwork(t, "", "")
 	n := newTestNet(t, strings.Replace(text, `account: "@vault.a"`, "account: "+addressOf(6), 1), files)
 	plan := n.converge()
 	op := requireOp(t, plan, "rekey:mainnet/"+addressOf(6), StatusWaiting, CodeRekeyPending)
-	if !op.Unverified || len(plan.Unresolved) != 1 || plan.Unresolved[0].Code != UnresolvedPolicyUnreadable {
+	if op.Authorizer.Node != "" || op.Authorizer.Address != addressOf(6) || len(plan.Unresolved) != 1 || plan.Unresolved[0].Code != UnresolvedPolicyUnreadable {
 		t.Fatalf("rekey %+v, unresolved %+v", op, plan.Unresolved)
 	}
 	guard := findOp(plan, "gen:vault.a-guard").Selector

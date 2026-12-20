@@ -1,0 +1,53 @@
+schema: aplane.deployment.v1
+nodes:
+    control:
+        endpoint: control
+        role: cosigner
+    vault:
+        endpoint: vault
+        role: signer
+keys:
+    control.ops:
+        key_type: aplane.witness-ed25519.v1
+        policy: inherit
+        expected_selector: DRQ3ER46XF5H3H3IPA6NQEC4GSU5YU3VTRYXVSWVCP3ORCWZCHXA
+    vault.guard:
+        key_type: aplane.falcon1024.v1
+        parameters:
+            recipients:
+                - '@vault.treasury'
+            rekey_authority: only_these
+            rekey_to:
+                - AUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITAR5VI
+            spend_effects: pay,axfer
+        policy: inherit
+        expected_selector: MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ
+    vault.hot:
+        key_type: native.ed25519
+        policy: inherit
+        expected_selector: OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU
+    vault.treasury:
+        key_type: aplane.falcon1024.v1
+        parameters:
+            cosigner: '@control.ops'
+            recipients:
+                - '@vault.hot'
+            rekey_authority: refused
+            spend_effects: pay
+        policy: policies/treasury.json
+        expected_selector: JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI
+references:
+    - node: vault
+      name: ops-cosigner
+      witness: '@control.ops'
+assets:
+    - node: vault
+      network: mainnet
+      asset_id: 1234567
+rekeys:
+    - network: mainnet
+      account: '@vault.hot'
+      to: '@vault.guard'
+    - network: mainnet
+      account: AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI
+      to: '@vault.guard'

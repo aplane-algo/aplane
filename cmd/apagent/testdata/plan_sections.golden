@@ -29,7 +29,7 @@ Propose
 
 Waiting
   gen:vault.treasury        dependency     after gen:control.ops, ref:vault/ops
-  rekey:mainnet/@vault.hot  rekey_pending  @vault.hot's holder rekeys it (unverified)
+  rekey:mainnet/@vault.hot  rekey_pending  @vault.hot's holder rekeys it
 
 Matched
   gen:vault.hot  -  HOT\x1b[2J\u202e\rADDRESS

@@ -53,6 +53,9 @@ func TestPlanWithdrawsAPoliciesChangeThatWouldUndoWhatIsLive(t *testing.T) {
 	n.files["signer-default.json"] = original
 	plan := n.plan()
 	op = requireOp(t, plan, "pol:vault", StatusWithdraw, CodeChangeUnwanted)
+	if next := n.status().Next; len(next) != 1 || next[0].Code != NextApply || !slices.Equal(next[0].Ops, []string{"pol:vault"}) {
+		t.Fatalf("next = %+v, want apply, which withdraws it", next)
+	}
 	if !slices.Equal(op.Supersedes, []string{"c-open"}) || plan.Settled() || len(plan.Ops) != 7 {
 		t.Fatalf("pol:vault = %+v, settled %v, ops %s", op, plan.Settled(), opSummary(plan))
 	}

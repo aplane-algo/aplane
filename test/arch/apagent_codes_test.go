@@ -16,7 +16,7 @@ import (
 var updateCodesGolden = flag.Bool("update-apagent-codes", false, "rewrite testdata/apagent_codes.golden")
 
 // TestDeploymentCodesAreGolden pins every value an assistant branches on in
-// a deployment plan, an apply or a deployment's problems: each typed string constant
+// a deployment plan, apply or status, or a deployment's problems: each typed string constant
 // internal/deployment and internal/apagentapp export. A constant declared
 // with no type beside typed ones is not listed, so each names its type.
 func TestDeploymentCodesAreGolden(t *testing.T) {
@@ -26,6 +26,7 @@ func TestDeploymentCodesAreGolden(t *testing.T) {
 		"internal/apagentapp.OpKind": true, "internal/apagentapp.OpStatus": true, "internal/apagentapp.OpCode": true,
 		"internal/apagentapp.UnresolvedCode": true, "internal/apagentapp.WarningCode": true, "internal/apagentapp.NodeStatusCode": true,
 		"internal/apagentapp.WriteKind": true, "internal/apagentapp.WriteResult": true, "internal/apagentapp.NextCode": true,
+		"internal/apagentapp.DeploymentState": true, "internal/apagentapp.HumanStepCode": true,
 	}
 	var lines []string
 	seen := map[string]string{}

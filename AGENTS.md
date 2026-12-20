@@ -58,8 +58,8 @@ for the address).
 - `cmd/approbe/`: Installer/helper liveness probe and canonical signer IPC-path resolver
 - `cmd/appolicy/`: Offline policy file tools: check, format, explain, try, and test (saved cases); files only, never a node or store
 - `cmd/apagent/`: Agent client that builds signer and cosigner networks from
-  empty nodes: its credential directory, nodes, enrollment, node status and a
-  deployment file's plan and apply.
+  empty nodes: its credential directory, nodes, enrollment, node status, its
+  own changes, and a deployment file's plan, apply and status.
   It reaches a node only over SSH with its own key enrolled in the agent role;
   never an admin, no IPC or admin protocol
 - `cmd/aplocalnet/`: LocalNet setup TUI/CLI for algod reachability, client/signer network config, plugin activation, and KMD plugin environment
@@ -68,8 +68,8 @@ for the address).
 
 ### Core Internal Areas
 - `internal/engine/`: Client-side business logic and transaction orchestration
-- `internal/apagentapp/`: apagent's workflows (credentials, nodes, enrollment, status, plan, apply) with typed requests and results
-- `internal/deployment/`: The deployment file (`aplane.deployment.v1`): strict parse, validation, references and generation order; bytes in, values out
+- `internal/apagentapp/`: apagent's workflows (credentials, nodes, enrollment, status, changes, plan, apply, deployment status) with typed requests and results
+- `internal/deployment/`: The deployment file (`aplane.deployment.v1`): strict parse, validation, references, generation order and resolved form; bytes in, values out
 - `internal/clientstate/`: Cache-backed client mutation and display state
 - `internal/engine/connect/`: Signer connection state, tunnel lifecycle, and signer-facing HTTP
 - `internal/appresult/`: Shared structured results and MCP projection

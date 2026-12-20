@@ -27,7 +27,8 @@ const (
 	publicKeyFile  = "id_ed25519.pub"
 	knownHostsFile = "known_hosts"
 	nodesFile      = "nodes.yaml"
-	// applyLockFile is empty: an apply holds a lock on it.
+	// applyLockFile is empty: an apply, or a node add or remove, holds a lock
+	// on it.
 	applyLockFile = "apply.lock"
 )
 
