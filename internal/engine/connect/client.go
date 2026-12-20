@@ -64,16 +64,6 @@ func (s *ConnectionState) AdminDeleteKeyWithContext(ctx context.Context, address
 	return client.AdminDeleteKeyWithContext(ctx, address)
 }
 
-// RotatingRecoverWithContext starts or cancels a rotating account's stage
-// recovery on Signer.
-func (s *ConnectionState) RotatingRecoverWithContext(ctx context.Context, req signerapi.RotatingRecoverRequest) (*signerapi.RotatingRecoverResponse, error) {
-	client, err := s.signerClient()
-	if err != nil {
-		return nil, err
-	}
-	return client.RotatingRecoverWithContext(ctx, req)
-}
-
 func (s *ConnectionState) RequestGroupPlanWithContext(ctx context.Context, requests []signerapi.SignRequest) (*signerapi.GroupPlanResponse, error) {
 	client, err := s.signerClient()
 	if err != nil {

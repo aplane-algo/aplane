@@ -2210,13 +2210,13 @@ signing flow. Ownership:
   classification ladder, and the recovery memory (per-unlock allowance,
   grants, hinted search); `internal/signerapp/daemon/stage_table_worker.go`
   runs them and publishes status.
-- `internal/signerapp/rest/rotating.go`: REST service methods
-  `Service.PrepareRotating`, `Service.SignRotating` and
-  `Service.RecoverRotating`; `internal/signerapp/daemon` owns the
-  `/sign/rotating/*` and `/admin/rotating/recover` routes, and serves the
-  same recovery to apadmin as the `rotating_recover` admin message.
+- `internal/signerapp/rest/rotating.go`: service methods
+  `Service.PrepareRotating` and `Service.SignRotating`, behind the
+  `/sign/rotating/*` routes `internal/signerapp/daemon` owns, and
+  `Service.RecoverRotating`, which serves apadmin's `rotating_recover` admin
+  message and no HTTP route.
 - `internal/apshellapp/rotate.go`: the shell `rotate` workflow (rotate-only
-  spend, rotating account status, and operator recovery);
+  spend and rotating account status);
   `internal/apadminapp/keys.go`: `apadmin rotate recover`.
 - `internal/rotatingtext`: the wording of an account's recovery status,
   which apshell's `rotate status` and `apadmin rotate recover` both print.

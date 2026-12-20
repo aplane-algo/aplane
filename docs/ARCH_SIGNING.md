@@ -1543,7 +1543,6 @@ request state and principals without a runtime ID.
 | `POST` | `/admin/generate/prepare` | yes | yes |
 | `POST` | `/admin/generate/compare` | yes (agents only) | yes |
 | `DELETE` | `/admin/keys` | yes | yes |
-| `POST` | `/admin/rotating/recover` | yes | to start; a cancel answers while locked |
 
 Method enforcement: every endpoint answers only the methods the table above
 gives it.
@@ -2294,8 +2293,9 @@ was superseded or cancelled still counts), and a credential removed and
 imported again within the unlock does not get a new one. An observation
 that resolves an account on its own, as a cached stage or a held key, ends
 any grant still active for it. No search is ever
-read as proof that the account was exited; the note names the two
-remedies, `rotate recover` and deleting the key, and recommends neither.
+read as proof that the account was exited; the note names the operator's two
+remedies, `apadmin rotate recover` and `apadmin key delete`, and recommends
+neither.
 
 Candidates come from four places: the table's hint (a backup's sealed stage
 or the worker's last own observation), which the search goes forward from;
@@ -2328,7 +2328,7 @@ one. The lookup opens no seed and is not a key use; it runs within 10 seconds,
 one request for one result with no further page, a 128 KiB body and
 the fields it checks alone decoded, and is not retried within a
 grant: a new grant, after the authorizer changes, at the next unlock, or by
-`rotate recover`, looks up again. A lookup that fails to reach the Indexer
+`apadmin rotate recover`, looks up again. A lookup that fails to reach the Indexer
 or be answered by it pauses that network's Indexer for 60 seconds
 (`chainread.IndexerPause`, one per signer, shared by every chain reader): a
 connection, dial or TLS error, the lookup's own timeout, a status outside
@@ -2343,28 +2343,27 @@ worker's single pass, so this keeps a stalling Indexer from holding the pass
 for one timeout per unknown account. A prepare's foreground discovery does not
 look up. The worker logs one info line per lookup.
 
-`POST /admin/rotating/recover` (action `keys.recover`, resource `key`;
-request `signerapi.RotatingRecoverRequest`, response
-`signerapi.RotatingRecoverResponse`) lets an operator grant a search with
-their own budget: `account`, `action` (`start` or `cancel`), and for a
+An operator can grant a search with their own budget, through the
+`rotating_recover` admin message over IPC ([ARCH_ADMIN.md](ARCH_ADMIN.md);
+action `keys.recover`, resource `key`), which `apadmin rotate recover` sends.
+No HTTP route starts or cancels one, and neither clients nor agents hold the
+action. The request is `account`, `action` (`start` or `cancel`), and for a
 start the optional `stage` hint, `window` (probe radius, default 64, at most
-4,096), `max_stages` (default 4,096) and `timeout_seconds` (default 300).
-A start without `stage` begins with the chain lookup, like an automatic
-grant, so it is also how to retry a lookup after an Indexer outage.
-A start needs the signer unlocked and answers `locked` (403) otherwise; a
-cancel answers while locked, as a success that cancelled nothing. An
-operator grant replaces a running automatic grant, whose charge stands,
-and is refused (`bad_request`, "cancel it first") while another operator
-grant runs. Both actions are audited as `ROTATING_RECOVERY` with the
-requesting principal and the grant in `grant_id`. apadmin sends the same
-request over IPC as the `rotating_recover` admin message
-([ARCH_ADMIN.md](ARCH_ADMIN.md)), which runs the same service, from an
-`auth_only` session, whose end never locks the signer and so never ends the
-grant; its entry names the admin session. The handler writes the grant and returns; the worker
-is woken immediately and executes it in bounded passes, charging the grant per
-derivation so a budget of 100 derives at most 100 and a cancel lands
-between two derivations. Stage derivation is random access, so a hinted
-grant derives the hinted stage directly and compares it to the authorizer,
+4,096), `max_stages` (default 4,096) and `timeout_seconds` (default 300). A
+start without `stage` begins with the chain lookup, like an automatic grant,
+so it is also how to retry a lookup after an Indexer outage. A start needs the
+signer unlocked and answers `signer_locked` otherwise; a cancel answers while
+locked, as a success that cancelled nothing. An operator grant replaces a
+running automatic grant, whose charge stands, and is refused
+(`invalid_request`, "cancel it first") while another operator grant runs. Both
+actions are audited as `ROTATING_RECOVERY`, naming the admin session, with the
+grant in `grant_id`. apadmin sends the request from an `auth_only` session,
+whose end never locks the signer and so never ends the grant. The handler
+writes the grant and returns; the worker is woken immediately and executes it
+in bounded passes, charging the grant per derivation so a budget of 100
+derives at most 100 and a cancel lands between two derivations. Stage
+derivation is random access, so a hinted grant derives the hinted stage
+directly and compares it to the authorizer,
 then probes outward (hint+1, hint−1, …) within the window, one derivation
 per probe; a stage is accepted only when its derived address equals the
 chain's authorizer, so a wrong hint costs time, never a wrong stage. The
@@ -2376,16 +2375,17 @@ and the worker share that ordering. Prepares are not grants: a prepare whose liv
 cached still runs its own discovery under `DefaultDiscoveryTimeout` and
 charges nothing.
 
-Restore: a rotating key restored from a backup, rebuilt or re-imported has
-its seed authority. Managed backups may also supply a sealed stage candidate;
-without one, record the observed stage from `rotate status` and use
-`rotate recover <account> --stage N` when discovery exhausts its allowance.
+Restore: a rotating key restored from a backup, rebuilt or re-imported has its
+seed authority. Managed backups may also supply a sealed stage candidate;
+without one, record the observed stage from `rotate status`, so that an
+operator can use `apadmin rotate recover <address> --stage N` when discovery
+exhausts its allowance.
 With an Indexer configured, the account usually resolves on the worker's next
 pass by itself, one derivation after the lookup.
 The signer derives candidates and compares them with its configured chain;
 until a candidate matches the live authorizer, requests are refused with
 `rotating_stage_unproven` and `/status` carries a note. A backup far behind
-the chain can exhaust the automatic allowance; `rotate recover`, with a
+the chain can exhaust the automatic allowance; `apadmin rotate recover`, with a
 stage hint when the operator knows roughly how many spends the account has
 made, finishes the job.
 

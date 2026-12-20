@@ -6,12 +6,12 @@ package adminserver
 import (
 	"errors"
 	"fmt"
+
 	"github.com/aplane-algo/aplane/internal/adminproto"
 
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
-	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 // SendStatus writes the current signer status for the bound identity.
@@ -856,7 +856,7 @@ func (s *Session) HandleRotatingRecover(msg *protocol.RotatingRecoverMessage) {
 	if !s.authorize(msg.ID, auth.ActionKeysRecover, auth.Resource{Type: "key", ID: msg.Account}) {
 		return
 	}
-	result := s.productServices.RecoverRotating(s.auditContext(), signerapi.RotatingRecoverRequest{
+	result := s.productServices.RecoverRotating(s.auditContext(), adminproto.RotatingRecoverRequest{
 		Account: msg.Account, Action: msg.Action, Stage: msg.Stage, Window: msg.Window,
 		MaxStages: msg.MaxStages, TimeoutSeconds: msg.TimeoutSeconds,
 	})

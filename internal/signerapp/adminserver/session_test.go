@@ -20,7 +20,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/protocol"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
-	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 type queueConn struct {
@@ -162,7 +161,7 @@ type stubServices struct {
 	getPolicyResult        adminproto.PolicyView
 	checkPolicyResult      adminproto.CheckPolicyResult
 	applyPolicyResult      adminproto.ApplyPolicyResult
-	recoverCalls           []signerapi.RotatingRecoverRequest
+	recoverCalls           []adminproto.RotatingRecoverRequest
 	recoverCtx             context.Context
 	recoverResult          adminproto.RotatingRecoverResult
 }
@@ -209,7 +208,7 @@ func (s *stubServices) RejectEnrollment(SessionContext, string) error { return n
 func (s *stubServices) ImportClientKey(SessionContext, string, string) (ImportedClientKey, error) {
 	return ImportedClientKey{}, nil
 }
-func (s *stubServices) RecoverRotating(ctx context.Context, req signerapi.RotatingRecoverRequest) adminproto.RotatingRecoverResult {
+func (s *stubServices) RecoverRotating(ctx context.Context, req adminproto.RotatingRecoverRequest) adminproto.RotatingRecoverResult {
 	s.recoverCalls = append(s.recoverCalls, req)
 	s.recoverCtx = ctx
 	return s.recoverResult

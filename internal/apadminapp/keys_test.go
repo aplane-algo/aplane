@@ -53,12 +53,22 @@ func TestRotateRecoverParses(t *testing.T) {
 		{"recover", "ACCT", "cancel", "now"},
 		{"recover", "ACCT", "--stage", "five"},
 		{"recover", "ACCT", "--stage", "-1"},
+		{"recover", "ACCT", "--stage"},
+		{"recover", "ACCT", "--timeout", "-5"},
 		{"recover", "ACCT", "--hint", "5"},
 		{"recover", "ACCT", "extra"},
+		{"recover", "ACCT", "cancel", "--stage", "5"},
+		{"recover", "ACCT", "--stage", "5", "--stage", "6"},
+		{"recover", "ACCT", "--stage", "5", "--window", "8", "--window=9"},
+		{"recover", "ACCT", "--max-stages", "5", "--max-stages", "5"},
+		{"recover", "ACCT", "--timeout", "5", "-timeout", "6"},
 	} {
 		if _, err := CatalogAuthMode("rotate", bad); err == nil || !strings.Contains(err.Error(), "usage: apadmin rotate recover") {
 			t.Errorf("CatalogAuthMode(rotate %v) = %v, want the usage", bad, err)
 		}
+	}
+	if _, err := CatalogAuthMode("rotate", []string{"recover", "ACCT", "--stage", "5", "--stage", "6"}); err == nil || !strings.Contains(err.Error(), "--stage given more than once") {
+		t.Errorf("--stage twice = %v", err)
 	}
 	if _, err := CatalogAuthMode("rotate", []string{"recover", "ACCT", "--window", "8"}); err == nil || err.Error() != "--window needs --stage" {
 		t.Errorf("--window alone = %v", err)

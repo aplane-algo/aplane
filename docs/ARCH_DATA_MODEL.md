@@ -951,7 +951,7 @@ Primary projections:
 - `GroupPlanResponse`,
 - `GroupSignResponse`,
 - `RotatingPrepareRequest`, `RotatingPrepareResponse`, `RotatingSignRequest`,
-  `RotatingSignResponse`, `RotatingRecoverRequest`, `RotatingRecoverResponse`,
+  `RotatingSignResponse`,
   `RotatingAccountStatus`, `RotatingRecoveryStatus`,
 - `MutationReport`,
 - `KeysResponse` / `KeyInfo` (including `signing_flow`,
@@ -1550,7 +1550,7 @@ credential directory; see [ARCH_SHELL.md](ARCH_SHELL.md#deployment-file).
 | Assembly response | wire projection | assembled signed group bytes | `signerapi.AssemblyResponse` | `internal/signerapp/rest`, `internal/signerapp/signing` | Assembly revalidates each target against signer-owned metadata and does not trust endpoint-advertised public keys. |
 | Rotating prepare request/response | wire request/projection | rotating account transaction intent | `signerapi.RotatingPrepareRequest`, `RotatingPrepareResponse` | `pkg/signerapi`, `internal/signerapp/daemon`, `internal/signerapp/rest`, `internal/signerapp/signing` | `POST /sign/rotating/prepare`; contract fixtures `rotating_prepare_{request,response}.json`. |
 | Rotating sign request/response | wire request/projection | prepared rotating group | `signerapi.RotatingSignRequest`, `RotatingSignResponse` | `pkg/signerapi`, `internal/signerapp/daemon`, `internal/signerapp/rest`, `internal/signerapp/signing` | `POST /sign/rotating/sign`; live request IDs are cancel handles; contract fixtures `rotating_sign_{request,response}.json`. |
-| Rotating recover request/response | wire request/projection | operator recovery grant | `signerapi.RotatingRecoverRequest`, `RotatingRecoverResponse` | `pkg/signerapi`, `internal/signerapp/daemon`, `internal/signerapp/rest`, `internal/signerapp/signing` | `POST /admin/rotating/recover`, action `keys.recover`; start needs unlock, cancel does not; contract fixtures `rotating_recover_{request,response}.json`. Over IPC as `protocol.RotatingRecoverMessage` and `RotatingRecoverResultMessage` (`rotating_recover`), whose result carries the same `RotatingRecoveryStatus`. |
+| Rotating recover request/response | wire request/projection | operator recovery grant | `protocol.RotatingRecoverMessage`, `RotatingRecoverResultMessage` (`rotating_recover`); `adminproto.RotatingRecoverRequest`, `RotatingRecoverResponse` | `internal/protocol`, `internal/adminproto`, `internal/signerapp/adminserver`, `internal/signerapp/daemon`, `internal/signerapp/rest`, `internal/signerapp/signing` | IPC only, action `keys.recover`; start needs unlock, cancel does not. The result carries the `signerapi.RotatingRecoveryStatus` that `/status` reports. |
 | Rotating account status | wire projection | worker's last pass per rotating account | `signerapi.RotatingAccountStatus`, `RotatingRecoveryStatus` on `/status` `rotating[]` | `pkg/signerapi`, `internal/signerapp/rest`, `internal/signerapp/signing` | Observed authorizer, classification (`stage`, `held_key`, `unknown`, `unobserved`), cached stages, recovery state; fixture `status_response_rotating.json`. |
 
 ### Admin IPC Wire Models

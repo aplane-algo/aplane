@@ -59,7 +59,6 @@ func buildHTTPServer(server *Signer, port int) *http.Server {
 	mux.HandleFunc("/admin/generate/prepare", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGeneratePrepare))
 	mux.HandleFunc("/admin/generate/compare", server.requireAuth(auth.ActionKeysCompare, auth.Resource{Type: "key"}, server.handleAdminGenerateCompare))
 	mux.HandleFunc("/admin/keys", server.requireAuth(auth.ActionKeysDelete, auth.Resource{Type: "key"}, server.handleAdminDelete))
-	mux.HandleFunc("/admin/rotating/recover", server.requireAuth(auth.ActionKeysRecover, auth.Resource{Type: "key"}, server.handleRotatingRecover))
 	mux.HandleFunc("/health", server.handleHealth)
 
 	return &http.Server{
@@ -184,7 +183,6 @@ func logHTTPStartup(keyCount int, keysSnapshot map[string]string, port int) {
 	logInfof("  GET    /keytypes                - List available key types and creation parameters")
 	logInfof("  POST   /admin/generate          - Generate a new key")
 	logInfof("  DELETE /admin/keys?address=...  - Delete a key the same connection generated (soft delete)")
-	logInfof("  POST   /admin/rotating/recover  - Start or cancel a rotating account's stage recovery")
 	logInfof("  GET    /changes                 - An agent's proposals and their receipts")
 	logInfof("  POST   /changes                 - An agent files a change, for review or applied at once")
 	logInfof("  GET    /changes/{id}            - One of an agent's changes")

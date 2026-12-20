@@ -63,14 +63,6 @@ func TestAppAndShellParsersRefuseRepeatedSingleValuedOptions(t *testing.T) {
 			_, err := parseValidateLsigArgs([]string{"arg:preimage=text:a", "arg:preimage=text:b"})
 			return err
 		}, "arg:preimage given more than once"},
-		{"rotate recover --stage twice", func() error {
-			_, err := parseRotateRecover([]string{"vault", "--stage", "1", "--window", "2", "--stage", "3"})
-			return err
-		}, "--stage given more than once"},
-		{"rotate recover --timeout twice", func() error {
-			_, err := parseRotateRecover([]string{"vault", "--timeout", "1", "--timeout", "2"})
-			return err
-		}, "--timeout given more than once"},
 		{"endpoints add --alias twice", func() error {
 			_, err := parseEndpointsAddArgs([]string{"ssh://a.example", "--alias", "a", "--alias", "b"})
 			return err

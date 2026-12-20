@@ -22,7 +22,7 @@ const recoverFrame = `{"kind":"request","type":"rotating_recover","id":"rec-1","
 // the grant and the account's recovery status.
 func TestRotatingRecoverAuthorizesAsKeyRecoveryAndRunsAsTheSession(t *testing.T) {
 	hint := uint64(5)
-	svc := &stubServices{recoverResult: adminproto.RotatingRecoverResult{Success: true, Response: signerapi.RotatingRecoverResponse{
+	svc := &stubServices{recoverResult: adminproto.RotatingRecoverResult{Success: true, Response: adminproto.RotatingRecoverResponse{
 		Account: "ACCT", Action: "start", GrantID: 3,
 		Recovery: signerapi.RotatingRecoveryStatus{Active: true, Kind: "operator", GrantID: 3, MaxStages: 100, Hint: &hint, AllowanceMax: 64},
 	}}}
@@ -32,7 +32,7 @@ func TestRotatingRecoverAuthorizesAsKeyRecoveryAndRunsAsTheSession(t *testing.T)
 	if authorizer.got.action != auth.ActionKeysRecover || authorizer.got.resource != (auth.Resource{Type: "key", ID: "ACCT"}) {
 		t.Fatalf("authorization = %+v", authorizer.got)
 	}
-	want := []signerapi.RotatingRecoverRequest{{Account: "ACCT", Action: "start", Stage: &hint, Window: 8, MaxStages: 100, TimeoutSeconds: 60}}
+	want := []adminproto.RotatingRecoverRequest{{Account: "ACCT", Action: "start", Stage: &hint, Window: 8, MaxStages: 100, TimeoutSeconds: 60}}
 	if !reflect.DeepEqual(svc.recoverCalls, want) {
 		t.Fatalf("service calls = %+v", svc.recoverCalls)
 	}
@@ -95,7 +95,7 @@ func TestRotatingRecoverDeniedNeverReachesTheService(t *testing.T) {
 // when it ends, starts a grant as itself: a grant lives only while the
 // signer stays unlocked.
 func TestRotatingRecoverRunsInAnAuthOnlySession(t *testing.T) {
-	svc := &stubServices{recoverResult: adminproto.RotatingRecoverResult{Success: true, Response: signerapi.RotatingRecoverResponse{Account: "ACCT", Action: "start", GrantID: 1}}}
+	svc := &stubServices{recoverResult: adminproto.RotatingRecoverResult{Success: true, Response: adminproto.RotatingRecoverResponse{Account: "ACCT", Action: "start", GrantID: 1}}}
 	session, authorizer, conn := boundSourceTokenSession(svc, &mutationAudit{})
 	session.authenticatedOnly = true
 	session.Dispatch([]byte(recoverFrame))

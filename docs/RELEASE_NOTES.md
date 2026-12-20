@@ -9,6 +9,15 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Breaking: recovering a rotating account's stage is the operator's alone.**
+  apshell's `rotate recover`, the route `POST /admin/rotating/recover` and a
+  client's `keys.recover` action are gone. The operator runs
+  `apadmin rotate recover` on the signer's machine, with the same options,
+  limits and audit entry. The signer still searches on its own, and `/status`
+  and `rotate status` still show how that stands. `rotating_stage_unproven` and
+  the note on an account the signer cannot place now name the operator's
+  commands. A spender on another machine whose account the signer cannot place
+  waits for the operator.
 - **Breaking: a client deletes only the keys it created over the same
   connection.** apshell's `delete`, `deleteKey()` in scripts and the SDKs'
   delete now work only on a key generated over the SSH connection that asks,
@@ -797,11 +806,10 @@ before it was renamed `enroll`.
   the command line.** `apadmin key delete [--confirm] <address>...` deletes
   keys without the TUI, asking once unless `--confirm` is given.
   `apadmin rotate recover` starts or cancels a rotating account's stage
-  search, as apshell's `rotate recover` does, through the new
-  `rotating_recover` admin message, and prints the account's recovery status.
+  search, through the new `rotating_recover` admin message, and prints the
+  account's recovery status.
   It neither unlocks nor locks the signer, so the search runs until it ends or
   the signer locks. Its `ROTATING_RECOVERY` entry names the apadmin session.
-  apshell keeps both commands for now.
 
 - **apadmin's backup import chooses the file first.** The first page takes
   the archive's path, typed or chosen with ctrl+o, and checks the file; the

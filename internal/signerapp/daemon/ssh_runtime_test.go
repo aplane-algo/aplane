@@ -6,6 +6,8 @@ package daemon
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -15,6 +17,28 @@ import (
 	signeraudit "github.com/aplane-algo/aplane/internal/signerapp/audit"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
 )
+
+// serveTestSSH serves httpServer to server's enrolled keys over SSH, as a node
+// does, and returns the SSH port.
+func serveTestSSH(t *testing.T, server *Signer, httpServer *http.Server) int {
+	t.Helper()
+	server.apiListener = sshtunnel.NewAPIListener(maxHTTPConnections)
+	go func() { _ = httpServer.Serve(server.apiListener) }()
+	t.Cleanup(func() { _ = httpServer.Close() })
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.Addr().(*net.TCPAddr).Port
+	_ = free.Close()
+	runtime, err := startSSHRuntime(server, "127.0.0.1", port, filepath.Join(t.TempDir(), "host_key"), server.auditLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.setSSHRuntime(runtime)
+	t.Cleanup(func() { _ = server.stopSSHRuntime(context.Background()) })
+	return port
+}
 
 type sshStopperFunc func(context.Context) error
 

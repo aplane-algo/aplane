@@ -68,7 +68,7 @@ func (r *rotatingPlanItem) describe() txnreview.Field {
 func rotatingStageUnproven(scanned uint64) *ServiceError {
 	return &ServiceError{
 		Kind:    ErrorRotatingStageUnproven,
-		Message: fmt.Sprintf("the account's live stage has not been found yet (%d stages scanned); use rotate status to check recovery, or rotate recover with a stage hint", scanned),
+		Message: fmt.Sprintf("the account's live stage has not been found yet (%d stages scanned); `rotate status` shows whether the signer is still searching; an operator can search further with `apadmin rotate recover`", scanned),
 	}
 }
 

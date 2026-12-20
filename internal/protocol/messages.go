@@ -1038,7 +1038,7 @@ type DeleteResultMessage struct {
 // RotatingRecoverMessage starts or cancels an operator's search for a
 // rotating account's live stage. Action is "start" or "cancel"; the other
 // fields shape a start, with the defaults and limits of
-// signerapi.RotatingRecoverRequest.
+// adminproto.RotatingRecoverRequest.
 type RotatingRecoverMessage struct {
 	BaseMessage
 	Account        string  `json:"account"`

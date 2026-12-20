@@ -25,10 +25,10 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
-// The recovery an apadmin session sends behaves as the HTTP route's does: a
-// start runs a grant the stage table worker carries out, a second start and
-// a start while locked are refused, and a cancel runs either way. Each
-// request the service takes is audited as the session.
+// An apadmin session's start runs a grant the stage table worker carries out,
+// and /status reports the stage it found. A second start and a start while
+// locked are refused, and a cancel runs either way. Each request the service
+// takes is audited as the session.
 func TestRotatingRecoverThroughAnAdminSession(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
@@ -95,9 +95,13 @@ func TestRotatingRecoverThroughAnAdminSession(t *testing.T) {
 		}
 	}
 	status := server.restService().Status(ir)
-	if len(status.Rotating) != 1 || status.Rotating[0].Recovery == nil || status.Rotating[0].Recovery.Stopped != "found" ||
-		status.Rotating[0].Recovery.StoppedGrantID != grantID {
+	if len(status.Rotating) != 1 || status.Rotating[0].Account != acct || status.Rotating[0].Classification != signerapi.RotatingClassStage ||
+		status.Rotating[0].Stage == nil || *status.Rotating[0].Stage != 5 {
 		t.Fatalf("/status rotating = %+v", status.Rotating)
+	}
+	if rec := status.Rotating[0].Recovery; rec == nil || rec.Active || rec.Stopped != "found" || rec.StoppedGrantID != grantID ||
+		rec.StoppedStage == nil || *rec.StoppedStage != 5 {
+		t.Fatalf("/status recovery = %+v", rec)
 	}
 
 	if got := recover("cancel-none", acct, "cancel", nil); got["success"] != true || got["grant_id"] != nil {
@@ -123,7 +127,7 @@ func TestRotatingRecoverThroughAnAdminSession(t *testing.T) {
 		}
 		recorded = append(recorded, e.Outcome)
 	}
-	if want := []string{signerapi.RotatingRecoverActionStart, signerapi.RotatingRecoverActionCancel, signerapi.RotatingRecoverActionCancel}; !slices.Equal(recorded, want) {
+	if want := []string{adminproto.RotatingRecoverActionStart, adminproto.RotatingRecoverActionCancel, adminproto.RotatingRecoverActionCancel}; !slices.Equal(recorded, want) {
 		t.Fatalf("recovery entries = %v, want %v", recorded, want)
 	}
 }
@@ -131,7 +135,7 @@ func TestRotatingRecoverThroughAnAdminSession(t *testing.T) {
 // A grant lives only while the signer stays unlocked. An owning session's end
 // locks the signer under lock_on_disconnect, which ends every grant, so
 // apadmin starts one in an auth_only session, whose end never locks: the
-// grant outlives it, as it outlives the HTTP request that starts one.
+// grant outlives it.
 func TestRotatingRecoverGrantOutlivesAnAuthOnlySession(t *testing.T) {
 	for _, tc := range []struct {
 		authType     string
@@ -171,7 +175,7 @@ func TestRotatingRecoverGrantOutlivesAnAuthOnlySession(t *testing.T) {
 			}
 			writeAdminMessage(t, clientConn, protocol.RotatingRecoverMessage{
 				BaseMessage: protocol.BaseMessage{Kind: protocol.MessageKindRequest, Type: protocol.MsgTypeRotatingRecover, ID: "start"},
-				Account:     account.String(), Action: signerapi.RotatingRecoverActionStart,
+				Account:     account.String(), Action: adminproto.RotatingRecoverActionStart,
 			})
 			var started protocol.RotatingRecoverResultMessage
 			if err := json.Unmarshal(readAdminMessageType(t, clientConn, reader, protocol.MsgTypeRotatingRecoverResult), &started); err != nil {
@@ -191,8 +195,8 @@ func TestRotatingRecoverGrantOutlivesAnAuthOnlySession(t *testing.T) {
 				t.Fatalf("unlocked after the session = %v, want %v", ir.IsUnlocked(), tc.wantUnlocked)
 			}
 			// A cancel names the grant it ended; one that finds none ended none.
-			resp, svcErr := server.restService().RecoverRotating(context.Background(), ir, signerapi.RotatingRecoverRequest{
-				Account: account.String(), Action: signerapi.RotatingRecoverActionCancel,
+			resp, svcErr := server.restService().RecoverRotating(context.Background(), ir, adminproto.RotatingRecoverRequest{
+				Account: account.String(), Action: adminproto.RotatingRecoverActionCancel,
 			})
 			if svcErr != nil {
 				t.Fatal(svcErr)

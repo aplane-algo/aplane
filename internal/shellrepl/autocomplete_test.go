@@ -335,7 +335,7 @@ func TestCompleterRefreshesEmptySignerSnapshotOnceAndReReads(t *testing.T) {
 func TestRotateCompletesAccountsCaseInsensitively(t *testing.T) {
 	address := crypto.GenerateAccount().Address.String()
 	other := crypto.GenerateAccount().Address.String()
-	for _, prefix := range []string{"rotate ", "rotate status ", "rotate recover "} {
+	for _, prefix := range []string{"rotate ", "rotate status "} {
 		for _, typed := range []string{address[:4], strings.ToLower(address[:4])} {
 			got := completionsFor(t, prefix+typed, address, other)
 			if len(got) != 1 || !strings.EqualFold(got[0], address) {
@@ -363,26 +363,20 @@ func addressAvoidingPrefixes(prefixes ...string) string {
 }
 
 func TestRotateCompletesItsForms(t *testing.T) {
-	address := addressAvoidingPrefixes("st", "re")
+	address := addressAvoidingPrefixes("st")
 	for _, tc := range []struct {
 		line string
 		want []string
 	}{
-		{"rotate ", []string{address, "recover", "status"}},
+		{"rotate ", []string{address, "status"}},
 		{"rotate st", []string{"status"}},
-		{"rotate re", []string{"recover"}},
 		// The handler takes keywords only in lowercase; readline would append
-		// "cover" to "RE", producing a word rotate rejects.
-		{"rotate RE", nil},
+		// "atus" to "ST", producing a word rotate rejects.
+		{"rotate ST", nil},
 		{"rotate " + address + " ", []string{"nowait"}},
 		{"rotate " + address + " now", []string{"nowait"}},
 		{"rotate status ", []string{address}},
 		{"rotate status " + address + " ", nil},
-		{"rotate recover " + address + " ", []string{"--max-stages", "--stage", "--timeout", "--window", "cancel"}},
-		{"rotate recover " + address + " ca", []string{"cancel"}},
-		{"rotate recover " + address + " --stage ", nil},
-		{"rotate recover " + address + " --stage 4 ", []string{"--max-stages", "--timeout", "--window"}},
-		{"rotate recover " + address + " cancel ", nil},
 	} {
 		got := completionsFor(t, tc.line, address)
 		if strings.Join(got, ",") != strings.Join(tc.want, ",") {

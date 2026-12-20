@@ -5,14 +5,13 @@ package apadminapp
 
 import (
 	"errors"
-	"flag"
 	"fmt"
-	"io"
+	"strconv"
 	"strings"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/rotatingtext"
-	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 const keyUsage = "usage: apadmin key delete [--confirm] <address> [address...]"
@@ -65,26 +64,31 @@ func parseRotate(args []string) (catalogCommand, error) {
 	if len(args) < 2 || args[0] != "recover" || strings.HasPrefix(args[1], "-") {
 		return catalogCommand{}, errors.New(rotateUsage)
 	}
-	msg := protocol.RotatingRecoverMessage{Account: args[1], Action: signerapi.RotatingRecoverActionStart}
+	msg := protocol.RotatingRecoverMessage{Account: args[1], Action: adminproto.RotatingRecoverActionStart}
 	rest := args[2:]
 	if len(rest) == 1 && rest[0] == "cancel" {
-		msg.Action = signerapi.RotatingRecoverActionCancel
+		msg.Action = adminproto.RotatingRecoverActionCancel
 		return observerCommand(func(c Catalog) error { return c.recoverRotating(msg) }), nil
 	}
-	fs := flag.NewFlagSet("apadmin rotate recover", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	stage := fs.Uint64("stage", 0, "the stage believed live")
-	fs.Uint64Var(&msg.Window, "window", 0, "stages to probe on each side of --stage")
-	fs.Uint64Var(&msg.MaxStages, "max-stages", 0, "the search's derivation budget")
-	fs.Int64Var(&msg.TimeoutSeconds, "timeout", 0, "the search's derivation time in seconds")
-	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {
+	positional, flags, err := SplitFlags(rest, "stage", "window", "max-stages", "timeout")
+	if err != nil {
+		return catalogCommand{}, fmt.Errorf("%w; %s", err, rotateUsage)
+	}
+	if len(positional) != 0 {
 		return catalogCommand{}, errors.New(rotateUsage)
 	}
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "stage" {
-			msg.Stage = stage
+	numbers := map[string]uint64{}
+	for name, value := range flags {
+		n, err := strconv.ParseUint(value, 10, 63)
+		if err != nil {
+			return catalogCommand{}, fmt.Errorf("--%s: %q is not a non-negative integer; %s", name, value, rotateUsage)
 		}
-	})
+		numbers[name] = n
+	}
+	if stage, ok := numbers["stage"]; ok {
+		msg.Stage = &stage
+	}
+	msg.Window, msg.MaxStages, msg.TimeoutSeconds = numbers["window"], numbers["max-stages"], int64(numbers["timeout"])
 	if msg.Window != 0 && msg.Stage == nil {
 		return catalogCommand{}, errors.New("--window needs --stage")
 	}
@@ -101,9 +105,9 @@ func (c Catalog) recoverRotating(msg protocol.RotatingRecoverMessage) error {
 		return resultError("rotate recover failed", result.Code, result.Error)
 	}
 	switch {
-	case result.Action == signerapi.RotatingRecoverActionCancel && result.GrantID == 0:
+	case result.Action == adminproto.RotatingRecoverActionCancel && result.GrantID == 0:
 		c.info("%s: no recovery was running", result.Account)
-	case result.Action == signerapi.RotatingRecoverActionCancel:
+	case result.Action == adminproto.RotatingRecoverActionCancel:
 		c.info("%s: recovery grant %d cancelled", result.Account, result.GrantID)
 	default:
 		c.info("%s: recovery grant %d started; the signer searches in the background until it finds the stage, the grant runs out, or the signer locks", result.Account, result.GrantID)

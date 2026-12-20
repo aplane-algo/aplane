@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/rotatingkey"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
@@ -299,8 +300,8 @@ func TestRotatingWithoutKeyUseLoadsNoSeedAndKeepsItsStatus(t *testing.T) {
 	if _, notes := f.svc.RotatingStatus([]StageTableReport{report}); len(notes) != 1 {
 		t.Fatalf("status without KeyUse: notes %v", notes)
 	}
-	if _, err := f.svc.RecoverRotatingWithContext(context.Background(), signerapi.RotatingRecoverRequest{
-		Account: f.account.String(), Action: signerapi.RotatingRecoverActionCancel,
+	if _, err := f.svc.RecoverRotatingWithContext(context.Background(), adminproto.RotatingRecoverRequest{
+		Account: f.account.String(), Action: adminproto.RotatingRecoverActionCancel,
 	}); err != nil {
 		t.Fatalf("recovery cancel without KeyUse: %v", err)
 	}
