@@ -595,7 +595,9 @@ if {\$completed != 1} {
 exit \$rc
 EXPECT"
 
-    # Client-only installs intentionally copy only apshell/aplocalnet. This
+    docker_exec_as_tester "$CLIENT_CONTAINER" "test -x /home/$TEST_USER/aplane/apclient/bin/apagent"
+
+    # Client-only installs intentionally copy only apshell/aplocalnet/apagent. This
     # topology also needs apadmin on the client/admin node.
     docker_exec_as_tester "$CLIENT_CONTAINER" "cp /home/$TEST_USER/src/aplane/bin/apadmin /home/$TEST_USER/aplane/apclient/bin/apadmin && chmod 755 /home/$TEST_USER/aplane/apclient/bin/apadmin"
 }

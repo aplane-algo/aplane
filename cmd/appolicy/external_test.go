@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 )
 
 const externalFixture = "cosigner_key_external_checks.json"
@@ -26,7 +28,7 @@ func TestExternalChecksCheckAndFmt(t *testing.T) {
 		t.Fatalf("check: exit %d\n%s\n%s", code, out, errOut)
 	}
 	code, out, _ = appolicy("check", "--json", path)
-	var report checkReport
+	var report policyauthor.CheckReport
 	if err := json.Unmarshal([]byte(out), &report); err != nil || code != exitOK || report.Errors != 0 || len(report.Problems) != 1 ||
 		report.Problems[0].RuleID != "external_check:plain_http_source" {
 		t.Fatalf("check --json: exit %d, %v, %+v", code, err, report)
@@ -103,7 +105,7 @@ func TestExternalChecksTry(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("try: exit %d: %s", code, errOut)
 	}
-	var report tryReport
+	var report policyauthor.TryReport
 	if err := json.Unmarshal([]byte(out), &report); err != nil {
 		t.Fatalf("try --json output: %v\n%s", err, out)
 	}
@@ -119,17 +121,17 @@ func TestExternalChecksTry(t *testing.T) {
 
 	// A rejection lists no checks.
 	code, out, _ = appolicy(append(args, "--fee", "9000", "--json")...)
-	report = tryReport{}
+	report = policyauthor.TryReport{}
 	if err := json.Unmarshal([]byte(out), &report); err != nil || code != exitOK || report.Outcome != "reject" || report.ExternalChecks != nil {
 		t.Fatalf("rejected try: exit %d, %v, %+v", code, err, report)
 	}
 }
 
 // tryJSON runs a try with --json and decodes its report.
-func tryJSON(t *testing.T, args ...string) (int, tryReport, string) {
+func tryJSON(t *testing.T, args ...string) (int, policyauthor.TryReport, string) {
 	t.Helper()
 	code, out, errOut := appolicy(append(args, "--json")...)
-	var report tryReport
+	var report policyauthor.TryReport
 	if code == exitOK {
 		if err := json.Unmarshal([]byte(out), &report); err != nil {
 			t.Fatalf("try --json output: %v\n%s", err, out)

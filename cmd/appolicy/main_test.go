@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 )
 
 func fixture(t *testing.T, name string) []byte {
@@ -92,7 +94,7 @@ func TestCheckExitCodesAndOutput(t *testing.T) {
 func TestCheckJSON(t *testing.T) {
 	path := put(t, t.TempDir(), "bad.json", []byte(`{"format": "aplane.policy.v1", "format": "x"}`))
 	code, out, _ := appolicy("check", "--json", path)
-	var report checkReport
+	var report policyauthor.CheckReport
 	if err := json.Unmarshal([]byte(out), &report); err != nil {
 		t.Fatalf("output is not JSON: %v\n%s", err, out)
 	}
@@ -199,7 +201,7 @@ func TestTry(t *testing.T) {
 			if code != exitOK {
 				t.Fatalf("try: exit %d: %s", code, errOut)
 			}
-			var report tryReport
+			var report policyauthor.TryReport
 			if err := json.Unmarshal([]byte(out), &report); err != nil {
 				t.Fatalf("try --json output: %v\n%s", err, out)
 			}
@@ -209,7 +211,7 @@ func TestTry(t *testing.T) {
 			if tc.outcome == "reject" && len(report.Violations) == 0 {
 				t.Fatal("a rejection lists no violations")
 			}
-			if !strings.Contains(strings.Join(report.Assumes, "\n"), "networks of the signer node exported to "+context) {
+			if assumes := strings.Join(report.Assumes, "\n"); !strings.Contains(assumes, "networks of the signer node exported to "+context) || strings.Contains(assumes, "none was given") {
 				t.Fatalf("assumptions = %q, want the network source", report.Assumes)
 			}
 		})
@@ -219,7 +221,8 @@ func TestTry(t *testing.T) {
 	}
 
 	code, out, _ := appolicy("try", "--from", treasuryAddr, "--to", "self", path)
-	if code != exitOK || !strings.Contains(out, "treasury.json (signer document") || !strings.Contains(out, "assumed:\n  - built-in networks only") {
+	if code != exitOK || !strings.Contains(out, "treasury.json (signer document") || !strings.Contains(out, "assumed:\n  - built-in networks only") ||
+		!strings.Contains(out, "  - network testnet, since none was given\n") {
 		t.Fatalf("try text output: exit %d\n%s", code, out)
 	}
 }

@@ -338,7 +338,11 @@ func TestStepsOfAnAccountThatWasRekeyedBefore(t *testing.T) {
 	}
 	want := HumanStep{Code: StepDecideRekey, Op: rekeyOp, Network: "mainnet", GenesisHash: mainnetGenesis, Warning: WarningRekeyFromListed,
 		Account: a, Target: "vault.a-guard", TargetAddress: guard}
-	if !reflect.DeepEqual(status.HumanSteps[3], want) {
+	step := status.HumanSteps[3]
+	if text := strings.Join(step.Text, " "); !strings.Contains(text, "would undo the recovery") || strings.Contains(text, "rekey "+a) {
+		t.Fatalf("the step says %q", step.Text)
+	}
+	if step.Text = nil; !reflect.DeepEqual(step, want) {
 		t.Fatalf("step %+v, want %+v", status.HumanSteps[3], want)
 	}
 	if len(status.Next) != 1 || status.Next[0].Code != NextDecideRekey {

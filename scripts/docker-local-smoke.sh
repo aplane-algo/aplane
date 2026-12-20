@@ -255,6 +255,7 @@ verify_install() {
     docker_exec_as_tester "test -x $root/apsigner/bin/appolicy"
     docker_exec_as_tester "test ! -e $root/apclient/bin/appolicy"
     docker_exec_as_tester "test -x $root/apclient/bin/apshell"
+    docker_exec_as_tester "test -x $root/apclient/bin/apagent"
     verify_bundled_plugins "$root/apclient"
     # Configs and keystore
     docker_exec_as_tester "test -f $root/apsigner/config.yaml"

@@ -155,3 +155,24 @@ func standingOf(changes []signerapi.Change, kind, intent, base string, asksFor f
 	s.request = requestID(intent, base, attempt)
 	return s
 }
+
+// policiesStanding is standingOf for a policies change with docs, written
+// against a node's policy as ctx gives it.
+func policiesStanding(changes []signerapi.Change, docs []desiredDocument, ctx *signerapi.PolicyContextResponse) standing {
+	return standingOf(changes, signerapi.ChangeKindPolicies, policiesIntent(digestsOf(docs)), policiesBase(ctx.PolicySetSHA256, ctx.SnapshotSHA256), nil)
+}
+
+// assetStanding is standingOf for a change to add an asset.
+func assetStanding(changes []signerapi.Change, genesisHash string, assetID uint64) standing {
+	return standingOf(changes, signerapi.ChangeKindAsset, assetIntent(genesisHash, assetID), noBase, func(c *signerapi.Change) bool {
+		return c.Asset != nil && c.Asset.GenesisHash == genesisHash && c.Asset.AssetID == assetID
+	})
+}
+
+// referenceStanding is standingOf for a change to import a witness key under
+// a name.
+func referenceStanding(changes []signerapi.Change, name, witnessKeyID string) standing {
+	return standingOf(changes, signerapi.ChangeKindReference, referenceIntent(name, witnessKeyID), noBase, func(c *signerapi.Change) bool {
+		return c.Reference != nil && c.Reference.Name == name && c.Reference.WitnessKeyID == witnessKeyID
+	})
+}

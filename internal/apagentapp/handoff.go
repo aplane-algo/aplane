@@ -19,6 +19,8 @@ type NodeHandoff struct {
 	// HostKeys are the fingerprints known_hosts pins for the node.
 	HostKeys []string     `json:"host_keys"`
 	Keys     []KeyHandoff `json:"keys,omitempty"`
+	// Note is what its operator must know beside that.
+	Note string `json:"note,omitempty"`
 }
 
 // KeyHandoff is a declared key that is in place, as its node lists it.
@@ -114,6 +116,10 @@ type HumanStep struct {
 	// to be one, so nothing a node or a file says can add to them.
 	Commands []string `json:"commands,omitempty"`
 	Refresh  []string `json:"refresh,omitempty"`
+	// Text is the step in words, a line each, for whoever does it: what to do
+	// and what to check first. The command line prints it, and an assistant
+	// hands it over as it is.
+	Text []string `json:"text"`
 }
 
 // handoff is what each node that was read holds of the deployment.
@@ -121,6 +127,9 @@ func (p *planner) handoff() []NodeHandoff {
 	handoffs := []NodeHandoff{}
 	for _, node := range p.bundle.Nodes {
 		handoff := NodeHandoff{Node: node.Name}
+		if node.Role == noderole.RoleCosigner {
+			handoff.Note = witnessRouteNote
+		}
 		for _, key := range p.bundle.Keys {
 			if _, held := p.heldKey(key.ID); held && key.ID.Node == node.Name {
 				handoff.Keys = append(handoff.Keys, p.keyHandoff(key))
@@ -216,9 +225,11 @@ func (p *planner) humanSteps(handoffs []NodeHandoff) []HumanStep {
 		}
 		rekeys = append(rekeys, step)
 	}
-	steps = append(steps, rekeys...)
+	last := HumanStep{Code: StepCheck}
 	if p.state() == StateConverged {
-		return append(steps, HumanStep{Code: StepTestSpend})
+		last.Code = StepTestSpend
 	}
-	return append(steps, HumanStep{Code: StepCheck})
+	steps = append(append(steps, rekeys...), last)
+	describeSteps(steps, p.ops, handoffs)
+	return steps
 }

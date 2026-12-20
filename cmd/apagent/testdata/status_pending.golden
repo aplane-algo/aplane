@@ -95,6 +95,5 @@ Human steps, in this order
  8  Check       Run apagent deployment status again.
 
 apagent never rekeys. An authorizer above is what the node's own algod says, as of the round given.
-
 agent:SHA256:FINGERPRINT generated these keys. While a node enrolls it, it can propose their policies, or set them where agent changes are direct. Revoke it on each node when provisioning is over.
 apagent does not see access tokens, balances, or whether the accounts can spend.

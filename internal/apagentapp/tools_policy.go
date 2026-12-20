@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package apagentapp
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aplane-algo/aplane/internal/deployment"
+	"github.com/aplane-algo/aplane/internal/policy"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
+)
+
+type policyFileParams struct {
+	Path       string `json:"path" doc:"the policy file's path in the workspace"`
+	Deployment string `json:"deployment,omitempty" doc:"the deployment file that names the policy file; needed when the policy names keys as @node.label, which only a deployment file gives a meaning"`
+}
+
+// policyFile is a policy file of the workspace as an offline tool reads it.
+// With a deployment file, each @<node>.<label> is the key's pinned selector,
+// or a placeholder, which named turns back into the reference.
+type policyFile struct {
+	*policyauthor.File
+	// address is an address argument: a reference as the document has it.
+	address func(string) string
+	named   *strings.Replacer
+}
+
+// readPolicyFile reads a policy file in its canonical form, comments removed,
+// or as it is when it is no document, for its check to say why.
+func readPolicyFile(ws *workspace, path string) ([]byte, error) {
+	data, err := ws.readFile(path, policy.MaxDocumentBytes)
+	if err != nil {
+		return nil, err
+	}
+	if draft := policyauthor.ParseBytes(path, data).Draft; draft != nil {
+		if canonical, err := draft.Canonical(); err == nil {
+			return canonical, nil
+		}
+	}
+	return data, nil
+}
+
+// openPolicy reads the policy file an offline tool is called for.
+func openPolicy(ws *workspace, p policyFileParams) (policyFile, error) {
+	if p.Deployment == "" {
+		data, err := ws.readFile(p.Path, policy.MaxDocumentBytes)
+		if err != nil {
+			return policyFile{}, err
+		}
+		return policyFile{File: policyauthor.ParseBytes(p.Path, data), address: func(text string) string { return text }, named: strings.NewReplacer()}, nil
+	}
+	bundle, err := loadDeployment(ws, p.Deployment)
+	if err != nil {
+		return policyFile{}, err
+	}
+	if !slices.Contains(bundle.PolicyFiles(), p.Path) {
+		return policyFile{}, invalidArgument("%s names no policy file %s", p.Deployment, p.Path)
+	}
+	pinned := func(id deployment.KeyID) (string, bool) {
+		key, _ := bundle.Key(id)
+		return key.ExpectedSelector, key.ExpectedSelector != ""
+	}
+	data, _, err := bundle.Policy(p.Path, pinned)
+	if err != nil {
+		return policyFile{}, err
+	}
+	var names []string
+	for _, key := range bundle.Keys {
+		if key.ExpectedSelector == "" {
+			names = append(names, bundle.Placeholder(key.ID), key.ID.Ref())
+		}
+	}
+	selector := func(id deployment.KeyID) string {
+		if selector, ok := pinned(id); ok {
+			return selector
+		}
+		return bundle.Placeholder(id)
+	}
+	// What the deployment uses the file for: its check says if the document
+	// names another key.
+	file := policyauthor.ParseBytes(p.Path, data)
+	var uses []desiredDocument
+	for _, node := range bundle.Nodes {
+		if node.Default == p.Path {
+			uses = append(uses, desiredDocument{selector: policy.DefaultKey, path: p.Path, file: file})
+		}
+	}
+	for _, key := range bundle.Keys {
+		if key.Policy == p.Path {
+			uses = append(uses, desiredDocument{selector: selector(key.ID), path: p.Path, file: file})
+		}
+	}
+	file.Problems = append(file.Problems, keyProblems(uses)...)
+	return policyFile{File: file, named: strings.NewReplacer(names...), address: func(text string) string {
+		id, isRef := deployment.ParseRef(text)
+		if _, declared := bundle.Key(id); !isRef || !declared {
+			return text
+		}
+		return selector(id)
+	}}, nil
+}
+
+// report is an offline tool's result with the references in place of their
+// placeholders.
+func (f policyFile) report(result any) (any, error) {
+	data, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(f.named.Replace(string(data))), nil
+}
+
+// refused is a tool's failure over the file, as report gives its result.
+func (f policyFile) refused(code ToolErrorCode, text string, problems []policyauthor.Problem) error {
+	failure := &toolFailure{code: code, text: f.named.Replace(text)}
+	for _, problem := range problems {
+		problem.Message = f.named.Replace(problem.Message)
+		failure.problems = append(failure.problems, problem)
+	}
+	return failure
+}
+
+// offline runs an offline tool on one policy file.
+func (t *Toolset) offline(p policyFileParams, run func(policyFile) (any, error)) (any, error) {
+	file, err := openPolicy(t.workspace.forTool(), p)
+	if err != nil {
+		return nil, err
+	}
+	result, err := run(file)
+	if err != nil {
+		return nil, err
+	}
+	return file.report(result)
+}
+
+func (t *Toolset) checkPolicy(_ context.Context, p policyFileParams) (any, error) {
+	return t.offline(p, func(file policyFile) (any, error) {
+		return policyauthor.NewCheckReport(policyauthor.NewInMemory(file.File, nil), time.Now()), nil
+	})
+}
+
+// PolicyExplanation is a policy file in plain language.
+type PolicyExplanation struct {
+	Path        string `json:"path"`
+	Explanation string `json:"explanation"`
+}
+
+func (t *Toolset) explainPolicy(_ context.Context, p policyFileParams) (any, error) {
+	return t.offline(p, func(file policyFile) (any, error) {
+		if err := file.valid(); err != nil {
+			return nil, err
+		}
+		var builtin *policyauthor.NodeContext
+		return PolicyExplanation{Path: p.Path, Explanation: policyauthor.Explain(file.Document, builtin.Lookup())}, nil
+	})
+}
+
+// valid refuses a file that is no policy document.
+func (f policyFile) valid() error {
+	if f.Document != nil {
+		return nil
+	}
+	return f.refused(ToolPolicyInvalid, f.Path+" is no valid policy document", f.Problems)
+}
+
+type tryPolicyParams struct {
+	Path         string            `json:"path" doc:"the policy file's path in the workspace"`
+	Deployment   string            `json:"deployment,omitempty" doc:"the deployment file that names the policy file, as for check_policy; addresses here may then be @node.label too"`
+	From         string            `json:"from" doc:"the sender: an address, or with deployment @node.label"`
+	To           string            `json:"to" doc:"the receiver, as from, or self for the sender"`
+	Amount       string            `json:"amount,omitempty" doc:"the amount in decimal digits, in base units: microAlgos, or the asset's raw units; 0 without one"`
+	AssetID      uint64            `json:"asset_id,omitempty" doc:"the asset, for an asset transfer; a payment of ALGO without one"`
+	Network      string            `json:"network" doc:"the built-in network the transaction is on, such as mainnet or testnet: a policy can decide differently on each"`
+	Fee          *uint64           `json:"fee,omitempty" doc:"the fee in microAlgos: 1000 without one"`
+	CloseTo      string            `json:"close_to,omitempty" doc:"close the sender's ALGO, or its holding of the asset, to this address"`
+	ClawbackFrom string            `json:"clawback_from,omitempty" doc:"make an asset transfer a clawback from this holder"`
+	RekeyTo      string            `json:"rekey_to,omitempty" doc:"rekey the sender to this address"`
+	RekeyHeld    bool              `json:"rekey_held,omitempty" doc:"whether the signer holds the rekey target's key: false without one"`
+	Answers      map[string]string `json:"answers,omitempty" doc:"for a cosigner's external checks: by check ID, the JSON text its source would answer with"`
+}
+
+func (t *Toolset) tryPolicy(_ context.Context, p tryPolicyParams) (any, error) {
+	txn := policyauthor.TryTxn{Asset: p.AssetID, Network: p.Network, Fee: 1000, RekeyTargetHeld: p.RekeyHeld}
+	if p.Fee != nil {
+		txn.Fee = *p.Fee
+	}
+	if p.RekeyHeld && p.RekeyTo == "" {
+		return nil, invalidArgument("rekey_held needs rekey_to")
+	}
+	if p.Amount != "" {
+		var err error
+		if txn.Amount, err = strconv.ParseUint(p.Amount, 10, 64); err != nil {
+			return nil, invalidArgument("amount is decimal digits below 2^64, not %q", p.Amount)
+		}
+	}
+	answers := policyauthor.ExternalAnswers{}
+	for check, answer := range p.Answers {
+		if len(answer) > policy.MaxExternalResponseBytes {
+			return nil, invalidArgument("the answer for %s is more than the %d bytes a cosigner reads", check, policy.MaxExternalResponseBytes)
+		}
+		answers[check] = policyauthor.CheckAnswer{Answer: []byte(answer)}
+	}
+	return t.offline(policyFileParams{Path: p.Path, Deployment: p.Deployment}, func(file policyFile) (any, error) {
+		if err := file.valid(); err != nil {
+			return nil, err
+		}
+		if p.To == "self" {
+			p.To = p.From
+		}
+		txn.Sender, txn.Receiver = file.address(p.From), file.address(p.To)
+		txn.CloseTo, txn.ClawbackFrom, txn.RekeyTo = file.address(p.CloseTo), file.address(p.ClawbackFrom), file.address(p.RekeyTo)
+		result, err := policyauthor.TryWithAnswers(file.File, txn, answers, policyauthor.BuiltinNetworks())
+		if err != nil {
+			return nil, file.refused(ToolInvalidArgument, err.Error(), nil)
+		}
+		return policyauthor.NewTryReport(file.File, result), nil
+	})
+}

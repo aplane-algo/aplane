@@ -31,7 +31,7 @@ var testPrincipal = fakenode.Principal
 
 // hostParams are the creation parameters of the test's host key types.
 var hostParams = []signerapi.CreationParamInfo{
-	{Name: "spend_effects", Type: "string"}, {Name: "recipients", Type: "address[]"},
+	{Name: "spend_effects", Type: "string"}, {Name: "recipients", Type: "address[]"}, {Name: "max_fee", Type: "string"},
 	{Name: "rekey_authority", Type: "string"}, {Name: "rekey_to", Type: "address[]"}, {Name: "cosigner", Type: "string"},
 }
 
@@ -45,7 +45,7 @@ var testKeyTypes = map[noderole.Role][]signerapi.KeyTypeInfo{
 		{KeyType: "aplane.htlc.v2", CreationParams: []signerapi.CreationParamInfo{{Name: "receiver", Type: "address"}}},
 		{KeyType: "aplane.rotating.v1", ValidRekeyTarget: true, SigningFlow: signerapi.SigningFlowRotating1},
 	},
-	noderole.RoleCosigner: {{KeyType: witness.Ed25519V1}},
+	noderole.RoleCosigner: {{KeyType: witness.Ed25519V1}, {KeyType: witness.Falcon1024V1}},
 }
 
 // planExample is the proposal's deployment, with an Ed25519 witness.

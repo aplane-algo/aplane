@@ -4,7 +4,7 @@
 # Local mode (default, rootless, no systemd):
 #   ./install.sh [--role signer|cosigner] [path]
 #
-# Client-only mode (apshell only, no signer):
+# Client-only mode (apshell, aplocalnet and apagent, no signer):
 #   ./install.sh --client [path]
 #
 # Systemd mode (systemd service):
@@ -1085,6 +1085,7 @@ RELEASE_BINARIES=(
     appass-systemd-creds
     approbe
     appolicy
+    apagent
     applugin-checksum
 )
 
@@ -1975,7 +1976,7 @@ if [ "$CLIENT_MODE" = "1" ]; then
     echo ""
     echo "  Source:    $SCRIPT_DIR"
     echo "  Root:      $CLIENT_PATH"
-    echo "  Binaries:  $APCLIENT_DIR/bin/apshell"
+    echo "  Binaries:  $APCLIENT_DIR/bin"
     echo "  Config:    $APCLIENT_DIR/config.yaml"
     echo ""
 
@@ -1989,11 +1990,13 @@ if [ "$CLIENT_MODE" = "1" ]; then
     cp "$BIN_SRC/apshell" "$BINDIR/apshell"
     chmod 755 "$BINDIR/apshell"
     repair_macos_binary "$BINDIR/apshell"
-    if [ -f "$BIN_SRC/aplocalnet" ]; then
-        cp "$BIN_SRC/aplocalnet" "$BINDIR/aplocalnet"
-        chmod 755 "$BINDIR/aplocalnet"
-        repair_macos_binary "$BINDIR/aplocalnet"
-    fi
+    for name in aplocalnet apagent; do
+        if [ -f "$BIN_SRC/$name" ]; then
+            cp "$BIN_SRC/$name" "$BINDIR/$name"
+            chmod 755 "$BINDIR/$name"
+            repair_macos_binary "$BINDIR/$name"
+        fi
+    done
     install_builtin_plugins "$APCLIENT_DIR"
 
     # Bootstrap [path]/apclient/
@@ -2216,12 +2219,12 @@ if [ "$LOCAL_MODE" = "1" ]; then
     mkdir -p "$SIGNER_BINDIR" "$CLIENT_BINDIR"
     chmod 700 "$INSTALL_ROOT"
 
-    # Copy binaries (apshell/aplocalnet → apclient/bin, everything else → apsigner/bin)
+    # Copy binaries (apshell/aplocalnet/apagent → apclient/bin, everything else → apsigner/bin)
     echo "Installing binaries..."
     for name in "${RELEASE_BINARIES[@]}"; do
         bin="$BIN_SRC/$name"
         [ -f "$bin" ] || continue
-        if [ "$name" = "apshell" ] || [ "$name" = "aplocalnet" ]; then
+        if [ "$name" = "apshell" ] || [ "$name" = "aplocalnet" ] || [ "$name" = "apagent" ]; then
             cp "$bin" "$CLIENT_BINDIR/"
             chmod 755 "$CLIENT_BINDIR/$name"
             repair_macos_binary "$CLIENT_BINDIR/$name"

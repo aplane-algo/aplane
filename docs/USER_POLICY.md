@@ -892,7 +892,7 @@ appolicy test policy/               # re-run the saved cases in policy/.appolicy
   document permits or rejects it. Describe the transaction with `--from`,
   `--to` (an address or `self`), `--amount` in base units (microAlgos, or the
   asset's raw units), and optionally `--asset`, `--network` (default
-  `testnet`), `--fee` (default 1000), `--close-to`, `--clawback-from` and
+  `testnet`, and the result then says it was assumed), `--fee` (default 1000), `--close-to`, `--clawback-from` and
   `--rekey-to`. A rekey is foreign unless you add `--rekey-held` to say the
   node holds the target's key; `reject_foreign_rekey` treats a target on the
   signing account's rekey-to list the same way, so try a listed target with

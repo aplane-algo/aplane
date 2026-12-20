@@ -520,3 +520,38 @@ func TestDraftEditKeepsAFixtureDecodable(t *testing.T) {
 		t.Fatalf("decoded fee %d, %d routes", doc.MaxFeeMicroAlgos, len(doc.Routes))
 	}
 }
+
+// A field is known where an object of a policy has it, in either role, and
+// not elsewhere; names the document's author picks are no fields.
+func TestDraftUnknownField(t *testing.T) {
+	for _, name := range []string{"signer_key_full.json", "cosigner_key_full.json"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "test", "contracts", "policy", "v1", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		draft, err := ParseDraft(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := draft.UnknownField(); got != "" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	for text, want := range map[string]string{
+		`{}`:                                "",
+		`{"key": 7, "limits": []}`:          "",
+		`{"address_sets": {"routes": []}}`:  "",
+		`{"routes": []}`:                    "/routes",
+		`{"address_sets": {}, "x": 1}`:      "/x",
+		`{"transfer_policy": {"key": "x"}}`: "/transfer_policy/key",
+		`{"transfer_policy": {"routes": [{"id": "r"}, {"key": "x"}]}}`: "/transfer_policy/routes/1/key",
+	} {
+		draft, err := ParseDraft([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := draft.UnknownField(); got != want {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
+	}
+}

@@ -47,10 +47,10 @@ var (
 // Node is a node apagent knows: a name local to this credential directory
 // and the URL of the node's SSH server.
 type Node struct {
-	Name string
+	Name string `json:"name"`
 	// URL is ssh://host:port in its canonical form (canonicalHost), the port
 	// always given.
-	URL  string
+	URL  string `json:"url"`
 	host string
 	port int
 }

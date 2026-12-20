@@ -24,7 +24,11 @@ import (
 // command and closes its connections. A second one, if that takes long, ends
 // the process.
 func interruptible(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	stopping := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		stopping = append(stopping, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(ctx, stopping...)
 	context.AfterFunc(ctx, stop)
 	return ctx, stop
 }

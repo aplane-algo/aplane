@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -109,15 +110,34 @@ type Write struct {
 // A ctx that ends, ends the run with its error, and the result still lists
 // every write sent.
 func (a *Agent) Apply(ctx context.Context, req ApplyRequest) (ApplyResult, error) {
-	job, err := a.openDeployment(req.File)
+	ws, err := openWorkspace(filepath.Dir(req.File), a.dir)
 	if err != nil {
 		return ApplyResult{}, err
 	}
+	defer ws.close()
+	return a.apply(ctx, ws, filepath.Base(req.File))
+}
+
+// apply is Apply of the deployment file name in ws.
+func (a *Agent) apply(ctx context.Context, ws *workspace, name string) (ApplyResult, error) {
+	// Taken before the files are read, so that a bundle of them written
+	// through write_files is read whole or not at all.
 	unlock, err := a.lockApply()
+	if errors.Is(err, ErrApplyRunning) {
+		// A file that could not be applied at any time is refused as that. It
+		// is read alone: the files it names may be half way through a bundle.
+		if _, fileErr := parseDeployment(ws, name); fileErr != nil {
+			return ApplyResult{}, fileErr
+		}
+	}
 	if err != nil {
 		return ApplyResult{}, err
 	}
 	defer unlock()
+	job, err := a.openDeployment(ws, name)
+	if err != nil {
+		return ApplyResult{}, err
+	}
 	return applyDeployment(ctx, job.bundle, job.principal, job.connect)
 }
 

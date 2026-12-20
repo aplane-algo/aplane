@@ -7,8 +7,10 @@ import (
 	"context"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -81,7 +83,8 @@ func TestAppolicyShipsWithTheSignerBinaries(t *testing.T) {
 // release ships and nothing else that happens to sit in bin/, and a binary
 // added to one archive alone fails here. uninstall.sh must remove
 // each of them: systemd mode from one bindir, local mode from the signer and
-// client bindirs, and client-only mode the same client binaries.
+// client bindirs, and client-only mode the same client binaries. The
+// client-only archives carry apshell and apagent, and for Windows apshell alone.
 func TestInstallerInstallsTheReleaseBinaries(t *testing.T) {
 	root := filepath.Join("..", "..")
 	list := func(name, opener string) []string {
@@ -113,6 +116,17 @@ func TestInstallerInstallsTheReleaseBinaries(t *testing.T) {
 			t.Errorf("%s packages %v in a macOS archive, want %v", name, darwin, wantDarwin)
 		}
 	}
+	// Only release.yml builds the client-only archives for Linux and macOS.
+	// apagent does not run on Windows, whose archive both files build.
+	client := []string{"apagent", "apshell"}
+	release := clientArchiveBinaries(t, filepath.Join(root, ".github", "workflows", "release.yml"))
+	if want := map[string][]string{"linux": client, "darwin": client, "windows": {"apshell.exe"}}; !maps.EqualFunc(release, want, slices.Equal) {
+		t.Errorf("release.yml packages %v in the client-only archives, want %v", release, want)
+	}
+	makefile := clientArchiveBinaries(t, filepath.Join(root, "Makefile"))
+	if want := map[string][]string{"windows": {"apshell.exe"}}; !maps.EqualFunc(makefile, want, slices.Equal) {
+		t.Errorf("Makefile packages %v in the client-only archives, want %v", makefile, want)
+	}
 
 	uninstaller, err := os.ReadFile(filepath.Join(root, "uninstall.sh"))
 	if err != nil {
@@ -143,6 +157,33 @@ func TestInstallerInstallsTheReleaseBinaries(t *testing.T) {
 			t.Errorf("signer bindir plus client bindir removal lists cover %v, want %v", got, want)
 		}
 	}
+}
+
+// clientArchiveBinaries returns, sorted and by platform, the binaries a build
+// file copies into a client-only archive's dist/staging/aplane-client/bin/.
+func clientArchiveBinaries(t *testing.T, name string) map[string][]string {
+	t.Helper()
+	binaries := map[string][]string{}
+	for _, command := range shellCommands(readTextFile(t, name)) {
+		fields := strings.Fields(command)
+		if len(fields) < 3 || fields[0] != "cp" || fields[len(fields)-1] != "dist/staging/aplane-client/bin/" {
+			continue
+		}
+		platform := "linux"
+		for _, other := range []string{"darwin", "windows"} {
+			if strings.Contains(command, other) {
+				platform = other
+			}
+		}
+		if binaries[platform] != nil {
+			t.Fatalf("%s copies the %s client binaries twice", name, platform)
+		}
+		for _, source := range fields[1 : len(fields)-1] {
+			binaries[platform] = append(binaries[platform], path.Base(source))
+		}
+		slices.Sort(binaries[platform])
+	}
+	return binaries
 }
 
 // archiveBinaryLists returns, sorted, the binaries a build file copies into

@@ -216,9 +216,8 @@ func readChanges(ctx context.Context, client *signerclient.Client) ([]signerapi.
 			return nil, err
 		}
 		changes = append(changes, page.Changes...)
-		// An ID goes into the commands people are given.
-		if i := slices.IndexFunc(page.Changes, func(c signerapi.Change) bool { return !changeID.MatchString(c.ID) }); i >= 0 {
-			return nil, fmt.Errorf("the node lists a change as %q, which is no change ID", page.Changes[i].ID)
+		if err := checkChangeIDs(page.Changes); err != nil {
+			return nil, err
 		}
 		switch {
 		case len(changes) > maxOpenChanges+maxAgentReceipts:
@@ -231,6 +230,17 @@ func readChanges(ctx context.Context, client *signerclient.Client) ([]signerapi.
 		cursor = page.NextCursor
 		cursors[cursor] = true
 	}
+}
+
+// checkChangeIDs refuses a change whose ID is none a node gives: it goes into
+// the commands people are given.
+func checkChangeIDs(changes []signerapi.Change) error {
+	for _, c := range changes {
+		if !changeID.MatchString(c.ID) {
+			return fmt.Errorf("the node lists a change as %q, which is no change ID", c.ID)
+		}
+	}
+	return nil
 }
 
 // rebuildContext rebuilds the node's policy context from its parts, as the

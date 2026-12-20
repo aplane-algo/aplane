@@ -226,43 +226,27 @@ func TestDeploymentStatusExitCodes(t *testing.T) {
 	}
 }
 
-// Text a node or a file sent is escaped wherever a status shows it, and the
-// steps that no fake node leads to are written.
+// Text a node or a file sent is escaped wherever a status shows it.
 func TestRenderDeploymentStatus(t *testing.T) {
-	account, other := types.Address{1}.String(), types.Address{2}.String()
+	other := types.Address{2}.String()
 	padding := strings.Repeat(" ", 200) + "Forged row"
-	cosigners := strings.Split(strings.Repeat("c ", 12)+"c", " ")
+	digest := strings.Repeat("ab", 32)
 	status := apagentapp.DeploymentStatus{
 		State: apagentapp.StatePending, Agent: "agent:" + hostile, OpenChanges: 1,
 		Plan: apagentapp.Plan{
 			Nodes: []apagentapp.NodeSummary{{Name: "vault", Endpoint: "v", URL: "ssh://v:22", Role: "signer", Read: apagentapp.NodeOK, AgentChanges: hostile, DefaultSHA256: hostile}},
-			Ops: []apagentapp.Op{
-				{ID: "rekey:mainnet/@vault.a", Node: "vault", Kind: apagentapp.OpRekey, Status: apagentapp.StatusWaiting, Code: apagentapp.CodeRekeyPending, Review: "hold's policy: " + hostile,
-					Authorizer: &apagentapp.RekeyAuthorizer{Address: other, Round: 7, Node: "hold", Label: hostile}},
-				{ID: "rekey:mainnet/@vault.b", Node: "vault", Kind: apagentapp.OpRekey, Status: apagentapp.StatusWaiting, Code: apagentapp.CodeRekeyPending, Review: "its signer's policy was not tried",
-					Authorizer: &apagentapp.RekeyAuthorizer{Address: account, Round: 8}},
-				{ID: "rekey:mainnet/@vault.c", Node: "vault", Kind: apagentapp.OpRekey, Status: apagentapp.StatusWaiting, Code: apagentapp.CodeRekeyPending, Review: "its signer's policy was not tried",
-					Authorizer: &apagentapp.RekeyAuthorizer{Address: other, Round: 9, Nodes: []string{"hold", "vault"}}},
-			},
+			Ops:   []apagentapp.Op{{ID: "rekey:mainnet/@vault.a", Node: "vault", Kind: apagentapp.OpRekey, Status: apagentapp.StatusWaiting, Code: apagentapp.CodeRekeyPending}},
 		},
 		Handoff: []apagentapp.NodeHandoff{{Node: "vault", HostKeys: []string{"SHA256:k"}, Keys: []apagentapp.KeyHandoff{
 			{Key: "vault.g", Selector: hostile, KeyType: hostile + padding, SpendEffects: []string{hostile}, Recipients: []string{hostile}, Rekey: "refused", Cosigner: hostile, PolicySource: hostile + padding, PolicySHA256: hostile + padding},
-			{Key: "vault.h", Selector: "H", KeyType: "t", SpendEffects: []string{"pay"}, MaxFee: 1000, Rekey: "spending_key", RekeyTo: []string{other}, PolicySource: "own", PolicySHA256: "d"},
-			{Key: "vault.i", Selector: "I", KeyType: "t", Rekey: "spending_key", Cosigner: "W", CosignerNodes: []string{"c1", "c2"}, PolicySource: "own", PolicySHA256: "d"},
-			{Key: "vault.j", Selector: "J", KeyType: "t", ProgramUnlisted: true, PolicySource: "own", PolicySHA256: "d"},
-			{Key: "vault.k", Selector: "K", KeyType: "t", PolicySource: "own", PolicySHA256: "d"},
+			{Key: "vault.h", Selector: "H", KeyType: "t", SpendEffects: []string{"pay"}, MaxFee: 1000, Rekey: "spending_key", RekeyTo: []string{other}, PolicySource: "own", PolicySHA256: digest},
+			{Key: "vault.i", Selector: "I", KeyType: "t", Rekey: "spending_key", Cosigner: strings.Repeat("A", 52), CosignerNodes: []string{"c1", "c2"}, PolicySource: "own", PolicySHA256: digest},
+			{Key: "vault.j", Selector: "J", KeyType: "t", ProgramUnlisted: true, PolicySource: "own", PolicySHA256: digest},
+			{Key: "vault.k", Selector: "K", KeyType: "t", PolicySource: "own", PolicySHA256: digest},
 		}}},
-		HumanSteps: []apagentapp.HumanStep{
-			{Code: apagentapp.StepSpender, Node: "vault", CosignerNodes: cosigners},
-			{Code: apagentapp.StepFund, Op: "rekey:mainnet/@vault.a", Network: "mainnet", GenesisHash: hostile, Account: account, Amount: 2_500_000},
-			{Code: apagentapp.StepDecideRekey, Op: "rekey:mainnet/@vault.b", Network: "mainnet", GenesisHash: "G", Account: account, Target: "vault.i", TargetAddress: other, Warning: apagentapp.WarningRekeyFromListed},
-			{Code: apagentapp.StepRekey, Node: "hold", Op: "rekey:mainnet/@vault.a", Network: "mainnet", GenesisHash: hostile, Account: account, Target: "vault.g", TargetAddress: other,
-				Warning: apagentapp.WarningRekeyFromOther, Commands: []string{"network mainnet", "rekey refresh A", "rekey A to G"}, Refresh: []string{"network mainnet", "rekey refresh A"}},
-			{Code: apagentapp.StepRekey, Op: "rekey:mainnet/@vault.b", Network: "mainnet", GenesisHash: "G", Account: account, Target: "vault.j", TargetAddress: other, Refresh: []string{"network mainnet", "rekey refresh A"}},
-			{Code: apagentapp.StepRekey, Op: "rekey:mainnet/@vault.c", Network: "mainnet", GenesisHash: "G", Account: account, Target: "vault.k", TargetAddress: other, Refresh: []string{"network mainnet", "rekey refresh A"}},
-			{Code: "later"},
-		},
-		Resolved: &apagentapp.ResolvedManifest{FileDigest: apagentapp.FileDigest{Path: "d" + hostile, SHA256: "e"}, Files: []apagentapp.FileDigest{{Path: "p" + hostile, SHA256: "f"}}},
+		HumanSteps: []apagentapp.HumanStep{{Text: []string{"First", "    a command", "more"}}, {Text: []string{"Second"}}},
+		StepNotes:  []string{"A note.", "Another."},
+		Resolved:   &apagentapp.ResolvedManifest{FileDigest: apagentapp.FileDigest{Path: "d" + hostile, SHA256: "e"}, Files: []apagentapp.FileDigest{{Path: "p" + hostile, SHA256: "f"}}},
 	}
 	var out bytes.Buffer
 	renderDeploymentStatus(&out, status)

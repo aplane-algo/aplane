@@ -68,6 +68,8 @@ type DeploymentStatus struct {
 	// are given once everything but the rekeys is in place: an account
 	// funded or rekeyed before then answers to a policy that is not.
 	HumanSteps []HumanStep `json:"human_steps,omitempty"`
+	// StepNotes are what people are told with the human steps, in words.
+	StepNotes []string `json:"step_notes,omitempty"`
 	// Resolved is the resolved manifest, when one was written.
 	Resolved *ResolvedManifest `json:"resolved,omitempty"`
 }
@@ -94,10 +96,29 @@ type ResolvedManifest struct {
 // An error with a State is the resolved manifest's alone: the rest of the
 // result holds.
 func (a *Agent) DeploymentStatus(ctx context.Context, req DeploymentStatusRequest) (DeploymentStatus, error) {
-	if err := checkResolvedPath(req); err != nil {
+	ws, err := openWorkspace(filepath.Dir(req.File), a.dir)
+	if err != nil {
 		return DeploymentStatus{}, err
 	}
-	job, err := a.openDeployment(req.File)
+	defer ws.close()
+	resolved := ""
+	if req.WriteResolved != "" {
+		if resolved, err = besideFile(req.WriteResolved, req.File); err != nil {
+			return DeploymentStatus{}, err
+		}
+	}
+	return a.deploymentStatus(ctx, ws, filepath.Base(req.File), resolved)
+}
+
+// deploymentStatus is DeploymentStatus of the deployment file name in ws,
+// whose resolved manifest is written to the file resolved there.
+func (a *Agent) deploymentStatus(ctx context.Context, ws *workspace, name, resolved string) (DeploymentStatus, error) {
+	if resolved != "" {
+		if err := ws.checkResolvedName(resolved); err != nil {
+			return DeploymentStatus{}, err
+		}
+	}
+	job, err := a.openDeployment(ws, name)
 	if err != nil {
 		return DeploymentStatus{}, err
 	}
@@ -113,67 +134,69 @@ func (a *Agent) DeploymentStatus(ctx context.Context, req DeploymentStatusReques
 			return DeploymentStatus{}, err
 		}
 	}
-	if req.WriteResolved == "" {
+	if resolved == "" {
 		return status, nil
 	}
 	if status.State != StateConverged {
 		return status, ErrNotConverged
 	}
-	status.Resolved, err = job.writeResolved(req, p.resolve)
+	status.Resolved, err = job.writeResolved(ws.readAgain(), name, resolved, p.resolve)
 	return status, err
 }
 
-// checkResolvedPath refuses a path for the resolved manifest that is not a
-// file beside the deployment's with a resolved manifest's name.
-func checkResolvedPath(req DeploymentStatusRequest) error {
-	if req.WriteResolved == "" {
-		return nil
-	}
-	file, err := filepath.Abs(req.File)
+// besideFile is the name of path, refused unless it is in file's directory.
+func besideFile(path, file string) (string, error) {
+	path, err := filepath.Abs(path)
 	if err != nil {
-		return err
+		return "", err
 	}
-	resolved, err := filepath.Abs(req.WriteResolved)
-	if err != nil {
-		return err
+	if file, err = filepath.Abs(file); err != nil {
+		return "", err
 	}
-	if filepath.Dir(resolved) != filepath.Dir(file) {
-		return fmt.Errorf("%w: the resolved manifest is written beside the deployment file, in %s, where the paths in it hold", ErrWorkspace, filepath.Dir(file))
+	if filepath.Dir(path) != filepath.Dir(file) {
+		return "", fmt.Errorf("%w: the resolved manifest is written beside the deployment file, in %s, where the paths in it hold", ErrWorkspace, filepath.Dir(file))
 	}
-	if name := filepath.Base(resolved); !strings.HasSuffix(name, resolvedSuffix) || strings.HasPrefix(name, ".") {
-		return fmt.Errorf("%w: a resolved manifest is named <name>%s", ErrWorkspace, resolvedSuffix)
+	return filepath.Base(path), nil
+}
+
+// checkResolvedName refuses a name for the resolved manifest that is not a
+// resolved manifest's, or is not in the workspace's own directory.
+func (w *workspace) checkResolvedName(name string) error {
+	if w.drafts {
+		if _, err := draftPath(name); err != nil {
+			return err
+		}
+	}
+	if !strings.HasSuffix(name, resolvedSuffix) || strings.HasPrefix(name, ".") || strings.Contains(name, "/") {
+		return fmt.Errorf("%w: a resolved manifest is named <name>%s, and is in the workspace itself", ErrWorkspace, resolvedSuffix)
 	}
 	return nil
 }
 
-// writeResolved writes the resolved manifest, provided the files the
-// deployment was read from still are what the nodes were compared with.
-func (j *deploymentJob) writeResolved(req DeploymentStatusRequest, resolve deployment.Resolver) (*ResolvedManifest, error) {
+// writeResolved writes the resolved manifest to the file resolved, provided
+// the files of the deployment name, read again from ws, still are what the
+// nodes were compared with.
+func (j *deploymentJob) writeResolved(ws *workspace, name, resolved string, resolve deployment.Resolver) (*ResolvedManifest, error) {
 	data, err := j.bundle.Resolved(resolve)
 	if err != nil {
 		return nil, err
 	}
-	ws, err := openWorkspace(filepath.Dir(req.File), j.agent.dir)
-	if err != nil {
-		return nil, err
-	}
-	defer ws.close()
-	if _, err := loadDeployment(ws, filepath.Base(req.File)); err != nil || !slices.Equal(ws.digests(), j.files) {
+	if _, err := loadDeployment(ws, name); err != nil || !slices.Equal(ws.digests(), j.files) {
 		return nil, ErrFilesChanged
 	}
-	name := filepath.Base(req.WriteResolved)
-	if err := ws.createFile(name, data); err != nil {
+	if err := ws.createFile(resolved, data); err != nil {
 		return nil, err
 	}
-	return &ResolvedManifest{FileDigest: FileDigest{Path: name, SHA256: sha256Hex(data)}, Files: j.files}, nil
+	return &ResolvedManifest{FileDigest: FileDigest{Path: resolved, SHA256: sha256Hex(data)}, Files: j.files}, nil
 }
 
 // status is where the deployment stands by p's plan.
 func (p *planner) status() DeploymentStatus {
 	handoffs := p.handoff()
+	steps := p.humanSteps(handoffs)
 	status := DeploymentStatus{
 		State: p.state(), Agent: p.principal, Plan: p.plan,
-		Next: nextSteps(p.plan), Handoff: handoffs, HumanSteps: p.humanSteps(handoffs),
+		Next: nextSteps(p.plan), Handoff: handoffs, HumanSteps: steps, StepNotes: stepNotes(steps, p.principal),
 	}
 	for _, view := range p.views {
 		for _, c := range view.changes {

@@ -38,18 +38,18 @@ const (
 // Detail come from the node's /status, read when Code is NodeOK or
 // NodeNotAgent; they and Detail are the node's text.
 type NodeStatus struct {
-	Node string
-	Code NodeStatusCode
+	Node string         `json:"node"`
+	Code NodeStatusCode `json:"code"`
 	// Detail is the error that ended the read, for any other code.
-	Detail string
+	Detail string `json:"detail,omitempty"`
 
-	NodeRole string
-	State    string
+	NodeRole string `json:"node_role,omitempty"`
+	State    string `json:"state,omitempty"`
 	// Role is the role the node holds the agent's key in.
-	Role string
+	Role string `json:"role,omitempty"`
 	// AgentChanges is how the agent's changes take effect there: "review"
 	// (its operator approves each) or "direct".
-	AgentChanges string
+	AgentChanges string `json:"agent_changes,omitempty"`
 }
 
 // StatusRequest names the node to read, or none for every node.
@@ -59,7 +59,7 @@ type StatusRequest struct {
 
 // StatusResult is each node's status, by name.
 type StatusResult struct {
-	Nodes []NodeStatus
+	Nodes []NodeStatus `json:"nodes"`
 }
 
 // Status reads each node's /status over its own connection. A node that
@@ -90,7 +90,7 @@ func (a *Agent) nodeStatus(ctx context.Context, node Node) NodeStatus {
 	status := NodeStatus{Node: node.Name}
 	client, closeConnection, err := a.connect(ctx, node)
 	if err != nil {
-		status.Code, status.Detail = nodeErrorCode(err), nodeConnectError(node, err).Error()
+		status.Code, status.Detail = nodeErrorCode(err), a.connectError(node, err).Error()
 		return status
 	}
 	defer closeConnection()
@@ -133,7 +133,7 @@ func (a *Agent) connect(ctx context.Context, node Node) (*signerclient.Client, f
 	}
 	transport := sshtunnel.NewHTTPTransport(tunnel, nodeAPIAuthority)
 	client := signerclient.NewSignerClient("http://" + nodeAPIAuthority)
-	client.Client = &http.Client{Transport: transport}
+	client.Client = &http.Client{Transport: boundedAnswers{transport}}
 	return client, func() {
 		transport.CloseIdleConnections()
 		_ = tunnel.Close()

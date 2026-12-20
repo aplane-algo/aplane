@@ -495,9 +495,7 @@ func (p *planner) evalReference(op *Op, ref deployment.Reference) {
 			return
 		}
 	}
-	op.file(view.changes, standingOf(view.changes, signerapi.ChangeKindReference, referenceIntent(ref.Name, row.Address), noBase, func(c *signerapi.Change) bool {
-		return c.Reference != nil && c.Reference.Name == ref.Name && c.Reference.WitnessKeyID == row.Address
-	}), fmt.Sprintf("import %s's witness key %s as %s", ref.Witness, row.Address, ref.Name), filing)
+	op.file(view.changes, referenceStanding(view.changes, ref.Name, row.Address), fmt.Sprintf("import %s's witness key %s as %s", ref.Witness, row.Address, ref.Name), filing)
 }
 
 // referenceFiling is the filing that imports the witness key held as name.
@@ -573,9 +571,7 @@ func (p *planner) evalAsset(op *Op, asset deployment.Asset) {
 			return
 		}
 	}
-	s := standingOf(view.changes, signerapi.ChangeKindAsset, assetIntent(genesis, asset.AssetID), noBase, func(c *signerapi.Change) bool {
-		return c.Asset != nil && c.Asset.GenesisHash == genesis && c.Asset.AssetID == asset.AssetID
-	})
+	s := assetStanding(view.changes, genesis, asset.AssetID)
 	filing := assetFiling(asset)
 	if !p.lookUpAssets || s.open != nil || s.rejected != nil {
 		op.file(view.changes, s, fmt.Sprintf("add asset %d on %s", asset.AssetID, asset.Network), filing)

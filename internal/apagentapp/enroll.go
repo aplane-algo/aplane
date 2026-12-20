@@ -5,7 +5,6 @@ package apagentapp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -58,7 +57,7 @@ func (a *Agent) Enroll(ctx context.Context, req EnrollRequest) (EnrollResult, er
 	defer cancel()
 	answer, err := a.tunnel(node).RequestEnrollment(ctx, auth.RoleAgent, label)
 	if err != nil {
-		return EnrollResult{}, fmt.Errorf("enroll at %s: %w", node.Name, nodeConnectError(node, err))
+		return EnrollResult{}, fmt.Errorf("enroll at %s: %w", node.Name, a.connectError(node, err))
 	}
 	return EnrollResult{Node: node.Name, Label: label, Fingerprint: answer.Fingerprint, Pending: answer.Pending}, nil
 }
@@ -80,15 +79,4 @@ func defaultEnrollmentLabel(hostname string) string {
 	}
 	label := "apagent-" + name.String()
 	return label[:min(len(label), sshtunnel.MaxEnrollmentLabelBytes)]
-}
-
-// nodeConnectError is err, or for a host key known_hosts does not pin,
-// apagent's advice, which still wraps sshtunnel.ErrUnknownHostKey: only node
-// add pins a host key.
-func nodeConnectError(node Node, err error) error {
-	if errors.Is(err, sshtunnel.ErrUnknownHostKey) {
-		return fmt.Errorf("%w: no host key is pinned for %s; only apagent node add pins one: run apagent node remove %s, then add it again",
-			sshtunnel.ErrUnknownHostKey, node.URL, node.Name)
-	}
-	return err
 }

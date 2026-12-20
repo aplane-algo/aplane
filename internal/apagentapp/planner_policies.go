@@ -146,7 +146,14 @@ func (p *planner) desiredDocuments(op *Op, node string, keys []*deployment.Key) 
 		}
 		p.unresolved(op.ID, UnresolvedPlaceholders, "checked with placeholders for "+strings.Join(names, ", ")+"; checked again with the real selectors before filing")
 	}
-	op.Problems = p.checkDocuments(node, docs)
+	for _, d := range docs {
+		if d.file.Document != nil {
+			for _, n := range d.file.Document.References().Networks {
+				p.networks[n.Network] = true
+			}
+		}
+	}
+	op.Problems = checkDocuments(p.provisional[node], docs)
 	for _, problem := range op.Problems {
 		if problem.Severity == policyauthor.SeverityError {
 			op.set(StatusBlocked, CodePolicyInvalid, "%s would refuse the documents: %s", node, problem.Message)
@@ -157,31 +164,17 @@ func (p *planner) desiredDocuments(op *Op, node string, keys []*deployment.Key) 
 }
 
 // checkDocuments is the local check of a node's documents: what the node
-// would refuse to admit, against its own context with the assets the plan
-// adds, and that each document is keyed to the key it governs.
-func (p *planner) checkDocuments(node string, docs []desiredDocument) []policyauthor.Problem {
-	var problems []policyauthor.Problem
-	for _, d := range docs {
-		if d.file.Document != nil {
-			for _, n := range d.file.Document.References().Networks {
-				p.networks[n.Network] = true
-			}
-		}
-		if d.file.Draft != nil && d.file.Key != d.selector {
-			problems = append(problems, policyauthor.Problem{
-				Path: d.path, Pointer: "/key", Severity: policyauthor.SeverityError,
-				Message: fmt.Sprintf("the document's key is %q, but it is for %s", d.file.Key, d.selector),
-			})
-		}
-	}
+// would refuse to admit, against ctx, its policy context, and that each
+// document is keyed to the key it governs.
+func checkDocuments(ctx *policycontext.Context, docs []desiredDocument) []policyauthor.Problem {
+	problems := keyProblems(docs)
 	files := make([]*policyauthor.File, len(docs))
 	for i, d := range docs {
 		files[i] = d.file
 	}
-	ctx := p.provisional[node]
 	if ctx == nil {
 		// Without the node's context only each document's own problems are
-		// known; the plan says the rest was not checked.
+		// known; the caller says the rest was not checked.
 		for _, f := range files {
 			problems = append(problems, f.Problems...)
 		}
@@ -190,6 +183,20 @@ func (p *planner) checkDocuments(node string, docs []desiredDocument) []policyau
 	ws := &policyauthor.Workspace{Files: files, Node: policyauthor.LiveNodeContext(ctx)}
 	ws.Check()
 	return append(problems, ws.AllProblems()...)
+}
+
+// keyProblems are the documents keyed to another key than the one they govern.
+func keyProblems(docs []desiredDocument) []policyauthor.Problem {
+	var problems []policyauthor.Problem
+	for _, d := range docs {
+		if d.file.Draft != nil && d.file.Key != d.selector {
+			problems = append(problems, policyauthor.Problem{
+				Path: d.path, Pointer: "/key", Severity: policyauthor.SeverityError,
+				Message: fmt.Sprintf("the document's key is %q, but it is for %s", d.file.Key, d.selector),
+			})
+		}
+	}
+	return problems
 }
 
 // assetDependencies are the declared asset operations on node whose assets
@@ -237,13 +244,12 @@ func (p *planner) proposePolicies(op *Op, view *nodeView, docs []desiredDocument
 	}
 	sort.Strings(op.Documents)
 	filing := policiesFiling(view.context, differing)
-	body, err := json.Marshal(filing)
-	if err != nil || len(differing) > maxChangeDocuments || len(body) > maxChangeBody {
-		op.set(StatusBlocked, CodeChangeTooLarge, "%d documents in %d bytes; a change holds at most %d documents in %d bytes", len(differing), len(body), maxChangeDocuments, maxChangeBody)
+	if why := tooLarge(filing); why != "" {
+		op.set(StatusBlocked, CodeChangeTooLarge, "%s", why)
 		return
 	}
 	intent := policiesIntent(digestsOf(differing))
-	op.file(view.changes, standingOf(view.changes, signerapi.ChangeKindPolicies, intent, policiesBase(view.context.PolicySetSHA256, view.context.SnapshotSHA256), nil),
+	op.file(view.changes, policiesStanding(view.changes, differing, view.context),
 		fmt.Sprintf("put in place %d of %d documents: %s", len(op.Documents), len(docs), strings.Join(op.Documents, ", ")), filing)
 	op.Supersedes = otherPolicies(view.changes, docs, intent)
 	if op.Status == StatusPropose {
@@ -276,6 +282,15 @@ func policiesFiling(ctx *signerapi.PolicyContextResponse, docs []desiredDocument
 		content.Documents = append(content.Documents, signerapi.PolicyChangeDocument{Selector: d.selector, Document: string(d.doc)})
 	}
 	return signerapi.FileChangeRequest{Kind: signerapi.ChangeKindPolicies, Policies: content}
+}
+
+// tooLarge says why a policies change is more than a node takes, or nothing.
+func tooLarge(filing signerapi.FileChangeRequest) string {
+	body, err := json.Marshal(filing)
+	if documents := len(filing.Policies.Documents); err != nil || documents > maxChangeDocuments || len(body) > maxChangeBody {
+		return fmt.Sprintf("%d documents in %d bytes; a change holds at most %d documents in %d bytes", documents, len(body), maxChangeDocuments, maxChangeBody)
+	}
+	return ""
 }
 
 // documentsFor are those of docs that a change naming selectors is about.
