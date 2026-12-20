@@ -3,7 +3,9 @@
 This is the manual of the tools `apagent --mcp` gives you, written for an
 assistant that has never seen APlane. Where it and a live result disagree,
 trust the result. Nothing here is about how to spend: these tools build and
-check the nodes that sign, and never sign or send a transaction.
+check the nodes that sign, and never sign or send a transaction. A person who
+works with `apagent` at a terminal reads [USER_APAGENT.md](USER_APAGENT.md),
+which walks through it by hand.
 
 ## 1. The model
 

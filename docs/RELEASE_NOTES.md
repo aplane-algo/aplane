@@ -9,6 +9,11 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **A guide to apagent by hand.** [USER_APAGENT.md](USER_APAGENT.md) sets up
+  `apagent` and the nodes, and walks through two networks, each run on
+  LocalNet: a cosigned treasury, and three accounts that pay only each other
+  and leave only by a rekey their cosigner allows. It says what to do with the
+  deployment file after an account has left.
 - **A policy try refuses the zero address as a rekey, close or clawback
   address**, which Algorand reads as none: `appolicy try`, saved cases run by
   `appolicy test`, apadmin's policy editor and apagent's `try_policy` all

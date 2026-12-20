@@ -72,6 +72,10 @@ apagent deployment apply finance/deployment.yaml
 apagent deployment status finance/deployment.yaml
 ```
 
+[USER_APAGENT.md](docs/USER_APAGENT.md) walks through these commands by hand,
+with the operators' and the client's steps, for a cosigned treasury and for
+accounts that pay only each other.
+
 An assistant gets the same as MCP tools, with the files in a directory of its
 own. It is refused if it is, holds or is inside a signer's or a client's data
 directory. In an MCP client's configuration:
@@ -288,6 +292,7 @@ All documentation is in the [`docs/`](docs/) directory.
 - [USER_LOGICSIG_GUIDELINES.md](docs/USER_LOGICSIG_GUIDELINES.md) - LogicSig security and design guide, review checklist, and bundled-template inventory
 - [USER_LOGGING.md](docs/USER_LOGGING.md) - Logging configuration
 - [USER_MCP_MANUAL.md](docs/USER_MCP_MANUAL.md) - MCP operating model and workflows
+- [USER_APAGENT.md](docs/USER_APAGENT.md) - Building signer and cosigner networks with apagent by hand, two walkthroughs
 - [USER_AGENT_MANUAL.md](docs/USER_AGENT_MANUAL.md) - apagent's MCP tools, deployment files and codes, as an assistant reads them
 - [RELEASE_NOTES.md](docs/RELEASE_NOTES.md) - Per-release changes and compatibility contracts
 

@@ -1,0 +1,736 @@
+# Building networks with apagent
+
+`apagent` builds signer and cosigner nodes from a deployment file: one YAML
+file that says which keys, cosigner references, assets and policies each node
+should hold. This guide is for a person who works with `apagent` at a terminal,
+without an assistant. It sets up the tools, then builds two networks on
+LocalNet. [USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md) is the reference for
+every field, status and code; it is written to an assistant, but it is the
+same tool. `apagent` is experimental.
+
+Three kinds of people take part. One person may be all of them.
+
+| Who | Does |
+|---|---|
+| You, with `apagent` | Write the files, plan, apply, read the status |
+| A node's operator, with `apadmin` | Enrolls your agent key, reviews your changes, approves signings |
+| An account's holder, with `apshell` | Funds, rekeys and spends |
+
+Placeholders are in capitals, such as `TREASURY_ADDRESS` or `CHANGE_ID`.
+Replace each with the value the tools print.
+
+## 1. Setup
+
+### Install
+
+`apagent` and `apshell` come with every client install, and `apadmin` and
+`appolicy` with every signer install. See [USER_INSTALL.md](USER_INSTALL.md).
+The walkthroughs use two running nodes: a signer and a cosigner. On LocalNet,
+configure them and `apshell` as
+[USER_QUICKSTART_LOCALNET.md](USER_QUICKSTART_LOCALNET.md) says.
+
+`apadmin` runs on the node's own machine, with `APSIGNER_DATA` set to its data
+directory. It asks for the store passphrase.
+
+### The agent's key
+
+```bash
+export APAGENT_DATA=~/.apagent
+apagent init
+```
+
+`init` makes the agent's SSH key and prints its fingerprint. That key is your
+credential at every node. Keep the directory to yourself.
+
+### Nodes
+
+Add each node under a name of your choosing:
+
+```bash
+apagent node add finance-signer ssh://signer.example.com:1127
+apagent node add finance-cosigner ssh://cosigner.example.com:1127
+```
+
+`node add` connects once and shows the node's host key. Answer `y` only when it
+is the same as the one the operator reads on the node's machine:
+
+```bash
+ssh-keygen -lf "$APSIGNER_DATA/.ssh/ssh_host_key.pub"
+```
+
+`apagent` pins the key, and no later command trusts another. If a node's host
+key changes, check with its operator, then `apagent node remove` the node and
+add it again.
+
+### Enrollment
+
+```bash
+apagent enroll finance-signer
+apagent enroll finance-cosigner
+```
+
+Each request waits for the node's operator, who lists it:
+
+```bash
+apadmin clients list
+```
+
+The operator compares the whole fingerprint with the one `init` printed, and
+reads what approving gives the agent: on a new node, no key. `list` prints the
+arguments to approve with:
+
+```bash
+apadmin clients approve AGENT_FINGERPRINT --role agent --shown-label='LABEL' --delegation-digest DIGEST
+```
+
+### Status, review and direct
+
+```bash
+apagent status
+```
+
+```text
+NODE              STATUS  NODE ROLE  STATE     AGENT ROLE  CHANGES
+finance-cosigner  ok      cosigner   unlocked  agent       review
+finance-signer    ok      signer     unlocked  agent       review
+```
+
+`CHANGES` says how your changes take effect on the node:
+
+- `review`, the default: each change waits until the operator approves it in
+  `apadmin`. Keys you generate exist at once.
+- `direct`: the node applies a change as soon as you file it, with nobody's
+  review. The operator sets this in `apadmin`'s Settings screen; it has no
+  batch command.
+
+Keep a cosigner on `review`. Its policy is the only thing that stops what it
+signs, so a second person should read every change to it.
+
+### Signing approvals
+
+A signer asks its operator to approve each transaction that its policy does not
+reject, on `apadmin`'s screen. If the operator turns on User Auto-Approve, in
+the Settings screen, the signer signs such transactions without asking. That
+covers every key on the node, keys that follow the node default included. The
+walkthroughs work either way; the run that proved them had it on. A cosigner
+never asks: it signs what its policy allows and refuses the rest.
+
+## 2. Walkthrough 1: a cosigned treasury
+
+A treasury account on the signer may pay only a hot wallet, an ordinary
+account on the same signer. Every treasury payment needs the cosigner's
+signature too, and the cosigner refuses more than 0.5 ALGO.
+
+### Files
+
+Make a directory for the deployment. Paths in the file are relative to it.
+
+File `treasury/deployment.yaml`:
+
+```yaml
+schema: aplane.deployment.v1
+nodes:
+  vault:   {endpoint: finance-signer, role: signer}
+  control: {endpoint: finance-cosigner, role: cosigner}
+keys:
+  control.treasury-witness: {key_type: aplane.witness-falcon1024.v1, policy: policies/witness.json}
+  vault.hot: {key_type: native.ed25519, policy: inherit}
+  vault.treasury:
+    key_type: aplane.falcon1024.v1
+    parameters:
+      spend_effects: pay
+      recipients: ["@vault.hot"]
+      rekey_authority: refused
+      cosigner: "@control.treasury-witness"
+    policy: policies/treasury.json
+references:
+  - {node: vault, name: treasury-witness, witness: "@control.treasury-witness"}
+```
+
+- `vault` and `control` are this file's names for the nodes `finance-signer`
+  and `finance-cosigner`.
+- `@vault.hot` stands for the hot wallet's address, which nobody knows until
+  the key exists.
+- The treasury's parameters are fixed for good when the key is made: it pays
+  only the hot wallet, can never be rekeyed, and needs the cosigner's key.
+- The reference brings the cosigner's public key to the signer, which needs it
+  to make the treasury. You never copy a key file.
+- The hot wallet follows the signer's default policy (`inherit`).
+
+File `treasury/policies/treasury.json`, the signer's policy for the treasury:
+
+```json
+{
+  "format": "aplane.policy.v1",
+  "role": "signer",
+  "key": "@vault.treasury",
+  "rekeys": "reject_all_rekeys",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "always_review_warnings": true,
+  "auto_approve_self_noop_transfer": false,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {"*": "reject", "pay": "allow"},
+  "transfer_policy": {
+    "on_no_route": "reject",
+    "close_on_no_route": "reject",
+    "clawback_on_no_route": "reject",
+    "routes": [
+      {"id": "to-hot", "networks": ["localnet"], "sources": ["@vault.treasury"], "assets": ["algo"], "destinations": ["@vault.hot"]}
+    ]
+  }
+}
+```
+
+File `treasury/policies/witness.json`, the cosigner's policy for its key:
+
+```json
+{
+  "format": "aplane.policy.v1",
+  "role": "cosigner",
+  "key": "@control.treasury-witness",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "reject_rekey": true,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {"*": "reject", "pay": "allow"},
+  "transfer_policy": {
+    "routes": [
+      {"id": "treasury-to-hot", "networks": ["localnet"], "sources": ["@vault.treasury"], "assets": ["algo"], "destinations": ["@vault.hot"],
+       "limits": {"localnet": {"algo": {"reject_above": "500000"}}}}
+    ]
+  }
+}
+```
+
+Amounts are strings of microAlgos: `500000` is 0.5 ALGO. On another network,
+write its name where these files say `localnet`.
+
+### Check
+
+`appolicy` reads documents whose keys and addresses are real, so it cannot
+check these files while they say `@vault.treasury`. `deployment plan` checks
+them as each node would, with stand-ins for keys that do not exist yet:
+
+```bash
+cd treasury
+apagent deployment plan deployment.yaml
+```
+
+It writes nothing. It lists each operation: keys to create, the reference and
+the policies to propose, and what waits on what. An error in a document blocks
+its operation, with the problem under it. A warning that no route can match
+`axfer`, since `transaction_types` rejects it, is expected here: these
+accounts move ALGO only. After the
+apply, `appolicy` tries the documents as the node holds them (below).
+
+### Apply, and the operators' reviews
+
+```bash
+apagent deployment apply deployment.yaml
+```
+
+The first apply creates the witness and the hot wallet, and files the
+reference as a change. Its `Next` section says who acts: here, the signer's
+operator reviews the change it names, `CHANGE_ID`, and then you apply again.
+
+The operator reads the change and approves it with the line `show` prints:
+
+```bash
+apadmin changes list
+apadmin changes show CHANGE_ID
+apadmin changes approve CHANGE_ID --sha256 CONTENT_SHA256
+```
+
+For the reference, `show` prints the Witness Key ID; the signer's operator
+compares it with the one `apadmin inspect` prints on the cosigner. For a
+policy, it prints what each document tightens or loosens.
+
+Run `apply` again after each round. The second creates the treasury and files
+both policies; after their approval, a third says that the deployment is in
+place.
+
+### Status
+
+```bash
+apagent deployment status deployment.yaml
+```
+
+It reads the nodes again and starts with `CONVERGED`. Its handoff lists, for
+each node, the host key, each key's selector, program and policy digest. Its
+human steps follow:
+
+- **Inspect.** Each operator compares the handoff with
+  `apadmin inspect AGENT_FINGERPRINT`.
+- **Back up.** Each operator runs `apadmin backup create all`, then
+  `apadmin backup export BACKUP_NAME DIRECTORY`
+  ([USER_STORE_MGMT.md](USER_STORE_MGMT.md)). The keys exist only on the nodes.
+- **Spender**, and **Test**: below.
+
+### Try the cosigner's document
+
+Anyone with an export of the cosigner's policies can try them with `appolicy`.
+The cosigner's operator exports them:
+
+```bash
+apadmin policy export --all cosigner-policies
+```
+
+Then try a payment of 0.5 ALGO and one of 0.500001 ALGO:
+
+```bash
+appolicy try cosigner-policies/WITNESS_KEY_ID.json --from TREASURY_ADDRESS --to HOT_ADDRESS --amount 500000 --network localnet
+appolicy try cosigner-policies/WITNESS_KEY_ID.json --from TREASURY_ADDRESS --to HOT_ADDRESS --amount 500001 --network localnet
+```
+
+The first `permits the supplied transaction`; the second `rejects` it, citing
+`reject_above`.
+
+### The client
+
+The client is the `apshell` that spends. It needs the signer's address, and
+enrollment at both nodes. The signer's operator exports the address:
+
+```bash
+apadmin endpoint export --host signer.example.com --out signer.endpoint.json
+```
+
+In `apshell`, with that file:
+
+```text
+endpoints import --alias vault --role signer signer.endpoint.json
+enroll --label treasury-client
+```
+
+`apshell` asks whether to trust the node's host key: compare it as for `apagent`.
+`enroll` prints the client's fingerprint. The signer's operator approves it:
+
+```bash
+apadmin clients list
+apadmin clients approve CLIENT_FINGERPRINT --shown-label='treasury-client'
+```
+
+Then, in `apshell`, connect and add the cosigner by its address:
+
+```text
+connect
+endpoints add ssh://cosigner.example.com:1127 --alias control
+```
+
+`endpoints add` shows the connection it will make and asks to go on, then
+asks you to trust the cosigner's host key, and requests enrollment there. The cosigner's operator approves it the same way; then run
+the same `endpoints add` again. It ends with:
+
+```text
+Connection control ready.
+1 cosigner key(s) advertised.
+Cosigner routes available for 1 of 1 accounts on the connected signer.
+```
+
+The client is given no cosigner key file: it asks the cosigner for the key
+when it signs.
+
+### Fund and pay
+
+Send the treasury 2 ALGO from any wallet. On LocalNet, from an account of the
+LocalNet wallet that `algokit goal account list` shows:
+
+```bash
+algokit goal clerk send -a 2000000 -f FUNDER_ADDRESS -t TREASURY_ADDRESS
+```
+
+In `apshell`, a payment within the limit goes through:
+
+```text
+send 0.5 algo from TREASURY_ADDRESS to HOT_ADDRESS
+```
+
+One above it is refused by the cosigner:
+
+```text
+send 0.6 algo from TREASURY_ADDRESS to HOT_ADDRESS
+```
+
+```text
+... signer error (403): cosigner policy rejected request: txn 1:
+[transfer_policy:treasury-to-hot:reject_above] transfer routing amount 0.6 ALGO
+exceeds reject threshold 0.5 ALGO on localnet
+```
+
+## 3. Walkthrough 2: a mesh with a cosigner-gated exit
+
+Three accounts on the signer, `a`, `b` and `c`, may pay only each other, and
+those payments need no cosigner. An account leaves only by a rekey to an
+address chosen when the time comes, which the cosigner must sign too. The
+cosigner signs none until its operator approves one.
+
+### Anchor accounts
+
+Each account's program has to name the other two as recipients. A program's
+address is derived from its contents, so two programs cannot name each other:
+the deployment is refused as a `cycle`. Anchor accounts solve this. Each
+account is an ordinary key, the *anchor*, whose address never changes. Each
+anchor gets a *guard*: a key whose program names the other anchors, never the
+other guards. Then each anchor is rekeyed to its guard. Its address stays the
+same, and its guard decides what it can do.
+
+Until those rekeys are made, nothing restricts the anchors.
+
+### Files
+
+File `mesh/deployment.yaml`:
+
+```yaml
+schema: aplane.deployment.v1
+nodes:
+  vault:   {endpoint: finance-signer, role: signer}
+  control: {endpoint: finance-cosigner, role: cosigner}
+keys:
+  control.exits: {key_type: aplane.witness-falcon1024.v1, policy: policies/exits.json}
+  vault.a: {key_type: native.ed25519, policy: inherit}
+  vault.b: {key_type: native.ed25519, policy: inherit}
+  vault.c: {key_type: native.ed25519, policy: inherit}
+  vault.a-guard:
+    key_type: aplane.falcon1024.v1
+    parameters: {spend_effects: pay, recipients: ["@vault.b", "@vault.c"], rekey_authority: spending_key, cosigner: "@control.exits", cosigner_scope: rekey_only}
+    policy: policies/a-guard.json
+  vault.b-guard:
+    key_type: aplane.falcon1024.v1
+    parameters: {spend_effects: pay, recipients: ["@vault.a", "@vault.c"], rekey_authority: spending_key, cosigner: "@control.exits", cosigner_scope: rekey_only}
+    policy: policies/b-guard.json
+  vault.c-guard:
+    key_type: aplane.falcon1024.v1
+    parameters: {spend_effects: pay, recipients: ["@vault.a", "@vault.b"], rekey_authority: spending_key, cosigner: "@control.exits", cosigner_scope: rekey_only}
+    policy: policies/c-guard.json
+references:
+  - {node: vault, name: exits, witness: "@control.exits"}
+rekeys:
+  - {network: localnet, account: "@vault.a", to: "@vault.a-guard"}
+  - {network: localnet, account: "@vault.b", to: "@vault.b-guard"}
+  - {network: localnet, account: "@vault.c", to: "@vault.c-guard"}
+```
+
+Each guard's program:
+
+- pays only the other two anchors (`recipients`);
+- may be rekeyed by its spending key to any address, but only with the
+  cosigner's signature (`rekey_authority: spending_key` with a cosigner);
+- asks the cosigner for rekeys only, not payments (`cosigner_scope:
+  rekey_only`).
+
+The table in
+[ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md#purpose-and-authority) lists these
+combinations. The `rekeys` list says which accounts are to answer to which
+guard. A person makes each rekey; `apagent` never does.
+
+File `mesh/policies/a-guard.json`:
+
+```json
+{
+  "format": "aplane.policy.v1",
+  "role": "signer",
+  "key": "@vault.a-guard",
+  "rekeys": "allow_rekeys",
+  "reject_close_remainder": true, "reject_asset_close": true, "reject_clawback": true,
+  "always_review_warnings": true, "auto_approve_self_noop_transfer": false,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {"*": "reject", "pay": "allow"},
+  "transfer_policy": {
+    "on_no_route": "reject", "close_on_no_route": "reject", "clawback_on_no_route": "reject",
+    "routes": [
+      {"id": "mesh", "networks": ["localnet"], "sources": ["@vault.a"], "assets": ["algo"], "destinations": ["@vault.b", "@vault.c", "self"]}
+    ]
+  }
+}
+```
+
+File `mesh/policies/b-guard.json`:
+
+```json
+{
+  "format": "aplane.policy.v1",
+  "role": "signer",
+  "key": "@vault.b-guard",
+  "rekeys": "allow_rekeys",
+  "reject_close_remainder": true, "reject_asset_close": true, "reject_clawback": true,
+  "always_review_warnings": true, "auto_approve_self_noop_transfer": false,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {"*": "reject", "pay": "allow"},
+  "transfer_policy": {
+    "on_no_route": "reject", "close_on_no_route": "reject", "clawback_on_no_route": "reject",
+    "routes": [
+      {"id": "mesh", "networks": ["localnet"], "sources": ["@vault.b"], "assets": ["algo"], "destinations": ["@vault.a", "@vault.c", "self"]}
+    ]
+  }
+}
+```
+
+File `mesh/policies/c-guard.json`:
+
+```json
+{
+  "format": "aplane.policy.v1",
+  "role": "signer",
+  "key": "@vault.c-guard",
+  "rekeys": "allow_rekeys",
+  "reject_close_remainder": true, "reject_asset_close": true, "reject_clawback": true,
+  "always_review_warnings": true, "auto_approve_self_noop_transfer": false,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {"*": "reject", "pay": "allow"},
+  "transfer_policy": {
+    "on_no_route": "reject", "close_on_no_route": "reject", "clawback_on_no_route": "reject",
+    "routes": [
+      {"id": "mesh", "networks": ["localnet"], "sources": ["@vault.c"], "assets": ["algo"], "destinations": ["@vault.a", "@vault.b", "self"]}
+    ]
+  }
+}
+```
+
+- The sender is the anchor, so `sources` names the anchor, not the guard.
+- **The `self` route.** A rekey is a payment of 0 ALGO from the account to
+  itself. Without a route to `self`, the signer refuses every rekey, the exit
+  included.
+- **`rekeys: allow_rekeys`.** The default, `reject_foreign_rekey`, refuses a
+  rekey to an address this signer does not hold. The exit goes to such an
+  address, so the guard's policy must let it through. The cosigner decides.
+
+File `mesh/policies/exits.json`, the cosigner's policy at rest:
+
+```json
+{
+  "format": "aplane.policy.v1",
+  "role": "cosigner",
+  "key": "@control.exits",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "reject_rekey": true,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {"*": "reject", "pay": "allow"},
+  "transfer_policy": {
+    "routes": [
+      {"id": "handover", "networks": ["localnet"], "sources": ["@vault.a", "@vault.b", "@vault.c"], "assets": ["algo"], "destinations": ["self"]}
+    ]
+  }
+}
+```
+
+`reject_rekey: true` refuses every rekey, so no account can leave. The route
+to `self` lets a rekey through once a rule allows it.
+
+### Plan, apply, and the operators' reviews
+
+As in walkthrough 1:
+
+```bash
+cd mesh
+apagent deployment plan deployment.yaml
+apagent deployment apply deployment.yaml
+```
+
+Then the operators approve what `Next` names, and you apply again, until the
+status lists only the rekeys:
+
+```bash
+apagent deployment status deployment.yaml
+```
+
+It starts with `PENDING ... 0 of 3 rekeys made`, and its human steps say, for
+each anchor, how much to fund it with and the commands that rekey it:
+
+```text
+ 4  Fund        Send 1 ALGO to A_ADDRESS on localnet (genesis ...)
+ ...
+ 7  Rekey       A_ADDRESS on localnet (genesis ...) to A_GUARD_ADDRESS (vault.a-guard)
+    First       In an apshell connected to vault, check that its keys command lists A_ADDRESS and A_GUARD_ADDRESS.
+    ...
+    Then, in that apshell:
+        network localnet
+        rekey A_ADDRESS to A_GUARD_ADDRESS
+```
+
+### Fund and rekey
+
+The client from walkthrough 1 is enrolled at both nodes already; otherwise set
+one up as it says. Fund each anchor as the steps say, then type each step's
+commands into `apshell`:
+
+```text
+keys
+network localnet
+rekey A_ADDRESS to A_GUARD_ADDRESS
+rekey B_ADDRESS to B_GUARD_ADDRESS
+rekey C_ADDRESS to C_GUARD_ADDRESS
+```
+
+`apagent deployment status` then reports `CONVERGED ... 3 of 3 rekeys made`.
+
+### Pay within the mesh
+
+```text
+send 0.1 algo from A_ADDRESS to B_ADDRESS
+send 0.1 algo from B_ADDRESS to C_ADDRESS
+```
+
+These go through, and the cosigner is not asked: they confirm with the
+cosigner locked. A payment to any other address is refused:
+
+```text
+send 0.1 algo from A_ADDRESS to OTHER_ADDRESS
+```
+
+```text
+... policy engine rejected request: txn 1: [transfer_policy:route_miss]
+```
+
+Each guard's program lists only the other two anchors, as the status's
+handoff shows, so the chain would refuse such a payment whatever a policy
+said.
+
+### Open one exit
+
+The holder of `a` wants it handed to a key of their own, `EXIT_ADDRESS`. Until
+the cosigner's policy allows it, the rekey is refused:
+
+```text
+rekey A_ADDRESS to EXIT_ADDRESS
+```
+
+```text
+... cosigner policy rejected request: txn 1: [cosigner_policy:reject_rekey]
+rekey transactions are rejected by cosigner policy
+```
+
+To open the exit for this one account and this one address, change
+`policies/exits.json` to:
+
+File `mesh/policies/exits.json` (open):
+
+```json
+{
+  "format": "aplane.policy.v1",
+  "role": "cosigner",
+  "key": "@control.exits",
+  "reject_close_remainder": true,
+  "reject_asset_close": true,
+  "reject_clawback": true,
+  "reject_rekey": false,
+  "rekey_policy": {
+    "allowed": [
+      {"sender": "@vault.a", "targets": ["EXIT_ADDRESS"]}
+    ]
+  },
+  "max_fee_microalgos": "20000",
+  "transaction_types": {"*": "reject", "pay": "allow"},
+  "transfer_policy": {
+    "routes": [
+      {"id": "handover", "networks": ["localnet"], "sources": ["@vault.a", "@vault.b", "@vault.c"], "assets": ["algo"], "destinations": ["self"]}
+    ]
+  }
+}
+```
+
+Apply it. The cosigner's operator sees exactly what opens, and approves:
+
+```bash
+apagent deployment apply deployment.yaml
+```
+
+```text
+  loosened   /reject_rekey: true → false
+  loosened   /rekey_policy/allowed: added A_ADDRESS → EXIT_ADDRESS
+```
+
+Now the same command in `apshell` goes through, signed by `a`'s guard and the
+cosigner:
+
+```text
+rekey A_ADDRESS to EXIT_ADDRESS
+```
+
+Any other rekey is still refused, of another account or to another address:
+`... is not allowed by cosigner rekey_policy`. The holder spends from `a` with
+the key of `EXIT_ADDRESS`, in their own wallet.
+
+### Close it again
+
+Put back the policy at rest, the first `mesh/policies/exits.json` above, and
+apply. Once the cosigner's operator approves, every rekey is refused again:
+
+```text
+  tightened  /reject_rekey: false → true
+  tightened  /rekey_policy/allowed: removed A_ADDRESS → EXIT_ADDRESS
+```
+
+## 4. After an exit
+
+`deployment status` now says `PENDING ... 2 of 3 rekeys made`, warns
+`rekey_from_other_address`, and lists steps to fund `a` and rekey it to its
+guard. Do not follow them: that rekey would undo the exit, and it can only be
+signed by whoever holds `EXIT_ADDRESS`'s key.
+
+This is a known gap: the status cannot tell an exit that was meant from a
+takeover, so it advises undoing it. Take the account's rekey out of the
+deployment file:
+
+```yaml
+rekeys:
+  - {network: localnet, account: "@vault.b", to: "@vault.b-guard"}
+  - {network: localnet, account: "@vault.c", to: "@vault.c-guard"}
+```
+
+The file then says what you want: `a` no longer answers to `a-guard`. The
+status is `CONVERGED` again, and lists no step that would undo the exit. Keep
+the keys `vault.a` and `vault.a-guard` in the file: the other guards'
+parameters name `@vault.a`, and both keys stay on the node either way.
+
+The other guards' programs still list `a`'s address, so `b` and `c` can still
+pay it, and the money then belongs to the holder of `EXIT_ADDRESS`. A program
+cannot change, but the policies can. Remove `"@vault.a"` from the
+`destinations` of `b-guard.json` and `c-guard.json`, and apply:
+
+```json
+      {"id": "mesh", "networks": ["localnet"], "sources": ["@vault.b"], "assets": ["algo"], "destinations": ["@vault.c", "self"]}
+```
+
+```json
+      {"id": "mesh", "networks": ["localnet"], "sources": ["@vault.c"], "assets": ["algo"], "destinations": ["@vault.b", "self"]}
+```
+
+After the operator's approval the signer refuses those payments
+(`route_miss`).
+
+## 5. What apagent never does
+
+`apagent` never signs or sends a transaction, never funds or rekeys an
+account, and never deletes a key. It never approves its own changes, and it is
+no admin: it reaches a node only over SSH with its agent key. People do the
+rest, as the status says.
+
+While a node enrolls the agent, it can propose policies for the keys it made.
+When the work is over, each operator revokes it:
+
+```bash
+apadmin clients revoke AGENT_FINGERPRINT
+```
+
+## 6. Read the status in your own terminal
+
+Before anyone funds or rekeys an account, run `apagent deployment status` in
+your own terminal and follow what it prints. It reads the nodes and the chain
+again. A copy, in a chat, a message, an assistant's answer or an old
+terminal, is only as good as whoever passed it on. Some rekeys cannot be
+undone.
+
+## 7. Where to look next
+
+- [USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md): every field of a deployment
+  file, every status and code, boundary files, and `apagent --mcp`
+- [USER_POLICY.md](USER_POLICY.md) and
+  [USER_TRANSFER_ROUTING.md](USER_TRANSFER_ROUTING.md): policy documents
+- [WP_BOUNDED_ACCOUNTS.md](WP_BOUNDED_ACCOUNTS.md): why rekeys build networks
+  with stable addresses
+- [USER_COMMANDS.md](USER_COMMANDS.md): `apadmin clients`, `apadmin changes`,
+  `apadmin inspect`, and `apshell`'s `endpoints add`

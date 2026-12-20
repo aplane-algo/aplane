@@ -3122,3 +3122,4 @@ interaction packages in [Main packages](#main-packages).
 - [USER_JSAPI.md](USER_JSAPI.md) - JavaScript API reference exposed via `js_reference`
 - [USER_MCP_MANUAL.md](USER_MCP_MANUAL.md) - Condensed operating manual exposed via `mcp_manual`
 - [USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md) - The manual of apagent's tools, exposed via `reference`
+- [USER_APAGENT.md](USER_APAGENT.md) - apagent by hand: setup and two walkthroughs
