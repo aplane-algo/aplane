@@ -243,6 +243,8 @@ type sshConnInfo struct {
 	role auth.Role
 	// revocation is the connection's flag, set when its key is revoked.
 	revocation *auth.Revocation
+	// sessionKeys are the keys the connection's client generated over it.
+	sessionKeys *auth.SessionKeys
 }
 
 // SetSessionCallback sets a callback for session connect/disconnect events.
@@ -703,7 +705,7 @@ func (s *Server) handleConnection(netConn net.Conn) {
 		s.testAfterAuthBeforeTrack()
 	}
 
-	info := sshConnInfo{revocation: &auth.Revocation{}}
+	info := sshConnInfo{revocation: &auth.Revocation{}, sessionKeys: &auth.SessionKeys{}}
 	isEnrollment := false
 	if sshConn.Permissions != nil {
 		info.fingerprint = sshConn.Permissions.Extensions["key_fingerprint"]
@@ -1248,7 +1250,9 @@ func (s *Server) handleChannel(sshConn *ssh.ServerConn, info sshConnInfo, newCha
 	// Hand the connection over before accepting the channel, so a full or
 	// closed listener refuses the channel instead of accepting and dropping it.
 	apiSide, tunnelSide := net.Pipe()
-	apiConn := NewAPIConn(apiSide, auth.ConnIdentity{KeyFingerprint: info.fingerprint, Role: info.role, Revocation: info.revocation}, sshConn.RemoteAddr(), sshConn.LocalAddr())
+	apiConn := NewAPIConn(apiSide, auth.ConnIdentity{
+		KeyFingerprint: info.fingerprint, Role: info.role, Revocation: info.revocation, SessionKeys: info.sessionKeys,
+	}, sshConn.RemoteAddr(), sshConn.LocalAddr())
 	if err := s.apiHandoff(apiConn); err != nil {
 		_ = apiSide.Close()
 		_ = tunnelSide.Close()

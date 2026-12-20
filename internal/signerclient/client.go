@@ -627,7 +627,9 @@ func (c *Client) AdminGeneratePrepare(ctx context.Context, req signerapi.AdminGe
 	return doJSON[signerapi.AdminGeneratePrepareResponse](c, ctx, http.MethodPost, "/admin/generate/prepare", req, answersOK, mutationTimeout, "failed to prepare generation")
 }
 
-// AdminDeleteKeyWithContext requests key deletion from Signer.
+// AdminDeleteKeyWithContext deletes a key generated over the same SSH
+// connection. The signer refuses any other, and one with a policy of its own
+// (signerapi.ErrCodeKeyDeleteRefused).
 func (c *Client) AdminDeleteKeyWithContext(ctx context.Context, address string) error {
 	path := "/admin/keys?" + url.Values{"address": []string{address}}.Encode()
 	_, err := doJSON[signerapi.AdminDeleteResponse](c, ctx, "DELETE", path, nil, answersOK, mutationTimeout, "failed to delete key")

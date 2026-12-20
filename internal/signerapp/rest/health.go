@@ -154,7 +154,7 @@ func (s Service) storeHealthWarnings(ir *productruntime.Runtime, failure func(er
 		return []string{failure(err)}
 	case usage.Warning():
 		return []string{fmt.Sprintf(
-			"deleted archive emergency reserve is consumed (%d entries, %d encoded bytes); authenticated prune is required",
+			"deleted archive is down to the operator's reserve, or nearly (%d entries, %d encoded bytes); clients' deletions can be refused until an operator prunes it with `apadmin archive prune`",
 			usage.Entries, usage.EncodedBytes,
 		)}
 	}

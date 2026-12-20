@@ -1083,8 +1083,8 @@ release-binary drill, and covered failure states are documented in
 [`test/storeintegration/README.md`](../test/storeintegration/README.md).
 
 `make store-capacity-test` is a separate opt-in release gate. It fills the
-deleted archive to the exact operational warning threshold, proves the
-maximum-sized emergency-deletion reserve, performs a complete changepass, and
+deleted archive to one maximum-sized deletion short of its hard limits, proves
+that deletion still fits, performs a complete changepass, and
 logs copy time, re-encryption time, seal size, and retained disk cost. It is
 excluded from ordinary unit tests because it processes roughly 256 MiB per
 generation.

@@ -245,7 +245,8 @@ derivation time in seconds (default 300). The command returns at once; the
 signer searches in the background, `rotate status` shows the progress, and
 `cancel` stops it. No transaction is sent and nothing on chain changes. If
 the account was not advanced but handed to another key, the search cannot
-succeed; delete the key after confirming that independently.
+succeed; after confirming that independently, an operator can delete the key
+with [`apadmin key delete`](#apadmin-key-delete).
 [`apadmin rotate recover`](#apadmin-rotate-recover) sends the same request
 from the signer's machine.
 
@@ -1576,7 +1577,9 @@ long base URL, or more than two pins) can't be set from the TUI; set it with
 
 ### apadmin key delete
 
-Delete keys without the TUI:
+Delete keys without the TUI. The operator can delete any key; a client deletes
+only one it created over the same connection (see [`delete`](#delete)). Nothing
+on chain is checked: close the account out first, as described there.
 
 ```text
 apadmin key delete [--confirm] <address> [address...]
@@ -1785,7 +1788,9 @@ stored, for any key type. Any other `--` argument is refused.
 
 ### delete
 
-Delete a key from the connected Signer.
+Delete a key this session created on the connected Signer. It is for temporary
+keys; any other key is the operator's to delete, with
+[`apadmin key delete`](#apadmin-key-delete).
 
 ```
 delete <address>
@@ -1795,6 +1800,33 @@ delete <address>
 ```
 delete ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ2345
 ```
+
+The signer deletes a key only over the SSH connection that created it, and only
+while the key has no policy or source tokens of its own. apshell holds one
+connection, from `connect` until `disconnect`, exit or a lost connection, and
+everything created over it can be deleted until then, however long that is.
+After a reconnection or a signer restart, the signer refuses
+(`key_delete_refused`). Two `apshell -script` runs are two connections, so
+`generate` and `delete` must be in one script.
+
+A generic LogicSig, such as an HTLC, can be made again at the same address. The
+session can delete it only while the node holds the one the session made: after
+it was made again or restored, or the store's passphrase changed, only an
+operator can.
+
+Deleting a key does not move the account's funds, and the signer does not read
+the chain to check. Before you delete one:
+
+1. Close the account out. Funds left in it, or in an account rekeyed to it, can't
+   be spent without the key.
+2. Make sure no cosigned account names it, if it is a witness key. Nothing on the
+   node knows about that account, so nothing refuses the deletion.
+3. Do it before you disconnect. Afterwards only an operator can.
+
+The signer keeps a deleted key in its deleted archive, from which no command
+takes it back, until `apadmin archive prune`. The last part of that archive is kept for
+the operator: once only that is left, a deletion here is refused
+(`deleted_archive_full`) until the operator prunes it.
 
 ---
 

@@ -857,13 +857,20 @@ constants:
 
 - 4,096 entries;
 - 256 MiB total encoded bytes;
-- warning thresholds reserve one entry and one maximum standalone-envelope
-  allocation for an emergency deletion.
+- of these, the last 64 entries and the last 16 MiB are the operator's reserve
+  (`DeletedArchiveReserveEntries`, `DeletedArchiveReserveEncodedBytes`).
+
+A client's deletion that would leave less than the reserve is refused with
+`deleted_archive_full` (`keyadmin.Service.DeleteSessionKey`), so the keys
+clients delete can't stop an operator's deletion or template removal, which may
+use the whole archive.
 
 If a release ever lowers these layout constants below an existing store's
 usage, generation minting and changepass refuse until authenticated archive
-prune restores compliance. The health and status surfaces retain a warning
-whenever the emergency reserve is consumed.
+prune restores compliance. The health and status surfaces and
+`apadmin archive list` warn while one more key file, of the largest size there
+is (1 MiB), would use the reserve, so the warning starts no later than the first
+refusal of a client's deletion.
 
 Deletes preflight the exact append and fail before active-state mutation if the
 hard bound would be exceeded. Deleting a key that has a policy of its own
@@ -1382,7 +1389,7 @@ key is rejected during reload rather than published as a signable key.
 |---|---|---|---|
 | Generate key | Key type is discoverable/generatable, node role allows the key class, required parameters are valid, the generation does not hold the resulting key (a LogicSig instance's address is its program's), and no other key holds the requested label. | Create canonical account `.key` or cosigner witness `.cos`, recording the key type's `valid_rekey_target` declaration, the requesting principal as `generated_by`, and the label; LogicSig generation stores final bytecode, derivation metadata, signing metadata, creation params, and optional template fingerprint. | Credential becomes active after reload/scan. |
 | Import mnemonic | Provider explicitly supports mnemonic import, node role allows the key class, the generation does not hold the key, and no other key holds the requested label. | Derive key material and write the category-selected canonical managed credential, recording the key type's `valid_rekey_target` declaration, the requesting principal as `generated_by`, and the label. | Credential becomes active after reload/scan. |
-| Delete key | Authenticated admin request selects an active credential. | Preserve its basename while moving `.key` or `.cos` to `deleted/keys/`. | Credential leaves active scans. |
+| Delete key | Authenticated admin request selects an active credential, or a client request one its own connection generated, with no policy or source tokens of its own. | Preserve its basename while moving `.key` or `.cos` to `deleted/keys/`. | Credential leaves active scans. |
 | Backup create | Active key files are selected. | Write encrypted `.apb` payloads in managed backup archive, with each key's own policy and a cosigner key's source tokens, and include source node role metadata in the archive manifest. | Source key files remain unchanged. |
 | Restore preview | Managed archive and passphrase are valid and the source role matches. | Authenticate and admit complete credential payloads, with their policies and source tokens, without mutation. | Reports the keys a restore would admit, with key types, destination presence, labels and any other key holding each label, and the source names each carries a token for (never a token), and the keys it would skip, with the reason. |
 | Restore apply | The archive authenticates, no credential the request names is skipped, at least one credential is admitted, replacement conflicts are explicitly accepted, and no admitted credential's label is held by another key, on the node or in the restore (`label_in_use`, checked under the store mutation lock against the destination generation; a key the restore replaces does not count). | Mint one generation containing the admitted credentials' changes and their archived per-key policies and source tokens only, replace `store-root.enc` once, then reload. | All admitted credentials become active together; skipped ones are reported and never written. A definite pre-rename failure leaves the parent active. Visible-but-unconfirmed publication or reload failure enters recovery mode without fabricating rollback authority. |

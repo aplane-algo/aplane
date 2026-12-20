@@ -762,8 +762,14 @@ quarantined. Retry is intentionally blocked until that non-authoritative entry
 is inspected and explicitly pruned.
 
 The selected generation's deleted archive is capacity-bounded: 4,096 entries
-and 256 MiB, with emergency-deletion reserve below the hard bound. A delete
-that would exceed the limit fails before changing the active credential.
+and 256 MiB. A delete that would exceed the limit fails before changing the
+active credential. The last 64 entries, or 16 MiB, are the operator's: a client
+deleting its own temporary keys is refused before it uses them
+(`deleted_archive_full`), so clients can't stop you from deleting a key. `/status`
+and `apadmin archive list` warn once only that part is left, or a little earlier
+by size: up to 1 MiB, the largest a key file can be, so the warning always comes
+before the first refusal. Prune to make room. A temporary key takes one entry, so about
+4,000 fit between two prunes.
 
 Inspect the archive and remove explicitly selected entries through the running
 signer:

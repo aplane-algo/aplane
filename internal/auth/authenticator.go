@@ -51,6 +51,11 @@ type Identity struct {
 	// request arrived on; nil for an admin session.
 	Revocation *Revocation
 
+	// SessionKeys is the set of keys generated over the connection the
+	// request arrived on; nil for an admin session. Read and written only
+	// under the store mutation lock.
+	SessionKeys *SessionKeys
+
 	// Metadata contains additional claims or attributes
 	Metadata map[string]string
 }

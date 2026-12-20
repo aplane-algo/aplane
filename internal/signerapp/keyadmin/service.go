@@ -5,6 +5,7 @@ package keyadmin
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
 	"github.com/aplane-algo/aplane/internal/genericlsig"
+	"github.com/aplane-algo/aplane/internal/genstore"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keyclass"
 	"github.com/aplane-algo/aplane/internal/keygen"
@@ -58,6 +60,8 @@ const (
 	ErrorSourceTokenDestinationChanged = svcerr.KindSourceTokenDestinationChanged
 	ErrorSourceTokenFileFull           = svcerr.KindSourceTokenFileFull
 	ErrorLabelInUse                    = svcerr.KindLabelInUse
+	ErrorKeyDeleteRefused              = svcerr.KindKeyDeleteRefused
+	ErrorDeletedArchiveFull            = svcerr.KindDeletedArchiveFull
 	ErrorInternal                      = svcerr.KindInternal
 	ErrorUnavailable                   = svcerr.KindUnavailable
 	ErrorUnauthorized                  = svcerr.KindUnauthorized
@@ -296,6 +300,7 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 		}
 		// An address comes back only once the key is written; an error
 		// beside it is the reload's after the write.
+		recordGenericSessionKey(ctx, agent, activeKeyPaths, address)
 		result := &GenerateResult{
 			Address:    address,
 			KeyType:    keyType,
@@ -319,8 +324,10 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 		return nil, mapCompileError(compileCtx, err)
 	}
 	// The key is written and stays written, whatever the reload after it
-	// finds, so its audit event is recorded first, and a failed reload is
-	// answered with the result beside it, naming the key it created.
+	// finds, so its connection may delete it and its audit event is recorded
+	// first, and a failed reload is answered with the result beside it, naming
+	// the key it created.
+	recordSessionKey(ctx, agent, genResult.Address, "")
 	if s.AuditLog != nil {
 		s.AuditLog.LogKeyGenerated(ctx, genResult.Address, genResult.KeyType)
 	}
@@ -336,6 +343,51 @@ func (s Service) GenerateReviewedKey(ctx context.Context, keyType string, params
 		return result, reloadErr
 	}
 	return result, nil
+}
+
+// recordSessionKey lets the client that generated a key delete it over the
+// same connection (DeleteSessionKey). An agent deletes no key, and an
+// administrator's session has no set. The caller holds the mutation lock.
+// written is empty for a key with fresh random material, which its address
+// names for good.
+func recordSessionKey(ctx context.Context, agent bool, selector, written string) {
+	if identity := auth.IdentityFromContext(ctx); identity != nil && !agent {
+		identity.SessionKeys.Add(selector, written)
+	}
+}
+
+// recordGenericSessionKey is recordSessionKey for a generic LogicSig. Its
+// address follows from its parameters, so once it is deleted another
+// connection can make it again, and only its file tells the two apart.
+func recordGenericSessionKey(ctx context.Context, agent bool, paths storepaths.Paths, address string) {
+	written, err := func() (string, error) {
+		active, err := genstore.Resolve(paths)
+		if err != nil {
+			return "", err
+		}
+		keyFile, err := keys.CanonicalManagedCredentialPathActive(active, address, keys.CategoryGenericLsig)
+		if err != nil {
+			return "", err
+		}
+		return keyFileDigest(keyFile)
+	}()
+	if err != nil {
+		// The key stays; only its connection can't delete it.
+		fmt.Fprintf(os.Stderr, "Warning: key %s was generated but its connection may not delete it: %v\n", address, err)
+		return
+	}
+	recordSessionKey(ctx, agent, address, written)
+}
+
+// keyFileDigest identifies one write of an encrypted key file: each is sealed
+// under a fresh nonce, so the same key written again has another digest.
+func keyFileDigest(keyFile string) (string, error) {
+	data, err := os.ReadFile(keyFile)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return string(sum[:]), nil
 }
 
 // checkGenerationAllowed decides whether keyType may create an account. It must
@@ -551,37 +603,75 @@ func refuseRekeyToHeldRotatingAccount(ir *productruntime.Runtime, entries string
 	return nil
 }
 
+// DeleteKey deletes any key the node holds, for the administrator. A client's
+// deletion is DeleteSessionKey.
 func (s Service) DeleteKey(ctx context.Context, address string) (*DeleteResult, *Error) {
+	held, unlockMutation, err := s.lockHeldKey(ctx, address)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockMutation()
+	return s.deleteHeldKey(ctx, held)
+}
+
+// heldKey is a key to delete, found under the store mutation lock.
+type heldKey struct {
+	selector string
+	keyFile  string
+	paths    storepaths.Paths // bound to the selected generation
+}
+
+// lockHeldKey admits a deletion and finds its key. On success the caller holds
+// the store mutation lock and must release it.
+func (s Service) lockHeldKey(ctx context.Context, address string) (heldKey, func(), *Error) {
 	ir := s.Runtime
 	if ir == nil {
-		return nil, &Error{Kind: ErrorInternal, Message: "product runtime is nil"}
+		return heldKey{}, nil, &Error{Kind: ErrorInternal, Message: "product runtime is nil"}
 	}
 	if address == "" {
-		return nil, &Error{Kind: ErrorInvalidInput, Message: "address is required"}
+		return heldKey{}, nil, &Error{Kind: ErrorInvalidInput, Message: "address is required"}
 	}
-	var err error
-	address, err = normalizeDeleteKeyID(address)
+	selector, err := normalizeDeleteKeyID(address)
 	if err != nil {
-		return nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
+		return heldKey{}, nil, &Error{Kind: ErrorInvalidInput, Message: err.Error()}
 	}
 
 	unlockMutation, lockErr := s.lockAdmittedMutation(ctx)
 	if lockErr != nil {
-		return nil, lockErr
+		return heldKey{}, nil, lockErr
 	}
-	defer unlockMutation()
-	activeKeyPaths, activeErr := ir.ActiveKeyPaths()
-	if activeErr != nil {
-		return nil, mapGenerateError(activeErr)
+	paths, err := ir.ActiveKeyPaths()
+	if err != nil {
+		unlockMutation()
+		return heldKey{}, nil, mapGenerateError(err)
 	}
+	keyFile, err := ir.FindKeyFile(selector)
+	if err == nil {
+		// A deletion whose reload failed leaves its key in the published
+		// index, with no file.
+		if _, statErr := os.Lstat(keyFile); errors.Is(statErr, os.ErrNotExist) {
+			err = statErr
+		}
+	}
+	if err != nil {
+		unlockMutation()
+		return heldKey{}, nil, &Error{Kind: ErrorNotFound, Message: "key not found: " + selector}
+	}
+	return heldKey{selector: selector, keyFile: keyFile, paths: paths}, unlockMutation, nil
+}
 
-	keyFile, err := ir.FindKeyFile(address)
+func deletionFailed(err error) *Error {
+	return &Error{Kind: ErrorInternal, Message: "key deletion failed: " + err.Error()}
+}
+
+// deleteHeldKey archives the key and everything that goes with it. A failed
+// reload is answered with the result beside it: the key is archived. The
+// caller holds the mutation lock.
+func (s Service) deleteHeldKey(ctx context.Context, held heldKey) (*DeleteResult, *Error) {
+	ir, address := s.Runtime, held.selector
+	delResult, err := storemut.New(held.paths).DeleteKey(address, held.keyFile)
 	if err != nil {
-		return nil, &Error{Kind: ErrorNotFound, Message: "key not found: " + address}
-	}
-	delResult, err := storemut.New(activeKeyPaths).DeleteKey(address, keyFile)
-	if err != nil {
-		return nil, &Error{Kind: ErrorInternal, Message: "key deletion failed: " + err.Error()}
+		return nil, deletionFailed(err)
 	}
 	// The key file is archived and stays archived, whatever the reload
 	// after it finds, so its audit event is recorded first, and its stage
@@ -602,10 +692,7 @@ func (s Service) DeleteKey(ctx context.Context, address string) (*DeleteResult, 
 			fmt.Fprintf(os.Stderr, "Warning: key %s was deleted but its stage table was not: %v\n", address, tableErr)
 		}
 	}
-	if reloadErr != nil {
-		return nil, reloadErr
-	}
-	return &DeleteResult{DeletedPath: delResult.DeletedPath}, nil
+	return &DeleteResult{DeletedPath: delResult.DeletedPath}, reloadErr
 }
 
 func activatedKeyTypes(paths storepaths.Paths) ([]string, *Error) {

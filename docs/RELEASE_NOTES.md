@@ -9,6 +9,34 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Breaking: a client deletes only the keys it created over the same
+  connection.** apshell's `delete`, `deleteKey()` in scripts and the SDKs'
+  delete now work only on a key generated over the SSH connection that asks,
+  and only while the key has no policy or source tokens of its own. Anything
+  else is refused with 403 and the new code `key_delete_refused`, and the
+  operator deletes it, with `apadmin key delete` or in the TUI, which are
+  unrestricted as before. The signer keeps a connection's keys in memory and
+  forgets them with it, so:
+  - delete a temporary key before disconnecting, reconnecting or exiting;
+  - `generate` and `delete` in two `apshell -script` runs no longer combine: put
+    both in one script;
+  - a client that stays connected for weeks can delete what it created in those
+    weeks;
+  - a generic LogicSig such as an HTLC has an address that follows from its
+    parameters, so its connection can delete it only while its file is the one
+    that connection wrote. Once it is made again or restored, or the store's
+    passphrase changes, only the operator can.
+
+  Deleting still moves no funds and checks nothing on chain, and apshell's
+  prompt now says the first. Close the account out before you delete; no command
+  takes a key back out of the deleted archive.
+- **The last part of the deleted archive is the operator's.** A client's
+  deletion that would leave fewer than 64 entries or 16 MiB is refused with 409
+  and the new code `deleted_archive_full`, where a full archive used to answer
+  500, so clients deleting temporary keys can no longer stop the operator from
+  deleting a key. `/health`, `/status` and `apadmin archive list` warn before
+  the first such refusal, instead of at the last entry; `apadmin archive prune` makes
+  room.
 - **`apagent`, a new client, builds signer and cosigner networks from empty
   nodes.** A person runs it from the command line, or an assistant through its
   MCP tools. It reaches a node over SSH alone, with a key of its own that the

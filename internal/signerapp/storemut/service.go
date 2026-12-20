@@ -9,8 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"slices"
 
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/genstore"
@@ -47,22 +45,21 @@ func (s *Service) DeleteKey(address, keyFile string) (*keymgmt.DeleteResult, err
 	// The key, its policy pair and its token file are archived by one
 	// deletion, so the archive must have room for all of them before
 	// anything moves.
-	var policyPair []string
-	if storepaths.ValidatePolicySelector(address) == nil {
+	hasPolicy, err := policy.HasKeyPolicy(active, address)
+	if err != nil {
+		return nil, err
+	}
+	var archivedWith []string
+	if hasPolicy {
 		policyPath := active.PolicyPath(address)
-		if _, err := os.Lstat(policyPath); err == nil {
-			policyPair = []string{policyPath, policy.PolicyIntegritySidecarPath(policyPath)}
-		} else if !os.IsNotExist(err) {
-			return nil, err
-		}
+		archivedWith = append(archivedWith, policyPath, policy.PolicyIntegritySidecarPath(policyPath))
 	}
 	tokenFile, hasTokens, err := sourcetokens.ArchivePath(active, address)
 	if err != nil {
 		return nil, err
 	}
-	archivedWith := policyPair
 	if hasTokens {
-		archivedWith = append(slices.Clone(policyPair), tokenFile)
+		archivedWith = append(archivedWith, tokenFile)
 	}
 	result, err := keymgmt.DeleteKeyActive(active, address, keyFile, archivedWith...)
 	if err != nil {
@@ -71,7 +68,7 @@ func (s *Service) DeleteKey(address, keyFile string) (*keymgmt.DeleteResult, err
 	// Each archive is tried whatever became of the other, so one failure
 	// leaves as little behind as it can.
 	var failures []error
-	if policyPair != nil {
+	if hasPolicy {
 		if err := policy.ArchiveKeyPolicy(active, address); err != nil {
 			failures = append(failures, fmt.Errorf("archiving its policy failed: %w", err))
 		}

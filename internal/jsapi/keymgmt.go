@@ -6,7 +6,7 @@ package jsapi
 // JavaScript API functions for key management:
 // - keyTypes(): list available key types from the signer
 // - generateKey(keyType, params): generate a new signing key
-// - deleteKey(address): delete a signing key
+// - deleteKey(address): delete a key this session created
 
 import (
 	"fmt"
@@ -120,7 +120,9 @@ func generatedKeyValue(result *engine.GenerateKeyResult) map[string]interface{} 
 	}
 }
 
-// jsDeleteKey deletes a signing key from the signer.
+// jsDeleteKey deletes a key from the signer, which allows it only for a key
+// created over this connection, with no policy of its own. Anything else throws
+// with the signer's message. Deleting a key does not move its funds.
 // deleteKey(address) - Delete key by address or alias
 func (a *API) jsDeleteKey(call goja.FunctionCall) goja.Value {
 	a.requireArgs(call, 1, "deleteKey() requires an address argument")

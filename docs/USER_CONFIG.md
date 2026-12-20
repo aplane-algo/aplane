@@ -1274,7 +1274,7 @@ compromised.
 | `POST /admin/generate` | Required |
 | `POST /admin/generate/prepare` | Required |
 | `POST /admin/generate/compare` | Required (agents only) |
-| `DELETE /admin/keys` | Required |
+| `DELETE /admin/keys` | Required (only a key the same connection generated) |
 | `POST /admin/rotating/recover` | Required |
 | `GET /health` | Not required (public health check) |
 

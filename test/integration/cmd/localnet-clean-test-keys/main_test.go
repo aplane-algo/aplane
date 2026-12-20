@@ -4,8 +4,10 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/serverconfig"
@@ -54,5 +56,20 @@ func TestServerConfigLooksLocalnet(t *testing.T) {
 	}
 	if serverConfigLooksLocalnet(serverconfig.ServerConfig{TEALCompileNetwork: "testnet"}) {
 		t.Fatal("serverConfigLooksLocalnet accepted testnet-only config")
+	}
+}
+
+// A key that can't be deleted doesn't stop the others.
+func TestDeleteEachGoesOnPastAFailure(t *testing.T) {
+	var tried []string
+	err := deleteEach([]string{"A", "B", "C"}, func(address string) error {
+		tried = append(tried, address)
+		if address == "B" {
+			return errors.New("refused")
+		}
+		return nil
+	})
+	if err == nil || err.Error() != "deleted 2 key(s), 1 deletion(s) failed" || !slices.Equal(tried, []string{"A", "B", "C"}) {
+		t.Fatalf("deleteEach() = %v after %v", err, tried)
 	}
 }

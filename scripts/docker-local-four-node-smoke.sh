@@ -3266,27 +3266,21 @@ validate_corridor_send_after_cosigner_delete_fails() {
         || die "Corridor send failure did not report the missing cosigner key"
 }
 
+# delete_cosigner_component_key deletes the witness key as the cosigner node's
+# operator: the key has its own policy, and a client deletes only a key its own
+# connection generated.
 delete_cosigner_component_key() {
     [ -n "$COSIGNER_COMPONENT_KEY" ] || die "Witness Key ID is not set"
 
     local out
-    if ! out="$(docker_exec_as_tester "$CLIENT_CONTAINER" "set -e
-        . '$SDK_VENV/bin/activate'
-        python - <<'PY'
-from aplanesdk import SignerClient
-
-with SignerClient.from_env(
-    data_dir='/home/$TEST_USER/aplane/apclient-sdk-cosigner',
-) as client:
-    client.delete_key('$COSIGNER_COMPONENT_KEY')
-print('{\"success\":true}')
-PY")"; then
+    if ! out="$(cosigner_admin "key delete --confirm $COSIGNER_COMPONENT_KEY")"; then
         printf '%s\n' "$out" >&2
-        die "failed to delete cosigner key through cosigner admin API"
+        die "failed to delete the cosigner key with apadmin key delete"
     fi
     printf '%s\n' "$out"
-    grep -Fq '"success":true' <<<"$out" \
-        || die "cosigner key deletion output did not include success marker"
+    grep -Fq "deleted key $COSIGNER_COMPONENT_KEY" <<<"$out" \
+        || die "apadmin key delete did not report the cosigner key as deleted"
+    start_cosigner_apapprover
 }
 
 validate_plain_host_self_send_after_cosigner_delete_fails() {

@@ -2,9 +2,10 @@
 // Copyright (C) 2026 APlane Project LLC
 
 // localnet-clean-test-keys deletes keys from the generated LocalNet integration
-// signer fixture. It connects as the fixture's enrolled client, through the
-// signer's SSH server, and does not touch algod/KMD accounts or production
-// signer data directories.
+// signer fixture. It lists them as the fixture's enrolled client, through the
+// signer's SSH server, and deletes them with apadmin, since a client deletes
+// only keys its own connection generated. It does not touch algod/KMD accounts
+// or production signer data directories.
 package main
 
 import (
@@ -12,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -76,24 +78,50 @@ func run() error {
 		return nil
 	}
 
-	var failed []error
-	deleted := 0
-	for _, key := range keys.Keys {
-		if err := client.AdminDeleteKeyWithContext(context.Background(), key.Address); err != nil {
-			failed = append(failed, fmt.Errorf("%s: %w", key.Address, err))
-			continue
-		}
-		deleted++
-		fmt.Printf("Deleted %s\n", key.Address)
+	addresses := make([]string, len(keys.Keys))
+	for i, key := range keys.Keys {
+		addresses[i] = key.Address
 	}
-	if len(failed) > 0 {
-		for _, err := range failed {
-			_, _ = fmt.Fprintf(os.Stderr, "delete failed: %v\n", err)
-		}
-		return fmt.Errorf("deleted %d key(s), %d deletion(s) failed", deleted, len(failed))
-	}
+	return deleteEach(addresses, func(address string) error {
+		return deleteAsOperator(resolved.signerData, address)
+	})
+}
 
-	fmt.Printf("Deleted %d APlane signer test key(s).\n", deleted)
+// deleteEach goes on past a key that can't be deleted, and reports each one.
+func deleteEach(addresses []string, deleteKey func(address string) error) error {
+	failed := 0
+	for _, address := range addresses {
+		if err := deleteKey(address); err != nil {
+			failed++
+			_, _ = fmt.Fprintf(os.Stderr, "delete failed: %s: %v\n", address, err)
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("deleted %d key(s), %d deletion(s) failed", len(addresses)-failed, failed)
+	}
+	fmt.Printf("Deleted %d APlane signer test key(s).\n", len(addresses))
+	return nil
+}
+
+// deleteAsOperator runs this checkout's apadmin key delete on the fixture
+// signer, with the passphrase file setup-test-env.sh wrote.
+func deleteAsOperator(signerData, address string) error {
+	passphrase, err := os.ReadFile(filepath.Join(signerData, "passphrase"))
+	if err != nil {
+		return fmt.Errorf("read fixture passphrase: %w", err)
+	}
+	cmd := exec.Command("go", "run", "github.com/aplane-algo/aplane/cmd/apadmin", "key", "delete", "--confirm", address)
+	// An inherited APSIGNER_IPC_PATH would win over the data directory and send
+	// the deletion to another signer.
+	cmd.Env = append(os.Environ(),
+		"APSIGNER_DATA="+signerData,
+		"APSIGNER_IPC_PATH=",
+		"APSIGNER_PASSPHRASE="+strings.TrimSpace(string(passphrase)),
+	)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("apadmin key delete: %w", err)
+	}
 	return nil
 }
 

@@ -204,6 +204,12 @@ func requestWithIdentityID(method, url string, body []byte, identityID string) *
 	return r.WithContext(ctx)
 }
 
+// overConnection puts r on the connection whose generated keys are keys.
+func overConnection(r *http.Request, keys *auth.SessionKeys) *http.Request {
+	auth.IdentityFromContext(r.Context()).SessionKeys = keys
+	return r
+}
+
 // decodeResponse decodes the JSON response body into the given target.
 func decodeResponse(t *testing.T, w *httptest.ResponseRecorder, target interface{}) {
 	t.Helper()
@@ -648,11 +654,12 @@ func TestAdminGenerateHTLCV1(t *testing.T) {
 func TestAdminDeleteEd25519(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
+	connection := &auth.SessionKeys{}
 
 	// First generate a key
 	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
-	genR := requestWithIdentity(http.MethodPost, "/admin/generate", genBody)
+	genR := overConnection(requestWithIdentity(http.MethodPost, "/admin/generate", genBody), connection)
 	server.handleAdminGenerate(genW, genR)
 
 	if genW.Code != http.StatusOK {
@@ -670,7 +677,7 @@ func TestAdminDeleteEd25519(t *testing.T) {
 
 	// Now delete it
 	w := httptest.NewRecorder()
-	r := requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil)
+	r := overConnection(requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil), connection)
 	server.handleAdminDelete(w, r)
 
 	if w.Code != http.StatusOK {
@@ -685,11 +692,13 @@ func TestAdminDeleteEd25519(t *testing.T) {
 func TestAdminDeleteFalcon1024(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
+	connection := &auth.SessionKeys{}
 
 	algodCleanup := configureMockAlgod(t, server)
 	defer algodCleanup()
 
 	address := existingFalconCredentialForTest(t, server)
+	connection.Add(address, "")
 
 	// Reload keys
 	if err := reloadKeysForTest(server); err != nil {
@@ -698,7 +707,7 @@ func TestAdminDeleteFalcon1024(t *testing.T) {
 
 	// Delete it
 	w := httptest.NewRecorder()
-	r := requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil)
+	r := overConnection(requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil), connection)
 	server.handleAdminDelete(w, r)
 
 	if w.Code != http.StatusOK {
@@ -715,6 +724,7 @@ func TestAdminDeleteHTLCV1(t *testing.T) {
 
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
+	connection := &auth.SessionKeys{}
 	installLibraryGenericTemplateForTest(t, server, "aplane.htlc.v1.yaml")
 
 	algodCleanup := configureMockAlgod(t, server)
@@ -731,7 +741,7 @@ func TestAdminDeleteHTLCV1(t *testing.T) {
 		},
 	})
 	genW := httptest.NewRecorder()
-	genR := requestWithIdentity(http.MethodPost, "/admin/generate", genBody)
+	genR := overConnection(requestWithIdentity(http.MethodPost, "/admin/generate", genBody), connection)
 	server.handleAdminGenerate(genW, genR)
 
 	if genW.Code != http.StatusOK {
@@ -749,7 +759,7 @@ func TestAdminDeleteHTLCV1(t *testing.T) {
 
 	// Delete it
 	w := httptest.NewRecorder()
-	r := requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil)
+	r := overConnection(requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil), connection)
 	server.handleAdminDelete(w, r)
 
 	if w.Code != http.StatusOK {
@@ -1049,11 +1059,12 @@ func TestAdminDeleteNoIdentity(t *testing.T) {
 func TestAdminGenerateThenDeleteEd25519(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
+	connection := &auth.SessionKeys{}
 
 	// Generate
 	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
-	server.handleAdminGenerate(genW, requestWithIdentity(http.MethodPost, "/admin/generate", genBody))
+	server.handleAdminGenerate(genW, overConnection(requestWithIdentity(http.MethodPost, "/admin/generate", genBody), connection))
 
 	if genW.Code != http.StatusOK {
 		t.Fatalf("Generate failed: %d: %s", genW.Code, genW.Body.String())
@@ -1069,7 +1080,7 @@ func TestAdminGenerateThenDeleteEd25519(t *testing.T) {
 
 	// Delete
 	delW := httptest.NewRecorder()
-	server.handleAdminDelete(delW, requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil))
+	server.handleAdminDelete(delW, overConnection(requestWithIdentity(http.MethodDelete, "/admin/keys?address="+address, nil), connection))
 
 	if delW.Code != http.StatusOK {
 		t.Fatalf("Delete failed: %d: %s", delW.Code, delW.Body.String())
@@ -1138,11 +1149,12 @@ func reloadKeysForTest(server *Signer) error {
 func TestAdminKeyMutationsAttributedToRequestingClient(t *testing.T) {
 	server, cleanup := setupTestSigner(t)
 	defer cleanup()
+	connection := &auth.SessionKeys{}
 	var client = auth.RoleClient.PrincipalID("SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ")
 
 	genBody, _ := json.Marshal(AdminGenerateRequest{KeyType: "native.ed25519"})
 	genW := httptest.NewRecorder()
-	server.handleAdminGenerate(genW, requestWithIdentityID(http.MethodPost, "/admin/generate", genBody, client))
+	server.handleAdminGenerate(genW, overConnection(requestWithIdentityID(http.MethodPost, "/admin/generate", genBody, client), connection))
 	if genW.Code != http.StatusOK {
 		t.Fatalf("Generate failed: %d: %s", genW.Code, genW.Body.String())
 	}
@@ -1155,7 +1167,7 @@ func TestAdminKeyMutationsAttributedToRequestingClient(t *testing.T) {
 		t.Fatalf("the key records generated_by %q, want the client %q", got, client)
 	}
 	delW := httptest.NewRecorder()
-	server.handleAdminDelete(delW, requestWithIdentityID(http.MethodDelete, "/admin/keys?address="+genResp.Address, nil, client))
+	server.handleAdminDelete(delW, overConnection(requestWithIdentityID(http.MethodDelete, "/admin/keys?address="+genResp.Address, nil, client), connection))
 	if delW.Code != http.StatusOK {
 		t.Fatalf("Delete failed: %d: %s", delW.Code, delW.Body.String())
 	}

@@ -487,6 +487,50 @@ func TestRevokeConnectionsSetsTheFlagRequestsCarry(t *testing.T) {
 	}
 }
 
+// Every channel of one connection carries one set of generated keys, and two
+// connections carry two, one key's included.
+func TestRequestsCarryTheirConnectionsSessionKeys(t *testing.T) {
+	srv, tmpDir := testServer(t)
+	set := newEnrolledSet()
+	srv.SetProductHooks(set.hooks())
+	identities := make(chan auth.ConnIdentity, 4)
+	srv.SetAPIHandoff(func(conn *APIConn) error {
+		identities <- conn.Identity()
+		_ = conn.Close()
+		return nil
+	})
+	host, port, known := startServer(t, srv, tmpDir)
+	keysOf := func(client *Client) *auth.SessionKeys {
+		t.Helper()
+		conn, err := client.DialSignerAPI(context.Background())
+		if err != nil {
+			t.Fatalf("DialSignerAPI() error = %v", err)
+		}
+		_ = conn.Close()
+		select {
+		case identity := <-identities:
+			return identity.SessionKeys
+		case <-time.After(3 * time.Second):
+			t.Fatal("the API channel did not reach the handoff")
+			return nil
+		}
+	}
+	first, _ := connectEnrolledClient(t, srv, set, tmpDir, host, port, known)
+	second := NewClient(host, port, first.identityFile, known)
+	if err := second.ConnectWithKey(context.Background()); err != nil {
+		t.Fatalf("second connection of one key: %v", err)
+	}
+	t.Cleanup(func() { _ = second.Close() })
+
+	keys := keysOf(first)
+	if keys == nil || keysOf(first) != keys {
+		t.Fatal("two channels of one connection should carry its one set")
+	}
+	if other := keysOf(second); other == nil || other == keys {
+		t.Fatal("another connection of the same key should carry a set of its own")
+	}
+}
+
 // A request can outlive its connection, out of reach of any later flag
 // pass, so a connection's flag is set as the server stops tracking it: a
 // request still in flight on it is refused at admission.

@@ -17,6 +17,13 @@ import (
 	"github.com/aplane-algo/aplane/internal/storepaths"
 )
 
+// The fixture fills the archive to one maximum-sized deletion short of its
+// hard limits.
+const (
+	capacityTestEntries      = genstore.DeletedArchiveMaxEntries - 1
+	capacityTestEncodedBytes = genstore.DeletedArchiveMaxEncodedBytes - crypto.MaxStandaloneEnvelopeBytes
+)
+
 // TestDeletedArchiveReleaseCapacity is deliberately opt-in: it writes and
 // processes approximately 256 MiB twice to pin the release-layout constants
 // to a reproducible capacity result instead of an assumed bound.
@@ -29,18 +36,17 @@ func TestDeletedArchiveReleaseCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fillDeletedArchiveWarningLimit(t, active, oldKeyring)
+	fillDeletedArchiveToCapacity(t, active, oldKeyring)
 	usage, err := genstore.InspectDeletedArchive(active)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if usage.Entries != genstore.DeletedArchiveWarnEntries ||
-		usage.EncodedBytes != genstore.DeletedArchiveWarnEncodedBytes {
-		t.Fatalf("warning-limit archive = %+v", usage)
+	if usage.Entries != capacityTestEntries ||
+		usage.EncodedBytes != capacityTestEncodedBytes {
+		t.Fatalf("filled archive = %+v", usage)
 	}
 
-	// At the warning threshold, the exact hard-limit reserve remains available
-	// for one maximum-sized incident-response deletion.
+	// One maximum-sized incident-response deletion still fits, exactly.
 	candidate := filepath.Join(active.KeysDir(), "EMERGENCY.key")
 	if err := os.WriteFile(candidate, make([]byte, crypto.MaxStandaloneEnvelopeBytes), 0o600); err != nil {
 		t.Fatal(err)
@@ -144,13 +150,13 @@ func TestDeletedArchiveReleaseCapacity(t *testing.T) {
 	)
 }
 
-func fillDeletedArchiveWarningLimit(t *testing.T, active storepaths.GenPaths, kr *crypto.Keyring) {
+func fillDeletedArchiveToCapacity(t *testing.T, active storepaths.GenPaths, kr *crypto.Keyring) {
 	t.Helper()
 	usage, err := genstore.InspectDeletedArchive(active)
 	if err != nil {
 		t.Fatal(err)
 	}
-	remaining := genstore.DeletedArchiveWarnEntries - usage.Entries
+	remaining := capacityTestEntries - usage.Entries
 	if remaining < 1 {
 		t.Fatalf("fixture leaves no capacity entries: %+v", usage)
 	}
@@ -167,7 +173,7 @@ func fillDeletedArchiveWarningLimit(t *testing.T, active storepaths.GenPaths, kr
 		usage.Entries++
 		usage.EncodedBytes += int64(len(sealed))
 	}
-	fillerBytes := genstore.DeletedArchiveWarnEncodedBytes - usage.EncodedBytes
+	fillerBytes := capacityTestEncodedBytes - usage.EncodedBytes
 	if fillerBytes <= 2 || fillerBytes > crypto.MaxStandaloneEnvelopeBytes {
 		t.Fatalf("capacity filler size = %d", fillerBytes)
 	}

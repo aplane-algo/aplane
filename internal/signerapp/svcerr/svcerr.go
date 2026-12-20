@@ -46,6 +46,8 @@ const (
 	KindChangeNotPending         Kind = signerapi.ErrCodeChangeNotPending
 	KindReferenceInUse           Kind = signerapi.ErrCodeReferenceInUse
 	KindAgentChangesChanged      Kind = signerapi.ErrCodeAgentChangesChanged
+	KindKeyDeleteRefused         Kind = signerapi.ErrCodeKeyDeleteRefused
+	KindDeletedArchiveFull       Kind = signerapi.ErrCodeDeletedArchiveFull
 
 	// KindInvalidPassphrase is admin-only: no HTTP route takes a passphrase,
 	// so it has no HTTP code or status, and its value is the IPC code.
@@ -74,7 +76,7 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusBadRequest
 	case KindRotatingStageUnproven, KindRotatingStageChanged, KindRotatingWindowNotCurrent, KindLabelInUse,
 		KindPolicySnapshotChanged, KindAssetInSet, KindNoChange, KindChangeConflict, KindChangeNotPending,
-		KindReferenceInUse, KindAgentChangesChanged:
+		KindReferenceInUse, KindAgentChangesChanged, KindDeletedArchiveFull:
 		return http.StatusConflict
 	case KindPolicyInvalid:
 		return http.StatusUnprocessableEntity
@@ -82,7 +84,7 @@ func (k Kind) HTTPStatus() int {
 		return http.StatusTooManyRequests
 	case KindUnauthorized:
 		return http.StatusUnauthorized
-	case KindForbidden, KindLocked, KindRekeyTargetNotValid:
+	case KindForbidden, KindLocked, KindRekeyTargetNotValid, KindKeyDeleteRefused:
 		return http.StatusForbidden
 	case KindNotFound:
 		return http.StatusNotFound

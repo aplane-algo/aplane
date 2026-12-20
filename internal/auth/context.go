@@ -85,14 +85,15 @@ func NewEnrolledKeyIdentity(role Role, fingerprint, label string, revocation *Re
 
 // ConnIdentity is what the transport verified about a connection before any
 // request was read: the enrolled key that authenticated it, the role whose
-// registry held the key then, and the connection's revocation flag. It is
-// attached to the connection's context by the HTTP server and is the only
-// source of a caller's identity; nothing in a request can supply or
-// override it.
+// registry held the key then, the connection's revocation flag, and the set
+// its requests record the keys they generate in. It is attached to the
+// connection's context by the HTTP server and is the only source of a
+// caller's identity; nothing in a request can supply or override it.
 type ConnIdentity struct {
 	KeyFingerprint string
 	Role           Role
 	Revocation     *Revocation
+	SessionKeys    *SessionKeys
 }
 
 type connIdentityKey struct{}
