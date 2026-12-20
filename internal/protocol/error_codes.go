@@ -260,4 +260,9 @@ const (
 	// keys for the agent than its store holds, as a reload that failed
 	// after a key change leaves it. Retry once a reload has caught up.
 	ResultCodeKeyIndexStale = "key_index_stale"
+
+	// ResultCodeInspectionMoved refuses a later page of a deployment
+	// inspection whose state the node has left: the client starts again, so
+	// it never joins two states.
+	ResultCodeInspectionMoved = "inspection_moved"
 )

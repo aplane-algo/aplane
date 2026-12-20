@@ -932,6 +932,7 @@ From the key list:
 | `enter` | Show key details |
 | `↑/↓` (or `k/j`) | Navigate key list |
 | `/` | Filter key list |
+| `v` | Inspect what the node serves for an agent's keys or those listed (see [apadmin inspect](USER_COMMANDS.md#apadmin-inspect)) |
 | `q` | Quit |
 
 On the **Backups** page, press `n` to create a backup or select an archive

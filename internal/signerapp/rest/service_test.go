@@ -629,18 +629,19 @@ func TestBoundedInfoFromStoredIncludesInstanceMetadata(t *testing.T) {
 
 func TestHostAccountParametersProjection(t *testing.T) {
 	got := hostAccountParameters(map[string]string{
-		"recipients":                        "ADDR1,ADDR2",
+		"payees":                            "ADDR1,ADDR2",
+		"recipients":                        "a decoy",
 		hostmeta.CosignerPublicKeyParameter: "cosigner-public",
 		"future_sensitive_parameter":        "must-not-leak",
-	})
-	if len(got) != 2 || got["recipients"] != "ADDR1,ADDR2" ||
+	}, "payees")
+	if len(got) != 2 || got["payees"] != "ADDR1,ADDR2" ||
 		got[hostmeta.CosignerPublicKeyParameter] != "cosigner-public" {
 		t.Fatalf("hostAccountParameters() = %#v, want reviewed public projection", got)
 	}
 	if _, ok := got["future_sensitive_parameter"]; ok {
 		t.Fatalf("hostAccountParameters() projected unreviewed parameter: %#v", got)
 	}
-	if empty := hostAccountParameters(nil); empty != nil {
+	if empty := hostAccountParameters(nil, ""); empty != nil {
 		t.Fatalf("hostAccountParameters(nil) = %#v, want nil", empty)
 	}
 }

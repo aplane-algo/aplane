@@ -132,6 +132,9 @@ type stubServices struct {
 	lastDeleteBackup       adminproto.DeleteBackupRequest
 	lastChangePassphrase   adminproto.ChangeStorePassphraseRequest
 	lastPreviewRestore     adminproto.PreviewRestoreRequest
+	deploymentAgents       adminproto.ListDeploymentAgentsResult
+	inspection             adminproto.DeploymentInspection
+	lastInspection         *adminproto.InspectDeploymentRequest
 	lastRestoreBackup      adminproto.RestoreBackupRequest
 	lastRollbackRestore    adminproto.RollbackRestoreRequest
 	lastCheckPolicy        adminproto.CheckPolicyRequest
@@ -302,6 +305,13 @@ func (s *stubServices) ApproveChange(_ context.Context, req adminproto.ApproveCh
 func (s *stubServices) RejectChange(_ context.Context, req adminproto.RejectChangeRequest) adminproto.ChangeResult {
 	s.changeDecisions = append(s.changeDecisions, "reject:"+req.ID+"@"+req.Principal)
 	return adminproto.ChangeResult{}
+}
+func (s *stubServices) ListDeploymentAgents() adminproto.ListDeploymentAgentsResult {
+	return s.deploymentAgents
+}
+func (s *stubServices) InspectDeployment(req adminproto.InspectDeploymentRequest) adminproto.DeploymentInspection {
+	s.lastInspection = &req
+	return s.inspection
 }
 func (s *stubServices) SetSourceToken(req adminproto.SetSourceTokenRequest) adminproto.SourceTokenChangeResult {
 	s.sourceTokenCalls = append(s.sourceTokenCalls, "set")
@@ -799,7 +809,7 @@ func TestSessionAuthenticateRejectsOldVersionBeforeUnknownField(t *testing.T) {
 	if err := json.Unmarshal(conn.writes[1], &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Success || result.Code != protocol.ErrCodeInvalidAuthMessage || result.Error != "admin protocol version mismatch: client=4 server=17" {
+	if result.Success || result.Code != protocol.ErrCodeInvalidAuthMessage || result.Error != "admin protocol version mismatch: client=4 server=18" {
 		t.Fatalf("auth result = %+v, want version-first rejection", result)
 	}
 }
@@ -1138,10 +1148,10 @@ func TestSessionAuthenticateAdminProtocolVersionRule(t *testing.T) {
 		version string // the auth frame's protocol_version, or "" for none
 		wantErr string // "" when the frame authenticates
 	}{
-		{name: "current", version: `17`},
-		{name: "older", version: `16`, wantErr: "admin protocol version mismatch: client=16 server=17"},
-		{name: "newer", version: `18`, wantErr: "admin protocol version mismatch: client=18 server=17"},
-		{name: "missing", wantErr: "admin protocol version mismatch: client=0 server=17"},
+		{name: "current", version: `18`},
+		{name: "older", version: `17`, wantErr: "admin protocol version mismatch: client=17 server=18"},
+		{name: "newer", version: `19`, wantErr: "admin protocol version mismatch: client=19 server=18"},
+		{name: "missing", wantErr: "admin protocol version mismatch: client=0 server=18"},
 		{name: "major and minor", version: `{"major":9,"minor":0}`, wantErr: "invalid auth message format"},
 	}
 	for _, tt := range tests {

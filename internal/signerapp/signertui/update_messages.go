@@ -265,6 +265,9 @@ func (m Model) handleFailure(id string, err error) (Model, tea.Cmd) {
 	if next, cmd, ok := m.failChangesRequest(id, err); ok {
 		return next, cmd
 	}
+	if next, cmd, ok := m.failInspectRead(id, err); ok {
+		return next, cmd
+	}
 	if next, cmd, ok := m.failEnrollmentAnswer(id, err); ok {
 		return next, cmd
 	}
@@ -679,14 +682,16 @@ func (m Model) handleAdminSettingUpdatedMsg(msg AdminSettingUpdatedMsg) (tea.Mod
 }
 
 func (m Model) handleKeyDetailsMsg(msg KeyDetailsMsg) (tea.Model, tea.Cmd) {
-	// Only the reply to the read the key list waits on is taken, and it opens
-	// the details only while the key list is still on screen: a reply to an
-	// earlier read, or one that lands after the operator moved on, is late.
+	// Only the reply to the read the key list, or an inspection, waits on is
+	// taken, and it opens the details only while that is still on screen: a
+	// reply to an earlier read, or one that lands after the operator moved on,
+	// is late.
 	if msg.ID == "" || msg.ID != m.details.requestID {
 		return m, nil
 	}
 	m.details.requestID = ""
-	if msg.Success && m.viewState != ViewKeyList {
+	m.details.fromInspection = m.viewState == ViewInspection
+	if msg.Success && m.viewState != ViewKeyList && !m.details.fromInspection {
 		return m, nil
 	}
 	if msg.Success {
@@ -698,6 +703,7 @@ func (m Model) handleKeyDetailsMsg(msg KeyDetailsMsg) (tea.Model, tea.Cmd) {
 		m.details.templateProvenanceStatus = msg.TemplateProvenanceStatus
 		m.details.templateProvenanceNote = msg.TemplateProvenanceNote
 		m.details.policyLabel = msg.PolicyLabel
+		m.details.recipientsParameter = msg.RecipientsParameter
 		m.details.label, m.details.generatedBy = "", ""
 		for _, key := range m.keylist.keys {
 			if key.Address == msg.Address {
@@ -708,6 +714,10 @@ func (m Model) handleKeyDetailsMsg(msg KeyDetailsMsg) (tea.Model, tea.Cmd) {
 		m.details.scrollOffset = 0 // Reset scroll on open
 		m.viewState = ViewKeyDetails
 		return m, m.requestSourceTokens()
+	}
+	if m.details.fromInspection {
+		m.inspect.status = "Could not read its details: " + terminalSafe(msg.Error)
+		return m, nil
 	}
 	m.lastError = msg.Error
 	return m, nil

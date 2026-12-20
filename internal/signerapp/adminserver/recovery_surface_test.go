@@ -30,7 +30,8 @@ var refusedInRecovery = []string{
 // locked while the signer is in recovery. Several are then refused by their
 // service: a policy apply, an ASA set change, a policy preset request and a
 // source token request each require an unlocked signer under the store
-// mutation lock, as does approve_change, and rotating_recover refuses a start unless the signer is
+// mutation lock, as do approve_change and, under the store inspection lock,
+// list_deployment_agents and inspect_deployment, and rotating_recover refuses a start unless the signer is
 // unlocked but runs a cancel, as its HTTP route does.
 //
 // Of these, the requests that read what a reload publishes are:
@@ -56,8 +57,8 @@ var answeredInRecovery = []string{
 	"approve_enrollment", "begin_backup_import", "check_policy", "commit_backup_import", "delete_policy_preset",
 	"discard_abandoned_generations", "export_cosigner_public", "get_admin_settings", "get_change_document",
 	"get_change_review", "get_cosigner_reference", "get_policy", "get_policy_context", "get_policy_document",
-	"get_policy_preset", "import_client_key", "list_asa_set", "list_backups", "list_changes",
-	"list_cosigner_references", "list_deleted_archive", "list_enrolled_keys", "list_generations",
+	"get_policy_preset", "import_client_key", "inspect_deployment", "list_asa_set", "list_backups", "list_changes",
+	"list_cosigner_references", "list_deleted_archive", "list_deployment_agents", "list_enrolled_keys", "list_generations",
 	"list_key_types", "list_pending_enrollments", "list_policy_presets", "lock_identity", "lookup_asa",
 	"preview_restore", "prune_deleted_archive", "prune_generation_quarantine", "read_backup_chunk",
 	"reconcile_store", "reject_change", "reject_enrollment", "remove_asa", "restore_backup",

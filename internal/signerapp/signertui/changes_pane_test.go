@@ -90,7 +90,7 @@ func pressKeys(t *testing.T, m Model, keys ...string) (Model, tea.Cmd) {
 func TestChangesPaneListsEachAgentsChanges(t *testing.T) {
 	m, rec := withRecordingClient(sizedForTest(t, Model{viewState: ViewKeyList, connectionState: ConnectionConnected,
 		signerState: signerRuntimeUnlocked, keylist: keyListState{keys: []KeyInfo{{Address: changeKey, Label: "mine"}}}}, MinWidth, MinHeight))
-	if !strings.Contains(stripANSI(m.View()), "a: Agent changes") {
+	if !strings.Contains(stripANSI(m.View()), "a: Changes") {
 		t.Fatal("the key list does not name the Changes pane's key")
 	}
 	m, cmd := pressKeys(t, m, "a")

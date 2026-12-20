@@ -88,6 +88,8 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypeGetChangeDocument,
 		MsgTypeApproveChange,
 		MsgTypeRejectChange,
+		MsgTypeListDeploymentAgents,
+		MsgTypeInspectDeployment,
 		MsgTypeDisplaceConfirm:
 		return MessageKindRequest, true
 	case MsgTypeAuthResult,
@@ -164,7 +166,9 @@ func InferMessageKind(messageType string) (MessageKind, bool) {
 		MsgTypeChangeReview,
 		MsgTypeChangeDocument,
 		MsgTypeApproveChangeResult,
-		MsgTypeRejectChangeResult:
+		MsgTypeRejectChangeResult,
+		MsgTypeDeploymentAgents,
+		MsgTypeDeploymentInspection:
 		return MessageKindResponse, true
 	case MsgTypeAuthRequired,
 		MsgTypeStatus,

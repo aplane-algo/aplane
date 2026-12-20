@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -75,40 +74,8 @@ func runPreset(command Command, streams Streams, backend onlineBackend) error {
 	}
 }
 
-// presetBusyRetry is how long a preset read waits before asking again while
-// the node answers store_busy; presetReadTimeout bounds the whole read.
-const presetBusyRetry = 100 * time.Millisecond
-
-var presetReadTimeout = OnlineTimeout
-
-// presetRead sends a preset read, again while the node answers store_busy,
-// as every store inspection client does, each attempt bounded by the time
-// left, until presetReadTimeout passes. Each answer is decoded afresh: a
-// later one omits the code an earlier carried.
-func presetRead[T any](backend onlineBackend, build func() any, wantType string, code func(*T) string) (T, error) {
-	deadline := time.Now().Add(presetReadTimeout)
-	for {
-		var msg T
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			return msg, protocol.WithCode(protocol.ResultCodeStoreBusy, fmt.Errorf("the store stayed busy; try again"))
-		}
-		if err := backend.roundTripWithin(build(), wantType, &msg, remaining); err != nil {
-			return msg, err
-		}
-		if code(&msg) != protocol.ResultCodeStoreBusy {
-			return msg, nil
-		}
-		if time.Until(deadline) < presetBusyRetry {
-			// Too little time left for another attempt to be answered.
-			return msg, protocol.WithCode(protocol.ResultCodeStoreBusy, fmt.Errorf("the store stayed busy; try again"))
-		}
-		time.Sleep(presetBusyRetry)
-	}
-}
-
 func listPresets(streams Streams, backend onlineBackend) error {
-	msg, err := presetRead(backend, func() any {
+	msg, err := inspectionRead(backend, func() any {
 		return protocol.ListPolicyPresetsMessage{
 			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeListPolicyPresets, ID: onlineRequestID("preset-list")},
 		}
@@ -140,7 +107,7 @@ func listPresets(streams Streams, backend onlineBackend) error {
 
 // getPreset reads one preset and its document.
 func getPreset(name string, backend onlineBackend) (protocol.PolicyPresetMessage, error) {
-	msg, err := presetRead(backend, func() any {
+	msg, err := inspectionRead(backend, func() any {
 		return protocol.GetPolicyPresetMessage{
 			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeGetPolicyPreset, ID: onlineRequestID("preset-get")},
 			Name:        name,

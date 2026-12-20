@@ -2522,9 +2522,13 @@ warning does not establish that no leaf was reused.
   account LogicSig bytecode; its key family and size are those of the
   account's `cosigner_component_key_type`. SDK consumers must treat this as
   signer-owned metadata, not as proof of remote cosigner endpoint ownership.
-  Bounded rows expose only the reviewed public parameter projection
-  (`recipients` and the framework-injected
-  `cosigner_public_key`). Newly stored bounded parameters are
+  Host account rows expose only the reviewed public parameter projection: the
+  recipient list the program enforces, under the name its template gives that
+  parameter (`recipients` for a plain host), and the framework-injected
+  `cosigner_public_key`. A
+  template account's inline list is left out when the template is not
+  registered here as it was when the account was made, since only the template
+  names the parameter. Newly stored bounded parameters are
   omitted until explicitly classified as public; `/keys` never defaults to
   exposing the complete stored creation-parameter map.
 - optional `template_provenance_status`, `template_provenance_note`; these are

@@ -56,6 +56,46 @@ type InstanceResolver interface {
 	StoredFingerprint(parameters map[string]string, metadata *hostmeta.Metadata) (string, error)
 }
 
+// recipientListDefinition is implemented by providers whose framework policy
+// can check a recipient list. A template names the creation parameter that
+// holds it, and may declare others no framework rule reads.
+type recipientListDefinition interface {
+	RecipientsParameter() string
+}
+
+// RecipientListParameter names the creation parameter holding the recipient
+// list an account's program enforces, or "" when the account has no such list
+// or its parameter can't be told. A Merkle list's name is in the account's own
+// metadata, as signing reads it. An inline list's is only in the definition
+// the account was made from. A provider whose contract varies by key is
+// compiled in and calls every account's list the same, so its name holds
+// whatever else of it has changed; a template may be registered again with
+// another name, so its name is taken only while it is the definition the
+// account recorded.
+func RecipientListParameter(keyType, storedFingerprint string, metadata *hostmeta.Metadata) string {
+	if metadata == nil || !hostmeta.IsRecipientListPolicy(metadata.Layer3Policy()) {
+		return ""
+	}
+	if hostmeta.IsMerkleListPolicy(metadata.Layer3Policy()) {
+		for _, arg := range metadata.DerivedArgs {
+			if arg.Kind == hostmeta.DerivedArgMerkleProof {
+				return arg.Parameter
+			}
+		}
+		return ""
+	}
+	definition, ok := Get(keyType).(recipientListDefinition)
+	if !ok {
+		return ""
+	}
+	if _, compiledIn := definition.(InstanceResolver); !compiledIn {
+		if status, _ := CompareTemplateFingerprint(keyType, storedFingerprint); storedFingerprint == "" || status != "" {
+			return ""
+		}
+	}
+	return definition.RecipientsParameter()
+}
+
 type hostDefinition interface {
 	HostMetadata() *hostmeta.Metadata
 }

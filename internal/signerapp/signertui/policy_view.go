@@ -72,6 +72,9 @@ type policiesState struct {
 	// Key Details. keyEditWaiting holds the edit until the summary arrives.
 	keyEdit        string
 	keyEditWaiting bool
+	// fromInspection says the document view was opened from a deployment
+	// inspection, which it returns to, and only reads.
+	fromInspection bool
 }
 
 // requestSeq numbers the request IDs this process names, so two named within
@@ -113,17 +116,26 @@ type policyRow struct {
 // recovery or the session's end took over: no view returns to it, and the
 // replies it waits for must not open it again over the screen that took over.
 //
-// The Changes pane, with any review, approval or rejection opened from it,
-// goes too; an approval in flight still lands, so its run is kept in
-// lateApproval. The key list's policy marks and its summary read go as
-// well: the next unlock reads them again, and a reply to a read made before
-// cannot mark the keys.
+// A deployment inspection goes too, and the Changes pane, with any review,
+// approval or rejection opened from it; an approval in flight still lands,
+// so its run is kept in lateApproval. The key list's policy marks and its
+// summary read go as well: the next unlock reads them again, and a reply to
+// a read made before cannot mark the keys.
+//
+// The screens of an inspection, and a policy opened from one, return to the
+// key list: they have nothing left to show, and a session that ended puts up
+// no screen of its own. Key Details opened from one stays, and leads there.
 func (m *Model) clearPolicyWorkflow() {
+	if m.viewState == ViewInspectPick || m.viewState == ViewInspection || (m.viewState == ViewPolicyDocument && m.policies.fromInspection) {
+		m.viewState = ViewKeyList
+	}
+	m.details.fromInspection = false
 	m.policies = policiesState{}
 	if m.changes.approve.pendingID != "" {
 		m.lateApproval = m.changes.approve
 	}
 	m.changes = changesState{}
+	m.inspect = inspectState{}
 	m.keylist.ownPolicy, m.keylist.pendingPolicyID = nil, ""
 }
 
@@ -501,7 +513,7 @@ func (m Model) policyDocumentKeys() string {
 	if m.policies.docExplain {
 		keys = "x: Text | esc/q: Back"
 	}
-	if m.policies.documentPreset == nil {
+	if m.policies.documentPreset == nil && !m.policies.fromInspection {
 		keys = "e: Edit | " + keys
 	}
 	return keys
@@ -514,6 +526,10 @@ func (m Model) policyDocumentVisibleLines() int {
 func (m Model) handlePolicyDocumentKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "q":
+		if m.policies.fromInspection {
+			m.policies = policiesState{}
+			return m.returnToInspection()
+		}
 		m.viewState = ViewPolicies
 		m.policies.scrollOffset = 0
 		m.policies.pendingDocumentID = ""

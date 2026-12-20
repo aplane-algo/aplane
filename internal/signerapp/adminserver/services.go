@@ -90,6 +90,8 @@ type SettingsServices interface {
 	// with the identity ctx carries.
 	ApproveChange(ctx context.Context, req adminproto.ApproveChangeRequest, authorize adminproto.ReferenceAuthorizer) adminproto.ApproveChangeResult
 	RejectChange(ctx context.Context, req adminproto.RejectChangeRequest) adminproto.ChangeResult
+	ListDeploymentAgents() adminproto.ListDeploymentAgentsResult
+	InspectDeployment(req adminproto.InspectDeploymentRequest) adminproto.DeploymentInspection
 }
 
 type KeyServices interface {

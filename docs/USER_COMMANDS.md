@@ -1321,6 +1321,57 @@ then asset changes.
 
 ---
 
+### apadmin inspect
+
+Show what this node serves and enforces now for the keys one agent made, or
+for the keys you name. Read-only:
+
+```text
+apadmin inspect
+apadmin inspect <agent-fingerprint>
+apadmin inspect <address|witness-key-id>...
+```
+
+With no argument it lists the agents to choose from, each with its
+fingerprint, its label, whether it is enrolled, how many keys here record it
+and how many of its changes are open. With an agent's fingerprint
+(`SHA256:...`) it shows every key here that records that agent as its
+generator, also after the agent was revoked. With addresses or Witness Key
+IDs, at most 1,024, it shows those keys, whoever made them.
+
+It prints the node's role, generation, `agent_changes` mode and default policy
+digest, how many other keys the node serves and how many of those are on the
+default policy, then for each key its label and key type, what its signing
+contract limits (the transfer kinds and fee, how many recipients and the
+digest of their list, and who can rekey it), its cosigner with the whole
+Witness Key ID and the names your reference library holds that ID under, and
+the SHA-256 of the policy that governs it: `Own policy`, or `On default`. An
+account with no signing contract has a `Program` line instead, which says what
+its program authorizes or that only its own code tells. The recipients are
+those of the list the program enforces, whatever its template calls it; where
+the node can't tell which parameter that is, because the template isn't
+registered here as it was, it says the list is unknown. It says so too when
+the `agent_changes` mode is not saved, or the change queue or the reference
+library can't be read. A label is text its maker chose; it locates a key and
+proves nothing.
+
+It describes this node only. Compare an account's Witness Key ID with the one
+`apadmin inspect` prints on the cosigner's node. It does not read the chain,
+so it does not show that an account was rekeyed elsewhere; `rekey list` in
+apshell shows that. It does not say who wrote a policy or imported a
+reference, which the node does not record. A revoked agent that made no keys
+leaves the list at most 7 days after its last change ended.
+
+Like the other online commands it takes the store passphrase and unlocks the
+signer. It prints ASCII, any other character escaped. It exits with 1 and the
+reason on stderr when a key you named is not served, or the agent is not
+enrolled and no key or change here names it, after printing what the node
+said, and when it can't read the node in one state. In the TUI, `v` on the key
+list opens the same view, where `enter` opens a key's details and `p` the
+policy that governs it.
+
+---
+
 ### apadmin cosigner
 
 Manage public cosigner witness references used by cosigned-account generation:

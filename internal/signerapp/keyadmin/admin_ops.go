@@ -82,6 +82,10 @@ func (s Service) GetKeyDetails(address string) (*adminproto.GetKeyDetailsResult,
 		result.Parameters = keyDetailsParameters(info.Parameters, info.Host)
 		result.TemplateProvenanceStatus, result.TemplateProvenanceNote = lsigprovider.CompareAccountProvenance(info.Type, info.TemplateFingerprint, info.Parameters, info.Host)
 		result.PolicyLabel = keytypeux.HostMetadataLabel(info.Host)
+		result.RecipientsParameter = lsigprovider.RecipientListParameter(info.Type, info.TemplateFingerprint, info.Host)
+		if result.RecipientsParameter == "" && info.Host != nil && hostmeta.IsRecipientListPolicy(info.Host.Layer3Policy()) {
+			result.PolicyLabel += "; which parameter holds its recipients can't be told"
+		}
 		result.DisplayTEAL = info.DisplayTEAL
 		return nil
 	})

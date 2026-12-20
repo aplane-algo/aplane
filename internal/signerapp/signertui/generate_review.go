@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
+	"github.com/aplane-algo/aplane/internal/signerapp/policyreview"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -119,21 +119,6 @@ func reviewRow(label, value string) string {
 	return fmt.Sprintf("%-11s %s\n", label+":", value)
 }
 
-func spendEffectLabel(effect string) string {
-	if effect == "asset_opt_in" {
-		return "asset opt-in"
-	}
-	return effect
-}
-
-func spendEffectsLabel(effects []string) string {
-	labels := make([]string, len(effects))
-	for i, effect := range effects {
-		labels[i] = spendEffectLabel(effect)
-	}
-	return strings.Join(labels, ", ")
-}
-
 // rekeyToList is the account's rekey-to list, under only these or plus
 // cosigned. A template without a list may have a parameter of the same name,
 // which is not one.
@@ -148,112 +133,82 @@ func rekeyToList(review PrepareGenerateResultMessage) []string {
 	return strings.Split(value, ",")
 }
 
-func recipientList(parameters map[string]string) []string {
-	value := strings.TrimSpace(parameters[boundary.ParameterRecipients])
-	if value == "" {
-		return nil
+// recipientList is the list in the parameter the account's bounds name as the
+// one its program enforces: "" without such a list, or with one the node
+// could not name.
+func recipientList(review PrepareGenerateResultMessage) string {
+	if review.Host.Bounds == nil {
+		return ""
 	}
-	return strings.Split(value, ",")
-}
-
-// reviewCosignerOnSpend reports whether the prepared host account requires the
-// cosigner on spends.
-func reviewCosignerOnSpend(profile *protocol.PreparedHostProfile) bool {
-	if profile == nil || !profile.CosignerRequired {
-		return false
-	}
-	return slices.Contains(profile.CosignerRequiredOn, hostmeta.PathSpend)
+	return review.Parameters[review.Host.Bounds.RecipientsParameter]
 }
 
 // reviewRekey states who can rekey the account and what that means, because the
 // escape path is the most consequential choice on the screen.
 func reviewRekey(review PrepareGenerateResultMessage) (label, consequence string) {
+	targets := len(rekeyToList(review))
+	label = policyreview.Rekey(review.Host, targets)
 	setting := hostmeta.RekeySetting(review.Host.Rekey)
 	cosigned := review.Host.CosignerRequired
-	rekeyOnly := cosigned && !reviewCosignerOnSpend(review.Host)
+	rekeyOnly := cosigned && !policyreview.CosignerOnSpend(review.Host)
 	plain := review.Host.Bounds == nil
 	if review.Host.RekeyList {
-		count := len(rekeyToList(review))
-		these, them := fmt.Sprintf("these %d addresses", count), "any of them"
-		if count == 1 {
-			these, them = "this address", "it"
+		them := "any of them"
+		if targets == 1 {
+			them = "it"
 		}
-		consequence = "The spending key alone can hand the account to " + them + ", at any time."
-		if setting == hostmeta.RekeySpendingKey {
-			// Plus cosigned: the listed targets, and any other the cosigner allows.
-			short := fmt.Sprintf("These %d", count)
-			if count == 1 {
-				short = "This one"
-			}
-			if rekeyOnly {
-				return short + ", spending key alone; others need the cosigner",
-					"Spends and listed rekeys use the spending key alone; others need both."
-			}
-			return short + ", spending key alone; others need the cosigner",
-				"The spending key alone can hand the account to " + them + ". Any other rekey needs both online keys."
+		switch {
+		case setting == hostmeta.RekeySpendingKey && rekeyOnly:
+			return label, "Spends and listed rekeys use the spending key alone; others need both."
+		case setting == hostmeta.RekeySpendingKey:
+			return label, "The spending key alone can hand the account to " + them + ". Any other rekey needs both online keys."
 		}
 		// On a cosigned account the label's "spending key alone" says the cosigner
 		// is not asked; the screen has no room to say it twice.
-		return "Only " + these + ", spending key alone", consequence
+		return label, "The spending key alone can hand the account to " + them + ", at any time."
 	}
 	switch setting {
 	case hostmeta.RekeyRefused:
 		if plain && cosigned {
 			// A plain host can always close out, with the cosigner.
-			return "None", "No rekey path. Every spend, closes included, needs the cosigner."
+			return label, "No rekey path. Every spend, closes included, needs the cosigner."
 		}
 		if plain {
-			return "None", "No rekey path. The spending key alone can spend or close everything."
+			return label, "No rekey path. The spending key alone can spend or close everything."
 		}
-		return "None", "No rekey path. Losing a required authority cannot be repaired."
+		return label, "No rekey path. Losing a required authority cannot be repaired."
 	case hostmeta.RekeySpendingKey:
 		if rekeyOnly {
-			return "Spending key and cosigner", "Spends use the spending key alone; rekeying out needs both keys."
+			return label, "Spends use the spending key alone; rekeying out needs both keys."
 		}
 		if cosigned {
-			return "Spending key and cosigner", "Together they can rekey out of this boundary, to a target both nodes' policies allow."
+			return label, "Together they can rekey out of this boundary, to a target both nodes' policies allow."
 		}
-		return "Spending key alone", "That key can rekey out of this boundary."
+		return label, "That key can rekey out of this boundary."
 	default:
-		return "Unknown authority " + review.Host.Rekey, "This client cannot describe that rekey path."
+		return label, "This client cannot describe that rekey path."
 	}
 }
 
-// reviewRecipients describes who the account can pay, decided by its policy and never
-// by a parameter's name: a template can call its list anything, or give a parameter
-// called recipients to code the framework does not check. Overstating what an account
-// can pay is the mistake to avoid, so only the policies with no list say "any". A
-// policy this client does not know claims neither: it is named, with the details.
-func reviewRecipients(bounds *protocol.PreparedHostBounds, cosignerOnSpend bool, recipients []string) (row, note string) {
-	if bounds == nil {
-		if cosignerOnSpend {
-			return reviewRow("Recipients", "any; the cosigner's policy decides what it signs"), ""
-		}
-		return reviewRow("Recipients", "any; the spending key alone decides"), ""
+// reviewRecipients is the row saying who the account can pay
+// (policyreview.Recipients), with what its recipient list, if it has one,
+// shows the public.
+func reviewRecipients(profile *protocol.PreparedHostProfile, recipients string) (row, note string) {
+	count, digest := boundary.RecipientList(recipients)
+	name, value := policyreview.Recipients(profile, count)
+	if digest != "" {
+		// The operator chose this list and the details show it, so a part of
+		// the digest, all this row has room for, is enough.
+		value += ", list " + digest[:12]
 	}
-	policy := bounds.Layer3Policy
+	row = reviewRow(name, value)
 	switch {
-	case policy == hostmeta.Layer3PolicyCustom:
-		return reviewRow("Policy", "Custom policy, from the template author's code"), ""
-	case policy == hostmeta.Layer3PolicyNone:
-		return reviewRow("Recipients", "any; only the fee limit and transfer kinds apply"), ""
-	case !hostmeta.IsRecipientListPolicy(policy):
-		return reviewRow("Policy", fmt.Sprintf("%s, see details", policy)), ""
+	case profile.Bounds == nil || !hostmeta.IsRecipientListPolicy(profile.Bounds.Layer3Policy):
+		return row, ""
+	case hostmeta.IsMerkleListPolicy(profile.Bounds.Layer3Policy):
+		return row, "A spend reveals its recipient and proof, so the list is only partly hidden."
 	}
-	encoding := "inline"
-	note = "The whole list is public once the program is published."
-	if hostmeta.IsMerkleListPolicy(policy) {
-		encoding = "Merkle"
-		note = "A spend reveals its recipient and proof, so the list is only partly hidden."
-	}
-	if hostmeta.IsCustomPolicy(policy) {
-		encoding += ", custom policy"
-	}
-	if len(recipients) == 0 {
-		return reviewRow("Recipients", fmt.Sprintf("restricted, %s, see details", encoding)), note
-	}
-	digest := boundary.RecipientListDigest(strings.Join(recipients, ","))
-	return reviewRow("Recipients", fmt.Sprintf("%d, %s, list %s", len(recipients), encoding, digest[:12])), note
+	return row, "The whole list is public once the program is published."
 }
 
 func (m Model) renderGenerateReview() string {
@@ -272,9 +227,9 @@ func (m Model) renderGenerateReview() string {
 	sb.WriteString(titleStyle.Render(title))
 	sb.WriteString("\n\n")
 	sb.WriteString(reviewRow("Key type", displayKeyType(review.KeyType)+", fixed once created"))
-	sb.WriteString(reviewRow("Transfers", transfersLabel(profile)))
-	cosignerOnSpend := reviewCosignerOnSpend(profile)
-	row, note := reviewRecipients(profile.Bounds, cosignerOnSpend, recipientList(review.Parameters))
+	sb.WriteString(reviewRow("Transfers", policyreview.Transfers(profile)))
+	cosignerOnSpend := policyreview.CosignerOnSpend(profile)
+	row, note := reviewRecipients(profile, recipientList(*review))
 	// An account on a classical base, such as Ed25519, has a classical spending
 	// key, with or without bounds; say so where it is chosen.
 	// So is an Ed25519 cosigner: a second algorithm beside the spending key's,
@@ -379,7 +334,7 @@ func (m Model) renderGenerateReviewDetails() string {
 	}
 	field("Rekey protection", wrapText(reviewRekeyProtection(*review), 64))
 	field("Cosigner Witness Key ID", review.CosignerKeyID)
-	if review.Host.CosignerRequired && !reviewCosignerOnSpend(review.Host) {
+	if review.Host.CosignerRequired && !policyreview.CosignerOnSpend(review.Host) {
 		scopeText := "Rekeys only: spends use the spending key alone; rekeys require the cosigner."
 		if review.Host.RekeyList {
 			scopeText = "Rekeys only: spends and listed rekeys use the spending key alone; other rekeys require the cosigner."
@@ -396,8 +351,13 @@ func (m Model) renderGenerateReviewDetails() string {
 	for _, name := range reviewDetailParameters(*review) {
 		field(name, wrapLongValue(terminalSafe(review.Parameters[name])))
 	}
-	if recipients := recipientList(review.Parameters); len(recipients) > 0 {
-		sb.WriteString(fmt.Sprintf("Recipients (%d):\n", len(recipients)))
+	if list := recipientList(*review); list != "" {
+		recipients := strings.Split(list, ",")
+		from := ""
+		if name := review.Host.Bounds.RecipientsParameter; name != boundary.ParameterRecipients {
+			from = ", parameter " + terminalSafe(name)
+		}
+		sb.WriteString(fmt.Sprintf("Recipients%s (%d):\n", from, len(recipients)))
 		for _, recipient := range recipients {
 			sb.WriteString("  " + terminalSafe(recipient) + "\n")
 		}
@@ -462,7 +422,10 @@ func reviewDetailParameters(review PrepareGenerateResultMessage) []string {
 	listed := rekeyToList(review) != nil
 	for name := range review.Parameters {
 		switch {
-		case name == boundary.ParameterRecipients, name == hostmeta.CosignerPublicKeyParameter:
+		case name == hostmeta.CosignerPublicKeyParameter:
+			continue
+		case review.Host.Bounds != nil && name == review.Host.Bounds.RecipientsParameter:
+			// Shown below as the recipient list.
 			continue
 		case name == hostmeta.RekeyListEntriesParameter && listed:
 			// Shown below as the rekey-to list.
@@ -611,13 +574,4 @@ func indentLines(text, prefix string) string {
 		lines[i] = prefix + line
 	}
 	return strings.Join(lines, "\n")
-}
-
-// transfersLabel names what the account may spend and its fee limit. A plain
-// host has neither rule: every transaction that doesn't rekey is a spend.
-func transfersLabel(profile *protocol.PreparedHostProfile) string {
-	if profile.Bounds == nil {
-		return "Any transaction, no fee limit"
-	}
-	return fmt.Sprintf("%s, fee limit %d", spendEffectsLabel(profile.Bounds.SpendEffects), profile.Bounds.MaxFee)
 }

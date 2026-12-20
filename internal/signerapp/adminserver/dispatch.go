@@ -104,6 +104,11 @@ var dispatchTable = map[string]dispatchFunc{
 	protocol.MsgTypeApproveChange:      typed("approve change", (*Session).HandleApproveChange),
 	protocol.MsgTypeRejectChange:       typed("reject change", (*Session).HandleRejectChange),
 
+	protocol.MsgTypeListDeploymentAgents: typed("list deployment agents", func(s *Session, m *protocol.ListDeploymentAgentsMessage) {
+		s.HandleListDeploymentAgents(m.ID)
+	}),
+	protocol.MsgTypeInspectDeployment: typed("inspect deployment", (*Session).HandleInspectDeployment),
+
 	protocol.MsgTypeSourceTokenSet:    typed("source token set", (*Session).HandleSetSourceToken),
 	protocol.MsgTypeSourceTokenRemove: typed("source token remove", (*Session).HandleRemoveSourceToken),
 	protocol.MsgTypeSourceTokenList:   typed("source token list", (*Session).HandleListSourceTokens),

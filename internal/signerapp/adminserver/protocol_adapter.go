@@ -705,7 +705,7 @@ func protocolCosignerReference(item adminproto.CosignerReferenceInfo) protocol.C
 }
 
 func ProtocolPrepareGenerateResultMessage(id string, result adminproto.PrepareGenerateKeyResult) protocol.PrepareGenerateResultMessage {
-	message := protocol.PrepareGenerateResultMessage{
+	return protocol.PrepareGenerateResultMessage{
 		BaseMessage: protocol.BaseMessage{
 			Type: protocol.MsgTypePrepareGenerateResult,
 			ID:   id,
@@ -717,28 +717,35 @@ func ProtocolPrepareGenerateResultMessage(id string, result adminproto.PrepareGe
 		Fingerprint:       result.Fingerprint,
 		ReviewFingerprint: result.ReviewFingerprint,
 		BoundaryDigest:    result.BoundaryDigest,
+		Host:              protocolHostProfile(result.Host),
 		CosignerKeyID:     result.CosignerKeyID,
 		Warnings:          result.Warnings,
 		Code:              result.Code,
 		Error:             result.Error,
 	}
-	if profile := result.Host; profile != nil {
-		message.Host = &protocol.PreparedHostProfile{
-			Rekey:              profile.Rekey,
-			RekeyList:          profile.RekeyList,
-			CosignerRequired:   profile.CosignerRequired,
-			CosignerKeyType:    profile.CosignerKeyType,
-			CosignerRequiredOn: append([]string(nil), profile.CosignerRequiredOn...),
-		}
-		if bounds := profile.Bounds; bounds != nil {
-			message.Host.Bounds = &protocol.PreparedHostBounds{
-				SpendEffects: bounds.SpendEffects,
-				MaxFee:       bounds.MaxFee,
-				Layer3Policy: bounds.Layer3Policy,
-			}
+}
+
+func protocolHostProfile(profile *adminproto.PreparedHostProfile) *protocol.PreparedHostProfile {
+	if profile == nil {
+		return nil
+	}
+	out := &protocol.PreparedHostProfile{
+		Rekey:              profile.Rekey,
+		RekeyList:          profile.RekeyList,
+		CosignerRequired:   profile.CosignerRequired,
+		CosignerKeyType:    profile.CosignerKeyType,
+		CosignerRequiredOn: append([]string(nil), profile.CosignerRequiredOn...),
+	}
+	if bounds := profile.Bounds; bounds != nil {
+		out.Bounds = &protocol.PreparedHostBounds{
+			SpendEffects: bounds.SpendEffects,
+			MaxFee:       bounds.MaxFee,
+			Layer3Policy: bounds.Layer3Policy,
+
+			RecipientsParameter: bounds.RecipientsParameter,
 		}
 	}
-	return message
+	return out
 }
 
 func ProtocolGenerateResultMessage(id string, result adminproto.GenerateKeyResult) protocol.GenerateResultMessage {
@@ -814,6 +821,7 @@ func ProtocolKeyDetailsMessage(id string, result adminproto.GetKeyDetailsResult)
 		TemplateProvenanceStatus: result.TemplateProvenanceStatus,
 		TemplateProvenanceNote:   result.TemplateProvenanceNote,
 		PolicyLabel:              result.PolicyLabel,
+		RecipientsParameter:      result.RecipientsParameter,
 		Code:                     result.Code,
 		Error:                    result.Error,
 	}

@@ -147,6 +147,9 @@ func (m Model) handleKeyListKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "a":
 		return m.openChanges()
 
+	case "v":
+		return m.openInspectPick()
+
 	case "s", "S":
 		// Open settings panel
 		m.admin.selectedRow = 0
@@ -193,6 +196,9 @@ func (m Model) handleKeyDetailsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.details.scrollOffset = 0 // Reset scroll on close
 		m.details.status = ""
 		m.clearSourceTokens()
+		if m.details.fromInspection {
+			return m.returnToInspection()
+		}
 		return m, nil
 
 	case "s":

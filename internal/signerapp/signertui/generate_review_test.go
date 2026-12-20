@@ -44,6 +44,8 @@ func preparedAccount(policy, rekey string, cosigner bool, recipients int) Prepar
 				SpendEffects: []string{"pay", "axfer", "asset_opt_in"},
 				MaxFee:       10_000,
 				Layer3Policy: policy,
+
+				RecipientsParameter: boundary.ParameterRecipients,
 			},
 		},
 	}
@@ -383,12 +385,12 @@ func TestRestrictedAccountsNeverReadAsUnrestricted(t *testing.T) {
 }
 
 func TestParameterNamesDoNotInventAList(t *testing.T) {
-	row, note := reviewRecipients(&protocol.PreparedHostBounds{Layer3Policy: hostmeta.Layer3PolicyCustom}, false, []string{"A", "B"})
+	row, note := reviewRecipients(&protocol.PreparedHostProfile{Bounds: &protocol.PreparedHostBounds{Layer3Policy: hostmeta.Layer3PolicyCustom}}, "A,B")
 	if !strings.Contains(row, "Custom policy") || strings.Contains(row, "inline") || note != "" {
 		t.Fatalf("row = %q, note = %q", row, note)
 	}
 	// The retired timelock policy is an unknown one: named, never "any".
-	row, _ = reviewRecipients(&protocol.PreparedHostBounds{Layer3Policy: "timelock"}, false, nil)
+	row, _ = reviewRecipients(&protocol.PreparedHostProfile{Bounds: &protocol.PreparedHostBounds{Layer3Policy: "timelock"}}, "")
 	if strings.Contains(row, "any") || !strings.Contains(row, "timelock") {
 		t.Fatalf("row = %q", row)
 	}
@@ -1333,4 +1335,27 @@ func TestRekeyOnlyReviewsAndWarningsFitAt80x24(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The review counts the list in the parameter the node names as the enforced
+// one, and the details show a parameter called recipients as any other.
+func TestReviewShowsTheEnforcedList(t *testing.T) {
+	prepared := preparedAccount(hostmeta.Layer3PolicyFixedAllowlist, boundary.RekeyRefused, false, 3)
+	decoy := prepared.Parameters[boundary.ParameterRecipients]
+	prepared.Parameters["payees"], prepared.Host.Bounds.RecipientsParameter = "PAYEE", "payees"
+	_, digest := boundary.RecipientList("PAYEE")
+	m := Model{viewState: ViewGenerateReview, width: 80, height: 23, standalone: true, forms: formsState{review: &prepared}}
+	if view := stripANSI(m.renderGenerateReview()); !strings.Contains(flatReview(view), "Recipients: 1, inline, list "+digest[:12]) {
+		t.Fatalf("the review counts another list:\n%s", view)
+	}
+	m.viewState, m.height = ViewGenerateReviewDetails, 400
+	details := stripANSI(m.renderGenerateReviewDetails())
+	if !strings.Contains(details, "Recipients, parameter payees (1):") || !strings.Contains(details, "recipients:") || !strings.Contains(strings.Join(strings.Fields(strings.NewReplacer("║", "").Replace(details)), ""), strings.Split(decoy, ",")[2]) || strings.Contains(details, "payees:") {
+		t.Fatalf("details:\n%s", details)
+	}
+	prepared.Host.Bounds.RecipientsParameter = ""
+	m.viewState, m.height = ViewGenerateReview, 23
+	if view := flatReview(stripANSI(m.renderGenerateReview())); !strings.Contains(view, "Recipients: restricted, inline; list unknown, see details") {
+		t.Fatalf("an unnamed list:\n%s", view)
+	}
 }

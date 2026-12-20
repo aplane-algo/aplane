@@ -1371,9 +1371,13 @@ func TestReceiptRequiresTheGeneratedAddress(t *testing.T) {
 }
 
 func TestRecipientListDigestSeparatesLists(t *testing.T) {
-	first, second := boundary.RecipientListDigest(testRecipients(2)), boundary.RecipientListDigest(testRecipients(3))
-	if first == second || len(first) != 64 {
-		t.Fatalf("digests = %s, %s", first, second)
+	count, first := boundary.RecipientList(testRecipients(2))
+	_, second := boundary.RecipientList(testRecipients(3))
+	if count != 2 || first == second || len(first) != 64 {
+		t.Fatalf("%d recipients, digests %s, %s", count, first, second)
+	}
+	if count, digest := boundary.RecipientList(""); count != 0 || digest != "" {
+		t.Fatalf("no list = %d, %q", count, digest)
 	}
 }
 

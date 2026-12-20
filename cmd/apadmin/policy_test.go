@@ -126,7 +126,7 @@ func TestProductionAndTestmodeCommandCatalogsAreDisjoint(t *testing.T) {
 	for command, kind := range productionSubcommands {
 		production[command] = true
 		switch kind {
-		case productionPolicy, productionChanges, productionCatalog, productionStore:
+		case productionPolicy, productionChanges, productionInspect, productionCatalog, productionStore:
 		default:
 			t.Fatalf("production command %q has unroutable kind %d", command, kind)
 		}
@@ -279,6 +279,32 @@ func TestEveryCatalogCommandIsRouted(t *testing.T) {
 	for command, kind := range productionSubcommands {
 		if kind == productionCatalog && !catalog[command] {
 			t.Errorf("command %q routes to catalog dispatch but apadminapp.Catalog does not list it", command)
+		}
+	}
+}
+
+// A command run in a session with the signer exits with 2 for arguments that
+// are no command, before it looks for the signer, and with 1 when it fails,
+// and says why on stderr.
+func TestSessionCommandExitCodes(t *testing.T) {
+	t.Setenv("APSIGNER_PASSPHRASE", "passphrase")
+	unreachable := adminBatchGlobalOptions{ipcPath: filepath.Join(t.TempDir(), "no.sock"), ipcPathPassed: true}
+	type command func(context.Context, []string, adminBatchGlobalOptions, adminBatchStreams) int
+	for name, run := range map[string]command{"inspect": runInspectCommand, "changes": runChangesCommand} {
+		for _, tc := range []struct {
+			args []string
+			code int
+			want string
+		}{
+			{[]string{"--no-such-flag"}, 2, "usage: apadmin " + name},
+			{[]string{""}, 2, "usage: apadmin " + name},
+			{map[string][]string{"changes": {"list"}}[name], 1, "no.sock"},
+		} {
+			var stdout, stderr bytes.Buffer
+			code := run(context.Background(), tc.args, unreachable, adminBatchStreams{stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr})
+			if code != tc.code || !strings.HasPrefix(stderr.String(), "apadmin: ") || !strings.Contains(stderr.String(), tc.want) || stdout.Len() != 0 {
+				t.Errorf("%s %q: code %d, stderr %q, stdout %q", name, tc.args, code, stderr.String(), stdout.String())
+			}
 		}
 	}
 }

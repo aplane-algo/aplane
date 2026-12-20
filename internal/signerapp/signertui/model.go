@@ -79,6 +79,8 @@ const (
 	ViewChangeReview              // One change's review: its documents against the node's policy
 	ViewChangeApprove             // Confirms, then runs, the approval of a fixed list of changes
 	ViewChangeReject              // Rejects one change, with an optional reason
+	ViewInspectPick               // Chooses the keys a deployment inspection reads
+	ViewInspection                // What the node serves and enforces for the keys chosen
 	ViewPolicies                  // Read-only list of the node's policy documents
 	ViewPolicyDocument            // Read-only view of one policy document
 	ViewPolicyApplyForm           // File path prompt for loading a policy file
@@ -496,7 +498,7 @@ type manualLockState struct {
 
 // keyDetailsState is the key metadata viewer.
 type keyDetailsState struct {
-	requestID                string // the details read the key list waits on
+	requestID                string // the details read the key list or an inspection waits on
 	address                  string
 	keyType                  string
 	publicKeyHex             string
@@ -506,11 +508,15 @@ type keyDetailsState struct {
 	templateProvenanceStatus string
 	templateProvenanceNote   string
 	policyLabel              string
+	recipientsParameter      string // holds the recipient list the program enforces
 	// label and generatedBy are the key's provenance from the key list. A
 	// key is written once, so the list's entry for the address is exact.
 	label       string
 	generatedBy string
 	status      string
+	// fromInspection says the details were opened from a deployment
+	// inspection, which they return to.
+	fromInspection bool
 }
 
 // libraryState is the KeyType Library browser, install confirm flow, and the
@@ -582,6 +588,7 @@ type Model struct {
 	admin              adminPanelState
 	clients            clientsState
 	changes            changesState
+	inspect            inspectState
 	policies           policiesState
 	manualLock         manualLockState
 	details            keyDetailsState
@@ -1039,6 +1046,7 @@ type KeyDetailsMsg struct {
 	TemplateProvenanceStatus string
 	TemplateProvenanceNote   string
 	PolicyLabel              string
+	RecipientsParameter      string
 	Error                    string
 }
 

@@ -204,3 +204,62 @@ func TestCompareAccountProvenanceKeepsFixedBehavior(t *testing.T) {
 		t.Fatalf("unregistered provider status = %q", status)
 	}
 }
+
+// listProvider is a template whose framework policy checks the list in the
+// parameter it names.
+type listProvider struct {
+	fixedBoundedProvider
+	recipients string
+}
+
+func (p listProvider) RecipientsParameter() string { return p.recipients }
+
+// perKeyListProvider is a compiled-in type that checks a list for the
+// accounts that ask for one.
+type perKeyListProvider struct{ perKeyProvider }
+
+func (perKeyListProvider) RecipientsParameter() string { return "recipients" }
+
+// The parameter holding an account's enforced list is named by the account's
+// own record when that has it, and otherwise by the registered definition: a
+// template's while that is the one the account recorded, a compiled-in type's
+// always. No other answer is given.
+func TestRecipientListParameter(t *testing.T) {
+	const keyType = "instance-list-v1"
+	registerForTest(t, listProvider{recipients: "payees",
+		fixedBoundedProvider: fixedBoundedProvider{fingerprintTestProvider: fingerprintTestProvider{keyType: keyType, fingerprint: instanceFingerprintA}}})
+	registerForTest(t, perKeyListProvider{perKeyProvider{fingerprintTestProvider: fingerprintTestProvider{keyType: "instance-per-key-v1", fingerprint: instanceFingerprintA}}})
+	registerForTest(t, fingerprintTestProvider{keyType: "instance-no-list-v1", fingerprint: instanceFingerprintA})
+	host := func(policy string, derived ...hostmeta.DerivedArg) *hostmeta.Metadata {
+		return &hostmeta.Metadata{Bounds: &hostmeta.Bounds{Layer3Policy: policy}, DerivedArgs: derived}
+	}
+	proofs := []hostmeta.DerivedArg{
+		{Kind: hostmeta.DerivedArgRekeyListProof, Parameter: hostmeta.RekeyListEntriesParameter},
+		{Kind: hostmeta.DerivedArgMerkleProof, Parameter: "stored"},
+	}
+	for _, tc := range []struct {
+		name, keyType, fingerprint string
+		metadata                   *hostmeta.Metadata
+		want                       string
+	}{
+		{"an inline list", keyType, instanceFingerprintA, host(hostmeta.Layer3PolicyFixedAllowlist), "payees"},
+		{"an inline list beside a custom rule", keyType, instanceFingerprintA, host(hostmeta.Layer3PolicyFixedAllowlistCustom), "payees"},
+		{"another definition's inline list", keyType, instanceFingerprintB, host(hostmeta.Layer3PolicyFixedAllowlist), ""},
+		{"an inline list whose definition was not recorded", keyType, "", host(hostmeta.Layer3PolicyFixedAllowlist), ""},
+		{"an inline list whose definition is not registered", "instance-gone-v1", instanceFingerprintA, host(hostmeta.Layer3PolicyFixedAllowlist), ""},
+		{"an inline list whose definition names none", "instance-no-list-v1", instanceFingerprintA, host(hostmeta.Layer3PolicyFixedAllowlist), ""},
+		{"a compiled-in type's inline list, under another fingerprint", "instance-per-key-v1", instanceFingerprintB, host(hostmeta.Layer3PolicyFixedAllowlist), "recipients"},
+		{"a compiled-in type's account without a list", "instance-per-key-v1", instanceFingerprintA, host(hostmeta.Layer3PolicyNone), ""},
+		{"a Merkle list", keyType, instanceFingerprintB, host(hostmeta.Layer3PolicyMerkleAllowlist, proofs...), "stored"},
+		{"a Merkle list whose definition is not registered", "instance-gone-v1", "", host(hostmeta.Layer3PolicyMerkleAllowlistCustom, proofs...), "stored"},
+		{"a Merkle list the record does not name", keyType, instanceFingerprintA, host(hostmeta.Layer3PolicyMerkleAllowlist, proofs[:1]...), ""},
+		{"the author's own rule", keyType, instanceFingerprintA, host(hostmeta.Layer3PolicyCustom, proofs...), ""},
+		{"no rule", keyType, instanceFingerprintA, host(hostmeta.Layer3PolicyNone), ""},
+		{"no bounds", keyType, instanceFingerprintA, &hostmeta.Metadata{}, ""},
+		{"no host contract", keyType, instanceFingerprintA, nil, ""},
+	} {
+		if got := lsigprovider.RecipientListParameter(tc.keyType, tc.fingerprint, tc.metadata); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
