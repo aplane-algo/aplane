@@ -893,7 +893,8 @@ appolicy test policy/               # re-run the saved cases in policy/.appolicy
   `--to` (an address or `self`), `--amount` in base units (microAlgos, or the
   asset's raw units), and optionally `--asset`, `--network` (default
   `testnet`, and the result then says it was assumed), `--fee` (default 1000), `--close-to`, `--clawback-from` and
-  `--rekey-to`. A rekey is foreign unless you add `--rekey-held` to say the
+  `--rekey-to`; those three take no zero address, which Algorand reads as
+  none, and saved cases and apadmin's editor refuse it the same way. A rekey is foreign unless you add `--rekey-held` to say the
   node holds the target's key; `reject_foreign_rekey` treats a target on the
   signing account's rekey-to list the same way, so try a listed target with
   `--rekey-held`. `--json` prints the result as JSON. It exits 0

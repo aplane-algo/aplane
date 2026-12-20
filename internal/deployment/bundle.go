@@ -172,20 +172,44 @@ func (b *Bundle) order(ps *problems) {
 // cycle reports a cycle. Where a key on it is some rekey's target, the
 // parameter that named it likely meant the account the key authorizes,
 // whose address is the one that sends and receives: the detail says so.
+// Where accounts name each other as recipients, it gives the way to what the
+// cycle was meant for.
 func (b *Bundle) cycle(path []KeyID, ps *problems) {
 	names := make([]string, len(path))
 	for i, id := range path {
 		names[i] = id.String()
 	}
 	detail := strings.Join(names, " → ")
-	for _, id := range path[1:] {
+	guards, recipients := true, len(path) > 2
+	for i, id := range path[1:] {
+		guard := false
 		for _, rekey := range b.Rekeys {
 			if rekey.To == id {
+				guard = true
 				detail += fmt.Sprintf("; %s guards %s: name %s", id, rekey.Account, rekey.Account)
 			}
 		}
+		guards = guards && guard
+		recipients = recipients && slices.Contains(b.recipients(path[i]), id.Ref())
+	}
+	if !guards && recipients {
+		detail += "; accounts can be limited to each other all the same: declare an ordinary account for each, whose address stays the same, name those accounts in these parameters, and rekey each to the key that limits it (the manual's section on anchor accounts)"
 	}
 	ps.add("keys."+path[0].String(), CodeCycle, "generation parameters form a cycle: %s", detail)
+}
+
+// recipients are a key's recipients as the file writes them, inline or in its
+// boundary file.
+func (b *Bundle) recipients(id KeyID) []string {
+	key := b.keys[id]
+	if key.Boundary == "" {
+		return key.Parameters[boundary.ParameterRecipients].Items
+	}
+	file, err := boundary.ParseFile(b.boundaries[id])
+	if err != nil {
+		return nil
+	}
+	return file.Recipients
 }
 
 // warn adds names_authorizer for each address position that names a rekey

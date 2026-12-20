@@ -152,10 +152,22 @@ func TestTryRefusesBadInput(t *testing.T) {
 		"bad receiver":     {Sender: tryAddr(1), Receiver: "nope"},
 		"clawback of algo": {Sender: tryAddr(1), Receiver: tryAddr(2), ClawbackFrom: tryAddr(3)},
 		"unknown network":  {Network: "nowhere", Sender: tryAddr(1), Receiver: tryAddr(2)},
+		// Algorand reads the zero address there as none.
+		"zero rekey":    {Sender: tryAddr(1), Receiver: tryAddr(1), RekeyTo: types.Address{}.String()},
+		"zero close-to": {Sender: tryAddr(1), Receiver: tryAddr(2), CloseTo: types.Address{}.String()},
 	} {
 		if _, err := Try(doc, txn, BuiltinNetworks()); err == nil {
 			t.Errorf("%s: Try() succeeded, want an error", name)
 		}
+	}
+	// Named as each caller knows the field.
+	if _, err := Try(doc, TryTxn{Sender: tryAddr(1), Receiver: tryAddr(1), RekeyTo: types.Address{}.String()}, BuiltinNetworks()); err == nil ||
+		err.Error() != "rekey to (rekey_to, --rekey-to): Algorand reads the zero address there as none: leave it out" {
+		t.Errorf("zero rekey: %v", err)
+	}
+	// Only a network name is assumed.
+	if _, err := BuiltinNetworks().Assuming("Local Net"); err == nil || strings.Contains(err.Error(), "=") {
+		t.Errorf("Assuming = %v", err)
 	}
 	invalid := &File{Path: "broken.json"}
 	if _, err := Try(invalid, TryTxn{Sender: tryAddr(1), Receiver: tryAddr(2)}, BuiltinNetworks()); err == nil {

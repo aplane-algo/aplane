@@ -5,6 +5,7 @@ package policyauthor
 
 import (
 	"cmp"
+	"crypto/sha512"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -37,6 +38,27 @@ type Networks struct {
 // BuiltinNetworks is the mapping of the built-in Algorand networks.
 func BuiltinNetworks() Networks {
 	return Networks{Resolver: apconfig.DefaultGenesisHashNetworkResolver(), Source: "built-in networks only"}
+}
+
+// Assuming is n with network too, where n does not know it, for a try that no
+// node is asked about. A document names a network by its token alone, so it
+// decides as on a node that maps the token, whatever chain that is: the hash
+// here is of none.
+func (n Networks) Assuming(network string) (Networks, error) {
+	if _, known := n.Resolver.GenesisHashForNetwork(network); known {
+		return n, nil
+	}
+	if err := apconfig.ValidateNetworkID(network); err != nil {
+		return Networks{}, err
+	}
+	digest := sha512.Sum512_256([]byte("aplane.policy-try.assumed-network.v1\x00" + network))
+	byHash := n.Resolver.Map()
+	byHash[base64.StdEncoding.EncodeToString(digest[:])] = network
+	resolver, err := apconfig.GenesisHashNetworkResolverOf(byHash)
+	if err != nil {
+		return Networks{}, err
+	}
+	return Networks{Resolver: resolver, Source: n.Source + ", and " + network + " as if the node maps it: no node was asked"}, nil
 }
 
 // genesisHash is the genesis hash a network token maps to.
@@ -197,6 +219,12 @@ func buildTryTxn(t TryTxn, networks Networks) (types.Transaction, error) {
 		a, err := types.DecodeAddress(value)
 		if err != nil {
 			return types.Address{}, fmt.Errorf("%s: %q is not an Algorand address", field, value)
+		}
+		if a.IsZero() && !required {
+			// Named as each caller knows it: a test case's or a tool's field,
+			// appolicy's flag and apadmin's label.
+			return types.Address{}, fmt.Errorf("%s (%s, --%s): Algorand reads the zero address there as none: leave it out",
+				strings.ReplaceAll(field, "-", " "), strings.ReplaceAll(field, "-", "_"), field)
 		}
 		return a, nil
 	}

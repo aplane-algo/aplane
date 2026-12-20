@@ -420,13 +420,13 @@ func TestApplyInterrupted(t *testing.T) {
 	}
 }
 
-// A change that ended without taking effect is filed again once a run,
-// except one an operator rejected, which is not filed again at all.
+// A change that ended without taking effect is filed again once a run, one an
+// operator rejected too.
 func TestApplyFilesAnEndedChangeAgainOnceARun(t *testing.T) {
 	const op = "asset:vault/mainnet/1"
 	for state, want := range map[string]int{
 		signerapi.ChangeStateExpired: 1, signerapi.ChangeStateFailed: 1, signerapi.ChangeStateUnknown: 1,
-		signerapi.ChangeStateWithdrawn: 1, signerapi.ChangeStateStale: 1, signerapi.ChangeStateRejected: 0,
+		signerapi.ChangeStateWithdrawn: 1, signerapi.ChangeStateStale: 1, signerapi.ChangeStateRejected: 1,
 	} {
 		t.Run(state, func(t *testing.T) {
 			n := twoAssets(t, false)
@@ -438,12 +438,6 @@ func TestApplyFilesAnEndedChangeAgainOnceARun(t *testing.T) {
 			result := n.apply()
 			if got := countWrites(result, op); got != want {
 				t.Fatalf("filed %d times, want %d: %v", got, want, sent(result))
-			}
-			if want == 0 {
-				if stuck := requireOp(t, *result.Plan, op, StatusBlocked, CodeChangeRejected); stuck.Change.Reason != "because" {
-					t.Fatalf("change = %+v", stuck.Change)
-				}
-				return
 			}
 			ended, code := StatusWaiting, CodeAlreadyTried
 			if state == signerapi.ChangeStateFailed {
@@ -966,16 +960,6 @@ func TestApplyWithdrawsWhatItSupersedes(t *testing.T) {
 	requireSent(t, result, "withdraw pol:vault: unknown", "withdraw pol:vault: unknown")
 	requireOp(t, *result.Plan, "pol:vault", StatusBlocked, CodeNodeUnavailable)
 
-	// The operator rejected what the file asks for again: another change is
-	// withdrawn all the same, and nothing is filed.
-	n = start()
-	n.nodes["vault"].End(signerapi.ChangeStateRejected, "no")
-	requireSent(t, n.apply(), "file pol:vault: pending")
-	n.files["signer-default.json"] = capped(t, "100000")
-	result = n.apply()
-	requireSent(t, result, "withdraw pol:vault: withdrawn")
-	requireOp(t, *result.Plan, "pol:vault", StatusBlocked, CodeChangeRejected)
-
 	// A node that still lists what it answered as withdrawn is asked once.
 	n = start()
 	n.files = planExampleFiles(t)
@@ -1108,9 +1092,11 @@ func TestApplyFilesPoliciesAfterAssets(t *testing.T) {
 	result := n.apply()
 	requireSent(t, result, "file asset:vault/mainnet/1234567: pending")
 	requireOp(t, *result.Plan, "pol:vault", StatusWaiting, CodeDependency)
-	// One the operator rejected is not coming, so nothing waits for it.
+	// One the operator rejected is filed again, and waited for.
 	n.nodes["vault"].End(signerapi.ChangeStateRejected, "")
-	requireSent(t, n.apply(), "file pol:vault: pending")
+	result = n.apply()
+	requireSent(t, result, "file asset:vault/mainnet/1234567: pending")
+	requireOp(t, *result.Plan, "pol:vault", StatusWaiting, CodeDependency)
 }
 
 // What a change that is open already asks of whom: one being applied needs no

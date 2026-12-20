@@ -88,9 +88,6 @@ const (
 	// CodeChangePending: the agent's change for this is open on the node,
 	// Change names it.
 	CodeChangePending OpCode = "change_pending"
-	// CodeChangeRejected: the operator rejected a change with this content,
-	// which is not filed again while the node holds its receipt.
-	CodeChangeRejected OpCode = "change_rejected"
 	// CodeChangeUnwanted: an open change of the agent's asks for something
 	// the file does not. Supersedes names those apply withdraws, Change one
 	// that a person withdraws.
@@ -359,9 +356,10 @@ const (
 	// account's signer, which sees a foreign target, and a spender must
 	// then connect to the target's node.
 	WarningRekeyCrossNode WarningCode = "rekey_cross_node"
-	// WarningRecoveryRekeyRefused: the target's policy refuses a rekey to
-	// an address on the target's own rekey-to list, so recovery through
-	// this node needs a policy change first.
+	// WarningRecoveryRekeyRefused: a key's policy, as the file has it, refuses
+	// a rekey to an address on the key's own rekey-to list, so recovery
+	// through this node needs a policy change first. It is about a rekey whose
+	// target the key is, or about the key's generation when it is none's.
 	WarningRecoveryRekeyRefused WarningCode = "recovery_rekey_refused"
 	// WarningRekeyFromListed: a rekeyed account answers to an address on the
 	// target's own rekey-to list, so it may have been recovered there.
@@ -376,7 +374,7 @@ const (
 	// under another name, which serves as well.
 	WarningReferenceOtherName WarningCode = "reference_other_name"
 	// WarningRejectedDocument: a policies change files a document again that
-	// was in a change the operator rejected.
+	// was in a change the operator rejected. It is filed all the same.
 	WarningRejectedDocument WarningCode = "rejected_document"
 )
 

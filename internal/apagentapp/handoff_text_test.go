@@ -40,7 +40,7 @@ func TestDescribeSteps(t *testing.T) {
 	}
 	handoffs := []NodeHandoff{{Node: "vault", HostKeys: []string{"SHA256:k"}, Keys: []KeyHandoff{
 		{Key: "vault.g", Selector: hostile, KeyType: hostile + padding, SpendEffects: []string{"pay", "pay. " + say}, Recipients: []string{say, other, strings.Repeat("x", 5000)}, Rekey: "refused", Cosigner: hostile, PolicySource: say, PolicySHA256: say},
-		{Key: "vault.h", Selector: "H", KeyType: "t", SpendEffects: []string{"pay"}, MaxFee: 1000, Rekey: "spending_key", RekeyTo: []string{other}, PolicySource: "own", PolicySHA256: digest},
+		{Key: "vault.h", Selector: "H", KeyType: "t", SpendEffects: []string{"pay"}, MaxFee: 1000, Rekey: "plus_cosigned", RekeyTo: []string{other}, PolicySource: "own", PolicySHA256: digest},
 		{Key: "vault.i", Selector: "I", KeyType: "t", Rekey: "spending_key", Cosigner: "W", CosignerNodes: []string{"c1", "c2"}, PolicySource: "own", PolicySHA256: digest},
 		{Key: "vault.j", Selector: "J", KeyType: "t", ProgramUnlisted: true, PolicySource: "own", PolicySHA256: digest},
 		{Key: "vault.k", Selector: "K", KeyType: "t", PolicySource: "own", PolicySHA256: digest},
@@ -96,12 +96,18 @@ func TestKeyHandoffTextIsOfKnownValues(t *testing.T) {
 		"spends 2 left out as not recognised, fee at most 0 microAlgos; the node lists no recipients":                              {SpendEffects: []string{"PAY", ""}},
 		"recipients " + listed + ", 3 more that deployment status --json lists":                                                    {Recipients: many},
 		"recipients " + listed + ", 3 more that deployment status --json lists, 1 left out as not recognised":                      {Recipients: append([]string{say}, many...)},
-		"rekeys only to the 2 on its rekey-to list (" + a + ", 1 left out as not recognised)":                                      {Rekey: "refused", RekeyTo: []string{a, say}},
+		"rekeys only to the 2 on its rekey-to list (" + a + ", 1 left out as not recognised)":                                      {Rekey: "only_these", RekeyTo: []string{a, say}},
 		"rekeys under a setting that is not recognised: take it that it may, to any address":                                       {Rekey: say, RekeyTo: []string{a}},
-		"rekeys to the 1 on its rekey-to list (" + a + "), or to any address by its spending key, with the cosigner if it has one": {Rekey: "spending_key", RekeyTo: []string{a}},
+		"rekeys to the 1 on its rekey-to list (" + a + "), or to any address by its spending key, with the cosigner if it has one": {Rekey: "plus_cosigned", RekeyTo: []string{a}},
 	} {
 		if got := key.ProgramText(); got != want {
 			t.Errorf("ProgramText = %q, want %q", got, want)
+		}
+	}
+	// A list the file does not give is taken as unknown, not as empty.
+	for _, rekey := range []string{"only_these", "plus_cosigned"} {
+		if got := (KeyHandoff{Rekey: rekey}).ProgramText(); got != "rekeys under a setting that is not recognised: take it that it may, to any address" {
+			t.Errorf("%s with no list: ProgramText = %q", rekey, got)
 		}
 	}
 	digest := strings.Repeat("ab", 32)

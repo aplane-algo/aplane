@@ -92,10 +92,11 @@ func TestFileChangeToolFilesAnAsset(t *testing.T) {
 		t.Fatalf("op = %+v", op)
 	}
 
+	// What the operator rejected is filed again, if asked.
 	n.vault.End(signerapi.ChangeStateRejected, "not this one")
-	refusal := n.refused("file_change", asset, ToolChangeRejected)
-	if !strings.Contains(refusal.Detail, "not this one") || len(n.vault.Writes()) != 1 {
-		t.Fatalf("refusal = %+v, writes %q", refusal, n.vault.Writes())
+	var refiled FileChangeResult
+	if n.do("file_change", asset, &refiled); refiled.AlreadyFiled || refiled.Change.ID == filed.Change.ID || len(n.vault.Writes()) != 2 {
+		t.Fatalf("file_change after a rejection = %+v, writes %q", refiled, n.vault.Writes())
 	}
 	n.refused("file_change", args{"node": "finance-signer", "asset": args{"network": "nowhere", "asset_id": 1}}, ToolNodeRefused)
 
@@ -151,6 +152,13 @@ func TestFileChangeToolFilesPolicies(t *testing.T) {
 	if !again.AlreadyFiled || again.Change.ID != filed.Change.ID {
 		t.Fatalf("file_change again = %+v", again)
 	}
+	// What the operator rejected is filed again, if asked.
+	n.vault.End(signerapi.ChangeStateRejected, "not these")
+	var refiled FileChangeResult
+	if n.do("file_change", request, &refiled); refiled.AlreadyFiled || refiled.Change.ID == filed.Change.ID {
+		t.Fatalf("file_change after a rejection = %+v", refiled)
+	}
+	filed = refiled
 
 	// Other content for a key with an open change is the node's to refuse, and
 	// no change is withdrawn for it.
@@ -221,83 +229,16 @@ func TestFileChangeToolFilesAReference(t *testing.T) {
 	if n.do("file_change", reference("finance-cosigner", ours.Selector), &again); !again.AlreadyFiled || again.Change.ID != filed.Change.ID {
 		t.Fatalf("file_change again = %+v", again)
 	}
+	n.vault.End(signerapi.ChangeStateRejected, "not this one")
+	var refiled FileChangeResult
+	if n.do("file_change", reference("finance-cosigner", ours.Selector), &refiled); refiled.AlreadyFiled || refiled.Change.ID == filed.Change.ID {
+		t.Fatalf("file_change after a rejection = %+v", refiled)
+	}
 	n.vault.Approve()
 	var held ReferencesResult
 	n.do("list_references", args{"node": "finance-signer"}, &held)
 	if !slices.ContainsFunc(held.References, func(r signerapi.CosignerReferenceInfo) bool { return r.Name == "ops-cosigner" }) {
 		t.Fatalf("references = %+v", held)
-	}
-}
-
-// No document the operator rejected is filed again, alone or in other company,
-// while the node lists the change; another document is.
-func TestFileChangeToolFilesNoRejectedDocument(t *testing.T) {
-	n := newToolNet(t)
-	selectors := map[string]string{}
-	for _, label := range []string{"a", "b", "c"} {
-		var made GenerateKeyResult
-		n.do("generate_key", args{"node": "finance-signer", "key_type": "native.ed25519", "label": label}, &made)
-		selectors[label] = made.Selector
-		n.write(map[string]string{
-			label + ".json":  policytest.Signer(t, made.Selector, `{"max_fee_microalgos": "5000"}`),
-			label + "2.json": policytest.Signer(t, made.Selector, `{"max_fee_microalgos": "6000"}`),
-		})
-	}
-	file := func(paths ...string) args {
-		var policies []args
-		for _, path := range paths {
-			policies = append(policies, args{"selector": selectors[path[:1]], "path": path + ".json"})
-		}
-		return args{"node": "finance-signer", "policies": policies}
-	}
-	refused := func(want string, paths ...string) {
-		t.Helper()
-		writes := len(n.vault.Writes())
-		if refusal := n.refused("file_change", file(paths...), ToolChangeRejected); !strings.Contains(refusal.Detail, want) || len(n.vault.Writes()) != writes {
-			t.Errorf("file_change %q: %s", paths, refusal.Detail)
-		}
-	}
-	filed := func(paths ...string) {
-		t.Helper()
-		var result FileChangeResult
-		if n.do("file_change", file(paths...), &result); result.AlreadyFiled || result.Change.State != signerapi.ChangeStatePending {
-			t.Fatalf("file_change %q = %+v", paths, result)
-		}
-	}
-
-	// One document: that one, in any company, and no other.
-	filed("a")
-	n.vault.End(signerapi.ChangeStateRejected, "the fee is too high")
-	refused("the fee is too high", "a")
-	refused("the fee is too high", "a", "b")
-	filed("a2", "b")
-
-	// Several: the node does not say what each was, so none for those keys,
-	// though a key it does not name is free.
-	n.vault.End(signerapi.ChangeStateRejected, "not these")
-	refused("not these", "a2", "b")
-	refused("held the documents", "a2", "b", "c")
-	refused("does not say", "b")
-	refused("does not say", "a", "b2", "c")
-	refused("does not say", "b2")
-	// With the way on, which is a person's to choose.
-	refused("for the person you work for to decide. Once they have, put the corrected documents in the deployment file and run deployment_apply, or wait until the node stops listing", "b2")
-	filed("c")
-
-	// A change that ended otherwise is no rejection.
-	n.vault.End(signerapi.ChangeStateExpired, "")
-	filed("c")
-}
-
-// A rejected change whose request ID is of another form, filed with this
-// agent's key by something else, does not say what it held either.
-func TestFileChangeToolTakesAnUnknownRejectionForTheSame(t *testing.T) {
-	n := newToolNet(t)
-	n.write(map[string]string{"default.json": policytest.Signer(t, "default", "")})
-	n.vault.AddChange(signerapi.Change{ID: "chg-x", RequestID: "mine", Kind: signerapi.ChangeKindPolicies, State: signerapi.ChangeStateRejected, Selectors: []string{"default"}, Reason: "no"})
-	request := args{"node": "finance-signer", "policies": []args{{"selector": "default", "path": "default.json"}}}
-	if refusal := n.refused("file_change", request, ToolChangeRejected); !strings.Contains(refusal.Detail, "chg-x") {
-		t.Fatalf("refusal = %+v", refusal)
 	}
 }
 

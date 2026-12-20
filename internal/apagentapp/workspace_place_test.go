@@ -364,7 +364,7 @@ func TestToolsHoldADeploymentsPathsToTheirNames(t *testing.T) {
 		n.refused("check_policy", args{"path": "p.json", "deployment": path}, ToolWorkspaceRefused)
 	}
 	for _, path := range []string{".d.resolved.yaml", "a b.resolved.yaml", "é.resolved.yaml"} {
-		if refusal := n.refused("deployment_status", args{"file": "d.yaml", "write_resolved": path}, ToolWorkspaceRefused); !strings.Contains(refusal.Detail, "a name holds only") {
+		if refusal := n.refused("deployment_status", args{"file": "d.yaml", "write_resolved": path}, ToolWorkspaceRefused); !strings.Contains(refusal.Detail, "it holds only A-Z a-z 0-9 . _ and -, starts with a letter, a digit or _, and has at most 255 characters") {
 			t.Errorf("write_resolved %s: %s", path, refusal.Detail)
 		}
 	}

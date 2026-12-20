@@ -168,7 +168,7 @@ func rekeyLines(step HumanStep, op *Op, target KeyHandoff) []string {
 	}
 	// Only a program that allows no rekey at all is sure to keep the account.
 	effect := "Effect      "
-	if target.Rekey == boundary.RekeyRefused && len(target.RekeyTo) == 0 {
+	if target.Rekey == boundary.RekeyRefused {
 		effect = "One way     "
 	}
 	lines = append(lines, "Approval    "+op.Review+".", effect+fmt.Sprintf("After this, only %s authorizes the account.", step.Target))
@@ -263,14 +263,14 @@ func (key KeyHandoff) ProgramText() string {
 func exitText(key KeyHandoff) string {
 	listed := fmt.Sprintf("to the %d on its rekey-to list (%s)", len(key.RekeyTo), recognisedList(key.RekeyTo, validAddress))
 	switch {
-	case key.Rekey != boundary.RekeyRefused && key.Rekey != boundary.RekeySpendingKey:
-		return "under a setting that is not recognised: take it that it may, to any address"
-	case key.Rekey != boundary.RekeyRefused && len(key.RekeyTo) > 0:
-		return listed + ", or to any address by its spending key, with the cosigner if it has one"
-	case key.Rekey != boundary.RekeyRefused:
-		return "by its spending key, with the cosigner if it has one, to any address"
-	case len(key.RekeyTo) > 0:
+	case key.Rekey == boundary.RekeyRefused:
+		return "never"
+	case key.Rekey == boundary.RekeyOnlyThese && len(key.RekeyTo) > 0:
 		return "only " + listed
+	case key.Rekey == boundary.RekeySpendingKey:
+		return "by its spending key, with the cosigner if it has one, to any address"
+	case key.Rekey == boundary.RekeyPlusCosigned && len(key.RekeyTo) > 0:
+		return listed + ", or to any address by its spending key, with the cosigner if it has one"
 	}
-	return "never"
+	return "under a setting that is not recognised: take it that it may, to any address"
 }

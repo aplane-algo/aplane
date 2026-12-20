@@ -2444,7 +2444,9 @@ since a node refuses an agent that names a reference or gives the raw
 
 **Order.** A key follows the keys its generation parameters name. A cycle is
 refused with its label path, and where a key on it is a rekey's target, with
-the account to name instead. `names_authorizer` warns of an address position
+the account to name instead. Where accounts name each other as recipients and
+not every one is such a target, it has the way out: an ordinary account for each,
+named in the others' parameters and rekeyed to the key that limits it. `names_authorizer` warns of an address position
 that names a rekey's target: on chain the rekeyed account's own address sends
 and receives.
 
@@ -2576,13 +2578,28 @@ a status and a code (`apagentapp.OpCode`, a closed set):
     `unresolved policy_unreadable`. So has one that several nodes hold when the
     file declares it on none of them (`authorizer.nodes`): which one signs is
     its holder's choice. Where the file declares it, that node is the signer's.
+- **Recovery.** A key whose program keeps a rekey-to list gets
+  `recovery_rekey_refused` when an address on that list can be no rekey target,
+  which a signer that holds the target refuses before policy, and another
+  leaves to policy alone (the detail says which, and that the list can be
+  corrected only before the key is generated), or when its policy, as the file has it,
+  refuses a rekey to one, at the minimum fee, with the rules and, for a route
+  miss, the route it lacks. The detail has the assistant ask first, since a shut
+  way out may be meant, and for a key that follows the default, open it with a
+  document of the key's own rather than a changed default. It is tried for each account the key is to authorize, on the rekey's
+  network, or for no rekey's target for the key's own account, on the networks
+  its routes name, or all the node maps when they are no allow-list. It is the
+  file's document, or the node's default where the key follows that and the file
+  gives none, so it needs neither the key nor the policy in place, and every
+  plan, an apply's and a status's included, says it. A node the plan blocks
+  gets no such warning, and one whose policy rules apagent does not know gets
+  only the first kind.
 - **Changes already filed.** apagent keeps no state. A filing's request ID is
   `ag1:<intent>:<base>:<attempt>`, derived from its content and, for policies,
   the policy set and snapshot it is written against, so the plan finds its own
-  changes in `GET /changes`: an open one is waited on, and content an operator
-  rejected is `blocked` while the node keeps the receipt. Any other ended change
-  of content that is not live, one the agent withdrew itself included, is
-  proposed again under a new attempt. An asset's or a reference's open change is
+  changes in `GET /changes`: an open one is waited on. Any ended change of
+  content that is not live, one the operator rejected or the agent withdrew
+  itself included, is proposed again under a new attempt. An asset's or a reference's open change is
   recognized by what it names too, however it was filed. `supersedes` lists the
   pending policies changes with other content for a key the file gives a policy,
   the default included, which apply withdraws, and `ends` the stale ones the
@@ -2603,10 +2620,13 @@ a status and a code (`apagentapp.OpCode`, a closed set):
   is `waiting change_pending`, or when that is live already the change is listed
   by itself, and apply files it again. One the file does not ask for is left to
   the node's operator.
-- **Rejected documents.** A proposal that files a document again from a rejected
-  change warns and names that change (`rejected_document`). A receipt keeps only
-  a digest of everything its change held, so the plan knows this while every
-  document of that change is still as the file has it.
+- **Rejected documents.** A policies change that files again, alone or beside
+  other documents, the documents of a change the operator rejected warns, with
+  the change and its reason (`rejected_document`), while it is proposed and while
+  it is open, so an apply's answer says it too. It refuses nothing: whether to
+  go on is the person's to decide. A receipt keeps only a digest of everything
+  its change held, so the plan knows this while every document of that change is
+  still as the file has it.
 - **Rounds** are the rounds of review a node's changes take: references and
   assets, 16 open changes at a time, then policies.
 - **The default.** Where the plan generates keys it explains the node's current
@@ -2638,11 +2658,10 @@ decided.
   minute's reads to itself. Once every other operation is `matched`, the next
   step is `status`, for the rekeys, made or not.
 - **Once a run.** A change that ended without its content (`expired`,
-  `failed`, `unknown`, withdrawn) is filed again, under the next attempt, once
+  `failed`, `unknown`, `rejected`, withdrawn) is filed again, under the next attempt, once
   a run; after that the operation is `waiting already_tried`, or `blocked
   change_failed`. A filing the node carried out without answering counts, once
-  the node lists its change as ended. An operator's rejection is not filed
-  again. A key is generated once a run.
+  the node lists its change as ended. A key is generated once a run.
 - **A superseded change that could not be withdrawn** makes its operation
   `blocked`, with the refusal's code, the change's ID in the detail and
   `supersedes`, and the run not settled, whatever else the operation waits for.
@@ -2733,7 +2752,8 @@ access token, no balance, and not whether an account can spend.
 - **The handoff** (`handoff`) is what each node holds of the deployment, for
   its operator to compare in apadmin: the pinned host key, the default's digest,
   and each key's selector, type, the program's bounds (spend effects, maximum
-  fee, recipients and rekey rule), cosigner and the nodes that hold it, and
+  fee, recipients and rekey authority, in a boundary file's words, so
+  `only_these` and not the node's `refused` beside a list), cosigner and the nodes that hold it, and
   which policy it follows, with the digest. It comes from the node's answers,
   not from the file, but for the rekey-to list, which a node shows only as a
   digest: the node confirmed the file's when it compared the key. The recipient
@@ -2845,12 +2865,7 @@ whether it only reads, pinned by `internal/apagentapp/testdata/tools.golden`.
 - **`file_change` and `generate_key`** keep what an apply checks of the one
   change: a key is prepared before it is generated, documents are checked against
   the node's context, the request ID is the one an apply derives, content that is
-  open already is not filed twice, content the operator rejected is not filed
-  again (`rejectedBefore`: no document of a rejected change the node still lists,
-  whatever it is grouped with, and since a receipt has one digest of all it held,
-  no document at all for the keys of a rejected change of several: a person then
-  decides, and the deployment file or the receipt's end is the way on), and a
-  reference imports only a witness key this agent generated, read
+  open already is not filed twice, and a reference imports only a witness key this agent generated, read
   from its cosigner. What they leave out, their descriptions say: no deployment
   file is compared, `@node.label` is not expanded, nothing is ordered or waited
   for, and no other change is withdrawn. The node decides in any case.
@@ -2880,7 +2895,14 @@ whether it only reads, pinned by `internal/apagentapp/testdata/tools.golden`.
   put at its path later is not used.
   A deployment file, and its resolved manifest, are in the workspace's own
   directory, so a path means the same in the file, in a tool and in a command.
-- **Offline tools** know the built-in networks and assets. With `deployment` set, an
+- **Offline tools** know the built-in networks and assets. `try_policy` takes a
+  network that is not built in, where the document or the deployment file's
+  rekeys and assets name it, or any valid name for a document that names no
+  network but `*`, as if the node maps it (`Networks.Assuming`): a
+  document names networks by token alone, so it decides as on any node with that
+  mapping, and `assumes` says so. Any other name is refused with the names it
+  would take, so a misspelt one is not tried. It refuses the zero address as a
+  rekey, close or clawback address, which Algorand reads as none. With `deployment` set, an
   `@node.label` is the key's pinned selector or a placeholder, and the result has
   the reference in the placeholder's place.
 

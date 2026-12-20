@@ -174,6 +174,22 @@ func TestDeploymentHandoff(t *testing.T) {
 	requireOp(t, n.status().Plan, "asset:vault/mainnet/8", StatusPropose, "")
 }
 
+// A node gives a list's rekey authority as it gives one without: the handoff
+// says which it is, as the file does.
+func TestHandoffNamesARekeyToList(t *testing.T) {
+	text, files := rekeyNetwork(t, "", "")
+	n := newTestNet(t, text, files)
+	n.converge()
+	guard := n.status().Handoff[0].Keys[1]
+	if guard.Key != "vault.a-guard" || guard.Rekey != "only_these" || !slices.Equal(guard.RekeyTo, []string{addressOf(5)}) {
+		t.Fatalf("guard = %+v", guard)
+	}
+	n.nodes["vault"].EditKey(guard.Selector, func(k *signerapi.KeyInfo) { k.Host.Rekey = "spending_key" })
+	if got := n.status().Handoff[0].Keys[1].Rekey; got != "plus_cosigned" {
+		t.Fatalf("rekey = %s", got)
+	}
+}
+
 // A rekey whose signer is on another node than its target is typed at the
 // signer's.
 func TestDeploymentHandoffAcrossNodes(t *testing.T) {

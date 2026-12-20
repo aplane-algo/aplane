@@ -112,9 +112,10 @@ func TestPlanFilesWithdrawnContentAgain(t *testing.T) {
 		t.Fatalf("B again is attempt %d", again)
 	}
 
+	// Content the operator rejected is filed again too, under the next.
 	vault.AddChange(policiesChange("b2", filed["b2"], signerapi.ChangeStateRejected, "default"))
-	if op := requireOp(t, n.plan(), "pol:vault", StatusBlocked, CodeChangeRejected); op.Change.ID != "b2" {
-		t.Fatalf("blocked on %+v", op.Change)
+	if again := propose("b3", b); again != 3 {
+		t.Fatalf("B after its rejection is attempt %d", again)
 	}
 }
 
@@ -187,7 +188,7 @@ func TestPlanSupersedesEveryOtherPendingPoliciesChange(t *testing.T) {
 		t.Fatalf("supersedes %v", op.Supersedes)
 	}
 	vault.AddChange(policiesChange("wanted", op.Change.RequestID, signerapi.ChangeStateRejected, "default"))
-	if op := requireOp(t, n.plan(), "pol:vault", StatusBlocked, CodeChangeRejected); !slices.Equal(op.Supersedes, others) {
+	if op := requireOp(t, n.plan(), "pol:vault", StatusPropose, ""); !slices.Equal(op.Supersedes, others) {
 		t.Fatalf("supersedes %v", op.Supersedes)
 	}
 }
@@ -378,7 +379,9 @@ func TestPlanReferenceRequest(t *testing.T) {
 		t.Fatalf("request %s, want %s", op.Change.RequestID, want)
 	}
 	n.nodes["vault"].AddChange(signerapi.Change{ID: "c1", RequestID: want, Kind: signerapi.ChangeKindReference, State: signerapi.ChangeStateRejected})
-	requireOp(t, n.plan(), "ref:vault/ops-cosigner", StatusBlocked, CodeChangeRejected)
+	if op := requireOp(t, n.plan(), "ref:vault/ops-cosigner", StatusPropose, ""); op.Change.RequestID != requestID(referenceIntent("ops-cosigner", ops.Address), noBase, 2) {
+		t.Fatalf("request %s after a rejection", op.Change.RequestID)
+	}
 }
 
 // The node's policy moved since the agent filed this content: the node ends
@@ -399,8 +402,9 @@ func TestPlanNamesTheStaleChangeAFilingEnds(t *testing.T) {
 	}
 }
 
-// A document the operator rejected goes into the next change when another
-// document of the node changes, and the plan says so, naming the change.
+// A document the operator rejected is filed again, alone or beside another
+// document of the node, and the plan says so, naming the change, while it is
+// filed and open too; the warning refuses nothing.
 func TestPlanWarnsOfARejectedDocumentFiledAgain(t *testing.T) {
 	n := newTestNet(t, planExample, planExampleFiles(t))
 	n.converge()
@@ -409,38 +413,43 @@ func TestPlanWarnsOfARejectedDocumentFiledAgain(t *testing.T) {
 	rejected := policiesChange("c1", op.Change.RequestID, signerapi.ChangeStateRejected, "default")
 	rejected.Reason = "no fee ceiling"
 	n.nodes["vault"].AddChange(rejected)
-	requireOp(t, n.plan(), "pol:vault", StatusBlocked, CodeChangeRejected)
+	want := []Warning{{Subject: "pol:vault", Code: WarningRejectedDocument, Detail: "this document for default was in change c1, which the operator rejected: no fee ceiling"}}
+	if plan := n.plan(); len(requireOp(t, plan, "pol:vault", StatusPropose, "").Documents) != 1 || !slices.Equal(plan.Warnings, want) {
+		t.Fatalf("alone: warnings %+v", plan.Warnings)
+	}
 
 	n.files["treasury.json"] = strings.Replace(n.files["treasury.json"], `"key":`, `"description": "x", "key":`, 1)
 	plan := n.plan()
-	op = requireOp(t, plan, "pol:vault", StatusPropose, "")
-	if len(op.Documents) != 2 || !plan.Settled() || !slices.Equal(plan.Warnings, []Warning{{Subject: "pol:vault", Code: WarningRejectedDocument,
-		Detail: "change c1, which the operator rejected, held the same document for default, and this change files it again; their reason: no fee ceiling"}}) {
-		t.Fatalf("documents %v, warnings %+v", op.Documents, plan.Warnings)
+	if len(requireOp(t, plan, "pol:vault", StatusPropose, "").Documents) != 2 || !plan.Settled() || !slices.Equal(plan.Warnings, want) {
+		t.Fatalf("with another: warnings %+v", plan.Warnings)
+	}
+	// An apply files it, and its answer says so while the change is open.
+	if result := n.apply(); len(result.Writes) != 1 || !slices.Equal(result.Plan.Warnings, want) {
+		t.Fatalf("apply: writes %+v, warnings %+v", result.Writes, result.Plan.Warnings)
+	}
+	n.approve()
+	if plan := n.plan(); len(plan.Warnings) != 0 {
+		t.Fatalf("in place: warnings %+v", plan.Warnings)
 	}
 
 	// Another content of the rejected document is not the one rejected.
+	n = newTestNet(t, planExample, planExampleFiles(t))
+	n.converge()
 	n.files["signer-default.json"] = capped(t, "200000")
+	n.nodes["vault"].AddChange(rejected)
 	if plan := n.plan(); len(plan.Warnings) != 0 {
-		t.Fatalf("warnings %+v", plan.Warnings)
+		t.Fatalf("other content: warnings %+v", plan.Warnings)
 	}
-	// Nor does a rejected document that is live by now, or was only
-	// withdrawn, count.
+	// Nor does one that was only withdrawn.
 	n.files["signer-default.json"] = capped(t, "100000")
 	withdrawn := rejected
-	withdrawn.State = signerapi.ChangeStateWithdrawn
-	n.nodes["vault"].AddChange(withdrawn)
-	if plan := n.plan(); len(plan.Warnings) != 0 {
+	withdrawn.ID, withdrawn.State = "c2", signerapi.ChangeStateWithdrawn
+	m := newTestNet(t, planExample, planExampleFiles(t))
+	m.converge()
+	m.files["signer-default.json"] = capped(t, "100000")
+	m.nodes["vault"].AddChange(withdrawn)
+	if plan := m.plan(); len(plan.Warnings) != 0 {
 		t.Fatalf("withdrawn: warnings %+v", plan.Warnings)
-	}
-	n.nodes["vault"].AddChange(rejected)
-	live, _, err := n.bundle.Policy("signer-default.json", resolverOf(plan))
-	if err != nil {
-		t.Fatal(err)
-	}
-	n.nodes["vault"].SetPolicy("default", string(live))
-	if plan := n.plan(); len(plan.Warnings) != 0 {
-		t.Fatalf("live: warnings %+v", plan.Warnings)
 	}
 }
 

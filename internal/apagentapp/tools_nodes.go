@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy"
@@ -288,8 +287,7 @@ type referenceParams struct {
 }
 
 // fileChange files one change as an apply does: not while one runs, under the
-// request ID its content gives, and not when the operator rejected the
-// content or the change is open already.
+// request ID its content gives, and not when the change is open already.
 func (t *Toolset) fileChange(ctx context.Context, p fileChangeParams) (any, error) {
 	given := 0
 	for _, has := range []bool{len(p.Policies) != 0, p.Asset != nil, p.Reference != nil} {
@@ -358,15 +356,9 @@ func (t *Toolset) fileChange(ctx context.Context, p fileChangeParams) (any, erro
 		}
 		s = referenceStanding(changes, p.Reference.Name, witness.Address)
 	}
-	switch {
-	case s.open != nil:
+	if s.open != nil {
 		result.Change, result.AlreadyFiled = *s.open, true
 		return result, nil
-	case s.rejected != nil:
-		return nil, &toolFailure{code: ToolChangeRejected, text: fmt.Sprintf("the operator rejected this content in change %s: %s", s.rejected.ID, s.rejected.Reason)}
-	}
-	if err := rejectedBefore(changes, docs); err != nil {
-		return nil, err
 	}
 	filing.RequestID = s.request
 	answer, err := client.FileChange(ctx, filing)
@@ -375,33 +367,6 @@ func (t *Toolset) fileChange(ctx context.Context, p fileChangeParams) (any, erro
 	}
 	result.Change = answer.Change
 	return result, nil
-}
-
-// rejectedBefore refuses policy documents when an operator may have rejected
-// one of them, in whatever company: a person said no to it, and a smaller or a
-// larger change is no answer to that. A receipt keeps its selectors and, in its
-// request ID, one digest of all it held. That tells whether a change of one
-// document held the same one. Of a change of several, or one with an ID of
-// another form, it does not say which of them is in docs again, so each key it
-// names is refused.
-func rejectedBefore(changes []signerapi.Change, docs []desiredDocument) error {
-	for _, c := range changes {
-		held := documentsFor(docs, c.Selectors)
-		if c.Kind != signerapi.ChangeKindPolicies || c.State != signerapi.ChangeStateRejected || held == nil {
-			continue
-		}
-		id, ours := parseRequestID(c.RequestID)
-		same := policiesIntent(digestsOf(held)) == id.intent
-		if ours && !same && len(c.Selectors) == 1 {
-			continue
-		}
-		text := fmt.Sprintf("the operator rejected change %s, which held the documents for %s: %s", c.ID, strings.Join(c.Selectors, ", "), c.Reason)
-		if !same {
-			text = fmt.Sprintf("the operator rejected change %s, with documents for %s: %s. The node does not say whether a document is one of those, so this tool files none for these keys while the node lists that change. How to go on is for the person you work for to decide. Once they have, put the corrected documents in the deployment file and run deployment_apply, or wait until the node stops listing the change, 7 days after its rejection", c.ID, strings.Join(c.Selectors, ", "), c.Reason)
-		}
-		return &toolFailure{code: ToolChangeRejected, text: text}
-	}
-	return nil
 }
 
 // policyDocuments reads the policy files of a change, each in the canonical
@@ -484,7 +449,7 @@ func (t *Toolset) deploymentApply(ctx context.Context, p deploymentParams) (any,
 
 type deploymentStatusParams struct {
 	File          string `json:"file" doc:"the deployment file's name in the workspace, such as deployment.yaml"`
-	WriteResolved string `json:"write_resolved,omitempty" doc:"the name of a new file to write the resolved manifest to, beside the deployment file: <name>.resolved.yaml"`
+	WriteResolved string `json:"write_resolved,omitempty" doc:"the name of a new file to write the resolved manifest to: in the workspace itself, not in a subdirectory, ending in .resolved.yaml, such as deployment.resolved.yaml"`
 }
 
 func (t *Toolset) deploymentStatus(ctx context.Context, p deploymentStatusParams) (any, error) {

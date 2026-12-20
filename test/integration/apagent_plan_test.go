@@ -739,6 +739,22 @@ func (w *planWorld) planVariants(converged apagentapp.Plan, text string) {
 	}
 	w.requirePlanned(w.plan(rotating), map[string]string{"gen:vault.turning": "conflict contract_unverifiable", "gen:vault.hot": "matched"})
 
+	// The node shows that the reserve's program keeps a list, which a policy of
+	// other routes alone shuts.
+	reserve, err := os.ReadFile(filepath.Join(w.workspace, "reserve.json"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.write("reserve.json", policytest.Signer(w.t, "@vault.reserve", fmt.Sprintf(`{"transfer_policy": {"on_no_route": "reject", "routes": [
+		{"id": "to-hot", "networks": [%q], "sources": ["@vault.reserve"], "assets": ["algo"], "destinations": ["@vault.hot"]}]}}`, w.network)))
+	plan = w.plan(text)
+	w.requirePlanned(plan, map[string]string{"pol:vault": "propose"})
+	if len(plan.Warnings) != 1 || plan.Warnings[0].Code != apagentapp.WarningRecoveryRekeyRefused || plan.Warnings[0].Subject != "gen:vault.reserve" ||
+		!strings.Contains(plan.Warnings[0].Detail, "on "+w.network+" (rule transfer_policy:route_miss)") {
+		w.t.Fatalf("warnings = %+v", plan.Warnings)
+	}
+	w.write("reserve.json", string(reserve))
+
 	// A rekey waits for the account's signer once its policy and its program
 	// allow it. The node shows that the reserve's program takes only a rekey to
 	// its list, which holds the hot key.
@@ -791,7 +807,8 @@ func (w *planWorld) planOpenChanges(text string) {
 	w.requireConverged(plan)
 	w.requireStale(plan, "vault", overtaken)
 
-	// A rejected document is not filed again, and the plan says why.
+	// A rejected document is filed again if the file asks for it, and the
+	// plan says it was rejected.
 	w.write("treasury.json", w.treasuryPolicy("9000"))
 	plan = w.plan(text)
 	ops = w.requirePlanned(plan, map[string]string{"pol:vault": "propose"})
@@ -814,9 +831,10 @@ func (w *planWorld) planOpenChanges(text string) {
 		w.t.Fatalf("filing again answered the withdrawn change %s", withdrawn)
 	}
 	w.reject("vault", rejected, "too high a fee")
-	ops = w.requirePlanned(w.plan(text), map[string]string{"pol:vault": "blocked change_rejected"})
-	if ops["pol:vault"].Change.Reason != "too high a fee" {
-		w.t.Fatalf("change = %+v", ops["pol:vault"].Change)
+	plan = w.plan(text)
+	w.requirePlanned(plan, map[string]string{"pol:vault": "propose"})
+	if len(plan.Warnings) != 1 || plan.Warnings[0].Code != apagentapp.WarningRejectedDocument || !strings.HasSuffix(plan.Warnings[0].Detail, ", which the operator rejected: too high a fee") {
+		w.t.Fatalf("warnings = %+v", plan.Warnings)
 	}
 	w.write("treasury.json", w.treasuryPolicy("0"))
 }

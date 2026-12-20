@@ -9,6 +9,10 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **A policy try refuses the zero address as a rekey, close or clawback
+  address**, which Algorand reads as none: `appolicy try`, saved cases run by
+  `appolicy test`, apadmin's policy editor and apagent's `try_policy` all
+  refuse it and name the field.
 - **Breaking: recovering a rotating account's stage is the operator's alone.**
   apshell's `rotate recover`, the route `POST /admin/rotating/recover` and a
   client's `keys.recover` action are gone. The operator runs
@@ -71,7 +75,9 @@ before it was renamed `enroll`.
     nodes' operators approve them and apply is run again; under `direct` one
     run does it. apagent keeps no state, so a run after any failure goes on
     from what the nodes hold, and nothing is written while something is in
-    conflict.
+    conflict. A plan warns of a key whose policy refuses the rekey its own
+    program keeps for recovery, and of a document it files again that an
+    operator rejected, with their reason.
   - **`deployment status FILE`** says whether the deployment is `converged`,
     `pending`, `blocked` or in `conflict`, shows what each node holds for its
     operator to compare, and lists what is left to people, with the `apshell`
@@ -85,8 +91,11 @@ before it was renamed `enroll`.
     checks, and reading and writing the deployment files in `DIR`, a directory
     of its own: one that is, holds or is inside a signer's or a client's data
     directory is refused, and `write_files` takes deployment, boundary and
-    policy files only. `reference` is the manual the assistant reads
-    ([USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md)). No tool makes the key,
+    policy files only. `try_policy` also tries a network that is not built in,
+    when the document or the deployment file names it, or the document names
+    no network but `*`, as if the node maps it, and says so. `reference` is the manual the assistant
+    reads ([USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md)), with an example of
+    accounts that can pay only each other. No tool makes the key,
     adds or removes a node, trusts a host key or enrolls, and none waits for
     an operator. What an assistant writes to a node in `direct` mode takes
     effect with nobody's review. Before funding or rekeying an account, a person

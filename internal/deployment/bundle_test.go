@@ -202,6 +202,50 @@ func TestBindReportsACycleWithItsPath(t *testing.T) {
 	}
 }
 
+// A cycle of accounts that no rekey guards has another way out than naming
+// the accounts: there are none yet.
+func TestBindPointsACycleToAnchorAccounts(t *testing.T) {
+	text := `schema: aplane.deployment.v1
+nodes: {vault: {endpoint: e, role: signer}}
+keys:
+  vault.a: {key_type: aplane.falcon1024.v1, parameters: {recipients: ["@vault.b"]}, policy: inherit}
+  vault.b: {key_type: aplane.falcon1024.v1, parameters: {recipients: ["@vault.a"]}, policy: inherit}
+`
+	problems := bindRefusal(t, text, nil)
+	if len(problems) != 1 || problems[0].Code != CodeCycle || !strings.HasPrefix(problems[0].Detail, "generation parameters form a cycle: vault.a → vault.b → vault.a; ") {
+		t.Fatalf("problems = %+v", problems)
+	}
+	for _, step := range []string{"an ordinary account for each", "name those accounts", "rekey each", "anchor accounts"} {
+		if !strings.Contains(problems[0].Detail, step) {
+			t.Errorf("detail lacks %q: %s", step, problems[0].Detail)
+		}
+	}
+
+	// Nor is every key on it a rekey's target when the last is.
+	guarded := text + "rekeys:\n  - {network: mainnet, account: " + addressB + ", to: \"@vault.a\"}\n"
+	if problems := bindRefusal(t, guarded, nil); len(problems) != 1 || !strings.Contains(problems[0].Detail, "anchor accounts") || !strings.Contains(problems[0].Detail, "vault.a guards") {
+		t.Errorf("problems = %+v", problems)
+	}
+	// Recipients a boundary file names count as a key's own.
+	bounded := strings.Replace(text, `parameters: {recipients: ["@vault.b"]}`, `boundary: a.yaml`, 1)
+	file := map[string][]byte{"a.yaml": []byte("schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@vault.b\"]\nrekey: {authority: refused}\n")}
+	if problems := bindRefusal(t, bounded, file); len(problems) != 1 || problems[0].Code != CodeCycle || !strings.Contains(problems[0].Detail, "anchor accounts") {
+		t.Errorf("boundary file: problems = %+v", problems)
+	}
+	// Anchors help where accounts name each other as recipients, and not
+	// with rekey-to lists, nor a key that names itself.
+	for name, cycle := range map[string]string{
+		"rekey-to lists":        strings.ReplaceAll(text, `{recipients: ["@vault.b"]}`, `{rekey_authority: only_these, rekey_to: ["@vault.b"]}`),
+		"itself":                strings.Replace(text, `{recipients: ["@vault.b"]}`, `{recipients: ["@vault.a"]}`, 1),
+		"partly":                strings.Replace(text, `{recipients: ["@vault.b"]}`, `{rekey_authority: only_these, rekey_to: ["@vault.b"]}`, 1),
+		"partly, the other way": strings.Replace(text, `{recipients: ["@vault.a"]}`, `{rekey_authority: only_these, rekey_to: ["@vault.a"]}`, 1),
+	} {
+		if problems := bindRefusal(t, cycle, nil); len(problems) != 1 || problems[0].Code != CodeCycle || strings.Contains(problems[0].Detail, "anchor") {
+			t.Errorf("%s: problems = %+v", name, problems)
+		}
+	}
+}
+
 // A position that names a rekey's target, which on chain is no account, is
 // advised against, wherever it is: a parameter, a rekey-to list, a policy
 // route. A document's own key is not.

@@ -143,7 +143,6 @@ A call that fails answers with `code`, `detail`, and where they apply
 | `deployment_invalid` | The deployment file is refused, for each of `problems` | Correct the file (section 4) |
 | `policy_invalid` | A policy document is refused, for `policy_problems` | Correct the document |
 | `change_too_large` | More documents or bytes than one change holds | Split it |
-| `change_rejected` | The operator rejected this content, or a document that may be in it | Ask them; do not file it again |
 | `change_not_pending` | The change was decided, or is being applied | `list_changes` |
 | `apply_running` | Another apply or write with these credentials runs, from the command line perhaps | Wait for it to end |
 | `not_converged` | No resolved manifest was written: the deployment is not in place yet | Follow the status in `result` |
@@ -166,15 +165,6 @@ A call that fails answers with `code`, `detail`, and where they apply
 
 A message that is over 32 MiB, or that has one argument twice, is no call: your
 client gets a protocol error for it, and the next call works.
-
-**After a rejection, `file_change` files nothing of the rejected change again**
-while the node lists it, alone or with other documents. For a rejected change of
-one document it compares the content, so a corrected document for that key is
-filed. The node does not say what each of several documents was, so after a
-rejected change of several, every key it names is refused here, whatever the
-document. Tell the person, with the reason. Once they have decided, put the
-corrected documents in the deployment file and call `deployment_apply`, or wait
-until the node stops listing the change, 7 days after its rejection.
 
 ## 4. The deployment file
 
@@ -229,7 +219,8 @@ every address. Elsewhere it stays plain text. Never invent an address: use
 **Order.** You write none. Keys are generated after those they name, so no two
 may name each other. An account that names a rekeyed account's new key as a
 recipient likely means the rekeyed account itself, whose address stays its own
-(`names_authorizer`).
+(`names_authorizer`). Accounts that are to pay only each other are made as
+"Anchor accounts" in section 5 shows.
 
 A **boundary file** is the same choice as `parameters`, for a key type that
 takes one, and suits long lists:
@@ -284,7 +275,7 @@ account without bounds. `recipients` lists whom it may pay, or
 | `rekey_chain` | A target that is itself rekeyed: Algorand follows no chain |
 | `too_many_rekeys` | More than 20 rekeys to keys of one node |
 | `boundary` | A boundary file its own grammar refuses |
-| `cycle` | Keys whose parameters name each other |
+| `cycle` | Keys whose parameters name each other. Accounts can be limited to each other all the same: see "Anchor accounts" in section 5 |
 
 ## 5. Policy files
 
@@ -399,12 +390,74 @@ also `sender`, `txid`, `type`, `fee` and `rekey_to`; for a movement also `kind`,
 `check_policy` gives each problem a `pointer` into the document and a
 `severity`: an `error` is refused, a `warning` is advice to pass on. Offline it
 knows the built-in networks and assets only; `deployment_plan` checks against
-the node itself. `try_policy` answers `approve`, `review`, `reject`,
+the node itself. `try_policy` takes another network that the document or the
+deployment file names as if the node maps it, and says so; for a document that
+names no network but `*`, any valid name. `rekey_to`, `close_to`
+and `clawback_from` take no zero address, which Algorand reads as none. `try_policy` answers `approve`, `review`, `reject`,
 `default` (no rule decides, so the operator default does) or `conditional_approve` (a
 cosigner's external checks decide), and lists what it assumed. Name the `network`
 the transaction will really be on, since a document can decide otherwise on
 another. `answers` gives, by check ID, the JSON text a check's source would answer
 with. Try what must be refused as well as what must pass.
+
+### Anchor accounts
+
+Keys whose programs name each other cannot be generated (`cycle`), yet accounts
+can be limited to each other. Declare an ordinary account for each, the
+*anchor*. Its address stays the same whatever key authorizes it. For each, also
+declare a *guard*, a key whose program names the other anchors, never the other
+guards, and rekey the anchor to it. Here `vault.a` and `vault.b` may pay only
+each other, and `vault.recovery`, under no program, can take over both:
+
+```yaml
+schema: aplane.deployment.v1
+nodes:
+  vault: {endpoint: finance-signer, role: signer}
+keys:
+  vault.a:        {key_type: native.ed25519, policy: inherit}
+  vault.b:        {key_type: native.ed25519, policy: inherit}
+  vault.recovery: {key_type: native.falcon1024, policy: inherit}
+  vault.a-guard:
+    key_type: aplane.falcon1024.v1
+    parameters: {spend_effects: pay, recipients: ["@vault.b"], rekey_authority: only_these, rekey_to: ["@vault.recovery"]}
+    policy: policies/a-guard.json
+  vault.b-guard:
+    key_type: aplane.falcon1024.v1
+    parameters: {spend_effects: pay, recipients: ["@vault.a"], rekey_authority: only_these, rekey_to: ["@vault.recovery"]}
+    policy: policies/b-guard.json
+rekeys:
+  - {network: mainnet, account: "@vault.a", to: "@vault.a-guard"}
+  - {network: mainnet, account: "@vault.b", to: "@vault.b-guard"}
+```
+
+`policies/a-guard.json` is below; `policies/b-guard.json` is the same with
+`vault.a` and `vault.b` exchanged throughout. The sender is the anchor, so `sources` names it and not the guard:
+
+```json
+{
+  "format": "aplane.policy.v1", "role": "signer", "key": "@vault.a-guard",
+  "rekeys": "reject_foreign_rekey",
+  "reject_close_remainder": true, "reject_asset_close": true, "reject_clawback": true,
+  "always_review_warnings": true, "auto_approve_self_noop_transfer": false,
+  "max_fee_microalgos": "20000",
+  "transaction_types": {"*": "reject", "pay": "allow"},
+  "transfer_policy": {
+    "on_no_route": "reject", "close_on_no_route": "reject", "clawback_on_no_route": "reject",
+    "routes": [
+      {"id": "to-b", "networks": ["mainnet"], "sources": ["@vault.a"], "assets": ["algo"], "destinations": ["@vault.b"]},
+      {"id": "handover", "networks": ["mainnet"], "sources": ["@vault.a"], "assets": ["algo"], "destinations": ["self"]}
+    ]
+  }
+}
+```
+
+- **Nothing is restricted before the rekeys are made**, by a person, on each
+  network. Until then each anchor's own key may spend to anyone.
+- **A handover needs the `self` route.** It is a rekey to an address on the
+  guard's list, which is a payment of 0 ALGO from the account to itself. Where
+  the policy refuses it, the plan warns (`recovery_rekey_refused`). To try it,
+  set `rekey_to` and `rekey_held`: an address on the list counts as held.
+- A program limits whom its account pays, not who pays the account.
 
 ## 6. The order of work
 
@@ -420,12 +473,15 @@ with. Try what must be refused as well as what must pass.
 6. `deployment_apply`. It does what can be done now and says in `next` who acts.
 7. On `review_changes`, give the operator the change IDs, and stop. When they
    are done, apply again. References and assets come first and policies after,
-   so under review this takes two rounds or more.
+   so under review this takes two rounds or more. If they rejected a change,
+   tell the person, with the reason, and apply again only once they have
+   decided (rule 6): an apply files the same content again.
 8. When nothing but rekeys is left, `deployment_status` gives `human_steps`.
    Hand them over as section 8 says. Never ask for an account to be funded or
    rekeyed before then.
-9. When it is `converged`, call it with `write_resolved` to write the file with
-   every key pinned, and tell the person to keep it with the files it lists.
+9. When it is `converged`, call it with `write_resolved`, the name of a new file
+   in the workspace itself that ends in `.resolved.yaml`, such as
+   `deployment.resolved.yaml`. It holds the file with every key pinned: tell the person to keep it with the files it lists.
 
 A new chat goes on from the workspace and the nodes: read the files and call
 `deployment_status`. An apply is safe to repeat after any failure. It may take
@@ -436,7 +492,9 @@ minutes, up to ten for each node that answers slowly.
 A plan has `nodes`, `ops`, and where there are any `networks`, `unresolved` and
 `warnings`. An apply has the `writes` it sent, the `plan` after them and `next`.
 A status has `state`, `plan`, `open_changes`, `next`, `handoff` (what each node
-holds, for its operator to compare), `human_steps` with their `step_notes`, and,
+holds, for its operator to compare; a key's `rekey` there is the authority, in a
+boundary file's words, and with `only_these` no address but those in `rekey_to`
+is allowed), `human_steps` with their `step_notes`, and,
 when one was written, `resolved`.
 
 An operation has an `id`, a `kind`, a `status`, and mostly a `code` and a
@@ -477,7 +535,7 @@ An operation has an `id`, a `kind`, a `status`, and mostly a `code` and a
 | Code | Who | Does what |
 |---|---|---|
 | `resolve_conflict` | The deployment's owner | Decides between the file and what the node holds. Do not choose for them |
-| `review_changes` | The node's operator | Approves or rejects `changes` in `apadmin`; then you apply again |
+| `review_changes` | The node's operator | Approves or rejects `changes` in `apadmin`; then you apply again, or after a rejection tell the person and wait for their decision (rule 6) |
 | `node_operator` | The node's operator | What the operations' details say: unlocks the node, enables a key type |
 | `fix_deployment` | You, with the owner | Correct the file, or settle the change the operation names |
 | `apply` | You | Call `deployment_apply` |
@@ -493,7 +551,6 @@ An operation has an `id`, a `kind`, a `status`, and mostly a `code` and a
 | `dependency` | Waits for the operations in `depends_on` |
 | `unpinned` | A new key will be created |
 | `change_pending` | Your change is open: the operator reviews it, or the node is applying it |
-| `change_rejected` | The operator rejected this content. Change what they object to |
 | `change_unwanted` | An open change of yours asks for something the file does not. The person decides; `withdraw_change` ends it |
 | `change_failed` | The node could not apply the change |
 | `change_conflict` | Another open change of yours is for the same thing |
@@ -587,12 +644,12 @@ A change, as `list_changes` gives it, has a `state`:
 |---|---|
 | `names_authorizer` | An address names a key some rekey makes an authorizer: the rekeyed account was likely meant |
 | `rekey_cross_node` | The target is on another node: spenders must then connect to that one |
-| `recovery_rekey_refused` | The target's policy refuses the rekey its own program keeps for recovery |
+| `recovery_rekey_refused` | A rekey a key's own program keeps for recovery cannot be made: its policy refuses it, or the address can be no rekey target. It may be meant: ask the person before you change anything. For a key that follows the node default, open it with a policy of the key's own, never by changing the default. A key is tried for the accounts declared to be rekeyed to it, and without any as an account of its own |
 | `rekey_from_listed_address` | The account looks recovered: see `decide_rekey` |
 | `rekey_from_other_address` | The account answers to an address nobody here expects |
 | `strands_held_key` | Creating this key leaves another, made with an earlier one, in conflict for good |
 | `reference_other_name` | The node has the witness under another name, which serves as well |
-| `rejected_document` | A document goes out again that was in a rejected change |
+| `rejected_document` | A policy document goes out, unchanged since it was in a change the operator rejected, as the detail says with their reason. Nothing stops it: tell the person, and apply only once they have decided (rule 6) |
 
 ## 8. What only people do
 
