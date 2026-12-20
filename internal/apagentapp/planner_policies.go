@@ -61,6 +61,7 @@ func (p *planner) policies(node string) *Op {
 	p.ops[op.ID] = op
 	if !p.nodeBlocked(op, node) {
 		p.evalPolicies(op, node)
+		p.run.hold(op, p.views[node].changes)
 	}
 	return op
 }
@@ -87,6 +88,7 @@ func (p *planner) evalPolicies(op *Op, node string) {
 	if !ok {
 		return
 	}
+	p.documents[node] = docs
 	met := true
 	for _, key := range keys {
 		met = waitOn(op, p.gen(key.ID)) && met
@@ -210,8 +212,7 @@ func (p *planner) assetDependencies(node string, docs []desiredDocument) []*Op {
 // proposePolicies settles a node's policies once every key exists: matched
 // when every document is live, else one change with those that differ.
 func (p *planner) proposePolicies(op *Op, view *nodeView, docs []desiredDocument) {
-	var differing []policyDocumentDigest
-	var change []signerapi.PolicyChangeDocument
+	var differing []desiredDocument
 	for _, d := range docs {
 		live := view.defaultDoc
 		if d.selector != policy.DefaultKey {
@@ -222,50 +223,91 @@ func (p *planner) proposePolicies(op *Op, view *nodeView, docs []desiredDocument
 		if live.SHA256 == d.sha256 {
 			continue
 		}
-		differing = append(differing, policyDocumentDigest{Selector: d.selector, SHA256: d.sha256})
-		change = append(change, signerapi.PolicyChangeDocument{Selector: d.selector, Document: string(d.doc)})
+		differing = append(differing, d)
 	}
 	if len(differing) == 0 {
 		op.Status = StatusMatched
-		if op.Supersedes = otherPolicies(view.changes, ""); op.Supersedes != nil {
-			op.set(StatusWithdraw, CodeChangeUnwanted, "every document is in place, and an open policies change of the agent's would replace some")
+		if op.Supersedes = otherPolicies(view.changes, docs, ""); op.Supersedes != nil {
+			op.set(StatusWithdraw, CodeChangeUnwanted, "every document is in place, and an open policies change of the agent's would replace one of them")
 		}
 		return
 	}
 	for _, d := range differing {
-		op.Documents = append(op.Documents, d.Selector)
+		op.Documents = append(op.Documents, d.selector)
 	}
 	sort.Strings(op.Documents)
-	body, err := json.Marshal(policiesRequest(view.context, change))
-	if err != nil || len(change) > maxChangeDocuments || len(body) > maxChangeBody {
-		op.set(StatusBlocked, CodeChangeTooLarge, "%d documents in %d bytes; a change holds at most %d documents in %d bytes", len(change), len(body), maxChangeDocuments, maxChangeBody)
+	filing := policiesFiling(view.context, differing)
+	body, err := json.Marshal(filing)
+	if err != nil || len(differing) > maxChangeDocuments || len(body) > maxChangeBody {
+		op.set(StatusBlocked, CodeChangeTooLarge, "%d documents in %d bytes; a change holds at most %d documents in %d bytes", len(differing), len(body), maxChangeDocuments, maxChangeBody)
 		return
 	}
-	intent := policiesIntent(differing)
+	intent := policiesIntent(digestsOf(differing))
 	op.file(view.changes, standingOf(view.changes, signerapi.ChangeKindPolicies, intent, policiesBase(view.context.PolicySetSHA256, view.context.SnapshotSHA256), nil),
-		fmt.Sprintf("put in place %d of %d documents: %s", len(op.Documents), len(docs), strings.Join(op.Documents, ", ")))
-	op.Supersedes = otherPolicies(view.changes, intent)
+		fmt.Sprintf("put in place %d of %d documents: %s", len(op.Documents), len(docs), strings.Join(op.Documents, ", ")), filing)
+	op.Supersedes = otherPolicies(view.changes, docs, intent)
 	if op.Status == StatusPropose {
 		p.warnOfRejected(op, view.changes, docs)
+		p.waitForAssets(op)
 	}
 }
 
-// policiesRequest is the filing of a policies change written against a node's
-// policy as ctx gives it, less its request ID.
-func policiesRequest(ctx *signerapi.PolicyContextResponse, docs []signerapi.PolicyChangeDocument) signerapi.FileChangeRequest {
-	return signerapi.FileChangeRequest{Kind: signerapi.ChangeKindPolicies, Policies: &signerapi.PolicyChangeContent{
-		BasePolicySetSHA256: ctx.PolicySetSHA256, BaseSnapshotSHA256: ctx.SnapshotSHA256, Documents: docs,
-	}}
+// waitForAssets holds a policies change back until no declared asset of its
+// node is still to be added: an added asset moves the base the change is
+// written against, so the node would end it as stale.
+func (p *planner) waitForAssets(op *Op) {
+	var adding []*Op
+	for _, asset := range p.bundle.Assets {
+		if dep := p.ops[assetOpID(asset.Node, asset.Network, asset.AssetID)]; asset.Node == op.Node && (dep.Status == StatusPropose || dep.Status == StatusWaiting) {
+			adding = append(adding, dep)
+		}
+	}
+	if !waitOn(op, adding...) {
+		op.set(StatusWaiting, CodeDependency, "waits for %s", strings.Join(op.DependsOn, ", "))
+		op.Change, op.Ends = nil, nil
+	}
 }
 
-// otherPolicies lists the agent's pending policies changes for other content
-// than intent, which an operator could still approve. A node's policies go
-// in one change, so apply withdraws each.
-func otherPolicies(changes []signerapi.Change, intent string) []string {
+// policiesFiling is the filing of a policies change with docs, written
+// against a node's policy as ctx gives it.
+func policiesFiling(ctx *signerapi.PolicyContextResponse, docs []desiredDocument) signerapi.FileChangeRequest {
+	content := &signerapi.PolicyChangeContent{BasePolicySetSHA256: ctx.PolicySetSHA256, BaseSnapshotSHA256: ctx.SnapshotSHA256}
+	for _, d := range docs {
+		content.Documents = append(content.Documents, signerapi.PolicyChangeDocument{Selector: d.selector, Document: string(d.doc)})
+	}
+	return signerapi.FileChangeRequest{Kind: signerapi.ChangeKindPolicies, Policies: content}
+}
+
+// documentsFor are those of docs that a change naming selectors is about.
+func documentsFor(docs []desiredDocument, selectors []string) []desiredDocument {
+	var named []desiredDocument
+	for _, d := range docs {
+		if slices.Contains(selectors, d.selector) {
+			named = append(named, d)
+		}
+	}
+	return named
+}
+
+func digestsOf(docs []desiredDocument) []policyDocumentDigest {
+	digests := make([]policyDocumentDigest, len(docs))
+	for i, d := range docs {
+		digests[i] = policyDocumentDigest{Selector: d.selector, SHA256: d.sha256}
+	}
+	return digests
+}
+
+// otherPolicies lists the agent's pending policies changes that name a key of
+// docs, the file's documents for the node, with other content than intent. An
+// operator could still approve one, and the node takes no second change for a
+// key, so apply withdraws each. A change for other keys alone stands beside
+// the file's, and is another file's, perhaps.
+func otherPolicies(changes []signerapi.Change, docs []desiredDocument, intent string) []string {
 	var ids []string
 	for _, c := range changes {
 		id, _ := parseRequestID(c.RequestID)
-		if c.Kind == signerapi.ChangeKindPolicies && isOpen(c) && c.State != signerapi.ChangeStateApplying && (intent == "" || id.intent != intent) {
+		if c.Kind == signerapi.ChangeKindPolicies && isOpen(c) && c.State != signerapi.ChangeStateApplying &&
+			documentsFor(docs, c.Selectors) != nil && (intent == "" || id.intent != intent) {
 			ids = append(ids, c.ID)
 		}
 	}
@@ -282,17 +324,14 @@ func (p *planner) warnOfRejected(op *Op, changes []signerapi.Change, docs []desi
 		if c.Kind != signerapi.ChangeKindPolicies || c.State != signerapi.ChangeStateRejected {
 			continue
 		}
-		var held []policyDocumentDigest
+		held := documentsFor(docs, c.Selectors)
 		var again []string
-		for _, d := range docs {
-			if slices.Contains(c.Selectors, d.selector) {
-				held = append(held, policyDocumentDigest{Selector: d.selector, SHA256: d.sha256})
-				if slices.Contains(op.Documents, d.selector) {
-					again = append(again, d.selector)
-				}
+		for _, d := range held {
+			if slices.Contains(op.Documents, d.selector) {
+				again = append(again, d.selector)
 			}
 		}
-		if again == nil || policiesIntent(held) != id.intent {
+		if again == nil || policiesIntent(digestsOf(held)) != id.intent {
 			continue
 		}
 		detail := fmt.Sprintf("change %s, which the operator rejected, held the same document for %s, and this change files it again", c.ID, strings.Join(again, ", "))

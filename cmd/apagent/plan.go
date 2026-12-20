@@ -20,17 +20,30 @@ import (
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
 
-func runPlan(ctx context.Context, dir, file string, asJSON bool, stdout, stderr io.Writer) int {
-	// The first interrupt ends the plan and closes its connections; a
-	// second one, if that takes long, ends the process.
+// interruptible is ctx until the first interrupt, which ends a deployment
+// command and closes its connections. A second one, if that takes long, ends
+// the process.
+func interruptible(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	context.AfterFunc(ctx, stop)
+	return ctx, stop
+}
+
+// openForDeployment opens the credential directory, and returns the
+// deployment file's absolute path.
+func openForDeployment(dir, file string) (*apagentapp.Agent, string, error) {
 	agent, err := apagentapp.Open(dir)
 	if err != nil {
-		return fail(stderr, err)
+		return nil, "", err
 	}
 	file, err = filepath.Abs(file)
+	return agent, file, err
+}
+
+func runPlan(ctx context.Context, dir, file string, asJSON bool, stdout, stderr io.Writer) int {
+	ctx, stop := interruptible(ctx)
+	defer stop()
+	agent, file, err := openForDeployment(dir, file)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -39,11 +52,7 @@ func runPlan(ctx context.Context, dir, file string, asJSON bool, stdout, stderr 
 		return fail(stderr, err)
 	}
 	if asJSON {
-		data, err := json.MarshalIndent(plan, "", "  ")
-		if err != nil {
-			return fail(stderr, err)
-		}
-		writeln(stdout, string(termsafe.JSON(data)))
+		writeJSON(stdout, plan)
 	} else {
 		renderPlan(stdout, plan)
 	}
@@ -51,6 +60,13 @@ func runPlan(ctx context.Context, dir, file string, asJSON bool, stdout, stderr 
 		return exitFailed
 	}
 	return exitOK
+}
+
+// writeJSON prints a result with nothing in it that acts on a terminal. The
+// results are plain structs of text and numbers, which always encode.
+func writeJSON(w io.Writer, result any) {
+	data, _ := json.MarshalIndent(result, "", "  ")
+	writeln(w, string(termsafe.JSON(data)))
 }
 
 // planSections are the plan's operations by status, in the order a reader
@@ -81,30 +97,54 @@ func renderPlan(w io.Writer, plan apagentapp.Plan) {
 		count(len(plan.Nodes), "node"), count(counts[apagentapp.OpGenerate], "key"),
 		count(counts[apagentapp.OpReference], "reference"), count(counts[apagentapp.OpAsset], "asset"),
 		count(counts[apagentapp.OpRekey], "rekey"))
-
-	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	writeln(table, "\nNODE\tROLE\tREAD\tSTATE\tCHANGES\tROUNDS\tENDPOINT")
-	for _, node := range plan.Nodes {
-		writef(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s %s\n", node.Name, node.Role, node.Read,
-			field(node.State), field(node.AgentChanges), node.Rounds, node.Endpoint, node.URL)
-	}
-	_ = table.Flush()
-	for _, node := range plan.Nodes {
-		if node.Detail != "" {
-			writef(w, "%s: %s\n", node.Name, termsafe.Line(node.Detail))
-		}
-	}
+	renderNodes(w, plan.Nodes)
 	if len(plan.Networks) > 0 {
+		table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 		writeln(table, "\nNETWORK\tGENESIS\tAGREED BY")
 		for _, network := range plan.Networks {
 			writef(table, "%s\t%s\t%s\n", network.Name, termsafe.Line(network.GenesisHash), strings.Join(network.Nodes, ", "))
 		}
 		_ = table.Flush()
 	}
+	renderOps(w, plan.Ops)
+	for _, node := range plan.Nodes {
+		if node.DefaultEffect == "" {
+			continue
+		}
+		writef(w, "\nNew keys on %s follow its current default until a new default or their own policy is live\n", node.Name)
+		for _, line := range strings.Split(strings.TrimRight(node.DefaultEffect, "\n"), "\n") {
+			if line != "" {
+				line = "  " + termsafe.Line(line)
+			}
+			writeln(w, line)
+		}
+	}
+	renderAdvice(w, plan)
+}
 
+// renderNodes writes a row per node and, below the rows, why each that was
+// not read in full was not.
+func renderNodes(w io.Writer, nodes []apagentapp.NodeSummary) {
+	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	writeln(table, "\nNODE\tROLE\tREAD\tSTATE\tCHANGES\tROUNDS\tENDPOINT")
+	for _, node := range nodes {
+		writef(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s %s\n", node.Name, node.Role, node.Read,
+			field(node.State), field(node.AgentChanges), node.Rounds, node.Endpoint, node.URL)
+	}
+	_ = table.Flush()
+	for _, node := range nodes {
+		if node.Detail != "" {
+			writef(w, "%s: %s\n", node.Name, termsafe.Line(node.Detail))
+		}
+	}
+}
+
+// renderOps writes a plan's operations by status.
+func renderOps(w io.Writer, all []apagentapp.Op) {
+	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	for _, section := range planSections {
 		var ops []apagentapp.Op
-		for _, op := range plan.Ops {
+		for _, op := range all {
 			if op.Status == section.status {
 				ops = append(ops, op)
 			}
@@ -121,19 +161,12 @@ func renderPlan(w io.Writer, plan apagentapp.Plan) {
 			writeProblems(w, op)
 		}
 	}
+}
 
-	for _, node := range plan.Nodes {
-		if node.DefaultEffect == "" {
-			continue
-		}
-		writef(w, "\nNew keys on %s follow its current default until a new default or their own policy is live\n", node.Name)
-		for _, line := range strings.Split(strings.TrimRight(node.DefaultEffect, "\n"), "\n") {
-			if line != "" {
-				line = "  " + termsafe.Line(line)
-			}
-			writeln(w, line)
-		}
-	}
+// renderAdvice writes a plan's warnings and the checks it could not make in
+// full.
+func renderAdvice(w io.Writer, plan apagentapp.Plan) {
+	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	if len(plan.Warnings) > 0 {
 		writeln(w, "\nWarnings")
 		for _, warning := range plan.Warnings {

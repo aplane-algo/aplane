@@ -49,20 +49,28 @@ type planner struct {
 	// chainReads is how many more chain reads each node answers.
 	chainReads map[string]int
 	ops        map[string]*Op
+	// documents are the policy documents the file gives each node.
+	documents map[string][]desiredDocument
 	// provisional is each node's policy context with the assets the plan
 	// adds to it, for local checks only.
 	provisional map[string]*policycontext.Context
 	networks    map[string]bool
-	plan        Plan
+	// run is the apply this plan is a step of, or nil.
+	run  *applyRun
+	plan Plan
 }
 
-// planDeployment reads each node and computes the plan.
-func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal string, targets []planTarget) Plan {
+// planDeployment reads each node and computes the plan: what deployment plan
+// shows, or for an apply, run, its next step. The plan of an apply says of an
+// operation the run could not finish why not, in place of proposing it again,
+// and looks no asset up: the node reads an asset when a change to add it is
+// filed, from the same chain reads.
+func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal string, targets []planTarget, run *applyRun) Plan {
 	p := &planner{
-		ctx: ctx, bundle: bundle, principal: principal,
+		ctx: ctx, bundle: bundle, principal: principal, run: run,
 		nodes: map[string]*NodeSummary{}, views: map[string]*nodeView{}, clients: map[string]*signerclient.Client{},
 		patience: map[string]time.Duration{}, chainReads: map[string]int{},
-		ops: map[string]*Op{}, provisional: map[string]*policycontext.Context{}, networks: map[string]bool{},
+		ops: map[string]*Op{}, documents: map[string][]desiredDocument{}, provisional: map[string]*policycontext.Context{}, networks: map[string]bool{},
 	}
 	for _, target := range targets {
 		p.readTarget(target)
@@ -111,11 +119,11 @@ func (p *planner) readTarget(target planTarget) {
 	declared, _ := p.bundle.Node(target.name)
 	summary := &NodeSummary{Name: target.name, Endpoint: declared.Endpoint, URL: target.node.URL, Role: string(declared.Role)}
 	p.nodes[target.name] = summary
+	p.patience[target.name], p.chainReads[target.name] = target.patience, maxChainReads
 	if target.err != nil {
 		summary.Read, summary.Detail = nodeErrorCode(target.err), target.err.Error()
 		return
 	}
-	p.patience[target.name], p.chainReads[target.name] = target.patience, maxChainReads
 	var view *nodeView
 	var code NodeStatusCode
 	err := p.ask(target.name, func(ctx context.Context) (err error) {
@@ -147,7 +155,11 @@ func (p *planner) ask(node string, exchange func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(p.ctx, p.patience[node])
 	defer cancel()
 	err := exchange(ctx)
-	p.patience[node] -= time.Since(start)
+	spent := time.Since(start)
+	p.patience[node] -= spent
+	if p.run != nil {
+		p.run.left[node] -= spent
+	}
 	return err
 }
 
@@ -163,16 +175,20 @@ func (p *planner) governs(node string, key signerapi.KeyInfo) bool {
 }
 
 // nodeBlocked settles op when its node cannot be planned on: not read, or
-// not the role the file declares. It reports whether it did.
+// not the role the file declares. It reports whether it did. A node that ran
+// out of time is one to ask again later, whatever its last answer lacked.
 func (p *planner) nodeBlocked(op *Op, node string) bool {
 	summary := p.nodes[node]
-	switch summary.Read {
-	case NodeOK:
-	case NodeUnsettled:
+	switch {
+	case summary.Read == NodeOK:
+	case summary.Read == NodeUnsettled:
 		op.Status, op.Code, op.Detail = StatusBlocked, CodeNodeUnsettled, summary.Detail
 		return true
-	case NodeLocked:
+	case summary.Read == NodeLocked:
 		op.Status, op.Code, op.Detail = StatusBlocked, CodeNodeLocked, summary.Detail
+		return true
+	case p.patience[node] <= 0:
+		op.Status, op.Code, op.Detail = StatusBlocked, CodeNodeSlow, node+": "+summary.Detail
 		return true
 	default:
 		op.Status, op.Code, op.Detail = StatusBlocked, CodeNodeUnreadable, node+": "+summary.Detail
@@ -219,6 +235,7 @@ func (p *planner) gen(id deployment.KeyID) *Op {
 	p.ops[opID] = op
 	if !p.nodeBlocked(op, id.Node) {
 		p.evalGen(op, id)
+		p.run.hold(op, p.views[id.Node].changes)
 	}
 	return op
 }
@@ -280,6 +297,7 @@ func (p *planner) evalGen(op *Op, id deployment.KeyID) {
 		return
 	}
 	op.set(StatusCreate, CodeUnpinned, "unpinned: creates a new %s key", key.KeyType)
+	op.generation = &signerapi.AdminGenerateRequest{KeyType: key.KeyType, Parameters: params, Label: key.ID.Label}
 }
 
 // genDependencies adds a generation's dependencies: the accounts its
@@ -371,7 +389,11 @@ func (p *planner) compare(op *Op, key *deployment.Key, held signerapi.KeyInfo, p
 		})
 		return err
 	})
-	if err != nil {
+	switch {
+	case err != nil && p.patience[key.ID.Node] <= 0:
+		op.set(StatusWaiting, CodeNodeSlow, "%s not compared: the time %s has to answer is spent", held.Address, key.ID.Node)
+		return
+	case err != nil:
 		op.set(StatusBlocked, CodeCompareFailed, "the node could not compare %s: %v", held.Address, err)
 		return
 	}
@@ -385,12 +407,26 @@ func (p *planner) compare(op *Op, key *deployment.Key, held signerapi.KeyInfo, p
 	}
 	switch answer.Result {
 	case signerapi.ComparisonMatch:
+		if id := params[cosignerrefs.ParamCosignerName]; id != "" && !embedsWitness(held, id) {
+			op.set(StatusConflict, CodeContractDiffers, "%s does not embed witness %s, as %s lists it", held.Address, id, key.ID.Node)
+			return
+		}
+		if why := p.run.mismatch(op.ID, held); why != "" {
+			op.set(StatusBlocked, CodeContractMismatch, "%s", why)
+			return
+		}
 		op.Status, op.Selector = StatusMatched, held.Address
 	case signerapi.ComparisonDiffers:
 		op.set(StatusConflict, CodeContractDiffers, "%s differs from the file in %s", held.Address, strings.Join(facts, ", "))
 	default:
 		op.set(StatusConflict, CodeContractUnverifiable, "%s cannot be shown to match the file: %s", held.Address, strings.Join(facts, ", "))
 	}
+}
+
+// embedsWitness reports whether a listed account embeds the witness key
+// witnessKeyID as its cosigner.
+func embedsWitness(held signerapi.KeyInfo, witnessKeyID string) bool {
+	return held.Host != nil && held.Host.Cosigner != nil && held.Host.Cosigner.ComponentKeyID == witnessKeyID
 }
 
 // reference is a declared cosigner reference.
@@ -404,6 +440,7 @@ func (p *planner) reference(i int) *Op {
 	p.ops[opID] = op
 	if !p.nodeBlocked(op, ref.Node) {
 		p.evalReference(op, ref)
+		p.run.hold(op, p.views[ref.Node].changes)
 	}
 	return op
 }
@@ -440,7 +477,8 @@ func (p *planner) evalReference(op *Op, ref deployment.Reference) {
 		return
 	}
 	row, _ := p.heldKey(ref.Witness)
-	if _, err := witness.NewPublicReference(row.KeyType, row.Address, row.PublicKeyHex); err != nil {
+	filing, err := referenceFiling(ref.Name, row)
+	if err != nil {
 		op.set(StatusBlocked, CodeWitnessInvalid, "%s's public key, as %s lists it, is no witness reference: %v", ref.Witness, ref.Witness.Node, err)
 		return
 	}
@@ -454,7 +492,20 @@ func (p *planner) evalReference(op *Op, ref deployment.Reference) {
 	}
 	op.file(view.changes, standingOf(view.changes, signerapi.ChangeKindReference, referenceIntent(ref.Name, row.Address), noBase, func(c *signerapi.Change) bool {
 		return c.Reference != nil && c.Reference.Name == ref.Name && c.Reference.WitnessKeyID == row.Address
-	}), fmt.Sprintf("import %s's witness key %s as %s", ref.Witness, row.Address, ref.Name))
+	}), fmt.Sprintf("import %s's witness key %s as %s", ref.Witness, row.Address, ref.Name), filing)
+}
+
+// referenceFiling is the filing that imports the witness key held as name.
+func referenceFiling(name string, held signerapi.KeyInfo) (signerapi.FileChangeRequest, error) {
+	envelope, err := witness.NewPublicReference(held.KeyType, held.Address, held.PublicKeyHex)
+	return signerapi.FileChangeRequest{Kind: signerapi.ChangeKindReference, Reference: &signerapi.ReferenceChangeRequest{
+		Name: name, Envelope: signerapi.WitnessPublicReference(envelope),
+	}}, err
+}
+
+// assetFiling is the filing that adds asset.
+func assetFiling(asset deployment.Asset) signerapi.FileChangeRequest {
+	return signerapi.FileChangeRequest{Kind: signerapi.ChangeKindAsset, Asset: &signerapi.AssetChangeRequest{Network: asset.Network, AssetID: asset.AssetID}}
 }
 
 // heldKey is the key that holds a declared key's label, the agent's own,
@@ -468,9 +519,12 @@ func (p *planner) heldKey(id deployment.KeyID) (signerapi.KeyInfo, bool) {
 
 // file settles an operation that files a change, from where the agent's
 // changes leave its content: waiting on the open change, blocked on a
-// rejection, or proposed under the request ID a filing takes.
-func (op *Op) file(changes []signerapi.Change, s standing, detail string) {
+// rejection, or proposed, with filing, which makes the change, under the
+// request ID it takes.
+func (op *Op) file(changes []signerapi.Change, s standing, detail string, filing signerapi.FileChangeRequest) {
 	switch {
+	case s.open != nil && s.open.State == signerapi.ChangeStateApplying:
+		op.applying("change "+s.open.ID, *s.open, &filing)
 	case s.open != nil:
 		op.set(StatusWaiting, CodeChangePending, "change %s is %s; the operator reviews it", s.open.ID, s.open.State)
 		op.Change = changeOf(*s.open)
@@ -481,6 +535,7 @@ func (op *Op) file(changes []signerapi.Change, s standing, detail string) {
 		op.set(StatusPropose, "", "%s", detail)
 		op.Change = &OpChange{RequestID: s.request}
 		op.Ends = op.staleChanges(changes)
+		op.filing = &filing
 	}
 }
 
@@ -495,6 +550,7 @@ func (p *planner) asset(i int) *Op {
 	p.ops[op.ID] = op
 	if !p.nodeBlocked(op, asset.Node) {
 		p.evalAsset(op, asset)
+		p.run.hold(op, p.views[asset.Node].changes)
 	}
 	return op
 }
@@ -515,8 +571,9 @@ func (p *planner) evalAsset(op *Op, asset deployment.Asset) {
 	s := standingOf(view.changes, signerapi.ChangeKindAsset, assetIntent(genesis, asset.AssetID), noBase, func(c *signerapi.Change) bool {
 		return c.Asset != nil && c.Asset.GenesisHash == genesis && c.Asset.AssetID == asset.AssetID
 	})
-	if s.open != nil || s.rejected != nil {
-		op.file(view.changes, s, "")
+	filing := assetFiling(asset)
+	if p.run != nil || s.open != nil || s.rejected != nil {
+		op.file(view.changes, s, fmt.Sprintf("add asset %d on %s", asset.AssetID, asset.Network), filing)
 		return
 	}
 	if p.chainReads[asset.Node] == 0 {
@@ -546,7 +603,7 @@ func (p *planner) evalAsset(op *Op, asset deployment.Asset) {
 		return
 	}
 	o := answer.Asset
-	op.file(view.changes, s, fmt.Sprintf("add %s (%s), %d decimals, created by %s", o.Name, o.UnitName, o.Decimals, o.Creator))
+	op.file(view.changes, s, fmt.Sprintf("add %s (%s), %d decimals, created by %s", o.Name, o.UnitName, o.Decimals, o.Creator), filing)
 }
 
 // chainReadsSpent settles an asset operation the node's chain reads do not

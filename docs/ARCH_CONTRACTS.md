@@ -24,7 +24,7 @@
 | Generations, reload, key watching, backup and restore | [ARCH_STORE.md](ARCH_STORE.md) |
 | Client data directory layout, endpoint registry, client caches | [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#client-data-model) |
 | apagent credential directory and its nodes file (`aplane.apagent-nodes.v1`, `nodes.yaml`) | [ARCH_SHELL.md](ARCH_SHELL.md#credential-directory), [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#agent-client-storage); source `internal/apagentapp` |
-| apagent deployment file (`aplane.deployment.v1`), the plan's JSON and its codes, the request ID form (`ag1:`) | [ARCH_SHELL.md](ARCH_SHELL.md#deployment-file); source `internal/deployment`, `internal/apagentapp` |
+| apagent deployment file (`aplane.deployment.v1`), the JSON of a plan and an apply and their codes, the request ID form (`ag1:`) | [ARCH_SHELL.md](ARCH_SHELL.md#deployment-file); source `internal/deployment`, `internal/apagentapp` |
 | Policy document format and storage | [ARCH_POLICY.md](ARCH_POLICY.md#the-boundary), [`test/contracts/policy/v1/`](../test/contracts/policy/v1/) |
 | Approval and policy verdicts | [ARCH_POLICY.md](ARCH_POLICY.md#verdict-model) |
 | External check request (what a cosigner sends a source, and the answer it accepts) | [ARCH_POLICY.md](ARCH_POLICY.md#running-the-checks) |

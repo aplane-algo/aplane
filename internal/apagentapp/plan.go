@@ -17,6 +17,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
+	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 // OpKind is what an operation brings about.
@@ -74,9 +75,12 @@ const (
 	// CodeNodeUnreadable: the node could not be read: unreachable, its host
 	// key not the one pinned, or the agent not enrolled there as an agent.
 	CodeNodeUnreadable OpCode = "node_unreadable"
-	// CodeNodeUnsettled: the node's keys kept changing while it was read.
+	// CodeNodeUnsettled: the node's keys, policy or changes kept changing
+	// while it was read, or while an apply wrote to it.
 	CodeNodeUnsettled OpCode = "node_unsettled"
-	// CodeNodeLocked: the node is locked; its operator unlocks it.
+	// CodeNodeLocked: the node is locked, or in recovery, where it holds no
+	// keys either; Detail says which when the node does. Its operator unlocks
+	// or restores it.
 	CodeNodeLocked OpCode = "node_locked"
 	// CodeNodeRoleMismatch: the node's role is not the one the file
 	// declares.
@@ -94,12 +98,45 @@ const (
 	// CodeRateLimited: the node's chain reads for the minute are spent;
 	// UnresolvedPartial says how a later plan reaches the rest.
 	CodeRateLimited OpCode = "rate_limited"
-	// CodeNodeSlow: the time the node has to answer one plan was spent
-	// before it answered this; UnresolvedPartial says the same of the plan.
+	// CodeNodeSlow: the time the node has to answer one plan, or one apply,
+	// was spent before it answered this.
 	CodeNodeSlow OpCode = "node_slow"
 	// CodeNetworkUnknown: the node maps no such network; its operator adds
 	// the mapping.
 	CodeNetworkUnknown OpCode = "network_unknown"
+)
+
+// The codes an apply gives an operation it could not finish, beside the
+// plan's own. Each holds for that run: the next one starts from the nodes.
+const (
+	// CodeAlreadyTried: the run made this write once, and a later read does
+	// not show it: the change expired, say, or an operator deleted the key.
+	// A run makes each write once, so the next one makes it again.
+	CodeAlreadyTried OpCode = "already_tried"
+	// CodeChangeFailed: the node took the change and could not apply it;
+	// Change has its reason.
+	CodeChangeFailed OpCode = "change_failed"
+	// CodeChangeConflict: the node holds another change of the agent's under
+	// the request ID, or a pending one for the same key, asset or reference
+	// name.
+	CodeChangeConflict OpCode = "change_conflict"
+	// CodeQueueFull: the node takes no more open changes until its operator
+	// decides some.
+	CodeQueueFull OpCode = "queue_full"
+	// CodeNodeRefused: the node refused the write, for the reason Detail
+	// gives: a key's parameters, say.
+	CodeNodeRefused OpCode = "node_refused"
+	// CodeNodeUnavailable: the node could not take the write, or did not
+	// answer it, twice. An asset its algod cannot read is refused so.
+	CodeNodeUnavailable OpCode = "node_unavailable"
+	// CodeNodeUnhealthy: the node failed in a way its operator must look at.
+	CodeNodeUnhealthy OpCode = "node_unhealthy"
+	// CodeAgentRevoked: the node no longer enrolls the agent's key.
+	CodeAgentRevoked OpCode = "agent_revoked"
+	// CodeContractMismatch: the node lists a key the run generated otherwise
+	// than it answered: another selector, or another contract than it
+	// prepared.
+	CodeContractMismatch OpCode = "contract_mismatch"
 )
 
 // The codes of network operations.
@@ -179,8 +216,9 @@ type Op struct {
 	Change *OpChange `json:"change,omitempty"`
 	// Documents are the selectors a policies change would replace.
 	Documents []string `json:"documents,omitempty"`
-	// Supersedes are the agent's pending policies changes on the node that
-	// the plan no longer wants. Apply withdraws them, before it files any.
+	// Supersedes are the agent's pending policies changes on the node with
+	// other content for a key this operation has a document for. Apply
+	// withdraws them, before anything else it writes there.
 	Supersedes []string `json:"supersedes,omitempty"`
 	// Ends are the agent's pending changes for what the operation is for that
 	// the node has moved from. The node ends them when the new one is filed.
@@ -194,6 +232,13 @@ type Op struct {
 	// Unverified marks a rekey_pending whose authorizer was not read from
 	// the chain: the plan assumes the account's own key signs.
 	Unverified bool `json:"unverified,omitempty"`
+
+	// What apply sends: the key a create operation generates, the change a
+	// propose operation files, or Change filed again, when the node left it
+	// applying. A filing here lacks its request ID, and one filed again the
+	// base it was written against.
+	generation       *signerapi.AdminGenerateRequest
+	filing, refiling *signerapi.FileChangeRequest
 }
 
 // OpChange is a change an operation files or stands on.
@@ -235,7 +280,7 @@ type NodeSummary struct {
 const (
 	// NodeUnsettled: the node's keys kept changing while it was read.
 	NodeUnsettled NodeStatusCode = "unsettled"
-	// NodeLocked: the node is locked.
+	// NodeLocked: the node is locked, or in recovery.
 	NodeLocked NodeStatusCode = "locked"
 )
 
@@ -338,41 +383,107 @@ type PlanRequest struct {
 // deployment that is invalid, or names an endpoint apagent does not know,
 // is refused with a *deployment.Error.
 func (a *Agent) Plan(ctx context.Context, req PlanRequest) (Plan, error) {
-	ws, err := openWorkspace(filepath.Dir(req.File), a.dir)
+	job, err := a.openDeployment(req.File)
 	if err != nil {
 		return Plan{}, err
 	}
-	defer ws.close()
-	bundle, err := loadDeployment(ws, filepath.Base(req.File))
-	if err != nil {
-		return Plan{}, err
-	}
-	nodes, err := a.deploymentNodes(bundle)
-	if err != nil {
-		return Plan{}, err
-	}
-	public, err := sshtunnel.ReadIdentityPublicKey(a.path(identityFile))
-	if err != nil {
-		return Plan{}, err
-	}
-	targets := make([]planTarget, len(bundle.Nodes))
-	for i, declared := range bundle.Nodes {
-		node := nodes[declared.Endpoint]
-		targets[i] = planTarget{name: declared.Name, node: node, patience: nodePatience}
-		client, closeConnection, err := a.connect(ctx, node)
-		if err != nil {
-			targets[i].err = nodeConnectError(node, err)
-			continue
-		}
-		defer closeConnection()
-		targets[i].client = client
-	}
-	plan := planDeployment(ctx, bundle, auth.RoleAgent.PrincipalID(public.Fingerprint), targets)
+	targets, closeConnections := job.connect(ctx, nil)
+	defer closeConnections()
+	plan := planDeployment(ctx, job.bundle, job.principal, targets, nil)
 	return plan, ctx.Err()
 }
 
+// deploymentJob is a deployment read from its workspace, the node each of
+// its endpoints names, and the agent that works on it.
+type deploymentJob struct {
+	agent     *Agent
+	bundle    *deployment.Bundle
+	nodes     map[string]Node
+	principal string
+}
+
+// openDeployment reads the deployment file and every file it names, and
+// finds its nodes.
+func (a *Agent) openDeployment(file string) (*deploymentJob, error) {
+	ws, err := openWorkspace(filepath.Dir(file), a.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer ws.close()
+	bundle, err := loadDeployment(ws, filepath.Base(file))
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := a.deploymentNodes(bundle)
+	if err != nil {
+		return nil, err
+	}
+	public, err := sshtunnel.ReadIdentityPublicKey(a.path(identityFile))
+	if err != nil {
+		return nil, err
+	}
+	return &deploymentJob{agent: a, bundle: bundle, nodes: nodes, principal: auth.RoleAgent.PrincipalID(public.Fingerprint)}, nil
+}
+
+// connect opens a connection to each declared node, and returns the function
+// that closes them. Connecting takes of the time the node has to answer the
+// plan and, for an apply, of what is left of its time there, which left gives
+// by node: one with none left is not connected to.
+func (j *deploymentJob) connect(ctx context.Context, left map[string]time.Duration) ([]planTarget, func()) {
+	var closers []func()
+	targets := make([]planTarget, len(j.bundle.Nodes))
+	for i, declared := range j.bundle.Nodes {
+		target := &targets[i]
+		*target = planTarget{name: declared.Name, node: j.nodes[declared.Endpoint], patience: nodePatience}
+		if left != nil {
+			target.patience = min(target.patience, left[target.name])
+		}
+		if target.patience <= 0 {
+			target.err = errNoTimeLeft
+			continue
+		}
+		start := time.Now()
+		client, closeConnection, err := j.connectWithin(ctx, target.node, target.patience)
+		spent := time.Since(start)
+		target.patience -= spent
+		if left != nil {
+			left[target.name] -= spent
+		}
+		if err != nil {
+			target.err = nodeConnectError(target.node, err)
+			continue
+		}
+		closers = append(closers, closeConnection)
+		target.client = client
+	}
+	return targets, func() {
+		for _, closeConnection := range closers {
+			closeConnection()
+		}
+	}
+}
+
+// connectWithin connects to node within limit. The limit is on connecting
+// alone: the connection lasts until it is closed or ctx ends.
+func (j *deploymentJob) connectWithin(ctx context.Context, node Node, limit time.Duration) (*signerclient.Client, func(), error) {
+	ctx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(limit, cancel)
+	client, closeConnection, err := j.agent.connect(ctx, node)
+	timer.Stop()
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	return client, func() { closeConnection(); cancel() }, nil
+}
+
+// errNoTimeLeft is why an apply does not connect to a node whose applyPatience
+// is spent.
+var errNoTimeLeft = fmt.Errorf("the %s a node has to answer one apply is spent", applyPatience)
+
 // planTarget is a declared node and the client the plan reads it with, or
-// why it has none, and how long the node has to answer the plan.
+// why it has none, and what is left of the time the node has to answer the
+// plan.
 type planTarget struct {
 	name     string
 	node     Node

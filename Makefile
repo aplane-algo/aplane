@@ -1079,7 +1079,7 @@ help:
 	@echo "  make aplocalnet  - Build aplocalnet (LocalNet setup TUI)"
 	@echo "  make approbe     - Build approbe (installer liveness probe)"
 	@echo "  make appolicy    - Build appolicy (offline policy check, fmt, explain)"
-	@echo "  make apagent     - Build apagent (agent client: nodes, enrollment, status over SSH)"
+	@echo "  make apagent     - Build apagent (agent client: nodes, enrollment, status, deployments over SSH)"
 	@echo "  make applugin-checksum - Build applugin-checksum (generate checksums.sha256)"
 	@echo "  make all             - Build all first-party binaries and bundled plugins"
 	@echo "  make clean           - Remove built binaries and bundled plugin builds"

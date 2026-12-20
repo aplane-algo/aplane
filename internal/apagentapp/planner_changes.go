@@ -25,8 +25,9 @@ func changeOf(c signerapi.Change) *OpChange {
 }
 
 // unwanted settles an operation that an open change of the agent's stands
-// in the way of, or that is such a change. Apply withdraws only policies
-// changes, so a person withdraws this one or puts it in the file.
+// in the way of, or that is such a change. Apply withdraws only the policies
+// changes that stand in the way of the file's (otherPolicies), so a person
+// withdraws this one or puts it in the file.
 func (op *Op) unwanted(why string) {
 	op.set(StatusBlocked, CodeChangeUnwanted, "%s: withdraw the change, or have the file ask for it", why)
 }
@@ -58,9 +59,12 @@ func (p *planner) leftoverChanges(node string) []Op {
 		declared := p.ops[about]
 		switch {
 		case c.State == signerapi.ChangeStateApplying:
-			op.set(StatusWaiting, CodeChangePending, "%s is being applied", subject)
+			op.applying(subject, c, p.filingOf(node, c))
+			p.run.hold(&op, view.changes)
 		case declared != nil && declared.Change == nil && declared.Status != StatusMatched:
 			op.set(StatusWaiting, CodeChangePending, "%s is open; whether the file still asks for it is known once %s is ready", subject, about)
+		case declared != nil && c.Kind == signerapi.ChangeKindPolicies:
+			op.unwanted(subject + " is open, and the file has no policy document for what it names")
 		case declared != nil:
 			op.unwanted(subject + " is open, and " + node + " needs none for it")
 		default:
@@ -69,6 +73,53 @@ func (p *planner) leftoverChanges(node string) []Op {
 		ops = append(ops, op)
 	}
 	return ops
+}
+
+// applying settles an operation that stands on c, which its node is applying.
+// A node that was interrupted there settles the change when it next takes a
+// filing, so apply files this one again: filing is the one that made it, or
+// nil when the file does not ask for what it does.
+func (op *Op) applying(subject string, c signerapi.Change, filing *signerapi.FileChangeRequest) {
+	op.Change = changeOf(c)
+	if filing == nil || c.RequestID == "" {
+		op.set(StatusWaiting, CodeChangePending, "%s is being applied; if it stays so, the node settles it when its operator next approves a change or unlocks it", subject)
+		return
+	}
+	op.set(StatusWaiting, CodeChangePending, "%s is being applied; apply files it again, which has the node settle it", subject)
+	op.refiling = filing
+}
+
+// filingOf is the filing that made c, one of the agent's changes on node,
+// when the file asks for what c does, and nil otherwise.
+func (p *planner) filingOf(node string, c signerapi.Change) *signerapi.FileChangeRequest {
+	switch {
+	case c.Kind == signerapi.ChangeKindPolicies:
+		held := documentsFor(p.documents[node], c.Selectors)
+		if id, _ := parseRequestID(c.RequestID); policiesIntent(digestsOf(held)) != id.intent {
+			return nil
+		}
+		filing := policiesFiling(p.views[node].context, held)
+		return &filing
+	case c.Kind == signerapi.ChangeKindAsset && c.Asset != nil:
+		genesis, _ := contextNetwork(p.views[node].context, c.Asset.Network)
+		for _, asset := range p.bundle.Assets {
+			if asset.Node == node && asset.Network == c.Asset.Network && asset.AssetID == c.Asset.AssetID && genesis == c.Asset.GenesisHash {
+				filing := assetFiling(asset)
+				return &filing
+			}
+		}
+	case c.Kind == signerapi.ChangeKindReference && c.Reference != nil:
+		for _, ref := range p.bundle.References {
+			row, held := p.heldKey(ref.Witness)
+			if !held || ref.Node != node || ref.Name != c.Reference.Name || row.Address != c.Reference.WitnessKeyID {
+				continue
+			}
+			if filing, err := referenceFiling(ref.Name, row); err == nil {
+				return &filing
+			}
+		}
+	}
+	return nil
 }
 
 // staleChanges lists the agent's pending changes for what op is for that the
