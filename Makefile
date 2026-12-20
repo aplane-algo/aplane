@@ -700,9 +700,9 @@ contract-sync-check:
 	@scripts/check-signerapi-contracts-sync.sh
 
 # Integration test package and go test flags. Override for focused runs, e.g.:
-#   APLANE_INTEGRATION_NETWORK=localnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v -run TestName'
+#   APLANE_INTEGRATION_NETWORK=localnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v -run TestName'
 INTEGRATION_TEST_PKG ?= ./test/integration
-INTEGRATION_GO_ARGS ?= -count=1 -timeout 25m
+INTEGRATION_GO_ARGS ?= -count=1 -timeout 35m
 # LogicSig execution of test-only compositions, which live beside the composer. Only
 # this test runs: the rest of that package are unit tests, and its compile tests
 # would pick up the integration environment's algod without its token. It skips

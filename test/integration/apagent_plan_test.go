@@ -36,6 +36,7 @@ const planRotatingKeyType = "aplane.rotating-triple-slhdsa.v1"
 // channel and the API client of the agent enrolled there.
 type planNode struct {
 	url         string
+	dataDir     string
 	clientData  string // the data directory of an apshell whose signer it is
 	hostKeyPath string
 	ipc         *transport.IPCClient
@@ -46,6 +47,8 @@ type planNode struct {
 // deployment, and the real nodes the deployment uses.
 type planWorld struct {
 	t           *testing.T
+	chain       *harness.TestnetConfig
+	funder      *harness.FundTestAccount
 	agent       *apagentapp.Agent
 	credentials string
 	workspace   string
@@ -53,6 +56,7 @@ type planWorld struct {
 	network     string
 	assetID     uint64
 	nodes       map[string]*planNode
+	apshell     *harness.ApshellHarness // built for the first spending client
 }
 
 // startPlanNode starts a node of role on a store initialized for it, not a
@@ -80,7 +84,7 @@ func startPlanNode(t *testing.T, role string) *planNode {
 	ipc := mustConnectIPCClient(t, signerd.GetWorkDir())
 	t.Cleanup(func() { ipc.Close() })
 	ssh := mustLoadClientSSHConfig(t)
-	return &planNode{url: "ssh://" + net.JoinHostPort(ssh.Host, strconv.Itoa(ssh.Port)), clientData: env.ClientDataDir, hostKeyPath: env.HostPublicKeyPath, ipc: ipc}
+	return &planNode{url: "ssh://" + net.JoinHostPort(ssh.Host, strconv.Itoa(ssh.Port)), dataDir: env.SignerDataDir, clientData: env.ClientDataDir, hostKeyPath: env.HostPublicKeyPath, ipc: ipc}
 }
 
 // addNode has the agent add a node under name+"-node" and ask to enroll
@@ -109,7 +113,14 @@ func (w *planWorld) approveAgent(name string) {
 	if approved := approveEnrollmentViaIPC(w.t, node.ipc, w.fingerprint, "agent", "", listedAgentDigest(w.t, node.ipc, w.fingerprint)); !approved.Success {
 		w.t.Fatalf("approve the agent at %s: %+v", name, approved)
 	}
-	host, portText, err := net.SplitHostPort(strings.TrimPrefix(node.url, "ssh://"))
+	node.client = w.connect(name, w.credentials)
+}
+
+// connect connects an API client to a node with the SSH key and the known
+// hosts in sshDir.
+func (w *planWorld) connect(name, sshDir string) *signerclient.Client {
+	w.t.Helper()
+	host, portText, err := net.SplitHostPort(strings.TrimPrefix(w.nodes[name].url, "ssh://"))
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -117,7 +128,7 @@ func (w *planWorld) approveAgent(name string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	tunnel := sshtunnel.NewClient(host, port, filepath.Join(w.credentials, "id_ed25519"), filepath.Join(w.credentials, "known_hosts"))
+	tunnel := sshtunnel.NewClient(host, port, filepath.Join(sshDir, "id_ed25519"), filepath.Join(sshDir, "known_hosts"))
 	tunnel.RequireIdentityFile()
 	if err := tunnel.ConnectWithKey(w.t.Context()); err != nil {
 		w.t.Fatalf("connect to %s: %v", name, err)
@@ -125,8 +136,9 @@ func (w *planWorld) approveAgent(name string) {
 	w.t.Cleanup(func() { _ = tunnel.Close() })
 	overTunnel := sshtunnel.NewHTTPTransport(tunnel, agentAPIAuthority)
 	w.t.Cleanup(overTunnel.CloseIdleConnections)
-	node.client = signerclient.NewSignerClient("http://" + agentAPIAuthority)
-	node.client.Client = &http.Client{Transport: overTunnel}
+	client := signerclient.NewSignerClient("http://" + agentAPIAuthority)
+	client.Client = &http.Client{Transport: overTunnel}
+	return client
 }
 
 func (w *planWorld) write(name, content string) {
@@ -451,11 +463,9 @@ func (w *planWorld) change(node, id string) signerapi.Change {
 	return answer.Change
 }
 
-// startPlanWorld starts a signer, vault, and a cosigner, control, both
-// asked to enroll a new agent, and writes the deployment it returns: a
-// witness, a native key, and two accounts that name them, one from a
-// boundary file.
-func startPlanWorld(t *testing.T) (*planWorld, string) {
+// newPlanWorld makes an agent's credentials and an empty workspace, with no
+// node yet.
+func newPlanWorld(t *testing.T) *planWorld {
 	t.Helper()
 	if os.Getenv("TEST_FUNDING_MNEMONIC") == "" {
 		t.Skip("TEST_FUNDING_MNEMONIC not set, skipping funding-backed test")
@@ -469,8 +479,8 @@ func startPlanWorld(t *testing.T) (*planWorld, string) {
 		t.Fatalf("load funding account: %v", err)
 	}
 	w := &planWorld{
-		t: t, credentials: filepath.Join(t.TempDir(), "agent"), workspace: t.TempDir(),
-		network: harness.IntegrationNetwork(), assetID: corridorTestAssetID(t, chain, funder), nodes: map[string]*planNode{},
+		t: t, chain: chain, funder: funder, credentials: filepath.Join(t.TempDir(), "agent"), workspace: t.TempDir(),
+		network: harness.IntegrationNetwork(), nodes: map[string]*planNode{},
 	}
 	identity, err := apagentapp.Init(w.credentials)
 	if err != nil {
@@ -480,6 +490,17 @@ func startPlanWorld(t *testing.T) (*planWorld, string) {
 	if w.agent, err = apagentapp.Open(w.credentials); err != nil {
 		t.Fatal(err)
 	}
+	return w
+}
+
+// startPlanWorld starts a signer, vault, and a cosigner, control, both
+// asked to enroll a new agent, and writes the deployment it returns: a
+// witness, a native key, and two accounts that name them, one from a
+// boundary file.
+func startPlanWorld(t *testing.T) (*planWorld, string) {
+	t.Helper()
+	w := newPlanWorld(t)
+	w.assetID = corridorTestAssetID(t, w.chain, w.funder)
 	w.addNode("vault", "signer")
 	w.addNode("control", "cosigner")
 

@@ -508,7 +508,7 @@ Negative cases should show forbidden behavior fails, for example:
 For integration tests, prefer the normal end-to-end harness path:
 
 ```bash
-make integration-test-localnet INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v -run <TestName>'
+make integration-test-localnet INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v -run <TestName>'
 ```
 
 ## When To Ask

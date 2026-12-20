@@ -53,6 +53,13 @@ func NewApshellHarness(t *testing.T) *ApshellHarness {
 	}
 }
 
+// For returns the same apshell over another client data directory.
+func (a *ApshellHarness) For(clientData string) *ApshellHarness {
+	other := *a
+	other.clientData = clientData
+	return &other
+}
+
 // Build compiles apshell if needed
 func (a *ApshellHarness) Build() error {
 	// Build to a specific location

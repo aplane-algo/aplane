@@ -33,11 +33,13 @@ type SignerHarness struct {
 	dataDir               string // From APSIGNER_DATA
 	buildDir              string // Temp dir for binary
 	port                  string // Read from config.yaml
-	logFile               *os.File
-	stdout                io.ReadCloser
-	stderr                io.ReadCloser
 	cancelFunc            context.CancelFunc
 	omitTestPassphraseEnv bool
+
+	// exited is closed when the process launched last is gone and its output
+	// is in the log; exitErr is what Wait returned.
+	exited  chan struct{}
+	exitErr error
 
 	// The REST API is reachable only through the signer's SSH server. GetURL
 	// opens a tunnel with the client identity from APCLIENT_DATA on first
@@ -171,7 +173,6 @@ func (s *SignerHarness) Start() error {
 	if err != nil {
 		return fmt.Errorf("failed to create log file: %w", err)
 	}
-	s.logFile = logFile
 
 	// Prepare command - apsigner reads port from config.yaml
 	binaryPath := filepath.Join(s.buildDir, "apsigner")
@@ -191,23 +192,32 @@ func (s *SignerHarness) Start() error {
 	)
 
 	// Capture stdout and stderr
-	s.stdout, err = s.cmd.StdoutPipe()
+	stdout, err := s.cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("failed to create stdout pipe: %w", err)
 	}
-	s.stderr, err = s.cmd.StderrPipe()
+	stderr, err := s.cmd.StderrPipe()
 	if err != nil {
 		return fmt.Errorf("failed to create stderr pipe: %w", err)
 	}
-
-	// Start output capture goroutines
-	go s.captureOutput(s.stdout, "[STDOUT]")
-	go s.captureOutput(s.stderr, "[STDERR]")
 
 	// Start the process
 	if err := s.cmd.Start(); err != nil {
 		return fmt.Errorf("failed to start apsigner: %w", err)
 	}
+
+	// Wait closes the pipes, so it comes after both are read to their end.
+	var captured sync.WaitGroup
+	captured.Go(func() { s.captureOutput(logFile, stdout, "[STDOUT]") })
+	captured.Go(func() { s.captureOutput(logFile, stderr, "[STDERR]") })
+	cmd, exited := s.cmd, make(chan struct{})
+	s.exited = exited
+	go func() {
+		defer close(exited)
+		captured.Wait()
+		s.exitErr = cmd.Wait()
+		_ = logFile.Close()
+	}()
 
 	// Wait for it to be ready
 	if err := s.WaitForReady(10 * time.Second); err != nil {
@@ -233,7 +243,7 @@ func withoutEnvKey(env []string, key string) []string {
 
 // Stop terminates the Signer process
 func (s *SignerHarness) Stop() error {
-	if s.cmd == nil || s.cmd.Process == nil {
+	if s.exited == nil {
 		return nil
 	}
 
@@ -241,62 +251,51 @@ func (s *SignerHarness) Stop() error {
 	s.closeTunnelLocked()
 	s.tunnelMu.Unlock()
 
-	// Cancel context to signal shutdown
-	if s.cancelFunc != nil {
-		s.cancelFunc()
-	}
-
-	// Give it a moment to shut down gracefully
-	done := make(chan error, 1)
-	go func() {
-		done <- s.cmd.Wait()
-	}()
-
+	// Canceling the context kills the process.
+	s.cancelFunc()
 	select {
-	case <-done:
-		// Graceful shutdown
+	case <-s.exited:
 	case <-time.After(5 * time.Second):
-		// Force kill if it doesn't stop
-		if err := s.cmd.Process.Kill(); err != nil {
-			return fmt.Errorf("failed to kill apsigner: %w", err)
-		}
-		<-done
-	}
-
-	// Close log file
-	if s.logFile != nil {
-		_ = s.logFile.Close()
+		return fmt.Errorf("apsigner did not exit after it was killed")
 	}
 
 	s.t.Logf("Signer stopped")
 	return nil
 }
 
-// WaitForReady waits for Signer to be ready to accept connections
+// WaitForReady waits for Signer to be ready to accept connections. One that
+// exits first, or is not ready in time, is reported with its last output.
 func (s *SignerHarness) WaitForReady(timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
+	deadline := time.After(timeout)
 	url := fmt.Sprintf("http://localhost:%s/health", s.port)
 
-	for time.Now().Before(deadline) {
-		// Check if process has exited
-		if s.cmd.ProcessState != nil && s.cmd.ProcessState.Exited() {
-			return fmt.Errorf("apsigner process exited unexpectedly")
-		}
-
-		// Try HTTP health check
+	for {
 		resp, err := http.Get(url)
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				// Service is ready
 				return nil
 			}
 		}
 
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-s.exited:
+			return fmt.Errorf("apsigner exited before it was ready (%v); its last output:\n%s", s.exitErr, s.lastOutput())
+		case <-deadline:
+			return fmt.Errorf("apsigner was not ready within %v; its last output:\n%s", timeout, s.lastOutput())
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
+}
 
-	return fmt.Errorf("timeout waiting for apsigner to be ready")
+// lastOutput is the end of the log, enough to say why the signer stopped.
+func (s *SignerHarness) lastOutput() string {
+	logs, err := s.GetLogs()
+	if err != nil {
+		return err.Error()
+	}
+	lines := strings.Split(strings.TrimSpace(logs), "\n")
+	return strings.Join(lines[max(0, len(lines)-40):], "\n")
 }
 
 // GetURL returns a loopback URL that reaches this Signer's REST API through
@@ -360,17 +359,14 @@ func (s *SignerHarness) GetWorkDir() string {
 	return s.dataDir
 }
 
-// captureOutput reads from a pipe and writes to log file
-func (s *SignerHarness) captureOutput(r io.Reader, prefix string) {
+// captureOutput copies a pipe to the log, line by line, until its end.
+func (s *SignerHarness) captureOutput(logFile *os.File, r io.Reader, prefix string) {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		line := scanner.Text()
 		logLine := fmt.Sprintf("%s %s %s\n", time.Now().Format("15:04:05.000"), prefix, line)
 
-		// Write to log file
-		if s.logFile != nil {
-			_, _ = s.logFile.WriteString(logLine)
-		}
+		_, _ = logFile.WriteString(logLine)
 
 		// Also log to test output in verbose mode
 		if testing.Verbose() {
