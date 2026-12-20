@@ -36,6 +36,7 @@ const planRotatingKeyType = "aplane.rotating-triple-slhdsa.v1"
 // channel and the API client of the agent enrolled there.
 type planNode struct {
 	url         string
+	clientData  string // the data directory of an apshell whose signer it is
 	hostKeyPath string
 	ipc         *transport.IPCClient
 	client      *signerclient.Client
@@ -79,7 +80,7 @@ func startPlanNode(t *testing.T, role string) *planNode {
 	ipc := mustConnectIPCClient(t, signerd.GetWorkDir())
 	t.Cleanup(func() { ipc.Close() })
 	ssh := mustLoadClientSSHConfig(t)
-	return &planNode{url: "ssh://" + net.JoinHostPort(ssh.Host, strconv.Itoa(ssh.Port)), hostKeyPath: env.HostPublicKeyPath, ipc: ipc}
+	return &planNode{url: "ssh://" + net.JoinHostPort(ssh.Host, strconv.Itoa(ssh.Port)), clientData: env.ClientDataDir, hostKeyPath: env.HostPublicKeyPath, ipc: ipc}
 }
 
 // addNode has the agent add a node under name+"-node" and ask to enroll
@@ -731,7 +732,7 @@ func (w *planWorld) planVariants(converged apagentapp.Plan, text string) {
 	} {
 		id, file := rekey(tc.account, tc.to)
 		op := w.requirePlanned(w.plan(file), map[string]string{id: tc.outcome})[id]
-		if op.Status == apagentapp.StatusWaiting && (!op.Unverified || op.Review == "") {
+		if op.Status == apagentapp.StatusWaiting && (op.Authorizer == nil || op.Authorizer.Label != strings.TrimPrefix(tc.account, "@vault.") || op.Review == "") {
 			w.t.Fatalf("%s to %s = %+v", tc.account, tc.to, op)
 		}
 	}

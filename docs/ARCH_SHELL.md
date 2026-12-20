@@ -2215,9 +2215,9 @@ and saves no prompt answers.
 
 `apagent` is the client an assistant, or a person, uses to build signer and
 cosigner networks from empty nodes. So far it has its credential directory,
-the nodes it knows, its enrollment at a node, each node's status, and the
-deployment file with its plan and apply; a deployment's status and handoff,
-and the MCP server are not built yet.
+the nodes it knows, its enrollment at a node, each node's status, the
+withdrawal of its own changes, and the deployment file with its plan, apply
+and status; the MCP server is not built yet.
 
 ### Boundary
 
@@ -2231,8 +2231,8 @@ directory, its `endpoints.yaml`, `internal/engine/connect` or
 
 ```
 cmd/apagent              flags, prompts, rendering, clientlog host
-internal/apagentapp      credentials, nodes, enroll, status, plan, apply (typed requests and results)
-internal/deployment      the deployment file: parse, validate, references, order (bytes in, values out)
+internal/apagentapp      credentials, nodes, enroll, status, changes, plan, apply, deployment status (typed requests and results)
+internal/deployment      the deployment file: parse, validate, references, order, resolved form (bytes in, values out)
 internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
 internal/signerclient    the node's HTTP API
 ```
@@ -2252,9 +2252,9 @@ else, so nothing listens on the agent's machine.
 | `DIR/` | 0700 | The directory |
 | `id_ed25519` | 0600 | The agent's Ed25519 SSH key. Only `init` makes it, through `sshtunnel.CreateIdentityKey` |
 | `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apagent never reads it |
-| `known_hosts` | 0600 | The nodes' pinned host keys. Only `node add` adds one |
+| `known_hosts` | 0600 | The nodes' pinned host keys. Only `node add` adds one, and only `node remove` removes one |
 | `nodes.yaml` | 0600 | `schema: aplane.apagent-nodes.v1` and `nodes: {NAME: {url: ssh://host:port}}` |
-| `apply.lock` | 0600 | Empty. `deployment apply` holds a lock on it, so one apply runs at a time with these credentials |
+| `apply.lock` | 0600 | Empty. `deployment apply`, `node add` and `node remove` hold a lock on it, so one of them runs at a time with these credentials |
 
 - **Every command but `init`** refuses the directory when it is missing, a
   symlink, not a directory, or has any group or other permission bit, and
@@ -2303,31 +2303,49 @@ else, so nothing listens on the agent's machine.
 ```
 apagent [-d DIR] init
 apagent [-d DIR] node add NAME ssh://host[:port]
+apagent [-d DIR] node remove NAME
 apagent [-d DIR] node list
 apagent [-d DIR] enroll NAME [--label TEXT]
 apagent [-d DIR] status [NAME]
+apagent [-d DIR] change withdraw NODE ID
 apagent [-d DIR] deployment plan FILE [--json]
 apagent [-d DIR] deployment apply FILE [--json]
+apagent [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
 apagent --version
 ```
 
 | Command | What it does |
 |---|---|
 | `init` | Makes the credential directory and key, or reports the key there, writes `id_ed25519.pub`, and prints the key's fingerprint and public key |
-| `node add` | Checks the name and URL and refuses a duplicate before connecting. Then connects once under the agent key and, for a host with no pin, shows its host key fingerprint: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. The approved key is pinned in `known_hosts` at once. The node refusing the not yet enrolled key is expected, since the host key is checked first. `nodes.yaml` is then read again, since the prompt may have waited long, the name and URL checked against it again, and the node recorded; only the write itself is not guarded against another apagent. The output names the host key, pinned now or already. A failure after the approval leaves the pin and records no node, so a retry uses the pin, asks nothing, and shows the fingerprint again; any other failure records nothing. A node written but whose directory sync failed (`fsutil.ErrPublishedNotDurable`) is recorded, with a warning |
+| `node add` | Checks the name and URL and refuses a duplicate before connecting. Then connects once under the agent key and, for a host with no pin, shows its host key fingerprint: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. The approved key is pinned in `known_hosts` at once. The node refusing the not yet enrolled key is expected, since the host key is checked first. It holds `apply.lock` throughout, the prompt included, so an apply, or another `node add` or `node remove`, is refused meanwhile. `nodes.yaml` is then read again, since a person may have edited it while the prompt waited, the name and URL checked against it again, and the node recorded. The output names the host key, pinned now or already. A failure after the approval leaves the pin and records no node, so a retry uses the pin, asks nothing, and shows the fingerprint again; any other failure records nothing. A node written but whose directory sync failed (`fsutil.ErrPublishedNotDurable`) is recorded, with a warning |
+| `node remove` | Forgets a node: removes its host key from `known_hosts`, then its entry from `nodes.yaml`, and prints the fingerprint it no longer trusts. See **Host keys**. It asks the node nothing, so the node may still enroll the agent's key, and the output says who revokes it |
 | `node list` | The nodes, by name |
 | `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apagent-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apagent` when nothing is left |
 | `status` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
+| `change withdraw` | Withdraws a pending change of this agent's, of any kind (`DELETE /changes/{id}`), and prints what it was: its subject, when it was filed and its content's digest. NODE is a name from `nodes.yaml`, and ID is checked to be a change ID before it is put in a request. One withdrawn already is a success, so a run whose answer was lost can be repeated; one in any other state is `ErrChangeNotPending`, which names that state. A node answers another agent's change as it does one that does not exist. The plan names this command for a change the file does not ask for |
 | `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
 | `deployment apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
+| `deployment status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
 interactively. Every other connection sets no approval handler, so a host
 with no pin is `ErrUnknownHostKey`, which `enroll` and `status` report with
-apagent's advice: only `node add` pins a host key, so remove the node from
-`nodes.yaml` and add it again. A pin that differs is always
-`ErrHostKeyMismatch`, never replaced. Removing and re-pinning a node are
-not commands yet.
+apagent's advice: only `node add` pins a host key, so remove the node with
+`node remove` and add it again. A pin that differs is always
+`ErrHostKeyMismatch`, never replaced, so a node whose host key did change is
+pinned again the same way, with the new fingerprint shown and approved.
+
+`node remove` takes the pin first: a run interrupted between the two files
+leaves a node that no command trusts, and the next run finishes it. It
+removes the `known_hosts` lines for that host and port alone, hashed ones
+included, and keeps every other line byte for byte. A line written by hand
+that names other hosts too, or a marker such as `@cert-authority`, makes it
+refuse and change nothing, since editing it would change what another host is
+trusted by. It holds `apply.lock`, so it never removes a node an apply is
+using. The lines it names are found in the same reading of `known_hosts` that
+it writes back. Before anything else it syncs the credential directory, so
+running it again after a failed sync puts what that run changed on disk, even
+when the node is gone already.
 
 **Status** is node-level: whether apagent can work on the node, not whether
 a deployment has converged. A node that cannot be read is reported with a
@@ -2358,9 +2376,13 @@ is 0 on success, `-h` included, which prints apagent's usage after any
 command. It is 1 when a command fails, an unreadable `nodes.yaml` included,
 when `status` finds a node that is not `ok`, when `deployment plan` or
 `deployment apply` has an operation blocked, in conflict or to withdraw (a
-wait is 0), or when one of them is interrupted. It is 2 for a usage error, an
-invalid node name or URL given on the command line, an invalid deployment
-file and a path its workspace refuses included.
+wait is 0), when `deployment status` finds the deployment `blocked` or in
+`conflict` (`pending` is 0) or does not write the resolved manifest it is
+asked for, because the deployment is not `converged`, its files changed while
+the nodes were read, or the file exists already, or when one of them is
+interrupted. It is 2 for a usage
+error, an invalid node name, URL or change ID given on the command line, an
+invalid deployment file and a path its workspace refuses included.
 
 ### Deployment File
 
@@ -2426,7 +2448,10 @@ and receives.
 
 **Problems** are all reported, each with a path and a code from a closed set
 (`deployment.Code`, pinned with the plan's codes by
-`test/arch/apagent_codes_test.go`).
+`test/arch/apagent_codes_test.go`). A file is at most 256 KiB (`too_large`),
+and rekeys at most 20 accounts to keys on one node (`too_many_rekeys`): the
+node reads who authorizes each account, at most 20 a minute for one agent, so
+no run could confirm more. A larger deployment is split into several files.
 
 ### Workspace
 
@@ -2438,7 +2463,8 @@ is followed, only a regular file is read, and the file opened must be the one
 checked. A run reads at most 64 files and 8 MiB; a deployment file is at most
 256 KiB, and policy and boundary files are within their own decoders' limits.
 The workspace and the credential directory are never one inside the other,
-compared as files, not by name. A refusal is `ErrWorkspace`.
+compared as files, not by name. A refusal is `ErrWorkspace`. The one file
+written here is the [resolved manifest](#deployment-status).
 
 ### Deployment Plan
 
@@ -2517,9 +2543,36 @@ a status and a code (`apagentapp.OpCode`, a closed set):
   rekeyed account, are a conflict. Otherwise the rekey waits for both
   keys and for the policies of the target's node and the account's, then is
   tried (`policyauthor.Try`) against the account's policy, and checked against
-  its program's rekey rule. A ready one is `waiting rekey_pending`, marked
-  `unverified`: the plan does not read the account's authorizer yet, and
-  assumes its own key signs.
+  its program's rekey rule. The key tried is the account's authorizer, so the
+  account's current one is read first.
+- **Authorizers.** For `plan` and `status`, the node that holds a rekey's
+  target reads who authorizes the account now, through its own algod (`POST
+  /accounts/authorizers`), once the rekey's keys and policies are in place. An
+  apply never reads it: its rekeys are `waiting authorizer_unread`, and it
+  points to the status. Accounts go 16 to a request, each once a run, from the
+  same 20 chain reads a minute as the asset lookups, which a plan makes first.
+  What the budget or a `rate_limited` answer leaves unread is `waiting
+  rate_limited`, what a node's time does is `waiting node_slow`, and the plan
+  is partial. An authorizer is what that node's algod says at a round
+  (`authorizer`: the address, the round, and the node and label that hold it),
+  not proof of it, and the output says so.
+  - `matched` when it is the rekey's target, and only then.
+  - `waiting authorizer_unread`, to be tried again, when the node answers
+    `unavailable`, as it does when its algod fails or it has none for the
+    network, when its answer does not arrive, or when it lists the account as
+    unread.
+  - `blocked rekey_unverifiable` when its answer is none: a chain that is not
+    the network's, a refusal, text that is no response, or one that leaves an
+    account out or gives an authorizer that is no address.
+  - Otherwise `waiting rekey_pending`, for the account's holder. An account
+    authorized by neither its own key nor the target is still pending, with the
+    warning `rekey_from_listed_address` when the authorizer is on the target's
+    own rekey-to list, which is how a recovery looks, and
+    `rekey_from_other_address` when it is not.
+  - A signer no node of the deployment holds has a policy apagent cannot try:
+    `unresolved policy_unreadable`. So has one that several nodes hold when the
+    file declares it on none of them (`authorizer.nodes`): which one signs is
+    its holder's choice. Where the file declares it, that node is the signer's.
 - **Changes already filed.** apagent keeps no state. A filing's request ID is
   `ag1:<intent>:<base>:<attempt>`, derived from its content and, for policies,
   the policy set and snapshot it is written against, so the plan finds its own
@@ -2537,8 +2590,8 @@ a status and a code (`apagentapp.OpCode`, a closed set):
   of the plan. One for an asset or a reference the file does not declare, for a
   declared reference name with another witness, or with policies for none of the
   keys the file gives one, is `blocked change_unwanted`, and the plan is not
-  settled: it may be another deployment's, so a person withdraws it. It holds
-  nothing back, since a node takes changes for different keys side by side.
+  settled: it may be another deployment's, so a person decides, and the detail
+  names the command, `apagent change withdraw NODE ID`. It holds nothing back, since a node takes changes for different keys side by side.
   While the operation it may belong to still waits, or it is being applied, it
   is `waiting change_pending`.
 - **Changes left applying.** A node that could not record what became of a
@@ -2577,8 +2630,10 @@ decided.
 | `withdraw` | `supersedes` | `DELETE /changes/{id}`, before any other write to the node, so that nothing that stops those leaves the old change for an operator to approve |
 
 - **A conflict** anywhere in a round's plan ends the run before that round's
-  first write. Rekeys are never written: once every other operation is
-  `matched`, the next step names them for the accounts' holders.
+  first write. Rekeys are never written, and no round reads an authorizer, so
+  no chain read fails a finished apply, and the status after it has the
+  minute's reads to itself. Once every other operation is `matched`, the next
+  step is `status`, for the rekeys, made or not.
 - **Once a run.** A change that ended without its content (`expired`,
   `failed`, `unknown`, withdrawn) is filed again, under the next attempt, once
   a run; after that the operation is `waiting already_tried`, or `blocked
@@ -2646,10 +2701,91 @@ decided.
   node, as many as a node holds for one agent. An interrupt ends the run
   with an error and exit 1, after printing every write that was sent; the one
   under way is `unknown`. A second apply with the same credential directory is
-  refused (`ErrApplyRunning`).
+  refused (`ErrApplyRunning`), as a `node add` or `node remove` is.
 - **Next steps** (`NextCode`) name who acts: `resolve_conflict`,
   `review_changes` (with the node and its change IDs), `node_operator`,
-  `fix_deployment`, `apply_again`, `rekey`.
+  `fix_deployment`, `apply`, `apply_again`, `status`, `decide_rekey`, `rekey`.
+  `status` is a deployment status to run: the one after an apply, or another
+  after a minute when a status could not read every authorizer. Only a status
+  gives `apply`, for what apply would write, and `decide_rekey` and `rekey`,
+  for the accounts' holders; nothing is applied while there is a conflict.
+
+### Deployment Status
+
+`deployment status` is the plan's own read, the authorizers included, with no
+asset looked up: one that is not in a node's set is `propose`, whatever the
+chain says of it. It shows every operation, matched ones too.
+
+| State (`DeploymentState`) | When |
+|---|---|
+| `converged` | Every operation is `matched`, the rekeys included, and nothing is `unresolved`. Every node was read, and no change of the agent's is open: either would be an operation that is not matched |
+| `pending` | Apply, an operator or an account's holder has something left to do, or a check was not made in full |
+| `blocked` | An operator, or the file, must act first |
+| `conflict` | A node holds something the file contradicts |
+
+The worst operation decides. `converged` is a statement about one read: who
+authorizes an account is each node's own algod's word, and apagent sees no
+access token, no balance, and not whether an account can spend.
+
+- **The handoff** (`handoff`) is what each node holds of the deployment, for
+  its operator to compare in apadmin: the pinned host key, the default's digest,
+  and each key's selector, type, the program's bounds (spend effects, maximum
+  fee, recipients and rekey rule), cosigner and the nodes that hold it, and
+  which policy it follows, with the digest. It comes from the node's answers,
+  not from the file, but for the rekey-to list, which a node shows only as a
+  digest: the node confirmed the file's when it compared the key. The recipient
+  list is the one parameter of `/keys` that its key type gives addresses, so a
+  template may name it anything; when a node lists none, the handoff says so.
+- **Human steps** (`human_steps`, `HumanStepCode`) are given once every
+  operation but the rekeys is `matched`: an account funded or rekeyed before
+  then would answer to a policy that is not in place. In order: `inspect`,
+  `back_up` and `spender` (the nodes an apshell connects to; one holds a signer
+  and at most 12 cosigners); then `fund` for every account still to be rekeyed,
+  before `rekey` for any; then `check`, or `test_spend` once converged. Each
+  step for an account names its network with the genesis hash the nodes map it
+  to.
+- **Funding.** The `fund` step asks for 1 ALGO (`amount`, in microAlgos). It
+  covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any
+  key type, about 0.016 ALGO at most, a full group of 16, at the normal minimum
+  fee. What is left stays in the account. The step is there for every account
+  to be rekeyed, since apagent reads no balance, and says to skip it for one
+  that holds that much already.
+- **An account that was probably recovered**, one that answers to an address on
+  the target's own rekey-to list, gets neither a `fund` nor a `rekey` step but
+  `decide_rekey`: it says what the rekey would undo and that the holder must
+  decide, and gives no command. The operation stays `waiting rekey_pending`
+  with its warning. An account under any other authorizer keeps its steps, and
+  the `rekey` one repeats the warning.
+- **Rekeys are handed over, never made.** A `rekey` step names the node whose
+  signer holds the account's authorizer now, with the apshell commands to run
+  there, and `rekey refresh` for any other apshell that spends from the
+  account, which would go on asking for the old authorizer. The commands for an
+  account that is rekeyed already begin with that refresh too. An authorizer
+  held by no node of the deployment, or undeclared by several, gets no command
+  but that one: its wallet, or the node its holder picks, signs the transaction
+  described. The text says what to check in apshell first, since apshell sends
+  a rekey without asking; what answers for the account afterwards; and whether
+  it can be rekeyed again, calling the rekey one-way only when the target's
+  program allows no rekey at all. A node's label that is none is quoted and cut
+  short, and a policy source, digest or key type is cut to the width a real one
+  takes, so padding cannot look like a row. Commands hold only addresses,
+  network names and the words of the command. Each selector, authorizer and
+  change ID a node sends is checked to be one when it is read, so no text of a
+  node's or a file's can add to a command.
+- **The resolved manifest** (`--write-resolved`) is the deployment file with
+  `expected_selector` on every key (`deployment.Resolved`): given to apply, it
+  can make no key anew. It is written only when the deployment is `converged`,
+  beside the deployment file, where the paths in it hold, under a name ending
+  in `.resolved.yaml`, and only as a new file: mode 0600, through a temp file
+  linked to its name, so it is whole or absent and replaces nothing, a symlink
+  included. The deployment's files are read again first, and a change since the
+  nodes were compared with them refuses the write (`ErrFilesChanged`). What is
+  to be written is parsed again and must be the same deployment with the pins
+  added, so text that YAML does not give back as it was, a value that begins
+  with a line break, say, has no resolved form. Comments are not kept, and
+  it is at most 256 KiB, as any deployment file. It holds no secret. The result
+  gives its SHA-256 and those of the files it was made from, to be kept
+  together.
 
 ### Boundary Tests
 

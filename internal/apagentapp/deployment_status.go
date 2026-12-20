@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package apagentapp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/aplane-algo/aplane/internal/deployment"
+)
+
+// DeploymentState is where a deployment stands as a whole.
+type DeploymentState string
+
+const (
+	// StateConverged: every operation is matched, the rekeys included, and
+	// every check was made in full. No change of the agent's is open then:
+	// each is an operation that is not matched.
+	StateConverged DeploymentState = "converged"
+	// StatePending: apply, an operator or an account's holder has something
+	// left to do, or a check was not made in full.
+	StatePending DeploymentState = "pending"
+	// StateBlocked: an operator or the file must act first.
+	StateBlocked DeploymentState = "blocked"
+	// StateConflict: a node holds something the file contradicts.
+	StateConflict DeploymentState = "conflict"
+)
+
+// resolvedSuffix ends a resolved manifest's name, and no other file's.
+const resolvedSuffix = ".resolved.yaml"
+
+// ErrNotConverged refuses a resolved manifest for a deployment that is not
+// converged: it would pin what is not yet what the file asks for.
+var ErrNotConverged = errors.New("the deployment is not converged, so no resolved manifest was written")
+
+// ErrFilesChanged refuses a resolved manifest when the files read again for it
+// are not those the nodes were compared with.
+var ErrFilesChanged = errors.New("the deployment's files changed while its nodes were read, so no resolved manifest was written")
+
+// DeploymentStatusRequest names a deployment file, as PlanRequest does, and
+// where to write its resolved manifest, or "" to write none: a new file
+// beside the deployment's, its name ending in .resolved.yaml.
+type DeploymentStatusRequest struct {
+	File          string
+	WriteResolved string
+}
+
+// DeploymentStatus is where a deployment stands, and what it hands to the
+// people who run it.
+type DeploymentStatus struct {
+	State DeploymentState `json:"state"`
+	// Agent is the agent, as its nodes name it: agent:SHA256:<fingerprint>.
+	Agent string `json:"agent"`
+	Plan  Plan   `json:"plan"`
+	// OpenChanges is how many changes of the agent's an operator can still
+	// approve, or a node is applying.
+	OpenChanges int `json:"open_changes"`
+	// Next are what is to be done now, and by whom.
+	Next []NextStep `json:"next,omitempty"`
+	// Handoff is what each node that was read holds of the deployment.
+	Handoff []NodeHandoff `json:"handoff"`
+	// HumanSteps are what only people can do, in the order to do it. They
+	// are given once everything but the rekeys is in place: an account
+	// funded or rekeyed before then answers to a policy that is not.
+	HumanSteps []HumanStep `json:"human_steps,omitempty"`
+	// Resolved is the resolved manifest, when one was written.
+	Resolved *ResolvedManifest `json:"resolved,omitempty"`
+}
+
+// FileDigest is a file of the workspace and its SHA-256.
+type FileDigest struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+// ResolvedManifest is the deployment file written with every key pinned, and
+// the files it and the deployment file are read with: whoever keeps the
+// deployment keeps them all.
+type ResolvedManifest struct {
+	FileDigest
+	Files []FileDigest `json:"files"`
+}
+
+// DeploymentStatus reads a deployment and every node it uses, as Plan does,
+// and the authorizers of the accounts it rekeys, and says where it stands. It
+// writes nothing on any node, looks no asset up, and writes no file but the
+// resolved manifest it is asked for.
+//
+// An error with a State is the resolved manifest's alone: the rest of the
+// result holds.
+func (a *Agent) DeploymentStatus(ctx context.Context, req DeploymentStatusRequest) (DeploymentStatus, error) {
+	if err := checkResolvedPath(req); err != nil {
+		return DeploymentStatus{}, err
+	}
+	job, err := a.openDeployment(req.File)
+	if err != nil {
+		return DeploymentStatus{}, err
+	}
+	targets, closeConnections := job.connect(ctx, nil)
+	defer closeConnections()
+	p := planDeployment(ctx, job.bundle, job.principal, targets, nil, false)
+	if err := ctx.Err(); err != nil {
+		return DeploymentStatus{}, err
+	}
+	status := p.status()
+	for i := range status.Handoff {
+		if status.Handoff[i].HostKeys, err = a.pinnedFingerprints(targets[i].node); err != nil {
+			return DeploymentStatus{}, err
+		}
+	}
+	if req.WriteResolved == "" {
+		return status, nil
+	}
+	if status.State != StateConverged {
+		return status, ErrNotConverged
+	}
+	status.Resolved, err = job.writeResolved(req, p.resolve)
+	return status, err
+}
+
+// checkResolvedPath refuses a path for the resolved manifest that is not a
+// file beside the deployment's with a resolved manifest's name.
+func checkResolvedPath(req DeploymentStatusRequest) error {
+	if req.WriteResolved == "" {
+		return nil
+	}
+	file, err := filepath.Abs(req.File)
+	if err != nil {
+		return err
+	}
+	resolved, err := filepath.Abs(req.WriteResolved)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(resolved) != filepath.Dir(file) {
+		return fmt.Errorf("%w: the resolved manifest is written beside the deployment file, in %s, where the paths in it hold", ErrWorkspace, filepath.Dir(file))
+	}
+	if name := filepath.Base(resolved); !strings.HasSuffix(name, resolvedSuffix) || strings.HasPrefix(name, ".") {
+		return fmt.Errorf("%w: a resolved manifest is named <name>%s", ErrWorkspace, resolvedSuffix)
+	}
+	return nil
+}
+
+// writeResolved writes the resolved manifest, provided the files the
+// deployment was read from still are what the nodes were compared with.
+func (j *deploymentJob) writeResolved(req DeploymentStatusRequest, resolve deployment.Resolver) (*ResolvedManifest, error) {
+	data, err := j.bundle.Resolved(resolve)
+	if err != nil {
+		return nil, err
+	}
+	ws, err := openWorkspace(filepath.Dir(req.File), j.agent.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer ws.close()
+	if _, err := loadDeployment(ws, filepath.Base(req.File)); err != nil || !slices.Equal(ws.digests(), j.files) {
+		return nil, ErrFilesChanged
+	}
+	name := filepath.Base(req.WriteResolved)
+	if err := ws.createFile(name, data); err != nil {
+		return nil, err
+	}
+	return &ResolvedManifest{FileDigest: FileDigest{Path: name, SHA256: sha256Hex(data)}, Files: j.files}, nil
+}
+
+// status is where the deployment stands by p's plan.
+func (p *planner) status() DeploymentStatus {
+	handoffs := p.handoff()
+	status := DeploymentStatus{
+		State: p.state(), Agent: p.principal, Plan: p.plan,
+		Next: nextSteps(p.plan), Handoff: handoffs, HumanSteps: p.humanSteps(handoffs),
+	}
+	for _, view := range p.views {
+		for _, c := range view.changes {
+			if isOpen(c) {
+				status.OpenChanges++
+			}
+		}
+	}
+	return status
+}
+
+func (p *planner) state() DeploymentState {
+	has := func(status OpStatus) bool {
+		return slices.ContainsFunc(p.plan.Ops, func(op Op) bool { return op.Status == status })
+	}
+	switch {
+	case has(StatusConflict):
+		return StateConflict
+	case has(StatusBlocked):
+		return StateBlocked
+	case len(p.plan.Unresolved) > 0 || slices.ContainsFunc(p.plan.Ops, func(op Op) bool { return op.Status != StatusMatched }):
+		return StatePending
+	}
+	return StateConverged
+}

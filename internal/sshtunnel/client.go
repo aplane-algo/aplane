@@ -490,11 +490,20 @@ func (c *Client) saveHostKey(knownHostsPath, hostname string, key ssh.PublicKey)
 	line := knownhosts.Line([]string{hostname}, key)
 
 	// Append to file
-	f, err := os.OpenFile(knownHostsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(knownHostsPath, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return fmt.Errorf("failed to open known_hosts: %w", err)
 	}
 
+	unterminated, err := lacksFinalNewline(f)
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("failed to read known_hosts: %w", err)
+	}
+	if unterminated {
+		// The pin would otherwise end a comment or another host's line.
+		line = "\n" + line
+	}
 	if _, err := f.WriteString(line + "\n"); err != nil {
 		_ = f.Close()
 		return fmt.Errorf("failed to write host key: %w", err)
@@ -505,6 +514,19 @@ func (c *Client) saveHostKey(knownHostsPath, hostname string, key ssh.PublicKey)
 	}
 
 	return nil
+}
+
+// lacksFinalNewline reports whether a file's last line does not end.
+func lacksFinalNewline(f *os.File) (bool, error) {
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return false, err
+	}
+	last := make([]byte, 1)
+	if _, err := f.ReadAt(last, info.Size()-1); err != nil {
+		return false, err
+	}
+	return last[0] != '\n', nil
 }
 
 func expandUserPath(path string) string {

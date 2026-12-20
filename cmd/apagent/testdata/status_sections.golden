@@ -1,0 +1,95 @@
+PENDING    1 node    0 keys    0 references    0 assets    1 change open    0 of 3 rekeys made
+
+NODE   ROLE    READ  STATE  CHANGES          ROUNDS  ENDPOINT
+vault  signer  ok    -      \x1b[2J\u202e\r  0       v ssh://v:22
+
+Waiting
+  rekey:mainnet/@vault.a  rekey_pending  
+  rekey:mainnet/@vault.b  rekey_pending  
+  rekey:mainnet/@vault.c  rekey_pending  
+
+Handoff, for each node's operator to compare in apadmin
+
+vault  v ssh://v:22
+  host key  SHA256:k
+  role      signer, agent changes \x1b[2J\u202e\r
+  default   sha256 \x1b[2J\u202e\r
+  vault.g  \x1b[2J\u202e\r
+    type      \x1b[2J\u202e\r                                              ...
+    program   spends \x1b[2J\u202e\r, fee at most 0 microAlgos; recipients \x1b[2J\u202e\r; rekeys never
+    cosigner  \x1b[2J\u202e\r, on no node of the deployment
+    policy    \x1b[2J\u202e..., sha256 \x1b[2J\u202e\r                                              ...
+  vault.h  H
+    type      t
+    program   spends pay, fee at most 1000 microAlgos; the node lists no recipients; rekeys to the 1 on its rekey-to list (AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4), or to any address by its spending key, with the cosigner if it has one
+    policy    own, sha256 d
+  vault.i  I
+    type      t
+    program   rekeys by its spending key, with the cosigner if it has one, to any address
+    cosigner  W, on c1 and c2
+    policy    own, sha256 d
+  vault.j  J
+    type      t
+    policy    own, sha256 d
+  vault.k  K
+    type      t
+    policy    own, sha256 d
+
+Human steps, in this order
+ 1  Spender     An apshell data directory enrolled as a client of vault, c, c, c, c, c, c, c, c, c, c, c, c, c.
+    One holds a signer and at most 12 cosigners, so the accounts take more than one.
+ 2  Fund        Send 2.5 ALGO to AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis \x1b[2J\u202e\r)
+    It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.
+    Skip this if the account already holds 2.5 ALGO above its minimum balance: apagent does not read balances.
+    Fund this account, never the key it is rekeyed to.
+ 3  Decide      AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis G)
+    It answers to AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE, on vault.i's rekey-to list, as of round 8: it was probably recovered to that address.
+    The file rekeys it to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.i), which would undo the recovery: that key would authorize the account again, and it may be lost, or in other hands.
+    The account's holder must decide, so no commands are given here. To leave the account as it is, take its rekey out of the deployment file.
+ 4  Rekey       AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis \x1b[2J\u202e\r) to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.g)
+    Careful     It answers to neither its own key nor vault.g: someone rekeyed it before. Know why before you rekey it.
+    First       In an apshell connected to hold, check that its keys command lists AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4.
+    apshell does not ask before it sends a rekey. It warns "Rekeying to Address You Cannot Sign For": vault.g is on vault, which spenders connect to afterwards.
+    Then, in that apshell:
+        network mainnet
+        rekey refresh A
+        rekey A to G
+    Signed by   its authorizer AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4, \x1b[2J\u202e\r on hold, as of round 7.
+    Approval    hold's policy: \x1b[2J\u202e\r.
+    One way     After this, only vault.g authorizes the account.
+        program  spends \x1b[2J\u202e\r, fee at most 0 microAlgos; recipients \x1b[2J\u202e\r; rekeys never
+        policy   \x1b[2J\u202e..., sha256 \x1b[2J\u202e\r                                              ...
+    Afterwards  In any other apshell that spends from the account:
+        network mainnet
+        rekey refresh A
+ 5  Rekey       AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis G) to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.j)
+    Signed by   its own key, which no node of the deployment is known to hold, as of round 8.
+    Its wallet signs a 0-ALGO payment from AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE to itself, with rekey-to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4.
+    Approval    its signer's policy was not tried.
+    Effect      After this, only vault.j authorizes the account.
+        program  one whose terms the node does not list: find out whether it allows a rekey before you make this one
+        policy   own, sha256 d
+    Afterwards  In any other apshell that spends from the account:
+        network mainnet
+        rekey refresh A
+ 6  Rekey       AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE on mainnet (genesis G) to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4 (vault.k)
+    Signed by   its authorizer AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4, as of round 9, which hold and vault each hold and the file declares on none of them.
+    Its holder decides which of them signs, and that node's policy then applies. It signs a 0-ALGO payment from AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKE3PRHE to itself, with rekey-to AIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGFFWAF4.
+    Approval    its signer's policy was not tried.
+    Effect      After this, only vault.k authorizes the account.
+        program  none: the key can rekey the account again, to any address its policy allows
+        policy   own, sha256 d
+    Afterwards  In any other apshell that spends from the account:
+        network mainnet
+        rekey refresh A
+ 7  later
+
+apagent never rekeys. An authorizer above is what the node's own algod says, as of the round given.
+
+agent:\x1b[2J\u202e\r generated these keys. While a node enrolls it, it can propose their policies, or set them where agent changes are direct. Revoke it on each node when provisioning is over.
+apagent does not see access tokens, balances, or whether the accounts can spend.
+
+Resolved manifest d\x1b[2J\u202e\r
+  sha256 e
+Keep it, and the files it was made from:
+  f  p\x1b[2J\u202e\r

@@ -87,8 +87,8 @@ func defaultEnrollmentLabel(hostname string) string {
 // add pins a host key.
 func nodeConnectError(node Node, err error) error {
 	if errors.Is(err, sshtunnel.ErrUnknownHostKey) {
-		return fmt.Errorf("%w: no host key is pinned for %s; only apagent node add pins one, so remove %s from %s and add it again",
-			sshtunnel.ErrUnknownHostKey, node.URL, node.Name, nodesFile)
+		return fmt.Errorf("%w: no host key is pinned for %s; only apagent node add pins one: run apagent node remove %s, then add it again",
+			sshtunnel.ErrUnknownHostKey, node.URL, node.Name)
 	}
 	return err
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// NextCode is something to be done after an apply, and says who does it.
+// NextCode is something to be done next, and says who does it.
 type NextCode string
 
 const (
@@ -25,17 +25,28 @@ const (
 	// NextFixDeployment: whoever owns the deployment changes the file, or
 	// deals with the change the operations name.
 	NextFixDeployment NextCode = "fix_deployment"
+	// NextApply: run apply, which writes what the operations propose. It is
+	// deployment status's: an apply leaves nothing it can write itself.
+	NextApply NextCode = "apply"
 	// NextApplyAgain: run apply again later: the node was busy, or takes no
 	// more requests for now. Its limits are by the minute, and for direct
 	// changes by the hour.
 	NextApplyAgain NextCode = "apply_again"
-	// NextRekey: each account's holder rekeys it, unless it is rekeyed
-	// already, which apagent has not read. Everything the rekeys rely on is
-	// in place. apagent never rekeys.
+	// NextStatus: run deployment status, now after an apply, or again after a
+	// minute when a status could not read everything. It reads who authorizes
+	// each rekeyed account and says what is left to people. Everything the
+	// rekeys rely on is in place.
+	NextStatus NextCode = "status"
+	// NextDecideRekey: each account's holder decides whether to rekey it: it
+	// answers to an address on the target's rekey-to list, so it was probably
+	// recovered, and the rekey would undo that.
+	NextDecideRekey NextCode = "decide_rekey"
+	// NextRekey: each account's holder rekeys it, as deployment status says.
+	// Everything the rekeys rely on is in place. apagent never rekeys.
 	NextRekey NextCode = "rekey"
 )
 
-// NextStep is one thing to be done after an apply.
+// NextStep is one thing to be done next.
 type NextStep struct {
 	Code NextCode `json:"code"`
 	// Node is whose operator acts, or the node the operations are on.
@@ -48,18 +59,21 @@ type NextStep struct {
 
 // nextSteps is what a plan leaves to others, the most pressing first. The
 // rekeys are named only once every other operation is matched: an account
-// rekeyed before then would answer to a key whose policy is not in place.
+// rekeyed before then would answer to a key whose policy is not in place. Nor
+// is apply named while there is a conflict: it would write nothing.
 func nextSteps(plan Plan) []NextStep {
-	order := []NextCode{NextResolveConflict, NextReviewChanges, NextNodeOperator, NextFixDeployment, NextApplyAgain, NextRekey}
+	order := []NextCode{NextResolveConflict, NextReviewChanges, NextNodeOperator, NextFixDeployment, NextApply, NextApplyAgain, NextStatus, NextDecideRekey, NextRekey}
 	var steps []NextStep
 	settled := !slices.ContainsFunc(plan.Ops, func(op Op) bool { return op.Kind != OpRekey && op.Status != StatusMatched })
+	conflict := slices.ContainsFunc(plan.Ops, func(op Op) bool { return op.Status == StatusConflict })
 	for _, op := range plan.Ops {
 		code := nextFor(op)
-		if code == "" || code == NextRekey && !settled {
+		rekey := code == NextStatus || code == NextDecideRekey || code == NextRekey
+		if code == "" || rekey && !settled || code == NextApply && conflict {
 			continue
 		}
 		node := op.Node
-		if code == NextRekey {
+		if rekey || code == NextApply {
 			node = ""
 		}
 		i := slices.IndexFunc(steps, func(s NextStep) bool { return s.Code == code && s.Node == node })
@@ -79,8 +93,11 @@ func nextSteps(plan Plan) []NextStep {
 // nextFor is the step an operation needs, or none: it is matched, or waits
 // for others that have their own.
 func nextFor(op Op) NextCode {
-	if op.Status == StatusConflict {
+	switch op.Status {
+	case StatusConflict:
 		return NextResolveConflict
+	case StatusCreate, StatusPropose, StatusWithdraw:
+		return NextApply
 	}
 	switch op.Code {
 	case CodeChangePending:
@@ -102,12 +119,20 @@ func nextFor(op Op) NextCode {
 			return NextApplyAgain
 		}
 		return NextReviewChanges
+	case CodeAuthorizerUnread:
+		return NextStatus
 	case CodeRateLimited, CodeNodeSlow, CodeNodeUnsettled, CodeAlreadyTried:
+		if op.Kind == OpRekey {
+			return NextStatus
+		}
 		return NextApplyAgain
 	case CodeNodeLocked, CodeNodeUnreadable, CodeNodeUnavailable, CodeNodeUnhealthy, CodeAgentRevoked,
-		CodeKeyTypeUnavailable, CodeNetworkUnknown, CodeChangeFailed, CodeContractMismatch:
+		CodeKeyTypeUnavailable, CodeNetworkUnknown, CodeChangeFailed, CodeContractMismatch, CodeRekeyUnverifiable:
 		return NextNodeOperator
 	case CodeRekeyPending:
+		if op.otherAuthorizer == WarningRekeyFromListed {
+			return NextDecideRekey
+		}
 		return NextRekey
 	}
 	switch {

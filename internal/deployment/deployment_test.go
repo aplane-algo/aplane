@@ -5,6 +5,7 @@ package deployment
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -130,6 +131,32 @@ func TestParseRefusesLooseYAML(t *testing.T) {
 	atLimit := example + "#" + strings.Repeat("x", MaxFileBytes-len(example)-1)
 	parse(t, atLimit)
 	requireCode(t, refusal(t, atLimit+"x"), CodeTooLarge, "")
+}
+
+// A node confirms no more rekeys than it answers chain reads, so a file with
+// more of them for one node could never converge.
+func TestParseBoundsTheRekeysOfANode(t *testing.T) {
+	file := func(a, b int) string {
+		text := "schema: aplane.deployment.v1\nnodes: {v: {endpoint: v, role: signer}, w: {endpoint: w, role: signer}}\n" +
+			"keys: {v.k: {key_type: t, policy: inherit}, w.k: {key_type: t, policy: inherit}}\nrekeys:\n"
+		for i := range a + b {
+			to, network := "v.k", "mainnet"
+			if i >= a {
+				to = "w.k"
+			}
+			// The bound is the node's, whatever network an account is on.
+			if i%2 == 1 {
+				network = "testnet"
+			}
+			text += fmt.Sprintf("  - {network: %s, account: %s, to: \"@%s\"}\n", network, types.Address{byte(i + 1)}, to)
+		}
+		return text
+	}
+	parse(t, file(MaxNodeRekeys, MaxNodeRekeys))
+	problems := refusal(t, file(1, MaxNodeRekeys+1))
+	if requireCode(t, problems, CodeTooManyRekeys, "rekeys"); len(problems) != 1 || !strings.Contains(problems[0].Detail, "21 accounts are rekeyed to keys on w, more than 20") || !strings.Contains(problems[0].Detail, "split the deployment") {
+		t.Fatalf("problems = %+v", problems)
+	}
 }
 
 func TestParseTakesIntegerAssetIDsAndFees(t *testing.T) {

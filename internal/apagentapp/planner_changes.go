@@ -27,9 +27,10 @@ func changeOf(c signerapi.Change) *OpChange {
 // unwanted settles an operation that an open change of the agent's stands
 // in the way of, or that is such a change. Apply withdraws only the policies
 // changes that stand in the way of the file's (otherPolicies), so a person
-// withdraws this one or puts it in the file.
-func (op *Op) unwanted(why string) {
-	op.set(StatusBlocked, CodeChangeUnwanted, "%s: withdraw the change, or have the file ask for it", why)
+// withdraws c or puts what it does in the file.
+func (p *planner) unwanted(op *Op, c signerapi.Change, why string) {
+	op.Change = changeOf(c)
+	op.set(StatusBlocked, CodeChangeUnwanted, "%s: withdraw it with apagent change withdraw %s %s, or have the file ask for it", why, p.nodes[op.Node].Endpoint, c.ID)
 }
 
 // leftoverChanges lists the agent's open changes on node that no operation
@@ -64,11 +65,11 @@ func (p *planner) leftoverChanges(node string) []Op {
 		case declared != nil && declared.Change == nil && declared.Status != StatusMatched:
 			op.set(StatusWaiting, CodeChangePending, "%s is open; whether the file still asks for it is known once %s is ready", subject, about)
 		case declared != nil && c.Kind == signerapi.ChangeKindPolicies:
-			op.unwanted(subject + " is open, and the file has no policy document for what it names")
+			p.unwanted(&op, c, subject+" is open, and the file has no policy document for what it names")
 		case declared != nil:
-			op.unwanted(subject + " is open, and " + node + " needs none for it")
+			p.unwanted(&op, c, subject+" is open, and "+node+" needs none for it")
 		default:
-			op.unwanted(subject + " is open, and the file does not ask for it")
+			p.unwanted(&op, c, subject+" is open, and the file does not ask for it")
 		}
 		ops = append(ops, op)
 	}

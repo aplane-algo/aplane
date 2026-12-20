@@ -170,11 +170,5 @@ func TestApagentAppliesDirect(t *testing.T) {
 	w.requireWrites(w.apply())
 	w.requireKeys(map[string]int{"vault": 3, "control": 1})
 
-	// A rekey is left to a person, and named once everything else is there.
-	w.write("deployment.yaml", text+fmt.Sprintf("rekeys:\n  - {network: %s, account: \"@vault.hot\", to: \"@vault.treasury\"}\n", w.network))
-	result = w.apply()
-	w.requireWrites(result)
-	if len(result.Next) != 1 || result.Next[0].Code != apagentapp.NextRekey {
-		t.Fatalf("next = %+v, want the rekey", result.Next)
-	}
+	w.rekeyAsHandedOver(text)
 }

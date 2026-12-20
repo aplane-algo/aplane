@@ -97,15 +97,7 @@ func renderPlan(w io.Writer, plan apagentapp.Plan) {
 		count(len(plan.Nodes), "node"), count(counts[apagentapp.OpGenerate], "key"),
 		count(counts[apagentapp.OpReference], "reference"), count(counts[apagentapp.OpAsset], "asset"),
 		count(counts[apagentapp.OpRekey], "rekey"))
-	renderNodes(w, plan.Nodes)
-	if len(plan.Networks) > 0 {
-		table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-		writeln(table, "\nNETWORK\tGENESIS\tAGREED BY")
-		for _, network := range plan.Networks {
-			writef(table, "%s\t%s\t%s\n", network.Name, termsafe.Line(network.GenesisHash), strings.Join(network.Nodes, ", "))
-		}
-		_ = table.Flush()
-	}
+	renderNodes(w, plan)
 	renderOps(w, plan.Ops)
 	for _, node := range plan.Nodes {
 		if node.DefaultEffect == "" {
@@ -123,20 +115,28 @@ func renderPlan(w io.Writer, plan apagentapp.Plan) {
 }
 
 // renderNodes writes a row per node and, below the rows, why each that was
-// not read in full was not.
-func renderNodes(w io.Writer, nodes []apagentapp.NodeSummary) {
+// not read in full was not, then a row per network.
+func renderNodes(w io.Writer, plan apagentapp.Plan) {
 	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	writeln(table, "\nNODE\tROLE\tREAD\tSTATE\tCHANGES\tROUNDS\tENDPOINT")
-	for _, node := range nodes {
+	for _, node := range plan.Nodes {
 		writef(table, "%s\t%s\t%s\t%s\t%s\t%d\t%s %s\n", node.Name, node.Role, node.Read,
 			field(node.State), field(node.AgentChanges), node.Rounds, node.Endpoint, node.URL)
 	}
 	_ = table.Flush()
-	for _, node := range nodes {
+	for _, node := range plan.Nodes {
 		if node.Detail != "" {
 			writef(w, "%s: %s\n", node.Name, termsafe.Line(node.Detail))
 		}
 	}
+	if len(plan.Networks) == 0 {
+		return
+	}
+	writeln(table, "\nNETWORK\tGENESIS\tAGREED BY")
+	for _, network := range plan.Networks {
+		writef(table, "%s\t%s\t%s\n", network.Name, termsafe.Line(network.GenesisHash), strings.Join(network.Nodes, ", "))
+	}
+	_ = table.Flush()
 }
 
 // renderOps writes a plan's operations by status.
@@ -208,9 +208,6 @@ func writeOp(w io.Writer, op apagentapp.Op) {
 	}
 	if len(op.Ends) > 0 {
 		detail += "; ends the stale " + termsafe.Line(strings.Join(op.Ends, ", "))
-	}
-	if op.Unverified {
-		detail += " (unverified)"
 	}
 	writef(w, "  %s\t%s\t%s\n", termsafe.Line(op.ID), field(string(op.Code)), detail)
 }

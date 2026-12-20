@@ -1158,8 +1158,8 @@ func TestApplyLeavesRekeysToTheirHolders(t *testing.T) {
 	n.approve()
 	result = n.apply()
 	requireSent(t, result)
-	requireOp(t, *result.Plan, rekeyOp, StatusWaiting, CodeRekeyPending)
-	if len(result.Next) != 1 || result.Next[0].Code != NextRekey || result.Next[0].Node != "" || !slices.Contains(result.Next[0].Ops, rekeyOp) {
+	requireOp(t, *result.Plan, rekeyOp, StatusWaiting, CodeAuthorizerUnread)
+	if len(result.Next) != 1 || result.Next[0].Code != NextStatus || result.Next[0].Node != "" || !slices.Contains(result.Next[0].Ops, rekeyOp) {
 		t.Fatalf("next = %+v, want the rekeys", result.Next)
 	}
 
@@ -1167,7 +1167,7 @@ func TestApplyLeavesRekeysToTheirHolders(t *testing.T) {
 	n.text += "assets:\n  - {node: vault, network: mainnet, asset_id: 1}\n"
 	n.nodes["vault"].SetLookup(signerapi.AssetObservation{Network: "mainnet", AssetID: 1})
 	result = n.apply()
-	requireOp(t, *result.Plan, rekeyOp, StatusWaiting, CodeRekeyPending)
+	requireOp(t, *result.Plan, rekeyOp, StatusWaiting, CodeAuthorizerUnread)
 	if len(result.Next) != 1 || result.Next[0].Code != NextReviewChanges {
 		t.Fatalf("next = %+v, want the review alone", result.Next)
 	}

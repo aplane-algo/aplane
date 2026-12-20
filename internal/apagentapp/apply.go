@@ -216,7 +216,7 @@ func (r *applyRun) stopEverywhere() {
 func (r *applyRun) round(ctx context.Context, bundle *deployment.Bundle, principal string, connect connectFunc) (Plan, bool) {
 	targets, closeConnections := connect(ctx, r.left)
 	defer closeConnections()
-	plan := planDeployment(ctx, bundle, principal, targets, r)
+	plan := planDeployment(ctx, bundle, principal, targets, r, false).plan
 	done := true
 	if slices.ContainsFunc(plan.Ops, func(op Op) bool { return op.Status == StatusConflict }) {
 		return plan, done

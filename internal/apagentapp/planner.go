@@ -29,8 +29,10 @@ const (
 	// maxChangeBody bounds a filing's request body.
 	maxChangeBody = 5 << 20
 	// maxChainReads is the most chain reads a node answers one agent in a
-	// minute, and so the most asset lookups one plan asks of it.
-	maxChainReads = 20
+	// minute, and so the most asset lookups and authorizer reads one plan
+	// asks of it. A deployment file has no more rekeys for one node, so one
+	// run reads them all.
+	maxChainReads = deployment.MaxNodeRekeys
 )
 
 // planner computes a plan's operations from each node's read. Each
@@ -56,18 +58,24 @@ type planner struct {
 	provisional map[string]*policycontext.Context
 	networks    map[string]bool
 	// run is the apply this plan is a step of, or nil.
-	run  *applyRun
-	plan Plan
+	run *applyRun
+	// lookUpAssets has the plan look up each asset it proposes.
+	lookUpAssets bool
+	plan         Plan
 }
 
 // planDeployment reads each node and computes the plan: what deployment plan
-// shows, or for an apply, run, its next step. The plan of an apply says of an
-// operation the run could not finish why not, in place of proposing it again,
-// and looks no asset up: the node reads an asset when a change to add it is
-// filed, from the same chain reads.
-func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal string, targets []planTarget, run *applyRun) Plan {
+// shows, or status, or for an apply, run, its next step. It returns the
+// planner, with the plan and what it was computed from. The plan of an apply
+// says of an operation the run could not finish why not, in place of
+// proposing it again. Only deployment plan looks assets up, for its reader:
+// the node reads an asset when a change to add it is filed, from the same
+// chain reads. Nor does an apply read the rekeyed accounts' authorizers, from
+// those too: it writes nothing for a rekey, and the status that follows it
+// has those reads to make.
+func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal string, targets []planTarget, run *applyRun, lookUpAssets bool) *planner {
 	p := &planner{
-		ctx: ctx, bundle: bundle, principal: principal, run: run,
+		ctx: ctx, bundle: bundle, principal: principal, run: run, lookUpAssets: lookUpAssets,
 		nodes: map[string]*NodeSummary{}, views: map[string]*nodeView{}, clients: map[string]*signerclient.Client{},
 		patience: map[string]time.Duration{}, chainReads: map[string]int{},
 		ops: map[string]*Op{}, documents: map[string][]desiredDocument{}, provisional: map[string]*policycontext.Context{}, networks: map[string]bool{},
@@ -91,17 +99,14 @@ func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal st
 	for _, node := range bundle.Nodes {
 		ids = append(ids, p.policies(node.Name).ID)
 	}
-	for i := range bundle.Rekeys {
-		ids = append(ids, p.rekey(i).ID)
-	}
-	ops := p.networkOps()
+	ids = append(ids, p.rekeys()...)
+	p.plan.Ops = p.networkOps()
 	for _, id := range ids {
-		ops = append(ops, *p.ops[id])
+		p.plan.Ops = append(p.plan.Ops, *p.ops[id])
 	}
 	for _, node := range bundle.Nodes {
-		ops = append(ops, p.leftoverChanges(node.Name)...)
+		p.plan.Ops = append(p.plan.Ops, p.leftoverChanges(node.Name)...)
 	}
-	p.plan.Ops = ops
 	for _, node := range bundle.Nodes {
 		summary := p.nodes[node.Name]
 		summary.Rounds = p.rounds(node.Name)
@@ -111,7 +116,7 @@ func planDeployment(ctx context.Context, bundle *deployment.Bundle, principal st
 	for _, w := range bundle.Warnings {
 		p.warn(w.Path, WarningCode(w.Code), w.Detail)
 	}
-	return p.plan
+	return p
 }
 
 // readTarget reads one declared node into its summary and view.
@@ -165,13 +170,14 @@ func (p *planner) ask(node string, exchange func(context.Context) error) error {
 
 // governs reports whether the plan reads the document governing a key on
 // node: one of the agent's own, as a node shows no other, that the
-// deployment declares or rekeys by its address.
+// deployment declares. Any other that comes to matter, for a rekey, is read
+// then.
 func (p *planner) governs(node string, key signerapi.KeyInfo) bool {
 	if key.GeneratedBy != p.principal {
 		return false
 	}
 	_, declared := p.bundle.Key(deployment.KeyID{Node: node, Label: key.Label})
-	return declared || slices.ContainsFunc(p.bundle.Rekeys, func(r deployment.Rekey) bool { return r.Account == key.Address })
+	return declared
 }
 
 // nodeBlocked settles op when its node cannot be planned on: not read, or
@@ -485,8 +491,7 @@ func (p *planner) evalReference(op *Op, ref deployment.Reference) {
 	// The node takes no second open change for a name.
 	for _, c := range view.changes {
 		if isOpen(c) && c.Reference != nil && c.Reference.Name == ref.Name && c.Reference.WitnessKeyID != row.Address {
-			op.unwanted(fmt.Sprintf("the agent's open change %s imports witness key %s as %s, not %s's %s", c.ID, c.Reference.WitnessKeyID, ref.Name, ref.Witness, row.Address))
-			op.Change = changeOf(c)
+			p.unwanted(op, c, fmt.Sprintf("the agent's open change %s imports witness key %s as %s, not %s's %s", c.ID, c.Reference.WitnessKeyID, ref.Name, ref.Witness, row.Address))
 			return
 		}
 	}
@@ -572,7 +577,7 @@ func (p *planner) evalAsset(op *Op, asset deployment.Asset) {
 		return c.Asset != nil && c.Asset.GenesisHash == genesis && c.Asset.AssetID == asset.AssetID
 	})
 	filing := assetFiling(asset)
-	if p.run != nil || s.open != nil || s.rejected != nil {
+	if !p.lookUpAssets || s.open != nil || s.rejected != nil {
 		op.file(view.changes, s, fmt.Sprintf("add asset %d on %s", asset.AssetID, asset.Network), filing)
 		return
 	}
@@ -610,21 +615,26 @@ func (p *planner) evalAsset(op *Op, asset deployment.Asset) {
 // reach this time.
 func (p *planner) chainReadsSpent(op *Op) {
 	op.set(StatusWaiting, CodeRateLimited, "not looked up: %s's chain reads for this minute are spent", op.Node)
-	p.partial(op.Node, fmt.Sprintf("%s answers at most %d chain reads a minute", op.Node, maxChainReads))
+	p.assetsUnread(op.Node, fmt.Sprintf("%s answers at most %d chain reads a minute", op.Node, maxChainReads))
 }
 
 // timeSpent settles an asset operation that the time the node has to answer
 // the plan does not reach.
 func (p *planner) timeSpent(op *Op) {
 	op.set(StatusWaiting, CodeNodeSlow, "not looked up: the time %s has to answer one plan is spent", op.Node)
-	p.partial(op.Node, fmt.Sprintf("%s answered too slowly for the time one plan gives it", op.Node))
+	p.assetsUnread(op.Node, fmt.Sprintf("%s answered too slowly for the time one plan gives it", op.Node))
 }
 
-// partial says, once a node, that not every asset was looked up.
+func (p *planner) assetsUnread(node, why string) {
+	p.partial(node, why+", so not every asset was looked up. File the changes shown, then plan again after a minute: an asset with an open change is not looked up again, so that plan reaches the rest")
+}
+
+// partial says, once a node and reason, that the plan did not read all it
+// would.
 func (p *planner) partial(node, why string) {
-	subject := "node:" + node
-	if !slices.ContainsFunc(p.plan.Unresolved, func(u Unresolved) bool { return u.Op == subject && u.Code == UnresolvedPartial }) {
-		p.unresolved(subject, UnresolvedPartial, "this plan is partial: "+why+", so not every asset was looked up. File the changes shown, then plan again after a minute: an asset with an open change is not looked up again, so that plan reaches the rest")
+	u := Unresolved{Op: "node:" + node, Code: UnresolvedPartial, Detail: "this plan is partial: " + why}
+	if !slices.Contains(p.plan.Unresolved, u) {
+		p.plan.Unresolved = append(p.plan.Unresolved, u)
 	}
 }
 

@@ -20,4 +20,4 @@ Next
   vault's operator acts on gen:vault.b, as shown above. Then run apply again.
   Correct what blocks change:vault/c5\x1b[2J\u202e\r, as shown above. Then run apply again.
   Run apply again later, for asset:vault/mainnet/5.
-  Each account's holder rekeys it, unless it is rekeyed already: rekey:mainnet/@vault.a, rekey:mainnet/@vault.b. apagent never rekeys.
+  Each account's holder rekeys it, as the human steps say: rekey:mainnet/@vault.a, rekey:mainnet/@vault.b. apagent never rekeys.

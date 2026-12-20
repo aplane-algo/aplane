@@ -1,9 +1,24 @@
+internal/apagentapp.DeploymentState blocked
+internal/apagentapp.DeploymentState conflict
+internal/apagentapp.DeploymentState converged
+internal/apagentapp.DeploymentState pending
+internal/apagentapp.HumanStepCode back_up
+internal/apagentapp.HumanStepCode check
+internal/apagentapp.HumanStepCode decide_rekey
+internal/apagentapp.HumanStepCode fund
+internal/apagentapp.HumanStepCode inspect
+internal/apagentapp.HumanStepCode rekey
+internal/apagentapp.HumanStepCode spender
+internal/apagentapp.HumanStepCode test_spend
+internal/apagentapp.NextCode apply
 internal/apagentapp.NextCode apply_again
+internal/apagentapp.NextCode decide_rekey
 internal/apagentapp.NextCode fix_deployment
 internal/apagentapp.NextCode node_operator
 internal/apagentapp.NextCode rekey
 internal/apagentapp.NextCode resolve_conflict
 internal/apagentapp.NextCode review_changes
+internal/apagentapp.NextCode status
 internal/apagentapp.NodeStatusCode host_key_mismatch
 internal/apagentapp.NodeStatusCode host_key_unknown
 internal/apagentapp.NodeStatusCode locked
@@ -15,6 +30,7 @@ internal/apagentapp.NodeStatusCode unsettled
 internal/apagentapp.OpCode agent_revoked
 internal/apagentapp.OpCode already_tried
 internal/apagentapp.OpCode asset_lookup_failed
+internal/apagentapp.OpCode authorizer_unread
 internal/apagentapp.OpCode change_conflict
 internal/apagentapp.OpCode change_failed
 internal/apagentapp.OpCode change_pending
@@ -59,6 +75,7 @@ internal/apagentapp.OpCode rekey_refused_by_program
 internal/apagentapp.OpCode rekey_self
 internal/apagentapp.OpCode rekey_target_not_valid
 internal/apagentapp.OpCode rekey_twice
+internal/apagentapp.OpCode rekey_unverifiable
 internal/apagentapp.OpCode unpinned
 internal/apagentapp.OpCode witness_invalid
 internal/apagentapp.OpKind asset
@@ -84,6 +101,8 @@ internal/apagentapp.WarningCode recovery_rekey_refused
 internal/apagentapp.WarningCode reference_other_name
 internal/apagentapp.WarningCode rejected_document
 internal/apagentapp.WarningCode rekey_cross_node
+internal/apagentapp.WarningCode rekey_from_listed_address
+internal/apagentapp.WarningCode rekey_from_other_address
 internal/apagentapp.WarningCode strands_held_key
 internal/apagentapp.WriteKind file
 internal/apagentapp.WriteKind generate
@@ -120,6 +139,7 @@ internal/deployment.Code rekey_target
 internal/deployment.Code role
 internal/deployment.Code schema
 internal/deployment.Code too_large
+internal/deployment.Code too_many_rekeys
 internal/deployment.Code undeclared_key
 internal/deployment.Code undeclared_node
 internal/deployment.Code witness_not_account

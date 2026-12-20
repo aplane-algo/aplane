@@ -44,7 +44,8 @@ func TestSchemaFieldsAreGolden(t *testing.T) {
 		case typ.Kind() == reflect.Struct:
 			for i := range typ.NumField() {
 				field := typ.Field(i)
-				walk(strings.TrimPrefix(path+"."+field.Tag.Get("yaml"), "."), field.Type)
+				name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+				walk(strings.TrimPrefix(path+"."+name, "."), field.Type)
 			}
 		case typ.Kind() == reflect.Map:
 			walk(path+".*", typ.Elem())

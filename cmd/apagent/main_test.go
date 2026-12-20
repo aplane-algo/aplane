@@ -98,13 +98,20 @@ func TestUsageErrors(t *testing.T) {
 		"deployment, no file":  {"-d", dir, "deployment", "plan"},
 		"apply, no file":       {"-d", dir, "deployment", "apply"},
 		"deployment resume":    {"-d", dir, "deployment", "resume", "x.yaml"},
+		"status, no file":      {"-d", dir, "deployment", "status"},
+		"plan, resolved":       {"-d", dir, "deployment", "plan", "a.yaml", "--write-resolved", "a.resolved.yaml"},
+		"apply, resolved":      {"-d", dir, "deployment", "apply", "a.yaml", "--write-resolved", "a.resolved.yaml"},
+		"node remove, no name": {"-d", dir, "node", "remove"},
+		"change, no verb":      {"-d", dir, "change"},
+		"withdraw, no id":      {"-d", dir, "change", "withdraw", "vault"},
+		"invalid change id":    {"-d", dir, "change", "withdraw", "vault", "../keys"},
 		"plan two files":       {"-d", dir, "deployment", "plan", "a.yaml", "b.yaml"},
 		"invalid node name":    {"-d", dir, "node", "add", "Vault", "ssh://127.0.0.1:1"},
 		"invalid node address": {"-d", dir, "node", "add", "vault", "http://127.0.0.1:1"},
 		"wildcard node host":   {"-d", dir, "node", "add", "vault", "ssh://*.example:1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if strings.HasPrefix(name, "invalid node") || name == "wildcard node host" {
+			if strings.HasPrefix(name, "invalid") || name == "wildcard node host" {
 				if got := runApagent(t, "", "-d", dir, "init"); got.code != exitOK {
 					t.Fatalf("init: %+v", got)
 				}

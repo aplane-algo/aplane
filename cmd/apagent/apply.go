@@ -64,14 +64,18 @@ func renderApply(w io.Writer, result apagentapp.ApplyResult) {
 		writeln(w, "\nInterrupted. The nodes were not read after these writes: apagent deployment plan shows where they stand, and apply goes on from there.")
 		return
 	}
-	renderNodes(w, result.Plan.Nodes)
+	renderNodes(w, *result.Plan)
 	renderOps(w, result.Plan.Ops)
 	renderAdvice(w, *result.Plan)
 	writeln(w, "\nNext")
 	if len(result.Next) == 0 {
 		writeln(w, "  Nothing: the deployment is in place.")
 	}
-	for _, step := range result.Next {
+	renderNext(w, result.Next)
+}
+
+func renderNext(w io.Writer, steps []apagentapp.NextStep) {
+	for _, step := range steps {
 		writef(w, "  %s\n", termsafe.Line(nextText(step)))
 	}
 }
@@ -115,8 +119,14 @@ func nextText(step apagentapp.NextStep) string {
 		return fmt.Sprintf("Correct what blocks %s, as shown above. Then run apply again.", ops)
 	case apagentapp.NextApplyAgain:
 		return fmt.Sprintf("Run apply again later, for %s.", ops)
+	case apagentapp.NextStatus:
+		return fmt.Sprintf("Run apagent deployment status, or run it again after a minute, for %s: it reads who authorizes each account now, and says what is left to people.", ops)
+	case apagentapp.NextDecideRekey:
+		return fmt.Sprintf("Each account's holder decides whether to rekey it: %s. It was probably recovered, which the rekey would undo.", ops)
 	case apagentapp.NextRekey:
-		return fmt.Sprintf("Each account's holder rekeys it, unless it is rekeyed already: %s. apagent never rekeys.", ops)
+		return fmt.Sprintf("Each account's holder rekeys it, as the human steps say: %s. apagent never rekeys.", ops)
+	case apagentapp.NextApply:
+		return fmt.Sprintf("Run apply, for %s.", ops)
 	}
 	return string(step.Code) + ": " + ops
 }

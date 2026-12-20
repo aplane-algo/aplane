@@ -1,0 +1,65 @@
+CONVERGED    2 nodes    4 keys    1 reference    1 asset    0 changes open    2 of 2 rekeys made
+
+NODE     ROLE      READ  STATE     CHANGES  ROUNDS  ENDPOINT
+control  cosigner  ok    unlocked  direct   0       control ssh://control:PORT
+vault    signer    ok    unlocked  direct   0       vault ssh://vault:PORT
+
+NETWORK   GENESIS                                       AGREED BY
+localnet  Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI=  control, vault
+mainnet   wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=  control, vault
+
+Matched
+  gen:control.ops                                                           -  DRQ3ER46XF5H3H3IPA6NQEC4GSU5YU3VTRYXVSWVCP3ORCWZCHXA
+  gen:vault.hot                                                             -  OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU
+  gen:vault.treasury                                                        -  JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI
+  gen:vault.guard                                                           -  MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ
+  ref:vault/ops-cosigner                                                    -  
+  asset:vault/mainnet/1234567                                               -  
+  pol:control                                                               -  
+  pol:vault                                                                 -  
+  rekey:mainnet/@vault.hot                                                  -  vault's algod names MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ as its authorizer, at round 41000000
+  rekey:mainnet/AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI  -  vault's algod names MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ as its authorizer, at round 41000000
+
+Handoff, for each node's operator to compare in apadmin
+
+control  control ssh://control:PORT
+  host key  SHA256:FINGERPRINT
+  role      cosigner, agent changes direct
+  default   sha256 567c9a6b6d48b5e556524c61740a97b936ad053c35667a9b47fe404672b54475
+  control.ops  DRQ3ER46XF5H3H3IPA6NQEC4GSU5YU3VTRYXVSWVCP3ORCWZCHXA
+    type      aplane.witness-ed25519.v1
+    policy    default, sha256 567c9a6b6d48b5e556524c61740a97b936ad053c35667a9b47fe404672b54475
+  A witness route limits transfer senders, but it can't identify who authorized a rekeyed sender. Review rekey rules and the allowed non-transfer types separately.
+
+vault  vault ssh://vault:PORT
+  host key  SHA256:FINGERPRINT
+  role      signer, agent changes direct
+  default   sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de
+  vault.guard  MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ
+    type      aplane.falcon1024.v1
+    program   spends pay, axfer, fee at most 50000 microAlgos; recipients JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI; rekeys only to the 1 on its rekey-to list (AUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITAR5VI)
+    policy    default, sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de
+  vault.hot  OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU
+    type      native.ed25519
+    policy    default, sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de
+  vault.treasury  JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI
+    type      aplane.falcon1024.v1
+    program   spends pay, fee at most 50000 microAlgos; recipients OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU; rekeys never
+    cosigner  DRQ3ER46XF5H3H3IPA6NQEC4GSU5YU3VTRYXVSWVCP3ORCWZCHXA, on control
+    policy    own, sha256 8fdf3b096fce00b68b37cc4cef52db368726793d8f96d3a0b266379e59334bda
+
+Human steps, in this order
+ 1  Inspect     Each node's operator compares the keys, programs and policies in apadmin with the handoff above.
+ 2  Back up     Each node's operator creates a backup and exports it: the keys exist only on their nodes.
+ 3  Spender     An apshell data directory enrolled as a client of vault, control.
+ 4  Test        Fund each account with a small amount, and spend from it, before anything larger.
+    A key that other accounts are rekeyed to is their authorizer, not an account to fund.
+
+agent:SHA256:FINGERPRINT generated these keys. While a node enrolls it, it can propose their policies, or set them where agent changes are direct. Revoke it on each node when provisioning is over.
+apagent does not see access tokens, balances, or whether the accounts can spend.
+
+Resolved manifest deployment.resolved.yaml
+  sha256 9b3106451b0f61b75e465abddfedb0a92f25da5f9c334de11fb6a6d66af0fe44
+Keep it, and the files it was made from:
+  f084829863666f6d9c256721476502ea52e3c97dce771a952d2d7eb56def42e4  deployment.yaml
+  aefb7a9a25b1b1887e7eb67701e5a46a313f2a27fed5225e4bab3a13e94e45d8  policies/treasury.json

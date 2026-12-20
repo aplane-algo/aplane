@@ -23,6 +23,7 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/asaset"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
@@ -59,6 +60,10 @@ type lookupKey struct {
 	assetID uint64
 }
 
+type accountKey struct {
+	network, account string
+}
+
 // Node is one fake node. Its zero value is not usable: use New.
 type Node struct {
 	mu           sync.Mutex
@@ -76,18 +81,21 @@ type Node struct {
 	docs         map[string]string
 	changes      []filedChange
 	lookups      map[lookupKey]signerapi.AssetObservation
-	comparisons  map[string]signerapi.AdminGenerateCompareResponse
-	failures     map[string]failure
-	onRead       func(path string)
-	onWrite      func(route string)
-	editContext  func(*signerapi.PolicyContextResponse)
-	unanswered   []string
-	writes       []string
-	faults       map[string]*Fault
-	applyFails   string
-	outcomes     []string
-	generated    int
-	filed        int
+	// authorizers are the rekeyed accounts of the node's chains; "" is one
+	// its algod cannot read.
+	authorizers map[accountKey]string
+	comparisons map[string]signerapi.AdminGenerateCompareResponse
+	failures    map[string]failure
+	onRead      func(path string)
+	onWrite     func(route string)
+	editContext func(*signerapi.PolicyContextResponse)
+	unanswered  []string
+	writes      []string
+	faults      map[string]*Fault
+	applyFails  string
+	outcomes    []string
+	generated   int
+	filed       int
 	// The requests counted in the node's budgets.
 	chainReads, changeWrites, directChanges int
 }
@@ -111,7 +119,7 @@ func New(role noderole.Role) *Node {
 		role: role, heldAs: auth.RoleAgent, agentChanges: "review", revision: 1,
 		networks: map[string]string{"localnet": LocalnetGenesis},
 		docs:     map[string]string{policy.DefaultKey: string(doc)},
-		lookups:  map[lookupKey]signerapi.AssetObservation{}, comparisons: map[string]signerapi.AdminGenerateCompareResponse{},
+		lookups:  map[lookupKey]signerapi.AssetObservation{}, authorizers: map[accountKey]string{}, comparisons: map[string]signerapi.AdminGenerateCompareResponse{},
 		failures: map[string]failure{}, faults: map[string]*Fault{},
 	}
 	for hash, token := range apconfig.BuiltinGenesisHashNetworks() {
@@ -172,8 +180,8 @@ func (n *Node) AddKeyType(info signerapi.KeyTypeInfo) {
 // its selector derived from the label and a counter. The key records what
 // its type declares now, with the cosigner, rekey authority and rekey-to
 // list req gives; its listing shows the recipients and no other parameter,
-// where a node's also shows a cosigner's public key. A rotating account
-// lists no public key.
+// where a node's also shows a cosigner's public key, and no LogicSig's
+// authorization kind or resources. A rotating account lists no public key.
 func (n *Node) AddKey(generatedBy string, req signerapi.AdminGenerateRequest) signerapi.KeyInfo {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -198,6 +206,9 @@ func (n *Node) addKey(generatedBy string, req signerapi.AdminGenerateRequest) si
 	} else {
 		info.Address = types.Address(digest).String()
 		info.PublicKeyHex = hex.EncodeToString(digest[:])
+	}
+	if req.KeyType == "native.ed25519" {
+		info.AuthorizationKind = string(algorithm.AuthorizationEd25519)
 	}
 	for _, kt := range n.keyTypes {
 		if kt.KeyType == req.KeyType {
@@ -251,6 +262,9 @@ func (n *Node) hostOf(req signerapi.AdminGenerateRequest) *signerapi.HostInfo {
 		}
 		host.Cosigner = &signerapi.HostCosignerInfo{ComponentKeyID: id}
 	}
+	if effects := req.Parameters[boundary.ParameterSpendEffects]; effects != "" && host != nil {
+		host.Bounds = &signerapi.HostBoundsInfo{SpendEffects: strings.Split(effects, ","), MaxFee: 50_000}
+	}
 	return host
 }
 
@@ -291,6 +305,17 @@ func (n *Node) SetLookup(observation signerapi.AssetObservation) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.lookups[lookupKey{observation.Network, observation.AssetID}] = observation
+}
+
+// AuthorizerRound is the round every authorizer read answers at.
+const AuthorizerRound = 41_000_000
+
+// Rekey has the node's algod name authorizer as account's on network, as
+// after a rekey; "" leaves the account one it cannot read.
+func (n *Node) Rekey(network, account, authorizer string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.authorizers[accountKey{network, account}] = authorizer
 }
 
 // SetComparison answers every comparison with a held key with response,
@@ -525,6 +550,8 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		n.serveCompare(w, r, owns)
 	case route == "POST /assets/lookup":
 		n.serveLookup(w, r)
+	case route == "POST /accounts/authorizers":
+		n.serveAuthorizers(w, r, owns)
 	default:
 		n.unanswered = append(n.unanswered, route)
 		writeError(w, http.StatusNotFound, signerapi.ErrCodeNotFound)
@@ -703,6 +730,47 @@ func (n *Node) serveLookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, signerapi.AssetLookupResponse{Asset: observation})
+}
+
+func (n *Node) serveAuthorizers(w http.ResponseWriter, r *http.Request, owns func(heldKey) bool) {
+	var req signerapi.AccountAuthorizersRequest
+	genesis := ""
+	if json.NewDecoder(r.Body).Decode(&req) == nil && req.Validate() == nil {
+		genesis = n.networks[req.Network]
+	}
+	i := slices.IndexFunc(n.keys, func(k heldKey) bool { return k.info.Address == req.Key })
+	switch {
+	case genesis == "":
+		writeError(w, http.StatusBadRequest, signerapi.ErrCodeBadRequest)
+		return
+	case i < 0:
+		writeError(w, http.StatusNotFound, signerapi.ErrCodeNotFound)
+		return
+	case !owns(n.keys[i]):
+		writeError(w, http.StatusForbidden, signerapi.ErrCodeForbidden)
+		return
+	case n.chainReads+len(req.Accounts) > chainReadsPerMinute:
+		writeError(w, http.StatusTooManyRequests, signerapi.ErrCodeRateLimited)
+		return
+	}
+	n.chainReads += len(req.Accounts)
+	response := signerapi.AccountAuthorizersResponse{Network: req.Network, GenesisHash: genesis, Round: AuthorizerRound, Accounts: []signerapi.AccountAuthorizer{}, Unread: []string{}}
+	for _, account := range req.Accounts {
+		authorizer, rekeyed := n.authorizers[accountKey{req.Network, account}]
+		switch {
+		case !rekeyed:
+			authorizer = account
+		case authorizer == "":
+			response.Unread = append(response.Unread, account)
+			continue
+		}
+		response.Accounts = append(response.Accounts, signerapi.AccountAuthorizer{Address: account, Authorizer: authorizer})
+	}
+	if len(response.Accounts) == 0 {
+		writeError(w, http.StatusServiceUnavailable, signerapi.ErrCodeUnavailable)
+		return
+	}
+	writeJSON(w, response)
 }
 
 func sortedKeys(m map[string]bool) []string {

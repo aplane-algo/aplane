@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -38,6 +39,10 @@ const (
 	// could not load its store: it signs and writes nothing, as if locked.
 	stateRecovery = "recovery"
 )
+
+// changeID is the text a change's ID may be: nothing that a shell or a URL
+// reads as anything but a word.
+var changeID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // nodeView is one consistent read of a node: everything the plan uses of
 // it, read between two /status reads that agree on the keyset revision, and
@@ -211,6 +216,10 @@ func readChanges(ctx context.Context, client *signerclient.Client) ([]signerapi.
 			return nil, err
 		}
 		changes = append(changes, page.Changes...)
+		// An ID goes into the commands people are given.
+		if i := slices.IndexFunc(page.Changes, func(c signerapi.Change) bool { return !changeID.MatchString(c.ID) }); i >= 0 {
+			return nil, fmt.Errorf("the node lists a change as %q, which is no change ID", page.Changes[i].ID)
+		}
 		switch {
 		case len(changes) > maxOpenChanges+maxAgentReceipts:
 			return nil, fmt.Errorf("the node lists more changes than the %d it keeps for one agent", maxOpenChanges+maxAgentReceipts)

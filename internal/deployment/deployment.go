@@ -36,6 +36,10 @@ const (
 	Schema = "aplane.deployment.v1"
 	// MaxFileBytes bounds a deployment file.
 	MaxFileBytes = 256 << 10
+	// MaxNodeRekeys bounds the rekeys to keys on one node: that node reads
+	// who authorizes each account, and answers an agent no more chain reads
+	// than this a minute, so no run could find more of them made.
+	MaxNodeRekeys = 20
 	// Inherit, as a key's policy, leaves the key to its node's default.
 	Inherit = "inherit"
 	// maxReferenceNameBytes bounds a reference name, as a reference change
@@ -120,6 +124,8 @@ const (
 	// CodeRekeyChain: a rekey target that another rekey on the network
 	// rekeys: Algorand follows no chain of rekeys.
 	CodeRekeyChain Code = "rekey_chain"
+	// CodeTooManyRekeys: more than MaxNodeRekeys rekeys to keys on one node.
+	CodeTooManyRekeys Code = "too_many_rekeys"
 	// CodeBoundary: a boundary file the boundary grammar refuses.
 	CodeBoundary Code = "boundary"
 	// CodeCycle: keys whose generation parameters name each other.
@@ -227,23 +233,23 @@ type fileDocument struct {
 	Schema     string               `yaml:"schema"`
 	Nodes      map[string]nodeEntry `yaml:"nodes"`
 	Keys       map[string]keyEntry  `yaml:"keys"`
-	References []referenceEntry     `yaml:"references"`
-	Assets     []assetEntry         `yaml:"assets"`
-	Rekeys     []rekeyEntry         `yaml:"rekeys"`
+	References []referenceEntry     `yaml:"references,omitempty"`
+	Assets     []assetEntry         `yaml:"assets,omitempty"`
+	Rekeys     []rekeyEntry         `yaml:"rekeys,omitempty"`
 }
 
 type nodeEntry struct {
 	Endpoint string `yaml:"endpoint"`
 	Role     string `yaml:"role"`
-	Default  string `yaml:"default"`
+	Default  string `yaml:"default,omitempty"`
 }
 
 type keyEntry struct {
 	KeyType          string           `yaml:"key_type"`
-	Parameters       map[string]Value `yaml:"parameters"`
-	Boundary         string           `yaml:"boundary"`
+	Parameters       map[string]Value `yaml:"parameters,omitempty"`
+	Boundary         string           `yaml:"boundary,omitempty"`
 	Policy           string           `yaml:"policy"`
-	ExpectedSelector string           `yaml:"expected_selector"`
+	ExpectedSelector string           `yaml:"expected_selector,omitempty"`
 }
 
 type referenceEntry struct {
@@ -647,6 +653,17 @@ func (d *Deployment) parseRekeys(entries []rekeyEntry, ps *problems) {
 		if ok {
 			d.Rekeys = append(d.Rekeys, rekey)
 			paths = append(paths, path)
+		}
+	}
+	onNode := map[string]int{}
+	for _, rekey := range d.Rekeys {
+		onNode[rekey.To.Node]++
+	}
+	for _, node := range d.Nodes {
+		if count := onNode[node.Name]; count > MaxNodeRekeys {
+			ps.add("rekeys", CodeTooManyRekeys,
+				"%d accounts are rekeyed to keys on %s, more than %d: the node reads who authorizes at most %d accounts a minute, so no run could confirm them all; split the deployment, one file for at most %d of them",
+				count, node.Name, MaxNodeRekeys, MaxNodeRekeys, MaxNodeRekeys)
 		}
 	}
 	for i, rekey := range d.Rekeys {
