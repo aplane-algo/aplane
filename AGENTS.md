@@ -467,6 +467,7 @@ See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md
 - `USER_JSAPI.md`: JavaScript scripting API guide
 - `USER_LOGGING.md`: Logging behavior and configuration
 - `USER_LOGICSIG_GUIDELINES.md`: LogicSig security and design guide, review checklist, and bundled-template inventory
+- `USER_APAGENT.md`: Building signer and cosigner networks with `apagent` by hand: setup and two walkthroughs
 
 ### Developer Docs
 - `DEV_BUILD.md`: Build instructions
