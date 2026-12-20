@@ -448,24 +448,15 @@ func afterSweepSource(cmd completableCommand) bool {
 	}
 }
 
-// rotateSubcommands are the words rotate takes in place of an account.
-var rotateSubcommands = []string{"status", "recover"}
-
-// rotateRecoverOptions are what `rotate recover <account>` takes next: either
-// cancel alone, or any of the search options, each followed by a value.
-var rotateRecoverOptions = []string{"--stage", "--window", "--max-stages", "--timeout"}
-
 // completeRotate owns completion for every rotate argument. Accounts match
 // case-insensitively like the other address commands; keywords match exactly,
 // as the rotate handler compares them, because readline only appends the rest
-// of a suggestion and "RE" would otherwise complete to an invalid "REcover".
+// of a suggestion and "ST" would otherwise complete to an invalid "STatus".
 // readline's prefix tree compares everything case-sensitively and cannot tell
 // rotate's forms apart:
 //
 //	rotate <account> [nowait]
 //	rotate status [<account>]
-//	rotate recover <account> [--stage N] [--window W] [--max-stages M] [--timeout SECONDS]
-//	rotate recover <account> cancel
 func completeRotate(lineStr string, allAddresses []string) ([][]rune, int, bool) {
 	current := newCompletableCommand(lineStr)
 	if current.command != "rotate" || current.inQuotes {
@@ -478,19 +469,13 @@ func completeRotate(lineStr string, allAddresses []string) ([][]rune, int, bool)
 	}
 
 	var keywords, accounts []string
-	if idx == 0 {
-		keywords, accounts = rotateSubcommands, allAddresses
-	} else {
-		switch form := current.args[0]; {
-		case form == "status" || form == "recover":
-			if idx == 1 {
-				accounts = allAddresses
-			} else if form == "recover" {
-				keywords = rotateRecoverCandidates(current)
-			}
-		case idx == 1:
-			keywords = []string{"nowait"}
-		}
+	switch {
+	case idx == 0:
+		keywords, accounts = []string{"status"}, allAddresses
+	case idx == 1 && current.args[0] == "status":
+		accounts = allAddresses
+	case idx == 1:
+		keywords = []string{"nowait"}
 	}
 	candidates := append(exactPrefixMatches(keywords, current.currentArg), accounts...)
 	if suggestions, offset, ok := completionForCandidates(candidates, current.currentArg, current.trailingSpace); ok {
@@ -511,27 +496,6 @@ func exactPrefixMatches(keywords []string, partial string) []string {
 		}
 	}
 	return matches
-}
-
-// rotateRecoverCandidates offers what can follow `rotate recover <account>`:
-// cancel or an option first, then options not yet given. Nothing is offered
-// after cancel or where an option's value is expected.
-func rotateRecoverCandidates(cmd completableCommand) []string {
-	if cmd.hasArg("cancel") || strings.HasPrefix(cmd.previousArg(), "--") {
-		// hasArg and previousArg fold case; the handler takes only the
-		// lowercase spellings, so this only errs toward offering less.
-		return nil
-	}
-	var candidates []string
-	if cmd.currentArgIdx == 2 {
-		candidates = append(candidates, "cancel")
-	}
-	for _, option := range rotateRecoverOptions {
-		if !cmd.hasArg(option) {
-			candidates = append(candidates, option)
-		}
-	}
-	return candidates
 }
 
 func (c *ContextCompleter) completeRekey(lineStr string, allAddresses []string) ([][]rune, int, bool) {

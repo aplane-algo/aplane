@@ -645,7 +645,7 @@ func TestRotatingPrepareRefusesWhenTheScanIsCutOff(t *testing.T) {
 	if err == nil || err.Kind != ErrorRotatingStageUnproven {
 		t.Fatalf("err = %v, want rotating_stage_unproven", err)
 	}
-	if !strings.Contains(err.Message, "stages scanned") {
+	if !strings.Contains(err.Message, "stages scanned") || !strings.Contains(err.Message, "`rotate status` shows whether the signer is still searching; an operator can search further with `apadmin rotate recover`") {
 		t.Fatalf("message %q does not report progress", err.Message)
 	}
 	if f.table(t).Len() == 0 {
@@ -686,9 +686,10 @@ func TestRotatingStatusFromReportsAndMemory(t *testing.T) {
 		t.Fatal("memory not cleared after the release landed")
 	}
 	// Unresolved account with no search running: a note with the cached
-	// count and the two remedies, never "foreign" or "exited".
+	// count and the operator's two remedies, never "foreign" or "exited".
 	_, notes = f.svc.RotatingStatus([]StageTableReport{{Account: acct, Observed: true, Class: ClassUnknown, Scanned: 42}})
-	if len(notes) != 1 || !strings.Contains(notes[0], "42 stage addresses this signer has cached") || !strings.Contains(notes[0], "rotate recover") ||
+	if len(notes) != 1 || !strings.Contains(notes[0], "42 stage addresses this signer has cached") ||
+		!strings.Contains(notes[0], "an operator can run `apadmin rotate recover` if the account was advanced elsewhere, or `apadmin key delete` if it was exited") ||
 		strings.Contains(notes[0], "foreign") || strings.Contains(notes[0], "exited;") {
 		t.Fatalf("unresolved note = %v", notes)
 	}

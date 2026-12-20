@@ -34,7 +34,6 @@ import (
 	signertemplates "github.com/aplane-algo/aplane/internal/signerapp/templates"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/internal/witness"
-	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 type signerAdminServices struct {
@@ -301,10 +300,9 @@ func (s signerAdminServices) ImportClientKey(ctx adminserver.SessionContext, pub
 	return s.signer.enrollmentService().ImportClient(ctx, publicKey, label)
 }
 
-// RecoverRotating runs the recovery of POST /admin/rotating/recover for an
-// apadmin session: the same unlock, role and grant checks, with the audit
-// entry attributed to the session ctx carries.
-func (s signerAdminServices) RecoverRotating(ctx context.Context, req signerapi.RotatingRecoverRequest) adminproto.RotatingRecoverResult {
+// RecoverRotating starts or cancels an operator's stage recovery for an
+// apadmin session, with the audit entry attributed to the session ctx carries.
+func (s signerAdminServices) RecoverRotating(ctx context.Context, req adminproto.RotatingRecoverRequest) adminproto.RotatingRecoverResult {
 	resp, err := s.signer.restService().RecoverRotating(ctx, s.ProductRuntime(), req)
 	if err != nil {
 		return adminproto.RotatingRecoverResult{Code: err.Kind.IPCCode(), Error: err.Message}

@@ -403,7 +403,7 @@ to a stage without deriving its entire history; see
 `rotating.recovery_max_stages` (default 1024) bounds automatic candidate probes
 per account per unlock when the signer cannot place an authorizer. It is not
 a ceiling on the stage number a hint may name; 0 turns automatic search off, leaving
-`rotate recover` and the search a spend request runs for itself.
+`apadmin rotate recover` and the search a spend request runs for itself.
 `rotating.recovery_timeout` (default 5m) caps one automatic search's
 derivation time. The signer reads a rotating account's live stage from the
 network's `networks.<network>.algod` node, which must therefore be
@@ -1275,7 +1275,6 @@ compromised.
 | `POST /admin/generate/prepare` | Required |
 | `POST /admin/generate/compare` | Required (agents only) |
 | `DELETE /admin/keys` | Required (only a key the same connection generated) |
-| `POST /admin/rotating/recover` | Required |
 | `GET /health` | Not required (public health check) |
 
 "Required" means the request must arrive over an SSH tunnel authenticated by

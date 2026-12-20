@@ -6,6 +6,7 @@ package rest
 import (
 	"context"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/keystore"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
 	signersigning "github.com/aplane-algo/aplane/internal/signerapp/signing"
@@ -21,21 +22,21 @@ type RotatingSigningService interface {
 
 // RotatingRecoveryService starts and cancels operator stage recovery.
 type RotatingRecoveryService interface {
-	RecoverRotatingWithContext(ctx context.Context, req signerapi.RotatingRecoverRequest) (*signerapi.RotatingRecoverResponse, *signersigning.ServiceError)
+	RecoverRotatingWithContext(ctx context.Context, req adminproto.RotatingRecoverRequest) (*adminproto.RotatingRecoverResponse, *signersigning.ServiceError)
 }
 
 // RecoverRotating starts or cancels an operator recovery grant. Starting
 // one needs the signer unlocked, since the grant derives from the seed;
 // cancelling does not, and finds nothing to cancel once a lock has ended
 // every grant.
-func (s Service) RecoverRotating(ctx context.Context, ir *productruntime.Runtime, req signerapi.RotatingRecoverRequest) (*signerapi.RotatingRecoverResponse, *signersigning.ServiceError) {
+func (s Service) RecoverRotating(ctx context.Context, ir *productruntime.Runtime, req adminproto.RotatingRecoverRequest) (*adminproto.RotatingRecoverResponse, *signersigning.ServiceError) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if ir == nil {
 		return nil, &signersigning.ServiceError{Kind: signersigning.ErrorInternal, Message: "product runtime is nil"}
 	}
-	if req.Action != signerapi.RotatingRecoverActionCancel {
+	if req.Action != adminproto.RotatingRecoverActionCancel {
 		if preErr := ensureRuntimeUnlocked(ir); preErr != nil {
 			return nil, preErr
 		}

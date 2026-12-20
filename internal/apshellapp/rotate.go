@@ -56,53 +56,6 @@ type RotateStatusResult struct {
 	Accounts []RotatingAccountStatus
 }
 
-// RotateRecoverRequest starts or cancels a search for a rotating account's
-// live stage on the signer. Stage is an optional hint; Window its probe
-// radius; MaxStages the search's derivation budget; TimeoutSeconds its
-// derivation-time cap. Zero values take the signer's defaults.
-type RotateRecoverRequest struct {
-	Account        string
-	Cancel         bool
-	Stage          *uint64
-	Window         uint64
-	MaxStages      uint64
-	TimeoutSeconds int64
-}
-
-// RotateRecoverResult reports the grant started or cancelled.
-type RotateRecoverResult struct {
-	Account  string
-	Action   string
-	GrantID  uint64
-	Recovery signerapi.RotatingRecoveryStatus
-}
-
-// RotateRecover asks the signer to search for a rotating account's live
-// stage, or to stop searching. It issues no transaction: the signer
-// derives stage addresses into its own cache, and the next transaction
-// from the account is prepared without discovery once the stage is cached.
-func (a *App) RotateRecover(ctx context.Context, req RotateRecoverRequest) (*RotateRecoverResult, error) {
-	address, err := a.eng.NewAddressResolver().ResolveSingle(req.Account)
-	if err != nil {
-		return nil, fmt.Errorf("failed to resolve account %q: %w", req.Account, err)
-	}
-	if !a.eng.IsRotatingAccount(address) {
-		return nil, fmt.Errorf("%s is not a rotating account", address)
-	}
-	wire := signerapi.RotatingRecoverRequest{
-		Account: address, Action: signerapi.RotatingRecoverActionStart,
-		Stage: req.Stage, Window: req.Window, MaxStages: req.MaxStages, TimeoutSeconds: req.TimeoutSeconds,
-	}
-	if req.Cancel {
-		wire = signerapi.RotatingRecoverRequest{Account: address, Action: signerapi.RotatingRecoverActionCancel}
-	}
-	resp, err := a.eng.RotatingRecover(ctx, wire)
-	if err != nil {
-		return nil, fmt.Errorf("rotate recover failed: %w", err)
-	}
-	return &RotateRecoverResult{Account: resp.Account, Action: resp.Action, GrantID: resp.GrantID, Recovery: resp.Recovery}, nil
-}
-
 // Rotate sends a rotate-only spend. It is the remedy for a stage whose keys
 // were revealed by a transaction that will never confirm, and the way to
 // move an account on without spending anything.

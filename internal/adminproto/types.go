@@ -887,11 +887,65 @@ type DeleteKeyResult struct {
 	Error   string
 }
 
+// Actions of RotatingRecoverRequest.
+const (
+	RotatingRecoverActionStart  = "start"
+	RotatingRecoverActionCancel = "cancel"
+)
+
+// RotatingRecoverRequest starts or cancels an operator's recovery grant for a
+// rotating account. Start derives from the stage table's edge until the
+// authorizer appears, or, with a hint, probes the hinted stage and its
+// neighbours within Window and then fills the table up to the stage it
+// found. The grant ends when the stage is found, MaxStages derivations are
+// spent, TimeoutSeconds of derivation time pass, or it is cancelled.
+type RotatingRecoverRequest struct {
+	Account string
+	// Action is RotatingRecoverActionStart or RotatingRecoverActionCancel.
+	Action string
+	// Stage is the hint: the stage the operator believes is live. Optional.
+	Stage *uint64
+	// Window is how many stages on each side of the hint to probe (default
+	// 64, at most 4096). Ignored without a hint.
+	Window uint64
+	// MaxStages is the grant's derivation budget (default 4096).
+	MaxStages uint64
+	// TimeoutSeconds caps the grant's derivation time (default 300).
+	TimeoutSeconds int64
+}
+
+// Validate checks the request's shape.
+func (r RotatingRecoverRequest) Validate() error {
+	if r.Account == "" {
+		return fmt.Errorf("account is required")
+	}
+	switch r.Action {
+	case RotatingRecoverActionStart, RotatingRecoverActionCancel:
+	default:
+		return fmt.Errorf("action must be %q or %q", RotatingRecoverActionStart, RotatingRecoverActionCancel)
+	}
+	if r.TimeoutSeconds < 0 {
+		return fmt.Errorf("timeout_seconds must not be negative")
+	}
+	return nil
+}
+
+// RotatingRecoverResponse reports the grant started or cancelled and the
+// account's recovery status after the request.
+type RotatingRecoverResponse struct {
+	Account string
+	Action  string
+	// GrantID is the grant started, or the one cancelled; 0 on a cancel
+	// that found nothing to cancel.
+	GrantID  uint64
+	Recovery signerapi.RotatingRecoveryStatus
+}
+
 // RotatingRecoverResult is a rotating recovery request's outcome: the
 // signer's response, or a refusal's code and message.
 type RotatingRecoverResult struct {
 	Success  bool
-	Response signerapi.RotatingRecoverResponse
+	Response RotatingRecoverResponse
 	Code     string
 	Error    string
 }

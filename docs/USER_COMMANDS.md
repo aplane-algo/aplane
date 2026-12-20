@@ -167,14 +167,11 @@ close temp-account to treasury nowait
 Rotate a rotating account (`aplane.rotating-triple-xmss.v1`,
 `aplane.rotating-triple-slhdsa.v1`, or
 `aplane.rotating-triple-wotsc.v1`)
-to its next stage, show rotating accounts,
-or ask the signer to search for an account's live stage.
+to its next stage, or show rotating accounts.
 
 ```
 rotate <account> [nowait]
 rotate status [<account>]
-rotate recover <account> [--stage N] [--window W] [--max-stages M] [--timeout SECONDS]
-rotate recover <account> cancel
 ```
 
 `rotate <account>` sends a 0-ALGO payment from the account to itself. Like
@@ -228,27 +225,13 @@ view. When the signer's status has no entry for the account, the line reads
 `signer: no view of this account in its status; it reports the keys it holds
 after a background pass, while unlocked`.
 
-`rotate recover` asks the signer to search for the account's live stage. It
-is for the note "authorizer … is not among the N stage addresses this
-signer has cached": the signer searched on its own as far as its automatic
-allowance goes and stopped. Without options it searches forward from its
-last observation, interleaving lower gaps, up to `--max-stages` (default 4096) more stages; when the signer has an
-Indexer, it first tries the stage the account's last spend reads, so
-`rotate recover <account>` is also how to retry that lookup after the
-Indexer was down. A candidate that does not match costs the search one of
-its stages. With `--stage N`
-it derives stage N directly, probes `--window` (default 64) stages either
-side of it, and once one matches prepares the successor without rebuilding
-the preceding history; a wrong
-hint costs time, never a wrong stage. `--timeout` caps the search's
-derivation time in seconds (default 300). The command returns at once; the
-signer searches in the background, `rotate status` shows the progress, and
-`cancel` stops it. No transaction is sent and nothing on chain changes. If
-the account was not advanced but handed to another key, the search cannot
-succeed; after confirming that independently, an operator can delete the key
-with [`apadmin key delete`](#apadmin-key-delete).
-[`apadmin rotate recover`](#apadmin-rotate-recover) sends the same request
-from the signer's machine.
+The note "authorizer … is not among the N stage addresses this signer has
+cached" means the signer searched for the live stage on its own as far as its
+automatic allowance goes and stopped. The rest is the operator's, on the
+signer's own machine: a further search with
+[`apadmin rotate recover`](#apadmin-rotate-recover) if the account was advanced
+elsewhere, or, once it is confirmed independently that the account was handed
+to another key, [`apadmin key delete`](#apadmin-key-delete).
 
 Ordinary single-transaction commands from a rotating account, such as `send`,
 also rotate it. The account must be the only transaction sent, and its
@@ -1603,10 +1586,26 @@ apadmin rotate recover <address> [--stage N] [--window W] [--max-stages M] [--ti
 apadmin rotate recover <address> cancel
 ```
 
-It is the same request as apshell's `rotate recover`, with the same options,
-defaults and limits, and it is audited as `ROTATING_RECOVERY` under the apadmin
-session. It prints the grant it started or cancelled and the account's
-recovery status. `rotate status` in apshell shows the search's progress.
+It is for the note "authorizer … is not among the N stage addresses this
+signer has cached": the signer searched on its own as far as its automatic
+allowance goes and stopped. Without options it searches forward from its
+last observation, interleaving lower gaps, up to `--max-stages` (default 4096)
+more stages; when the signer has an Indexer, it first tries the stage the
+account's last spend reads, so `apadmin rotate recover <address>` is also how
+to retry that lookup after the Indexer was down. A candidate that does not
+match costs the search one of its stages. With `--stage N` it derives stage N
+directly, probes `--window` (default 64, at most 4096) stages either side of
+it, and once one matches prepares the successor without rebuilding the
+preceding history; a wrong hint costs time, never a wrong stage. `--timeout`
+caps the search's derivation time in seconds (default 300).
+
+The command returns at once and the signer searches in the background. It
+prints the grant it started or cancelled and the account's recovery status;
+`rotate status` in apshell shows the search's progress, and `cancel` stops it.
+No transaction is sent and nothing on chain changes. If the account was not
+advanced but handed to another key, the search cannot succeed; after confirming
+that independently, delete the key with [`apadmin key delete`](#apadmin-key-delete).
+Each request is audited as `ROTATING_RECOVERY` under the apadmin session.
 
 It neither unlocks nor locks the signer. A start needs a signer that is already
 unlocked: by unlock.yaml, or by an apadmin TUI or apapprover, which must stay
@@ -2361,7 +2360,7 @@ app call options `from`, `--abi`/`abi=`, `--pay`/`pay=` (one option in either
 spelling), `oncomp=`, the approval and clear programs in any of their
 spellings, `app deploy`'s schema options and `extra-pages=`, sweep's
 `leaving`, keyreg's `key=value` options, `generate` parameters, and the value
-flags of `rotate recover`, `enroll` and `endpoints add`. Options that build a
+flags of `enroll` and `endpoints add`. Options that build a
 list still repeat: `--arg`/`arg=`, `arg-raw=`, `account=`, `app=`, `asset=`,
 `box=`, and `arg:` with different names, or one name for different accounts. Flags without a value, such as
 `nowait` and `atomic`, may be repeated and mean the same once or twice.

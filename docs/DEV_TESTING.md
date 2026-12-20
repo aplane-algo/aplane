@@ -752,6 +752,13 @@ query and request body the client sends against the request fixtures; the
 client must decode each answer into its DTO without dropping or renaming a
 field. Every agentapi fixture must be served or sent there.
 
+Who may call which route is one table, `httpActionMatrix` in
+`internal/signerapp/daemon/http_action_matrix_test.go`: every route against a
+client, an agent and a caller without an identity, sent by a plain HTTP client
+through a real SSH tunnel. Each route is also asked with every method it has no
+row for, which it must refuse. A new route or method needs a row, and a new role
+a column; the test compares the table with the routes the package registers.
+
 The contract fixtures live under:
 
 ```text

@@ -168,14 +168,13 @@ Clients should:
 - `POST /admin/generate/prepare` - Preview a generation without generating
 - `POST /admin/generate/compare` - Compare a key the agent generated with a generation request, without generating (agents only)
 - `DELETE /admin/keys` - Delete a key the same connection generated (clients only)
-- `POST /admin/rotating/recover` - Start or cancel a rotating account's stage recovery
 
 **Request Size Limits:**
 - JSON POST endpoints (`/sign`, `/sign/component`, `/sign/assemble`,
   `/sign/cancel`, `/sign/rotating/prepare`, `/sign/rotating/sign`, `/plan`,
   `/admin/generate`, `/admin/generate/prepare`, `/admin/generate/compare`,
-  `/admin/rotating/recover`, `/assets/lookup`, `/accounts/authorizers` and
-  `/changes`) enforce a 5 MB request body limit
+  `/assets/lookup`, `/accounts/authorizers` and `/changes`) enforce a 5 MB
+  request body limit
 - Oversized requests receive HTTP 413 (Payload Too Large)
 - All authentication error responses use JSON format (not text/plain)
 
@@ -1114,12 +1113,11 @@ Important implications:
   authenticated HTTP routes expose: `identity.view`, `sign.request` (which
   also covers `/sign/rotating/prepare` and `/sign/rotating/sign`),
   `sign.component`, `sign.assemble`, `keys.view`, `keys.generate`,
-  `keys.delete`, `keys.recover`, and `keytypes.view`. Clients never receive
-  administrative actions, and `keys.delete` reaches only the keys a client's
-  own connection generated ([Client Key Deletion](#client-key-deletion)). `keys.recover` is its own action rather than a
-  use of `identity.view`: viewing status works while locked, but starting a
-  recovery grant schedules seed-derived background computation, so it is
-  gated like signing.
+  `keys.delete`, and `keytypes.view`. Clients never receive administrative
+  actions, and `keys.delete` reaches only the keys a client's
+  own connection generated ([Client Key Deletion](#client-key-deletion)).
+  A client sees a rotating account's stage recovery in `/status` but cannot
+  start or cancel one: `keys.recover` is the operator's.
 - `AgentAllowedActions` grants `identity.view`, `keys.view`,
   `keytypes.view`, `cosigners.view`, `keys.generate`, `keys.compare`,
   `policy.view` and `changes.propose`: an
@@ -1300,7 +1298,7 @@ makes action typos such as `keys.veiw` fail before allowlist matching.
 | `keys.import` | Import a key | `key` | Yes |
 | `keys.export` | Explicitly reveal a native key's mnemonic over local IPC | `key` | Yes |
 | `keys.delete` | Delete a key, in the TUI or with `apadmin key delete`; over HTTP, only a key the same connection generated (see [Client Key Deletion](#client-key-deletion)) | `key` | Yes |
-| `keys.recover` | Start or cancel a rotating account's stage recovery: a bounded search that derives stage addresses into the signer's own cache and never signs. Over HTTP or as `apadmin rotate recover` | `key` | Yes to start; a cancel answers while locked |
+| `keys.recover` | Start or cancel a rotating account's stage recovery: a bounded search that derives stage addresses into the signer's own cache and never signs. Over IPC only, as `apadmin rotate recover`; its own action because, unlike a view of the status, a start schedules seed-derived computation | `key` | Yes to start; a cancel answers while locked |
 | `cosigners.view` | List/show public cosigner references and export public witness metadata, and see the references an agent's reference change's review names; over HTTP, an agent's `GET /cosigners` | `cosigner_references`, `cosigner_reference`, `cosigner_public`, `cosigners` | No |
 | `cosigners.manage` | Import or remove signer-owned public cosigner references, and, with `policy.update`, approve an agent's reference change | `cosigner_reference` | Yes |
 | `generations.view` | Inspect current/retained generations, quarantine, and selected deleted-archive usage | `generations`, `deleted_archive` | No; runtime must be unlocked or authenticated recovery |
@@ -1359,8 +1357,8 @@ Enforced callsites:
   `/status`, `/keys`, `/keytypes`, `/cosigners`, `/policy/context`,
   `/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`,
   `/accounts/authorizers`, `/changes`, `/changes/{id}`, `/admin/generate`,
-  `/admin/generate/prepare`, `/admin/generate/compare`, `/admin/keys`, and
-  `/admin/rotating/recover` with `requireAuth`.
+  `/admin/generate/prepare`, `/admin/generate/compare`, and `/admin/keys`
+  with `requireAuth`.
 - `internal/signerapp/daemon/http_auth.go` calls `Authorizer.Authorize` after
   authentication and before the handler executes.
 - `internal/signerapp/adminserver/session.go` gates auth-time unlock through
@@ -2132,7 +2130,6 @@ mux.HandleFunc("/admin/generate", server.requireAuth(auth.ActionKeysGenerate, au
 mux.HandleFunc("/admin/generate/prepare", server.requireAuth(auth.ActionKeysGenerate, auth.Resource{Type: "key"}, server.handleAdminGeneratePrepare))
 mux.HandleFunc("/admin/generate/compare", server.requireAuth(auth.ActionKeysCompare, auth.Resource{Type: "key"}, server.handleAdminGenerateCompare))
 mux.HandleFunc("/admin/keys", server.requireAuth(auth.ActionKeysDelete, auth.Resource{Type: "key"}, server.handleAdminDelete))
-mux.HandleFunc("/admin/rotating/recover", server.requireAuth(auth.ActionKeysRecover, auth.Resource{Type: "key"}, server.handleRotatingRecover))
 ```
 
 HTTP authentication resolves the connection's enrolled key against the

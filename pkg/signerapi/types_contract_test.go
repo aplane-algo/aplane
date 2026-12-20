@@ -203,9 +203,6 @@ func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
 			{"health_response_ready.json", assertContractRoundTrip[HealthResponse]},
 			{"status_response_ready.json", assertContractRoundTrip[StatusResponse]},
 			{"status_response_rotating.json", assertContractRoundTrip[StatusResponse]},
-			{"rotating_recover_request.json", assertContractRoundTrip[RotatingRecoverRequest]},
-			{"rotating_recover_response.json", assertContractRoundTrip[RotatingRecoverResponse]},
-			{"rotating_recover_response_lookup.json", assertContractRoundTrip[RotatingRecoverResponse]},
 		},
 		agentAPIContract: {
 			{"account_authorizers_request.json", assertContractRoundTrip[AccountAuthorizersRequest]},
@@ -263,11 +260,6 @@ func TestSignerAPIRequestFixturesValidate(t *testing.T) {
 	if err := sign.Validate(); err != nil {
 		t.Fatalf("rotating_sign_request.json: Validate() = %v", err)
 	}
-	var recover RotatingRecoverRequest
-	signerAPIContract.readMetadata(t, "rotating_recover_request.json", &recover)
-	if err := recover.Validate(); err != nil {
-		t.Fatalf("rotating_recover_request.json: Validate() = %v", err)
-	}
 	var lookup AssetLookupRequest
 	agentAPIContract.readMetadata(t, "asset_lookup_request.json", &lookup)
 	if err := lookup.Validate(); err != nil {
@@ -295,6 +287,23 @@ func TestSignerAPIRequestFixturesValidate(t *testing.T) {
 	}
 	if (RotatingSignRequest{Account: "A"}).Validate() == nil {
 		t.Error("sign request without transactions accepted")
+	}
+}
+
+// The rotating status fixture carries an operator's hinted search and the stage
+// an earlier one found, which no other fixture does.
+func TestSignerAPIContractStatusCarriesAnOperatorRecovery(t *testing.T) {
+	var status StatusResponse
+	signerAPIContract.readMetadata(t, "status_response_rotating.json", &status)
+	hint, found, stopped := uint64(10000), uint64(10002), uint64(9000)
+	want := &RotatingRecoveryStatus{
+		Active: true, Kind: RotatingRecoveryOperator, GrantID: 7, StagesCharged: 4, MaxStages: 4096, ActiveSeconds: 1,
+		Hint: &hint, FoundStage: &found,
+		Stopped: "found", StoppedKind: RotatingRecoveryOperator, StoppedGrantID: 6, StoppedStage: &stopped,
+		AllowanceMax: 1024,
+	}
+	if got := status.Rotating[len(status.Rotating)-1].Recovery; !reflect.DeepEqual(got, want) {
+		t.Fatalf("recovery = %+v, want %+v", got, want)
 	}
 }
 

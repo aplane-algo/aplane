@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
@@ -715,41 +716,60 @@ func TestRecoverRotatingServiceStartsAndCancels(t *testing.T) {
 	acct := f.account.String()
 	ctx := context.Background()
 
-	if _, err := f.svc.RecoverRotatingWithContext(ctx, signerapi.RotatingRecoverRequest{Account: acct, Action: "restart"}); err == nil || err.Kind != ErrorBadRequest {
-		t.Fatalf("bad action: %v", err)
+	for want, req := range map[string]adminproto.RotatingRecoverRequest{
+		"account is required":                  {Action: "start"},
+		"action must be":                       {Account: acct, Action: "restart"},
+		"timeout_seconds must not be negative": {Account: acct, Action: "start", TimeoutSeconds: -1},
+	} {
+		if _, err := f.svc.RecoverRotatingWithContext(ctx, req); err == nil || err.Kind != ErrorBadRequest || !strings.Contains(err.Message, want) {
+			t.Fatalf("%+v: %v, want %q", req, err, want)
+		}
 	}
-	if _, err := f.svc.RecoverRotatingWithContext(ctx, signerapi.RotatingRecoverRequest{Account: types.Address{1}.String(), Action: "start"}); err == nil || !strings.Contains(err.Message, "no key found") {
+	if _, err := f.svc.RecoverRotatingWithContext(ctx, adminproto.RotatingRecoverRequest{Account: types.Address{1}.String(), Action: "start"}); err == nil || !strings.Contains(err.Message, "no key found") {
 		t.Fatalf("unknown account: %v", err)
 	}
 	f.held = []string{types.Address{2}.String()}
-	if _, err := f.svc.RecoverRotatingWithContext(ctx, signerapi.RotatingRecoverRequest{Account: types.Address{2}.String(), Action: "start"}); err == nil || !strings.Contains(err.Message, "not a rotating account") {
+	if _, err := f.svc.RecoverRotatingWithContext(ctx, adminproto.RotatingRecoverRequest{Account: types.Address{2}.String(), Action: "start"}); err == nil || !strings.Contains(err.Message, "not a rotating account") {
 		t.Fatalf("non-rotating account: %v", err)
 	}
-	if _, err := f.svc.RecoverRotatingWithContext(ctx, signerapi.RotatingRecoverRequest{Account: acct, Action: "start", Window: MaxRecoveryHintWindow + 1}); err == nil || !strings.Contains(err.Message, "window") {
+	if _, err := f.svc.RecoverRotatingWithContext(ctx, adminproto.RotatingRecoverRequest{Account: acct, Action: "start", Window: MaxRecoveryHintWindow + 1}); err == nil || !strings.Contains(err.Message, "window") {
 		t.Fatalf("oversized window: %v", err)
 	}
 
 	hint := uint64(12)
-	resp, err := f.svc.RecoverRotatingWithContext(ctx, signerapi.RotatingRecoverRequest{Account: acct, Action: "start", Stage: &hint, MaxStages: 7})
+	resp, err := f.svc.RecoverRotatingWithContext(ctx, adminproto.RotatingRecoverRequest{Account: acct, Action: "start", Stage: &hint, MaxStages: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resp.GrantID == 0 || !resp.Recovery.Active || resp.Recovery.Kind != signerapi.RotatingRecoveryOperator || resp.Recovery.MaxStages != 7 || resp.Recovery.Hint == nil || *resp.Recovery.Hint != 12 {
 		t.Fatalf("start response = %+v", resp)
 	}
-	if _, err := f.svc.RecoverRotatingWithContext(ctx, signerapi.RotatingRecoverRequest{Account: acct, Action: "start"}); err == nil || !strings.Contains(err.Message, "cancel it first") {
+	if _, err := f.svc.RecoverRotatingWithContext(ctx, adminproto.RotatingRecoverRequest{Account: acct, Action: "start"}); err == nil || !strings.Contains(err.Message, "cancel it first") {
 		t.Fatalf("second start: %v", err)
 	}
-	cancel, err := f.svc.RecoverRotatingWithContext(ctx, signerapi.RotatingRecoverRequest{Account: acct, Action: "cancel"})
+	cancel, err := f.svc.RecoverRotatingWithContext(ctx, adminproto.RotatingRecoverRequest{Account: acct, Action: "cancel"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cancel.GrantID != resp.GrantID || cancel.Recovery.Active || cancel.Recovery.Stopped != StopCancelled {
 		t.Fatalf("cancel response = %+v", cancel)
 	}
-	again, err := f.svc.RecoverRotatingWithContext(ctx, signerapi.RotatingRecoverRequest{Account: acct, Action: "cancel"})
+	again, err := f.svc.RecoverRotatingWithContext(ctx, adminproto.RotatingRecoverRequest{Account: acct, Action: "cancel"})
 	if err != nil || again.GrantID != 0 {
 		t.Fatalf("cancel of nothing = %+v, %v", again, err)
+	}
+}
+
+// A start that names only the account gets the documented defaults.
+func TestOperatorGrantDefaults(t *testing.T) {
+	f := newRotatingFixture(t)
+	acct := f.account.String()
+	if _, err := f.svc.RecoverRotatingWithContext(context.Background(), adminproto.RotatingRecoverRequest{Account: acct, Action: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	g := f.recovery().State(acct).Grant
+	if g == nil || g.MaxStages != 4096 || g.Timeout != 300*time.Second || g.Window != 64 {
+		t.Fatalf("grant = %+v, want 4096 stages, 300s and a window of 64", g)
 	}
 }
 
@@ -808,7 +828,7 @@ func TestRecoverRotatingStartRefusesWhatTheKeyIndexDoesNotHold(t *testing.T) {
 		{"not-an-address", "invalid account: illegal base32 data at input byte 0"},
 	}
 	for _, tc := range cases {
-		_, err := f.svc.RecoverRotatingWithContext(context.Background(), signerapi.RotatingRecoverRequest{Account: tc.account, Action: "start"})
+		_, err := f.svc.RecoverRotatingWithContext(context.Background(), adminproto.RotatingRecoverRequest{Account: tc.account, Action: "start"})
 		if err == nil || err.Kind != ErrorBadRequest || err.Message != tc.want {
 			t.Fatalf("start for %s: err = %#v, want bad request %q", tc.account, err, tc.want)
 		}

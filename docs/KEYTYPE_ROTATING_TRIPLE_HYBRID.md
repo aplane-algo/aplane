@@ -145,7 +145,7 @@ an account's last confirmed spend, which is public on chain, shows the stage
 that signed it. The live stage is that number plus one. The signer's stage
 table worker reads it through an Indexer, when one is configured, for the
 stage its search tries first (§8.4), and an operator can pass it to
-`rotate recover --stage`. The number grants nothing. The signer accepts
+`apadmin rotate recover --stage`. The number grants nothing. The signer accepts
 a stage only when the address it derives from the seed equals the authorizer
 its own node reports. The width is fixed so every template keeps one size;
 `pushint` is not used because its encoding grows with the value. The constant
@@ -508,8 +508,8 @@ needed and publishes status.
 An authorizer is classified as stage 0, a table stage, another credential the
 signer holds (`held_key`), or `unknown`. Only an unknown authorizer triggers a
 bounded recovery search (`rotating.recovery_max_stages`, default 1,024, and
-`rotating.recovery_timeout`). `POST /admin/rotating/recover` lets an operator
-grant a separate search budget. A stage is accepted only when its derived
+`rotating.recovery_timeout`). `apadmin rotate recover` lets an operator grant a
+separate search budget. A stage is accepted only when its derived
 address equals the authorizer read from the chain.
 
 ### 8.4 Finding the stage
@@ -517,7 +517,7 @@ address equals the authorizer read from the chain.
 A search needs a first candidate. The search itself takes candidates forward
 from the table's hint: a backup's sealed stage, or the signer's last own
 observation, with every fourth probe filling a lower gap. An operator can name
-one with `rotate recover --stage`. With an Indexer configured for the
+one with `apadmin rotate recover --stage`. With an Indexer configured for the
 account's network (`networks.<token>.indexer` in the signer's config), the
 chain names one too:
 

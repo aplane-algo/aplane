@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aplane-algo/aplane/pkg/signerapi"
+	"github.com/aplane-algo/aplane/internal/adminproto"
 )
 
 // AuditRotatingRecoveryLogger is implemented by audit loggers that record
@@ -20,9 +20,10 @@ type AuditRotatingRecoveryLogger interface {
 // RecoverRotatingWithContext starts or cancels an operator recovery grant
 // for a rotating account. It touches no seed and derives nothing itself:
 // the stage table worker executes the grant on its next pass. Start needs
-// the signer unlocked, which the REST layer checks; cancel works either way
-// and is a no-op success when nothing is running.
-func (s *Service) RecoverRotatingWithContext(ctx context.Context, req signerapi.RotatingRecoverRequest) (*signerapi.RotatingRecoverResponse, *ServiceError) {
+// the signer unlocked, which rest.Service.RecoverRotating checks before it
+// calls this; cancel works either way and is a no-op success when nothing is
+// running.
+func (s *Service) RecoverRotatingWithContext(ctx context.Context, req adminproto.RotatingRecoverRequest) (*adminproto.RotatingRecoverResponse, *ServiceError) {
 	if err := req.Validate(); err != nil {
 		return nil, badRequest(err.Error())
 	}
@@ -38,21 +39,21 @@ func (s *Service) RecoverRotatingWithContext(ctx context.Context, req signerapi.
 	session, _ := deps.recoverySession(nil)
 	// A cancel does not need the key: a locked signer holds no key files
 	// and has already ended every grant, so the cancel finds nothing.
-	if req.Action == signerapi.RotatingRecoverActionStart {
+	if req.Action == adminproto.RotatingRecoverActionStart {
 		if _, err := s.indexedRotatingKey(req.Account); err != nil {
 			return nil, err
 		}
 	}
-	resp := &signerapi.RotatingRecoverResponse{Account: req.Account, Action: req.Action}
+	resp := &adminproto.RotatingRecoverResponse{Account: req.Account, Action: req.Action}
 	switch req.Action {
-	case signerapi.RotatingRecoverActionStart:
+	case adminproto.RotatingRecoverActionStart:
 		grant, err := deps.Recovery.StartOperator(session, req.Account, req.Stage, req.Window, req.MaxStages, time.Duration(req.TimeoutSeconds)*time.Second)
 		if err != nil {
 			return nil, err
 		}
 		resp.GrantID = grant.ID
 		s.auditRotatingRecovery(ctx, req.Account, req.Action, grant.ID, describeGrant(grant))
-	case signerapi.RotatingRecoverActionCancel:
+	case adminproto.RotatingRecoverActionCancel:
 		resp.GrantID = deps.Recovery.Cancel(session, req.Account)
 		detail := "nothing to cancel"
 		if resp.GrantID != 0 {

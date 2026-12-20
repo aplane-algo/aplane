@@ -4,10 +4,8 @@
 package daemon
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,7 +22,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/noderole"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/signerapp/changequeue"
-	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/internal/storepaths"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
@@ -73,21 +70,7 @@ func startApplyNode(t *testing.T) *applyNode {
 			panic(http.ErrAbortHandler)
 		}
 	})
-	server.apiListener = sshtunnel.NewAPIListener(maxHTTPConnections)
-	go func() { _ = httpServer.Serve(server.apiListener) }()
-	t.Cleanup(func() { _ = httpServer.Close() })
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := free.Addr().(*net.TCPAddr).Port
-	_ = free.Close()
-	ssh, err := startSSHRuntime(server, "127.0.0.1", port, filepath.Join(n.dir, "host_key"), server.auditLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server.setSSHRuntime(ssh)
-	t.Cleanup(func() { _ = server.stopSSHRuntime(context.Background()) })
+	port := serveTestSSH(t, server, httpServer)
 
 	credentials := filepath.Join(n.dir, "agent")
 	key, err := apagentapp.Init(credentials)

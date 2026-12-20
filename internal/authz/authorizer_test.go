@@ -128,16 +128,21 @@ func TestProductAllowedActionsCoverAuthenticatedHandlerActions(t *testing.T) {
 }
 
 // A client principal is authorized by its role table, never by the product
-// admin set, and an empty or unknown role is denied.
+// admin set, and an empty or unknown role is denied. Recovering a rotating
+// account's stage is the admin's, not a client's.
 func TestClientRoleActions(t *testing.T) {
 	a := NewProductSingleAuthorizer()
 	client := auth.NewEnrolledKeyIdentity(auth.RoleClient, "SHA256:abc", "laptop", nil)
-	for _, action := range ClientAllowedActions() {
+	want := []auth.Action{auth.ActionIdentityView, auth.ActionSignRequest, auth.ActionSignComponent, auth.ActionSignAssemble, auth.ActionKeysView, auth.ActionKeysGenerate, auth.ActionKeysDelete, auth.ActionKeyTypesView}
+	if got := ClientAllowedActions(); !slices.Equal(got, want) {
+		t.Fatalf("ClientAllowedActions() = %v, want %v", got, want)
+	}
+	for _, action := range want {
 		if err := a.Authorize(context.Background(), client, action, auth.Resource{}); err != nil {
 			t.Errorf("client denied %q: %v", action, err)
 		}
 	}
-	for _, action := range []auth.Action{auth.ActionPolicyUpdate, auth.ActionClientsRevoke, auth.ActionIdentityUnlock, auth.ActionKeysImport, auth.ActionClientsView} {
+	for _, action := range []auth.Action{auth.ActionKeysRecover, auth.ActionPolicyUpdate, auth.ActionClientsRevoke, auth.ActionIdentityUnlock, auth.ActionKeysImport, auth.ActionClientsView} {
 		if err := a.Authorize(context.Background(), client, action, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {
 			t.Errorf("client allowed %q: %v", action, err)
 		}
@@ -187,7 +192,7 @@ func TestAgentRoleActions(t *testing.T) {
 		}
 	}
 	for _, action := range []auth.Action{
-		auth.ActionSignRequest, auth.ActionSignComponent, auth.ActionSignAssemble, auth.ActionKeysDelete,
+		auth.ActionSignRequest, auth.ActionSignComponent, auth.ActionSignAssemble, auth.ActionKeysDelete, auth.ActionKeysRecover,
 		auth.ActionPolicyUpdate, auth.ActionKeysImport, auth.ActionClientsEnroll,
 	} {
 		if err := a.Authorize(context.Background(), agent, action, auth.Resource{}); !errors.Is(err, auth.ErrForbidden) {

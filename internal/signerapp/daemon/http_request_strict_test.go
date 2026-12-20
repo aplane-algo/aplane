@@ -145,7 +145,6 @@ func strictBodyEndpoints(server *Signer) []struct {
 		{"/admin/generate", server.handleAdminGenerate},
 		{"/admin/generate/prepare", server.handleAdminGeneratePrepare},
 		{"/admin/generate/compare", server.handleAdminGenerateCompare},
-		{"/admin/rotating/recover", server.handleRotatingRecover},
 		{"/assets/lookup", server.handleAssetLookup},
 		{"/accounts/authorizers", server.handleAccountAuthorizers},
 		{"/changes", server.handleChanges},
@@ -225,7 +224,6 @@ func TestRequestDTOsRoundTripThroughStrictDecoder(t *testing.T) {
 		&signerapi.RotatingPrepareRequest{},
 		&signerapi.RotatingSignRequest{},
 		&signerapi.AdminGenerateRequest{},
-		&signerapi.RotatingRecoverRequest{},
 	} {
 		typ := reflect.TypeOf(value).Elem()
 		t.Run(typ.Name(), func(t *testing.T) {
@@ -293,7 +291,6 @@ func TestRequestContractFixturesDecodeStrictly(t *testing.T) {
 		"signerapi/cancel_sign_request.json":                 func() any { return &signerapi.CancelSignRequest{} },
 		"signerapi/rotating_prepare_request.json":            func() any { return &signerapi.RotatingPrepareRequest{} },
 		"signerapi/rotating_sign_request.json":               func() any { return &signerapi.RotatingSignRequest{} },
-		"signerapi/rotating_recover_request.json":            func() any { return &signerapi.RotatingRecoverRequest{} },
 		"signerapi/admin_generate_request_generic.json":      func() any { return &signerapi.AdminGenerateRequest{} },
 		"agentapi/account_authorizers_request.json":          func() any { return &signerapi.AccountAuthorizersRequest{} },
 		"agentapi/admin_generate_compare_request.json":       func() any { return &signerapi.AdminGenerateCompareRequest{} },
@@ -342,7 +339,6 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 		"/admin/generate":         func() any { return &signerapi.AdminGenerateRequest{} },
 		"/admin/generate/prepare": func() any { return &signerapi.AdminGenerateRequest{} },
 		"/admin/generate/compare": func() any { return &signerapi.AdminGenerateCompareRequest{} },
-		"/admin/rotating/recover": func() any { return &signerapi.RotatingRecoverRequest{} },
 		"/assets/lookup":          func() any { return &signerapi.AssetLookupRequest{} },
 		"/accounts/authorizers":   func() any { return &signerapi.AccountAuthorizersRequest{} },
 		"/changes":                func() any { return &signerapi.FileChangeRequest{} },
@@ -474,13 +470,6 @@ func TestSignerClientRequestsDecodeStrictly(t *testing.T) {
 		func() error {
 			_, err := client.FileChange(ctx, signerapi.FileChangeRequest{
 				RequestID: "req-8", Kind: signerapi.ChangeKindAsset, Asset: &signerapi.AssetChangeRequest{Network: "testnet", AssetID: 7},
-			})
-			return err
-		},
-		func() error {
-			stage := uint64(7)
-			_, err := client.RotatingRecoverWithContext(ctx, signerapi.RotatingRecoverRequest{
-				Account: "ACCT", Action: signerapi.RotatingRecoverActionStart, Stage: &stage, Window: 2, MaxStages: 3, TimeoutSeconds: 4,
 			})
 			return err
 		},

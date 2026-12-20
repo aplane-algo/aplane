@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/aplane-algo/aplane/pkg/signerapi"
+	"github.com/aplane-algo/aplane/internal/adminproto"
 )
 
 type recoveryEntry struct {
@@ -35,10 +35,10 @@ func TestRotatingRecoveryAuditsTheGrantOnce(t *testing.T) {
 	audit := &recordingRecoveryAudit{}
 	f.svc.AuditLog = audit
 	account := f.account.String()
-	recover := func(action string, hint *uint64) *signerapi.RotatingRecoverResponse {
+	recover := func(action string, hint *uint64) *adminproto.RotatingRecoverResponse {
 		t.Helper()
-		req := signerapi.RotatingRecoverRequest{Account: account, Action: action}
-		if action == signerapi.RotatingRecoverActionStart {
+		req := adminproto.RotatingRecoverRequest{Account: account, Action: action}
+		if action == adminproto.RotatingRecoverActionStart {
 			req.MaxStages, req.TimeoutSeconds, req.Stage = 4, 60, hint
 			if hint != nil {
 				req.Window = 2
@@ -50,22 +50,22 @@ func TestRotatingRecoveryAuditsTheGrantOnce(t *testing.T) {
 		}
 		return resp
 	}
-	started := recover(signerapi.RotatingRecoverActionStart, nil)
+	started := recover(adminproto.RotatingRecoverActionStart, nil)
 	if started.GrantID == 0 {
 		t.Fatal("start returned no grant")
 	}
-	recover(signerapi.RotatingRecoverActionCancel, nil)
-	recover(signerapi.RotatingRecoverActionCancel, nil)
+	recover(adminproto.RotatingRecoverActionCancel, nil)
+	recover(adminproto.RotatingRecoverActionCancel, nil)
 	stage := uint64(3)
-	hinted := recover(signerapi.RotatingRecoverActionStart, &stage)
-	recover(signerapi.RotatingRecoverActionCancel, nil)
+	hinted := recover(adminproto.RotatingRecoverActionStart, &stage)
+	recover(adminproto.RotatingRecoverActionCancel, nil)
 
 	want := []recoveryEntry{
-		{signerapi.RotatingRecoverActionStart, started.GrantID, "max_stages 4, timeout 1m0s"},
-		{signerapi.RotatingRecoverActionCancel, started.GrantID, "cancelled"},
-		{signerapi.RotatingRecoverActionCancel, 0, "nothing to cancel"},
-		{signerapi.RotatingRecoverActionStart, hinted.GrantID, "max_stages 4, timeout 1m0s, hint stage 3, window 2"},
-		{signerapi.RotatingRecoverActionCancel, hinted.GrantID, "cancelled"},
+		{adminproto.RotatingRecoverActionStart, started.GrantID, "max_stages 4, timeout 1m0s"},
+		{adminproto.RotatingRecoverActionCancel, started.GrantID, "cancelled"},
+		{adminproto.RotatingRecoverActionCancel, 0, "nothing to cancel"},
+		{adminproto.RotatingRecoverActionStart, hinted.GrantID, "max_stages 4, timeout 1m0s, hint stage 3, window 2"},
+		{adminproto.RotatingRecoverActionCancel, hinted.GrantID, "cancelled"},
 	}
 	if !reflect.DeepEqual(audit.entries, want) {
 		t.Fatalf("entries = %+v, want %+v", audit.entries, want)

@@ -666,7 +666,7 @@ func unresolvedNote(r StageTableReport) string {
 	if l := r.Recovery.Last; l != nil {
 		stopped = fmt.Sprintf("the last %s search stopped: %s after %d stages", l.Kind, l.Reason, l.Charged)
 	}
-	return fmt.Sprintf("rotating account %s: authorizer %s is not among the %d stage addresses this signer has cached; %s; run `rotate recover` if the account was advanced elsewhere, or delete the key if it was exited", r.Account, r.Authorizer, r.Scanned, stopped)
+	return fmt.Sprintf("rotating account %s: authorizer %s is not among the %d stage addresses this signer has cached; %s; an operator can run `apadmin rotate recover` if the account was advanced elsewhere, or `apadmin key delete` if it was exited", r.Account, r.Authorizer, r.Scanned, stopped)
 }
 
 // RotatingAccountStatuses projects a pass's reports into the structured

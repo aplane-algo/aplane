@@ -1038,9 +1038,10 @@ Related commands:
 - `rotate status [<account>]` shows the on-chain authorizer, the signer's
   view of the account (live stage, cached stages, any search running or
   stopped), alerts and notes.
-- `rotate recover <account> [--stage N]` asks the signer to search for the
-  account's live stage when it could not place the authorizer on its own
-  (see Backups and restore). It issues no transaction.
+
+When the signer cannot place the authorizer on its own, an operator can have it
+search for the live stage with `apadmin rotate recover` (see Backups and
+restore).
 
 Alerts: the signer remembers the latest transaction it signed from each
 account until it sees the account move past the stage that signed it. While
@@ -1110,8 +1111,8 @@ signature from any other leaf. What that changes for you:
   800-208. The XMSS half is one of three independent hedges.
 
 Everything else is the same: one network per account, the same restrictions,
-`rotate`, `rotate status` and `rotate recover`, the alerts, and the backup
-and restore rules below.
+`rotate` and `rotate status`, the operator's `apadmin rotate recover`, the
+alerts, and the backup and restore rules below.
 
 ### Rotating triple WOTS+C accounts
 
@@ -1168,12 +1169,12 @@ account per background pass and per request-time discovery. Increasing
 `rotating.stage_horizon` cannot override this ceiling; smaller horizons are
 honored.
 
-Recovery uses a sparse cache. A matching backup hint or `rotate recover
-<account> --stage N` lets the signer derive that stage and its successor
-without rebuilding stages 0 through N-1. Without a useful hint, discovery may
-need multiple bounded passes. Until the live stage is proven from the seed
-and chain, signing returns `rotating_stage_unproven`; inspect `rotate status`
-for progress or supply a stage hint.
+Recovery uses a sparse cache. A matching backup hint, or an operator's
+`apadmin rotate recover <address> --stage N`, lets the signer derive that stage
+and its successor without rebuilding stages 0 through N-1. Without a useful
+hint, discovery may need multiple bounded passes. Until the live stage is proven
+from the seed and chain, signing returns `rotating_stage_unproven`; inspect
+`rotate status` for progress.
 
 Stateless signing does not mean unlimited use of one key. The documented
 lifetime envelope aggregates signing across restored copies, retries, failed
@@ -1201,9 +1202,9 @@ chain before it can authorize a spend.
 
 Managed backups can carry a recovery hint, not the full cache or audit log.
 A matching hint lets a restored signer prepare the live stage and its successor
-directly. If the hint is missing or stale, bounded discovery or an explicit
-`rotate recover <account> --stage N` may be needed. Until proof succeeds, signing returns
-`rotating_stage_unproven`. Use `rotate status` to inspect progress.
+directly. If the hint is missing or stale, bounded discovery or an operator's
+`apadmin rotate recover <address> --stage N` may be needed. Until proof succeeds,
+signing returns `rotating_stage_unproven`. Use `rotate status` to inspect progress.
 
 The cache can be removed while the signer is stopped without losing the
 credential, but this loses recovery hints and may delay signing. Preserve the
@@ -1223,28 +1224,29 @@ is not among the stage addresses the signer has cached, and the last search
 stopped with its reason. This is the same situation as any other account
 that was rekeyed to an address this signer does not hold, and the signer
 treats it the same way: it is information, not an alert, and signing from
-the account is refused with an explanation until it is resolved. There are
-two ways to resolve it, and the signer recommends neither, because it
-cannot tell them apart:
+the account is refused with an explanation until it is resolved. An operator
+resolves it, on the signer's own machine, in one of two ways, and the signer
+recommends neither, because it cannot tell them apart:
 
 - The account was advanced elsewhere, for example by another signer holding
   the same seed while this one was down, or the restored backup is far
-  behind. Run `rotate recover <account>` to search further with a budget of
-  your choosing (`--max-stages`, default 4096), or, if you know roughly how
-  many spends the account has made, `rotate recover <account> --stage N`:
-  stage derivation is random access, so the signer derives stage N directly
-  and compares it to the chain, probes a few stages either side
-  (`--window`, default 64), and once it matches prepares that stage and its
-  successor without deriving the entire earlier history. To find N, open
-  the account's last confirmed spend in a block explorer that shows its
-  LogicSig program: bytes 3 to 10 of the program, counting from 0, are the
-  number of the stage that signed it, big-endian, and N is that number plus
-  one. A wrong hint costs time, never a wrong stage: a stage is accepted
-  only when its derived address equals the chain's authorizer. The search
-  runs in the background; `rotate status` shows its progress, and
-  `rotate recover <account> cancel` stops it.
-- The account no longer belongs to this key. Confirm that independently,
-  then an operator can delete the key with `apadmin key delete`. A failed search is never that confirmation.
+  behind. `apadmin rotate recover <address>` searches further with a budget of
+  the operator's choosing (`--max-stages`, default 4096), or, when it is known
+  roughly how many spends the account has made,
+  `apadmin rotate recover <address> --stage N` starts there: stage derivation is random access, so the
+  signer derives stage N directly and compares it to the chain, probes a few
+  stages either side (`--window`, default 64), and once it matches prepares
+  that stage and its successor without deriving the entire earlier history. To
+  find N, open the account's last confirmed spend in a block explorer that
+  shows its LogicSig program: bytes 3 to 10 of the program, counting from 0,
+  are the number of the stage that signed it, big-endian, and N is that number
+  plus one. A wrong hint costs time, never a wrong stage: a stage is accepted
+  only when its derived address equals the chain's authorizer. The search runs
+  in the background; `rotate status` shows its progress, and
+  `apadmin rotate recover <address> cancel` stops it.
+- The account no longer belongs to this key. Once that is confirmed
+  independently, `apadmin key delete` deletes the key. A failed search is never
+  that confirmation.
 
 Locking and unlocking the signer grants a fresh automatic allowance. Set
 `rotating.recovery_max_stages: 0` to turn the automatic search off; operator

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/signerapp/chainread"
 	"github.com/aplane-algo/aplane/internal/stagetable"
 	"github.com/aplane-algo/aplane/internal/storepaths"
@@ -694,7 +695,7 @@ func TestRecoveryStatusReportsTheLookup(t *testing.T) {
 		// An operator grant with a hint supersedes it: it looks nothing up,
 		// and the status shows no lookup for it.
 		hint := uint64(5)
-		resp, err := f.svc.RecoverRotatingWithContext(context.Background(), signerapi.RotatingRecoverRequest{Account: f.account.String(), Action: "start", Stage: &hint})
+		resp, err := f.svc.RecoverRotatingWithContext(context.Background(), adminproto.RotatingRecoverRequest{Account: f.account.String(), Action: "start", Stage: &hint})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -702,7 +703,7 @@ func TestRecoveryStatusReportsTheLookup(t *testing.T) {
 			t.Fatalf("start response recovery = %+v", resp.Recovery)
 		}
 		// Cancelled, the operator grant is the last stop, and it had none.
-		cancel, err := f.svc.RecoverRotatingWithContext(context.Background(), signerapi.RotatingRecoverRequest{Account: f.account.String(), Action: "cancel"})
+		cancel, err := f.svc.RecoverRotatingWithContext(context.Background(), adminproto.RotatingRecoverRequest{Account: f.account.String(), Action: "cancel"})
 		if err != nil || cancel.Recovery.Active || cancel.Recovery.Lookup != nil {
 			t.Fatalf("cancel response = %+v, %v", cancel, err)
 		}
@@ -712,11 +713,11 @@ func TestRecoveryStatusReportsTheLookup(t *testing.T) {
 		f.recovery().Configure(0, time.Hour)
 		f.chain.authorizer = f.stageAddress(t, 12)
 		f.answerCandidate(30)
-		if _, err := f.svc.RecoverRotatingWithContext(context.Background(), signerapi.RotatingRecoverRequest{Account: f.account.String(), Action: "start"}); err != nil {
+		if _, err := f.svc.RecoverRotatingWithContext(context.Background(), adminproto.RotatingRecoverRequest{Account: f.account.String(), Action: "start"}); err != nil {
 			t.Fatal(err)
 		}
 		f.fill(t, StageFillOptions{Horizon: 0, MaxDerivations: 2})
-		cancel, err := f.svc.RecoverRotatingWithContext(context.Background(), signerapi.RotatingRecoverRequest{Account: f.account.String(), Action: "cancel"})
+		cancel, err := f.svc.RecoverRotatingWithContext(context.Background(), adminproto.RotatingRecoverRequest{Account: f.account.String(), Action: "cancel"})
 		if err != nil {
 			t.Fatal(err)
 		}

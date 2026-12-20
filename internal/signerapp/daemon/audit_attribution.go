@@ -137,9 +137,8 @@ func (l *signingAuditLogger) LogRotatingRelease(account, txid string, stage, las
 	return l.log.LogRotatingReleaseAttributed(l.attribution, account, txid, stage, lastValid, tree, index)
 }
 
-// LogRotatingRecovery records an operator's recovery request. Its
-// attribution comes from ctx, not the logger, because two transports reach
-// it: an HTTP client's request and an apadmin session.
+// LogRotatingRecovery records an operator's recovery request, attributed to
+// the admin session ctx carries.
 func (l *signingAuditLogger) LogRotatingRecovery(ctx context.Context, account, action string, grantID uint64, detail string) {
 	l.log.LogRotatingRecovery(ctx, account, action, grantID, detail)
 }

@@ -3,9 +3,7 @@
 
 package signerapi
 
-import "fmt"
-
-// Rotating account status and recovery (GET /status, POST /admin/rotating/recover).
+// Rotating account status and recovery (GET /status).
 //
 // The signer keeps a cache of each rotating account's stage addresses and
 // reads the account's authorizer from its own node in the background. An
@@ -31,13 +29,10 @@ const (
 	RotatingClassUnobserved = "unobserved"
 )
 
-// Recovery grant kinds and actions.
+// Recovery grant kinds.
 const (
 	RotatingRecoveryAutomatic = "automatic"
 	RotatingRecoveryOperator  = "operator"
-
-	RotatingRecoverActionStart  = "start"
-	RotatingRecoverActionCancel = "cancel"
 )
 
 // Stage lookup outcomes and probe results reported in
@@ -132,52 +127,4 @@ type RotatingStageLookupStatus struct {
 	// TxID and Round identify the spend that was read, when one was.
 	TxID  string `json:"tx_id,omitempty"`
 	Round uint64 `json:"round,omitempty"`
-}
-
-// RotatingRecoverRequest starts or cancels an operator recovery grant
-// (POST /admin/rotating/recover). Start derives from the stage table's edge
-// until the authorizer appears, or, with a hint, probes the hinted stage and
-// its neighbours within Window and then fills the table up to the stage it
-// found. The grant ends when the stage is found, MaxStages derivations are
-// spent, TimeoutSeconds of derivation time pass, or it is cancelled.
-type RotatingRecoverRequest struct {
-	Account string `json:"account"`
-	// Action is "start" or "cancel".
-	Action string `json:"action"`
-	// Stage is the hint: the stage the operator believes is live. Optional.
-	Stage *uint64 `json:"stage,omitempty"`
-	// Window is how many stages on each side of the hint to probe (default
-	// 64, at most 4096). Ignored without a hint.
-	Window uint64 `json:"window,omitempty"`
-	// MaxStages is the grant's derivation budget (default 4096).
-	MaxStages uint64 `json:"max_stages,omitempty"`
-	// TimeoutSeconds caps the grant's derivation time (default 300).
-	TimeoutSeconds int64 `json:"timeout_seconds,omitempty"`
-}
-
-// RotatingRecoverResponse reports the grant started or cancelled and the
-// account's recovery status after the request.
-type RotatingRecoverResponse struct {
-	Account string `json:"account"`
-	Action  string `json:"action"`
-	// GrantID is the grant started, or the one cancelled; 0 on a cancel
-	// that found nothing to cancel.
-	GrantID  uint64                 `json:"grant_id,omitempty"`
-	Recovery RotatingRecoveryStatus `json:"recovery"`
-}
-
-// Validate checks the request shape.
-func (r RotatingRecoverRequest) Validate() error {
-	if r.Account == "" {
-		return fmt.Errorf("account is required")
-	}
-	switch r.Action {
-	case RotatingRecoverActionStart, RotatingRecoverActionCancel:
-	default:
-		return fmt.Errorf("action must be %q or %q", RotatingRecoverActionStart, RotatingRecoverActionCancel)
-	}
-	if r.TimeoutSeconds < 0 {
-		return fmt.Errorf("timeout_seconds must not be negative")
-	}
-	return nil
 }

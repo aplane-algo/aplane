@@ -167,8 +167,8 @@ var dispatchTable = map[string]dispatchFunc{
 //
 // rotating_recover is the one change on it. A recovery grant lives only while
 // the signer stays unlocked, so it belongs in a session whose end never locks
-// the signer, as the HTTP route's requests never do; it changes neither
-// ownership nor lock state, and still needs keys.recover.
+// the signer; it changes neither ownership nor lock state, and still needs
+// keys.recover.
 var authOnlyDispatchTypes = map[string]bool{
 	protocol.MsgTypeGetAdminSettings:       true,
 	protocol.MsgTypeListCosignerReferences: true,

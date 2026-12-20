@@ -43,16 +43,6 @@ func (e *Engine) SignerRotatingStatus(ctx context.Context) (accounts []signerapi
 	return status.Rotating, status.Warnings, status.Notes, nil
 }
 
-// RotatingRecover asks the signer to start or cancel a bounded search for a
-// rotating account's live stage. No transaction is involved: the signer
-// derives stage addresses into its own cache.
-func (e *Engine) RotatingRecover(ctx context.Context, req signerapi.RotatingRecoverRequest) (*signerapi.RotatingRecoverResponse, error) {
-	if !e.IsConnected() {
-		return nil, ErrNotConnected
-	}
-	return e.Connection.RotatingRecoverWithContext(ctx, req)
-}
-
 // rotatingSender reports whether txns is a rotating account's spend. A
 // rotating account signs alone: its spend is the only transaction the client
 // may send, because the signer forms the group around it.

@@ -10,7 +10,6 @@ import (
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/signerapp/productruntime"
-	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
 type ProductServices interface {
@@ -47,9 +46,8 @@ type ProductServices interface {
 	// supplied.
 	ImportClientKey(ctx SessionContext, publicKey, label string) (ImportedClientKey, error)
 	// RecoverRotating starts or cancels an operator's recovery grant for a
-	// rotating account, with the checks of the HTTP route, and audits it as
-	// the session ctx carries.
-	RecoverRotating(ctx context.Context, req signerapi.RotatingRecoverRequest) adminproto.RotatingRecoverResult
+	// rotating account, and audits it as the session ctx carries.
+	RecoverRotating(ctx context.Context, req adminproto.RotatingRecoverRequest) adminproto.RotatingRecoverResult
 }
 
 // ImportedClientKey is what an import recorded: the key's fingerprint, the

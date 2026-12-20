@@ -1178,5 +1178,5 @@ one stage, and, if it matches the account's authorizer, is done. Without an
 Indexer, or when the lookup gives nothing, discovery still has a bounded
 allowance. Record the live stage from `rotate status`
 when making an offline recovery record. If automatic discovery stops, use
-`rotate recover <account> --stage N` with that candidate. A wrong or stale
+`apadmin rotate recover <address> --stage N` with that candidate. A wrong or stale
 hint cannot establish signing authority and may require another bounded search.

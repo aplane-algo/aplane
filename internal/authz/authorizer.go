@@ -53,7 +53,6 @@ func ClientAllowedActions() []auth.Action {
 		auth.ActionKeysView,
 		auth.ActionKeysGenerate,
 		auth.ActionKeysDelete,
-		auth.ActionKeysRecover,
 		auth.ActionKeyTypesView,
 	}
 }

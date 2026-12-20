@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aplane-algo/aplane/internal/adminproto"
 	"github.com/aplane-algo/aplane/internal/algorithm"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
@@ -1338,6 +1339,12 @@ func TestServiceNodeRoleGatesEndpointRoles(t *testing.T) {
 	}
 	if _, err := (Service{}).Assemble(context.Background(), cosignerOnly, signerapi.AssemblyRequest{}); err == nil || err.HTTPStatus() != 403 || !strings.Contains(err.Message, "cosigned assembly") {
 		t.Fatalf("Assemble(cosigner node) error = %#v, want forbidden node role error", err)
+	}
+
+	for _, action := range []string{adminproto.RotatingRecoverActionStart, adminproto.RotatingRecoverActionCancel} {
+		if _, err := (Service{}).RecoverRotating(context.Background(), cosignerOnly, adminproto.RotatingRecoverRequest{Account: "ADDR", Action: action}); err == nil || err.HTTPStatus() != 403 || !strings.Contains(err.Message, "rotating account recovery") {
+			t.Fatalf("RecoverRotating(%s, cosigner node) error = %#v, want forbidden node role error", action, err)
+		}
 	}
 
 	unknownRole := setupProductRuntimeWithRole(t, true, noderole.Role("unknown"))

@@ -104,11 +104,10 @@ func parseClientsImportArgs(args []string) (path, label string, err error) {
 }
 
 // SplitFlags separates the optional flags named from the positional
-// arguments of a batch verb (clients, changes), returning each flag's
-// trimmed value. A flag
-// is accepted before or after the positional argument, as the documented
-// forms show it, which the standard flag package does not allow since it
-// stops at the first positional. "--name <value>", "--name=<value>", and
+// arguments of a batch verb (clients, changes, rotate), returning each flag's
+// trimmed value. A flag is accepted before or after the positional argument,
+// as the documented forms show it, which the standard flag package does not
+// allow since it stops at the first positional. "--name <value>", "--name=<value>", and
 // the single-dash spellings are all accepted; "--" ends flag parsing. Any
 // other flag is an error, as is a repeated flag or one without a value.
 func SplitFlags(args []string, names ...string) (positional []string, flags map[string]string, err error) {
