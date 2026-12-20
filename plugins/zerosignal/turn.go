@@ -154,6 +154,11 @@ func streamFailure(err error, cancelled bool) *providerFailure {
 		failure.Kind = failureRefused
 	case zs.KindNoRoute, zs.KindBusy, zs.KindUnreachable, zs.KindPriceRejected:
 		failure.Kind = failureUnavailable
+		// The SDK holds the list of node releases it trusts, so one older
+		// than the nodes' release finds none attested.
+		if zerr.Code == "no_tee_capacity" {
+			failure.Message += "; if this lasts, the nodes may run a release newer than this plugin knows: update APlane"
+		}
 	case zs.KindInterrupted:
 		if cancelled {
 			failure.Kind = failureCancelled

@@ -11,8 +11,9 @@ until `zerosignal` is listed in `plugins.yaml`: run `plugins enable zerosignal`
 in apshell, then restart it.
 
 The plugin is its own Go module, so the ZeroSignal SDK's dependencies stay
-out of the root module. It pins the SDK at `go/v0.27.1` (TxnLab/zerosignal
-commit `e751103c`), the version reviewed for the design. Check it with
+out of the root module. It pins the SDK at `go/v0.27.3` (TxnLab/zerosignal
+commit `12307e9d`). The SDK lists the node releases it trusts, so with `zs tee
+on` a plugin older than the nodes' release finds no attested node. Check it with
 `make zerosignal-check` from the repository root.
 
 ## Commands

@@ -536,6 +536,16 @@ func TestStreamErrorsMapToFailureKinds(t *testing.T) {
 	}
 }
 
+// An SDK older than the nodes' release trusts none of them.
+func TestNoAttestedNodeSaysToUpdate(t *testing.T) {
+	for code, hint := range map[string]bool{"no_tee_capacity": true, "no_operator": false} {
+		got := streamFailure(&zs.Error{Kind: zs.KindNoRoute, Code: code, Message: "none"}, false)
+		if got.Kind != failureUnavailable || strings.Contains(got.Message, "update APlane") != hint {
+			t.Errorf("%s: %+v", code, got)
+		}
+	}
+}
+
 func TestACapRefusalStopsTheTurnUnpaid(t *testing.T) {
 	f := newTurnFixture(t)
 	f.state.settings.PerAskLimit = 99_999
