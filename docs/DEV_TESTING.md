@@ -254,6 +254,7 @@ test/
 │   ├── key_derivation_regression_test.go # Deterministic derivation pins
 │   ├── single_identity_boundary_test.go # Extra identity startup rejection
 │   ├── signer_test.go             # Signer policy, lock, approval, restart tests
+│   ├── acceptance_test.go         # Networks an agent builds, spent from and refused
 │   ├── policy_cli_test.go         # apadmin policy verbs, online and rescue
 │   ├── policy_integrity_test.go   # Hand-placed default signed with apstore policy sign
 │   ├── policy_per_key_test.go     # Node default vs a key's own document, remove, cosigner deny-all
@@ -445,10 +446,10 @@ make integration-test
 APLANE_INTEGRATION_NETWORK=localnet make integration-test
 
 # Show live test progress during a full run
-APLANE_INTEGRATION_NETWORK=testnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v'
+APLANE_INTEGRATION_NETWORK=testnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v'
 
 # Run a specific test with a fresh regenerated fixture
-APLANE_INTEGRATION_NETWORK=localnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v -run TestBasicFalconTransaction'
+APLANE_INTEGRATION_NETWORK=localnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v -run TestBasicFalconTransaction'
 
 # Run the LocalNet-only transaction soak test
 make soak-test-localnet
@@ -523,7 +524,7 @@ Manual `go test` is only a reuse path after a fixture exists:
 
 ```bash
 set -a && . .env.test && set +a
-INTEGRATION=1 go test -v -count=1 -timeout 25m ./test/integration
+INTEGRATION=1 go test -v -count=1 -timeout 35m ./test/integration
 ```
 
 The integration package exits immediately unless `INTEGRATION=1` is set, so
@@ -1150,7 +1151,7 @@ patterns (table-driven, `t.Run`, `t.TempDir`, testify) are not repeated here.
    ~1000s because each confirmed group waits ~3s per block. Per-test
    `context.WithTimeout` values must accommodate real finality; do not copy
    short unit-test timeouts. The Go-level `-timeout` for the whole suite is
-   typically `25m` (see `INTEGRATION_GO_ARGS` in
+   typically `35m` (see `INTEGRATION_GO_ARGS` in
    [Running Integration Tests](#running-integration-tests)).
 
 ## Coverage
@@ -1443,7 +1444,7 @@ SDK tests are owned by the external `aplane-algo/aplanesdk` repository.
 Enable debug logging:
 ```bash
 export APSHELL_DEBUG=1
-APLANE_INTEGRATION_NETWORK=localnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v'
+APLANE_INTEGRATION_NETWORK=localnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v'
 ```
 
 View full test output:
@@ -1477,6 +1478,6 @@ Day-to-day shortcuts:
 | Staged release binaries | `make store-release-drill STORE_RELEASE_BIN_DIR=/path/to/bin` |
 | Integration on testnet | `APLANE_INTEGRATION_NETWORK=testnet TEST_FUNDING_MNEMONIC=... make integration-test` |
 | Integration on LocalNet | `APLANE_INTEGRATION_NETWORK=localnet make integration-test` |
-| Focused integration run | add `INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v -run TestX'` |
+| Focused integration run | add `INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v -run TestX'` |
 | Reuse existing fixture | `make integration-test-reuse` |
 | Coverage HTML | `go test -coverprofile=coverage.out $PKGS && go tool cover -html=coverage.out` |

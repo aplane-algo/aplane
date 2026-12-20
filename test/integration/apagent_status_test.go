@@ -30,14 +30,7 @@ func (w *planWorld) status(want apagentapp.DeploymentState, file, writeResolved 
 // the status names. The deployment is converged once vault's algod says so.
 func (w *planWorld) rekeyAsHandedOver(text string) {
 	w.t.Helper()
-	chain, err := harness.NewTestnetConfig()
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	funder, err := harness.NewFundTestAccount(chain.Client)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	chain, funder := w.chain, w.funder
 	for _, label := range []string{"account", "authorizer"} {
 		w.write(label+".json", policytest.Signer(w.t, "@vault."+label, fmt.Sprintf(`{"rekeys": "allow_rekeys", "transfer_policy": {"routes": [
 			{"id": "self", "networks": [%[1]q], "sources": ["*"], "assets": ["algo"], "destinations": ["self"]},

@@ -54,7 +54,7 @@ APLANE_INTEGRATION_NETWORK=localnet make integration-test
 make integration-test-reuse
 
 # Focused run with a fresh regenerated fixture
-APLANE_INTEGRATION_NETWORK=localnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v -run TestBasicFalconTransaction'
+APLANE_INTEGRATION_NETWORK=localnet make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v -run TestBasicFalconTransaction'
 
 # LocalNet transaction soak test
 make soak-test-localnet
@@ -67,13 +67,13 @@ set -a && . .env.test && set +a
 go run ./test/integration/cmd/localnet-clean-test-keys
 
 # Full run with live progress output
-make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v'
+make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v'
 
 # Manual reuse path: load env vars and opt in to live integration tests
 set -a && . .env.test && set +a && INTEGRATION=1 go test ./test/integration -v -count=1
 
 # Run app fixture tests only
-make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 25m -v -run TestAppDeployAndExercise'
+make integration-test INTEGRATION_GO_ARGS='-count=1 -timeout 35m -v -run TestAppDeployAndExercise'
 ```
 
 Plain `go test ./...` does not run the live integration package. Set
@@ -193,6 +193,31 @@ Signer boundary, lifecycle, rekey, and LSig coverage:
   node); then `policy rescue` against the stopped store. Signing confirms each
   applied policy is the one enforced. Cosigner-node policy verbs are covered by
   the Docker four-node smoke test.
+
+### `acceptance_test.go`
+
+Networks that an assistant builds from empty nodes, acting only through
+`apagent --mcp`, and that clients then use with `apshell`. A permitted payment
+must be confirmed and signed by the nodes that should sign it, by their audit
+logs. For a refused one, the test names the node that refuses, finds nothing of
+it on the chain, and has the other node sign it alone. The helpers are in
+`acceptance_spend_test.go`:
+
+- `TestAcceptancePairUnderReview`: a signer and a cosigner whose operators
+  approve each change with `apadmin`; a payment the cosigner refuses, and one
+  the signer refuses
+- `TestAcceptancePairDirect`: the same deployment under `agent_changes: direct`
+- `TestAcceptanceTwoSignersTwoCosigners`: each account spends with its own
+  cosigner, and another cosigner's signature does not stand in for it
+- `TestAcceptanceAccountsWithAHistory`: accounts that were rekeyed before, whose
+  status must agree with algod and must not offer to undo a recovery
+
+### `acceptance_temporary_key_test.go`
+
+- `TestAcceptanceTemporaryKey`: one `apshell` session makes a key, spends from
+  it, closes it out and deletes it. It may not delete a key once the operator
+  gives it a policy, or an HTLC that another connection has made again, and
+  another connection of the same SSH key may not delete the session's key
 
 ### `apagent_plan_test.go`
 
