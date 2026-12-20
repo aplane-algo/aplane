@@ -82,7 +82,7 @@ func TestEnrolledClientsGroupsRowsByRole(t *testing.T) {
 			t.Fatalf("standalone %v: the selected client request does not say its count is unknown:\n%s", standalone, view)
 		}
 
-		_, cmd := m.handleKeyPress(browserKey("a"))
+		_, cmd := pressThrough(t, m, "a").Update(typed("y"))
 		if fp, role := sentApproval(t, written, cmd); fp != "SHA256:clientreq" || role != "client" {
 			t.Fatalf("standalone %v: approving the client row sent %s as %q", standalone, fp, role)
 		}
@@ -124,7 +124,7 @@ func TestAgentEnrollmentPopupNamesTheRole(t *testing.T) {
 		m := Model{viewState: ViewKeyList, standalone: standalone, connectionState: ConnectionConnected,
 			width: 80, height: 24, adminClient: client}
 		m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
-			ID: "enroll-1", SSHFingerprint: "SHA256:agentreq", Role: "agent", Label: "builder",
+			SSHFingerprint: "SHA256:agentreq", Role: "agent", Label: "builder",
 			RemoteAddr: "203.0.113.9:51234", GeneratedKeys: &two, Delegation: twoGivenKeys()}})
 		view := requireFits(t, m, 80, 24)
 		for _, want := range []string{"Agent Enrollment Request", "enrolls this key as an agent",

@@ -204,7 +204,9 @@ The transitions transcribe the post-commit reload and the recovery paths:
   mutation lock (`ApprovalUnderLock`), it first looks the request up
   (`requireWaiting`, read-only, in the queue the runtime stands committed
   to, `productruntime.Runtime.PendingEnrollments`: no waiting request, or
-  one for another role, is `invalid_request`), then `givesLocked`
+  one for another role, is `invalid_request`, and one now under another
+  label than the approval was shown `enrollment_label_changed`), then
+  `givesLocked`
   (`internal/signerapp/enrollment/given.go`) reads the generation the
   store root selects (`genstore.ResolveStoreRootWithKeyring`,
   `keys.ScanKeysDirectory`) and the published key index, lists every key

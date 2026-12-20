@@ -70,11 +70,13 @@ and the packages around it:
   moves no document here, so it is no step of this model. Before that, an
   agent key's approval checks what it gives against the delegation digest
   it was sent and refuses a difference (`recovery_binding.tla`'s RB6),
-  which moves no document here either. A client key's approval never reads
-  the change queue or the store. Approval publishes the registry before
-  the queue; a key that reached the live registry is audited whether or not
-  the write was durable, and only an early registry failure leaves the
-  request untouched. A publish that adds a key first makes every other
+  which moves no document here either. Nor does the refusal of an approval
+  of either role shown another label than the request carries
+  (`ErrLabelChanged`, checked beside the role). A client key's approval
+  never reads the change queue or the store. Approval publishes the
+  registry before the queue; a key that reached the live registry is
+  audited whether or not the write was durable, and only an early registry
+  failure leaves the request untouched. A publish that adds a key first makes every other
   registry durable and then refuses a candidate holding a key another
   registry holds (`publishRegistryLocked`, `ErrEnrolledInOtherRole`):
   `AddableTo` in the spec. Rejection refuses a request whose key its role's
@@ -127,7 +129,14 @@ cannot silently stop being load-bearing.
 ## Modeling choices and limits
 
 - Keys stand for public keys by fingerprint; labels, remote addresses,
-  timestamps, and queue order are not modeled. One entry per key is a
+  timestamps, and queue order are not modeled. An approval is bound to the
+  label the operator was shown (`enrollment_label_changed`), but a label
+  decides neither whether nor in what role a key is enrolled, and the code's
+  label check only refuses more than the model's `Approve` does, so every
+  run of the code is still a run of the model. That the check holds against
+  a repeated request is tested, not checked here
+  (`TestApproveEnrollmentRefusesAnotherLabel`,
+  `TestAnApprovalIsBoundToTheLabelListed`). One entry per key is a
   `TypeOK` conjunct over the queue's `<<key, role>>` pairs.
 - The roles are the role table's two, client and agent; nothing in the
   spec depends on there being two, and a further role is a further value of

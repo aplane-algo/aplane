@@ -48,7 +48,7 @@ func (s *Session) HandleApproveEnrollment(msg *protocol.ApproveEnrollmentMessage
 		return
 	}
 	result, err := s.productServices.ApproveEnrollment(s.SessionContext(), adminproto.ApproveEnrollmentRequest{
-		Fingerprint: msg.Fingerprint, Role: auth.Role(msg.Role), Label: msg.Label, DelegationDigest: msg.DelegationDigest,
+		Fingerprint: msg.Fingerprint, Role: auth.Role(msg.Role), ShownLabel: msg.ShownLabel, Label: msg.Label, DelegationDigest: msg.DelegationDigest,
 	})
 	_ = s.WriteJSON(ProtocolApproveEnrollmentResultMessage(msg.ID, msg.Fingerprint, result, err))
 }

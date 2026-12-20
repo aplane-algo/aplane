@@ -68,6 +68,28 @@ func QuotedField(name, value string, width int) string {
 	return clip(name+`"`+strings.Join(head, "")+`"`+fieldCut+`"`+strings.Join(tail, "")+`"`, width)
 }
 
+// QuotedRows is QuotedField with the value whole, on as many rows as it
+// needs, for a label shown because it changed: cut to one row, the label
+// before and after can look the same. Each row quotes its part, the rows
+// after the first as `+ "..."` under it, so none reads as another field.
+func QuotedRows(name, value string, width int) string {
+	pieces := asciiPieces(value)
+	if width <= 0 || len(name)+piecesLen(pieces)+2 <= width {
+		return name + `"` + strings.Join(pieces, "") + `"`
+	}
+	more := strings.Repeat(" ", max(len(name)-2, 0)) + "+ "
+	var rows []string
+	for start := name; len(pieces) > 0; start = more {
+		part, _ := fitPieces(pieces, width-len(start)-2)
+		if len(part) == 0 {
+			part = pieces[:1]
+		}
+		rows = append(rows, start+`"`+strings.Join(part, "")+`"`)
+		pieces = pieces[len(part):]
+	}
+	return strings.Join(rows, "\n")
+}
+
 // asciiPieces is s escaped to printable ASCII as in a Go string literal, one
 // piece for each character or invalid byte, so a cut between pieces never
 // splits an escape.

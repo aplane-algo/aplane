@@ -154,14 +154,12 @@ func TestMessageTypeConstantsAreUnique(t *testing.T) {
 }
 
 // Pinned so a change of the version is a deliberate edit, made by the rule in
-// docs/ARCH_ADMIN.md ("Transport notes"). 16 binds every agent's enrollment
-// approval to the agent_changes mode: approve_enrollment's
-// delegation_digest, once omitted for an agent no key records, is now
-// required for every agent, and a listing's delegation_digest, once absent
-// for such an agent, now carries the digest of the mode and no key.
-func TestAdminProtocolVersionIsV16(t *testing.T) {
-	if AdminProtocolVersion != 16 {
-		t.Fatalf("AdminProtocolVersion = %d, want 16", AdminProtocolVersion)
+// docs/ARCH_ADMIN.md ("Transport notes"). 17 binds every enrollment approval
+// to the request's label: approve_enrollment's shown_label is required to
+// approve a request that carries one.
+func TestAdminProtocolVersionIsV17(t *testing.T) {
+	if AdminProtocolVersion != 17 {
+		t.Fatalf("AdminProtocolVersion = %d, want 17", AdminProtocolVersion)
 	}
 }
 
@@ -1444,7 +1442,7 @@ func TestAdminPassphraseMessagesKeepStringJSONShape(t *testing.T) {
 	}{
 		{
 			name:       "auth",
-			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":16}`),
+			raw:        []byte(`{"kind":"request","type":"auth","id":"auth-1","passphrase":"auth-secret","protocol_version":17}`),
 			msg:        &AuthMessage{},
 			fieldNames: []string{"passphrase"},
 			values:     []string{"auth-secret"},

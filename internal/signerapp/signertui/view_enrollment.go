@@ -33,8 +33,15 @@ func (m Model) renderClientEnrollmentPopup() string {
 			termsafe.Field("Fingerprint: ", req.SSHFingerprint, width),
 			termsafe.Field("Address: ", req.RemoteAddr, width),
 		}
+		quoted := termsafe.QuotedField
+		if req.relabelled {
+			quoted = termsafe.QuotedRows
+		}
 		if req.Label != "" {
-			rows = append(rows, termsafe.QuotedField("Label: ", req.Label, width))
+			rows = append(rows, quoted("Label: ", req.Label, width))
+		}
+		if req.relabelled {
+			rows = append(rows, warningStyle.Render(wrapPlainText(relabelledText(req.Label), width)))
 		}
 		// The keys an agent's approval gives are the keys it generated.
 		if req.Role == auth.RoleAgent {
@@ -70,10 +77,14 @@ func (m Model) renderClientEnrollmentPopup() string {
 
 	// The request and the buttons stay whole; the note takes the rows they
 	// leave, cut in the middle so it still ends with the requests waiting.
+	// A label on two rows under a tall status bar can leave it none.
 	noteLines := strings.Split(wrapPlainText(note, width), "\n")
 	if available := m.popupContentHeight(); available > 0 {
-		fixed := wrappedHeight(head.String()+"\n"+buttons, width)
-		noteLines = wrapCutLines(note, width, max(available-fixed, 1))
+		room := available - wrappedHeight(head.String()+"\n"+buttons, width)
+		if room <= 0 {
+			return m.renderPopup(popupWidth, head.String()+"\n"+buttons)
+		}
+		noteLines = wrapCutLines(note, width, room)
 	}
 	return m.renderPopup(popupWidth, head.String()+subtitleStyle.Render(strings.Join(noteLines, "\n"))+"\n\n"+buttons)
 }

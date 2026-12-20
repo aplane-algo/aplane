@@ -1156,7 +1156,9 @@ can only return a signature that assembly or the on-chain LogicSig rejects.
    (`enrollment_delegation_mismatch` otherwise), once the published key
    index lists the same keys (`key_index_stale` until a reload catches up),
    and only while the `agent_changes` mode in effect is saved
-   (`agent_changes_unsaved` otherwise).
+   (`agent_changes_unsaved` otherwise). An approval of either role names the
+   label the operator was shown (`shown_label`), and is refused unless the
+   request still carries it (`enrollment_label_changed`).
 6. On approval the server adds the SSH public key and label to the registry,
    removes the request, and audits `CLIENT_ENROLLED` (for an agent, with
    the confirmed `agent_changes` mode and any `delegated_keys`); on

@@ -207,7 +207,7 @@ func TestProductAuthenticatorChecksTheConnectionsRoleAndFlag(t *testing.T) {
 	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "builder", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, ""); err != nil {
+	if _, _, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, "builder", ""); err != nil {
 		t.Fatal(err)
 	}
 	authenticator := newProductAuthenticator(&productruntime.NodeFailState{}, ir)

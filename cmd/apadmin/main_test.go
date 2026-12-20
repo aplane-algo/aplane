@@ -177,6 +177,10 @@ func TestValidateFlagSpelling(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "a value joined to its flag may begin with a dash",
+			args: []string{"clients", "approve", "SHA256:one", "--shown-label=-ops-laptop"},
+		},
+		{
 			name: "double dash stops spelling validation",
 			args: []string{"--", "-remote"},
 		},

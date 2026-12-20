@@ -257,7 +257,7 @@ func enrollTestAgentKey(t *testing.T, server *Signer, label string) ssh.PublicKe
 	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, label, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleAgent, ""); err != nil {
+	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(key), auth.RoleAgent, label, ""); err != nil {
 		t.Fatal(err)
 	}
 	return key
@@ -308,7 +308,7 @@ func TestEnrollingAKeyAgainRetiresItsEarlierChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	confirmed := agentDigest("review", agent, mine)
-	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: agent, Role: auth.RoleAgent, DelegationDigest: confirmed}); err != nil {
+	if _, err := server.enrollmentService().Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: agent, Role: auth.RoleAgent, ShownLabel: "again", DelegationDigest: confirmed}); err != nil {
 		t.Fatal(err)
 	}
 	q, _ := ir.Changes(time.Now())

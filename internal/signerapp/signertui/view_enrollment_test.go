@@ -14,7 +14,6 @@ func TestClientEnrollmentPopupFitsPanelBody(t *testing.T) {
 		height:    10,
 		viewState: ViewClientEnrollmentPopup,
 		enrollmentApproval: enrollmentApprovalState{request: &PendingEnrollmentRequest{
-			ID:             "request-1",
 			SSHFingerprint: "SHA256:abcdefghijklmnopqrstuvwxyz",
 			RemoteAddr:     "127.0.0.1:12345",
 		}},

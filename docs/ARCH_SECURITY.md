@@ -558,6 +558,14 @@ connected or created. apshell always asks for the client role.
 - The SSH public key identifies the requesting client; the label is display
   information the client asked for, never authority. The operator may
   replace it when approving
+- The operator still recognises who asks by the label, and a key that asks
+  again may change it, so an approval of either role names the label it was
+  shown and is refused with `enrollment_label_changed` unless the request
+  carries it at that moment, whether or not the operator replaces it. The
+  refusal reports the request as it waits, to decide again. It is compared
+  where the key is enrolled, whatever admin client or transport the
+  approval came through. The request's address and time, which every repeat
+  changes, are not bound
 - The role is what the key asked for, and the operator approves that role
   by name: an approval naming another role is refused, so an approval made
   against a request that has since been replaced by one for another role is
@@ -668,6 +676,8 @@ connected or created. apshell always asks for the client role.
    is stored on the client
 7. later, an admin session approves (`approve_enrollment`, which names the
    role and is refused with `invalid_request` unless it is the request's,
+   names the label the operator was shown and is refused with
+   `enrollment_label_changed` unless it is the request's,
    and for an agent carries the delegation digest of the keys it gives,
    refused with `enrollment_delegation_mismatch` unless it is theirs:
    the key and label are added to that role's registry under the

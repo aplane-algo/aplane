@@ -21,7 +21,7 @@ const (
 // in auth.protocol_version and the server accepts only this exact value:
 // apadmin, apapprover and apsigner ship together, so there is no skew to
 // tolerate. docs/ARCH_ADMIN.md ("Transport notes") says which changes bump it.
-const AdminProtocolVersion = 16
+const AdminProtocolVersion = 17
 
 // Admin protocol message type constants
 const (
@@ -752,14 +752,18 @@ type PendingEnrollmentsListMessage struct {
 
 // ApproveEnrollmentMessage enrolls the key of a waiting request. Role is
 // the role the operator approved, and must be the role the request asks
-// for, or the approval is refused. Label, when set, replaces the label the
-// key asked for. DelegationDigest confirms what the approval gives, as the
+// for, or the approval is refused. ShownLabel is the request's label as the
+// operator was shown it, omitted when it had none, and must be the label
+// the request carries now, or the approval is refused
+// (enrollment_label_changed). Label, when set, replaces the label the key
+// asked for. DelegationDigest confirms what the approval gives, as the
 // request's listing or a refusal reported it: required for every agent,
 // one given no key included, and omitted for a client.
 type ApproveEnrollmentMessage struct {
 	BaseMessage
 	Fingerprint      string `json:"fingerprint"`
 	Role             string `json:"role"`
+	ShownLabel       string `json:"shown_label,omitempty"`
 	Label            string `json:"label,omitempty"`
 	DelegationDigest string `json:"delegation_digest,omitempty"`
 }
@@ -767,7 +771,8 @@ type ApproveEnrollmentMessage struct {
 // ApproveEnrollmentResultMessage is the response to an approval. Its
 // delegation lists the keys the approval gives; an
 // enrollment_delegation_mismatch refusal lists what it would give, with the
-// mode and the digest that confirms both, for the operator to send back.
+// mode and the digest that confirms both, for the operator to send back. An
+// enrollment_label_changed refusal carries the request as it waits now.
 type ApproveEnrollmentResultMessage struct {
 	BaseMessage
 	Success     bool   `json:"success"`
@@ -775,7 +780,17 @@ type ApproveEnrollmentResultMessage struct {
 	Error       string `json:"error,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Label       string `json:"label,omitempty"`
+	// Waiting is set only with enrollment_label_changed.
+	Waiting *WaitingEnrollment `json:"waiting,omitempty"`
 	EnrollmentDelegation
+}
+
+// WaitingEnrollment is what the key itself sent with its waiting request,
+// as it stands now, for the operator to decide on again.
+type WaitingEnrollment struct {
+	Label       string `json:"label,omitempty"`
+	RemoteAddr  string `json:"remote_addr,omitempty"`
+	RequestedAt int64  `json:"requested_at"` // Unix timestamp
 }
 
 // RejectEnrollmentMessage drops a waiting request without enrolling its key.

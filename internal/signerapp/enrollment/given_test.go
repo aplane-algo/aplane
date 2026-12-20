@@ -148,7 +148,7 @@ func newApprovalWorld(t *testing.T) *approvalWorld {
 	w.store.lock, w.store.events = lock, &w.events
 	w.registry = &fakeRegistry{
 		pending: []enrollqueue.Entry{{Fingerprint: w.agent, Role: auth.RoleAgent, Label: "builder"}},
-		approve: func(fp string, role auth.Role, _ string) (enrollqueue.Entry, bool, bool, error) {
+		approve: func(fp string, role auth.Role, _, _ string) (enrollqueue.Entry, bool, bool, error) {
 			w.events = append(w.events, fmt.Sprintf("publish locked=%v", lock.held))
 			return enrollqueue.Entry{Fingerprint: fp, Role: role, Label: "builder"}, true, true, nil
 		},
@@ -160,8 +160,13 @@ func newApprovalWorld(t *testing.T) *approvalWorld {
 	return w
 }
 
+// approve approves the waiting request under the label it carries.
 func (w *approvalWorld) approve(role auth.Role, digest string) (adminproto.ApproveEnrollmentResult, error) {
-	return w.svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: w.agent, Role: role, DelegationDigest: digest})
+	shown := ""
+	for _, entry := range w.registry.pending {
+		shown = entry.Label
+	}
+	return w.svc.Approve(adminserver.SessionContext{}, adminproto.ApproveEnrollmentRequest{Fingerprint: w.agent, Role: role, ShownLabel: shown, DelegationDigest: digest})
 }
 
 // refused checks that an approval was refused with code and changed

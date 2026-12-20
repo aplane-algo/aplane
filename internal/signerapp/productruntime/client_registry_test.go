@@ -258,7 +258,7 @@ func TestApproveEnrollmentAppliedNotDurableReportsEnrollment(t *testing.T) {
 	}
 	defer func() { fsutil.TestHook = nil }()
 
-	entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "ops")
+	entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "laptop", "ops")
 	if !enrolled || !cleared || !errors.Is(err, ErrAppliedNotDurable) || entry.Label != "ops" || entry.RemoteAddr != "10.0.0.1:1" {
 		t.Fatalf("ApproveEnrollment() = (%+v, %v, %v, %v), want enrolled and cleared with the applied-not-durable error", entry, enrolled, cleared, err)
 	}
@@ -268,7 +268,7 @@ func TestApproveEnrollmentAppliedNotDurableReportsEnrollment(t *testing.T) {
 	if got := ir.PendingEnrollments(); len(got) != 0 {
 		t.Fatalf("pending after the approval = %+v, want the request cleared alongside the enrollment", got)
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "ops"); err == nil || enrolled || cleared || errors.Is(err, ErrAppliedNotDurable) {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "laptop", "ops"); err == nil || enrolled || cleared || errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("retry while syncs fail = (%v, %v, %v), want the pending-durability failure with nothing applied", enrolled, cleared, err)
 	}
 	// The client's own retry must not be told "already enrolled" on the
@@ -283,7 +283,7 @@ func TestApproveEnrollmentAppliedNotDurableReportsEnrollment(t *testing.T) {
 	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "laptop", "10.0.0.1:1"); err != nil || pending {
 		t.Fatalf("QueueEnrollment() after syncs recover = (%v, %v), want already enrolled", pending, err)
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "ops"); !errors.Is(err, enrollqueue.ErrNotPending) || enrolled || cleared {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "laptop", "ops"); !errors.Is(err, enrollqueue.ErrNotPending) || enrolled || cleared {
 		t.Fatalf("repeat approval after recovery = (%v, %v, %v), want not pending: the request was already cleared", enrolled, cleared, err)
 	}
 	if enrolled, err := enrollClient(ir, key, "ops"); err != nil || enrolled {
@@ -352,7 +352,7 @@ func TestRejectEnrollmentRefusesEnrolledKey(t *testing.T) {
 		}
 		return nil
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); !enrolled || cleared || err == nil || errors.Is(err, ErrAppliedNotDurable) {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "laptop", ""); !enrolled || cleared || err == nil || errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("ApproveEnrollment() = (%v, %v, %v), want enrolled, not cleared, with the queue failure", enrolled, cleared, err)
 	}
 	fsutil.TestHook = nil
@@ -366,7 +366,7 @@ func TestRejectEnrollmentRefusesEnrolledKey(t *testing.T) {
 	if !enrolledAs(ir, auth.RoleClient, key) || len(ir.PendingEnrollments()) != 1 {
 		t.Fatal("a refused rejection must change nothing")
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); err != nil || enrolled || !cleared {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "laptop", ""); err != nil || enrolled || !cleared {
 		t.Fatalf("repeat ApproveEnrollment() = (%v, %v, %v), want the request cleared without a second enrollment", enrolled, cleared, err)
 	}
 	if len(ir.PendingEnrollments()) != 0 || !enrolledAs(ir, auth.RoleClient, key) {
@@ -392,7 +392,7 @@ func TestNeverLoadedRegistryAndQueueAreEmpty(t *testing.T) {
 	if entries, revoked, err := ir.RevokeAllAuthorizedKeys(); len(entries) != 0 || revoked || err != nil {
 		t.Fatalf("RevokeAllAuthorizedKeys() = (%v, %v, %v), want an empty no-op", entries, revoked, err)
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); enrolled || cleared || !errors.Is(err, enrollqueue.ErrNotPending) {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "laptop", ""); enrolled || cleared || !errors.Is(err, enrollqueue.ErrNotPending) {
 		t.Fatalf("ApproveEnrollment() = (%v, %v, %v), want not pending", enrolled, cleared, err)
 	}
 	if _, rejected, err := ir.RejectEnrollment(fingerprint); rejected || !errors.Is(err, enrollqueue.ErrNotPending) {
@@ -412,7 +412,7 @@ func TestNeverLoadedRegistryAndQueueAreEmpty(t *testing.T) {
 	if err != nil || queued.Len() != 1 {
 		t.Fatalf("queue file after the request: len = %d, err = %v", queued.Len(), err)
 	}
-	entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "")
+	entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "laptop", "")
 	if !enrolled || !cleared || err != nil || entry.Label != "laptop" {
 		t.Fatalf("ApproveEnrollment() = (%+v, %v, %v, %v), want enrolled and cleared", entry, enrolled, cleared, err)
 	}
@@ -448,13 +448,13 @@ func TestAKeyHoldsOneRole(t *testing.T) {
 	if _, _, err := ir.QueueEnrollment(agent, auth.RoleClient, "laptop", "10.0.0.1:1"); !errors.Is(err, enrollqueue.ErrRoleConflict) {
 		t.Fatalf("client request while the agent request waits = %v, want ErrRoleConflict", err)
 	}
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(agentFP, auth.RoleClient, ""); !errors.Is(err, ErrRoleMismatch) || enrolled || cleared {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(agentFP, auth.RoleClient, "builder", ""); !errors.Is(err, ErrRoleMismatch) || enrolled || cleared {
 		t.Fatalf("approval as client of an agent request = (%v, %v, %v), want ErrRoleMismatch with nothing applied", enrolled, cleared, err)
 	}
 	if _, ok := ir.EnrolledRole(agent); ok || len(ir.PendingEnrollments()) != 1 {
 		t.Fatal("a refused approval changed the registry or the queue")
 	}
-	entry, enrolled, cleared, err := ir.ApproveEnrollment(agentFP, auth.RoleAgent, "")
+	entry, enrolled, cleared, err := ir.ApproveEnrollment(agentFP, auth.RoleAgent, "builder", "")
 	if err != nil || !enrolled || !cleared || entry.Label != "builder" {
 		t.Fatalf("approval as agent = (%+v, %v, %v, %v)", entry, enrolled, cleared, err)
 	}
@@ -512,7 +512,7 @@ func TestRevokeAllEmptiesEveryRole(t *testing.T) {
 	if _, _, err := ir.QueueEnrollment(agent, auth.RoleAgent, "builder", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(agent), auth.RoleAgent, ""); err != nil {
+	if _, _, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(agent), auth.RoleAgent, "builder", ""); err != nil {
 		t.Fatal(err)
 	}
 	removed, revoked, err := ir.RevokeAllAuthorizedKeys()
@@ -564,7 +564,7 @@ func TestDisjointnessReadsTheOtherRegistrysCommitment(t *testing.T) {
 		t.Fatal(err)
 	}
 	failSyncAndCorrupt(t, ir.RegistryPath(auth.RoleAgent))
-	if _, enrolled, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(agent), auth.RoleAgent, ""); !enrolled || !errors.Is(err, ErrAppliedNotDurable) {
+	if _, enrolled, _, err := ir.ApproveEnrollment(ssh.FingerprintSHA256(agent), auth.RoleAgent, "builder", ""); !enrolled || !errors.Is(err, ErrAppliedNotDurable) {
 		t.Fatalf("approval whose agent registry could not be read back = (%v, %v), want applied and not durable", enrolled, err)
 	}
 	if _, held := ir.EnrolledRole(agent); held {
@@ -596,7 +596,7 @@ func TestEnrollmentWaitsForOtherRegistriesToBeDurable(t *testing.T) {
 	if _, _, err := ir.QueueEnrollment(key, auth.RoleAgent, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, enrolled, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, ""); err != nil || !enrolled {
+	if _, enrolled, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleAgent, "", ""); err != nil || !enrolled {
 		t.Fatalf("agent approval = %v, %v", enrolled, err)
 	}
 
@@ -622,7 +622,7 @@ func TestEnrollmentWaitsForOtherRegistriesToBeDurable(t *testing.T) {
 	if pending, _, err := ir.QueueEnrollment(key, auth.RoleClient, "", ""); err != nil || !pending {
 		t.Fatalf("client request = %v, %v", pending, err)
 	}
-	if _, enrolled, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); enrolled || err == nil || !strings.Contains(err.Error(), "not durable") {
+	if _, enrolled, _, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "", ""); enrolled || err == nil || !strings.Contains(err.Error(), "not durable") {
 		t.Fatalf("client approval while agent_keys is unsynced = %v, %v, want refused", enrolled, err)
 	}
 	if added, _, err := ir.ImportClientKey(key, ""); added || err == nil || !strings.Contains(err.Error(), "not durable") {
@@ -633,7 +633,7 @@ func TestEnrollmentWaitsForOtherRegistriesToBeDurable(t *testing.T) {
 	}
 
 	agentSyncFails = false
-	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, ""); err != nil || !enrolled || !cleared {
+	if _, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, auth.RoleClient, "", ""); err != nil || !enrolled || !cleared {
 		t.Fatalf("client approval once agent_keys syncs = %v, %v, %v", enrolled, cleared, err)
 	}
 	if agents, err := clientregistry.Load(ir.RegistryPath(auth.RoleAgent)); err != nil || agents.Has(key) {
@@ -681,5 +681,57 @@ func TestRevokeRetryWaitsForTheRegistryToBeDurable(t *testing.T) {
 	}
 	if clients, err := clientregistry.Load(ir.RegistryPath(auth.RoleClient)); err != nil || clients.Has(key) {
 		t.Fatalf("authorized_keys after the retry: holds the key %v, err %v", err == nil && clients.Has(key), err)
+	}
+}
+
+// An approval enrolls a key only under the label the operator was shown, in
+// either role: a key that asked again under another label since, or was
+// rejected and asked again without one, is refused with the request as it
+// waits, nothing enrolled or cleared, whether or not the operator replaces
+// the label. A repeat under the same label, or under none, which keeps it,
+// is no change.
+func TestApproveEnrollmentRefusesAnotherLabel(t *testing.T) {
+	for _, role := range auth.Roles() {
+		t.Run(string(role), func(t *testing.T) {
+			ir := New(Config{KeyPaths: storepaths.NewPaths(t.TempDir())})
+			key := testSSHKey(t)
+			fingerprint := ssh.FingerprintSHA256(key)
+			ask := func(label, from string) {
+				t.Helper()
+				if pending, _, err := ir.QueueEnrollment(key, role, label, from); err != nil || !pending {
+					t.Fatalf("QueueEnrollment(%q) = %v, %v", label, pending, err)
+				}
+			}
+			refused := func(shown, replace, now string) {
+				t.Helper()
+				entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, role, shown, replace)
+				if !errors.Is(err, ErrLabelChanged) || enrolled || cleared || entry.Label != now {
+					t.Fatalf("ApproveEnrollment(shown %q, label %q) = (%q, %v, %v, %v), want refused with the label now, %q", shown, replace, entry.Label, enrolled, cleared, err, now)
+				}
+				if _, held := ir.EnrolledRole(key); held || len(ir.PendingEnrollments()) != 1 {
+					t.Fatalf("a refused approval enrolled the key (%v) or cleared its request", held)
+				}
+			}
+
+			ask("laptop", "10.0.0.1:1")
+			refused("", "", "laptop")
+			ask("ops", "10.0.0.2:2")
+			refused("laptop", "", "ops")
+			refused("laptop", "mine", "ops")
+			refused("laptop", "laptop", "ops")
+			refused("OPS", "", "ops")
+			if _, rejected, err := ir.RejectEnrollment(fingerprint); err != nil || !rejected {
+				t.Fatalf("RejectEnrollment() = %v, %v, want a rejection to need no label", rejected, err)
+			}
+			ask("", "10.0.0.3:3")
+			refused("ops", "", "")
+			ask("ops", "10.0.0.4:4")
+			ask("ops", "10.0.0.5:5")
+			ask("", "10.0.0.6:6")
+			entry, enrolled, cleared, err := ir.ApproveEnrollment(fingerprint, role, "ops", "")
+			if err != nil || !enrolled || !cleared || entry.Label != "ops" || entry.RemoteAddr != "10.0.0.6:6" {
+				t.Fatalf("ApproveEnrollment(unchanged) = (%+v, %v, %v, %v)", entry, enrolled, cleared, err)
+			}
+		})
 	}
 }

@@ -76,7 +76,7 @@ func TestAgentConfirmationFitsTheSmallestWindow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := window(confirmFromClients(t, nil, manyGivenKeys()))
 			m.agentEnrollment.label = hostileKeyLabel
-			m.agentEnrollment.refused = true
+			m.agentEnrollment.refusal = relabelledText(hostileKeyLabel)
 			view := requireFits(t, m, MinWidth, MinHeight)
 			for _, want := range []string{"Fingerprint: " + confirmAgent, "Role: agent", "The signer refused",
 				"Role: agent, changes applied without your review (agent_changes direct)", "KEY00", "listed; up/down to scroll", "and 7 more not listed", "CANCEL", "APPROVE"} {
@@ -138,7 +138,7 @@ func TestARefusalForWhatItGivesShowsWhatItGivesNow(t *testing.T) {
 	}
 	// An announcement of the request meanwhile does not cover the
 	// confirmation with its popup.
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-" + confirmAgent, SSHFingerprint: confirmAgent, Role: "agent"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: confirmAgent, Role: "agent"}})
 	if m.viewState != ViewAgentEnrollmentConfirm {
 		t.Fatalf("the request's announcement covered its confirmation: view %v", m.viewState)
 	}
@@ -184,14 +184,14 @@ func TestCancellingTheConfirmationLeavesTheRequestWaiting(t *testing.T) {
 	if cmd != nil || m.viewState != ViewEnrolledClients {
 		t.Fatalf("cancel sent %v or left view %v", cmd, m.viewState)
 	}
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: confirmAgent, Role: "agent"}})
 	if m.viewState != ViewClientEnrollmentPopup {
 		t.Fatalf("the cancelled request's announcement was not shown: view %v", m.viewState)
 	}
 
 	client, written := wireClient(t)
 	m = Model{viewState: ViewKeyList, connectionState: ConnectionConnected, width: 80, height: 24, adminClient: client}
-	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent"}})
+	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: confirmAgent, Role: "agent"}})
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
 	if view := requireFits(t, m, 80, 24); !strings.Contains(view, "What it gives could not be read while the signer was locked;") || strings.Contains(view, "agent_changes") {
 		t.Fatalf("the confirmation does not say what it gives was not read:\n%s", view)
@@ -280,7 +280,7 @@ func TestAnUnsavedModeIsShownBeforeTheApproval(t *testing.T) {
 	none := 0
 	m = Model{viewState: ViewKeyList, connectionState: ConnectionConnected, width: MinWidth, height: MinHeight}
 	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
-		ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent", GeneratedKeys: &none,
+		SSHFingerprint: confirmAgent, Role: "agent", GeneratedKeys: &none,
 		Delegation: protocol.EnrollmentDelegation{AgentChanges: "review", AgentChangesUnsaved: true, DelegationDigest: "REVIEW"}}})
 	if view := requireFits(t, m, MinWidth, MinHeight); !strings.Contains(view, "no aplane key, agent_changes review (not saved)") {
 		t.Fatalf("the popup does not mark the mode not saved:\n%s", view)
@@ -300,7 +300,7 @@ func TestTheConfirmationShowsTheModeForEveryAgent(t *testing.T) {
 	m := Model{viewState: ViewKeyList, connectionState: ConnectionConnected, width: 80, height: 24, adminClient: client}
 	none := 0
 	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
-		ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent", GeneratedKeys: &none, Delegation: underDirect}})
+		SSHFingerprint: confirmAgent, Role: "agent", GeneratedKeys: &none, Delegation: underDirect}})
 	if view := requireFits(t, m, 80, 24); !strings.Contains(view, "no aplane key, agent_changes direct") {
 		t.Fatalf("the popup of an agent given no key does not name the mode:\n%s", view)
 	}
@@ -354,7 +354,7 @@ func agentAnnounced(id string, given bool) ClientEnrollmentRequestReceivedMsg {
 		delegation.Delegated = []protocol.EnrollmentKey{{Selector: "KEY" + strings.Repeat(id, 55), KeyType: "native.ed25519"}}
 	}
 	return ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
-		ID: "enroll-" + id, SSHFingerprint: "SHA256:agent" + id, Role: "agent", GeneratedKeys: &count, Delegation: delegation,
+		SSHFingerprint: "SHA256:agent" + id, Role: "agent", GeneratedKeys: &count, Delegation: delegation,
 	}}
 }
 
@@ -379,7 +379,7 @@ func TestRequestsWaitBehindTheConfirmation(t *testing.T) {
 	}
 	popupFor := func(what, id string) {
 		t.Helper()
-		if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != id {
+		if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != id {
 			t.Fatalf("%s: view %v, popup %+v, want %s's popup", what, m.viewState, m.enrollmentApproval.request, id)
 		}
 	}
@@ -395,12 +395,12 @@ func TestRequestsWaitBehindTheConfirmation(t *testing.T) {
 		t.Fatalf("sent %+v, want A's approval", sent)
 	}
 	m = updateModel(t, m, ApproveEnrollmentResultMsg{ID: m.agentEnrollment.requestID, Success: true, Fingerprint: "SHA256:agentA"})
-	popupFor("A confirmed", "enroll-B")
+	popupFor("A confirmed", "SHA256:agentB")
 
 	m = updateModel(t, m, typed("y"))
 	waiting("B's APPROVE", "SHA256:agentB")
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEsc})
-	popupFor("B cancelled", "enroll-C")
+	popupFor("B cancelled", "SHA256:agentC")
 
 	m = updateModel(t, m, typed("y"))
 	waiting("C's APPROVE", "SHA256:agentC")
@@ -417,7 +417,7 @@ func TestRequestsWaitBehindTheConfirmation(t *testing.T) {
 	}
 	m = updateModel(t, m, ApproveEnrollmentResultMsg{ID: m.agentEnrollment.requestID, Code: protocol.ErrCodeInvalidRequest,
 		Error: "no enrollment request is waiting", Fingerprint: "SHA256:agentC"})
-	popupFor("C refused", "enroll-D")
+	popupFor("C refused", "SHA256:agentD")
 	m = updateModel(t, m, typed("n"))
 	if m.viewState != ViewKeyList || m.agentEnrollment.fingerprint != "" {
 		t.Fatalf("answering the last request left view %v, confirmation %q", m.viewState, m.agentEnrollment.fingerprint)
@@ -426,7 +426,7 @@ func TestRequestsWaitBehindTheConfirmation(t *testing.T) {
 	// B, cancelled, still waits in the signer, and its next announcement
 	// shows it.
 	m = updateModel(t, m, agentAnnounced("B", true))
-	popupFor("B announced again", "enroll-B")
+	popupFor("B announced again", "SHA256:agentB")
 }
 
 // A key that confirms, y or Enter on APPROVE, waits approvalArmDelay after
@@ -441,7 +441,7 @@ func TestTheConfirmationArmsWhenWhatItShowsComesIntoView(t *testing.T) {
 	m := Model{viewState: ViewKeyList, connectionState: ConnectionConnected, width: 80, height: 24, adminClient: client}
 	two := 2
 	m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{
-		ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent", GeneratedKeys: &two, Delegation: twoGivenKeys()}})
+		SSHFingerprint: confirmAgent, Role: "agent", GeneratedKeys: &two, Delegation: twoGivenKeys()}})
 	*clock = clock.Add(approvalArmDelay)
 	m = updateModel(t, m, typed("y"))
 	if m.viewState != ViewAgentEnrollmentConfirm {
@@ -532,7 +532,7 @@ func TestRecoveryClosesTheConfirmation(t *testing.T) {
 				t.Fatalf("recovery left view %v, state %v, cause %q, confirmation %+v, answering %v",
 					m.viewState, m.signerState, m.restore.recoveryError, m.agentEnrollment, m.enrollmentApproval.answering)
 			}
-			m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent"}})
+			m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: confirmAgent, Role: "agent"}})
 			if m.viewState != ViewClientEnrollmentPopup {
 				t.Fatalf("the request's announcement in recovery was not shown: view %v", m.viewState)
 			}
@@ -593,7 +593,7 @@ func TestAResultThatPicksTheScreenKeepsTheConfirmationOnTop(t *testing.T) {
 			m.viewState, m.screenUnderApproval(), m.agentEnrollment.fingerprint)
 	}
 	m = updateModel(t, m, tea.KeyMsg{Type: tea.KeyEsc})
-	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.ID != "enroll-B" ||
+	if m.viewState != ViewClientEnrollmentPopup || m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != "SHA256:agentB" ||
 		m.enrollmentAnswerInFlight("SHA256:agentA") {
 		t.Fatalf("cancelling A's confirmation left view %v, popup %+v, answering %v; want B's popup", m.viewState, m.enrollmentApproval.request, m.enrollmentApproval.answering)
 	}
@@ -610,7 +610,7 @@ func TestAResultThatPicksTheScreenKeepsTheConfirmationOnTop(t *testing.T) {
 // raises its popup.
 func TestAnUntypedFailureSettlesTheAnswer(t *testing.T) {
 	armImmediately(t)
-	clientRequest := ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "client"}}
+	clientRequest := ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: confirmAgent, Role: "client"}}
 	answers := map[string]struct {
 		answer func(t *testing.T) (Model, tea.Cmd)
 		view   ViewState
@@ -692,7 +692,7 @@ func TestAnAnswerInFlightWhenTheSessionEndsIsForgotten(t *testing.T) {
 		"client": func(t *testing.T, client *IPCClient) (Model, tea.Cmd) {
 			m := approvalTestModel(ViewKeyList)
 			m.adminClient = client
-			m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "client"}})
+			m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: confirmAgent, Role: "client"}})
 			next, cmd := m.Update(typed("y"))
 			return next.(Model), cmd
 		},
@@ -707,7 +707,7 @@ func TestAnAnswerInFlightWhenTheSessionEndsIsForgotten(t *testing.T) {
 			if m.enrollmentAnswerInFlight(confirmAgent) {
 				t.Fatalf("the ended session left the answer in flight: %v", m.enrollmentApproval.answering)
 			}
-			m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: confirmAgent, Role: auth.Role(name)}})
+			m = updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: confirmAgent, Role: auth.Role(name)}})
 			if m.enrollmentApproval.request == nil || m.enrollmentApproval.request.SSHFingerprint != confirmAgent {
 				t.Fatalf("the request announced at the next login was not shown: popup %+v", m.enrollmentApproval.request)
 			}
@@ -754,7 +754,7 @@ func TestAReplySettlesOnlyTheAnswerItNames(t *testing.T) {
 	t.Run("two answers to one request", func(t *testing.T) {
 		m := Model{viewState: ViewEnrolledClients, connectionState: ConnectionConnected, width: 80, height: 24}
 		m.clients.pending = []protocol.PendingEnrollmentInfo{{Fingerprint: confirmAgent, Role: "client"}}
-		m = press(t, m, "a", "x")
+		m = pressThrough(t, m, "a", "y", "x")
 		if len(m.enrollmentApproval.answering) != 2 {
 			t.Fatalf("answers in flight = %+v, want the approval and the rejection", m.enrollmentApproval.answering)
 		}
@@ -818,7 +818,7 @@ func TestAClosedConfirmationKeepsItsApprovalInFlight(t *testing.T) {
 			if m.viewState == ViewAgentEnrollmentConfirm || m.agentEnrollment.fingerprint != "" || !m.enrollmentAnswerInFlight(confirmAgent) {
 				t.Fatalf("closing left view %v, confirmation %+v, answering %+v", m.viewState, m.agentEnrollment, m.enrollmentApproval.answering)
 			}
-			announced := updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{ID: "enroll-1", SSHFingerprint: confirmAgent, Role: "agent"}})
+			announced := updateModel(t, m, ClientEnrollmentRequestReceivedMsg{Request: PendingEnrollmentRequest{SSHFingerprint: confirmAgent, Role: "agent"}})
 			if announced.enrollmentApproval.request != nil {
 				t.Fatal("the request was shown again while its approval was in flight")
 			}

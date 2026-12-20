@@ -22,8 +22,8 @@ import (
 // fingerprint and role, the agent_changes mode it is enrolled under, and
 // the aplane keys the approval gives it, none included, as the request's
 // listing or a refusal reported them. The approval it sends carries their
-// digest, and the signer refuses it if either has changed since; the
-// refusal's mode and keys then replace these. It is an
+// digest, and the label shown, and the signer refuses it if any of them has
+// changed since; what the refusal reports then replaces it here. It is an
 // approval view (approval_overlay.go): its state exists only while it is
 // on screen, background results go to the screen under it, and it closes
 // onto that screen.
@@ -34,9 +34,10 @@ type agentEnrollmentConfirm struct {
 	// unread is set when the keys were not read: the signer was locked when
 	// the request was listed.
 	unread bool
-	// refused says the signer refused the approval sent from here for what
-	// it gives, which given now shows.
-	refused bool
+	// refusal says why the signer refused the approval sent from here, for
+	// what it gives or for the label, which given or label now shows; empty
+	// before any refusal.
+	refusal string
 	focus   int // 0 = cancel, 1 = approve
 	// offset is the first listed key shown: the operator can scroll
 	// through every key the listing names.
@@ -124,14 +125,20 @@ func (m Model) sendAgentApproval() (tea.Model, tea.Cmd) {
 		return m, m.setApprovalArmingNotice()
 	}
 	var cmd tea.Cmd
-	confirm.requestID, cmd = m.sendEnrollmentAnswer(confirm.fingerprint, auth.RoleAgent, true, confirm.given.DelegationDigest)
+	confirm.requestID, cmd = m.sendEnrollmentAnswer(PendingEnrollmentRequest{
+		SSHFingerprint: confirm.fingerprint, Role: auth.RoleAgent, Label: confirm.label, Delegation: confirm.given,
+	}, true)
 	return m, cmd
 }
 
+// givesChangedText says why the signer refused an approval for what it gives.
+const givesChangedText = "The signer refused: the approval gives what is shown now."
+
 // takeAgentApprovalResult takes the reply to the approval the confirmation
 // sent, or the failure that stands for it. A refusal for what the approval
-// gives keeps the confirmation open with what it gives now; any other
-// reply closes it, and is reported on the screen under it.
+// gives, or for the request's label, keeps the confirmation open with that
+// as it is now; any other reply closes it, and is reported on the screen
+// under it.
 func (m Model) takeAgentApprovalResult(msg ApproveEnrollmentResultMsg) (Model, bool) {
 	confirm := &m.agentEnrollment
 	if msg.ID == "" || msg.ID != confirm.requestID {
@@ -140,7 +147,14 @@ func (m Model) takeAgentApprovalResult(msg ApproveEnrollmentResultMsg) (Model, b
 	if !msg.Success && msg.Code == protocol.ResultCodeEnrollmentDelegationMismatch {
 		*confirm = agentEnrollmentConfirm{
 			fingerprint: confirm.fingerprint, label: confirm.label, given: msg.Delegation,
-			refused: true, shownAt: signingNow(),
+			refusal: givesChangedText, shownAt: signingNow(),
+		}
+		return m, true
+	}
+	if msg.Waiting != nil {
+		*confirm = agentEnrollmentConfirm{
+			fingerprint: confirm.fingerprint, label: msg.Waiting.Label, given: confirm.given, unread: confirm.unread,
+			refusal: relabelledText(msg.Waiting.Label), shownAt: signingNow(),
 		}
 		return m, true
 	}
@@ -180,11 +194,15 @@ func (m Model) agentConfirmHead(width int) string {
 	} else {
 		sb.WriteString(agentRoleRow(confirm.given.AgentChanges, confirm.given.AgentChangesUnsaved, width) + "\n")
 	}
-	if confirm.label != "" {
-		sb.WriteString(termsafe.QuotedField("Label: ", confirm.label, width) + "\n")
+	quoted := termsafe.QuotedField
+	if confirm.refusal != "" {
+		quoted = termsafe.QuotedRows
 	}
-	if confirm.refused {
-		sb.WriteString(warningStyle.Render(wrapPlainText("The signer refused: the approval gives what is shown now.", width)) + "\n")
+	if confirm.label != "" {
+		sb.WriteString(quoted("Label: ", confirm.label, width) + "\n")
+	}
+	if confirm.refusal != "" {
+		sb.WriteString(warningStyle.Render(wrapPlainText(confirm.refusal, width)) + "\n")
 	}
 	if confirm.unread {
 		sb.WriteString(wrapPlainText("What it gives could not be read while the signer was locked; unlock to approve.", width) + "\n")

@@ -82,6 +82,11 @@ func ProtocolApproveEnrollmentResultMessage(id, fingerprint string, approved adm
 		Label:                approved.Label,
 		EnrollmentDelegation: ProtocolEnrollmentDelegation(approved.EnrollmentDelegation),
 	}
+	if waiting := approved.Waiting; waiting != nil {
+		result.Waiting = &protocol.WaitingEnrollment{
+			Label: waiting.Label, RemoteAddr: waiting.RemoteAddr, RequestedAt: waiting.RequestedAt.Unix(),
+		}
+	}
 	if err != nil {
 		result.Code = protocol.CodeForError(err)
 		result.Error = err.Error()

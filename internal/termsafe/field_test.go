@@ -68,6 +68,40 @@ func TestQuotedFieldCutsBetweenEscapes(t *testing.T) {
 	}
 }
 
+// QuotedRows shows the value whole: one QuotedField row when it fits, and
+// otherwise rows no wider than the width, each a quoted run of the value,
+// those after the first marked with "+", that together are the value.
+func TestQuotedRowsShowTheWholeValue(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for range 20000 {
+		var b strings.Builder
+		for range r.Intn(40) {
+			b.WriteString(fieldPieces[r.Intn(len(fieldPieces))])
+		}
+		value, name, width := b.String(), "Label: ", 20+r.Intn(150)
+		rows, joined := strings.Split(QuotedRows(name, value, width), "\n"), ""
+		for i, row := range rows {
+			start := name
+			if i > 0 {
+				start = "     + "
+			}
+			part, marked := strings.CutPrefix(row, start)
+			text, err := strconv.Unquote(part)
+			if !marked || err != nil || len(row) > width || !PrintableASCII(row) {
+				t.Fatalf("QuotedRows(%q, %d): row %d is %q (%v)", value, width, i, row, err)
+			}
+			joined += text
+		}
+		if joined != value || (len(rows) > 1) != (len(name+strconv.QuoteToASCII(value)) > width) {
+			t.Fatalf("QuotedRows(%q, %d) = %q", value, width, rows)
+		}
+	}
+	// Too narrow for an escape, the value is still whole, a piece to a row.
+	if got := QuotedRows("Label: ", "\u7530x", 9); got != "Label: \"\\u7530\"\n     + \"x\"" {
+		t.Fatalf("QuotedRows too narrow = %q", got)
+	}
+}
+
 // A result line's label is quoted in ASCII and at most 32 columns.
 func TestResultLabelIsShortAndQuoted(t *testing.T) {
 	for _, label := range []string{"laptop", strings.Repeat("x", 64), "x client key SHA256:ExpectedLaptopKeyAbCdEfGhIjKl", "\u7530\u202e\xff"} {

@@ -155,7 +155,6 @@ type PendingSignRequest struct {
 
 // PendingEnrollmentRequest holds an enrollment request waiting for approval.
 type PendingEnrollmentRequest struct {
-	ID             string
 	SSHFingerprint string
 	Role           auth.Role
 	Label          string
@@ -165,6 +164,9 @@ type PendingEnrollmentRequest struct {
 	// Delegation is what approving an agent's request gives it, empty when
 	// nothing or while the signer is locked.
 	Delegation protocol.EnrollmentDelegation
+	// relabelled says the signer refused an approval of the request under
+	// the label it had, which Label replaced.
+	relabelled bool
 }
 
 // activityState tracks local user activity for idle locking.
@@ -838,7 +840,8 @@ type PendingEnrollmentsListMsg struct {
 
 // ApproveEnrollmentResultMsg is sent when an enrollment approval completes.
 // Delegation is what an agent's approval gives it, or, refused with
-// enrollment_delegation_mismatch, what it would give now.
+// enrollment_delegation_mismatch, what it would give now. Waiting is the
+// request as it waits now, refused with enrollment_label_changed.
 type ApproveEnrollmentResultMsg struct {
 	ID          string
 	Success     bool
@@ -846,6 +849,7 @@ type ApproveEnrollmentResultMsg struct {
 	Error       string
 	Fingerprint string
 	Label       string
+	Waiting     *protocol.WaitingEnrollment
 	Delegation  protocol.EnrollmentDelegation
 }
 
