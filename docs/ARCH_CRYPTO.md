@@ -752,8 +752,9 @@ rescaled shape.
   (160 for a rekey-to list, 512 for a Merkle recipient list) where the path takes
   one. A plain spend, or one with an Ed25519 cosigner and no proof, is one
   8-transaction group, for 8 minimum fees (0.008 ALGO) plus the signer's charge;
-  a path with a proof takes 9, and one with a Falcon cosigner 10. A bounded
-  account's default fee ceiling is 50,000 microAlgos.
+  a path with a proof takes 9, and one with a Falcon cosigner 10. A `bounded2`
+  account's default fee ceiling is 50,000 microAlgos; a `bounded3` account, as
+  the presets make, has none unless it is created with one.
 - **Limits.** The group's other transactions count toward its pool, so the
   signer adds dummies only to make up what they leave short, and other
   LogicSigs in the group draw on the same budget. Two plain spends authorized by
@@ -853,9 +854,10 @@ account to a new key.
   minimum fees (0.008 ALGO) plus the signer's charge. A Merkle recipient-list
   proof makes 9 (8,252, or 8,316 with an Ed25519 cosigner), and a Falcon cosigner
   10 (up to 9,163, or 9,675 with a Merkle proof). A Corridor account spends in 10
-  and makes a listed rekey in 8. A bounded account's default fee ceiling is
+  and makes a listed rekey in 8. A `bounded2` account's default fee ceiling is
   50,000 microAlgos, five times the 10,000 minimum of its costliest path's
-  10-transaction group.
+  10-transaction group; a `bounded3` account, as the presets make, has none
+  unless it is created with one.
 - **Limits.** Two plain spends fit one 16-transaction group (15,480 argument
   bytes), tested on chain. The signer never adds dummies to an immutable group, so
   a pre-grouped request must already carry the budget. A key must not sign more

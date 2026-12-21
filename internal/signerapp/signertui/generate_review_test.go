@@ -407,7 +407,7 @@ func TestLimitsOnlyReviewSaysAnyRecipient(t *testing.T) {
 		prepared.Parameters = map[string]string{boundary.ParameterRecipientScope: boundary.RecipientScopeAny}
 		m := Model{viewState: ViewGenerateReview, width: 80, height: 23, standalone: true, forms: formsState{review: &prepared}}
 		view := m.renderGenerateReview()
-		for _, want := range []string{"Recipients: any; only the fee limit and transfer kinds apply", "fee limit 10000", "GENERATE"} {
+		for _, want := range []string{"Recipients: any; only the transfer kinds and any fee limit apply", "fee limit 10000", "GENERATE"} {
 			if !strings.Contains(view, want) {
 				t.Errorf("review lacks %q:\n%s", want, view)
 			}
@@ -1190,7 +1190,7 @@ func TestRekeyOnlyReviewsAndWarningsFitAt80x24(t *testing.T) {
 				p.Host.CosignerRequiredOn = []string{hostmeta.PathSpendingRekey}
 				return p
 			}(),
-			wants:     []string{"Recipients: any; only the fee limit and transfer kinds apply", "Rekeys only,", "Warning: Spends can pay anyone without a cosigner. See details."},
+			wants:     []string{"Recipients: any; only the transfer kinds and any fee limit apply", "Rekeys only,", "Warning: Spends can pay anyone without a cosigner. See details."},
 			forbids:   []string{"Required,"},
 			wantScope: "Cosigner scope: Rekeys only: spends use the spending key alone; rekeys require the cosigner.",
 			warnings:  []string{limitsWarn},

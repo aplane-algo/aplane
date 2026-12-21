@@ -1467,8 +1467,12 @@ func TestPresetAndItsFileResolveTheSame(t *testing.T) {
 				if first.BoundaryDigest != second.BoundaryDigest || first.Fingerprint != second.Fingerprint {
 					t.Fatal("the preset and its file resolved differently")
 				}
-				if second.Host.Contract != hostmeta.Bounded2Contract {
+				// A preset takes key registrations and sets no fee ceiling.
+				if second.Host.Contract != hostmeta.Bounded3Contract {
 					t.Fatalf("a preset resolved to contract %s", second.Host.Contract)
+				}
+				if bounds := second.Host.Bounds; bounds == nil || bounds.MaxFee != nil || bounds.KeyregMaxFee != nil {
+					t.Fatalf("a preset resolved to bounds %+v", second.Host.Bounds)
 				}
 				if slices.Contains(preset.Fields, boundary.ParameterRekeyTo) != (second.Host.RekeyList != nil) {
 					t.Fatalf("rekey-to list = %v for fields %v", second.Host.RekeyList, preset.Fields)
@@ -1495,7 +1499,7 @@ func TestPresetChoicesAreFrozen(t *testing.T) {
 			t.Fatalf("no preset %s", test.name)
 		}
 		preset := presets[index]
-		if preset.Fixed[boundary.ParameterSpendEffects] != joinEffects(everyTransfer) {
+		if preset.Fixed[boundary.ParameterSpendEffects] != "pay,axfer,asset_opt_in,keyreg" {
 			t.Errorf("%s spend = %q", test.name, preset.Fixed[boundary.ParameterSpendEffects])
 		}
 		if preset.Fixed[boundary.ParameterRekeyAuthority] != test.rekey || preset.Fixed[boundary.ParameterListEncoding] != test.encoding || preset.Fixed[boundary.ParameterCosignerScope] != test.cosignerScope {
@@ -1505,9 +1509,11 @@ func TestPresetChoicesAreFrozen(t *testing.T) {
 			t.Errorf("%s fields = %v", test.name, preset.Fields)
 		}
 		// No preset sets a fee ceiling or asks for one, and neither does its
-		// sample file: each account takes its key type's default.
-		if _, set := preset.Fixed[boundary.ParameterMaxFee]; set || slices.Contains(preset.Fields, boundary.ParameterMaxFee) {
-			t.Errorf("%s sets or asks for max_fee", test.name)
+		// sample file: a bounded3 account has none by default.
+		for _, ceiling := range []string{boundary.ParameterMaxFee, boundary.ParameterKeyregMaxFee} {
+			if _, set := preset.Fixed[ceiling]; set || slices.Contains(preset.Fields, ceiling) {
+				t.Errorf("%s sets or asks for %s", test.name, ceiling)
+			}
 		}
 		sample := preset.SampleBoundaryFile(boundary.SampleValues{
 			Recipients: []string{testAddress(1)}, Cosigner: "ops-cosigner", RekeyTo: []string{rekeyTarget(0x08)},

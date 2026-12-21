@@ -54,9 +54,10 @@ func TestRegisterClientRegistersThePlainHost(t *testing.T) {
 	}
 }
 
-// Every preset resolves over this base, with no fee ceiling set, to this base's
-// default of 50,000 microAlgos.
-func TestPresetsResolveWithTheBaseDefaultFee(t *testing.T) {
+// Every preset resolves over this base to bounded3 with no fee ceiling. With
+// key registrations left out it is bounded2, at this base's default of 50,000
+// microAlgos.
+func TestPresetsResolveToBounded3WithoutAFeeCeiling(t *testing.T) {
 	provider := plainHost(t)
 	values := map[string]string{
 		boundary.ParameterRecipients: types.Address{1}.String(),
@@ -76,11 +77,22 @@ func TestPresetsResolveWithTheBaseDefaultFee(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", preset.Name, err)
 		}
+		if instance.Host.Contract != hostmeta.Bounded3Contract || instance.Host.FeeCeilingFor(types.PaymentTx) != nil || instance.Host.FeeCeilingFor(types.KeyRegistrationTx) != nil {
+			t.Fatalf("%s: contract %s, bounds %+v, want bounded3 without a fee ceiling", preset.Name, instance.Host.Contract, instance.Host.Bounds)
+		}
+		params[boundary.ParameterSpendEffects] = "pay,axfer,asset_opt_in"
+		instance, err = provider.ResolveInstance(params)
+		if err != nil {
+			t.Fatalf("%s without keyreg: %v", preset.Name, err)
+		}
+		if instance.Host.Contract != hostmeta.Bounded2Contract {
+			t.Fatalf("%s without keyreg: contract %s", preset.Name, instance.Host.Contract)
+		}
 		if fee := instance.Host.FeeCeilingFor(types.PaymentTx); fee == nil || *fee != v1.DefaultMaxFee || provider.DefaultMaxFee() != v1.DefaultMaxFee {
-			t.Fatalf("%s: fee ceiling %v, want %d", preset.Name, fee, v1.DefaultMaxFee)
+			t.Fatalf("%s without keyreg: fee ceiling %v, want %d", preset.Name, fee, v1.DefaultMaxFee)
 		}
 		if _, persisted := instance.Values[boundary.ParameterMaxFee]; persisted {
-			t.Fatalf("%s: the default ceiling is persisted", preset.Name)
+			t.Fatalf("%s without keyreg: the default ceiling is persisted", preset.Name)
 		}
 	}
 }

@@ -299,7 +299,7 @@ func (r *REPLState) initCommandRegistry() *command.Registry {
 		Name: "generate",
 		Usage: "generate <key_type> [param=value ...] [--boundary <file>] [--result <file>]; the plain hosts aplane.falcon1024.v1, aplane.ed25519.v1, aplane.slhdsa128s.v2 and aplane.leansphincs-beta.v2 take overlays " +
 			"(rekey_authority=refused|spending_key|only_these|plus_cosigned, required with any overlay or bound; rekey_to=ADDR[,ADDR...] with only_these or plus_cosigned; cosigner=, cosigner_scope=), " +
-			"bounds (spend_effects=, recipients=, recipient_scope=, list_encoding=, max_fee=) beside them, or a --boundary file. " +
+			"bounds (spend_effects=, recipients=, recipient_scope=, list_encoding=, max_fee=, keyreg_max_fee=) beside them, or a --boundary file. " +
 			"For example, rekey_authority=only_these rekey_to=ADDR lets the spending key rekey the account only to ADDR. See doc USER_KEYTYPES, section Plain Hosts",
 		Description: "Generate a new key on Signer",
 		Category:    command.CategoryKeyMgmt,

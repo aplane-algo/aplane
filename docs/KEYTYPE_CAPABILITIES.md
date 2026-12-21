@@ -33,7 +33,8 @@ included as normal user-account operations.
 | `native.falcon1024` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, no parameters | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, overlays only (`plain1`) | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | C |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, with bounds (`bounded2`) | C | N | C | C | N | N | N | N | N | N | C |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, with bounds and `keyreg` (`bounded3`, the presets) | C | N | C | C | N | N | N | N | N | C | C |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2`, `aplane.leansphincs-beta.v1`/`.v2`, with bounds and no `keyreg` (`bounded2`) | C | N | C | C | N | N | N | N | N | N | C |
 | `aplane.htlc.v1` | C | C | N | N | N | N | N | N | N | N | N |
 | `aplane.rotating-triple-xmss.v1` | C | N | C | C | C | C | C | C | C | C | C |
 | `aplane.rotating-triple-slhdsa.v1` | C | N | C | C | C | C | C | C | C | C | C |
@@ -78,14 +79,18 @@ included as normal user-account operations.
   the cosigner.
 - A plain host account with bounds (`aplane.falcon1024.v1`, `aplane.ed25519.v1`,
   `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2` with any bounds parameter,
-  contract `bounded2`) is a bounded account. Each
-  account's shape decides which of `pay`, `axfer`, and `asset_opt_in` it admits,
+  contract `bounded3` with `keyreg` among its transfer kinds, as every preset
+  has, or `bounded2` without) is a bounded account. Each
+  account's shape decides which of `pay`, `axfer`, `asset_opt_in` and `keyreg` it admits,
   whether a recipient list (inline or Merkle) limits non-self destinations, and
   whether a cosigner signs spends and rekeys (`cosigner_scope: all`) or
   spending-key rekeys only (`cosigner_scope: rekey_only`, as in Guarded
   Allowlist). A limits-only account has no list, so any destination is
-  a `Y`. It rejects close, clawback, and all non-transfer transaction types. Rekey
-  is the `bounded2` pure self-payment form authorized by the spending key, which no
+  a `Y`. A key registration may take the account online, rotate its
+  participation keys or take it offline, never give up participation for good,
+  and is capped only by `keyreg_max_fee` when the account has one. It rejects
+  close, clawback, and every other non-transfer transaction type. Rekey
+  is the bounded pure self-payment form authorized by the spending key, which no
   recipient list gates: never (`refused`), to any address
   (`spending_key`; on a cosigned account the cosigner must sign too), only to an
   address on the account's rekey-to list (`only_these`, with a signer-built list

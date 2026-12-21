@@ -490,7 +490,7 @@ func TestBundledDocsListAndFetch(t *testing.T) {
 		if err != nil {
 			t.Fatalf("readDoc(%q) error = %v", name, err)
 		}
-		if !strings.Contains(content, "Corridor v1") {
+		if !strings.Contains(content, "Corridor v2") {
 			t.Fatalf("readDoc(%q) returned unexpected content", name)
 		}
 	}

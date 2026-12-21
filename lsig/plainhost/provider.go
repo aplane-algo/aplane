@@ -352,9 +352,9 @@ func creationParameters(defaultMaxFee uint64) []lsigprovider.ParameterDef {
 		{
 			Name:        boundary.ParameterSpendEffects,
 			Label:       "Transfer Kinds",
-			Description: "Bounds: comma-separated transfer kinds the account may make: pay, axfer, asset_opt_in, keyreg (key registration). Any bounds parameter makes the account a bounded one. Without keyreg it has a fee limit per transaction; with keyreg it has the fee limits it is given, if any.",
+			Description: "Bounds: comma-separated transfer kinds the account may make: pay, axfer, asset_opt_in, keyreg (key registration). Any bounds parameter makes the account a bounded one. A new account usually takes all four. With keyreg it has only the fee limits it is given; without, a fee limit per transaction.",
 			Type:        "string",
-			Example:     "pay,axfer,asset_opt_in",
+			Example:     boundary.DefaultSpendEffects,
 		},
 		{
 			Name:        boundary.ParameterRecipients,
@@ -366,7 +366,7 @@ func creationParameters(defaultMaxFee uint64) []lsigprovider.ParameterDef {
 		{
 			Name:        boundary.ParameterRecipientScope,
 			Label:       "Recipient Scope",
-			Description: "Bounds: listed (default) limits transfers to the recipient list; any keeps only the fee limit and transfer kinds.",
+			Description: "Bounds: listed (default) limits transfers to the recipient list; any keeps only the transfer kinds and any fee limit.",
 			Type:        "string",
 			Options:     []string{boundary.RecipientScopeListed, boundary.RecipientScopeAny},
 		},

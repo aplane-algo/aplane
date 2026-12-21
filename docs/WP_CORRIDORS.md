@@ -5,7 +5,7 @@
 > Status: This whitepaper preserves exploratory design framing, including
 > variants that are not shipped. Normative words below apply to that proposed
 > model, not to the current product contract.
-> See [ARCH_COSIGNED.md](ARCH_COSIGNED.md) (including [Corridor v1](ARCH_COSIGNED.md#corridor-v1)),
+> See [ARCH_COSIGNED.md](ARCH_COSIGNED.md) (including [Corridor v2](ARCH_COSIGNED.md#corridor-v2)),
 > [USER_KEYTYPES.md](USER_KEYTYPES.md), and
 > [KEYTYPE_CAPABILITIES.md](KEYTYPE_CAPABILITIES.md) for current behavior and
 > supported key types.
@@ -22,6 +22,11 @@ the profile matrix explored below:
   a signer-derived proof for a generation-time recipient;
 - every spend requires the Falcon spending signature and a required Falcon
   cosigner signature;
+- a key registration is a spend: it can take the account online, rotate its
+  participation keys or take it offline, with the cosigner, and never gives
+  up participation for good;
+- the program checks no fee unless the account was created with a fee
+  ceiling;
 - the account can be rekeyed only to an address on its rekey-to list, fixed at
   creation, with the spending key alone; the cosigner is not asked, so a listed
   key can still take over an account whose cosigner is lost;
@@ -29,7 +34,7 @@ the profile matrix explored below:
   are rejected; decommissioning is spending the balance to a listed recipient,
   which leaves the minimum balance, or handing the account to a listed key;
 - the optional amount/window bounds, optional or Ed25519 guard, direct close,
-  and escape-hatch variants discussed below are not Corridor v1 features;
+  and escape-hatch variants discussed below are not Corridor v2 features;
 - there is no governance rekey key: a new program is reached only through a
   handover to a listed key, so the M-of-N governance arrangement recommended
   below is not supported as such;
@@ -40,7 +45,7 @@ the profile matrix explored below:
   only refuse a signature, so Corridor's on-chain guarantees are unchanged.
 
 The frozen wire, program, metadata, custody, and choreography contract is in
-[ARCH_COSIGNED.md](ARCH_COSIGNED.md#corridor-v1) and
+[ARCH_COSIGNED.md](ARCH_COSIGNED.md#corridor-v2) and
 [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md). The remainder of this paper should
 be read as broader product/design rationale and possible future variants.
 
@@ -111,7 +116,7 @@ configuration and template version.
 This document describes the account primitive, the authorization model, the
 corridor and gate layers, topology governance, the security model, and the
 v1 scope as originally proposed. It is grounded in the APlane signing
-infrastructure, but its broader profile set is not the shipped Corridor v1
+infrastructure, but its broader profile set is not the shipped Corridor v2
 contract. A glossary mapping the conceptual corridor vocabulary onto product
 terminology appears in the appendix.
 

@@ -2,7 +2,8 @@
 
 > Scope: This whitepaper explains bounded accounts and their use in transfer
 > networks, using the presets of APlane's plain LogicSig key types, whose
-> bounds implement the `bounded2` contract. It is an
+> bounds implement the `bounded3` contract, or `bounded2` for an account
+> without key registrations. It is an
 > architectural explanation, not an implementation specification. Exact
 > behavior is defined in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md) and
 > [KEYTYPE_CAPABILITIES.md](KEYTYPE_CAPABILITIES.md); the Corridor profile is
@@ -46,21 +47,24 @@ Keccak-256. The signature supplies authentication; the LogicSig program supplies
 the transaction restrictions. Native Falcon authorization alone does not provide
 those bounds.
 
-The `bounded2` contract checks three things:
+The `bounded3` and `bounded2` contracts check three things:
 
 1. **Authentication.** The base spending signature is required on every path.
 2. **Transaction shape.** Only explicitly supported transaction forms are
-   admitted, with a fee ceiling and checks for close, clawback, and rekey effects.
+   admitted, with any fee ceiling and checks for close, clawback, and rekey effects.
    A rekey is accepted or rejected here and never reaches the next step.
 3. **Spending conditions.** An admitted spend must satisfy the account's
    rules, such as destination membership. Additional
    signatures are required where the account specifies them.
 
 The presets admit ALGO payments, ordinary Algorand Standard Asset
-(ASA) transfers, and asset opt-ins, subject to their individual conditions.
-They reject ALGO close-out, ASA close-out, clawback execution, application
-calls, asset configuration or freeze operations, key registration, and other
-unsupported transaction types. A transaction combining rekeying and spending
+(ASA) transfers, asset opt-ins, and key registrations, subject to their
+individual conditions. A key registration can take the account online, rotate
+its participation keys or take it offline, but never give up participation
+for good, and it has no recipient. They reject ALGO close-out, ASA close-out,
+clawback execution, application calls, asset configuration or freeze
+operations, and other unsupported transaction types. An account made without
+key registrations (`bounded2`) rejects key registrations as well. A transaction combining rekeying and spending
 is also rejected.
 
 Rekeying has its own narrow form: a zero-ALGO payment to the sender itself,
@@ -70,11 +74,13 @@ too, on a cosigned account), or alone, only to a target on the account's
 rekey-to list, fixed when the account is created. A cosigned account may have
 both: a listed target with the spending key alone, any other with the cosigner
 too. Its spending conditions, such as a recipient list, do
-not apply to a rekey. The compiled fee ceiling applies to both
-spending and rekeying; an account made from a preset takes its key type's
-default, 10,000 microAlgos (0.01 ALGO) per protected transaction on Falcon-1024
-and Ed25519 and 50,000 on SLH-DSA-SHA2-128s and leanSPHINCS, and an account can
-be created with any other value. This is a ceiling, not a fixed fee or
+not apply to a rekey. An account made from a preset has no fee ceiling, as an
+ordinary Algorand account has none; one can be created with a ceiling on its
+transfers and rekeys, a ceiling on its key registrations, or both. A
+`bounded2` account always has a ceiling, which applies to both spending and
+rekeying: its key type's default, 10,000 microAlgos (0.01 ALGO) per protected
+transaction on Falcon-1024 and Ed25519 and 50,000 on SLH-DSA-SHA2-128s and
+leanSPHINCS, unless it was created with another value. A fee ceiling is a ceiling, not a fixed fee or
 a guarantee that every path is viable under every network fee schedule. An
 account whose ceiling is below what one of its transactions costs on its own
 can't send that transaction alone: it needs a group that shares the cost, or
@@ -93,8 +99,8 @@ APlane ships its bounded profiles as presets of the plain key types, such as
 shape the type offers, such as an ALGO-only account or an account that can never be rekeyed. An
 allowlist is one possible policy; bounded accounts also include a profile
 without destination restrictions: a limits-only account
-(`recipient_scope: any`), which only the fee ceiling and transfer kinds
-bound.
+(`recipient_scope: any`), which only the transfer kinds and any fee
+ceiling bound.
 
 | Preset | Spending conditions | Pure rekey authorization |
 |---|---|---|
@@ -242,8 +248,9 @@ cannot lose value:
 - An attacker with sufficient spending authorization may make repeated
   permitted transfers, including transfers toward an approved exit. The
   presets do not limit assets or amounts on-chain.
-- Fees are outflows too. The fee ceiling limits each protected transaction,
-  not the total fees payable over the account's lifetime.
+- Fees are outflows too. A fee ceiling limits each protected transaction, not
+  the total fees payable over the account's lifetime, and an account made
+  from a preset has none.
 - The program checks transactions authorized by this account. Asset-level
   authorities, such as an ASA's clawback authority, require a separate threat
   assessment; rejecting clawback execution by this account does not remove

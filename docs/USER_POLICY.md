@@ -324,7 +324,8 @@ into every file that uses it; `apply` takes several files in one commit and
 
 ### Key registrations from a bounded account
 
-A bounded account whose bounds include `keyreg` (a `bounded3` account) can go
+A bounded account whose bounds include `keyreg` (a `bounded3` account, as every
+account made from apadmin's presets is) can go
 online, rotate its participation keys and go offline. The shipped default
 signer policy lets such a registration through to the operator default, but
 the signer presets reject `keyreg` and cap fees at 0.08 ALGO, and every
