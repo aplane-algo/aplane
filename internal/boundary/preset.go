@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-const allTransfers = "pay,axfer,asset_opt_in"
+// DefaultSpendEffects is a new bounded account's transfer kinds: every one,
+// key registration included, so the account is bounded3. Leaving keyreg out
+// gives bounded2.
+const DefaultSpendEffects = "pay,axfer,asset_opt_in,keyreg"
 
 // Preset is a named arrangement of the grammar. Fixed holds the choices the preset
 // makes; Fields names what the operator supplies. Presets are the one definition
@@ -22,8 +25,9 @@ type Preset struct {
 }
 
 // Presets returns the guided arrangements. A narrower transfer list, such as
-// ALGO only, needs a boundary file: presets do not ask about it. No preset sets
-// a fee ceiling, so an account takes its key type's default.
+// ALGO only or no key registrations, needs a boundary file or custom bounds:
+// presets do not ask about it. No preset sets a fee ceiling, and a bounded3
+// account has none by default.
 func Presets() []Preset {
 	return []Preset{
 		{
@@ -31,7 +35,7 @@ func Presets() []Preset {
 			Title:       "Allowlist",
 			Description: "Pays only listed recipients. The spending key alone can rekey it.",
 			Fixed: map[string]string{
-				ParameterSpendEffects:   allTransfers,
+				ParameterSpendEffects:   DefaultSpendEffects,
 				ParameterRekeyAuthority: RekeySpendingKey,
 				ParameterListEncoding:   EncodingAuto,
 			},
@@ -42,7 +46,7 @@ func Presets() []Preset {
 			Title:       "Guarded Allowlist",
 			Description: "Pays only listed recipients with the spending key alone. Rekeying requires the cosigner too.",
 			Fixed: map[string]string{
-				ParameterSpendEffects:   allTransfers,
+				ParameterSpendEffects:   DefaultSpendEffects,
 				ParameterRekeyAuthority: RekeySpendingKey,
 				ParameterListEncoding:   EncodingAuto,
 				ParameterCosignerScope:  CosignerScopeRekeyOnly,
@@ -54,7 +58,7 @@ func Presets() []Preset {
 			Title:       "Locked Allowlist",
 			Description: "Pays only listed recipients. It can be rekeyed only to an address on its rekey-to list.",
 			Fixed: map[string]string{
-				ParameterSpendEffects:   allTransfers,
+				ParameterSpendEffects:   DefaultSpendEffects,
 				ParameterRekeyAuthority: RekeyOnlyThese,
 				ParameterListEncoding:   EncodingAuto,
 			},
@@ -65,7 +69,7 @@ func Presets() []Preset {
 			Title:       "Corridor",
 			Description: "A Merkle list and a cosigner on every spend. It can be rekeyed only to an address on its rekey-to list, with the spending key alone.",
 			Fixed: map[string]string{
-				ParameterSpendEffects:   allTransfers,
+				ParameterSpendEffects:   DefaultSpendEffects,
 				ParameterRekeyAuthority: RekeyOnlyThese,
 				ParameterListEncoding:   EncodingMerkle,
 			},

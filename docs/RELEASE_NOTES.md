@@ -9,6 +9,19 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **New bounded accounts take key registrations by default.** apadmin's four
+  presets (Allowlist, Guarded Allowlist, Locked Allowlist and Corridor) now
+  take `pay`, `axfer`, `asset_opt_in` and `keyreg`, and Custom bounds starts
+  its transfer kinds with all four, so a bounded account made from them is `bounded3`,
+  with no fee limit unless you set one, as an ordinary account has none. The
+  review's Transfers row reads, for example, "pay, axfer, opt-in, keyreg; no
+  fee limit". To make a `bounded2` account, with its per-transaction fee limit,
+  take `keyreg` out in Custom bounds or leave it out of a boundary file or the
+  `spend_effects` parameter: that account is the same, byte for byte, as
+  before. The Corridor profile is now
+  [Corridor v2](ARCH_COSIGNED.md#corridor-v2), on `bounded3`; a Corridor v1
+  account keeps signing as it did. Existing accounts, their programs and
+  fingerprints are unchanged.
 - **A `bounded3` account can have a cosigner.** Its key registrations take the
   spend path, so a cosigner required on spends signs each one, and one with
   `cosigner_scope=rekey_only` is never asked. apshell's cosigned flow, and the
@@ -31,8 +44,7 @@ before it was renamed `enroll`.
   caps every transaction but a key registration, and the new
   `keyreg_max_fee` caps a key registration. Set them in a boundary file, in
   apadmin's custom bounds, or as creation parameters. apadmin warns when
-  `keyreg_max_fee` can't cover an incentive-eligible registration. Keyreg is in no
-  preset's default. `bounded2` accounts, programs and digests are unchanged,
+  `keyreg_max_fee` can't cover an incentive-eligible registration. `bounded2` accounts, programs and digests are unchanged,
   but each plain host's grammar fingerprint changes with the new shapes, so a
   generation prepared before the upgrade must be prepared again. On the wire,
   `/keys` and the admin protocol's `bounds` gain `keyreg_max_fee`, and leave

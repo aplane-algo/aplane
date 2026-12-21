@@ -83,10 +83,13 @@ var (
 		Fixed:       map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey},
 		Fields:      []string{boundary.ParameterCosigner},
 	}
+	// Custom bounds starts with every transfer kind, as the presets have; the
+	// operator can take keyreg out for a bounded2 account.
 	customBoundsPreset = boundary.Preset{
 		Name:        "custom-bounds",
 		Title:       "Custom bounds",
 		Description: "Every bounds field, without a file: transfer kinds, recipients, scope, encoding, fee limits.",
+		Fixed:       map[string]string{boundary.ParameterSpendEffects: boundary.DefaultSpendEffects},
 		Fields: []string{boundary.ParameterSpendEffects, boundary.ParameterRecipients, boundary.ParameterRecipientScope,
 			boundary.ParameterListEncoding, boundary.ParameterMaxFee, boundary.ParameterKeyregMaxFee},
 	}

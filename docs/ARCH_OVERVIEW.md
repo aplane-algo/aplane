@@ -417,7 +417,7 @@ metadata for app calls.
 Read [ARCH_COSIGNED.md](ARCH_COSIGNED.md) before changing cosigner node behavior,
 cosigned account generation, cosigner keys, cosigned transaction
 orchestration, endpoint-discovered cosigners, `/sign/component` /
-`/sign/assemble` behavior, the `cosigned2` flow, or the canonical Corridor v1
+`/sign/assemble` behavior, the `cosigned2` flow, or the canonical Corridor v2
 bounded-cosigner profile.
 
 Read [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md) before changing composer-owned transaction
@@ -2019,7 +2019,7 @@ classification boundary are specified in
 
 Bounded accounts are the bounds of the plain hosts `aplane.falcon1024.v1`,
 `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`: a request with any bounds parameter selects one of their
-`bounded2` shapes, or a `bounded3` one when its spend effects include `keyreg`. The Corridor preset of `aplane.falcon1024.v1` composes the framework Merkle policy with a cosigner spend gate and a rekey-to list: it can be rekeyed only to a listed address, with the spending key alone. A cosigned account can also take cosigned rekeys (the spending key and the cosigner). The normative field inventory, canonical encodings, vectors,
+`bounded2` shapes, or a `bounded3` one when its spend effects include `keyreg`, as the presets' do. The Corridor preset of `aplane.falcon1024.v1` composes the framework Merkle policy with a cosigner spend gate and a rekey-to list: it can be rekeyed only to a listed address, with the spending key alone. A cosigned account can also take cosigned rekeys (the spending key and the cosigner). The normative field inventory, canonical encodings, vectors,
 schema, and normal forms are in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md).
 
 Package ownership: `internal/hostmeta` owns the durable non-secret host
@@ -2755,7 +2755,7 @@ Verification expectations remain:
 - [ARCH_SHELL.md](ARCH_SHELL.md) - apshell engine, REPL, app interaction, and MCP surface
 - [ARCH_ADMIN.md](ARCH_ADMIN.md) - admin protocol and signer admin TUI (apadmin)
 - [ARCH_SIGNING.md](ARCH_SIGNING.md) - transaction signing flow and HTTP API
-- [ARCH_COSIGNED.md](ARCH_COSIGNED.md) - cosigned signing, cosigner nodes, and Corridor v1
+- [ARCH_COSIGNED.md](ARCH_COSIGNED.md) - cosigned signing, cosigner nodes, and Corridor v2
 - [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md) - Bounded DSA contracts, effect model, and canonical encodings
 - [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md) - key type axes and LogicSig providers
 - [ARCH_CRYPTO.md](ARCH_CRYPTO.md) - Provider layer details (DSA algorithms)

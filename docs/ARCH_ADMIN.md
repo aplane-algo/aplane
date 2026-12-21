@@ -1782,8 +1782,10 @@ description under it: **Standard**, **Standard Cosigned**, the presets (**Allowl
 boundary file**. Standard generates the plain program at once: it sends no parameters,
 so there is no form and no review, and a refusal returns to the Generate form. Standard
 Cosigned opens the overlay form without bounds and with the cosigner required; Custom
-bounds opens it with every bounds field the type declares, the transfer kinds required;
-a preset opens it with the preset's fields. A per-key type with no `boundary_schema`
+bounds opens it with every bounds field the type declares, the transfer kinds required
+and starting as every kind, `pay,axfer,asset_opt_in,keyreg`, as the presets fix them;
+a preset opens it with the preset's fields. So a new bounded account is `bounded3`
+unless the operator takes `keyreg` out of Custom bounds, which gives `bounded2`. A per-key type with no `boundary_schema`
 would use the parameter form. Nothing here depends on the key type's name.
 
 On a per-key type that offers a cosigner (`cosigner_component_key_types`) and declares
@@ -1798,9 +1800,10 @@ needs one), Cosigner on (when cosigned), Add rekey-to addresses, and Allow rekey
 opens Standard Cosigned with its cosigner chosen. An optional bounds choice (the
 recipient scope and the list encoding under Custom bounds) starts as "Not set" and is
 left out of the request until the operator picks one. Custom bounds also has a Fee Limit field
-(`max_fee`); left empty, it is left out of the request and the signer applies the key
-type's default, 10,000 microAlgos on Falcon-1024 and Ed25519 and 50,000 on
-SLH-DSA-SHA2-128s and leanSPHINCS. The cosigner is the picker,
+(`max_fee`) and a Key Registration Fee Limit field (`keyreg_max_fee`); left empty, each is
+left out of the request. With `keyreg` in the transfer kinds the account then has no such
+limit; without it, the signer applies the key type's default `max_fee`, 10,000 microAlgos
+on Falcon-1024 and Ed25519 and 50,000 on SLH-DSA-SHA2-128s and leanSPHINCS. The cosigner is the picker,
 optional unless a preset needs it, and Backspace clears it (along with `cosigner_scope`);
 its label names the algorithm of the cosigner key type. The rekey control offers the
 type's declared settings that fit: `refused` ("No, never") and `spending_key` ("Yes,

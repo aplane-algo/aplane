@@ -131,7 +131,7 @@ func renderBoundaryPreview(r *REPLState, preview *apshellapp.BoundaryPreview) {
 	case preview.Recipients > 0:
 		r.printf("  Recipients: %d, encoding %s, list %s\n", preview.Recipients, preview.Encoding, preview.ListDigest[:12])
 	case preview.AnyRecipient:
-		r.println("  Recipients: any; only the fee limit and transfer kinds apply")
+		r.println("  Recipients: any; only the transfer kinds and any fee limit apply")
 	}
 	cosigned := preview.Cosigner != ""
 	switch {

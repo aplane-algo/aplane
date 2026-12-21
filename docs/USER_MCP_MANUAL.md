@@ -127,10 +127,11 @@ makes it bounded, cosigned or limited in its rekeys, and then
 
 | Parameter | Values and rules |
 |-----------|------------------|
-| `spend_effects` | **Bounds.** Comma-separated transfer kinds the account may make: `pay`, `axfer`, `asset_opt_in`. Required with any other bound. |
+| `spend_effects` | **Bounds.** Comma-separated transfer kinds the account may make: `pay`, `axfer`, `asset_opt_in`, `keyreg` (key registration). Required with any other bound. The presets take all four; with `keyreg` the account is `bounded3`, without it `bounded2`. |
 | `recipients` | Bounds. The addresses it may pay (up to 65,536; aliases and sets resolve). Required unless `recipient_scope=any`. |
-| `recipient_scope` | Bounds. `listed` (default) or `any`: fee limit and transfer kinds only, no list. |
-| `max_fee` | Bounds. Most it pays in fees per transaction, in microAlgos. Default per key type (10,000 for Falcon and Ed25519). |
+| `recipient_scope` | Bounds. `listed` (default) or `any`: transfer kinds and fee limits only, no list. |
+| `max_fee` | Bounds. Most it pays in fees per transaction, in microAlgos; with `keyreg`, per transaction but a key registration. With `keyreg`, none unless given; without, default per key type (10,000 for Falcon and Ed25519). |
+| `keyreg_max_fee` | Bounds, with `keyreg`. Most it pays in fees per key registration, in microAlgos. None unless given; an incentive-eligible registration pays at least 2,000,000. |
 | `list_encoding` | Bounds. `auto` (default: inline up to 10, Merkle above), `inline`, `merkle`. |
 | `rekey_authority` | `refused` (never), `spending_key`, `only_these` (spending key alone, only to a `rekey_to` address), `plus_cosigned` (listed addresses with the spending key alone, any other with the cosigner too; needs `cosigner`). |
 | `rekey_to` | 1 to 16 addresses; required with `only_these` or `plus_cosigned`, refused otherwise. Each can take the account over. |
@@ -150,7 +151,8 @@ generate aplane.htlc.v1 hash=SHA256_HEX recipient=ADDR1 refund_address=ADDR2 tim
 close, clawback, and every transaction type outside its transfer kinds. On an
 account that takes only listed rekeys, a rekey to any other address fails with
 `rekey_target_not_listed`. The Allowlist, Guarded Allowlist, Locked Allowlist
-and Corridor arrangements are presets of these parameters. Corridor is a
+and Corridor arrangements are presets of these parameters, each with every
+transfer kind and no fee limit. Corridor is a
 bounded Falcon account whose every spend also needs the cosigner, and which
 can be rekeyed only to a listed address, by the spending key alone, so a lost
 cosigner doesn't strand it. To put an existing account under a new LogicSig account's
@@ -158,7 +160,7 @@ rules, rekey it to that account (`rekey <acct> to <lsig-account>`); its
 address stays the same.
 
 > Full detail: `doc name=USER_KEYTYPES section="Bounded Accounts"`,
-> `doc name=ARCH_COSIGNED section="Corridor v1"`
+> `doc name=ARCH_COSIGNED section="Corridor v2"`
 
 ### Creation parameters and runtime arguments
 

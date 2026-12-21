@@ -808,7 +808,8 @@ transaction ID inside a LogicSig, through a frozen TEAL verifier. Implements
 SLH-DSA-SHA2-128s as specified in FIPS 205 (pure interface, empty context);
 checked against the NIST ACVP vectors; not CMVP-validated. A plain spend is one
 8-transaction group, and paths with a list proof or a Falcon cosigner take 9 or
-10; a bounded account's fee ceiling defaults to 50,000 microAlgos. Transaction policy
+10; a `bounded2` account's fee ceiling defaults to 50,000 microAlgos, and a `bounded3`
+one, as the presets make, has none unless it is created with one. Transaction policy
 is expected to live primarily in signer approval and local signer policy. See
 [ARCH_CRYPTO.md](ARCH_CRYPTO.md#slh-dsa-sha2-128s-plain-host).
 
@@ -830,8 +831,9 @@ NIST or FIPS standard; the argument for it is the leanSPHINCS proof of strong
 unforgeability. Keys and signatures match EthLib's leanSPHINCS test vectors. A
 key must not sign more than 2^30 messages, and nothing counts them. A plain spend
 or a listed rekey is one 8-transaction group, and paths with a Merkle recipient
-list's proof or a Falcon cosigner take 9 or 10; a bounded account's fee ceiling
-defaults to 50,000 microAlgos. An account stays on the beta's parameters for
+list's proof or a Falcon cosigner take 9 or 10; a `bounded2` account's fee ceiling
+defaults to 50,000 microAlgos, and a `bounded3` one, as the presets make, has none
+unless it is created with one. An account stays on the beta's parameters for
 good, since its address is its program's hash. Transaction policy is expected to
 live primarily in signer approval and local signer policy. See
 [ARCH_CRYPTO.md](ARCH_CRYPTO.md#leansphincs-plain-host-beta).
@@ -1005,7 +1007,7 @@ applies a framework-owned Merkle recipient policy, and can be rekeyed only to an
 address on its rekey-to list, with the spending key alone. Its flow is
 `cosigned2` (listed rekeys may also sign directly through `/sign`). See
 [KEYTYPE_CAPABILITIES.md](KEYTYPE_CAPABILITIES.md) for the per-operation matrix
-and [ARCH_COSIGNED.md](ARCH_COSIGNED.md#corridor-v1) for its complete contract.
+and [ARCH_COSIGNED.md](ARCH_COSIGNED.md#corridor-v2) for its complete contract.
 
 ### Template Library
 

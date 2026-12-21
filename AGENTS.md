@@ -16,7 +16,7 @@ Before making architectural, protocol, storage, or refactor-sensitive changes, r
 - `docs/ARCH_SECURITY.md`: authentication, SSH transport, client enrollment, audit log, and the product authorization model
 - `docs/ARCH_CRYPTO.md`: cryptographic design
 - `docs/ARCH_KEYTYPES.md`: key type dimensions and resolution axes, key type identifiers, and LogicSig providers
-- `docs/ARCH_COSIGNED.md`: cosigned signing and cosigner nodes, and the Corridor v1 profile
+- `docs/ARCH_COSIGNED.md`: cosigned signing and cosigner nodes, and the Corridor v2 profile
 - `docs/ARCH_BOUNDED_DSA.md`: bounded DSA contracts, effect inventory, and canonical encodings
 - `docs/ARCH_NETWORKS.md`: network context tokens, genesis-hash mapping, and network-scoped policy behavior
 - `docs/ARCH_SHELL.md`: client side: engine, REPL and parsing contracts, app interaction, the MCP surface, and the agent client `apagent`
@@ -99,7 +99,7 @@ For a current ownership map and source-of-truth files, prefer `docs/ARCH_OVERVIE
 - `lsig/ed25519/`: Ed25519 LogicSig DSA family (base key type `aplane.ed25519.v1`)
 - `lsig/slhdsa128s/`: SLH-DSA-SHA2-128s (FIPS 205) LogicSig DSA family (`aplane.slhdsa128s.v2`, which signs once per group, and `aplane.slhdsa128s.v1`, deprecated for new accounts): a plain host only, not a template composition base; no mnemonic, key from crypto/rand; hedged signing, run twice and verified before release
 - `lsig/leansphincsbeta/`: leanSPHINCS over Keccak-256 LogicSig DSA family (`aplane.leansphincs-beta.v2`, which signs once per group, and `aplane.leansphincs-beta.v1`, deprecated for new accounts), an opt-in beta pinned to leanVM `daa95928`: a plain host only, not a template composition base; no mnemonic, key from crypto/rand; hedged signing, run twice and verified before release; primitive in `internal/crypto/leansphincs`
-- `lsig/plainhost/`: The plain host: wraps `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` and `aplane.leansphincs-beta.v1`/`.v2` with the overlay arrangements (`plain1`: an optional cosigner and rekey-to list, no host rules) and the bounds (`bounded2` shapes: transfer kinds, recipient list or limits only, beside the overlays; `bounded3` shapes add key registrations and two optional fee ceilings), under each base's opcode ceiling and default fee ceiling (`plainhost.Base`); the family-neutral boundary file grammar, presets, and receipt are in `internal/boundary/`
+- `lsig/plainhost/`: The plain host: wraps `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` and `aplane.leansphincs-beta.v1`/`.v2` with the overlay arrangements (`plain1`: an optional cosigner and rekey-to list, no host rules) and the bounds (`bounded2` shapes: transfer kinds, recipient list or limits only, beside the overlays; `bounded3` shapes add key registrations and two optional fee ceilings, and are what the presets make), under each base's opcode ceiling and default fee ceiling (`plainhost.Base`); the family-neutral boundary file grammar, presets, and receipt are in `internal/boundary/`
 - `lsig/composeddsa/`: Runtime-compiled LogicSig composer for DSA-based schemes (bounded and plain hosts, overlays, composed templates)
 - `lsig/dsafamily/`: Shared DSA family registration descriptors and key generator
 - `lsig/generictemplate/`: YAML-backed provider for generic LogicSigs
@@ -447,7 +447,7 @@ See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md
 - `ARCH_SECURITY.md`: Authentication, SSH transport, client enrollment, audit log, and the product authorization model
 - `ARCH_CRYPTO.md`: Cryptographic design
 - `ARCH_KEYTYPES.md`: Key type dimensions and resolution axes, key type identifiers, and LogicSig providers
-- `ARCH_COSIGNED.md`: Cosigned signing and cosigner nodes, and the Corridor v1 profile
+- `ARCH_COSIGNED.md`: Cosigned signing and cosigner nodes, and the Corridor v2 profile
 - `ARCH_BOUNDED_DSA.md`: Bounded DSA contracts, effect inventory, and canonical encodings
 - `ARCH_NETWORKS.md`: Network context tokens, genesis-hash mapping, and network-scoped policy behavior
 - `ARCH_SHELL.md`: Client side: engine, REPL and parsing contracts, app interaction, the MCP surface, and the agent client `apagent`

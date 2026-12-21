@@ -354,12 +354,13 @@ type corridorExecutionAccount struct {
 }
 
 // corridorShapeFor is the plain host's Corridor preset
-// (internal/boundary/preset.go): every transfer kind, a Merkle list, a cosigner
+// (internal/boundary/preset.go), Corridor v2: every transfer kind, key
+// registrations included, and no fee limit; a Merkle list, a cosigner
 // of cosignerKeyType on every spend, and a rekey only to a listed address, with
 // the spending key alone.
 func corridorShapeFor(cosignerKeyType string) plainhost.Shape {
 	return plainhost.Shape{
-		Spend:    []txeffects.SpendEffect{txeffects.SpendEffectPay, txeffects.SpendEffectAxfer, txeffects.SpendEffectAssetOptIn},
+		Spend:    []txeffects.SpendEffect{txeffects.SpendEffectPay, txeffects.SpendEffectAxfer, txeffects.SpendEffectAssetOptIn, txeffects.SpendEffectKeyreg},
 		Encoding: boundary.EncodingMerkle,
 		Rekey:    boundary.RekeyOnlyThese,
 		Cosigner: cosignerKeyType,

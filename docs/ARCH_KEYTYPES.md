@@ -184,9 +184,9 @@ from the presence of a witness key alone.
 | `aplane.leansphincs-beta.v1`, no parameters | DSA LogicSig | plain DSA program | leanSPHINCS over Keccak-256 (beta), self-owned | none | empty flow; `/sign`; one 8-transaction group per spend or rekey |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, with a cosigner | DSA LogicSig | plain host `plain1`; any rekey setting | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on every spend and cosigned rekey (`cosigner_scope: all`), or on spending-key rekeys only (`cosigner_scope: rekey_only`) | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (paths outside `required_on` may also sign through `/sign`) |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, overlays without a cosigner | DSA LogicSig | plain host `plain1`; rekey refused, spending key or only these | the type itself | none | empty flow; `/sign` |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; spending-key rekey | the type itself | none | empty flow; spend and rekey through `/sign` |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Guarded Allowlist preset | DSA LogicSig | plain host `bounded2`; framework recipient allowlist; cosigned spending-key rekey | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on `spending_rekey` only (`cosigner_scope: rekey_only`) | `cosigned2` (rekeys); spends sign directly through `/sign` |
-| `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | plain host `bounded2`; framework Merkle recipient allowlist; rekey only to a listed address (*only these*) | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend, never on a listed rekey | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (listed rekeys may also sign through `/sign`) |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Allowlist preset | DSA LogicSig | plain host `bounded3` (every transfer kind and key registration, no fee ceiling); framework recipient allowlist; spending-key rekey | the type itself | none | empty flow; spend and rekey through `/sign` |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Guarded Allowlist preset | DSA LogicSig | plain host `bounded3`; framework recipient allowlist; cosigned spending-key rekey | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on `spending_rekey` only (`cosigner_scope: rekey_only`) | `cosigned2` (rekeys); spends sign directly through `/sign` |
+| `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | plain host `bounded3` ([Corridor v2](ARCH_COSIGNED.md#corridor-v2)); framework Merkle recipient allowlist; rekey only to a listed address (*only these*) | the type itself | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend, never on a listed rekey | `cosigned2`; `/plan`, kind-tagged `/sign/component`, then `/sign/assemble` (listed rekeys may also sign through `/sign`) |
 | `aplane.rotating-triple-xmss.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024 and Ed25519 stage keys and an RFC 8391 XMSS tree shared by 1,024 stages, derived from one seed | none | `rotating1`; the signer also chooses the stage's one-time leaf |
 | `aplane.rotating-triple-slhdsa.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024, two-layer SLH-DSA-SHA2-128 and Ed25519 per-stage keys derived from one seed | none | `rotating1`; stateless hash signing, no leaf allocation |
 | `aplane.rotating-triple-wotsc.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program; a new program per spend | Falcon-1024, Ed25519 and a tree of 64 WOTS+C keys per stage, derived from one seed | none | `rotating1`, as XMSS; the signer chooses the stage's one-time leaf |
@@ -269,8 +269,9 @@ warning. The flag names no replacement; what to use instead is in the docs
   reference decides the type, which the account records as `cosigner_key_type`
   when it is not the default, Falcon-1024.
 - **With any bounds parameter** (`spend_effects`, `recipients`,
-  `recipient_scope`, `list_encoding`, `max_fee`), it renders a `bounded2`
-  shape: the bounds beside the same overlays, described in
+  `recipient_scope`, `list_encoding`, `max_fee`, `keyreg_max_fee`), it renders a
+  bounded shape, `bounded3` when the spend effects include `keyreg` and `bounded2`
+  otherwise: the bounds beside the same overlays, described in
   [The bounds](#the-bounds) below.
 
 A `plain1` account's every transaction without `RekeyTo` is a spend: any type,
@@ -341,8 +342,8 @@ own explicit definition.
 |---|---|---|---|
 | No | No | No | **Implemented:** the plain Falcon, Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS programs, and plain hosts without a cosigner |
 | No | No | Yes | **Implemented:** plain hosts (`plain1`) with a cosigner, on Falcon-1024, Ed25519, SLH-DSA-SHA2-128s or leanSPHINCS |
-| No | Yes | No | **Implemented:** the plain hosts' `bounded2` shapes without a cosigner: allowlists and limits-only |
-| No | Yes | Yes | **Implemented:** the plain hosts' `bounded2` shapes with a cosigner, such as the Corridor preset of `aplane.falcon1024.v1` |
+| No | Yes | No | **Implemented:** the plain hosts' `bounded2` and `bounded3` shapes without a cosigner: allowlists and limits-only |
+| No | Yes | Yes | **Implemented:** the plain hosts' `bounded2` and `bounded3` shapes with a cosigner, such as the Corridor preset of `aplane.falcon1024.v1` |
 | Yes | No | No | **Implemented:** `aplane.rotating-triple-xmss.v1`, `aplane.rotating-triple-slhdsa.v1`, `aplane.rotating-triple-wotsc.v1` |
 | Yes | No | Yes | **Design required:** rotating plus external cosigner |
 | Yes | Yes | No | **Design required:** rotating plus bounded policy |
@@ -557,7 +558,8 @@ Canonical forms:
 - a cosigned account records its cosigner in durable `host`
   metadata, never in its key type: a cosigned plain host account without bounds
   records `plain1` and the `cosigner2` overlay, and an `aplane.falcon1024.v1`
-  Corridor account records `bounded2`, the `cosigner2` overlay, a rekey-to list,
+  Corridor account records `bounded3` (`bounded2` if made before key registrations
+  joined the preset, or without them), the `cosigner2` overlay, a rekey-to list,
   and the framework Merkle allowlist policy. Clients must not infer those
   dimensions from the key-type string.
 
@@ -658,8 +660,8 @@ Examples of the composed ontology:
 | `native.ed25519` | Native | n/a | none |
 | `aplane.falcon1024.v1`, no parameters | DSA LogicSig | Plain DSA | none |
 | `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, cosigned | DSA LogicSig | Plain host (`plain1`) | signer-custodied witness (Falcon-1024 or Ed25519) enrolled as cosigner |
-| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Allowlist preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework allowlist policy; spending-key rekey | none |
-| `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | Bounded DSA (`bounded2`) with framework Merkle policy; rekey only to a listed address | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend |
+| `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1`/`.v2` or `aplane.leansphincs-beta.v1`/`.v2`, Allowlist preset | DSA LogicSig | Bounded DSA (`bounded3`) with framework allowlist policy; spending-key rekey | none |
+| `aplane.falcon1024.v1`, Corridor preset | DSA LogicSig | Bounded DSA (`bounded3`) with framework Merkle policy; rekey only to a listed address | signer-custodied cosigner (Falcon-1024 or Ed25519) on spend |
 | `aplane.htlc.v1` | Generic LogicSig | generic TEAL policy | none |
 | `aplane.rotating-triple-xmss.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program (Falcon-1024, RFC 8391 XMSS-SHA2_16_256 and Ed25519, all required), a new program per spend; one XMSS tree per 1,024 stages, 64 leaves per stage | none; the signer reads the chain for the live stage (`rotating1` flow) |
 | `aplane.rotating-triple-slhdsa.v1` | DSA LogicSig (`rotating_lsig`) | dedicated compiled stage program (Falcon-1024, two-layer SLH-DSA-SHA2-128 and Ed25519, all required), a new program per spend | none; `rotating1`, no one-time leaf state |
@@ -887,8 +889,8 @@ is the right shape here.
 
 Cosigned assembly does not use a key-type-specific capability hook. It reads the
 durable bounded argument-source contract and dispatches derived arguments by the
-closed `kind` vocabulary; Corridor's Merkle proof is therefore a `bounded2`
-behavior, not a Corridor provider method.
+closed `kind` vocabulary; Corridor's Merkle proof is therefore a bounded
+behavior (`bounded2` and `bounded3`), not a Corridor provider method.
 
 Composer ops are the Behave side of signature constructions. `DSAOps.Construction()`
 (`lsig/composeddsa/composer.go`) names the construction the ops render. The composer
@@ -1907,9 +1909,10 @@ The fee ceilings are values, not part of the shape:
   descriptor, its own shape fingerprint and its own boundary digest. The provider
   builds such a program when a request or a stored account first names the
   ceiling, and the grammar fingerprint does not change.
-- The presets (Allowlist, Guarded Allowlist, Locked Allowlist, Corridor) set no
-  `max_fee`, so an account made from one takes its base's default, and a sample
-  boundary file written from a preset has no `max_fee` line.
+- The presets (Allowlist, Guarded Allowlist, Locked Allowlist, Corridor) take
+  every transfer kind, `keyreg` included, and set neither ceiling, so an account
+  made from one is `bounded3` with no fee gate, and a sample boundary file written
+  from a preset has no `max_fee` or `keyreg_max_fee` line.
 
 An `only_these` shape declares `rekey: refused` plus a rekey-to list, and a
 `plus_cosigned` shape `rekey: spending_key` plus a rekey-to list. A cosigned shape's
@@ -1945,7 +1948,7 @@ name `keyreg`, and `keyreg_max_fee` is refused without it. The grammar has no fi
 | Recipient scope | Absent or `listed`, a list is required, in the file and the request alike. Leaving the list out never opens an account. `any` must be asked for, and refuses `recipients` (even empty) and `list_encoding`. An empty or unknown scope is an error. The `none` policy is offered only here: an expert template that declares it is refused when parsed. |
 | Fee and arguments | A `bounded2` shape's compiled ceiling is the request's `max_fee`, its base's default when absent (10,000 microAlgos on Falcon-1024 and Ed25519, 50,000 on SLH-DSA-SHA2-128s and leanSPHINCS); a `bounded3` shape's are the request's `max_fee` and `keyreg_max_fee`, each none when absent; a `plain1` arrangement has none. `max_fee` must parse as a `uint64`; no value is refused. There are no runtime arguments. The base is the plain host's own: Falcon-1024, Ed25519, SLH-DSA-SHA2-128s or leanSPHINCS. |
 | Resources | `BuildHostMetadata` solves the spend path, and each rekey path the account has (`spending_rekey` for `spending_key`, `listed_rekey` for `only_these`, both for `plus_cosigned`), under the current consensus profile as a transaction on its own, with the resource dummies its group needs (an SLH-DSA-SHA2-128s or leanSPHINCS path takes seven to nine), and refuses one that cannot run, before the key is saved. This is a backstop: signing still checks the actual network. A ceiling below what a path costs when the account pays alone is not refused. |
-| Creation warnings | The provider implements `lsigprovider.CreationAdvisor`, which preparation and generation each call once. It raises a warning in two families, which compose when both apply and refuse nothing: (1) **rekey-only without a recipient list** — on `plain1` + `rekey_only` ("Spends have no bounds or cosigner. ..."), and on `bounded2` limits-only (`recipient_scope=any`) + `rekey_only` ("Spends can pay anyone without a cosigner. ..."), since neither bounds recipients nor cosigns spends (an allowlist account such as Guarded Allowlist carries no such warning); (2) **fee ceiling below lone-transaction cost** — names each path whose lower-bound cost exceeds `max_fee` and says to batch it with transactions that share the cost or have another account pay. The program doesn't exist at review, so fee costs are lower bounds sized from the public keys and any inline recipient list. Warnings reach the apadmin review as `prepare_generate_result.warnings` and an HTTP caller as `warnings` in the `/admin/generate` response, which apshell prints. |
+| Creation warnings | The provider implements `lsigprovider.CreationAdvisor`, which preparation and generation each call once. It raises a warning in two families, which compose when both apply and refuse nothing: (1) **rekey-only without a recipient list** — on `plain1` + `rekey_only` ("Spends have no bounds or cosigner. ..."), and on a limits-only bounded account (`recipient_scope=any`, `bounded2` or `bounded3`) + `rekey_only` ("Spends can pay anyone without a cosigner. ..."), since neither bounds recipients nor cosigns spends (an allowlist account such as Guarded Allowlist carries no such warning); (2) **fee ceiling below lone-transaction cost** — names each path whose lower-bound cost exceeds `max_fee` and says to batch it with transactions that share the cost or have another account pay. The program doesn't exist at review, so fee costs are lower bounds sized from the public keys and any inline recipient list. Warnings reach the apadmin review as `prepare_generate_result.warnings` and an HTTP caller as `warnings` in the `/admin/generate` response, which apshell prints. |
 | Mnemonics | No mnemonic import. The account recovers from its encrypted credential or a backup. |
 
 Three identities have separate jobs, and `lsigprovider.Instance` carries each one:
@@ -2014,7 +2017,9 @@ can have per-key types without reporting them, and they're unsupported.
 which lists Standard, Standard Cosigned, the presets, Custom bounds, and Load boundary
 file.
 `boundary.Presets()` is the one definition behind the presets and sample boundary
-files: Allowlist is `spending_key`; Guarded Allowlist is `spending_key` with a
+files. Each takes every transfer kind, `boundary.DefaultSpendEffects`
+(`pay,axfer,asset_opt_in,keyreg`), so it makes a `bounded3` account, and sets no fee
+ceiling. Allowlist is `spending_key`; Guarded Allowlist is `spending_key` with a
 cosigner and `cosigner_scope=rekey_only` (spends use the spending key alone within the
 allowlist, rekeys need the cosigner); Locked Allowlist is `only_these` and asks for
 `rekey_to`; Corridor is `only_these` with a spend-cosigner and asks for `rekey_to` too.
@@ -2023,7 +2028,8 @@ generates the plain program with no parameters, the closest to a native account:
 spending key alone signs every transaction, rekeys included. Standard Cosigned is the
 overlay form without a bounds group and with the cosigner required (a cosigned `plain1`
 account, its rekey choice starting at `spending_key`). Custom bounds offers every bounds
-field without a file, with the transfer kinds required. Load boundary file reads a file
+field without a file, with the transfer kinds required and starting as every kind; taking
+`keyreg` out makes a `bounded2` account. Load boundary file reads a file
 and sends its public values. Every choice but Standard and the file opens the overlay
 form (see
 [ARCH_ADMIN.md](ARCH_ADMIN.md#choosing-a-generate-flow)): its bounds, then the cosigner,

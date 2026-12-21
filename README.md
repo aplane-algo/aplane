@@ -249,7 +249,7 @@ All documentation is in the [`docs/`](docs/) directory.
 - [ARCH_SECURITY.md](docs/ARCH_SECURITY.md) - Authentication, SSH transport, client enrollment, audit log, and the product authorization model
 - [ARCH_CRYPTO.md](docs/ARCH_CRYPTO.md) - Cryptographic design
 - [ARCH_KEYTYPES.md](docs/ARCH_KEYTYPES.md) - Key type dimensions and resolution axes, key type identifiers, and LogicSig providers
-- [ARCH_COSIGNED.md](docs/ARCH_COSIGNED.md) - Cosigned signing and cosigner nodes, and the Corridor v1 profile
+- [ARCH_COSIGNED.md](docs/ARCH_COSIGNED.md) - Cosigned signing and cosigner nodes, and the Corridor v2 profile
 - [ARCH_BOUNDED_DSA.md](docs/ARCH_BOUNDED_DSA.md) - The `bounded2` and `bounded3` contracts: path declaration, effect inventory, and canonical encodings
 - [ARCH_NETWORKS.md](docs/ARCH_NETWORKS.md) - Network context tokens, genesis-hash mapping, and network-scoped policy behavior
 - [ARCH_SHELL.md](docs/ARCH_SHELL.md) - Client side: engine, REPL and parsing contracts, app interaction, and the MCP surface
@@ -305,7 +305,7 @@ All documentation is in the [`docs/`](docs/) directory.
 
 ### Whitepapers
 - [WP_BOUNDED_ACCOUNTS.md](docs/WP_BOUNDED_ACCOUNTS.md) - Bounded accounts and how they form transfer networks
-- [WP_CORRIDORS.md](docs/WP_CORRIDORS.md) - Cosigner corridors and the Corridor v1 profile
+- [WP_CORRIDORS.md](docs/WP_CORRIDORS.md) - Cosigner corridors and the Corridor v2 profile
 
 ### Transaction Details
 - [TXN_MIXED_GROUPS.md](docs/TXN_MIXED_GROUPS.md) - Mixed signature atomic groups

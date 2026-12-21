@@ -1,7 +1,7 @@
 # Cosigned Signing
 
 > Cosigned signing: the cosigner subsystem that makes a cosigned account need
-> both a user signer and a cosigner signer, and Corridor v1, the bounded preset
+> both a user signer and a cosigner signer, and Corridor v2, the bounded preset
 > built on it.
 
 This document describes APlane's cosigner subsystem: node roles, cosigner keys,
@@ -13,8 +13,8 @@ host (`plain1`: the plain key types `aplane.falcon1024.v1`,
 overlays only) or a bounded host (`bounded2`: the same
 plain key types with bounds, or an expert template; `bounded3`: a plain host
 whose bounds include key registrations). It also describes
-[Corridor v1](#corridor-v1), the Corridor preset of `aplane.falcon1024.v1`, which
-composes cosigner authorization into `bounded2`.
+[Corridor v2](#corridor-v2), the Corridor preset of `aplane.falcon1024.v1`, which
+composes cosigner authorization into `bounded3`.
 
 "Cosigned" is this document's historical name for the cosigned flow; a later
 naming pass renames it. The dedicated cosigned account type and its `cosigner1`
@@ -50,7 +50,7 @@ bounded-cosigner choreography is in
 - [Mixed Groups](#mixed-groups)
 - [Failure Model](#failure-model)
 - [Audit](#audit)
-- [Corridor v1](#corridor-v1)
+- [Corridor v2](#corridor-v2)
 - [Implementation Map](#implementation-map)
 
 ## Status
@@ -175,7 +175,7 @@ The overlay is the same on both hosts:
   takes the spend path, so it asks the cosigner exactly when spends do, never
   under `cosigner_scope=rekey_only`.
 
-A [Corridor](#corridor-v1) account is a bounded host: `aplane.falcon1024.v1`
+A [Corridor](#corridor-v2) account is a bounded host: `aplane.falcon1024.v1`
 with a framework Merkle recipient policy, the cosigner, and a rekey-to list
 (*only these*). Every cosigned account advertises `signing_flow: cosigned2` and
 is discovered from metadata, never from a key-type switch.
@@ -1145,61 +1145,82 @@ signer side cannot provoke enough rejections to rotate the record of what the
 cosigner signed out of the audit log. Signatures are always logged
 individually.
 
-## Corridor v1
+## Corridor v2
 
 Corridor is the Corridor preset of the Falcon plain host `aplane.falcon1024.v1`,
-which composes cosigner authorization into `bounded2`. It is a shape of that
+which composes cosigner authorization into `bounded3`. It is a shape of that
 compiled provider, not a separate key type, authorization-contract identifier,
 key category, or special transaction classifier. The other plain hosts offer the
 same preset; this section describes the Falcon account, and an
-`aplane.slhdsa128s.v1` one differs in its base, its groups (a spend takes 10
+`aplane.slhdsa128s.v1` one differs in its base and its groups (a spend takes 10
 transactions with the default Falcon cosigner and 9 with an Ed25519 one, as the
 Merkle proof and cosigner signature need the argument space; a listed rekey
-takes 9), and its default fee ceiling, 50,000
-microAlgos. An `aplane.leansphincs-beta.v1` one differs in the same ways: a spend
+takes 9). An `aplane.leansphincs-beta.v1` one differs in the same ways: a spend
 takes 10 transactions with the default Falcon cosigner and 9 with an Ed25519 one,
-a listed rekey takes 8, and its default fee ceiling is 50,000 microAlgos.
+and a listed rekey takes 8.
+
+Corridor v1 was the same preset on `bounded2`, before key registrations joined
+its transfer kinds. A Corridor v1 account keeps its program and signs as it did,
+and a request that leaves `keyreg` out, through Custom bounds or a boundary file,
+still makes one. It differs from Corridor v2 only in its contract, in admitting
+no key registration, and in its fee ceiling: `max_fee`, the key type's default
+(10,000 microAlgos on `aplane.falcon1024.v1`, 50,000 on the SLH-DSA and
+leanSPHINCS hosts) unless its request named another.
 
 The dimensions are independent:
 
-| Dimension | Corridor v1 value |
+| Dimension | Corridor v2 value |
 |---|---|
 | Full key type | `aplane.falcon1024.v1` |
 | Account form | DSA LogicSig |
 | Base signing primitive | `aplane.falcon1024.v1`, the key type itself |
-| Authorization contract | `bounded2` |
+| Authorization contract | `bounded3` |
+| Spend effects | `pay`, `axfer`, `asset_opt_in`, `keyreg` |
+| Fee ceilings | none, unless the request names `max_fee` or `keyreg_max_fee` |
 | Layer-3 policy | framework-owned `merkle_allowlist` |
 | Spend auxiliary authority | `cosigner2`, a Falcon-1024 or Ed25519 witness, required on spend, once per group, never asked for a listed rekey |
 | Rekey setting | `refused` plus a rekey-to list (*only these*) |
 | Advertised signing flow | `cosigned2` |
 
 Changing one dimension does not reinterpret the others. In particular,
-`bounded2` is the on-chain envelope and durable metadata vocabulary, while
+`bounded3` is the on-chain envelope and durable metadata vocabulary, while
 `cosigned2` is the client/server choreography used to obtain a complete
 spend or listed-rekey signature.
 
 The canonical profile and behavior parameter encodings are frozen by
 [Golden vector 3](ARCH_BOUNDED_DSA.md#golden-vector-3-host-boundary-digest),
-which uses the *plus cosigned* shape with Corridor's recipient policy and
-cosigner. Corridor's profile differs from it only in encoding `rekey: refused`,
-`required_on: [spend]`, and a cosigner slot forbidden on `spending_rekey`.
+which uses the `bounded2` *plus cosigned* shape with Corridor's recipient policy
+and cosigner, and by
+[golden vector 5](ARCH_BOUNDED_DSA.md#canonical-encoding-and-golden-vector-5)
+for `bounded3`'s spend effects and fee-ceiling presence. Corridor v1's profile
+differs from vector 3 only in encoding `rekey: refused`, `required_on: [spend]`,
+and a cosigner slot forbidden on `spending_rekey`; Corridor v2's differs as
+well in its contract, its fourth spend effect, and its ceilings, encoded as
+absent.
 
 ### Accepted Transactions
 
-Every accepted path requires the Falcon spending signature and
-`Fee <= max_fee`. The preset sets no `max_fee`, so an account made from it takes
-the key type's default, 10,000 microAlgos on `aplane.falcon1024.v1`, unless its
-request names another. Spend paths admit only:
+Every accepted path requires the Falcon spending signature. The preset sets no
+fee ceiling, so an account made from it checks no fee unless its request names
+one: `max_fee` caps every transaction but a key registration, and
+`keyreg_max_fee` a key registration. Spend paths admit only:
 
 - pure payments;
-- pure asset transfers; and
-- asset opt-ins.
+- pure asset transfers;
+- asset opt-ins; and
+- key registrations that take the account online, rotate its participation
+  keys, or take it offline.
 
 A non-self `Receiver` or `AssetReceiver` must have a valid 512-byte proof
 against the fixed-depth Merkle root compiled from the durable `recipients`
-parameter. Self receivers bypass proof verification. Every spend also requires
+parameter. Self receivers bypass proof verification, and a key registration
+has no receiver. Every spend, a key registration included, also requires
 the enrolled cosigner's Falcon signature over the `APLANE_COSIGNER_V1` cosigner-role
-message, the leader's TxID and follower mask.
+message, the leader's TxID and follower mask. Every shipped cosigner policy
+rejects a key registration, so the cosigner key needs a per-key document to
+sign one, as
+[USER_POLICY.md](USER_POLICY.md#key-registrations-from-a-bounded-account)
+describes.
 
 Root construction, recipient canonicalization, duplicate rejection, padding,
 node hashing, and proof order are frozen by the
@@ -1211,7 +1232,8 @@ the account's rekey-to list is accepted with the spending signature and a valid
 [rekey-to list compatibility contract](ARCH_BOUNDED_DSA.md#rekey-to-list-compatibility-contract).
 
 Corridor rejects every other rekey, close remainder, asset close, clawback,
-unsupported transaction types, missing or malformed proofs, missing cosigner
+unsupported transaction types, a key registration that gives up participation
+for good (`Nonparticipation`), missing or malformed proofs, missing cosigner
 authorization on a spend, and arguments supplied from the wrong source. It
 declares `rekey: refused` plus the list, so the listed rekey is its only rekey
 path.
@@ -1290,7 +1312,7 @@ version. See [Component Message](#component-message).
 
 ### Close And Decommission
 
-Corridor v1 has no close path, and its only rekey path is the listed rekey.
+Corridor has no close path, and its only rekey path is the listed rekey.
 Decommissioning means spending the balance to listed recipients, which leaves
 the minimum balance in the account, or handing the account to a listed key,
 which can then close it.
@@ -1314,7 +1336,9 @@ Its worst-case spend argument layout is derived from durable bounded metadata.
 The planner evaluates the selected
 path, adds only required resource dummies, applies the v42 program surcharge,
 and rejects the finalized transaction if its fee exceeds the compiled ceiling
-(10,000 microAlgos unless the account was created with another). Compiler golden values are toolchain-pinned; the stored
+for its type, when the account has one: a Corridor v2 account has none unless it
+was created with one, and a Corridor v1 account's `max_fee` is 10,000
+microAlgos unless it was created with another. Compiler golden values are toolchain-pinned; the stored
 final bytecode is authoritative.
 
 ## Implementation Map

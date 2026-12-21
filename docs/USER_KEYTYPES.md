@@ -456,10 +456,10 @@ Its signature is 7,856 bytes, which sets what its transactions cost:
   16-transaction group.
 - A pre-grouped request must already carry that budget: the signer never adds
   dummies to a group that is already fixed.
-- A bounded account's fee limit is 50,000 microAlgos unless you set another, five
+- A `bounded2` account's fee limit is 50,000 microAlgos unless you set another, five
   times the 10,000 minimum of its costliest path's group, so a spend that pays for
-  its own group still leaves room for the signer's charge. The presets use that
-  default.
+  its own group still leaves room for the signer's charge. A `bounded3` account, as
+  the presets make, has no fee limit unless it is created with one.
 - A policy fee cap (`max_fee_microalgos`) is checked against the account's own
   transaction, which carries the whole group's fee. The
   [cosigner presets](ARCH_POLICY.md) cap it at 10,000 microAlgos. An account with
@@ -535,10 +535,10 @@ Its signature is 7,740 bytes, which sets what its transactions cost:
   16-transaction group.
 - A pre-grouped request must already carry that budget: the signer never adds
   dummies to a group that is already fixed.
-- A bounded account's fee limit is 50,000 microAlgos unless you set another, five
+- A `bounded2` account's fee limit is 50,000 microAlgos unless you set another, five
   times the 10,000 minimum of its costliest path's group, so a spend that pays for
-  its own group still leaves room for the signer's charge. The presets use that
-  default.
+  its own group still leaves room for the signer's charge. A `bounded3` account, as
+  the presets make, has no fee limit unless it is created with one.
 - A policy fee cap (`max_fee_microalgos`) is checked against the account's own
   transaction, which carries the whole group's fee. The
   [cosigner presets](ARCH_POLICY.md) cap it at 10,000 microAlgos, which binds only
@@ -619,10 +619,15 @@ signer plans it with the group's fee.
 ## Bounded Accounts
 
 A bounded account is a plain host account with bounds: an `aplane.falcon1024.v1`,
-`aplane.ed25519.v1`, `aplane.slhdsa128s.v2` or `aplane.leansphincs-beta.v2` account (or one of the deprecated v1 of the last two) limited to the transfer kinds you choose, with a fee limit per transaction
-(its key type's default unless you set another: 10,000 microAlgos on `aplane.falcon1024.v1` and
-`aplane.ed25519.v1`, 50,000 on the SLH-DSA and leanSPHINCS hosts), and to a fixed list of recipients. A limits-only account has no list:
-it can pay anyone, and only its transfer kinds and per-transaction fee limit apply. The
+`aplane.ed25519.v1`, `aplane.slhdsa128s.v2` or `aplane.leansphincs-beta.v2` account (or one of the deprecated v1 of the last two) limited to the transfer kinds you choose
+and to a fixed list of recipients. The transfer kinds are `pay`, `axfer`, `asset_opt_in` and
+`keyreg` (key registration). apadmin's presets and Custom bounds start with all four; a
+boundary file or `generate` names its own. With `keyreg` it is a `bounded3` account: it can register participation keys, and has only
+the fee limits you set, none by default. Without `keyreg` it is a `bounded2` account, with
+a fee limit per transaction (its key type's default unless you set another: 10,000
+microAlgos on `aplane.falcon1024.v1` and `aplane.ed25519.v1`, 50,000 on the SLH-DSA and
+leanSPHINCS hosts). A limits-only account has no list:
+it can pay anyone, and only its transfer kinds and fee limits apply. The
 overlays (a cosigner, a rekey setting, a rekey-to list) sit beside the bounds, as on any
 plain host account. `aplane.falcon1024.v1` needs no setup; `aplane.ed25519.v1`,
 `aplane.slhdsa128s.v2` and `aplane.leansphincs-beta.v2` must be enabled first, and the Ed25519 spending key is classical. Choose the rules when you generate the
@@ -638,18 +643,21 @@ Generate a key and choose a plain host, such as `aplane.falcon1024.v1`. The pres
 |---|---|---|
 | Standard | Nothing: the plain program, where the spending key alone signs every transaction, rekeys included (see [Plain Hosts](#plain-hosts)) | Nothing |
 | Standard Cosigned | No bounds: a cosigner and the overlays, with rekeys by the spending key and the cosigner unless you change it | Cosigner, and the overlay choices |
-| Allowlist | All transfer kinds; the key type's default fee limit; the spending key alone can rekey it, to any address; automatic list encoding | Recipients |
-| Guarded Allowlist | All transfer kinds; the key type's default fee limit; spends use the spending key alone within the recipient list, and rekeys require the cosigner (`cosigner_scope: rekey_only`, `rekey_authority: spending_key`); automatic list encoding | Recipients, cosigner |
-| Locked Allowlist | All transfer kinds; the key type's default fee limit; it can be rekeyed only to an address on its [rekey-to list](#rekey-to-lists); automatic list encoding | Recipients, rekey-to addresses |
-| Corridor | All transfer kinds; the key type's default fee limit; a cosigner on every spend; Merkle list; it can be rekeyed only to an address on its rekey-to list, with the spending key alone | Recipients, rekey-to addresses, cosigner |
-| Custom bounds | Nothing fixed: every bounds field, without a file | Transfer kinds, and any of recipients, recipient scope, list encoding, fee limit (left empty, the key type's default) |
+| Allowlist | All transfer kinds; no fee limit; the spending key alone can rekey it, to any address; automatic list encoding | Recipients |
+| Guarded Allowlist | All transfer kinds; no fee limit; spends use the spending key alone within the recipient list, and rekeys require the cosigner (`cosigner_scope: rekey_only`, `rekey_authority: spending_key`); automatic list encoding | Recipients, cosigner |
+| Locked Allowlist | All transfer kinds; no fee limit; it can be rekeyed only to an address on its [rekey-to list](#rekey-to-lists); automatic list encoding | Recipients, rekey-to addresses |
+| Corridor | All transfer kinds; no fee limit; a cosigner on every spend; Merkle list; it can be rekeyed only to an address on its rekey-to list, with the spending key alone | Recipients, rekey-to addresses, cosigner |
+| Custom bounds | Nothing fixed: every bounds field, without a file; the transfer kinds start as all four | Transfer kinds, and any of recipients, recipient scope, list encoding, fee limit and key registration fee limit (left empty, none; without `keyreg`, the fee limit is the key type's default) |
 | Load boundary file | Whatever the file says | The file |
 
-The default fee limit is 10,000 microAlgos on `aplane.falcon1024.v1` and `aplane.ed25519.v1`,
-and 50,000 on the SLH-DSA and leanSPHINCS hosts, v1 and v2. "All transfer kinds" means `pay`, `axfer`, and
-`asset_opt_in`. For a narrower list, such as
-ALGO only, for a limits-only account, or for another fee limit, use Custom bounds or a
-boundary file.
+"All transfer kinds" means `pay`, `axfer`, `asset_opt_in` and `keyreg`, so an account made
+from a preset is `bounded3` and has no fee limit, as an ordinary Algorand account has none.
+It can still pay only its recipients, and the signer's policy still judges each
+transaction. For a narrower list, such as ALGO only or no key registrations, for a
+limits-only account, or for a fee limit, use Custom bounds or a boundary file. Without
+`keyreg` the account is `bounded2`, and its fee limit defaults to 10,000 microAlgos on
+`aplane.falcon1024.v1` and `aplane.ed25519.v1`, and 50,000 on the SLH-DSA and leanSPHINCS
+hosts, v1 and v2.
 
 A bounded choice's form shows its bounds first (recipients, or with
 Custom bounds every bounds field), then the same overlay choices as Standard Cosigned: **Optional
@@ -677,7 +685,7 @@ The review also shows the signer's warnings on one line, with the full text unde
 warning families:
 
 - a rekey-only cosigned account without a recipient list (`plain1` + `rekey_only` warns
-  "Spends have no bounds or cosigner.", and a limits-only `bounded2` account with
+  "Spends have no bounds or cosigner.", and a limits-only bounded account with
   `recipient_scope: any` + `rekey_only` warns "Spends can pay anyone without a cosigner.";
   Guarded Allowlist and other allowlist accounts have a recipient list and raise no such
   warning);
@@ -761,7 +769,7 @@ type. It must be a regular file of at most 8 MiB. A symbolic link is refused.
 
 ```yaml
 schema: aplane.boundary.v1
-spend: [pay, axfer, asset_opt_in]
+spend: [pay, axfer, asset_opt_in, keyreg]
 max_fee: 10000
 recipients:
   - EIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRDOHSEZI
@@ -774,12 +782,14 @@ rekey:
 cosigner: ops-cosigner
 ```
 
-These addresses are illustrations, not funding destinations.
+These addresses are illustrations, not funding destinations. This file caps every
+transaction but a key registration at 10,000 microAlgos, and key registrations not at
+all.
 
 | Field | Meaning |
 |---|---|
 | `schema` | Required. Must be `aplane.boundary.v1`. |
-| `spend` | Any of `pay`, `axfer`, `asset_opt_in`, `keyreg`. `keyreg` lets the account register participation keys, online or offline; a registration that gives up participation for good is always refused. On a cosigned account a key registration takes the spend path: the cosigner signs it unless `cosigner_scope` is `rekey_only`. Leave `spend` out for an account without bounds: the file then describes the overlays alone, and may not set `recipients`, `recipient_scope`, `encoding`, `max_fee` or `keyreg_max_fee`. An empty list is refused. |
+| `spend` | Any of `pay`, `axfer`, `asset_opt_in`, `keyreg`; the presets and Custom bounds take all four. `keyreg` lets the account register participation keys, online or offline; a registration that gives up participation for good is always refused. On a cosigned account a key registration takes the spend path: the cosigner signs it unless `cosigner_scope` is `rekey_only`. Leave `spend` out for an account without bounds: the file then describes the overlays alone, and may not set `recipients`, `recipient_scope`, `encoding`, `max_fee` or `keyreg_max_fee`. An empty list is refused. |
 | `recipients` | With `spend`, required unless `recipient_scope: any` is set. 1 to 65,536 distinct nonzero addresses, written literally: aliases and sets are not expanded. |
 | `recipient_scope` | Optional. Left out or written as `listed`, the file needs a list. `any` makes a limits-only account: no list, and it can't be combined with `recipients` or `encoding`. Leaving out the list never means `any`: you must write it. |
 | `encoding` | Optional, and needs a list. `auto` (the default) is inline through 10 recipients and Merkle above that. `inline` accepts at most 30. |
@@ -809,15 +819,16 @@ says "Bounds: none".
 
 A limits-only account limits how it spends, not to whom: whoever holds its spending key
 (and its cosigner, if it has one) can send everything it holds to any address, one
-transaction at a time. It still can't close, clawback, or pay more than its fee limit
-per transaction.
+transaction at a time. It still can't close or clawback, or pay more than its fee limit,
+if it has one, per transaction.
 
 Unknown fields, duplicate keys, YAML aliases, and non-string values are refused
 (`max_fee` and `keyreg_max_fee` alone may be numbers), and the file has no way to carry TEAL or a template.
 
-The fee limit is compiled into the account's program. A limit other than the key type's
-default is the same arrangement of rules with that value, and it has its own fingerprint and boundary
-digest.
+The fee limits are compiled into the account's program. On a `bounded2` account a limit
+other than the key type's default is the same arrangement of rules with that value, and it
+has its own fingerprint and boundary digest. On a `bounded3` account each limit it sets does
+the same, and with none the program checks no fee.
 
 The list's encoding changes what becomes public. Inline shows the whole list once the
 program is published. A Merkle spend reveals its recipient and proof, so it reduces
@@ -926,9 +937,9 @@ contained: they must refuse every rekey or take only listed ones (`only_these`) 
 recipient list, so they can pay only listed recipients, and hand the account at most to a
 listed key. A limits-only account is not contained, with or without a cosigner. A `spending_key` account is never
 contained, with or without a cosigner, and neither is a `plus_cosigned` one: whoever
-holds its online keys can rekey it anywhere. Fees are outside that limit: each transaction's fee is capped at the account's
-fee limit, but a stolen spending key can still spend the balance on fees, one
-transaction at a time. `require_cosigner` ("Require cosigner on spends" in apadmin) refuses accounts without a cosigner on spends, including `rekey_only` cosigned accounts. They apply on every route, to
+holds its online keys can rekey it anywhere. Fees are outside that limit: an account with a fee limit caps each transaction's fee,
+but a stolen spending key can still spend the balance on fees, one transaction at a
+time, and one with no fee limit, as the presets make, can spend it in one. `require_cosigner` ("Require cosigner on spends" in apadmin) refuses accounts without a cosigner on spends, including `rekey_only` cosigned accounts. They apply on every route, to
 every plain host: an account without bounds is never contained, and the plain program,
 with no cosigner, fails both. They do not affect existing accounts or imported templates.
 

@@ -17,6 +17,7 @@ import (
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/sigconstruction"
 	"github.com/aplane-algo/aplane/internal/signing"
+	"github.com/aplane-algo/aplane/internal/txeffects"
 	"github.com/aplane-algo/aplane/internal/witness"
 	leansignerops "github.com/aplane-algo/aplane/lsig/leansphincsbeta/signerops"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
@@ -138,8 +139,16 @@ func checkGroupSizesByPath(t *testing.T, b hashBase) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Corridor v1's transfer kinds and v2's, which add key registrations, need
+	// the same groups: the arguments are the same size.
+	for _, spend := range [][]txeffects.SpendEffect{everyTransfer, keyregTransfers} {
+		checkGroupSizesForSpend(t, b, consensus, spend)
+	}
+}
+
+func checkGroupSizesForSpend(t *testing.T, b hashBase, consensus lsigresource.ConsensusProfile, spend []txeffects.SpendEffect) {
 	merkle := func(cosigner string) map[string]string {
-		return shapeRequest(plainhost.Shape{Spend: everyTransfer, Encoding: boundary.EncodingMerkle, Rekey: boundary.RekeyOnlyThese, Cosigner: cosigner}, testRecipients(2))
+		return shapeRequest(plainhost.Shape{Spend: spend, Encoding: boundary.EncodingMerkle, Rekey: boundary.RekeyOnlyThese, Cosigner: cosigner}, testRecipients(2))
 	}
 	tests := []struct {
 		name   string
@@ -173,7 +182,7 @@ func checkGroupSizesByPath(t *testing.T, b hashBase) {
 			t.Fatal(err)
 		}
 		if want, ok := b.groups[test.name]; !ok || plan.GroupSize != want {
-			t.Errorf("%s: %d transactions, want %d", test.name, plan.GroupSize, want)
+			t.Errorf("%s, %v: %d transactions, want %d", test.name, spend, plan.GroupSize, want)
 		}
 	}
 }

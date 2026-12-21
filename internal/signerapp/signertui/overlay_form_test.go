@@ -241,6 +241,16 @@ func TestOverlayFormSendsTheChoices(t *testing.T) {
 			want:   map[string]string{boundary.ParameterSpendEffects: "pay", overlayRekey: boundary.RekeyRefused},
 		},
 		{
+			// Custom bounds starts with every transfer kind, key registrations
+			// included, and no fee limit.
+			name: "custom bounds, transfer kinds left as they start", keyType: plainEd25519KeyType, preset: customBounds,
+			values: map[string]string{boundary.ParameterRecipientScope: boundary.RecipientScopeAny},
+			want: map[string]string{
+				boundary.ParameterSpendEffects: "pay,axfer,asset_opt_in,keyreg", boundary.ParameterRecipientScope: boundary.RecipientScopeAny,
+				overlayRekey: boundary.RekeyRefused,
+			},
+		},
+		{
 			name: "standard cosigned, plus others", keyType: plainFalconKeyType, preset: standardCosigned,
 			values: map[string]string{overlayCosigner: "WITNESS", overlayList: target, overlayRekey: boundary.RekeyPlusCosigned},
 			want:   map[string]string{overlayCosigner: "WITNESS", overlayList: target, overlayRekey: boundary.RekeyPlusCosigned},
@@ -250,8 +260,9 @@ func TestOverlayFormSendsTheChoices(t *testing.T) {
 			values: map[string]string{boundary.ParameterRecipients: recipient, overlayList: target, overlayRekey: boundary.RekeyOnlyThese},
 			want: map[string]string{
 				boundary.ParameterRecipients: recipient, overlayList: target, overlayRekey: boundary.RekeyOnlyThese,
-				// The preset sets no fee limit: the key type's default applies.
-				boundary.ParameterSpendEffects: "pay,axfer,asset_opt_in", boundary.ParameterListEncoding: boundary.EncodingAuto,
+				// The preset takes key registrations and sets no fee limit:
+				// a bounded3 account has none by default.
+				boundary.ParameterSpendEffects: "pay,axfer,asset_opt_in,keyreg", boundary.ParameterListEncoding: boundary.EncodingAuto,
 			},
 		},
 		{
@@ -259,8 +270,9 @@ func TestOverlayFormSendsTheChoices(t *testing.T) {
 			values: map[string]string{boundary.ParameterRecipients: recipient, overlayCosigner: "WITNESS", overlayRekey: boundary.RekeyOnlyThese},
 			want: map[string]string{
 				boundary.ParameterRecipients: recipient, overlayCosigner: "WITNESS", overlayRekey: boundary.RekeyRefused,
-				// The preset sets no fee limit: the key type's default applies.
-				boundary.ParameterSpendEffects: "pay,axfer,asset_opt_in", boundary.ParameterListEncoding: boundary.EncodingAuto,
+				// The preset takes key registrations and sets no fee limit:
+				// a bounded3 account has none by default.
+				boundary.ParameterSpendEffects: "pay,axfer,asset_opt_in,keyreg", boundary.ParameterListEncoding: boundary.EncodingAuto,
 			},
 		},
 	} {

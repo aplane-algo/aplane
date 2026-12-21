@@ -15,7 +15,7 @@
 # through its one-call send from a data directory whose endpoints.yaml lists
 # the cosigner by role, so the SDK has to find the cosigner itself. The Python
 # check also proves a data directory with no cosigner endpoint is refused.
-# A bounded aplane.falcon1024.v1 account with the Corridor preset's rules, created
+# A bounded aplane.falcon1024.v1 account with Corridor v1's rules (the preset without `keyreg`), created
 # from a boundary file with no key type setup, carries the cosigned checks. It can
 # be rekeyed only to its listed address, with the spending key alone, so once its
 # cosigner is gone it can't spend but its listed key still takes it over. A plus

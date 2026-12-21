@@ -279,7 +279,7 @@ java -jar tla2tools.jar -config docs/formal/bounded_cosigner.cfg \
 
 ## Linking back
 
-- Architecture: [ARCH_COSIGNED.md](ARCH_COSIGNED.md#corridor-v1),
+- Architecture: [ARCH_COSIGNED.md](ARCH_COSIGNED.md#corridor-v2),
   [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md), and
   [ARCH_COSIGNED.md](ARCH_COSIGNED.md).
 - Traceability: BS1-BS7, A2, A4, A5, A8-A13 and A15 in

@@ -77,7 +77,7 @@ func Recipients(profile *protocol.PreparedHostProfile, count int) (name, value s
 	case policy == hostmeta.Layer3PolicyCustom:
 		return "Policy", "Custom policy, from the template author's code"
 	case policy == hostmeta.Layer3PolicyNone:
-		return "Recipients", "any; only the fee limit and transfer kinds apply"
+		return "Recipients", "any; only the transfer kinds and any fee limit apply"
 	case !hostmeta.IsRecipientListPolicy(policy):
 		return "Policy", policy + ", see details"
 	}
