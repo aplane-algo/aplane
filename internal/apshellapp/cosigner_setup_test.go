@@ -301,7 +301,8 @@ func TestCompleteCosignerSetupEnrollsUnenrolledClient(t *testing.T) {
 
 // A node that queues the enrollment request for its operator leaves setup
 // stopped with the request pending: the connection stays configured, nothing
-// claims a connection, and the output says to rerun setup after approval.
+// claims a connection, and the output gives the command to run again after
+// approval.
 func TestCompleteCosignerSetupReportsPendingEnrollment(t *testing.T) {
 	dataDir := t.TempDir()
 	server := newUnenrolledEndpointKeysServer(t, nil)
@@ -325,8 +326,12 @@ func TestCompleteCosignerSetupReportsPendingEnrollment(t *testing.T) {
 	if !server.Pending(server.Fingerprint) {
 		t.Fatal("node did not record the enrollment request")
 	}
-	if output := strings.Join(result.RenderLines, "\n"); !strings.Contains(output, "waiting for the cosigner's operator") {
+	again := "run 'endpoints add " + endpoint.URL + " --alias field' again"
+	if output := strings.Join(result.RenderLines, "\n"); !strings.Contains(output, "waiting for the cosigner's operator") || !strings.Contains(output, again) {
 		t.Fatalf("output = %q", output)
+	}
+	if !strings.Contains(err.Error(), again) {
+		t.Fatalf("error = %v", err)
 	}
 	if _, ok := app.Config.Endpoints.Endpoint("field"); !ok {
 		t.Fatal("connection was dropped while the request is pending")

@@ -61,7 +61,7 @@ func TestPolicyCommands(t *testing.T) {
 	file, treasury := filepath.Join(dir, "deployment.yaml"), filepath.Join(dir, "policies", "treasury.json")
 
 	got := runApagent(t, "", "policy", "check", file, treasury)
-	if got.code != exitOK || !strings.Contains(got.stdout, "0 error(s), 3 warning(s); checked against built-in networks and assets only") ||
+	if got.code != exitOK || !strings.Contains(got.stdout, "0 error(s), 2 warning(s); checked against built-in networks and assets only") ||
 		!strings.Contains(got.stdout, `policies/treasury.json /transfer_policy/routes/0/networks/0: warning: network "localnet"`) {
 		t.Fatalf("check = %+v", got)
 	}

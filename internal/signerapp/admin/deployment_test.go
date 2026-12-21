@@ -444,13 +444,17 @@ func TestTheLargestInspectionPageFitsAFrame(t *testing.T) {
 	for i := range names {
 		names[i] = strings.Repeat("n", 255)
 	}
+	recipients := make([]adminproto.DeploymentRecipient, adminproto.MaxInspectedRecipients)
+	for i := range recipients {
+		recipients[i] = adminproto.DeploymentRecipient{Address: strings.Repeat("A", maxSelectorLength), Label: long}
+	}
 	page := adminproto.DeploymentInspection{AgentLabel: long}
 	for range deploymentPage {
 		page.Keys = append(page.Keys, adminproto.DeploymentKey{
 			Selector: strings.Repeat("A", maxSelectorLength), KeyType: strings.Repeat("t", 128), Label: long,
 			Host: &adminproto.PreparedHostProfile{CosignerRequiredOn: []string{hostmeta.PathSpend, hostmeta.PathSpendingRekey}, CosignerKeyType: strings.Repeat("t", 128),
 				Bounds: &adminproto.PreparedHostBounds{SpendEffects: []string{"pay", "axfer", "asset_opt_in"}, MaxFee: new(uint64(math.MaxUint64))}},
-			RecipientsDigest: strings.Repeat("f", 64), CosignerKeyID: strings.Repeat("f", 64), ReferenceNames: names, PolicySHA256: strings.Repeat("f", 64),
+			RecipientsDigest: strings.Repeat("f", 64), RecipientList: recipients, CosignerKeyID: strings.Repeat("f", 64), ReferenceNames: names, PolicySHA256: strings.Repeat("f", 64),
 		})
 	}
 	data, err := json.Marshal(page)
@@ -605,7 +609,11 @@ func TestDeploymentKeyContract(t *testing.T) {
 	refs := referenceLibrary{known: true, byID: map[string][]string{id: names}}
 	merkle := metadata(hostmeta.Layer3PolicyMerkleAllowlist)
 	merkle.Host.DerivedArgs = []hostmeta.DerivedArg{{Kind: hostmeta.DerivedArgMerkleProof, Parameter: "payees"}}
-	key := deploymentKey("KEY", "test.host.v1", merkle, refs)
+	held := map[string]productruntime.KeyPublicMetadata{"TWO": {Label: "two"}}
+	key := deploymentKey("KEY", "test.host.v1", merkle, held, refs)
+	if want := []adminproto.DeploymentRecipient{{Address: "ONE"}, {Address: "TWO", Label: "two"}, {Address: "THREE"}}; !slices.Equal(key.RecipientList, want) {
+		t.Fatalf("recipients %+v, want %+v", key.RecipientList, want)
+	}
 	if key.BaseKeyType != "test.base.v1" || key.TemplateProvenanceStatus != lsigprovider.TemplateProvenanceStatusUnavailable || key.Recipients != 3 || key.RecipientsDigest != digest || key.RekeyTargets != 2 || key.CosignerKeyID != id {
 		t.Fatalf("key = %+v", key)
 	}
@@ -616,13 +624,22 @@ func TestDeploymentKeyContract(t *testing.T) {
 	if len(key.ReferenceNames) != maxReferenceNames || key.ReferenceNamesOmitted != 2 {
 		t.Fatalf("%d names and %d omitted", len(key.ReferenceNames), key.ReferenceNamesOmitted)
 	}
+	// A long list is listed as far as an inspection lists one; the count and
+	// the digest are of the whole.
+	long := metadata(hostmeta.Layer3PolicyMerkleAllowlist)
+	long.Host.DerivedArgs = merkle.Host.DerivedArgs
+	long.Parameters["payees"] = strings.Repeat("ADDR,", adminproto.MaxInspectedRecipients) + "LAST"
+	if key := deploymentKey("KEY", "test.host.v1", long, nil, refs); key.Recipients != adminproto.MaxInspectedRecipients+1 ||
+		len(key.RecipientList) != adminproto.MaxInspectedRecipients || key.RecipientList[len(key.RecipientList)-1].Address != "ADDR" {
+		t.Fatalf("a long list = %d recipients, listed %+v", key.Recipients, key.RecipientList)
+	}
 	// An inline list's name is in the template, which is not registered here.
-	if key := deploymentKey("KEY", "test.host.v1", metadata(hostmeta.Layer3PolicyFixedAllowlist), refs); key.Recipients != 0 || key.RecipientsDigest != "" || key.Host.Bounds.RecipientsParameter != "" {
+	if key := deploymentKey("KEY", "test.host.v1", metadata(hostmeta.Layer3PolicyFixedAllowlist), nil, refs); key.Recipients != 0 || key.RecipientsDigest != "" || key.Host.Bounds.RecipientsParameter != "" {
 		t.Fatalf("an inline list of an unregistered template = %+v", key)
 	}
 	custom := metadata(hostmeta.Layer3PolicyCustom)
 	custom.Host.RekeyList = nil
-	if key := deploymentKey("KEY", "test.host.v1", custom, referenceLibrary{}); key.Recipients != 0 || key.RecipientsDigest != "" || key.RekeyTargets != 0 || len(key.ReferenceNames) != 0 {
+	if key := deploymentKey("KEY", "test.host.v1", custom, nil, referenceLibrary{}); key.Recipients != 0 || key.RecipientsDigest != "" || key.RekeyTargets != 0 || len(key.ReferenceNames) != 0 {
 		t.Fatalf("a custom policy and no rekey-to list = %+v", key)
 	}
 }

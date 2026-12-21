@@ -22,7 +22,7 @@ const endpointsUsage = "endpoints list | " +
 	"endpoints show <alias> | " +
 	"endpoints public-key [<alias>] | " +
 	endpointsAddUsage + " | " +
-	"endpoints create --alias <alias> --endpoint <url> [--dry-run] | " +
+	"endpoints create --alias <alias> --role signer|cosigner --endpoint <url> [--dry-run] | " +
 	"endpoints import --alias <alias> --role signer|cosigner [--dry-run] <endpoint-json> | " +
 	"endpoints discover-cosigners | " +
 	"endpoints delete <alias>"
@@ -222,13 +222,13 @@ func (r *REPLState) endpointsPublicKey(args []string) (command.Result, error) {
 	})
 }
 
-// endpointsCreate creates a cosigner endpoint.
+// endpointsCreate creates a signer or cosigner endpoint from its URL.
 func (r *REPLState) endpointsCreate(args []string) (command.Result, error) {
-	req, err := parseEndpointCreateCosignerArgs(args[1:])
+	req, err := parseEndpointCreateArgs(args[1:])
 	if err != nil {
 		return nil, err
 	}
-	result, err := r.app().EndpointCreateCosigner(r.commandContext(), req)
+	result, err := r.app().EndpointCreate(r.commandContext(), req)
 	if err != nil {
 		return nil, err
 	}
@@ -367,9 +367,9 @@ func parseEndpointImportArgs(args []string) (apshellapp.EndpointImportRequest, e
 	return req, nil
 }
 
-func parseEndpointCreateCosignerArgs(args []string) (apshellapp.EndpointCreateCosignerRequest, error) {
-	var req apshellapp.EndpointCreateCosignerRequest
-	const usage = "usage: endpoints create --alias <alias> --endpoint <url> [--dry-run]"
+func parseEndpointCreateArgs(args []string) (apshellapp.EndpointCreateRequest, error) {
+	var req apshellapp.EndpointCreateRequest
+	const usage = "usage: endpoints create --alias <alias> --role signer|cosigner --endpoint <url> [--dry-run]"
 	for i := 0; i < len(args); i++ {
 		var err error
 		switch arg := args[i]; arg {
@@ -377,6 +377,8 @@ func parseEndpointCreateCosignerArgs(args []string) (apshellapp.EndpointCreateCo
 			err = setEndpointFlag(&req.DryRun, usage)
 		case "--alias", "-a":
 			req.Alias, err = endpointFlagValue(args, &i, req.Alias, usage)
+		case "--role", "-r":
+			req.Role, err = endpointFlagValue(args, &i, req.Role, usage)
 		case "--endpoint", "--url":
 			req.URL, err = endpointFlagValue(args, &i, req.URL, usage)
 		default:
@@ -389,7 +391,7 @@ func parseEndpointCreateCosignerArgs(args []string) (apshellapp.EndpointCreateCo
 			return req, err
 		}
 	}
-	if req.Alias == "" || req.URL == "" {
+	if req.Alias == "" || req.Role == "" || req.URL == "" {
 		return req, errors.New(usage)
 	}
 	return req, nil

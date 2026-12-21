@@ -84,6 +84,13 @@ func TestDeploymentKeyRows(t *testing.T) {
 		}},
 		{"a native post-quantum key", protocol.DeploymentKeyWire{Served: true, KeyType: "native.falcon1024", Category: keys.CategoryNativePQ}, adminproto.ReferencesRead,
 			[]string{"Program=none; the key alone authorizes any transaction"}},
+		{"recipients listed, one held here", with(func(k *protocol.DeploymentKeyWire) {
+			k.Recipients, k.RecipientList = 2, []protocol.DeploymentRecipientWire{{Address: strings.Repeat("B", 58), Label: "hot\x1b[2J"}, {Address: strings.Repeat("C", 58)}}
+		}), adminproto.ReferencesRead, []string{
+			"Recipients=2, inline\nRecipient=" + strings.Repeat("B", 58) + "\n  label=" + `"hot\x1b[2J"` + "\nRecipient=" + strings.Repeat("C", 58) + "\nDigest=" + strings.Repeat("5", 64)}},
+		{"more recipients than listed", with(func(k *protocol.DeploymentKeyWire) {
+			k.Recipients, k.RecipientList = 9, []protocol.DeploymentRecipientWire{{Address: strings.Repeat("B", 58)}}
+		}), adminproto.ReferencesRead, []string{"Recipient=" + strings.Repeat("B", 58) + "\nRecipient=and 8 more; the digest covers them\nDigest=" + strings.Repeat("5", 64)}},
 		{"a list the node can't name", with(func(k *protocol.DeploymentKeyWire) { k.Recipients, k.RecipientsDigest = 0, "" }), adminproto.ReferencesRead,
 			[]string{"Recipients=restricted, inline; list unknown, see details\nRekey=None"}},
 		{"a generic LogicSig", protocol.DeploymentKeyWire{Served: true, KeyType: "x.htlc.v1", Category: keys.CategoryGenericLsig}, adminproto.ReferencesRead,
@@ -233,5 +240,29 @@ Enrolled; its recorded keys 2; others here 5, 4 on the default`
 	}
 	if line := fmt.Sprint(DeploymentNotices(msg)); !strings.Contains(line, "Invalid library entries: 99999.") {
 		t.Fatalf("notices = %s", line)
+	}
+}
+
+// A recipient's label has a row of its own, so at the value width of an
+// 80-column screen a short one shows whole and a long one is cut, never the
+// address.
+func TestARecipientsLabelShowsWholeUnderItsAddress(t *testing.T) {
+	const width = 80 - 12
+	address := strings.Repeat("B", 58)
+	for _, tc := range []struct {
+		label string
+		whole bool
+	}{{"treasury-hot", true}, {strings.Repeat("l", 80), false}} {
+		key := cosignedKey()
+		key.Recipients, key.RecipientList = 1, []protocol.DeploymentRecipientWire{{Address: address, Label: tc.label}}
+		got := rowsOf(DeploymentKeyRows(key, adminproto.ReferencesRead, width))
+		if !strings.Contains(got, "\nRecipient="+address+"\n  label=") {
+			t.Fatalf("rows:\n%s", got)
+		}
+		label := got[strings.Index(got, "  label=")+len("  label="):]
+		label = label[:strings.Index(label, "\n")]
+		if len(label) > width || (label == `"`+tc.label+`"`) != tc.whole {
+			t.Errorf("label %q shown as %q", tc.label, label)
+		}
 	}
 }

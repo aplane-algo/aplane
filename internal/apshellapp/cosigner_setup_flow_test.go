@@ -66,7 +66,7 @@ func TestCompleteCosignerSetupRequiresCosignerRole(t *testing.T) {
 		want     error
 		message  string
 	}{
-		{name: "signer", nodeRole: "signer", want: ErrCosignerSetupNotCosigner, message: "endpoints import --alias <alias> --role signer"},
+		{name: "signer", nodeRole: "signer", want: ErrCosignerSetupNotCosigner, message: "endpoints create --alias <alias> --role signer --endpoint "},
 		{name: "absent", nodeRole: "", want: ErrCosignerSetupRoleUnverified, message: "did not report a node role"},
 		{name: "unrecognized", nodeRole: "auditor", want: ErrCosignerSetupRoleUnverified, message: `unrecognized role "auditor"`},
 	}

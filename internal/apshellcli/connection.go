@@ -111,12 +111,25 @@ func (r *REPLState) printEnrollmentWait(clientFingerprint string) {
 }
 
 // buildHostKeyApproval returns a TOFU host key approval handler for SSH connections.
-// In auto-confirm mode, unknown hosts are rejected. If a HostKeyApprovalContext
-// handler is set on the REPLState (e.g. by a TUI host), it is used instead of
-// prompting via stdin. Otherwise the user is prompted interactively.
+// In auto-confirm mode, an unknown host is rejected unless a script was
+// given its host key; only a script is told of -trust-host-key, which no
+// other mode takes. If a HostKeyApprovalContext handler is set on the
+// REPLState (e.g. by a TUI host), it is used instead of prompting via stdin.
+// Otherwise the user is prompted interactively.
 func buildHostKeyApproval(r *REPLState) sshtunnel.HostKeyApprovalHandler {
 	return func(host string, fingerprint string) (bool, error) {
 		if r.AutoConfirm {
+			if r.ScriptHostKeys.Trusts(fingerprint) {
+				r.printf("[SSH] Trusting the host key of %s, %s, as -trust-host-key gave it\n", host, fingerprint)
+				return true, nil
+			}
+			if r.Script {
+				// The fingerprint presented is shown to compare with, never as a
+				// flag to paste: what it should be comes from the operator.
+				return false, fmt.Errorf("unknown SSH host key of %s, which presents %s. Ask the node's operator for its fingerprint "+
+					"(apadmin's Settings shows it as \"SSH fingerprint\"), compare it with this one, and pass the operator's with -trust-host-key; "+
+					"or connect from an interactive apshell first", host, fingerprint)
+			}
 			return false, fmt.Errorf("unknown SSH host key (fingerprint: %s). Connect via interactive apshell first to verify and trust this host", fingerprint)
 		}
 		if r.HostKeyApprovalContext != nil {

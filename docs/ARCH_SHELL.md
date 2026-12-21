@@ -1973,6 +1973,7 @@ submission output, which lists the IDs, and nothing of the outcome.
 | `enroll` | Client enrollment needs interactive host trust; run it in a real apshell |
 | `cosigner` | `cosigner status` is unavailable through MCP; use apshell directly |
 | `endpoints add` | Guided cosigner endpoint setup needs interactive host trust and an operator approval wait; other `endpoints` subcommands remain structured |
+| `endpoints create --role signer` | Through MCP a signer endpoint comes only from the operator's exported envelope, by `endpoints import`; `create` of a cosigner endpoint remains structured |
 | `plugins enable`, `plugins disable` | Which plugins run in apshell, and may ask the signer to sign, is for a person to decide; `plugins` and `plugins <name>` remain structured |
 | `clear`, `cls` | Terminal clearing has no machine meaning |
 | `quit`, `exit`, `q` | Use MCP disconnect instead |
@@ -2309,6 +2310,10 @@ apagent [-d DIR] node remove NAME
 apagent [-d DIR] node list
 apagent [-d DIR] enroll NAME [--label TEXT]
 apagent [-d DIR] status [NAME]
+apagent [-d DIR] keys NODE [--json]
+apagent [-d DIR] keytypes NODE [--json]
+apagent [-d DIR] references NODE [--json]
+apagent [-d DIR] change list NODE [--cursor CURSOR] [--json]
 apagent [-d DIR] change withdraw NODE ID
 apagent [-d DIR] deployment plan FILE [--json]
 apagent [-d DIR] deployment apply FILE [--json]
@@ -2317,6 +2322,9 @@ apagent policy check FILE POLICY [--json]
 apagent policy explain FILE POLICY
 apagent policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [--amount N] [--asset-id ID] [--fee N]
                [--close-to ADDR] [--clawback-from ADDR] [--rekey-to ADDR [--rekey-held]] [--answer CHECK-ID=FILE]... [--json]
+apagent [-d DIR] policy context NODE [--json]
+apagent [-d DIR] policy template NODE [--json]
+apagent policy template --role signer|cosigner [--json]
 apagent [-d DIR] --mcp --workspace WORKSPACE
 apagent --version
 ```
@@ -2329,11 +2337,14 @@ apagent --version
 | `node list` | The nodes, by name |
 | `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apagent-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apagent` when nothing is left |
 | `status` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
+| `keys`, `keytypes`, `references` | `list_keys`, `list_keytypes` and `list_references` for a person (`Agent.Keys`, `KeyTypes`, `References`, which the tools call): a table of each key's selector, label, type and generator; each type with the parameters it takes; each reference's name, type and Witness Key ID. `--json` prints the tool's result |
+| `change list` | `list_changes` (`Agent.Changes`): a page of this agent's changes on NODE, newest first, a line each with its ID, state, filing time and subject, and a stale mark or the operator's reason under it. A page that is not the last ends with the command for the next, `--cursor` set; `--json` prints the tool's result |
 | `change withdraw` | Withdraws a pending change of this agent's, of any kind (`DELETE /changes/{id}`), and prints what it was: its subject, when it was filed and its content's digest. NODE is a name from `nodes.yaml`, and ID is checked to be a change ID before it is put in a request. One withdrawn already is a success, so a run whose answer was lost can be repeated; one in any other state is `ErrChangeNotPending`, which names that state. A node answers another agent's change as it does one that does not exist. The plan names this command for a change the file does not ask for |
 | `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
 | `deployment apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
 | `deployment status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
-| `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apagentapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`): the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
+| `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apagentapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`), as `check`, `explain` and `try`: the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
+| `policy context`, `policy template` | `policy_context` and `policy_template` (`Agent.PolicyContext`, `PolicyTemplate`): what NODE evaluates policy with, as rows of its role, networks, assets and digests; and NODE's default document, or with `--role` the one APlane ships (`ShippedPolicyTemplate`), printed as it is. These read a node and need the credential directory, but for `--role`, which reads neither. `--json` prints the tool's result |
 | `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apagent is interrupted, and then exits 0. See [Agent Tools](#agent-tools) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only

@@ -240,7 +240,7 @@ func (s Service) inspectDeploymentLocked(req adminproto.InspectDeploymentRequest
 	for _, selector := range selected[start:end] {
 		key := adminproto.DeploymentKey{Selector: selector}
 		if metadata, served := index.KeyMetadata[selector]; served {
-			key = deploymentKey(selector, index.KeyTypes[selector], metadata, refs)
+			key = deploymentKey(selector, index.KeyTypes[selector], metadata, index.KeyMetadata, refs)
 			key.PolicySHA256, key.OwnPolicy = own[selector]
 			if !key.OwnPolicy {
 				key.PolicySHA256 = result.DefaultPolicySHA256
@@ -352,8 +352,10 @@ func ownPolicyDigests(np *policyruntime.NodePolicy, result *adminproto.Deploymen
 }
 
 // deploymentKey describes a served key from its public metadata, which its
-// load checked against the program's parameters.
-func deploymentKey(selector, keyType string, metadata productruntime.KeyPublicMetadata, refs referenceLibrary) adminproto.DeploymentKey {
+// load checked against the program's parameters. held is every key served,
+// which names the recipients the node holds.
+func deploymentKey(selector, keyType string, metadata productruntime.KeyPublicMetadata, held map[string]productruntime.KeyPublicMetadata,
+	refs referenceLibrary) adminproto.DeploymentKey {
 	key := adminproto.DeploymentKey{
 		Selector: selector, Served: true, KeyType: keyType, Category: metadata.Category, BaseKeyType: metadata.BaseKeyType, Label: metadata.Label,
 		Host: keyadmin.HostProfile(keyType, metadata.TemplateFingerprint, metadata.Host),
@@ -364,7 +366,14 @@ func deploymentKey(selector, keyType string, metadata productruntime.KeyPublicMe
 		return key
 	}
 	if bounds := key.Host.Bounds; bounds != nil {
-		key.Recipients, key.RecipientsDigest = boundary.RecipientList(metadata.Parameters[bounds.RecipientsParameter])
+		list := metadata.Parameters[bounds.RecipientsParameter]
+		key.Recipients, key.RecipientsDigest = boundary.RecipientList(list)
+		if list != "" {
+			addresses := strings.SplitN(list, ",", adminproto.MaxInspectedRecipients+1)
+			for _, address := range addresses[:min(len(addresses), adminproto.MaxInspectedRecipients)] {
+				key.RecipientList = append(key.RecipientList, adminproto.DeploymentRecipient{Address: address, Label: held[address].Label})
+			}
+		}
 	}
 	if host.RekeyList != nil {
 		key.RekeyTargets = strings.Count(metadata.Parameters[hostmeta.RekeyListEntriesParameter], ",") + 1

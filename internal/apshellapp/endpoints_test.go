@@ -145,7 +145,7 @@ func TestEndpointImportPointsCosignerKeyDocumentsAtEndpointsAdd(t *testing.T) {
 func TestEndpointCreateCosignerAndListContainNoCachedInventory(t *testing.T) {
 	dataDir := t.TempDir()
 	app := newEndpointTestApp(t, dataDir)
-	_, err := app.EndpointCreateCosigner(t.Context(), EndpointCreateCosignerRequest{
+	_, err := app.EndpointCreate(t.Context(), EndpointCreateRequest{Role: "cosigner",
 		Alias: "cosigner-local", URL: "ssh://127.0.0.1:2223",
 	})
 	if err != nil {
@@ -161,6 +161,37 @@ func TestEndpointCreateCosignerAndListContainNoCachedInventory(t *testing.T) {
 	show, err := app.EndpointShow(t.Context(), "cosigner-local")
 	if err != nil || show.Endpoint.URL != "ssh://127.0.0.1:2223" {
 		t.Fatalf("EndpointShow() = %#v, %v", show, err)
+	}
+}
+
+// A signer endpoint is created from its URL as from an envelope: the same
+// profile, the default signer when it is the only one, and a role that is
+// neither is refused.
+func TestEndpointCreateTakesASignerAsImportDoes(t *testing.T) {
+	created, imported := t.TempDir(), t.TempDir()
+	byURL, byEnvelope := newEndpointTestApp(t, created), newEndpointTestApp(t, imported)
+	if _, err := byURL.EndpointCreate(t.Context(), EndpointCreateRequest{Alias: "vault", Role: config.ClientEndpointRoleSigner, URL: "ssh://127.0.0.1:2222"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(imported, "vault.json"), []byte(`{"schema": "aplane.endpoint.v1", "url": "ssh://127.0.0.1:2222"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := byEnvelope.EndpointImport(t.Context(), EndpointImportRequest{Alias: "vault", Role: config.ClientEndpointRoleSigner, Path: filepath.Join(imported, "vault.json")}); err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(config.GetClientEndpointsPath(imported))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(config.GetClientEndpointsPath(created))
+	if err != nil || strings.ReplaceAll(string(got), created, "DIR") != strings.ReplaceAll(string(want), imported, "DIR") {
+		t.Fatalf("endpoints.yaml from a URL = %q, from an envelope %q (%v)", got, want, err)
+	}
+	if decision := byURL.StartupConnectDecision(); !decision.ShouldConnect || decision.SSHPort != 2222 {
+		t.Fatalf("startup decision = %+v, want the new signer", decision)
+	}
+	if _, err := byURL.EndpointCreate(t.Context(), EndpointCreateRequest{Alias: "other", Role: "admin", URL: "ssh://127.0.0.1:2224"}); err == nil {
+		t.Fatal("an endpoint of role admin was created")
 	}
 }
 
@@ -183,7 +214,7 @@ func TestEndpointUpsertsReportWhatBecameOfTheAlias(t *testing.T) {
 	}
 	cosigner := func(url string, dryRun bool) []string {
 		t.Helper()
-		result, err := app.EndpointCreateCosigner(t.Context(), EndpointCreateCosignerRequest{Alias: "cos", URL: url, DryRun: dryRun})
+		result, err := app.EndpointCreate(t.Context(), EndpointCreateRequest{Role: "cosigner", Alias: "cos", URL: url, DryRun: dryRun})
 		if err != nil {
 			t.Fatalf("EndpointCreateCosigner(%s, dry run %v) error = %v", url, dryRun, err)
 		}
@@ -455,7 +486,7 @@ func TestConcurrentEndpointCreatesPreserveBothAliases(t *testing.T) {
 		}) {
 			defer wg.Done()
 			<-start
-			_, err := item.app.EndpointCreateCosigner(context.Background(), EndpointCreateCosignerRequest{
+			_, err := item.app.EndpointCreate(context.Background(), EndpointCreateRequest{Role: "cosigner",
 				Alias: item.alias, URL: item.url,
 			})
 			errs <- err
@@ -489,7 +520,7 @@ func TestConcurrentEndpointCreatesReportAppliedPlan(t *testing.T) {
 	}
 
 	start := make(chan struct{})
-	results := make(chan *EndpointCreateCosignerResult, workers)
+	results := make(chan *EndpointCreateResult, workers)
 	errs := make(chan error, workers)
 	var wg sync.WaitGroup
 	for _, app := range apps {
@@ -497,7 +528,7 @@ func TestConcurrentEndpointCreatesReportAppliedPlan(t *testing.T) {
 		go func(app *App) {
 			defer wg.Done()
 			<-start
-			result, err := app.EndpointCreateCosigner(context.Background(), EndpointCreateCosignerRequest{
+			result, err := app.EndpointCreate(context.Background(), EndpointCreateRequest{Role: "cosigner",
 				Alias: "shared", URL: "ssh://cosigner.example:2223",
 			})
 			if err != nil {
@@ -678,7 +709,7 @@ func TestEndpointChangeReportsFailedConfigReload(t *testing.T) {
 	if err := os.WriteFile(config.GetConfigPath(dataDir), []byte("network: [unclosed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := app.EndpointCreateCosigner(context.Background(), EndpointCreateCosignerRequest{
+	_, err := app.EndpointCreate(context.Background(), EndpointCreateRequest{Role: "cosigner",
 		Alias: "cosigner", URL: "ssh://127.0.0.1:2223",
 	})
 	if err == nil || !strings.Contains(err.Error(), "endpoint change was saved, but reloading the client config failed") {

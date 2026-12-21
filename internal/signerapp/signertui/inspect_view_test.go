@@ -326,6 +326,45 @@ func TestInspectionFitsWithTheLongestValues(t *testing.T) {
 	}
 }
 
+// A key's recipients show on the smallest screen, each address whole with
+// its label whole on the row under it, however many rows the facts then
+// take: pgdown reaches them all.
+func TestInspectionShowsRecipientsAndLabels(t *testing.T) {
+	key := cosignedWire(strings.Repeat("a", 64))
+	key.Recipients = 12
+	for i := range 8 {
+		recipient := protocol.DeploymentRecipientWire{Address: fmt.Sprintf("%058d", i)}
+		if i%2 == 0 {
+			recipient.Label = fmt.Sprintf("treasury-%03d", i)
+		}
+		key.RecipientList = append(key.RecipientList, recipient)
+	}
+	key.RecipientList[7].Label = strings.Repeat("\u202e", keylabel.MaxBytes/3)
+	m := inspectingAgent(t, inspectionOf("one", key))
+	views := []string{requireFits(t, m, MinWidth, MinHeight)}
+	for range 6 {
+		m, _ = pressKeys(t, m, "pgdown")
+		views = append(views, requireFits(t, m, MinWidth, MinHeight))
+	}
+	var lines []string
+	for _, line := range strings.Split(strings.Join(views, "\n"), "\n") {
+		lines = append(lines, strings.TrimRight(line, " "))
+	}
+	all := strings.Join(lines, "\n")
+	for _, recipient := range key.RecipientList[:7] {
+		want := "Recipient:  " + recipient.Address
+		if recipient.Label != "" {
+			want += "\n" + `  label:    "` + recipient.Label + `"`
+		}
+		if !strings.Contains(all, want) {
+			t.Errorf("no view shows %q:\n%s", want, all)
+		}
+	}
+	if !strings.Contains(all, "and 4 more; the digest covers them") || strings.Contains(all, "\u202e") {
+		t.Errorf("views:\n%s", all)
+	}
+}
+
 // A long inspection is read page by page, each with the cursor and state of
 // the one before, and shown once whole. When the node moves meanwhile the
 // read starts again from nothing, a bounded number of times, counted afresh

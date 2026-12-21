@@ -69,7 +69,8 @@ apagent enroll finance-signer
 apagent enroll finance-cosigner
 ```
 
-Each request waits for the node's operator, who lists it:
+Each prints `pending` and the agent's fingerprint, and returns: the request
+waits at the node for its operator, who lists it:
 
 ```bash
 apadmin clients list
@@ -105,6 +106,20 @@ finance-signer    ok      signer     unlocked  agent       review
 
 Keep a cosigner on `review`. Its policy is the only thing that stops what it
 signs, so a second person should read every change to it.
+
+### Reading a node
+
+These read a node and change nothing; `--json` prints what the assistant's
+tool of the same name answers:
+
+```bash
+apagent keytypes finance-signer          # what it can generate, and the parameters
+apagent keys finance-signer              # what it holds, and who generated each
+apagent references finance-signer        # the cosigner keys its accounts can embed
+apagent change list finance-signer       # your changes, open and lately ended
+apagent policy context finance-signer    # its networks and ASA set
+apagent policy template finance-signer   # its default policy, to start from
+```
 
 ### Signing approvals
 
@@ -233,10 +248,8 @@ apagent deployment plan deployment.yaml
 
 It writes nothing. It lists each operation: keys to create, the reference and
 the policies to propose, and what waits on what. An error in a document blocks
-its operation, with the problem under it. A warning that no route can match
-`axfer`, since `transaction_types` rejects it, is expected here: these
-accounts move ALGO only. After the
-apply, `appolicy` tries the documents as the node holds them (below).
+its operation, with the problem under it. After the apply, `appolicy` tries
+the documents as the node holds them (below).
 
 ### Apply, and the operators' reviews
 
@@ -309,21 +322,21 @@ The first `permits the supplied transaction`; the second `rejects` it, citing
 The client is the `apshell` that spends. It needs the signer's address, and
 enrollment at both nodes. The status's `Spender` step gives these commands,
 at the addresses `apagent` uses: if the client reaches a node at another
-address, use that one. The signer's operator exports the address:
-
-```bash
-apadmin endpoint export --url ssh://signer.example.com:1127 --out vault.endpoint.json
-```
-
-In `apshell`, with that file:
+address, use that one. In `apshell`, add the signer by its address and ask it
+to enroll the client:
 
 ```text
-endpoints import --alias vault --role signer vault.endpoint.json
+endpoints create --alias vault --role signer --endpoint ssh://signer.example.com:1127
 enroll --label treasury-client
 ```
 
 `apshell` asks whether to trust the node's host key: compare it as for `apagent`.
-`enroll` prints the client's fingerprint. The signer's operator approves it:
+A script has nobody to ask, so it trusts only a host key it is given:
+`apshell -script FILE -trust-host-key SIGNER_HOST_KEY -trust-host-key COSIGNER_HOST_KEY`,
+each fingerprint as its operator read it with `ssh-keygen -lf`. Any listed key
+is accepted for any host the script contacts, so list only these two.
+`enroll` prints the client's fingerprint and returns. The signer's operator
+approves it:
 
 ```bash
 apadmin clients list
@@ -338,8 +351,9 @@ endpoints add ssh://cosigner.example.com:1127 --alias control
 ```
 
 `endpoints add` shows the connection it will make and asks to go on, then
-asks you to trust the cosigner's host key, and requests enrollment there. The cosigner's operator approves it the same way; then run
-the same `endpoints add` again. It ends with:
+asks you to trust the cosigner's host key, requests enrollment there, and
+returns, saying that setup waits for the cosigner's operator. They approve it
+the same way; then run the same `endpoints add` again. It ends with:
 
 ```text
 Connection control ready.

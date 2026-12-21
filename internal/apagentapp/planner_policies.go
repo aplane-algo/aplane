@@ -119,7 +119,12 @@ func (p *planner) desiredDocuments(op *Op, node string, keys []*deployment.Key) 
 			op.set(StatusBlocked, CodePolicyInvalid, "%s: %v", path, err)
 			return false
 		}
-		pending = append(pending, missing...)
+		// Documents often name the same keys.
+		for _, id := range missing {
+			if !slices.Contains(pending, id) {
+				pending = append(pending, id)
+			}
+		}
 		file := policyauthor.ParseBytes(path, data)
 		docs = append(docs, desiredDocument{selector: selector, path: path, doc: data, file: file, sha256: file.LoadedSHA256})
 		return true
@@ -144,6 +149,7 @@ func (p *planner) desiredDocuments(op *Op, node string, keys []*deployment.Key) 
 		for _, id := range pending {
 			names = append(names, id.String())
 		}
+		slices.Sort(names)
 		p.unresolved(op.ID, UnresolvedPlaceholders, "checked with placeholders for "+strings.Join(names, ", ")+"; checked again with the real selectors before filing")
 	}
 	for _, d := range docs {

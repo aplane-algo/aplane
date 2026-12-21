@@ -238,11 +238,11 @@ enroll --endpoint main
 connect main
 ```
 
-For a cosigner endpoint, the client can also create the endpoint profile manually
-when the operator already knows the client-reachable URL:
+The client can also create an endpoint profile from the client-reachable URL,
+without an envelope, when it is known:
 
 ```bash
-endpoints create --alias local-cosigner \
+endpoints create --alias local-cosigner --role cosigner \
   --endpoint ssh://cosigner.example.com:1127
 enroll --endpoint local-cosigner
 endpoints discover-cosigners
@@ -307,7 +307,7 @@ Useful local commands:
 endpoints list
 endpoints show main
 endpoints import --alias main --role signer --dry-run signer.endpoint.json
-endpoints create --alias local-cosigner --endpoint ssh://127.0.0.1:2223
+endpoints create --alias local-cosigner --role cosigner --endpoint ssh://127.0.0.1:2223
 endpoints delete old-signer
 ```
 

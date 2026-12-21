@@ -952,7 +952,7 @@ All apshell connections to the signer use SSH tunneling, regardless of whether t
   endpoint record to reach the node it enrolls with
 
 **Bootstrap requirement:**
-Non-interactive modes (scripts, JS runner) reject unknown SSH hosts — they require the signer's host key to already be in `known_hosts`. Users must first connect interactively with `apshell` (via `connect` or `enroll`), which prompts for TOFU host key approval and saves it. After that, scripts and automation can connect without prompts.
+Non-interactive modes (scripts, the JS runner, MCP) reject unknown SSH hosts: the host key must already be in `known_hosts`, put there by an interactive `apshell` (`connect` or `enroll`), which prompts for TOFU host key approval and saves it. A script alone may instead be given fingerprints with `apshell -script FILE -trust-host-key SHA256:...` (repeatable): a host key not yet known is trusted and pinned only if its fingerprint is one listed, and refused otherwise, so there is no trust on first use. The fingerprints come from the nodes' operators (apadmin's Settings shows "SSH fingerprint"); the refusal shows the one presented, for comparison, never as a flag to paste. A listed fingerprint is not bound to a host, so any listed key is accepted for any host the script contacts. The flag is a usage error in any other mode. Once a key is pinned, scripts and automation connect without prompts.
 
 The `enroll` flow (or an operator import of the public key) is the only bootstrap path: one operator decision enrolls the client's key, and that key is the client's whole credential. This is a single trust decision that fully onboards the client; the client does not wait for it, and connects once it has been made.
 

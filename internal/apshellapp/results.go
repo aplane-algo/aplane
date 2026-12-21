@@ -785,9 +785,8 @@ type EndpointImportResult struct {
 	RenderLines []string
 }
 
-// EndpointCreateCosignerResult describes manual creation of a cosigner endpoint
-// profile.
-type EndpointCreateCosignerResult struct {
+// EndpointCreateResult describes manual creation of an endpoint profile.
+type EndpointCreateResult struct {
 	Alias       string
 	Role        string
 	URL         string

@@ -149,3 +149,9 @@ func describeChange(node string, c signerapi.Change) (subject, op string) {
 	}
 	return "a change of kind " + c.Kind, ""
 }
+
+// ChangeSubject says what a change is for, in the words a plan uses.
+func ChangeSubject(c signerapi.Change) string {
+	subject, _ := describeChange("", c)
+	return subject
+}
