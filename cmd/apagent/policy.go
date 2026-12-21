@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"io"
@@ -18,17 +19,22 @@ import (
 
 // policyFlags are the flags each policy verb takes.
 var policyFlags = map[string][]string{
-	"check":   {"json"},
-	"explain": nil,
-	"try":     {"json", "from", "to", "amount", "asset-id", "network", "fee", "close-to", "clawback-from", "rekey-to", "rekey-held", "answer"},
+	"check":    {"json"},
+	"explain":  nil,
+	"try":      {"json", "from", "to", "amount", "asset-id", "network", "fee", "close-to", "clawback-from", "rekey-to", "rekey-held", "answer"},
+	"context":  {"json"},
+	"template": {"json", "role"},
 }
 
 // parsePolicy parses apagent policy's arguments: a verb, the deployment file,
 // the policy file, and the verb's flags, as check_policy, explain_policy and
-// try_policy take their arguments.
-func parsePolicy(args []string, stdout, stderr io.Writer) (func(dir string) int, int, bool) {
+// try_policy take their arguments; or context and a node, or template and a
+// node or a role, as policy_context and policy_template take theirs. It
+// reports whether the command is offline, reading no credential directory.
+func parsePolicy(ctx context.Context, args []string, stdout, stderr io.Writer) (func(dir string) int, bool, int, bool) {
 	flags := newFlagSet("apagent policy", stderr)
 	asJSON := flags.Bool("json", false, "print the result as JSON")
+	role := flags.String("role", "", "template: signer or cosigner, for the default APlane ships")
 	var try apagentapp.TryPolicyParams
 	flags.StringVar(&try.From, "from", "", "the sender: an address or @node.label")
 	flags.StringVar(&try.To, "to", "", "the receiver, as --from, or self for the sender")
@@ -57,7 +63,7 @@ func parsePolicy(args []string, stdout, stderr io.Writer) (func(dir string) int,
 	})
 	operands, code, ok := parseOperands(flags, args)
 	if !ok {
-		return nil, code, false
+		return nil, false, code, false
 	}
 	verb := ""
 	if len(operands) > 0 {
@@ -70,23 +76,42 @@ func parsePolicy(args []string, stdout, stderr io.Writer) (func(dir string) int,
 			problem = "policy " + verb + " takes no --" + f.Name
 		}
 	})
+	// The operands after the verb: a node, or with --role none, for the
+	// verbs that read a node; the files for the others.
+	want := 3
 	switch {
-	case !known || len(operands) != 3 || problem != "":
+	case verb == "context", verb == "template" && *role == "":
+		want = 2
+	case verb == "template":
+		want = 1
+	}
+	switch {
+	case !known || len(operands) != want || problem != "":
 	case verb == "try" && (try.From == "" || try.To == "" || try.Network == ""):
 		problem = "policy try needs --from, --to and --network"
 	case try.RekeyHeld && try.RekeyTo == "":
 		problem = "--rekey-held needs --rekey-to"
 	}
-	if !known || len(operands) != 3 || problem != "" {
+	if !known || len(operands) != want || problem != "" {
 		if problem != "" {
 			writeln(stderr, "apagent: "+problem)
 		}
 		writeln(stderr, "usage: "+synopses["policy"])
-		return nil, exitUsage, false
+		return nil, false, exitUsage, false
+	}
+	switch verb {
+	case "context":
+		return func(dir string) int { return runPolicyContext(ctx, dir, operands[1], *asJSON, stdout, stderr) }, false, exitOK, true
+	case "template":
+		req := apagentapp.PolicyTemplateRequest{Role: *role}
+		if want == 2 {
+			req.Node = operands[1]
+		}
+		return func(dir string) int { return runPolicyTemplate(ctx, dir, req, *asJSON, stdout, stderr) }, req.Role != "", exitOK, true
 	}
 	return func(string) int {
 		return runPolicy(verb, operands[1], operands[2], try, answers, *asJSON, stdout, stderr)
-	}, exitOK, true
+	}, true, exitOK, true
 }
 
 // runPolicy checks, explains or tries the policy file at path, as the

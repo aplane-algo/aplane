@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/apshellcli"
 	bootstrap "github.com/aplane-algo/aplane/internal/bootstrap/shell"
 	"github.com/aplane-algo/aplane/internal/clientlog"
@@ -28,7 +29,15 @@ func main() {
 	scriptFile := flag.String("script", "", "Execute script file and exit")
 	jsScript := flag.String("js", "", "Execute JavaScript script file (use '-' for stdin)")
 	jsExpr := flag.String("e", "", "Execute JavaScript expression")
+	var hostKeys apshellapp.ScriptHostKeys
+	flag.Func("trust-host-key", "With -script: trust this SSH host key fingerprint (SHA256:...) on first contact, for any host the script contacts; repeatable", hostKeys.Add)
 	flag.Parse()
+	// -mcp, -e and -js each win over -script, so the flag would be dropped.
+	runsScript := *scriptFile != "" && !*mcpMode && *jsExpr == "" && *jsScript == ""
+	if len(hostKeys) > 0 && !runsScript {
+		fmt.Fprintln(os.Stderr, "Error: -trust-host-key is only for -script, and -script does not run with -mcp, -e or -js")
+		os.Exit(2)
+	}
 
 	// Handle early-exit flags
 	if *printVersion {
@@ -79,7 +88,7 @@ func main() {
 	} else if *jsScript != "" {
 		apshellcli.RunJSScriptMode(startup.Network, startup.Config, startup.DataDir, *jsScript)
 	} else if *scriptFile != "" {
-		apshellcli.RunScriptMode(startup.Network, startup.Config, startup.DataDir, *scriptFile)
+		apshellcli.RunScriptMode(startup.Network, startup.Config, startup.DataDir, *scriptFile, hostKeys)
 	} else {
 		apshellcli.StartREPL(startup.Network, startup.Config, startup.DataDir)
 	}

@@ -6,6 +6,17 @@ package adminproto
 // MaxInspectedSelectors bounds the keys one deployment inspection names.
 const MaxInspectedSelectors = 1024
 
+// MaxInspectedRecipients bounds the addresses of a key's recipient list one
+// inspection lists; the count and the digest cover the whole list.
+const MaxInspectedRecipients = 8
+
+// DeploymentRecipient is an address of a key's recipient list, with the
+// label of the node's own key at that address, if it holds one.
+type DeploymentRecipient struct {
+	Address string
+	Label   string
+}
+
 // DeploymentAgent is an agent a deployment inspection can select: one
 // enrolled, one a key the node serves records as its generator, or one that
 // filed a change the queue still holds.
@@ -122,9 +133,11 @@ type DeploymentKey struct {
 	Host *PreparedHostProfile
 	// Recipients counts the list in the parameter Host's bounds name and
 	// RecipientsDigest is the list's digest; both are empty when they name
-	// none.
+	// none. RecipientList is the list's first MaxInspectedRecipients
+	// addresses, in its order.
 	Recipients       int
 	RecipientsDigest string
+	RecipientList    []DeploymentRecipient
 	// RekeyTargets counts the program's rekey-to list.
 	RekeyTargets int
 	// CosignerKeyID is the Witness Key ID the program requires, and

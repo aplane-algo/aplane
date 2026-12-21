@@ -49,6 +49,7 @@ func TestEndpointCreateCosignerCommandWritesManualEndpoint(t *testing.T) {
 	result, err := state.cmdEndpoints([]string{
 		"create",
 		"--alias", "cosigner-local",
+		"--role", "cosigner",
 		"--endpoint", "ssh://127.0.0.1:2223",
 	}, nil)
 	if err != nil {
@@ -149,7 +150,7 @@ func TestEndpointCommandMachineResults(t *testing.T) {
 	}{
 		{[]string{"import", "--alias", "main", "--role", "signer", envelopePath},
 			`{"mode":"import","alias":"main","role":"signer","url":"ssh://127.0.0.1:2223","created":true}`},
-		{[]string{"create", "--alias", "cos", "--endpoint", "ssh://127.0.0.1:3333"},
+		{[]string{"create", "--alias", "cos", "--role", "cosigner", "--endpoint", "ssh://127.0.0.1:3333"},
 			`{"mode":"create","alias":"cos","role":"cosigner","url":"ssh://127.0.0.1:3333","created":true}`},
 		{[]string{"list"},
 			`[{"alias":"cos","role":"cosigner","url":"ssh://127.0.0.1:3333","default":false},{"alias":"main","role":"signer","url":"ssh://127.0.0.1:2223","default":true}]`},
@@ -211,11 +212,14 @@ func TestEndpointWritersRefuseChangingTheSignerRole(t *testing.T) {
 		wantErr string
 	}{
 		{"create", shell, func(string) []string {
-			return []string{"create", "--alias", "primary", "--endpoint", "ssh://127.0.0.1:4444"}
+			return []string{"create", "--alias", "primary", "--role", "cosigner", "--endpoint", "ssh://127.0.0.1:4444"}
 		}, roleRefusal},
 		{"create over MCP", overMCP, func(string) []string {
-			return []string{"create", "--alias", "primary", "--endpoint", "ssh://127.0.0.1:4444"}
+			return []string{"create", "--alias", "primary", "--role", "cosigner", "--endpoint", "ssh://127.0.0.1:4444"}
 		}, roleRefusal},
+		{"create a signer over MCP", overMCP, func(string) []string {
+			return []string{"create", "--alias", "other", "--role", "signer", "--endpoint", "ssh://127.0.0.1:5555"}
+		}, "endpoints create --role signer is unavailable through MCP; use endpoints import with the operator's envelope, or apshell directly"},
 		{"import", shell, func(envelope string) []string {
 			return []string{"import", "--alias", "primary", "--role", "cosigner", envelope}
 		}, roleRefusal},
@@ -324,7 +328,7 @@ func TestEndpointAliasCommandsSeeEndpointsAddedElsewhere(t *testing.T) {
 		currentCommandCtx: context.Background(),
 	}
 	other := apshellapp.New(eng, cfg, dataDir)
-	if _, err := other.EndpointCreateCosigner(context.Background(), apshellapp.EndpointCreateCosignerRequest{
+	if _, err := other.EndpointCreate(context.Background(), apshellapp.EndpointCreateRequest{Role: "cosigner",
 		Alias: "added", URL: "ssh://127.0.0.1:2223",
 	}); err != nil {
 		t.Fatal(err)
@@ -344,10 +348,10 @@ func TestEndpointAliasCommandsSeeEndpointsAddedElsewhere(t *testing.T) {
 
 func TestEndpointArgParsersShareFlagRules(t *testing.T) {
 	importArgs := []string{"--alias", "a", "--role", "signer", "env.json"}
-	createArgs := []string{"--alias", "a", "--endpoint", "ssh://h:22"}
+	createArgs := []string{"--alias", "a", "--role", "signer", "--endpoint", "ssh://h:22"}
 	parse := map[string]func([]string) error{
 		"import": func(args []string) error { _, err := parseEndpointImportArgs(args); return err },
-		"create": func(args []string) error { _, err := parseEndpointCreateCosignerArgs(args); return err },
+		"create": func(args []string) error { _, err := parseEndpointCreateArgs(args); return err },
 	}
 	base := map[string][]string{"import": importArgs, "create": createArgs}
 	for name, run := range parse {
@@ -370,9 +374,15 @@ func TestEndpointArgParsersShareFlagRules(t *testing.T) {
 			t.Errorf("%s unknown flag: error = %v", name, err)
 		}
 	}
+	// Both name the role of the endpoint they write.
+	for name, args := range map[string][]string{"import": {"--alias", "a", "env.json"}, "create": {"--alias", "a", "--endpoint", "ssh://h:22"}} {
+		if err := parse[name](args); err == nil || !strings.HasPrefix(err.Error(), "usage: endpoints "+name) {
+			t.Errorf("%s without --role: error = %v, want usage", name, err)
+		}
+	}
 	// The cosigner port was retired: the node's SSH server forwards to its
 	// own REST listener, so the client never chose it.
-	if err := parse["create"]([]string{"--alias", "a", "--endpoint", "ssh://h:22", "--cosignerport", "12270"}); err == nil ||
+	if err := parse["create"]([]string{"--alias", "a", "--role", "cosigner", "--endpoint", "ssh://h:22", "--cosignerport", "12270"}); err == nil ||
 		!strings.Contains(err.Error(), "--cosignerport") {
 		t.Errorf("create accepted the retired --cosignerport flag: %v", err)
 	}

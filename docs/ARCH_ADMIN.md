@@ -1134,6 +1134,8 @@ audit entry, as no other listing does.
   `generate_key`'s preparation shows it), `recipients` and
   `recipients_digest` (the count and digest of the list in the parameter
   `host.bounds.recipients_parameter` names; absent when it names none),
+  `recipient_list[]` (the list's first 8 addresses, `adminproto.MaxInspectedRecipients`,
+  each `address` with the `label` of the key the node holds there, if any),
   `rekey_targets`, `cosigner_key_id` (the whole Witness Key ID), `reference_names[]` (at most 8, with
   `reference_names_omitted`), `own_policy`, and `policy_sha256`, the digest
   of the document that governs it: its own, or the node default.
@@ -2401,7 +2403,8 @@ identifies the current screen. The enum has families for:
   notice for anything that could not be read or is not saved, the keys
   selected, each marked `own`, `default` or `not served`, and the selected
   key's facts: label, key type, what its signing contract limits (transfer
-  kinds and fee, the count and whole digest of its recipient list, who may
+  kinds and fee, the count, first addresses (labelled where the node holds
+  the key) and whole digest of its recipient list, who may
   rekey it) in the words of the generation review
   (`internal/signerapp/policyreview/account.go`) or, without a contract, what
   its program authorizes, its cosigner, the whole Witness Key ID, the library

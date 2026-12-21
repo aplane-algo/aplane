@@ -299,8 +299,9 @@ func (r *REPLState) renderCosignerSetupReview(plan apshellapp.CosignerSetupPlan)
 }
 
 func (r *REPLState) printCosignerEnrollmentWait(clientFingerprint string) {
-	r.progressPrintln("Waiting for approval. In apadmin on the cosigner, open the Client Enrollment Request")
-	r.progressPrintln("and compare its full fingerprint with this one before approving:")
+	// The node queues the request and answers at once: nothing here waits for
+	// the operator.
+	r.progressPrintln("Asking the cosigner to enroll this client's key. Its operator compares the request in apadmin")
+	r.progressPrintln("with this complete fingerprint before approving it:")
 	r.progressPrintln("  " + clientFingerprint)
-	r.progressPrintln("Leave this shell open while the cosigner operator approves or rejects the request.")
 }

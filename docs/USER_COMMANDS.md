@@ -1021,7 +1021,7 @@ the node keeps the registry of enrolled keys. `endpoints add`,
 | Situation | Behavior |
 |---|---|
 | Same URL | The connection is reused with its custom key and known-hosts paths |
-| Key not enrolled, `ssh://` | An enrollment request is queued at the cosigner and setup stops with the connection configured; the cosigner's operator approves it later, then rerun setup |
+| Key not enrolled, `ssh://` | An enrollment request is queued at the cosigner and setup stops with the connection configured; the cosigner's operator approves it later, then run the same `endpoints add` again |
 | Key revoked, `ssh://` | Enrollment is requested again the same way |
 | Cosigner locked | Configuration is kept; unlock it in apadmin and rerun |
 | Cancelled midway | Completed effects are reported and kept for the rerun |
@@ -1062,11 +1062,13 @@ are never offered for removal.
 `--dry-run` validates the input and reports the proposed route without writing
 files, changing host trust, requesting enrollment, or contacting the cosigner.
 Script use requires the URL, `--alias` for a new connection, and an already
-trusted SSH host. If enrollment is pending, the command returns so the operator
-can approve later; rerun setup afterwards.
-First-use trust and conflicting replacements require an interactive shell.
-`endpoints add` is not available through MCP; the other `endpoints`
-subcommands are.
+trusted SSH host, or its fingerprint given with `-trust-host-key` (see
+[script](#script)). If enrollment is pending, the command returns at once, so
+the operator can approve later; then run the same `endpoints add` again.
+Conflicting replacements require an interactive shell.
+`endpoints add` is not available through MCP, nor is `endpoints create
+--role signer`: through MCP a signer endpoint comes only from the operator's
+envelope, by `endpoints import`. The other `endpoints` subcommands are.
 
 **Examples:**
 
@@ -1111,7 +1113,7 @@ endpoints list
 endpoints show <alias>
 endpoints public-key [<alias>]
 endpoints add [<cosigner-url>] [--alias <alias>] [--replace] [--dry-run]
-endpoints create --alias <alias> --endpoint <url> [--dry-run]
+endpoints create --alias <alias> --role signer|cosigner --endpoint <url> [--dry-run]
 endpoints import --alias <alias> --role signer|cosigner [--dry-run] <endpoint-json>
 endpoints discover-cosigners
 endpoints delete <alias>
@@ -1132,9 +1134,10 @@ Re-importing with the same alias replaces that alias's role and URL; its
 signer endpoint keeps `role: signer`: importing or creating its alias as a
 cosigner is refused.
 
-`endpoints create` manually writes a `role: cosigner` endpoint profile without an
-exported endpoint envelope. `--endpoint` is the client-reachable endpoint URL,
-usually `ssh://host[:ssh-port]`. The cosigner's REST port is not part of the
+`endpoints create` writes the same endpoint profile as `endpoints import`,
+from the URL instead of an exported envelope, with the same roles and the same
+rules for replacing an alias. `--endpoint` is the client-reachable endpoint URL,
+usually `ssh://host[:ssh-port]`. The node's REST port is not part of the
 profile: an `ssh://` node forwards every client channel to its own listener.
 It writes routing only. The client's key is still enrolled with
 `enroll --endpoint <alias>`, and SSH host trust still uses the
@@ -1151,7 +1154,8 @@ operations perform this discovery automatically for the keys they require.
 endpoints import --alias main --role signer signer.endpoint.json
 endpoints import --alias local-cosigner --role cosigner cosigner.endpoint.json
 endpoints import --alias main --role signer --dry-run signer.endpoint.json
-endpoints create --alias local-cosigner --endpoint ssh://127.0.0.1:2223
+endpoints create --alias main --role signer --endpoint ssh://127.0.0.1:2222
+endpoints create --alias local-cosigner --role cosigner --endpoint ssh://127.0.0.1:2223
 enroll --endpoint main
 enroll --endpoint local-cosigner
 connect main
@@ -2088,6 +2092,17 @@ exits with status 1.
 ```
 script <file>
 ```
+
+A script has nobody to ask whether to trust an SSH host key it has not seen,
+so it refuses one, unless `apshell --script <file>` was given its fingerprint
+with `-trust-host-key SHA256:...` (repeatable). Get the fingerprint from the
+node's operator, who reads it in apadmin's Settings ("SSH fingerprint") or
+with `ssh-keygen -lf "$APSIGNER_DATA/.ssh/ssh_host_key.pub"`; a refusal shows
+the fingerprint the host presented, to compare with theirs. The key is then
+pinned as an interactive `y` pins it. A fingerprint is not tied to a host:
+any listed key is accepted for any host the script contacts, so list only the
+keys of the nodes it uses. `-trust-host-key` is for `--script` only, and is a
+usage error with `-mcp`, `-e` or `-js`, which run instead of the script.
 
 **Examples:**
 ```

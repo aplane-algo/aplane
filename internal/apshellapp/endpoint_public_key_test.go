@@ -47,7 +47,7 @@ func writeEndpointIdentity(t *testing.T, dataDir, passphrase string) ssh.PublicK
 func endpointForPublicKey(t *testing.T, dataDir string) *App {
 	t.Helper()
 	app := newEndpointTestApp(t, dataDir)
-	if _, err := app.EndpointCreateCosigner(t.Context(), EndpointCreateCosignerRequest{
+	if _, err := app.EndpointCreate(t.Context(), EndpointCreateRequest{Role: "cosigner",
 		Alias: "cosigner-local", URL: "ssh://127.0.0.1:2223",
 	}); err != nil {
 		t.Fatal(err)

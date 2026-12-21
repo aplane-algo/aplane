@@ -27,10 +27,12 @@ type EndpointImportRequest struct {
 	DryRun bool
 }
 
-// EndpointCreateCosignerRequest creates or replaces one client-local cosigner
-// endpoint profile without requiring an exported endpoint envelope.
-type EndpointCreateCosignerRequest struct {
+// EndpointCreateRequest creates or replaces one client-local signer or
+// cosigner endpoint profile from its URL, without an exported endpoint
+// envelope.
+type EndpointCreateRequest struct {
 	Alias  string
+	Role   string
 	URL    string
 	DryRun bool
 }
@@ -177,9 +179,10 @@ func isCosignerKeyDocument(data []byte) bool {
 	return discriminator.Schema == witness.PublicReferenceSchema
 }
 
-// EndpointCreateCosigner creates or replaces a client-local cosigner endpoint
-// profile. It does not copy host-key trust or cosigner key inventory.
-func (a *App) EndpointCreateCosigner(_ context.Context, req EndpointCreateCosignerRequest) (*EndpointCreateCosignerResult, error) {
+// EndpointCreate creates or replaces a client-local endpoint profile from its
+// URL, as EndpointImport does from an envelope. It does not copy host-key
+// trust or cosigner key inventory.
+func (a *App) EndpointCreate(_ context.Context, req EndpointCreateRequest) (*EndpointCreateResult, error) {
 	if err := config.ValidateClientEndpointAlias(req.Alias); err != nil {
 		return nil, fmt.Errorf("endpoint alias is required: %w", err)
 	}
@@ -187,12 +190,12 @@ func (a *App) EndpointCreateCosigner(_ context.Context, req EndpointCreateCosign
 		return nil, fmt.Errorf("endpoint URL is required")
 	}
 
-	endpointPlan, err := a.upsertEndpoint(req.Alias, config.ClientEndpointConfig{Role: config.ClientEndpointRoleCosigner, URL: req.URL}, req.DryRun)
+	endpointPlan, err := a.upsertEndpoint(req.Alias, config.ClientEndpointConfig{Role: req.Role, URL: req.URL}, req.DryRun)
 	if err != nil {
 		return nil, err
 	}
 
-	result := &EndpointCreateCosignerResult{
+	result := &EndpointCreateResult{
 		Alias:   req.Alias,
 		Role:    endpointPlan.Endpoint.Role,
 		URL:     endpointPlan.Endpoint.URL,

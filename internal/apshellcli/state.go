@@ -58,6 +58,12 @@ type REPLState struct {
 	// AutoConfirm skips interactive confirmation prompts (for MCP mode).
 	AutoConfirm bool
 
+	// Script is set in apshell -script mode, and ScriptHostKeys are the host
+	// keys the script may trust on first contact, as -trust-host-key named
+	// them.
+	Script         bool
+	ScriptHostKeys apshellapp.ScriptHostKeys
+
 	// HostKeyApprovalContext overrides the default stdin-based TOFU prompt.
 	// Set by embedded hosts that own stdin and route approval through their
 	// UI.

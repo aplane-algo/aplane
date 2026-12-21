@@ -355,7 +355,7 @@ func (a *App) CompleteCosignerSetup(ctx context.Context, plan CosignerSetupPlan,
 		if pending {
 			result.EnrollmentPending = true
 			result.RenderLines = cosignerSetupRenderLines(result, nil)
-			return result, fmt.Errorf("%w: have the operator approve this client's key in apadmin at %s, then rerun setup for %s", ErrCosignerSetupEnrollmentPending, endpoint.URL, plan.Alias)
+			return result, fmt.Errorf("%w: once the operator approves this client's key in apadmin at %s, run '%s' again", ErrCosignerSetupEnrollmentPending, endpoint.URL, rerunCosignerSetup(result))
 		}
 		result.Enrolled = true
 		inspection, err = a.eng.InspectCosignerEndpointWithHostKeyApproval(ctx, endpoint, approve)
@@ -377,8 +377,8 @@ func (a *App) CompleteCosignerSetup(ctx context.Context, plan CosignerSetupPlan,
 	case engine.NodeRoleCosigner:
 	case config.ClientEndpointRoleSigner:
 		return result, fmt.Errorf(
-			"%w: %s reports the signer role; set up a signer connection with 'endpoints import --alias <alias> --role signer <endpoint-json>', then 'enroll' and 'connect'",
-			ErrCosignerSetupNotCosigner, endpoint.URL,
+			"%w: %s reports the signer role; set up a signer connection with 'endpoints create --alias <alias> --role signer --endpoint %s', then 'enroll' and 'connect'",
+			ErrCosignerSetupNotCosigner, endpoint.URL, endpoint.URL,
 		)
 	case "":
 		return result, fmt.Errorf("%w: %s did not report a node role", ErrCosignerSetupRoleUnverified, endpoint.URL)
@@ -500,6 +500,12 @@ func cosignerSetupRoutes(alias string, status engine.CosignerStatusResult) *Cosi
 	return routes
 }
 
+// rerunCosignerSetup is the command that takes setup up again for the
+// connection result is for.
+func rerunCosignerSetup(result *CosignerSetupResult) string {
+	return fmt.Sprintf("endpoints add %s --alias %s", result.URL, result.Alias)
+}
+
 func cosignerSetupRenderLines(result *CosignerSetupResult, accountLabel func(string) string) []string {
 	if result.DryRun {
 		return []string{
@@ -512,7 +518,7 @@ func cosignerSetupRenderLines(result *CosignerSetupResult, accountLabel func(str
 		return []string{
 			fmt.Sprintf("Connection %s configured; the cosigner has not enrolled this client's key yet.", result.Alias),
 			"An enrollment request is waiting for the cosigner's operator (apadmin, Enrolled Clients).",
-			fmt.Sprintf("Rerun setup for %s once it is approved.", result.Alias),
+			fmt.Sprintf("Once it is approved, run '%s' again.", rerunCosignerSetup(result)),
 		}
 	}
 	if !result.Connected {

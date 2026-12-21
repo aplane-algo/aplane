@@ -904,7 +904,7 @@ create_client_cosigner_endpoint() {
     cosigner_ssh_port="$(read_node_endpoint_field "$COSIGNER_CONTAINER" ssh_port)"
     [ -n "$cosigner_ssh_port" ] || die "could not read cosigner SSH port"
 
-    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'endpoints create --alias local-cosigner --endpoint ssh://cosigner:%s\nendpoints show local-cosigner\n' '$cosigner_ssh_port' > /tmp/create-cosigner-endpoint.script"
+    docker_exec_as_tester "$CLIENT_CONTAINER" "printf 'endpoints create --alias local-cosigner --role cosigner --endpoint ssh://cosigner:%s\nendpoints show local-cosigner\n' '$cosigner_ssh_port' > /tmp/create-cosigner-endpoint.script"
     if ! out="$(docker_exec_as_tester "$CLIENT_CONTAINER" ". /home/$TEST_USER/aplane/apclient/apenv.sh && \
         apshell -script /tmp/create-cosigner-endpoint.script 2>&1")"; then
         printf '%s\n' "$out" >&2

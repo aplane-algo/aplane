@@ -222,6 +222,54 @@ func TestAutomationGetsNoHostKeyPrompt(t *testing.T) {
 	}
 }
 
+// A script trusts a host key it has not seen only when apshell was given its
+// fingerprint, and says so; any other it refuses, saying how to give one.
+func TestAScriptTrustsOnlyTheHostKeysItWasGiven(t *testing.T) {
+	named := "SHA256:" + strings.Repeat("A", 43)
+	var keys apshellapp.ScriptHostKeys
+	if err := keys.Add(named); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "SHA256:abc", "MD5:" + strings.Repeat("A", 43), strings.Repeat("A", 43)} {
+		if err := keys.Add(bad); err == nil {
+			t.Errorf("Add(%q) took it", bad)
+		}
+	}
+	var out bytes.Buffer
+	state := &REPLState{Out: &out, AutoConfirm: true, Script: true, ScriptHostKeys: keys}
+	if approved, err := buildHostKeyApproval(state)("signer.example:1127", named); err != nil || !approved {
+		t.Fatalf("approval of the named key = %v, %v", approved, err)
+	}
+	if !strings.Contains(out.String(), "signer.example:1127") || !strings.Contains(out.String(), named) || !strings.Contains(out.String(), "-trust-host-key") {
+		t.Fatalf("printed %q", out.String())
+	}
+	other := "SHA256:" + strings.Repeat("B", 43)
+	// A script is told where the fingerprint to pass comes from, and is shown
+	// the one presented to compare, never as a flag ready to paste.
+	approved, err := buildHostKeyApproval(state)("signer.example:1127", other)
+	if approved || err == nil || !strings.Contains(err.Error(), "presents "+other) || !strings.Contains(err.Error(), `"SSH fingerprint"`) ||
+		!strings.Contains(err.Error(), "with -trust-host-key") || strings.Contains(err.Error(), "-trust-host-key "+other) {
+		t.Fatalf("approval of another key = %v, %v", approved, err)
+	}
+	// MCP has no -trust-host-key, so it is not told of it.
+	mcp := &REPLState{Out: io.Discard, AutoConfirm: true}
+	if approved, err := buildHostKeyApproval(mcp)("signer.example:1127", named); approved || err == nil || strings.Contains(err.Error(), "trust-host-key") {
+		t.Fatalf("approval under MCP = %v, %v", approved, err)
+	}
+}
+
+// The enrollment request returns at once, and what is printed meanwhile says
+// nothing of waiting for the operator.
+func TestCosignerEnrollmentNoticeDoesNotWait(t *testing.T) {
+	var lines []string
+	state := &REPLState{Out: io.Discard, ProgressLine: func(line string) { lines = append(lines, line) }}
+	state.printCosignerEnrollmentWait("SHA256:abc")
+	text := strings.Join(lines, "\n")
+	if !strings.Contains(text, "  SHA256:abc") || strings.Contains(text, "Waiting") || strings.Contains(text, "open") {
+		t.Fatalf("notice = %q", text)
+	}
+}
+
 func TestIdentityCreatedIsAnnouncedAsProgress(t *testing.T) {
 	var lines []string
 	state := &REPLState{Out: io.Discard, ProgressLine: func(line string) { lines = append(lines, line) }}
@@ -390,7 +438,18 @@ func TestEndpointsAddIsBlockedForAutomationOnly(t *testing.T) {
 	if err := guardAutomatedEndpoints([]string{"add", "ssh://cosigner.example"}); err == nil {
 		t.Fatal("guardAutomatedEndpoints() allowed guided setup")
 	}
-	for _, args := range [][]string{{"list"}, {"show", "field"}, {"import", "--alias", "a"}, {"create"}, {"discover-cosigners"}, nil} {
+	// A signer endpoint from a URL alone is no new way for automation to set
+	// or re-point one; however its flags are spelled, it is refused.
+	for _, args := range [][]string{
+		{"create", "--alias", "vault", "--role", "signer", "--endpoint", "ssh://signer.example:1127"},
+		{"create", "-r", "signer", "--endpoint", "ssh://signer.example:1127", "--alias", "vault", "--dry-run"},
+	} {
+		if err := guardAutomatedEndpoints(args); err == nil || !strings.Contains(err.Error(), "unavailable through MCP") {
+			t.Fatalf("guardAutomatedEndpoints(%v) error = %v, want refused", args, err)
+		}
+	}
+	for _, args := range [][]string{{"list"}, {"show", "field"}, {"import", "--alias", "a"}, {"create"},
+		{"create", "--alias", "control", "--role", "cosigner", "--endpoint", "ssh://cosigner.example:1127"}, {"discover-cosigners"}, nil} {
 		if err := guardAutomatedEndpoints(args); err != nil {
 			t.Fatalf("guardAutomatedEndpoints(%v) error = %v, want allowed", args, err)
 		}

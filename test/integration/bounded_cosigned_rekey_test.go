@@ -113,8 +113,8 @@ func newCosignedNode(t *testing.T, cosignerKeyType string) *cosignedNode {
 
 	clientEngine := engine.NewEngine("testnet")
 	const alias = "integration-cosigned-route"
-	if _, err := apshellapp.New(clientEngine, config.DefaultConfig(), clientDataDir).EndpointCreateCosigner(context.Background(),
-		apshellapp.EndpointCreateCosignerRequest{Alias: alias, URL: cosigner.URL}); err != nil {
+	if _, err := apshellapp.New(clientEngine, config.DefaultConfig(), clientDataDir).EndpointCreate(context.Background(),
+		apshellapp.EndpointCreateRequest{Role: "cosigner", Alias: alias, URL: cosigner.URL}); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := config.LoadClientEndpointRegistry(clientDataDir)

@@ -201,7 +201,8 @@ func TestTheRecipientsShownAreTheEnforcedOnes(t *testing.T) {
 	defer configureMockAlgod(t, server)()
 	falcon1024.RegisterClient()
 	const keyType = "test.decoy-list.v1"
-	enforced := types.Address{31: 66}.String()
+	// A key the node holds, which the inspection names by its label.
+	enforced := generateAs(t, server, agent, auth.RoleAgent, "hot")
 	decoy := types.Address{31: 1}.String() + "," + types.Address{31: 2}.String() + "," + types.Address{31: 3}.String()
 	parameters := map[string]string{"payees": enforced, "recipients": decoy}
 	_, digest := boundary.RecipientList(enforced)
@@ -219,7 +220,7 @@ func TestTheRecipientsShownAreTheEnforcedOnes(t *testing.T) {
 	account := decodeRouteReply[signerapi.AdminGenerateResponse](t, w).Address
 	reply, printed := inspect(t, server, agent)
 	if key := inspectedKey(t, reply, account); key.Recipients != 1 || key.RecipientsDigest != digest ||
-		!strings.Contains(printed, "Recipients: 1, inline") || !strings.Contains(printed, "Digest:     "+digest+"\n") {
+		!strings.Contains(printed, "Recipients: 1, inline") || !strings.Contains(printed, "\n  Recipient:  "+enforced+"\n    label:    \"hot\"\n") || !strings.Contains(printed, "Digest:     "+digest+"\n") {
 		t.Fatalf("the inspection shows another list:\n%s", printed)
 	}
 

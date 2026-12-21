@@ -330,6 +330,34 @@ func TestPlanOnEmptyNodes(t *testing.T) {
 	}
 }
 
+// Documents that name the same keys name each key waited for once.
+func TestPlanNamesEachPlaceholderOnce(t *testing.T) {
+	route := func(key string) string {
+		return policytest.Signer(t, key, `{"transfer_policy": {"routes": [
+			{"id": "mesh", "networks": ["localnet"], "sources": ["@vault.b", "@vault.a"], "assets": ["algo"], "destinations": ["@vault.b", "@vault.a"]}]}}`)
+	}
+	n := newTestNet(t, `schema: aplane.deployment.v1
+nodes:
+  vault: {endpoint: finance-signer, role: signer}
+keys:
+  vault.b: {key_type: native.ed25519, policy: b.json}
+  vault.a: {key_type: native.ed25519, policy: a.json}
+`, map[string]string{"a.json": route("@vault.a"), "b.json": route("@vault.b")})
+	plan := n.plan()
+	var details []string
+	for _, u := range plan.Unresolved {
+		if u.Code == UnresolvedPlaceholders {
+			details = append(details, u.Detail)
+		}
+	}
+	if want := []string{"checked with placeholders for vault.a, vault.b; checked again with the real selectors before filing"}; !slices.Equal(details, want) {
+		t.Fatalf("placeholders %q, want %q", details, want)
+	}
+	if op := requireOp(t, plan, "pol:vault", StatusWaiting, CodeDependency); !slices.Equal(op.DependsOn, []string{"gen:vault.a", "gen:vault.b"}) {
+		t.Fatalf("pol:vault depends on %v", op.DependsOn)
+	}
+}
+
 func opIDs(plan Plan) []string {
 	var ids []string
 	for _, op := range plan.Ops {

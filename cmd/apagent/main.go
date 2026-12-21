@@ -44,9 +44,13 @@ var synopses = map[string]string{
 	"node":       "apagent [-d DIR] node add NAME ssh://host[:port] | node remove NAME | node list",
 	"enroll":     "apagent [-d DIR] enroll NAME [--label TEXT]",
 	"status":     "apagent [-d DIR] status [NAME]",
+	"keys":       "apagent [-d DIR] keys NODE [--json]",
+	"keytypes":   "apagent [-d DIR] keytypes NODE [--json]",
+	"references": "apagent [-d DIR] references NODE [--json]",
 	"deployment": "apagent [-d DIR] deployment plan|apply|status FILE [--json] [--write-resolved PATH, for status]",
-	"change":     "apagent [-d DIR] change withdraw NODE ID",
-	"policy":     "apagent policy check FILE POLICY [--json] | policy explain FILE POLICY | policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [...]",
+	"change":     "apagent [-d DIR] change list NODE [--cursor CURSOR] [--json] | change withdraw NODE ID",
+	"policy": "apagent policy check FILE POLICY [--json] | policy explain FILE POLICY | policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [...] | " +
+		"[-d DIR] policy context NODE [--json] | [-d DIR] policy template NODE [--json] | policy template --role signer|cosigner [--json]",
 }
 
 func main() {
@@ -80,18 +84,29 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	case flags.Arg(0) == "help":
 		usage(stdout)
 		return exitOK
+	case flags.Arg(0) == "policy":
+		command, offline, code, ok := parsePolicy(ctx, flags.Args()[1:], stdout, stderr)
+		if !ok {
+			return code
+		}
+		if offline {
+			// It reads the files it is given, and no credential directory.
+			return command("")
+		}
+		return inCredentialDirectory(*dataDir, command, stderr)
 	default:
 		var code int
 		var ok bool
 		if command, code, ok = parseCommand(ctx, flags.Arg(0), flags.Args()[1:], stdin, stdout, stderr); !ok {
 			return code
 		}
-		if flags.Arg(0) == "policy" {
-			// It reads the files it is given, and no credential directory.
-			return command("")
-		}
 	}
-	dir := *dataDir
+	return inCredentialDirectory(*dataDir, command, stderr)
+}
+
+// inCredentialDirectory runs command in the credential directory: dir, or
+// the one the environment names.
+func inCredentialDirectory(dir string, command func(dir string) int, stderr io.Writer) int {
 	if dir == "" {
 		dir = os.Getenv(dataDirEnv)
 	}
@@ -117,18 +132,21 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		usage(stderr)
 		return nil, exitUsage, false
 	}
-	if name == "policy" {
-		return parsePolicy(args, stdout, stderr)
-	}
 	flags := newFlagSet("apagent "+name, stderr)
 	var label *string
 	if name == "enroll" {
 		label = flags.String("label", "", "label the operator sees with the request")
 	}
-	var asJSON *bool
-	var writeResolved *string
-	if name == "deployment" {
+	var writeResolved, cursor *string
+	switch name {
+	case "deployment":
 		writeResolved = flags.String("write-resolved", "", "status: write the resolved manifest, a new file beside FILE")
+	case "change":
+		cursor = flags.String("cursor", "", "list: the next page, after the one that gave this cursor")
+	}
+	var asJSON *bool
+	switch name {
+	case "deployment", "change", "keys", "keytypes", "references":
 		asJSON = flags.Bool("json", false, "print the result as JSON")
 	}
 	operands, code, ok := parseOperands(flags, args)
@@ -150,8 +168,14 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		return func(dir string) int { return runEnroll(ctx, dir, operands[0], *label, stdout, stderr) }, exitOK, true
 	case name == "status" && len(operands) <= 1:
 		return func(dir string) int { return runStatus(ctx, dir, operands, stdout, stderr) }, exitOK, true
-	case name == "change" && len(operands) == 3 && operands[0] == "withdraw":
+	case name == "change" && len(operands) == 2 && operands[0] == "list":
+		return func(dir string) int {
+			return runChangeList(ctx, dir, apagentapp.ChangesRequest{Node: operands[1], Cursor: *cursor}, *asJSON, stdout, stderr)
+		}, exitOK, true
+	case name == "change" && len(operands) == 3 && operands[0] == "withdraw" && *cursor == "" && !*asJSON:
 		return func(dir string) int { return runChangeWithdraw(ctx, dir, operands[1], operands[2], stdout, stderr) }, exitOK, true
+	case (name == "keys" || name == "keytypes" || name == "references") && len(operands) == 1:
+		return readCommand(ctx, name, operands[0], *asJSON, stdout, stderr), exitOK, true
 	case name == "deployment" && len(operands) == 2 && operands[0] == "status":
 		return func(dir string) int {
 			return runDeploymentStatus(ctx, dir, operands[1], *writeResolved, *asJSON, stdout, stderr)
@@ -208,9 +232,13 @@ func usage(w io.Writer) {
   apagent [-d DIR] node list
   apagent [-d DIR] enroll NAME [--label TEXT]
   apagent [-d DIR] status [NAME]
+  apagent [-d DIR] keys NODE [--json]
+  apagent [-d DIR] keytypes NODE [--json]
+  apagent [-d DIR] references NODE [--json]
   apagent [-d DIR] deployment plan FILE [--json]
   apagent [-d DIR] deployment apply FILE [--json]
   apagent [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
+  apagent [-d DIR] change list NODE [--cursor CURSOR] [--json]
   apagent [-d DIR] change withdraw NODE ID
   apagent policy check FILE POLICY [--json]
   apagent policy explain FILE POLICY
@@ -218,6 +246,9 @@ func usage(w io.Writer) {
                  [--amount N] [--asset-id ID] [--fee N] [--close-to ADDR]
                  [--clawback-from ADDR] [--rekey-to ADDR [--rekey-held]]
                  [--answer CHECK-ID=FILE]... [--json]
+  apagent [-d DIR] policy context NODE [--json]
+  apagent [-d DIR] policy template NODE [--json]
+  apagent policy template --role signer|cosigner [--json]
   apagent [-d DIR] --mcp --workspace WORKSPACE
   apagent --version
 
@@ -235,14 +266,25 @@ init accepts it otherwise, narrowing it.
            forgets the node and its pinned host key; to pin a changed one,
            check it with the operator, then remove the node and add it
            again. list shows the nodes added.
-  enroll   ask the node to enroll this agent's key as an agent, waiting up
-           to 60 seconds for its answer. The operator approves the request
-           in apadmin; the default label is apagent-<hostname>.
+  enroll   ask the node to enroll this agent's key as an agent. The node
+           queues the request and answers at once, pending, and its
+           operator approves it later in apadmin: status shows when they
+           have. A node that has not answered in 60 seconds is given up
+           on. The default label is apagent-<hostname>.
   status   read each node's status, or NAME's: its role, whether it is
            locked, the role it holds this agent's key in, and how the
            agent's changes take effect there (review or direct).
            Exit 1 when a node cannot be read or does not hold the key as
            an agent's.
+  keys     list the keys NODE shows: each one's selector (an address on a
+           signer, a Witness Key ID on a cosigner), label, type and the
+           principal that generated it. --json gives each key's public
+           facts too, as list_keys does.
+  keytypes list the key types NODE can generate, with the parameters each
+           takes; --json in full, as list_keytypes does.
+  references
+           list the cosigner references of the signer NODE: the witness
+           keys an account on it can embed, each under a name.
   deployment plan
            read the deployment FILE, every file it names in FILE's
            directory, and every node it uses, and show what apply would
@@ -283,6 +325,11 @@ init accepts it otherwise, narrowing it.
            is converged or pending, 1 when it is blocked or in conflict
            or the resolved manifest was not written, 2 when the file or
            PATH is invalid.
+  change list
+           list the changes this agent filed on NODE, newest first, a page
+           at a time: the open ones, and for a while those that ended, with
+           the operator's reason. --cursor reads the page after the one
+           that printed it.
   change withdraw
            withdraw the agent's own pending change ID on the node NODE, a
            name node list shows, and show what it was for. Changes the
@@ -302,6 +349,11 @@ init accepts it otherwise, narrowing it.
            @node.label too, and an amount is in base units. Exit 1 when check
            finds an error, or the file is no policy document, 2 for bad
            input.
+           context and template read a node instead, and no file: context
+           says what NODE evaluates policy with, its role, its networks and
+           the chain each names, and its ASA set; template prints NODE's
+           default document, or with --role the default APlane ships for
+           that role, which reads no node, to start a draft from.
   --mcp    serve these workflows to an assistant, over MCP on stdin and
            stdout, until it disconnects. It can do what plan, apply, status
            and change withdraw do, read and write the deployment files in

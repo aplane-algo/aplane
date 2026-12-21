@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/clientlog"
 	"github.com/aplane-algo/aplane/internal/config"
 
@@ -159,8 +160,9 @@ func StartREPL(network string, config config.Config, dataDir string) {
 	shutdownRuntime(state)
 }
 
-// RunScriptMode executes a script file and exits
-func RunScriptMode(network string, config config.Config, dataDir string, scriptPath string) {
+// RunScriptMode executes a script file and exits. It trusts a host key it has
+// not seen only when hostKeys names it.
+func RunScriptMode(network string, config config.Config, dataDir string, scriptPath string, hostKeys apshellapp.ScriptHostKeys) {
 	// Create REPLState with initialized runtime state and app facade.
 	state, err := NewREPLState(network, &config, dataDir)
 	if err != nil {
@@ -169,6 +171,7 @@ func RunScriptMode(network string, config config.Config, dataDir string, scriptP
 	}
 
 	state.AutoConfirm = true // Non-interactive: skip confirmation prompts
+	state.Script, state.ScriptHostKeys = true, hostKeys
 	state.CommandRegistry = state.initCommandRegistry()
 
 	if err := initPluginRuntime(state); err != nil {

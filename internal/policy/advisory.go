@@ -15,8 +15,9 @@ const (
 	ConfigAdvisoryRejectCloseRemainderRouteOverlap = "policy_overlap:reject_close_remainder:route_close_allow"
 	ConfigAdvisoryRejectAssetCloseRouteOverlap     = "policy_overlap:reject_asset_close:route_close_allow"
 	ConfigAdvisoryRejectClawbackRouteOverlap       = "policy_overlap:reject_clawback:route_clawback_allow"
-	// ConfigAdvisoryRejectedTypeRouted reports a route for a transfer type
-	// the document's transaction_types rejects; the route can never match.
+	// ConfigAdvisoryRejectedTypeRouted reports a route that names an asset
+	// only a type the document's transaction_types rejects moves: ALGO for
+	// pay, an ASA for axfer. The route can never match that asset.
 	ConfigAdvisoryRejectedTypeRouted = "policy_overlap:transaction_types:route_unreachable"
 	// ConfigAdvisoryCosignerNoFeeCap reports a cosigner document that lets the
 	// cosigner sign, through a route or a type allowed without routing, but
@@ -48,7 +49,8 @@ type ConfigAdvisory struct {
 // Advisories reports policy shapes that are valid but worth a second look.
 // Some can surprise because one policy layer cannot weaken another: a route
 // that allows close-out or clawback does not override a reject_* setting, and
-// a route for a transaction type the document rejects never matches. Others
+// a route for an asset that only a type the document rejects moves never
+// matches. Others
 // say what a wide choice means: a cosigner type with no routing behind it, a
 // rekey rule open to any target, a route that closes out to any address. An
 // advisory never refuses the document.
@@ -74,17 +76,7 @@ func (d *PolicyV1) Advisories() []ConfigAdvisory {
 	if d.RejectClawback && allowsClawback {
 		add(ConfigAdvisoryRejectClawbackRouteOverlap, "/reject_clawback", "reject_clawback still rejects clawback even when a route sets allow_clawback")
 	}
-	if len(d.Routes) > 0 {
-		var rejected []string
-		for _, txType := range []string{"pay", "axfer"} {
-			if d.TransactionTypes.Verdict(txType) == TransactionTypeReject {
-				rejected = append(rejected, txType)
-			}
-		}
-		if len(rejected) > 0 {
-			add(ConfigAdvisoryRejectedTypeRouted, "/transaction_types", fmt.Sprintf("transaction_types rejects %s, so no route can match that type", strings.Join(rejected, " and ")))
-		}
-	}
+	out = append(out, d.unreachableRouteAdvisories()...)
 	if d.Role == noderole.RoleCosigner {
 		// The types the document allows that transfer routing doesn't govern.
 		// A "*" allow also covers any type a later release adds, which no list
@@ -165,4 +157,97 @@ func routeAssetKinds(assets []string) (algo, asa bool) {
 		}
 	}
 	return algo, asa
+}
+
+// unreachableRouteAdvisories reports the routes transaction_types keeps from
+// matching. Rejecting a transfer type is how a document keeps to one kind of
+// asset, so it is said of a route that names an asset only that type moves,
+// or that every type it could match is rejected for: a route of "*" assets
+// names none, and one type rejected only narrows it.
+func (d *PolicyV1) unreachableRouteAdvisories() []ConfigAdvisory {
+	payRejected := d.TransactionTypes.Verdict("pay") == TransactionTypeReject
+	axferRejected := d.TransactionTypes.Verdict("axfer") == TransactionTypeReject
+	type unreachable struct{ types, never string }
+	var found []unreachable
+	routes := map[unreachable][]string{}
+	note := func(u unreachable, route string) {
+		if _, seen := routes[u]; !seen {
+			found = append(found, u)
+		}
+		routes[u] = append(routes[u], route)
+	}
+	for _, route := range d.Routes {
+		reach := routeAssetReach(route, d.AssetSets)
+		if (reach.coversAlgo || reach.coversASA) && (!reach.coversAlgo || payRejected) && (!reach.coversASA || axferRejected) {
+			var types []string
+			if reach.coversAlgo {
+				types = append(types, "pay")
+			}
+			if reach.coversASA {
+				types = append(types, "axfer")
+			}
+			note(unreachable{strings.Join(types, " and "), "match a transaction"}, route.ID)
+			continue
+		}
+		if payRejected && reach.namesAlgo {
+			note(unreachable{"pay", "move ALGO"}, route.ID)
+		}
+		if axferRejected && reach.namesASA {
+			note(unreachable{"axfer", "move an ASA"}, route.ID)
+		}
+	}
+	var out []ConfigAdvisory
+	for _, u := range found {
+		ids := routes[u]
+		noun := "route"
+		if len(ids) > 1 {
+			noun = "routes"
+		}
+		out = append(out, ConfigAdvisory{RuleID: ConfigAdvisoryRejectedTypeRouted, Pointer: "/transaction_types",
+			Message: fmt.Sprintf("transaction_types rejects %s, so %s %s can never %s", u.types, noun, strings.Join(ids, ", "), u.never)})
+	}
+	return out
+}
+
+// assetReach is what a route's asset terms can match on the networks it
+// applies to: what it covers, "*" included, and what it names, by itself or
+// in an asset set. A route with asset_sources matches only clawbacks, which
+// move ASAs.
+type assetReach struct {
+	coversAlgo, coversASA bool
+	namesAlgo, namesASA   bool
+}
+
+func routeAssetReach(route RouteV1, assetSets map[string]AssetSetV1) assetReach {
+	var reach assetReach
+	name := func(algo bool) {
+		reach.namesAlgo = reach.namesAlgo || algo
+		reach.namesASA = reach.namesASA || !algo
+	}
+	for _, term := range route.Assets {
+		if term == "*" {
+			reach.coversAlgo, reach.coversASA = true, true
+			continue
+		}
+		if set, ok := strings.CutPrefix(term, "@"); ok {
+			for network, members := range assetSets[set] {
+				if !route.NetworkWildcard && !slices.Contains(route.Networks, network) {
+					continue
+				}
+				for _, member := range members {
+					name(member.Algo)
+				}
+			}
+			continue
+		}
+		if ref, err := parseAssetRefV1("", term); err == nil {
+			name(ref.Algo)
+		}
+	}
+	reach.coversAlgo = reach.coversAlgo || reach.namesAlgo
+	reach.coversASA = reach.coversASA || reach.namesASA
+	if len(route.AssetSources) > 0 {
+		reach.coversAlgo, reach.namesAlgo = false, false
+	}
+	return reach
 }

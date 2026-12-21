@@ -80,7 +80,10 @@ type Node struct {
 	assets       []asaset.Entry
 	docs         map[string]string
 	changes      []filedChange
-	lookups      map[lookupKey]signerapi.AssetObservation
+	// nextCursor, when set, is the cursor every change list gives, as a
+	// node that answers what it likes would.
+	nextCursor string
+	lookups    map[lookupKey]signerapi.AssetObservation
 	// authorizers are the rekeyed accounts of the node's chains; "" is one
 	// its algod cannot read.
 	authorizers map[accountKey]string
@@ -408,6 +411,13 @@ func (n *Node) EditContext(edit func(*signerapi.PolicyContextResponse)) {
 	n.editContext = edit
 }
 
+// SetNextCursor makes every change list give cursor for its next page.
+func (n *Node) SetNextCursor(cursor string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.nextCursor = cursor
+}
+
 // BumpRevision moves the keyset revision, as a key's generation or
 // deletion does.
 func (n *Node) BumpRevision() {
@@ -578,6 +588,9 @@ func (n *Node) serveChanges(w http.ResponseWriter, r *http.Request) {
 	page := signerapi.ChangeListResponse{Changes: append([]signerapi.Change{}, changes[:min(limit, len(changes))]...)}
 	if len(changes) > limit {
 		page.NextCursor = changes[limit-1].ID
+	}
+	if n.nextCursor != "" {
+		page.NextCursor = n.nextCursor
 	}
 	writeJSON(w, page)
 }

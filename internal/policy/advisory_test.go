@@ -6,6 +6,7 @@ package policy
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,12 +45,54 @@ func TestSignerAdvisoriesIgnoreUnsetRejects(t *testing.T) {
 	}
 }
 
+// A route that names an asset only a rejected type moves is reported, and so
+// is one that every type it could match is rejected for; one that keeps to
+// the assets the allowed types move, or names no asset while a type it could
+// match is allowed, is not: rejecting a type is how a document keeps to one
+// kind of asset. A set counts only on the networks the route applies to.
 func TestAdvisoriesReportRoutesForRejectedTypes(t *testing.T) {
-	doc := advisorySignerDoc(t, `"transaction_types": {"*": "allow", "pay": "reject"},`, "")
-	got := doc.Advisories()
-	assertAdvisoryRuleIDs(t, got, []string{ConfigAdvisoryRejectedTypeRouted})
-	if want := "rejects pay, so"; !contains(got[0].Message, want) {
-		t.Fatalf("message = %q, want %q", got[0].Message, want)
+	doc := func(types, assets, extra string) *PolicyV1 {
+		return mustSignerDoc(t, DefaultKey, fmt.Sprintf(`{"transaction_types": %s,
+  "asset_sets": {"stables": {"testnet": ["asa:31566704"]}, "mixed": {"mainnet": ["asa:31566704"], "testnet": ["algo"]}},
+  "transfer_policy": {"routes": [
+    {"id": "r", "networks": ["testnet"], "sources": ["*"], "assets": %s, "destinations": [%q]%s},
+    {"id": "s", "networks": ["testnet"], "sources": ["*"], "assets": ["algo"], "destinations": [%q]}
+  ]}}`, types, assets, v1Vendor.String(), extra, v1Vendor.String()))
+	}
+	payOnly, axferOnly := `{"*": "reject", "pay": "allow"}`, `{"*": "reject", "axfer": "allow"}`
+	clawback := fmt.Sprintf(`, "allow_clawback": true, "asset_sources": [%q]`, v1Holder.String())
+	for _, tc := range []struct {
+		name, types, assets, extra string
+		want                       []string
+	}{
+		{"ALGO routes, axfer rejected", payOnly, `["algo"]`, "", nil},
+		{"any asset, axfer rejected", payOnly, `["*"]`, "", nil},
+		{"an ASA, axfer rejected", payOnly, `["algo", "asa:31566704"]`, "", []string{"transaction_types rejects axfer, so route r can never move an ASA"}},
+		{"a set of ASAs, axfer rejected", payOnly, `["@stables"]`, "", []string{"transaction_types rejects axfer, so route r can never match a transaction"}},
+		{"a set with its ASA on another network", payOnly, `["@mixed"]`, "", nil},
+		{"a set of ASAs, pay rejected", axferOnly, `["@stables"]`, "", []string{"transaction_types rejects pay, so route s can never match a transaction"}},
+		{"ALGO routes, pay rejected", axferOnly, `["algo"]`, "", []string{"transaction_types rejects pay, so routes r, s can never match a transaction"}},
+		{"both rejected", `{"*": "reject"}`, `["asa:31566704"]`, "", []string{
+			"transaction_types rejects axfer, so route r can never match a transaction", "transaction_types rejects pay, so route s can never match a transaction"}},
+		{"any asset, both rejected", `{"*": "reject"}`, `["*"]`, "", []string{
+			"transaction_types rejects pay and axfer, so route r can never match a transaction", "transaction_types rejects pay, so route s can never match a transaction"}},
+		{"any asset, both rejected by name", `{"*": "allow", "pay": "reject", "axfer": "reject"}`, `["*"]`, "", []string{
+			"transaction_types rejects pay and axfer, so route r can never match a transaction", "transaction_types rejects pay, so route s can never match a transaction"}},
+		{"a clawback of any asset, axfer rejected", payOnly, `["*"]`, clawback, []string{"transaction_types rejects axfer, so route r can never match a transaction"}},
+		{"a clawback of any asset, pay rejected", axferOnly, `["*"]`, clawback, []string{"transaction_types rejects pay, so route s can never match a transaction"}},
+	} {
+		var got []string
+		for _, advisory := range doc(tc.types, tc.assets, tc.extra).Advisories() {
+			if advisory.RuleID == ConfigAdvisoryRejectedTypeRouted {
+				if advisory.Pointer != "/transaction_types" {
+					t.Errorf("%s: pointer %q", tc.name, advisory.Pointer)
+				}
+				got = append(got, advisory.Message)
+			}
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: advisories %q, want %q", tc.name, got, tc.want)
+		}
 	}
 	// Without routes there is nothing a rejected type makes unreachable.
 	none := mustSignerDoc(t, DefaultKey, `{"transaction_types": {"*": "reject"}}`)
@@ -76,19 +119,6 @@ func TestCosignerAdvisoriesReportCloseOverlapAndMissingFeeCap(t *testing.T) {
 	if got := mustCosignerDoc(t, DefaultKey, `{"transaction_types": {"*": "reject"}}`).Advisories(); len(got) != 0 {
 		t.Fatalf("advisories = %+v, want none", got)
 	}
-}
-
-func contains(s, sub string) bool {
-	return len(sub) == 0 || (len(s) >= len(sub) && indexOf(s, sub) >= 0)
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
 }
 
 func assertAdvisoryRuleIDs(t *testing.T, got []ConfigAdvisory, want []string) {
@@ -124,9 +154,9 @@ func resolvePointer(root *jsonNode, pointer string) *jsonNode {
 // editor or apadmin can show it on that field.
 func TestAdvisoryPointersNameFieldsInTheDocument(t *testing.T) {
 	signer := signerJSON(t, DefaultKey, fmt.Sprintf(`{"reject_close_remainder": true, "reject_asset_close": true, "reject_clawback": true,
-  "transaction_types": {"*": "allow", "pay": "reject"},
+  "transaction_types": {"*": "allow", "axfer": "reject"},
   "transfer_policy": {"routes": [
-    {"id": "r", "networks": ["testnet"], "sources": ["*"], "assets": ["*"], "destinations": [%q],
+    {"id": "r", "networks": ["testnet"], "sources": ["*"], "assets": ["algo", "asa:31566704"], "destinations": [%q],
      "allow_close": true, "allow_clawback": true, "asset_sources": [%q]}
   ]}}`, v1Vendor.String(), v1Holder.String()))
 	cosigner := cosignerJSON(t, testWitnessKeyIDV1, fmt.Sprintf(`{"transfer_policy": {"routes": [

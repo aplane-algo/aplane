@@ -17,7 +17,8 @@ import (
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 )
 
-// The results of the tools the command line has no command for.
+// The results of the tools that read a node, which the command line's
+// commands of the same names give too.
 type (
 	// NodesResult lists the nodes apagent knows.
 	NodesResult struct {
@@ -108,9 +109,9 @@ func orNothing[R any](result R, err error) (any, error) {
 }
 
 // onNode gives a client for a node to read, whose requests write nothing.
-func onNode[R any](ctx context.Context, t *Toolset, name string, read func(*signerclient.Client) (R, error)) (R, error) {
+func onNode[R any](ctx context.Context, a *Agent, name string, read func(*signerclient.Client) (R, error)) (R, error) {
 	var none R
-	client, closeConnection, err := t.connect(ctx, name)
+	client, closeConnection, err := a.connectNamed(ctx, name)
 	if err != nil {
 		return none, err
 	}
@@ -122,21 +123,27 @@ func onNode[R any](ctx context.Context, t *Toolset, name string, read func(*sign
 	return result, nil
 }
 
-func (t *Toolset) connect(ctx context.Context, name string) (*signerclient.Client, func(), error) {
-	node, err := t.agent.node(name)
+// connectNamed connects to the node of that name.
+func (a *Agent) connectNamed(ctx context.Context, name string) (*signerclient.Client, func(), error) {
+	node, err := a.node(name)
 	if err != nil {
 		return nil, nil, err
 	}
-	client, closeConnection, err := t.agent.connect(ctx, node)
+	client, closeConnection, err := a.connect(ctx, node)
 	if err != nil {
-		return nil, nil, t.agent.connectError(node, err)
+		return nil, nil, a.connectError(node, err)
 	}
 	return client, closeConnection, nil
 }
 
 func (t *Toolset) listKeys(ctx context.Context, p nodeParams) (any, error) {
-	keys, err := onNode(ctx, t, p.Node, func(client *signerclient.Client) ([]signerapi.KeyInfo, error) { return readKeys(ctx, client) })
-	return orNothing(KeysResult{Node: p.Node, Keys: append([]signerapi.KeyInfo{}, keys...)}, err)
+	return orNothing(t.agent.Keys(ctx, p.Node))
+}
+
+// Keys lists the keys the node of that name shows.
+func (a *Agent) Keys(ctx context.Context, node string) (KeysResult, error) {
+	keys, err := onNode(ctx, a, node, func(client *signerclient.Client) ([]signerapi.KeyInfo, error) { return readKeys(ctx, client) })
+	return KeysResult{Node: node, Keys: append([]signerapi.KeyInfo{}, keys...)}, err
 }
 
 // readKeys reads a node's keys. A locked node answers with none.
@@ -152,21 +159,31 @@ func readKeys(ctx context.Context, client *signerclient.Client) ([]signerapi.Key
 }
 
 func (t *Toolset) listKeyTypes(ctx context.Context, p nodeParams) (any, error) {
-	answer, err := onNode(ctx, t, p.Node, func(client *signerclient.Client) (*signerapi.KeyTypesResponse, error) {
+	return orNothing(t.agent.KeyTypes(ctx, p.Node))
+}
+
+// KeyTypes lists the key types the node of that name can generate.
+func (a *Agent) KeyTypes(ctx context.Context, node string) (KeyTypesResult, error) {
+	answer, err := onNode(ctx, a, node, func(client *signerclient.Client) (*signerapi.KeyTypesResponse, error) {
 		return client.GetKeyTypesWithContext(ctx)
 	})
 	if err != nil {
-		return nil, err
+		return KeyTypesResult{}, err
 	}
-	return KeyTypesResult{Node: p.Node, KeyTypes: append([]signerapi.KeyTypeInfo{}, answer.KeyTypes...)}, nil
+	return KeyTypesResult{Node: node, KeyTypes: append([]signerapi.KeyTypeInfo{}, answer.KeyTypes...)}, nil
 }
 
 func (t *Toolset) listReferences(ctx context.Context, p nodeParams) (any, error) {
-	answer, err := onNode(ctx, t, p.Node, func(client *signerclient.Client) (*signerapi.CosignersResponse, error) { return client.Cosigners(ctx) })
+	return orNothing(t.agent.References(ctx, p.Node))
+}
+
+// References lists the cosigner references of the signer of that name.
+func (a *Agent) References(ctx context.Context, node string) (ReferencesResult, error) {
+	answer, err := onNode(ctx, a, node, func(client *signerclient.Client) (*signerapi.CosignersResponse, error) { return client.Cosigners(ctx) })
 	if err != nil {
-		return nil, err
+		return ReferencesResult{}, err
 	}
-	return ReferencesResult{Node: p.Node, References: append([]signerapi.CosignerReferenceInfo{}, answer.Cosigners...)}, nil
+	return ReferencesResult{Node: node, References: append([]signerapi.CosignerReferenceInfo{}, answer.Cosigners...)}, nil
 }
 
 type getPolicyParams struct {
@@ -175,15 +192,15 @@ type getPolicyParams struct {
 }
 
 func (t *Toolset) getPolicy(ctx context.Context, p getPolicyParams) (any, error) {
-	answer, err := t.readPolicy(ctx, p.Node, p.Selector)
+	answer, err := t.agent.readPolicy(ctx, p.Node, p.Selector)
 	if err != nil {
 		return nil, err
 	}
 	return PolicyResult{Node: p.Node, PolicyDocumentResponse: answer}, nil
 }
 
-func (t *Toolset) readPolicy(ctx context.Context, node, selector string) (*signerapi.PolicyDocumentResponse, error) {
-	return onNode(ctx, t, node, func(client *signerclient.Client) (*signerapi.PolicyDocumentResponse, error) {
+func (a *Agent) readPolicy(ctx context.Context, node, selector string) (*signerapi.PolicyDocumentResponse, error) {
+	return onNode(ctx, a, node, func(client *signerclient.Client) (*signerapi.PolicyDocumentResponse, error) {
 		if selector == policy.DefaultKey {
 			return client.DefaultPolicy(ctx, "")
 		}
@@ -192,13 +209,18 @@ func (t *Toolset) readPolicy(ctx context.Context, node, selector string) (*signe
 }
 
 func (t *Toolset) policyContext(ctx context.Context, p nodeParams) (any, error) {
-	answer, err := onNode(ctx, t, p.Node, func(client *signerclient.Client) (*signerapi.PolicyContextResponse, error) {
+	return orNothing(t.agent.PolicyContext(ctx, p.Node))
+}
+
+// PolicyContext reads what the node of that name evaluates policy with.
+func (a *Agent) PolicyContext(ctx context.Context, node string) (PolicyContextResult, error) {
+	answer, err := onNode(ctx, a, node, func(client *signerclient.Client) (*signerapi.PolicyContextResponse, error) {
 		return client.PolicyContext(ctx)
 	})
 	if err != nil {
-		return nil, err
+		return PolicyContextResult{}, err
 	}
-	return PolicyContextResult{Node: p.Node, PolicyContextResponse: answer}, nil
+	return PolicyContextResult{Node: node, PolicyContextResponse: answer}, nil
 }
 
 // PolicyTemplate is a document to start a policy draft from: Node's default,
@@ -209,27 +231,45 @@ type PolicyTemplate struct {
 	Document string `json:"document"`
 }
 
+// PolicyTemplateRequest names a node, for its own default, or a role, for the
+// default APlane ships; one of the two.
+type PolicyTemplateRequest struct {
+	Node string
+	Role string
+}
+
 type policyTemplateParams struct {
 	Node string `json:"node,omitempty" doc:"a node's name, for its own default; give this or role"`
 	Role string `json:"role,omitempty" doc:"signer or cosigner, for the default APlane ships; give this or node"`
 }
 
 func (t *Toolset) policyTemplate(ctx context.Context, p policyTemplateParams) (any, error) {
-	if (p.Node == "") == (p.Role == "") {
-		return nil, invalidArgument("give one of node and role")
+	return orNothing(t.agent.PolicyTemplate(ctx, PolicyTemplateRequest(p)))
+}
+
+// PolicyTemplate gives a policy document to start a draft from.
+func (a *Agent) PolicyTemplate(ctx context.Context, req PolicyTemplateRequest) (PolicyTemplate, error) {
+	if (req.Node == "") == (req.Role == "") {
+		return PolicyTemplate{}, invalidArgument("give one of node and role")
 	}
-	if p.Role != "" {
-		document, err := policy.EmbeddedDefault(noderole.Role(p.Role))
-		if err != nil {
-			return nil, invalidArgument("role is signer or cosigner, not %q", p.Role)
-		}
-		return PolicyTemplate{Role: p.Role, Document: string(document)}, nil
+	if req.Role != "" {
+		return ShippedPolicyTemplate(req.Role)
 	}
-	answer, err := t.readPolicy(ctx, p.Node, policy.DefaultKey)
+	answer, err := a.readPolicy(ctx, req.Node, policy.DefaultKey)
 	if err != nil {
-		return nil, err
+		return PolicyTemplate{}, err
 	}
-	return PolicyTemplate{Node: p.Node, Document: answer.Document}, nil
+	return PolicyTemplate{Node: req.Node, Document: answer.Document}, nil
+}
+
+// ShippedPolicyTemplate is the default APlane ships for a role, which reads
+// no node.
+func ShippedPolicyTemplate(role string) (PolicyTemplate, error) {
+	document, err := policy.EmbeddedDefault(noderole.Role(role))
+	if err != nil {
+		return PolicyTemplate{}, invalidArgument("role is signer or cosigner, not %q", role)
+	}
+	return PolicyTemplate{Role: role, Document: string(document)}, nil
 }
 
 type generateKeyParams struct {
@@ -247,7 +287,7 @@ func (t *Toolset) generateKey(ctx context.Context, p generateKeyParams) (any, er
 		return nil, err
 	}
 	defer unlock()
-	client, closeConnection, err := t.connect(ctx, p.Node)
+	client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +356,7 @@ func (t *Toolset) fileChange(ctx context.Context, p fileChangeParams) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	client, closeConnection, err := t.connect(ctx, p.Node)
+	client, closeConnection, err := t.agent.connectNamed(ctx, p.Node)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +432,7 @@ func (t *Toolset) ownWitness(ctx context.Context, p referenceParams) (signerapi.
 	if err != nil {
 		return signerapi.KeyInfo{}, err
 	}
-	keys, err := onNode(ctx, t, p.WitnessNode, func(client *signerclient.Client) ([]signerapi.KeyInfo, error) { return readKeys(ctx, client) })
+	keys, err := onNode(ctx, t.agent, p.WitnessNode, func(client *signerclient.Client) ([]signerapi.KeyInfo, error) { return readKeys(ctx, client) })
 	if err != nil {
 		return signerapi.KeyInfo{}, err
 	}
@@ -403,23 +443,41 @@ func (t *Toolset) ownWitness(ctx context.Context, p referenceParams) (signerapi.
 	return keys[i], nil
 }
 
+// ChangesRequest names a node, and the page of the agent's changes there to
+// read: the first, or the one after the page whose NextCursor Cursor is.
+type ChangesRequest struct {
+	Node   string
+	Cursor string
+}
+
 type listChangesParams struct {
 	Node   string `json:"node" doc:"the node's name, as nodes lists it"`
 	Cursor string `json:"cursor,omitempty" doc:"next_cursor of the page before, for the next page"`
 }
 
 func (t *Toolset) listChanges(ctx context.Context, p listChangesParams) (any, error) {
-	page, err := onNode(ctx, t, p.Node, func(client *signerclient.Client) (*signerapi.ChangeListResponse, error) {
-		page, err := client.ListChanges(ctx, p.Cursor, changesPageSize)
+	return orNothing(t.agent.Changes(ctx, ChangesRequest(p)))
+}
+
+// Changes reads a page of the changes this agent filed on a node, newest
+// first.
+func (a *Agent) Changes(ctx context.Context, req ChangesRequest) (ChangesResult, error) {
+	page, err := onNode(ctx, a, req.Node, func(client *signerclient.Client) (*signerapi.ChangeListResponse, error) {
+		page, err := client.ListChanges(ctx, req.Cursor, changesPageSize)
 		if err != nil {
 			return nil, err
+		}
+		// The cursor is the last change's ID, and is shown for pasting into
+		// the next command, so it is held to the same form.
+		if page.NextCursor != "" && !changeID.MatchString(page.NextCursor) {
+			return nil, fmt.Errorf("the node gives the next page's cursor as %q, which is no change ID", page.NextCursor)
 		}
 		return page, checkChangeIDs(page.Changes)
 	})
 	if err != nil {
-		return nil, err
+		return ChangesResult{}, err
 	}
-	return ChangesResult{Node: p.Node, Changes: append([]signerapi.Change{}, page.Changes...), NextCursor: page.NextCursor}, nil
+	return ChangesResult{Node: req.Node, Changes: append([]signerapi.Change{}, page.Changes...), NextCursor: page.NextCursor}, nil
 }
 
 type withdrawChangeParams struct {

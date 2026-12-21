@@ -151,7 +151,7 @@ func DeploymentKeyRows(key protocol.DeploymentKeyWire, references string, width 
 	}
 	rows = append(rows, DeploymentRow{policy, key.PolicySHA256})
 	for i, row := range rows {
-		if row.Name != "Label" && row.Name != "Library" {
+		if row.Name != "Label" && row.Name != "Library" && row.Name != recipientLabelRow {
 			// The others name nothing anyone chose; one that is not ASCII
 			// is escaped all the same.
 			rows[i].Value = asciiLine(row.Value)
@@ -161,10 +161,11 @@ func DeploymentKeyRows(key protocol.DeploymentKeyWire, references string, width 
 }
 
 // contractRows is the account's signing contract, as the review of a new
-// account describes it. The digest of its recipient list is whole: whoever
-// made the key chose the list, and could search for another that shares a
-// part of the digest. A witness key has no contract, and what it may cosign
-// is in its policy.
+// account describes it, with the addresses of its recipient list that the
+// inspection gives, as apagent's handoff lists them. The digest of the list is
+// whole: whoever made the key chose the list, and could search for another
+// that shares a part of the digest. A witness key has no contract, and what
+// it may cosign is in its policy.
 func contractRows(key protocol.DeploymentKeyWire, references string, width int) []DeploymentRow {
 	host := key.Host
 	if host == nil {
@@ -175,6 +176,7 @@ func contractRows(key protocol.DeploymentKeyWire, references string, width int) 
 	}
 	recipients, value := Recipients(host, key.Recipients)
 	rows := []DeploymentRow{{"Transfers", Transfers(host)}, {recipients, value}}
+	rows = append(rows, recipientRows(key, width)...)
 	if key.RecipientsDigest != "" {
 		rows = append(rows, DeploymentRow{"Digest", key.RecipientsDigest})
 	}
@@ -190,6 +192,29 @@ func contractRows(key protocol.DeploymentKeyWire, references string, width int) 
 		DeploymentRow{"Cosigner", required + host.CosignerKeyType},
 		DeploymentRow{"Witness ID", key.CosignerKeyID},
 		DeploymentRow{"Library", libraryNames(key, references, width)})
+}
+
+// recipientLabelRow names the row under a recipient that gives its label,
+// indented to read as the recipient's.
+const recipientLabelRow = "  label"
+
+// recipientRows is a row for each address of the recipient list the
+// inspection gives, with the label of the node's key there on a row of its
+// own under it, cut to width columns: beside an address, which takes most
+// of an 80-column row, a label would keep a letter or two. One more row
+// counts the rest, which only the digest covers.
+func recipientRows(key protocol.DeploymentKeyWire, width int) []DeploymentRow {
+	var rows []DeploymentRow
+	for _, recipient := range key.RecipientList {
+		rows = append(rows, DeploymentRow{"Recipient", recipient.Address})
+		if recipient.Label != "" {
+			rows = append(rows, DeploymentRow{recipientLabelRow, termsafe.QuotedField("", recipient.Label, width)})
+		}
+	}
+	if more := key.Recipients - len(key.RecipientList); len(rows) > 0 && more > 0 {
+		rows = append(rows, DeploymentRow{"Recipient", fmt.Sprintf("and %d more; the digest covers them", more)})
+	}
+	return rows
 }
 
 // programWithoutHost says what a key with no host contract authorizes, or

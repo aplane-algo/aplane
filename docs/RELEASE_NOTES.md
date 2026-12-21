@@ -9,6 +9,47 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **apagent reads a node from the command line.** `apagent keys`, `keytypes`
+  and `references NODE`, `apagent change list NODE [--cursor C]`, and
+  `apagent policy context NODE` and `policy template NODE | --role ROLE` give
+  what the MCP tools `list_keys`, `list_keytypes`, `list_references`,
+  `list_changes`, `policy_context` and `policy_template` give, from the same
+  code: a table or text by default, the tool's result with `--json`.
+  `policy template --role` reads no node and needs no credential directory.
+  `apagent enroll`'s help now says what it does: the node queues the request
+  and answers `pending` at once.
+- **apshell scripts can trust a host key they are given.**
+  `apshell -script FILE -trust-host-key SHA256:...` (repeatable) trusts and
+  pins a host key it has not seen only when its fingerprint is one given; any
+  other is refused as before, and a script's error says to get the
+  fingerprint from the node's operator and pass it with the flag. There is no
+  trust on first use in a script. A listed key is accepted for any host the
+  script contacts. The flag is a usage error with `-mcp`, `-e` or `-js`.
+- **`endpoints create` takes a signer.** It now needs `--role signer|cosigner`,
+  and writes the same profile as `endpoints import` from the URL alone, so a
+  client adds its signer without an exported envelope:
+  `endpoints create --alias vault --role signer --endpoint ssh://host:port`.
+  Scripts that ran `endpoints create` for a cosigner add `--role cosigner`.
+  Through MCP, `endpoints create --role signer` is refused: a signer endpoint
+  still comes only from `endpoints import`.
+- **`endpoints add` no longer says to wait.** Its enrollment request returns at
+  once; it no longer says "Leave this shell open", and it gives the
+  `endpoints add` command to run again once the cosigner's operator approves.
+- **`apadmin inspect` lists recipients.** A bounded account's inspection lists
+  the first 8 addresses of its recipient list under the count, each with the
+  label of the key the node holds there on its own row, and keeps the whole
+  list's digest, as
+  apagent's handoff lists them. The admin message gains `recipient_list[]`.
+- **Fewer policy warnings on ALGO-only documents.** The advisory
+  `policy_overlap:transaction_types:route_unreachable` now names a route only
+  when every type it could match is rejected (a clawback route matches only
+  `axfer`), or when it names an asset that only a rejected type moves: ALGO
+  when `pay` is rejected, an ASA when `axfer` is, an asset set counting only on
+  the route's networks. A document that rejects `axfer` to keep to ALGO gets
+  no warning for its `*` routes.
+- **A plan names each placeholder once.** The `placeholders` line of
+  `apagent deployment plan` lists each key once, sorted, however many
+  documents name it.
 - **New bounded accounts take key registrations by default.** apadmin's four
   presets (Allowlist, Guarded Allowlist, Locked Allowlist and Corridor) now
   take `pay`, `axfer`, `asset_opt_in` and `keyreg`, and Custom bounds starts

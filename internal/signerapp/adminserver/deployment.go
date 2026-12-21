@@ -72,11 +72,15 @@ func (s *Session) HandleInspectDeployment(msg *protocol.InspectDeploymentMessage
 		Error:                result.Error,
 	}
 	for _, key := range result.Keys {
+		var recipients []protocol.DeploymentRecipientWire
+		for _, recipient := range key.RecipientList {
+			recipients = append(recipients, protocol.DeploymentRecipientWire(recipient))
+		}
 		out.Keys = append(out.Keys, protocol.DeploymentKeyWire{
 			Selector: key.Selector, Served: key.Served, KeyType: key.KeyType, Category: key.Category,
 			BaseKeyType: key.BaseKeyType, Label: key.Label, TemplateProvenanceStatus: key.TemplateProvenanceStatus,
 			Host: protocolHostProfile(key.Host), Recipients: key.Recipients, RecipientsDigest: key.RecipientsDigest,
-			RekeyTargets: key.RekeyTargets, CosignerKeyID: key.CosignerKeyID,
+			RecipientList: recipients, RekeyTargets: key.RekeyTargets, CosignerKeyID: key.CosignerKeyID,
 			ReferenceNames: key.ReferenceNames, ReferenceNamesOmitted: key.ReferenceNamesOmitted,
 			OwnPolicy: key.OwnPolicy, PolicySHA256: key.PolicySHA256,
 		})
