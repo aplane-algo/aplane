@@ -53,14 +53,15 @@ func RunAsk(ctx context.Context, provider modelask.Provider, status *jsonrpc.Pro
 	return ask.Run(ctx, []jsonrpc.ChatMessage{modelask.TextMessage("user", question)})
 }
 
-// SelectModelProvider is the one enabled model provider plugin.
-func (a *App) SelectModelProvider() (*discovery.Plugin, error) {
+// SelectModelProvider is the first enabled model provider plugin, and the
+// names of the others it passes over.
+func (a *App) SelectModelProvider() (*discovery.Plugin, []string, error) {
 	if a.Plugins == nil {
-		return nil, modelask.ErrNoProvider
+		return nil, nil, modelask.ErrNoProvider
 	}
 	plugins, err := a.Plugins.DiscoverPluginsCached()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return modelask.SelectProvider(plugins)
 }

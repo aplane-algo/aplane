@@ -185,11 +185,12 @@ func TestAskKeepsTheConversationItIsGiven(t *testing.T) {
 	}
 }
 
-// A reply the host refuses is not kept.
+// A reply the host refuses is not kept: the host's note stands in for it.
 func TestAskKeepsNoRefusedReply(t *testing.T) {
 	result := runTestAsk(t, context.Background(), provide(t, reply(callTools(toolCallOf("", "execute", `{"command":"status"}`)))), &recordingTools{})
-	if result.End != InvalidReply || len(result.History) != 1 || result.History[0].Role != "user" {
-		t.Fatalf("result = %+v, want the refused reply left out of the history", result)
+	if result.End != InvalidReply || len(result.History) != 2 || result.History[0].Role != "user" ||
+		result.History[1].Role != "assistant" || len(result.History[1].ToolCalls) != 0 || !strings.Contains(*result.History[1].Content, "refused a reply") {
+		t.Fatalf("result = %+v, want the refused reply left out of the history, and the host's note", result)
 	}
 }
 
@@ -783,17 +784,20 @@ func ordinaryPlugin(name string) *discovery.Plugin {
 	return &discovery.Plugin{Manifest: &manifest.Manifest{Name: name, Commands: []manifest.Command{{Name: name}}}}
 }
 
-func TestSelectProviderNeedsExactlyOne(t *testing.T) {
-	if _, err := SelectProvider([]*discovery.Plugin{ordinaryPlugin("swap")}); !errors.Is(err, ErrNoProvider) {
+func TestSelectProviderTakesTheFirstEnabled(t *testing.T) {
+	if _, _, err := SelectProvider([]*discovery.Plugin{ordinaryPlugin("swap")}); !errors.Is(err, ErrNoProvider) {
 		t.Fatalf("SelectProvider() with no provider = %v, want ErrNoProvider", err)
 	}
 
-	if plugin, err := SelectProvider([]*discovery.Plugin{ordinaryPlugin("swap"), providerPlugin("zs")}); err != nil || plugin.Manifest.Name != "zs" {
-		t.Fatalf("SelectProvider() = %v, %v, want zs", plugin, err)
+	if plugin, others, err := SelectProvider([]*discovery.Plugin{ordinaryPlugin("swap"), providerPlugin("zs")}); err != nil || plugin.Manifest.Name != "zs" || others != nil {
+		t.Fatalf("SelectProvider() = %v, %v, %v, want zs alone", plugin, others, err)
 	}
 
-	var choice *ProviderChoiceError
-	if _, err := SelectProvider([]*discovery.Plugin{providerPlugin("zs"), ordinaryPlugin("swap"), providerPlugin("other")}); !errors.As(err, &choice) || strings.Join(choice.Names, ",") != "other,zs" {
-		t.Fatalf("SelectProvider() with two providers = %v, want both named", err)
+	plugin, others, err := SelectProvider([]*discovery.Plugin{providerPlugin("zs"), ordinaryPlugin("swap"), providerPlugin("other"), providerPlugin("b")})
+	if err != nil || plugin.Manifest.Name != "zs" || strings.Join(others, ",") != "other,b" {
+		t.Fatalf("SelectProvider() with three providers = %v, %v, %v, want zs, then the others in order", plugin, others, err)
+	}
+	if got, want := PassedOverText("zs", others), "Several model provider plugins are enabled: using zs, the first in plugins.yaml, and not other, b."; got != want {
+		t.Fatalf("PassedOverText() = %q, want %q", got, want)
 	}
 }

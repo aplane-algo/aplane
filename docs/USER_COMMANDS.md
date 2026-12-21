@@ -2181,8 +2181,9 @@ script setup.txt
 
 Ask a model a question and let it work through apshell's tools: the same
 `execute`, `js`, `jssave`, `jslist` and reference tools an MCP client has.
-The model runs in the one enabled model provider plugin (a plugin whose
-manifest sets `model_provider`).
+The model runs in the first model provider plugin (a plugin whose manifest
+sets `model_provider`) that `plugins.yaml` enables. With several enabled,
+the first ask of a session says which it uses and which it passes over.
 
 ```
 ask <question>

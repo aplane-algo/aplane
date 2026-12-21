@@ -49,7 +49,7 @@ func lockPluginStateDir(stateDir string) (*pluginStateLock, error) {
 		_ = file.Close()
 		releaseReservation()
 		if errors.Is(err, errPluginStateLockHeld) {
-			return nil, fmt.Errorf("%w by another shell: %s", ErrPluginStateInUse, stateDir)
+			return nil, fmt.Errorf("%w by another apshell or apdeploy: %s", ErrPluginStateInUse, stateDir)
 		}
 		return nil, fmt.Errorf("failed to lock plugin state directory: %w", err)
 	}
@@ -70,7 +70,7 @@ func reservePluginStateLock(stateDir string) (func(), error) {
 	pluginStateLocksMu.Lock()
 	defer pluginStateLocksMu.Unlock()
 	if _, exists := pluginStateLockHolders[lockID]; exists {
-		return nil, fmt.Errorf("%w by another shell: %s", ErrPluginStateInUse, stateDir)
+		return nil, fmt.Errorf("%w by another apshell or apdeploy: %s", ErrPluginStateInUse, stateDir)
 	}
 	pluginStateLockHolders[lockID] = struct{}{}
 	return func() {

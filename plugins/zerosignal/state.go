@@ -78,7 +78,7 @@ func checkHostLock(dir string) error {
 	}
 	if err == nil {
 		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-		return fmt.Errorf("%w: nothing holds the state lock, so the plugin is not running under apshell", errInsecureState)
+		return fmt.Errorf("%w: nothing holds the state lock, so the plugin is not running under a host such as apshell or apdeploy", errInsecureState)
 	}
 	return fmt.Errorf("checking the host's state lock: %w", err)
 }

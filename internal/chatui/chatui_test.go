@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package chatui
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/aplane-algo/aplane/internal/modelask"
+	"github.com/aplane-algo/aplane/internal/termsafe"
+)
+
+// hostile is text a node or a model might send to take over the terminal:
+// it sets the title, clears the screen and moves the cursor.
+const hostile = "evil\x1b]0;owned\x07\x1b[2J\x1b[H\u202edone"
+
+// fakeSession is a host whose turns run their scripts in order.
+type fakeSession struct {
+	t      *testing.T
+	mu     sync.Mutex
+	agreed bool
+	asked  int
+	turns  []func(ctx context.Context, observe func(modelask.Event)) (*Turn, error)
+	sent   []string
+	ran    []string
+	status string
+	header [2]string
+	// unescaped makes Call break its contract, showing a tool's name as the
+	// model sent it.
+	unescaped bool
+}
+
+func (f *fakeSession) Consent(context.Context) (*Consent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.agreed {
+		return nil, nil
+	}
+	f.asked++
+	return &Consent{Text: "CONSENT: what leaves the machine", Agree: func() { f.agreed = true }}, nil
+}
+
+// Send refuses, as a host does, a turn the person did not agree to.
+func (f *fakeSession) Send(ctx context.Context, text string, observe func(modelask.Event)) (*Turn, error) {
+	f.mu.Lock()
+	if !f.agreed {
+		f.mu.Unlock()
+		f.t.Errorf("Send(%q) without consent", text)
+		return nil, ErrConsentNeeded
+	}
+	f.sent = append(f.sent, text)
+	turn := f.turns[0]
+	f.turns = f.turns[1:]
+	f.mu.Unlock()
+	return turn(ctx, observe)
+}
+
+func (f *fakeSession) Header() (string, string) { return f.header[0], f.header[1] }
+
+func (f *fakeSession) StatusLine(turnCost uint64) string {
+	return f.status + strings.Repeat("$", int(turnCost))
+}
+
+func (f *fakeSession) Call(started modelask.CallStarted, finished *modelask.CallFinished) CallView {
+	if f.unescaped {
+		return CallView{Line: started.Name, Outcome: "done", Detail: started.Name}
+	}
+	name := termsafe.Line(started.Name)
+	view := CallView{Line: name}
+	if finished != nil {
+		view.Outcome, view.Detail, view.Steps = "done", "DETAIL of "+name, "STEP for the operator"
+	}
+	return view
+}
+
+func (f *fakeSession) Commands() []Command {
+	return []Command{{Name: "/where", Usage: "/where  where it stands", Run: func(_ context.Context, arg string) string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.ran = append(f.ran, arg)
+		return "STANDS " + arg
+	}}}
+}
+
+// answers is a turn in which the model says text, after calling each of
+// tools, at a cost of 2.
+func answers(text string, tools ...string) func(context.Context, func(modelask.Event)) (*Turn, error) {
+	return func(_ context.Context, observe func(modelask.Event)) (*Turn, error) {
+		observe(modelask.RoundStarted{Round: 1})
+		observe(modelask.Charged{Round: 1, Charge: modelask.Charge{Amount: 2}})
+		for i, tool := range tools {
+			id := tool + string(rune('a'+i))
+			observe(modelask.CallStarted{ID: id, Name: tool})
+			observe(modelask.CallFinished{ID: id, Name: tool, Result: "{}"})
+		}
+		observe(modelask.Said{Text: text, Answer: true})
+		return &Turn{Notices: []string{"NOTICE after the turn"}}, nil
+	}
+}
+
+// pump runs the window as bubbletea would, each command on its own
+// goroutine, until until holds; it fails the test after a few seconds.
+type pump struct {
+	t    *testing.T
+	w    *window
+	msgs chan tea.Msg
+	quit bool
+}
+
+func newPump(t *testing.T, session Session, width, height int) *pump {
+	t.Helper()
+	p := &pump{t: t, w: newWindow(t.Context(), session), msgs: make(chan tea.Msg, 64)}
+	p.update(tea.WindowSizeMsg{Width: width, Height: height})
+	p.run(p.w.Init())
+	return p
+}
+
+func (p *pump) run(cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	go func() {
+		select {
+		case p.msgs <- cmd():
+		case <-p.t.Context().Done():
+		}
+	}()
+}
+
+func (p *pump) update(msg tea.Msg) {
+	switch msg := msg.(type) {
+	case nil:
+		return
+	case tea.BatchMsg:
+		for _, cmd := range msg {
+			p.run(cmd)
+		}
+		return
+	case tea.QuitMsg:
+		p.quit = true
+		return
+	}
+	_, cmd := p.w.Update(msg)
+	p.run(cmd)
+}
+
+func (p *pump) until(what string, done func() bool) {
+	p.t.Helper()
+	deadline := time.After(5 * time.Second)
+	for !done() {
+		select {
+		case msg := <-p.msgs:
+			p.update(msg)
+		case <-deadline:
+			p.t.Fatalf("waited for %s; the screen:\n%s", what, p.w.View())
+		}
+	}
+}
+
+func (p *pump) keys(keys ...tea.KeyMsg) {
+	for _, key := range keys {
+		p.update(key)
+	}
+}
+
+func (p *pump) typed(text string) {
+	p.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text)})
+}
+
+var (
+	enter = tea.KeyMsg{Type: tea.KeyEnter}
+	tab   = tea.KeyMsg{Type: tea.KeyTab}
+	up    = tea.KeyMsg{Type: tea.KeyUp}
+	pgUp  = tea.KeyMsg{Type: tea.KeyPgUp}
+	yes   = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}
+)
+
+func (p *pump) idle() bool { return p.w.state == windowIdle }
+
+// agreed is a window whose consent the person gave.
+func agreed(t *testing.T, session *fakeSession, width, height int) *pump {
+	t.Helper()
+	p := newPump(t, session, width, height)
+	p.until("the consent", func() bool { return p.w.state == windowConsent })
+	p.keys(yes)
+	p.until("the window to wait", p.idle)
+	return p
+}
+
+var sgr = regexp.MustCompile("\x1b\\[[0-9;:]*m")
+
+// requireFits fails unless screen is height lines of at most width cells,
+// with no control sequence but SGR.
+func requireFits(t *testing.T, screen string, width, height int) {
+	t.Helper()
+	lines := strings.Split(screen, "\n")
+	if len(lines) != height {
+		t.Errorf("the screen has %d lines, want %d:\n%s", len(lines), height, screen)
+	}
+	for i, line := range lines {
+		if got := lipgloss.Width(line); got > width {
+			t.Errorf("line %d is %d cells wide, want at most %d: %q", i, got, width, line)
+		}
+	}
+	if plain := sgr.ReplaceAllString(screen, ""); strings.ContainsAny(plain, "\x1b\x07\u202e") {
+		t.Errorf("the screen holds a control character:\n%q", plain)
+	}
+}
+
+// The consent comes first: nothing is sent until the person agrees, and
+// the message they typed is sent once they do.
+func TestWindowAsksForConsentFirst(t *testing.T) {
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("Hello.")}}
+	p := newPump(t, session, 80, 24)
+	p.until("the consent", func() bool { return p.w.state == windowConsent })
+	screen := p.w.View()
+	if !strings.Contains(screen, "CONSENT: what leaves the machine") || !strings.Contains(screen, "y: allow this chat") {
+		t.Fatalf("the consent screen:\n%s", screen)
+	}
+	requireFits(t, screen, 80, 24)
+	p.keys(yes)
+	p.until("the window to wait", p.idle)
+
+	p.typed("Hello?")
+	p.keys(enter)
+	p.until("the answer", func() bool { return p.idle() && len(session.sent) == 1 })
+	screen = p.w.View()
+	for _, want := range []string{"you", "Hello?", "model", "Hello.", "NOTICE after the turn"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the screen lacks %q:\n%s", want, screen)
+		}
+	}
+	if session.asked != 1 {
+		t.Errorf("asked for consent %d times, want once", session.asked)
+	}
+}
+
+// Declining the consent leaves, sending nothing.
+func TestWindowLeavesWhenTheConsentIsDeclined(t *testing.T) {
+	session := &fakeSession{t: t}
+	p := newPump(t, session, 80, 24)
+	p.until("the consent", func() bool { return p.w.state == windowConsent })
+	p.keys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	p.until("the window to close", func() bool { return p.quit })
+	if p.w.ended != "Nothing was sent." || len(session.sent) != 0 {
+		t.Fatalf("ended %q after sending %q", p.w.ended, session.sent)
+	}
+}
+
+// The window lays out at 80x24 and larger, and below that says it is too
+// small.
+func TestWindowFitsItsFloor(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		session := &fakeSession{t: t, header: [2]string{"signer ok · cosigner ok", "provider · model · TEE required"}, status: "spent 0",
+			turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers(strings.Repeat("A long answer that wraps. ", 12), "deployment_plan")}}
+		p := agreed(t, session, size[0], size[1])
+		p.typed("Hello?")
+		p.keys(enter)
+		p.until("the answer", func() bool { return p.idle() && len(session.sent) == 1 })
+		screen := p.w.View()
+		requireFits(t, screen, size[0], size[1])
+		for _, want := range []string{"signer ok", "TEE required", "spent 0$$", "deployment_plan", "STEP for the operator"} {
+			if !strings.Contains(screen, want) {
+				t.Errorf("%dx%d: the screen lacks %q:\n%s", size[0], size[1], want, screen)
+			}
+		}
+	}
+	p := newPump(t, &fakeSession{t: t}, 79, 24)
+	if screen := p.w.View(); !strings.Contains(screen, "Window too small") || strings.Count(screen, "\n") >= 24 {
+		t.Fatalf("79x24:\n%s", screen)
+	}
+}
+
+// Page up scrolls the transcript back; the window follows the end while it
+// is there.
+func TestWindowScrolls(t *testing.T) {
+	session := &fakeSession{t: t}
+	for range 6 {
+		session.turns = append(session.turns, answers(strings.Repeat("line\n", 8)))
+	}
+	p := agreed(t, session, 80, 24)
+	for i := range 6 {
+		p.typed("next")
+		p.keys(enter)
+		p.until("the answer", func() bool { return p.idle() && len(session.sent) == i+1 })
+	}
+	if !p.w.viewport.AtBottom() {
+		t.Fatal("the transcript did not follow its end")
+	}
+	bottom := p.w.viewport.YOffset
+	p.keys(pgUp)
+	if p.w.viewport.YOffset >= bottom {
+		t.Fatalf("page up left the offset at %d, from %d", p.w.viewport.YOffset, bottom)
+	}
+}
+
+// Tab gives the transcript the keys; enter shows a call whole, and again
+// hides it.
+func TestWindowExpandsACall(t *testing.T) {
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("Done.", "node_status", "deployment_plan")}}
+	p := agreed(t, session, 80, 24)
+	p.typed("Plan it.")
+	p.keys(enter)
+	p.until("the answer", func() bool { return p.idle() && len(session.sent) == 1 })
+	if strings.Contains(p.w.View(), "DETAIL") {
+		t.Fatal("a call is shown whole before it is expanded")
+	}
+	p.keys(tab, up, enter)
+	screen := p.w.View()
+	if !strings.Contains(screen, "DETAIL of node_status") || strings.Contains(screen, "DETAIL of deployment_plan") {
+		t.Fatalf("expanding the first call:\n%s", screen)
+	}
+	requireFits(t, screen, 80, 24)
+	p.keys(enter)
+	if strings.Contains(p.w.View(), "DETAIL") {
+		t.Fatal("enter again did not hide the call")
+	}
+	// Back in the composer, typing reaches it.
+	p.keys(tab)
+	p.typed("x")
+	if p.w.composer.Value() != "x" {
+		t.Fatalf("the composer holds %q after tab back", p.w.composer.Value())
+	}
+}
+
+// Alt+enter starts a new line, enter sends, and up recalls what was sent.
+func TestWindowComposer(t *testing.T) {
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("One."), answers("Two.")}}
+	p := agreed(t, session, 80, 24)
+	p.typed("first")
+	p.keys(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+	p.typed("second")
+	p.keys(enter)
+	p.until("the answer", func() bool { return p.idle() && len(session.sent) == 1 })
+	if session.sent[0] != "first\nsecond" || p.w.composer.Value() != "" {
+		t.Fatalf("sent %q, the composer holds %q", session.sent, p.w.composer.Value())
+	}
+	p.keys(up)
+	if p.w.composer.Value() != "first\nsecond" {
+		t.Fatalf("up recalled %q", p.w.composer.Value())
+	}
+	p.keys(enter)
+	p.until("the second answer", func() bool { return p.idle() && len(session.sent) == 2 })
+
+	// A command is the host's, and is not sent.
+	p.typed("/where deployment.yaml")
+	p.keys(enter)
+	p.until("the command", func() bool { return p.idle() && len(session.ran) == 1 })
+	if !strings.Contains(p.w.View(), "STANDS deployment.yaml") || len(session.sent) != 2 {
+		t.Fatalf("the command ran %q and the screen:\n%s", session.ran, p.w.View())
+	}
+	p.typed("/help")
+	p.keys(enter)
+	if screen := p.w.View(); !strings.Contains(screen, "/where  where it stands") || !strings.Contains(screen, "/exit") {
+		t.Fatalf("/help:\n%s", screen)
+	}
+}
+
+// Ctrl-C cancels the running turn and the session goes on; ctrl-d during a
+// turn asks first.
+func TestWindowCancelsATurn(t *testing.T) {
+	started := make(chan struct{})
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
+		func(ctx context.Context, observe func(modelask.Event)) (*Turn, error) {
+			close(started)
+			<-ctx.Done()
+			return &Turn{Notices: []string{"Turn cancelled."}}, nil
+		},
+	}}
+	p := agreed(t, session, 80, 24)
+	p.typed("Wait.")
+	p.keys(enter)
+	p.until("the turn to start", func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	})
+	p.keys(tea.KeyMsg{Type: tea.KeyCtrlD})
+	if p.w.state != windowLeaving {
+		t.Fatalf("ctrl+d during a turn: state %d, want it to ask", p.w.state)
+	}
+	p.keys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}, tea.KeyMsg{Type: tea.KeyCtrlC})
+	p.until("the cancel", p.idle)
+	if p.quit || !strings.Contains(p.w.View(), "Turn cancelled.") {
+		t.Fatalf("after ctrl+c, quit %t, the screen:\n%s", p.quit, p.w.View())
+	}
+}
+
+// What the model and the host's results say cannot reach the terminal as
+// control sequences.
+func TestWindowEscapesWhatTheModelWrote(t *testing.T) {
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers(hostile, hostile)}}
+	p := agreed(t, session, 80, 24)
+	p.typed(hostile)
+	p.keys(enter)
+	p.until("the answer", func() bool { return p.idle() && len(session.sent) == 1 })
+	p.keys(tab, enter)
+	screen := p.w.View()
+	requireFits(t, screen, 80, 24)
+	if !strings.Contains(screen, `evil\x1b]0;owned\a`) {
+		t.Fatalf("the hostile text is not shown escaped:\n%s", screen)
+	}
+
+	// A host that forgets to escape its text still cannot reach the
+	// terminal: the screen is escaped as a whole last.
+	session = &fakeSession{t: t, unescaped: true, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){answers("Done.", hostile)}}
+	p = agreed(t, session, 80, 24)
+	p.typed("Go.")
+	p.keys(enter)
+	p.until("the answer", func() bool { return p.idle() && len(session.sent) == 1 })
+	p.keys(tab, enter)
+	if plain := sgr.ReplaceAllString(p.w.View(), ""); strings.ContainsAny(plain, "\x1b\x07\u202e") {
+		t.Fatalf("the screen holds a control character:\n%q", plain)
+	}
+}
+
+// A turn that ends the session shows why, and the window takes no more
+// messages.
+func TestWindowEndsWithTheSession(t *testing.T) {
+	session := &fakeSession{t: t, turns: []func(context.Context, func(modelask.Event)) (*Turn, error){
+		func(context.Context, func(modelask.Event)) (*Turn, error) {
+			return &Turn{Ended: "The chat has spent its cap."}, nil
+		},
+	}}
+	p := agreed(t, session, 80, 24)
+	p.typed("Go.")
+	p.keys(enter)
+	p.until("the end", func() bool { return p.w.state == windowEnded })
+	p.typed("more")
+	p.keys(enter)
+	if len(session.sent) != 1 || p.w.ended != "The chat has spent its cap." {
+		t.Fatalf("sent %q, ended %q", session.sent, p.w.ended)
+	}
+}
+
+// A turn refused for consent asks again, and sends the message once the
+// person agrees.
+func TestWindowAsksAgainWhenTheSettingsChange(t *testing.T) {
+	session := &fakeSession{t: t}
+	session.turns = []func(context.Context, func(modelask.Event)) (*Turn, error){
+		func(context.Context, func(modelask.Event)) (*Turn, error) {
+			session.mu.Lock()
+			defer session.mu.Unlock()
+			session.agreed = false
+			return nil, ErrConsentNeeded
+		},
+		answers("Hello."),
+	}
+	p := agreed(t, session, 80, 24)
+	p.typed("Hello?")
+	p.keys(enter)
+	p.until("the consent again", func() bool { return p.w.state == windowConsent })
+	p.keys(yes)
+	p.until("the answer", func() bool { return p.idle() && len(session.sent) == 2 })
+	if session.sent[1] != "Hello?" || session.asked != 2 {
+		t.Fatalf("sent %q after %d consents", session.sent, session.asked)
+	}
+}

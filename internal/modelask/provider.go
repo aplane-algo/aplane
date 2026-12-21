@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+	"math"
 	"strconv"
 	"strings"
 
@@ -54,36 +54,31 @@ func (p PluginProvider) Complete(ctx context.Context, params jsonrpc.CompletePar
 // ErrNoProvider is an ask with no model provider plugin enabled.
 var ErrNoProvider = errors.New("no model provider plugin is enabled")
 
-// ProviderChoiceError is an ask with several model provider plugins
-// enabled: the host does not choose between them.
-type ProviderChoiceError struct {
-	Names []string
-}
-
-func (e *ProviderChoiceError) Error() string {
-	return fmt.Sprintf("several model provider plugins are enabled (%s); enable one", strings.Join(e.Names, ", "))
-}
-
-// SelectProvider is the one model provider among the enabled plugins.
-func SelectProvider(plugins []*discovery.Plugin) (*discovery.Plugin, error) {
-	var providers []*discovery.Plugin
+// SelectProvider is the first model provider among the enabled plugins,
+// which discovery lists in plugins.yaml's order, and the names of the
+// others, which the host names when it warns that it passes them over.
+func SelectProvider(plugins []*discovery.Plugin) (*discovery.Plugin, []string, error) {
+	var chosen *discovery.Plugin
+	var others []string
 	for _, plugin := range plugins {
-		if plugin.Manifest.ModelProvider {
-			providers = append(providers, plugin)
+		switch {
+		case !plugin.Manifest.ModelProvider:
+		case chosen == nil:
+			chosen = plugin
+		default:
+			others = append(others, plugin.Manifest.Name)
 		}
 	}
-	switch len(providers) {
-	case 0:
-		return nil, ErrNoProvider
-	case 1:
-		return providers[0], nil
+	if chosen == nil {
+		return nil, nil, ErrNoProvider
 	}
-	names := make([]string, len(providers))
-	for i, provider := range providers {
-		names[i] = provider.Manifest.Name
-	}
-	slices.Sort(names)
-	return nil, &ProviderChoiceError{Names: names}
+	return chosen, others, nil
+}
+
+// PassedOverText is the warning a host gives when several model providers
+// are enabled: which one it uses, and which it does not.
+func PassedOverText(chosen string, others []string) string {
+	return fmt.Sprintf("Several model provider plugins are enabled: using %s, the first in plugins.yaml, and not %s.", chosen, strings.Join(others, ", "))
 }
 
 // Scope is a host's account of where an ask's tools act, which a person
@@ -184,4 +179,86 @@ func checkPaidTurn(billing *jsonrpc.ProviderBilling, payer *jsonrpc.ProviderPaye
 		return fmt.Errorf("the turn's settlement is %q", billing.Settlement)
 	}
 	return nil
+}
+
+// Charge is what a model turn cost, in base units of the payer's asset.
+type Charge struct {
+	Amount uint64
+	// Settled is a whole debit the provider saw land. Until then Amount is
+	// the most the turn may still come to: the larger of what it reserved
+	// and what its receipt charged.
+	Settled bool
+}
+
+// chargeOf is what billing says a turn cost, which must be in the payer's
+// asset, its amounts in base units. A turn without billing cost nothing.
+func chargeOf(billing *jsonrpc.ProviderBilling, payer *jsonrpc.ProviderPayer) (Charge, error) {
+	if billing == nil {
+		return Charge{}, nil
+	}
+	if billing.Asset != payer.Asset || billing.Decimals != payer.Decimals {
+		return Charge{}, fmt.Errorf("the turn was billed in %s, not the payer's %s", billing.Asset, payer.Asset)
+	}
+	var amounts [3]uint64
+	for i, amount := range []struct{ what, value string }{
+		{"total debit", billing.TotalDebit}, {"reserve", billing.Reserved}, {"operator charge", billing.OperatorCharge},
+	} {
+		if amount.value == "" {
+			continue
+		}
+		if err := CheckAmount(amount.what, amount.value); err != nil {
+			return Charge{}, err
+		}
+		amounts[i], _ = strconv.ParseUint(amount.value, 10, 64)
+	}
+	if billing.Settlement == jsonrpc.SettlementConfirmed && billing.TotalDebit != "" {
+		return Charge{Amount: amounts[0], Settled: true}, nil
+	}
+	return Charge{Amount: max(amounts[1], amounts[2])}, nil
+}
+
+func saturatingAdd(a, b uint64) uint64 {
+	if a > math.MaxUint64-b {
+		return math.MaxUint64
+	}
+	return a + b
+}
+
+// AmountText is a checked amount in base units in its asset's units, with
+// decimals places and no trailing zeros: 1500000 with 6 decimals is 1.5.
+func AmountText(amount string, decimals uint64) string {
+	digits := strings.TrimLeft(amount, "0")
+	if digits == "" {
+		digits = "0"
+	}
+	places := int(decimals)
+	if places == 0 {
+		return digits
+	}
+	if len(digits) <= places {
+		digits = strings.Repeat("0", places-len(digits)+1) + digits
+	}
+	whole, fraction := digits[:len(digits)-places], strings.TrimRight(digits[len(digits)-places:], "0")
+	if fraction == "" {
+		return whole
+	}
+	return whole + "." + fraction
+}
+
+// ParseAmount is text, an amount in its asset's units such as 1 or 0.25,
+// in base units of an asset with decimals places.
+func ParseAmount(text string, decimals uint64) (uint64, error) {
+	whole, fraction, _ := strings.Cut(text, ".")
+	if whole == "" && fraction == "" || strings.Trim(whole+fraction, "0123456789") != "" || uint64(len(fraction)) > decimals {
+		return 0, fmt.Errorf("%q is not an amount with at most %d decimal places", text, decimals)
+	}
+	digits := strings.TrimLeft(whole+fraction+strings.Repeat("0", int(decimals)-len(fraction)), "0")
+	if digits == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(digits, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%q is too large an amount", text)
+	}
+	return n, nil
 }

@@ -53,6 +53,10 @@ type Limits struct {
 	Calls int
 	// CallsPerRound is the most calls one reply may make.
 	CallsPerRound int
+	// Spend, when set, is the most the ask's model turns may cost, in base
+	// units of the payer's asset: once they have, no further round is
+	// asked for. The provider's own caps apply whether or not it is set.
+	Spend uint64
 }
 
 // Ask is how a host asks: through which provider, under which of its
@@ -67,6 +71,9 @@ type Ask struct {
 	// round and kept out of the history.
 	System string
 	Limits Limits
+	// Observe, when set, is told of the ask's progress as it happens, on
+	// the goroutine that runs the ask.
+	Observe func(Event)
 }
 
 // End is how an ask ended.
@@ -87,7 +94,28 @@ const (
 	InvalidReply
 	// TooLarge is a conversation too large to send.
 	TooLarge
+	// SpendReached is an ask whose turns cost what Limits.Spend allows.
+	SpendReached
 )
+
+// note is what the host tells the model of a turn that ended so.
+func (e End) note() string {
+	switch e {
+	case Interrupted:
+		return "the person cancelled it"
+	case Stopped:
+		return "the outcome of a tool call ended it"
+	case ProviderFailed, ProviderError:
+		return "the model provider failed"
+	case InvalidReply:
+		return "the host refused a reply of yours"
+	case TooLarge:
+		return "the conversation grew too large"
+	case SpendReached:
+		return "it cost what the host allows"
+	}
+	return "it ended"
+}
 
 // Result is the host's record of one ask.
 type Result struct {
@@ -102,10 +130,19 @@ type Result struct {
 	// Calls is the number of tool calls answered, those to a tool the ask
 	// does not offer among them.
 	Calls int
-	// History is the history the ask was given, then what the ask added up
-	// to where it ended: each reply that called tools and the results the
-	// model was given, and for Answered the answer. A history that ends
-	// otherwise can end in the middle of a turn.
+	// Spent is what the ask's model turns cost, in base units of the
+	// payer's asset, each as its Charge says; Unsettled reports a turn
+	// whose debit was not yet seen to land, counted at the most it may be.
+	Spent     uint64
+	Unsettled bool
+	// History is the history the ask was given, then what the ask added:
+	// each reply that called tools and the results the model was given,
+	// and for Answered the answer. It can always be sent again with the
+	// person's next message. An ask that ends before its answer answers
+	// each call of its last reply that did not run as not run, keeps no
+	// result too large to send, and ends with a note of the host's in the
+	// model's place saying how the turn ended, so the person's next message
+	// follows the model's, as providers expect.
 	History []jsonrpc.ChatMessage
 }
 
@@ -119,20 +156,67 @@ func (a Ask) Run(ctx context.Context, history []jsonrpc.ChatMessage) (*Result, e
 	if err != nil {
 		return nil, err
 	}
+	result := &Result{ID: newAskID()}
+	messages := a.run(ctx, result, offered, schemas, a.messages(history))
+	result.History = closeTurn(result.End, messages[1:])
+	return result, nil
+}
+
+// messages is history after the host's prompt.
+func (a Ask) messages(history []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
 	messages := make([]jsonrpc.ChatMessage, 0, len(history)+1)
 	messages = append(messages, TextMessage("system", a.System))
-	messages = append(messages, history...)
-	result := &Result{ID: newAskID()}
-	messages = a.run(ctx, result, offered, schemas, messages)
-	result.History = messages[1:]
-	return result, nil
+	return append(messages, history...)
+}
+
+// RequestSize is the encoded size of the first request an ask over history
+// would send, which Run refuses over jsonrpc.MaxCompleteBytes: how much of
+// a request the conversation takes before the model adds to it.
+func (a Ask) RequestSize(history []jsonrpc.ChatMessage) int {
+	return requestSize(jsonrpc.CompleteParams{AskID: strings.Repeat("0", askIDLength), Round: 1, SettingsRevision: a.Status.SettingsRevision,
+		Request: jsonrpc.ChatRequest{Messages: a.messages(history), Tools: a.Tools.Tools()}})
+}
+
+// closeTurn is history, which an ask that ended so left, made one that can
+// be sent again: see Result.History.
+func closeTurn(end End, history []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
+	history = slices.Clip(history)
+	if end == Answered {
+		return history
+	}
+	answered := make(map[string]bool)
+	for i := len(history) - 1; i >= 0 && history[i].Role != "user"; i-- {
+		if history[i].Role == "tool" {
+			answered[history[i].ToolCallID] = true
+			continue
+		}
+		for _, call := range history[i].ToolCalls {
+			if !answered[call.ID] {
+				history = append(history, toolMessage(call.ID, toolError("This call was not run: the turn ended first.")))
+			}
+		}
+		break
+	}
+	return append(history, TextMessage("assistant", "(The host ended this turn before your answer: "+end.note()+".)"))
+}
+
+// conversationCallIDs are the IDs of the calls history's replies made: a
+// call's ID names its result across the whole conversation.
+func conversationCallIDs(history []jsonrpc.ChatMessage) map[string]bool {
+	ids := make(map[string]bool)
+	for _, message := range history {
+		for _, call := range message.ToolCalls {
+			ids[call.ID] = true
+		}
+	}
+	return ids
 }
 
 // run runs the ask's rounds over messages, which start with the system
 // prompt, and returns them as the ask left them.
-func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool, schemas map[string]toolSchema, messages []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
+func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool, schemas map[string]*toolSchema, messages []jsonrpc.ChatMessage) []jsonrpc.ChatMessage {
 	limits := a.Limits
-	callIDs := make(map[string]bool)
+	callIDs := conversationCallIDs(messages)
 	for round := 1; round <= limits.Rounds; round++ {
 		if ctx.Err() != nil {
 			result.end(Interrupted, ctx.Err())
@@ -143,16 +227,24 @@ func (a Ask) run(ctx context.Context, result *Result, offered []jsonrpc.ChatTool
 		if withTools {
 			request.Tools = offered
 		}
+		if limits.Spend > 0 && result.Spent >= limits.Spend {
+			result.end(SpendReached, errors.New("the ask's turns cost what the host allows an ask"))
+			return messages
+		}
 		params := jsonrpc.CompleteParams{AskID: result.ID, Round: round, SettingsRevision: a.Status.SettingsRevision, Request: request}
 		if size := requestSize(params); size > jsonrpc.MaxCompleteBytes {
 			result.end(TooLarge, fmt.Errorf("the conversation has grown to %d KiB, over the %d KiB a request may carry", size>>10, jsonrpc.MaxCompleteBytes>>10))
 			return messages
 		}
+		a.observe(RoundStarted{Round: round})
 		message, ok := a.turn(ctx, result, params, withTools)
 		if !ok {
 			return messages
 		}
 		messages = append(messages, message)
+		if message.Content != nil && strings.TrimSpace(*message.Content) != "" {
+			a.observe(Said{Text: *message.Content, Answer: len(message.ToolCalls) == 0})
+		}
 		if len(message.ToolCalls) == 0 {
 			result.End = Answered
 			result.Answer = *message.Content
@@ -187,6 +279,22 @@ func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompletePa
 		}
 		return jsonrpc.ChatMessage{}, false
 	}
+	// What a turn cost counts whatever its reply, a failure's included.
+	if payer := a.Status.Payer; payer != nil {
+		billing := reply.Billing
+		if billing == nil && reply.Failure != nil {
+			billing = reply.Failure.Billing
+		}
+		charge, err := chargeOf(billing, payer)
+		if err != nil {
+			result.end(InvalidReply, fmt.Errorf("the provider's billing: %w", err))
+			return jsonrpc.ChatMessage{}, false
+		}
+		result.charge(charge)
+		if billing != nil {
+			a.observe(Charged{Round: params.Round, Charge: charge})
+		}
+	}
 	message, err := acceptReply(reply, withTools)
 	if err != nil {
 		var failure *providerFailureError
@@ -211,7 +319,7 @@ func (a Ask) turn(ctx context.Context, result *Result, params jsonrpc.CompletePa
 
 // runCalls runs a round's validated calls one at a time, adding each
 // result to messages, and reports whether the ask goes on.
-func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []jsonrpc.ChatTool, schemas map[string]toolSchema, messages []jsonrpc.ChatMessage, calls []toolCall) ([]jsonrpc.ChatMessage, bool) {
+func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []jsonrpc.ChatTool, schemas map[string]*toolSchema, messages []jsonrpc.ChatMessage, calls []toolCall) ([]jsonrpc.ChatMessage, bool) {
 	for _, call := range calls {
 		if ctx.Err() != nil {
 			result.end(Interrupted, ctx.Err())
@@ -219,6 +327,7 @@ func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []
 		}
 		var content string
 		var stop error
+		a.observe(CallStarted{ID: call.id, Name: call.name, Args: call.args, Unknown: call.unknown})
 		if call.unknown {
 			content = unknownToolResult(call.name, schemas)
 		} else {
@@ -228,7 +337,12 @@ func (a Ask) runCalls(ctx context.Context, result *Result, round int, offered []
 		next := jsonrpc.CompleteParams{AskID: result.ID, Round: round + 1, SettingsRevision: a.Status.SettingsRevision,
 			Request: jsonrpc.ChatRequest{Messages: messages, Tools: offered}}
 		message, fits := fitToolResult(next, a.Tools, call, content)
+		if !fits {
+			// The history is kept, and must stay one that can be sent.
+			message = toolMessage(call.id, toolError(fmt.Sprintf("The result of this call, %d KiB, was too large to send, so the turn ended.", len(content)>>10)))
+		}
 		messages = append(messages, message)
+		a.observe(CallFinished{ID: call.id, Name: call.name, Result: content, Stop: stop})
 		if stop != nil {
 			result.end(Stopped, stop)
 			return messages, false
@@ -248,8 +362,22 @@ func (r *Result) end(end End, err error) {
 	r.Err = err
 }
 
+func (r *Result) charge(c Charge) {
+	r.Spent = saturatingAdd(r.Spent, c.Amount)
+	r.Unsettled = r.Unsettled || c.Amount > 0 && !c.Settled
+}
+
+func (a Ask) observe(event Event) {
+	if a.Observe != nil {
+		a.Observe(event)
+	}
+}
+
+// askIDLength is the length of an ask's ID: 128 bits in hex.
+const askIDLength = 32
+
 func newAskID() string {
-	var id [16]byte
+	var id [askIDLength / 2]byte
 	_, _ = rand.Read(id[:]) // crypto/rand.Read never fails.
 	return hex.EncodeToString(id[:])
 }
@@ -271,7 +399,7 @@ func requestSize(params jsonrpc.CompleteParams) int {
 // document that does not fit is replaced by the executor's note, so the
 // model can ask for less; any other result is kept whole and does not fit.
 func fitToolResult(next jsonrpc.CompleteParams, tools ToolExecutor, call toolCall, content string) (jsonrpc.ChatMessage, bool) {
-	message := jsonrpc.ChatMessage{Role: "tool", Content: &content, ToolCallID: call.id}
+	message := toolMessage(call.id, content)
 	before := requestSize(next)
 	messages := append(slices.Clip(next.Request.Messages), message)
 	next.Request.Messages = messages
@@ -350,7 +478,7 @@ type toolCall struct {
 // an invalid batch: it is answered with an error the model can act on,
 // since a name is the slip a model most often makes and running nothing is
 // safe. Its arguments must still be a JSON object, as every call's must.
-func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]toolSchema, seenIDs map[string]bool, perRound, remaining int) ([]toolCall, error) {
+func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]*toolSchema, seenIDs map[string]bool, perRound, remaining int) ([]toolCall, error) {
 	if len(calls) > perRound {
 		return nil, fmt.Errorf("the reply makes %d tool calls; a reply may make %d", len(calls), perRound)
 	}
@@ -392,8 +520,12 @@ func validateToolCalls(calls []jsonrpc.ChatToolCall, schemas map[string]toolSche
 
 // unknownToolResult is the answer to a call to a tool the ask does not
 // offer: a tool's error result naming the tools it does.
-func unknownToolResult(name string, schemas map[string]toolSchema) string {
-	text := fmt.Sprintf("There is no tool named %q. The tools are: %s.", name, strings.Join(slices.Sorted(maps.Keys(schemas)), ", "))
+func unknownToolResult(name string, schemas map[string]*toolSchema) string {
+	return toolError(fmt.Sprintf("There is no tool named %q. The tools are: %s.", name, strings.Join(slices.Sorted(maps.Keys(schemas)), ", ")))
+}
+
+// toolError is a tool's error result that says text, as an MCP tool's.
+func toolError(text string) string {
 	// Strings always marshal.
 	content, _ := json.Marshal(map[string]any{
 		"content": []map[string]string{{"type": "text", "text": text}},
@@ -402,47 +534,8 @@ func unknownToolResult(name string, schemas map[string]toolSchema) string {
 	return string(content)
 }
 
-// toolSchema is the part of JSON Schema the hosts' tools use: an object
-// of string and boolean properties, some required.
-type toolSchema struct {
-	Type       string                    `json:"type"`
-	Properties map[string]toolSchemaProp `json:"properties"`
-	Required   []string                  `json:"required"`
-}
-
-type toolSchemaProp struct {
-	Type        string `json:"type"`
-	Description string `json:"description"`
-}
-
-func parseToolSchemas(tools []jsonrpc.ChatTool) (map[string]toolSchema, error) {
-	schemas := make(map[string]toolSchema, len(tools))
-	for _, tool := range tools {
-		decoder := json.NewDecoder(strings.NewReader(string(tool.Function.Parameters)))
-		decoder.DisallowUnknownFields()
-		var schema toolSchema
-		if err := decoder.Decode(&schema); err != nil {
-			return nil, fmt.Errorf("tool %s: schema: %w", tool.Function.Name, err)
-		}
-		if schema.Type != "object" {
-			return nil, fmt.Errorf("tool %s: schema type %q, not object", tool.Function.Name, schema.Type)
-		}
-		for name, prop := range schema.Properties {
-			if prop.Type != "string" && prop.Type != "boolean" {
-				return nil, fmt.Errorf("tool %s: property %s has type %q", tool.Function.Name, name, prop.Type)
-			}
-		}
-		for _, name := range schema.Required {
-			if _, ok := schema.Properties[name]; !ok {
-				return nil, fmt.Errorf("tool %s: required property %s is not defined", tool.Function.Name, name)
-			}
-		}
-		if _, dup := schemas[tool.Function.Name]; dup {
-			return nil, fmt.Errorf("tool %s is defined twice", tool.Function.Name)
-		}
-		schemas[tool.Function.Name] = schema
-	}
-	return schemas, nil
+func toolMessage(id, content string) jsonrpc.ChatMessage {
+	return jsonrpc.ChatMessage{Role: "tool", Content: &content, ToolCallID: id}
 }
 
 // objectArguments decodes a call's arguments, which must be a JSON object.
@@ -450,37 +543,6 @@ func objectArguments(arguments string) (map[string]any, error) {
 	var args map[string]any
 	if err := json.Unmarshal([]byte(arguments), &args); err != nil || args == nil {
 		return nil, errors.New("arguments are not a JSON object")
-	}
-	return args, nil
-}
-
-// check decodes a call's arguments, a JSON object, and checks them against
-// the schema: no unknown or missing properties, and each of its type.
-func (s toolSchema) check(arguments string) (map[string]any, error) {
-	args, err := objectArguments(arguments)
-	if err != nil {
-		return nil, err
-	}
-	for name, value := range args {
-		prop, ok := s.Properties[name]
-		if !ok {
-			return nil, fmt.Errorf("unknown argument %q", name)
-		}
-		switch prop.Type {
-		case "string":
-			if _, ok := value.(string); !ok {
-				return nil, fmt.Errorf("argument %q is not a string", name)
-			}
-		case "boolean":
-			if _, ok := value.(bool); !ok {
-				return nil, fmt.Errorf("argument %q is not a boolean", name)
-			}
-		}
-	}
-	for _, name := range s.Required {
-		if _, ok := args[name]; !ok {
-			return nil, fmt.Errorf("missing argument %q", name)
-		}
 	}
 	return args, nil
 }

@@ -23,6 +23,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/clientlog"
+	"github.com/aplane-algo/aplane/internal/config"
 	"github.com/aplane-algo/aplane/internal/deployment"
 	"github.com/aplane-algo/aplane/internal/sshtunnel"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -38,6 +39,10 @@ const (
 // dataDirEnv names the credential directory when -d does not.
 const dataDirEnv = "APDEPLOY_DATA"
 
+// clientDataDir is the credential directory's name in the client data root,
+// where it is when neither -d nor dataDirEnv names one.
+const clientDataDir = "apdeploy"
+
 // synopses are each command's usage line.
 var synopses = map[string]string{
 	"init":       "apdeploy [-d DIR] init",
@@ -48,6 +53,7 @@ var synopses = map[string]string{
 	"keytypes":   "apdeploy [-d DIR] keytypes NODE [--json]",
 	"references": "apdeploy [-d DIR] references NODE [--json]",
 	"deployment": "apdeploy [-d DIR] deployment plan|apply|status FILE [--json] [--write-resolved PATH, for status]",
+	"chat":       "apdeploy [-d DIR] [-client-data DIR] chat --workspace DIR [--plain] [--max-spend AMOUNT]",
 	"change":     "apdeploy [-d DIR] change list NODE [--cursor CURSOR] [--json] | change withdraw NODE ID",
 	"policy": "apdeploy policy check FILE POLICY [--json] | policy explain FILE POLICY | policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [...] | " +
 		"[-d DIR] policy context NODE [--json] | [-d DIR] policy template NODE [--json] | policy template --role signer|cosigner [--json]",
@@ -61,6 +67,7 @@ func main() {
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlagSet("apdeploy", stderr)
 	dataDir := flags.String("d", "", "credential directory")
+	clientData := flags.String("client-data", "", "the client data directory, as apshell's: its plugins and the credential directory's default")
 	printVersion := flags.Bool("version", false, "print the version")
 	mcp := flags.Bool("mcp", false, "serve an assistant over MCP on stdin and stdout")
 	workspace := flags.String("workspace", "", "with --mcp: the directory the assistant's files are in")
@@ -93,7 +100,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			// It reads the files it is given, and no credential directory.
 			return command("")
 		}
-		return inCredentialDirectory(*dataDir, command, stderr)
+		return inCredentialDirectory(*dataDir, *clientData, command, stderr)
+	case flags.Arg(0) == "chat":
+		var code int
+		var ok bool
+		if command, code, ok = parseChat(ctx, config.GetClientDataDir(*clientData), flags.Args()[1:], stdin, stdout, stderr); !ok {
+			return code
+		}
 	default:
 		var code int
 		var ok bool
@@ -101,17 +114,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return code
 		}
 	}
-	return inCredentialDirectory(*dataDir, command, stderr)
+	return inCredentialDirectory(*dataDir, *clientData, command, stderr)
 }
 
 // inCredentialDirectory runs command in the credential directory: dir, or
-// the one the environment names.
-func inCredentialDirectory(dir string, command func(dir string) int, stderr io.Writer) int {
+// the one the environment names, or the one in the client data root.
+func inCredentialDirectory(dir, clientData string, command func(dir string) int, stderr io.Writer) int {
 	if dir == "" {
 		dir = os.Getenv(dataDirEnv)
 	}
+	if root := config.GetClientDataDir(clientData); dir == "" && root != "" {
+		dir = filepath.Join(root, clientDataDir)
+	}
 	if dir == "" {
-		writef(stderr, "apdeploy: no credential directory: use -d DIR or set %s\n", dataDirEnv)
+		writef(stderr, "apdeploy: no credential directory: use -d DIR, set %s, or give the client data directory with -client-data DIR or APCLIENT_DATA\n", dataDirEnv)
 		return exitUsage
 	}
 	dir, err := filepath.Abs(dir)
@@ -190,6 +206,25 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 	return nil, exitUsage, false
 }
 
+// parseChat parses chat's arguments; clientData is the client data root,
+// where its model provider plugin is.
+func parseChat(ctx context.Context, clientData string, args []string, stdin io.Reader, stdout, stderr io.Writer) (func(dir string) int, int, bool) {
+	flags := newFlagSet("apdeploy chat", stderr)
+	options := chatOptions{clientData: clientData}
+	flags.StringVar(&options.workspace, "workspace", "", "the directory the model's files are in")
+	flags.BoolVar(&options.plain, "plain", false, "talk line by line, without the window")
+	flags.StringVar(&options.maxSpend, "max-spend", apdeployapp.DefaultChatSpend, "the most the session's model turns may cost, in the payer's units")
+	operands, code, ok := parseOperands(flags, args)
+	if !ok {
+		return nil, code, false
+	}
+	if len(operands) > 0 || options.workspace == "" {
+		writeln(stderr, "usage: "+synopses["chat"])
+		return nil, exitUsage, false
+	}
+	return func(dir string) int { return runChat(ctx, dir, options, stdin, stdout, stderr) }, exitOK, true
+}
+
 // newFlagSet is a flag set whose -h prints apdeploy's usage.
 func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
@@ -250,11 +285,15 @@ func usage(w io.Writer) {
   apdeploy [-d DIR] policy template NODE [--json]
   apdeploy policy template --role signer|cosigner [--json]
   apdeploy [-d DIR] --mcp --workspace WORKSPACE
+  apdeploy [-d DIR] [-client-data CLIENT] chat --workspace WORKSPACE [--plain]
+                 [--max-spend AMOUNT]
   apdeploy --version
 
-DIR is the agent's credential directory, or $APDEPLOY_DATA: its SSH key, the
-host keys of its nodes, and the nodes it knows. It must be 0700, and only
-init accepts it otherwise, narrowing it.
+DIR is the agent's credential directory, or $APDEPLOY_DATA, or else the
+apdeploy directory in the client data directory: its SSH key, the host keys
+of its nodes, and the nodes it knows. It must be 0700, and only init accepts
+it otherwise, narrowing it. CLIENT is the client data directory apshell uses,
+or $APCLIENT_DATA: its plugins.yaml, plugins.available and plugin-state.
 
   init     create the directory and the agent's SSH key, or show the key
            there already, and write the key's public half to
@@ -363,6 +402,19 @@ init accepts it otherwise, narrowing it.
            else in it: it can read and replace any .yaml, .yml or .json
            file there, but a resolved manifest. WORKSPACE and DIR may not
            be inside one another.
+  chat     talk with a model about the nodes, in a chat window, through the
+           first model provider plugin CLIENT's plugins.yaml enables. The
+           model has the tools --mcp serves, over WORKSPACE, and no
+           plugin's commands: it acts as this agent and never signs. You
+           agree first to what leaves this machine: everything the model
+           reads. Each of your messages is one ask of the provider; with a
+           payer, the chat ends once its turns cost AMOUNT (1), in the
+           payer's units. --plain, or a stdin or stdout that is no
+           terminal, talks line by line instead. Ctrl-C cancels a turn,
+           ctrl-d or exit leaves; /help lists the commands. The
+           conversation is kept in memory only, and /save writes it to the
+           workspace. A provider runs for one host at a time: close the
+           apshell, or the other chat, that runs it.
 `)
 }
 

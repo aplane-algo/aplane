@@ -436,8 +436,8 @@ func (r *REPLState) initCommandRegistry() *command.Registry {
 	mustRegister(registry, &command.Command{
 		Name:        "ask",
 		Usage:       "ask <question>",
-		Description: "Ask the enabled model provider plugin's model, which can use the MCP tools",
-		LongHelp: `ask sends the question to the one enabled model provider plugin and lets its model
+		Description: "Ask the first enabled model provider plugin's model, which can use the MCP tools",
+		LongHelp: `ask sends the question to the first enabled model provider plugin and lets its model
 call the tools an MCP client has: execute, js, jssave, jslist and the references. It
 works until the model answers, the person cancels with Ctrl-C, or a limit is reached.
 Each call and its outcome is shown as it runs, and commands keep their prompts.

@@ -100,19 +100,24 @@ func ordinaryPlugin(name string) *discovery.Plugin {
 	return &discovery.Plugin{Manifest: &manifest.Manifest{Name: name, Commands: []manifest.Command{{Name: name}}}}
 }
 
-func TestSelectModelProviderNeedsExactlyOne(t *testing.T) {
-	if _, err := (&App{}).SelectModelProvider(); !errors.Is(err, modelask.ErrNoProvider) {
+func TestSelectModelProviderTakesTheFirst(t *testing.T) {
+	if _, _, err := (&App{}).SelectModelProvider(); !errors.Is(err, modelask.ErrNoProvider) {
 		t.Fatalf("SelectModelProvider() with no plugins = %v, want ErrNoProvider", err)
 	}
 
 	app := &App{Plugins: &fakePluginRuntime{plugins: []*discovery.Plugin{ordinaryPlugin("swap")}}}
-	if _, err := app.SelectModelProvider(); !errors.Is(err, modelask.ErrNoProvider) {
+	if _, _, err := app.SelectModelProvider(); !errors.Is(err, modelask.ErrNoProvider) {
 		t.Fatalf("SelectModelProvider() with no provider = %v, want ErrNoProvider", err)
 	}
 
 	app.Plugins = &fakePluginRuntime{plugins: []*discovery.Plugin{ordinaryPlugin("swap"), providerPlugin("zs")}}
-	if plugin, err := app.SelectModelProvider(); err != nil || plugin.Manifest.Name != "zs" {
+	if plugin, _, err := app.SelectModelProvider(); err != nil || plugin.Manifest.Name != "zs" {
 		t.Fatalf("SelectModelProvider() = %v, %v, want zs", plugin, err)
+	}
+
+	app.Plugins = &fakePluginRuntime{plugins: []*discovery.Plugin{providerPlugin("zs"), ordinaryPlugin("swap"), providerPlugin("other")}}
+	if plugin, others, err := app.SelectModelProvider(); err != nil || plugin.Manifest.Name != "zs" || len(others) != 1 || others[0] != "other" {
+		t.Fatalf("SelectModelProvider() with two providers = %v, %v, %v, want zs over other", plugin, others, err)
 	}
 
 	if got := AgentPlugins([]*discovery.Plugin{providerPlugin("zs"), ordinaryPlugin("swap")}); len(got) != 1 || got[0].Manifest.Name != "swap" {
@@ -170,5 +175,12 @@ func TestAskConsentCoversItsScopeOnly(t *testing.T) {
 	other.Network = "mainnet"
 	if consent.Covers(other, &status) {
 		t.Fatal("consent covers a changed network")
+	}
+}
+
+// apshell's ask keeps the limits it had before the loop moved to modelask.
+func TestAskLimitsAreApshells(t *testing.T) {
+	if askLimits != (modelask.Limits{Rounds: 20, Calls: 32, CallsPerRound: 4}) {
+		t.Fatalf("askLimits = %+v, want 20 rounds, 32 calls, 4 a round and no spend limit", askLimits)
 	}
 }

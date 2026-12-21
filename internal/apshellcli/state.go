@@ -43,6 +43,9 @@ type REPLState struct {
 	// askConsent is the scope and provider settings the person allowed asks
 	// under in this session, or nil. An ask under any others asks them again.
 	askConsent *modelask.Consent[apshellapp.AskScope]
+	// askPassedOver is the warning last given that several model providers
+	// are enabled, so the same one is given once.
+	askPassedOver string
 	// askWatch watches the running ask, or is nil: a declined confirmation
 	// stops the ask.
 	askWatch *apshellapp.AskWatch

@@ -94,8 +94,43 @@ func TestPluginStateLockRejectsConcurrentManagerStart(t *testing.T) {
 	if !errors.Is(err, ErrPluginStateInUse) {
 		t.Fatalf("startPluginInstance(second) error = %v, want ErrPluginStateInUse", err)
 	}
-	if !strings.Contains(err.Error(), "by another shell") {
+	if !strings.Contains(err.Error(), "by another apshell or apdeploy") {
 		t.Fatalf("startPluginInstance(second) error = %q, want clear contention message", err.Error())
+	}
+}
+
+// Another host's lock on the state directory, its flock on the lockfile,
+// refuses a start as plainly as this process's own.
+func TestPluginStateLockRefusesAStateAnotherHostHolds(t *testing.T) {
+	tmp := t.TempDir()
+	m := &Manager{dataDir: tmp}
+	stateDir, err := m.pluginStateDir("zerosignal")
+	if err != nil {
+		t.Fatalf("pluginStateDir: %v", err)
+	}
+	file, err := os.OpenFile(filepath.Join(stateDir, pluginStateLockFileName), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	unlock, err := tryLockPluginStateFile(file)
+	if err != nil {
+		t.Fatalf("lock as the other host: %v", err)
+	}
+	defer unlock()
+
+	plugin := &discovery.Plugin{Dir: tmp, Manifest: &manifest.Manifest{Name: "zerosignal", Executable: "missing-plugin-binary", ModelProvider: true}}
+	_, err = m.startPluginInstance(plugin)
+	if !errors.Is(err, ErrPluginStateInUse) || !strings.Contains(err.Error(), "in use by another apshell or apdeploy: "+stateDir) {
+		t.Fatalf("startPluginInstance() error = %v, want the state in use by another host, named", err)
+	}
+	unlock()
+	instance, err := m.startPluginInstance(plugin)
+	if errors.Is(err, ErrPluginStateInUse) {
+		t.Fatalf("startPluginInstance() after the other host let go = %v", err)
+	}
+	if instance != nil {
+		instance.Stop()
 	}
 }
 

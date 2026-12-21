@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"strings"
 	"unicode"
 
@@ -44,7 +43,7 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 	if question == "" {
 		return nil, fmt.Errorf("usage: ask <question>")
 	}
-	provider, err := r.app().SelectModelProvider()
+	provider, others, err := r.app().SelectModelProvider()
 	if errors.Is(err, modelask.ErrNoProvider) {
 		return nil, fmt.Errorf("%w: enable a plugin whose manifest sets model_provider in plugins.yaml", err)
 	}
@@ -52,6 +51,14 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 		return nil, err
 	}
 	name := provider.Manifest.Name
+	warning := ""
+	if len(others) > 0 {
+		warning = modelask.PassedOverText(name, others)
+	}
+	if warning != "" && warning != r.askPassedOver {
+		r.print(termsafe.Line(warning) + "\n")
+	}
+	r.askPassedOver = warning
 	model := modelask.PluginProvider{Host: r.app().Plugins, Name: name}
 	status, err := model.Status(r.commandContext())
 	if err != nil {
@@ -127,7 +134,7 @@ func askConsentText(scope apshellapp.AskScope, status *jsonrpc.ProviderStatus) s
 	if p := status.Payer; p != nil {
 		asset := termsafe.Line(p.Asset)
 		payer = fmt.Sprintf("  payer    %s on %s, which the provider lets spend %s %s an ask and %s %s a day\n",
-			p.Address, termsafe.Line(p.Network), askAmountText(p.PerAskLimit, p.Decimals), asset, askAmountText(p.DailyLimit, p.Decimals), asset)
+			p.Address, termsafe.Line(p.Network), modelask.AmountText(p.PerAskLimit, p.Decimals), asset, modelask.AmountText(p.DailyLimit, p.Decimals), asset)
 		paid = fmt.Sprintf("Each model turn is paid from the payer on %s, whatever network apshell is on. `%s` shows what it has spent,\nand `%s` recovers unfinished payments.\n",
 			termsafe.Line(p.Network), termsafe.Line(p.StatusCommand), termsafe.Line(p.RecoverCommand))
 	}
@@ -151,30 +158,6 @@ func askRequired(required bool) string {
 		return "required"
 	}
 	return "not required"
-}
-
-// askAmountText is a checked amount in base units in its asset's units.
-func askAmountText(amount string, decimals uint64) string {
-	n, _ := new(big.Int).SetString(amount, 10)
-	return askUnitsText(n, decimals)
-}
-
-// askUnitsText is n base units in units with decimals places, without
-// trailing zeros: 1500000 with 6 decimals is 1.5.
-func askUnitsText(n *big.Int, decimals uint64) string {
-	digits := n.String()
-	places := int(decimals)
-	if places == 0 {
-		return digits
-	}
-	if len(digits) <= places {
-		digits = strings.Repeat("0", places-len(digits)+1) + digits
-	}
-	whole, fraction := digits[:len(digits)-places], strings.TrimRight(digits[len(digits)-places:], "0")
-	if fraction == "" {
-		return whole
-	}
-	return whole + "." + fraction
 }
 
 // askProse prints the model's Unicode spaces, such as the narrow no-break

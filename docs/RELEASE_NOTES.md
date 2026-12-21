@@ -9,6 +9,25 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **`apdeploy chat` builds deployments by talking with a model.** It gives
+  the model of a model provider plugin, such as ZeroSignal, the tools
+  `apdeploy --mcp` serves, over a workspace, in a chat window or with
+  `--plain` line by line. The model acts as the agent and never signs; it
+  is offered no plugin's commands, and apdeploy runs no plugin but the
+  provider. The person agrees first to what leaves the machine, and again
+  when the provider's settings or the nodes change. With a payer, the
+  session ends once its turns cost `--max-spend` (1 in the payer's units).
+  The conversation is kept in memory; `/save` writes it to the workspace.
+  apdeploy finds the provider in apshell's client data directory
+  (`-client-data`, or `APCLIENT_DATA`), so both use one payer, one at a
+  time, and its credential directory defaults to the `apdeploy` directory
+  there when neither `-d` nor `APDEPLOY_DATA` names one. See
+  [USER_APDEPLOY.md](USER_APDEPLOY.md#7-talking-to-a-model).
+
+- **With several model provider plugins enabled, `ask` uses the first.**
+  It used to refuse. apshell and apdeploy both take the first in
+  `plugins.yaml` and warn once, naming the ones they pass over.
+
 - **A plugin's state directory is in `APLANE_PLUGIN_STATE_DIR`.** The
   variable was `APSHELL_PLUGIN_STATE_DIR`; apshell is no longer the only
   client-side program that hosts plugins. The directory itself,

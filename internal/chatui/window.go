@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 APlane Project LLC
+
+package chatui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/aplane-algo/aplane/internal/clientlog"
+	"github.com/aplane-algo/aplane/internal/modelask"
+	"github.com/aplane-algo/aplane/internal/termsafe"
+)
+
+// windowState is what the window is doing.
+type windowState int
+
+const (
+	// windowAsking reads whether the person must agree before a turn.
+	windowAsking windowState = iota
+	// windowConsent shows what the person agrees to.
+	windowConsent
+	// windowIdle waits for the person.
+	windowIdle
+	// windowTurn runs a turn.
+	windowTurn
+	// windowBusy runs a command.
+	windowBusy
+	// windowLeaving asks whether to leave while a turn runs.
+	windowLeaving
+	// windowEnded shows why the session ended.
+	windowEnded
+)
+
+// entryKind is what a transcript entry is.
+type entryKind int
+
+const (
+	entryYou entryKind = iota
+	entryModel
+	entryCall
+	entryNotice
+	entryBlock
+)
+
+// entry is one item of the transcript.
+type entry struct {
+	kind entryKind
+	// text is the person's or the model's, unescaped, or the host's,
+	// escaped.
+	text string
+	// For a call: the call, how it finished, and whether it is shown whole.
+	call     modelask.CallStarted
+	finished *modelask.CallFinished
+	expanded bool
+}
+
+// Messages from the session's goroutines, all through one channel so they
+// arrive in the order they happened.
+type (
+	consentMsg struct {
+		consent *Consent
+		err     error
+	}
+	eventMsg    struct{ event modelask.Event }
+	turnDoneMsg struct {
+		turn *Turn
+		err  error
+	}
+	commandDoneMsg struct{ text string }
+	noticeMsg      struct{ text string }
+	// channelMsg is a message read from the channel; the next is read once
+	// it is handled.
+	channelMsg struct{ msg tea.Msg }
+)
+
+// window is the full-screen chat: a header, the transcript, a status line
+// and the composer.
+type window struct {
+	ctx     context.Context
+	session Session
+	events  chan tea.Msg
+
+	state   windowState
+	consent *Consent
+	entries []*entry
+	// selected is the call entry chosen in the transcript, or -1; the
+	// transcript has the keys while transcriptKeys is set.
+	selected       int
+	transcriptKeys bool
+	viewport       viewport.Model
+	composer       textarea.Model
+	width, height  int
+
+	cancel     context.CancelFunc
+	pending    string
+	sent       []string
+	recall     int
+	activity   string
+	turnCost   uint64
+	leaveAfter bool
+	ended      string
+	err        error
+}
+
+// MinWidth and MinHeight are the smallest window laid out for, as
+// apadmin's.
+const (
+	MinWidth     = 80
+	MinHeight    = 24
+	composerRows = 3
+	// chrome is the rows around the transcript: the header, two rules, the
+	// status line and the composer.
+	chrome = 4 + composerRows
+)
+
+func newWindow(ctx context.Context, session Session) *window {
+	composer := textarea.New()
+	composer.Placeholder = "Type a message: enter sends, alt+enter or ctrl+j starts a new line, /help lists the commands"
+	composer.ShowLineNumbers = false
+	composer.Prompt = "> "
+	composer.CharLimit = MaxLine
+	composer.MaxHeight = 0
+	composer.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"))
+	composer.SetHeight(composerRows)
+	composer.Focus()
+	return &window{
+		ctx: ctx, session: session, events: make(chan tea.Msg, 256),
+		selected: -1, viewport: viewport.New(MinWidth, MinHeight-chrome), composer: composer, activity: "starting",
+	}
+}
+
+// RunWindow runs session in a full-screen window on the terminal in and
+// out until the person leaves, then prints why the session ended, if it
+// did. What the client logs meanwhile shows in the transcript, and goes to
+// logs after. It returns the session's failure, or nil.
+func RunWindow(ctx context.Context, session Session, in, out *os.File, logs io.Writer) error {
+	w := newWindow(ctx, session)
+	clientlog.SetSink(clientlog.WriterSink(noticeWriter{w.events}))
+	defer clientlog.SetSink(clientlog.WriterSink(logs))
+	program := tea.NewProgram(w, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithInput(in), tea.WithOutput(out), tea.WithContext(ctx))
+	if _, err := program.Run(); err != nil && !errors.Is(err, tea.ErrProgramKilled) {
+		return err
+	}
+	if w.ended != "" {
+		_, _ = fmt.Fprintln(out, w.ended)
+	}
+	return w.err
+}
+
+// noticeWriter gives the window what the client logs, a line at a time. A
+// line that finds the window behind is dropped rather than held, since the
+// logging pipeline waits on it.
+type noticeWriter struct{ events chan<- tea.Msg }
+
+func (n noticeWriter) Write(p []byte) (int, error) {
+	select {
+	case n.events <- noticeMsg{text: strings.TrimRight(string(p), "\n")}:
+	default:
+	}
+	return len(p), nil
+}
+
+func (w *window) Init() tea.Cmd {
+	return tea.Batch(w.listen(), w.askConsent(), textarea.Blink)
+}
+
+func (w *window) listen() tea.Cmd {
+	return func() tea.Msg { return channelMsg{msg: <-w.events} }
+}
+
+// askConsent reads whether the person must agree before the next turn.
+func (w *window) askConsent() tea.Cmd {
+	w.state, w.activity = windowAsking, "reading the chat's settings"
+	return func() tea.Msg {
+		consent, err := w.session.Consent(w.ctx)
+		w.events <- consentMsg{consent: consent, err: err}
+		return nil
+	}
+}
+
+func (w *window) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		w.width, w.height = msg.Width, msg.Height
+		w.layout()
+		return w, nil
+	case channelMsg:
+		cmd := w.handle(msg.msg)
+		return w, tea.Batch(cmd, w.listen())
+	case tea.MouseMsg:
+		var cmd tea.Cmd
+		w.viewport, cmd = w.viewport.Update(msg)
+		return w, cmd
+	case tea.KeyMsg:
+		return w, w.key(msg)
+	}
+	var cmd tea.Cmd
+	w.composer, cmd = w.composer.Update(msg)
+	return w, cmd
+}
+
+// handle is a message from the session's goroutines.
+func (w *window) handle(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	switch msg := msg.(type) {
+	case consentMsg:
+		cmd = w.consented(msg)
+	case eventMsg:
+		w.event(msg.event)
+	case turnDoneMsg:
+		cmd = w.turnDone(msg)
+	case commandDoneMsg:
+		w.add(&entry{kind: entryBlock, text: msg.text})
+		w.cancel()
+		w.state, w.activity = windowIdle, "waiting for you"
+	case noticeMsg:
+		w.notice(termsafe.Line(msg.text))
+	}
+	w.refresh()
+	return cmd
+}
+
+func (w *window) consented(msg consentMsg) tea.Cmd {
+	switch {
+	case msg.err != nil:
+		w.fail(msg.err)
+	case msg.consent == nil && w.pending != "":
+		return w.startTurn()
+	case msg.consent == nil:
+		w.state, w.activity = windowIdle, "waiting for you"
+	default:
+		w.consent, w.state, w.activity = msg.consent, windowConsent, "y: allow this chat · n: leave"
+		w.refresh()
+		w.viewport.GotoTop()
+	}
+	return nil
+}
+
+// fail ends the session on its failure, which RunWindow returns.
+func (w *window) fail(err error) {
+	w.err = err
+	w.end(termsafe.Line(err.Error()))
+}
+
+// end shows why the session ended; the window stays until the person
+// leaves, and RunWindow prints the reason after it.
+func (w *window) end(text string) {
+	w.ended, w.state, w.activity = text, windowEnded, "the chat has ended · ctrl+d: leave"
+	w.notice(text)
+}
+
+func (w *window) startTurn() tea.Cmd {
+	ctx, cancel := context.WithCancel(w.ctx)
+	text := w.pending
+	w.cancel, w.state, w.activity, w.turnCost = cancel, windowTurn, "thinking", 0
+	return func() tea.Msg {
+		turn, err := w.session.Send(ctx, text, func(event modelask.Event) { w.events <- eventMsg{event: event} })
+		w.events <- turnDoneMsg{turn: turn, err: err}
+		return nil
+	}
+}
+
+func (w *window) event(event modelask.Event) {
+	switch e := event.(type) {
+	case modelask.RoundStarted:
+		w.activity = "thinking"
+	case modelask.Charged:
+		w.turnCost += e.Charge.Amount
+	case modelask.Said:
+		w.add(&entry{kind: entryModel, text: e.Text})
+	case modelask.CallStarted:
+		w.add(&entry{kind: entryCall, call: e})
+		w.activity = "calling " + termsafe.Line(e.Name)
+	case modelask.CallFinished:
+		for _, item := range w.entries {
+			if item.kind == entryCall && item.call.ID == e.ID && item.finished == nil {
+				item.finished = &e
+			}
+		}
+		w.activity = "thinking"
+	}
+}
+
+func (w *window) turnDone(msg turnDoneMsg) tea.Cmd {
+	w.cancel()
+	w.cancel = nil
+	if errors.Is(msg.err, ErrConsentNeeded) && !w.leaveAfter {
+		return w.askConsent()
+	}
+	w.pending = ""
+	w.state, w.activity = windowIdle, "waiting for you"
+	switch {
+	case errors.Is(msg.err, ErrConsentNeeded):
+	case msg.err != nil:
+		w.fail(msg.err)
+	default:
+		for _, notice := range msg.turn.Notices {
+			w.notice(notice)
+		}
+		if msg.turn.Ended != "" {
+			w.end(msg.turn.Ended)
+		}
+	}
+	if w.leaveAfter {
+		return tea.Quit
+	}
+	return nil
+}
+
+func (w *window) add(item *entry) {
+	w.entries = append(w.entries, item)
+}
+
+func (w *window) notice(text string) {
+	w.add(&entry{kind: entryNotice, text: text})
+}
+
+// key is a key the person pressed.
+func (w *window) key(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "ctrl+c":
+		w.interrupt()
+		return nil
+	case "ctrl+d":
+		return w.leave()
+	}
+	if w.tooSmall() {
+		return nil
+	}
+	switch w.state {
+	case windowConsent:
+		return w.consentKey(msg)
+	case windowLeaving:
+		w.state, w.activity = windowTurn, "thinking"
+		if msg.String() == "y" {
+			w.leaveAfter = true
+			w.interrupt()
+			w.activity = "cancelling, then leaving"
+		}
+		return nil
+	}
+	switch msg.String() {
+	case "pgup", "pgdown":
+		var cmd tea.Cmd
+		w.viewport, cmd = w.viewport.Update(msg)
+		return cmd
+	case "tab":
+		w.transcriptKeys = !w.transcriptKeys
+		w.selectCall(0)
+		return nil
+	}
+	if w.transcriptKeys {
+		w.transcriptKey(msg)
+		return nil
+	}
+	return w.composerKey(msg)
+}
+
+// interrupt cancels the running turn or command.
+func (w *window) interrupt() {
+	switch w.state {
+	case windowTurn, windowLeaving:
+		w.cancel()
+		w.state, w.activity = windowTurn, "cancelling"
+	case windowBusy:
+		w.cancel()
+	}
+}
+
+func (w *window) leave() tea.Cmd {
+	switch w.state {
+	case windowTurn:
+		w.state, w.activity = windowLeaving, "a turn is running: leave anyway? y/n"
+		return nil
+	case windowLeaving:
+		return nil
+	}
+	return tea.Quit
+}
+
+func (w *window) consentKey(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "y", "Y":
+		w.consent.Agree()
+		if w.pending != "" {
+			return w.startTurn()
+		}
+		w.state, w.activity = windowIdle, "waiting for you"
+		w.refresh()
+		return nil
+	case "n", "N", "esc":
+		if w.pending != "" || len(w.sent) == 0 {
+			w.ended = "Nothing was sent."
+		}
+		return tea.Quit
+	case "pgup", "pgdown", "up", "down":
+		var cmd tea.Cmd
+		w.viewport, cmd = w.viewport.Update(msg)
+		return cmd
+	}
+	return nil
+}
+
+func (w *window) transcriptKey(msg tea.KeyMsg) {
+	switch msg.String() {
+	case "up", "k":
+		w.selectCall(-1)
+	case "down", "j":
+		w.selectCall(1)
+	case "enter", " ":
+		if w.selected >= 0 {
+			w.entries[w.selected].expanded = !w.entries[w.selected].expanded
+			w.refresh()
+		}
+	case "esc":
+		w.transcriptKeys = false
+		w.selectCall(0)
+	}
+}
+
+// selectCall moves the selection step calls away, to the newest when none
+// is selected, or clears it when the transcript does not have the keys.
+func (w *window) selectCall(step int) {
+	if !w.transcriptKeys {
+		w.selected = -1
+		w.refresh()
+		return
+	}
+	var calls []int
+	for i, item := range w.entries {
+		if item.kind == entryCall {
+			calls = append(calls, i)
+		}
+	}
+	if len(calls) == 0 {
+		w.selected = -1
+		w.refresh()
+		return
+	}
+	at := len(calls) - 1
+	for i, index := range calls {
+		if index == w.selected {
+			at = min(max(i+step, 0), len(calls)-1)
+		}
+	}
+	w.selected = calls[at]
+	w.refresh()
+	w.scrollTo(w.selected)
+}
+
+func (w *window) composerKey(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "enter":
+		return w.submit()
+	case "up":
+		if w.recalling() && w.recall > 0 {
+			w.recall--
+			w.composer.SetValue(w.sent[w.recall])
+			return nil
+		}
+	case "down":
+		if w.recalling() && w.recall < len(w.sent) {
+			w.recall++
+			if w.recall == len(w.sent) {
+				w.composer.Reset()
+			} else {
+				w.composer.SetValue(w.sent[w.recall])
+			}
+			return nil
+		}
+	}
+	var cmd tea.Cmd
+	w.composer, cmd = w.composer.Update(msg)
+	return cmd
+}
+
+// recalling reports whether up and down go through the lines sent: the
+// composer is empty, or holds the one they recalled.
+func (w *window) recalling() bool {
+	value := w.composer.Value()
+	return value == "" || w.recall < len(w.sent) && value == w.sent[w.recall]
+}
+
+// submit sends the composer's text, or runs the command it is.
+func (w *window) submit() tea.Cmd {
+	text := strings.TrimSpace(w.composer.Value())
+	if text == "" || w.state != windowIdle {
+		return nil
+	}
+	w.sent = append(w.sent, text)
+	w.recall = len(w.sent)
+	w.composer.Reset()
+	if name, arg, ok := parseCommand(text); ok {
+		return w.command(name, arg)
+	}
+	w.pending = text
+	w.add(&entry{kind: entryYou, text: text})
+	w.refresh()
+	return w.askConsent()
+}
+
+func (w *window) command(name, arg string) tea.Cmd {
+	switch name {
+	case "/exit", "/quit":
+		return tea.Quit
+	case "/help":
+		w.add(&entry{kind: entryBlock, text: helpText(w.session.Commands())})
+		w.refresh()
+		return nil
+	}
+	command := findCommand(w.session.Commands(), name)
+	if command == nil {
+		w.notice("No command " + termsafe.Line(name) + ": /help lists them.")
+		w.refresh()
+		return nil
+	}
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.cancel, w.state, w.activity = cancel, windowBusy, "running "+termsafe.Line(name)+" · ctrl+c: cancel"
+	return func() tea.Msg {
+		w.events <- commandDoneMsg{text: command.Run(ctx, arg)}
+		return nil
+	}
+}
+
+func (w *window) tooSmall() bool {
+	return w.width > 0 && w.height > 0 && (w.width < MinWidth || w.height < MinHeight)
+}
+
+// layout sizes the transcript and the composer to the window.
+func (w *window) layout() {
+	w.viewport.Width = max(w.width, MinWidth)
+	w.viewport.Height = max(w.height-chrome, MinHeight-chrome)
+	w.composer.SetWidth(max(w.width, MinWidth))
+	w.refresh()
+}
+
+// refresh renders the transcript, or the consent, into the viewport,
+// keeping to the end when it was there.
+func (w *window) refresh() {
+	atEnd := w.viewport.AtBottom()
+	w.viewport.SetContent(w.body())
+	if atEnd && w.state != windowConsent {
+		w.viewport.GotoBottom()
+	}
+}

@@ -1,7 +1,8 @@
-# ZeroSignal for `ask`
+# ZeroSignal for `ask` and `apdeploy chat`
 
 [`ask`](USER_COMMANDS.md#ask) lets a model answer a question by working
-through apshell's tools. The model runs in a model provider plugin, and the
+through apshell's tools, and [`apdeploy chat`](USER_APDEPLOY.md#7-talking-to-a-model)
+lets one build a deployment through apdeploy's. The model runs in a model provider plugin, and the
 one APlane bundles is `zerosignal`: inference on
 [ZeroSignal](https://zerosignal.ai)'s network of independent nodes, paid
 for each model turn in USDC on Algorand mainnet from a payer account the
@@ -112,6 +113,31 @@ zs tee on
 Each asks you to confirm the change, and asks need your consent again
 after it. With the TEE requirement on, only nodes that prove they run in a
 TEE serve you; `zs tee off` turns it off again.
+
+## Chat with apdeploy
+
+`apdeploy chat` uses the same plugin, from the same client data directory:
+the same `plugins.yaml`, payer and limits, so there is one payer to fund.
+Funding, recovering and withdrawing stay in apshell, and so do `zs cap`
+and `zs tee`: apdeploy runs no `zs` command, and its model can run none.
+
+```bash
+apdeploy -client-data "$APCLIENT_DATA" chat --workspace ~/finance
+```
+
+Each message you send there is one ask, against the same per-ask and
+daily limits, and the chat ends once it has spent its own cap (`--max-spend`,
+1 USDC to start). What the model sees goes to a ZeroSignal node as with
+`ask`: your words, the deployment files, the policies, and each node's
+inventory and status. The model there acts as apdeploy's agent: it files
+changes for the operators to approve and never signs.
+
+The plugin runs for one program at a time, since its payer's records are
+kept in one place. While apshell has used it, `apdeploy chat` says it is in
+use; close that apshell, or the other chat, first.
+
+When several model provider plugins are enabled, apshell and apdeploy both
+use the first in `plugins.yaml`, and say which they pass over.
 
 ## When something goes wrong
 

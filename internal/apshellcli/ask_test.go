@@ -300,6 +300,26 @@ func TestAskConsent(t *testing.T) {
 	}
 }
 
+// With several model providers enabled, ask uses the first in plugins.yaml
+// and says so, once.
+func TestAskWarnsOnceWhenSeveralProvidersAreEnabled(t *testing.T) {
+	state, plugins, out := newAskTestState(t, askAnswer("Hello."), askAnswer("Hello again."))
+	other := askProviderPlugin(t.TempDir())
+	other.Manifest.Name = "other"
+	plugins.SetCachedPluginsForTest([]*discovery.Plugin{askProviderPlugin(t.TempDir()), askWeatherPlugin(t.TempDir()), other})
+	state.LineReader = askAnswers(t, "y")
+
+	warning := "Several model provider plugins are enabled: using zs, the first in plugins.yaml, and not other."
+	for range 2 {
+		if err := typed(t, state, "ask hello"); err != nil {
+			t.Fatalf("ask = %v", err)
+		}
+	}
+	if got := strings.Count(out.String(), warning); got != 1 || len(plugins.requests) != 2 {
+		t.Fatalf("two asks warned %d times and sent %d requests, output %q, want one warning and both sent", got, len(plugins.requests), out.String())
+	}
+}
+
 // A metered provider's consent shows its model, payer, limits and routing,
 // and that inference is paid on the payer's network; an ask prints no
 // charges. Any change in the provider's settings asks again.
