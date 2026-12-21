@@ -76,6 +76,10 @@ Keys you generate exist at once in either mode.
 6. **Never work around what an operator rejected**, with other labels, split
    changes or other tools. How to go on is for the person you work for to decide,
    with the operator: ask, and do nothing until they have.
+7. **When a check calls an address invalid, suspect your own copy first.**
+   Compare the value the problem quotes with the one you were given, character
+   by character: the mistake is usually in what you wrote. Never tell a person
+   their address is wrong without that comparison.
 
 ## 3. Tools
 
