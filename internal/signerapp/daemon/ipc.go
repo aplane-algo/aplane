@@ -312,6 +312,7 @@ func (s *IPCServer) acceptAdminSession(adminConn adminproto.AdminConn) {
 	if !ok {
 		errMsg := protocol.ErrorMessage{
 			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeError},
+			Code:        protocol.ErrCodeLoginBusy,
 			Error:       "another apadmin client is currently authenticating",
 		}
 		_ = adminserver.WriteJSONMessage(adminConn, errMsg)
@@ -388,8 +389,9 @@ func (s *IPCServer) handleRegisteredClient(session *adminserver.Session, displac
 		return
 	}
 	if session.AuthenticatedOnly() {
-		// auth_only sessions are bounded, server-enforced observers: public reads
-		// and a rotating recovery grant's start or cancel (authOnlyDispatchTypes).
+		// auth_only sessions are bounded, server-enforced observers: public reads,
+		// a rotating recovery grant's start or cancel, and a lock
+		// (authOnlyDispatchTypes).
 		// They never occupy or replace the active owner slot, receive approval
 		// notifications, fail pending approvals, or run lock-on-disconnect cleanup.
 		s.clearPendingSession(session)

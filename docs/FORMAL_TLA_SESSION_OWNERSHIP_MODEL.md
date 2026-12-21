@@ -102,9 +102,11 @@ The restored spec passes.
   `transport/protocol_flow.go` `authenticateWithMode` with `only`), which verifies the
   passphrase and binds the runtime without authorizing or invoking
   `identity.unlock`. It is a non-owning, authenticated observer, which
-  reads and may start or cancel a rotating recovery grant (runtime state
-  outside this model): it does not enter or replace the active-owner slot
-  and does not run owner disconnect cleanup. It therefore changes none of this model's variables;
+  reads, may start or cancel a rotating recovery grant (runtime state
+  outside this model), and may lock the signer, which the model leaves out
+  for the owner as well (a lock only sets `unlocked` to FALSE, which neither
+  SO1 nor SO2 can break): it does not enter or replace the active-owner slot
+  and does not run owner disconnect cleanup. It therefore changes none of this model's ownership variables;
   its lifecycle and request allowlist are pinned by Go tests and documented in
   [FORMAL_TEST_GAPS.md](FORMAL_TEST_GAPS.md).
 

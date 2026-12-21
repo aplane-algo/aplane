@@ -72,6 +72,6 @@ func TestAScriptIsToldWhereAHostKeyComesFrom(t *testing.T) {
 	url := fmt.Sprintf("ssh://127.0.0.1:%d", listener.Addr().(*net.TCPAddr).Port)
 
 	stdout, _ := runScript(t, binary, dataDir, "endpoints create --alias v --role signer --endpoint "+url, "enroll --endpoint v")
-	assertContains(t, "stdout", stdout, "presents "+presented, `"SSH fingerprint"`, "pass the operator's with -trust-host-key")
+	assertContains(t, "stdout", stdout, "presents "+presented, `"SSH host key"`, "pass the operator's with -trust-host-key")
 	assertOmits(t, "stdout", stdout, "-trust-host-key "+presented)
 }

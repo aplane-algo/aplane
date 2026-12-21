@@ -52,10 +52,11 @@ apagent node add finance-cosigner ssh://cosigner.example.com:1127
 ```
 
 `node add` connects once and shows the node's host key. Answer `y` only when it
-is the same as the one the operator reads on the node's machine:
+is the same as the one the operator reads on the node's machine, on apadmin's
+Settings screen (`SSH host key`) or in the `ssh_host_key` line of:
 
 ```bash
-ssh-keygen -lf "$APSIGNER_DATA/.ssh/ssh_host_key.pub"
+apadmin settings show
 ```
 
 `apagent` pins the key, and no later command trusts another. If a node's host
@@ -101,8 +102,9 @@ finance-signer    ok      signer     unlocked  agent       review
 - `review`, the default: each change waits until the operator approves it in
   `apadmin`. Keys you generate exist at once.
 - `direct`: the node applies a change as soon as you file it, with nobody's
-  review. The operator sets this in `apadmin`'s Settings screen; it has no
-  batch command.
+  review. The operator sets this in `apadmin`'s Settings screen, or with
+  `apadmin settings set agent_changes direct`, which asks on the terminal
+  first.
 
 Keep a cosigner on `review`. Its policy is the only thing that stops what it
 signs, so a second person should read every change to it.
@@ -124,8 +126,10 @@ apagent policy template finance-signer   # its default policy, to start from
 ### Signing approvals
 
 A signer asks its operator to approve each transaction that its policy does not
-reject, on `apadmin`'s screen. If the operator turns on User Auto-Approve, in
-the Settings screen, the signer signs such transactions without asking. That
+reject, on `apadmin`'s screen, or in `apapprover`, which shows the request in a
+terminal and takes the answer there. If the operator turns on User Auto-Approve,
+in the Settings screen or with `apadmin settings set user_auto_approve true`,
+the signer signs such transactions without asking. That
 covers every key on the node, keys that follow the node default included. The
 walkthroughs work either way; the run that proved them had it on. A cosigner
 never asks: it signs what its policy allows and refuses the rest.

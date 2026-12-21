@@ -234,10 +234,10 @@ func (f *fakeOnlineSession) sourceTokenList(request protocol.SourceTokenListMess
 
 func (f *fakeOnlineSession) Dial() error { f.dialCalls++; return nil }
 func (f *fakeOnlineSession) Close()      { f.closeCalls++ }
-func (f *fakeOnlineSession) Authenticate(passphrase []byte, _ time.Duration) error {
+func (f *fakeOnlineSession) Authenticate(passphrase []byte, _ time.Duration) (bool, error) {
 	f.authPassphrase = string(passphrase)
 	f.received = append(f.received, passphrase)
-	return f.authErr
+	return false, f.authErr
 }
 func (f *fakeOnlineSession) WaitForStatus(time.Duration) (*protocol.StatusMessage, error) {
 	return &protocol.StatusMessage{State: f.status}, nil

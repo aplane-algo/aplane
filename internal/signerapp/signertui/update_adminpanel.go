@@ -106,6 +106,9 @@ func (m Model) activateAdminRow(row adminRow) (tea.Model, tea.Cmd) {
 		if m.settingUnsaved(row.key) {
 			newValue = row.value
 		}
+		if row.key == adminproto.AdminSettingUserAutoApprove && newValue == "true" {
+			return m.openAutoApproveConfirm()
+		}
 		return m, m.sendUpdateAdminSettingCmd(row.key, newValue)
 	}
 	if row.key == adminproto.AdminSettingAgentChanges {

@@ -9,6 +9,7 @@ package apadminapp
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -25,9 +26,10 @@ type AuthMode uint8
 const (
 	// AuthObserve authenticates with auth_only and does not unlock. The server
 	// treats it as a non-owning observer and enforces an explicit request
-	// allowlist: public reads, and the start or cancel of a rotating recovery
+	// allowlist: public reads; the start or cancel of a rotating recovery
 	// grant, which lives only while the signer stays unlocked and so must not
-	// run in a session whose end can lock it.
+	// run in a session whose end can lock it; and a lock, which an owning
+	// login would precede by unlocking a locked signer.
 	AuthObserve AuthMode = iota
 	// AuthUnlock authenticates normally and unlocks only when status reports a
 	// locked runtime.
@@ -39,7 +41,8 @@ const (
 type Session interface {
 	Dial() error
 	Close()
-	Authenticate([]byte, time.Duration) error
+	// Authenticate reports whether the login unlocked a locked signer.
+	Authenticate([]byte, time.Duration) (bool, error)
 	AuthenticateOnly([]byte, time.Duration) error
 	WaitForStatus(time.Duration) (*protocol.StatusMessage, error)
 	Unlock([]byte, time.Duration) (*protocol.UnlockResultMessage, error)
@@ -51,7 +54,15 @@ type Session interface {
 type Client struct {
 	session Session
 	timeout time.Duration
+	// unlockedAtLogin is set when Open found the signer locked and
+	// unlocked it.
+	unlockedAtLogin bool
 }
+
+// UnlockedAtLogin reports whether opening the client unlocked a locked
+// signer, which its owning session's end locks again under
+// lock_on_disconnect.
+func (c *Client) UnlockedAtLogin() bool { return c.unlockedAtLogin }
 
 // Open dials and authenticates a batch session using the requested lock-state
 // behavior. It closes the transport on every failed setup path. The caller
@@ -72,14 +83,17 @@ func Open(session Session, passphrase []byte, mode AuthMode) (*Client, error) {
 			session.Close()
 		}
 	}()
-
+	var unlocked bool
 	switch mode {
 	case AuthObserve:
 		if err := session.AuthenticateOnly(passphrase, DefaultTimeout); err != nil {
 			return nil, fmt.Errorf("authenticate admin session: %w", err)
 		}
 	case AuthUnlock:
-		if err := session.Authenticate(passphrase, DefaultTimeout); err != nil {
+		// The signer unlocks a locked identity within an owning login and
+		// says so in its result.
+		var err error
+		if unlocked, err = session.Authenticate(passphrase, DefaultTimeout); err != nil {
 			return nil, fmt.Errorf("authenticate admin session: %w", err)
 		}
 		status, err := session.WaitForStatus(DefaultTimeout)
@@ -102,13 +116,48 @@ func Open(session Session, passphrase []byte, mode AuthMode) (*Client, error) {
 				}
 				return nil, protocol.WithCode(code, fmt.Errorf("unlock signer: %s", detail))
 			}
+			unlocked = true
 		}
 	default:
 		return nil, fmt.Errorf("unsupported admin authentication mode %d", mode)
 	}
 
 	ok = true
-	return &Client{session: session, timeout: DefaultTimeout}, nil
+	return &Client{session: session, timeout: DefaultTimeout, unlockedAtLogin: unlocked}, nil
+}
+
+// The signer has one login slot, and an apadmin at its passphrase screen
+// holds it for up to two minutes. OpenWaitingForLogin waits for it at most
+// loginWaitLimit, retrying first after loginRetryFirst and backing off to
+// loginRetryMax between tries.
+const (
+	loginWaitLimit  = 30 * time.Second
+	loginRetryFirst = 100 * time.Millisecond
+	loginRetryMax   = 2 * time.Second
+)
+
+// OpenWaitingForLogin opens as Open does, but while another apadmin is
+// logging in it waits for the login slot rather than fail, saying so on
+// notice once. sleep is time.Sleep outside tests.
+func OpenWaitingForLogin(session Session, passphrase []byte, mode AuthMode, notice io.Writer, sleep func(time.Duration)) (*Client, error) {
+	var waited time.Duration
+	delay := loginRetryFirst
+	for {
+		client, err := Open(session, passphrase, mode)
+		if protocol.CodeForError(err) != protocol.ErrCodeLoginBusy {
+			return client, err
+		}
+		if waited >= loginWaitLimit {
+			return nil, fmt.Errorf("waited %s for another apadmin to log in: %w", loginWaitLimit, err)
+		}
+		if waited == 0 {
+			_, _ = fmt.Fprintf(notice, "another apadmin is logging in; waiting up to %s for it\n", loginWaitLimit)
+		}
+		delay = min(delay, loginWaitLimit-waited)
+		sleep(delay)
+		waited += delay
+		delay = min(2*delay, loginRetryMax)
+	}
 }
 
 // Close closes the underlying session.

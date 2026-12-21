@@ -660,6 +660,8 @@ func (m Model) handleKeyPress(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleAdminPanelKeys(msg)
 	case ViewAgentChangesConfirm:
 		return m.handleAgentChangesConfirmKeys(msg)
+	case ViewAutoApproveConfirm:
+		return m.handleAutoApproveConfirmKeys(msg)
 	case ViewChanges:
 		return m.handleChangesKeys(msg)
 	case ViewChangeReview:
@@ -765,6 +767,7 @@ func (m Model) usesSharedPopupViewport() bool {
 		ViewLockConfirm,
 		ViewDisplaceConfirm,
 		ViewAgentChangesConfirm,
+		ViewAutoApproveConfirm,
 		ViewChangeApprove,
 		ViewChangeReject,
 		ViewPolicyApplyForm,

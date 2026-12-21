@@ -77,6 +77,8 @@ minutes, counted from accept and including any displacement prompt; wrong
 passphrases do not extend it. When the deadline passes the server sends a
 failed `auth_result` with code `login_timeout` and closes the connection, so an
 `apadmin` left at its login screen cannot lock out every other admin client.
+A connection that finds the slot held gets an `error` with code `login_busy`
+and is closed.
 `apadmin` does not reconnect automatically after `login_timeout`; it shows the
 reason and waits for the operator to press `c`. A login the signer ends with
 `authentication_failed` or `unlock_failed` also closes the connection;
@@ -148,9 +150,9 @@ Client to Server:
 
 - `auth` (pre-auth handshake response to `auth_required`; verifies, binds, and unlocks before authenticated dispatch)
 - `auth_only` (pre-auth handshake response for work that must not own the
-  signer; verifies and binds without changing locked state, creates a non-owning
+  signer; verifies and binds without unlocking, creates a non-owning
   observer session, and is restricted by a server-enforced request
-  allowlist: public reads and `rotating_recover`)
+  allowlist: public reads, `rotating_recover` and `lock_identity`)
 - `unlock`
 - `lock_identity`
 - `change_store_passphrase`
@@ -391,9 +393,9 @@ Server to Client:
 
 - `auth` / `auth_only`: `passphrase`, required `protocol_version`; unknown
   fields are rejected after the protocol version is checked
-- `auth_result`: `success`, optional `code`, optional `error`
+- `auth_result`: `success`, optional `unlocked_at_login`, optional `code`, optional `error`; `unlocked_at_login` is true on a successful `auth` that unlocked a locked signer within the login, whose session's end then locks it again under `lock_on_disconnect`, and absent otherwise (an `auth_only` login never unlocks); `apadmin settings set` warns from it. An added result field, so the protocol version stays 18
 - `unlock` / `unlock_result`: `passphrase` -> `success`, optional `key_count`, `code`, `error`
-- `lock_identity`: optional `reason` -> `lock_identity_result`: `success`, optional `code`, `error`; authorizes `identity.lock`, calls the server-side lock path, and normal `signer_locked` notifications remain the state-change signal
+- `lock_identity`: optional `reason` -> `lock_identity_result`: `success`, optional `code`, `error`; authorizes `identity.lock`, calls the server-side lock path, and normal `signer_locked` notifications remain the state-change signal; open to `auth_only` sessions (apadmin's TUI sends reason `apadmin manual lock`, `apadmin lock` sends `apadmin lock command`)
 - `change_store_passphrase`: `current_passphrase`, `new_passphrase` -> `change_store_passphrase_result`: `success`, optional `keys_migrated`, optional `templates_migrated`, optional `policy_sidecars_migrated`, optional `source_token_files_migrated` (the active and archived source token files re-encrypted under the new term), optional `prior_generations`, optional `helper_warning`, optional `root_committed`, `code`, `error`; local IPC only, rejects identical current/new passphrases, seals the current generation, builds a successor generation re-encrypted under a fresh key term (live encrypted artifacts and integrity sidecars), and makes the new passphrase, term, and generation authoritative in one store-root replacement; `root_committed` reports whether that replacement became visible (it can be true alongside an error when root durability needs recovery confirmation); reports retained historical generations, preserves post-commit progress fields on failures, and treats passphrase-helper failure as a post-commit warning; `code` is `invalid_passphrase` when a passphrase is missing, the new one equals the current one, or the current one does not open the store root, `passphrase_helper_error` when the unlock.yaml passphrase helper configuration cannot be loaded, and `passphrase_change_failed` when the change itself fails, including a store root or selected generation that cannot be opened (`internal/protocol` defines both result codes)
 - `status`: `state`, `key_count`, optional `warnings[]` (operator alerts the
   signer raised on its own, currently rotating account alerts; each `status`
@@ -472,10 +474,13 @@ start and end are audited, as `SESSION_CONNECTED` and `SESSION_DISCONNECTED`
 with reason `auth_only`. The server permits only
 `get_admin_settings`, cosigner-reference list/get/public-export, generation
 inventory, and enrolled-client inventory (`list_enrolled_keys`,
-`list_pending_enrollments`) requests, and `rotating_recover`, whose grant must
-outlive the session (see its entry below); those requests still pass through their
-ordinary principal/action authorization checks and locked/unlocked/recovery-state
-interlocks.
+`list_pending_enrollments`) requests, `rotating_recover`, whose grant must
+outlive the session (see its entry below), and `lock_identity`, which only
+takes away: `apadmin lock` locks from an observer, as an owning login would
+first unlock a locked signer and displace the owner; those requests still pass
+through their ordinary principal/action authorization checks and
+locked/unlocked/recovery-state interlocks. An observer's lock locks the signer
+for its owner too, who sees it as `signer_locked`.
 
 #### Key Management
 
@@ -483,7 +488,7 @@ interlocks.
 - `generate_key`: `key_type`, optional `label`, optional `expected_fingerprint`, optional `expected_boundary_digest`, optional `parameters`; accepted over IPC, but generated recovery material is not returned over the admin protocol. the rotating key types (such as `aplane.rotating-triple-wotsc.v1`) require the parameter `network` (a network the signer knows, or a base64 genesis hash). A LogicSig generation that cannot compile its TEAL answers `internal_error`: with no algod for TEAL compilation, the error says what to configure (a valid `networks.<network>.algod.server` for the network `teal_compile_network` names, then a restart); when algod does not answer within the signer's 15-second compile timer, it says so; the caller's deadline or cancellation, algod failing the compile, and any other failure say `key generation failed`. Over HTTP the first two are `503` `unavailable`
 - `generate_result`: `success`, optional `address`, `key_type`, `parameters`, `warnings`, `code`, `error`. `code` is `recovery_blocked` when the key was written but the reload after it entered recovery, for a content defect in the selected generation or a store root that no longer authenticates; `error` then names the cause, `address` and `key_type` name the key that was written, and the signer has pushed a `status` in recovery before the reply. `delete_result` and `import_result` answer the same way, `import_result` naming the imported key. Any key change whose reload fails was still written: its audit event is recorded before the reload, and a deletion removes the account's stage table either way. `warnings` is an optional list of strings, the signer's notes about the account it created, left out when there are none. They are the same kinds as `prepare_generate_result.warnings`, computed again at generation, so the list can differ from the review's when the signer's keys changed in between. A warning refused nothing and `success` stays true
 - `delete_key`: `address` -> `delete_result`: `success`, optional `code`, `error`
-- `rotating_recover`: `account`, `action` (`start` or `cancel`), and for a start optional `stage`, `window`, `max_stages`, `timeout_seconds` -> `rotating_recover_result`: `success`, optional `account`, `action`, `grant_id`, `recovery`, `code`, `error`. It starts or cancels an operator's search for a rotating account's live stage, with the defaults and limits in [Rotating accounts](ARCH_SIGNING.md#rotating-accounts-rotating1), authorized as `keys.recover` on the account. No HTTP route does this. It is the one change an `auth_only` session may make: a grant lives only while the signer stays unlocked, and the end of an owning session locks the signer under `lock_on_disconnect`, so apadmin sends it from an `auth_only` session, which never unlocks the signer and whose end never locks it. `recovery` is the account's `signerapi.RotatingRecoveryStatus` after the request, left out of a refusal. A start while the signer is locked or in recovery answers `signer_locked`, one that a lock or unlock overtook `internal_error` with a message to retry, and a request the grant rules refuse `invalid_request`, as does a node role that refuses recovery; a cancel runs whatever the lock state. `ROTATING_RECOVERY` names the admin session
+- `rotating_recover`: `account`, `action` (`start` or `cancel`), and for a start optional `stage`, `window`, `max_stages`, `timeout_seconds` -> `rotating_recover_result`: `success`, optional `account`, `action`, `grant_id`, `recovery`, `code`, `error`. It starts or cancels an operator's search for a rotating account's live stage, with the defaults and limits in [Rotating accounts](ARCH_SIGNING.md#rotating-accounts-rotating1), authorized as `keys.recover` on the account. No HTTP route does this. An `auth_only` session may send it, as it may `lock_identity`: a grant lives only while the signer stays unlocked, and the end of an owning session locks the signer under `lock_on_disconnect`, so apadmin sends it from an `auth_only` session, which never unlocks the signer and whose end never locks it. `recovery` is the account's `signerapi.RotatingRecoveryStatus` after the request, left out of a refusal. A start while the signer is locked or in recovery answers `signer_locked`, one that a lock or unlock overtook `internal_error` with a message to retry, and a request the grant rules refuse `invalid_request`, as does a node role that refuses recovery; a cancel runs whatever the lock state. `ROTATING_RECOVERY` names the admin session
 - `export_key`: `address`, `passphrase` -> `export_result`: `success`, `address`, `key_type`, `mnemonic`, `word_count`, optional `code` and `error`. `native.ed25519` and `native.falcon1024` only, on authenticated local IPC with an unlocked healthy store and fresh passphrase verification. A session not on the local IPC socket gets `authorization_denied`, as for `import_key` and `prepare_generate_key`: the server that accepts a connection states its origin, and these run only for a local one. Other key classes return `forbidden`. Every native key is eligible, since every native Falcon-1024 credential keeps its recovery entropy. Successful responses contain 25 words. The signer sends a successful `export_result` while it still holds the key for use and audits `KEY_EXPORTED` with outcome `released` only once that write succeeded; a failed write is audited as a failure. apadmin key details offers `m` for a native key type (`native.ed25519`, `native.falcon1024`) and no other; the phrase stays visible for two minutes from reveal and clears on dismissal, lock, or session end. This is an explicit export operation; generate responses still omit recovery material.
 - `import_key`: `key_type`, `mnemonic`, optional `label`, optional `parameters` -> `import_result`: `success`, optional `address`, `key_type`, `code`, `error`; accepted only over local IPC because it carries recovery material
 - `get_key_details`: `address` -> `key_details`: `success`, optional `address`, `key_type`, `parameters`, optional `public_key_hex`, `display_teal`, `policy_label`, `recipients_parameter` (the parameter holding the recipient list the program enforces; `policy_label` says when there is a list that can't be told), `code`, `error`
@@ -1509,7 +1514,8 @@ Writable admin settings:
   or in recovery restart the daemon, which starts under the saved mode).
   apadmin asks before it switches to `direct`, saying what the
   switch delegates and listing the enrolled agents and the keys that follow
-  the node default policy.
+  the node default policy; `apadmin settings set agent_changes direct` asks
+  the same on the controlling terminal.
 
 `update_admin_setting` validates the value before anything changes. The
 boolean settings (`user_auto_approve`, `lock_on_disconnect`,
@@ -1519,6 +1525,26 @@ with `code:"invalid_request"`. A valid value is
 saved durably to `identities/default/config.yaml`, `theme` included. The
 signer never writes the process-global root `config.yaml`, so its comments
 and key order stay as the operator wrote them.
+
+`apadmin settings set SETTING VALUE` sends the same `update_admin_setting`
+from a session that owns the signer, as the Settings screen does, and
+`apadmin settings show` reads `get_admin_settings` from an `auth_only`
+session. The two changes that hand approval away, `agent_changes` to `direct`
+and `user_auto_approve` to `true`, are first shown on the controlling
+terminal with what they do, `direct` with the screen's whole confirmation
+(what it delegates, every enrolled agent, every key following the node
+default), and are sent only if the answer there is yes: stdin cannot answer,
+and no flag skips it. The Settings screen asks the same before it turns
+`user_auto_approve` on, in the same words (`apadminapp.UserAutoApproveEffect`);
+turning it off, there or in batch, is sent at once. Either value already in
+effect is not sent again. Because the session owns the signer, a `set` on a
+locked signer unlocks it at login, and the end of the session locks it
+again under `lock_on_disconnect`, whatever became of the change; apadmin
+then warns on stderr, once, that the signer was locked and was unlocked to
+make the change and that it locks again on exit unless `lock_on_disconnect`
+is false. apadmin reads that from the login's `auth_result`
+(`unlocked_at_login`), since the signer unlocks within the login and its
+status already says unlocked. No other change asks: a warning, not a block.
 
 The file is read when apsigner starts. A setting changed through
 `update_admin_setting` takes effect while the signer runs and rewrites only
@@ -1656,6 +1682,9 @@ error-message codes are defined in `internal/protocol/error_codes.go`:
 - `label_in_use`
 - `node_fail_closed`
 - `login_timeout`
+- `login_busy`: the connection is turned away while another holds the one
+  login slot; `apadmin lock` waits for it, trying again with backoff for up
+  to 30 seconds
 - `internal_error`
 
 Consumers should branch on message `type` and `code` first, and use `error` for display or fallback handling. The
@@ -1710,6 +1739,7 @@ signer; the session cannot resume administrative work in-process.
 | Displacement negotiation | yes | automatic | automatic | automatic | no |
 | Unlock | yes | no | yes | no | no |
 | Key management | yes | deletion (`key delete`) | generate, import | no | no |
+| Lock | yes | yes (`lock`, from an `auth_only` session) | no | no | no |
 | Rotating stage recovery | no | yes (`rotate recover`) | no | no | no |
 | Managed backup/restore | yes | yes (`backup`, `restore`, `changepass`) | no | no | no |
 | Signing approval | yes | no | no | yes | no |
@@ -1719,7 +1749,7 @@ signer; the session cannot resume administrative work in-process.
 | Key-type, template, cosigner-reference, generation, and endpoint administration | yes | yes (`keytype`, `template`, `cosigner`, `generations`, `endpoint`) | no | no | no |
 | Policy view and apply | yes | yes (`policy`) | no | no | no |
 | Source tokens | yes (Key Details) | yes (`source token`) | no | no | no |
-| Admin settings | yes | no | no | no | no |
+| Admin settings | yes | yes (`settings show`, `settings set`) | no | no | no |
 | Async notifications | yes | no | limited | limited | no |
 
 `automatic` means the client confirms displacement through the generic
@@ -2500,7 +2530,11 @@ resolved only by apshell.
 The admin panel (Settings) opens from the key list with `s` and exposes live
 signer settings and status:
 
-- `user_auto_approve`
+- `user_auto_approve`; turning it on opens a confirmation (CANCEL / TURN ON,
+  focus on CANCEL) that says what it does, in the words `apadmin settings
+  set` shows, and sends nothing until it is answered; turning it off, or
+  re-sending an off in effect but not saved, is sent at once. At 80x24 the
+  effect and both buttons fit under a two-row status bar
 - `lock_on_disconnect`
 - `passphrase_timeout`
 - Color theme
@@ -2521,7 +2555,9 @@ signer settings and status:
 - `require_contained` and `require_cosigner`, on signer nodes
 - Admin transport, node role, passphrase unlock method, and TEAL compile network
 - A `Policy defaults` row that opens Policy Defaults
-- SSH enabled state, port, fingerprint, and connected-client count
+- SSH port, the node's SSH host key (`SSH host key`, its SHA-256
+  fingerprint as apagent and apshell show it when they ask whether to trust
+  the node; at 80x24 the row shows it whole), and connected-client count
 - Build information
 
 After a setting change, success or failure, the panel re-reads the settings,

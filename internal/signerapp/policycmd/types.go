@@ -249,7 +249,7 @@ type Backend interface {
 type OnlineSession interface {
 	Dial() error
 	Close()
-	Authenticate([]byte, time.Duration) error
+	Authenticate([]byte, time.Duration) (bool, error)
 	WaitForStatus(time.Duration) (*protocol.StatusMessage, error)
 	Unlock([]byte, time.Duration) (*protocol.UnlockResultMessage, error)
 	SendAndReceive(interface{}, time.Duration) ([]byte, error)

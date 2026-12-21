@@ -187,7 +187,7 @@ func (s *Session) AuthenticateOutcome() AuthOutcome {
 		raw, err = s.conn.ReadMessage()
 		if err != nil {
 			if errors.Is(err, os.ErrDeadlineExceeded) {
-				s.sendAuthResult(false, protocol.ErrCodeLoginTimeout, "login timed out")
+				s.sendAuthFailure(protocol.ErrCodeLoginTimeout, "login timed out")
 				return AuthOutcomeTimedOut
 			}
 			return AuthOutcomeFailed
@@ -195,11 +195,11 @@ func (s *Session) AuthenticateOutcome() AuthOutcome {
 
 		base, err := protocol.ParseAdminBaseMessage(raw)
 		if err != nil {
-			s.sendAuthResult(false, protocol.ErrCodeInvalidMessageFormat, "invalid message format")
+			s.sendAuthFailure(protocol.ErrCodeInvalidMessageFormat, "invalid message format")
 			return AuthOutcomeFailed
 		}
 		if base.Type != protocol.MsgTypeAuth && base.Type != protocol.MsgTypeAuthOnly {
-			s.sendAuthResult(false, protocol.ErrCodeExpectedAuthMessage, "expected auth message")
+			s.sendAuthFailure(protocol.ErrCodeExpectedAuthMessage, "expected auth message")
 			return AuthOutcomeFailed
 		}
 
@@ -212,11 +212,11 @@ func (s *Session) AuthenticateOutcome() AuthOutcome {
 			ProtocolVersion int `json:"protocol_version"`
 		}
 		if err := json.Unmarshal(raw, &versionEnvelope); err != nil {
-			s.sendAuthResult(false, protocol.ErrCodeInvalidAuthMessage, "invalid auth message format")
+			s.sendAuthFailure(protocol.ErrCodeInvalidAuthMessage, "invalid auth message format")
 			return AuthOutcomeFailed
 		}
 		if versionEnvelope.ProtocolVersion != protocol.AdminProtocolVersion {
-			s.sendAuthResult(false, protocol.ErrCodeInvalidAuthMessage, fmt.Sprintf(
+			s.sendAuthFailure(protocol.ErrCodeInvalidAuthMessage, fmt.Sprintf(
 				"admin protocol version mismatch: client=%d server=%d",
 				versionEnvelope.ProtocolVersion, protocol.AdminProtocolVersion))
 			return AuthOutcomeFailed
@@ -224,20 +224,20 @@ func (s *Session) AuthenticateOutcome() AuthOutcome {
 
 		authMsg, err := decodeRequest[protocol.AuthMessage](raw)
 		if err != nil {
-			s.sendAuthResult(false, protocol.ErrCodeInvalidAuthMessage, "invalid auth message format")
+			s.sendAuthFailure(protocol.ErrCodeInvalidAuthMessage, "invalid auth message format")
 			return AuthOutcomeFailed
 		}
 
 		if s.nodeFailure != nil && s.nodeFailure() != nil {
 			authMsg.Passphrase.Zero()
-			s.sendAuthResult(false, protocol.ErrCodeNodeFailClosed, "signer node is fail-closed; restart required")
+			s.sendAuthFailure(protocol.ErrCodeNodeFailClosed, "signer node is fail-closed; restart required")
 			return AuthOutcomeFailed
 		}
 
 		ir := s.productServices.ProductRuntime()
 		if ir == nil {
 			authMsg.Passphrase.Zero()
-			s.sendAuthResult(false, protocol.ErrCodeAuthenticationFailed, "authentication failed")
+			s.sendAuthFailure(protocol.ErrCodeAuthenticationFailed, "authentication failed")
 			return AuthOutcomeFailed
 		}
 
@@ -252,12 +252,12 @@ func (s *Session) AuthenticateOutcome() AuthOutcome {
 				// The cause stays in the signer log; a pre-auth reply
 				// carries none of it.
 				s.audit.LogAdminLoginFailedContext(s.SessionContext(), "the store root could not be opened")
-				s.sendAuthResult(false, protocol.ErrCodeAuthenticationFailed,
+				s.sendAuthFailure(protocol.ErrCodeAuthenticationFailed,
 					"the signer cannot open its store root; see the signer log")
 				return AuthOutcomeFailed
 			}
 			s.audit.LogAdminLoginFailedContext(s.SessionContext(), "wrong passphrase")
-			s.sendAuthResult(false, protocol.ErrCodeInvalidPassphrase, "invalid passphrase")
+			s.sendAuthFailure(protocol.ErrCodeInvalidPassphrase, "invalid passphrase")
 			continue
 		}
 
@@ -269,11 +269,12 @@ func (s *Session) AuthenticateOutcome() AuthOutcome {
 			if err := s.authorizeIdentity(sessionIdentity, auth.ActionIdentityUnlock, unlockResource); err != nil {
 				zeroBytes(passphraseBytes)
 				s.logAuthorizationDenied(sessionIdentity, auth.ActionIdentityUnlock, unlockResource, err.Error())
-				s.sendAuthResult(false, protocol.ErrCodeAuthorizationDenied, "authorization denied")
+				s.sendAuthFailure(protocol.ErrCodeAuthorizationDenied, "authorization denied")
 				return AuthOutcomeFailed
 			}
 		}
 
+		unlocked := false
 		if !authenticateOnly && !ir.IsUnlocked() {
 			ctx := WithSessionContext(s.Context(), s.contextFor(sessionIdentity))
 			success, _, errMsg, code := s.productServices.UnlockIdentity(ctx, passphraseBytes)
@@ -282,9 +283,10 @@ func (s *Session) AuthenticateOutcome() AuthOutcome {
 				if code == "" {
 					code = protocol.ErrCodeUnlockFailed
 				}
-				s.sendAuthResult(false, code, "auth ok but unlock failed: "+errMsg)
+				s.sendAuthFailure(code, "auth ok but unlock failed: "+errMsg)
 				return AuthOutcomeFailed
 			}
+			unlocked = true
 		} else {
 			zeroBytes(passphraseBytes)
 		}
@@ -298,7 +300,9 @@ func (s *Session) AuthenticateOutcome() AuthOutcome {
 		s.context.RequesterPrincipal = principal
 		s.context.ApproverPrincipal = principal
 		s.mu.Unlock()
-		s.sendAuthResult(true, "", "")
+		result := ProtocolAuthResultMessage(true, "", "")
+		result.UnlockedAtLogin = unlocked
+		_ = s.WriteJSON(result)
 		return AuthOutcomeAuthenticated
 	}
 }
@@ -436,8 +440,8 @@ func (s *Session) requireRecoveryAdminRuntime(requestID string) *productruntime.
 	return nil
 }
 
-func (s *Session) sendAuthResult(success bool, code, errMsg string) {
-	_ = s.WriteJSON(ProtocolAuthResultMessage(success, code, errMsg))
+func (s *Session) sendAuthFailure(code, errMsg string) {
+	_ = s.WriteJSON(ProtocolAuthResultMessage(false, code, errMsg))
 }
 
 func zeroBytes(data []byte) {

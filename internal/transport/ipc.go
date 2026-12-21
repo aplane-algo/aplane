@@ -142,17 +142,19 @@ func (c *IPCClient) WaitForStatus(timeout time.Duration) (*protocol.StatusMessag
 
 // Authenticate handles the IPC authentication handshake.
 // It reads the auth_required message, sends the auth message with passphrase,
-// and waits for the auth_result. The caller zeroes passphrase.
-func (c *IPCClient) Authenticate(passphrase []byte, timeout time.Duration) error {
+// and waits for the auth_result, reporting whether this owning login unlocked
+// a locked signer. The caller zeroes passphrase.
+func (c *IPCClient) Authenticate(passphrase []byte, timeout time.Duration) (unlockedAtLogin bool, err error) {
 	return authenticateWithMode(c, passphrase, timeout, false)
 }
 
 // AuthenticateOnly verifies and binds the admin session without transitioning
 // a locked identity to unlocked. It creates a server-enforced, non-owning
-// observer session: public reads, and a rotating recovery grant's start or
-// cancel, which must outlive the session.
+// observer session: public reads, a rotating recovery grant's start or
+// cancel, which must outlive the session, and a lock.
 func (c *IPCClient) AuthenticateOnly(passphrase []byte, timeout time.Duration) error {
-	return authenticateWithMode(c, passphrase, timeout, true)
+	_, err := authenticateWithMode(c, passphrase, timeout, true)
+	return err
 }
 
 // Unlock sends an unlock request and waits for the result. The caller zeroes

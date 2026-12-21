@@ -263,12 +263,16 @@ const (
 	SignRequestCancelReasonApproverDisplaced = "approver_displaced"
 )
 
-// AuthResultMessage is sent back after an authentication attempt
+// AuthResultMessage is sent back after an authentication attempt.
+// UnlockedAtLogin is set on a successful owning login that unlocked a
+// locked signer, which the session's end locks again under
+// lock_on_disconnect; an auth_only login never unlocks.
 type AuthResultMessage struct {
 	BaseMessage
-	Success bool   `json:"success"`
-	Code    string `json:"code,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Success         bool   `json:"success"`
+	UnlockedAtLogin bool   `json:"unlocked_at_login,omitempty"`
+	Code            string `json:"code,omitempty"`
+	Error           string `json:"error,omitempty"`
 }
 
 // UnlockMessage is sent by apadmin to unlock the signer

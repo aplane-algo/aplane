@@ -407,17 +407,19 @@ func sentSettingUpdates(t *testing.T, m *Model) <-chan protocol.UpdateAdminSetti
 
 // Enter on a setting the signer holds in effect but not saved re-sends the
 // value in effect, which the signer takes as a retry of its save, and the row
-// says so; on any other setting Enter toggles. Enter once always toggled, so a
-// retry after applied_not_saved for user_auto_approve=false sent true, which
-// saved and turned auto-approve back on.
+// says so; on any other setting Enter toggles, turning auto-approve on
+// through its confirmation. Enter once always toggled, so a retry after
+// applied_not_saved for user_auto_approve=false sent true, which saved and
+// turned auto-approve back on.
 func TestEnterOnAnUnsavedSettingRetriesItsSave(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		unsaved []string
 		want    string
+		confirm bool
 	}{
-		{"unsaved", []string{adminproto.AdminSettingUserAutoApprove}, "false"},
-		{"saved", nil, "true"},
+		{"unsaved", []string{adminproto.AdminSettingUserAutoApprove}, "false", false},
+		{"saved", nil, "true", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := approvalTestModel(ViewAdminPanel)
@@ -433,7 +435,13 @@ func TestEnterOnAnUnsavedSettingRetriesItsSave(t *testing.T) {
 			if note := strings.TrimSpace(unsavedRowNote); strings.Contains(panel, note) != (tc.unsaved != nil) {
 				t.Fatalf("panel:\n%s\nwant the row note %q only for an unsaved setting", panel, note)
 			}
-			_, cmd := m.handleAdminPanelKeys(tea.KeyMsg{Type: tea.KeyEnter})
+			next, cmd := m.handleAdminPanelKeys(tea.KeyMsg{Type: tea.KeyEnter})
+			if confirming := next.(Model).viewState == ViewAutoApproveConfirm; confirming != tc.confirm || confirming && cmd != nil {
+				t.Fatalf("enter opened view %v and sent %v; want the confirmation %v", next.(Model).viewState, cmd != nil, tc.confirm)
+			}
+			if tc.confirm {
+				_, cmd = next.(Model).handleAutoApproveConfirmKeys(runes("y"))
+			}
 			if cmd == nil {
 				t.Fatal("enter sent nothing")
 			}

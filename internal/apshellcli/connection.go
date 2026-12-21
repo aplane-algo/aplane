@@ -127,7 +127,7 @@ func buildHostKeyApproval(r *REPLState) sshtunnel.HostKeyApprovalHandler {
 				// The fingerprint presented is shown to compare with, never as a
 				// flag to paste: what it should be comes from the operator.
 				return false, fmt.Errorf("unknown SSH host key of %s, which presents %s. Ask the node's operator for its fingerprint "+
-					"(apadmin's Settings shows it as \"SSH fingerprint\"), compare it with this one, and pass the operator's with -trust-host-key; "+
+					"(apadmin's Settings shows it as \"SSH host key\"), compare it with this one, and pass the operator's with -trust-host-key; "+
 					"or connect from an interactive apshell first", host, fingerprint)
 			}
 			return false, fmt.Errorf("unknown SSH host key (fingerprint: %s). Connect via interactive apshell first to verify and trust this host", fingerprint)

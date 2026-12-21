@@ -65,8 +65,14 @@ type Catalog struct {
 	// ReadSecret prompts for a secret, such as a source token, without
 	// echoing it. The caller zeroes what it returns.
 	ReadSecret func(prompt string) ([]byte, error)
-	Now        func() time.Time
-	Sleep      func(time.Duration)
+	// ConfirmOnTerminal shows message, a change and the question whether to
+	// make it, on the controlling terminal and reads the answer there, never
+	// from stdin, so no pipe or file can answer it.
+	ConfirmOnTerminal func(message string) (bool, error)
+	// UnlockedAtLogin is the Client's: its login unlocked a locked signer.
+	UnlockedAtLogin bool
+	Now             func() time.Time
+	Sleep           func(time.Duration)
 }
 
 func (c Catalog) normalized() Catalog {
@@ -76,6 +82,9 @@ func (c Catalog) normalized() Catalog {
 	}
 	if c.ReadSecret == nil {
 		c.ReadSecret = func(string) ([]byte, error) { return nil, errors.New("no terminal to read a secret from") }
+	}
+	if c.ConfirmOnTerminal == nil {
+		c.ConfirmOnTerminal = func(string) (bool, error) { return false, errors.New("no terminal to confirm on") }
 	}
 	if c.Now == nil {
 		c.Now = time.Now
@@ -91,7 +100,10 @@ func (c Catalog) normalized() Catalog {
 type catalogCommand struct {
 	mode       AuthMode
 	readsStdin bool
-	run        func(Catalog) error
+	// waitsForLogin is set for a command an operator may need while another
+	// apadmin sits at its login, which holds the signer's one login slot.
+	waitsForLogin bool
+	run           func(Catalog) error
 }
 
 func observerCommand(run func(Catalog) error) catalogCommand {
@@ -106,6 +118,7 @@ func unlockedCommand(run func(Catalog) error) catalogCommand {
 // them; a test keeps the two lists in step.
 var CatalogCommands = []string{
 	"template", "keytype", "cosigner", "asa", "clients", "endpoint", "generations", "archive", "source", "key", "rotate",
+	"settings", "lock",
 }
 
 // parseCatalogCommand is the one grammar of the catalog commands.
@@ -135,6 +148,10 @@ func parseCatalogCommand(command string, args []string) (catalogCommand, error) 
 		return parseKey(args)
 	case "rotate":
 		return parseRotate(args)
+	case "settings":
+		return parseSettings(args)
+	case "lock":
+		return parseLock(args)
 	}
 	return catalogCommand{}, fmt.Errorf("unknown apadmin command %q", command)
 }
@@ -146,6 +163,13 @@ func parseCatalogCommand(command string, args []string) (catalogCommand, error) 
 func CatalogReadsStdin(command string, args []string) bool {
 	cmd, err := parseCatalogCommand(command, args)
 	return err == nil && cmd.readsStdin
+}
+
+// CatalogWaitsForLogin reports whether a catalog command opens its session
+// with OpenWaitingForLogin.
+func CatalogWaitsForLogin(command string, args []string) bool {
+	cmd, err := parseCatalogCommand(command, args)
+	return err == nil && cmd.waitsForLogin
 }
 
 // CatalogAuthMode returns the lock-state behavior required by a catalog

@@ -464,6 +464,8 @@ func (m Model) renderViewContent() string {
 		content = m.renderAdminPanel()
 	case ViewAgentChangesConfirm:
 		content = m.renderAgentChangesConfirm()
+	case ViewAutoApproveConfirm:
+		content = m.renderAutoApproveConfirm()
 	case ViewChanges:
 		content = m.renderChanges()
 	case ViewChangeReview:

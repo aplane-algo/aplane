@@ -247,7 +247,7 @@ func TestAScriptTrustsOnlyTheHostKeysItWasGiven(t *testing.T) {
 	// A script is told where the fingerprint to pass comes from, and is shown
 	// the one presented to compare, never as a flag ready to paste.
 	approved, err := buildHostKeyApproval(state)("signer.example:1127", other)
-	if approved || err == nil || !strings.Contains(err.Error(), "presents "+other) || !strings.Contains(err.Error(), `"SSH fingerprint"`) ||
+	if approved || err == nil || !strings.Contains(err.Error(), "presents "+other) || !strings.Contains(err.Error(), `"SSH host key"`) ||
 		!strings.Contains(err.Error(), "with -trust-host-key") || strings.Contains(err.Error(), "-trust-host-key "+other) {
 		t.Fatalf("approval of another key = %v, %v", approved, err)
 	}

@@ -80,6 +80,9 @@ Batch commands use the same local IPC transport as the TUI:
 ./apadmin key delete ADDRESS
 ./apadmin rotate recover ADDRESS --stage 418
 ./apadmin rotate recover ADDRESS cancel
+./apadmin settings show
+./apadmin settings set agent_changes review
+./apadmin lock
 ```
 
 Online policy commands use the same local IPC transport as the main TUI.

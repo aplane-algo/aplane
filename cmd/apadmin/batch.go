@@ -56,7 +56,8 @@ func (c *testModeClient) Connect(conn *transport.IPCClient) error {
 
 // Authenticate performs the IPC authentication handshake.
 func (c *testModeClient) Authenticate(passphrase []byte) error {
-	return c.transport.Authenticate(passphrase, 10*time.Second)
+	_, err := c.transport.Authenticate(passphrase, 10*time.Second)
+	return err
 }
 
 // Close closes the connection.

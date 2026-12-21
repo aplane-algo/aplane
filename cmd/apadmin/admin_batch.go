@@ -4,17 +4,18 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/aplane-algo/aplane/internal/adminipc"
 	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/crypto"
 	"github.com/aplane-algo/aplane/internal/protocol"
+	"github.com/aplane-algo/aplane/internal/secretbuf"
 	"github.com/aplane-algo/aplane/internal/serverconfig"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 	"github.com/aplane-algo/aplane/internal/transport"
@@ -37,7 +38,6 @@ type adminBatchStreams struct {
 
 type adminBatchPrompt struct {
 	stdin  io.Reader
-	reader *bufio.Reader
 	stderr io.Writer
 }
 
@@ -46,7 +46,7 @@ var openControllingTerminal = func() (*os.File, error) {
 }
 
 func newAdminBatchPrompt(stdin io.Reader, stderr io.Writer) *adminBatchPrompt {
-	return &adminBatchPrompt{stdin: stdin, reader: bufio.NewReader(stdin), stderr: stderr}
+	return &adminBatchPrompt{stdin: stdin, stderr: stderr}
 }
 
 func (p *adminBatchPrompt) passphrase() ([]byte, error) {
@@ -81,11 +81,12 @@ func (p *adminBatchPrompt) hidden(message, noun string) ([]byte, error) {
 			return nil, fmt.Errorf("failed to read %s: %w", noun, err)
 		}
 	} else {
-		line, err := p.reader.ReadString('\n')
+		line, err := readLine(p.stdin)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read %s: %w", noun, err)
 		}
-		secret = []byte(strings.TrimSpace(line))
+		secret = trimmedCopy(line)
+		crypto.ZeroBytes(line)
 	}
 	if len(secret) == 0 {
 		return nil, fmt.Errorf("%s cannot be empty", noun)
@@ -113,9 +114,59 @@ func (p *adminBatchPrompt) confirmed(first, second string) ([]byte, error) {
 
 func (p *adminBatchPrompt) confirm(message string) bool {
 	_, _ = fmt.Fprint(p.stderr, message)
-	line, _ := p.reader.ReadString('\n')
-	answer := strings.ToLower(strings.TrimSpace(line))
+	line, _ := readLine(p.stdin)
+	answer := strings.ToLower(strings.TrimSpace(string(line)))
 	return answer == "y" || answer == "yes"
+}
+
+// maxLineBytes bounds a line the prompt reads; no passphrase or answer is
+// near it.
+const maxLineBytes = 4096
+
+var errLineTooLong = fmt.Errorf("line longer than %d bytes", maxLineBytes)
+
+// readLine reads r up to a newline, which it drops, one byte at a time, so
+// nothing past the line is read ahead into a buffer no one zeroes: a later
+// prompt's secret stays in r. The line is in a buffer the caller owns, and
+// any it outgrew is zeroed. A last line with no newline is refused, as a
+// passphrase cut short would be.
+func readLine(r io.Reader) ([]byte, error) {
+	var line []byte
+	var b [1]byte
+	defer clear(b[:])
+	for {
+		n, err := r.Read(b[:])
+		if n == 1 {
+			if b[0] == '\n' {
+				return line, nil
+			}
+			if len(line) == maxLineBytes {
+				crypto.ZeroBytes(line)
+				return nil, errLineTooLong
+			}
+			line = append(secretbuf.Grow(line, 1), b[0])
+		}
+		if err != nil {
+			crypto.ZeroBytes(line)
+			return nil, err
+		}
+	}
+}
+
+// trimmedCopy is line without the space around it, in a buffer of its own.
+func trimmedCopy(line []byte) []byte {
+	return append([]byte(nil), bytes.TrimSpace(line)...)
+}
+
+// confirmOnTerminal shows message on the controlling terminal and reads the
+// answer from it.
+func confirmOnTerminal(message string) (bool, error) {
+	tty, err := openControllingTerminal()
+	if err != nil {
+		return false, fmt.Errorf("this change is confirmed on a terminal, and there is none: %w", err)
+	}
+	defer func() { _ = tty.Close() }()
+	return newAdminBatchPrompt(tty, tty).confirm(message), nil
 }
 
 func runCatalogCommand(command string, args []string, globals adminBatchGlobalOptions, streams adminBatchStreams) int {
@@ -138,7 +189,12 @@ func runCatalogCommand(command string, args []string, globals adminBatchGlobalOp
 		printBatchError(streams.stderr, err)
 		return 1
 	}
-	client, err := apadminapp.Open(session, passphrase, mode)
+	var client *apadminapp.Client
+	if apadminapp.CatalogWaitsForLogin(command, args) {
+		client, err = apadminapp.OpenWaitingForLogin(session, passphrase, mode, streams.stderr, time.Sleep)
+	} else {
+		client, err = apadminapp.Open(session, passphrase, mode)
+	}
 	if err != nil {
 		printBatchError(streams.stderr, err)
 		return 1
@@ -146,10 +202,12 @@ func runCatalogCommand(command string, args []string, globals adminBatchGlobalOp
 	defer client.Close()
 
 	err = (apadminapp.Catalog{
-		Client:     client,
-		Streams:    apadminapp.Streams{Stdin: streams.stdin, Stdout: streams.stdout, Stderr: streams.stderr},
-		Confirm:    prompt.confirm,
-		ReadSecret: prompt.token,
+		Client:            client,
+		Streams:           apadminapp.Streams{Stdin: streams.stdin, Stdout: streams.stdout, Stderr: streams.stderr},
+		Confirm:           prompt.confirm,
+		ReadSecret:        prompt.token,
+		ConfirmOnTerminal: confirmOnTerminal,
+		UnlockedAtLogin:   client.UnlockedAtLogin(),
 	}).Run(command, args)
 	if err != nil {
 		printBatchError(streams.stderr, err)

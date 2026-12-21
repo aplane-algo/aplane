@@ -57,44 +57,45 @@ func waitForStatus(conn handshakeConn, timeout time.Duration) (*protocol.StatusM
 	}
 }
 
-// authenticateWithMode runs the login handshake. The auth message carries its
+// authenticateWithMode runs the login handshake and reports whether the
+// login unlocked a locked signer, as the auth result says. The auth message carries its
 // own copy of the passphrase, zeroed once the handshake ends, and the frame
 // writer zeroes the encoding; the caller zeroes its own buffer.
-func authenticateWithMode(conn handshakeConn, passphrase []byte, timeout time.Duration, only bool) error {
+func authenticateWithMode(conn handshakeConn, passphrase []byte, timeout time.Duration, only bool) (bool, error) {
 	conn.SetReadDeadline(timeout)
 	defer conn.ClearReadDeadline()
 
 	for {
 		message, err := conn.ReadMessage()
 		if err != nil {
-			return fmt.Errorf("failed to receive auth_required: %w", err)
+			return false, fmt.Errorf("failed to receive auth_required: %w", err)
 		}
 
 		base, err := protocol.ParseAdminBaseMessage(message)
 		if err != nil {
-			return fmt.Errorf("failed to parse auth_required: %w", err)
+			return false, fmt.Errorf("failed to parse auth_required: %w", err)
 		}
 		if base.Type == protocol.MsgTypeClientExists {
 			if err := conn.WriteJSON(protocol.DisplaceConfirmMessage{
 				BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeDisplaceConfirm},
 			}); err != nil {
-				return fmt.Errorf("failed to confirm client displacement: %w", err)
+				return false, fmt.Errorf("failed to confirm client displacement: %w", err)
 			}
 			continue
 		}
 		if base.Type == protocol.MsgTypeError {
 			var errMsg protocol.ErrorMessage
 			if err := json.Unmarshal(message, &errMsg); err != nil {
-				return fmt.Errorf("server rejected auth handshake")
+				return false, fmt.Errorf("server rejected auth handshake")
 			}
 			code := errMsg.Code
 			if errMsg.Error != "" {
-				return protocol.WithCode(code, fmt.Errorf("server rejected auth handshake: %s", errMsg.Error))
+				return false, protocol.WithCode(code, fmt.Errorf("server rejected auth handshake: %s", errMsg.Error))
 			}
-			return protocol.WithCode(code, fmt.Errorf("server rejected auth handshake"))
+			return false, protocol.WithCode(code, fmt.Errorf("server rejected auth handshake"))
 		}
 		if base.Type != protocol.MsgTypeAuthRequired {
-			return fmt.Errorf("expected auth_required message, got: %s", base.Type)
+			return false, fmt.Errorf("expected auth_required message, got: %s", base.Type)
 		}
 		break
 	}
@@ -110,31 +111,31 @@ func authenticateWithMode(conn handshakeConn, passphrase []byte, timeout time.Du
 	}
 	defer authMsg.Passphrase.Zero()
 	if err := conn.WriteJSON(authMsg); err != nil {
-		return fmt.Errorf("failed to send auth message: %w", err)
+		return false, fmt.Errorf("failed to send auth message: %w", err)
 	}
 
 	resultMsg, err := conn.ReadMessage()
 	if err != nil {
-		return fmt.Errorf("failed to receive auth_result: %w", err)
+		return false, fmt.Errorf("failed to receive auth_result: %w", err)
 	}
 
 	resultBase, err := protocol.ParseAdminBaseMessage(resultMsg)
 	if err != nil {
-		return fmt.Errorf("failed to parse auth_result: %w", err)
+		return false, fmt.Errorf("failed to parse auth_result: %w", err)
 	}
 	if resultBase.Type != protocol.MsgTypeAuthResult {
-		return fmt.Errorf("expected auth_result message, got: %s", resultBase.Type)
+		return false, fmt.Errorf("expected auth_result message, got: %s", resultBase.Type)
 	}
 
 	var authResult protocol.AuthResultMessage
 	if err := json.Unmarshal(resultMsg, &authResult); err != nil {
-		return fmt.Errorf("failed to parse auth_result: %w", err)
+		return false, fmt.Errorf("failed to parse auth_result: %w", err)
 	}
 	if !authResult.Success {
-		return protocol.WithCode(authResult.Code, fmt.Errorf("authentication failed: %s", authResult.Error))
+		return false, protocol.WithCode(authResult.Code, fmt.Errorf("authentication failed: %s", authResult.Error))
 	}
 
-	return nil
+	return authResult.UnlockedAtLogin, nil
 }
 
 // unlockWithDispatcher sends an unlock request carrying its own copy of the

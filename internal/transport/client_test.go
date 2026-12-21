@@ -172,6 +172,13 @@ func TestIPCCloseClearsDispatcher(t *testing.T) {
 }
 
 func TestIPCAuthenticateHappyPath(t *testing.T) {
+	for _, unlocked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("unlocked_at_login=%v", unlocked), func(t *testing.T) { authenticateReporting(t, unlocked) })
+	}
+}
+
+// authenticateReporting runs one owning login whose result says unlocked.
+func authenticateReporting(t *testing.T, unlocked bool) {
 	clientConn, serverConn := net.Pipe()
 	defer func() { _ = clientConn.Close() }()
 	defer func() { _ = serverConn.Close() }()
@@ -212,7 +219,7 @@ func TestIPCAuthenticateHappyPath(t *testing.T) {
 
 		if _, err := serverConn.Write(mustJSONLine(t, protocol.AuthResultMessage{
 			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeAuthResult},
-			Success:     true,
+			Success:     true, UnlockedAtLogin: unlocked,
 		})); err != nil {
 			errCh <- err
 			return
@@ -221,8 +228,8 @@ func TestIPCAuthenticateHappyPath(t *testing.T) {
 		errCh <- nil
 	}()
 
-	if err := client.Authenticate([]byte("secret"), time.Second); err != nil {
-		t.Fatalf("Authenticate() error = %v", err)
+	if got, err := client.Authenticate([]byte("secret"), time.Second); err != nil || got != unlocked {
+		t.Fatalf("Authenticate() = %v, %v; want unlocked_at_login %v", got, err, unlocked)
 	}
 	if err := <-errCh; err != nil {
 		t.Fatalf("server side error = %v", err)
@@ -252,7 +259,7 @@ func TestIPCAuthenticateClientExistsMismatch(t *testing.T) {
 		_ = serverConn.Close()
 	}()
 
-	err := client.Authenticate([]byte("secret"), time.Second)
+	_, err := client.Authenticate([]byte("secret"), time.Second)
 	if err == nil {
 		t.Fatal("Authenticate() error = nil, want error after displacement")
 	}
@@ -341,7 +348,7 @@ func TestIPCAuthenticateUnauthorizedReturnsFormattedError(t *testing.T) {
 		errCh <- nil
 	}()
 
-	err := client.Authenticate([]byte("secret"), time.Second)
+	_, err := client.Authenticate([]byte("secret"), time.Second)
 	if err == nil {
 		t.Fatal("Authenticate() error = nil, want auth failure")
 	}
@@ -367,17 +374,19 @@ func TestIPCAuthenticatePreAuthErrorIncludesServerReason(t *testing.T) {
 		defer close(errCh)
 		_, err := serverConn.Write(mustJSONLine(t, protocol.ErrorMessage{
 			BaseMessage: protocol.BaseMessage{Type: protocol.MsgTypeError},
+			Code:        protocol.ErrCodeLoginBusy,
 			Error:       "another apadmin client is currently authenticating",
 		}))
 		errCh <- err
 	}()
 
-	err := client.Authenticate([]byte("secret"), time.Second)
+	_, err := client.Authenticate([]byte("secret"), time.Second)
 	if err == nil {
 		t.Fatal("Authenticate() error = nil, want server rejection")
 	}
-	if !strings.Contains(err.Error(), "another apadmin client is currently authenticating") {
-		t.Fatalf("Authenticate() error = %q, want server reason", err)
+	if !strings.Contains(err.Error(), "another apadmin client is currently authenticating") ||
+		protocol.CodeForError(err) != protocol.ErrCodeLoginBusy {
+		t.Fatalf("Authenticate() error = %q (code %s), want server reason and code", err, protocol.CodeForError(err))
 	}
 	if err := <-errCh; err != nil {
 		t.Fatalf("server side error = %v", err)

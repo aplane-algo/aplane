@@ -10,7 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
-	"github.com/aplane-algo/aplane/internal/auth"
+	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	"github.com/aplane-algo/aplane/internal/termsafe"
 )
@@ -36,16 +36,6 @@ func (c agentChangesConfirm) loaded() bool {
 // window's size does not decide it; the rest are counted.
 const confirmationListed = 4
 
-// What switching to direct delegates, shown whatever the reads say: a lead
-// line, then what an agent can then do.
-const (
-	agentChangesDirectLead    = "Every agent enrolled now or later applies its changes at once."
-	agentChangesDirectEffects = "It can replace the node default, which governs every key without its own policy, " +
-		"other agents', restored and future keys included; add assets to the ASA set; and import cosigner references. " +
-		"It can remove a policy check, or add an external lookup that sends transaction facts to a server it names; " +
-		"a source token goes only where you set it for."
-)
-
 func (m Model) openAgentChangesConfirm() (tea.Model, tea.Cmd) {
 	m.admin.agentConfirm = agentChangesConfirm{
 		agentsID: newRequestID("agent-changes-agents"),
@@ -65,12 +55,7 @@ func (m Model) takeAgentChangesAgents(msg EnrolledKeysListMsg) (Model, bool) {
 		return m, false
 	}
 	m.admin.agentConfirm.agentsID = ""
-	m.admin.agentConfirm.agents = nil
-	for _, key := range msg.Keys {
-		if key.Role == string(auth.RoleAgent) {
-			m.admin.agentConfirm.agents = append(m.admin.agentConfirm.agents, key)
-		}
-	}
+	m.admin.agentConfirm.agents = apadminapp.EnrolledAgents(msg.Keys)
 	return m, true
 }
 
@@ -84,12 +69,7 @@ func (m Model) takeAgentChangesPolicy(msg PolicyLoadedMsg) (Model, bool) {
 		m.admin.agentConfirm.err = "policy summary: " + msg.Policy.Error
 		return m, true
 	}
-	m.admin.agentConfirm.defaultKeys = nil
-	for _, key := range msg.Policy.Keys {
-		if key.Status == adminproto.PolicyKeyDefault {
-			m.admin.agentConfirm.defaultKeys = append(m.admin.agentConfirm.defaultKeys, key.Key)
-		}
-	}
+	m.admin.agentConfirm.defaultKeys = apadminapp.DefaultPolicyKeys(msg.Policy.Keys)
 	return m, true
 }
 
@@ -145,8 +125,8 @@ func (m Model) confirmAgentChangesDirect() (tea.Model, tea.Cmd) {
 // list's count, and the buttons, it fills the smallest standalone window.
 func agentChangesHead(width int) string {
 	return warningStyle.Render("SWITCH AGENT CHANGES TO DIRECT") + "\n" +
-		wrapPlainText(agentChangesDirectLead, width) + "\n" +
-		wrapPlainText(agentChangesDirectEffects, width) + "\n"
+		wrapPlainText(apadminapp.AgentChangesDirectLead, width) + "\n" +
+		wrapPlainText(apadminapp.AgentChangesDirectEffects, width) + "\n"
 }
 
 // agentChangesListed is how many agents and keys the confirmation shows: as

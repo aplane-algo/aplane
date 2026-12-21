@@ -69,6 +69,10 @@ const (
 	ErrCodeLoginTimeout         = "login_timeout"
 	ErrCodeInternal             = "internal_error"
 
+	// ErrCodeLoginBusy turns a connection away while another holds the one
+	// login slot, which is free again at its login or its login_timeout.
+	ErrCodeLoginBusy = "login_busy"
+
 	// ErrCodeSourceTokenDestinationChanged refuses a token set whose
 	// confirmed destination is no longer the one the selector's document
 	// sends the source's token to.

@@ -193,8 +193,9 @@ func TestAdminAuthOnlyIsNonOwningAndPreservesActiveSigner(t *testing.T) {
 		BaseMessage: protocol.BaseMessage{Kind: protocol.MessageKindRequest, Type: protocol.MsgTypeGetAdminSettings, ID: "read-1"},
 	})
 	readAdminMessageType(t, clientConn, reader, protocol.MsgTypeAdminSettings)
-	writeAdminMessage(t, clientConn, protocol.LockIdentityMessage{
-		BaseMessage: protocol.BaseMessage{Kind: protocol.MessageKindRequest, Type: protocol.MsgTypeLockIdentity, ID: "mutate-1"},
+	writeAdminMessage(t, clientConn, protocol.UpdateAdminSettingMessage{
+		BaseMessage: protocol.BaseMessage{Kind: protocol.MessageKindRequest, Type: protocol.MsgTypeUpdateAdminSetting, ID: "mutate-1"},
+		Key:         "theme", Value: "dark",
 	})
 	rawDenied := readAdminMessageType(t, clientConn, reader, protocol.MsgTypeError)
 	var denied protocol.ErrorMessage
@@ -229,6 +230,85 @@ func TestAdminAuthOnlyIsNonOwningAndPreservesActiveSigner(t *testing.T) {
 	}
 	if want := []string{"SESSION_CONNECTED auth_only", "SESSION_DISCONNECTED auth_only"}; !slices.Equal(got, want) {
 		t.Fatalf("audit = %v, want %v", got, want)
+	}
+}
+
+// apadmin lock locks from an observer session: the owner stays the owner and
+// sees the lock, the lock names the observer, and a locked signer is not
+// unlocked on the way.
+func TestAdminAuthOnlyLockLocksWithoutOwning(t *testing.T) {
+	for _, unlocked := range []bool{true, false} {
+		t.Run(fmt.Sprintf("unlocked=%v", unlocked), func(t *testing.T) {
+			signer, cleanup := setupTestSigner(t)
+			defer cleanup()
+			auditPath := useTestAuditLog(t, signer)
+
+			ir := signer.productRuntime()
+			if unlocked {
+				ir.SetUnlocked()
+			} else {
+				ir.Lock()
+			}
+			ipcServer := &IPCServer{signer: signer, manager: adminserver.NewSessionManager()}
+			signer.ipcServer = ipcServer
+			signer.hub = signer.ipcServer
+			owner := adminserver.NewSession(adminproto.NewUnixAdminConn(&hubStubConn{}), signer.adminSessionDeps(), adminserver.OriginLocal)
+			owner.Bind(auth.NewProductIdentity("test-owner"), ir)
+			if !registerPendingSession(ipcServer.manager, owner) {
+				t.Fatal("registerPendingSession(owner) = false, want true")
+			}
+			ipcServer.manager.PromoteToActive(owner)
+
+			serverConn, clientConn := net.Pipe()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				ipcServer.acceptAdminSession(adminproto.NewUnixAdminConn(serverConn))
+			}()
+			reader := bufio.NewReader(clientConn)
+			readAdminMessageType(t, clientConn, reader, protocol.MsgTypeClientExists)
+			writeAdminMessage(t, clientConn, protocol.DisplaceConfirmMessage{
+				BaseMessage: protocol.BaseMessage{Kind: protocol.MessageKindRequest, Type: protocol.MsgTypeDisplaceConfirm},
+			})
+			readAdminMessageType(t, clientConn, reader, protocol.MsgTypeAuthRequired)
+			writeAdminMessage(t, clientConn, protocol.AuthMessage{
+				BaseMessage:     protocol.BaseMessage{Kind: protocol.MessageKindRequest, Type: protocol.MsgTypeAuthOnly},
+				Passphrase:      protocol.NewSensitiveBytes(string(testPassphrase)),
+				ProtocolVersion: protocol.AdminProtocolVersion,
+			})
+			readAdminMessageType(t, clientConn, reader, protocol.MsgTypeAuthResult)
+			writeAdminMessage(t, clientConn, protocol.LockIdentityMessage{
+				BaseMessage: protocol.BaseMessage{Kind: protocol.MessageKindRequest, Type: protocol.MsgTypeLockIdentity, ID: "lock-1"},
+				Reason:      "apadmin lock command",
+			})
+			var result protocol.LockIdentityResultMessage
+			if err := json.Unmarshal(readAdminMessageType(t, clientConn, reader, protocol.MsgTypeLockIdentityResult), &result); err != nil {
+				t.Fatal(err)
+			}
+			if !result.Success {
+				t.Fatalf("lock_identity from auth_only = %+v, want success", result)
+			}
+			_ = clientConn.Close()
+			select {
+			case <-done:
+			case <-time.After(ipcDisconnectTestTimeout):
+				t.Fatal("timed out waiting for auth_only session cleanup")
+			}
+
+			if ir.IsUnlocked() {
+				t.Fatal("the signer is unlocked after an observer's lock")
+			}
+			if ipcServer.activeSession() != owner {
+				t.Fatal("the observer's lock displaced the owner")
+			}
+			for _, entry := range auditEntries(t, auditPath, "IDENTITY_UNLOCKED") {
+				t.Fatalf("the observer's lock unlocked the signer: %v", entry)
+			}
+			locks := auditEntries(t, auditPath, "IDENTITY_LOCKED")
+			if len(locks) != 1 || locks[0]["reason"] != "apadmin lock command" || locks[0]["principal"] == nil {
+				t.Fatalf("IDENTITY_LOCKED = %v, want one naming the observer", locks)
+			}
+		})
 	}
 }
 

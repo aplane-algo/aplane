@@ -1620,6 +1620,72 @@ open, since a lock ends the search. A cancel works whatever the lock state.
 
 ---
 
+### apadmin settings
+
+Read and change the settings of apadmin's Settings screen without the TUI:
+
+```text
+apadmin settings show
+apadmin settings set <setting> <value>
+```
+
+`show` prints one setting a line: the ones `set` takes (`user_auto_approve`,
+`lock_on_disconnect`, `passphrase_timeout`, `theme`, `agent_changes`, and on a
+signer node `require_contained` and `require_cosigner`), then what the node
+runs with, its endpoint and SSH host key among them:
+
+```text
+agent_changes         review
+endpoint              ssh://10.0.0.5:1127
+ssh_host_key          SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
+```
+
+`ssh_host_key` is the fingerprint apagent and apshell show a client when they
+ask whether to trust the node: give it to the client's operator to compare. It
+needs the passphrase but never unlocks the signer. A setting in effect but not
+saved is named on stderr.
+
+`set` makes the change the Settings screen makes; the signer checks the value.
+It logs in as the TUI does, owning the signer: it unlocks a locked signer,
+displaces an apadmin TUI that owns it, and on exit locks the signer again
+when `lock_on_disconnect` is on, whether the change was made, refused or
+declined. When it had to unlock the signer it says so first, on stderr:
+
+```text
+warning: the signer was locked and was unlocked to make this change; it locks again when apadmin exits unless lock_on_disconnect is false
+```
+
+Two changes hand approval away, and apadmin shows each on the terminal and
+asks there before it sends it, as the Settings screen does: `agent_changes
+direct`, with what the switch delegates, every enrolled agent and every key
+that follows the node default; and `user_auto_approve true`. Only
+an answer typed on the terminal counts, not stdin, so a script cannot make
+either change. Any y/N answer, there or on stdin, counts only once it ends in
+a newline; one cut off at the end of input is a no. A value already in effect
+is left as it is.
+
+A restrictive value the signer could not save, such as `lock_on_disconnect
+true` on a full disk, is still in effect: apadmin prints the signer's reason
+and exits 1, and a restart reverts it until a later save succeeds.
+
+---
+
+### apadmin lock
+
+```text
+apadmin lock
+```
+
+Locks the signer, as `l` does in the TUI: every signing request waiting is
+withdrawn, and an apadmin on screen goes to its login. It needs the passphrase,
+but on a locked signer it does not unlock it first, and it leaves an apadmin
+that owns the signer in place. While another apadmin is logging in, at its
+passphrase screen, the signer lets no other in; `apadmin lock` says so on
+stderr and tries again for up to 30 seconds before it gives up. The lock is audited as `IDENTITY_LOCKED`, reason
+`apadmin lock command`.
+
+---
+
 ### app
 
 Read application state, deploy applications, and submit application calls.
@@ -2096,8 +2162,8 @@ script <file>
 A script has nobody to ask whether to trust an SSH host key it has not seen,
 so it refuses one, unless `apshell --script <file>` was given its fingerprint
 with `-trust-host-key SHA256:...` (repeatable). Get the fingerprint from the
-node's operator, who reads it in apadmin's Settings ("SSH fingerprint") or
-with `ssh-keygen -lf "$APSIGNER_DATA/.ssh/ssh_host_key.pub"`; a refusal shows
+node's operator, who reads it in apadmin's Settings ("SSH host key") or
+from `apadmin settings show`; a refusal shows
 the fingerprint the host presented, to compare with theirs. The key is then
 pinned as an interactive `y` pins it. A fingerprint is not tied to a host:
 any listed key is accepted for any host the script contacts, so list only the

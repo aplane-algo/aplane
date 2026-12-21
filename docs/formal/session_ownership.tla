@@ -43,9 +43,11 @@ protocol 5): AuthSucceed models the controlling `auth` message, which unlocks
 and enters the ownership lifecycle. The `auth_only` message verifies the
 passphrase and binds a server-enforced observer without authorizing or
 invoking identity.unlock; it reads, and may start or cancel a rotating
-recovery grant, runtime state outside this model. It never enters the
+recovery grant, runtime state outside this model. It may also lock
+(lock_identity), which this model leaves out for the owner too: a lock only
+sets unlocked to FALSE, which neither SO1 nor SO2 can break. It never enters the
 active-owner slot and cannot replace an owner or run owner disconnect cleanup. It therefore changes none of
-this model's ownership or lock-state variables; its lifecycle and dispatch
+this model's ownership variables and never unlocks; its lifecycle and dispatch
 allowlist are pinned by Go tests rather than represented as an AuthSucceed
 variant.
 
