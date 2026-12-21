@@ -17,6 +17,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/docassets"
+	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manager"
@@ -400,7 +401,7 @@ func TestAskCancelledReportsAnUnconfirmedCancel(t *testing.T) {
 		{&manager.CompleteCancelledError{Cause: context.Canceled, CancelErr: errors.New("no answer")}, true},
 	} {
 		var out strings.Builder
-		result := &apshellapp.AskResult{End: apshellapp.AskInterrupted, Err: tc.err}
+		result := &modelask.Result{End: modelask.Interrupted, Err: tc.err}
 		if err := renderAskResult(&out, "zs", result); err != nil {
 			t.Fatal(err)
 		}
@@ -577,7 +578,7 @@ func TestTypedLines(t *testing.T) {
 // terminal or the text's direction is still escaped.
 func TestAskAnswerPrintsUnicodeSpacesAsSpaces(t *testing.T) {
 	var out strings.Builder
-	result := &apshellapp.AskResult{End: apshellapp.AskAnswered, Answer: "0.3872\u202fALGO and\u00a05\u2009USDC\u202e", Calls: 2}
+	result := &modelask.Result{End: modelask.Answered, Answer: "0.3872\u202fALGO and\u00a05\u2009USDC\u202e", Calls: 2}
 	if err := renderAskResult(&out, "zs", result); err != nil {
 		t.Fatal(err)
 	}

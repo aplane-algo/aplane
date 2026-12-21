@@ -1174,7 +1174,7 @@ The `groupMode` field is the top-level selector for the flow; `presign-plan` req
 `pluginSigners` entry for every plugin-owned slot, and `pregrouped-signed` uses no
 `pluginSigners`.
 
-Supporting machinery: a **per-plugin state directory** (`APSHELL_PLUGIN_STATE_DIR`) for
+Supporting machinery: a **per-plugin state directory** (`APLANE_PLUGIN_STATE_DIR`) for
 persisting keys, cursors, or watermarks across invocations, and a role-aware review
 renderer that shows, per slot, which party signs it, its valid rounds and who
 authorizes a slot handed over signed, and the fees APlane-managed accounts pay.
@@ -1490,12 +1490,12 @@ filtering" below describes, plus one variable APlane sets:
 
 | Variable | Description |
 |----------|-------------|
-| `APSHELL_PLUGIN_STATE_DIR` | Private persistent state directory for this plugin, under `$APCLIENT_DATA/plugin-state/<name>`, where `<name>` is the manifest `name` |
+| `APLANE_PLUGIN_STATE_DIR` | Private persistent state directory for this plugin, under `$APCLIENT_DATA/plugin-state/<name>`, where `<name>` is the manifest `name` |
 
 The network and algod settings arrive in `initialize`, not in the environment.
 Algod settings are read from the `networks.<network>.algod` section of `config.yaml`. If algod is not configured for the current network, `algodUrl` and `algodToken` are empty strings and the plugin must handle this gracefully. A model provider always gets them empty.
 
-`APSHELL_PLUGIN_STATE_DIR` is writable by the plugin and is preserved by
+`APLANE_PLUGIN_STATE_DIR` is writable by the plugin and is preserved by
 default. APlane takes a non-blocking advisory lock on a lockfile in that
 directory before starting the plugin; if another shell already has the same
 plugin state open, startup fails clearly instead of allowing concurrent
@@ -1691,7 +1691,7 @@ External plugins run in OS-level sandboxes that restrict filesystem access. This
 - `/etc/ssl`, `/etc/ca-certificates` (read-only, when present) - TLS certificates
 - `/etc/resolv.conf`, `/etc/hosts`, `/etc/nsswitch.conf` (read-only, when present) - DNS resolution
 - Plugin directory (read-only) - the plugin's own files
-- Plugin state directory (read-write), when `APSHELL_PLUGIN_STATE_DIR` is set
+- Plugin state directory (read-write), when `APLANE_PLUGIN_STATE_DIR` is set
 - `/tmp` (read-write) - a private tmpfs, not the host `/tmp`
 - `/proc` and `/dev` - fresh mounts for the sandbox
 - Network - enabled for all external plugins for algod, KMD, or indexer API calls
@@ -1702,7 +1702,7 @@ External plugins run in OS-level sandboxes that restrict filesystem access. This
 - `/etc/ssl` (read-only) - TLS certificates
 - `/etc/resolv.conf`, `/etc/hosts` (read-only) - DNS resolution
 - Plugin directory (read-only) - the plugin's own files
-- Plugin state directory (read-write), when `APSHELL_PLUGIN_STATE_DIR` is set
+- Plugin state directory (read-write), when `APLANE_PLUGIN_STATE_DIR` is set
 - `/tmp`, `/private/tmp`, and `/var/folders` (read-write) - temporary files
 - File metadata (stat) on any path; file contents stay behind the allowlist
 - Allowlisted Mach lookup services required by Go/Node.js DNS, TLS, and runtime
@@ -1727,7 +1727,7 @@ Plugins start from an explicit allowlist rather than inheriting the host
 environment. Only these variables pass from the host into the sandbox:
 - Base runtime variables: `HOME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, `TZ`,
   `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`,
-  `APSHELL_PLUGIN_STATE_DIR`, `__CF_USER_TEXT_ENCODING`, and `PATH` (rewritten
+  `APLANE_PLUGIN_STATE_DIR`, `__CF_USER_TEXT_ENCODING`, and `PATH` (rewritten
   to keep only entries under `/usr/`, `/bin/`, `/lib/`, `/lib64/`, and `/sbin/`)
 - Additional variable names explicitly declared in the plugin manifest's `env`
   array. A manifest's `env` list is its consent surface: operators reviewing or

@@ -265,7 +265,7 @@ func errorText(data []byte) string {
 
 // loadAPIKey returns the override key from the state directory, or the free key.
 func loadAPIKey() (string, error) {
-	dir := os.Getenv("APSHELL_PLUGIN_STATE_DIR")
+	dir := os.Getenv("APLANE_PLUGIN_STATE_DIR")
 	if dir == "" {
 		return freeAPIKey, nil
 	}

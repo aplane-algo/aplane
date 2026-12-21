@@ -20,12 +20,12 @@ import (
 // envProbeScript records the environment it starts with and the initialize
 // request it receives in its state directory, then answers every request.
 const envProbeScript = `#!/bin/sh
-env > "$APSHELL_PLUGIN_STATE_DIR/env"
+env > "$APLANE_PLUGIN_STATE_DIR/env"
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
   case "$line" in
   *'"method":"initialize"'*)
-    printf '%s\n' "$line" > "$APSHELL_PLUGIN_STATE_DIR/initialize"
+    printf '%s\n' "$line" > "$APLANE_PLUGIN_STATE_DIR/initialize"
     printf '{"jsonrpc":"2.0","id":%s,"result":{"success":true,"protocol":"aplane-plugin/2"}}\n' "$id" ;;
   *)
     printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
@@ -33,15 +33,15 @@ while IFS= read -r line; do
 done
 `
 
-// apshellEnvNames are the APSHELL_* names a plugin's environment is checked
+// hostEnvNames are the host settings a plugin's environment is checked
 // for, whether or not the host sets them.
-var apshellEnvNames = []string{
+var hostEnvNames = []string{
 	"APSHELL_NETWORK",
 	"APSHELL_ALGOD_URL",
 	"APSHELL_ALGOD_TOKEN",
 	"APSHELL_INDEXER_URL",
 	"APSHELL_PLUGIN",
-	"APSHELL_PLUGIN_STATE_DIR",
+	"APLANE_PLUGIN_STATE_DIR",
 }
 
 // A real sandboxed plugin sees the host's environment, filtered, plus its state
@@ -57,7 +57,7 @@ func TestPluginStartsWithItsEnvironmentAndInitialize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, name := range apshellEnvNames {
+	for _, name := range hostEnvNames {
 		t.Setenv(name, "")
 		_ = os.Unsetenv(name)
 	}
@@ -89,10 +89,10 @@ func TestPluginStartsWithItsEnvironmentAndInitialize(t *testing.T) {
 
 	// The operator's APSHELL_ALGOD_TOKEN is stripped like any secret-shaped
 	// name.
-	wantAPShell := map[string]string{"APSHELL_PLUGIN_STATE_DIR": stateDir}
-	for _, name := range apshellEnvNames {
+	wantHost := map[string]string{"APLANE_PLUGIN_STATE_DIR": stateDir}
+	for _, name := range hostEnvNames {
 		got, gotOK := env[name]
-		want, wantOK := wantAPShell[name]
+		want, wantOK := wantHost[name]
 		if got != want || gotOK != wantOK {
 			t.Errorf("plugin env %s = %q (set %v), want %q (set %v)", name, got, gotOK, want, wantOK)
 		}
@@ -160,12 +160,12 @@ func sandboxedPluginBase(t *testing.T) string {
 // The host adds only the plugin's state directory to its own environment, after
 // the operator's copy of the name so that the host's value is the one used.
 func TestPluginEnvAddsOnlyTheStateDir(t *testing.T) {
-	host := []string{"HOME=/home/operator", "APSHELL_PLUGIN_STATE_DIR=/operator-state"}
+	host := []string{"HOME=/home/operator", "APLANE_PLUGIN_STATE_DIR=/operator-state"}
 
 	env := pluginEnv(host, "/data/plugin-state/p")
-	for _, name := range apshellEnvNames {
+	for _, name := range hostEnvNames {
 		value, ok := lastEnvValue(env, name)
-		if name == "APSHELL_PLUGIN_STATE_DIR" {
+		if name == "APLANE_PLUGIN_STATE_DIR" {
 			if value != "/data/plugin-state/p" {
 				t.Errorf("plugin env %s = %q, want the host's", name, value)
 			}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/apshellapp"
 	"github.com/aplane-algo/aplane/internal/command"
+	"github.com/aplane-algo/aplane/internal/modelask"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 	"github.com/aplane-algo/aplane/internal/plugin/manager"
 	"github.com/aplane-algo/aplane/internal/termsafe"
@@ -44,14 +45,14 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 		return nil, fmt.Errorf("usage: ask <question>")
 	}
 	provider, err := r.app().SelectModelProvider()
-	if errors.Is(err, apshellapp.ErrNoModelProvider) {
+	if errors.Is(err, modelask.ErrNoProvider) {
 		return nil, fmt.Errorf("%w: enable a plugin whose manifest sets model_provider in plugins.yaml", err)
 	}
 	if err != nil {
 		return nil, err
 	}
 	name := provider.Manifest.Name
-	model := r.app().ModelProviderPlugin(name)
+	model := modelask.PluginProvider{Host: r.app().Plugins, Name: name}
 	status, err := model.Status(r.commandContext())
 	if err != nil {
 		return nil, err
@@ -69,7 +70,7 @@ func (r *REPLState) cmdAsk(_ []string, cctx *command.Context) (command.Result, e
 				return err
 			}), nil
 		}
-		r.askConsent = &apshellapp.AskConsent{Scope: scope, Status: *status}
+		r.askConsent = &modelask.Consent[apshellapp.AskScope]{Scope: scope, Status: *status}
 	}
 
 	// Every command the ask runs, and the signer requests they make, run
@@ -191,22 +192,22 @@ func askProse(s string) string {
 
 // renderAskResult ends an ask with the model's answer, or one line saying
 // why there is none.
-func renderAskResult(w io.Writer, provider string, result *apshellapp.AskResult) error {
+func renderAskResult(w io.Writer, provider string, result *modelask.Result) error {
 	var text string
 	switch result.End {
-	case apshellapp.AskAnswered:
+	case modelask.Answered:
 		text = "\n" + termsafe.Line(provider) + ":\n" + indentLines(termsafe.Lines(askProse(strings.TrimSpace(result.Answer))))
-	case apshellapp.AskInterrupted:
+	case modelask.Interrupted:
 		text = "Ask cancelled."
 		var cancelled *manager.CompleteCancelledError
 		if errors.As(result.Err, &cancelled) && cancelled.Unconfirmed() {
 			text += " " + termsafe.Line(provider) + " did not confirm the model turn's cancel and was stopped."
 		}
-	case apshellapp.AskProviderFailed:
+	case modelask.ProviderFailed:
 		text = fmt.Sprintf("%s failed (%s): %s", termsafe.Line(provider), termsafe.Line(result.Failure.Kind), termsafe.Line(result.Failure.Message))
-	case apshellapp.AskProviderError:
+	case modelask.ProviderError:
 		text = fmt.Sprintf("%s failed: %s", termsafe.Line(provider), termsafe.Line(result.Err.Error()))
-	case apshellapp.AskInvalidReply:
+	case modelask.InvalidReply:
 		text = "Ask stopped: the model's reply was invalid: " + termsafe.Line(result.Err.Error())
 	default:
 		text = "Ask stopped: " + termsafe.Line(result.Err.Error())
@@ -230,7 +231,7 @@ type askTools struct {
 	handlers map[string]server.ToolHandlerFunc
 }
 
-var _ apshellapp.ToolExecutor = (*askTools)(nil)
+var _ modelask.ToolExecutor = (*askTools)(nil)
 
 func newAskTools(state *REPLState, scope apshellapp.AskScope, watch *apshellapp.AskWatch) (*askTools, error) {
 	table := mcpTools(state, askHost)

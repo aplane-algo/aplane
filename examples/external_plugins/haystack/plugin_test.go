@@ -88,7 +88,7 @@ type harness struct {
 
 func newHarness(t *testing.T, fixtureName string) *harness {
 	t.Helper()
-	t.Setenv("APSHELL_PLUGIN_STATE_DIR", t.TempDir())
+	t.Setenv("APLANE_PLUGIN_STATE_DIR", t.TempDir())
 	hs := &fakeHaystack{fixture: fixtureName}
 	srv := httptest.NewServer(hs)
 	t.Cleanup(srv.Close)
@@ -363,7 +363,7 @@ func TestExecuteRefusals(t *testing.T) {
 
 func TestAPIKeyFileOverride(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("APSHELL_PLUGIN_STATE_DIR", dir)
+	t.Setenv("APLANE_PLUGIN_STATE_DIR", dir)
 	if k, _ := loadAPIKey(); k != freeAPIKey {
 		t.Fatalf("no file: %q", k)
 	}

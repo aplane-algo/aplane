@@ -295,18 +295,18 @@ func seatbeltStringLiteral(path string) string {
 // into every sandboxed plugin. All other host variables are stripped unless
 // explicitly declared by the plugin manifest and permitted by sensitiveEnvKey.
 var baseAllowedEnvKeys = map[string]bool{
-	"APSHELL_PLUGIN_STATE_DIR": true,
-	"HOME":                     true,
-	"LANG":                     true,
-	"LC_ALL":                   true,
-	"LC_CTYPE":                 true,
-	"NODE_EXTRA_CA_CERTS":      true,
-	"PATH":                     true,
-	"SSL_CERT_DIR":             true,
-	"SSL_CERT_FILE":            true,
-	"TERM":                     true,
-	"TMPDIR":                   true,
-	"TZ":                       true,
+	"APLANE_PLUGIN_STATE_DIR": true,
+	"HOME":                    true,
+	"LANG":                    true,
+	"LC_ALL":                  true,
+	"LC_CTYPE":                true,
+	"NODE_EXTRA_CA_CERTS":     true,
+	"PATH":                    true,
+	"SSL_CERT_DIR":            true,
+	"SSL_CERT_FILE":           true,
+	"TERM":                    true,
+	"TMPDIR":                  true,
+	"TZ":                      true,
 	// macOS CoreFoundation reads this locale/encoding tag; stripping it makes
 	// CoreFoundation fall back to reading ~/.CFUserTextEncoding and probing
 	// /dev/autofs_nowait under Seatbelt.

@@ -2057,18 +2057,26 @@ interactive shell. The model runs in a [model provider
 plugin](ARCH_PLUGINS.md#model-providers); apshell runs the loop and the tools.
 
 ```
-REPL line "ask ..."  -->  apshellapp.RunAsk  <-- complete -->  provider plugin
+REPL line "ask ..."  -->  apshellapp.RunAsk  -->  modelask.Ask.Run  <-- complete -->  provider plugin
                                 |
                      askTools (mcpTools, askHost)
                                 |
              command registry / Goja / plugins / signer
 ```
 
-`internal/apshellapp/ask.go` owns the loop, behind two interfaces:
-`ModelProvider` (one `complete` call) and `ToolExecutor` (the offered tools
-and one call). `internal/apshellcli/ask.go` owns the command, consent, the
-executor over the shared table and rendering. No MCP library type crosses
-into `apshellapp`.
+`internal/modelask` owns the loop, behind two interfaces: `Provider` (one
+`complete` call) and `ToolExecutor` (the offered tools and one call). It
+holds what any client-side host needs to run a model over its tools: the
+loop, reply and call checks, the paid-turn and size checks, the provider's
+status check and adapter (`PluginProvider`, over a plugin host's
+`providerStatus` and `complete`), provider selection and consent
+(`Consent`, over the host's scope). The host supplies the system prompt,
+the limits (`Limits`) and the conversation so far, and gets the
+conversation back with the ask's messages after it.
+`internal/apshellapp/ask.go` is apshell's use of it: its prompt, its limits,
+a fresh conversation for each ask, and its scope. `internal/apshellcli/ask.go`
+owns the command, consent, the executor over the shared table and
+rendering. No MCP library type crosses into `apshellapp` or `modelask`.
 
 **Who may ask.** Only a line a person typed at the top level of the
 readline REPL or the apconsole shell pane starts an ask. The REPL's prompt
@@ -2101,11 +2109,11 @@ requirements, and a metered provider's payer and spending limits, and asks
 to allow it. The answer holds for the session, for that scope
 (`apshellapp.AskScope`: provider, network, signer endpoint and connection,
 and the plugins an agent can reach) and for those settings
-(`apshellapp.AskConsent`); an ask under any others asks again. Every turn
+(`modelask.Consent`); an ask under any others asks again. Every turn
 carries the settings revision agreed to, and the provider refuses a turn
 under any other. Declining sends nothing.
 
-**The loop** (`RunAsk`):
+**The loop** (`RunAsk`, through `modelask.Ask.Run`):
 
 1. Each ask has a 128-bit random ID and a fresh conversation: the host's
    system prompt, then the question. Nothing is kept between asks, so the
@@ -3111,7 +3119,8 @@ interaction packages in [Main packages](#main-packages).
 | `internal/apshellcli/mcp_tools.go` | MCP tool table (each tool's definition and handler, for both hosts) and the session lock |
 | `internal/apshellcli/ask.go` | The `ask` command: origin check, consent, the executor over the tool table, rendering |
 | `internal/apshellcli/ask_scripts.go` | The ask host's confined `jssave` |
-| `internal/apshellapp/ask.go` | The ask loop, its limits and checks, provider selection and scope |
+| `internal/apshellapp/ask.go` | apshell's ask: its prompt, limits and scope |
+| `internal/modelask/` | The ask loop and its checks, the provider adapter, provider selection and consent |
 | `internal/apshellapp/ask_watch.go` | The ask's watch: its submission record and halts |
 | `internal/scripting/budget.go` | A run's script-time budget and its clock |
 | `internal/submitwatch/` | The watch on a context, and the forced wait |

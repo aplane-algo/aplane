@@ -22,7 +22,7 @@ import (
 // stateDirEnv names the private state directory the host gives the plugin,
 // $APCLIENT_DATA/plugin-state/zerosignal, which the host locks while the
 // plugin runs, so no second shell can use the same payer.
-const stateDirEnv = "APSHELL_PLUGIN_STATE_DIR"
+const stateDirEnv = "APLANE_PLUGIN_STATE_DIR"
 
 const (
 	payerFile    = "payer.key"

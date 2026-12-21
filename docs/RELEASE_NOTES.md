@@ -9,6 +9,15 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **A plugin's state directory is in `APLANE_PLUGIN_STATE_DIR`.** The
+  variable was `APSHELL_PLUGIN_STATE_DIR`; apshell is no longer the only
+  client-side program that hosts plugins. The directory itself,
+  `$APCLIENT_DATA/plugin-state/<name>`, is unchanged, and the old name is
+  no longer set: a plugin that reads it must read the new one. The
+  bundled ZeroSignal plugin and the haystack example do. apshell's `ask`
+  loop moved into its own package, `internal/modelask`, for apdeploy to
+  share; `ask` behaves as before.
+
 - **apagent is now apdeploy.** The binary and its command are renamed, and
   so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema
   `aplane.apdeploy-nodes.v1`, the default enrollment label

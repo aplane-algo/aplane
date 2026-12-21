@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 APlane Project LLC
 
-package apshellapp
+package modelask
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/plugin/discovery"
 	"github.com/aplane-algo/aplane/internal/plugin/jsonrpc"
 )
 
@@ -17,15 +21,86 @@ import (
 // at most 20 digits.
 const maxDecimals = 19
 
-// AskConsent is what a person allowed: asks in a scope, through the
+// PluginHost is what a host runs model provider plugins through.
+type PluginHost interface {
+	// ProviderStatus and Complete end when ctx does.
+	ProviderStatus(ctx context.Context, pluginName string) (*jsonrpc.ProviderStatus, error)
+	Complete(ctx context.Context, pluginName string, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error)
+}
+
+// PluginProvider is the model provider plugin Name, run by Host.
+type PluginProvider struct {
+	Host PluginHost
+	Name string
+}
+
+var _ Provider = PluginProvider{}
+
+func (p PluginProvider) Status(ctx context.Context) (*jsonrpc.ProviderStatus, error) {
+	status, err := p.Host.ProviderStatus(ctx, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckProviderStatus(status); err != nil {
+		return nil, fmt.Errorf("the provider's status: %w", err)
+	}
+	return status, nil
+}
+
+func (p PluginProvider) Complete(ctx context.Context, params jsonrpc.CompleteParams) (*jsonrpc.CompleteResult, error) {
+	return p.Host.Complete(ctx, p.Name, params)
+}
+
+// ErrNoProvider is an ask with no model provider plugin enabled.
+var ErrNoProvider = errors.New("no model provider plugin is enabled")
+
+// ProviderChoiceError is an ask with several model provider plugins
+// enabled: the host does not choose between them.
+type ProviderChoiceError struct {
+	Names []string
+}
+
+func (e *ProviderChoiceError) Error() string {
+	return fmt.Sprintf("several model provider plugins are enabled (%s); enable one", strings.Join(e.Names, ", "))
+}
+
+// SelectProvider is the one model provider among the enabled plugins.
+func SelectProvider(plugins []*discovery.Plugin) (*discovery.Plugin, error) {
+	var providers []*discovery.Plugin
+	for _, plugin := range plugins {
+		if plugin.Manifest.ModelProvider {
+			providers = append(providers, plugin)
+		}
+	}
+	switch len(providers) {
+	case 0:
+		return nil, ErrNoProvider
+	case 1:
+		return providers[0], nil
+	}
+	names := make([]string, len(providers))
+	for i, provider := range providers {
+		names[i] = provider.Manifest.Name
+	}
+	slices.Sort(names)
+	return nil, &ProviderChoiceError{Names: names}
+}
+
+// Scope is a host's account of where an ask's tools act, which a person
+// agrees to with the provider's settings.
+type Scope[S any] interface {
+	Equal(other S) bool
+}
+
+// Consent is what a person allowed: asks in a scope, through the
 // provider's settings as its status reported them.
-type AskConsent struct {
-	Scope  AskScope
+type Consent[S Scope[S]] struct {
+	Scope  S
 	Status jsonrpc.ProviderStatus
 }
 
 // Covers reports whether consent was given for scope and status.
-func (c AskConsent) Covers(scope AskScope, status *jsonrpc.ProviderStatus) bool {
+func (c Consent[S]) Covers(scope S, status *jsonrpc.ProviderStatus) bool {
 	if !c.Scope.Equal(scope) {
 		return false
 	}
@@ -37,9 +112,9 @@ func (c AskConsent) Covers(scope AskScope, status *jsonrpc.ProviderStatus) bool 
 	return a == b
 }
 
-// checkProviderStatus checks what a person is shown before they allow
+// CheckProviderStatus checks what a person is shown before they allow
 // asks: the model and settings revision, and a payer's address and limits.
-func checkProviderStatus(status *jsonrpc.ProviderStatus) error {
+func CheckProviderStatus(status *jsonrpc.ProviderStatus) error {
 	if status == nil {
 		return errors.New("none was returned")
 	}
@@ -65,10 +140,10 @@ func checkProviderStatus(status *jsonrpc.ProviderStatus) error {
 	if payer.Decimals > maxDecimals {
 		return fmt.Errorf("its payer asset has %d decimals", payer.Decimals)
 	}
-	if err := checkAmount("per-ask limit", payer.PerAskLimit); err != nil {
+	if err := CheckAmount("per-ask limit", payer.PerAskLimit); err != nil {
 		return err
 	}
-	if err := checkAmount("daily limit", payer.DailyLimit); err != nil {
+	if err := CheckAmount("daily limit", payer.DailyLimit); err != nil {
 		return err
 	}
 	for _, command := range []struct{ what, text string }{
@@ -86,9 +161,9 @@ func checkProviderStatus(status *jsonrpc.ProviderStatus) error {
 // host prints for a person to type.
 const maxCommandText = 64
 
-// checkAmount checks an amount in base units: an unsigned base-10 integer
+// CheckAmount checks an amount in base units: an unsigned base-10 integer
 // that fits in 64 bits.
-func checkAmount(what, amount string) error {
+func CheckAmount(what, amount string) error {
 	if _, err := strconv.ParseUint(amount, 10, 64); err != nil {
 		return fmt.Errorf("its %s %q is not an amount in base units", what, amount)
 	}

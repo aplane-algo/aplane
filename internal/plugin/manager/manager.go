@@ -443,7 +443,7 @@ func pluginEnv(host []string, stateDir string) []string {
 	if stateDir == "" {
 		return host
 	}
-	return append(host, "APSHELL_PLUGIN_STATE_DIR="+stateDir)
+	return append(host, "APLANE_PLUGIN_STATE_DIR="+stateDir)
 }
 
 // initializePlugin sends the initialize request to the plugin
