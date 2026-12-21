@@ -648,7 +648,8 @@ A change, as `list_changes` gives it, has a `state`:
 | `rekey_cross_node` | The target is on another node: spenders must then connect to that one |
 | `recovery_rekey_refused` | A rekey a key's own program keeps for recovery cannot be made: its policy refuses it, or the address can be no rekey target. It may be meant: ask the person before you change anything. For a key that follows the node default, open it with a policy of the key's own, never by changing the default. A key is tried for the accounts declared to be rekeyed to it, and without any as an account of its own |
 | `rekey_from_listed_address` | The account looks recovered: see `decide_rekey` |
-| `rekey_from_other_address` | The account answers to an address nobody here expects |
+| `rekey_from_other_address` | The account answers to an address nobody here expects. If the person meant it to leave, its rekey comes out of the file: never rekey it back |
+| `still_payable` | Beside `rekey_from_other_address`: other keys' programs, or the file's policies, still pay that account, by its reference or its address, so its new holder gets what they pay it. A program cannot change; if the account left on purpose, ask the person before you take it out of those policies. It reads only the file, and only while the account's rekey is in it: policies on the nodes but not in the file, and any once the rekey is gone, are not read |
 | `strands_held_key` | Creating this key leaves another, made with an earlier one, in conflict for good |
 | `reference_other_name` | The node has the witness under another name, which serves as well |
 | `rejected_document` | A policy document goes out, unchanged since it was in a change the operator rejected, as the detail says with their reason. Nothing stops it: tell the person, and apply only once they have decided (rule 6) |
@@ -674,8 +675,8 @@ place, in the order to do them:
 |---|---|
 | `inspect` | Each operator compares the node, in `apadmin`, with `handoff` |
 | `back_up` | Each operator backs the node up |
-| `spender` | Whoever spends is enrolled as a client of `node` and of `cosigner_nodes` |
-| `fund` | Whoever funds `account` sends it `amount` microAlgos on `network`, unless it already holds that much above its minimum balance |
+| `spender` | Whoever spends is enrolled as a client of `node` and of `cosigner_nodes`. `text` gives the `apadmin` and `apshell` commands, at the URLs apagent uses |
+| `fund` | Whoever funds `account` sends it `amount` microAlgos on `network`, unless it already holds that much above its minimum balance. With `warning` `rekey_from_other_address`, its text says not to fund an account that left on purpose |
 | `decide_rekey` | The holder decides whether to rekey an account that looks recovered. No command is given |
 | `rekey` | The holder types `commands` into an `apshell` connected to `node`, and `refresh` into any other that spends from the account. Without `commands`, the wallet that holds the account's present key makes the rekey to `target_address` |
 | `check` | Call `deployment_status` again |

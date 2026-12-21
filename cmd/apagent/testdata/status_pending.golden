@@ -60,6 +60,16 @@ Human steps, in this order
  1  Inspect     Each node's operator compares the keys, programs and policies in apadmin with the handoff above.
  2  Back up     Each node's operator creates a backup and exports it: the keys exist only on their nodes.
  3  Spender     An apshell data directory enrolled as a client of vault, control.
+    vault's operator exports its endpoint, at the URL apagent uses: give the client's own if it reaches the node otherwise.
+        apadmin endpoint export --url ssh://vault:PORT --out vault.endpoint.json
+    In apshell, with that file:
+        endpoints import --alias vault --role signer vault.endpoint.json
+        enroll
+    vault's operator approves the client in apadmin.
+    Then, in that apshell:
+        connect
+        endpoints add ssh://control:PORT --alias control
+    Each cosigner's operator approves the client the same way; then run its endpoints add again.
  4  Fund        Send 1 ALGO to OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=)
     It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.
     Skip this if the account already holds 1 ALGO above its minimum balance: apagent does not read balances.

@@ -211,11 +211,23 @@ write its name where these files say `localnet`.
 ### Check
 
 `appolicy` reads documents whose keys and addresses are real, so it cannot
-check these files while they say `@vault.treasury`. `deployment plan` checks
-them as each node would, with stand-ins for keys that do not exist yet:
+read these files while they say `@vault.treasury`. `apagent policy` checks,
+explains and tries them offline, as the deployment file names them, each
+`@node.label` standing for its key:
 
 ```bash
 cd treasury
+apagent policy check deployment.yaml policies/witness.json
+apagent policy explain deployment.yaml policies/witness.json
+apagent policy try deployment.yaml policies/witness.json --from @vault.treasury --to @vault.hot --amount 500001 --network localnet
+```
+
+`check` knows only the built-in networks and assets, so it warns that
+`localnet` is not one it knows: the node maps it. The try `rejects` the
+payment, citing `reject_above`. `deployment plan` then checks the documents
+as each node would, with stand-ins for keys that do not exist yet:
+
+```bash
 apagent deployment plan deployment.yaml
 ```
 
@@ -246,7 +258,9 @@ apadmin changes approve CHANGE_ID --sha256 CONTENT_SHA256
 
 For the reference, `show` prints the Witness Key ID; the signer's operator
 compares it with the one `apadmin inspect` prints on the cosigner. For a
-policy, it prints what each document tightens or loosens.
+policy, it prints what each document tightens or loosens: a route it adds or
+removes with its networks, sources, assets, destinations and limits, and each
+setting it changes as before → after.
 
 Run `apply` again after each round. The second creates the treasury and files
 both policies; after their approval, a third says that the deployment is in
@@ -267,7 +281,9 @@ human steps follow:
 - **Back up.** Each operator runs `apadmin backup create all`, then
   `apadmin backup export BACKUP_NAME DIRECTORY`
   ([USER_STORE_MGMT.md](USER_STORE_MGMT.md)). The keys exist only on the nodes.
-- **Spender**, and **Test**: below.
+- **Spender.** The commands that enroll the client at each node, at the
+  addresses `apagent` uses for them: below.
+- **Test**: below.
 
 ### Try the cosigner's document
 
@@ -291,16 +307,18 @@ The first `permits the supplied transaction`; the second `rejects` it, citing
 ### The client
 
 The client is the `apshell` that spends. It needs the signer's address, and
-enrollment at both nodes. The signer's operator exports the address:
+enrollment at both nodes. The status's `Spender` step gives these commands,
+at the addresses `apagent` uses: if the client reaches a node at another
+address, use that one. The signer's operator exports the address:
 
 ```bash
-apadmin endpoint export --host signer.example.com --out signer.endpoint.json
+apadmin endpoint export --url ssh://signer.example.com:1127 --out vault.endpoint.json
 ```
 
 In `apshell`, with that file:
 
 ```text
-endpoints import --alias vault --role signer signer.endpoint.json
+endpoints import --alias vault --role signer vault.endpoint.json
 enroll --label treasury-client
 ```
 
@@ -666,14 +684,19 @@ apply. Once the cosigner's operator approves, every rekey is refused again:
 
 ## 4. After an exit
 
-`deployment status` now says `PENDING ... 2 of 3 rekeys made`, warns
-`rekey_from_other_address`, and lists steps to fund `a` and rekey it to its
-guard. Do not follow them: that rekey would undo the exit, and it can only be
-signed by whoever holds `EXIT_ADDRESS`'s key.
+`deployment status` now says `PENDING ... 2 of 3 rekeys made`, and lists
+steps to fund `a` and rekey it to its guard. Do not follow them, as both
+steps say: that rekey would undo the exit, and it can only be signed by whoever holds
+`EXIT_ADDRESS`'s key. The status cannot tell an exit that was meant from a
+takeover, so its warnings say what to do if it was meant:
 
-This is a known gap: the status cannot tell an exit that was meant from a
-takeover, so it advises undoing it. Take the account's rekey out of the
-deployment file:
+```text
+Warnings
+  rekey:localnet/@vault.a  rekey_from_other_address  @vault.a answers to EXIT_ADDRESS, neither its own key nor vault.a-guard: whoever holds that key signs the rekey. If the account left on purpose, take its rekey out of the deployment file instead
+  rekey:localnet/@vault.a  still_payable             @vault.a is still named by the programs of vault.b-guard, vault.c-guard and the policies in policies/b-guard.json, policies/c-guard.json, so accounts can still pay it, and whoever holds EXIT_ADDRESS's key then has the money. A program cannot change. If the account left on purpose, take it out of those policies.
+```
+
+Take the account's rekey out of the deployment file:
 
 ```yaml
 rekeys:
@@ -686,10 +709,11 @@ status is `CONVERGED` again, and lists no step that would undo the exit. Keep
 the keys `vault.a` and `vault.a-guard` in the file: the other guards'
 parameters name `@vault.a`, and both keys stay on the node either way.
 
-The other guards' programs still list `a`'s address, so `b` and `c` can still
-pay it, and the money then belongs to the holder of `EXIT_ADDRESS`. A program
-cannot change, but the policies can. Remove `"@vault.a"` from the
-`destinations` of `b-guard.json` and `c-guard.json`, and apply:
+With the rekey gone the status no longer reads `a`, and gives the second
+warning no more, but it still holds: the other guards' programs list `a`'s
+address, so `b` and `c` can still pay it. A program cannot change, but the
+policies can. Remove `"@vault.a"` from the `destinations` of `b-guard.json`
+and `c-guard.json`, and apply:
 
 ```json
       {"id": "mesh", "networks": ["localnet"], "sources": ["@vault.b"], "assets": ["algo"], "destinations": ["@vault.c", "self"]}

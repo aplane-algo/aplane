@@ -88,6 +88,75 @@ func TestPlanReadsTheAuthorizerOfARekeyedAccount(t *testing.T) {
 	requireUnresolved(t, plan, rekeyOp, addressOf(5)+" is neither a declared key nor held by any node")
 }
 
+// An account that answers to an address nobody here expects is warned of,
+// with what to do if it left on purpose, and so is every place the file still
+// pays it from. A recovery is not such an account.
+func TestPlanWarnsThatALeftAccountIsStillPayable(t *testing.T) {
+	text, files := rekeyNetwork(t, "", "")
+	text = strings.Replace(text, `recipients: ["@vault.b"]`, `recipients: ["@vault.b", "@vault.a"]`, 1)
+	text = strings.Replace(text, "vault.b: {key_type: native.ed25519, policy: inherit}", "vault.b: {key_type: native.ed25519, policy: b.json}", 1)
+	files["b.json"] = policytest.Signer(t, "@vault.b", `{"transfer_policy": {"routes": [{"id": "r", "networks": ["*"], "sources": ["*"], "assets": ["*"], "destinations": ["@vault.a"]}]}}`)
+	n := newTestNet(t, text, files)
+	a := findOp(n.converge(), "gen:vault.a").Selector
+	exit := addressOf(9)
+	n.nodes["vault"].Rekey("mainnet", a, exit)
+	plan := n.plan()
+	want := []Warning{
+		{Subject: rekeyOp, Code: WarningRekeyFromOther, Detail: "@vault.a answers to " + exit + ", neither its own key nor vault.a-guard: whoever holds that key signs the rekey. If the account left on purpose, take its rekey out of the deployment file instead"},
+		{Subject: rekeyOp, Code: WarningStillPayable, Detail: "@vault.a is still named by the programs of vault.a-guard and the policies in b.json, so accounts can still pay it, and whoever holds " + exit + "'s key then has the money. A program cannot change. If the account left on purpose, take it out of those policies."},
+	}
+	if !slices.Equal(plan.Warnings, want) {
+		t.Fatalf("warnings = %+v\nwant %+v", plan.Warnings, want)
+	}
+	// Its fund step says so too.
+	if !slices.ContainsFunc(n.status().HumanSteps, func(step HumanStep) bool {
+		return step.Code == StepFund && step.Warning == WarningRekeyFromOther && strings.Contains(strings.Join(step.Text, "\n"), "do not fund it")
+	}) {
+		t.Errorf("steps = %+v", n.status().HumanSteps)
+	}
+	// Each kind of place is named alone too.
+	n.files["b.json"] = selfRoutes(t, "@vault.b", "")
+	if plan := n.converge(); len(plan.Warnings) != 2 || !strings.HasPrefix(plan.Warnings[1].Detail, "@vault.a is still named by the programs of vault.a-guard, so") || !strings.HasSuffix(plan.Warnings[1].Detail, "has the money. A program cannot change.") {
+		t.Fatalf("warnings = %+v", plan.Warnings)
+	}
+	// A recovery to an address the guard lists is not warned of so.
+	n.nodes["vault"].Rekey("mainnet", a, addressOf(5))
+	if codes := warningCodes(n.plan()); !slices.Equal(codes, []WarningCode{WarningRekeyFromListed}) {
+		t.Fatalf("warnings after a recovery = %v", codes)
+	}
+
+	// The file may name the account by its address where the rekey names it
+	// by reference, and the other way round. An address set counts where a
+	// route's destinations name it.
+	text, files = rekeyNetwork(t, "", "")
+	text = strings.Replace(text, "vault.b: {key_type: native.ed25519, policy: inherit}", "vault.b: {key_type: native.ed25519, policy: b.json}", 1)
+	files["b.json"] = selfRoutes(t, "@vault.b", "")
+	n = newTestNet(t, text, files)
+	a = findOp(n.converge(), "gen:vault.a").Selector
+	// A rekey waits while its node's policies are to change, so each
+	// change below is applied before the plan is read.
+	n.files["b.json"] = policytest.Signer(t, "@vault.b", fmt.Sprintf(`{"address_sets": {"mesh": [%q], "senders": ["@vault.a"]}, "transfer_policy": {"routes": [
+		{"id": "r", "networks": ["*"], "sources": ["@senders"], "assets": ["*"], "destinations": ["@mesh"]}]}}`, a))
+	n.converge()
+	n.nodes["vault"].Rekey("mainnet", a, exit)
+	tail := "named by the policies in b.json, so accounts can still pay it, and whoever holds " + exit + "'s key then has the money. If the account left on purpose, take it out of those policies."
+	if plan := n.plan(); len(plan.Warnings) != 2 || plan.Warnings[1].Detail != "@vault.a is still "+tail {
+		t.Fatalf("warnings = %+v", plan.Warnings)
+	}
+	n.text = strings.Replace(n.text, `account: "@vault.a"`, "account: "+a, 1)
+	n.files["b.json"] = policytest.Signer(t, "@vault.b", `{"transfer_policy": {"routes": [
+		{"id": "r", "networks": ["*"], "sources": ["*"], "assets": ["*"], "destinations": ["@vault.a"]}]}}`)
+	if plan := n.converge(); !slices.ContainsFunc(plan.Warnings, func(w Warning) bool { return w.Code == WarningStillPayable && w.Detail == a+" is still "+tail }) {
+		t.Fatalf("warnings = %+v", plan.Warnings)
+	}
+	// Named only as a source, it is paid by no policy.
+	n.files["b.json"] = policytest.Signer(t, "@vault.b", `{"transfer_policy": {"routes": [
+		{"id": "r", "networks": ["*"], "sources": ["@vault.a"], "assets": ["*"], "destinations": ["*"]}]}}`)
+	if codes := warningCodes(n.converge()); !slices.Contains(codes, WarningRekeyFromOther) || slices.Contains(codes, WarningStillPayable) {
+		t.Fatalf("warnings = %v", codes)
+	}
+}
+
 // The document of an undeclared own key is read once the chain names the key
 // as an account's authorizer, and one the node shows no agent is not tried.
 func TestPlanTriesTheAuthorizersOwnPolicy(t *testing.T) {

@@ -92,6 +92,26 @@ type toolFailure struct {
 
 func (e *toolFailure) Error() string { return e.text }
 
+// ErrInvalidArgument and ErrPolicyInvalid are what a failure with those codes
+// is to the command line.
+var (
+	ErrInvalidArgument = errors.New("invalid argument")
+	ErrPolicyInvalid   = errors.New("policy document invalid")
+)
+
+func (e *toolFailure) Is(target error) bool {
+	return target == ErrInvalidArgument && e.code == ToolInvalidArgument || target == ErrPolicyInvalid && e.code == ToolPolicyInvalid
+}
+
+// PolicyProblems are the problems of the policy document err refuses.
+func PolicyProblems(err error) []policyauthor.Problem {
+	var failure *toolFailure
+	if errors.As(err, &failure) {
+		return failure.problems
+	}
+	return nil
+}
+
 func invalidArgument(format string, args ...any) error {
 	return &toolFailure{code: ToolInvalidArgument, text: fmt.Sprintf(format, args...)}
 }

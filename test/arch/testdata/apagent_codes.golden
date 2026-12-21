@@ -119,6 +119,7 @@ internal/apagentapp.WarningCode rejected_document
 internal/apagentapp.WarningCode rekey_cross_node
 internal/apagentapp.WarningCode rekey_from_listed_address
 internal/apagentapp.WarningCode rekey_from_other_address
+internal/apagentapp.WarningCode still_payable
 internal/apagentapp.WarningCode strands_held_key
 internal/apagentapp.WriteKind file
 internal/apagentapp.WriteKind generate

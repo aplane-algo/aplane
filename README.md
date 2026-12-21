@@ -67,6 +67,7 @@ export APAGENT_DATA=~/.apagent
 apagent init
 apagent node add finance-signer ssh://signer.example.com:1127   # compare the host key
 apagent enroll finance-signer                                   # its operator approves in apadmin
+apagent policy check finance/deployment.yaml finance/policies/treasury.json   # offline
 apagent deployment plan finance/deployment.yaml
 apagent deployment apply finance/deployment.yaml
 apagent deployment status finance/deployment.yaml

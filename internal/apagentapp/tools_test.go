@@ -134,7 +134,8 @@ func (n *toolNet) refused(tool string, arguments any, code ToolErrorCode) toolRe
 func (n *toolNet) requireRefusal(tool string, answer ToolAnswer, code ToolErrorCode) toolRefusal {
 	n.t.Helper()
 	var refusal toolRefusal
-	if !answer.Failed || json.Unmarshal([]byte(answer.Text), &refusal) != nil || refusal.Code != code || refusal.Detail == "" {
+	// A refusal with nothing done beside it has no result, not a null one.
+	if !answer.Failed || json.Unmarshal([]byte(answer.Text), &refusal) != nil || refusal.Code != code || refusal.Detail == "" || strings.Contains(answer.Text, `"result":null`) {
 		n.t.Fatalf("%s = %s, want the error %s", tool, answer.Text, code)
 	}
 	return refusal

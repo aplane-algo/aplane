@@ -47,7 +47,9 @@ func TestDescribeSteps(t *testing.T) {
 	}}}
 	steps := []HumanStep{
 		{Code: StepSpender, Node: "vault", CosignerNodes: cosigners},
-		{Code: StepFund, Op: "rekey:mainnet/@vault.a", Network: "mainnet", GenesisHash: say, Account: account, Amount: 2_500_000},
+		{Code: StepSpender, Node: "solo"},
+		{Code: StepFund, Op: "rekey:mainnet/@vault.a", Network: "mainnet", GenesisHash: say, Account: account, Amount: 2_500_000, Warning: WarningRekeyFromOther},
+		{Code: StepFund, Op: "rekey:mainnet/@vault.c", Network: "mainnet", GenesisHash: genesis, Account: account, Amount: 2_500_000},
 		{Code: StepDecideRekey, Op: "rekey:mainnet/@vault.b", Network: "mainnet", GenesisHash: genesis, Account: account, Target: "vault.i", TargetAddress: other, Warning: WarningRekeyFromListed},
 		{Code: StepRekey, Node: "hold", Op: "rekey:mainnet/@vault.a", Network: "mainnet", GenesisHash: hostile, Account: account, Target: "vault.g", TargetAddress: other,
 			Warning: WarningRekeyFromOther, Commands: []string{"network mainnet", "rekey refresh A", "rekey A to G"}, Refresh: []string{"network mainnet", "rekey refresh A"}},
@@ -55,7 +57,7 @@ func TestDescribeSteps(t *testing.T) {
 		{Code: StepRekey, Op: "rekey:mainnet/@vault.c", Network: "mainnet", GenesisHash: genesis, Account: account, Target: "vault.k", TargetAddress: other, Refresh: []string{"network mainnet", "rekey refresh A"}},
 		{Code: StepInspect}, {Code: StepBackUp}, {Code: StepCheck}, {Code: StepTestSpend},
 	}
-	describeSteps(steps, ops, handoffs)
+	describeSteps(steps, ops, handoffs, map[string]string{"vault": "ssh://vault.example:1127", "c": "ssh://c.example:1127", "solo": "ssh://solo.example:22"})
 	var got strings.Builder
 	for _, step := range steps {
 		got.WriteString(strings.Join(step.Text, "\n") + "\n\n")

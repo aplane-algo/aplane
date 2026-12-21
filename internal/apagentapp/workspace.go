@@ -85,6 +85,12 @@ func openWorkspace(dir, credentialDir string) (*workspace, error) {
 	if within(credentialDir, dirInfo) {
 		return nil, fmt.Errorf("%w: the credential directory %s is inside the workspace %s", ErrWorkspace, credentialDir, dir)
 	}
+	return openDirectory(dir)
+}
+
+// openDirectory opens dir as a workspace, with no credential directory to
+// keep apart from it: for a person's offline command, which reads no other.
+func openDirectory(dir string) (*workspace, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrWorkspace, err)

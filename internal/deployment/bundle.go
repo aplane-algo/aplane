@@ -212,6 +212,48 @@ func (b *Bundle) recipients(id KeyID) []string {
 	return file.Recipients
 }
 
+// Payers are where the file lets a payment reach an account it names by any
+// of names, references or addresses: the declared keys whose generation
+// parameters name it, other than a rekey-to list or a cosigner, inline or in
+// a boundary file's recipients; and the policy files that name it in a
+// route's destinations, directly or in an address set they name.
+func (b *Bundle) Payers(names []string) (keys []KeyID, files []string) {
+	named := func(text string) bool { return slices.Contains(names, text) }
+	for _, key := range b.Keys {
+		if slices.ContainsFunc(b.payees(key.ID), named) {
+			keys = append(keys, key.ID)
+		}
+	}
+	for _, path := range b.PolicyFiles() {
+		draft := b.policies[path]
+		if draft == nil {
+			continue
+		}
+		if slices.ContainsFunc(policy.DestinationPositions(draft), func(pointer string) bool { return named(draft.At(pointer).Text()) }) {
+			files = append(files, path)
+		}
+	}
+	return keys, files
+}
+
+// payees are the addresses a key's generation parameters name, as the file
+// writes them, other than its rekey-to list and cosigner: a boundary file's
+// recipients, or any inline parameter's, such as an HTLC's recipient and
+// refund address.
+func (b *Bundle) payees(id KeyID) []string {
+	key := b.keys[id]
+	if key.Boundary != "" {
+		return b.recipients(id)
+	}
+	var out []string
+	for name, value := range key.Parameters {
+		if name != boundary.ParameterRekeyTo && parameterPosition(name) == positionAccount {
+			out = append(out, value.Items...)
+		}
+	}
+	return out
+}
+
 // warn adds names_authorizer for each address position that names a rekey
 // target: a parameter, a boundary file entry, or a policy document's
 // position other than its key.

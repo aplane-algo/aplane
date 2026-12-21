@@ -1266,7 +1266,10 @@ or the reason it ended. `show`
 renders one change against the node's policy now, as `policy apply`
 previews a file: each proposed document's changes against the document
 governing its key, marked tightened, loosened or changed (a new default
-names the held keys it would govern), the external sources the documents
+names the held keys it would govern; a route added or removed is listed
+with its networks, sources, assets, destinations and limits, and a set a
+route names with its members; a change marked tightened allows no more,
+and one that may allow more is marked loosened), the external sources the documents
 send requests to, and what the node says of them (errors, advisories, and
 the coverage they leave). For an asset change it shows the asset as the
 node's algod reported it when the agent filed it (chain, numeric ID, name,

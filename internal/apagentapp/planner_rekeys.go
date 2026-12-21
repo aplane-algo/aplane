@@ -323,7 +323,39 @@ func (p *planner) warnOtherAuthorizer(r readyRekey) {
 		return
 	}
 	r.op.otherAuthorizer = WarningRekeyFromOther
-	p.warn(r.op.ID, WarningRekeyFromOther, fmt.Sprintf("%s answers to %s, neither its own key nor %s: whoever holds that key signs the rekey", r.rekey.Account, auth, r.rekey.To))
+	p.warn(r.op.ID, WarningRekeyFromOther, fmt.Sprintf("%s answers to %s, neither its own key nor %s: whoever holds that key signs the rekey. If the account left on purpose, take its rekey out of the deployment file instead",
+		r.rekey.Account, auth, r.rekey.To))
+	// Whoever holds the authorizer's key has what the file still pays the
+	// account.
+	keys, files := p.bundle.Payers(p.spellings(r))
+	var payers, after []string
+	if len(keys) > 0 {
+		names := make([]string, len(keys))
+		for i, key := range keys {
+			names[i] = key.String()
+		}
+		payers, after = append(payers, "the programs of "+strings.Join(names, ", ")), append(after, "A program cannot change.")
+	}
+	if len(files) > 0 {
+		payers, after = append(payers, "the policies in "+strings.Join(files, ", ")), append(after, "If the account left on purpose, take it out of those policies.")
+	}
+	if len(payers) > 0 {
+		p.warn(r.op.ID, WarningStillPayable, fmt.Sprintf("%s is still named by %s, so accounts can still pay it, and whoever holds %s's key then has the money. %s",
+			r.rekey.Account, strings.Join(payers, " and "), auth, strings.Join(after, " ")))
+	}
+}
+
+// spellings are the ways the file can name a rekey's account: its address,
+// and the reference of each declared key with that address, pinned or held,
+// the rekey's own among them.
+func (p *planner) spellings(r readyRekey) []string {
+	names := []string{r.account}
+	for _, key := range p.bundle.Keys {
+		if p.knownAddress(key.ID) == r.account {
+			names = append(names, key.ID.Ref())
+		}
+	}
+	return names
 }
 
 // unknownSigner says why the policy of a rekey's signer was not tried: several

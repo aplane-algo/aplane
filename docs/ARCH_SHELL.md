@@ -2311,6 +2311,10 @@ apagent [-d DIR] change withdraw NODE ID
 apagent [-d DIR] deployment plan FILE [--json]
 apagent [-d DIR] deployment apply FILE [--json]
 apagent [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
+apagent policy check FILE POLICY [--json]
+apagent policy explain FILE POLICY
+apagent policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [--amount N] [--asset-id ID] [--fee N]
+               [--close-to ADDR] [--clawback-from ADDR] [--rekey-to ADDR [--rekey-held]] [--answer CHECK-ID=FILE]... [--json]
 apagent [-d DIR] --mcp --workspace WORKSPACE
 apagent --version
 ```
@@ -2327,6 +2331,7 @@ apagent --version
 | `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
 | `deployment apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
 | `deployment status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
+| `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apagentapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`): the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
 | `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apagent is interrupted, and then exits 0. See [Agent Tools](#agent-tools) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
@@ -2573,7 +2578,17 @@ a status and a code (`apagentapp.OpCode`, a closed set):
     authorized by neither its own key nor the target is still pending, with the
     warning `rekey_from_listed_address` when the authorizer is on the target's
     own rekey-to list, which is how a recovery looks, and
-    `rekey_from_other_address` when it is not.
+    `rekey_from_other_address` when it is not. Its detail, and its `rekey`
+    step, say that an account that left on purpose has its rekey taken out of
+    the file, and so does the `fund` step's text. Beside it, `still_payable`
+    names the declared keys whose generation parameters, other than a rekey-to
+    list or a cosigner, and the policy files whose route destinations,
+    directly or through an address set they name
+    (`policy.DestinationPositions`), still name the account by any spelling:
+    as the rekey writes it, its address, or the reference of a declared key
+    pinned to or holding that address (`deployment.Bundle.Payers`). They can
+    pay whoever now holds it. It is advice only, reads nothing more than the
+    file, and is gone once the account's rekey is out of the file.
   - A signer no node of the deployment holds has a policy apagent cannot try:
     `unresolved policy_unreadable`. So has one that several nodes hold when the
     file declares it on none of them (`authorizer.nodes`): which one signs is
@@ -2763,7 +2778,12 @@ access token, no balance, and not whether an account can spend.
   operation but the rekeys is `matched`: an account funded or rekeyed before
   then would answer to a policy that is not in place. In order: `inspect`,
   `back_up` and `spender` (the nodes an apshell connects to; one holds a signer
-  and at most 12 cosigners); then `fund` for every account still to be rekeyed,
+  and at most 12 cosigners; its text gives the operator's `apadmin endpoint
+  export`, then `endpoints import` and `enroll` in apshell, then `connect` and
+  an `endpoints add` for each cosigner, at the URL apagent reaches each node
+  at, the alias its name in the file; past 12 cosigners, the `endpoints add`
+  lines come in groups of 12, one apshell each, every one enrolled with the
+  signer); then `fund` for every account still to be rekeyed,
   before `rekey` for any; then `check`, or `test_spend` once converged. Each
   step for an account names its network with the genesis hash the nodes map it
   to.
@@ -2778,7 +2798,7 @@ access token, no balance, and not whether an account can spend.
   `decide_rekey`: it says what the rekey would undo and that the holder must
   decide, and gives no command. The operation stays `waiting rekey_pending`
   with its warning. An account under any other authorizer keeps its steps, and
-  the `rekey` one repeats the warning.
+  the `fund` and `rekey` ones repeat the warning.
 - **Rekeys are handed over, never made.** A `rekey` step names the node whose
   signer holds the account's authorizer now, with the apshell commands to run
   there, and `rekey refresh` for any other apshell that spends from the

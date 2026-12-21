@@ -8,6 +8,7 @@ package apagentapp
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -344,7 +345,8 @@ func TestToolsHoldADeploymentsPathsToTheirNames(t *testing.T) {
 			n.write(map[string]string{"d.yaml": text})
 			for tool, arguments := range map[string]args{
 				"deployment_plan": {"file": "d.yaml"}, "deployment_apply": {"file": "d.yaml"}, "deployment_status": {"file": "d.yaml"},
-				"check_policy": {"path": "p.json", "deployment": "d.yaml"},
+				"check_policy": {"path": "p.json", "deployment": "d.yaml"}, "explain_policy": {"path": "p.json", "deployment": "d.yaml"},
+				"try_policy": {"path": "p.json", "deployment": "d.yaml", "from": "@vault.hot", "to": "self", "network": "mainnet"},
 			} {
 				answer := n.call(t.Context(), tool, arguments)
 				if n.requireRefusal(tool, answer, ToolWorkspaceRefused); strings.Contains(answer.Text, "hunter2") {
@@ -360,8 +362,12 @@ func TestToolsHoldADeploymentsPathsToTheirNames(t *testing.T) {
 	for _, path := range []string{".d.yaml", "d.txt", "a b.yaml"} {
 		writeFile(t, filepath.Join(n.workspace, path), planExample)
 		n.refused("deployment_plan", args{"file": path}, ToolWorkspaceRefused)
-		n.refused("check_policy", args{"path": path}, ToolWorkspaceRefused)
-		n.refused("check_policy", args{"path": "p.json", "deployment": path}, ToolWorkspaceRefused)
+		for tool, extra := range map[string]args{"check_policy": {}, "explain_policy": {}, "try_policy": {"from": addressOf(1), "to": "self", "network": "mainnet"}} {
+			for _, arguments := range []args{{"path": path}, {"path": "p.json", "deployment": path}} {
+				maps.Copy(arguments, extra)
+				n.refused(tool, arguments, ToolWorkspaceRefused)
+			}
+		}
 	}
 	for _, path := range []string{".d.resolved.yaml", "a b.resolved.yaml", "é.resolved.yaml"} {
 		if refusal := n.refused("deployment_status", args{"file": "d.yaml", "write_resolved": path}, ToolWorkspaceRefused); !strings.Contains(refusal.Detail, "it holds only A-Z a-z 0-9 . _ and -, starts with a letter, a digit or _, and has at most 255 characters") {
