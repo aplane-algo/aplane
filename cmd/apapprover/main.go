@@ -200,7 +200,7 @@ func connectApprover(dataDir, ipcPathFlag string) (*transport.IPCClient, bool) {
 // approverConn is the part of the IPC client the login uses.
 type approverConn interface {
 	Dial() error
-	Authenticate(passphrase []byte, timeout time.Duration) error
+	Authenticate(passphrase []byte, timeout time.Duration) (bool, error)
 	Close()
 }
 
@@ -230,7 +230,7 @@ func loginApprover(conn approverConn, ipcPath string, readPassphrase func() ([]b
 	}
 	logInfof("connected via IPC (%s)", ipcPath)
 
-	if err := conn.Authenticate(passphrase, 10*time.Second); err != nil {
+	if _, err := conn.Authenticate(passphrase, 10*time.Second); err != nil {
 		logErrorf("%v", err)
 		conn.Close()
 		return false

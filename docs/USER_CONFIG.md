@@ -390,6 +390,7 @@ or mode field.
 
 In `apadmin`, the signer approval switch is shown as `User Auto-Approve`:
 `ON` means `user_auto_approve: true`; `OFF` means `user_auto_approve: false`.
+Turning it on asks first, saying what it does; turning it off does not.
 When on, it satisfies all signer review requirements without a prompt and
 approves unmatched requests. A key with no policy file of its own signs
 whatever the node default does not reject.

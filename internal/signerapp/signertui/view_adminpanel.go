@@ -57,7 +57,7 @@ func (m Model) adminRows() []adminRow {
 
 	rows = append(rows,
 		adminRow{section: "Runtime", label: "SSH port", key: "", value: fmt.Sprintf("%d", s.SSHPort), editable: false},
-		adminRow{section: "Runtime", label: "SSH fingerprint", key: "", value: s.SSHFingerprint, editable: false},
+		adminRow{section: "Runtime", label: "SSH host key", key: "", value: s.SSHFingerprint, editable: false},
 		adminRow{section: "Runtime", label: "SSH clients connected", key: "", value: fmt.Sprintf("%d", s.SSHClients), editable: false},
 		adminRow{section: "Runtime", label: "Build", key: "", value: version.Short(), editable: false},
 	)

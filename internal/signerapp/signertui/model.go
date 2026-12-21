@@ -75,6 +75,7 @@ const (
 	ViewDisplaceConfirm           // Confirmation modal for displacing existing client
 	ViewAdminPanel                // Admin control panel
 	ViewAgentChangesConfirm       // Confirms switching agent_changes to direct
+	ViewAutoApproveConfirm        // Confirms turning User Auto-Approve on
 	ViewChanges                   // Agents' changes: those waiting for review, and receipts
 	ViewChangeReview              // One change's review: its documents against the node's policy
 	ViewChangeApprove             // Confirms, then runs, the approval of a fixed list of changes
@@ -453,6 +454,9 @@ type adminPanelState struct {
 	// without a completed save.
 	settingWarning settingResultWarning
 	agentConfirm   agentChangesConfirm
+	// autoApproveFocus is the User Auto-Approve confirmation's button:
+	// 0 = cancel, 1 = turn on.
+	autoApproveFocus int
 }
 
 // settingResultWarning is the status-line text for the signer's reason an

@@ -571,6 +571,50 @@ func TestSessionAuthenticateSuccess(t *testing.T) {
 	}
 }
 
+// The auth result says when the login unlocked a locked signer, so a client
+// can tell its operator that its session's end will lock it again: only an
+// owning login on a locked signer does; one on an unlocked signer and an
+// auth_only login never unlock.
+func TestSessionAuthResultSaysWhetherTheLoginUnlocked(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		authType string
+		unlocked bool
+		want     bool
+	}{
+		{"owning login on a locked signer", protocol.MsgTypeAuth, false, true},
+		{"owning login on an unlocked signer", protocol.MsgTypeAuth, true, false},
+		{"auth_only on a locked signer", protocol.MsgTypeAuthOnly, false, false},
+		{"auth_only on an unlocked signer", protocol.MsgTypeAuthOnly, true, false},
+	} {
+		ir := productruntime.New(productruntime.Config{})
+		if tc.unlocked {
+			ir.SetUnlocked()
+		}
+		authMsg, err := protocol.MarshalAdminMessage(protocol.AuthMessage{
+			BaseMessage:     protocol.BaseMessage{Type: tc.authType},
+			Passphrase:      protocol.NewSensitiveBytes("secret"),
+			ProtocolVersion: protocol.AdminProtocolVersion,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := &stubServices{runtime: ir, unlockOK: true, newIdentity: auth.NewProductIdentity("ipc-passphrase")}
+		conn := &queueConn{reads: [][]byte{authMsg}}
+		session := NewSession(conn, SessionDeps{Product: svc}, OriginLocal)
+		if session.AuthenticateOutcome() != AuthOutcomeAuthenticated || len(conn.writes) != 2 {
+			t.Fatalf("%s: login failed, %d writes", tc.name, len(conn.writes))
+		}
+		var result protocol.AuthResultMessage
+		if err := json.Unmarshal(conn.writes[1], &result); err != nil {
+			t.Fatal(err)
+		}
+		if !result.Success || result.UnlockedAtLogin != tc.want || (svc.unlockCalls == 1) != tc.want {
+			t.Errorf("%s: result %+v after %d unlocks; want unlocked_at_login %v", tc.name, result, svc.unlockCalls, tc.want)
+		}
+	}
+}
+
 func TestSessionAuthenticateOnlyKeepsLockedRuntimeLocked(t *testing.T) {
 	ir := productruntime.New(productruntime.Config{})
 	authMsg, err := protocol.MarshalAdminMessage(protocol.AuthMessage{
@@ -604,6 +648,7 @@ func TestSessionAuthenticateOnlyKeepsLockedRuntimeLocked(t *testing.T) {
 
 func TestAuthOnlyDispatchRejectsMutationAndPinsItsAllowlist(t *testing.T) {
 	wantAllowed := map[string]bool{
+		protocol.MsgTypeLockIdentity:           true,
 		protocol.MsgTypeGetAdminSettings:       true,
 		protocol.MsgTypeListCosignerReferences: true,
 		protocol.MsgTypeGetCosignerReference:   true,

@@ -165,11 +165,14 @@ var dispatchTable = map[string]dispatchFunc{
 // normal admin request to dispatchTable must not silently make it available to
 // a non-owning observer session.
 //
-// rotating_recover is the one change on it. A recovery grant lives only while
-// the signer stays unlocked, so it belongs in a session whose end never locks
-// the signer; it changes neither ownership nor lock state, and still needs
-// keys.recover.
+// rotating_recover and lock_identity are the changes on it. A recovery grant
+// lives only while the signer stays unlocked, so it belongs in a session whose
+// end never locks the signer; it changes neither ownership nor lock state, and
+// still needs keys.recover. A lock only takes away: from an observer it locks
+// the signer without the owning login, which would unlock a locked one, and
+// it still needs identity.lock.
 var authOnlyDispatchTypes = map[string]bool{
+	protocol.MsgTypeLockIdentity:           true,
 	protocol.MsgTypeGetAdminSettings:       true,
 	protocol.MsgTypeListCosignerReferences: true,
 	protocol.MsgTypeGetCosignerReference:   true,

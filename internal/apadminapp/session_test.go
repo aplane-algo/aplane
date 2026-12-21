@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,8 +16,11 @@ import (
 )
 
 type fakeSession struct {
-	dialErr         error
-	authErr         error
+	dialErr error
+	authErr error
+	// unlockedAtLogin is what an owning login's result says, as the signer
+	// sets it when that login unlocked a locked signer.
+	unlockedAtLogin bool
 	authOnlyErr     error
 	status          protocol.StatusMessage
 	statusErr       error
@@ -37,11 +42,11 @@ type fakeSession struct {
 
 func (s *fakeSession) Dial() error { s.dialed++; return s.dialErr }
 func (s *fakeSession) Close()      { s.closed++ }
-func (s *fakeSession) Authenticate(passphrase []byte, _ time.Duration) error {
+func (s *fakeSession) Authenticate(passphrase []byte, _ time.Duration) (bool, error) {
 	s.authenticated++
 	s.passphrase = string(passphrase)
 	s.received = append(s.received, passphrase)
-	return s.authErr
+	return s.unlockedAtLogin, s.authErr
 }
 func (s *fakeSession) AuthenticateOnly(passphrase []byte, _ time.Duration) error {
 	s.authenticatedRO++
@@ -171,5 +176,100 @@ func TestRequestPreservesProtocolErrorCode(t *testing.T) {
 	err = client.Request(struct{}{}, &result)
 	if got := protocol.CodeForError(err); got != protocol.ResultCodeStoreBusy {
 		t.Fatalf("Request() code = %q error = %v, want store_busy", got, err)
+	}
+}
+
+// busySession turns away its first busy logins as the signer does while
+// another apadmin holds its one login slot.
+type busySession struct {
+	*fakeSession
+	busy int
+}
+
+func (s *busySession) AuthenticateOnly(passphrase []byte, timeout time.Duration) error {
+	if err := s.fakeSession.AuthenticateOnly(passphrase, timeout); err != nil {
+		return err
+	}
+	if s.authenticatedRO <= s.busy {
+		return protocol.WithCode(protocol.ErrCodeLoginBusy, errors.New("server rejected auth handshake: another apadmin client is currently authenticating"))
+	}
+	return nil
+}
+
+func TestOpenWaitingForLoginRetriesUntilTheSlotFrees(t *testing.T) {
+	session := &busySession{fakeSession: &fakeSession{}, busy: 3}
+	var notice bytes.Buffer
+	var slept []time.Duration
+	client, err := OpenWaitingForLogin(session, []byte("secret"), AuthObserve, &notice, func(d time.Duration) { slept = append(slept, d) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Close()
+	want := []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond}
+	if !slices.Equal(slept, want) || session.dialed != 4 || session.authenticatedRO != 4 || session.closed != 4 {
+		t.Fatalf("slept %v, dialed %d, logins %d, closed %d", slept, session.dialed, session.authenticatedRO, session.closed)
+	}
+	if notice.String() != "another apadmin is logging in; waiting up to 30s for it\n" {
+		t.Fatalf("notice %q", notice.String())
+	}
+}
+
+func TestOpenWaitingForLoginGivesUpWithinItsLimit(t *testing.T) {
+	session := &busySession{fakeSession: &fakeSession{}, busy: 1 << 20}
+	var notice bytes.Buffer
+	var total time.Duration
+	var longest time.Duration
+	_, err := OpenWaitingForLogin(session, []byte("secret"), AuthObserve, &notice, func(d time.Duration) {
+		total += d
+		longest = max(longest, d)
+	})
+	if err == nil || protocol.CodeForError(err) != protocol.ErrCodeLoginBusy ||
+		!strings.HasPrefix(err.Error(), "waited 30s for another apadmin to log in: ") {
+		t.Fatalf("err %v", err)
+	}
+	if total != loginWaitLimit || longest != loginRetryMax || session.closed != session.dialed {
+		t.Fatalf("slept %s in all, %s at most; dialed %d, closed %d", total, longest, session.dialed, session.closed)
+	}
+	if strings.Count(notice.String(), "\n") != 1 {
+		t.Fatalf("notice %q", notice.String())
+	}
+}
+
+func TestOpenWaitingForLoginReturnsOtherFailuresAtOnce(t *testing.T) {
+	session := &fakeSession{authOnlyErr: protocol.WithCode(protocol.ErrCodeAuthenticationFailed, errors.New("wrong passphrase"))}
+	var notice bytes.Buffer
+	_, err := OpenWaitingForLogin(session, []byte("secret"), AuthObserve, &notice, func(time.Duration) { t.Fatal("slept") })
+	if protocol.CodeForError(err) != protocol.ErrCodeAuthenticationFailed || session.dialed != 1 || notice.Len() != 0 {
+		t.Fatalf("err %v, dialed %d, notice %q", err, session.dialed, notice.String())
+	}
+}
+
+// The client says whether its login unlocked the signer, as the signer's
+// auth result does: the signer unlocks within an owning login, so the status
+// after it reads unlocked. A status still locked, the signer locked again
+// before it, is unlocked by the client, which counts too.
+func TestOpenReportsAnUnlockAtLogin(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		mode            AuthMode
+		unlockedAtLogin bool
+		state           string
+		want            bool
+	}{
+		{"unlocked by the login", AuthUnlock, true, "unlocked", true},
+		{"already unlocked", AuthUnlock, false, "unlocked", false},
+		{"locked again before the status", AuthUnlock, false, "locked", true},
+		{"observer", AuthObserve, false, "locked", false},
+	} {
+		session := &fakeSession{unlockedAtLogin: tc.unlockedAtLogin, status: protocol.StatusMessage{State: tc.state},
+			unlock: protocol.UnlockResultMessage{Success: true}}
+		client, err := Open(session, []byte("secret"), tc.mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if client.UnlockedAtLogin() != tc.want {
+			t.Errorf("%s: UnlockedAtLogin %v", tc.name, client.UnlockedAtLogin())
+		}
+		client.Close()
 	}
 }

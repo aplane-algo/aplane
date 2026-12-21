@@ -230,7 +230,7 @@ func documentsToWire(docs []adminproto.PolicyDocument) []protocol.PolicyDocument
 }
 
 func authenticateAndUnlock(session OnlineSession, passphrase []byte) error {
-	if err := session.Authenticate(passphrase, OnlineTimeout); err != nil {
+	if _, err := session.Authenticate(passphrase, OnlineTimeout); err != nil {
 		return fmt.Errorf("authentication failed: %w", err)
 	}
 	status, err := session.WaitForStatus(OnlineTimeout)

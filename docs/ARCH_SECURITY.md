@@ -952,7 +952,7 @@ All apshell connections to the signer use SSH tunneling, regardless of whether t
   endpoint record to reach the node it enrolls with
 
 **Bootstrap requirement:**
-Non-interactive modes (scripts, the JS runner, MCP) reject unknown SSH hosts: the host key must already be in `known_hosts`, put there by an interactive `apshell` (`connect` or `enroll`), which prompts for TOFU host key approval and saves it. A script alone may instead be given fingerprints with `apshell -script FILE -trust-host-key SHA256:...` (repeatable): a host key not yet known is trusted and pinned only if its fingerprint is one listed, and refused otherwise, so there is no trust on first use. The fingerprints come from the nodes' operators (apadmin's Settings shows "SSH fingerprint"); the refusal shows the one presented, for comparison, never as a flag to paste. A listed fingerprint is not bound to a host, so any listed key is accepted for any host the script contacts. The flag is a usage error in any other mode. Once a key is pinned, scripts and automation connect without prompts.
+Non-interactive modes (scripts, the JS runner, MCP) reject unknown SSH hosts: the host key must already be in `known_hosts`, put there by an interactive `apshell` (`connect` or `enroll`), which prompts for TOFU host key approval and saves it. A script alone may instead be given fingerprints with `apshell -script FILE -trust-host-key SHA256:...` (repeatable): a host key not yet known is trusted and pinned only if its fingerprint is one listed, and refused otherwise, so there is no trust on first use. The fingerprints come from the nodes' operators (apadmin's Settings shows "SSH host key", and `apadmin settings show` prints it); the refusal shows the one presented, for comparison, never as a flag to paste. A listed fingerprint is not bound to a host, so any listed key is accepted for any host the script contacts. The flag is a usage error in any other mode. Once a key is pinned, scripts and automation connect without prompts.
 
 The `enroll` flow (or an operator import of the public key) is the only bootstrap path: one operator decision enrolls the client's key, and that key is the client's whole credential. This is a single trust decision that fully onboards the client; the client does not wait for it, and connects once it has been made.
 
@@ -1967,7 +1967,7 @@ Store-management audit semantics:
   `lock_on_disconnect` is set and the signer was not locked already, with
   reason `lock_on_disconnect`
 - An `auth_only` session, which reads, may start or cancel a rotating
-  recovery grant, and never owns the signer, writes
+  recovery grant, may lock the signer, and never owns the signer, writes
   `SESSION_CONNECTED` and `SESSION_DISCONNECTED` with reason `auth_only`. An
   owner another session displaces writes `SESSION_DISCONNECTED` with reason
   `displaced`. On shutdown the IPC server ends every admin session, owner,
@@ -2402,7 +2402,9 @@ The locks are never held simultaneously — each is acquired and released sequen
 
 Authenticated admin clients may request the same lock path explicitly with
 `lock_identity`. The request is authorized with `identity.lock` for the bound
-identity. `apadmin` handles local inactivity by disconnecting; the signer then
+identity, whichever session sends it: the owner, or an `auth_only` observer
+(`apadmin lock`), which locks without first unlocking a locked signer as an
+owning login would, and without displacing the owner. `apadmin` handles local inactivity by disconnecting; the signer then
 applies `lock_on_disconnect` in the normal disconnect cleanup path.
 
 #### Shutdown Path

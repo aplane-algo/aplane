@@ -162,6 +162,13 @@ archive verification and policy check/display operations are read-only.
 
 The daemon verifies the archive before reporting success.
 
+It asks for the backup's export passphrase twice. On a terminal it reads them
+without echo; otherwise each is the next line of stdin, after the store
+passphrase's line unless `APSIGNER_PASSPHRASE` gives that. Neither
+`APSIGNER_PASSPHRASE` nor a command-line argument can give the export
+passphrase. `backup import` and `restore` read theirs, once,
+the same way.
+
 ### Import, List, Export, and Delete Backups
 
 ```bash

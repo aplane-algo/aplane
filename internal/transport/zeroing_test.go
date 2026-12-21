@@ -60,7 +60,8 @@ func TestPassphraseRequestsCarryTheCallersBytesAndZeroTheirCopy(t *testing.T) {
 			name: "auth",
 			run: func(t *testing.T, conn *frameRecordingConn, passphrase []byte) error {
 				conn.reads = authReplies(t)
-				return authenticateWithMode(conn, passphrase, time.Second, false)
+				_, err := authenticateWithMode(conn, passphrase, time.Second, false)
+				return err
 			},
 			sent: func(v interface{}) protocol.SensitiveBytes { return v.(protocol.AuthMessage).Passphrase },
 		},
@@ -68,7 +69,8 @@ func TestPassphraseRequestsCarryTheCallersBytesAndZeroTheirCopy(t *testing.T) {
 			name: "auth_only",
 			run: func(t *testing.T, conn *frameRecordingConn, passphrase []byte) error {
 				conn.reads = authReplies(t)
-				return authenticateWithMode(conn, passphrase, time.Second, true)
+				_, err := authenticateWithMode(conn, passphrase, time.Second, true)
+				return err
 			},
 			sent: func(v interface{}) protocol.SensitiveBytes { return v.(protocol.AuthMessage).Passphrase },
 		},

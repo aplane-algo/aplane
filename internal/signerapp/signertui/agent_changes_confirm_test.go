@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/apadminapp"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
 
@@ -46,7 +47,7 @@ func TestAgentChangesDirectConfirmsWhatItReaches(t *testing.T) {
 		t.Fatalf("Enter on review opened view %v with reads %q %q", m.viewState, confirm.agentsID, confirm.policyID)
 	}
 	if view := requireFits(t, m, 80, 24); !strings.Contains(view, "Reading the enrolled agents") ||
-		!strings.Contains(view, agentChangesDirectLead) || !strings.Contains(view, "SWITCH") {
+		!strings.Contains(view, apadminapp.AgentChangesDirectLead) || !strings.Contains(view, "SWITCH") {
 		t.Fatalf("confirmation before its reads:\n%s", view)
 	}
 	if next, cmd := m.handleAgentChangesConfirmKeys(runes("y")); cmd != nil || next.(Model).viewState != ViewAgentChangesConfirm {
@@ -81,7 +82,7 @@ func TestAgentChangesConfirmationWithAFailedReadSendsNothing(t *testing.T) {
 	m.admin.agentConfirm = agentChangesConfirm{agentsID: "agents-1", policyID: "policy-1", focus: 1}
 	m, _ = m.handleFailure("policy-1", errors.New("signer is locked"))
 	if view := requireFits(t, m, 80, 24); !strings.Contains(view, "Cannot read policy summary: signer is locked") ||
-		!strings.Contains(view, agentChangesDirectLead) {
+		!strings.Contains(view, apadminapp.AgentChangesDirectLead) {
 		t.Fatalf("a failed read is not shown with the effects:\n%s", view)
 	}
 	m, _ = updateForTest(t, m, EnrolledKeysListMsg{ID: "agents-1"})
@@ -170,7 +171,7 @@ func flatPopup(view string) string {
 func TestAgentChangesConfirmationFitsTheSmallestWindow(t *testing.T) {
 	effects := []string{
 		"SWITCH AGENT CHANGES TO DIRECT",
-		agentChangesDirectLead,
+		apadminapp.AgentChangesDirectLead,
 		"It can replace the node default, which governs every key without its own policy, other agents', restored and future keys included;",
 		"add assets to the ASA set; and import cosigner references.",
 		"It can remove a policy check, or add an external lookup that sends transaction facts to a server it names;",
@@ -294,7 +295,7 @@ func TestAReopenedConfirmationStartsAtItsEffects(t *testing.T) {
 		m, _ = updateForTest(t, m, EnrolledKeysListMsg{ID: confirm.agentsID, Keys: six.agents})
 		m, _ = updateForTest(t, m, PolicyLoadedMsg{Policy: protocol.PolicyMessage{BaseMessage: protocol.BaseMessage{ID: confirm.policyID}, Success: true, Keys: keys}})
 		if view := requireFits(t, m, MinWidth, MinHeight); m.viewState != ViewAgentChangesConfirm ||
-			!strings.Contains(view, "SWITCH AGENT CHANGES TO DIRECT") || !strings.Contains(view, agentChangesDirectLead) {
+			!strings.Contains(view, "SWITCH AGENT CHANGES TO DIRECT") || !strings.Contains(view, apadminapp.AgentChangesDirectLead) {
 			t.Fatalf("view %v does not open at the confirmation's effects:\n%s", m.viewState, view)
 		}
 		return m
@@ -303,7 +304,7 @@ func TestAReopenedConfirmationStartsAtItsEffects(t *testing.T) {
 	for range 10 {
 		m, _ = updateForTest(t, m, tea.KeyMsg{Type: tea.KeyCtrlPgDown})
 	}
-	if view := requireFits(t, m, MinWidth, MinHeight); !strings.Contains(view, "CANCEL") || strings.Contains(view, agentChangesDirectLead) {
+	if view := requireFits(t, m, MinWidth, MinHeight); !strings.Contains(view, "CANCEL") || strings.Contains(view, apadminapp.AgentChangesDirectLead) {
 		t.Fatalf("paging down did not leave the effects for the buttons:\n%s", view)
 	}
 	m, _ = updateForTest(t, m, tea.KeyMsg{Type: tea.KeyEsc})

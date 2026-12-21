@@ -5,6 +5,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -503,4 +504,29 @@ func TestStatusBarCutsAnErrorTooLongForItsRows(t *testing.T) {
 		t.Fatalf("status bar of %d lines:\n%s", len(lines), bar)
 	}
 	checkFitsMinSize(t, stripANSI(m.View()))
+}
+
+// The node's SSH host key is on the Settings screen whole at the smallest
+// window, as clients show it when they ask whether to trust it, on either
+// node role and on its own or the selected row.
+func TestSettingsShowTheWholeHostKeyAtMinSize(t *testing.T) {
+	const hostKey = "SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
+	for _, role := range []string{"signer", "cosigner"} {
+		for _, standalone := range []bool{false, true} {
+			m := Model{viewState: ViewAdminPanel, standalone: standalone, admin: adminPanelState{editingRow: -1, settings: &AdminSettings{
+				NodeRole: role, PassphraseMethod: "none", SSHPort: 1127, SSHFingerprint: hostKey, AgentChanges: "review", Theme: "auto",
+			}}}
+			row := slices.IndexFunc(m.adminRows(), func(r adminRow) bool { return r.label == "SSH host key" })
+			if row < 0 {
+				t.Fatalf("%s: no SSH host key row", role)
+			}
+			for _, selected := range []int{row, len(m.adminRows()) - 1} {
+				m.admin.selectedRow = selected
+				view := requireFits(t, sizedForTest(t, m, MinWidth, MinHeight), MinWidth, MinHeight)
+				if !strings.Contains(view, "SSH host key") || !strings.Contains(view, "  "+hostKey) {
+					t.Fatalf("%s, standalone %v, row %d selected: host key not shown whole:\n%s", role, standalone, selected, view)
+				}
+			}
+		}
+	}
 }

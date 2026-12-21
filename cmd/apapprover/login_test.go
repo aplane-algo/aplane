@@ -20,9 +20,9 @@ type fakeApproverConn struct {
 
 func (c *fakeApproverConn) Dial() error { return c.dialErr }
 
-func (c *fakeApproverConn) Authenticate(passphrase []byte, _ time.Duration) error {
+func (c *fakeApproverConn) Authenticate(passphrase []byte, _ time.Duration) (bool, error) {
 	c.sent = string(passphrase)
-	return c.authErr
+	return false, c.authErr
 }
 
 func (c *fakeApproverConn) Close() { c.closed = true }

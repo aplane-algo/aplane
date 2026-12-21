@@ -514,7 +514,7 @@ func (v *ApAdminHarness) ipcRequest(msg interface{}) ([]byte, error) {
 	}
 	defer ipcClient.Close()
 
-	if err := ipcClient.Authenticate([]byte(passphrase), 10*time.Second); err != nil {
+	if _, err := ipcClient.Authenticate([]byte(passphrase), 10*time.Second); err != nil {
 		return nil, fmt.Errorf("failed to authenticate signer IPC: %w", err)
 	}
 	status, err := ipcClient.WaitForStatus(10 * time.Second)

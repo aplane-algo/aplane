@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/protocol"
@@ -273,6 +274,7 @@ func TestAdminBatchExitCodeUsesStructuredProtocolCode(t *testing.T) {
 		{protocol.ResultCodeRestoreRateLimited, 4},
 		{protocol.ResultCodeKeyTypeInUse, 5},
 		{"verification_failed", 6},
+		{protocol.ResultCodeAppliedNotSaved, 1},
 	} {
 		err := protocol.WithCode(test.code, fmt.Errorf("opaque failure"))
 		if got := adminBatchExitCode(err); got != test.want {
@@ -328,5 +330,82 @@ func TestAdminBatchPromptReadsTheTokenAfterThePassphrase(t *testing.T) {
 	}
 	if _, err := prompt.token("Enter the token for source screening: "); err == nil || err.Error() != "token cannot be empty" {
 		t.Fatalf("an empty token: %v", err)
+	}
+}
+
+// A loosening change is confirmed on the controlling terminal: the change is
+// shown there and the answer read there, never from stdin.
+func TestConfirmOnTerminalShowsAndReadsOnTheTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		answer string
+		want   bool
+	}{{"y\n", true}, {"yes\n", true}, {"n\n", false}, {"\n", false}, {"", false}, {"y", false}} {
+		fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tty, operator := os.NewFile(uintptr(fds[0]), "tty"), os.NewFile(uintptr(fds[1]), "operator")
+		if _, err := operator.WriteString(tc.answer); err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Shutdown(fds[1], syscall.SHUT_WR); err != nil {
+			t.Fatal(err)
+		}
+		originalOpen := openControllingTerminal
+		openControllingTerminal = func() (*os.File, error) { return tty, nil }
+		confirmed, err := confirmOnTerminal("SWITCH\nSwitch? [y/N]: ")
+		openControllingTerminal = originalOpen
+		if err != nil || confirmed != tc.want {
+			t.Fatalf("answer %q: confirmed %v, %v", tc.answer, confirmed, err)
+		}
+		// The terminal is closed once answered, so the operator's side reads
+		// what it was shown and then its end.
+		if shown, _ := io.ReadAll(operator); string(shown) != "SWITCH\nSwitch? [y/N]: " {
+			t.Fatalf("terminal = %q", shown)
+		}
+		_ = operator.Close()
+	}
+	originalOpen := openControllingTerminal
+	openControllingTerminal = func() (*os.File, error) { return nil, errors.New("no tty") }
+	t.Cleanup(func() { openControllingTerminal = originalOpen })
+	if confirmed, err := confirmOnTerminal("Switch? "); confirmed || err == nil {
+		t.Fatalf("no terminal: confirmed %v, %v", confirmed, err)
+	}
+}
+
+// An answer cut off at EOF before its newline is no answer, so a yes counts
+// only once it is finished.
+func TestConfirmTakesOnlyAFinishedLine(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  bool
+	}{{"y\n", true}, {"YES\n", true}, {"y", false}, {"yes", false}, {"", false}} {
+		var shown bytes.Buffer
+		if got := newAdminBatchPrompt(strings.NewReader(tc.input), &shown).confirm("Go? "); got != tc.want || shown.String() != "Go? " {
+			t.Errorf("input %q: confirmed %v, shown %q", tc.input, got, shown.String())
+		}
+	}
+}
+
+// A secret line is read without reading past it, so the next prompt's
+// answer stays on stdin, and without the space around it; a line longer
+// than any secret, or cut short of its newline, is refused.
+func TestReadLineReadsOneLineAndNoMore(t *testing.T) {
+	stdin := strings.NewReader(" first \r\nsecond\n")
+	line, err := readLine(stdin)
+	if err != nil || string(line) != " first \r" || string(trimmedCopy(line)) != "first" {
+		t.Fatalf("line = %q, %v", line, err)
+	}
+	if rest, _ := io.ReadAll(stdin); string(rest) != "second\n" {
+		t.Fatalf("read past the line: %q left", rest)
+	}
+	if _, err := readLine(strings.NewReader(strings.Repeat("a", maxLineBytes) + "\n")); err != nil {
+		t.Fatalf("a line of %d bytes: %v", maxLineBytes, err)
+	}
+	if _, err := readLine(strings.NewReader(strings.Repeat("a", maxLineBytes+1) + "\n")); !errors.Is(err, errLineTooLong) {
+		t.Fatalf("a line over the limit: %v", err)
+	}
+	if _, err := readLine(strings.NewReader("no newline")); !errors.Is(err, io.EOF) {
+		t.Fatalf("a line with no newline: %v", err)
 	}
 }

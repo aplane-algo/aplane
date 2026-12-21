@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"io"
 	"net"
-	"strings"
 	"testing"
 	"time"
 
@@ -70,8 +69,9 @@ func TestPreAuthLoginTimeoutFreesTheLoginSlot(t *testing.T) {
 	// While the idle client waits, a second client is turned away.
 	blockedConn, blockedReader, blockedDone := startAdminConn(t, server)
 	rawErr := readAdminMessageType(t, blockedConn, blockedReader, protocol.MsgTypeError)
-	if !strings.Contains(string(rawErr), "currently authenticating") {
-		t.Fatalf("second client error = %s, want the login slot to be busy", rawErr)
+	var busy protocol.ErrorMessage
+	if err := json.Unmarshal(rawErr, &busy); err != nil || busy.Code != protocol.ErrCodeLoginBusy {
+		t.Fatalf("second client error = %s, want code %s", rawErr, protocol.ErrCodeLoginBusy)
 	}
 	waitDone(t, blockedDone, "the rejected client")
 

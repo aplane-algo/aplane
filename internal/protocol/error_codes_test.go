@@ -35,6 +35,7 @@ var codeWireValues = map[string]string{
 	"ErrCodeLabelInUse":                         "label_in_use",
 	"ErrCodeNodeFailClosed":                     "node_fail_closed",
 	"ErrCodeLoginTimeout":                       "login_timeout",
+	"ErrCodeLoginBusy":                          "login_busy",
 	"ErrCodeInternal":                           "internal_error",
 	"ResultCodeBackupFailed":                    "backup_failed",
 	"ResultCodeListBackupsFailed":               "list_backups_failed",

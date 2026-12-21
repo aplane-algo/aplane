@@ -9,6 +9,28 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **apadmin has batch commands for its settings and its lock.** `apadmin
+  settings show` prints the settings `set` takes, then the node's role,
+  passphrase method, endpoint, SSH host key, connected clients, signer port
+  and TEAL compile network, and names any setting in effect but not saved.
+  The host key line, `ssh_host_key`, is in the form apagent and apshell show
+  a client asked to trust the node; the Settings screen's row is now named
+  `SSH host key`. `apadmin settings set SETTING VALUE` changes one setting as
+  the screen does, through a login that owns the signer, and warns when that
+  login had to unlock a locked signer, which locks again on exit unless
+  `lock_on_disconnect` is false. `agent_changes direct` and
+  `user_auto_approve true` are shown on the terminal first, `direct` with the
+  screen's whole confirmation, and sent only if the answer typed there is yes;
+  stdin cannot answer. The Settings screen now asks too before it turns User
+  Auto-Approve on, in the same words; turning it off is immediate. `apadmin lock` locks the signer
+  from an `auth_only` session, which may now send `lock_identity`, so it
+  neither unlocks a locked signer first nor displaces the apadmin that owns
+  it; while another apadmin is logging in it waits up to 30 seconds for the
+  login slot, which now turns a connection away with code `login_busy`.
+  apadmin's batch prompts read a line of stdin a byte at a time, and the
+  secrets among them go into a buffer they zero, no longer through a string
+  or a read-ahead buffer.
+
 - **apagent reads a node from the command line.** `apagent keys`, `keytypes`
   and `references NODE`, `apagent change list NODE [--cursor C]`, and
   `apagent policy context NODE` and `policy template NODE | --role ROLE` give
