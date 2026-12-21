@@ -12,6 +12,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 	apconfig "github.com/aplane-algo/aplane/internal/config"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	nativefalcon1024 "github.com/aplane-algo/aplane/internal/signing/falcon1024"
 	"github.com/aplane-algo/aplane/internal/txnutil"
@@ -297,7 +298,7 @@ func TestAuthorizationBudgetsRecognizePassthroughPQ(t *testing.T) {
 	} {
 		raw := msgpack.Encode(stxn)
 		budgets, err := authorizationBudgets(
-			[]signerapi.SignRequest{{SignedTxnHex: hex.EncodeToString(raw)}},
+			[]signerapi.SignRequest{{SignedTxnHex: hex.EncodeToString(raw)}}, []types.Transaction{stxn.Txn},
 			PlannerRuntimeSnapshot{}, nil, map[int]bool{0: true}, map[int]bool{}, map[int][]byte{0: raw},
 		)
 		if err != nil {
@@ -434,5 +435,36 @@ func TestPlanGroupKeepsAnInnerFeeSurplusForLogicSigDummies(t *testing.T) {
 	}
 	if total != 1_000+innerReserve+charge {
 		t.Fatalf("group pays %d, want 1000 + %d reserve + %d charge", total, innerReserve, charge)
+	}
+}
+
+// A bounded3 account's slot takes the ceiling for its transaction's type: the
+// keyreg ceiling on a key registration and max_fee on anything else, and no
+// limit where the account has none.
+func TestAuthorizationBudgetsTakeTheCeilingForTheType(t *testing.T) {
+	txns := []types.Transaction{{Type: types.PaymentTx}, {Type: types.KeyRegistrationTx}}
+	requests := []signerapi.SignRequest{{AuthAddress: "A"}, {AuthAddress: "A"}}
+	for _, tc := range []struct {
+		maxFee, keyregMaxFee *uint64
+		want                 [2]*uint64
+	}{
+		{new(uint64(1_000)), new(uint64(2_010_000)), [2]*uint64{new(uint64(1_000)), new(uint64(2_010_000))}},
+		{new(uint64(1_000)), nil, [2]*uint64{new(uint64(1_000)), nil}},
+		{nil, new(uint64(0)), [2]*uint64{nil, new(uint64(0))}},
+		{nil, nil, [2]*uint64{nil, nil}},
+	} {
+		metadata := &hostmeta.Metadata{Contract: hostmeta.Bounded3Contract, Bounds: &hostmeta.Bounds{
+			SpendEffects: []string{hostmeta.SpendEffectPay, hostmeta.SpendEffectKeyreg}, MaxFee: tc.maxFee, KeyregMaxFee: tc.keyregMaxFee,
+		}}
+		items := []*hostPlanItem{{Metadata: metadata}, {Metadata: metadata}}
+		budgets, err := authorizationBudgets(requests, txns, PlannerRuntimeSnapshot{}, items, map[int]bool{}, map[int]bool{}, map[int][]byte{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range tc.want {
+			if budgets[i].maxFeeConstrained != (want != nil) || want != nil && budgets[i].maxFee != *want {
+				t.Errorf("%s: budget %+v, want ceiling %v", txns[i].Type, budgets[i], want)
+			}
+		}
 	}
 }

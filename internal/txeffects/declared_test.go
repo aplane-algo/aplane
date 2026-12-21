@@ -26,6 +26,7 @@ var (
 	refusalRules = map[txeffects.Rule]bool{
 		txeffects.RuleFeeCeiling: true, txeffects.RuleSpendNotDeclared: true, txeffects.RuleRekeyRefused: true,
 		txeffects.RuleHybridRekey: true, txeffects.RuleDeniedEffect: true, txeffects.RuleDeniedType: true,
+		txeffects.RuleKeyregNonparticipation: true,
 	}
 	allowRules = map[txeffects.Rule]txeffects.Path{
 		txeffects.RuleSpendAllowed: txeffects.PathSpend,
@@ -35,7 +36,7 @@ var (
 	}
 )
 
-// grammarDeclarations is every declaration the plain host's bounded2 shapes
+// grammarDeclarations is every declaration the plain host's bounded shapes
 // produce, read from each shape's resolved metadata.
 func grammarDeclarations(t *testing.T) map[string]hostmeta.PathDeclaration {
 	t.Helper()
@@ -46,6 +47,9 @@ func grammarDeclarations(t *testing.T) map[string]hostmeta.PathDeclaration {
 	}
 	declarations := make(map[string]hostmeta.PathDeclaration)
 	for _, shape := range plainhost.Shapes() {
+		if shape.Contract() == hostmeta.Bounded3Contract && shape.Cosigner != "" {
+			continue // refused before it resolves, so it has no declaration yet
+		}
 		params := map[string]string{
 			boundary.ParameterSpendEffects:   joinSpend(shape.Spend),
 			boundary.ParameterRekeyAuthority: shape.Rekey,
@@ -115,7 +119,7 @@ func joinSpend(spend []txeffects.SpendEffect) string {
 // surfaceCorpus exercises every transaction type the protocol surface lists, with
 // every combination of the authority- and value-moving address fields, a
 // self-directed zero-value and an outward form, and a fee on each side of the
-// default bounded ceiling.
+// default bounded ceiling. A key registration comes also nonparticipating.
 func surfaceCorpus(t *testing.T) map[string]types.Transaction {
 	t.Helper()
 	surface := readProtocolSurface(t)
@@ -153,6 +157,10 @@ func surfaceCorpus(t *testing.T) map[string]types.Transaction {
 						name += "/outward"
 					}
 					corpus[fmt.Sprintf("%s/effects=%04b/fee=%d", name, mask, fee)] = txn
+					if txn.Type == types.KeyRegistrationTx {
+						txn.Nonparticipation = true
+						corpus[fmt.Sprintf("%s/nonparticipating/effects=%04b/fee=%d", name, mask, fee)] = txn
+					}
 				}
 			}
 		}
@@ -210,6 +218,9 @@ func TestClassifyForReachesAnExplicitRuleForEveryEffect(t *testing.T) {
 				if !declaration.AllowsSpendEffect(string(decision.SpendEffect)) || len(decision.Facts.Effects()) != 0 {
 					t.Fatalf("%s / %s: allowed an undeclared spend %q", descriptor, name, decision.SpendEffect)
 				}
+				if txn.Type == types.KeyRegistrationTx && (declaration.Contract != hostmeta.Bounded3Contract || txn.Nonparticipation) {
+					t.Fatalf("%s / %s: allowed a key registration that %s refuses", descriptor, name, declaration.Contract)
+				}
 			case txeffects.PathSpendingRekey:
 				if declaration.Rekey != hostmeta.RekeySpendingKey || txn.Type != types.PaymentTx || txn.Amount != 0 || txn.Receiver != txn.Sender {
 					t.Fatalf("%s / %s: allowed a rekey the declaration refuses", descriptor, name)
@@ -240,12 +251,12 @@ func TestClassifyForRefusesAnInvalidDeclaration(t *testing.T) {
 		declaration hostmeta.PathDeclaration
 		want        string
 	}{
-		{"rekey setting", hostmeta.PathDeclaration{Contract: hostmeta.BoundedContract, Rekey: "admin_key"}, "unsupported rekey setting"},
+		{"rekey setting", hostmeta.PathDeclaration{Contract: hostmeta.Bounded2Contract, Rekey: "admin_key"}, "unsupported rekey setting"},
 		{"contract", hostmeta.PathDeclaration{Contract: "bounded1", Rekey: hostmeta.RekeyRefused}, "unsupported host contract"},
 		{"plain host with bounds", hostmeta.PathDeclaration{Contract: hostmeta.PlainContract, Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: &ceiling}, Rekey: hostmeta.RekeyRefused}, "plain1 has no host rules: bounds must be absent"},
 		// Without its bounds a bounded host would be classified as an open
 		// spend, with no fee ceiling and no spend-effect list.
-		{"bounded host without bounds", hostmeta.PathDeclaration{Contract: hostmeta.BoundedContract, Rekey: hostmeta.RekeyRefused}, "bounded2 requires bounds"},
+		{"bounded host without bounds", hostmeta.PathDeclaration{Contract: hostmeta.Bounded2Contract, Rekey: hostmeta.RekeyRefused}, "bounded2 requires bounds"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := txeffects.ClassifyFor(types.Transaction{Type: types.PaymentTx}, tc.declaration)
@@ -297,7 +308,7 @@ func TestClassifyForPlainHost(t *testing.T) {
 
 func TestClassifyForChecksTheFeeCeilingFirst(t *testing.T) {
 	ceiling := uint64(2_000)
-	declaration := hostmeta.PathDeclaration{Contract: hostmeta.BoundedContract, Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: &ceiling}, Rekey: hostmeta.RekeySpendingKey}
+	declaration := hostmeta.PathDeclaration{Contract: hostmeta.Bounded2Contract, Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: &ceiling}, Rekey: hostmeta.RekeySpendingKey}
 	var sender types.Address
 	sender[0] = 1
 	txn := types.Transaction{Type: types.PaymentTx}
@@ -311,6 +322,98 @@ func TestClassifyForChecksTheFeeCeilingFirst(t *testing.T) {
 	declaration.Bounds.MaxFee = nil
 	if decision, err := txeffects.ClassifyFor(txn, declaration); err == nil || !strings.Contains(err.Error(), "bounded2 requires max_fee") {
 		t.Fatalf("no ceiling: decision = %+v, %v, want the declaration refused", decision, err)
+	}
+}
+
+// bounded3's fee gate takes one of four forms, one for each combination of
+// its optional ceilings: the transfer ceiling caps every type but a key
+// registration, and the keyreg ceiling a key registration. A fee over a
+// ceiling is refused before anything else, as on bounded2.
+func TestClassifyForBounded3FeeGates(t *testing.T) {
+	const transfer, keyreg = uint64(1_000), uint64(2_001_000)
+	var sender types.Address
+	sender[0] = 1
+	pay := types.Transaction{Type: types.PaymentTx}
+	pay.Sender, pay.Receiver = sender, sender
+	register := types.Transaction{Type: types.KeyRegistrationTx}
+	register.Sender = sender
+	for _, gate := range []struct {
+		name                 string
+		maxFee, keyregMaxFee *uint64
+	}{
+		{"neither", nil, nil},
+		{"transfer only", new(transfer), nil},
+		{"keyreg only", nil, new(keyreg)},
+		{"both", new(transfer), new(keyreg)},
+	} {
+		declaration := hostmeta.PathDeclaration{Contract: hostmeta.Bounded3Contract, Rekey: hostmeta.RekeyRefused,
+			Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay", "keyreg"}, MaxFee: gate.maxFee, KeyregMaxFee: gate.keyregMaxFee}}
+		for _, fee := range []uint64{0, transfer, transfer + 1, keyreg, keyreg + 1, hostmeta.MaxFeeLimit} {
+			for _, txn := range []types.Transaction{pay, register} {
+				txn.Fee = types.MicroAlgos(fee)
+				ceiling := gate.maxFee
+				if txn.Type == types.KeyRegistrationTx {
+					ceiling = gate.keyregMaxFee
+				}
+				want := txeffects.RuleSpendAllowed
+				if ceiling != nil && fee > *ceiling {
+					want = txeffects.RuleFeeCeiling
+				}
+				decision, err := txeffects.ClassifyFor(txn, declaration)
+				if err != nil || decision.Rule != want {
+					t.Errorf("%s, %s at fee %d: decision = %+v, %v; want %s", gate.name, txn.Type, fee, decision, err, want)
+				}
+			}
+		}
+	}
+}
+
+// A bounded3 key registration is a spend unless it is nonparticipating, which
+// is permanent; bounded2 refuses the type. The node's own invariant refuses a
+// nonparticipating registration on every key too: the two are layered.
+func TestClassifyForKeyRegistration(t *testing.T) {
+	var sender, other types.Address
+	sender[0], other[0] = 1, 2
+	online := types.Transaction{Type: types.KeyRegistrationTx}
+	online.Sender, online.VoteFirst, online.VoteLast, online.VoteKeyDilution = sender, 1, 1_000, 100
+	online.VotePK[0], online.SelectionPK[0], online.StateProofPK[0] = 1, 2, 3
+	offline := types.Transaction{Type: types.KeyRegistrationTx}
+	offline.Sender = sender
+	nonparticipating := offline
+	nonparticipating.Nonparticipation = true
+	rekeying := offline
+	rekeying.RekeyTo = other
+	bounded3 := hostmeta.PathDeclaration{Contract: hostmeta.Bounded3Contract, Rekey: hostmeta.RekeySpendingKey,
+		Bounds: &hostmeta.Bounds{SpendEffects: []string{"keyreg"}}}
+	bounded2 := hostmeta.PathDeclaration{Contract: hostmeta.Bounded2Contract, Rekey: hostmeta.RekeySpendingKey,
+		Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(10_000))}}
+	for _, tc := range []struct {
+		name        string
+		declaration hostmeta.PathDeclaration
+		txn         types.Transaction
+		rule        txeffects.Rule
+	}{
+		{"online", bounded3, online, txeffects.RuleSpendAllowed},
+		{"offline", bounded3, offline, txeffects.RuleSpendAllowed},
+		{"nonparticipating", bounded3, nonparticipating, txeffects.RuleKeyregNonparticipation},
+		{"with a rekey", bounded3, rekeying, txeffects.RuleHybridRekey},
+		{"on bounded2", bounded2, offline, txeffects.RuleDeniedType},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decision, err := txeffects.ClassifyFor(tc.txn, tc.declaration)
+			if err != nil || decision.Rule != tc.rule {
+				t.Fatalf("decision = %+v, %v; want rule %s", decision, err, tc.rule)
+			}
+			if tc.rule == txeffects.RuleSpendAllowed && (decision.Path != txeffects.PathSpend || decision.SpendEffect != txeffects.SpendEffectKeyreg) {
+				t.Fatalf("decision = %+v, want the spend path as keyreg", decision)
+			}
+		})
+	}
+	// A pay on a bounded3 account that may only register keys is undeclared.
+	pay := types.Transaction{Type: types.PaymentTx}
+	pay.Sender, pay.Receiver = sender, sender
+	if decision, err := txeffects.ClassifyFor(pay, bounded3); err != nil || decision.Rule != txeffects.RuleSpendNotDeclared {
+		t.Fatalf("pay on keyreg-only: decision = %+v, %v", decision, err)
 	}
 }
 

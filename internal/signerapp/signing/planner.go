@@ -325,7 +325,7 @@ func (p *Planner) finalizeGroup(in groupFinalization) (*finalizedGroup, *Service
 		return nil, err
 	}
 
-	budgets, budgetErr := authorizationBudgets(in.Requests, in.Snapshot, sizingHostItems, in.PassthroughIndices, in.ForeignIndices, in.PassthroughSignedTxns)
+	budgets, budgetErr := authorizationBudgets(in.Requests, in.Txns, in.Snapshot, sizingHostItems, in.PassthroughIndices, in.ForeignIndices, in.PassthroughSignedTxns)
 	if budgetErr != nil {
 		return nil, budgetErr
 	}

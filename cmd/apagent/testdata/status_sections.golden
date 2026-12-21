@@ -14,7 +14,7 @@ vault  v ssh://v:22
   default   sha256 \x1b[2J\u202e\r
   vault.g  \x1b[2J\u202e\r
     type      \x1b[2J\u202e\r                                              ...
-    program   spends 1 left out as not recognised, fee at most 0 microAlgos; recipients 1 left out as not recognised; rekeys never
+    program   spends 1 left out as not recognised, no fee limit; recipients 1 left out as not recognised; rekeys never
     cosigner  not recognised, on no node of the deployment
     policy    not recognised, sha256 not recognised
   vault.h  H

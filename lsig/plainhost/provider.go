@@ -6,7 +6,8 @@
 // rekey-to list, the key type renders the plain1 contract over its own base: the
 // spending key and the overlays, with no fee ceiling and no transaction-type
 // list. With bounds as well (transfer kinds, and a recipient list or limits
-// only), it renders a bounded2 shape over the same base. With no
+// only), it renders a bounded shape over the same base: bounded3 when the
+// transfer kinds include key registration, bounded2 otherwise. With no
 // parameters it is the plain program it always was: the composition base every
 // composed account names, an account of its own, and the program of restored
 // plain keys.
@@ -152,9 +153,10 @@ type Base struct {
 	// cosigner's and, on a listed rekey, the list proof. It is part of each
 	// program's fingerprint.
 	OpcodeCeiling uint64
-	// DefaultMaxFee is a bounded program's fee ceiling when the request names
+	// DefaultMaxFee is a bounded2 program's fee ceiling when the request names
 	// none: a few times what the base's own transactions cost, so a spend
-	// that pays for its group and the signer's charge stays under it.
+	// that pays for its group and the signer's charge stays under it. A
+	// bounded3 program has no default ceiling.
 	DefaultMaxFee uint64
 	// FollowerOpcodeCeiling is set for a base that signs once per group per
 	// account (internal/groupauth): every overlay and bounded program's
@@ -164,7 +166,7 @@ type Base struct {
 	FollowerOpcodeCeiling uint64
 }
 
-// program is one selectable composer, a plain1 arrangement or a bounded2 shape,
+// program is one selectable composer, a plain1 arrangement or a bounded shape,
 // with its provenance.
 type program struct {
 	descriptor  string
@@ -197,16 +199,25 @@ type Provider struct {
 	algodMu sync.Mutex
 	algod   *algod.Client
 
-	// custom holds shapes compiled with a fee ceiling other than the default,
-	// built when a request or a stored account first names one.
+	// custom holds shapes compiled with fee ceilings other than their
+	// standard ones, built when a request or a stored account first names them.
 	customMu sync.Mutex
 	custom   map[customShape]*program
 }
 
-// customShape names a shape compiled with its own fee ceiling.
+// customShape names a shape compiled with its own fee ceilings, each in
+// canonical decimal, or empty for none.
 type customShape struct {
-	descriptor string
-	maxFee     uint64
+	descriptor           string
+	maxFee, keyregMaxFee string
+}
+
+// feeKey is a ceiling as customShape holds it.
+func feeKey(fee *uint64) string {
+	if fee == nil {
+		return ""
+	}
+	return strconv.FormatUint(*fee, 10)
 }
 
 // customShapesMax bounds the cache of custom-ceiling programs. They are rebuilt
@@ -255,7 +266,7 @@ func (p *Provider) loadShapes() error {
 		byShape := make(map[string]*program)
 		ordered := append([]*program(nil), p.arrangements...)
 		for _, shape := range Shapes() {
-			composer, err := newShapeComposer(p.plain, p.base, shape, p.base.DefaultMaxFee)
+			composer, err := newShapeComposer(p.plain, p.base, shape, standardFees(shape, p.base.DefaultMaxFee))
 			if err != nil {
 				p.shapesErr = fmt.Errorf("plain host %s, shape %s: %w", p.KeyType(), shape.Descriptor(), err)
 				return
@@ -341,7 +352,7 @@ func creationParameters(defaultMaxFee uint64) []lsigprovider.ParameterDef {
 		{
 			Name:        boundary.ParameterSpendEffects,
 			Label:       "Transfer Kinds",
-			Description: "Bounds: comma-separated transfer kinds the account may make: pay, axfer, asset_opt_in. Any bounds parameter makes the account a bounded one, with a fee limit per transaction.",
+			Description: "Bounds: comma-separated transfer kinds the account may make: pay, axfer, asset_opt_in, keyreg (key registration). Any bounds parameter makes the account a bounded one. Without keyreg it has a fee limit per transaction; with keyreg it has the fee limits it is given, if any.",
 			Type:        "string",
 			Example:     "pay,axfer,asset_opt_in",
 		},
@@ -369,9 +380,16 @@ func creationParameters(defaultMaxFee uint64) []lsigprovider.ParameterDef {
 		{
 			Name:        boundary.ParameterMaxFee,
 			Label:       "Fee Limit",
-			Description: "Bounds: the most the account may pay in fees on one transaction, in microAlgos. Absent means " + formatMicroAlgos(defaultMaxFee) + ". Below what one of its transactions costs alone, it needs a group that shares the cost or another account to pay.",
+			Description: "Bounds: the most the account may pay in fees on one transaction, in microAlgos; with keyreg, on one transaction but a key registration. Absent means " + formatMicroAlgos(defaultMaxFee) + ", or with keyreg no limit. Below what one of its transactions costs alone, it needs a group that shares the cost or another account to pay.",
 			Type:        "uint64",
 			Example:     strconv.FormatUint(defaultMaxFee, 10),
+		},
+		{
+			Name:        boundary.ParameterKeyregMaxFee,
+			Label:       "Key Registration Fee Limit",
+			Description: "Bounds, with keyreg: the most the account may pay in fees on one key registration, in microAlgos. Absent means no limit. An incentive-eligible registration pays at least 2,000,000.",
+			Type:        "uint64",
+			Example:     "2010000",
 		},
 		{
 			Name:        boundary.ParameterCosigner,
@@ -425,8 +443,8 @@ func formatMicroAlgos(amount uint64) string {
 	return b.String()
 }
 
-// DefaultMaxFee is the fee ceiling a bounded account over this base takes when
-// its request names none.
+// DefaultMaxFee is the fee ceiling a bounded2 account over this base takes
+// when its request names none. A bounded3 account takes none.
 func (p *Provider) DefaultMaxFee() uint64 { return p.base.DefaultMaxFee }
 
 // present refuses a parameter given with an empty value. A request that names a
@@ -446,7 +464,7 @@ func present(params map[string]string) (map[string]string, error) {
 }
 
 // hasContract reports whether a request asks for a program other than the plain
-// one, a plain1 or bounded2 contract: any overlay or bounds parameter with a
+// one, a plain1 or bounded contract: any overlay or bounds parameter with a
 // value does.
 func hasContract(params map[string]string) bool {
 	for _, name := range []string{boundary.ParameterCosigner, boundary.ParameterCosignerScope, boundary.ParameterRekeyAuthority, boundary.ParameterRekeyTo,
@@ -484,11 +502,25 @@ func plainRequest(params map[string]string) (map[string]string, bool, error) {
 }
 
 // resolve selects the program and the canonical values for a request, given
-// without its empty parameters: a bounded2 shape when it has bounds, otherwise a
+// without its empty parameters: a bounded shape when it has bounds, otherwise a
 // plain1 arrangement.
 func (p *Provider) resolve(params map[string]string) (*program, map[string]string, error) {
 	selected, values, err := p.selectProgram(params)
 	if err != nil {
+		return nil, nil, err
+	}
+	return selected, values, nil
+}
+
+// admit resolves a request for a new account, refusing a program the host
+// builds but may not yet generate, such as a cosigned bounded3 account, before
+// the request is reviewed. GenerateTEAL checks the same again.
+func (p *Provider) admit(params map[string]string) (*program, map[string]string, error) {
+	selected, values, err := p.resolve(params)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := selected.composer.CheckGenerationSupport(); err != nil {
 		return nil, nil, err
 	}
 	return selected, values, nil
@@ -501,7 +533,7 @@ func (p *Provider) selectProgram(params map[string]string) (*program, map[string
 		if err != nil {
 			return nil, nil, err
 		}
-		shape, err := p.shapeProgram(selected.shape, selected.maxFee)
+		shape, err := p.shapeProgram(selected.shape, selected.fees)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -527,10 +559,10 @@ func (p *Provider) selectProgram(params map[string]string) (*program, map[string
 	return selected, values, nil
 }
 
-// shapeProgram returns a shape's program at a fee ceiling. The grammar's own
-// programs carry the default; any other ceiling is the same shape compiled with
-// that value, with its own fingerprint.
-func (p *Provider) shapeProgram(shape Shape, maxFee uint64) (*program, error) {
+// shapeProgram returns a shape's program at its fee ceilings. The grammar's own
+// programs carry the standard ones (standardFees); any others are the same
+// shape compiled with those values, with its own fingerprint.
+func (p *Provider) shapeProgram(shape Shape, ceilings fees) (*program, error) {
 	if err := p.loadShapes(); err != nil {
 		return nil, err
 	}
@@ -538,10 +570,11 @@ func (p *Provider) shapeProgram(shape Shape, maxFee uint64) (*program, error) {
 	if !ok {
 		return nil, fmt.Errorf("unsupported bounded shape %s", shape.Descriptor())
 	}
-	if maxFee == p.base.DefaultMaxFee {
+	if want := standardFees(shape, p.base.DefaultMaxFee); hostmeta.EqualMaxFee(ceilings.maxFee, want.maxFee) &&
+		hostmeta.EqualMaxFee(ceilings.keyregMaxFee, want.keyregMaxFee) {
 		return standard, nil
 	}
-	key := customShape{shape.Descriptor(), maxFee}
+	key := customShape{shape.Descriptor(), feeKey(ceilings.maxFee), feeKey(ceilings.keyregMaxFee)}
 	p.customMu.Lock()
 	built, ok := p.custom[key]
 	p.customMu.Unlock()
@@ -550,9 +583,10 @@ func (p *Provider) shapeProgram(shape Shape, maxFee uint64) (*program, error) {
 	}
 	// Built outside the lock, so one request's build never holds up another's.
 	// Two requests may build the same program; the first stored is kept.
-	composer, err := newShapeComposer(p.plain, p.base, shape, maxFee)
+	composer, err := newShapeComposer(p.plain, p.base, shape, ceilings)
 	if err != nil {
-		return nil, fmt.Errorf("plain host %s, shape %s, %s %d: %w", p.KeyType(), shape.Descriptor(), boundary.ParameterMaxFee, maxFee, err)
+		return nil, fmt.Errorf("plain host %s, shape %s, %s %q, %s %q: %w", p.KeyType(), shape.Descriptor(),
+			boundary.ParameterMaxFee, key.maxFee, boundary.ParameterKeyregMaxFee, key.keyregMaxFee, err)
 	}
 	built = &program{descriptor: shape.Descriptor(), composer: composer, fingerprint: shapeFingerprint(shape, composer)}
 	// Both locks, in SetAlgodClient's order, so a client set meanwhile reaches
@@ -634,7 +668,7 @@ func (p *Provider) ValidateCreationParams(params map[string]string) error {
 	if plain {
 		return p.Plain.ValidateCreationParams(request)
 	}
-	selected, values, err := p.resolve(request)
+	selected, values, err := p.admit(request)
 	if err != nil {
 		return err
 	}
@@ -664,7 +698,7 @@ func (p *Provider) ResolveInstance(params map[string]string) (*lsigprovider.Inst
 	if plain {
 		return &lsigprovider.Instance{Values: map[string]string{}}, nil
 	}
-	selected, values, err := p.resolve(request)
+	selected, values, err := p.admit(request)
 	if err != nil {
 		return nil, err
 	}
@@ -709,16 +743,21 @@ func (p *Provider) StoredFingerprint(_ map[string]string, metadata *hostmeta.Met
 			return "", fmt.Errorf("unsupported plain host arrangement %s", descriptor(stored))
 		}
 		return selected.fingerprint, nil
-	case hostmeta.BoundedContract:
+	case hostmeta.Bounded2Contract, hostmeta.Bounded3Contract:
 		shape, err := shapeFromMetadata(metadata)
 		if err != nil {
 			return "", err
 		}
-		fee := metadata.FeeCeiling()
-		if fee == nil {
-			return "", fmt.Errorf("stored account has no fee ceiling")
+		// The grammar's own check: bounded2 has its one ceiling, bounded3 its
+		// optional two, and the contract follows the transfer kinds.
+		bounds := metadata.Bounds
+		if err := hostmeta.ValidateFeeCeilings(metadata.Contract, bounds.MaxFee, bounds.KeyregMaxFee); err != nil {
+			return "", fmt.Errorf("stored account: %w", err)
 		}
-		selected, err := p.shapeProgram(shape, *fee)
+		if shape.Contract() != metadata.Contract {
+			return "", fmt.Errorf("stored account has contract %s with transfer kinds %s", metadata.Contract, strings.Join(bounds.SpendEffects, ","))
+		}
+		selected, err := p.shapeProgram(shape, fees{maxFee: bounds.MaxFee, keyregMaxFee: bounds.KeyregMaxFee})
 		if err != nil {
 			return "", err
 		}
@@ -927,18 +966,20 @@ func (p *Provider) SetAlgodClient(client *algod.Client) {
 // checks the selected path against the actual network rules. A fee ceiling below
 // what a path costs is the user's choice, which the review warns about.
 func checkResources(metadata *hostmeta.Metadata, opcodes lsigresource.OpcodeProfile, programBytes int) error {
-	_, err := pathFees(metadata, opcodes, programBytes)
+	_, err := PathFees(metadata, opcodes, programBytes)
 	return err
 }
 
-// pathFee is what one of a program's paths costs the account when it pays alone.
-type pathFee struct {
-	name string
-	fee  uint64
+// PathFee is what one of a program's paths costs the account when it pays
+// alone.
+type PathFee struct {
+	Name string
+	Fee  uint64
 }
 
-// pathFees solves each path the program has as a transaction on its own.
-func pathFees(metadata *hostmeta.Metadata, opcodes lsigresource.OpcodeProfile, programBytes int) ([]pathFee, error) {
+// PathFees solves each path the program has as a transaction on its own, the
+// spend path first.
+func PathFees(metadata *hostmeta.Metadata, opcodes lsigresource.OpcodeProfile, programBytes int) ([]PathFee, error) {
 	consensus, err := lsigresource.CurrentConsensus()
 	if err != nil {
 		return nil, fmt.Errorf("read consensus profile: %w", err)
@@ -958,7 +999,7 @@ func pathFees(metadata *hostmeta.Metadata, opcodes lsigresource.OpcodeProfile, p
 	if metadata.RekeyList != nil {
 		paths = append(paths, path{hostmeta.PathListedRekey, opcodes.ListedRekey})
 	}
-	fees := make([]pathFee, 0, len(paths))
+	fees := make([]PathFee, 0, len(paths))
 	for _, path := range paths {
 		plan, err := lsigresource.Solve(consensus, lsigresource.PlanInput{
 			TransactionCount: 1,
@@ -972,16 +1013,19 @@ func pathFees(metadata *hostmeta.Metadata, opcodes lsigresource.OpcodeProfile, p
 		if err != nil {
 			return nil, fmt.Errorf("%s path does not fit the network's resource limits: %w", path.name, err)
 		}
-		fees = append(fees, pathFee{path.name, planFee(plan, consensus.MinTxnFee)})
+		fees = append(fees, PathFee{path.name, planFee(plan, consensus.MinTxnFee)})
 	}
 	return fees, nil
 }
 
-// CreationWarnings reports pre-creation advisories for plain1 and bounded2
+// CreationWarnings reports pre-creation advisories for plain1 and bounded
 // accounts: a mandatory warning when a rekey-only cosigned account has no
 // recipient list (so spends use the spending key alone without recipient
-// bounds), and a lower-bound fee warning when a bounded account's fee ceiling
-// cannot pay for its own transactions alone.
+// bounds), and a lower-bound fee warning for each fee ceiling an account has
+// that cannot pay its own transactions alone: a transfer ceiling below what a
+// path costs, and a keyreg ceiling below an incentive-eligible registration's
+// fee plus what the spend path costs. A ceiling an account doesn't have is no
+// warning: like a plain host, it has no limit.
 func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) {
 	request, err := present(params)
 	if err != nil {
@@ -990,7 +1034,7 @@ func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) 
 	if !hasContract(request) {
 		return nil, nil
 	}
-	selected, values, err := p.resolve(request)
+	selected, values, err := p.admit(request)
 	if err != nil {
 		return nil, err
 	}
@@ -1007,8 +1051,8 @@ func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) 
 				"This account has no recipient list, so the spending key alone can send its allowed transfer kinds to any address; the cosigner guards only rekeys.")
 		}
 	}
-	maxFee := metadata.FeeCeiling()
-	if maxFee == nil {
+	bounds := metadata.Bounds
+	if bounds == nil || (bounds.MaxFee == nil && bounds.KeyregMaxFee == nil) {
 		return warnings, nil
 	}
 	programBytes := p.plain.Ops().PublicKeySize()
@@ -1022,24 +1066,38 @@ func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) 
 	if values[boundary.ParameterListEncoding] == boundary.EncodingInline {
 		programBytes += addressBytes * (strings.Count(values[boundary.ParameterRecipients], ",") + 1)
 	}
-	fees, err := pathFees(metadata, p.HostLogicSigOpcodeProfile(), programBytes)
+	paths, err := PathFees(metadata, p.HostLogicSigOpcodeProfile(), programBytes)
 	if err != nil {
 		return nil, err
 	}
-	var short []string
-	for _, path := range fees {
-		if path.fee > *maxFee {
-			short = append(short, fmt.Sprintf("%s (at least %d)", path.name, path.fee))
+	if maxFee := bounds.MaxFee; maxFee != nil {
+		var short []string
+		for _, path := range paths {
+			if path.Fee > *maxFee {
+				short = append(short, fmt.Sprintf("%s (at least %d)", path.Name, path.Fee))
+			}
+		}
+		if len(short) > 0 {
+			// The first sentence stands alone: a review with no room shows only it.
+			warnings = append(warnings, fmt.Sprintf("Fee limit %d is too low to pay alone. "+
+				"A transaction on its own costs more: %s. Batch it with others that share the cost, or have another account in the group pay its fees.",
+				*maxFee, strings.Join(short, ", ")))
 		}
 	}
-	if len(short) > 0 {
-		// The first sentence stands alone: a review with no room shows only it.
-		warnings = append(warnings, fmt.Sprintf("Fee limit %d is too low to pay alone. "+
-			"A transaction on its own costs more: %s. Batch it with others that share the cost, or have another account in the group pay its fees.",
-			*maxFee, strings.Join(short, ", ")))
+	if keyregMaxFee := bounds.KeyregMaxFee; keyregMaxFee != nil {
+		// A key registration takes the spend path, the first in paths.
+		if eligible := goOnlineFee + paths[0].Fee; *keyregMaxFee < eligible {
+			warnings = append(warnings, fmt.Sprintf("An incentive-eligible key registration cannot pay its own fees. "+
+				"Key registration fee limit %d is below %d: the %d an eligible registration pays, and the %d its spend path costs on its own.",
+				*keyregMaxFee, eligible, goOnlineFee, paths[0].Fee))
+		}
 	}
 	return warnings, nil
 }
+
+// goOnlineFee is the fee a key registration pays to make its account eligible
+// for incentives (consensus GoOnlineFee, from v40).
+const goOnlineFee = 2_000_000
 
 // addressBytes is what one inline recipient adds to a program.
 const addressBytes = 32

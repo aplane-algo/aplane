@@ -243,6 +243,29 @@ func TestApplyGivesUpOnASilentNode(t *testing.T) {
 	requireOp(t, *result.Plan, "gen:vault.hot", StatusBlocked, CodeNodeUnavailable)
 }
 
+// A generation the node refuses at prepare, as it does a cosigned bounded3
+// account, is blocked with the node's own message, for the file to be fixed,
+// and nothing is generated.
+func TestApplyRelaysARefusedGeneration(t *testing.T) {
+	const message = `base key type "aplane.falcon1024.v1" does not support a cosigner under bounded3`
+	n := newExample(t, true)
+	n.nodes["vault"].Inject("POST /admin/generate/prepare", fakenode.Fault{
+		Times: 1, Status: http.StatusBadRequest, Code: signerapi.ErrCodeBadRequest, Message: message,
+	})
+	result := n.apply()
+	if op := requireOp(t, *result.Plan, "gen:vault.hot", StatusBlocked, CodeNodeRefused); !strings.Contains(op.Detail, message) {
+		t.Errorf("detail = %q, want the node's message", op.Detail)
+	}
+	if tries := countWrites(result, "gen:vault.hot"); tries != 0 {
+		t.Errorf("generated %d times: %v", tries, sent(result))
+	}
+	if !slices.ContainsFunc(result.Next, func(s NextStep) bool {
+		return s.Code == NextFixDeployment && slices.Contains(s.Ops, "gen:vault.hot")
+	}) {
+		t.Errorf("next = %+v", result.Next)
+	}
+}
+
 // What each refusal of a filing comes to, how often it is tried, and whether
 // the node takes the run's other writes. The other node goes on, and a run
 // after the refusal is over converges.

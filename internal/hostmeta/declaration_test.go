@@ -7,7 +7,7 @@ import "testing"
 
 func TestDeclarationProjectsTheStoredContract(t *testing.T) {
 	metadata := &Metadata{
-		Contract: BoundedContract,
+		Contract: Bounded2Contract,
 		Bounds:   &Bounds{SpendEffects: []string{SpendEffectPay, SpendEffectAxfer}, MaxFee: new(uint64(5_000)), Layer3Policy: Layer3PolicyFixedAllowlist},
 		Rekey:    RekeyRefused,
 		Cosigner: &CosignerAuthorization{ComponentKeyType: DefaultCosignerComponentKeyType, RequiredOn: []string{PathSpend}},

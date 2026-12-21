@@ -341,12 +341,9 @@ func hostInfo(metadata *hostmeta.Metadata) *signerapi.HostInfo {
 	if bounds := metadata.Bounds; bounds != nil {
 		info.Bounds = &signerapi.HostBoundsInfo{
 			SpendEffects: append([]string{}, bounds.SpendEffects...),
+			MaxFee:       hostmeta.CloneMaxFee(bounds.MaxFee),
+			KeyregMaxFee: hostmeta.CloneMaxFee(bounds.KeyregMaxFee),
 			Layer3Policy: bounds.Layer3Policy,
-		}
-		// Valid metadata always has a ceiling; without one this publishes 0,
-		// the tightest ceiling.
-		if bounds.MaxFee != nil {
-			info.Bounds.MaxFee = *bounds.MaxFee
 		}
 	}
 	if metadata.Cosigner != nil {

@@ -86,9 +86,9 @@ var (
 	customBoundsPreset = boundary.Preset{
 		Name:        "custom-bounds",
 		Title:       "Custom bounds",
-		Description: "Every bounds field, without a file: transfer kinds, recipients, scope, encoding, fee limit.",
+		Description: "Every bounds field, without a file: transfer kinds, recipients, scope, encoding, fee limits.",
 		Fields: []string{boundary.ParameterSpendEffects, boundary.ParameterRecipients, boundary.ParameterRecipientScope,
-			boundary.ParameterListEncoding, boundary.ParameterMaxFee},
+			boundary.ParameterListEncoding, boundary.ParameterMaxFee, boundary.ParameterKeyregMaxFee},
 	}
 )
 

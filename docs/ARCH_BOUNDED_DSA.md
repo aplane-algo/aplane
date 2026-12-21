@@ -10,12 +10,15 @@ rekeys, and listed rekeys on a cosigned account) are implemented.
 
 It also freezes `plain1`, the plain host's contract, which shares `bounded2`'s
 durable record, overlays, argument layout and planner and differs only in what
-the host allows: see [The plain1 contract](#the-plain1-contract). Everything
-else in this document describes `bounded2` unless it names `plain1`.
+the host allows: see [The plain1 contract](#the-plain1-contract). And it freezes
+`bounded3`, `bounded2` with key registrations and two optional fee ceilings:
+see [The bounded3 contract](#the-bounded3-contract). Everything else in this
+document describes `bounded2` unless it names `plain1` or `bounded3`.
 
 Canonical encodings and golden vectors from development builds are not a
 compatibility contract; keys derived from them must be recreated. The encodings
-and vectors in this document are the `bounded2` compatibility baseline.
+and vectors in this document are the `bounded2` compatibility baseline, and
+golden vector 5 is `bounded3`'s.
 
 ## Purpose and Authority
 
@@ -135,8 +138,10 @@ complete value-spending policy.
 | Online cosigner endpoints | `POST /plan`, `POST /sign/component`, `POST /sign/assemble` |
 | Bundled composed templates | none; the plain hosts `aplane.falcon1024.v1`, `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` offer the allowlist and limits-only shapes |
 
-`bounded2` is the only contract a bounded shape or template declares (a plain host
-account without bounds declares `plain1`), and neither has protocol aliases. Flow labels version the client/server choreography, not the contract.
+`bounded2` is the only contract a composed template declares; a plain host's
+bounded shape declares `bounded2`, or `bounded3` when it takes key
+registrations, and a plain host account without bounds declares `plain1`. None
+has protocol aliases. Flow labels version the client/server choreography, not the contract.
 An account without a cosigner signs through ordinary `/sign` and advertises no
 flow. A cosigned
 account advertises `cosigned2`, minted when a base component's need for the
@@ -280,7 +285,7 @@ decision names its rule:
 
 | Rule | Path | When |
 |---|---|---|
-| `fee_ceiling` | refused | `Fee` exceeds the declared ceiling (`bounded2`; `plain1` declares none) |
+| `fee_ceiling` | refused | `Fee` exceeds the declared ceiling for the transaction's type (`bounded2` has one; on `bounded3` a key registration takes `keyreg_max_fee` and every other type `max_fee`, either of which may be absent; `plain1` declares none) |
 | `open_spend` | spend | on `plain1`, any transaction without `RekeyTo`: every type, closes, asset closes and clawback included |
 | `spend_allowed` | spend | a pure spend of a declared effect |
 | `spend_not_declared` | refused | a pure spend of an effect the account does not declare |
@@ -289,7 +294,8 @@ decision names its rule:
 | `rekey_refused` | refused | a pure rekey under `rekey: refused` with no list |
 | `hybrid_rekey` | refused | a nonzero `RekeyTo` on anything but a pure rekey |
 | `denied_effect` | refused | a close, asset close, or clawback |
-| `denied_type` | refused | any other transaction type than `pay` and `axfer` |
+| `keyreg_nonparticipation` | refused | on `bounded3`, a key registration that sets `Nonparticipation` |
+| `denied_type` | refused | any other transaction type than `pay` and `axfer`, and on `bounded3` `keyreg` |
 
 The declaration says only that a list exists. Whether a target is on it is the
 signer's to check, against the account's stored entries, when it plans the listed
@@ -318,7 +324,7 @@ The framework danger predicates are:
 `Fee` is a bounded outflow, not an authority effect, and is checked on every path.
 Unknown transaction types reject because the program admits only explicit
 `pay` and `axfer` values. `keyreg`, `acfg`, `afrz`, `appl`, state proof, and
-heartbeat transactions are denied.
+heartbeat transactions are denied; `bounded3` admits `keyreg` as well.
 
 The implementation manifest and the independent inventory have different
 owners. The manifest drives code generation and off-chain classification. The
@@ -461,6 +467,119 @@ check alone, with no `host` record. It is the
 composition base every bounded account names, the program of restored plain keys,
 and an account of its own once the type is enabled.
 
+## The bounded3 contract
+
+`bounded3` is `bounded2` with one more spend effect, `keyreg`, and with both of
+its fee ceilings optional. `bounded2` is frozen, so the capability is a new
+contract: a plain host's shape declares `bounded3` exactly when its spend
+effects include `keyreg`, and every `bounded2` shape, program, fingerprint,
+digest and golden vector is unchanged. It is stored in the same `host` record,
+with the same overlays, argument layout and planner:
+
+| Property | `bounded3` value |
+|---|---|
+| Contract identifier | `bounded3` |
+| Spending bases | the plain hosts': Falcon-1024, Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS |
+| TEAL version | 13 |
+| Spend effects | a closed subset of `pay`, `axfer`, `asset_opt_in`, `keyreg` that contains `keyreg`, in that frozen order |
+| Compiled `max_fee` | optional, with no default; 0 to 2^53 - 1; caps every transaction but a key registration |
+| Compiled `keyreg_max_fee` | optional, with no default; 0 to 2^53 - 1; caps a key registration |
+| Fee gate | one of four forms, before the `RekeyTo` dispatch (below) |
+| Layer 3 | as `bounded2`; a key registration never reaches it |
+| Rekey setting, rekey-to list | as `bounded2` |
+| Cosigner | none yet: the signer refuses a cosigned `bounded3` account, at prepare and again at generation, until the cosigned client and SDKs read a key registration's own ceiling |
+| Templates | cannot declare `bounded3`: a composed template's TEAL would not see a key registration |
+| Flow labels | none (ordinary `/sign`) |
+
+### The fee gate
+
+Each combination of the two optional ceilings has its own gate, `F` the
+compiled `max_fee` and `K` the compiled `keyreg_max_fee`:
+
+| Ceilings | Gate | Opcodes |
+|---|---|---:|
+| neither | none | 0 |
+| `max_fee` only | `txn TypeEnum; pushint 2; ==; txn Fee; pushint F; <=; \|\|; assert` | 8 |
+| `keyreg_max_fee` only | `txn TypeEnum; pushint 2; !=; txn Fee; pushint K; <=; \|\|; assert` | 8 |
+| both | `txn Fee; pushint F; pushint K; txn TypeEnum; pushint 2; ==; select; <=; assert` | 9 |
+
+Every form keeps O11's order: the spending signature, the fee gate, then the
+`RekeyTo` dispatch. A pure rekey is a payment, so it takes `max_fee` when there
+is one. With no ceiling for a transaction's type nothing limits its fee, as on
+`plain1`; generation neither refuses nor warns about that. A plain host's
+standard `bounded3` program has no gate; each ceiling a request names selects
+the same shape compiled with that gate, with its own fingerprint.
+
+### Key registration normal form
+
+After the danger predicates the envelope dispatches `TypeEnum == keyreg` to
+`__aplane_bounded1_effect_keyreg`, which runs `txn Nonparticipation; !; assert`
+and accepts. A key registration on `bounded3`:
+
+- has all four danger fields equal to `ZeroAddress`, so it never rekeys;
+- has `Nonparticipation` false: giving up participation is permanent, so it is
+  refused (`keyreg_nonparticipation`);
+- has `Fee <= keyreg_max_fee` when the account has that ceiling; and
+- leaves `VotePK`, `SelectionPK`, `StateProofPK`, `VoteFirst`, `VoteLast` and
+  `VoteKeyDilution` free, which the protocol checks together, so the account can
+  go online, rotate its participation keys and go offline.
+
+It runs no Layer 3 and no author TEAL, and has no recipient. A cosigned account
+would call the cosigner check from that branch, as on any spend. The signer
+derives no argument for it: its slots are those of the spend path.
+[`BOUNDED3_EFFECT_CLASSIFICATIONS.json`](BOUNDED3_EFFECT_CLASSIFICATIONS.json) is
+`bounded3`'s judgment of the protocol surface, owned apart from the manifest,
+and `TestIndependentInventoryTellsTheContractsApart` and
+`TestIndependentInventoryAccountsForEveryKeyregField` compare the two.
+
+An incentive-eligible key registration pays 2,000,000 microAlgos on top of its
+fee. The signer only adds to a client's fee, so the registration keeps that
+charge, and a `keyreg_max_fee` below 2,000,000 plus its path's own fee can't
+pay its own way; a plain host warns about it at generation. See
+[FEE_HANDLING.md](FEE_HANDLING.md).
+
+### Canonical encoding and golden vector 5
+
+In the canonical bounded profile, `bounded3` replaces `bounded2`'s `u64(max_fee)`
+with each ceiling's presence, `max_fee` then `keyreg_max_fee`: `u32(0)` when it
+is absent, or `u32(1) || u64(value)`. 0 is a valid ceiling, so absence can't be
+a value. Everything else is encoded as on `bounded2`.
+
+This vector uses the fullest `bounded3` shape without a cosigner on
+`aplane.falcon1024.v1`: all four spend effects, `merkle_allowlist` over golden
+vector 3's two recipients, and `only_these` over its rekey-to list, with
+`keyreg_max_fee: 2010000` and no `max_fee`. Its profile carries
+`u32(4) || field("pay") || field("axfer") || field("asset_opt_in") ||
+field("keyreg") || u32(0) || u32(1) || u64(2010000) || field("refused")`. The
+digest is reproduced from the profile and behavior bytes by the rules in this
+document; `TestBounded3GoldenVector` pins it.
+
+```text
+selected_fingerprint:
+  1:987b17c86a9a1203b5cf08182b029cd339e9749bcc25a271d85bb7415d57bc8c
+base_primitive: falcon1024-v1
+canonical_bounded_profile_length: 529
+canonical_bounded_profile_sha512_256:
+  098828e662647f4c0f9d72b4f4337b3339815f11714cf7fc5e725e70b907d90e
+canonical_behavior_parameters_length: 257
+canonical_behavior_parameters_sha512_256:
+  ef251a9846a378b242c0d1deafb42b9c3b65ea516df6198de25582bb7c68b26b
+boundary_digest:
+  fc25d591d39832fecc8f5e976be81db366abd92cd2c6f5d327e3951b0eb0c012
+```
+
+### Agreement
+
+The O4 agreement harness (`internal/signerapp/signing/host_agreement_test.go`)
+runs every `bounded3` shape without a cosigner on Falcon-1024 and Ed25519, over
+fee ceilings that take each of the four gate forms, on a corpus with key
+registrations that go online, go offline and give up participation, at fees 0,
+`F`, `F + 1`, `K` and `K + 1`. Its mutants swap the ceilings, key the select or
+a single-ceiling gate on the wrong type, drop the gate or add one, lower the
+keyreg ceiling, drop the `Nonparticipation` check, send the key registration
+through Layer 3, and render the keyreg branch on a `bounded2` shape; each is
+caught.
+
 ## Canonical Encoding
 
 All hashes in this section use SHA-512/256. `u32(x)` and `u64(x)` are unsigned
@@ -479,6 +598,10 @@ canonical_bounded_profile =
   u32(count(spend_effects)) ||
     field(effect_0) || ... || field(effect_n) ||
   u64(max_fee) ||                      (bounded2 only)
+  u32(max_fee_present) ||              (bounded3 only)
+    if present: u64(max_fee) ||
+  u32(keyreg_max_fee_present) ||       (bounded3 only)
+    if present: u64(keyreg_max_fee) ||
   field(rekey) ||
   u32(rekey_list_present) ||
     if present: field("rekey_list1") || u32(4) ||
@@ -493,8 +616,8 @@ canonical_bounded_profile =
   u32(count(argument_layout)) || canonical_argument_slots
 ```
 
-`contract` is `bounded2` or `plain1`. Spend effects use frozen order `pay`, `axfer`,
-`asset_opt_in`. Duplicates are invalid. On `bounded2` empty spend sets are invalid;
+`contract` is `bounded2`, `bounded3` or `plain1`. Spend effects use frozen order `pay`, `axfer`,
+`asset_opt_in`, then on `bounded3` `keyreg`. Duplicates are invalid. On `bounded2` empty spend sets are invalid;
 on `plain1` the set is always empty. `asset_opt_in` is the zero-amount
 self-receiver asset-transfer form and is authorized independently from `axfer`.
 On `bounded2` `max_fee` must be present; any value from 0 to 2^53 - 1 is valid. A `plain1`
@@ -1039,7 +1162,7 @@ request. How signer policy and the approval text treat a listed target is in
 
 ## Host Boundary Digest
 
-Every plain host account with a contract, `plain1` or `bounded2`, has a comparison
+Every plain host account with a contract, `plain1`, `bounded2` or `bounded3`, has a comparison
 digest. Using the field encoding above:
 
 ```text

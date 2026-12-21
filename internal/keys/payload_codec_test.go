@@ -167,7 +167,7 @@ func TestBoundedPayloadMetadataRoundTrip(t *testing.T) {
 	payload.CreatedAt = canonicalTestTime
 	payloadWithOpcodeProfile(t, payload, true)
 	metadata := &hostmeta.Metadata{
-		Contract: hostmeta.BoundedContract,
+		Contract: hostmeta.Bounded2Contract,
 		BaseSignatureArgLayout: hostmeta.SignatureArgLayout{
 			Count: 1, MaxSizes: []int{4},
 		},
@@ -195,7 +195,7 @@ func TestBoundedPayloadMetadataRoundTrip(t *testing.T) {
 	if parsed.SigningMetadataVersion != CurrentSigningMetadataVersion {
 		t.Fatalf("SigningMetadataVersion = %d, want %d", parsed.SigningMetadataVersion, CurrentSigningMetadataVersion)
 	}
-	if got := parsed.Host; got == nil || got.Contract != hostmeta.BoundedContract || got.Rekey != hostmeta.RekeySpendingKey || got.ArgumentBytesForPath(hostmeta.PathSpend) != 4 {
+	if got := parsed.Host; got == nil || got.Contract != hostmeta.Bounded2Contract || got.Rekey != hostmeta.RekeySpendingKey || got.ArgumentBytesForPath(hostmeta.PathSpend) != 4 {
 		t.Fatalf("Host = %#v", got)
 	}
 
@@ -237,7 +237,7 @@ func TestBoundedCombinedLayer3PolicyPayloadRoundTrip(t *testing.T) {
 				})
 			}
 			if err := payload.SetHost(&hostmeta.Metadata{
-				Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: layout, ArgumentLayout: slots,
+				Contract: hostmeta.Bounded2Contract, BaseSignatureArgLayout: layout, ArgumentLayout: slots,
 				Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(1_000)), Layer3Policy: test.policy}, Rekey: hostmeta.RekeyRefused, DerivedArgs: test.derived,
 			}); err != nil {
 				t.Fatalf("SetHost() error = %v", err)
@@ -275,7 +275,7 @@ func TestBoundedCosignerPayloadMetadataRoundTrip(t *testing.T) {
 	payload.CreatedAt = canonicalTestTime
 	payloadWithOpcodeProfile(t, payload, true)
 	metadata := &hostmeta.Metadata{
-		Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{4}},
+		Contract: hostmeta.Bounded2Contract, BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{4}},
 		Bounds: &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(1_000)), Layer3Policy: hostmeta.Layer3PolicyCustom}, Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
 			Contract: hostmeta.CosignerContractV2, ComponentKeyType: hostmeta.DefaultCosignerComponentKeyType,
@@ -332,7 +332,7 @@ func cosignedTestPayload(t *testing.T, componentKeyType, recordedType string) *P
 	payload.CreatedAt = canonicalTestTime
 	payloadWithOpcodeProfile(t, payload, true)
 	metadata := &hostmeta.Metadata{
-		Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{4}},
+		Contract: hostmeta.Bounded2Contract, BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{4}},
 		Bounds: &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(1_000)), Layer3Policy: hostmeta.Layer3PolicyCustom}, Rekey: hostmeta.RekeyRefused,
 		Cosigner: &hostmeta.CosignerAuthorization{
 			Contract: hostmeta.CosignerContractV2, ComponentKeyType: componentKeyType,

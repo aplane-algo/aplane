@@ -941,8 +941,12 @@ type PrepareGenerateKeyMessage struct {
 // PreparedHostBounds is what a prepared bounded host enforces on a spend.
 type PreparedHostBounds struct {
 	SpendEffects []string `json:"spend_effects"`
-	MaxFee       uint64   `json:"max_fee"`
-	Layer3Policy string   `json:"layer3_policy"`
+	// MaxFee is nil for a bounded3 account with no transfer ceiling.
+	MaxFee *uint64 `json:"max_fee,omitempty"`
+	// KeyregMaxFee is a bounded3 account's key registration ceiling, nil
+	// for none.
+	KeyregMaxFee *uint64 `json:"keyreg_max_fee,omitempty"`
+	Layer3Policy string  `json:"layer3_policy"`
 	// RecipientsParameter names the creation parameter holding the recipient
 	// list Layer3Policy enforces. A policy with a list and no name here is
 	// one whose list can't be told from the account's other parameters.

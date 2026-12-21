@@ -449,7 +449,7 @@ func TestTheLargestInspectionPageFitsAFrame(t *testing.T) {
 		page.Keys = append(page.Keys, adminproto.DeploymentKey{
 			Selector: strings.Repeat("A", maxSelectorLength), KeyType: strings.Repeat("t", 128), Label: long,
 			Host: &adminproto.PreparedHostProfile{CosignerRequiredOn: []string{hostmeta.PathSpend, hostmeta.PathSpendingRekey}, CosignerKeyType: strings.Repeat("t", 128),
-				Bounds: &adminproto.PreparedHostBounds{SpendEffects: []string{"pay", "axfer", "asset_opt_in"}, MaxFee: math.MaxUint64}},
+				Bounds: &adminproto.PreparedHostBounds{SpendEffects: []string{"pay", "axfer", "asset_opt_in"}, MaxFee: new(uint64(math.MaxUint64))}},
 			RecipientsDigest: strings.Repeat("f", 64), CosignerKeyID: strings.Repeat("f", 64), ReferenceNames: names, PolicySHA256: strings.Repeat("f", 64),
 		})
 	}
@@ -609,7 +609,7 @@ func TestDeploymentKeyContract(t *testing.T) {
 	if key.BaseKeyType != "test.base.v1" || key.TemplateProvenanceStatus != lsigprovider.TemplateProvenanceStatusUnavailable || key.Recipients != 3 || key.RecipientsDigest != digest || key.RekeyTargets != 2 || key.CosignerKeyID != id {
 		t.Fatalf("key = %+v", key)
 	}
-	if h := key.Host; h == nil || h.Bounds == nil || h.Bounds.MaxFee != fee || !h.CosignerRequired || h.CosignerKeyType != witness.Ed25519V1 || !h.RekeyList ||
+	if h := key.Host; h == nil || h.Bounds == nil || h.Bounds.MaxFee == nil || *h.Bounds.MaxFee != fee || !h.CosignerRequired || h.CosignerKeyType != witness.Ed25519V1 || !h.RekeyList ||
 		!slices.Equal(h.CosignerRequiredOn, []string{hostmeta.PathSpend}) {
 		t.Fatalf("host = %+v", key.Host)
 	}

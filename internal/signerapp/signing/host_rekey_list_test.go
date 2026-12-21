@@ -47,7 +47,7 @@ func listTestAccount(t *testing.T) (*hostmeta.Metadata, map[string]string) {
 		Paths: hostmeta.ArgumentPathMask{Spend: hostmeta.ArgForbidden, SpendingRekey: hostmeta.ArgForbidden, ListedRekey: hostmeta.ArgRequired},
 	})
 	metadata := &hostmeta.Metadata{
-		Contract: hostmeta.BoundedContract, BaseSignatureArgLayout: layout, ArgumentLayout: slots,
+		Contract: hostmeta.Bounded2Contract, BaseSignatureArgLayout: layout, ArgumentLayout: slots,
 		Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(5_000)), Layer3Policy: hostmeta.Layer3PolicyCustom}, Rekey: hostmeta.RekeyRefused,
 		RekeyList: &hostmeta.RekeyList{Contract: hostmeta.RekeyListContractV1, Depth: rekeylist.Depth, RootHex: hex.EncodeToString(root[:])},
 		DerivedArgs: []hostmeta.DerivedArg{{

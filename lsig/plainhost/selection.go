@@ -22,8 +22,8 @@ import (
 // selection is the shape and canonical values one bounds request resolves to.
 type selection struct {
 	shape Shape
-	// maxFee is the fee ceiling the shape is compiled with.
-	maxFee uint64
+	// fees is the fee ceilings the shape is compiled with.
+	fees   fees
 	values map[string]string
 }
 
@@ -53,7 +53,7 @@ func selectShape(params map[string]string, defs []lsigprovider.ParameterDef, def
 	if err != nil {
 		return nil, err
 	}
-	maxFee, err := canonicalMaxFee(params, defaultMaxFee)
+	shapeFees, err := canonicalFees(params, spend, defaultMaxFee)
 	if err != nil {
 		return nil, err
 	}
@@ -87,12 +87,18 @@ func selectShape(params map[string]string, defs []lsigprovider.ParameterDef, def
 	if anyRecipient {
 		values[boundary.ParameterRecipientScope] = boundary.RecipientScopeAny
 	}
-	// Likewise only a ceiling other than the base's default.
-	if maxFee != defaultMaxFee {
-		values[boundary.ParameterMaxFee] = strconv.FormatUint(maxFee, 10)
+	// Likewise only a ceiling the shape doesn't have by default: on bounded2
+	// one other than the base's default, and on bounded3, which has no
+	// default, any.
+	standard := standardFees(Shape{Spend: spend}, defaultMaxFee)
+	if !hostmeta.EqualMaxFee(shapeFees.maxFee, standard.maxFee) {
+		values[boundary.ParameterMaxFee] = strconv.FormatUint(*shapeFees.maxFee, 10)
+	}
+	if shapeFees.keyregMaxFee != nil {
+		values[boundary.ParameterKeyregMaxFee] = strconv.FormatUint(*shapeFees.keyregMaxFee, 10)
 	}
 	return &selection{
-		maxFee: maxFee,
+		fees: shapeFees,
 		shape: Shape{
 			Arrangement: overlays.arrangement, Spend: spend, Encoding: encoding, AnyRecipient: anyRecipient,
 		},
@@ -294,14 +300,30 @@ func canonicalRecipientScope(params map[string]string) (string, error) {
 	}
 }
 
-// canonicalMaxFee returns the fee ceiling, the base's default when the request
-// names none.
-func canonicalMaxFee(params map[string]string, defaultMaxFee uint64) (uint64, error) {
-	value, present := params[boundary.ParameterMaxFee]
-	if !present {
-		return defaultMaxFee, nil
+// canonicalFees returns the fee ceilings a request names for its transfer
+// kinds. bounded2 takes max_fee, the base's default when the request names
+// none, and no keyreg_max_fee. bounded3 takes either, both or neither, with no
+// default, so an absent ceiling is none.
+func canonicalFees(params map[string]string, spend []txeffects.SpendEffect, defaultMaxFee uint64) (fees, error) {
+	shapeFees := standardFees(Shape{Spend: spend}, defaultMaxFee)
+	if value, present := params[boundary.ParameterMaxFee]; present {
+		fee, err := boundary.ParseFeeCeiling(boundary.ParameterMaxFee, value)
+		if err != nil {
+			return fees{}, err
+		}
+		shapeFees.maxFee = &fee
 	}
-	return boundary.ParseMaxFee(value)
+	if value, present := params[boundary.ParameterKeyregMaxFee]; present {
+		if !slices.Contains(spend, txeffects.SpendEffectKeyreg) {
+			return fees{}, fmt.Errorf("%s needs %s among the %s", boundary.ParameterKeyregMaxFee, txeffects.SpendEffectKeyreg, boundary.ParameterSpendEffects)
+		}
+		fee, err := boundary.ParseFeeCeiling(boundary.ParameterKeyregMaxFee, value)
+		if err != nil {
+			return fees{}, err
+		}
+		shapeFees.keyregMaxFee = &fee
+	}
+	return shapeFees, nil
 }
 
 func canonicalSpend(value string) ([]txeffects.SpendEffect, error) {

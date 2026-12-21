@@ -863,12 +863,28 @@ func TestVerifyHostPlanIntegrity(t *testing.T) {
 	}
 
 	drifted := hostmeta.Clone(metadata)
-	drifted.Bounds.MaxFee = new(*drifted.FeeCeiling() - 1)
+	drifted.Bounds.MaxFee = new(*drifted.FeeCeilingFor(types.PaymentTx) - 1)
 	changed := &coresigning.KeyMaterial{
 		Host: drifted,
 	}
 	if err := verifyHostPlanIntegrity(item, changed); err == nil || err.Kind != ErrorInternal {
 		t.Fatalf("metadata drift: error = %#v, want internal", err)
+	}
+
+	// A bounded3 account's keyreg ceiling, set or changed, is drift too.
+	keyreg := hostmeta.Clone(metadata)
+	keyreg.Contract, keyreg.Bounds.SpendEffects = hostmeta.Bounded3Contract, append(keyreg.Bounds.SpendEffects, hostmeta.SpendEffectKeyreg)
+	keyreg.Bounds.KeyregMaxFee = new(uint64(2_010_000))
+	keyregItem := &hostPlanItem{Path: hostPathPureSpend, Metadata: hostmeta.Clone(keyreg)}
+	if err := verifyHostPlanIntegrity(keyregItem, &coresigning.KeyMaterial{Host: hostmeta.Clone(keyreg)}); err != nil {
+		t.Fatalf("matching bounded3 metadata: unexpected error %v", err)
+	}
+	for _, fee := range []*uint64{nil, new(uint64(2_010_001))} {
+		keyregChanged := hostmeta.Clone(keyreg)
+		keyregChanged.Bounds.KeyregMaxFee = fee
+		if err := verifyHostPlanIntegrity(keyregItem, &coresigning.KeyMaterial{Host: keyregChanged}); err == nil || err.Kind != ErrorInternal {
+			t.Fatalf("keyreg ceiling drift to %v: error = %#v, want internal", fee, err)
+		}
 	}
 
 	rekeyChanged := hostmeta.Clone(metadata)

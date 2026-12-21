@@ -72,6 +72,9 @@ type BoundedAuthorizationSpec struct {
 	Contract     string   `yaml:"contract"`
 	SpendEffects []string `yaml:"spend_effects"`
 	MaxFee       *uint64  `yaml:"max_fee"`
+	// KeyregMaxFee is a bounded3 account's key registration ceiling. A YAML
+	// template can't set it: bounded3 is the plain hosts' alone.
+	KeyregMaxFee *uint64 `yaml:"-"`
 	// Rekey is refused, spending_key, only_these (refused with a rekey-to list),
 	// or plus_cosigned (spending_key with a rekey-to list, which needs a cosigner).
 	Rekey       string                  `yaml:"rekey"`

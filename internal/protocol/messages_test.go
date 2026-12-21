@@ -1046,7 +1046,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				KeyType:     "aplane.falcon1024.v1",
 				Host: &PreparedHostProfile{
 					Rekey:  "refused",
-					Bounds: &PreparedHostBounds{SpendEffects: []string{"pay"}, MaxFee: 2_000, Layer3Policy: "none"},
+					Bounds: &PreparedHostBounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(2_000)), Layer3Policy: "none"},
 				},
 			},
 			wantMap: map[string]any{
@@ -1094,7 +1094,7 @@ func TestCoreMessageJSONShapes(t *testing.T) {
 				KeyType:     "aplane.falcon1024.v1",
 				Host: &PreparedHostProfile{
 					Rekey:  "refused",
-					Bounds: &PreparedHostBounds{SpendEffects: []string{"pay"}, MaxFee: 0, Layer3Policy: "none"},
+					Bounds: &PreparedHostBounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(0)), Layer3Policy: "none"},
 				},
 				Warnings: []string{"Fee limit 0 is too low to pay alone. A transaction on its own costs more: spend (at least 2000).", "a second note"},
 			},

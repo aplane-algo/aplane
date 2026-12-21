@@ -8,6 +8,7 @@ import (
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/policy"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/txeffects"
@@ -70,7 +71,7 @@ func TestPolicyClawbackExceptionCannotWeakenBoundedClassification(t *testing.T) 
 		AssetTransferTxnFields: types.AssetTransferTxnFields{AssetSender: sender},
 	}
 
-	classification := txeffects.Classify(txn)
+	classification := classifyBounded2(txn)
 	if !classification.Facts.Has(txeffects.EffectClawback) || classification.Shape != txeffects.ShapeDeniedEffect {
 		t.Fatalf("classification = %+v, want conservative clawback denial", classification)
 	}
@@ -80,4 +81,13 @@ func TestPolicyClawbackExceptionCannotWeakenBoundedClassification(t *testing.T) 
 	if lints := policy.CheckTxnPolicyLints(txn, &policy.Config{TransactionTypes: policytest.AllowAllTypes(), RejectClawback: true}, nil); len(lints) != 0 {
 		t.Fatalf("lints = %#v, want policy-specific same-sender exception", lints)
 	}
+}
+
+// classifyBounded2 classifies txn under bounded2's manifest.
+func classifyBounded2(txn types.Transaction) txeffects.Classification {
+	manifest, err := txeffects.BoundedManifest(hostmeta.Bounded2Contract)
+	if err != nil {
+		panic(err)
+	}
+	return txeffects.Classify(manifest, txn)
 }

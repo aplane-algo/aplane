@@ -44,7 +44,12 @@ func ParseTemplateSpec(data []byte) (*TemplateSpec, error) {
 // templateBaseRules answers the questions a template asks about its base.
 type templateBaseRules struct {
 	registered     func(baseKeyType string) bool
-	allowsCosigner func(baseKeyType string) bool
+	allowsCosigner func(contract, baseKeyType string) bool
+	// hostProgram is set for a plain host's own program, which alone may be
+	// bounded3. A key registration accepts before author TEAL, so an
+	// installed template that took one would break "author TEAL can only
+	// narrow".
+	hostProgram bool
 }
 
 var productionTemplateBaseRules = templateBaseRules{
@@ -53,10 +58,10 @@ var productionTemplateBaseRules = templateBaseRules{
 }
 
 // boundedContractAllowsCosigner reports whether the generation support policy
-// admits a cosigner on a bounded2 account over baseKeyType. The policy is the
+// admits a cosigner on a bounded account over baseKeyType. The policy is the
 // one record of which bases the cosigner workflow is reviewed for.
-func boundedContractAllowsCosigner(baseKeyType string) bool {
-	support, ok := productionHostGenerationPolicy(hostmeta.BoundedContract, baseKeyType)
+func boundedContractAllowsCosigner(contract, baseKeyType string) bool {
+	support, ok := productionHostGenerationPolicy(contract, baseKeyType)
 	return ok && support.cosigner
 }
 
@@ -83,6 +88,9 @@ func validateTemplateSpec(spec *TemplateSpec, rules templateBaseRules) error {
 			return fmt.Errorf("parameter %q is framework-injected or reserved and cannot be declared by the author", parameter.Name)
 		}
 	}
+	if spec.Bounded != nil && spec.Bounded.Contract == hostmeta.Bounded3Contract && !rules.hostProgram {
+		return fmt.Errorf("bounded.contract %s is the plain hosts' alone: a key registration would bypass the template's TEAL", hostmeta.Bounded3Contract)
+	}
 	if spec.SchemaVersion < 2 {
 		if spec.Bounded != nil {
 			return fmt.Errorf("schema_version 1 does not support bounded")
@@ -94,7 +102,7 @@ func validateTemplateSpec(spec *TemplateSpec, rules templateBaseRules) error {
 		if _, err := boundedProfileFromTemplate(spec.Bounded); err != nil {
 			return err
 		}
-		if spec.Bounded.Cosigner != nil && !rules.allowsCosigner(spec.BaseKeyType) {
+		if spec.Bounded.Cosigner != nil && !rules.allowsCosigner(spec.Bounded.Contract, spec.BaseKeyType) {
 			return fmt.Errorf("bounded.cosigner is not reviewed for base_key_type %q", spec.BaseKeyType)
 		}
 		if len(spec.RuntimeArgs) != 0 {
@@ -157,8 +165,12 @@ func NewHostProviderFromTemplateSpec(spec *TemplateSpec, base BaseRegistration, 
 		return nil, fmt.Errorf("a host program must name its base %q as its key type and base", base.BaseKeyType)
 	}
 	rules := templateBaseRules{
-		registered:     func(baseKeyType string) bool { return baseKeyType == base.BaseKeyType },
-		allowsCosigner: boundedContractAllowsCosigner,
+		registered: func(baseKeyType string) bool { return baseKeyType == base.BaseKeyType },
+		// Admission is CheckGenerationSupport's: a host builds every program in
+		// its grammar, including ones it may not yet generate, such as a
+		// cosigned bounded3 account.
+		allowsCosigner: func(string, string) bool { return true },
+		hostProgram:    true,
 	}
 	if err := validateTemplateSpec(spec, rules); err != nil {
 		return nil, err
@@ -393,10 +405,10 @@ func boundedProfileFromTemplate(spec *generictemplate.BoundedAuthorizationSpec) 
 	if spec.Contract == hostmeta.PlainContract {
 		return nil, fmt.Errorf("bounded.contract %s is the plain host's, which templates don't declare", hostmeta.PlainContract)
 	}
-	if spec.MaxFee == nil {
+	if spec.MaxFee == nil && spec.Contract != hostmeta.Bounded3Contract {
 		return nil, fmt.Errorf("bounded.max_fee is required")
 	}
-	bounds := &ProfileBounds{MaxFee: new(*spec.MaxFee)}
+	bounds := &ProfileBounds{MaxFee: hostmeta.CloneMaxFee(spec.MaxFee), KeyregMaxFee: hostmeta.CloneMaxFee(spec.KeyregMaxFee)}
 	profile := &HostProfile{Contract: spec.Contract, Bounds: bounds}
 	if spec.Cosigner != nil {
 		// A template's cosigner is the default type; only a plain host's
@@ -424,6 +436,8 @@ func boundedProfileFromTemplate(spec *generictemplate.BoundedAuthorizationSpec) 
 			bounds.SpendEffects = append(bounds.SpendEffects, txeffects.SpendEffectAxfer)
 		case string(txeffects.SpendEffectAssetOptIn):
 			bounds.SpendEffects = append(bounds.SpendEffects, txeffects.SpendEffectAssetOptIn)
+		case string(txeffects.SpendEffectKeyreg):
+			bounds.SpendEffects = append(bounds.SpendEffects, txeffects.SpendEffectKeyreg)
 		default:
 			return nil, fmt.Errorf("bounded.spend_effects contains unsupported effect %q", effect)
 		}

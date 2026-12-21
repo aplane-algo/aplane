@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/protocol"
 	signerapproval "github.com/aplane-algo/aplane/internal/signerapp/approval"
 	"github.com/aplane-algo/aplane/internal/txnreview"
@@ -739,7 +740,8 @@ func protocolHostProfile(profile *adminproto.PreparedHostProfile) *protocol.Prep
 	if bounds := profile.Bounds; bounds != nil {
 		out.Bounds = &protocol.PreparedHostBounds{
 			SpendEffects: bounds.SpendEffects,
-			MaxFee:       bounds.MaxFee,
+			MaxFee:       hostmeta.CloneMaxFee(bounds.MaxFee),
+			KeyregMaxFee: hostmeta.CloneMaxFee(bounds.KeyregMaxFee),
 			Layer3Policy: bounds.Layer3Policy,
 
 			RecipientsParameter: bounds.RecipientsParameter,

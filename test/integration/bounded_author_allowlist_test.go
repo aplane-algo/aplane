@@ -113,7 +113,7 @@ teal: |
   $hash
   ==
   assert
-`, encoding.name, encoding.name, hostmeta.BoundedContract, hostmeta.RekeySpendingKey, encoding.policy, encoding.derivedArg, encoding.maxItems, encoding.preimageAt)
+`, encoding.name, encoding.name, hostmeta.Bounded2Contract, hostmeta.RekeySpendingKey, encoding.policy, encoding.derivedArg, encoding.maxItems, encoding.preimageAt)
 }
 
 func authorAllowlistHash() string {

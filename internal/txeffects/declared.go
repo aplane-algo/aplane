@@ -32,6 +32,12 @@ const (
 	RuleFeeCeiling       Rule = "fee_ceiling"
 	RuleSpendAllowed     Rule = "spend_allowed"
 	RuleSpendNotDeclared Rule = "spend_not_declared"
+	// RuleKeyregNonparticipation refuses a bounded3 key registration that
+	// marks the account nonparticipating, which is permanent. The program
+	// refuses it too, and the classifier must agree with the program (O4);
+	// the signer's node invariant refuses it again for every key, so the rule
+	// is deliberately layered.
+	RuleKeyregNonparticipation Rule = "keyreg_nonparticipation"
 	// RuleOpenSpend sends a plain host's transaction that doesn't rekey to the
 	// spend path: a plain host has no host rules, and its cosigner's policy
 	// restricts what gets signed.
@@ -61,9 +67,10 @@ type Decision struct {
 }
 
 // ClassifyFor decides which path, if any, a declaration admits a transaction on.
-// It checks the fee ceiling first, then the transaction's shape against what the
-// declaration allows. A bounded host refuses closes, clawback, hybrid rekeys and
-// every transaction type outside its spend effects. A plain host takes every
+// It checks the fee ceiling for the transaction's type first, then the
+// transaction's shape against what the declaration allows. A bounded host
+// refuses closes, clawback, hybrid rekeys, every transaction type outside its
+// spend effects, and a nonparticipating key registration. A plain host takes every
 // transaction that doesn't rekey as a spend, and refuses only a rekey that isn't
 // pure. An invalid declaration is an error, not a refusal, so a corrupt
 // declaration can't be mistaken for a policy decision.
@@ -75,28 +82,43 @@ func ClassifyFor(txn types.Transaction, declaration hostmeta.PathDeclaration) (D
 	if err := hostmeta.CheckBounds(contract, bounds != nil); err != nil {
 		return Decision{}, err
 	}
-	if bounds != nil {
-		// Bounds without a ceiling are corrupt, not unlimited.
-		if err := hostmeta.ValidateMaxFee(bounds.MaxFee); err != nil {
-			return Decision{}, err
-		}
-	}
 	refuse := func(decision Decision, rule Rule, reason string) (Decision, error) {
 		decision.Path, decision.Rule, decision.Reason = PathRefused, rule, reason
 		return decision, nil
 	}
+	if bounds == nil {
+		decision := Decision{Classification: Classify(boundedManifest, txn)}
+		if !decision.Facts.Has(EffectRekey) {
+			return classifyOpenSpend(txn, decision, refuse)
+		}
+		return classifyShape(txn, declaration, decision, refuse)
+	}
+	// A bounded2 account without a ceiling is corrupt, not unlimited.
+	if err := hostmeta.ValidateFeeCeilings(contract, bounds.MaxFee, bounds.KeyregMaxFee); err != nil {
+		return Decision{}, err
+	}
+	manifest, err := BoundedManifest(contract)
+	if err != nil {
+		return Decision{}, err
+	}
+	decision := Decision{Classification: Classify(manifest, txn)}
+	if ceiling := bounds.FeeCeilingFor(txn.Type); ceiling != nil && uint64(txn.Fee) > *ceiling {
+		return refuse(decision, RuleFeeCeiling, fmt.Sprintf("%s fee %d exceeds account maximum %d", contract, txn.Fee, *ceiling))
+	}
+	return classifyShape(txn, declaration, decision, refuse)
+}
 
-	decision := Decision{Classification: Classify(txn)}
-	if bounds != nil && uint64(txn.Fee) > *bounds.MaxFee {
-		return refuse(decision, RuleFeeCeiling, fmt.Sprintf("%s fee %d exceeds account maximum %d", contract, txn.Fee, *bounds.MaxFee))
-	}
-	if bounds == nil && !decision.Facts.Has(EffectRekey) {
-		return classifyOpenSpend(txn, decision, refuse)
-	}
+// classifyShape decides a classified transaction that is not a plain host's
+// spend: every bounded transaction, and a plain host's rekey.
+func classifyShape(txn types.Transaction, declaration hostmeta.PathDeclaration, decision Decision, refuse func(Decision, Rule, string) (Decision, error)) (Decision, error) {
+	contract := declaration.Contract
 	switch decision.Shape {
 	case ShapePureSpend:
 		if !declaration.AllowsSpendEffect(string(decision.SpendEffect)) {
 			return refuse(decision, RuleSpendNotDeclared, fmt.Sprintf("%s account does not allow spend effect %q", contract, decision.SpendEffect))
+		}
+		if decision.SpendEffect == SpendEffectKeyreg && txn.Nonparticipation {
+			return refuse(decision, RuleKeyregNonparticipation, fmt.Sprintf("%s refuses a nonparticipating key registration, which is permanent", contract))
 		}
 		decision.Path, decision.Rule = PathSpend, RuleSpendAllowed
 		return decision, nil

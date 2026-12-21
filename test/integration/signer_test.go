@@ -157,7 +157,7 @@ parameters:
     max_items: 30
     label: "Allowlisted Addresses"
     description: "Comma-separated Algorand addresses that may receive funds from this Falcon LogicSig"
-`, integrationTemplatePublisher, hostmeta.BoundedContract, hostmeta.RekeySpendingKey)
+`, integrationTemplatePublisher, hostmeta.Bounded2Contract, hostmeta.RekeySpendingKey)
 }
 
 // installBoundedAllowlistTemplate imports boundedAllowlistTemplateYAML from the

@@ -179,6 +179,7 @@ func TestSignerAPIContractFixturesRoundTrip(t *testing.T) {
 			{"error_response_deleted_archive_full.json", assertContractRoundTrip[ErrorResponse]},
 			{"keys_response_plain_host.json", assertContractRoundTrip[KeysResponse]},
 			{"keys_response_bounded.json", assertContractRoundTrip[KeysResponse]},
+			{"keys_response_bounded3.json", assertContractRoundTrip[KeysResponse]},
 			{"keys_response_generic.json", assertContractRoundTrip[KeysResponse]},
 			{"keys_response_component.json", assertContractRoundTrip[KeysResponse]},
 			{"keys_response_rotating_wotsc.json", assertContractRoundTrip[KeysResponse]},

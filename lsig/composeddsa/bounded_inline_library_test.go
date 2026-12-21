@@ -41,7 +41,7 @@ func TestBoundedInlineAllowlistGoldens(t *testing.T) {
 				t.Fatal(err)
 			}
 			metadata := provider.HostMetadata()
-			if spec.SchemaVersion != 2 || metadata == nil || metadata.Contract != hostmeta.BoundedContract || metadata.Rekey != hostmeta.RekeySpendingKey || metadata.FeeCeiling() == nil || *metadata.FeeCeiling() != 10_000 || metadata.Layer3Policy() != hostmeta.Layer3PolicyFixedAllowlist || len(metadata.ArgumentLayout) != 1 {
+			if spec.SchemaVersion != 2 || metadata == nil || metadata.Contract != hostmeta.Bounded2Contract || metadata.Rekey != hostmeta.RekeySpendingKey || metadata.FeeCeilingFor(types.PaymentTx) == nil || *metadata.FeeCeilingFor(types.PaymentTx) != 10_000 || metadata.Layer3Policy() != hostmeta.Layer3PolicyFixedAllowlist || len(metadata.ArgumentLayout) != 1 {
 				t.Fatalf("bounded inline metadata = %#v", metadata)
 			}
 			teal, err := provider.GenerateTEAL(test.publicKey, map[string]string{"recipients": recipient})

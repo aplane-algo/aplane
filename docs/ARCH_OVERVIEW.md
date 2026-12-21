@@ -178,7 +178,7 @@ signature algorithm.
 
 | Flow | What must happen |
 |---|---|
-| Ordinary, empty label | `/sign` produces native signatures or assembles the held LogicSig's bytecode and arguments. Native keys, DSA-backed LogicSigs, and generic LogicSigs have different cryptographic behavior within this path. An account with the overlays but no cosigner takes it too: a bounded host's program enforces the compiled `bounded2` transaction envelope, a plain host's (`plain1`) only its rekey setting, and a spending-key rekey or a rekey to an address on the account's rekey-to list is signed here as well. |
+| Ordinary, empty label | `/sign` produces native signatures or assembles the held LogicSig's bytecode and arguments. Native keys, DSA-backed LogicSigs, and generic LogicSigs have different cryptographic behavior within this path. An account with the overlays but no cosigner takes it too: a bounded host's program enforces the compiled `bounded2` or `bounded3` transaction envelope, a plain host's (`plain1`) only its rekey setting, and a spending-key rekey or a rekey to an address on the account's rekey-to list is signed here as well. |
 | `cosigned2` | A cosigned account, on a bounded or plain host: the program additionally requires a cosigner on each path in `host.cosigner.required_on` (spends and cosigned rekeys under default `cosigner_scope: all`; spending-key rekeys only under `cosigner_scope: rekey_only`). Paths outside `required_on` (rekey-only spends and listed rekeys) take the spending key alone and may sign directly through `/sign`, while `cosigned2` still accepts them; plain `/sign` refuses any path in `required_on` (`cosigner_required`). |
 | `rotating1` | Each accepted spend also hands authorization to the next deterministically derived stage. Preparation and signing use dedicated rotating endpoints. |
 
@@ -641,7 +641,7 @@ aplane/
 │   ├── falcon1024/                # Falcon-1024 DSA provider
 │   │   ├── family/, keygen/, signerops/, signerreg/
 │   │   └── v1/                    # v1 plain program, ops, reference vectors
-│   ├── plainhost/                 # Plain host: the plain LogicSig types with optional overlays (plain1) and bounds (bounded2)
+│   ├── plainhost/                 # Plain host: the plain LogicSig types with optional overlays (plain1) and bounds (bounded2, bounded3)
 │   ├── ed25519/                   # Ed25519 LogicSig DSA base and plain host
 │   ├── slhdsa128s/                # SLH-DSA-SHA2-128s LogicSig DSA plain host, not a template base (family/, signerops/, signerreg/, v1/, v2/)
 │   ├── leansphincsbeta/           # leanSPHINCS (Keccak-256, beta) LogicSig DSA plain host, not a template base (family/, signerops/, signerreg/, v1/, v2/)
@@ -2012,14 +2012,14 @@ See [ARCH_STORE.md](ARCH_STORE.md#signing-authority) for the signing authority c
 
 ## Bounded Authorization Contracts
 
-The `bounded2` authorization envelope, its fee ceiling and rekey setting, the path
+The `bounded2` and `bounded3` authorization envelopes, their fee ceilings and rekey settings, the path
 declaration it is classified against, and the single finalized-transaction
 classification boundary are specified in
 [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md).
 
 Bounded accounts are the bounds of the plain hosts `aplane.falcon1024.v1`,
 `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1`: a request with any bounds parameter selects one of their
-`bounded2` shapes. The Corridor preset of `aplane.falcon1024.v1` composes the framework Merkle policy with a cosigner spend gate and a rekey-to list: it can be rekeyed only to a listed address, with the spending key alone. A cosigned account can also take cosigned rekeys (the spending key and the cosigner). The normative field inventory, canonical encodings, vectors,
+`bounded2` shapes, or a `bounded3` one when its spend effects include `keyreg`. The Corridor preset of `aplane.falcon1024.v1` composes the framework Merkle policy with a cosigner spend gate and a rekey-to list: it can be rekeyed only to a listed address, with the spending key alone. A cosigned account can also take cosigned rekeys (the spending key and the cosigner). The normative field inventory, canonical encodings, vectors,
 schema, and normal forms are in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md).
 
 Package ownership: `internal/hostmeta` owns the durable non-secret host

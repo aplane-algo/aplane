@@ -239,7 +239,7 @@ func TestRenderDeploymentStatus(t *testing.T) {
 		},
 		Handoff: []apagentapp.NodeHandoff{{Node: "vault", HostKeys: []string{"SHA256:k"}, Keys: []apagentapp.KeyHandoff{
 			{Key: "vault.g", Selector: hostile, KeyType: hostile + padding, SpendEffects: []string{hostile}, Recipients: []string{hostile}, Rekey: "refused", Cosigner: hostile, PolicySource: hostile + padding, PolicySHA256: hostile + padding},
-			{Key: "vault.h", Selector: "H", KeyType: "t", SpendEffects: []string{"pay"}, MaxFee: 1000, Rekey: "plus_cosigned", RekeyTo: []string{other}, PolicySource: "own", PolicySHA256: digest},
+			{Key: "vault.h", Selector: "H", KeyType: "t", SpendEffects: []string{"pay"}, MaxFee: new(uint64(1000)), Rekey: "plus_cosigned", RekeyTo: []string{other}, PolicySource: "own", PolicySHA256: digest},
 			{Key: "vault.i", Selector: "I", KeyType: "t", Rekey: "spending_key", Cosigner: strings.Repeat("A", 52), CosignerNodes: []string{"c1", "c2"}, PolicySource: "own", PolicySHA256: digest},
 			{Key: "vault.j", Selector: "J", KeyType: "t", ProgramUnlisted: true, PolicySource: "own", PolicySHA256: digest},
 			{Key: "vault.k", Selector: "K", KeyType: "t", PolicySource: "own", PolicySHA256: digest},

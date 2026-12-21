@@ -211,9 +211,10 @@ func SignerCacheFromKeys(keys []signerapi.KeyInfo) (cache.SignerCache, error) {
 				next.SetCosignerRequiredOnForAddress(keyInfo.Address, host.Cosigner.RequiredOn)
 			}
 			next.SetHostContractForAddress(keyInfo.Address, host.Contract)
-			// A plain host has no bounds, and so no fee ceiling.
-			if host.Bounds != nil {
-				next.SetHostMaxFeeForAddress(keyInfo.Address, host.Bounds.MaxFee)
+			// A plain host has no bounds, and so no fee ceiling, nor has a
+			// bounded3 account without max_fee.
+			if host.Bounds != nil && host.Bounds.MaxFee != nil {
+				next.SetHostMaxFeeForAddress(keyInfo.Address, *host.Bounds.MaxFee)
 			}
 		}
 		if len(keyInfo.SigningArgs) > 0 {

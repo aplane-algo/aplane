@@ -235,10 +235,14 @@ max_fee: 10000
 rekey: {authority: only_these, to: ["@vault.hot"]}
 ```
 
-`spend` holds any of `pay`, `axfer` and `asset_opt_in`, or is left out for an
-account without bounds. `recipients` lists whom it may pay, or
-`recipient_scope` of `any` allows anyone. `encoding` is `auto`, `inline` or
-`merkle`. `max_fee` is the highest fee of one transaction, in microAlgos.
+`spend` holds any of `pay`, `axfer`, `asset_opt_in` and `keyreg` (key
+registration), or is left out for an account without bounds. `recipients` lists
+whom it may pay, or `recipient_scope` of `any` allows anyone. `encoding` is
+`auto`, `inline` or `merkle`. `max_fee` is the highest fee of one transaction,
+in microAlgos: without `keyreg` the key type's default when left out; with
+`keyreg`, of one transaction but a key registration, and no limit when left
+out. `keyreg_max_fee`, only with `keyreg`, is the highest fee of one key
+registration, and no limit when left out.
 `rekey` has an `authority`: `refused`, `spending_key`, `only_these` or
 `plus_cosigned`, the last two with the addresses in `to`. `cosigner` is a witness, and
 `cosigner_scope` is `all` or `rekey_only`.

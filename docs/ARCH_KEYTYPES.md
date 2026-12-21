@@ -671,7 +671,7 @@ Examples of the composed ontology:
 |----------|--------|----------|----------|-------------|
 | `native.ed25519` | n/a | `ed25519` | true | Native Algorand Ed25519 account; not a LogicSig |
 | `native.falcon1024` | n/a | `native_pq` | true | Native protocol Falcon-1024 account (scheme `f1`, supported consensus v42 or v43); not a LogicSig |
-| `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 15 `plain1` arrangements (a rekey setting, an optional cosigner of either type, optional `cosigner_scope`, and an optional rekey-to list), or one of 315 `bounded2` shapes (the bounds beside those overlays); the composition base of composed accounts |
+| `aplane.falcon1024.v1` | `aplane.falcon1024` | `dsa_lsig` | true | Default-enabled plain host on signer nodes: the plain Falcon program, one of 15 `plain1` arrangements (a rekey setting, an optional cosigner of either type, optional `cosigner_scope`, and an optional rekey-to list), or one of 675 bounded shapes, 315 `bounded2` and 360 `bounded3` (the bounds beside those overlays; `bounded3` takes key registrations); the composition base of composed accounts |
 | `aplane.ed25519.v1` | `aplane.ed25519` | `dsa_lsig` | true | Library-visible plain host on Ed25519 (classical), with the same grammar as `aplane.falcon1024.v1`; distinct from `native.ed25519` |
 | `aplane.slhdsa128s.v1` | `aplane.slhdsa128s` | `dsa_lsig` | true | Library-visible plain host on SLH-DSA-SHA2-128s (FIPS 205), with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one group of 8 to 10 transactions; no mnemonic; not a composition base for templates |
 | `aplane.leansphincs-beta.v1` | `aplane.leansphincs-beta` | `dsa_lsig` | true | Library-visible plain host on leanSPHINCS over Keccak-256, an opt-in beta, with the same grammar as `aplane.falcon1024.v1`; every spend and rekey is one group of 8 to 10 transactions; no mnemonic; not a composition base for templates |
@@ -1856,8 +1856,10 @@ charge. A leanSPHINCS spend or rekey is also one group of 8 to 10 transactions,
 set by its arguments, and takes the same default for the same reason.
 
 A shape is a spend subset, a recipient rule, and an overlay arrangement, compiled
-with a fee ceiling. The spend
-subsets are the seven non-empty subsets of `pay`, `axfer` and `asset_opt_in`. The
+with its fee ceilings. The spend
+subsets are the seven non-empty subsets of `pay`, `axfer` and `asset_opt_in`, which
+declare `bounded2`, and the eight subsets of those with `keyreg` added, which declare
+`bounded3` (see [The bounded3 contract](ARCH_BOUNDED_DSA.md#the-bounded3-contract)). The
 recipient rule is one of three policies: an inline allowlist, a Merkle allowlist, or
 limits-only (`layer3_policy: none`, selected by `recipient_scope=any`), which has no
 list, so the envelope's fee ceiling and transfer kinds are the whole
@@ -1876,24 +1878,33 @@ a Falcon-1024 or Ed25519 cosigner, where spends use the spending key alone and o
 spending-key rekeys require the cosigner).
 
 The grammar is every combination the contracts allow: 3 policies x 15 arrangements x 7
-subsets, 315 `bounded2` shapes per base, beside the fifteen `plain1` arrangements. That
+subsets, 315 `bounded2` shapes per base, then 3 x 15 x 8, 360 `bounded3` shapes,
+675 in all, beside the fifteen `plain1` arrangements. Generation refuses a cosigned
+`bounded3` shape for now, so 72 of the 360 render. That
 includes a refused rekey and a refused account whose transfer kinds cannot send what
 it holds. Which one suits an account is the user's choice; the review says what it
 means.
 
-The fee ceiling is a value, not part of the shape:
+The fee ceilings are values, not part of the shape:
 
-- `max_fee` is an optional bounds parameter, a whole number of microAlgos. Absent
-  means the base's default: 10,000 on Falcon-1024 and Ed25519, 50,000 on
-  SLH-DSA-SHA2-128s and leanSPHINCS, which the parameter's description states
-  ("Absent means 10,000" or "Absent means 50,000"). Any value is valid, 0
-  included, up to 2^53 - 1, the largest value every client reads exactly as a
-  JSON number. It is
-  written in plain decimal: a sign or a leading zero is refused, by
-  `boundary.ParseMaxFee`, which the boundary file parser and the provider share.
-- The 315 shapes, and the grammar fingerprint that covers them, are at the base's
-  default ceiling.
-- Another ceiling is the same shape compiled with that value: the same shape
+- `max_fee` is an optional bounds parameter, a whole number of microAlgos. On a
+  `bounded2` shape, absent means the base's default: 10,000 on Falcon-1024 and
+  Ed25519, 50,000 on SLH-DSA-SHA2-128s and leanSPHINCS, which the parameter's
+  description states ("Absent means 10,000" or "Absent means 50,000"). On a
+  `bounded3` shape it caps every transaction but a key registration, and absent
+  means no ceiling. Any value is valid, 0 included, up to 2^53 - 1, the largest
+  value every client reads exactly as a JSON number.
+- `keyreg_max_fee` is the same kind of value, accepted only when `spend_effects`
+  has `keyreg`; it caps a key registration, and absent means no ceiling. A value
+  below 2,000,000, the charge an incentive-eligible registration pays, plus the
+  spend path's own fee draws a generation warning.
+- Both are written in plain decimal: a sign or a leading zero is refused, by
+  `boundary.ParseFeeCeiling`, which the boundary file parser and the provider
+  share.
+- The 675 shapes, and the grammar fingerprint that covers them, are at their
+  standard ceilings: the base's default `max_fee` on `bounded2`, none on
+  `bounded3`, whose standard program has no fee gate.
+- Another ceiling, or on `bounded3` any ceiling, is the same shape compiled with that value: the same shape
   descriptor, its own shape fingerprint and its own boundary digest. The provider
   builds such a program when a request or a stored account first names the
   ceiling, and the grammar fingerprint does not change.
@@ -1906,8 +1917,8 @@ An `only_these` shape declares `rekey: refused` plus a rekey-to list, and a
 cosigner record names `required_on: [spend]` (`refused` or `only_these`),
 `[spend, spending_rekey]` (`spending_key` or `plus_cosigned` with default
 `cosigner_scope=all`), or `[spending_rekey]` (`spending_key` or `plus_cosigned` with
-`cosigner_scope=rekey_only`). `Shapes()` is the single enumeration: inline and
-Merkle allowlists, then limits-only; within
+`cosigner_scope=rekey_only`). `Shapes()` is the single enumeration: the `bounded2` shapes, then the `bounded3`
+ones; within each, inline and Merkle allowlists, then limits-only; within
 each, every arrangement in `Arrangements()` order, and within that every transfer
 subset. Each shape is an ordinary schema-v2 template spec with no author TEAL, so it
 passes every check an imported template passes. The provider holds one composer per
@@ -1917,21 +1928,28 @@ compiled with another ceiling, and no per-account state.
 Generation admission (`lsig/composeddsa/host_support.go`) and the signer's
 completed workflows (`internal/signerapp/signing/host_construction.go`) admit
 `bounded2` and `plain1` on Falcon-1024, Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS,
-with and without a cosigner of either type. The Ed25519 spending key is classical, which
+with and without a cosigner of either type, and `bounded3` on the same bases
+without a cosigner. A cosigned `bounded3` account is refused until the
+cosigned client and SDKs read a key registration's own ceiling: the plain host
+checks admission before review too (`ValidateCreationParams`,
+`ResolveInstance`, `CreationWarnings`), so prepare refuses it with
+`GenerateTEAL`'s message. The Ed25519 spending key is classical, which
 the review says. The SLH-DSA-SHA2-128s spending key is required on every path, so an
 Ed25519 cosigner never lowers such an account below SLH-DSA, and the same holds for a
 leanSPHINCS spending key.
 
 | Concern | Rule |
 |---|---|
-| Boundary file | `boundary.ParseFile` parses `aplane.boundary.v1` strictly: no unknown fields, duplicate keys, aliases, merge keys, extra documents, or non-string scalars, except that `max_fee` may be written as a number. The grammar has no field that can carry TEAL, a template, a base key type, or runtime arguments. A file without `spend` has no bounds: it describes a `plain1` arrangement and may not set `recipients`, `recipient_scope`, `encoding` or `max_fee`. An empty `spend` is refused, not read as none. The file applies to the plain type it is used with; it names no key type. |
+| Boundary file | `boundary.ParseFile` parses `aplane.boundary.v1` strictly: no unknown fields, duplicate keys, aliases, merge keys, extra documents, or non-string scalars, except that `max_fee` and `keyreg_max_fee` may be written as numbers. `spend` may
+name `keyreg`, and `keyreg_max_fee` is refused without it. The grammar has no field that can carry TEAL, a template, a base key type, or runtime arguments. A file without `spend` has no bounds: it describes a `plain1` arrangement and may not set `recipients`, `recipient_scope`, `encoding`, `max_fee` or `keyreg_max_fee`. An empty `spend` is refused, not read as none. The file applies to the plain type it is used with; it names no key type. |
 | Requests | A request with any bounds parameter goes through `selectShape`, the security gate for file and direct requests alike, and needs `spend_effects`. One with overlay parameters only resolves to a `plain1` arrangement, and one with no parameters to the plain program, which refuses any parameter, so a misspelled one is an error rather than a weaker account. The client sends public values, never a path or the YAML, and a cosigner name stays a name for the signer to resolve. |
-| Stored parameters | A shape's canonical values include the selectors `spend_effects`, `rekey_authority`, and `list_encoding`, with `auto` resolved, `recipient_scope` only when it is `any` (`listed` is the default), `max_fee` only when it differs from its base's default (so a request that says `max_fee=10000` on Falcon-1024 or Ed25519, or `max_fee=50000` on SLH-DSA-SHA2-128s or leanSPHINCS, and one that leaves it out resolve to the same contract, shape fingerprint and boundary digest), `cosigner_scope` only when it is `rekey_only` (`all` is the default and is normalized away), and `rekey_to` in canonical address order for `only_these` and `plus_cosigned`. Generation adds the list's root as `rekey_to_root`, which no request can set and which does not select the shape. The generator resolves stored values a second time, so they must select the same shape. Only a shape's declared parameters reach its composer, because those enter the canonical behavior encoding. |
+| Stored parameters | A shape's canonical values include the selectors `spend_effects`, `rekey_authority`, and `list_encoding`, with `auto` resolved, `recipient_scope` only when it is `any` (`listed` is the default), on `bounded2` `max_fee` only when it differs from its base's default, and on
+`bounded3` each of `max_fee` and `keyreg_max_fee` whenever it is set (so a request that says `max_fee=10000` on Falcon-1024 or Ed25519, or `max_fee=50000` on SLH-DSA-SHA2-128s or leanSPHINCS, and one that leaves it out resolve to the same contract, shape fingerprint and boundary digest), `cosigner_scope` only when it is `rekey_only` (`all` is the default and is normalized away), and `rekey_to` in canonical address order for `only_these` and `plus_cosigned`. Generation adds the list's root as `rekey_to_root`, which no request can set and which does not select the shape. The generator resolves stored values a second time, so they must select the same shape. Only a shape's declared parameters reach its composer, because those enter the canonical behavior encoding. |
 | Cosigner scope | `cosigner_scope` is optional and needs a cosigner: `all` (default: spends, plus spending-key rekeys when enabled) or `rekey_only` (only spending-key rekeys; spends use the spending key alone). `rekey_only` requires `rekey_authority` `spending_key` or `plus_cosigned` (`refused` and `only_these` have no cosigned rekey path and are refused). |
 | Rekey-to list | `rekey_authority=only_these` or `plus_cosigned` needs `rekey_to`, 1 to 16 distinct nonzero addresses, and `rekey_to` needs one of them. `plus_cosigned` needs `cosigner`; without one the spending key could already rekey anywhere, which is `spending_key`. `refused`, `only_these` and `spending_key` take a cosigner or not. Any address may be listed, even one that can never act on the account (such as a witness key's native address), with one exception: generation refuses a list that names a rotating account this signer holds (see [Account Generation](#account-generation), step 5). Which other addresses to list is the user's choice, and apadmin's review flags a listed key this signer holds. The tree and its proof are in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md#rekey-to-list-compatibility-contract). |
 | Encoding | `auto` is inline through 10 recipients and Merkle from 11. Explicit inline stops at 30. The list holds at most 65,536 distinct nonzero addresses. |
 | Recipient scope | Absent or `listed`, a list is required, in the file and the request alike. Leaving the list out never opens an account. `any` must be asked for, and refuses `recipients` (even empty) and `list_encoding`. An empty or unknown scope is an error. The `none` policy is offered only here: an expert template that declares it is refused when parsed. |
-| Fee and arguments | A shape's compiled ceiling is the request's `max_fee`, its base's default when absent (10,000 microAlgos on Falcon-1024 and Ed25519, 50,000 on SLH-DSA-SHA2-128s and leanSPHINCS); a `plain1` arrangement has none. `max_fee` must parse as a `uint64`; no value is refused. There are no runtime arguments. The base is the plain host's own: Falcon-1024, Ed25519, SLH-DSA-SHA2-128s or leanSPHINCS. |
+| Fee and arguments | A `bounded2` shape's compiled ceiling is the request's `max_fee`, its base's default when absent (10,000 microAlgos on Falcon-1024 and Ed25519, 50,000 on SLH-DSA-SHA2-128s and leanSPHINCS); a `bounded3` shape's are the request's `max_fee` and `keyreg_max_fee`, each none when absent; a `plain1` arrangement has none. `max_fee` must parse as a `uint64`; no value is refused. There are no runtime arguments. The base is the plain host's own: Falcon-1024, Ed25519, SLH-DSA-SHA2-128s or leanSPHINCS. |
 | Resources | `BuildHostMetadata` solves the spend path, and each rekey path the account has (`spending_rekey` for `spending_key`, `listed_rekey` for `only_these`, both for `plus_cosigned`), under the current consensus profile as a transaction on its own, with the resource dummies its group needs (an SLH-DSA-SHA2-128s or leanSPHINCS path takes seven to nine), and refuses one that cannot run, before the key is saved. This is a backstop: signing still checks the actual network. A ceiling below what a path costs when the account pays alone is not refused. |
 | Creation warnings | The provider implements `lsigprovider.CreationAdvisor`, which preparation and generation each call once. It raises a warning in two families, which compose when both apply and refuse nothing: (1) **rekey-only without a recipient list** — on `plain1` + `rekey_only` ("Spends have no bounds or cosigner. ..."), and on `bounded2` limits-only (`recipient_scope=any`) + `rekey_only` ("Spends can pay anyone without a cosigner. ..."), since neither bounds recipients nor cosigns spends (an allowlist account such as Guarded Allowlist carries no such warning); (2) **fee ceiling below lone-transaction cost** — names each path whose lower-bound cost exceeds `max_fee` and says to batch it with transactions that share the cost or have another account pay. The program doesn't exist at review, so fee costs are lower bounds sized from the public keys and any inline recipient list. Warnings reach the apadmin review as `prepare_generate_result.warnings` and an HTTP caller as `warnings` in the `/admin/generate` response, which apshell prints. |
 | Mnemonics | No mnemonic import. The account recovers from its encrypted credential or a backup. |

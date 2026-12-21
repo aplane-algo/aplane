@@ -33,14 +33,15 @@ const (
 )
 
 // Fault breaks the next Times requests of a route. The node carries a
-// request out first when Acts is set, and then answers Status and Code, or
-// nothing for a zero Status: the connection ends, and the agent never learns
-// what became of its request.
+// request out first when Acts is set, and then answers Status and Code, with
+// Message when it is set, or nothing for a zero Status: the connection ends,
+// and the agent never learns what became of its request.
 type Fault struct {
-	Times  int
-	Acts   bool
-	Status int
-	Code   string
+	Times   int
+	Acts    bool
+	Status  int
+	Code    string
+	Message string
 }
 
 // Inject breaks a route that writes, or prepare's, named "METHOD path"; a
@@ -199,7 +200,11 @@ func (n *Node) serveFaulty(w http.ResponseWriter, route string, serve func(http.
 	if fault.Status == 0 {
 		panic(http.ErrAbortHandler)
 	}
-	writeError(w, fault.Status, fault.Code)
+	if fault.Message == "" {
+		writeError(w, fault.Status, fault.Code)
+		return
+	}
+	writeErrorMessage(w, fault.Status, fault.Code, fault.Message)
 }
 
 // writeRoute is the handler of a route that writes, or nil.

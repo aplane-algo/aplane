@@ -365,3 +365,41 @@ func TestRekeyListTakesAnyAddress(t *testing.T) {
 		t.Fatalf("PrepareGenerateKey() error = %#v", err)
 	}
 }
+
+// A cosigned bounded3 account is refused before it is reviewed, whether the
+// cosigner is a reference or a public key, and whether the request is typed or
+// read from a boundary file; the same account without a cosigner is prepared.
+func TestCosignedBounded3IsRefusedAtPrepare(t *testing.T) {
+	ir, service := setupGeneralProvider(t)
+	publicKey, _ := importPrepareReference(t, ir, prepareTestReference, 0x61)
+	uncosigned := generalParams(boundary.RekeySpendingKey)
+	uncosigned[boundary.ParameterSpendEffects] = "pay,keyreg"
+	if _, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, uncosigned, ""); err != nil {
+		t.Fatalf("uncosigned: PrepareGenerateKey() error = %#v", err)
+	}
+	byReference := maps.Clone(uncosigned)
+	byReference[cosignerrefs.ParamCosignerName] = prepareTestReference
+	byKey := maps.Clone(uncosigned)
+	byKey[hostmeta.CosignerPublicKeyParameter] = hex.EncodeToString(publicKey)
+	file, err := boundary.ParseFile([]byte(`schema: aplane.boundary.v1
+spend: [pay, keyreg]
+recipient_scope: any
+rekey: {authority: spending_key}
+cosigner: ` + prepareTestReference + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `base key type "aplane.falcon1024.v1" does not support a cosigner under bounded3`
+	for name, params := range map[string]map[string]string{
+		"reference":     byReference,
+		"public key":    byKey,
+		"boundary file": file.CreationParameters(),
+	} {
+		if _, err := service.PrepareGenerateKey(context.Background(), boundedHostKeyType, params, ""); err == nil || err.Kind != ErrorInvalidInput || !strings.Contains(err.Message, want) {
+			t.Fatalf("%s: PrepareGenerateKey() error = %#v, want %q", name, err, want)
+		}
+		if _, err := service.GenerateKey(context.Background(), boundedHostKeyType, params, keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err == nil || !strings.Contains(err.Message, want) {
+			t.Fatalf("%s: GenerateKey() error = %#v, want %q", name, err, want)
+		}
+	}
+}

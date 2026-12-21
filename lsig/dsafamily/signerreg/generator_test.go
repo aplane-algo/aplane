@@ -178,7 +178,7 @@ func (*boundedGeneratorTestDSA) LogicSigOpcodeProfile() lsigresource.OpcodeProfi
 }
 func (*boundedGeneratorTestDSA) BuildHostMetadata(_ []byte, _ map[string]string, bytecode []byte) (*hostmeta.Metadata, error) {
 	return &hostmeta.Metadata{
-		Contract:               hostmeta.BoundedContract,
+		Contract:               hostmeta.Bounded2Contract,
 		BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{family.MaxSignatureSize}},
 		ArgumentLayout:         hostmeta.BaseArgumentLayout(hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{family.MaxSignatureSize}}),
 		Bounds:                 &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(1_000)), Layer3Policy: hostmeta.Layer3PolicyCustom},

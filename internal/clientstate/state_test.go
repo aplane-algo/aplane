@@ -290,7 +290,7 @@ func TestPopulateSignerCacheReadsBoundedCosignerMetadata(t *testing.T) {
 		CosignerComponentKeyType: "aplane.witness-falcon1024.v1",
 		Host: &signerapi.HostInfo{
 			Contract: "bounded2",
-			Bounds:   &signerapi.HostBoundsInfo{MaxFee: 10_000},
+			Bounds:   &signerapi.HostBoundsInfo{MaxFee: new(uint64(10_000))},
 			Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "abcd", RequiredOn: []string{signerapi.ComponentPathSpend}},
 		},
 	}, {
@@ -601,7 +601,7 @@ func TestPopulateAndSaveSignerCacheLockedReplacesEveryEntry(t *testing.T) {
 			SigningArgs:       []signerapi.RuntimeArgInfo{{Name: "secret", Type: "bytes", Required: true}},
 			Host: &signerapi.HostInfo{
 				Contract: "bounded2",
-				Bounds:   &signerapi.HostBoundsInfo{MaxFee: maxFee},
+				Bounds:   &signerapi.HostBoundsInfo{MaxFee: new(maxFee)},
 				Cosigner: &signerapi.HostCosignerInfo{RequiredOn: []string{"spend"}},
 			},
 		}})
@@ -671,8 +671,9 @@ func TestPopulateSignerCacheReadsTheCosignerKeyFromHost(t *testing.T) {
 }
 
 // The cache records what /keys says about a host, contradictions included, so
-// the signing path can refuse them: a zero ceiling is a ceiling, bounds without
-// max_fee read as the tightest one, and a host without bounds has none.
+// the signing path can refuse them: a zero ceiling is a ceiling, and bounds
+// without max_fee, or a host without bounds, have none, which the cosigned
+// client refuses on bounded2.
 func TestPopulateSignerCacheReadsHostBoundsFromTheWire(t *testing.T) {
 	for _, test := range []struct {
 		name, host, contract string
@@ -681,7 +682,8 @@ func TestPopulateSignerCacheReadsHostBoundsFromTheWire(t *testing.T) {
 	}{
 		{"bounded", `{"contract":"bounded2","bounds":{"spend_effects":["pay"],"max_fee":2000,"layer3_policy":"none"}}`, "bounded2", 2000, true},
 		{"zero ceiling", `{"contract":"bounded2","bounds":{"spend_effects":["pay"],"max_fee":0,"layer3_policy":"none"}}`, "bounded2", 0, true},
-		{"bounds without max_fee", `{"contract":"bounded2","bounds":{}}`, "bounded2", 0, true},
+		{"bounds without max_fee", `{"contract":"bounded2","bounds":{}}`, "bounded2", 0, false},
+		{"bounded3 without a ceiling", `{"contract":"bounded3","bounds":{"spend_effects":["pay","keyreg"],"layer3_policy":"none"}}`, "bounded3", 0, false},
 		{"bounded without bounds", `{"contract":"bounded2"}`, "bounded2", 0, false},
 		{"plain", `{"contract":"plain1"}`, "plain1", 0, false},
 		{"plain with bounds", `{"contract":"plain1","bounds":{"max_fee":1000}}`, "plain1", 1000, true},
@@ -817,7 +819,7 @@ func TestEverySignerCacheMethodIsRaceSafe(t *testing.T) {
 		SigningArgs: []signerapi.RuntimeArgInfo{{Name: "secret", Type: "bytes", Required: true}},
 		Host: &signerapi.HostInfo{
 			Contract: "bounded2",
-			Bounds:   &signerapi.HostBoundsInfo{MaxFee: maxFee},
+			Bounds:   &signerapi.HostBoundsInfo{MaxFee: new(maxFee)},
 			Cosigner: &signerapi.HostCosignerInfo{PublicKeyHex: "abcd", RequiredOn: []string{signerapi.ComponentPathSpend}},
 		},
 	}}

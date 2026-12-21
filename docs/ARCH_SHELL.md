@@ -296,7 +296,9 @@ unknown labels, `bounded-cosigner1` and the retired `cosigner1` and `bounded1`
 among them. Accounts with the overlays but no online cosigner advertise no flow
 and continue through ordinary signing. A `plain1` account has no fee ceiling:
 the client caches each account's contract and checks a planned fee only against
-a `bounded2` account's `max_fee`.
+a `bounded2` account's `max_fee`. A `bounded3` account is uncosigned for now
+and signs through ordinary `/sign`, where the signer holds each transaction to
+the ceiling for its type, when the account has one.
 
 Submission and confirmation diagnostics are returned on typed result values as
 `Output` strings and structured warnings. Shell rendering lives in

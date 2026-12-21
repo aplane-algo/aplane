@@ -15,6 +15,7 @@ import (
 
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/engine"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keytypecatalog"
 	"github.com/aplane-algo/aplane/internal/lsigprovider"
 	"github.com/aplane-algo/aplane/internal/witness"
@@ -30,8 +31,13 @@ type BoundaryPreview struct {
 	// NoBounds is a file without spend: the overlays alone, a plain1 account.
 	NoBounds  bool
 	Transfers []string
-	// MaxFee is the file's fee limit, or empty for the key type's default.
+	// MaxFee is the file's fee limit, or empty for the key type's default,
+	// or with Keyreg for none.
 	MaxFee string
+	// Keyreg is a bounded3 account, whose transfers include keyreg, and
+	// KeyregMaxFee its key registration fee limit, empty for none.
+	Keyreg       bool
+	KeyregMaxFee string
 	// DefaultMaxFee is the key type's default fee limit, as this client's build
 	// of it reports, or empty when the client doesn't carry the key type.
 	DefaultMaxFee string
@@ -98,6 +104,8 @@ func (a *App) PreviewBoundaryFile(keyType, path string) (*BoundaryPreview, error
 	if bounded {
 		preview.Transfers = strings.Split(parameters[boundary.ParameterSpendEffects], ",")
 		preview.MaxFee = parameters[boundary.ParameterMaxFee]
+		preview.Keyreg = slices.Contains(preview.Transfers, hostmeta.SpendEffectKeyreg)
+		preview.KeyregMaxFee = parameters[boundary.ParameterKeyregMaxFee]
 		if host, ok := lsigprovider.Get(keyType).(interface{ DefaultMaxFee() uint64 }); ok {
 			preview.DefaultMaxFee = strconv.FormatUint(host.DefaultMaxFee(), 10)
 		}

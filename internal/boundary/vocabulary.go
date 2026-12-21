@@ -31,8 +31,13 @@ const (
 	// kinds, with no recipient list.
 	ParameterRecipientScope = "recipient_scope"
 	// ParameterMaxFee is a bounded account's fee ceiling per transaction, in
-	// microAlgos. Absent means the key type's own default.
+	// microAlgos: on bounded3, per transaction but a key registration. Absent
+	// means the key type's own default on bounded2, and no ceiling on bounded3.
 	ParameterMaxFee = "max_fee"
+	// ParameterKeyregMaxFee is a bounded3 account's fee ceiling per key
+	// registration, in microAlgos. It needs keyreg among the transfer kinds;
+	// absent means no ceiling.
+	ParameterKeyregMaxFee = "keyreg_max_fee"
 	// ParameterRekeyTo is a rekey-to list's addresses, required with
 	// rekey_authority=only_these or plus_cosigned and refused otherwise.
 	ParameterRekeyTo = hostmeta.RekeyListEntriesParameter
@@ -73,18 +78,19 @@ const (
 	RekeyRefused      = string(hostmeta.RekeyRefused)
 )
 
-// ParseMaxFee reads a fee ceiling. Only the plain decimal form is accepted: a
-// leading zero or a sign would read differently elsewhere, as YAML reads 010 as
-// octal. Any value the wire can carry is valid, zero included: an account that
-// can't pay its own fees still works with another account paying them.
-func ParseMaxFee(value string) (uint64, error) {
+// ParseFeeCeiling reads the fee ceiling parameter name, max_fee or
+// keyreg_max_fee. Only the plain decimal form is accepted: a leading zero or a
+// sign would read differently elsewhere, as YAML reads 010 as octal. Any value
+// the wire can carry is valid, zero included: an account that can't pay its
+// own fees still works with another account paying them.
+func ParseFeeCeiling(name, value string) (uint64, error) {
 	text := strings.TrimSpace(value)
 	fee, err := strconv.ParseUint(text, 10, 64)
 	if err != nil || strconv.FormatUint(fee, 10) != text {
-		return 0, fmt.Errorf("%s must be a whole number of microAlgos: %q", ParameterMaxFee, value)
+		return 0, fmt.Errorf("%s must be a whole number of microAlgos: %q", name, value)
 	}
 	if fee > hostmeta.MaxFeeLimit {
-		return 0, fmt.Errorf("%s %d is above %d, the largest value every client reads exactly", ParameterMaxFee, fee, hostmeta.MaxFeeLimit)
+		return 0, fmt.Errorf("%s %d is above %d, the largest value every client reads exactly", name, fee, hostmeta.MaxFeeLimit)
 	}
 	return fee, nil
 }

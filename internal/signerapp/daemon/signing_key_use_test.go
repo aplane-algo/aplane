@@ -132,7 +132,7 @@ func newNonRotatingDaemonFixture(t *testing.T, role noderole.Role) *nonRotatingD
 		t.Fatal(err)
 	}
 	metadata := &hostmeta.Metadata{
-		Contract:               hostmeta.BoundedContract,
+		Contract:               hostmeta.Bounded2Contract,
 		BaseSignatureArgLayout: hostmeta.SignatureArgLayout{Count: 1, MaxSizes: []int{hostmeta.DefaultCosignerSignatureMaxSize}},
 		Bounds:                 &hostmeta.Bounds{SpendEffects: []string{hostmeta.SpendEffectPay}, MaxFee: new(uint64(10_000)), Layer3Policy: hostmeta.Layer3PolicyCustom},
 		Rekey:                  hostmeta.RekeyRefused,

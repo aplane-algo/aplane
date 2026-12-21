@@ -282,7 +282,7 @@ teal: |
 		t.Fatalf("NewProviderFromTemplateSpec() error = %v", err)
 	}
 	profile := provider.HostProfile()
-	if profile == nil || profile.Contract != hostmeta.BoundedContract || profile.Bounds.MaxFee == nil || *profile.Bounds.MaxFee != 10_000 || profile.Rekey != hostmeta.RekeySpendingKey {
+	if profile == nil || profile.Contract != hostmeta.Bounded2Contract || profile.Bounds.MaxFee == nil || *profile.Bounds.MaxFee != 10_000 || profile.Rekey != hostmeta.RekeySpendingKey {
 		t.Fatalf("HostProfile() = %#v", profile)
 	}
 	if got := provider.CreationParams(); len(got) != 0 {
@@ -638,6 +638,52 @@ teal: int 1
 	}
 	if err := ValidateTemplateSpec(spec); err == nil || !strings.Contains(err.Error(), "bounded.max_fee is required") {
 		t.Fatalf("ValidateTemplateSpec() error = %v, want explicit max_fee rejection", err)
+	}
+}
+
+// An installed template can't declare bounded3: a key registration accepts
+// before the author's TEAL, so the TEAL could no longer only narrow. Only a
+// plain host's own program is bounded3.
+func TestComposedTemplateCannotDeclareBounded3(t *testing.T) {
+	baseKeyType := "test.template-bounded3-base.v1"
+	registerBaseForTest(t, BaseRegistration{
+		BaseKeyType: baseKeyType,
+		FamilyName:  "template-bounded3-base",
+		Version:     1,
+		Ops:         boundedTestOps{},
+	})
+	for name, bounded := range map[string]string{
+		"no fee ceiling":     "  spend_effects: [pay, keyreg]\n",
+		"a transfer ceiling": "  spend_effects: [pay, keyreg]\n  max_fee: 10000\n",
+		"no keyreg":          "  spend_effects: [pay]\n  max_fee: 10000\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec, err := ParseTemplateSpec([]byte(fmt.Sprintf(`
+schema_version: 2
+template_type: composed
+base_key_type: %s
+template_mode: strict
+publisher: test
+family: bounded3-template
+version: 1
+display_name: Bounded3 Template
+valid_rekey_target: true
+bounded:
+  contract: bounded3
+%s  rekey: refused
+teal: int 1
+`, baseKeyType, bounded)))
+			if err != nil {
+				t.Fatalf("ParseTemplateSpec() error = %v", err)
+			}
+			want := "bounded.contract bounded3 is the plain hosts' alone"
+			if err := ValidateTemplateSpec(spec); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("ValidateTemplateSpec() error = %v, want %q", err, want)
+			}
+			if _, err := NewProviderFromTemplateSpec(spec); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("NewProviderFromTemplateSpec() error = %v, want %q", err, want)
+			}
+		})
 	}
 }
 

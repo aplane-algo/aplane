@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aplane-algo/aplane/internal/adminproto"
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/keymgmt"
 	"github.com/aplane-algo/aplane/internal/protocol"
 )
@@ -170,5 +171,21 @@ func TestProjectGenerateIPCCarriesWarnings(t *testing.T) {
 	failed := ProjectGenerateIPC(nil, &Error{Kind: ErrorInvalidInput, Message: "bad request"})
 	if failed.Success || failed.Error != "bad request" || len(failed.Warnings) != 0 {
 		t.Fatalf("failed = %+v", failed)
+	}
+}
+
+// The admin IPC projection carries each fee ceiling an account has, and leaves
+// out one it has not, rather than reading it as 0.
+func TestHostProfileCarriesEachFeeCeiling(t *testing.T) {
+	for name, bounds := range map[string]hostmeta.Bounds{
+		"keyreg only":   {SpendEffects: []string{"pay", "keyreg"}, KeyregMaxFee: new(uint64(2_010_000))},
+		"both":          {SpendEffects: []string{"pay", "keyreg"}, MaxFee: new(uint64(10_000)), KeyregMaxFee: new(uint64(2_010_000))},
+		"neither":       {SpendEffects: []string{"pay", "keyreg"}},
+		"bounded2 at 0": {SpendEffects: []string{"pay"}, MaxFee: new(uint64(0))},
+	} {
+		profile := HostProfile("aplane.falcon1024.v1", "", &hostmeta.Metadata{Contract: hostmeta.Bounded3Contract, Bounds: &bounds})
+		if profile == nil || profile.Bounds == nil || !hostmeta.EqualMaxFee(profile.Bounds.MaxFee, bounds.MaxFee) || !hostmeta.EqualMaxFee(profile.Bounds.KeyregMaxFee, bounds.KeyregMaxFee) {
+			t.Fatalf("%s: profile bounds %+v, want max_fee %v and keyreg_max_fee %v", name, profile.Bounds, bounds.MaxFee, bounds.KeyregMaxFee)
+		}
 	}
 }

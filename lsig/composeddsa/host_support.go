@@ -31,11 +31,11 @@ type hostSupportKey struct {
 // completes (internal/signerapp/signing/host_construction.go), and this policy
 // must stay within that table.
 var hostSupportPolicy = map[hostSupportKey]hostWorkflowSupport{
-	{hostmeta.BoundedContract, sigconstruction.Falcon1024().ID()}: {cosigner: true},
+	{hostmeta.Bounded2Contract, sigconstruction.Falcon1024().ID()}: {cosigner: true},
 	// Reviewed with the plain hosts' bounds (account overlays phase 6.5), as
 	// plain1 was in phase 5: an Ed25519 spending key is classical, which the
 	// review says.
-	{hostmeta.BoundedContract, sigconstruction.Ed25519().ID()}: {cosigner: true},
+	{hostmeta.Bounded2Contract, sigconstruction.Ed25519().ID()}: {cosigner: true},
 	// A plain host may be cosigned on either base. Its Ed25519 spending key is
 	// classical, which the review says.
 	{hostmeta.PlainContract, sigconstruction.Falcon1024().ID()}: {cosigner: true},
@@ -43,11 +43,17 @@ var hostSupportPolicy = map[hostSupportKey]hostWorkflowSupport{
 	// The SLH-DSA-SHA2-128s plain host under both contracts. Its spending key is
 	// required on every path, so neither cosigner type lowers an account below
 	// SLH-DSA.
-	{hostmeta.BoundedContract, sigconstruction.SLHDSASHA2128s().ID()}: {cosigner: true},
-	{hostmeta.PlainContract, sigconstruction.SLHDSASHA2128s().ID()}:   {cosigner: true},
+	{hostmeta.Bounded2Contract, sigconstruction.SLHDSASHA2128s().ID()}: {cosigner: true},
+	{hostmeta.PlainContract, sigconstruction.SLHDSASHA2128s().ID()}:    {cosigner: true},
 	// The leanSPHINCS (beta) plain host, as SLH-DSA-SHA2-128s.
-	{hostmeta.BoundedContract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}: {cosigner: true},
-	{hostmeta.PlainContract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}:   {cosigner: true},
+	{hostmeta.Bounded2Contract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}: {cosigner: true},
+	{hostmeta.PlainContract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}:    {cosigner: true},
+	// bounded3 on every plain host's base, without a cosigner until the
+	// cosigned clients and SDKs check a key registration's own ceiling.
+	{hostmeta.Bounded3Contract, sigconstruction.Falcon1024().ID()}:             {},
+	{hostmeta.Bounded3Contract, sigconstruction.Ed25519().ID()}:                {},
+	{hostmeta.Bounded3Contract, sigconstruction.SLHDSASHA2128s().ID()}:         {},
+	{hostmeta.Bounded3Contract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}: {},
 }
 
 // hostGenerationPolicy answers the support question for one composer.
@@ -62,15 +68,17 @@ func productionHostGenerationPolicy(contract, baseKeyType string) (hostWorkflowS
 	return support, ok
 }
 
-// checkHostGenerationSupport refuses a bounded program the current
-// implementation could not operate, such as a cosigner on a base the cosigner
-// workflow has not been reviewed for.
+// CheckGenerationSupport refuses a bounded program the current implementation
+// could not operate, such as a cosigner on a base the cosigner workflow has not
+// been reviewed for.
 //
 // This is an admission decision for new accounts, so it runs only from
-// GenerateTEAL. It must stay out of ValidateTemplateSpec, validateHostConfig
-// and their shared metadata helpers: installed templates reach those on load, and
-// an error there changes their fingerprint and makes the store fail validation.
-func (c *ComposedDSA) checkHostGenerationSupport() error {
+// GenerateTEAL and a plain host's own admission checks, which run it before a
+// request is reviewed. It must stay out of ValidateTemplateSpec,
+// validateHostConfig and their shared metadata helpers: installed templates
+// reach those on load, and an error there changes their fingerprint and makes
+// the store fail validation.
+func (c *ComposedDSA) CheckGenerationSupport() error {
 	if c.host == nil {
 		return nil
 	}

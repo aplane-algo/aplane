@@ -71,7 +71,7 @@ func newRekeyOnlyExecutionAccount(
 	}
 	layer3 := &composeddsa.Layer3Policy{Policy: hostmeta.Layer3PolicyNone}
 	var paramDefs []lsigprovider.ParameterDef
-	if contract == hostmeta.BoundedContract {
+	if contract == hostmeta.Bounded2Contract {
 		profile.Bounds = &composeddsa.ProfileBounds{
 			SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay, txeffects.SpendEffectAxfer, txeffects.SpendEffectAssetOptIn},
 			MaxFee:       new(uint64(10_000)),
@@ -213,7 +213,7 @@ func TestRekeyOnlyCosignerLogicSigExecutionLocalnet(t *testing.T) {
 
 	for _, cosignerKeyType := range witness.KeyTypes {
 		t.Run("bounded_spending_key/"+cosignerKeyType, func(t *testing.T) {
-			account := newRekeyOnlyExecutionAccount(t, testnet, hostmeta.BoundedContract, cosignerKeyType, []types.Address{allowed, funderAddress}, nil)
+			account := newRekeyOnlyExecutionAccount(t, testnet, hostmeta.Bounded2Contract, cosignerKeyType, []types.Address{allowed, funderAddress}, nil)
 			if err := funder.FundMicroAlgosAndWait(account.address, 500_000); err != nil {
 				t.Fatalf("fund rekey-only account: %v", err)
 			}
@@ -327,8 +327,8 @@ func TestRekeyOnlyCosignerLogicSigExecutionLocalnet(t *testing.T) {
 		listedTarget := algocrypto.GenerateAccount()
 		unlistedTarget := algocrypto.GenerateAccount()
 
-		listedAccount := newRekeyOnlyExecutionAccount(t, testnet, hostmeta.BoundedContract, witness.Falcon1024V1, []types.Address{funderAddress}, []types.Address{listedTarget.Address})
-		unlistedAccount := newRekeyOnlyExecutionAccount(t, testnet, hostmeta.BoundedContract, witness.Falcon1024V1, []types.Address{funderAddress}, []types.Address{listedTarget.Address})
+		listedAccount := newRekeyOnlyExecutionAccount(t, testnet, hostmeta.Bounded2Contract, witness.Falcon1024V1, []types.Address{funderAddress}, []types.Address{listedTarget.Address})
+		unlistedAccount := newRekeyOnlyExecutionAccount(t, testnet, hostmeta.Bounded2Contract, witness.Falcon1024V1, []types.Address{funderAddress}, []types.Address{listedTarget.Address})
 		for _, addr := range []string{listedAccount.address, unlistedAccount.address} {
 			if err := funder.FundMicroAlgosAndWait(addr, 500_000); err != nil {
 				t.Fatalf("fund plus_cosigned account %s: %v", addr, err)

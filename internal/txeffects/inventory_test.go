@@ -14,12 +14,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
+	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/txeffects"
 )
 
@@ -48,9 +51,18 @@ type contractClassifications struct {
 		Classification string `json:"classification"`
 	} `json:"transaction_types"`
 	Classifications map[string][]string `json:"classifications"`
+	// KeyregUnconstrainedReasons is bounded3's reason for each keyreg field
+	// the framework leaves free.
+	KeyregUnconstrainedReasons map[string]string `json:"keyreg_unconstrained_reasons,omitempty"`
 }
 
-// protocolInventory is the surface and bounded1's classifications of it, joined
+// boundedClassificationFiles is each bounded contract's classification file.
+var boundedClassificationFiles = map[string]string{
+	hostmeta.Bounded2Contract: "BOUNDED_EFFECT_CLASSIFICATIONS.json",
+	hostmeta.Bounded3Contract: "BOUNDED3_EFFECT_CLASSIFICATIONS.json",
+}
+
+// protocolInventory is the surface and a bounded contract's classifications of it, joined
 // for the comparisons below.
 type protocolInventory struct {
 	Schema               string                     `json:"schema"`
@@ -71,46 +83,109 @@ type inventoryTransactionType struct {
 }
 
 func TestIndependentInventoryMatchesManifest(t *testing.T) {
-	inventory := readProtocolInventory(t)
-	if err := compareManifestToInventory(txeffects.BoundedManifest(), inventory); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestIndependentInventoryDetectsEveryRemovedDangerPredicate(t *testing.T) {
-	inventory := readProtocolInventory(t)
-	manifest := txeffects.BoundedManifest()
-	for i, predicate := range manifest.Predicates {
-		t.Run(string(predicate.Field), func(t *testing.T) {
-			mutated := txeffects.BoundedManifest()
-			mutated.Predicates = append(mutated.Predicates[:i], mutated.Predicates[i+1:]...)
-			if err := compareManifestToInventory(mutated, inventory); err == nil {
-				t.Fatal("inventory comparison accepted a removed danger predicate")
+	for contract, file := range boundedClassificationFiles {
+		t.Run(contract, func(t *testing.T) {
+			if err := compareManifestToInventory(mustBoundedManifest(t, contract), readProtocolInventory(t, file)); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
 }
 
+// Each contract's manifest is checked against its own file: bounded2's
+// against bounded3's file, or the reverse, is a mismatch.
+func TestIndependentInventoryTellsTheContractsApart(t *testing.T) {
+	if err := compareManifestToInventory(mustBoundedManifest(t, hostmeta.Bounded2Contract), readProtocolInventory(t, boundedClassificationFiles[hostmeta.Bounded3Contract])); err == nil {
+		t.Fatal("bounded2's manifest matched bounded3's inventory")
+	}
+	bounded3 := mustBoundedManifest(t, hostmeta.Bounded3Contract)
+	bounded3.Contract = hostmeta.Bounded2Contract
+	if err := compareManifestToInventory(bounded3, readProtocolInventory(t, boundedClassificationFiles[hostmeta.Bounded2Contract])); err == nil {
+		t.Fatal("bounded3's effects matched bounded2's inventory")
+	}
+}
+
+func TestIndependentInventoryDetectsEveryRemovedDangerPredicate(t *testing.T) {
+	for contract, file := range boundedClassificationFiles {
+		inventory := readProtocolInventory(t, file)
+		manifest := mustBoundedManifest(t, contract)
+		for i, predicate := range manifest.Predicates {
+			t.Run(contract+" "+string(predicate.Field), func(t *testing.T) {
+				mutated := mustBoundedManifest(t, contract)
+				mutated.Predicates = append(mutated.Predicates[:i], mutated.Predicates[i+1:]...)
+				if err := compareManifestToInventory(mutated, inventory); err == nil {
+					t.Fatal("inventory comparison accepted a removed danger predicate")
+				}
+			})
+		}
+	}
+}
+
 func TestIndependentInventoryClassifiesEveryAVMField(t *testing.T) {
-	inventory := readProtocolInventory(t)
-	known := stringSet(inventory.AVMTxnFields)
-	classified := make(map[string]int)
-	for class, fields := range inventory.Classifications {
-		if len(fields) == 0 {
-			t.Fatalf("classification %q is empty", class)
-		}
-		for _, field := range fields {
-			if _, ok := known[field]; !ok {
-				t.Errorf("classification %q contains unknown AVM field %q", class, field)
+	for _, file := range boundedClassificationFiles {
+		inventory := readProtocolInventory(t, file)
+		known := stringSet(inventory.AVMTxnFields)
+		classified := make(map[string]int)
+		for class, fields := range inventory.Classifications {
+			if len(fields) == 0 {
+				t.Fatalf("%s: classification %q is empty", file, class)
 			}
-			classified[field]++
+			for _, field := range fields {
+				if _, ok := known[field]; !ok {
+					t.Errorf("%s: classification %q contains unknown AVM field %q", file, class, field)
+				}
+				classified[field]++
+			}
+		}
+		for _, field := range inventory.AVMTxnFields {
+			if classified[field] == 0 {
+				t.Errorf("%s: AVM field %q has no classification", file, field)
+			}
 		}
 	}
-	for _, field := range inventory.AVMTxnFields {
-		if classified[field] == 0 {
-			t.Errorf("AVM field %q has no classification", field)
+}
+
+// keyregFields are the AVM fields only a key registration carries.
+var keyregFields = []string{"VotePK", "SelectionPK", "StateProofPK", "VoteFirst", "VoteLast", "VoteKeyDilution", "Nonparticipation"}
+
+// bounded3 signs a key registration, so its file accounts for every keyreg
+// field: Nonparticipation, the one the framework refuses, and each other one
+// with the protocol rule that bounds it. bounded2 denies the type.
+func TestIndependentInventoryAccountsForEveryKeyregField(t *testing.T) {
+	classes := readContractClassifications(t, boundedClassificationFiles[hostmeta.Bounded3Contract])
+	if diff := stringSetDiff([]string{"Nonparticipation"}, classes.Classifications["framework_keyreg_rule"]); diff != "" {
+		t.Fatalf("framework_keyreg_rule: %s", diff)
+	}
+	unconstrained := classes.Classifications["keyreg_unconstrained"]
+	if diff := stringSetDiff(keyregFields, append(slices.Clone(unconstrained), classes.Classifications["framework_keyreg_rule"]...)); diff != "" {
+		t.Fatalf("keyreg fields: %s", diff)
+	}
+	for _, field := range unconstrained {
+		if strings.TrimSpace(classes.KeyregUnconstrainedReasons[field]) == "" {
+			t.Errorf("keyreg field %s is unconstrained with no reason", field)
 		}
 	}
+	if len(classes.KeyregUnconstrainedReasons) != len(unconstrained) {
+		t.Errorf("reasons %v for unconstrained fields %v", classes.KeyregUnconstrainedReasons, unconstrained)
+	}
+	for _, field := range keyregFields {
+		if slices.Contains(classes.Classifications["known_denied_type_only"], field) {
+			t.Errorf("%s is both a keyreg field and known_denied_type_only", field)
+		}
+	}
+	bounded2 := readContractClassifications(t, boundedClassificationFiles[hostmeta.Bounded2Contract])
+	if len(bounded2.KeyregUnconstrainedReasons) != 0 || len(bounded2.Classifications["keyreg_unconstrained"]) != 0 || len(bounded2.Classifications["framework_keyreg_rule"]) != 0 {
+		t.Fatal("bounded2's file classifies keyreg fields")
+	}
+}
+
+func mustBoundedManifest(t *testing.T, contract string) txeffects.ContractManifest {
+	t.Helper()
+	manifest, err := txeffects.BoundedManifest(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manifest
 }
 
 // The plain host classifies the same surface in its own file, and its manifest
@@ -225,7 +300,7 @@ func comparePlainManifestToInventory(manifest txeffects.PlainContractManifest, s
 }
 
 func TestIndependentInventoryMatchesPinnedSDKSurface(t *testing.T) {
-	inventory := readProtocolInventory(t)
+	inventory := readProtocolInventory(t, boundedClassificationFiles[hostmeta.Bounded2Contract])
 	const pinnedSDK = "github.com/algorand/go-algorand-sdk/v2 v2.11.2-0.20260731180711-967fcacfacdf"
 	if inventory.GoAlgorandSDK != pinnedSDK {
 		t.Fatalf("go_algorand_sdk = %q, want %q", inventory.GoAlgorandSDK, pinnedSDK)
@@ -277,6 +352,8 @@ func compareManifestToInventory(manifest txeffects.ContractManifest, inventory p
 			manifestAllowed = append(manifestAllowed, string(types.PaymentTx))
 		case txeffects.SpendEffectAxfer, txeffects.SpendEffectAssetOptIn:
 			manifestAllowed = append(manifestAllowed, string(types.AssetTransferTx))
+		case txeffects.SpendEffectKeyreg:
+			manifestAllowed = append(manifestAllowed, string(types.KeyRegistrationTx))
 		}
 	}
 	manifestDenied := txTypeStrings(manifest.KnownDeniedTypes)
@@ -289,10 +366,10 @@ func compareManifestToInventory(manifest txeffects.ContractManifest, inventory p
 	return nil
 }
 
-func readProtocolInventory(t *testing.T) protocolInventory {
+func readProtocolInventory(t *testing.T, name string) protocolInventory {
 	t.Helper()
 	surface := readProtocolSurface(t)
-	classes := readContractClassifications(t, "BOUNDED_EFFECT_CLASSIFICATIONS.json")
+	classes := readContractClassifications(t, name)
 	inventory := protocolInventory{
 		Schema:               surface.Schema,
 		Contract:             classes.Contract,

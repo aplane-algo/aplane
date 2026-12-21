@@ -224,7 +224,7 @@ Go-defined key types:
 |---|---|---|---|---|
 | `native.ed25519` | Native signing key | Go-defined | default-enabled | `internal/signing/ed25519`, `internal/keygen/ed25519.go` |
 | `native.falcon1024` | Protocol-native PQ signing key | Go-defined | default-enabled on signer nodes | `internal/signing/falcon1024` |
-| `aplane.falcon1024.v1` | Plain host: the plain Falcon program, 15 `plain1` arrangements with overlays, or one of 315 `bounded2` shapes with bounds, selected per key | Go-defined | default-enabled on signer nodes | `lsig/falcon1024/v1/provider.go`, `lsig/plainhost`, `internal/boundary` |
+| `aplane.falcon1024.v1` | Plain host: the plain Falcon program, 15 `plain1` arrangements with overlays, or one of 675 bounded shapes with bounds (315 `bounded2`, 360 `bounded3` with key registrations), selected per key | Go-defined | default-enabled on signer nodes | `lsig/falcon1024/v1/provider.go`, `lsig/plainhost`, `internal/boundary` |
 | `aplane.witness-falcon1024.v1` | Witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/falcon1024/keygen/witness.go` |
 | `aplane.witness-ed25519.v1` | Ed25519 witness key held by a cosigner | Go-defined | default-enabled on cosigner nodes | `internal/witness`, `lsig/ed25519/keygen/witness.go` |
 | `aplane.ed25519.v1` | Plain host on Ed25519, with the same grammar | Go-defined | library-visible | `lsig/ed25519`, `lsig/plainhost`, `internal/boundary` |
@@ -751,12 +751,14 @@ bounded program's ceiling on every path, and is part of each program's fingerpri
 159,948 on SLH-DSA-SHA2-128s, its verifier at the signer's cost cap (2,906 chain steps)
 plus a 4,000 overlay allowance, and 95,437 on leanSPHINCS (`v1.HostOpcodeCeiling`), its
 verifier's fixed 91,437 plus the same allowance.
-`DefaultMaxFee` is a bounded program's fee ceiling when the request names none: 10,000
+`DefaultMaxFee` is a `bounded2` program's fee ceiling when the request names none: 10,000
 (`boundary.DefaultMaxFee`) on Falcon-1024 and Ed25519, 50,000 on SLH-DSA-SHA2-128s and
-leanSPHINCS. `Wrap`
+leanSPHINCS. A `bounded3` program has no default: each of its two ceilings,
+`max_fee` and `keyreg_max_fee`, is none unless the request names it. `Wrap`
 refuses zero, or an opcode ceiling above `lsigresource.MaximumDeclaredOpcodeCost` or a fee
-above `hostmeta.MaxFeeLimit`. A stored account persists `max_fee` only when it differs from
-its base's default, and the `max_fee` parameter's description names that default.
+above `hostmeta.MaxFeeLimit`. A stored `bounded2` account persists `max_fee` only when it differs from
+its base's default, and the `max_fee` parameter's description names that default; a
+`bounded3` account persists each ceiling it has.
 
 Listing a shape grants nothing. A shape can build and still be refused at generation,
 because the support policy decides. Don't put a support check in provider construction:

@@ -401,7 +401,7 @@ func TestFixturePolicyBelongsToOneComposer(t *testing.T) {
 	if _, err := permitted.GenerateTEAL(key, params); err != nil {
 		t.Fatalf("GenerateTEAL() with fixture support error = %v", err)
 	}
-	if composeddsa.ProductionSupportsBase(hostmeta.BoundedContract, fixtureBaseKeyType) {
+	if composeddsa.ProductionSupportsBase(hostmeta.Bounded2Contract, fixtureBaseKeyType) {
 		t.Fatal("a fixture base reached the production policy")
 	}
 }
@@ -428,8 +428,8 @@ func TestEveryProductionBaseResolvesToASupportedConstruction(t *testing.T) {
 		if got := registration.Ops.PublicKeySize(); got != construction.PublicKeySize() {
 			t.Fatalf("%q public key size = %d, construction says %d", base, got, construction.PublicKeySize())
 		}
-		if !composeddsa.ProductionSupportsBase(hostmeta.BoundedContract, base) {
-			t.Fatalf("registered base %q has no %s support policy", base, hostmeta.BoundedContract)
+		if !composeddsa.ProductionSupportsBase(hostmeta.Bounded2Contract, base) {
+			t.Fatalf("registered base %q has no %s support policy", base, hostmeta.Bounded2Contract)
 		}
 		if composeddsa.ProductionSupportsBase("bounded-unknown", base) {
 			t.Fatalf("base %q has support under a contract nothing reviewed", base)

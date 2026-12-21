@@ -37,7 +37,7 @@ func cosignedWire(selector string) protocol.DeploymentKeyWire {
 		Selector: selector, Served: true, KeyType: "aplane.falcon1024.v1", Category: keys.CategoryDSALsig, Label: "treasury",
 		Host: &protocol.PreparedHostProfile{
 			Rekey: string(hostmeta.RekeyRefused), CosignerRequired: true, CosignerKeyType: "aplane.witness-falcon1024.v1", CosignerRequiredOn: []string{hostmeta.PathSpend},
-			Bounds: &protocol.PreparedHostBounds{SpendEffects: []string{"pay", "axfer"}, MaxFee: 2000, Layer3Policy: hostmeta.Layer3PolicyFixedAllowlist},
+			Bounds: &protocol.PreparedHostBounds{SpendEffects: []string{"pay", "axfer"}, MaxFee: new(uint64(2000)), Layer3Policy: hostmeta.Layer3PolicyFixedAllowlist},
 		},
 		Recipients: 3, RecipientsDigest: strings.Repeat("5c", 32), CosignerKeyID: strings.Repeat("9ab27e01", 8),
 		ReferenceNames: []string{"vault-cosigner"}, OwnPolicy: true, PolicySHA256: strings.Repeat("7d20", 16),
@@ -224,7 +224,7 @@ func TestInspectionFitsWithTheLongestValues(t *testing.T) {
 	longest.TemplateProvenanceStatus = "conflict"
 	longest.Host.CosignerKeyType = longest.KeyType
 	longest.Host.RekeyList, longest.Host.Rekey, longest.RekeyTargets = true, string(hostmeta.RekeySpendingKey), 1000
-	longest.Host.Bounds.SpendEffects, longest.Host.Bounds.MaxFee = []string{"pay", "axfer", "asset_opt_in"}, 1<<63
+	longest.Host.Bounds.SpendEffects, longest.Host.Bounds.MaxFee = []string{"pay", "axfer", "asset_opt_in"}, new(uint64(1<<63))
 	longest.Host.Bounds.Layer3Policy, longest.Recipients = hostmeta.Layer3PolicyMerkleAllowlistCustom, 100000
 	longest.ReferenceNames, longest.ReferenceNamesOmitted = []string{strings.Repeat("n", 250), "x\ny"}, 99
 	var wires []protocol.DeploymentKeyWire

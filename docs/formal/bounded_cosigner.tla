@@ -11,13 +11,14 @@ cosigned_rekey, plus spend when spendCosigned is TRUE; a listed rekey never
 takes the cosigner). Paths outside required_on need the spending key and their
 required derived arguments (Merkle proof for a bounded spend, list proof for a
 listed rekey), and never the cosigner. The paths are the same on a bounded host
-(contract bounded2) and a plain host (plain1): the host decides which
-transactions classify onto which path, which this model abstracts as the
-classified input. An account without a cosigner signs through /sign, not this
-flow. The signer's base component names the path, and the client asks the
-cosigner only when that path is in required_on; but the client may also ask or
-skip wrongly, and may present or drop a cosigner signature it holds, so both
-choices are inputs here, and assembly decides the path again.
+(contract bounded2, or bounded3, whose key registrations classify onto the
+spend path) and a plain host (plain1): the host decides which transactions
+classify onto which path, which this model abstracts as the classified input.
+An account without a cosigner signs through /sign, not this flow. The signer's
+base component names the path, and the client asks the cosigner only when that
+path is in required_on; but the client may also ask or skip wrongly, and may
+present or drop a cosigner signature it holds, so both choices are inputs here,
+and assembly decides the path again.
 
 The cosigner signs once per group per account (contract cosigner2): its
 signature binds the leader's transaction ID, and only the account's first

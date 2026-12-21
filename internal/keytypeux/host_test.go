@@ -35,7 +35,7 @@ func TestHostLabel(t *testing.T) {
 		{"plus cosigned rekey-only cosigner", &signerapi.HostInfo{Bounds: &signerapi.HostBoundsInfo{Layer3Policy: hostmeta.Layer3PolicyFixedAllowlist}, Rekey: spending, RekeyList: &signerapi.HostRekeyListInfo{Contract: hostmeta.RekeyListContractV1, Depth: 4}, Cosigner: cosignerRekeyOnly}, "Allowlist · rekey to listed, or cosigned · rekey-only cosigner"},
 		{"limits only rekey-only cosigner", &signerapi.HostInfo{Bounds: &signerapi.HostBoundsInfo{Layer3Policy: hostmeta.Layer3PolicyNone}, Rekey: spending, Cosigner: cosignerRekeyOnly}, "Limits only · cosigned rekey · rekey-only cosigner"},
 		{"plain host rekey-only cosigner", &signerapi.HostInfo{Contract: hostmeta.PlainContract, Rekey: spending, Cosigner: cosignerRekeyOnly}, "Plain host · cosigned rekey · rekey-only cosigner"},
-		{"bounded without bounds claims no limits", &signerapi.HostInfo{Contract: hostmeta.BoundedContract, Rekey: refused}, "Policy  · no rekey"},
+		{"bounded without bounds claims no limits", &signerapi.HostInfo{Contract: hostmeta.Bounded2Contract, Rekey: refused}, "Policy  · no rekey"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := HostLabel(test.info); got != test.want {

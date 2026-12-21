@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/algorand/go-algorand-sdk/v2/types"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/boundary"
 	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
@@ -105,7 +106,7 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 			if prepareErr != nil {
 				t.Fatalf("PrepareGenerateKey() error = %#v", prepareErr)
 			}
-			if prepared.Host == nil || prepared.Host.Contract != hostmeta.BoundedContract || prepared.Host.FeeCeiling() == nil || *prepared.Host.FeeCeiling() != test.want {
+			if prepared.Host == nil || prepared.Host.Contract != hostmeta.Bounded2Contract || prepared.Host.FeeCeilingFor(types.PaymentTx) == nil || *prepared.Host.FeeCeilingFor(types.PaymentTx) != test.want {
 				t.Fatalf("prepared contract = %+v", prepared.Host)
 			}
 			// Only a limit other than the default is a parameter of the account, and
@@ -143,7 +144,7 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 				t.Fatalf("Warnings = %q, want one starting %q", prepared.Warnings, want)
 			}
 			if !projected.Success || len(projected.Warnings) != 1 || projected.Warnings[0] != prepared.Warnings[0] ||
-				projected.Host == nil || projected.Host.Bounds == nil || projected.Host.Bounds.MaxFee != test.want {
+				projected.Host == nil || projected.Host.Bounds == nil || projected.Host.Bounds.MaxFee == nil || *projected.Host.Bounds.MaxFee != test.want {
 				t.Fatalf("projected = %+v", projected)
 			}
 
@@ -155,7 +156,7 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 				t.Fatalf("GenerateReviewedKey() error = %#v", err)
 			}
 			metadata := ir.KeyStore().GetSigningSummary()[generated.Address].Host
-			if metadata == nil || metadata.FeeCeiling() == nil || *metadata.FeeCeiling() != test.want {
+			if metadata == nil || metadata.FeeCeilingFor(types.PaymentTx) == nil || *metadata.FeeCeilingFor(types.PaymentTx) != test.want {
 				t.Fatalf("stored contract = %+v", metadata)
 			}
 			if generated.Parameters[boundary.ParameterMaxFee] != test.maxFee {
@@ -212,7 +213,7 @@ func TestPrepareCarriesTheFeeLimitWarning(t *testing.T) {
 		}
 	}
 	largest, prepareErr := service.PrepareGenerateKey(context.Background(), plainHostKeyType, request("9007199254740991"), "")
-	if prepareErr != nil || largest.Host == nil || largest.Host.FeeCeiling() == nil || *largest.Host.FeeCeiling() != hostmeta.MaxFeeLimit || len(largest.Warnings) != 0 {
+	if prepareErr != nil || largest.Host == nil || largest.Host.FeeCeilingFor(types.PaymentTx) == nil || *largest.Host.FeeCeilingFor(types.PaymentTx) != hostmeta.MaxFeeLimit || len(largest.Warnings) != 0 {
 		t.Fatalf("PrepareGenerateKey(largest max_fee) = %+v, %#v", largest, prepareErr)
 	}
 	if generated, err := service.GenerateKey(context.Background(), plainHostKeyType, request("9007199254740991"), keys.Provenance{GeneratedBy: auth.SystemProductAdminPrincipalID}); err != nil ||

@@ -9,6 +9,23 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **Bounded accounts can register participation keys (`bounded3`).** A plain
+  host's bounds take a fourth spend effect, `keyreg`, which makes the account a
+  `bounded3` one: it can go online, rotate its participation keys and go
+  offline, and a registration that gives up participation for good is always
+  refused. Both of its fee limits are optional and have no default: `max_fee`
+  caps every transaction but a key registration, and the new
+  `keyreg_max_fee` caps a key registration. Set them in a boundary file, in
+  apadmin's custom bounds, or as creation parameters. apadmin warns when
+  `keyreg_max_fee` can't cover an incentive-eligible registration. For now a
+  `bounded3` account can't have a cosigner: the signer refuses one at prepare,
+  so apagent's apply leaves it `blocked node_refused`. Keyreg is in no
+  preset's default. `bounded2` accounts, programs and digests are unchanged,
+  but each plain host's grammar fingerprint changes with the new shapes, so a
+  generation prepared before the upgrade must be prepared again. On the wire,
+  `/keys` and the admin protocol's `bounds` gain `keyreg_max_fee`, and leave
+  out `max_fee` on a `bounded3` account without one; a `bounded2` account always
+  has it. See [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md#the-bounded3-contract).
 - **A policy change's review shows what a new route allows.** `apadmin changes
   show`, the Changes screen and `apadmin policy apply` list a route added or
   removed with its networks, sources, assets, destinations and limits, and a

@@ -267,7 +267,7 @@ func TestProjectPrepareGenerateIPC(t *testing.T) {
 		CosignerKeyID: "COSIGNER",
 		Warnings:      []string{"first warning", "second warning"},
 		Host: &hostmeta.Metadata{
-			Contract: hostmeta.BoundedContract, Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(10_000)), Layer3Policy: hostmeta.Layer3PolicyMerkleAllowlist},
+			Contract: hostmeta.Bounded2Contract, Bounds: &hostmeta.Bounds{SpendEffects: []string{"pay"}, MaxFee: new(uint64(10_000)), Layer3Policy: hostmeta.Layer3PolicyMerkleAllowlist},
 			Cosigner: &hostmeta.CosignerAuthorization{ComponentKeyType: witness.Falcon1024V1},
 			Rekey:    hostmeta.RekeyRefused,
 		},
@@ -277,7 +277,7 @@ func TestProjectPrepareGenerateIPC(t *testing.T) {
 		result.CosignerKeyID != "COSIGNER" {
 		t.Fatalf("result = %+v", result)
 	}
-	if bounds := result.Host.Bounds; bounds == nil || bounds.MaxFee != 10_000 ||
+	if bounds := result.Host.Bounds; bounds == nil || bounds.MaxFee == nil || *bounds.MaxFee != 10_000 ||
 		bounds.Layer3Policy != hostmeta.Layer3PolicyMerkleAllowlist || !slices.Equal(bounds.SpendEffects, []string{"pay"}) {
 		t.Fatalf("bounds = %+v", bounds)
 	}
