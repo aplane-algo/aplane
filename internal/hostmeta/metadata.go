@@ -262,11 +262,6 @@ func equalBounds(a, b *Bounds) bool {
 		a.Layer3Policy == b.Layer3Policy
 }
 
-// IsBoundedContract reports whether contract is a bounded host's.
-func IsBoundedContract(contract string) bool {
-	return contract == Bounded2Contract || contract == Bounded3Contract
-}
-
 // CheckBounds refuses a contract this package doesn't know, and bounds that
 // don't belong to the contract: the bounded hosts have them and the plain host
 // doesn't. It is the one place that ties a contract to having bounds.
