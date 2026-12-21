@@ -197,7 +197,7 @@ Signer boundary, lifecycle, rekey, and LSig coverage:
 ### `acceptance_test.go`
 
 Networks that an assistant builds from empty nodes, acting only through
-`apagent --mcp`, and that clients then use with `apshell`. A permitted payment
+`apdeploy --mcp`, and that clients then use with `apshell`. A permitted payment
 must be confirmed and signed by the nodes that should sign it, by their audit
 logs. For a refused one, the test names the node that refuses, finds nothing of
 it on the chain, and has the other node sign it alone. The helpers are in
@@ -219,15 +219,15 @@ it on the chain, and has the other node sign it alone. The helpers are in
   gives it a policy, or an HTLC that another connection has made again, and
   another connection of the same SSH key may not delete the session's key
 
-### `apagent_plan_test.go`
+### `apdeploy_plan_test.go`
 
-Plans a deployment with `apagent`'s workflows against two running nodes, a
+Plans a deployment with `apdeploy`'s workflows against two running nodes, a
 signer and a cosigner:
 
-- `TestApagentPlansAgainstRealNodes`: from empty nodes to a converged plan,
+- `TestApdeployPlansAgainstRealNodes`: from empty nodes to a converged plan,
   each step the one the plan names, done through an agent's routes and approved
   by the operator; then files that differ from what the nodes hold, open, stale
-  and rejected changes, and a locked node. `internal/apagentapp/fakenode` stands in
+  and rejected changes, and a locked node. `internal/apdeployapp/fakenode` stands in
   for these nodes in the unit tests, so a difference found here is fixed there
 
 ### `native_falcon_test.go`

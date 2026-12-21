@@ -9,6 +9,17 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **apagent is now apdeploy.** The binary and its command are renamed, and
+  so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema
+  `aplane.apdeploy-nodes.v1`, the default enrollment label
+  `apdeploy-<hostname>`, the MCP server's name, the guides
+  [USER_APDEPLOY.md](USER_APDEPLOY.md) and
+  [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md), and the hash
+  domain of a change's request ID, so the same change gets a new ID. Nothing
+  else changes: the agent role, `enroll-agent`, the `agent:` principal,
+  `agent_changes` and the node's routes keep their names, and the admin
+  protocol stays at v18. Entries below name the tool as it was then.
+
 - **apadmin has batch commands for its settings and its lock.** `apadmin
   settings show` prints the settings `set` takes, then the node's role,
   passphrase method, endpoint, SSH host key, connected clients, signer port
@@ -135,7 +146,7 @@ before it was renamed `enroll`.
   `Spender` step lists the `apadmin endpoint export`, `endpoints import`,
   `enroll` and `endpoints add` commands for each node, one apshell for each
   12 cosigners.
-- **A guide to apagent by hand.** [USER_APAGENT.md](USER_APAGENT.md) sets up
+- **A guide to apagent by hand.** [USER_APAGENT.md](USER_APDEPLOY.md) sets up
   `apagent` and the nodes, and walks through two networks, each run on
   LocalNet: a cosigned treasury, and three accounts that pay only each other
   and leave only by a rekey their cosigner allows. It says what to do with the
@@ -225,7 +236,7 @@ before it was renamed `enroll`.
     policy files only. `try_policy` also tries a network that is not built in,
     when the document or the deployment file names it, or the document names
     no network but `*`, as if the node maps it, and says so. `reference` is the manual the assistant
-    reads ([USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md)), with an example of
+    reads ([USER_AGENT_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md)), with an example of
     accounts that can pay only each other. No tool makes the key,
     adds or removes a node, trusts a host key or enrolls, and none waits for
     an operator. What an assistant writes to a node in `direct` mode takes

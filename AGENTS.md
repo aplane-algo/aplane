@@ -19,7 +19,7 @@ Before making architectural, protocol, storage, or refactor-sensitive changes, r
 - `docs/ARCH_COSIGNED.md`: cosigned signing and cosigner nodes, and the Corridor v2 profile
 - `docs/ARCH_BOUNDED_DSA.md`: bounded DSA contracts, effect inventory, and canonical encodings
 - `docs/ARCH_NETWORKS.md`: network context tokens, genesis-hash mapping, and network-scoped policy behavior
-- `docs/ARCH_SHELL.md`: client side: engine, REPL and parsing contracts, app interaction, the MCP surface, and the agent client `apagent`
+- `docs/ARCH_SHELL.md`: client side: engine, REPL and parsing contracts, app interaction, the MCP surface, and the deployment client `apdeploy`
 - `docs/ARCH_PLUGINS.md`: plugin system architecture
 
 Before generating or modifying key types or LogicSig templates, also read:
@@ -57,7 +57,7 @@ for the address).
 - `cmd/appass-systemd-creds/`: Production passphrase helper using systemd-creds (TPM2/host key)
 - `cmd/approbe/`: Installer/helper liveness probe and canonical signer IPC-path resolver
 - `cmd/appolicy/`: Offline policy file tools: check, format, explain, try, and test (saved cases); files only, never a node or store
-- `cmd/apagent/`: Agent client that builds signer and cosigner networks from
+- `cmd/apdeploy/`: Deployment client that builds signer and cosigner networks from
   empty nodes: its credential directory, nodes, enrollment, node status, its
   own changes, and a deployment file's plan, apply and status.
   It reaches a node only over SSH with its own key enrolled in the agent role;
@@ -68,7 +68,7 @@ for the address).
 
 ### Core Internal Areas
 - `internal/engine/`: Client-side business logic and transaction orchestration
-- `internal/apagentapp/`: apagent's workflows (credentials, nodes, enrollment, status, changes, plan, apply, deployment status) with typed requests and results, and the MCP tool table over them
+- `internal/apdeployapp/`: apdeploy's workflows (credentials, nodes, enrollment, status, changes, plan, apply, deployment status) with typed requests and results, and the MCP tool table over them
 - `internal/deployment/`: The deployment file (`aplane.deployment.v1`): strict parse, validation, references, generation order and resolved form; bytes in, values out
 - `internal/clientstate/`: Cache-backed client mutation and display state
 - `internal/engine/connect/`: Signer connection state, tunnel lifecycle, and signer-facing HTTP
@@ -428,7 +428,7 @@ See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md
 ### Environment Variables
 - `APCLIENT_DATA`: Data directory for apshell (config, plugins)
 - `APSIGNER_DATA`: Data directory for apsigner (config, keys, IPC socket)
-- `APAGENT_DATA`: Credential directory for apagent (its SSH key, pinned node host keys, nodes)
+- `APDEPLOY_DATA`: Credential directory for apdeploy (its SSH key, pinned node host keys, nodes)
 - `TEST_PASSPHRASE`: Passphrase for testing (auto-unlocks apsigner)
 - `TEST_FUNDING_MNEMONIC`: Funding account for integration tests
 - `DISABLE_MEMORY_LOCK`: Skip memory locking (for testing)
@@ -450,7 +450,7 @@ See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md
 - `ARCH_COSIGNED.md`: Cosigned signing and cosigner nodes, and the Corridor v2 profile
 - `ARCH_BOUNDED_DSA.md`: Bounded DSA contracts, effect inventory, and canonical encodings
 - `ARCH_NETWORKS.md`: Network context tokens, genesis-hash mapping, and network-scoped policy behavior
-- `ARCH_SHELL.md`: Client side: engine, REPL and parsing contracts, app interaction, the MCP surface, and the agent client `apagent`
+- `ARCH_SHELL.md`: Client side: engine, REPL and parsing contracts, app interaction, the MCP surface, and the deployment client `apdeploy`
 - `ARCH_PLUGINS.md`: Plugin system architecture
 
 ### User Docs
@@ -467,7 +467,7 @@ See `docs/ARCH_STORE.md` for the full on-disk layout and `docs/ARCH_CONTRACTS.md
 - `USER_JSAPI.md`: JavaScript scripting API guide
 - `USER_LOGGING.md`: Logging behavior and configuration
 - `USER_LOGICSIG_GUIDELINES.md`: LogicSig security and design guide, review checklist, and bundled-template inventory
-- `USER_APAGENT.md`: Building signer and cosigner networks with `apagent` by hand: setup and two walkthroughs
+- `USER_APDEPLOY.md`: Building signer and cosigner networks with `apdeploy` by hand: setup and two walkthroughs
 
 ### Developer Docs
 - `DEV_BUILD.md`: Build instructions

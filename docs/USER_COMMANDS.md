@@ -1640,7 +1640,7 @@ endpoint              ssh://10.0.0.5:1127
 ssh_host_key          SHA256:Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
 ```
 
-`ssh_host_key` is the fingerprint apagent and apshell show a client when they
+`ssh_host_key` is the fingerprint apdeploy and apshell show a client when they
 ask whether to trust the node: give it to the client's operator to compare. It
 needs the passphrase but never unlocks the signer. A setting in effect but not
 saved is named on stderr.

@@ -1491,7 +1491,7 @@ not an oversight; a client able to plan a rekey can find the list's members.
 This contract is consumed by `apshell`, the in-tree `internal/signerclient`, and external SDK clients in the `aplane-algo/aplanesdk` repo (Go, TypeScript, Python). It documents the request/response wire format, status codes, fixed runtime binding, the `/sign/cancel` lifecycle, the error model, and the SDK contracts.
 The SDKs are for spender clients: they cover transaction signing and account
 inventory, not the agent-only routes (`/cosigners`, `/policy/...`,
-`/assets/lookup`, `/accounts/authorizers`, `/changes`, `/admin/generate/compare`). Their one consumer is apagent, which ships from this
+`/assets/lookup`, `/accounts/authorizers`, `/changes`, `/admin/generate/compare`). Their one consumer is apdeploy, which ships from this
 repository and calls them through `internal/signerclient` with the DTOs of
 `pkg/signerapi`; their fixtures are in `test/contracts/agentapi/`.
 The DTO and error-code source of truth is `pkg/signerapi`, which in-repo
@@ -2743,7 +2743,7 @@ stored metadata resolve the provider and any composed template's base primitive.
 - `POST`; agents only (`keys.compare`, which the product admin's allowlist
   also holds), `403` for a client; a locked signer answers `403 locked`
 - request is `/admin/generate`'s with `address`, a key the caller generated.
-  It tells apagent whether a key it already holds under a deployment's label
+  It tells apdeploy whether a key it already holds under a deployment's label
   is the one the deployment would create. `address` names the key as the
   node names its keys, in canonical form: an Algorand address on a signer, a
   Witness Key ID on a cosigner, where an agent compares the witness keys it
@@ -3050,7 +3050,7 @@ stored metadata resolve the provider and any composed template's base primitive.
 `/accounts/authorizers`:
 
 - `POST`; agents only (`policy.view`), `403` for a client; a locked signer
-  answers `403 locked` and reads nothing. apagent asks it whether a
+  answers `403 locked` and reads nothing. apdeploy asks it whether a
   deployment's declared rekeys happened
 - request has `network`, `key` and `accounts`. `key` names an aplane key
   the agent generated, as the node names its keys, and admits the agent as
@@ -3240,7 +3240,7 @@ generation and deletion. The agent-only routes (`/cosigners`, `/policy/context`,
 `/policy/default`, `/policy/keys/{selector}`, `/assets/lookup`,
 `/accounts/authorizers`, `/changes`, `/admin/generate/compare`) and the error
 codes only they answer are not part of the SDKs: their one consumer is
-apagent, which ships from this repository and uses `pkg/signerapi` directly.
+apdeploy, which ships from this repository and uses `pkg/signerapi` directly.
 
 Cross-SDK compatibility-bearing behavior:
 

@@ -20,12 +20,12 @@ var UserJSAPI string
 //go:embed generated/USER_MCP_MANUAL.md
 var UserMCPManual string
 
-// UserAgentManual is generated at build/test time by copying
-// docs/USER_AGENT_MANUAL.md into
-// internal/docassets/generated/USER_AGENT_MANUAL.md via the Makefile.
+// UserApdeployMCPManual is generated at build/test time by copying
+// docs/USER_APDEPLOY_MCP_MANUAL.md into
+// internal/docassets/generated/USER_APDEPLOY_MCP_MANUAL.md via the Makefile.
 //
-//go:embed generated/USER_AGENT_MANUAL.md
-var UserAgentManual string
+//go:embed generated/USER_APDEPLOY_MCP_MANUAL.md
+var UserApdeployMCPManual string
 
 // docsFS holds the curated, client-facing reference docs, copied from the
 // curated subset of docs/ into internal/docassets/generated/docs by the

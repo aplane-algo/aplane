@@ -1464,26 +1464,26 @@ and [ARCH_ADMIN.md](ARCH_ADMIN.md#admin-protocol-contract).
 | JavaScript script | user-managed client artifact | `scripts/*.js` | Goja runtime input | `internal/scripting`, `internal/jsapi` | Script files are not signer authority. |
 | Swap proposal | client-local workflow state | `swap/<network>/<proposal_id>.<address>.json` | swap workflow display/action state | external standalone swap client (not in this repo) | Externally owned path under `APCLIENT_DATA`; this repo does not read or write it. |
 
-### Agent Client Storage
+### Deployment Client Storage
 
-`apagent` keeps its own credential directory, apart from `APCLIENT_DATA`; see
+`apdeploy` keeps its own credential directory, apart from `APCLIENT_DATA`; see
 [ARCH_SHELL.md](ARCH_SHELL.md#credential-directory).
 
 | Element | Kind | Authority | Projection | Owner | Checks |
 |---|---|---|---|---|---|
-| Agent credential directory | authoritative root | `-d DIR` or `APAGENT_DATA` | `apagentapp.Agent` | `internal/apagentapp` | Mode 0700, not a symlink; any group or other bit refuses every command but `init`, which narrows it. |
-| Agent SSH identity | client secret | `id_ed25519` (0600), its public key in `id_ed25519.pub` (0644) | SSH tunnel private key, enrolled in the agent role | `internal/apagentapp`, `internal/sshtunnel` | Made by `init` alone through `sshtunnel.CreateIdentityKey`, never replaced; every `init` writes `id_ed25519.pub` from it; every connection sets `RequireIdentityFile`, so no key is created and no SSH agent key offered. |
-| Agent known hosts | trust store | `known_hosts` (0600) | SSH host-key verification | `internal/apagentapp`, `internal/sshtunnel` | Only `node add` pins a key, after the operator approves it, and only `node remove` removes one, with the node's entry; other commands refuse an unpinned or changed host key. |
-| Agent nodes | authoritative routing config | `nodes.yaml` (0600), `schema: aplane.apagent-nodes.v1` | `apagentapp.Node` by name | `internal/apagentapp` | Strict YAML; names follow the key label grammar; `ssh://host[:port]` URLs with a canonical host (an IP address, or a lower-case DNS name without a trailing dot), stored with the port; one name per URL; an unreadable file is `ErrInvalidNodesFile`; written atomically. |
-| Agent apply lock | process lock | `apply.lock` (0600), empty | held for one `deployment apply`, `node add` or `node remove`, or one `generate_key`, `file_change` or `write_files` of an assistant's | `internal/apagentapp` | The operating system releases it when the process ends; a second holder is refused, not queued. |
+| Agent credential directory | authoritative root | `-d DIR` or `APDEPLOY_DATA` | `apdeployapp.Agent` | `internal/apdeployapp` | Mode 0700, not a symlink; any group or other bit refuses every command but `init`, which narrows it. |
+| Agent SSH identity | client secret | `id_ed25519` (0600), its public key in `id_ed25519.pub` (0644) | SSH tunnel private key, enrolled in the agent role | `internal/apdeployapp`, `internal/sshtunnel` | Made by `init` alone through `sshtunnel.CreateIdentityKey`, never replaced; every `init` writes `id_ed25519.pub` from it; every connection sets `RequireIdentityFile`, so no key is created and no SSH agent key offered. |
+| Agent known hosts | trust store | `known_hosts` (0600) | SSH host-key verification | `internal/apdeployapp`, `internal/sshtunnel` | Only `node add` pins a key, after the operator approves it, and only `node remove` removes one, with the node's entry; other commands refuse an unpinned or changed host key. |
+| Agent nodes | authoritative routing config | `nodes.yaml` (0600), `schema: aplane.apdeploy-nodes.v1` | `apdeployapp.Node` by name | `internal/apdeployapp` | Strict YAML; names follow the key label grammar; `ssh://host[:port]` URLs with a canonical host (an IP address, or a lower-case DNS name without a trailing dot), stored with the port; one name per URL; an unreadable file is `ErrInvalidNodesFile`; written atomically. |
+| Agent apply lock | process lock | `apply.lock` (0600), empty | held for one `deployment apply`, `node add` or `node remove`, or one `generate_key`, `file_change` or `write_files` of an assistant's | `internal/apdeployapp` | The operating system releases it when the process ends; a second holder is refused, not queued. |
 
 A deployment is the user's own files, in a workspace apart from the
 credential directory; see [ARCH_SHELL.md](ARCH_SHELL.md#deployment-file).
 
 | Element | Kind | Authority | Projection | Owner | Checks |
 |---|---|---|---|---|---|
-| Deployment file | authoritative declaration | the file given to `deployment plan`, `apply` and `status`, `schema: aplane.deployment.v1` | `deployment.Deployment`, `deployment.Bundle` with the files it names | `internal/deployment` | Strict YAML, at most 256 KiB and 20 rekeys to keys on one node; every problem reported with a code; read through `apagentapp`'s workspace, which follows no symlink. Only an assistant's `write_files` writes it and the files it names, each whole, through a temp file renamed to its place. |
-| Resolved manifest | derived, kept by the user | `<name>.resolved.yaml` beside the deployment file, the same schema | the deployment file with every key's `expected_selector` | `internal/deployment`, `internal/apagentapp` | Written only by `deployment status --write-resolved`, for a converged deployment; a new file, 0600, never over another; parsed again before it is written, and refused unless it is the same deployment with the pins added; no secret. |
+| Deployment file | authoritative declaration | the file given to `deployment plan`, `apply` and `status`, `schema: aplane.deployment.v1` | `deployment.Deployment`, `deployment.Bundle` with the files it names | `internal/deployment` | Strict YAML, at most 256 KiB and 20 rekeys to keys on one node; every problem reported with a code; read through `apdeployapp`'s workspace, which follows no symlink. Only an assistant's `write_files` writes it and the files it names, each whole, through a temp file renamed to its place. |
+| Resolved manifest | derived, kept by the user | `<name>.resolved.yaml` beside the deployment file, the same schema | the deployment file with every key's `expected_selector` | `internal/deployment`, `internal/apdeployapp` | Written only by `deployment status --write-resolved`, for a converged deployment; a new file, 0600, never over another; parsed again before it is written, and refused unless it is the same deployment with the pins added; no secret. |
 
 ### Client Caches
 

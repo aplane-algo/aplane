@@ -1,0 +1,56 @@
+PLAN    No writes    2 nodes    3 keys    1 reference    1 asset    0 rekeys
+
+NODE     ROLE      READ  STATE     CHANGES  ROUNDS  ENDPOINT
+control  cosigner  ok    unlocked  review   0       control ssh://control:PORT
+vault    signer    ok    unlocked  review   2       vault ssh://vault:PORT
+
+NETWORK   GENESIS                                       AGREED BY
+localnet  Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI=  control, vault
+mainnet   wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=  control, vault
+
+Create now
+  gen:control.ops  unpinned  unpinned: creates a new aplane.witness-ed25519.v1 key
+  gen:vault.hot    unpinned  unpinned: creates a new native.ed25519 key
+
+Propose
+  asset:vault/mainnet/1234567  -  add Example (EX), 6 decimals, created by CREATOR [ag1:ae27d6e812bf3d4e6fb1082d8e1ea14c:-:1]
+
+Waiting
+  gen:vault.treasury      dependency  after gen:vault.hot, ref:vault/ops-cosigner
+  ref:vault/ops-cosigner  dependency  after gen:control.ops
+  pol:control             dependency  after gen:control.ops
+  pol:vault               dependency  after gen:vault.hot, gen:vault.treasury
+
+New keys on control follow its current default until a new default or their own policy is live
+  Cosigner default document: governs every key that has no document of its own
+
+  Rejected transaction types (always deny): pay, axfer, acfg, afrz, keyreg, appl, stpf, hb
+  Any other type: reject
+  Always denied: every rekey asked of this cosigner
+  Fee cap: none
+
+  Transfers: allowlist; a transfer no route allows is rejected
+  Routes: none
+
+  Rekeys: every rekey asked of this cosigner is rejected; a listed rekey never asks it
+
+  Routes match a transaction's sender; this document governs whatever its key signs.
+
+New keys on vault follow its current default until a new default or their own policy is live
+  Signer default document: governs every key that has no document of its own
+
+  Allowed transaction types (other rules still apply): pay, axfer, acfg, afrz, keyreg, appl, stpf, hb
+  Any other type: allow
+  Always denied: rekeys to an address this node does not hold and the account does not list
+  Fee cap: none
+  Warnings found by analysis are sent to review
+
+  Transfers with no matching route: left to the operator default; close-outs: left to the operator default; clawbacks: left to the operator default
+  Routes:
+    self-transfer: from any to self, assets any, on any network
+      Description: "Any account may send any asset to itself"
+
+  Routes match a transaction's sender; this document governs whatever its key signs.
+
+Unresolved
+  pol:vault  placeholders  checked with placeholders for vault.hot, vault.treasury; checked again with the real selectors before filing
