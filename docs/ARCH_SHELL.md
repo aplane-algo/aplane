@@ -1,8 +1,8 @@
 # Shell Architecture
 
 > The client side of APlane: the `internal/engine` mechanics beneath `apshell`,
-> the REPL surface, application interaction, the MCP surface, and the agent
-> client `apagent`.
+> the REPL surface, application interaction, the MCP surface, and the
+> deployment client `apdeploy`.
 
 Compatibility-bearing parts of this document are the
 [parsing contracts](#parsing-contracts) and the
@@ -23,7 +23,7 @@ signing flow; see [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract),
 - [REPL Surface](#repl-surface)
 - [App Interaction](#app-interaction)
 - [MCP Surface](#mcp-surface)
-- [Agent Client (`apagent`)](#agent-client-apagent)
+- [Deployment Client (`apdeploy`)](#deployment-client-apdeploy)
 - [Client Output and Logging](#client-output-and-logging)
 - [Key Files](#key-files)
 - [Related Documentation](#related-documentation)
@@ -2214,17 +2214,17 @@ command's prompt answers are saved as before. The apconsole pane leaves ask
 lines (`apshellcli.AskLine`) out of its own history and the history file,
 and saves no prompt answers.
 
-## Agent Client (`apagent`)
+## Deployment Client (`apdeploy`)
 
-`apagent` is the client an assistant, or a person, uses to build signer and
+`apdeploy` is the client an assistant, or a person, uses to build signer and
 cosigner networks from empty nodes. It has its credential directory, the
 nodes it knows, its enrollment at a node, each node's status, the withdrawal
 of its own changes, the deployment file with its plan, apply and status, and
-the [tools](#agent-tools) that give an assistant the same over MCP.
+the [tools](#apdeploy-tools) that give an assistant the same over MCP.
 
 ### Boundary
 
-`apagent` reaches a node only over SSH, with its own key enrolled there in the
+`apdeploy` reaches a node only over SSH, with its own key enrolled there in the
 agent role (`auth.RoleAgent`, principal `agent:SHA256:<fingerprint>`). It is
 never an admin: it speaks neither IPC nor the admin protocol, and links no
 store package. Of `internal/signerapp` it links only the offline policy
@@ -2233,30 +2233,30 @@ directory, its `endpoints.yaml`, `internal/engine/connect` or
 `internal/clientenroll`.
 
 ```
-cmd/apagent              flags, prompts, rendering, the MCP transport, clientlog host
-internal/apagentapp      credentials, nodes, enroll, status, changes, plan, apply, deployment status, tools (typed requests and results)
+cmd/apdeploy             flags, prompts, rendering, the MCP transport, clientlog host
+internal/apdeployapp     credentials, nodes, enroll, status, changes, plan, apply, deployment status, tools (typed requests and results)
 internal/deployment      the deployment file: parse, validate, references, order, resolved form (bytes in, values out)
 internal/sshtunnel       SSH connection, host-key pins, enrollment, HTTP over SSH channels
 internal/signerclient    the node's HTTP API
 ```
 
-`cmd/apagent` is adapter-only, as `cmd/apshell` is: the workflows live in
-`internal/apagentapp`, which the MCP tools call too. API requests name
+`cmd/apdeploy` is adapter-only, as `cmd/apshell` is: the workflows live in
+`internal/apdeployapp`, which the MCP tools call too. API requests name
 the authority `node.aplane.invalid:80`; `sshtunnel.NewHTTPTransport` carries
 each connection over an SSH channel to the node's API and dials nothing
 else, so nothing listens on the agent's machine.
 
 ### Credential Directory
 
-`-d DIR`, or `APAGENT_DATA` when `-d` is not given; there is no default.
+`-d DIR`, or `APDEPLOY_DATA` when `-d` is not given; there is no default.
 
 | Path | Mode | Content |
 |---|---|---|
 | `DIR/` | 0700 | The directory |
 | `id_ed25519` | 0600 | The agent's Ed25519 SSH key. Only `init` makes it, through `sshtunnel.CreateIdentityKey` |
-| `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apagent never reads it |
+| `id_ed25519.pub` | 0644 | Its public key, for the operator to hand to a node's operator. Every `init` writes it from the key; apdeploy never reads it |
 | `known_hosts` | 0600 | The nodes' pinned host keys. Only `node add` adds one, and only `node remove` removes one |
-| `nodes.yaml` | 0600 | `schema: aplane.apagent-nodes.v1` and `nodes: {NAME: {url: ssh://host:port}}` |
+| `nodes.yaml` | 0600 | `schema: aplane.apdeploy-nodes.v1` and `nodes: {NAME: {url: ssh://host:port}}` |
 | `apply.lock` | 0600 | Empty. `deployment apply`, `node add`, `node remove`, and the tools that generate a key, file a change or write files hold a lock on it, so one of them runs at a time with these credentials |
 
 - **Every command but `init`** refuses the directory when it is missing, a
@@ -2296,7 +2296,7 @@ else, so nothing listens on the agent's machine.
   for one host. The URL is stored with its port, 1127 when none is given.
   One URL has one name, compared in that canonical form, so a deployment
   cannot bind a node twice. A name and a URL are safe to print as they are.
-  A file apagent cannot read, an entry the rules above refuse included, is
+  A file apdeploy cannot read, an entry the rules above refuse included, is
   `ErrInvalidNodesFile`, a failure and not a usage error. The file is
   written atomically (`fsutil.WriteFileDurable`). No node state is cached: a
   command reads the node.
@@ -2304,29 +2304,29 @@ else, so nothing listens on the agent's machine.
 ### Commands
 
 ```
-apagent [-d DIR] init
-apagent [-d DIR] node add NAME ssh://host[:port]
-apagent [-d DIR] node remove NAME
-apagent [-d DIR] node list
-apagent [-d DIR] enroll NAME [--label TEXT]
-apagent [-d DIR] status [NAME]
-apagent [-d DIR] keys NODE [--json]
-apagent [-d DIR] keytypes NODE [--json]
-apagent [-d DIR] references NODE [--json]
-apagent [-d DIR] change list NODE [--cursor CURSOR] [--json]
-apagent [-d DIR] change withdraw NODE ID
-apagent [-d DIR] deployment plan FILE [--json]
-apagent [-d DIR] deployment apply FILE [--json]
-apagent [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
-apagent policy check FILE POLICY [--json]
-apagent policy explain FILE POLICY
-apagent policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [--amount N] [--asset-id ID] [--fee N]
+apdeploy [-d DIR] init
+apdeploy [-d DIR] node add NAME ssh://host[:port]
+apdeploy [-d DIR] node remove NAME
+apdeploy [-d DIR] node list
+apdeploy [-d DIR] enroll NAME [--label TEXT]
+apdeploy [-d DIR] status [NAME]
+apdeploy [-d DIR] keys NODE [--json]
+apdeploy [-d DIR] keytypes NODE [--json]
+apdeploy [-d DIR] references NODE [--json]
+apdeploy [-d DIR] change list NODE [--cursor CURSOR] [--json]
+apdeploy [-d DIR] change withdraw NODE ID
+apdeploy [-d DIR] deployment plan FILE [--json]
+apdeploy [-d DIR] deployment apply FILE [--json]
+apdeploy [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
+apdeploy policy check FILE POLICY [--json]
+apdeploy policy explain FILE POLICY
+apdeploy policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [--amount N] [--asset-id ID] [--fee N]
                [--close-to ADDR] [--clawback-from ADDR] [--rekey-to ADDR [--rekey-held]] [--answer CHECK-ID=FILE]... [--json]
-apagent [-d DIR] policy context NODE [--json]
-apagent [-d DIR] policy template NODE [--json]
-apagent policy template --role signer|cosigner [--json]
-apagent [-d DIR] --mcp --workspace WORKSPACE
-apagent --version
+apdeploy [-d DIR] policy context NODE [--json]
+apdeploy [-d DIR] policy template NODE [--json]
+apdeploy policy template --role signer|cosigner [--json]
+apdeploy [-d DIR] --mcp --workspace WORKSPACE
+apdeploy --version
 ```
 
 | Command | What it does |
@@ -2335,7 +2335,7 @@ apagent --version
 | `node add` | Checks the name and URL and refuses a duplicate before connecting. Then connects once under the agent key and, for a host with no pin, shows its host key fingerprint: the prompt goes to stderr, the answer comes from stdin, and only `y` or `yes` trusts it. The approved key is pinned in `known_hosts` at once. The node refusing the not yet enrolled key is expected, since the host key is checked first. It holds `apply.lock` throughout, the prompt included, so an apply, or another `node add` or `node remove`, is refused meanwhile. `nodes.yaml` is then read again, since a person may have edited it while the prompt waited, the name and URL checked against it again, and the node recorded. The output names the host key, pinned now or already. A failure after the approval leaves the pin and records no node, so a retry uses the pin, asks nothing, and shows the fingerprint again; any other failure records nothing. A node written but whose directory sync failed (`fsutil.ErrPublishedNotDurable`) is recorded, with a warning |
 | `node remove` | Forgets a node: removes its host key from `known_hosts`, then its entry from `nodes.yaml`, and prints the fingerprint it no longer trusts. See **Host keys**. It asks the node nothing, so the node may still enroll the agent's key, and the output says who revokes it |
 | `node list` | The nodes, by name |
-| `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apagent-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apagent` when nothing is left |
+| `enroll` | Asks the node to enroll the agent's key as an agent (`RequestEnrollment` with `auth.RoleAgent`, the `enroll-agent` exec) and prints `pending SHA256:<fingerprint>`, or `enrolled` when the node holds the key already. The whole request, dial to answer, is bounded at 60 seconds: the node answers at once, and the operator approves later. The label is trimmed as the node records it, and printable ASCII of at most 64 bytes, as a node admits. With none given it is `apdeploy-<hostname>`, the hostname's bytes outside printable ASCII and its spaces dropped and the label cut to 64 bytes, or `apdeploy` when nothing is left |
 | `status` | Reads each node's `/status`, or one node's, over its own connection: the node's role, its state, the role it holds the agent's key in, and `agent_changes` (`review` or `direct`) |
 | `keys`, `keytypes`, `references` | `list_keys`, `list_keytypes` and `list_references` for a person (`Agent.Keys`, `KeyTypes`, `References`, which the tools call): a table of each key's selector, label, type and generator; each type with the parameters it takes; each reference's name, type and Witness Key ID. `--json` prints the tool's result |
 | `change list` | `list_changes` (`Agent.Changes`): a page of this agent's changes on NODE, newest first, a line each with its ID, state, filing time and subject, and a stale mark or the operator's reason under it. A page that is not the last ends with the command for the next, `--cursor` set; `--json` prints the tool's result |
@@ -2343,14 +2343,14 @@ apagent --version
 | `deployment plan` | Reads the deployment file, the files it names and every node it uses, and prints what apply would do; `--json` prints the `Plan` struct. It writes nothing. See [Deployment Plan](#deployment-plan) |
 | `deployment apply` | Carries the plan out, and prints what it wrote, the plan read afterwards, and who acts next; `--json` prints the `ApplyResult` struct. See [Deployment Apply](#deployment-apply) |
 | `deployment status` | Says where the deployment stands, and what it hands to people; `--json` prints the `DeploymentStatus` struct. It writes nothing on any node, and no file but the one `--write-resolved` names. See [Deployment Status](#deployment-status) |
-| `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apagentapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`), as `check`, `explain` and `try`: the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
+| `policy` | `check_policy`, `explain_policy` and `try_policy` for a person (`apdeployapp.CheckPolicy`, `ExplainPolicy`, `TryPolicy`), as `check`, `explain` and `try`: the same code over FILE's directory as the workspace, POLICY taken from the current directory and then relative to it, each flag a tool argument, `--answer` read from a file anywhere, as `appolicy try` reads one. Each `@node.label` is a pinned key's selector, or a stand-in until it exists, and the output names the key again. It reads no node and no credential directory, so `-d` is not needed. Exit 1 for a check with an error or a file that is no policy document, 2 for arguments the tool refuses, a path outside FILE's directory, or an invalid deployment file |
 | `policy context`, `policy template` | `policy_context` and `policy_template` (`Agent.PolicyContext`, `PolicyTemplate`): what NODE evaluates policy with, as rows of its role, networks, assets and digests; and NODE's default document, or with `--role` the one APlane ships (`ShippedPolicyTemplate`), printed as it is. These read a node and need the credential directory, but for `--role`, which reads neither. `--json` prints the tool's result |
-| `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apagent is interrupted, and then exits 0. See [Agent Tools](#agent-tools) |
+| `--mcp` | Serves the tools over `WORKSPACE` until the client disconnects or apdeploy is interrupted, and then exits 0. See [apdeploy Tools](#apdeploy-tools) |
 
 **Host keys.** Only `node add` trusts a host key on first use, and only
 interactively. Every other connection sets no approval handler, so a host
 with no pin is `ErrUnknownHostKey`, which `enroll` and `status` report with
-apagent's advice: only `node add` pins a host key, so remove the node with
+apdeploy's advice: only `node add` pins a host key, so remove the node with
 `node remove` and add it again. A pin that differs is always
 `ErrHostKeyMismatch`, never replaced, so a node whose host key did change is
 pinned again the same way, with the new fingerprint shown and approved.
@@ -2367,7 +2367,7 @@ it writes back. Before anything else it syncs the credential directory, so
 running it again after a failed sync puts what that run changed on disk, even
 when the node is gone already.
 
-**Status** is node-level: whether apagent can work on the node, not whether
+**Status** is node-level: whether apdeploy can work on the node, not whether
 a deployment has converged. A node that cannot be read is reported with a
 code, and the other nodes are still read:
 
@@ -2381,7 +2381,7 @@ code, and the other nodes are still read:
 | `unavailable` | The node could not be reached or did not answer |
 
 ```text
-$ apagent -d ~/.apagent status
+$ apdeploy -d ~/.apdeploy status
 NODE              STATUS        NODE ROLE  STATE     AGENT ROLE  CHANGES
 finance-cosigner  not_enrolled  -          -         -           -
 finance-signer    ok            signer     unlocked  agent       review
@@ -2392,7 +2392,7 @@ finance-cosigner: the node refuses this agent's key: its enrollment is pending, 
 Text a node sent, an error, and a path the operator gave are escaped with
 `termsafe.Line`; a node name, a URL and an enrollment label are printed as
 they are, since only text safe to show passes their checks. The exit code
-is 0 on success, `-h` included, which prints apagent's usage after any
+is 0 on success, `-h` included, which prints apdeploy's usage after any
 command. It is 1 when a command fails, an unreadable `nodes.yaml` included,
 when `status` finds a node that is not `ok`, when `deployment plan` or
 `deployment apply` has an operation blocked, in conflict or to withdraw (a
@@ -2445,7 +2445,7 @@ rekeys:
 | `keys.<node>.<label>` | `key_type`, a witness's on a cosigner and an account's on a signer; `parameters` (strings, or lists of strings joined with commas) or `boundary` (an `aplane.boundary.v1` file), never both; `policy`, a file or `inherit`; `expected_selector`, optional, pins the key to one address or Witness Key ID |
 | `references[]` | Imports a declared witness's public key on a signer, under a canonical name. A node has one reference to a witness |
 | `assets[]` | Adds an asset to a node's ASA set. `asset_id` is a plain decimal number, so no other YAML number form is read as another asset |
-| `rekeys[]` | On `network`, `account` (a declared account, or an address) answers to the declared key `to`, on a signer. An account appears once a network, is not rekeyed to itself, and no target is itself rekeyed. A person signs every rekey: apagent never does |
+| `rekeys[]` | On `network`, `account` (a declared account, or an address) answers to the declared key `to`, on a signer. An account appears once a network, is not rekeyed to itself, and no target is itself rekeyed. A person signs every rekey: apdeploy never does |
 
 **References.** A whole string `@<node>.<label>` names a declared key, and is
 expanded only where a position takes a key: an account at a creation parameter
@@ -2470,7 +2470,7 @@ and receives.
 
 **Problems** are all reported, each with a path and a code from a closed set
 (`deployment.Code`, pinned with the plan's codes by
-`test/arch/apagent_codes_test.go`). A file is at most 256 KiB (`too_large`),
+`test/arch/apdeploy_codes_test.go`). A file is at most 256 KiB (`too_large`),
 and rekeys at most 20 accounts to keys on one node (`too_many_rekeys`): the
 node reads who authorizes each account, at most 20 a minute for one agent, so
 no run could confirm more. A larger deployment is split into several files.
@@ -2487,12 +2487,12 @@ checked. A run reads at most 64 files and 8 MiB; a deployment file is at most
 The workspace and the credential directory are never one inside the other,
 compared as files, not by name. A refusal is `ErrWorkspace`. The command line
 writes one file here, the [resolved manifest](#deployment-status); an
-assistant's `write_files` writes the others ([Agent Tools](#agent-tools)).
+assistant's `write_files` writes the others ([apdeploy Tools](#apdeploy-tools)).
 
 ### Deployment Plan
 
 The plan is a list of operations, each with an ID that is the same every run,
-a status and a code (`apagentapp.OpCode`, a closed set):
+a status and a code (`apdeployapp.OpCode`, a closed set):
 
 | Operation | ID | Brings about |
 |---|---|---|
@@ -2602,7 +2602,7 @@ a status and a code (`apagentapp.OpCode`, a closed set):
     pinned to or holding that address (`deployment.Bundle.Payers`). They can
     pay whoever now holds it. It is advice only, reads nothing more than the
     file, and is gone once the account's rekey is out of the file.
-  - A signer no node of the deployment holds has a policy apagent cannot try:
+  - A signer no node of the deployment holds has a policy apdeploy cannot try:
     `unresolved policy_unreadable`. So has one that several nodes hold when the
     file declares it on none of them (`authorizer.nodes`): which one signs is
     its holder's choice. Where the file declares it, that node is the signer's.
@@ -2620,9 +2620,9 @@ a status and a code (`apagentapp.OpCode`, a closed set):
   file's document, or the node's default where the key follows that and the file
   gives none, so it needs neither the key nor the policy in place, and every
   plan, an apply's and a status's included, says it. A node the plan blocks
-  gets no such warning, and one whose policy rules apagent does not know gets
+  gets no such warning, and one whose policy rules apdeploy does not know gets
   only the first kind.
-- **Changes already filed.** apagent keeps no state. A filing's request ID is
+- **Changes already filed.** apdeploy keeps no state. A filing's request ID is
   `ag1:<intent>:<base>:<attempt>`, derived from its content and, for policies,
   the policy set and snapshot it is written against, so the plan finds its own
   changes in `GET /changes`: an open one is waited on. Any ended change of
@@ -2639,7 +2639,7 @@ a status and a code (`apagentapp.OpCode`, a closed set):
   declared reference name with another witness, or with policies for none of the
   keys the file gives one, is `blocked change_unwanted`, and the plan is not
   settled: it may be another deployment's, so a person decides, and the detail
-  names the command, `apagent change withdraw NODE ID`. It holds nothing back, since a node takes changes for different keys side by side.
+  names the command, `apdeploy change withdraw NODE ID`. It holds nothing back, since a node takes changes for different keys side by side.
   While the operation it may belong to still waits, or it is being applied, it
   is `waiting change_pending`.
 - **Changes left applying.** A node that could not record what became of a
@@ -2774,7 +2774,7 @@ chain says of it. It shows every operation, matched ones too.
 | `conflict` | A node holds something the file contradicts |
 
 The worst operation decides. `converged` is a statement about one read: who
-authorizes an account is each node's own algod's word, and apagent sees no
+authorizes an account is each node's own algod's word, and apdeploy sees no
 access token, no balance, and not whether an account can spend.
 
 - **The handoff** (`handoff`) is what each node holds of the deployment, for
@@ -2793,7 +2793,7 @@ access token, no balance, and not whether an account can spend.
   `back_up` and `spender` (the nodes an apshell connects to; one holds a signer
   and at most 12 cosigners; its text gives the operator's `apadmin endpoint
   export`, then `endpoints import` and `enroll` in apshell, then `connect` and
-  an `endpoints add` for each cosigner, at the URL apagent reaches each node
+  an `endpoints add` for each cosigner, at the URL apdeploy reaches each node
   at, the alias its name in the file; past 12 cosigners, the `endpoints add`
   lines come in groups of 12, one apshell each, every one enrolled with the
   signer); then `fund` for every account still to be rekeyed,
@@ -2804,7 +2804,7 @@ access token, no balance, and not whether an account can spend.
   covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any
   key type, about 0.016 ALGO at most, a full group of 16, at the normal minimum
   fee. What is left stays in the account. The step is there for every account
-  to be rekeyed, since apagent reads no balance, and says to skip it for one
+  to be rekeyed, since apdeploy reads no balance, and says to skip it for one
   that holds that much above its minimum balance.
 - **An account that was probably recovered**, one that answers to an address on
   the target's own rekey-to list, gets neither a `fund` nor a `rekey` step but
@@ -2843,13 +2843,13 @@ access token, no balance, and not whether an account can spend.
   gives its SHA-256 and those of the files it was made from, to be kept
   together.
 
-### Agent Tools
+### apdeploy Tools
 
-`apagent [-d DIR] --mcp --workspace WORKSPACE` serves the workflows to an
+`apdeploy [-d DIR] --mcp --workspace WORKSPACE` serves the workflows to an
 assistant, over MCP on stdin and stdout. The tools are one table,
-`apagentapp.Toolset.Tools()`: each one's name, description, input schema and
-whether it only reads, pinned by `internal/apagentapp/testdata/tools.golden`.
-`cmd/apagent/mcp.go` adapts that table to the protocol and adds nothing to it.
+`apdeployapp.Toolset.Tools()`: each one's name, description, input schema and
+whether it only reads, pinned by `internal/apdeployapp/testdata/tools.golden`.
+`cmd/apdeploy/mcp.go` adapts that table to the protocol and adds nothing to it.
 
 | Tools | What they call |
 |---|---|
@@ -2858,7 +2858,7 @@ whether it only reads, pinned by `internal/apagentapp/testdata/tools.golden`.
 | `policy_template`, `check_policy`, `explain_policy`, `try_policy` | The node default, or `policyauthor` over a file of the workspace, as `appolicy` uses it |
 | `generate_key`, `file_change` | One write of an apply's, by itself |
 | `write_files`, `read_files` | The workspace's files |
-| `reference` | `docs/USER_AGENT_MANUAL.md`, embedded by `internal/docassets` |
+| `reference` | `docs/USER_APDEPLOY_MCP_MANUAL.md`, embedded by `internal/docassets` |
 
 - **What only a person does has no tool**: `init`, `node add`, `node remove` and
   `enroll`, and with them trusting a host key, and no tool prompts. Nothing
@@ -2876,7 +2876,7 @@ whether it only reads, pinned by `internal/apagentapp/testdata/tools.golden`.
   a known effect, setting or policy source, an address, a label, a digest. Anything
   else is called not recognised, and of a list the lines say how many entries were
   left out, and name at most 20. The manual has the assistant hand them over unchanged,
-  and has the person run `apagent deployment status FILE` in their own terminal
+  and has the person run `apdeploy deployment status FILE` in their own terminal
   before they fund or rekey anything: the chat's copy is only as trustworthy as the
   assistant.
 - **Arguments** are decoded strictly: an unknown field, also one that differs only
@@ -2917,14 +2917,14 @@ whether it only reads, pinned by `internal/apagentapp/testdata/tools.golden`.
   failure before the first rename has changed no file, though directories made for
   the bundle stay; one during them leaves the files the error's `result` lists, in
   order, and the rest as they were. A draft is replaced, a resolved manifest never.
-  What a killed run left, `.apagent-*`, is removed an hour later by the next
+  What a killed run left, `.apdeploy-*`, is removed an hour later by the next
   `write_files` to its directory.
 - **A workspace is nowhere near a signer's or a client's data**, where a file could
   be a node's configuration. `NewToolset` refuses one that is, lies in or holds a
   data directory, searching at most 4096 directories below it, and each path is
   checked again when it is used. `workspace_place.go` knows a data directory by its
   store, `identities/default`, or by its `node.yaml`, `endpoints.yaml` or
-  `config.yaml`, if that decodes as the file APlane reads there. The workspace is opened once, when apagent starts, so a directory
+  `config.yaml`, if that decodes as the file APlane reads there. The workspace is opened once, when apdeploy starts, so a directory
   put at its path later is not used.
   A deployment file, and its resolved manifest, are in the workspace's own
   directory, so a path means the same in the file, in a tool and in a command.
@@ -2940,7 +2940,7 @@ whether it only reads, pinned by `internal/apagentapp/testdata/tools.golden`.
   the reference in the placeholder's place.
 
 **The transport.** stdout carries messages and nothing else: `os.Stdout` is stderr
-while apagent serves. The MCP server handles one message at a time and reads none
+while apdeploy serves. The MCP server handles one message at a time and reads none
 meanwhile, so `readRequests` reads ahead, up to 16 messages. When stdin ends, or on
 SIGINT, SIGTERM or SIGHUP (unless it was ignored from the start, as under `nohup`),
 the call that runs is cancelled, as an interrupt cancels a
@@ -2955,20 +2955,20 @@ message at the end of stdin is dropped.
 
 **The manual** names every tool, every code and every field of the files an
 assistant writes, and nothing else as one:
-`test/arch/apagent_manual_test.go` compares it with the code.
+`test/arch/apdeploy_manual_test.go` compares it with the code.
 
 ### Boundary Tests
 
-- `test/arch/binary_dependencies_test.go` keeps `apagent` off every
+- `test/arch/binary_dependencies_test.go` keeps `apdeploy` off every
   signer store package, and off every `internal/signerapp` package but
   `externalcheck`, `policyauthor`, `policyeval` and `policytext`.
-- `test/arch/apagent_boundary_test.go` keeps `cmd/apagent` and
-  `internal/apagentapp` from reaching the admin protocol, its IPC and
+- `test/arch/apdeploy_boundary_test.go` keeps `cmd/apdeploy` and
+  `internal/apdeployapp` from reaching the admin protocol, its IPC and
   transport, the generation store, the keystore, key generation, mnemonics,
   the signer-side provider registrations, and apshell's client
   (`internal/engine/connect`, `internal/clientenroll`), on linux, darwin and
   windows, as the binary rule is checked.
-- `apagent` is a logging host, and `internal/apagentapp` writes no output of
+- `apdeploy` is a logging host, and `internal/apdeployapp` writes no output of
   its own (see the logging [Enforcement](#enforcement)).
 
 ## Client Output and Logging
@@ -3027,7 +3027,7 @@ hide it.
 | Host | Where logs go |
 |---|---|
 | `apshell` REPL | stderr, through readline while it runs so the prompt is redrawn |
-| `apshell --script`, `--mcp`, `apapprover`, `apadmin` batch modes, `apagent` | stderr |
+| `apshell --script`, `--mcp`, `apapprover`, `apadmin` batch modes, `apdeploy` | stderr |
 | apconsole | `clientlog.Deferred`, pulled into the shell pane; written out on exit if the node has no shell |
 | `apadmin` TUI | `clientlog.Deferred`, written out on exit; lost notifications are shown live |
 | `appolicy`, `aplocalnet`, `applugin-checksum` | No handler, because they can't log (see [Enforcement](#enforcement)) |
@@ -3125,24 +3125,24 @@ interaction packages in [Main packages](#main-packages).
 | `internal/appresult/` | Shared structured result types |
 | `internal/command/help.go` | Help rendering (writes to `io.Writer`) |
 | `internal/addressbook/resolver.go` | Address resolution (aliases, sets, `@signers`, `@all`) |
-| `cmd/apagent/main.go` | apagent's command line: flags, the host-key prompt, rendering |
-| `internal/apagentapp/credentials.go` | The agent's credential directory: `Init`, `Open` and their refusals |
-| `internal/apagentapp/nodes.go` | `nodes.yaml`, node names and URLs, and `node add`'s host-key pin |
-| `internal/apagentapp/enroll.go` | Enrollment in the agent role |
-| `internal/apagentapp/status.go` | Node status and the connection to a node's API |
+| `cmd/apdeploy/main.go` | apdeploy's command line: flags, the host-key prompt, rendering |
+| `internal/apdeployapp/credentials.go` | The agent's credential directory: `Init`, `Open` and their refusals |
+| `internal/apdeployapp/nodes.go` | `nodes.yaml`, node names and URLs, and `node add`'s host-key pin |
+| `internal/apdeployapp/enroll.go` | Enrollment in the agent role |
+| `internal/apdeployapp/status.go` | Node status and the connection to a node's API |
 | `internal/deployment/deployment.go`, `bundle.go` | The deployment file, and the deployment with its policy and boundary files: validation, references, order, expansion |
-| `internal/apagentapp/workspace.go`, `workspace_files.go`, `workspace_place.go` | The confined reads of a deployment's files; an assistant's bundles; where a workspace may be |
-| `internal/apagentapp/handoff.go`, `handoff_text.go` | What each node holds and the steps left to people; their words |
-| `internal/apagentapp/tools.go`, `tools_nodes.go`, `tools_policy.go`, `tool_errors.go` | The tool table, its schemas and arguments; each tool; what a failure answers |
-| `internal/apagentapp/node_errors.go` | What a failed request to a node comes to, and the bounds of a node's answer |
-| `cmd/apagent/mcp.go` | The tools over MCP on stdin and stdout |
-| `internal/apagentapp/plan.go` | `Agent.Plan`, the plan's types and codes |
-| `internal/apagentapp/planner.go`, `planner_policies.go`, `planner_rekeys.go`, `planner_changes.go` | Each operation's rules: keys, references and assets; policies; rekeys; open changes no operation names |
-| `internal/apagentapp/nodeview.go`, `requestid.go` | One consistent read of a node; request IDs and what the agent's changes say of content |
-| `cmd/apagent/plan.go` | The plan as text and JSON |
-| `internal/apagentapp/apply.go` | `Agent.Apply`, its rounds and writes |
-| `internal/apagentapp/refusals.go`, `next.go`, `apply_lock.go` | What each refusal of a node's comes to; who acts after a run; one apply at a time |
-| `cmd/apagent/apply.go` | An apply's result as text and JSON |
+| `internal/apdeployapp/workspace.go`, `workspace_files.go`, `workspace_place.go` | The confined reads of a deployment's files; an assistant's bundles; where a workspace may be |
+| `internal/apdeployapp/handoff.go`, `handoff_text.go` | What each node holds and the steps left to people; their words |
+| `internal/apdeployapp/tools.go`, `tools_nodes.go`, `tools_policy.go`, `tool_errors.go` | The tool table, its schemas and arguments; each tool; what a failure answers |
+| `internal/apdeployapp/node_errors.go` | What a failed request to a node comes to, and the bounds of a node's answer |
+| `cmd/apdeploy/mcp.go` | The tools over MCP on stdin and stdout |
+| `internal/apdeployapp/plan.go` | `Agent.Plan`, the plan's types and codes |
+| `internal/apdeployapp/planner.go`, `planner_policies.go`, `planner_rekeys.go`, `planner_changes.go` | Each operation's rules: keys, references and assets; policies; rekeys; open changes no operation names |
+| `internal/apdeployapp/nodeview.go`, `requestid.go` | One consistent read of a node; request IDs and what the agent's changes say of content |
+| `cmd/apdeploy/plan.go` | The plan as text and JSON |
+| `internal/apdeployapp/apply.go` | `Agent.Apply`, its rounds and writes |
+| `internal/apdeployapp/refusals.go`, `next.go`, `apply_lock.go` | What each refusal of a node's comes to; who acts after a run; one apply at a time |
+| `cmd/apdeploy/apply.go` | An apply's result as text and JSON |
 
 ## Related Documentation
 
@@ -3154,5 +3154,5 @@ interaction packages in [Main packages](#main-packages).
 - [USER_CONFIG.md](USER_CONFIG.md) - Configuration reference
 - [USER_JSAPI.md](USER_JSAPI.md) - JavaScript API reference exposed via `js_reference`
 - [USER_MCP_MANUAL.md](USER_MCP_MANUAL.md) - Condensed operating manual exposed via `mcp_manual`
-- [USER_AGENT_MANUAL.md](USER_AGENT_MANUAL.md) - The manual of apagent's tools, exposed via `reference`
-- [USER_APAGENT.md](USER_APAGENT.md) - apagent by hand: setup and two walkthroughs
+- [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md) - The manual of apdeploy's tools, exposed via `reference`
+- [USER_APDEPLOY.md](USER_APDEPLOY.md) - apdeploy by hand: setup and two walkthroughs

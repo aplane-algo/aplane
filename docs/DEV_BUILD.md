@@ -14,7 +14,7 @@ This project builds several first-party commands and developer helpers:
 10. **appass-systemd-creds** - Linux/systemd production passphrase helper using systemd credentials
 11. **approbe** - installer-facing signer liveness probe
 12. **appolicy** - offline policy file check, format, explain, try, and test
-13. **apagent** - agent client: its credential directory, nodes, enrollment, node status, its own changes, deployment plan, apply and status over SSH, and the same as MCP tools
+13. **apdeploy** - deployment client: its credential directory, nodes, enrollment, node status, its own changes, deployment plan, apply and status over SSH, and the same as MCP tools
 14. **applugin-checksum** - plugin checksum generator
 15. **configdoc** - configuration reference generator
 
@@ -35,12 +35,12 @@ aplane/
 │   ├── appass-systemd-creds/   # Linux systemd-creds passphrase helper
 │   ├── approbe/                # Installer liveness probe
 │   ├── appolicy/               # Offline policy file check, format, explain, try, test
-│   ├── apagent/                # Agent client: nodes, enrollment, status, deployment plan, apply and status over SSH; MCP tools
+│   ├── apdeploy/               # Deployment client: nodes, enrollment, status, deployment plan, apply and status over SSH; MCP tools
 │   ├── applugin-checksum/      # Plugin integrity helper
 │   └── configdoc/            # Config reference generator
 ├── internal/
 │   ├── apshellapp/           # Shell command workflows and result APIs
-│   ├── apagentapp/           # apagent workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status, MCP tools
+│   ├── apdeployapp/          # apdeploy workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status, MCP tools
 │   ├── deployment/           # Deployment file: validation, references, generation order
 │   ├── engine/               # Client-side business logic and signer connection state
 │   ├── clientstate/          # APCLIENT_DATA-scoped caches and local state
@@ -140,7 +140,7 @@ make appass-file
 make appass-systemd-creds
 make approbe
 make appolicy
-make apagent
+make apdeploy
 make applugin-checksum
 
 # Generate development artifacts
@@ -191,10 +191,10 @@ plugins. Production bundled plugin builds do not require Node.js or npm.
 The full archives stage every bundled plugin, skipping one whose payload was
 not built for the target. The Linux and macOS client-only archives
 (`aplane-client_<version>_<os>_<arch>.tar.gz`, built only by `release.yml`) hold
-`apshell` and `apagent`, and of the plugins carry `zerosignal` alone, staged with `scripts/stage-bundled-plugins.sh
+`apshell` and `apdeploy`, and of the plugins carry `zerosignal` alone, staged with `scripts/stage-bundled-plugins.sh
 --plugin zerosignal`; a plugin named that way is required, so a missing
 payload fails the packaging. The Windows client zip holds `apshell.exe` alone:
-`apagent` does not run there, and bundled plugins build for Linux and macOS only.
+`apdeploy` does not run there, and bundled plugins build for Linux and macOS only.
 
 For targeted local Linux packaging without the full release matrix, use
 `scripts/package-bootstrap-release.sh`. `--version` controls the archive label
@@ -248,7 +248,7 @@ CGO_ENABLED=0 go build -o bin/appass-file ./cmd/appass-file
 CGO_ENABLED=0 go build -o bin/appass-systemd-creds ./cmd/appass-systemd-creds
 CGO_ENABLED=0 go build -o bin/approbe ./cmd/approbe
 CGO_ENABLED=0 go build -o bin/appolicy ./cmd/appolicy
-CGO_ENABLED=0 go build -o bin/apagent ./cmd/apagent
+CGO_ENABLED=0 go build -o bin/apdeploy ./cmd/apdeploy
 CGO_ENABLED=0 go build -o bin/applugin-checksum ./cmd/applugin-checksum
 CGO_ENABLED=0 go build -o bin/configdoc ./cmd/configdoc
 
@@ -510,7 +510,7 @@ sudo setcap cap_ipc_lock+ep bin/apsigner
 
 Set `require_memory_protection: true` in signer `config.yaml` when startup
 should fail if memory locking is unavailable. `apadmin`, `apconsole`,
-`apstore`, `appass`, `aplocalnet`, `approbe`, `appolicy`, and `apagent` perform
+`apstore`, `appass`, `aplocalnet`, `approbe`, `appolicy`, and `apdeploy` perform
 admin, setup, rescue, policy-file, liveness-probe, or node-building workflows
 and do not need this capability.
 
@@ -531,7 +531,7 @@ and do not need this capability.
 - **appass-systemd-creds** is built for Linux/systemd releases; Darwin release archives omit it
 - **approbe** checks local signer IPC liveness for installer live-daemon gating
 - **appolicy** checks, formats, explains, tries, and tests policy files offline; it never contacts a node or writes a store
-- **apagent** builds signer and cosigner networks from empty nodes; it reaches a node only over SSH with its own key enrolled in the agent role, never as an admin. Its MCP manual is embedded, so it needs `make compile-docassets`
+- **apdeploy** builds signer and cosigner networks from empty nodes; it reaches a node only over SSH with its own key enrolled in the agent role, never as an admin. Its MCP manual is embedded, so it needs `make compile-docassets`
 - Signature operations require admin approval unless policy explicitly approves them or the product runtime has `user_auto_approve:true`
 - Plugin system uses external processes communicating via JSON-RPC
 - Cross-compilation targets Linux ARM64/AMD64 and Darwin ARM64/AMD64

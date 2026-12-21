@@ -117,7 +117,7 @@ copy_required_binaries() {
         appass-systemd-creds
         approbe
         appolicy
-        apagent
+        apdeploy
         applugin-checksum
     )
 

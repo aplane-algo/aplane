@@ -180,7 +180,7 @@ func (c *Client) SetIdentityCreatedCallback(callback func(IdentityCreated)) {
 // when it is missing, or none is configured, connecting and enrolling fail
 // with ErrNoIdentityKey. By default a missing file is created and a client
 // with no identity file offers the SSH agent's keys. It exists for a client
-// whose key an explicit step creates and enrolls in one role (apagent's init
+// whose key an explicit step creates and enrolls in one role (apdeploy's init
 // and enroll): such a client must never offer, or ask a node to enroll, a key
 // it did not make for that purpose, one created by accident at a mistyped
 // path or held by the user's SSH agent.

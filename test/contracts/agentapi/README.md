@@ -3,7 +3,7 @@
 These JSON files are committed golden fixtures for the signer HTTP routes only
 an agent may call: `/cosigners`, `/policy/context`, `/policy/default`,
 `/policy/keys/{selector}`, `/assets/lookup`, `/accounts/authorizers`,
-`/changes` and `/admin/generate/compare`. Their one consumer is apagent, which
+`/changes` and `/admin/generate/compare`. Their one consumer is apdeploy, which
 ships from this repository and uses `pkg/signerapi` directly. They are tested
 in this repository only and are never copied to the SDK repository.
 

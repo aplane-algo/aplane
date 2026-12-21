@@ -20,7 +20,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/mnemonic"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
-	"github.com/aplane-algo/aplane/internal/apagentapp"
+	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/cosigner/canonical"
 	"github.com/aplane-algo/aplane/internal/policy/policytest"
 	"github.com/aplane-algo/aplane/internal/signerclient"
@@ -30,7 +30,7 @@ import (
 )
 
 // The acceptance tests build networks as their users do: an assistant with
-// nothing but apagent's tools takes empty nodes to a deployment, operators
+// nothing but apdeploy's tools takes empty nodes to a deployment, operators
 // approve with apadmin, and clients spend with apshell. They prove that what
 // was built can spend what its policies permit, and nothing they refuse.
 
@@ -40,10 +40,10 @@ var approveLine = regexp.MustCompile(`approve with: apadmin (changes approve \S+
 // operator to review, with the command apadmin's own review ends with.
 // apadmin takes the node's one admin session, so the node's ipc is of no use
 // after this.
-func (w *planWorld) operatorApproves(next []apagentapp.NextStep) {
+func (w *planWorld) operatorApproves(next []apdeployapp.NextStep) {
 	w.t.Helper()
 	for _, step := range next {
-		if step.Code != apagentapp.NextReviewChanges {
+		if step.Code != apdeployapp.NextReviewChanges {
 			w.t.Fatalf("next = %+v, want reviews only", next)
 		}
 		apadmin := harness.NewApAdminHarness(w.t, w.nodes[step.Node].dataDir)
@@ -89,13 +89,13 @@ func (w *planWorld) deploy(text string, direct bool) mcpClient {
 	w.workspace = w.t.TempDir()
 	assistant := w.assistant()
 
-	var nodes apagentapp.StatusResult
+	var nodes apdeployapp.StatusResult
 	assistant.do("node_status", nil, &nodes)
 	if len(nodes.Nodes) != len(w.nodes) {
 		w.t.Fatalf("the agent knows %+v", nodes.Nodes)
 	}
 	for _, node := range nodes.Nodes {
-		if node.Code != apagentapp.NodeNotEnrolled {
+		if node.Code != apdeployapp.NodeNotEnrolled {
 			w.t.Fatalf("%s before its operator approves the agent = %+v", node.Node, node)
 		}
 	}
@@ -106,16 +106,16 @@ func (w *planWorld) deploy(text string, direct bool) mcpClient {
 		}
 	}
 
-	var written apagentapp.WriteFilesResult
+	var written apdeployapp.WriteFilesResult
 	assistant.do("write_files", map[string]any{"files": files}, &written)
 	if len(written.Written) != len(files) {
 		w.t.Fatalf("written = %+v", written)
 	}
 	rounds := 0
 	for {
-		var applied apagentapp.ApplyResult
+		var applied apdeployapp.ApplyResult
 		assistant.do("deployment_apply", map[string]any{"file": "deployment.yaml"}, &applied)
-		if len(applied.Next) == 0 || applied.Next[0].Code == apagentapp.NextStatus {
+		if len(applied.Next) == 0 || applied.Next[0].Code == apdeployapp.NextStatus {
 			return assistant
 		}
 		if rounds++; direct || rounds > 3 {
@@ -127,7 +127,7 @@ func (w *planWorld) deploy(text string, direct bool) mcpClient {
 
 // deploymentStatus asks the assistant where the deployment stands, and
 // requires the state. It returns the answer as it came too.
-func (c mcpClient) deploymentStatus(want apagentapp.DeploymentState, writeResolved string) (apagentapp.DeploymentStatus, string) {
+func (c mcpClient) deploymentStatus(want apdeployapp.DeploymentState, writeResolved string) (apdeployapp.DeploymentStatus, string) {
 	c.t.Helper()
 	arguments := map[string]any{"file": "deployment.yaml"}
 	if writeResolved != "" {
@@ -135,7 +135,7 @@ func (c mcpClient) deploymentStatus(want apagentapp.DeploymentState, writeResolv
 	}
 	var raw json.RawMessage
 	c.do("deployment_status", arguments, &raw)
-	var status apagentapp.DeploymentStatus
+	var status apdeployapp.DeploymentStatus
 	if err := json.Unmarshal(raw, &status); err != nil || status.State != want || (writeResolved != "") != (status.Resolved != nil) {
 		c.t.Fatalf("status, %v, want %s: %s", err, want, raw)
 	}
@@ -178,7 +178,7 @@ func openDefault(t *testing.T) string {
 	return policytest.Signer(t, "default", `{"transfer_policy": {"on_no_route": "operator_default", "close_on_no_route": "operator_default"}}`)
 }
 
-// An assistant with nothing but the built apagent's tools takes an empty
+// An assistant with nothing but the built apdeploy's tools takes an empty
 // signer and an empty cosigner to a deployment in place, with the operators
 // approving what it hands them. One client then spends from the cosigned
 // account. Another cannot spend what either node's policy refuses, though the
@@ -187,20 +187,20 @@ func TestAcceptancePairUnderReview(t *testing.T) {
 	w, text := startPair(t)
 	assistant := w.deploy(text, false)
 	w.requireKeys(map[string]int{"vault": 3, "control": 1})
-	assistant.deploymentStatus(apagentapp.StateConverged, "deployment.resolved.yaml")
+	assistant.deploymentStatus(apdeployapp.StateConverged, "deployment.resolved.yaml")
 	// The command line agrees, of the manifest too.
-	w.status(apagentapp.StateConverged, "deployment.yaml", "")
-	w.status(apagentapp.StateConverged, "deployment.resolved.yaml", "")
+	w.status(apdeployapp.StateConverged, "deployment.yaml", "")
+	w.status(apdeployapp.StateConverged, "deployment.resolved.yaml", "")
 
 	treasury, hot, reserve := w.heldSelector("vault", "treasury"), w.heldSelector("vault", "hot"), w.heldSelector("vault", "reserve")
-	var policy apagentapp.PolicyResult
+	var policy apdeployapp.PolicyResult
 	assistant.do("get_policy", map[string]any{"node": "vault-node", "selector": treasury}, &policy)
 	if policy.Source != signerapi.PolicySourceOwn || !strings.Contains(policy.Document, "to-hot") {
 		t.Fatalf("the treasury's policy = %+v", policy)
 	}
-	var refusal apagentapp.ToolError
+	var refusal apdeployapp.ToolError
 	if !assistant.call("generate_key", map[string]any{"node": "vault-node", "key_type": "native.ed25519", "label": "hot"}, &refusal) ||
-		refusal.Code != apagentapp.ToolNodeRefused || refusal.NodeCode != signerapi.ErrCodeLabelInUse {
+		refusal.Code != apdeployapp.ToolNodeRefused || refusal.NodeCode != signerapi.ErrCodeLabelInUse {
 		t.Fatalf("a label in use = %+v", refusal)
 	}
 
@@ -218,7 +218,7 @@ func TestAcceptancePairUnderReview(t *testing.T) {
 func TestAcceptancePairDirect(t *testing.T) {
 	w, text := startPair(t)
 	assistant := w.deploy(text, true)
-	assistant.deploymentStatus(apagentapp.StateConverged, "")
+	assistant.deploymentStatus(apdeployapp.StateConverged, "")
 	w.requireKeys(map[string]int{"vault": 3, "control": 1})
 
 	treasury, hot := w.heldSelector("vault", "treasury"), w.heldSelector("vault", "hot")
@@ -275,7 +275,7 @@ keys:
   - {node: east, name: control, witness: "@control.ops"}
   - {node: west, name: control, witness: "@control.ops"}
   - {node: west, name: second, witness: "@second.ops"}
-`, true).deploymentStatus(apagentapp.StateConverged, "")
+`, true).deploymentStatus(apdeployapp.StateConverged, "")
 	for id := range accounts {
 		node, label, _ := strings.Cut(id, ".")
 		accounts[id] = w.heldSelector(node, label)
@@ -371,7 +371,7 @@ rekeys:
 	accounts := map[string]string{"saved": saved, "moved": moved, "shared": shared}
 
 	// New accounts answer to themselves. Their holder funds them as told.
-	status, _ := assistant.deploymentStatus(apagentapp.StatePending, "")
+	status, _ := assistant.deploymentStatus(apdeployapp.StatePending, "")
 	w.requireAuthorizers(status, accounts, map[string]string{"saved": saved, "moved": moved, "shared": shared})
 	holder, another := w.newSpendingClient("vault"), w.newSpendingClient("vault")
 	holder.owns(moved, shared)
@@ -381,7 +381,7 @@ rekeys:
 		})
 	})
 	for label, account := range accounts {
-		w.fund(w.humanStep(status, apagentapp.StepFund, label).Amount, account)
+		w.fund(w.humanStep(status, apdeployapp.StepFund, label).Amount, account)
 	}
 
 	// The history. A key that the file does not declare is on both nodes.
@@ -396,37 +396,37 @@ rekeys:
 		}
 	}
 	// saved is rekeyed as the status says, and then recovered.
-	holder.run(append(w.humanStep(status, apagentapp.StepRekey, "saved").Commands, "rekey "+saved+" to "+recovery.Address.String())...)
+	holder.run(append(w.humanStep(status, apdeployapp.StepRekey, "saved").Commands, "rekey "+saved+" to "+recovery.Address.String())...)
 	another.run("rekey "+moved+" to "+earlier, "rekey "+shared+" to "+both.Address.String())
 
-	status, raw := assistant.deploymentStatus(apagentapp.StatePending, "")
+	status, raw := assistant.deploymentStatus(apdeployapp.StatePending, "")
 	ops := w.requireAuthorizers(status, accounts, map[string]string{"saved": recovery.Address.String(), "moved": earlier, "shared": both.Address.String()})
 
 	// saved: a decision, and no command anywhere in the answer.
-	decide := w.humanStep(status, apagentapp.StepDecideRekey, "saved")
-	if decide.Warning != apagentapp.WarningRekeyFromListed || decide.Commands != nil || decide.Refresh != nil || strings.Contains(raw, "rekey "+saved) {
+	decide := w.humanStep(status, apdeployapp.StepDecideRekey, "saved")
+	if decide.Warning != apdeployapp.WarningRekeyFromListed || decide.Commands != nil || decide.Refresh != nil || strings.Contains(raw, "rekey "+saved) {
 		t.Fatalf("the recovered account is offered a command: %+v\n%s", decide, raw)
 	}
-	if !slices.ContainsFunc(status.Plan.Warnings, func(warning apagentapp.Warning) bool {
-		return warning.Code == apagentapp.WarningRekeyFromListed && warning.Subject == ops["saved"].ID
+	if !slices.ContainsFunc(status.Plan.Warnings, func(warning apdeployapp.Warning) bool {
+		return warning.Code == apdeployapp.WarningRekeyFromListed && warning.Subject == ops["saved"].ID
 	}) {
 		t.Fatalf("warnings = %+v", status.Plan.Warnings)
 	}
 	for _, step := range status.HumanSteps {
-		if step.Account == saved && step.Code != apagentapp.StepDecideRekey {
+		if step.Account == saved && step.Code != apdeployapp.StepDecideRekey {
 			t.Fatalf("the recovered account has a step %+v", step)
 		}
 	}
 
 	// moved: the refresh comes before the rekey.
-	again := w.humanStep(status, apagentapp.StepRekey, "moved")
+	again := w.humanStep(status, apdeployapp.StepRekey, "moved")
 	if want := []string{"network " + w.network, "rekey refresh " + moved, "rekey " + moved + " to " + guard}; again.Node != "vault" ||
-		again.Warning != apagentapp.WarningRekeyFromOther || !slices.Equal(again.Commands, want) {
+		again.Warning != apdeployapp.WarningRekeyFromOther || !slices.Equal(again.Commands, want) {
 		t.Fatalf("step = %+v, want the commands %q", again, want)
 	}
 
 	// shared: both nodes are named, and neither is picked.
-	either := w.humanStep(status, apagentapp.StepRekey, "shared")
+	either := w.humanStep(status, apdeployapp.StepRekey, "shared")
 	held := slices.Sorted(slices.Values(ops["shared"].Authorizer.Nodes))
 	if !slices.Equal(held, []string{"spare", "vault"}) || ops["shared"].Authorizer.Node != "" || either.Node != "" || either.Commands != nil ||
 		strings.Contains(raw, "rekey "+shared+" to") || !strings.Contains(strings.Join(either.Text, " "), strings.Join(ops["shared"].Authorizer.Nodes, " and ")) {
@@ -437,8 +437,8 @@ rekeys:
 	// is left as it is: its rekey goes out of the file.
 	holder.run(again.Commands...)
 	holder.run(append(either.Refresh, "rekey "+shared+" to "+guard)...)
-	assistant.do("write_files", map[string]any{"files": []map[string]any{{"path": "deployment.yaml", "content": head + rekey("moved") + rekey("shared")}}}, &apagentapp.WriteFilesResult{})
-	status, _ = assistant.deploymentStatus(apagentapp.StateConverged, "deployment.resolved.yaml")
+	assistant.do("write_files", map[string]any{"files": []map[string]any{{"path": "deployment.yaml", "content": head + rekey("moved") + rekey("shared")}}}, &apdeployapp.WriteFilesResult{})
+	status, _ = assistant.deploymentStatus(apdeployapp.StateConverged, "deployment.resolved.yaml")
 	delete(accounts, "saved")
 	w.requireAuthorizers(status, accounts, map[string]string{"moved": guard, "shared": guard})
 	if now := authAddress(t, w.chain, saved); now != recovery.Address.String() {
@@ -449,12 +449,12 @@ rekeys:
 // requireAuthorizers requires that a status names, for the rekey of each
 // account by label, the authorizer algod names, and that it is the one given.
 // It returns the rekeys' operations.
-func (w *planWorld) requireAuthorizers(status apagentapp.DeploymentStatus, accounts, want map[string]string) map[string]apagentapp.Op {
+func (w *planWorld) requireAuthorizers(status apdeployapp.DeploymentStatus, accounts, want map[string]string) map[string]apdeployapp.Op {
 	w.t.Helper()
-	ops := map[string]apagentapp.Op{}
+	ops := map[string]apdeployapp.Op{}
 	for label, account := range accounts {
 		id := "rekey:" + w.network + "/@vault." + label
-		i := slices.IndexFunc(status.Plan.Ops, func(op apagentapp.Op) bool { return op.ID == id })
+		i := slices.IndexFunc(status.Plan.Ops, func(op apdeployapp.Op) bool { return op.ID == id })
 		if i < 0 || status.Plan.Ops[i].Authorizer == nil {
 			w.t.Fatalf("%s is not read: %+v", id, status.Plan.Ops)
 		}
@@ -471,10 +471,10 @@ func (w *planWorld) requireAuthorizers(status apagentapp.DeploymentStatus, accou
 }
 
 // humanStep is a status's step of code for the rekey of vault's key label.
-func (w *planWorld) humanStep(status apagentapp.DeploymentStatus, code apagentapp.HumanStepCode, label string) apagentapp.HumanStep {
+func (w *planWorld) humanStep(status apdeployapp.DeploymentStatus, code apdeployapp.HumanStepCode, label string) apdeployapp.HumanStep {
 	w.t.Helper()
 	id := "rekey:" + w.network + "/@vault." + label
-	i := slices.IndexFunc(status.HumanSteps, func(step apagentapp.HumanStep) bool { return step.Code == code && step.Op == id })
+	i := slices.IndexFunc(status.HumanSteps, func(step apdeployapp.HumanStep) bool { return step.Code == code && step.Op == id })
 	if i < 0 {
 		w.t.Fatalf("no step %s for %s in %+v", code, label, status.HumanSteps)
 	}

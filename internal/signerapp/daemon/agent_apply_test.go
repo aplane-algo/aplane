@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aplane-algo/aplane/internal/apagentapp"
+	"github.com/aplane-algo/aplane/internal/apdeployapp"
 	"github.com/aplane-algo/aplane/internal/auth"
 	"github.com/aplane-algo/aplane/internal/authz"
 	"github.com/aplane-algo/aplane/internal/fsutil"
@@ -31,7 +31,7 @@ import (
 type applyNode struct {
 	t      *testing.T
 	server *Signer
-	agent  *apagentapp.Agent
+	agent  *apdeployapp.Agent
 	dir    string
 	// loseFilings is how many of the next filings the node carries out and
 	// does not answer.
@@ -73,18 +73,18 @@ func startApplyNode(t *testing.T) *applyNode {
 	port := serveTestSSH(t, server, httpServer)
 
 	credentials := filepath.Join(n.dir, "agent")
-	key, err := apagentapp.Init(credentials)
+	key, err := apdeployapp.Init(credentials)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.agent, err = apagentapp.Open(credentials); err != nil {
+	if n.agent, err = apdeployapp.Open(credentials); err != nil {
 		t.Fatal(err)
 	}
 	pin := func(string, string) (bool, error) { return true, nil }
-	if _, err := n.agent.AddNode(t.Context(), apagentapp.AddNodeRequest{Name: "vault", URL: fmt.Sprintf("ssh://127.0.0.1:%d", port)}, pin); err != nil {
+	if _, err := n.agent.AddNode(t.Context(), apdeployapp.AddNodeRequest{Name: "vault", URL: fmt.Sprintf("ssh://127.0.0.1:%d", port)}, pin); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.agent.Enroll(t.Context(), apagentapp.EnrollRequest{Node: "vault", Label: "builder"}); err != nil {
+	if _, err := n.agent.Enroll(t.Context(), apdeployapp.EnrollRequest{Node: "vault", Label: "builder"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := server.productRuntime().ApproveEnrollment(key.Fingerprint, auth.RoleAgent, "builder", ""); err != nil {
@@ -114,9 +114,9 @@ func (n *applyNode) file(name, node, declares string, policies map[string]string
 }
 
 // apply runs one apply and requires what it sent.
-func (n *applyNode) apply(file string, want ...string) apagentapp.ApplyResult {
+func (n *applyNode) apply(file string, want ...string) apdeployapp.ApplyResult {
 	n.t.Helper()
-	result, err := n.agent.Apply(n.t.Context(), apagentapp.ApplyRequest{File: file})
+	result, err := n.agent.Apply(n.t.Context(), apdeployapp.ApplyRequest{File: file})
 	if err != nil {
 		n.t.Fatalf("apply: %v", err)
 	}
@@ -124,7 +124,7 @@ func (n *applyNode) apply(file string, want ...string) apagentapp.ApplyResult {
 	return result
 }
 
-func (n *applyNode) requireSent(result apagentapp.ApplyResult, want ...string) {
+func (n *applyNode) requireSent(result apdeployapp.ApplyResult, want ...string) {
 	n.t.Helper()
 	var sent []string
 	for _, w := range result.Writes {
@@ -136,16 +136,16 @@ func (n *applyNode) requireSent(result apagentapp.ApplyResult, want ...string) {
 }
 
 // requireOp requires one operation's status and code.
-func (n *applyNode) requireOp(result apagentapp.ApplyResult, id string, status apagentapp.OpStatus, code apagentapp.OpCode) apagentapp.Op {
+func (n *applyNode) requireOp(result apdeployapp.ApplyResult, id string, status apdeployapp.OpStatus, code apdeployapp.OpCode) apdeployapp.Op {
 	n.t.Helper()
-	i := slices.IndexFunc(result.Plan.Ops, func(op apagentapp.Op) bool { return op.ID == id })
+	i := slices.IndexFunc(result.Plan.Ops, func(op apdeployapp.Op) bool { return op.ID == id })
 	if i < 0 || result.Plan.Ops[i].Status != status || result.Plan.Ops[i].Code != code {
 		n.t.Fatalf("want %s %s %s: %+v", id, status, code, result.Plan.Ops)
 	}
 	return result.Plan.Ops[i]
 }
 
-func (n *applyNode) requireInPlace(result apagentapp.ApplyResult) {
+func (n *applyNode) requireInPlace(result apdeployapp.ApplyResult) {
 	n.t.Helper()
 	if len(result.Next) != 0 {
 		n.t.Fatalf("not in place: next %+v, ops %+v", result.Next, result.Plan.Ops)
@@ -203,8 +203,8 @@ func TestApplyTwoDeploymentsOnOneNode(t *testing.T) {
 	}
 	for _, name := range []string{"a", "b", "a", "b"} {
 		result := n.apply(files[name])
-		n.requireOp(result, "pol:vault", apagentapp.StatusWaiting, apagentapp.CodeChangePending)
-		if other := result.Plan.Ops[len(result.Plan.Ops)-1]; other.Kind != apagentapp.OpOpenChange || other.Code != apagentapp.CodeChangeUnwanted {
+		n.requireOp(result, "pol:vault", apdeployapp.StatusWaiting, apdeployapp.CodeChangePending)
+		if other := result.Plan.Ops[len(result.Plan.Ops)-1]; other.Kind != apdeployapp.OpOpenChange || other.Code != apdeployapp.CodeChangeUnwanted {
 			t.Fatalf("the other deployment's change = %+v", other)
 		}
 	}
@@ -272,7 +272,7 @@ func TestApplySettlesAChangeLeftApplying(t *testing.T) {
 			if tc.recovers {
 				n.afterFiling = func() { fsutil.TestHook = nil }
 			}
-			result, err := n.agent.Apply(t.Context(), apagentapp.ApplyRequest{File: deployment})
+			result, err := n.agent.Apply(t.Context(), apdeployapp.ApplyRequest{File: deployment})
 			fsutil.TestHook = nil
 			if err != nil {
 				t.Fatal(err)
@@ -286,7 +286,7 @@ func TestApplySettlesAChangeLeftApplying(t *testing.T) {
 			}
 			n.requireSent(result, named(tc.first)...)
 			if !tc.recovers {
-				if i := slices.IndexFunc(result.Plan.Ops, func(op apagentapp.Op) bool { return op.Code == apagentapp.CodeNodeUnhealthy }); i < 0 {
+				if i := slices.IndexFunc(result.Plan.Ops, func(op apdeployapp.Op) bool { return op.Code == apdeployapp.CodeNodeUnhealthy }); i < 0 {
 					t.Fatalf("ops %+v", result.Plan.Ops)
 				}
 			}
@@ -305,7 +305,7 @@ func TestApplyNamesANodeInRecovery(t *testing.T) {
 	file := n.file("w", ", default: default.json", "", map[string]string{"default.json": policytest.Signer(t, "default", cappedDefault)})
 	failDirSyncAfter(t, "store-root.enc", true)
 	result := n.apply(file, "file pol:vault: applying")
-	op := n.requireOp(result, "pol:vault", apagentapp.StatusBlocked, apagentapp.CodeNodeLocked)
+	op := n.requireOp(result, "pol:vault", apdeployapp.StatusBlocked, apdeployapp.CodeNodeLocked)
 	if !strings.Contains(op.Detail, "in recovery") || strings.Contains(op.Detail, "locked") {
 		t.Fatalf("op = %+v", op)
 	}
@@ -322,8 +322,8 @@ func TestApplyGoesOnPastAnAssetTheNodeCannotRead(t *testing.T) {
 		{"file asset:vault/testnet/500: unknown", "file asset:vault/testnet/500: unknown"},
 	} {
 		result := n.apply(file, want...)
-		n.requireOp(result, "asset:vault/testnet/500", apagentapp.StatusBlocked, apagentapp.CodeNodeUnavailable)
-		n.requireOp(result, "asset:vault/testnet/777", apagentapp.StatusWaiting, apagentapp.CodeChangePending)
+		n.requireOp(result, "asset:vault/testnet/500", apdeployapp.StatusBlocked, apdeployapp.CodeNodeUnavailable)
+		n.requireOp(result, "asset:vault/testnet/777", apdeployapp.StatusWaiting, apdeployapp.CodeChangePending)
 	}
 	n.requireChanges(changequeue.StatePending)
 }
@@ -338,7 +338,7 @@ func TestApplyCountsAFailedFilingItHasNoAnswerTo(t *testing.T) {
 	failDirSyncAfter(t, storepaths.ChangeQueueName, true)
 	n.loseFilings = 1
 	result := n.apply(file, "file pol:vault: unknown")
-	n.requireOp(result, "pol:vault", apagentapp.StatusBlocked, apagentapp.CodeChangeFailed)
+	n.requireOp(result, "pol:vault", apdeployapp.StatusBlocked, apdeployapp.CodeChangeFailed)
 	n.requireChanges(changequeue.StateFailed)
 	n.requireInPlace(n.apply(file, "file pol:vault: applied"))
 	n.requireChanges(changequeue.StateFailed, changequeue.StateApplied)

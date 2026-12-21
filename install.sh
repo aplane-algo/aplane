@@ -4,7 +4,7 @@
 # Local mode (default, rootless, no systemd):
 #   ./install.sh [--role signer|cosigner] [path]
 #
-# Client-only mode (apshell, aplocalnet and apagent, no signer):
+# Client-only mode (apshell, aplocalnet and apdeploy, no signer):
 #   ./install.sh --client [path]
 #
 # Systemd mode (systemd service):
@@ -1085,7 +1085,7 @@ RELEASE_BINARIES=(
     appass-systemd-creds
     approbe
     appolicy
-    apagent
+    apdeploy
     applugin-checksum
 )
 
@@ -1990,7 +1990,7 @@ if [ "$CLIENT_MODE" = "1" ]; then
     cp "$BIN_SRC/apshell" "$BINDIR/apshell"
     chmod 755 "$BINDIR/apshell"
     repair_macos_binary "$BINDIR/apshell"
-    for name in aplocalnet apagent; do
+    for name in aplocalnet apdeploy; do
         if [ -f "$BIN_SRC/$name" ]; then
             cp "$BIN_SRC/$name" "$BINDIR/$name"
             chmod 755 "$BINDIR/$name"
@@ -2219,12 +2219,12 @@ if [ "$LOCAL_MODE" = "1" ]; then
     mkdir -p "$SIGNER_BINDIR" "$CLIENT_BINDIR"
     chmod 700 "$INSTALL_ROOT"
 
-    # Copy binaries (apshell/aplocalnet/apagent → apclient/bin, everything else → apsigner/bin)
+    # Copy binaries (apshell/aplocalnet/apdeploy → apclient/bin, everything else → apsigner/bin)
     echo "Installing binaries..."
     for name in "${RELEASE_BINARIES[@]}"; do
         bin="$BIN_SRC/$name"
         [ -f "$bin" ] || continue
-        if [ "$name" = "apshell" ] || [ "$name" = "aplocalnet" ] || [ "$name" = "apagent" ]; then
+        if [ "$name" = "apshell" ] || [ "$name" = "aplocalnet" ] || [ "$name" = "apdeploy" ]; then
             cp "$bin" "$CLIENT_BINDIR/"
             chmod 755 "$CLIENT_BINDIR/$name"
             repair_macos_binary "$CLIENT_BINDIR/$name"

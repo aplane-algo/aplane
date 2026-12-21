@@ -543,7 +543,7 @@ All under `cmd/`:
 | `appass-systemd-creds` | Production passphrase helper |  |
 | `approbe` | Installer/helper liveness probe and canonical signer IPC-path resolver | Installer helper + admin protocol probe |
 | `appolicy` | Offline policy file check, format, explain, try, and test (saved cases); files only, plus the node context an export left beside them | Policy decoder + `policyauthor` core + `policyexport` context selection |
-| `apagent` | Agent client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, its own changes, a deployment file's plan, apply and status, and the same as MCP tools. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apagentapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
+| `apdeploy` | Deployment client that builds signer and cosigner networks from empty nodes: credential directory, nodes, enrollment, node status, its own changes, a deployment file's plan, apply and status, and the same as MCP tools. It reaches nodes only over SSH as an enrolled agent, never as an admin | UI (CLI) + `apdeployapp` + `deployment` + SSH tunnel + signer HTTP client + `policyauthor` core |
 | `applugin-checksum` | Plugin integrity helper |  |
 
 Documentation notes:
@@ -573,13 +573,13 @@ aplane/
 │   ├── appass-systemd-creds/      # systemd-creds passphrase helper
 │   ├── approbe/                   # Installer liveness probe for signer IPC
 │   ├── appolicy/                  # Offline policy file check, format, explain, try, test
-│   ├── apagent/                   # Agent client: nodes, enrollment, status, deployment plan, apply and status over SSH; MCP tools
+│   ├── apdeploy/                  # Deployment client: nodes, enrollment, status, deployment plan, apply and status over SSH; MCP tools
 │   └── applugin-checksum/         # Plugin checksum generator
 │
 ├── internal/                      # Shared packages
 │   ├── apshellcli/                # Shell adapter, REPL/runtime wiring, rendering, MCP
 │   ├── apshellapp/                # Shell command workflows and shell-facing APIs
-│   ├── apagentapp/                # apagent workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status, MCP tools
+│   ├── apdeployapp/               # apdeploy workflows: credentials, nodes, enrollment, status, changes, plan, apply, deployment status, MCP tools
 │   ├── deployment/                # Deployment file: validation, references, generation order
 │   ├── appresult/                 # Shared shell/MCP structured results
 │   ├── shellrepl/                 # Human shell syntax, parsing, and completion
@@ -682,8 +682,8 @@ behavior should live in `internal/apshellapp`, not in `cmd/apshell`.
 
 | Layer | Packages |
 |-------|----------|
-| UI | `cmd/apshell`, `cmd/apagent`, `cmd/apconsole`, `internal/apshellcli`, `internal/shellrepl`, `internal/signerapp/signertui`, `internal/bootstrap/signeradmin`, `cmd/apadmin`, `cmd/appass`, `cmd/aplocalnet`, `internal/aplocalnet`, `cmd/apapprover`, `internal/command`, `internal/rotatingtext`, `internal/cmdspec`, `internal/cmdlog`, `internal/theme`, `internal/addressdisplay`, `internal/keytypeux` |
-| Engine | `internal/apshellapp`, `internal/apagentapp`, `internal/deployment`, `internal/apadminapp`, `internal/engine`, `internal/clientstate`, `internal/cache`, `internal/config`, `internal/engine/connect`, `internal/engine/cosigned`, `internal/clientsign`, `internal/submitwatch`, `internal/appresult`, `internal/appinput`, `internal/appspec`, `internal/asa`, `internal/addressbook`, `internal/refname`, `internal/keymgmt`, `internal/partkeyparse`, `internal/txnutil`, `internal/algo` |
+| UI | `cmd/apshell`, `cmd/apdeploy`, `cmd/apconsole`, `internal/apshellcli`, `internal/shellrepl`, `internal/signerapp/signertui`, `internal/bootstrap/signeradmin`, `cmd/apadmin`, `cmd/appass`, `cmd/aplocalnet`, `internal/aplocalnet`, `cmd/apapprover`, `internal/command`, `internal/rotatingtext`, `internal/cmdspec`, `internal/cmdlog`, `internal/theme`, `internal/addressdisplay`, `internal/keytypeux` |
+| Engine | `internal/apshellapp`, `internal/apdeployapp`, `internal/deployment`, `internal/apadminapp`, `internal/engine`, `internal/clientstate`, `internal/cache`, `internal/config`, `internal/engine/connect`, `internal/engine/cosigned`, `internal/clientsign`, `internal/submitwatch`, `internal/appresult`, `internal/appinput`, `internal/appspec`, `internal/asa`, `internal/addressbook`, `internal/refname`, `internal/keymgmt`, `internal/partkeyparse`, `internal/txnutil`, `internal/algo` |
 | Signer App | `internal/bootstrap/signer`, `internal/signerapp/daemon`, `internal/signerapp/startup`, `internal/signerapp/runtime`, `internal/signerapp/productruntime`, `internal/signerapp/unlockconfig`, `internal/signerapp/signing`, `internal/signerapp/chainread`, `internal/signerapp/approval`, `internal/signerapp/templates`, `internal/signerapp/templateadmin`, `internal/signerapp/templaterepair`, `internal/signerapp/keytypemeta`, `internal/signerapp/keyadmin`, `internal/signerapp/storeadmin`, `internal/signerapp/backupadmin`, `internal/signerapp/rest`, `internal/signerapp/admin`, `internal/signerapp/adminserver`, `internal/signerapp/svcerr`, `internal/signerapp/enrollment`, `internal/signerapp/enrollqueue`, `internal/signerapp/clientregistry`, `internal/signerapp/audit`, `internal/signerapp/filewatcher`, `internal/signerapp/ipcbind`, `internal/signerapp/txdesc`, `internal/signerapp/policycmd`, `internal/signerapp/policyreview`, `internal/signerapp/policytext`, `internal/signerapp/policyapply`, `internal/signerapp/policyruntime`, `internal/noderole`, `internal/policy`, `internal/integritysidecar`, `internal/signerapp/storevalidate` |
 | Provider | `internal/signing`, `internal/signing/falcon1024`, `internal/falcon1024params`, `internal/sigconstruction`, `internal/boundary`, `internal/lsigresource`, `internal/templatespec`, `lsig/`, `lsig/plainhost`, `lsig/rotatingfamily`, `lsig/rotatingtriplexmss`, `lsig/rotatingtripleslhdsa`, `lsig/rotatingtriplewotsc`, `internal/cosigner`, `internal/hostmeta`, `internal/txeffects`, `internal/keyclass`, `internal/lsigprovider`, `internal/signingargs`, `internal/logicsigdsa`, `internal/genericlsig`, `internal/lsigsalt`, `internal/tealtemplate`, `internal/keytypecatalog`, `internal/keytypestate`, `internal/algorithm`, `internal/keygen`, `internal/mnemonic` |
 | Storage/Crypto | `internal/crypto`, `internal/witness`, `internal/merkleallowlist`, `internal/keys`, `internal/keylabel`, `internal/keystore`, `internal/storepaths`, `internal/stagetable`, `internal/rotatingkey`, `internal/rotatingstage`, `internal/crypto/wotsc`, `internal/crypto/rotatinghybrid`, `internal/genstore`, `internal/storelock`, `internal/signerapp/storemut`, `internal/storeinit`, `internal/storepass`, `internal/serverconfig`, `internal/clientdata`, `internal/templatestore`, `internal/templatelibrary`, `internal/templatepolicy`, `internal/backup`, `internal/security`, `internal/fsutil` |
@@ -940,7 +940,7 @@ The Go, TypeScript, and Python SDKs live in the separate MIT-licensed
 transaction signing and account inventory. This repo owns the signer HTTP API
 DTOs in `pkg/signerapi` and the golden fixtures in `test/contracts/signerapi/`
 that the SDK repo mirrors for compatibility testing. The agent-only routes are
-not in the SDKs: apagent, which ships from this repo, uses `pkg/signerapi`
+not in the SDKs: apdeploy, which ships from this repo, uses `pkg/signerapi`
 directly, and their fixtures are in `test/contracts/agentapi/`. In-repo
 callers import `pkg/signerapi` directly; there is no internal alias layer.
 `pkg/signerapi/error_codes.go` remains the sole error-code source.
@@ -957,9 +957,9 @@ be audited and updated in the same release window.
 Repository release/distribution workflow includes:
 
 - GitHub release archives for full binary bundles on Linux and macOS,
-- GitHub release archives for client-only bundles: `apshell` and `apagent` on
+- GitHub release archives for client-only bundles: `apshell` and `apdeploy` on
   Linux and macOS, and `apshell.exe` alone on Windows (`windows-amd64` zip),
-  where `apagent` does not run.
+  where `apdeploy` does not run.
 
 Release/distribution source-of-truth files are `Makefile` (`release-local` and
 bundled plugin targets), `.github/workflows/release.yml`,
@@ -977,7 +977,7 @@ payloads at `plugins.available/<plugin>` for each bundled plugin
 (`algokit-localnet`, `zerosignal`), and, when the repository
 root has one at packaging time, the `install_readme.txt` that `install.sh`
 prints first;
-client-only archives include `apshell` and `apagent` (on Windows `apshell.exe`
+client-only archives include `apshell` and `apdeploy` (on Windows `apshell.exe`
 alone), client config templates,
 README/setup metadata, and MCP setup helpers where supported by the platform;
 the Linux and macOS ones also carry the `zerosignal` payload at

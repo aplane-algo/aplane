@@ -1024,6 +1024,13 @@ The role table (`internal/auth/roles.go`) lists each role with its principal
 prefix; a further role is a row there and one in each table keyed by role:
 the registries, the enroll verbs and the authorizer's allowlists.
 
+An agent is a delegate acting for the node's operator. Its authority is
+delegated and bounded: it reads public inventory, generates keys under the
+agent rules and files changes. Every change it files waits for the operator's
+review, unless the operator sets the node's `agent_changes` to `direct`. It
+never signs or administers. A person or a program may hold the role;
+`apdeploy` is the client built for it.
+
 `default` is not a principal. It names the product signing store directory in
 durable paths.
 

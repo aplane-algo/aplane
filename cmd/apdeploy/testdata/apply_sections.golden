@@ -1,0 +1,23 @@
+APPLY    4 writes sent
+
+Writes
+  gen:vault.hot          generate  created    HOT\x1b[2J\u202e\r
+  pol:vault              withdraw  withdrawn  change c1\x1b[2J\u202e\r
+  pol:vault              file      failed     change c2; reason: no \x1b[2J\u202e\rspace
+  asset:vault/mainnet/5  file      unknown    request ag1:abc:-:1; connection \x1b[2J\u202e\rlost
+    warning gen:vault.hot: a fee \x1b[2J\u202e\rceiling
+
+NODE   ROLE    READ  STATE                    CHANGES  ROUNDS  ENDPOINT
+vault  signer  ok    un\x1b[2J\u202e\rlocked  direct   0       vault ssh://v:22
+
+Blocked
+  asset:vault/mainnet/5  node_refused  vault: \x1b[2J\u202e\r
+
+Next
+  Resolve the conflict in gen:vault.a: change the file, or have the node's operator change what it holds. Apply writes nothing until then.
+  vault's operator reviews c3\x1b[2J\u202e\r, c4 in apadmin. Then run apply again.
+  control's operator reviews the changes that are pending in apadmin. Then run apply again.
+  vault's operator acts on gen:vault.b, as shown above. Then run apply again.
+  Correct what blocks change:vault/c5\x1b[2J\u202e\r, as shown above. Then run apply again.
+  Run apply again later, for asset:vault/mainnet/5.
+  Each account's holder rekeys it, as the human steps say: rekey:mainnet/@vault.a, rekey:mainnet/@vault.b. apdeploy never rekeys.

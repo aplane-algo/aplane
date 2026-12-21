@@ -7,7 +7,7 @@
 // validates the file strictly, finds the references between declared keys
 // and the order they must be generated in, and expands a reference where a
 // typed position allows one. It is pure: bytes come in and values go out;
-// reading the files and the nodes is apagentapp's.
+// reading the files and the nodes is apdeployapp's.
 package deployment
 
 import (
@@ -286,7 +286,7 @@ type rekeyEntry struct {
 }
 
 // Node is a declared node: the name the file uses, the alias of the node
-// apagent knows it as, the role the file expects of it, and the path of the
+// apdeploy knows it as, the role the file expects of it, and the path of the
 // node default to put in place, empty to leave the default as it is.
 type Node struct {
 	Name     string

@@ -1,0 +1,109 @@
+PENDING    2 nodes    4 keys    1 reference    1 asset    0 changes open    0 of 2 rekeys made
+
+NODE     ROLE      READ  STATE     CHANGES  ROUNDS  ENDPOINT
+control  cosigner  ok    unlocked  direct   0       control ssh://control:PORT
+vault    signer    ok    unlocked  direct   0       vault ssh://vault:PORT
+
+NETWORK   GENESIS                                       AGREED BY
+localnet  Zm9vYmFyYmF6cXV1eGZvb2JhcmJhenF1dXhmb29iYXI=  control, vault
+mainnet   wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=  control, vault
+
+Waiting
+  rekey:mainnet/@vault.hot                                                  rekey_pending  @vault.hot's holder rekeys it to MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ (vault.guard), signed by its own key, hot on vault, as vault's algod says at round 41000000; vault's policy: review (always_review_warnings)
+  rekey:mainnet/AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI  rekey_pending  AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI's holder rekeys it to MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ (vault.guard), signed by its own key, which no node of the deployment is known to hold, as vault's algod says at round 41000000; its signer's policy was not tried
+
+Matched
+  gen:control.ops              -  DRQ3ER46XF5H3H3IPA6NQEC4GSU5YU3VTRYXVSWVCP3ORCWZCHXA
+  gen:vault.hot                -  OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU
+  gen:vault.treasury           -  JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI
+  gen:vault.guard              -  MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ
+  ref:vault/ops-cosigner       -  
+  asset:vault/mainnet/1234567  -  
+  pol:control                  -  
+  pol:vault                    -  
+
+Unresolved
+  rekey:mainnet/AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI  policy_unreadable  AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI is neither a declared key nor held by any node of the deployment, so its policy was not tried
+
+Next
+  Each account's holder rekeys it, as the human steps say: rekey:mainnet/@vault.hot, rekey:mainnet/AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI. apdeploy never rekeys.
+
+Handoff, for each node's operator to compare in apadmin
+
+control  control ssh://control:PORT
+  host key  SHA256:FINGERPRINT
+  role      cosigner, agent changes direct
+  default   sha256 567c9a6b6d48b5e556524c61740a97b936ad053c35667a9b47fe404672b54475
+  control.ops  DRQ3ER46XF5H3H3IPA6NQEC4GSU5YU3VTRYXVSWVCP3ORCWZCHXA
+    type      aplane.witness-ed25519.v1
+    policy    default, sha256 567c9a6b6d48b5e556524c61740a97b936ad053c35667a9b47fe404672b54475
+  A witness route limits transfer senders, but it can't identify who authorized a rekeyed sender. Review rekey rules and the allowed non-transfer types separately.
+
+vault  vault ssh://vault:PORT
+  host key  SHA256:FINGERPRINT
+  role      signer, agent changes direct
+  default   sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de
+  vault.guard  MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ
+    type      aplane.falcon1024.v1
+    program   spends pay, axfer, fee at most 50000 microAlgos; recipients JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI; rekeys only to the 1 on its rekey-to list (AUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITAR5VI)
+    policy    default, sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de
+  vault.hot  OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU
+    type      native.ed25519
+    policy    default, sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de
+  vault.treasury  JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI
+    type      aplane.falcon1024.v1
+    program   spends pay, fee at most 50000 microAlgos; recipients OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU; rekeys never
+    cosigner  DRQ3ER46XF5H3H3IPA6NQEC4GSU5YU3VTRYXVSWVCP3ORCWZCHXA, on control
+    policy    own, sha256 8fdf3b096fce00b68b37cc4cef52db368726793d8f96d3a0b266379e59334bda
+
+Human steps, in this order
+ 1  Inspect     Each node's operator compares the keys, programs and policies in apadmin with the handoff above.
+ 2  Back up     Each node's operator creates a backup and exports it: the keys exist only on their nodes.
+ 3  Spender     An apshell data directory enrolled as a client of vault, control.
+    vault's operator exports its endpoint, at the URL apdeploy uses: give the client's own if it reaches the node otherwise.
+        apadmin endpoint export --url ssh://vault:PORT --out vault.endpoint.json
+    In apshell, with that file:
+        endpoints import --alias vault --role signer vault.endpoint.json
+        enroll
+    vault's operator approves the client in apadmin.
+    Then, in that apshell:
+        connect
+        endpoints add ssh://control:PORT --alias control
+    Each cosigner's operator approves the client the same way; then run its endpoints add again.
+ 4  Fund        Send 1 ALGO to OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=)
+    It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.
+    Skip this if the account already holds 1 ALGO above its minimum balance: apdeploy does not read balances.
+    Fund this account, never the key it is rekeyed to.
+ 5  Fund        Send 1 ALGO to AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=)
+    It covers a new account's 0.1 ALGO minimum balance and the rekey's fee for any key type, about 0.016 ALGO at most (a group of 16) at the normal minimum fee. What is left stays in the account.
+    Skip this if the account already holds 1 ALGO above its minimum balance: apdeploy does not read balances.
+    Fund this account, never the key it is rekeyed to.
+ 6  Rekey       OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=) to MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ (vault.guard)
+    First       In an apshell connected to vault, check that its keys command lists OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU and MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ.
+    apshell does not ask before it sends a rekey. If it warns "Rekeying to Address You Cannot Sign For", it was connected to the wrong signer.
+    Then, in that apshell:
+        network mainnet
+        rekey OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU to MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ
+    Signed by   its own key, hot on vault, as of round 41000000.
+    Approval    vault's policy: review (always_review_warnings).
+    Effect      After this, only vault.guard authorizes the account.
+        program  spends pay, axfer, fee at most 50000 microAlgos; recipients JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI; rekeys only to the 1 on its rekey-to list (AUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITAR5VI)
+        policy   default, sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de
+    Afterwards  In any other apshell that spends from the account:
+        network mainnet
+        rekey refresh OY6NPKDYJHN3KTVUH7F6BO4HOQ4NCZPRCF5IWU7MXZXB3YH6OSXF4DBKMU
+ 7  Rekey       AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI on mainnet (genesis wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=) to MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ (vault.guard)
+    Signed by   its own key, which no node of the deployment is known to hold, as of round 41000000.
+    Its wallet signs a 0-ALGO payment from AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI to itself, with rekey-to MSQBXWHYOK52TVZW2BYY2TEFIETV7GP7S7UHTGBTA5XWLCBBXUAGLHYXYQ.
+    Approval    its signer's policy was not tried.
+    Effect      After this, only vault.guard authorizes the account.
+        program  spends pay, axfer, fee at most 50000 microAlgos; recipients JTP75B3IQOHAB4IGQRJG4QM3ZTDAI7C4LL5R3LWZWBAUOWCFHKCTLGXMFI; rekeys only to the 1 on its rekey-to list (AUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITAR5VI)
+        policy   default, sha256 bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de
+    Afterwards  In any other apshell that spends from the account:
+        network mainnet
+        rekey refresh AYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMPKDZWI
+ 8  Check       Run apdeploy deployment status again.
+
+apdeploy never rekeys. An authorizer above is what the node's own algod says, as of the round given.
+agent:SHA256:FINGERPRINT generated these keys. While a node enrolls it, it can propose their policies, or set them where agent changes are direct. Revoke it on each node when provisioning is over.
+apdeploy does not see access tokens, balances, or whether the accounts can spend.

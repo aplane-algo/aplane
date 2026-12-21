@@ -84,7 +84,7 @@ func TestAppolicyShipsWithTheSignerBinaries(t *testing.T) {
 // added to one archive alone fails here. uninstall.sh must remove
 // each of them: systemd mode from one bindir, local mode from the signer and
 // client bindirs, and client-only mode the same client binaries. The
-// client-only archives carry apshell and apagent, and for Windows apshell alone.
+// client-only archives carry apshell and apdeploy, and for Windows apshell alone.
 func TestInstallerInstallsTheReleaseBinaries(t *testing.T) {
 	root := filepath.Join("..", "..")
 	list := func(name, opener string) []string {
@@ -117,8 +117,8 @@ func TestInstallerInstallsTheReleaseBinaries(t *testing.T) {
 		}
 	}
 	// Only release.yml builds the client-only archives for Linux and macOS.
-	// apagent does not run on Windows, whose archive both files build.
-	client := []string{"apagent", "apshell"}
+	// apdeploy does not run on Windows, whose archive both files build.
+	client := []string{"apdeploy", "apshell"}
 	release := clientArchiveBinaries(t, filepath.Join(root, ".github", "workflows", "release.yml"))
 	if want := map[string][]string{"linux": client, "darwin": client, "windows": {"apshell.exe"}}; !maps.EqualFunc(release, want, slices.Equal) {
 		t.Errorf("release.yml packages %v in the client-only archives, want %v", release, want)

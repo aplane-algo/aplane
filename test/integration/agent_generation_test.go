@@ -94,7 +94,7 @@ type agentAPI struct {
 // carries them over the tunnel and dials nothing else.
 const agentAPIAuthority = "signer.aplane.invalid:80"
 
-// connect opens the agent's tunnel as an agent client does: with its key file
+// connect opens the agent's tunnel as apdeploy does: with its key file
 // alone, and HTTP over the SSH transport every client binary shares.
 func (n *agentNode) connect() *agentAPI {
 	n.t.Helper()

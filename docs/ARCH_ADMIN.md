@@ -2556,7 +2556,7 @@ signer settings and status:
 - Admin transport, node role, passphrase unlock method, and TEAL compile network
 - A `Policy defaults` row that opens Policy Defaults
 - SSH port, the node's SSH host key (`SSH host key`, its SHA-256
-  fingerprint as apagent and apshell show it when they ask whether to trust
+  fingerprint as apdeploy and apshell show it when they ask whether to trust
   the node; at 80x24 the row shows it whole), and connected-client count
 - Build information
 
