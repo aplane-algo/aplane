@@ -1918,3 +1918,72 @@ func TestSignComponentsRefusesUndecodableGroupsForEitherKind(t *testing.T) {
 		}
 	}
 }
+
+// A cosigned bounded3 account's key registration takes the spend path, so its
+// cosigner judges it: the shipped cosigner default rejects it by type, a
+// per-key document that allows keyreg under a cap that covers an eligible
+// registration's 2 ALGO signs it, and the same document under a transfer's
+// cap rejects it by fee.
+func TestSignComponentCosignerJudgesAKeyRegistration(t *testing.T) {
+	publicKey, privateKey := testFalconComponentKeypair(t, 0x62)
+	componentKey, err := witness.ID(witness.Falcon1024V1, publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyreg := types.Transaction{
+		Type: types.KeyRegistrationTx,
+		Header: types.Header{
+			Sender:      types.Address{92},
+			Fee:         types.MicroAlgos(2_000_000 + 10_000),
+			FirstValid:  10,
+			LastValid:   20,
+			GenesisHash: testDigest(t, apconfig.AlgorandTestnetGenesisHash),
+		},
+	}
+	allowKeyreg := func(maxFee string) *policy.Config {
+		return cosignerPolicyConfigForSigningTest(t, fmt.Sprintf(`{"transaction_types": {"*": "reject", "keyreg": "allow"}, "max_fee_microalgos": %q}`, maxFee))
+	}
+	for _, tc := range []struct {
+		name   string
+		own    *policy.Config
+		ruleID string // "" when it signs
+	}{
+		{"the shipped default", nil, policy.TransactionTypeRuleID("keyreg")},
+		{"a per-key document allowing keyreg", allowKeyreg("2010000"), ""},
+		{"a per-key document with a transfer's cap", allowKeyreg("10000"), policy.MaxFeeExceededRuleID},
+	} {
+		own := map[string]*policy.Config{}
+		if tc.own != nil {
+			own[componentKey] = tc.own
+		}
+		store := &componentKeyStore{key: &coresigning.KeyMaterial{
+			Type:     witness.Falcon1024V1,
+			Category: keys.CategoryWitness,
+			Value: &coresigning.WitnessKeyMaterial{
+				WitnessKeyID: componentKey,
+				PublicKey:    append([]byte(nil), publicKey...),
+				PrivateKey:   append([]byte(nil), privateKey...),
+			},
+		}}
+		svc := &Service{Planner: cosignerTestPlanner, PolicyFor: keyedPolicy(own, embeddedCosignerDefaultConfig(t)),
+			HoldsCosignerKey: holdsAllCosignerKeys, AuditLog: &testAuditLogger{}, KeyUse: passthroughKeyUse}
+		result, signErr := svc.signComponentWithContext(context.Background(), componentPlanRequest{
+			RequestID:     "cmp-cosigner-keyreg",
+			ComponentKey:  componentKey,
+			Group:         componentTestGroup(t, []string{txnutil.EncodeWithPrefixHex(keyreg)}),
+			TargetIndices: []int{0},
+		}, newComponentKeySession(store))
+		if tc.ruleID == "" {
+			if signErr != nil || result == nil || len(result.Signatures) != 1 {
+				t.Fatalf("%s: result %#v, error %v, want one signature", tc.name, result, signErr)
+			}
+			continue
+		}
+		if signErr == nil || signErr.Kind != ErrorForbidden || !strings.Contains(signErr.Message, tc.ruleID) {
+			t.Fatalf("%s: error = %#v, want %s", tc.name, signErr, tc.ruleID)
+		}
+		if store.calls != 0 {
+			t.Fatalf("%s: store calls = %d, want 0 before policy rejection", tc.name, store.calls)
+		}
+	}
+}

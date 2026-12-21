@@ -586,6 +586,7 @@ func TestPopulateAndSaveSignerCacheLockedReplacesEveryEntry(t *testing.T) {
 	seed.CosignerPublicKeys = map[string]string{"OLD": "ab"}
 	seed.CosignerRequiredOn = map[string][]string{"OLD": {"spend"}}
 	seed.HostMaxFees = map[string]uint64{"OLD": 7}
+	seed.HostKeyregMaxFees = map[string]uint64{"OLD": 8}
 	seed.HostContracts = map[string]string{"OLD": "plain1"}
 	seed.Locked = true
 	state.SetSignerCache(seed)
@@ -615,7 +616,7 @@ func TestPopulateAndSaveSignerCacheLockedReplacesEveryEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"schema_version":7,"keys":{"NEW":"aplane.falcon1024.v1"},"authorization_kinds":{"NEW":"logic_sig"},"generic_lsigs":{"NEW":true},"signing_args":{"NEW":[{"name":"secret","type":"bytes","required":true}]},"signing_flows":{"NEW":"cosigned2"},"cosigner_required_on":{"NEW":["spend"]},"host_max_fees":{"NEW":5000},"host_contracts":{"NEW":"bounded2"}}`
+	want := `{"schema_version":8,"keys":{"NEW":"aplane.falcon1024.v1"},"authorization_kinds":{"NEW":"logic_sig"},"generic_lsigs":{"NEW":true},"signing_args":{"NEW":[{"name":"secret","type":"bytes","required":true}]},"signing_flows":{"NEW":"cosigned2"},"cosigner_required_on":{"NEW":["spend"]},"host_max_fees":{"NEW":5000},"host_contracts":{"NEW":"bounded2"}}`
 	if string(got) != want {
 		t.Fatalf("signer cache after populate\n got: %s\nwant: %s", got, want)
 	}
@@ -671,22 +672,27 @@ func TestPopulateSignerCacheReadsTheCosignerKeyFromHost(t *testing.T) {
 }
 
 // The cache records what /keys says about a host, contradictions included, so
-// the signing path can refuse them: a zero ceiling is a ceiling, and bounds
-// without max_fee, or a host without bounds, have none, which the cosigned
-// client refuses on bounded2.
+// the signing path can refuse them: a zero ceiling is a ceiling, and an absent
+// one is none, which bounded3 may have and the cosigned client refuses on
+// bounded2. A keyreg ceiling is kept apart from the transfer ceiling.
 func TestPopulateSignerCacheReadsHostBoundsFromTheWire(t *testing.T) {
+	type fee struct {
+		value uint64
+		ok    bool
+	}
 	for _, test := range []struct {
 		name, host, contract string
-		maxFee               uint64
-		hasMaxFee            bool
+		maxFee, keyregMaxFee fee
 	}{
-		{"bounded", `{"contract":"bounded2","bounds":{"spend_effects":["pay"],"max_fee":2000,"layer3_policy":"none"}}`, "bounded2", 2000, true},
-		{"zero ceiling", `{"contract":"bounded2","bounds":{"spend_effects":["pay"],"max_fee":0,"layer3_policy":"none"}}`, "bounded2", 0, true},
-		{"bounds without max_fee", `{"contract":"bounded2","bounds":{}}`, "bounded2", 0, false},
-		{"bounded3 without a ceiling", `{"contract":"bounded3","bounds":{"spend_effects":["pay","keyreg"],"layer3_policy":"none"}}`, "bounded3", 0, false},
-		{"bounded without bounds", `{"contract":"bounded2"}`, "bounded2", 0, false},
-		{"plain", `{"contract":"plain1"}`, "plain1", 0, false},
-		{"plain with bounds", `{"contract":"plain1","bounds":{"max_fee":1000}}`, "plain1", 1000, true},
+		{"bounded", `{"contract":"bounded2","bounds":{"spend_effects":["pay"],"max_fee":2000,"layer3_policy":"none"}}`, "bounded2", fee{2000, true}, fee{}},
+		{"zero ceiling", `{"contract":"bounded2","bounds":{"spend_effects":["pay"],"max_fee":0,"layer3_policy":"none"}}`, "bounded2", fee{0, true}, fee{}},
+		{"bounds without max_fee", `{"contract":"bounded2","bounds":{}}`, "bounded2", fee{}, fee{}},
+		{"bounded3 without a ceiling", `{"contract":"bounded3","bounds":{"spend_effects":["pay","keyreg"],"layer3_policy":"none"}}`, "bounded3", fee{}, fee{}},
+		{"bounded3 keyreg ceiling", `{"contract":"bounded3","bounds":{"spend_effects":["pay","keyreg"],"keyreg_max_fee":2010000,"layer3_policy":"none"}}`, "bounded3", fee{}, fee{2_010_000, true}},
+		{"bounded3 zero ceilings", `{"contract":"bounded3","bounds":{"spend_effects":["pay","keyreg"],"max_fee":0,"keyreg_max_fee":0,"layer3_policy":"none"}}`, "bounded3", fee{0, true}, fee{0, true}},
+		{"bounded without bounds", `{"contract":"bounded2"}`, "bounded2", fee{}, fee{}},
+		{"plain", `{"contract":"plain1"}`, "plain1", fee{}, fee{}},
+		{"plain with bounds", `{"contract":"plain1","bounds":{"max_fee":1000,"keyreg_max_fee":3000}}`, "plain1", fee{1000, true}, fee{3000, true}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var key signerapi.KeyInfo
@@ -700,8 +706,11 @@ func TestPopulateSignerCacheReadsHostBoundsFromTheWire(t *testing.T) {
 			if contract, ok := state.SignerCacheHostContract("HOST"); !ok || contract != test.contract {
 				t.Fatalf("contract = %q/%v, want %q", contract, ok, test.contract)
 			}
-			if maxFee, ok := state.SignerCacheHostMaxFee("HOST"); ok != test.hasMaxFee || maxFee != test.maxFee {
-				t.Fatalf("max fee = %d/%v, want %d/%v", maxFee, ok, test.maxFee, test.hasMaxFee)
+			if maxFee, ok := state.SignerCacheHostMaxFee("HOST"); (fee{maxFee, ok}) != test.maxFee {
+				t.Fatalf("max fee = %d/%v, want %+v", maxFee, ok, test.maxFee)
+			}
+			if keyregMaxFee, ok := state.SignerCacheHostKeyregMaxFee("HOST"); (fee{keyregMaxFee, ok}) != test.keyregMaxFee {
+				t.Fatalf("keyreg max fee = %d/%v, want %+v", keyregMaxFee, ok, test.keyregMaxFee)
 			}
 		})
 	}

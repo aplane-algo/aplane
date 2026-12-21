@@ -446,8 +446,8 @@ ends a description with (`lsigprovider.DescriptionText`).
 
 `bounded2` is the bounded authorization contract, used both by accounts that sign
 through ordinary `/sign` and by the `cosigned2` signing choreography. `bounded3`
-is `bounded2` with key registrations and two optional fee ceilings, for now on
-accounts without a cosigner. Normative field inventory, encodings, and custody
+is `bounded2` with key registrations and two optional fee ceilings, with or
+without a cosigner. Normative field inventory, encodings, and custody
 rules live in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md). From a data-model perspective:
 
 - Durable non-secret capability is stored on the account key as
@@ -723,9 +723,9 @@ local, rebuildable state:
 JSON cache files use an HMAC envelope version plus a payload-level
 `schema_version`, which every write records. The signed envelope has
 `version: 1`; alias, set, ASA, and auth-address payloads carry
-`schema_version: 1`, while `signer_cache.json` carries `schema_version: 6`
+`schema_version: 1`, while `signer_cache.json` carries `schema_version: 8`
 (structured LogicSig resources, `host_contracts`, `host_max_fees`,
-`cosigner_required_on`, and `authorization_kinds`). A missing or unsupported payload
+`host_keyreg_max_fees`, `cosigner_required_on`, and `authorization_kinds`). A missing or unsupported payload
 version is rejected and the cache is rebuilt from empty or seed data; the
 signer cache then rebuilds from authenticated signer inventory without
 invalidating unrelated client caches. Cache
@@ -748,7 +748,8 @@ are rejected.
   the signer reports (`authorization_kind` per address), generic-LogicSig flags,
   structured `logic_sig_resources`, key-file signing argument schemas,
   `signing_flows`, `cosigner_component_key_types`, `cosigner_public_keys`,
-  `cosigner_required_on`, and `host_max_fees` (a bounded host's `bounds.max_fee` per address).
+  `cosigner_required_on`, `host_max_fees` (a bounded host's `bounds.max_fee` per
+  address), and `host_keyreg_max_fees` (a `bounded3` host's `bounds.keyreg_max_fee`).
   Each LogicSig resource profile keeps final compiled program bytes separate
   from path-specific maximum argument bytes and reviewed opcode-cost ceilings.
   Bounded profiles expose exactly the spend, spending-rekey, and listed-rekey
@@ -761,11 +762,12 @@ are rejected.
   must not exceed the persisted declaration. This validates the selected path
   ceiling, not the feasibility of every assembled group.
   For cosigned signing, clients route on `signing_flows`, and take a cosigned
-  account's fee ceiling from `host_max_fees` only when its cached
-  `host_contracts` entry is `bounded2`; a `plain1` account has none, and
-  a missing or unknown contract, `bounded3` among them until its cosigned
-  client ships, fails closed until `/keys` is refreshed. The cache records
-  `max_fee` only when `/keys` has one.
+  account's fee ceiling by its cached `host_contracts` entry: a `bounded2`
+  account's from `host_max_fees`, which it must have; a `bounded3` account's
+  from `host_keyreg_max_fees` for a key registration and `host_max_fees` for
+  any other type, each only when present; a `plain1` account has none. A
+  missing or unknown contract fails closed until `/keys` is refreshed. The
+  cache records each ceiling only when `/keys` has it.
   The client takes an address's authorization kind from `authorization_kinds`
   and never derives it from the key type. A key the signer lists with no kind
   (a witness key) or with one outside the closed set is refused on the

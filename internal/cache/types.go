@@ -44,7 +44,8 @@ type SignerCache struct {
 	CosignerPublicKeys        map[string]string               `json:"cosigner_public_keys,omitempty"`         // address -> embedded cosigner public key hex
 	CosignerRequiredOn        map[string][]string             `json:"cosigner_required_on,omitempty"`         // address -> host.cosigner.required_on paths
 	HostMaxFees               map[string]uint64               `json:"host_max_fees,omitempty"`                // address -> a bounded host's max_fee
-	HostContracts             map[string]string               `json:"host_contracts,omitempty"`               // address -> host contract (bounded2, plain1)
+	HostKeyregMaxFees         map[string]uint64               `json:"host_keyreg_max_fees,omitempty"`         // address -> a bounded3 host's keyreg_max_fee
+	HostContracts             map[string]string               `json:"host_contracts,omitempty"`               // address -> host contract (bounded2, bounded3, plain1)
 	Locked                    bool                            `json:"-"`                                      // True if signer reported 403 (locked) on last /keys check
 	store                     *Store
 }

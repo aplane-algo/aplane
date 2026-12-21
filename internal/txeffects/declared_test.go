@@ -47,9 +47,6 @@ func grammarDeclarations(t *testing.T) map[string]hostmeta.PathDeclaration {
 	}
 	declarations := make(map[string]hostmeta.PathDeclaration)
 	for _, shape := range plainhost.Shapes() {
-		if shape.Contract() == hostmeta.Bounded3Contract && shape.Cosigner != "" {
-			continue // refused before it resolves, so it has no declaration yet
-		}
 		params := map[string]string{
 			boundary.ParameterSpendEffects:   joinSpend(shape.Spend),
 			boundary.ParameterRekeyAuthority: shape.Rekey,

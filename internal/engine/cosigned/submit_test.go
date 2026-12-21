@@ -188,8 +188,8 @@ func TestBoundedCosignerTargetsAndComponentRequestShape(t *testing.T) {
 	if err != nil || len(targets) != 1 || targets[0].Index != 0 {
 		t.Fatalf("cosignedTargets() = %#v, %v", targets, err)
 	}
-	if targets[0].HostMaxFee == nil || *targets[0].HostMaxFee != 10_000 {
-		t.Fatalf("bounded max fee = %v, want 10000", targets[0].HostMaxFee)
+	if ceiling := targets[0].HostFeeCeiling; ceiling == nil || *ceiling != (feeCeiling{"max_fee", 10_000}) {
+		t.Fatalf("bounded fee ceiling = %v, want max_fee 10000", ceiling)
 	}
 	requests, err := s.buildBaseComponentRequests(txns, map[int]cosignedTarget{0: targets[0]}, clientsign.SubmitOptions{
 		LsigArgsMap: []map[string][]byte{{"preimage": {0xaa}}, nil},
@@ -655,6 +655,9 @@ func (v testCacheView) HostContract(address string) (string, bool) {
 func (v testCacheView) HostMaxFee(address string) (uint64, bool) {
 	return v.c.HostMaxFeeForAddress(address)
 }
+func (v testCacheView) HostKeyregMaxFee(address string) (uint64, bool) {
+	return v.c.HostKeyregMaxFeeForAddress(address)
+}
 func (v testCacheView) LogicSigResourceProfile(address string) (lsigresource.Profile, bool) {
 	return v.c.LogicSigResourceProfile(address)
 }
@@ -1024,7 +1027,7 @@ func TestValidatePlannedGroup(t *testing.T) {
 	t.Run("fee exceeds advertised ceiling", func(t *testing.T) {
 		if err := validateHostTargetFees(
 			[]types.Transaction{plannedOriginal},
-			[]cosignedTarget{{Index: 0, HostMaxFee: new(uint64(plannedOriginal.Fee) - 1)}},
+			[]cosignedTarget{{Index: 0, HostFeeCeiling: &feeCeiling{"max_fee", uint64(plannedOriginal.Fee) - 1}}},
 		); err == nil || !strings.Contains(err.Error(), "exceeds advertised max_fee") {
 			t.Fatalf("error = %v, want max_fee rejection", err)
 		}
@@ -1060,11 +1063,13 @@ func suggestedParamsFromTxn(txn types.Transaction) types.SuggestedParams {
 }
 
 // A plain host has no fee ceiling, so any planned fee passes the client's check;
-// a bounded host keeps its ceiling, and an account whose contract is missing,
-// unknown or at odds with its ceiling fails closed before any request.
+// a bounded2 host keeps its one ceiling over every type; a bounded3 host caps a
+// key registration with keyreg_max_fee and everything else with max_fee, and
+// either may be absent, which is no ceiling. An account whose contract is
+// missing, unknown or at odds with its ceilings fails closed before any request.
 func TestBoundedTargetsTakeTheirFeeCeilingFromTheContract(t *testing.T) {
 	account := testAddress(1).String()
-	setup := func(contract string, maxFee *uint64) *Signer {
+	setup := func(contract string, maxFee, keyregMaxFee *uint64) *Signer {
 		s, _ := newTestSigner(t, func(c *cache.SignerCache) {
 			c.AddAddress(account, "aplane.falcon1024.v1", "logic_sig")
 			c.SetSigningFlowForAddress(account, signerapi.SigningFlowCosigned2)
@@ -1075,6 +1080,9 @@ func TestBoundedTargetsTakeTheirFeeCeilingFromTheContract(t *testing.T) {
 			if maxFee != nil {
 				c.SetHostMaxFeeForAddress(account, *maxFee)
 			}
+			if keyregMaxFee != nil {
+				c.SetHostKeyregMaxFeeForAddress(account, *keyregMaxFee)
+			}
 			setTestLogicSigResources(c, account, 4_000)
 		})
 		return s
@@ -1082,31 +1090,62 @@ func TestBoundedTargetsTakeTheirFeeCeilingFromTheContract(t *testing.T) {
 	closing := testPaymentTxn(t, testAddress(1), testAddress(3), "close")
 	closing.CloseRemainderTo = testAddress(3)
 	closing.Fee = 1_000_000
+	keyreg := testPaymentTxn(t, testAddress(1), testAddress(1), "keyreg")
+	keyreg.Type, keyreg.PaymentTxnFields = types.KeyRegistrationTx, types.PaymentTxnFields{}
+	keyreg.Fee = 2_000_000
 
-	targets, err := setup(signerapi.HostContractPlain1, nil).cosignedTargets([]types.Transaction{closing})
-	if err != nil || len(targets) != 1 || targets[0].HostMaxFee != nil {
-		t.Fatalf("plain host targets = %#v, %v", targets, err)
+	// check runs the client's check on txn and reports the ceiling it took and
+	// whether the fee passed it.
+	check := func(s *Signer, txn types.Transaction) (*feeCeiling, error) {
+		t.Helper()
+		targets, err := s.cosignedTargets([]types.Transaction{txn})
+		if err != nil || len(targets) != 1 {
+			t.Fatalf("targets = %#v, %v", targets, err)
+		}
+		return targets[0].HostFeeCeiling, validateHostTargetFees([]types.Transaction{txn}, targets)
 	}
-	if err := validateHostTargetFees([]types.Transaction{closing}, targets); err != nil {
-		t.Fatalf("plain host fee check: %v", err)
-	}
-
-	targets, err = setup(signerapi.HostContractBounded2, new(uint64(10_000))).cosignedTargets([]types.Transaction{closing})
-	if err != nil || len(targets) != 1 {
-		t.Fatalf("bounded host targets = %#v, %v", targets, err)
-	}
-	if err := validateHostTargetFees([]types.Transaction{closing}, targets); err == nil || !strings.Contains(err.Error(), "exceeds advertised max_fee") {
-		t.Fatalf("bounded host fee check: %v", err)
+	for _, tc := range []struct {
+		name                 string
+		contract             string
+		maxFee, keyregMaxFee *uint64
+		txn                  types.Transaction
+		want                 *feeCeiling
+		refused              string
+	}{
+		{"plain host", signerapi.HostContractPlain1, nil, nil, closing, nil, ""},
+		{"bounded2 pay over its ceiling", signerapi.HostContractBounded2, new(uint64(10_000)), nil, closing, &feeCeiling{"max_fee", 10_000}, "exceeds advertised max_fee 10000"},
+		{"bounded2 keyreg over its ceiling", signerapi.HostContractBounded2, new(uint64(10_000)), nil, keyreg, &feeCeiling{"max_fee", 10_000}, "exceeds advertised max_fee 10000"},
+		{"bounded3 without ceilings, pay", signerapi.HostContractBounded3, nil, nil, closing, nil, ""},
+		{"bounded3 without ceilings, keyreg", signerapi.HostContractBounded3, nil, nil, keyreg, nil, ""},
+		{"bounded3 transfer ceiling, pay", signerapi.HostContractBounded3, new(uint64(10_000)), nil, closing, &feeCeiling{"max_fee", 10_000}, "exceeds advertised max_fee 10000"},
+		{"bounded3 transfer ceiling, keyreg", signerapi.HostContractBounded3, new(uint64(10_000)), nil, keyreg, nil, ""},
+		{"bounded3 keyreg ceiling, pay", signerapi.HostContractBounded3, nil, new(uint64(2_010_000)), closing, nil, ""},
+		{"bounded3 keyreg ceiling, keyreg within", signerapi.HostContractBounded3, nil, new(uint64(2_000_000)), keyreg, &feeCeiling{"keyreg_max_fee", 2_000_000}, ""},
+		{"bounded3 keyreg ceiling, keyreg over", signerapi.HostContractBounded3, nil, new(uint64(1_999_999)), keyreg, &feeCeiling{"keyreg_max_fee", 1_999_999}, "exceeds advertised keyreg_max_fee 1999999"},
+		{"bounded3 both ceilings, pay", signerapi.HostContractBounded3, new(uint64(0)), new(uint64(2_010_000)), closing, &feeCeiling{"max_fee", 0}, "exceeds advertised max_fee 0"},
+		{"bounded3 both ceilings, keyreg", signerapi.HostContractBounded3, new(uint64(0)), new(uint64(2_010_000)), keyreg, &feeCeiling{"keyreg_max_fee", 2_010_000}, ""},
+	} {
+		ceiling, err := check(setup(tc.contract, tc.maxFee, tc.keyregMaxFee), tc.txn)
+		if (ceiling == nil) != (tc.want == nil) || ceiling != nil && *ceiling != *tc.want {
+			t.Errorf("%s: ceiling %v, want %v", tc.name, ceiling, tc.want)
+		}
+		if (err == nil) != (tc.refused == "") || err != nil && !strings.Contains(err.Error(), tc.refused) {
+			t.Errorf("%s: fee check error = %v, want %q", tc.name, err, tc.refused)
+		}
 	}
 
 	for name, s := range map[string]*Signer{
-		"no contract":                    setup("", nil),
-		"unknown contract":               setup("bounded3", new(uint64(1))),
-		"bounded host without a ceiling": setup(signerapi.HostContractBounded2, nil),
-		"plain host with a ceiling":      setup(signerapi.HostContractPlain1, new(uint64(1_000))),
+		"no contract":                      setup("", nil, nil),
+		"unknown contract":                 setup("bounded4", new(uint64(1)), nil),
+		"bounded2 without a ceiling":       setup(signerapi.HostContractBounded2, nil, nil),
+		"bounded2 with a keyreg ceiling":   setup(signerapi.HostContractBounded2, new(uint64(1_000)), new(uint64(1_000))),
+		"plain host with a ceiling":        setup(signerapi.HostContractPlain1, new(uint64(1_000)), nil),
+		"plain host with a keyreg ceiling": setup(signerapi.HostContractPlain1, nil, new(uint64(1_000))),
 	} {
-		if _, err := s.cosignedTargets([]types.Transaction{closing}); err == nil {
-			t.Fatalf("%s: cosignedTargets() accepted it", name)
+		for _, txn := range []types.Transaction{closing, keyreg} {
+			if _, err := s.cosignedTargets([]types.Transaction{txn}); err == nil {
+				t.Fatalf("%s: cosignedTargets(%s) accepted it", name, txn.Type)
+			}
 		}
 	}
 }

@@ -9,6 +9,20 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **A `bounded3` account can have a cosigner.** Its key registrations take the
+  spend path, so a cosigner required on spends signs each one, and one with
+  `cosigner_scope=rekey_only` is never asked. apshell's cosigned flow, and the
+  Go, TypeScript and Python SDKs, hold a planned fee to the ceiling for its
+  type: `keyreg_max_fee` for a key registration, `max_fee` for any other, and
+  no check where the account has none. A `bounded2` account without `max_fee`,
+  or with `keyreg_max_fee`, now fails closed. The signer cache's schema is 8,
+  so clients rebuild it from `/keys` on first use. In the Go SDK,
+  `HostBoundsInfo.MaxFee` is a `*uint64` and `KeyregMaxFee` is new; TypeScript
+  and Python read an absent ceiling as `undefined` and `None`, never 0. Every
+  shipped cosigner policy rejects a key registration; to let one through, give
+  the cosigner key a per-key document, as
+  [USER_POLICY.md](USER_POLICY.md#key-registrations-from-a-bounded-account)
+  describes.
 - **Bounded accounts can register participation keys (`bounded3`).** A plain
   host's bounds take a fourth spend effect, `keyreg`, which makes the account a
   `bounded3` one: it can go online, rotate its participation keys and go
@@ -17,9 +31,7 @@ before it was renamed `enroll`.
   caps every transaction but a key registration, and the new
   `keyreg_max_fee` caps a key registration. Set them in a boundary file, in
   apadmin's custom bounds, or as creation parameters. apadmin warns when
-  `keyreg_max_fee` can't cover an incentive-eligible registration. For now a
-  `bounded3` account can't have a cosigner: the signer refuses one at prepare,
-  so apagent's apply leaves it `blocked node_refused`. Keyreg is in no
+  `keyreg_max_fee` can't cover an incentive-eligible registration. Keyreg is in no
   preset's default. `bounded2` accounts, programs and digests are unchanged,
   but each plain host's grammar fingerprint changes with the new shapes, so a
   generation prepared before the upgrade must be prepared again. On the wire,

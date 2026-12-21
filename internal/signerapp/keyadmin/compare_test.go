@@ -120,6 +120,15 @@ func requireComparison(t *testing.T, what string, got *Comparison, err *Error, w
 // bounded account named by Witness Key ID, one with a rekey-to list, whose
 // generated root the request never carries, and a native key. A comparison
 // writes nothing: no key, no generation, no reload.
+// cosignedKeyregRequest is a cosigned bounded3 account with a keyreg ceiling,
+// its cosigner named by selector.
+func cosignedKeyregRequest(selector string) map[string]string {
+	params := cosignedSelectorRequest(selector)
+	params[boundary.ParameterSpendEffects] = "pay,keyreg"
+	params[boundary.ParameterKeyregMaxFee] = "2010000"
+	return params
+}
+
 func TestCompareGenerateKeyMatchesTheRequestThatMadeTheKey(t *testing.T) {
 	ir, service, publicKey := setupPlainHost(t)
 	ctx := agentContext()
@@ -129,6 +138,7 @@ func TestCompareGenerateKeyMatchesTheRequestThatMadeTheKey(t *testing.T) {
 		params  map[string]string
 	}{
 		{"cosigned bounded", plainHostKeyType, cosignedSelectorRequest(cosignerKeyID(t, publicKey))},
+		{"cosigned bounded3", plainHostKeyType, cosignedKeyregRequest(cosignerKeyID(t, publicKey))},
 		{"rekey-to list", plainHostKeyType, generalParams(boundary.RekeyOnlyThese)},
 		{"native", "native.ed25519", nil},
 	} {
@@ -186,6 +196,17 @@ func TestCompareGenerateKeyNamesEachDifference(t *testing.T) {
 	requireComparison(t, "another rekey authority", got, err, Comparison{Result: ComparisonDiffers, Differences: []Difference{
 		{Fact: FactDefinition},
 		{Fact: FactParameter, Name: boundary.ParameterRekeyAuthority},
+	}})
+
+	// A cosigned bounded3 account's keyreg ceiling is part of its program.
+	keyreg := cosignedKeyregRequest(cosignerKeyID(t, publicKey))
+	validator := generateAs(t, service, ctx, plainHostKeyType, keyreg, "validator")
+	unlimited := maps.Clone(keyreg)
+	delete(unlimited, boundary.ParameterKeyregMaxFee)
+	got, err = service.CompareGenerateKey(ctx, plainHostKeyType, unlimited, "validator", validator)
+	requireComparison(t, "no keyreg ceiling", got, err, Comparison{Result: ComparisonDiffers, Differences: []Difference{
+		{Fact: FactDefinition},
+		{Fact: FactParameter, Name: boundary.ParameterKeyregMaxFee},
 	}})
 }
 

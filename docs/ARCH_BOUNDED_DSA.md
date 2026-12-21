@@ -487,7 +487,7 @@ with the same overlays, argument layout and planner:
 | Fee gate | one of four forms, before the `RekeyTo` dispatch (below) |
 | Layer 3 | as `bounded2`; a key registration never reaches it |
 | Rekey setting, rekey-to list | as `bounded2` |
-| Cosigner | none yet: the signer refuses a cosigned `bounded3` account, at prepare and again at generation, until the cosigned client and SDKs read a key registration's own ceiling |
+| Cosigner | as `bounded2`: a key registration takes the spend path, so the cosigner signs it exactly when `required_on` has `spend` |
 | Templates | cannot declare `bounded3`: a composed template's TEAL would not see a key registration |
 | Flow labels | none (ordinary `/sign`) |
 
@@ -524,9 +524,10 @@ and accepts. A key registration on `bounded3`:
   `VoteKeyDilution` free, which the protocol checks together, so the account can
   go online, rotate its participation keys and go offline.
 
-It runs no Layer 3 and no author TEAL, and has no recipient. A cosigned account
-would call the cosigner check from that branch, as on any spend. The signer
-derives no argument for it: its slots are those of the spend path.
+It runs no Layer 3 and no author TEAL, and has no recipient. On an account whose
+cosigner is required on spends, the branch calls the cosigner check before it
+accepts, as any spend does; under `cosigner_scope=rekey_only` it does not. The
+signer derives no argument for it: its slots are those of the spend path.
 [`BOUNDED3_EFFECT_CLASSIFICATIONS.json`](BOUNDED3_EFFECT_CLASSIFICATIONS.json) is
 `bounded3`'s judgment of the protocol surface, owned apart from the manifest,
 and `TestIndependentInventoryTellsTheContractsApart` and
@@ -571,14 +572,16 @@ boundary_digest:
 ### Agreement
 
 The O4 agreement harness (`internal/signerapp/signing/host_agreement_test.go`)
-runs every `bounded3` shape without a cosigner on Falcon-1024 and Ed25519, over
-fee ceilings that take each of the four gate forms, on a corpus with key
-registrations that go online, go offline and give up participation, at fees 0,
-`F`, `F + 1`, `K` and `K + 1`. Its mutants swap the ceilings, key the select or
-a single-ceiling gate on the wrong type, drop the gate or add one, lower the
-keyreg ceiling, drop the `Nonparticipation` check, send the key registration
-through Layer 3, and render the keyreg branch on a `bounded2` shape; each is
-caught.
+runs every `bounded3` shape without a cosigner on Falcon-1024 and Ed25519, and
+every cosigned one on one of the two, alternating, over fee ceilings that take
+each of the four gate forms, on a corpus with key registrations that go online,
+go offline and give up participation, at fees 0, `F`, `F + 1`, `K` and
+`K + 1`. Its mutants swap the ceilings, key the select or a single-ceiling gate
+on the wrong type, drop the gate or add one, lower the keyreg ceiling, drop the
+`Nonparticipation` check, send the key registration through Layer 3, render
+the keyreg branch on a `bounded2` shape, drop the cosigner check from the
+keyreg branch of a spend-cosigned account, and add one to a rekey-only
+account's; each is caught.
 
 ## Canonical Encoding
 

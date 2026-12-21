@@ -33,16 +33,19 @@ const (
 func TestHostSpendingConstructionResolvesFromTheDurableBase(t *testing.T) {
 	for _, workflow := range []hostSigningWorkflow{hostWorkflowCosigner} {
 		// A bounded host is cosigned on any of the bases (account overlays
-		// phase 6.5, and the SLH-DSA-SHA2-128s and leanSPHINCS hosts).
+		// phase 6.5, and the SLH-DSA-SHA2-128s and leanSPHINCS hosts), under
+		// either contract.
 		for keyType, want := range map[string]sigconstruction.ConstructionID{
 			plainFalcon1024LsigKeyType:  sigconstruction.Falcon1024().ID(),
 			plainEd25519LsigKeyType:     sigconstruction.Ed25519().ID(),
 			plainSLHDSA128sLsigKeyType:  sigconstruction.SLHDSASHA2128s().ID(),
 			plainLeanSPHINCSLsigKeyType: sigconstruction.LeanSPHINCSKeccakBeta1().ID(),
 		} {
-			construction, ok := hostSpendingConstruction(hostmeta.Bounded2Contract, keyType, workflow)
-			if !ok || construction.ID() != want {
-				t.Fatalf("workflow %d on %s = %q, %v", workflow, keyType, construction.ID(), ok)
+			for _, contract := range []string{hostmeta.Bounded2Contract, hostmeta.Bounded3Contract} {
+				construction, ok := hostSpendingConstruction(contract, keyType, workflow)
+				if !ok || construction.ID() != want {
+					t.Fatalf("workflow %d on %s %s = %q, %v", workflow, contract, keyType, construction.ID(), ok)
+				}
 			}
 		}
 		for name, refused := range map[string][2]string{
@@ -100,6 +103,7 @@ func TestBoundedGenerationAdmitsOnlySignableWorkflows(t *testing.T) {
 		workflows []hostSigningWorkflow
 	}{
 		{"cosigner", hostmeta.Bounded2Contract, hostmeta.RekeyRefused, cosigner, []hostSigningWorkflow{hostWorkflowCosigner}},
+		{"bounded3 cosigner", hostmeta.Bounded3Contract, hostmeta.RekeyRefused, cosigner, []hostSigningWorkflow{hostWorkflowCosigner}},
 		{"plain host", hostmeta.PlainContract, hostmeta.RekeyRefused, cosigner, []hostSigningWorkflow{hostWorkflowCosigner}},
 	}
 
@@ -121,9 +125,16 @@ func TestBoundedGenerationAdmitsOnlySignableWorkflows(t *testing.T) {
 						Cosigner: profileCosigner,
 					},
 				}
-				if profile.contract == hostmeta.PlainContract {
+				switch profile.contract {
+				case hostmeta.PlainContract:
 					config.TEALSuffix = ""
 					config.Host.Bounds = nil
+					config.Layer3 = &composeddsa.Layer3Policy{Policy: hostmeta.Layer3PolicyNone}
+				case hostmeta.Bounded3Contract:
+					// bounded3 is a plain host's alone: no author TEAL, and keyreg
+					// among its spend effects.
+					config.TEALSuffix = ""
+					config.Host.Bounds = &composeddsa.ProfileBounds{SpendEffects: []txeffects.SpendEffect{txeffects.SpendEffectPay, txeffects.SpendEffectKeyreg}}
 					config.Layer3 = &composeddsa.Layer3Policy{Policy: hostmeta.Layer3PolicyNone}
 				}
 				composer := composeddsa.NewComposedDSA(config)
@@ -137,7 +148,7 @@ func TestBoundedGenerationAdmitsOnlySignableWorkflows(t *testing.T) {
 				// Falcon is admitted for every profile, and the plain host on both
 				// bases, so a refusal there means the fixture is broken and the
 				// check below would prove nothing.
-				if (base.keyType == plainFalcon1024LsigKeyType || profile.contract == hostmeta.PlainContract) && err != nil {
+				if (base.keyType == plainFalcon1024LsigKeyType || profile.contract != hostmeta.Bounded2Contract) && err != nil {
 					t.Fatalf("GenerateTEAL() on %s error = %v", base.keyType, err)
 				}
 				if err != nil {

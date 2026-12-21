@@ -374,6 +374,7 @@ func TestSignerCache_SaveAndLoadRoundTrip(t *testing.T) {
 	})
 	original.SetCosignerPublicKeyForAddress("ADDR2", "d6fb74e10151ac3b0eaa7431b9b92c772c2a4a600c10b88cfd30169ea1ab4d0a")
 	original.SetHostMaxFeeForAddress("ADDR2", 10_000)
+	original.SetHostKeyregMaxFeeForAddress("ADDR2", 0)
 	original.Locked = true
 
 	// Save
@@ -409,6 +410,12 @@ func TestSignerCache_SaveAndLoadRoundTrip(t *testing.T) {
 	}
 	if got, ok := loaded.HostMaxFeeForAddress("ADDR2"); !ok || got != 10_000 {
 		t.Errorf("ADDR2 bounded max fee = %d/%v, want 10000/true", got, ok)
+	}
+	if got, ok := loaded.HostKeyregMaxFeeForAddress("ADDR2"); !ok || got != 0 {
+		t.Errorf("ADDR2 keyreg max fee = %d/%v, want 0/true", got, ok)
+	}
+	if _, ok := loaded.HostKeyregMaxFeeForAddress("ADDR1"); ok {
+		t.Error("ADDR1 has a keyreg max fee after load")
 	}
 	if loaded.Locked {
 		t.Error("Locked should not persist across save/load")
@@ -460,6 +467,7 @@ func TestSignerCache_LoadOlderSchemaReturnsEmpty(t *testing.T) {
 	for name, payload := range map[string]string{
 		"schema 1": `{"schema_version":1,"keys":{"ADDR":"aplane.falcon1024.v1"},"generic_lsigs":{},"lsig_sizes":{"ADDR":4000},"signing_args":{}}`,
 		"schema 4": `{"schema_version":4,"keys":{"ADDR":"aplane.falcon1024.v1"},"signing_args":{},"bounded_max_fees":{"ADDR":5000},"bounded_contracts":{"ADDR":"bounded2"}}`,
+		"schema 7": `{"schema_version":7,"keys":{"ADDR":"aplane.falcon1024.v1"},"signing_args":{},"host_max_fees":{"ADDR":5000},"host_contracts":{"ADDR":"bounded3"}}`,
 	} {
 		t.Run(name, func(t *testing.T) { loadOlderSignerCache(t, payload) })
 	}

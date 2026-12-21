@@ -29,8 +29,9 @@ func TestCosignedSignerCacheViewDelegation(t *testing.T) {
 	signerCache := cache.NewSignerCache()
 	signerCache.AddAddress(addr, "aplane.falcon1024.v1", "logic_sig")
 	signerCache.SetSigningFlowForAddress(addr, signerapi.SigningFlowCosigned2)
-	signerCache.SetHostContractForAddress(addr, signerapi.HostContractBounded2)
+	signerCache.SetHostContractForAddress(addr, signerapi.HostContractBounded3)
 	signerCache.SetHostMaxFeeForAddress(addr, 10_000)
+	signerCache.SetHostKeyregMaxFeeForAddress(addr, 2_010_000)
 	signerCache.SetCosignerComponentKeyTypeForAddress(addr, witness.Falcon1024V1)
 	signerCache.SetCosignerPublicKeyForAddress(addr, cosignerHex)
 	signerCache.SetCosignerRequiredOnForAddress(addr, []string{signerapi.ComponentPathSpend})
@@ -46,11 +47,14 @@ func TestCosignedSignerCacheViewDelegation(t *testing.T) {
 	if got := view.SigningFlow(addr); got != signerapi.SigningFlowCosigned2 {
 		t.Fatalf("SigningFlow() = %q, want %q", got, signerapi.SigningFlowCosigned2)
 	}
-	if got, ok := view.HostContract(addr); !ok || got != signerapi.HostContractBounded2 {
+	if got, ok := view.HostContract(addr); !ok || got != signerapi.HostContractBounded3 {
 		t.Fatalf("HostContract() = %q/%v", got, ok)
 	}
 	if got, ok := view.HostMaxFee(addr); !ok || got != 10_000 {
 		t.Fatalf("HostMaxFee() = %d/%v", got, ok)
+	}
+	if got, ok := view.HostKeyregMaxFee(addr); !ok || got != 2_010_000 {
+		t.Fatalf("HostKeyregMaxFee() = %d/%v, want 2010000/true", got, ok)
 	}
 	if got, ok := view.CosignerComponentKeyType(addr); !ok || got != witness.Falcon1024V1 {
 		t.Fatalf("CosignerComponentKeyType() = %q/%v, want %s/true", got, ok, witness.Falcon1024V1)
@@ -68,6 +72,9 @@ func TestCosignedSignerCacheViewDelegation(t *testing.T) {
 	unknown := testAddress(9).String()
 	if got := view.SigningFlow(unknown); got != "" {
 		t.Fatalf("SigningFlow(unknown) = %q, want empty", got)
+	}
+	if _, ok := view.HostKeyregMaxFee(unknown); ok {
+		t.Fatal("HostKeyregMaxFee(unknown) ok = true, want false")
 	}
 	if _, ok := view.CosignerComponentKeyType(unknown); ok {
 		t.Fatal("CosignerComponentKeyType(unknown) ok = true, want false")

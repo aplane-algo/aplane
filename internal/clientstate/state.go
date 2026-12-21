@@ -212,9 +212,14 @@ func SignerCacheFromKeys(keys []signerapi.KeyInfo) (cache.SignerCache, error) {
 			}
 			next.SetHostContractForAddress(keyInfo.Address, host.Contract)
 			// A plain host has no bounds, and so no fee ceiling, nor has a
-			// bounded3 account without max_fee.
-			if host.Bounds != nil && host.Bounds.MaxFee != nil {
-				next.SetHostMaxFeeForAddress(keyInfo.Address, *host.Bounds.MaxFee)
+			// bounded3 account without one.
+			if bounds := host.Bounds; bounds != nil {
+				if bounds.MaxFee != nil {
+					next.SetHostMaxFeeForAddress(keyInfo.Address, *bounds.MaxFee)
+				}
+				if bounds.KeyregMaxFee != nil {
+					next.SetHostKeyregMaxFeeForAddress(keyInfo.Address, *bounds.KeyregMaxFee)
+				}
 			}
 		}
 		if len(keyInfo.SigningArgs) > 0 {
@@ -474,6 +479,14 @@ func (s *State) SignerCacheHostMaxFee(address string) (uint64, bool) {
 	s.signerCacheMu.RLock()
 	defer s.signerCacheMu.RUnlock()
 	return s.signerCache.HostMaxFeeForAddress(address)
+}
+
+// SignerCacheHostKeyregMaxFee returns the keyreg fee ceiling cached for
+// address.
+func (s *State) SignerCacheHostKeyregMaxFee(address string) (uint64, bool) {
+	s.signerCacheMu.RLock()
+	defer s.signerCacheMu.RUnlock()
+	return s.signerCache.HostKeyregMaxFeeForAddress(address)
 }
 
 // SignerCacheIsGenericLsig reports whether address is cached as a generic

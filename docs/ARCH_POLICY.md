@@ -254,6 +254,17 @@ be omitted, which rejects every type not named. A cosigner document may allow
 any type; one it allows other than `pay` and `axfer` is signed on this verdict
 alone.
 
+A `bounded3` account's key registration is judged like any other `keyreg`,
+on the signer and, on a path that needs the cosigner, on the cosigner. The
+format has no per-type fee cap, so an account that registers keys gets a
+per-key document with `transaction_types.keyreg: allow` and a
+`max_fee_microalgos` that covers an incentive-eligible registration (2,000,000
+microAlgos plus the signer's charge). That cap is the document's only one, so
+it also bounds the account's transfers at the node: only the account's own
+compiled `max_fee`, set at generation, caps them tighter. The fee is above the
+1 ALGO warning, so `always_review_warnings` still sends it to review. The
+recipe is in [USER_POLICY.md](USER_POLICY.md#key-registrations-from-a-bounded-account).
+
 `rekeys` only rejects. `reject_all_rekeys` rejects every rekey, a listed one
 included; `reject_foreign_rekey` evaluates the rekey target against the set of
 addresses held by the current signer, which is meaningful only when the signer

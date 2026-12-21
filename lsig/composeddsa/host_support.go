@@ -48,12 +48,12 @@ var hostSupportPolicy = map[hostSupportKey]hostWorkflowSupport{
 	// The leanSPHINCS (beta) plain host, as SLH-DSA-SHA2-128s.
 	{hostmeta.Bounded2Contract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}: {cosigner: true},
 	{hostmeta.PlainContract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}:    {cosigner: true},
-	// bounded3 on every plain host's base, without a cosigner until the
-	// cosigned clients and SDKs check a key registration's own ceiling.
-	{hostmeta.Bounded3Contract, sigconstruction.Falcon1024().ID()}:             {},
-	{hostmeta.Bounded3Contract, sigconstruction.Ed25519().ID()}:                {},
-	{hostmeta.Bounded3Contract, sigconstruction.SLHDSASHA2128s().ID()}:         {},
-	{hostmeta.Bounded3Contract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}: {},
+	// bounded3 on every plain host's base, as bounded2: a key registration
+	// takes the spend path, so the cosigner signs it when spends need it.
+	{hostmeta.Bounded3Contract, sigconstruction.Falcon1024().ID()}:             {cosigner: true},
+	{hostmeta.Bounded3Contract, sigconstruction.Ed25519().ID()}:                {cosigner: true},
+	{hostmeta.Bounded3Contract, sigconstruction.SLHDSASHA2128s().ID()}:         {cosigner: true},
+	{hostmeta.Bounded3Contract, sigconstruction.LeanSPHINCSKeccakBeta1().ID()}: {cosigner: true},
 }
 
 // hostGenerationPolicy answers the support question for one composer.
@@ -68,17 +68,15 @@ func productionHostGenerationPolicy(contract, baseKeyType string) (hostWorkflowS
 	return support, ok
 }
 
-// CheckGenerationSupport refuses a bounded program the current implementation
-// could not operate, such as a cosigner on a base the cosigner workflow has not
-// been reviewed for.
+// checkHostGenerationSupport refuses a bounded program the current
+// implementation could not operate, such as a cosigner on a base the cosigner
+// workflow has not been reviewed for.
 //
 // This is an admission decision for new accounts, so it runs only from
-// GenerateTEAL and a plain host's own admission checks, which run it before a
-// request is reviewed. It must stay out of ValidateTemplateSpec,
-// validateHostConfig and their shared metadata helpers: installed templates
-// reach those on load, and an error there changes their fingerprint and makes
-// the store fail validation.
-func (c *ComposedDSA) CheckGenerationSupport() error {
+// GenerateTEAL. It must stay out of ValidateTemplateSpec, validateHostConfig
+// and their shared metadata helpers: installed templates reach those on load, and
+// an error there changes their fingerprint and makes the store fail validation.
+func (c *ComposedDSA) checkHostGenerationSupport() error {
 	if c.host == nil {
 		return nil
 	}

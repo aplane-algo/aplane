@@ -512,20 +512,6 @@ func (p *Provider) resolve(params map[string]string) (*program, map[string]strin
 	return selected, values, nil
 }
 
-// admit resolves a request for a new account, refusing a program the host
-// builds but may not yet generate, such as a cosigned bounded3 account, before
-// the request is reviewed. GenerateTEAL checks the same again.
-func (p *Provider) admit(params map[string]string) (*program, map[string]string, error) {
-	selected, values, err := p.resolve(params)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := selected.composer.CheckGenerationSupport(); err != nil {
-		return nil, nil, err
-	}
-	return selected, values, nil
-}
-
 // selectProgram picks the shape or arrangement a request names.
 func (p *Provider) selectProgram(params map[string]string) (*program, map[string]string, error) {
 	if hasBounds(params) {
@@ -668,7 +654,7 @@ func (p *Provider) ValidateCreationParams(params map[string]string) error {
 	if plain {
 		return p.Plain.ValidateCreationParams(request)
 	}
-	selected, values, err := p.admit(request)
+	selected, values, err := p.resolve(request)
 	if err != nil {
 		return err
 	}
@@ -698,7 +684,7 @@ func (p *Provider) ResolveInstance(params map[string]string) (*lsigprovider.Inst
 	if plain {
 		return &lsigprovider.Instance{Values: map[string]string{}}, nil
 	}
-	selected, values, err := p.admit(request)
+	selected, values, err := p.resolve(request)
 	if err != nil {
 		return nil, err
 	}
@@ -1034,7 +1020,7 @@ func (p *Provider) CreationWarnings(params map[string]string) ([]string, error) 
 	if !hasContract(request) {
 		return nil, nil
 	}
-	selected, values, err := p.admit(request)
+	selected, values, err := p.resolve(request)
 	if err != nil {
 		return nil, err
 	}
