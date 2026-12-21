@@ -322,6 +322,43 @@ into every file that uses it; `apply` takes several files in one commit and
 `diff` shows each, which keeps the copies reviewable. A node holds at most
 8,192 key files.
 
+### Key registrations from a bounded account
+
+A bounded account whose bounds include `keyreg` (a `bounded3` account) can go
+online, rotate its participation keys and go offline. The shipped default
+signer policy lets such a registration through to the operator default, but
+the signer presets reject `keyreg` and cap fees at 0.08 ALGO, and every
+shipped cosigner policy rejects it. An incentive-eligible registration pays
+2,000,000 microAlgos, with the fee of the account's spend path on top, which
+the signer adds.
+
+Where a shipped policy stands in the way, give the key a document of its own
+that allows `keyreg` and caps fees high enough for an eligible registration:
+on the signer, the account's address; on a cosigner node, the Witness Key ID
+of its cosigner, when spends need the cosigner. A cosigner under
+`cosigner_scope: rekey_only` is never asked to sign a key registration.
+
+```json
+  "max_fee_microalgos": "2010000",
+  "transaction_types": { "*": "reject", "pay": "allow", "axfer": "allow", "keyreg": "allow" },
+```
+
+The account's `keyreg_max_fee`, if it has one, is a sound cap: the program
+refuses any registration above it anyway. Know what the recipe also changes:
+
+- **The cap covers every type.** `max_fee_microalgos` is one cap for the
+  whole document, so the account's transfers may now carry fees up to it too.
+  An account generated with `max_fee` still has its transfers capped by its
+  own program; one without has nothing else capping their fees at the signer.
+  For a tight cap on transfers, set `max_fee` when the account is generated.
+- **The registration is still reviewed on the signer.** Its fee is above
+  1 ALGO, which is a warning, so under `always_review_warnings` (on in the
+  shipped default and the presets) the operator is asked unless User
+  Auto-Approve is on.
+- **A cosigner signs on the type alone.** With `keyreg` allowed, the
+  cosigner signs a key registration for any account composed with the key,
+  within the document's fee cap, and asks no one.
+
 ## What Policy Controls
 
 Policy applies after request planning has identified the transactions this

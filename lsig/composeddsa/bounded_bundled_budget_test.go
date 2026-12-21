@@ -37,7 +37,9 @@ func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
 		recipients[i] = address.String()
 	}
 	// bounded3 is a plain host's alone: its rows are the Falcon-1024 plain host's
-	// fixed allowlist of eight, beside the same account without keyreg.
+	// fixed allowlist of eight, beside the same account without keyreg, each
+	// also with a Falcon cosigner on its spends, a key registration's path.
+	cosigner := strings.Repeat("33", falcon1024family.PublicKeySize)
 	plain := func(spend string, fees ...string) map[string]string {
 		params := map[string]string{
 			"spend_effects": spend, "rekey_authority": "refused", "list_encoding": "inline",
@@ -66,6 +68,9 @@ func TestBoundedFixtureCompiledBudgetMatrix(t *testing.T) {
 		{name: "plain host bounded3, transfer fee limit", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg", "max_fee", "10000"), bytecode: 3119, spendArgs: 1423, spendGroup: 2, spendFee: 2113},
 		{name: "plain host bounded3, keyreg fee limit", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg", "keyreg_max_fee", "2010000"), bytecode: 3120, spendArgs: 1423, spendGroup: 2, spendFee: 2113},
 		{name: "plain host bounded3, both fee limits", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg", "max_fee", "10000", "keyreg_max_fee", "2010000"), bytecode: 3120, spendArgs: 1423, spendGroup: 2, spendFee: 2113},
+		{name: "cosigned plain host bounded2", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in", "cosigner_public_key", cosigner), bytecode: 5036, spendArgs: 2846, spendGroup: 3, spendFee: 3205},
+		{name: "cosigned plain host bounded3, no fee limit", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg", "cosigner_public_key", cosigner), bytecode: 5046, spendArgs: 2846, spendGroup: 3, spendFee: 3206},
+		{name: "cosigned plain host bounded3, both fee limits", publicKey: bytes.Repeat([]byte{0x21}, falcon1024family.PublicKeySize), parameters: plain("pay,axfer,asset_opt_in,keyreg", "cosigner_public_key", cosigner, "max_fee", "10000", "keyreg_max_fee", "2010000"), bytecode: 5066, spendArgs: 2846, spendGroup: 3, spendFee: 3208},
 	}
 	profile, err := lsigresource.CurrentConsensus()
 	if err != nil {

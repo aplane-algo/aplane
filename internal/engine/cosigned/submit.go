@@ -28,14 +28,22 @@ type cosignedTarget struct {
 	CosignerComponentKeyType string
 	CosignerPublicKey        string
 	CosignerRequiredOn       []string
-	// HostMaxFee is a bounded host's fee ceiling, nil on a plain host.
-	HostMaxFee *uint64
+	// HostFeeCeiling is the account's on-chain fee ceiling for the target's
+	// transaction type, nil when it has none: a plain host never has one, and
+	// a bounded3 account may lack either of its two.
+	HostFeeCeiling *feeCeiling
 	// HostResources is what the signer planned for the target in the frozen
 	// group, as its base component reports, once components are in: what the
 	// position is budgeted on in the later /sign of the group's other
 	// positions. A later transaction from the account plans less than its
 	// path, since its first carries the cosigner's signature.
 	HostResources *signerapi.LogicSigResourceUsage
+}
+
+// feeCeiling is an on-chain fee ceiling and the bounds field it comes from.
+type feeCeiling struct {
+	name string
+	fee  uint64
 }
 
 type cosignerRequestKey struct {
@@ -437,11 +445,12 @@ func validateHostTargetFees(planned []types.Transaction, targets []cosignedTarge
 		if target.Index < 0 || target.Index >= len(planned) {
 			return fmt.Errorf("cosigned target index %d is outside planned group", target.Index)
 		}
-		if target.HostMaxFee == nil {
+		ceiling := target.HostFeeCeiling
+		if ceiling == nil {
 			continue
 		}
-		if fee := uint64(planned[target.Index].Fee); fee > *target.HostMaxFee {
-			return fmt.Errorf("bounded target at index %d: fee %d exceeds advertised max_fee %d", target.Index, fee, *target.HostMaxFee)
+		if fee := uint64(planned[target.Index].Fee); fee > ceiling.fee {
+			return fmt.Errorf("bounded target at index %d: fee %d exceeds advertised %s %d", target.Index, fee, ceiling.name, ceiling.fee)
 		}
 	}
 	return nil
@@ -573,7 +582,7 @@ func (s *Signer) cosignedTargets(txns []types.Transaction) ([]cosignedTarget, er
 		if !ok {
 			return nil, fmt.Errorf("cosigned account %s is missing cosigner required_on metadata; run keys refresh", account)
 		}
-		hostMaxFee, err := s.hostFeeCeiling(account)
+		ceiling, err := s.hostFeeCeiling(account, txn.Type)
 		if err != nil {
 			return nil, err
 		}
@@ -584,30 +593,47 @@ func (s *Signer) cosignedTargets(txns []types.Transaction) ([]cosignedTarget, er
 			CosignerComponentKeyType: cosignerComponentKeyType,
 			CosignerPublicKey:        canonicalPublicKey,
 			CosignerRequiredOn:       cosignerRequiredOn,
-			HostMaxFee:               hostMaxFee,
+			HostFeeCeiling:           ceiling,
 		})
 	}
 	return targets, nil
 }
 
-// hostFeeCeiling is a cosigned account's on-chain fee ceiling: a bounded
-// host has one, a plain host has none. Missing or contradictory metadata, or a
-// contract this client doesn't know, fails closed.
-func (s *Signer) hostFeeCeiling(account string) (*uint64, error) {
+// hostFeeCeiling is a cosigned account's on-chain fee ceiling for a
+// transaction of txType: bounded2 has one for every type; bounded3 has an
+// optional max_fee for every type but a key registration and an optional
+// keyreg_max_fee for a key registration; a plain host has none. Missing or
+// contradictory metadata, or a contract this client doesn't know, fails
+// closed.
+func (s *Signer) hostFeeCeiling(account string, txType types.TxType) (*feeCeiling, error) {
 	contract, found := s.cache.HostContract(account)
 	if !found {
 		return nil, fmt.Errorf("host account %s is missing contract metadata; run keys refresh", account)
 	}
+	_, hasKeyregMaxFee := s.cache.HostKeyregMaxFee(account)
 	switch contract {
 	case signerapi.HostContractBounded2:
 		maxFee, found := s.cache.HostMaxFee(account)
 		if !found {
 			return nil, fmt.Errorf("bounded account %s is missing max_fee metadata; run keys refresh", account)
 		}
-		return &maxFee, nil
+		if hasKeyregMaxFee {
+			return nil, fmt.Errorf("bounded2 account %s has a keyreg_max_fee, which bounded2 never has; run keys refresh", account)
+		}
+		return &feeCeiling{"max_fee", maxFee}, nil
+	case signerapi.HostContractBounded3:
+		name, lookup := "max_fee", s.cache.HostMaxFee
+		if txType == types.KeyRegistrationTx {
+			name, lookup = "keyreg_max_fee", s.cache.HostKeyregMaxFee
+		}
+		fee, found := lookup(account)
+		if !found {
+			return nil, nil
+		}
+		return &feeCeiling{name, fee}, nil
 	case signerapi.HostContractPlain1:
-		if _, found := s.cache.HostMaxFee(account); found {
-			return nil, fmt.Errorf("plain host account %s has a max_fee, which a plain host never has; run keys refresh", account)
+		if _, found := s.cache.HostMaxFee(account); found || hasKeyregMaxFee {
+			return nil, fmt.Errorf("plain host account %s has a fee ceiling, which a plain host never has; run keys refresh", account)
 		}
 		return nil, nil
 	default:

@@ -4,8 +4,10 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -13,17 +15,23 @@ import (
 	"testing"
 
 	algocrypto "github.com/algorand/go-algorand-sdk/v2/crypto"
+	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/transaction"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 
 	"github.com/aplane-algo/aplane/internal/boundary"
+	"github.com/aplane-algo/aplane/internal/cosigner/cosignerrefs"
+	"github.com/aplane-algo/aplane/internal/engine"
 	"github.com/aplane-algo/aplane/internal/hostmeta"
 	"github.com/aplane-algo/aplane/internal/lsigresource"
 	"github.com/aplane-algo/aplane/internal/rekeylist"
 	"github.com/aplane-algo/aplane/internal/signerclient"
 	"github.com/aplane-algo/aplane/internal/signing"
 	"github.com/aplane-algo/aplane/internal/txeffects"
+	"github.com/aplane-algo/aplane/internal/txnutil"
+	"github.com/aplane-algo/aplane/internal/witness"
 	"github.com/aplane-algo/aplane/lsig/plainhost"
+	slhfamily "github.com/aplane-algo/aplane/lsig/slhdsa128s/family"
 	"github.com/aplane-algo/aplane/pkg/signerapi"
 	"github.com/aplane-algo/aplane/test/integration/harness"
 )
@@ -359,7 +367,8 @@ func TestBoundedKeyregFeeGatesOnChainLocalnet(t *testing.T) {
 }
 
 // TestBounded3PathFeesAgainstBounded2Localnet measures what keyreg costs the
-// paths every account takes: each bounded3 shape, under each fee form, is
+// paths every account takes: each bounded3 shape without a cosigner, under each
+// fee form, and each cosigned one under one form, the forms taking turns, is
 // generated at its longest lists on Falcon-1024 and Ed25519, and each of its
 // paths is solved as a transaction on its own, its fee by the host's own
 // PathFees, beside its bounded2 twin, the same shape without keyreg. A path's group
@@ -437,11 +446,19 @@ func TestBounded3PathFeesAgainstBounded2Localnet(t *testing.T) {
 			bytes int
 			costs map[string]cost
 		}{}
-		for _, form := range keyregFeeForms {
-			grown, added := 0, map[int]int{}
+		for formIndex, form := range keyregFeeForms {
+			grown, added, cosigned := 0, map[int]int{}, 0
 			for _, shape := range plainhost.Shapes() {
-				if shape.Contract() != hostmeta.Bounded3Contract || shape.Cosigner != "" {
+				if shape.Contract() != hostmeta.Bounded3Contract {
 					continue
+				}
+				if shape.Cosigner != "" {
+					// The shapes come in runs of the eight spend sets, so the
+					// form also turns with each run.
+					turn := cosigned + cosigned/8
+					if cosigned++; turn%len(keyregFeeForms) != formIndex {
+						continue
+					}
 				}
 				account := newBoundsAccountWith(t, provider, shape, longest[shape.Encoding], rekeyTo, form.params())
 				costs := measure(account, opcodes)
@@ -470,4 +487,220 @@ func TestBounded3PathFeesAgainstBounded2Localnet(t *testing.T) {
 			t.Logf("%s %s: bytes added over the bounded2 twin %v; %d paths' groups grow", keyType, form.name, added, grown)
 		}
 	}
+}
+
+// TestCosignedBoundedKeyregLocalnet registers cosigned bounded3 accounts
+// through the cosigned flow. On a spend-cosigned account, with a Falcon
+// cosigner and with an Ed25519 one, a key registration takes the spend path
+// and asks the cosigner once; the account has both ceilings, so the client
+// holds the eligible registration's 2 ALGO fee to keyreg_max_fee, not to the
+// transfer ceiling it would overrun. On an account whose cosigner signs only
+// rekeys, a key registration never asks it. The mock cosigner applies no
+// policy: a cosigner node's shipped default refusing the keyreg, and a per-key
+// document allowing it, are TestSignComponentCosignerJudgesAKeyRegistration.
+func TestCosignedBoundedKeyregLocalnet(t *testing.T) {
+	if harness.IntegrationNetwork() != harness.IntegrationNetworkLocalnet {
+		t.Skip("bounded3 key registrations pay 2 ALGO each: localnet only")
+	}
+	ceilings := keyregFeeForms[3].params()
+	bounded3 := func(extra map[string]string) map[string]string {
+		params := maps.Clone(ceilings)
+		params[boundary.ParameterSpendEffects] = "pay,keyreg"
+		params[boundary.ParameterRecipientScope] = boundary.RecipientScopeAny
+		params[cosignerrefs.ParamCosignerName] = cosignedReferenceName
+		maps.Copy(params, extra)
+		return params
+	}
+	// register signs and submits a key registration from account through the
+	// cosigned flow, and returns how many times it asked the cosigner.
+	register := func(t *testing.T, n *cosignedNode, account string, eligible bool) int32 {
+		t.Helper()
+		params := engine.KeyRegParams{Account: account, Mode: "offline"}
+		if eligible {
+			first := uint64(mustSuggestedParams(t, n.network).FirstRoundValid)
+			params = engine.KeyRegParams{
+				Account: account, Mode: "online", IncentiveEligible: true,
+				VoteKey: randomBase64(t, 32), SelectionKey: randomBase64(t, 32), StateProofKey: randomBase64(t, 64),
+				VoteFirst: first, VoteLast: first + 100_000, KeyDilution: 10_000,
+			}
+		}
+		prepared, err := n.eng.PrepareKeyReg(context.Background(), params)
+		if err != nil {
+			t.Fatalf("prepare %s keyreg: %v", params.Mode, err)
+		}
+		before := n.cosignerCalls.Load()
+		if err := n.submit(t, prepared.Transaction); err != nil {
+			t.Fatalf("%s keyreg: %v", params.Mode, err)
+		}
+		return n.cosignerCalls.Load() - before
+	}
+	reported := func(t *testing.T, n *cosignedNode, account string) {
+		t.Helper()
+		keys, err := n.client.GetKeysWithContext(context.Background())
+		if err != nil {
+			t.Fatalf("list keys: %v", err)
+		}
+		for _, key := range keys.Keys {
+			if key.Address == account {
+				if key.SigningFlow != signerapi.SigningFlowCosigned2 || key.Host == nil || key.Host.Contract != signerapi.HostContractBounded3 {
+					t.Fatalf("%s: flow %q, host %+v", account, key.SigningFlow, key.Host)
+				}
+				return
+			}
+		}
+		t.Fatalf("/keys does not list %s", account)
+	}
+
+	for _, tc := range []struct{ cosigner, keyType string }{
+		{witness.Falcon1024V1, plainFalconKeyType},
+		{witness.Ed25519V1, plainEd25519KeyType},
+	} {
+		t.Run(tc.cosigner+" cosigner", func(t *testing.T) {
+			n := newCosignedNode(t, tc.cosigner)
+			activatePlainHosts(t, n)
+			account := generatePlainHost(t, n, tc.keyType, bounded3(map[string]string{boundary.ParameterRekeyAuthority: boundary.RekeyRefused}))
+			if err := n.funder.FundMicroAlgosAndWait(account, 3_000_000); err != nil {
+				t.Fatalf("fund: %v", err)
+			}
+			reported(t, n, account)
+			if err := n.eng.EnsureSignerCache(context.Background()); err != nil {
+				t.Fatalf("refresh signer cache: %v", err)
+			}
+			if asked := register(t, n, account, true); asked != 1 {
+				t.Fatalf("the eligible keyreg asked the cosigner %d times, want once", asked)
+			}
+			info, err := n.network.Client.AccountInformation(account).Do(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Status != "Online" || !info.IncentiveEligible {
+				t.Fatalf("status %q, incentive eligible %v", info.Status, info.IncentiveEligible)
+			}
+			if asked := register(t, n, account, false); asked != 1 {
+				t.Fatalf("the offline keyreg asked the cosigner %d times, want once", asked)
+			}
+		})
+	}
+	t.Run("rekey-only cosigner", func(t *testing.T) {
+		n := newCosignedNode(t, witness.Falcon1024V1)
+		account := generatePlainHost(t, n, plainFalconKeyType, bounded3(map[string]string{
+			boundary.ParameterRekeyAuthority: boundary.RekeySpendingKey,
+			boundary.ParameterCosignerScope:  boundary.CosignerScopeRekeyOnly,
+		}))
+		reported(t, n, account)
+		if err := n.eng.EnsureSignerCache(context.Background()); err != nil {
+			t.Fatalf("refresh signer cache: %v", err)
+		}
+		if asked := register(t, n, account, false); asked != 0 {
+			t.Fatalf("the keyreg asked a rekey-only cosigner %d times", asked)
+		}
+		if status := accountStatus(t, n.network, account); status != "Offline" {
+			t.Fatalf("status = %q", status)
+		}
+	})
+}
+
+// TestBoundedKeyregGroupLocalnet signs a key registration and a payment from
+// one SLH-DSA-SHA2-128s v2 bounded3 account as one group, in each order, with
+// one /sign request each, and lands them: the leader carries the signature
+// and the other is a follower, so each transaction type takes both roles.
+func TestBoundedKeyregGroupLocalnet(t *testing.T) {
+	if harness.IntegrationNetwork() != harness.IntegrationNetworkLocalnet {
+		t.Skip("localnet only")
+	}
+	if os.Getenv("TEST_FUNDING_MNEMONIC") == "" {
+		t.Skip("TEST_FUNDING_MNEMONIC not set")
+	}
+	lockOnDisconnect := false
+	harness.CloneSharedTestEnv(t, harness.TestEnvCloneOptions{LockOnDisconnect: &lockOnDisconnect})
+	network, err := harness.NewTestnetConfig()
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	funder, err := harness.NewFundTestAccount(network.Client)
+	if err != nil {
+		t.Fatalf("funding account: %v", err)
+	}
+	signerd := harness.NewSignerHarness(t)
+	if err := signerd.Start(); err != nil {
+		t.Fatalf("start signer: %v", err)
+	}
+	t.Cleanup(func() { _ = signerd.Stop() })
+	apadmin := harness.NewApAdminHarness(t, signerd.GetWorkDir())
+	t.Cleanup(apadmin.Cleanup)
+	if err := apadmin.UnlockSigner(); err != nil {
+		t.Fatalf("unlock signer: %v", err)
+	}
+	client := signerclient.NewSignerClient(signerd.GetURL())
+	if err := apadmin.ActivateKeyType(slhfamily.KeyTypeV2); err != nil {
+		t.Fatalf("activate %s: %v", slhfamily.KeyTypeV2, err)
+	}
+	account := mustAdminGenerateKey(t, client, signerd, slhfamily.KeyTypeV2, map[string]string{
+		boundary.ParameterSpendEffects:   "pay,keyreg",
+		boundary.ParameterRecipientScope: boundary.RecipientScopeAny,
+		boundary.ParameterRekeyAuthority: boundary.RekeyRefused,
+		boundary.ParameterKeyregMaxFee:   fmt.Sprint(keyregFee),
+	})
+	if err := funder.FundMicroAlgosAndWait(account, 2_000_000); err != nil {
+		t.Fatalf("fund: %v", err)
+	}
+
+	land := func(t *testing.T, txns ...types.Transaction) {
+		t.Helper()
+		requests := make([]signerapi.SignRequest, len(txns))
+		for i, txn := range txns {
+			requests[i] = signerapi.SignRequest{AuthAddress: account, TxnBytesHex: txnutil.EncodeWithPrefixHex(txn)}
+		}
+		resp, err := client.RequestGroupSignWithContext(context.Background(), requests)
+		if err != nil {
+			t.Fatalf("sign: %v", err)
+		}
+		var raw bytes.Buffer
+		var lead types.SignedTxn
+		for i, encoded := range resp.Signed {
+			decoded := mustHexDecode(t, encoded)
+			raw.Write(decoded)
+			if i >= len(txns) {
+				continue
+			}
+			var stxn types.SignedTxn
+			if err := msgpack.Decode(decoded, &stxn); err != nil {
+				t.Fatal(err)
+			}
+			if stxn.Txn.Type != txns[i].Type {
+				t.Fatalf("transaction %d is a %s, want %s", i+1, stxn.Txn.Type, txns[i].Type)
+			}
+			if leader := i == 0; leader != (len(stxn.Lsig.Args) > 0 && len(stxn.Lsig.Args[0]) > 0) {
+				t.Fatalf("transaction %d: only the leader should carry the signature", i+1)
+			}
+			if i == 0 {
+				lead = stxn
+			}
+		}
+		if _, err := network.Client.SendRawTransaction(raw.Bytes()).Do(context.Background()); err != nil {
+			t.Fatalf("submit: %v", err)
+		}
+		if _, err := network.WaitForConfirmation(algocrypto.GetTxID(lead.Txn), 10); err != nil {
+			t.Fatalf("confirm: %v", err)
+		}
+	}
+	pay := func(note string) types.Transaction {
+		return corridorPaymentTxn(t, mustSuggestedParams(t, network), account, funder.GetAddress(), 1, note)
+	}
+	keyreg := func(mode, note string) types.Transaction {
+		return keyregTxn(t, mustSuggestedParams(t, network), account, mode, note)
+	}
+
+	t.Run("a key registration leads", func(t *testing.T) {
+		land(t, keyreg("online", "keyreg-leads"), pay("pay-follows"))
+		if status := accountStatus(t, network, account); status != "Online" {
+			t.Fatalf("status = %q", status)
+		}
+	})
+	t.Run("a key registration follows", func(t *testing.T) {
+		land(t, pay("pay-leads"), keyreg("offline", "keyreg-follows"))
+		if status := accountStatus(t, network, account); status != "Offline" {
+			t.Fatalf("status = %q", status)
+		}
+	})
 }

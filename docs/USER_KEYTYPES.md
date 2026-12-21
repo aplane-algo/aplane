@@ -779,7 +779,7 @@ These addresses are illustrations, not funding destinations.
 | Field | Meaning |
 |---|---|
 | `schema` | Required. Must be `aplane.boundary.v1`. |
-| `spend` | Any of `pay`, `axfer`, `asset_opt_in`, `keyreg`. `keyreg` lets the account register participation keys, online or offline; a registration that gives up participation for good is always refused. For now an account with `keyreg` can't have a cosigner. Leave `spend` out for an account without bounds: the file then describes the overlays alone, and may not set `recipients`, `recipient_scope`, `encoding`, `max_fee` or `keyreg_max_fee`. An empty list is refused. |
+| `spend` | Any of `pay`, `axfer`, `asset_opt_in`, `keyreg`. `keyreg` lets the account register participation keys, online or offline; a registration that gives up participation for good is always refused. On a cosigned account a key registration takes the spend path: the cosigner signs it unless `cosigner_scope` is `rekey_only`. Leave `spend` out for an account without bounds: the file then describes the overlays alone, and may not set `recipients`, `recipient_scope`, `encoding`, `max_fee` or `keyreg_max_fee`. An empty list is refused. |
 | `recipients` | With `spend`, required unless `recipient_scope: any` is set. 1 to 65,536 distinct nonzero addresses, written literally: aliases and sets are not expanded. |
 | `recipient_scope` | Optional. Left out or written as `listed`, the file needs a list. `any` makes a limits-only account: no list, and it can't be combined with `recipients` or `encoding`. Leaving out the list never means `any`: you must write it. |
 | `encoding` | Optional, and needs a list. `auto` (the default) is inline through 10 recipients and Merkle above that. `inline` accepts at most 30. |

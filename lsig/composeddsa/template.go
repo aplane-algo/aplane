@@ -165,11 +165,8 @@ func NewHostProviderFromTemplateSpec(spec *TemplateSpec, base BaseRegistration, 
 		return nil, fmt.Errorf("a host program must name its base %q as its key type and base", base.BaseKeyType)
 	}
 	rules := templateBaseRules{
-		registered: func(baseKeyType string) bool { return baseKeyType == base.BaseKeyType },
-		// Admission is CheckGenerationSupport's: a host builds every program in
-		// its grammar, including ones it may not yet generate, such as a
-		// cosigned bounded3 account.
-		allowsCosigner: func(string, string) bool { return true },
+		registered:     func(baseKeyType string) bool { return baseKeyType == base.BaseKeyType },
+		allowsCosigner: boundedContractAllowsCosigner,
 		hostProgram:    true,
 	}
 	if err := validateTemplateSpec(spec, rules); err != nil {

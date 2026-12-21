@@ -253,14 +253,12 @@ func TestShapeDescriptorFormat(t *testing.T) {
 }
 
 // Every shape resolves on both bases, its stored metadata leads back to it, its
-// persisted values select it again, and it renders on its own base, but for a
-// cosigned bounded3 shape, which is refused
-// (TestCosignedBounded3IsRefusedBeforeReview).
+// persisted values select it again, and it renders on its own base.
 func TestEveryShapeResolvesAndAgreesWithItsMetadata(t *testing.T) {
 	for _, b := range bases(t) {
 		t.Run(b.name, func(t *testing.T) {
 			fingerprints := make(map[string]string)
-			for _, shape := range generatableShapes() {
+			for _, shape := range plainhost.Shapes() {
 				t.Run(shape.Descriptor(), func(t *testing.T) {
 					instance := resolveShape(t, b.provider, shape, testRecipients(3))
 					bounded := instance.Host
@@ -2088,7 +2086,7 @@ func TestCustomFeeCeilingsResolveConcurrently(t *testing.T) {
 func TestFeeCeilingWarning(t *testing.T) {
 	const prefix = "Fee limit %d is too low to pay alone. A transaction on its own costs more: "
 	for _, b := range bases(t) {
-		for _, shape := range generatableShapes() {
+		for _, shape := range plainhost.Shapes() {
 			warnings := creationWarnings(t, b.provider, shapeRequest(shape, testRecipients(2)))
 			if shape.AnyRecipient && shape.CosignerScope == boundary.CosignerScopeRekeyOnly {
 				if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "Spends can pay anyone without a cosigner.") {
@@ -2358,7 +2356,7 @@ func TestParseFeeCeiling(t *testing.T) {
 // Other list shapes keep the list's own.
 func TestMerkleListShapesShareOneCombine(t *testing.T) {
 	for _, b := range bases(t) {
-		for _, shape := range generatableShapes() {
+		for _, shape := range plainhost.Shapes() {
 			if !shape.HasRekeyList() || shape.AnyRecipient {
 				continue
 			}

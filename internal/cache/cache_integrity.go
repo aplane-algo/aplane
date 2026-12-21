@@ -30,11 +30,11 @@ var errNoCacheStore = errors.New("cache has no client data directory")
 const (
 	signedCacheEnvelopeVersion = 1
 	cachePayloadSchemaVersion  = 1
-	// signerCachePayloadSchemaVersion 7 names native key types
-	// "native.ed25519" and "native.falcon1024". A cache of another version is
+	// signerCachePayloadSchemaVersion 8 carries host_keyreg_max_fees, a
+	// bounded3 account's keyreg ceiling. A cache of another version is
 	// discarded and refilled from the signer, so an upgraded client never
-	// reads an older cache.
-	signerCachePayloadSchemaVersion = 7
+	// reads an older cache, which would lack the ceiling.
+	signerCachePayloadSchemaVersion = 8
 )
 
 type cachePayloadVersioner interface {

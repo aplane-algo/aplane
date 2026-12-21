@@ -578,8 +578,8 @@ func boundsFamilies() []boundsFamily {
 }
 
 // BuildHostMetadata runs the generation backstop, so each account
-// here, every Falcon-1024 plain host shape generated today (all but a cosigned
-// bounded3 one), passed the production solver at its list size. The simulation then shows the declared opcode ceilings hold on the
+// here, every Falcon-1024 plain host shape, passed the production solver at its
+// list size. The simulation then shows the declared opcode ceilings hold on the
 // costliest path.
 func TestBoundedGeneralResourceMatrix(t *testing.T) {
 	network, err := harness.NewTestnetConfig()
@@ -612,9 +612,6 @@ func TestBoundedGeneralResourceMatrix(t *testing.T) {
 	fullRekeyTo := addresses(rekeylist.MaxEntries)
 	for _, shape := range plainhost.Shapes() {
 		bounded3 := shape.Contract() == hostmeta.Bounded3Contract
-		if bounded3 && shape.Cosigner != "" {
-			continue // a cosigned bounded3 account isn't generated yet
-		}
 		account := newBoundsAccount(t, provider, shape, longest[shape.Encoding], fullRekeyTo)
 		// bounded2 takes the default transfer ceiling, and bounded3 none.
 		if fee := account.metadata.FeeCeilingFor(types.PaymentTx); bounded3 != (fee == nil) || fee != nil && *fee != boundary.DefaultMaxFee {

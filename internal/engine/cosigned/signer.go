@@ -48,11 +48,15 @@ type SignerCacheView interface {
 	// cosigned account, as advertised in inventory.
 	CosignerRequiredOn(address string) ([]string, bool)
 	// HostContract returns the advertised host contract:
-	// bounded2 has a fee ceiling, plain1 has none.
+	// bounded2 has a fee ceiling, bounded3 up to two, plain1 none.
 	HostContract(address string) (string, bool)
 	// HostMaxFee returns the advertised on-chain fee ceiling for a bounded
-	// account.
+	// account: on bounded3 the one for every transaction but a key
+	// registration, which it may not have.
 	HostMaxFee(address string) (uint64, bool)
+	// HostKeyregMaxFee returns the advertised on-chain fee ceiling a
+	// bounded3 account has for a key registration, if any.
+	HostKeyregMaxFee(address string) (uint64, bool)
 	// LogicSigResourceProfile returns the split resource contract derived from
 	// the final compiled program and reviewed authorization paths.
 	LogicSigResourceProfile(address string) (lsigresource.Profile, bool)

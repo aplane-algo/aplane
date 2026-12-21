@@ -1879,8 +1879,7 @@ spending-key rekeys require the cosigner).
 
 The grammar is every combination the contracts allow: 3 policies x 15 arrangements x 7
 subsets, 315 `bounded2` shapes per base, then 3 x 15 x 8, 360 `bounded3` shapes,
-675 in all, beside the fifteen `plain1` arrangements. Generation refuses a cosigned
-`bounded3` shape for now, so 72 of the 360 render. That
+675 in all, beside the fifteen `plain1` arrangements. That
 includes a refused rekey and a refused account whose transfer kinds cannot send what
 it holds. Which one suits an account is the user's choice; the review says what it
 means.
@@ -1928,13 +1927,8 @@ compiled with another ceiling, and no per-account state.
 Generation admission (`lsig/composeddsa/host_support.go`) and the signer's
 completed workflows (`internal/signerapp/signing/host_construction.go`) admit
 `bounded2` and `plain1` on Falcon-1024, Ed25519, SLH-DSA-SHA2-128s and leanSPHINCS,
-with and without a cosigner of either type, and `bounded3` on the same bases
-without a cosigner. A cosigned `bounded3` account is refused until the
-cosigned client and SDKs read a key registration's own ceiling: the plain host
-checks admission before review too (`ValidateCreationParams`,
-`ResolveInstance`, `CreationWarnings`), so prepare refuses it with
-`GenerateTEAL`'s message. The Ed25519 spending key is classical, which
-the review says. The SLH-DSA-SHA2-128s spending key is required on every path, so an
+with and without a cosigner of either type, and `bounded3` likewise. The Ed25519
+spending key is classical, which the review says. The SLH-DSA-SHA2-128s spending key is required on every path, so an
 Ed25519 cosigner never lowers such an account below SLH-DSA, and the same holds for a
 leanSPHINCS spending key.
 

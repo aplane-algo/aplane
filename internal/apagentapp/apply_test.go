@@ -243,11 +243,11 @@ func TestApplyGivesUpOnASilentNode(t *testing.T) {
 	requireOp(t, *result.Plan, "gen:vault.hot", StatusBlocked, CodeNodeUnavailable)
 }
 
-// A generation the node refuses at prepare, as it does a cosigned bounded3
-// account, is blocked with the node's own message, for the file to be fixed,
-// and nothing is generated.
+// A generation the node refuses at prepare, as it does a keyreg ceiling on an
+// account that takes no key registrations, is blocked with the node's own
+// message, for the file to be fixed, and nothing is generated.
 func TestApplyRelaysARefusedGeneration(t *testing.T) {
-	const message = `base key type "aplane.falcon1024.v1" does not support a cosigner under bounded3`
+	const message = `keyreg_max_fee needs keyreg among the spend_effects`
 	n := newExample(t, true)
 	n.nodes["vault"].Inject("POST /admin/generate/prepare", fakenode.Fault{
 		Times: 1, Status: http.StatusBadRequest, Code: signerapi.ErrCodeBadRequest, Message: message,

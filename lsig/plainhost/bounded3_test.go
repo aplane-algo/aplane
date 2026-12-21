@@ -28,25 +28,6 @@ import (
 // in the order they had before bounded3 joined, and bounded3's follow.
 const bounded2ShapeCount = 315
 
-// generatableShapes is every shape the host admits and renders: all but a
-// cosigned bounded3 account, which it refuses until the cosigned clients check
-// a key registration's own ceiling.
-func generatableShapes() []plainhost.Shape {
-	var shapes []plainhost.Shape
-	for _, shape := range plainhost.Shapes() {
-		if generated(shape) {
-			shapes = append(shapes, shape)
-		}
-	}
-	return shapes
-}
-
-// generated reports whether a shape's accounts are generated: every shape but a
-// cosigned bounded3 one, which the host builds and refuses.
-func generated(shape plainhost.Shape) bool {
-	return shape.Contract() == hostmeta.Bounded2Contract || shape.Cosigner == ""
-}
-
 // keyregTransfers is a bounded3 account's every transfer kind.
 var keyregTransfers = append(append([]txeffects.SpendEffect(nil), everyTransfer...), txeffects.SpendEffectKeyreg)
 
@@ -173,31 +154,44 @@ func TestOnlyBounded3RendersTheKeyregBranch(t *testing.T) {
 	}
 }
 
-// Until the cosigned clients and SDKs check a key registration's own
-// ceiling, a cosigned bounded3 account is refused on every base, of either
-// cosigner type and scope, by every check a request meets before it is
-// reviewed, and again at generation.
-func TestCosignedBounded3IsRefusedBeforeReview(t *testing.T) {
-	const want = "does not support a cosigner under bounded3"
+// A cosigned bounded3 account is generated on every base, of either cosigner
+// type and scope. A key registration takes the spend path, so its branch calls
+// the cosigner exactly when spends need it, and accepts without Layer 3.
+func TestCosignedBounded3Generates(t *testing.T) {
+	const keyreg = "__aplane_bounded1_effect_keyreg:\ntxn Nonparticipation\n!\nassert\n"
+	const accept = "b __aplane_bounded1_accept\n"
 	for _, b := range bases(t) {
+		cosigned := 0
 		for _, shape := range plainhost.Shapes()[bounded2ShapeCount:] {
-			if generated(shape) {
+			if shape.Cosigner == "" {
 				continue
 			}
+			cosigned++
 			request := shapeRequest(shape, testRecipients(1))
-			_, resolveErr := b.provider.ResolveInstance(request)
-			_, warningsErr := b.provider.CreationWarnings(request)
-			_, generateErr := b.provider.GenerateTEAL(b.spendingKey, withRoot(t, b.provider, request))
-			for name, err := range map[string]error{
-				"ValidateCreationParams": b.provider.ValidateCreationParams(request),
-				"ResolveInstance":        resolveErr,
-				"CreationWarnings":       warningsErr,
-				"GenerateTEAL":           generateErr,
-			} {
-				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Fatalf("%s %s: %s() error = %v, want %q", b.name, shape.Descriptor(), name, err, want)
-				}
+			if err := b.provider.ValidateCreationParams(request); err != nil {
+				t.Fatalf("%s %s: ValidateCreationParams: %v", b.name, shape.Descriptor(), err)
 			}
+			instance, err := b.provider.ResolveInstance(request)
+			if err != nil {
+				t.Fatalf("%s %s: ResolveInstance: %v", b.name, shape.Descriptor(), err)
+			}
+			if instance.Host.Contract != hostmeta.Bounded3Contract || instance.Host.Cosigner == nil {
+				t.Fatalf("%s %s: resolved %s, cosigner %v", b.name, shape.Descriptor(), instance.Host.Contract, instance.Host.Cosigner)
+			}
+			if _, err := b.provider.CreationWarnings(request); err != nil {
+				t.Fatalf("%s %s: CreationWarnings: %v", b.name, shape.Descriptor(), err)
+			}
+			teal := shapeTEAL(t, b, request)
+			branch := keyreg + accept
+			if instance.Host.Cosigner.RequiresPath(hostmeta.PathSpend) {
+				branch = keyreg + "callsub __aplane_bounded1_cosigner\n" + accept
+			}
+			if strings.Count(teal, "__aplane_bounded1_effect_keyreg:\n") != 1 || !strings.Contains(teal, branch) {
+				t.Fatalf("%s %s: the keyreg branch is not %q:\n%s", b.name, shape.Descriptor(), branch, teal)
+			}
+		}
+		if cosigned != 288 {
+			t.Fatalf("%s: %d cosigned bounded3 shapes, want 288", b.name, cosigned)
 		}
 	}
 }
@@ -245,64 +239,83 @@ func TestBounded3CreationWarnings(t *testing.T) {
 func TestBounded3KeyregWarningBoundary(t *testing.T) {
 	const prefix = "An incentive-eligible key registration cannot pay its own fees. Key registration fee limit 0 is below "
 	for _, b := range bases(t) {
-		for _, shape := range generatableShapes()[bounded2ShapeCount:] {
+		for _, shape := range plainhost.Shapes()[bounded2ShapeCount:] {
+			// A rekey-only cosigner over any recipient has its own warning,
+			// whatever the ceilings.
+			others := 0
+			if shape.AnyRecipient && shape.CosignerScope == boundary.CosignerScopeRekeyOnly {
+				others = 1
+			}
 			request := shapeRequest(shape, testRecipients(1))
 			request[boundary.ParameterKeyregMaxFee] = "0"
 			warnings := creationWarnings(t, b.provider, request)
-			if len(warnings) != 1 || !strings.HasPrefix(warnings[0], prefix) {
+			if len(warnings) != others+1 || !strings.HasPrefix(warnings[others], prefix) {
 				t.Fatalf("%s %s: keyreg ceiling 0: warnings %q", b.name, shape.Descriptor(), warnings)
 			}
-			eligible, _, _ := strings.Cut(strings.TrimPrefix(warnings[0], prefix), ":")
+			eligible, _, _ := strings.Cut(strings.TrimPrefix(warnings[others], prefix), ":")
 			need, err := strconv.ParseUint(eligible, 10, 64)
 			if err != nil || need <= 2_000_000 {
 				t.Fatalf("%s %s: the advice names %q", b.name, shape.Descriptor(), eligible)
 			}
 			request[boundary.ParameterKeyregMaxFee] = strconv.FormatUint(need, 10)
-			if warnings := creationWarnings(t, b.provider, request); len(warnings) != 0 {
+			if warnings := creationWarnings(t, b.provider, request); len(warnings) != others {
 				t.Fatalf("%s %s: keyreg ceiling %d: warnings %q", b.name, shape.Descriptor(), need, warnings)
 			}
 			request[boundary.ParameterKeyregMaxFee] = strconv.FormatUint(need-1, 10)
-			if warnings := creationWarnings(t, b.provider, request); len(warnings) != 1 {
+			if warnings := creationWarnings(t, b.provider, request); len(warnings) != others+1 {
 				t.Fatalf("%s %s: keyreg ceiling %d: warnings %q", b.name, shape.Descriptor(), need-1, warnings)
 			}
 		}
 	}
 }
 
-// These values freeze what the bounded3 shapes each base can generate render,
-// and their provenance, at the standard (no-ceiling) program. A failure is a
-// review obligation as TestBoundsFingerprintGoldens's: a changed program
-// raises keyregRendererRevision, or the revision of the part it touches.
+// These values freeze what the bounded3 shapes render on each base, and their
+// provenance, at the standard (no-ceiling) program: the shapes without a
+// cosigner and the cosigned ones apart, so the cosigned shapes' arrival shows
+// the others unchanged. A failure is a review obligation as
+// TestBoundsFingerprintGoldens's: a changed program raises
+// keyregRendererRevision, or the revision of the part it touches.
 func TestBounded3FingerprintGoldens(t *testing.T) {
-	want := map[string]string{
-		"falcon":      "15bac08d299b31409149376bf9ebf043158fcdab881411b8bb207863094212f9",
-		"ed25519":     "a5dcaa48453793d8b175d348f5d6de2fde281761681ad017fe7ba0f340ae7790",
-		"slhdsa128s":  "4f74c766b75e9b5e58f942b41fe2a0f2b638249359e419578956f99e2d6637d6",
-		"leansphincs": "44b1293da4d0ab79dff3e09a06c762d6191a598004b16bb71497095c927dc0c2",
+	want := map[bool]map[string]string{
+		false: {
+			"falcon":      "15bac08d299b31409149376bf9ebf043158fcdab881411b8bb207863094212f9",
+			"ed25519":     "a5dcaa48453793d8b175d348f5d6de2fde281761681ad017fe7ba0f340ae7790",
+			"slhdsa128s":  "4f74c766b75e9b5e58f942b41fe2a0f2b638249359e419578956f99e2d6637d6",
+			"leansphincs": "44b1293da4d0ab79dff3e09a06c762d6191a598004b16bb71497095c927dc0c2",
+		},
+		true: {
+			"falcon":      "9a8277911b7950a9b0f5a4d8d5453bc1990b7e67cd1049141e1fa61b5a089540",
+			"ed25519":     "995d1687f12b6c9065a8dc94b7c8a86318d71614fe26b407bdbfdbb5a2779e41",
+			"slhdsa128s":  "e7bc6afe8172b836b6d73f7b2bdce05fd5cbdc3d4c001e7bd8be3e00792253c3",
+			"leansphincs": "5306b52e875dd37e05e452212288345e7e14f580f3e91b72781d4a67e7eac8dc",
+		},
 	}
+	counts := map[bool]int{false: 72, true: 288}
 	for _, b := range bases(t) {
-		digest := sha256.New()
-		count := 0
-		for _, shape := range generatableShapes() {
-			if shape.Contract() != hostmeta.Bounded3Contract {
-				continue
+		for _, cosigned := range []bool{false, true} {
+			digest := sha256.New()
+			count := 0
+			for _, shape := range plainhost.Shapes()[bounded2ShapeCount:] {
+				if (shape.Cosigner != "") != cosigned {
+					continue
+				}
+				count++
+				params := shapeRequest(shape, testAddress(1)+","+testAddress(2))
+				teal := shapeTEAL(t, b, params)
+				resolved, err := b.provider.ResolveInstance(params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := fmt.Fprintf(digest, "%s\n%s\n%s\n%d\n%s\n", shape.Descriptor(), resolved.Fingerprint, resolved.BoundaryDigest, len(teal), teal); err != nil {
+					t.Fatal(err)
+				}
 			}
-			count++
-			params := shapeRequest(shape, testAddress(1)+","+testAddress(2))
-			teal := shapeTEAL(t, b, params)
-			resolved, err := b.provider.ResolveInstance(params)
-			if err != nil {
-				t.Fatal(err)
+			if count != counts[cosigned] {
+				t.Fatalf("%s: %d bounded3 shapes with cosigned %v, want %d", b.name, count, cosigned, counts[cosigned])
 			}
-			if _, err := fmt.Fprintf(digest, "%s\n%s\n%s\n%d\n%s\n", shape.Descriptor(), resolved.Fingerprint, resolved.BoundaryDigest, len(teal), teal); err != nil {
-				t.Fatal(err)
+			if got := hex.EncodeToString(digest.Sum(nil)); got != want[cosigned][b.name] {
+				t.Errorf("%s bounded3 golden (cosigned %v) = %s, want %s", b.name, cosigned, got, want[cosigned][b.name])
 			}
-		}
-		if count != 72 {
-			t.Fatalf("%s: %d uncosigned bounded3 shapes, want 72", b.name, count)
-		}
-		if got := hex.EncodeToString(digest.Sum(nil)); got != want[b.name] {
-			t.Errorf("%s bounded3 golden = %s, want %s", b.name, got, want[b.name])
 		}
 	}
 }

@@ -10,8 +10,9 @@ package signing
 // SLH-DSA-SHA2-128s with a stand-in check of its three slots; leanSPHINCS, whose
 // three slots, default fee and composition are the same, would render the same
 // programs under that stand-in, so it is not run again), and for every bounded3
-// shape without a cosigner on Falcon-1024 and Ed25519, each under fee ceilings
-// that take every form of its fee gate between them,
+// shape, on Falcon-1024 and Ed25519 without a cosigner and on one of the two
+// with one, each under fee ceilings that take every form of its fee gate
+// between them,
 // the harness renders the real program, runs it in an offline interpreter on every
 // transaction in a corpus under every combination of supplied, wrong and absent
 // arguments, and requires the program to accept exactly when:
@@ -601,10 +602,19 @@ func agParams(shape plainhost.Shape) map[string]string {
 		params[boundary.ParameterRecipientScope] = boundary.RecipientScopeAny
 	}
 	agAddCosigner(params, shape.Cosigner)
+	agAddCosignerScope(params, shape.Arrangement)
 	if shape.HasRekeyList() {
 		params[boundary.ParameterRekeyTo] = agRekeyTo
 	}
 	return params
+}
+
+// agAddCosignerScope adds an arrangement's cosigner scope to a request when it
+// narrows the cosigner to rekeys.
+func agAddCosignerScope(params map[string]string, arrangement plainhost.Arrangement) {
+	if arrangement.CosignerScope != "" {
+		params[boundary.ParameterCosignerScope] = arrangement.CosignerScope
+	}
 }
 
 // agFeeForm is a bounded3 account's fee ceilings, each nil for none, which
@@ -718,12 +728,17 @@ func agKeyregSpec(base string, spendingKey []byte, shape plainhost.Shape, fees a
 func agPlainSpec(base string, spendingKey []byte, arrangement plainhost.Arrangement) agSpec {
 	params := map[string]string{boundary.ParameterRekeyAuthority: arrangement.Rekey}
 	agAddCosigner(params, arrangement.Cosigner)
+	agAddCosignerScope(params, arrangement)
 	if arrangement.Rekey == boundary.RekeyOnlyThese || arrangement.Rekey == boundary.RekeyPlusCosigned {
 		params[boundary.ParameterRekeyTo] = agRekeyTo
 	}
+	name := fmt.Sprintf("plain %s rekey=%s cosigner=%s", base, arrangement.Rekey, cmp.Or(arrangement.Cosigner, "none"))
+	if arrangement.CosignerScope != "" {
+		name += " scope=" + arrangement.CosignerScope
+	}
 	return agSpec{
-		shape:       plainhost.Shape{Rekey: arrangement.Rekey, Cosigner: arrangement.Cosigner},
-		name:        fmt.Sprintf("plain %s rekey=%s cosigner=%s", base, arrangement.Rekey, cmp.Or(arrangement.Cosigner, "none")),
+		shape:       plainhost.Shape{Arrangement: arrangement},
+		name:        name,
 		params:      params,
 		plain:       true,
 		spendingKey: spendingKey,
@@ -795,6 +810,9 @@ func agBuildAccount(provider agHost, list *agList, spec agSpec, corpus []*agTxn)
 		}
 		if !bytes.Equal(a.cosignerKey, agCosignerKeyFor(metadata.Cosigner.ComponentKeyType)) {
 			return nil, fmt.Errorf("%s: stored cosigner key differs from the requested one", name)
+		}
+		if metadata.Cosigner.RequiresPath(hostmeta.PathSpend) != (shape.CosignerScope != boundary.CosignerScopeRekeyOnly) {
+			return nil, fmt.Errorf("%s: the cosigner is required on %v, against its scope", name, metadata.Cosigner.RequiredOn)
 		}
 	}
 	if shape.Encoding != "" {
@@ -1209,7 +1227,8 @@ func agLoad(t *testing.T) []*agAccount {
 		shapeBuild := func(host agHost, spec agSpec) build {
 			return build{host, spec, corpora[agDefaultMaxFee(host.BaseKeyType())]}
 		}
-		var keyregShapes int
+		var keyregShapes, cosignedKeyregShapes, cosignedPolicies int
+		var cosignedPolicy string
 		for _, shape := range plainhost.Shapes() {
 			switch {
 			case shape.Contract() == hostmeta.Bounded2Contract:
@@ -1217,14 +1236,31 @@ func agLoad(t *testing.T) []*agAccount {
 					shapeBuild(falconPlain, agShapeSpec("falcon1024", agSpendingKey, shape)),
 					shapeBuild(ed25519Plain, agShapeSpec("ed25519", agEd25519SpendingKey, shape)),
 					shapeBuild(slhPlain, agShapeSpec("slhdsa128s", agSLHDSASpendingKey, shape)))
-			case shape.Cosigner == "":
-				// Generation refuses a cosigned bounded3 shape. The fee gate is
-				// the same on every base, so each shape takes one form on each
-				// of two bases, and every form comes round on each; a shape that
-				// takes key registrations alone takes all four on Ed25519. The
-				// shapes come in runs of the eight spend sets, so the forms also
-				// turn with each run, and each meets spend sets with and without
-				// a pay.
+			case shape.Cosigner != "":
+				// A cosigned shape runs on one base, Falcon-1024 and Ed25519
+				// taking turns by run of the eight spend sets: the base reaches
+				// only the spending signature, which the shapes without a
+				// cosigner cover on both. The turn also moves with the policy,
+				// so every arrangement meets both bases. Within each run every
+				// fee form comes round twice.
+				if policy := shape.Policy(); policy != cosignedPolicy {
+					cosignedPolicy = policy
+					cosignedPolicies++
+				}
+				host, base, spendingKey := falconPlain, "falcon1024", agSpendingKey
+				if (cosignedKeyregShapes/8+cosignedPolicies)%2 == 1 {
+					host, base, spendingKey = ed25519Plain, "ed25519", agEd25519SpendingKey
+				}
+				turn := cosignedKeyregShapes + cosignedKeyregShapes/8
+				builds = append(builds, build{host, agKeyregSpec(base, spendingKey, shape, forms[turn%len(forms)]), keyregCorpus})
+				cosignedKeyregShapes++
+			default:
+				// The fee gate is the same on every base, so each shape takes one
+				// form on each of two bases, and every form comes round on each;
+				// a shape that takes key registrations alone takes all four on
+				// Ed25519. The shapes come in runs of the eight spend sets, so
+				// the forms also turn with each run, and each meets spend sets
+				// with and without a pay.
 				turn := keyregShapes + keyregShapes/8
 				builds = append(builds,
 					build{falconPlain, agKeyregSpec("falcon1024", agSpendingKey, shape, forms[(turn+2)%len(forms)]), keyregCorpus})
@@ -2189,6 +2225,11 @@ func agBounded3(a *agAccount) bool {
 	return !a.plain && a.shape.Contract() == hostmeta.Bounded3Contract
 }
 
+// agSpendCosigned reports whether the account's spends need its cosigner.
+func agSpendCosigned(a *agAccount) bool {
+	return a.metadata.Cosigner != nil && a.metadata.Cosigner.RequiresPath(hostmeta.PathSpend)
+}
+
 // agFeeFormOf reports whether a bounded3 account has each ceiling as asked.
 func agFeeFormOf(maxFee, keyregMaxFee bool) func(*agAccount) bool {
 	return func(a *agAccount) bool {
@@ -2370,6 +2411,25 @@ var agMutants = []agMutant{
 		},
 	},
 	{
+		// M4: a key registration takes the spend path, so it needs the cosigner
+		// whenever spends do.
+		name:    "the keyreg branch skips the cosigner",
+		applies: func(a *agAccount) bool { return agBounded3(a) && agSpendCosigned(a) },
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, agKeyregLabel, "callsub "+agCosignerLabel+"\n", "")
+		},
+	},
+	{
+		// A rekey-only cosigner never signs a key registration, so a keyreg
+		// branch that asks for it refuses what the planner admits.
+		name:    "a rekey-only keyreg branch asks for the cosigner",
+		applies: func(a *agAccount) bool { return agBounded3(a) && a.metadata.Cosigner != nil && !agSpendCosigned(a) },
+		rejects: true,
+		mutate: func(t *testing.T, a *agAccount) string {
+			return agReplace(t, a.teal, agKeyregLabel, "b "+agAcceptLabel+"\n", "callsub "+agCosignerLabel+"\nb "+agAcceptLabel+"\n")
+		},
+	},
+	{
 		// M5: a key registration has no recipient for a list to admit.
 		name:    "the keyreg branch runs the spend path",
 		applies: func(a *agAccount) bool { return agBounded3(a) && a.shape.Encoding != "" },
@@ -2465,8 +2525,13 @@ var agMutants = []agMutant{
 	},
 	{
 		// The spend path, on a bounded host and a plain one, needs the cosigner.
-		name:    "a cosigned spend skips the cosigner",
-		applies: func(a *agAccount) bool { return a.shape.Cosigner != "" },
+		// A bounded3 account that takes key registrations alone admits nothing
+		// that reaches it, so the edit is an equivalent mutant there; its keyreg
+		// branch has M4.
+		name: "a cosigned spend skips the cosigner",
+		applies: func(a *agAccount) bool {
+			return agSpendCosigned(a) && (!agBounded3(a) || len(a.shape.Spend) != 1)
+		},
 		mutate: func(t *testing.T, a *agAccount) string {
 			return agReplace(t, a.teal, agSpendLabel, "callsub "+agCosignerLabel+"\n", "")
 		},

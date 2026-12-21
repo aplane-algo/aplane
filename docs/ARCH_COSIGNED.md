@@ -11,7 +11,8 @@ account is a LogicSig account with the cosigner overlay, on either host: a plain
 host (`plain1`: the plain key types `aplane.falcon1024.v1`,
 `aplane.ed25519.v1`, `aplane.slhdsa128s.v1` and `aplane.leansphincs-beta.v1` with
 overlays only) or a bounded host (`bounded2`: the same
-plain key types with bounds, or an expert template). It also describes
+plain key types with bounds, or an expert template; `bounded3`: a plain host
+whose bounds include key registrations). It also describes
 [Corridor v1](#corridor-v1), the Corridor preset of `aplane.falcon1024.v1`, which
 composes cosigner authorization into `bounded2`.
 
@@ -25,7 +26,7 @@ reference library are specified in this document. For exact HTTP wire shapes
 and SDK fixtures, see [ARCH_SIGNING.md](ARCH_SIGNING.md#http-api-contract); for the endpoint
 registry file, see [ARCH_DATA_MODEL.md](ARCH_DATA_MODEL.md#endpoint-registry).
 For cosigner policy verdict semantics, see [ARCH_POLICY.md](ARCH_POLICY.md).
-The `bounded2` and `plain1` authorization contracts are
+The `bounded2`, `bounded3` and `plain1` authorization contracts are
 in [ARCH_BOUNDED_DSA.md](ARCH_BOUNDED_DSA.md), key type axes are in
 [ARCH_KEYTYPES.md](ARCH_KEYTYPES.md), and the machine-checked
 bounded-cosigner choreography is in
@@ -169,7 +170,10 @@ The overlay is the same on both hosts:
 - **Bounded host** (`bounded2`): `aplane.falcon1024.v1`, `aplane.ed25519.v1`,
   `aplane.slhdsa128s.v1` or `aplane.leansphincs-beta.v1` created with bounds as
   well, or an expert template, with its on-chain limits and the cosigner. The
-  Ed25519 spending key is classical here too.
+  Ed25519 spending key is classical here too. With `keyreg` among its spend
+  effects a plain host's bounded account is `bounded3`: a key registration
+  takes the spend path, so it asks the cosigner exactly when spends do, never
+  under `cosigner_scope=rekey_only`.
 
 A [Corridor](#corridor-v1) account is a bounded host: `aplane.falcon1024.v1`
 with a framework Merkle recipient policy, the cosigner, and a rekey-to list
@@ -879,9 +883,14 @@ before it signs them with the dummy LogicSig. The final assembled group must
 be one canonically encoded signed transaction per frozen entry.
 
 A `plain1` account has no fee ceiling, so the client checks a planned fee against an
-account's ceiling only on a bounded one (`bounded2`, `bounds` present); it
-caches each account's contract from `/keys` and fails closed on one it doesn't
-know.
+account's ceiling only on a bounded one. A `bounded2` account always has
+`max_fee`, which caps every transaction. A `bounded3` account's ceilings are
+each optional and per type: `keyreg_max_fee` caps a key registration and
+`max_fee` any other transaction, and a type whose ceiling is absent is not
+checked. The client caches each account's contract and ceilings from `/keys`
+and fails closed on a contract it doesn't know, on a `bounded2` account
+without `max_fee` or with `keyreg_max_fee`, and on a `plain1` account with
+either.
 
 ## Cosigned Simulation
 
@@ -979,7 +988,10 @@ A cosigner is driven entirely by its policy document. `transaction_types`
 decides which types it signs, and may allow any of them. Transfer routing is
 the allow-list for `pay` and `axfer`: a movement no route covers is rejected.
 Any other allowed type is authorized by its type verdict alone. A `keyreg`
-with nonparticipation is refused before any policy.
+with nonparticipation is refused before any policy. Every shipped cosigner
+policy rejects `keyreg`, so a cosigned `bounded3` account's key registration
+needs a per-key document for its cosigner
+([USER_POLICY.md](USER_POLICY.md#key-registrations-from-a-bounded-account)).
 `reject_rekey:true` rejects every rekey the cosigner is asked to sign. If it is
 false, a non-zero `RekeyTo` is authorized only when the transaction is a pure
 0 ALGO self-payment and `rekey_policy.allowed` contains a matching

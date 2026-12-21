@@ -27,6 +27,7 @@ func NewSignerCache() SignerCache {
 		CosignerPublicKeys:        make(map[string]string),
 		CosignerRequiredOn:        make(map[string][]string),
 		HostMaxFees:               make(map[string]uint64),
+		HostKeyregMaxFees:         make(map[string]uint64),
 		HostContracts:             make(map[string]string),
 	}
 	return cache
@@ -215,8 +216,9 @@ func (cache *SignerCache) SetCosignerRequiredOnForAddress(address string, requir
 }
 
 // HostMaxFeeForAddress returns the on-chain fee ceiling advertised for a
-// bounded account. The boolean distinguishes a valid zero ceiling from
-// missing metadata.
+// bounded account: on bounded3 the one for every transaction but a key
+// registration. The boolean distinguishes a valid zero ceiling from missing
+// metadata, or on bounded3 from no ceiling.
 func (cache *SignerCache) HostMaxFeeForAddress(address string) (uint64, bool) {
 	value, ok := cache.HostMaxFees[address]
 	return value, ok
@@ -230,9 +232,27 @@ func (cache *SignerCache) SetHostMaxFeeForAddress(address string, maxFee uint64)
 	cache.HostMaxFees[address] = maxFee
 }
 
+// HostKeyregMaxFeeForAddress returns the on-chain fee ceiling a bounded3
+// account advertises for a key registration. The boolean distinguishes a
+// valid zero ceiling from none.
+func (cache *SignerCache) HostKeyregMaxFeeForAddress(address string) (uint64, bool) {
+	value, ok := cache.HostKeyregMaxFees[address]
+	return value, ok
+}
+
+// SetHostKeyregMaxFeeForAddress stores a bounded3 host's advertised keyreg
+// ceiling.
+func (cache *SignerCache) SetHostKeyregMaxFeeForAddress(address string, keyregMaxFee uint64) {
+	if cache.HostKeyregMaxFees == nil {
+		cache.HostKeyregMaxFees = make(map[string]uint64)
+	}
+	cache.HostKeyregMaxFees[address] = keyregMaxFee
+}
+
 // HostContractForAddress returns the host contract the
-// signer inventory reported for an account: bounded2 for a bounded host, which
-// has a fee ceiling, or plain1 for a plain host, which has none.
+// signer inventory reported for an account: bounded2 or bounded3 for a bounded
+// host, whose fee ceilings the contract governs, or plain1 for a plain host,
+// which has none.
 func (cache *SignerCache) HostContractForAddress(address string) (string, bool) {
 	value, ok := cache.HostContracts[address]
 	return value, ok && value != ""

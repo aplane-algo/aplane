@@ -68,6 +68,10 @@ func (v cosignedSignerCacheView) HostMaxFee(address string) (uint64, bool) {
 	return v.core.SignerCacheHostMaxFee(address)
 }
 
+func (v cosignedSignerCacheView) HostKeyregMaxFee(address string) (uint64, bool) {
+	return v.core.SignerCacheHostKeyregMaxFee(address)
+}
+
 func (v cosignedSignerCacheView) LogicSigResourceProfile(address string) (lsigresource.Profile, bool) {
 	return v.core.SignerCacheLogicSigResourceProfile(address)
 }

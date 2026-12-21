@@ -36,7 +36,7 @@ func TestGroupSigningBasesBuildEveryProgram(t *testing.T) {
 		for _, arrangement := range plainhost.Arrangements() {
 			requests[descriptorForTest(arrangement)] = requestFor(arrangement)
 		}
-		for _, shape := range generatableShapes() {
+		for _, shape := range plainhost.Shapes() {
 			requests[shape.Descriptor()] = shapeRequest(shape, testRecipients(3))
 		}
 		for name, request := range requests {

@@ -117,7 +117,7 @@ func checkProgramsPlanByTheirArguments(t *testing.T, b base) {
 		}
 		check(descriptorForTest(arrangement), instance)
 	}
-	for _, shape := range generatableShapes() {
+	for _, shape := range plainhost.Shapes() {
 		check(shape.Descriptor(), resolveShape(t, b.provider, shape, testRecipients(plainhost.InlineMax)))
 	}
 }
