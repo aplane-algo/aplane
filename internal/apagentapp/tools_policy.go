@@ -16,7 +16,9 @@ import (
 	"github.com/aplane-algo/aplane/internal/signerapp/policyauthor"
 )
 
-type policyFileParams struct {
+// PolicyFileParams name a policy file: check_policy's and explain_policy's
+// arguments.
+type PolicyFileParams struct {
 	Path       string `json:"path" doc:"the policy file's path in the workspace"`
 	Deployment string `json:"deployment,omitempty" doc:"the deployment file that names the policy file; needed when the policy names keys as @node.label, which only a deployment file gives a meaning"`
 }
@@ -49,7 +51,7 @@ func readPolicyFile(ws *workspace, path string) ([]byte, error) {
 }
 
 // openPolicy reads the policy file an offline tool is called for.
-func openPolicy(ws *workspace, p policyFileParams) (policyFile, error) {
+func openPolicy(ws *workspace, p PolicyFileParams) (policyFile, error) {
 	if p.Deployment == "" {
 		data, err := ws.readFile(p.Path, policy.MaxDocumentBytes)
 		if err != nil {
@@ -143,7 +145,7 @@ func (f policyFile) tryNetworks(network string) (policyauthor.Networks, error) {
 
 // report is an offline tool's result with the references in place of their
 // placeholders.
-func (f policyFile) report(result any) (any, error) {
+func (f policyFile) report(result any) (json.RawMessage, error) {
 	data, err := json.Marshal(result)
 	if err != nil {
 		return nil, err
@@ -161,9 +163,9 @@ func (f policyFile) refused(code ToolErrorCode, text string, problems []policyau
 	return failure
 }
 
-// offline runs an offline tool on one policy file.
-func (t *Toolset) offline(p policyFileParams, run func(policyFile) (any, error)) (any, error) {
-	file, err := openPolicy(t.workspace.forTool(), p)
+// offline runs an offline tool on one policy file of ws.
+func offline(ws *workspace, p PolicyFileParams, run func(policyFile) (any, error)) (json.RawMessage, error) {
+	file, err := openPolicy(ws, p)
 	if err != nil {
 		return nil, err
 	}
@@ -174,8 +176,12 @@ func (t *Toolset) offline(p policyFileParams, run func(policyFile) (any, error))
 	return file.report(result)
 }
 
-func (t *Toolset) checkPolicy(_ context.Context, p policyFileParams) (any, error) {
-	return t.offline(p, func(file policyFile) (any, error) {
+func (t *Toolset) checkPolicy(_ context.Context, p PolicyFileParams) (any, error) {
+	return orNothing(checkPolicy(t.workspace.forTool(), p))
+}
+
+func checkPolicy(ws *workspace, p PolicyFileParams) (json.RawMessage, error) {
+	return offline(ws, p, func(file policyFile) (any, error) {
 		return policyauthor.NewCheckReport(policyauthor.NewInMemory(file.File, nil), time.Now()), nil
 	})
 }
@@ -186,8 +192,12 @@ type PolicyExplanation struct {
 	Explanation string `json:"explanation"`
 }
 
-func (t *Toolset) explainPolicy(_ context.Context, p policyFileParams) (any, error) {
-	return t.offline(p, func(file policyFile) (any, error) {
+func (t *Toolset) explainPolicy(_ context.Context, p PolicyFileParams) (any, error) {
+	return orNothing(explainPolicy(t.workspace.forTool(), p))
+}
+
+func explainPolicy(ws *workspace, p PolicyFileParams) (json.RawMessage, error) {
+	return offline(ws, p, func(file policyFile) (any, error) {
 		if err := file.valid(); err != nil {
 			return nil, err
 		}
@@ -204,7 +214,8 @@ func (f policyFile) valid() error {
 	return f.refused(ToolPolicyInvalid, f.Path+" is no valid policy document", f.Problems)
 }
 
-type tryPolicyParams struct {
+// TryPolicyParams are try_policy's arguments.
+type TryPolicyParams struct {
 	Path         string            `json:"path" doc:"the policy file's path in the workspace"`
 	Deployment   string            `json:"deployment,omitempty" doc:"the deployment file that names the policy file, as for check_policy; addresses here may then be @node.label too"`
 	From         string            `json:"from" doc:"the sender: an address, or with deployment @node.label"`
@@ -220,7 +231,11 @@ type tryPolicyParams struct {
 	Answers      map[string]string `json:"answers,omitempty" doc:"for a cosigner's external checks: by check ID, the JSON text its source would answer with"`
 }
 
-func (t *Toolset) tryPolicy(_ context.Context, p tryPolicyParams) (any, error) {
+func (t *Toolset) tryPolicy(_ context.Context, p TryPolicyParams) (any, error) {
+	return orNothing(tryPolicy(t.workspace.forTool(), p))
+}
+
+func tryPolicy(ws *workspace, p TryPolicyParams) (json.RawMessage, error) {
 	txn := policyauthor.TryTxn{Asset: p.AssetID, Network: p.Network, Fee: 1000, RekeyTargetHeld: p.RekeyHeld}
 	if p.Fee != nil {
 		txn.Fee = *p.Fee
@@ -241,7 +256,7 @@ func (t *Toolset) tryPolicy(_ context.Context, p tryPolicyParams) (any, error) {
 		}
 		answers[check] = policyauthor.CheckAnswer{Answer: []byte(answer)}
 	}
-	return t.offline(policyFileParams{Path: p.Path, Deployment: p.Deployment}, func(file policyFile) (any, error) {
+	return offline(ws, PolicyFileParams{Path: p.Path, Deployment: p.Deployment}, func(file policyFile) (any, error) {
 		if err := file.valid(); err != nil {
 			return nil, err
 		}
@@ -260,4 +275,41 @@ func (t *Toolset) tryPolicy(_ context.Context, p tryPolicyParams) (any, error) {
 		}
 		return policyauthor.NewTryReport(file.File, result), nil
 	})
+}
+
+// The offline policy tools for a person, on the command line: dir is the
+// directory of the deployment file the arguments name, read as the tools read
+// their workspace. No credential directory or node is read. A refusal of the
+// arguments is ErrInvalidArgument, and of a file that is no policy document
+// ErrPolicyInvalid, with PolicyProblems.
+
+// CheckPolicy is check_policy.
+func CheckPolicy(dir string, p PolicyFileParams) (policyauthor.CheckReport, error) {
+	return inDirectory[policyauthor.CheckReport](dir, func(ws *workspace) (json.RawMessage, error) { return checkPolicy(ws, p) })
+}
+
+// ExplainPolicy is explain_policy.
+func ExplainPolicy(dir string, p PolicyFileParams) (PolicyExplanation, error) {
+	return inDirectory[PolicyExplanation](dir, func(ws *workspace) (json.RawMessage, error) { return explainPolicy(ws, p) })
+}
+
+// TryPolicy is try_policy.
+func TryPolicy(dir string, p TryPolicyParams) (policyauthor.TryReport, error) {
+	return inDirectory[policyauthor.TryReport](dir, func(ws *workspace) (json.RawMessage, error) { return tryPolicy(ws, p) })
+}
+
+// inDirectory runs an offline tool in dir, and gives its result as the
+// struct it reports.
+func inDirectory[R any](dir string, run func(*workspace) (json.RawMessage, error)) (R, error) {
+	var result R
+	ws, err := openDirectory(dir)
+	if err != nil {
+		return result, err
+	}
+	defer ws.close()
+	data, err := run(ws)
+	if err != nil {
+		return result, err
+	}
+	return result, json.Unmarshal(data, &result)
 }

@@ -221,7 +221,7 @@ func (p *planner) humanSteps(handoffs []NodeHandoff) []HumanStep {
 			continue
 		}
 		steps = append(steps, HumanStep{
-			Code: StepFund, Op: op.ID, Network: rekey.Network, GenesisHash: genesis,
+			Code: StepFund, Op: op.ID, Network: rekey.Network, GenesisHash: genesis, Warning: op.otherAuthorizer,
 			Account: account.address, Amount: fundAmount,
 		})
 		network, refresh := "network "+rekey.Network, "rekey refresh "+account.address
@@ -240,6 +240,10 @@ func (p *planner) humanSteps(handoffs []NodeHandoff) []HumanStep {
 		last.Code = StepTestSpend
 	}
 	steps = append(append(steps, rekeys...), last)
-	describeSteps(steps, p.ops, handoffs)
+	urls := map[string]string{}
+	for name, node := range p.nodes {
+		urls[name] = node.URL
+	}
+	describeSteps(steps, p.ops, handoffs, urls)
 	return steps
 }

@@ -46,6 +46,7 @@ var synopses = map[string]string{
 	"status":     "apagent [-d DIR] status [NAME]",
 	"deployment": "apagent [-d DIR] deployment plan|apply|status FILE [--json] [--write-resolved PATH, for status]",
 	"change":     "apagent [-d DIR] change withdraw NODE ID",
+	"policy":     "apagent policy check FILE POLICY [--json] | policy explain FILE POLICY | policy try FILE POLICY --from ADDR --to ADDR|self --network NAME [...]",
 }
 
 func main() {
@@ -85,6 +86,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		if command, code, ok = parseCommand(ctx, flags.Arg(0), flags.Args()[1:], stdin, stdout, stderr); !ok {
 			return code
 		}
+		if flags.Arg(0) == "policy" {
+			// It reads the files it is given, and no credential directory.
+			return command("")
+		}
 	}
 	dir := *dataDir
 	if dir == "" {
@@ -111,6 +116,9 @@ func parseCommand(ctx context.Context, name string, args []string, stdin io.Read
 		writef(stderr, "apagent: unknown command %q\n", name)
 		usage(stderr)
 		return nil, exitUsage, false
+	}
+	if name == "policy" {
+		return parsePolicy(args, stdout, stderr)
 	}
 	flags := newFlagSet("apagent "+name, stderr)
 	var label *string
@@ -204,6 +212,12 @@ func usage(w io.Writer) {
   apagent [-d DIR] deployment apply FILE [--json]
   apagent [-d DIR] deployment status FILE [--write-resolved PATH] [--json]
   apagent [-d DIR] change withdraw NODE ID
+  apagent policy check FILE POLICY [--json]
+  apagent policy explain FILE POLICY
+  apagent policy try FILE POLICY --from ADDR --to ADDR|self --network NAME
+                 [--amount N] [--asset-id ID] [--fee N] [--close-to ADDR]
+                 [--clawback-from ADDR] [--rekey-to ADDR [--rekey-held]]
+                 [--answer CHECK-ID=FILE]... [--json]
   apagent [-d DIR] --mcp --workspace WORKSPACE
   apagent --version
 
@@ -273,6 +287,21 @@ init accepts it otherwise, narrowing it.
            withdraw the agent's own pending change ID on the node NODE, a
            name node list shows, and show what it was for. Changes the
            operator decided, or the node is applying, stay as they are.
+  policy   check, explain or try the policy file POLICY, offline, as the
+           deployment FILE names it: each @node.label in it stands for that
+           key, a pinned key for its selector, and one not yet made for a
+           stand-in, as plan checks it. The output names the key again.
+           appolicy cannot read these files. It reads FILE and the files it
+           names, POLICY among them, in FILE's directory, and each
+           --answer FILE wherever it is, as appolicy try does; no node or
+           credential directory.
+           check gives the document's errors and warnings, against the
+           built-in networks and assets only: plan checks it against its node.
+           explain says what the document allows. try says what it decides
+           for one transaction, as appolicy try does; an address may be
+           @node.label too, and an amount is in base units. Exit 1 when check
+           finds an error, or the file is no policy document, 2 for bad
+           input.
   --mcp    serve these workflows to an assistant, over MCP on stdin and
            stdout, until it disconnects. It can do what plan, apply, status
            and change withdraw do, read and write the deployment files in
@@ -498,7 +527,8 @@ func statusProblem(node apagentapp.NodeStatus) string {
 
 // fail reports err and returns its exit code: a node name or URL the
 // caller gave that is refused, a change ID that is none, a deployment file
-// that is invalid, and a path outside its workspace are usage errors. A
+// that is invalid, a path outside its workspace, and a policy command's
+// arguments that are refused are usage errors. A
 // deployment's problems are listed one a line.
 func fail(stderr io.Writer, err error) int {
 	var invalid *deployment.Error
@@ -510,7 +540,8 @@ func fail(stderr io.Writer, err error) int {
 		return exitUsage
 	}
 	writef(stderr, "apagent: %s\n", termsafe.Line(err.Error()))
-	if errors.Is(err, apagentapp.ErrInvalidNode) || errors.Is(err, apagentapp.ErrWorkspace) || errors.Is(err, apagentapp.ErrInvalidChangeID) {
+	if errors.Is(err, apagentapp.ErrInvalidNode) || errors.Is(err, apagentapp.ErrWorkspace) || errors.Is(err, apagentapp.ErrInvalidChangeID) ||
+		errors.Is(err, apagentapp.ErrInvalidArgument) {
 		return exitUsage
 	}
 	return exitFailed

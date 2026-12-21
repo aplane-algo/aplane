@@ -5,6 +5,7 @@ package policy
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -73,12 +74,12 @@ func DiffPolicyV1(current, next *PolicyV1, label AssetLabel) []PolicyChange {
 	d.feeCap("/max_fee_microalgos", current.MaxFeeMicroAlgos, next.MaxFeeMicroAlgos)
 	d.transactionTypes(current.TransactionTypes, next.TransactionTypes)
 	d.limits("/limits", current.Limits, next.Limits)
-	d.sets(current.AddressSets, next.AddressSets, current.AssetSets, next.AssetSets, current.Routes, next.Routes, current.RekeyPolicy, next.RekeyPolicy)
+	d.sets(current, next)
 	d.noRoute("/transfer_policy/on_no_route", current.OnNoRoute, next.OnNoRoute)
 	d.noRoute("/transfer_policy/close_on_no_route", current.CloseOnNoRoute, next.CloseOnNoRoute)
 	d.noRoute("/transfer_policy/clawback_on_no_route", current.ClawbackOnNoRoute, next.ClawbackOnNoRoute)
-	d.addresses("/transfer_policy/blocked_destinations", current.BlockedDestinations, next.BlockedDestinations, PolicyChangeTightened)
-	d.routes(current.Routes, next.Routes)
+	d.addresses("/transfer_policy/blocked_destinations", current.BlockedDestinations, next.BlockedDestinations, PolicyChangeTightened, PolicyChangeLoosened)
+	d.routes(current, next)
 	d.rekeyRules(current.RekeyPolicy, next.RekeyPolicy)
 	d.externalChecks(current, next)
 	return d.sorted()
@@ -283,38 +284,24 @@ func (d *policyDiff) noRoute(path string, current, next TransferOnNoRoute) {
 	d.add(path, effect, "%s → %s", current, next)
 }
 
-// addresses reports addresses added to or removed from a list. addEffect is
-// the effect of adding one.
-func (d *policyDiff) addresses(path string, current, next []types.Address, addEffect PolicyChangeEffect) {
-	cur := make([]string, 0, len(current))
-	for _, a := range current {
-		cur = append(cur, a.String())
-	}
-	nxt := make([]string, 0, len(next))
-	for _, a := range next {
-		nxt = append(nxt, a.String())
-	}
-	d.members(path, cur, nxt, addEffect)
+// addresses reports addresses added to or removed from a list, with the
+// effect of adding one and of removing one.
+func (d *policyDiff) addresses(path string, current, next []types.Address, added, removed PolicyChangeEffect) {
+	d.members(path, addressStrings(current), addressStrings(next), added, removed)
 }
 
-func (d *policyDiff) members(path string, current, next []string, addEffect PolicyChangeEffect) {
-	removeEffect := opposite(addEffect)
+func (d *policyDiff) members(path string, current, next []string, added, removed PolicyChangeEffect) {
+	d.terms(path, current, next, added, removed, func(_ bool, m string) string { return m })
+}
+
+// terms reports members added to or removed from a list, each spelled by
+// spell, which is told whether the member is in next.
+func (d *policyDiff) terms(path string, current, next []string, added, removed PolicyChangeEffect, spell func(inNext bool, m string) string) {
 	for _, m := range sortedDifference(next, current) {
-		d.add(path, addEffect, "added %s", m)
+		d.add(path, added, "added %s", spell(true, m))
 	}
 	for _, m := range sortedDifference(current, next) {
-		d.add(path, removeEffect, "removed %s", m)
-	}
-}
-
-func opposite(effect PolicyChangeEffect) PolicyChangeEffect {
-	switch effect {
-	case PolicyChangeTightened:
-		return PolicyChangeLoosened
-	case PolicyChangeLoosened:
-		return PolicyChangeTightened
-	default:
-		return PolicyChangeNeutral
+		d.add(path, removed, "removed %s", spell(false, m))
 	}
 }
 
@@ -329,74 +316,92 @@ func sortedDifference(a, b []string) []string {
 	return out
 }
 
-// sets compares named sets. Membership changes in a set some route or rekey
-// rule references loosen when they add and tighten when they remove.
-func (d *policyDiff) sets(curAddr, nxtAddr map[string]AddressSetV1, curAsset, nxtAsset map[string]AssetSetV1, curRoutes, nxtRoutes []RouteV1, curRekey, nxtRekey []RekeyRuleV1) {
-	used := map[string]bool{}
-	for _, routes := range [][]RouteV1{curRoutes, nxtRoutes} {
-		for _, r := range routes {
-			for _, terms := range [][]string{r.Sources, r.Destinations, r.AssetSources, r.Assets} {
-				for _, term := range terms {
-					if name, ok := strings.CutPrefix(term, "@"); ok {
-						used[name] = true
-					}
-				}
+// sets compares named sets. A member added to a set some route or rekey
+// rule uses loosens. A member removed tightens, unless a route that uses the
+// set restricts what it matches: what the route no longer matches then
+// falls to another route or the route-miss action, which can be looser.
+func (d *policyDiff) sets(current, next *PolicyV1) {
+	used, restricting := map[string]bool{}, map[string]bool{}
+	for _, r := range slices.Concat(current.Routes, next.Routes) {
+		restricts := restricts(r, next.CloseOnNoRoute)
+		for _, term := range slices.Concat(r.Sources, r.Destinations, r.AssetSources, r.Assets) {
+			if name, ok := strings.CutPrefix(term, "@"); ok {
+				used[name] = true
+				restricting[name] = restricting[name] || restricts
 			}
 		}
 	}
-	for _, rules := range [][]RekeyRuleV1{curRekey, nxtRekey} {
-		for _, rule := range rules {
-			for _, term := range append([]string{rule.Sender}, rule.Targets...) {
-				if name, ok := strings.CutPrefix(term, "@"); ok {
-					used[name] = true
-				}
+	for _, rule := range slices.Concat(current.RekeyPolicy, next.RekeyPolicy) {
+		for _, term := range append([]string{rule.Sender}, rule.Targets...) {
+			if name, ok := strings.CutPrefix(term, "@"); ok {
+				used[name] = true
 			}
 		}
 	}
-	effectFor := func(name string) PolicyChangeEffect {
-		if used[name] {
-			return PolicyChangeLoosened
+	effects := func(name string) (added, removed PolicyChangeEffect) {
+		switch {
+		case restricting[name]:
+			return PolicyChangeLoosened, PolicyChangeLoosened
+		case used[name]:
+			return PolicyChangeLoosened, PolicyChangeTightened
 		}
-		return PolicyChangeNeutral
+		return PolicyChangeNeutral, PolicyChangeNeutral
 	}
-	for _, name := range unionKeys(curAddr, nxtAddr) {
+	for _, name := range unionKeys(current.AddressSets, next.AddressSets) {
 		path := "/address_sets/" + name
-		c, hadC := curAddr[name]
-		n, hasN := nxtAddr[name]
+		c, hadC := current.AddressSets[name]
+		n, hasN := next.AddressSets[name]
+		// A set added or removed is compared with an empty one, so that
+		// its members are listed.
 		switch {
 		case !hadC:
 			d.add(path, PolicyChangeNeutral, "set added")
 		case !hasN:
 			d.add(path, PolicyChangeNeutral, "set removed")
-		default:
-			for _, network := range addressSetNetworks(c, n) {
-				p := path
-				switch network {
-				case "":
-				case otherNetworks:
-					p += "/(other networks)"
-				default:
-					p += "/" + network
-				}
-				d.addresses(p, addressSetMembers(c, network), addressSetMembers(n, network), effectFor(name))
+		}
+		added, removed := effects(name)
+		for _, network := range addressSetNetworks(c, n) {
+			p := path
+			switch network {
+			case "":
+			case otherNetworks:
+				p += "/(other networks)"
+			default:
+				p += "/" + network
 			}
+			d.addresses(p, addressSetMembers(c, network), addressSetMembers(n, network), added, removed)
 		}
 	}
-	for _, name := range unionKeys(curAsset, nxtAsset) {
+	for _, name := range unionKeys(current.AssetSets, next.AssetSets) {
 		path := "/asset_sets/" + name
-		c, hadC := curAsset[name]
-		n, hasN := nxtAsset[name]
+		c, hadC := current.AssetSets[name]
+		n, hasN := next.AssetSets[name]
 		switch {
 		case !hadC:
 			d.add(path, PolicyChangeNeutral, "set added")
 		case !hasN:
 			d.add(path, PolicyChangeNeutral, "set removed")
-		default:
-			for _, network := range unionKeys(c, n) {
-				d.members(path+"/"+network, assetRefStrings(c[network]), assetRefStrings(n[network]), effectFor(name))
+		}
+		added, removed := effects(name)
+		for _, network := range unionKeys(c, n) {
+			d.members(path+"/"+network, assetRefStrings(c[network]), assetRefStrings(n[network]), added, removed)
+		}
+	}
+}
+
+// restricts reports whether a route caps or refuses anything it matches that
+// the route-miss actions could let through: it has a threshold, or it is an
+// ordinary route without allow_close and closeMiss is looser than reject. A
+// clawback route always allows clawback, and matches no close.
+func restricts(r RouteV1, closeMiss TransferOnNoRoute) bool {
+	for _, assets := range r.Limits {
+		for _, t := range assets {
+			if t.ReviewAbove != nil || t.RejectAbove != nil {
+				return true
 			}
 		}
 	}
+	return !r.AllowClose && len(r.AssetSources) == 0 && noRouteStrictness(closeMiss) < noRouteStrictness(TransferOnNoRouteReject)
 }
 
 // otherNetworks stands for every network a per-network set does not name.
@@ -447,7 +452,13 @@ func unionKeys[V any](a, b map[string]V) []string {
 	return out
 }
 
-func (d *policyDiff) routes(current, next []RouteV1) {
+// routes compares routes by id. A route added, or a term added to one,
+// loosens. A term removed narrows what the route matches, and a route removed
+// matches nothing: that tightens, unless the route restricts what it matched,
+// which then falls to another route or the route-miss action. A route
+// that gains or loses asset_sources, with allow_clawback, changes kind: it
+// matches clawbacks only, or never, which can loosen either way.
+func (d *policyDiff) routes(current, next *PolicyV1) {
 	byID := func(routes []RouteV1) map[string]RouteV1 {
 		out := make(map[string]RouteV1, len(routes))
 		for _, r := range routes {
@@ -455,29 +466,112 @@ func (d *policyDiff) routes(current, next []RouteV1) {
 		}
 		return out
 	}
-	cur, nxt := byID(current), byID(next)
+	cur, nxt := byID(current.Routes), byID(next.Routes)
 	for _, id := range unionKeys(cur, nxt) {
 		path := "/transfer_policy/routes/" + id
 		c, hadC := cur[id]
 		n, hasN := nxt[id]
+		narrowed := PolicyChangeTightened
+		if restricts(c, next.CloseOnNoRoute) {
+			narrowed = PolicyChangeLoosened
+		}
+		// A route added or removed is compared with an empty one, so that
+		// what it allowed or will allow is listed, each line with the
+		// effect of the whole route.
+		whole := PolicyChangeNeutral
 		switch {
 		case !hadC:
-			d.add(path, PolicyChangeLoosened, "route added")
-			continue
+			whole = PolicyChangeLoosened
+			d.add(path, whole, "route added")
+		case !hasN && narrowed == PolicyChangeLoosened:
+			whole = narrowed
+			d.add(path, whole, "route removed: what it capped or refused may now match a looser route or the route-miss action")
 		case !hasN:
-			d.add(path, PolicyChangeTightened, "route removed")
-			continue
+			whole = narrowed
+			d.add(path, whole, "route removed")
+		}
+		start := len(d.changes)
+		spell := func(sets bool) func(bool, string) string {
+			return func(inNext bool, term string) string {
+				if inNext {
+					return spellTerm(next, sets, term)
+				}
+				return spellTerm(current, sets, term)
+			}
 		}
 		d.text(path+"/description", c.Description, n.Description)
-		d.members(path+"/networks", routeNetworks(c), routeNetworks(n), PolicyChangeLoosened)
-		d.members(path+"/sources", c.Sources, n.Sources, PolicyChangeLoosened)
-		d.members(path+"/assets", c.Assets, n.Assets, PolicyChangeLoosened)
-		d.members(path+"/destinations", c.Destinations, n.Destinations, PolicyChangeLoosened)
-		d.members(path+"/asset_sources", c.AssetSources, n.AssetSources, PolicyChangeLoosened)
+		d.terms(path+"/networks", routeNetworks(c), routeNetworks(n), PolicyChangeLoosened, narrowed, spell(false))
+		d.terms(path+"/sources", c.Sources, n.Sources, PolicyChangeLoosened, narrowed, spell(false))
+		d.terms(path+"/assets", c.Assets, n.Assets, PolicyChangeLoosened, narrowed, spell(true))
+		d.terms(path+"/destinations", c.Destinations, n.Destinations, PolicyChangeLoosened, narrowed, spell(false))
+		kind := PolicyChangeLoosened
+		if c.AllowClawback == n.AllowClawback {
+			kind = narrowed
+		}
+		d.terms(path+"/asset_sources", c.AssetSources, n.AssetSources, PolicyChangeLoosened, kind, spell(false))
 		d.limits(path+"/limits", c.Limits, n.Limits)
 		d.boolSetting(path+"/allow_close", c.AllowClose, n.AllowClose, false)
-		d.boolSetting(path+"/allow_clawback", c.AllowClawback, n.AllowClawback, false)
+		if c.AllowClawback != n.AllowClawback {
+			d.add(path+"/allow_clawback", PolicyChangeLoosened, "%t → %t", c.AllowClawback, n.AllowClawback)
+		}
+		if whole != PolicyChangeNeutral {
+			for i := range d.changes[start:] {
+				d.changes[start+i].Effect = whole
+			}
+		}
 	}
+}
+
+// spellTerm is a route term with the members of the set it names in doc,
+// an asset set when assets is set, so a reviewer sees what the term reaches.
+func spellTerm(doc *PolicyV1, assets bool, term string) string {
+	name, ok := strings.CutPrefix(term, "@")
+	if !ok {
+		return term
+	}
+	var byNetwork map[string][]string
+	if assets {
+		set, ok := doc.AssetSets[name]
+		if !ok {
+			return term
+		}
+		byNetwork = map[string][]string{}
+		for network, refs := range set {
+			byNetwork[network] = assetRefStrings(refs)
+		}
+	} else {
+		set, ok := doc.AddressSets[name]
+		if !ok {
+			return term
+		}
+		if set.ByNetwork == nil {
+			return fmt.Sprintf("%s (%s)", term, listOrNone(addressStrings(set.Flat)))
+		}
+		byNetwork = map[string][]string{}
+		for network, members := range set.ByNetwork {
+			byNetwork[network] = addressStrings(members)
+		}
+	}
+	parts := make([]string, 0, len(byNetwork))
+	for _, network := range slices.Sorted(maps.Keys(byNetwork)) {
+		parts = append(parts, network+": "+listOrNone(byNetwork[network]))
+	}
+	return fmt.Sprintf("%s (%s)", term, strings.Join(parts, "; "))
+}
+
+func addressStrings(addresses []types.Address) []string {
+	out := make([]string, len(addresses))
+	for i, a := range addresses {
+		out[i] = a.String()
+	}
+	return out
+}
+
+func listOrNone(members []string) string {
+	if len(members) == 0 {
+		return "none"
+	}
+	return strings.Join(members, ", ")
 }
 
 func routeNetworks(r RouteV1) []string {
@@ -497,5 +591,5 @@ func (d *policyDiff) rekeyRules(current, next []RekeyRuleV1) {
 		}
 		return out
 	}
-	d.members("/rekey_policy/allowed", edges(current), edges(next), PolicyChangeLoosened)
+	d.members("/rekey_policy/allowed", edges(current), edges(next), PolicyChangeLoosened, PolicyChangeTightened)
 }

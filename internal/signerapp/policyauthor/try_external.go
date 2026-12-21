@@ -346,9 +346,12 @@ func refusalViolation(r *externalcheck.Refusal) policy.LintViolation {
 	}
 }
 
+// Lines are the checks as text, as their report gives them.
+func (x *TryExternalChecks) Lines() []string { return externalReport(x).Lines() }
+
 // Lines are the checks as text: the lookups the cosigner would make, the
 // units judged, and those that still decide.
-func (x *TryExternalChecks) Lines() []string {
+func (x *ExternalChecksReport) Lines() []string {
 	if x == nil || len(x.Apply) == 0 {
 		return nil
 	}
@@ -364,7 +367,7 @@ func (x *TryExternalChecks) Lines() []string {
 		for _, j := range x.Judged {
 			verdict := "passes"
 			switch {
-			case !j.Passed:
+			case j.Result != "pass":
 				verdict = "refuses (" + j.RuleID + "): " + j.Detail
 			case j.EchoUnverified:
 				verdict = "passes; its echo cannot be verified offline"

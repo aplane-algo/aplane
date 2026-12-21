@@ -9,6 +9,28 @@ before it was renamed `enroll`.
 
 ## This release is new-install only
 
+- **A policy change's review shows what a new route allows.** `apadmin changes
+  show`, the Changes screen and `apadmin policy apply` list a route added or
+  removed with its networks, sources, assets, destinations and limits, and a
+  set added or removed with its members, where they showed only the route's
+  id, and a route term that names a set shows its members. A line is marked
+  `tightened` only where the change allows no more: removing or narrowing a
+  route that capped or refused what it matched, or changing whether a route
+  is a clawback route, is now `loosened`, as are such lines in earlier
+  documents' diffs that were marked `tightened`. The digest an approval names
+  is as before.
+- **`apagent policy check|explain|try`** do on the command line what the tools
+  `check_policy`, `explain_policy` and `try_policy` do: read a policy file of a
+  deployment offline, each `@node.label` standing for its key, which
+  `appolicy` cannot. They need no credential directory and read no node.
+- **`deployment status` after an account leaves.** `rekey_from_other_address`
+  says to take the account's rekey out of the file if it left on purpose, and
+  the new warning `still_payable` names the other keys' programs and the
+  policies that can still pay it, by its reference or its address. The
+  `Fund` step for such an account says not to fund it if it left. The
+  `Spender` step lists the `apadmin endpoint export`, `endpoints import`,
+  `enroll` and `endpoints add` commands for each node, one apshell for each
+  12 cosigners.
 - **A guide to apagent by hand.** [USER_APAGENT.md](USER_APAGENT.md) sets up
   `apagent` and the nodes, and walks through two networks, each run on
   LocalNet: a cosigned treasury, and three accounts that pay only each other

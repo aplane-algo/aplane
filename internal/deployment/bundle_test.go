@@ -294,6 +294,52 @@ rekeys:
 	}
 }
 
+// The places that let a payment reach an account: a key's recipients inline
+// or in a boundary file, any other inline address parameter but a rekey-to
+// list, and a policy's route destinations, directly or through an address
+// set they name. Sources, asset sources, blocked destinations, rekey
+// targets, and a set no destination names do not pay it; e.json names the
+// account only in those, and a file that is no document is skipped.
+func TestPayers(t *testing.T) {
+	text := fmt.Sprintf(targetNetwork, addressB) + "  - {network: mainnet, account: " + addressB + ", to: \"@vault.a-guard\"}\n"
+	text = strings.Replace(text, "nodes:\n", "nodes:\n  control: {endpoint: c, role: cosigner}\n", 1)
+	text = strings.Replace(text, "keys:\n", `keys:
+  vault.c: {key_type: aplane.falcon1024.v1, boundary: c.yaml, policy: c.json}
+  vault.d: {key_type: native.ed25519, policy: d.json}
+  vault.e: {key_type: native.ed25519, policy: e.json}
+  vault.f: {key_type: native.ed25519, policy: f.json}
+  vault.swap: {key_type: aplane.htlc.v1, parameters: {recipient: "@vault.b", refund_address: "@vault.a"}, policy: inherit}
+  control.ops: {key_type: aplane.witness-ed25519.v1, policy: ops.json}
+`, 1)
+	b := bind(t, text, map[string][]byte{
+		"f.json": []byte(`{"destinations": ["@vault.a"]`),
+		"c.yaml": []byte("schema: aplane.boundary.v1\nspend: [pay]\nrecipients: [\"@vault.a\", " + addressB + "]\nrekey: {authority: refused}\n"),
+		"c.json": []byte(policytest.Signer(t, "@vault.c", `{"transfer_policy": {"routes": [
+			{"id": "r", "networks": ["mainnet"], "sources": ["@vault.c"], "assets": ["*"], "destinations": ["@vault.a"]}]}}`)),
+		"d.json": []byte(policytest.Signer(t, "@vault.d", fmt.Sprintf(`{"address_sets": {"exits": {"mainnet": ["@vault.a"]}}, "transfer_policy": {"routes": [{"id": "r", "networks": ["mainnet"], "sources": ["@vault.d"],
+			"assets": ["*"], "destinations": ["self", "@exits", %q]}]}}`, addressB))),
+		"e.json": []byte(policytest.Signer(t, "@vault.e", `{"address_sets": {"senders": ["@vault.a"], "unused": ["@vault.a"]}, "transfer_policy": {"blocked_destinations": ["@vault.a"], "routes": [
+			{"id": "r", "networks": ["mainnet"], "sources": ["@vault.a", "@senders"], "assets": ["*"], "destinations": ["self"]},
+			{"id": "c", "networks": ["mainnet"], "sources": ["@vault.e"], "assets": ["*"], "destinations": ["self"], "asset_sources": ["@vault.a"], "allow_clawback": true}]}}`)),
+		"ops.json": []byte(policytest.Cosigner(t, "@control.ops", `{"rekey_policy": {"allowed": [{"sender": "*", "targets": ["@vault.a"]}]}}`)),
+	})
+	keys, files := b.Payers([]string{"@vault.a"})
+	if want := []KeyID{{"vault", "b-guard"}, {"vault", "c"}, {"vault", "swap"}}; !slices.Equal(keys, want) {
+		t.Errorf("keys paying @vault.a = %v, want %v", keys, want)
+	}
+	if want := []string{"c.json", "d.json"}; !slices.Equal(files, want) {
+		t.Errorf("files paying @vault.a = %v, want %v", files, want)
+	}
+	// The guards name addressB only in their rekey-to lists.
+	keys, files = b.Payers([]string{"@vault.d", addressB})
+	if want := []KeyID{{"vault", "c"}}; !slices.Equal(keys, want) || !slices.Equal(files, []string{"d.json"}) {
+		t.Errorf("payers of %s = %v, %v", addressB, keys, files)
+	}
+	if keys, files := b.Payers([]string{"@vault.d"}); keys != nil || files != nil {
+		t.Errorf("payers of @vault.d = %v, %v", keys, files)
+	}
+}
+
 // resolver resolves the keys in selectors and no others.
 func resolver(selectors map[KeyID]string) Resolver {
 	return func(id KeyID) (string, bool) {

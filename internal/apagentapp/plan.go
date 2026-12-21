@@ -367,6 +367,10 @@ const (
 	// WarningRekeyFromOther: a rekeyed account answers to neither its own key
 	// nor the target, nor an address the target lists.
 	WarningRekeyFromOther WarningCode = "rekey_from_other_address"
+	// WarningStillPayable: an account under WarningRekeyFromOther is one
+	// that other declared keys' programs, or the file's policies, still let
+	// accounts pay.
+	WarningStillPayable WarningCode = "still_payable"
 	// WarningStrandsHeldKey: creating this key leaves a held one, made with
 	// an earlier key of the same name, in conflict with the file.
 	WarningStrandsHeldKey WarningCode = "strands_held_key"

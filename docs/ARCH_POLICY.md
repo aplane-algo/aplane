@@ -1807,11 +1807,27 @@ when the same apply replaces it ("policy of its own removed; the key follows
 the node default"). A change to the default also names the held keys it
 reaches ("governs N held key(s): ..." or "governs no held key; every held
 key has a policy of its own"). Each change names a path (routes by id) and
-is marked `tightened`, `loosened`, or `changed`: raising or removing a
-threshold, clearing a `reject_*` flag, moving a type toward `allow`, adding
-a route, route term, or member of a set a route uses, relaxing a route-miss
-action, or removing a blocked destination loosens; the reverse tightens. A
-fee cap of `"0"` is compared as no cap, matching enforcement. Free text,
+is marked `tightened`, `loosened`, or `changed`. A line marked `tightened`
+always allows no more; where a change may loosen anything it is marked
+`loosened`, since the Changes screen highlights only those. Raising or
+removing a threshold, clearing a `reject_*` flag, moving a type toward
+`allow`, adding a route, route term, or member of a set a route or rekey
+rule uses, relaxing a route-miss action, or removing a blocked destination
+loosens; the reverse tightens, with one exception. What a route stops
+matching, because it is removed, loses a term, or a set it uses loses a
+member, falls to another route or the route-miss action, and that can be
+looser where the route restricted it: by a threshold, or, on an ordinary
+route without `allow_close`, by refusing a close the next document's
+`close_on_no_route` would let through (`restricts`). Narrowing such a route
+loosens; narrowing any other tightens. A route that gains or loses
+`asset_sources`, with `allow_clawback`, changes kind, matching clawbacks only
+or never, so that loosens either way. A fee cap of `"0"` is compared as no
+cap, matching enforcement. A route added or removed is compared with an
+empty route, so its networks, sources, assets, destinations, limits and
+settings follow its `route added` or `route removed` line, each marked
+with that line's effect; a removed route that restricted what it matched
+says so. A set added or removed lists its members the same way, and a route
+term that names a set shows the set's members beside it. Free text,
 a description or an external source's URL, is shown as an ASCII Go string
 literal (`%+q`), so it can carry no line break, lookalike letter or arrow:
 the only `→` on a line is the diff's own, between the two values. ASA

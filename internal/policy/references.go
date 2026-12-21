@@ -206,6 +206,42 @@ func AddressPositions(d *Draft) []string {
 	return out
 }
 
+// DestinationPositions lists the JSON Pointer of every string in d that names
+// where a route can pay: each route's destinations, and the members of each
+// address set they name. Like AddressPositions, it reads a draft that may not
+// decode.
+func DestinationPositions(d *Draft) []string {
+	root := d.Root()
+	sets := root.Member("address_sets")
+	var out []string
+	add := func(n DraftNode) {
+		if n.Kind() == "string" {
+			out = append(out, n.Pointer())
+		}
+	}
+	named := map[string]bool{}
+	for _, route := range root.Member("transfer_policy").Member("routes").Items() {
+		for _, dest := range route.Member("destinations").Items() {
+			add(dest)
+			name, ok := strings.CutPrefix(dest.Text(), "@")
+			if !ok || named[name] {
+				continue
+			}
+			named[name] = true
+			set := sets.Member(name)
+			for _, item := range set.Items() {
+				add(item)
+			}
+			for _, network := range set.Keys() {
+				for _, item := range set.Member(network).Items() {
+					add(item)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // ReplaceAddresses returns d with replace applied to every string at an
 // address position. It copies the document once, where a Set for each
 // position would copy it as often as it names an address.

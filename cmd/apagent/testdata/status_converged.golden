@@ -52,6 +52,16 @@ Human steps, in this order
  1  Inspect     Each node's operator compares the keys, programs and policies in apadmin with the handoff above.
  2  Back up     Each node's operator creates a backup and exports it: the keys exist only on their nodes.
  3  Spender     An apshell data directory enrolled as a client of vault, control.
+    vault's operator exports its endpoint, at the URL apagent uses: give the client's own if it reaches the node otherwise.
+        apadmin endpoint export --url ssh://vault:PORT --out vault.endpoint.json
+    In apshell, with that file:
+        endpoints import --alias vault --role signer vault.endpoint.json
+        enroll
+    vault's operator approves the client in apadmin.
+    Then, in that apshell:
+        connect
+        endpoints add ssh://control:PORT --alias control
+    Each cosigner's operator approves the client the same way; then run its endpoints add again.
  4  Test        Fund each account with a small amount, and spend from it, before anything larger.
     A key that other accounts are rekeyed to is their authorizer, not an account to fund.
 

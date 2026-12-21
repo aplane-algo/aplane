@@ -143,7 +143,9 @@ func TestChangesShowComparesEachDocumentWithItsPolicy(t *testing.T) {
 	session := newFakeSession("signer", protocol.PolicyDocumentWire{Key: policy.DefaultKey, Document: testSignerDoc})
 	session.policy.Keys = []protocol.PolicyKeyStatusWire{{Key: testAddress, Status: "default"}, {Key: testKeyB, Status: "default"}}
 	session.changeDocs = map[string]string{
-		testAddress:       policytest.MustDocument(noderole.RoleSigner, testAddress, `{"max_fee_microalgos":"5000"}`),
+		testAddress: policytest.MustDocument(noderole.RoleSigner, testAddress, `{"max_fee_microalgos":"5000","transfer_policy":{"routes":[
+			{"id":"pay-vendor","networks":["testnet"],"sources":["`+testAddress+`"],"assets":["algo"],"destinations":["`+testVendor+`"],
+			 "limits":{"testnet":{"algo":{"reject_above":"500000"}}}}]}}`),
 		policy.DefaultKey: policytest.MustDocument(noderole.RoleSigner, policy.DefaultKey, `{"max_fee_microalgos":"1000"}`),
 	}
 	session.changeReview = protocol.ChangeReviewMessage{
@@ -177,6 +179,12 @@ func TestChangesShowComparesEachDocumentWithItsPolicy(t *testing.T) {
 		"the node default (governs 1 held key(s): " + testKeyB + "):",
 		testAddress + ":",
 		"the key gets a policy of its own; compared with the node default it followed",
+		// A route the change adds is shown with what it allows.
+		"/transfer_policy/routes/pay-vendor: route added",
+		"/transfer_policy/routes/pay-vendor/sources: added " + testAddress,
+		"/transfer_policy/routes/pay-vendor/destinations: added " + testVendor,
+		"/transfer_policy/routes/pay-vendor/networks: added testnet",
+		"/transfer_policy/routes/pay-vendor/limits/testnet/algo/reject_above: none → 0.5 ALGO",
 		"loosened",
 		"tightened",
 		"external source screen of " + testAddress + `: "https://screen.example", sends a token in Authorization`,

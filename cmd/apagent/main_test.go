@@ -133,7 +133,7 @@ func TestHelp(t *testing.T) {
 	for _, args := range [][]string{
 		{"-h"}, {"--help"}, {"init", "-h"}, {"node", "-h"}, {"node", "add", "-h"},
 		{"node", "add", "vault", "ssh://a:1", "-h"}, {"enroll", "-h"}, {"enroll", "vault", "--help"},
-		{"status", "-h"}, {"status", "vault", "-h"},
+		{"status", "-h"}, {"status", "vault", "-h"}, {"policy", "-h"}, {"policy", "try", "a.yaml", "b.json", "-h"},
 	} {
 		if got := runApagent(t, "", args...); got.code != exitOK || !strings.Contains(got.stderr, "apagent [-d DIR] enroll NAME") {
 			t.Errorf("apagent %v = %+v, want the usage and exit 0", args, got)
