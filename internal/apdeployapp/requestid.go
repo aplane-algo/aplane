@@ -34,7 +34,7 @@ import (
 const (
 	requestIDScheme = "ag1"
 	noBase          = "-"
-	intentDomain    = "aplane.apagent.intent.v1"
+	intentDomain    = "aplane.apdeploy.intent.v1"
 	intentHexDigits = 32
 	baseHexDigits   = 16
 )

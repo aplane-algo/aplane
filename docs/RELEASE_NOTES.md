@@ -12,10 +12,11 @@ before it was renamed `enroll`.
 - **apagent is now apdeploy.** The binary and its command are renamed, and
   so are what carry its name: `APDEPLOY_DATA`, the nodes file's schema
   `aplane.apdeploy-nodes.v1`, the default enrollment label
-  `apdeploy-<hostname>`, the MCP server's name, and the guides
+  `apdeploy-<hostname>`, the MCP server's name, the guides
   [USER_APDEPLOY.md](USER_APDEPLOY.md) and
-  [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md). Nothing else
-  changes: the agent role, `enroll-agent`, the `agent:` principal,
+  [USER_APDEPLOY_MCP_MANUAL.md](USER_APDEPLOY_MCP_MANUAL.md), and the hash
+  domain of a change's request ID, so the same change gets a new ID. Nothing
+  else changes: the agent role, `enroll-agent`, the `agent:` principal,
   `agent_changes` and the node's routes keep their names, and the admin
   protocol stays at v18. Entries below name the tool as it was then.
 

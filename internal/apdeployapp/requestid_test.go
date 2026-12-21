@@ -18,10 +18,10 @@ func TestRequestIDGoldens(t *testing.T) {
 	for name, tc := range map[string]struct{ got, want string }{
 		"policies": {
 			requestID(policiesIntent(docs), policiesBase(digestA, digestB), 1),
-			"ag1:88498872d8bd762a90a33ae2a7a00080:2f49abe70df5ce15:1",
+			"ag1:e5800bae07af239b1d4f982c2349b2d6:2f49abe70df5ce15:1",
 		},
-		"asset":     {requestID(assetIntent("wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=", 1234567), noBase, 2), "ag1:6bdee5427d0cb89e98890d77e8da130a:-:2"},
-		"reference": {requestID(referenceIntent("ops-cosigner", "WITNESS"), noBase, 1), "ag1:dbd2e4ff2f6dd922dac9ae952ed69b66:-:1"},
+		"asset":     {requestID(assetIntent("wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=", 1234567), noBase, 2), "ag1:ae27d6e812bf3d4e6fb1082d8e1ea14c:-:2"},
+		"reference": {requestID(referenceIntent("ops-cosigner", "WITNESS"), noBase, 1), "ag1:c91026c87dce169cd8df6d963accb12f:-:1"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s request ID = %s, want %s", name, tc.got, tc.want)

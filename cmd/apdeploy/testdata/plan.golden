@@ -13,7 +13,7 @@ Create now
   gen:vault.hot    unpinned  unpinned: creates a new native.ed25519 key
 
 Propose
-  asset:vault/mainnet/1234567  -  add Example (EX), 6 decimals, created by CREATOR [ag1:6bdee5427d0cb89e98890d77e8da130a:-:1]
+  asset:vault/mainnet/1234567  -  add Example (EX), 6 decimals, created by CREATOR [ag1:ae27d6e812bf3d4e6fb1082d8e1ea14c:-:1]
 
 Waiting
   gen:vault.treasury      dependency  after gen:vault.hot, ref:vault/ops-cosigner
